@@ -435,6 +435,30 @@ async def test_the_cards_start_marks_the_clean_and_a_start_during_one_is_someone
     assert rig.eng.o["stopped"] == "owner"
 
 
+async def test_a_padspan_start_seen_before_its_note_is_still_padspans(rig):
+    # Home Assistant's state listener can open the outing before the card's note_sent runs (seen on a real HA).
+    rig.eng.start()
+    rig.begin()
+    await rig.tick()
+    assert rig.eng.o["by"] == "outside"
+    rb.note_sent(rig.hass, rig.vs, "preset", how="full")
+    o = rig.eng.o
+    assert o["by"] == "padspan" and o["how"] == "full" and o["scope"] == "house" and o["stopped"] is None
+    assert rig.vs._beacon_mark is None
+    await rig.until_reading()
+    await rig.drain()
+    assert _pauses(rig) == 1
+
+
+async def test_a_padspan_start_long_after_an_outside_clean_began_is_someone_elses(rig):
+    rig.eng.start()
+    rig.begin()
+    for _ in range(5):                                                 # opened 40 s ago: past ADOPT_S
+        await rig.tick()
+    rb.note_sent(rig.hass, rig.vs, "start", how="card")
+    assert rig.eng.o is None or rig.eng.o["stopped"] == "owner"
+
+
 # ── Skip and Bypass ─────────────────────────────────────────────────────────
 
 async def test_skip_resumes_at_once_with_the_pressers_context(rig):

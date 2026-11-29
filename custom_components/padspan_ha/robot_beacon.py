@@ -58,6 +58,9 @@ DATA_STORE = BS.DATA_STORE           # hass.data[DOMAIN][DATA_STORE]: the Beacon
 
 PAUSE_S = P.PAUSE_S                  # 90: the reading
 RESUME_ALLOW_S = P.RESUME_ALLOW_S    # 15
+# A PadSpan start sent just after its own clean was seen (Home Assistant's state listener can open the outing before
+# the start's note_sent runs): the outing opened this recently, with no reading yet, is PadSpan's clean.
+ADOPT_S = 30.0
 MARK_TTL_S = 900.0                   # a PadSpan start binds to the first outing opening within this
 OUTING_END_S = 600.0                 # docked or idle this long ends an outing when the kind gives no "active"
 FRESH_POSE_S = 10.0                  # gate 12: a new position sample within this
@@ -575,13 +578,37 @@ class BeaconEngine:
 
     def note_sent(self, action: str, how: str | None = None, preset_id: str | None = None) -> None:
         """One of PadSpan's own controls was sent. A start marks the clean as PadSpan's (§21.5); anything else, or a
-        start with an outing open, is someone else's command (§21.6.6)."""
+        start with an outing open, is someone else's command (§21.6.6), unless that outing opened from this very start
+        (ADOPT_S)."""
+        o = self.o
+        if action in ("preset", "start") and o is not None and o["by"] == "outside" and self.r is None \
+                and not o["pauses"] and _now() - o["t_start"] <= ADOPT_S:
+            self._adopt(o, how or "card", preset_id)
+            return
         if action == "preset" or (action == "start" and self.o is None):
             self.vs._beacon_mark = {"how": how or "card", "preset": preset_id, "at": _now()}
             if action == "start":
                 return
         if self.o is not None or self.r is not None:
             self._foreign()
+
+    def _adopt(self, o: dict, how: str, preset: str | None) -> None:
+        """The outing just opened as someone else's is PadSpan's own clean (note_sent, ADOPT_S)."""
+        self.vs._beacon_mark = None
+        o.update({"by": "padspan", "how": how, "preset": preset, "key": f"{how}:{preset or ''}",
+                  "rooms": self._preset_rooms(preset) if how in ("rooms", "zones") else []})
+        if how in ("rooms", "zones"):
+            o["scope"] = "rooms"
+        elif how in ("full", "card"):
+            o["scope"] = "house"
+        if o.get("quiet") == "outside":
+            o["quiet"] = None
+        if "outside" in o["skips"]:
+            o["skips"].remove("outside")
+        op = self._cfgw().get("outing_open")
+        if isinstance(op, dict) and op.get("id") == o["id"]:
+            op.update({"by": "padspan", "how": how, "preset": preset})
+            self._side_task(self.vs.async_save(), "padspan_ha beacon adopt")
 
     def _foreign(self) -> None:
         r = self.r
