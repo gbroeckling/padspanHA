@@ -1,0 +1,10 @@
+{"floor_id": "main", "floors": ["main"],
+ "survey": {"total": 0, "visited": 0, "scored": 0},
+ "floor": {"right": 0, "n": 0, "lo": 0, "hi": 100},
+ "room": {"right": 0, "n": 0, "lo": 0, "hi": 100, "mean_pc": null},
+ "room_core": {"right": 0, "n": 0, "lo": 0, "hi": 100},
+ "error_m": {"p50": null, "p75": null, "p90": null, "p95": null, "evaal": null},
+ "raw_m": null, "rooms": [], "few": [], "truncation": [], "settle_s": {"p50": null, "n": 0},
+ "dock": {"n": 0, "room_right": 0, "drift_db": null},
+ "cells": [], "outlines": [], "dock_xy": null,
+ "held": 0, "records": 0, "bytes": 0, "rev": 0}

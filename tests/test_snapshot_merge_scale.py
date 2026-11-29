@@ -16,6 +16,7 @@ import pytest
 
 from custom_components.padspan_ha import bluetooth_live as _bl
 from custom_components.padspan_ha import snapshot_builder as SB
+from custom_components.padspan_ha.ws_common import _ALL_ADDR_CAP
 from tests import golden_snapshot as gs
 from tests import room_speed_sim as sim
 
@@ -58,12 +59,17 @@ def _build(monkeypatch: pytest.MonkeyPatch) -> tuple[dict, int]:
     return snap, sorted_items[0]
 
 
-def test_a_big_group_merges_into_one_device_with_every_address(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_big_group_merges_into_one_device_with_its_freshest_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
     snap, _n = _build(monkeypatch)
     merged = [o for o in snap["objects"]["list"] if o.get("_dedup_reason") == "bare_random_mac"]
     assert len(merged) == 1
     assert merged[0]["name"] == f"Unknown BLE ({K} rotations)"
-    assert merged[0]["all_addresses"] == sorted(_bare(i) for i in range(K))
+    # Past the cap (#91) one device keeps the freshest; heard together, any
+    # of them, the lead's own among them, sorted as before.
+    addrs = merged[0]["all_addresses"]
+    assert len(addrs) == _ALL_ADDR_CAP < K and addrs == sorted(set(addrs))
+    assert set(addrs) <= {_bare(i) for i in range(K)}
+    assert merged[0]["address"] in addrs
 
 
 def test_the_merge_work_grows_with_the_group_not_its_square(monkeypatch: pytest.MonkeyPatch) -> None:

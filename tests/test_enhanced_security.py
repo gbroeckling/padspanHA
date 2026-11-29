@@ -75,7 +75,7 @@ house3d_import_preview house3d_library_search house3d_library_get private_ble_st
 maps_list maps_image_urls notify_services_list object_label_list occupancy_estimate
 radio_audit settings_get subzones_list telemetry_preview live_snapshot motion_reconnects emergency_status
 wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get
-setup_tips rooms_overlap setup_phones lights_follow_get energy_get
+setup_tips rooms_overlap setup_phones lights_follow_get energy_get robot_vacuum_atlas
 """.split())
 # Everyday use, open to everyone as Home Assistant's own controls are.
 EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_reset", "wled_power",
@@ -84,7 +84,10 @@ EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_
             "radio_area_set",    # the owner's standing rule: Assign stays open to non-admins
             # An open page listing itself (screens.py, off by default): a wall tablet is often a
             # non-admin user. It changes only its own entry; listing and commanding screens is admin.
-            "screens_join", "screens_update"}
+            "screens_join", "screens_update",
+            # The Atlas's robot card (ws_robot_atlas.py): a preset started (after the screen's confirm), Pause or Dock,
+            # as Home Assistant's own vacuum controls are; the presets themselves are an administrator's.
+            "robot_vacuum_clean"}
 
 
 def _commands() -> dict[str, tuple[str, bool, bool]]:

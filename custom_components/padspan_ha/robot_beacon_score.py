@@ -1,0 +1,556 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""How well PadSpan places the robot's tag at rest: the Beacon improvement
+program's scores (pure).
+
+The program (robot_beacon.py) keeps a record of each pause, dock reading and
+natural still (robot_beacon_store.py). This module scores them. It measures
+only: nothing here, or anywhere in the program, writes calibration.
+
+- **PadSpan's published answer** (`published`) is the engine's own, unpinned
+  answer for the tag, poll by poll. It counts only from 40 s after the stop
+  settled (it was still closing in at 45 s on the owner's dwell tour), only
+  fresh inputs (by `age_s`), and never a repeat of the poll before.
+- **The raw answer** (`raw_answer`) is a leave-cell-out nearest-neighbour fit
+  over the program's own non-survey readings, per receiver, from 5 s. It does
+  not depend on PadSpan's smoothing.
+- **The scoreboard** (`scoreboard`, `results`) reads survey cells only, the
+  held-out set nothing ever tunes. A cell's result is its most recent scorable
+  visit. Rates carry Wilson 95 % intervals; error quantiles are linear between
+  order statistics; EvAAL adds 15 m for each wrong floor.
+- **Truncation**: every 90 s recording is scored again as if it had lasted
+  10, 20, 30, 45 or 60 s, so the data decides whether stops can be shorter.
+
+No third-party import (contracts §21.0, R7): Wilson and the quantiles are
+written out here.
+"""
+
+from __future__ import annotations
+
+import math
+import statistics
+from typing import Any
+
+from .subzones import depth_m, room_at
+from .vacuum_run import HELD_DAYS
+
+RAW_FROM_S = 5.0             # the raw fingerprint is scored from this many seconds after the stop settled
+PUBLISHED_FROM_S = 40.0      # PadSpan's published estimate only from here (it was still closing in at 45 s)
+CUTS = (10, 20, 30, 45, 60, 90)
+EVAAL_FLOOR_M = 15.0
+FEW = 3                      # a room shows its rate from this many scored survey cells
+EDGE_M = 0.3                 # a survey cell this near a room boundary is also reported apart ("room_core")
+K = 3                        # the raw answer's neighbours
+SHARED_MIN = 3               # receivers two fingerprints must share
+EXCLUDE_M = 0.5              # a reference record this near the query is never its neighbour
+
+PAUSE_S = 90.0               # robot_beacon_plan.PAUSE_S: a pause's listen
+DRIFT_M = 0.1                # the "drift" gate: the robot moved at most this while it was read
+DOCK_CLEAR_M = 1.5           # the "dock" gate (robot_beacon_plan.DOCK_CLEAR_M)
+RX_MIN_N = 8                 # the "rx3" gate: receivers with this many packets...
+RX_MIN = 3                   # ...at least this many
+FRESH_SLACK_S = 2.0          # a poll is fresh when its input is at most poll_s + this old
+POLL_S = 10.0                # a record without versions.poll_s
+P95_MIN = 100                # p95 only from this many cells
+SETTLE_X = 1.5               # settle: the error stays within this times its final value
+WEIGHT_MIN_D = 0.1           # the raw answer's 1/d weight, with d at least this
+GATES = ("fresh", "drift", "dock", "frame", "rx3", "paused", "no_error")
+NOT_PAUSED_CUTS = ("moved", "not_paused", "owner", "error", "landed_on_return", "late_pause", "restart")
+RESULTS = ("right", "wrong_room", "wrong_floor", "unscored", "none")
+
+_DAY_S = 86400.0
+
+
+# ── Numbers ───────────────────────────────────────────────────────────────────
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[int, int]:
+    """The Wilson score interval of k right in n, in whole percents; (0, 100) for n == 0."""
+    if n <= 0:
+        return 0, 100
+    p = k / n
+    z2 = z * z
+    den = 1.0 + z2 / n
+    mid = (p + z2 / (2 * n)) / den
+    half = z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / den
+    lo, hi = max(0.0, mid - half), min(1.0, mid + half)
+    return int(math.floor(lo * 100 + 0.5)), int(math.floor(hi * 100 + 0.5))
+
+
+def quantile(vals: list[float], q: float) -> float | None:
+    """The q quantile, linear between order statistics (Hyndman-Fan 7); None for none."""
+    xs = sorted(float(v) for v in vals if v is not None)
+    if not xs:
+        return None
+    h = (len(xs) - 1) * float(q)
+    lo = math.floor(h)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (h - lo) * (xs[hi] - xs[lo])
+
+
+def _r(v: float | None, nd: int = 2) -> float | None:
+    return None if v is None else round(float(v), nd)
+
+
+# ── Gates and the tag ─────────────────────────────────────────────────────────
+
+def _num(v: Any) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _rx_ok(rec: dict) -> bool:
+    rd = rec.get("readings") or {}
+    buffer = rd.get("sampler") == "buffer"
+    top = PAUSE_S if rec.get("kind") == "pause" else math.inf
+    heard = 0
+    for rows in (rd.get("rx") or {}).values():
+        n = sum(int(r[1]) for r in rows or () if buffer or RAW_FROM_S <= float(r[0]) <= top)
+        if n >= RX_MIN_N:
+            heard += 1
+    return heard >= RX_MIN
+
+
+def gates(rec: dict) -> dict[str, bool]:
+    """DWELL_PLAN §2.6's quality gates, each named, worked out from the record
+    itself (the engine writes them into its "gates" when it writes the record):
+    fresh (two or more fresh positions while it was read), drift (it moved at
+    most 0.1 m), dock (1.5 m or more from the dock), frame (the outing's frame
+    check passed), rx3 (3 or more receivers with 8 or more packets from 5 s),
+    paused (the status stayed paused), no_error. A dock reading is at the dock
+    by design: its fresh, drift and dock gates hold."""
+    kind = rec.get("kind")
+    tr = rec.get("truth") or {}
+    rb = rec.get("robot") or {}
+    dock = kind == "dock"
+    drift, spread = _num(tr.get("drift_m")), _num(tr.get("spread_m"))
+    dock_m = _num(tr.get("dock_m"))
+    cut = rb.get("cut")
+    return {
+        "fresh": dock or int(tr.get("positions") or 0) >= 2,
+        "drift": dock and drift is None or (drift is not None and drift <= DRIFT_M
+                                            and (spread is None or spread <= DRIFT_M)),
+        "dock": dock or (dock_m is not None and dock_m >= DOCK_CLEAR_M),
+        "frame": tr.get("frame") == "ok",
+        "rx3": _rx_ok(rec),
+        "paused": kind != "pause" or (rb.get("settled") is not None and cut not in NOT_PAUSED_CUTS),
+        "no_error": cut != "error" and "error" not in (rb.get("status0"), rb.get("status1")),
+    }
+
+
+def tag_ok(rec: dict, outings: dict, answers: dict) -> bool:
+    """Was the tag on the robot? Proven by its outing's TagWatch result, or held
+    and answered Yes within HELD_DAYS; "pending", "left_out", a No, an expired
+    hold or an outing not written yet never. A still or an after-clean dock
+    reading rides on its outing: the tag stayed on (no "came_off") and one of
+    the outing's pauses is proven or answered Yes."""
+    o = (outings or {}).get(rec.get("outing") or "")
+    if not isinstance(o, dict):
+        return False
+    tags = o.get("tag") or {}
+    ans = (answers or {}).get(o.get("id") or rec.get("outing"))
+    yes = bool(isinstance(ans, dict) and ans.get("on") is True
+               and _num(ans.get("ts")) is not None and _num(o.get("ts")) is not None
+               and float(ans["ts"]) - float(o["ts"]) <= HELD_DAYS * _DAY_S)
+
+    def _ok(word: Any) -> bool:
+        return word == "proven" or (word == "held" and yes)
+
+    if rec.get("kind") == "pause":
+        return _ok(tags.get(rec.get("id")))
+    return not o.get("came_off") and any(_ok(w) for w in tags.values())
+
+
+def scorable(rec: dict, outings: dict, answers: dict) -> bool:
+    """Every gate holds (the record's own "gates" when written, else worked out) and the tag is proven."""
+    g = rec.get("gates") if isinstance(rec.get("gates"), dict) else gates(rec)
+    return all(bool(g.get(k)) for k in GATES) and tag_ok(rec, outings, answers)
+
+
+def split(records: list[dict]) -> tuple[list[dict], dict[str, dict], dict[str, dict]]:
+    """(the readings, the outings by id, each outing's latest answer)."""
+    data, outings, answers = [], {}, {}
+    for r in records or ():
+        kind = r.get("kind")
+        if kind == "outing":
+            outings[r.get("id")] = r
+        elif kind == "answer":
+            prev = answers.get(r.get("outing"))
+            if prev is None or float(r.get("ts") or 0) >= float(prev.get("ts") or 0):
+                answers[r.get("outing")] = r
+        elif kind in ("pause", "dock", "still"):
+            data.append(r)
+    return data, outings, answers
+
+
+# ── PadSpan's answer and the raw answer ───────────────────────────────────────
+
+def _fresh_polls(rec: dict) -> list[tuple[list, bool]]:
+    """Each poll with a position and a fresh input, and whether it repeats the poll before."""
+    poll_s = _num((rec.get("versions") or {}).get("poll_s")) or POLL_S
+    out, prev = [], None
+    for p in rec.get("polls") or ():
+        if not isinstance(p, (list, tuple)) or len(p) < 8:
+            continue
+        key = (_r(_num(p[1])), _r(_num(p[2])), p[3], p[4])
+        repeat = prev is not None and key == prev
+        prev = key
+        age = _num(p[7])
+        if _num(p[0]) is None or _num(p[1]) is None or _num(p[2]) is None:
+            continue
+        if age is None or age > poll_s + FRESH_SLACK_S:
+            continue
+        out.append((p, repeat))
+    return out
+
+
+def _most(words: list) -> Any:
+    """The most common, ties to the later."""
+    n: dict = {}
+    last: dict = {}
+    for i, w in enumerate(words):
+        n[w] = n.get(w, 0) + 1
+        last[w] = i
+    return max(n, key=lambda w: (n[w], last[w])) if n else None
+
+
+def published(rec: dict, until_s: float | None = None) -> dict | None:
+    """PadSpan's answer for a record: the polls at PUBLISHED_FROM_S or later
+    (and at until_s or earlier), fresh and not a repeat; the median x and y, the
+    floor and room most of them gave (ties: the later). With until_s below
+    PUBLISHED_FROM_S: the last fresh poll at or before until_s, what PadSpan said
+    then. {"x_m", "y_m", "floor_id", "room", "n"} or None."""
+    polls = _fresh_polls(rec)
+    if until_s is not None and until_s < PUBLISHED_FROM_S:
+        before = [p for p, _rep in polls if float(p[0]) <= until_s]
+        if not before:
+            return None
+        p = before[-1]
+        return {"x_m": float(p[1]), "y_m": float(p[2]), "floor_id": p[3], "room": p[4] or "", "n": 1}
+    top = math.inf if until_s is None else float(until_s)
+    use = [p for p, rep in polls if not rep and PUBLISHED_FROM_S <= float(p[0]) <= top]
+    if not use:
+        return None
+    return {"x_m": round(statistics.median(float(p[1]) for p in use), 3),
+            "y_m": round(statistics.median(float(p[2]) for p in use), 3),
+            "floor_id": _most([p[3] for p in use]), "room": _most([p[4] or "" for p in use]) or "",
+            "n": len(use)}
+
+
+def fingerprint(rec: dict, until_s: float | None = None) -> dict[str, float]:
+    """Per receiver, the packet-weighted mean RSSI of its bins from RAW_FROM_S
+    to until_s (a still: its one bin)."""
+    rd = rec.get("readings") or {}
+    buffer = rd.get("sampler") == "buffer"
+    top = math.inf if until_s is None else float(until_s)
+    out: dict[str, float] = {}
+    for src, rows in (rd.get("rx") or {}).items():
+        n = s = 0.0
+        for r in rows or ():
+            if buffer or RAW_FROM_S <= float(r[0]) <= top:
+                n += float(r[1])
+                s += float(r[1]) * float(r[2])
+        if n > 0:
+            out[str(src)] = round(s / n, 2)
+    return out
+
+
+def _txy(rec: dict) -> tuple[float, float] | None:
+    tr = rec.get("truth") or {}
+    x, y = _num(tr.get("x_m")), _num(tr.get("y_m"))
+    return None if x is None or y is None else (x, y)
+
+
+def raw_answer(query: dict, refs: list[dict], rooms_flat: dict, until_s: float | None = None) -> dict | None:
+    """The tag's position from its own fingerprint alone: the K nearest of the
+    reference records (scorable, never a survey record, never one within
+    EXCLUDE_M of the query's truth), by RMS dB over SHARED_MIN or more shared
+    receivers, weighted 1/d; the floor most common among them (ties: the
+    nearest), the room by subzones.room_at. {"x_m", "y_m", "floor_id", "room", "n"} or None."""
+    q = fingerprint(query, until_s)
+    qt = _txy(query)
+    if len(q) < SHARED_MIN or qt is None:
+        return None
+    near = []
+    for r in refs or ():
+        rt = _txy(r)
+        if r is query or r.get("id") == query.get("id") or r.get("stream") == "survey" or rt is None:
+            continue
+        if math.hypot(rt[0] - qt[0], rt[1] - qt[1]) <= EXCLUDE_M:
+            continue
+        f = fingerprint(r)
+        shared = sorted(set(q) & set(f))
+        if len(shared) < SHARED_MIN:
+            continue
+        d = math.sqrt(sum((q[s] - f[s]) ** 2 for s in shared) / len(shared))
+        near.append((d, str(r.get("id") or ""), rt, (r.get("truth") or {}).get("floor_id")))
+    if not near:
+        return None
+    near.sort(key=lambda t: (t[0], t[1]))
+    top = near[:K]
+    w = [1.0 / max(d, WEIGHT_MIN_D) for d, _i, _p, _f in top]
+    x = sum(wi * p[0] for wi, (_d, _i, p, _f) in zip(w, top)) / sum(w)
+    y = sum(wi * p[1] for wi, (_d, _i, p, _f) in zip(w, top)) / sum(w)
+    floors = [f for _d, _i, _p, f in top]
+    count = {f: floors.count(f) for f in floors}
+    floor = max(floors, key=lambda f: (count[f], -floors.index(f)))
+    return {"x_m": round(x, 3), "y_m": round(y, 3), "floor_id": floor,
+            "room": room_at(rooms_flat, str(floor or ""), x, y), "n": len(top)}
+
+
+def score(rec: dict, answer: dict) -> dict:
+    """{"floor_ok", "room_ok", "err_m"} of an answer against the record's truth."""
+    tr = rec.get("truth") or {}
+    floor_ok = answer.get("floor_id") == tr.get("floor_id")
+    err = math.hypot(float(answer["x_m"]) - float(tr["x_m"]), float(answer["y_m"]) - float(tr["y_m"]))
+    return {"floor_ok": floor_ok, "room_ok": floor_ok and (answer.get("room") or "") == (tr.get("room") or ""),
+            "err_m": round(err, 3)}
+
+
+def settle_s(rec: dict) -> float | None:
+    """The first poll time after which PadSpan's error stays within SETTLE_X
+    times its final value: the stop's settling time."""
+    tr = _txy(rec)
+    if tr is None:
+        return None
+    errs = [(float(p[0]), math.hypot(float(p[1]) - tr[0], float(p[2]) - tr[1]))
+            for p, rep in _fresh_polls(rec) if not rep]
+    if not errs:
+        return None
+    bound = SETTLE_X * errs[-1][1] + 1e-9
+    t = errs[-1][0]
+    for ti, e in reversed(errs):
+        if e > bound:
+            break
+        t = ti
+    return t
+
+
+# ── The scoreboard and the results ────────────────────────────────────────────
+
+def _survey_ids(survey: list[dict]) -> set[str]:
+    return {str(c["id"]) for c in survey or ()}
+
+
+def _is_survey(rec: dict, ids: set[str]) -> bool:
+    return rec.get("cell") in ids or rec.get("stream") == "survey"
+
+
+def refs_of(records: list[dict], outings: dict, answers: dict, survey: list[dict]) -> list[dict]:
+    """The raw answer's references: scorable records that are not survey ones."""
+    ids = _survey_ids(survey)
+    return [r for r in records or () if r.get("kind") in ("pause", "still", "dock")
+            and not _is_survey(r, ids) and scorable(r, outings, answers)]
+
+
+def room_rw(records: list[dict], outings: dict, answers: dict, survey: list[dict],
+            floor_id: str) -> dict[str, list[int]]:
+    """Per room, [right, wrong] of PadSpan's published answer over the scorable
+    NON-survey records of this floor: the probe value's room uncertainty
+    (robot_beacon_plan.value). A survey record never counts, so the judge's
+    spots never steer even where the program probes."""
+    ids = _survey_ids(survey)
+    out: dict[str, list[int]] = {}
+    for r in records or ():
+        tr = r.get("truth") or {}
+        if r.get("kind") != "pause" or tr.get("floor_id") != floor_id or not tr.get("room") or _is_survey(r, ids):
+            continue
+        if not scorable(r, outings, answers):
+            continue
+        a = published(r)
+        if a is None:
+            continue
+        rw = out.setdefault(str(tr["room"]), [0, 0])
+        rw[0 if score(r, a)["room_ok"] else 1] += 1
+    return out
+
+
+def _cells(records, outings, answers, survey, floor_id) -> list[tuple[dict, list[dict], dict | None, dict | None]]:
+    """Per survey cell (seq order): (the cell, its pause visits, the chosen
+    record, PadSpan's answer for it). The chosen one is the most recent scorable
+    visit that has an answer."""
+    by_cell: dict[str, list[dict]] = {}
+    for r in records or ():
+        if r.get("kind") == "pause" and (r.get("truth") or {}).get("floor_id") == floor_id:
+            by_cell.setdefault(str(r.get("cell") or ""), []).append(r)
+    out = []
+    for c in sorted(survey or (), key=lambda c: int(c.get("seq") or 0)):
+        visits = sorted(by_cell.get(c["id"], []), key=lambda r: float(r.get("ts") or 0))
+        chosen = ans = None
+        for r in reversed(visits):
+            if scorable(r, outings, answers):
+                a = published(r)
+                if a is not None:
+                    chosen, ans = r, a
+                    break
+        out.append((c, visits, chosen, ans))
+    return out
+
+
+def _rate(oks: list[bool]) -> dict:
+    k, n = sum(1 for o in oks if o), len(oks)
+    lo, hi = wilson(k, n)
+    return {"right": k, "n": n, "lo": lo, "hi": hi}
+
+
+def _room_order(survey: list[dict]) -> list[str]:
+    seen: list[str] = []
+    for c in sorted(survey or (), key=lambda c: int(c.get("seq") or 0)):
+        if c.get("room") and c["room"] not in seen:
+            seen.append(c["room"])
+    return seen
+
+
+def scoreboard(records: list[dict], outings: dict, answers: dict, survey: list[dict], floor_id: str,
+               rooms_flat: dict) -> dict:
+    """The card's numbers, from survey cells only (fixture beacon_results.json
+    without "cells", "outlines", "truncation", "settle_s", "dock" and the store's
+    own counts)."""
+    cells = _cells(records, outings, answers, survey, floor_id)
+    scored = [(c, rec, ans, score(rec, ans)) for c, _v, rec, ans in cells if rec is not None]
+    floors = sorted({floor_id} | {str((r.get("truth") or {}).get("floor_id")) for r in records or ()
+                                  if (r.get("truth") or {}).get("floor_id")})
+    room = _rate([s["room_ok"] for *_x, s in scored])
+    per_room = []
+    few = []
+    for name in _room_order(survey):
+        oks = [s["room_ok"] for c, _r2, _a, s in scored if c.get("room") == name]
+        if len(oks) >= FEW:
+            per_room.append({"room": name, **_rate(oks)})
+        else:
+            few.append(name)
+    room["mean_pc"] = (int(math.floor(statistics.fmean(100.0 * p["right"] / p["n"] for p in per_room) + 0.5))
+                       if per_room else None)
+    core = []
+    for c, rec, _a, s in scored:
+        edge = _num((rec.get("truth") or {}).get("edge_m"))
+        if edge is not None and edge >= EDGE_M:
+            core.append(s["room_ok"])
+    errs = [s["err_m"] for *_x, s in scored]
+    evaal = [s["err_m"] + (0.0 if s["floor_ok"] else EVAAL_FLOOR_M) for *_x, s in scored]
+    refs = refs_of(records, outings, answers, survey)
+    raw = []
+    for _c, rec, _a, _s in scored:
+        ra = raw_answer(rec, refs, rooms_flat)
+        if ra is not None:
+            raw.append(score(rec, ra)["err_m"])
+    return {
+        "floor_id": floor_id, "floors": floors,
+        "survey": {"total": len(cells), "visited": sum(1 for _c, v, _r2, _a in cells if v), "scored": len(scored)},
+        "floor": _rate([s["floor_ok"] for *_x, s in scored]),
+        "room": room,
+        "room_core": _rate(core),
+        "error_m": {"p50": _r(quantile(errs, 0.5)), "p75": _r(quantile(errs, 0.75)),
+                    "p90": _r(quantile(errs, 0.9)),
+                    "p95": _r(quantile(errs, 0.95)) if len(errs) >= P95_MIN else None,
+                    "evaal": _r(quantile(evaal, 0.75))},
+        "raw_m": ({"p50": _r(quantile(raw, 0.5)), "p75": _r(quantile(raw, 0.75)), "p90": _r(quantile(raw, 0.9)),
+                   "n": len(raw)} if raw else None),
+        "rooms": per_room,
+        "few": few,
+    }
+
+
+def _outline(g: dict) -> list[list[float]] | None:
+    if g.get("type") == "circle":
+        cx, cy, r = float(g["cx_m"]), float(g["cy_m"]), float(g["r_m"])
+        return [[round(cx + r * math.cos(2 * math.pi * i / 16), 3), round(cy + r * math.sin(2 * math.pi * i / 16), 3)]
+                for i in range(16)]
+    pts = g.get("points_m") or []
+    return [[float(p[0]), float(p[1])] for p in pts] if len(pts) >= 3 else None
+
+
+def _dock(records: list[dict], floor_id: str) -> dict:
+    docks = sorted((r for r in records or () if r.get("kind") == "dock"
+                    and (r.get("truth") or {}).get("floor_id") == floor_id
+                    and all((r.get("gates") if isinstance(r.get("gates"), dict) else gates(r)).get(k)
+                            for k in ("frame", "rx3", "no_error"))),
+                   key=lambda r: float(r.get("ts") or 0))
+    right = 0
+    for r in docks:
+        a = published(r)
+        if a is not None and a["floor_id"] == (r.get("truth") or {}).get("floor_id") \
+                and a["room"] == ((r.get("truth") or {}).get("room") or ""):
+            right += 1
+    drift = None
+    if len(docks) >= 2:
+        first, last = fingerprint(docks[0]), fingerprint(docks[-1])
+        shared = sorted(set(first) & set(last))
+        if len(shared) >= SHARED_MIN:
+            drift = round(statistics.median(abs(first[s] - last[s]) for s in shared), 1)
+    return {"n": len(docks), "room_right": right, "drift_db": drift}
+
+
+def results(records: list[dict], outings: dict, answers: dict, survey: list[dict], floor_id: str,
+            rooms_flat: dict, dock_xy: Any, manifest: dict | None = None) -> dict:
+    """The answer of robot_beacon_results (fixture beacon_results.json): the
+    scoreboard, the truncation curve, settling, the dock readings, the survey
+    cells with their results, the rooms' outlines and the dock. manifest (the
+    BeaconStore's) gives "held", "bytes" and "rev"; without it they are 0."""
+    out = scoreboard(records, outings, answers, survey, floor_id, rooms_flat)
+    cells = _cells(records, outings, answers, survey, floor_id)
+    chosen = [(rec, ans) for _c, _v, rec, ans in cells if rec is not None]
+    refs = refs_of(records, outings, answers, survey)
+    trunc = []
+    if chosen:
+        for s in CUTS:
+            pub = [score(rec, a) for rec, _a in chosen if (a := published(rec, s)) is not None]
+            raw = [score(rec, a)["err_m"] for rec, _a in chosen
+                   if (a := raw_answer(rec, refs, rooms_flat, until_s=s)) is not None]
+            trunc.append({"s": s, "floor_right": sum(1 for p in pub if p["floor_ok"]),
+                          "room_right": sum(1 for p in pub if p["room_ok"]), "n": len(pub),
+                          "p50_m": _r(quantile([p["err_m"] for p in pub], 0.5)),
+                          "raw_p50_m": _r(quantile(raw, 0.5))})
+    settles = [t for rec, _a in chosen if (t := settle_s(rec)) is not None]
+    rows = []
+    for c, visits, rec, ans in cells:
+        if not visits:
+            result, err = "none", None
+        elif rec is None:
+            result, err = "unscored", None
+        else:
+            s = score(rec, ans)
+            result = "right" if s["room_ok"] else ("wrong_room" if s["floor_ok"] else "wrong_floor")
+            err = _r(s["err_m"])
+        rows.append({"id": c["id"], "x_m": c["x_m"], "y_m": c["y_m"], "room": c.get("room") or "",
+                     "seq": int(c.get("seq") or 0), "visits": len(visits), "result": result, "err_m": err})
+    outlines = []
+    for name, g in (rooms_flat or {}).items():
+        if isinstance(g, dict) and str(g.get("floor_id") or "") == floor_id:
+            pts = _outline(g)
+            if pts:
+                outlines.append({"room": str(name), "points_m": pts})
+    m = manifest or {}
+    out.update({
+        "truncation": trunc,
+        "settle_s": {"p50": _r(quantile(settles, 0.5), 1), "n": len(settles)},
+        "dock": _dock(records, floor_id),
+        "cells": rows,
+        "outlines": outlines,
+        "dock_xy": [float(dock_xy[0]), float(dock_xy[1])] if dock_xy else None,
+        "held": len(m.get("held") or {}),
+        "records": sum(1 for r in records or () if r.get("kind") in ("pause", "dock", "still")),
+        "bytes": int(sum(int((v or {}).get("bytes") or 0) for v in (m.get("months") or {}).values())),
+        "rev": int(m.get("rev") or 0),
+    })
+    return out
+
+
+def empty(floor_id: str, floors: list[str] | None = None) -> dict:
+    """The answer with no record yet, or when scoring failed (fixture beacon_results_empty.json)."""
+    return results([], {}, {}, [], floor_id, {}, None) | {"floors": list(floors or [floor_id])}
+
+
+def edge_m(rooms_flat: dict, room: str, x_m: float, y_m: float) -> float | None:
+    """How far inside its room a point is (the record's truth "edge_m"); None in no room."""
+    g = (rooms_flat or {}).get(room) if room else None
+    if not isinstance(g, dict):
+        return None
+    try:
+        return round(depth_m(g, x_m, y_m), 3)
+    except (KeyError, TypeError, ValueError):
+        return None

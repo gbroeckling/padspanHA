@@ -26,7 +26,7 @@ const STAMP = ((b) => (b ? `?b=${b}` : ""))(new URL(import.meta.url).searchParam
 const I18N = await import(`./views/i18n.js${STAMP}`);
 const { t, tn } = I18N;
 // The groups this page and what it shows speak (scripts/i18n_coverage.py says which files each holds).
-const I18N_GROUPS = ["panel", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "tips", "server"];
+const I18N_GROUPS = ["panel", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "tips", "robot", "server"];
 const { hasControlCard, hasFixedGlyph, isControllable } =
   await import(`./views/light_codes.js${STAMP}`);
 // THE shared lights view — data pipeline, map card and index table, also used
@@ -41,7 +41,7 @@ const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable
 // Which add-ons this install has (views/editions.js addonAllowed, the backend's
 // own answer, settings.addons_licensed): this page asks _addon(name).
 // And the ladder's rungs for the features that can move down it (licence.py FREE_BASICS).
-const { addonAllowed, tierAtLeast, freeBasics, placementTier, wallTier } = await import(`./views/editions.js${STAMP}`);
+const { addonAllowed, tierAtLeast, freeBasics, placementTier, wallTier, vacuumAllowed } = await import(`./views/editions.js${STAMP}`);
 // The house's alarm on the emergency button (views/alarm_panel.js). Optional:
 // without it the button is as it was.
 const ALARM = await import(`./views/alarm_panel.js${STAMP}`)
@@ -65,6 +65,10 @@ const roomAudioOf = (s, was = {}) => {
 // a room's Energy in its sheet. Optional: without it the line is not offered and the map and sheet are as they were.
 const ENERGY = await import(`./views/energy_map.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: energy_map failed to load", err); return null; });
+// The robot vacuum's card at the map's lower right (views/robovac_atlas.js, the Robot vacuum add-on): its status,
+// battery and cleaning presets. Optional: without it the line is not offered and the map is as it was.
+const ROBOTCARD = await import(`./views/robovac_atlas.js${STAMP}`)
+  .catch(err => { console.warn("PadSpan: robovac_atlas failed to load", err); return null; });
 // Escape, Tab and the focus for the emergency card and the page drawn again
 // (views/dialog_keys.js). Optional: without it they work as they did.
 const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
@@ -498,6 +502,9 @@ class PadSpanLightsApp extends HTMLElement {
       // switch for the map (atlas_energy_enabled; _energyOn). A failed fetch keeps the last answer.
       if (s.energy_enabled !== undefined) this.state._energyHouse = s.energy_enabled === true;
       if (s.atlas_energy_enabled !== undefined) this.state._energyAtlas = s.atlas_energy_enabled === true;
+      // Robot Vacuum Import (the house's robot switch, vacuum_import_enabled): the robot's card on the Atlas is offered
+      // only while it is on (_robotCardHouse). A failed fetch keeps the last answer.
+      if (s.vacuum_import_enabled !== undefined) this.state._vacuumOn = s.vacuum_import_enabled === true;
       // Devices → Door Openers' marked openers: never a room sheet's shades (_roomCtl openers).
       if (Array.isArray(s.door_opener_ids)) this.state._doorOpeners = s.door_opener_ids;
       // Settings → Atlas → Atlas — Mapped Light Control → Alert pulse, normally off.
@@ -1092,6 +1099,34 @@ class PadSpanLightsApp extends HTMLElement {
     });
     return this._en;
   }
+  // The robot vacuum's card (views/robovac_atlas.js): the house has Robot Vacuum Import on and may use the Robot vacuum
+  // add-on (editions.js vacuumAllowed with what is on sale, as lights_map.js hostVacuum: everyone's until the add-on
+  // is on sale). Off or not allowed: no ⋯ line, no card, nothing read.
+  _robotCardHouse(){ return !!ROBOTCARD && this.state._vacuumOn === true
+    && vacuumAllowed({ tier: this.state._tier, addons_licensed: this.state._addons, addons_on_sale: this.state._addonsOnSale || [] }); }
+  // This page's robot card, made once: it reads only while a screen shows it (robovac_atlas.js node).
+  _robotCard(){
+    if(!ROBOTCARD) return null;
+    if(!this._rcard) this._rcard = ROBOTCARD.createRobotCard({
+      read: ()=>this._ws({ type:"padspan_ha/robot_vacuum_atlas" }),
+      act: (d)=>this._ws({ type:"padspan_ha/robot_vacuum_clean", ...d }),
+      // The opt-in report's robot_atlas:<word> (telemetry.py ROBOT_ATLAS_JS_WORDS), only while it is on.
+      count: (word)=>{
+        if(!this.state._telemetryOn || !this._hass) return;
+        Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:"robot_atlas:" + word })).catch(()=>{});
+      },
+      toast: (m, bad)=>this._toast(m, bad),
+      errorText: (e)=>this._errorText(e),
+      redraw: ()=>this._render(),
+    });
+    return this._rcard;
+  }
+  // The card while the house has it (_robotCardHouse), else none, and its reads stopped (switched off, or the add-on gone).
+  _robotCardNow(){
+    if(this._robotCardHouse()) return this._robotCard();
+    if(this._rcard) this._rcard.stop();
+    return null;
+  }
   // The covers that open a door or a gate (Alarm & security's), never a room sheet's shades: Devices → Door Openers'
   // marked ones, a wall's linked opener, and a cover a wall follows when nothing says it is a blind or a shutter (no
   // device class, and a door's, a gate's or a garage's name). A window's shutter or blind stays a shade.
@@ -1438,12 +1473,17 @@ class PadSpanLightsApp extends HTMLElement {
       // The ⋯ list's lines for a room sheet's other parts (_roomParts): Shades for everyone, Thermostats with the
       // Climate map add-on.
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),
+        // The robot vacuum's card (robovac_atlas.js), where the house has Robot Vacuum Import on and the add-on.
+        ...(this._robotCardHouse() ? ["robot_vacuum"] : []),
         // Energy's line, where the house has Energy turned on and the add-on (_energyHouse).
         ...(this._energyHouse() ? ["energy"] : [])],
       // Energy (views/energy_map.js) where the house has it on: drawn while ticked in the ⋯ list; on the classic layout
       // while Settings → Atlas → Energy is on (energyOn).
       energy: this._energyHouse() ? this._energy() : null,
       energyOn: this.state._energyAtlas === true,
+      // The robot vacuum's card (views/robovac_atlas.js) where the house has it: drawn at the map's lower right on a
+      // screen with its ⋯ line ticked (lights_map.js robotOn).
+      robotCard: this._robotCardNow(),
       // Wall mode (?kiosk=1, _wallOn): the whole house fits the screen.
       wall: this.hasAttribute("data-wall"),
       // The wall's own shape, as it is hung (a turned wall is tall): what its
@@ -2300,6 +2340,7 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._screen) this._screen.leave();
     if(this._emergCard) this._emergCard.close();
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel
+    if(this._rcard) this._rcard.stop();            // the robot's card reads nothing for a page that has gone
     clearTimeout(this._emergArmTimer);
   }
 }

@@ -1,0 +1,6 @@
+{"shown": true, "kind": "valetudo_rest",
+ "state": {"status": "cleaning", "battery": 81, "charging": false},
+ "run": null,
+ "presets": [{"id": "full"}, {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": 2}],
+ "can": {"start": false, "rooms": false, "pause": true, "home": true},
+ "poll_s": 5}

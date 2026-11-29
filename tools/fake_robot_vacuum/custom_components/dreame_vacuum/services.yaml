@@ -1,0 +1,93 @@
+# vacuum_goto as Tasshack's services.yaml:100-116. fake_set is the test's own lever.
+vacuum_goto:
+  name: Go To
+  description: Go to the coordinate of the map and stop.
+  target:
+    entity:
+      integration: dreame_vacuum
+      domain: vacuum
+  fields:
+    x:
+      name: X
+      description: X Coordinate of the point.
+      example: 819
+      required: true
+      selector:
+        number:
+          mode: box
+    y:
+      name: Y
+      description: Y Coordinate of the point.
+      example: -263
+      required: true
+      selector:
+        number:
+          mode: box
+
+fake_set:
+  name: Set the fake robot
+  description: Test only. Changes every fake robot at once.
+  fields:
+    battery_level:
+      name: Battery level
+      description: 15 or less makes go-to and start refuse with low_battery.
+      selector:
+        number:
+          min: 0
+          max: 100
+    located:
+      name: Located
+      description: Off, the live map camera shows only the default calibration points.
+      selector:
+        boolean:
+    connected:
+      name: Connected
+      description: Off, the vacuum and the battery sensor are unavailable.
+      selector:
+        boolean:
+    draining:
+      name: Draining
+      description: On, commands refuse with unavailable_while_draining.
+      selector:
+        boolean:
+    go_to_mode:
+      name: Go-to mode
+      description: emulated (zone clean, STOP, standby) or cruise (native cruise to point).
+      selector:
+        select:
+          options: ["emulated", "cruise"]
+    cloud:
+      name: Cloud
+      description: movahome (map every 10 s while active, 30 s idle) or other (about 3 s).
+      selector:
+        select:
+          options: ["movahome", "other"]
+    cruise_end:
+      name: Cruise end
+      description: What a native cruise reports on arrival.
+      selector:
+        select:
+          options: ["cruising_point", "idle"]
+    goto_block_s:
+      name: Go-to call blocks
+      description: Seconds each vacuum_goto call blocks after the robot took the job.
+      selector:
+        number:
+          min: 0
+          max: 60
+    cleaning_mode:
+      name: Cleaning mode
+      description: The cleaning_mode attribute (sweeping, mopping or sweeping_and_mopping).
+      selector:
+        select:
+          options: ["sweeping", "mopping", "sweeping_and_mopping"]
+    scheduled_clean:
+      name: Scheduled clean
+      description: The scheduled_clean attribute (a clean the maker's app's schedule started).
+      selector:
+        boolean:
+    resume_new_job:
+      name: Resume starts a new job
+      description: On, vacuum.start on a paused clean starts a new one (time and area back to 0).
+      selector:
+        boolean:

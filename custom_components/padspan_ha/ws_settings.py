@@ -846,6 +846,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("ble_reseed_interval_s"): vol.Coerce(int),
         vol.Optional("lights_panel_enabled"): bool,
         vol.Optional("bermuda_ignore"): bool,
+        vol.Optional("ripple_enabled"): bool,                 # ripple.py, off by default; read only with its add-on
         vol.Optional("tags_room_events_enabled"): bool,
         vol.Optional("tags_nfc_identify_enabled"): bool,
         vol.Optional("tags_phone_autolink_enabled"): bool,
@@ -1701,7 +1702,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "roomplan_import_enabled", "vacuum_import_enabled",
                     "rssi_capture_enabled",
                     "phone_wizard_enabled", "iphone_irk_guide", "mac_rotation_bridging",
-                    "apple_auto_classify", "low_memory_mode", "optimize_for_scale", "lights_follow_enabled"):
+                    "apple_auto_classify", "low_memory_mode", "optimize_for_scale", "ripple_enabled",
+                    "lights_follow_enabled"):
             if key in msg:
                 payload[key] = bool(msg[key])
         if "atlas_3d_enabled" in payload:

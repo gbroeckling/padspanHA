@@ -1,0 +1,2072 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""The Beacon improvement program: the robot checks where PadSpan places its tag (contracts §21).
+
+Off on every install until an administrator turns it on (robot.beacon.on in the vacuum store), inside the Robot vacuum
+add-on. While it is on, on a clean PadSpan started (Full house or a preset from an Atlas screen, Start on the robot's
+card), the robot is paused IN PLACE with its own Pause for 90 s at a new spot, PadSpan listens to the tag riding on it,
+and the robot is resumed with its own Start: the same job carries on. The robot is never sent anywhere. At most 30 %
+is added to a clean (robot_beacon_plan.budget_ok), never in a mop job, never during a room location run, never in a
+clean started outside PadSpan unless the owner allows it. Nothing here writes calibration (R10): it measures only.
+
+The parts (contracts §21.6):
+- an outing is one clean, opened at the first Cleaning observation and ended docked or idle with the job over;
+- the gates (§21.6.3) decide when, robot_beacon_plan.pick decides that this cell is worth a reading;
+- a reading: write-ahead (robot.beacon.open saved before Pause is sent), Pause, settle, 90 s of every packet
+  (vacuum_sampler.StopSampler, timed), resume, resume shown, the job check 30 s later (F1 on the first ever), the
+  record (robot_beacon_store);
+- Skip, Bypass (next clean only), someone else's command (the program lets go, sends nothing), errors, the battery,
+  the add-on or the program turned off: each resumes at once or lets go (B2: never left paused);
+- restart recovery: an open pause found on startup is resumed (within 3 min of its planned end, at the same spot) or
+  asked about; an outing open at the restart is written with its pauses held for the owner's answer;
+- the nightly dock reading at 03:00 (never a command), the after-clean dock listen, natural stills (the robot still
+  12 s or more on its own): recorded, never a pending point, never calibration;
+- the status and Atlas blocks, and the hooks other files call.
+
+Every robot command goes through RobotDriver (B1): pause_job, resume_job, beacon_job. Counters are robot_dwell:<word>,
+counts only, each a literal at its call (telemetry.ROBOT_DWELL_WORDS).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import statistics
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+from .const import DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, DOMAIN
+from . import robot_beacon_plan as P
+from . import robot_beacon_score as S
+from . import robot_beacon_store as BS
+from . import vacuum_import as vi
+from . import vacuum_run as vr
+from . import vacuum_use as vu
+from .quiet_errors import note as _quiet_error
+from .util import AddressRefused
+from .vacuum_sampler import StopSampler
+
+_LOGGER = logging.getLogger(__name__)
+
+DATA_STORE = BS.DATA_STORE           # hass.data[DOMAIN][DATA_STORE]: the BeaconStore, loaded on first use
+
+PAUSE_S = P.PAUSE_S                  # 90: the reading
+RESUME_ALLOW_S = P.RESUME_ALLOW_S    # 15
+MARK_TTL_S = 900.0                   # a PadSpan start binds to the first outing opening within this
+OUTING_END_S = 600.0                 # docked or idle this long ends an outing when the kind gives no "active"
+FRESH_POSE_S = 10.0                  # gate 12: a new position sample within this
+HEARD_S = 90.0                       # gate 14: the tag heard within this
+DOCK_NEAR_M = 0.6                    # "at the dock" (plan §17)
+MOVING_S = 30.0                      # Cleaning: the position changed within this
+PAUSE_SHOW_S = 15.0                  # a Pause shows by then...
+PAUSE_LATE_S = 30.0                  # ...or late by then (resumed at once); none: no pause
+MOVED_IN_PAUSE_M = 0.3               # moved this far while paused: someone else has it
+RESUME_SHOW_S = 15.0                 # a resume shows by then, else one retry and as long again
+RECOVER_WAIT_S = 600.0               # a resume refused, or a restart's robot not readable: tried this long
+RECOVER_RETRY_S = 30.0
+RECOVER_S = 180.0                    # a restart's pause found this late after its planned end is asked, not resumed
+JOB_CHECK_S = 30.0                   # the job check this long after Cleaning is seen again
+DOCK_HOUR = 3
+DOCK_CHARGED_S = 1800.0              # the nightly reading only after this long on power
+DOCK_LISTEN_S = 120.0
+AFTER_DOCK_S = 60.0
+NATURAL_MIN_POS = 3                  # a natural still: this many fresh positions...
+NATURAL_STILL_S = 12.0               # ...within vi.WALK_STILL_M of the first, spanning this
+STATE_IDLE_S = 300.0                 # a Valetudo robot read this often with no outing open (for docked_since)
+OWN_CONTEXTS = 50
+SHUTDOWN_S = 10.0
+TRACK_EVERY_S = 2.0
+TRACK_MAX = 4000
+PUBLISHED_MAX = 1500
+CLEAN_GAP_MAX_S = 2.0 * vi.TICK_S    # cleaning time added between two observations at most (never overcounted)
+FRAME_MIN_SAMPLES = 20
+FRAME_SHARE = 0.8
+FRAME_NEAR_M = 0.5
+RESTART_NEAR_M = 0.5
+SILENT_WINDOW_S = 120.0
+ACT_WAIT_S = 20.0
+ZONEISH = ("zone_cleaning", "segment_cleaning", "room_cleaning")
+
+EVENT_CALL_SERVICE = "call_service"              # homeassistant.const.EVENT_CALL_SERVICE
+EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"  # homeassistant.const.EVENT_HOMEASSISTANT_STOP
+ACTS = ("beacon_skip", "beacon_bypass", "beacon_unbypass")
+CUTS = ("skip", "bypass", "off", "owner", "landed_on_return", "late_pause", "battery", "error", "addon", "moved",
+        "not_paused", "restart", "unload", "link_off", "no_resume")
+QUIET = ("outside", "mop", "bypassed", "short", "tag_off", "not_heard", "owner", "error", "frame", "resume_failed",
+         "no_pause", "off", "no_pause_resume")
+
+
+# ── the clock and Home Assistant's hooks (one seam each, so tests drive them) ─────────────────────────────────────
+
+def _now() -> float:
+    return time.time()
+
+
+def _mono() -> float:
+    return time.monotonic()
+
+
+async def _sleep(s: float) -> None:
+    await asyncio.sleep(s)
+
+
+def _context():
+    from homeassistant.core import Context  # noqa: PLC0415
+    return Context()
+
+
+def _track_state(hass, entity_ids: list[str], cb):
+    from homeassistant.helpers.event import async_track_state_change_event  # noqa: PLC0415
+    return async_track_state_change_event(hass, entity_ids, cb)
+
+
+def _track_time(hass, cb):
+    from homeassistant.helpers.event import async_track_time_change  # noqa: PLC0415
+    return async_track_time_change(hass, cb, hour=DOCK_HOUR, minute=0, second=0)
+
+
+def _listen(hass, event: str, cb, once: bool = False):
+    bus = getattr(hass, "bus", None)
+    fn = getattr(bus, "async_listen_once" if once else "async_listen", None)
+    return fn(event, cb) if fn else None
+
+
+def _shutdown_job(hass, cb):
+    """Home Assistant's shutdown job: run before it cancels its background tasks (a reading is one) and before it fires
+    homeassistant_stop, so a reading going is still there to be resumed. None where Home Assistant has none."""
+    add = getattr(hass, "async_add_shutdown_job", None)
+    if add is None:
+        return None
+    from homeassistant.core import HassJob  # noqa: PLC0415
+    return add(HassJob(cb, "padspan_ha beacon shutdown"))
+
+
+def _switch_on(hass) -> bool:
+    """The house's Robot Vacuum Import switch (settings vacuum_import_enabled, off by default). With it off the Atlas
+    shows no robot card, so no Skip and no Bypass: the program makes no pause then."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return (getattr(st, "data", None) or {}).get("vacuum_import_enabled") is True
+
+
+def _spawn(hass, coro, name: str):
+    """A background task the way RunEngine makes one (the config entry's own, so Home Assistant ends it with PadSpan)."""
+    entry = next(iter(getattr(getattr(hass, "config_entries", None), "async_entries", lambda d: [])(DOMAIN)), None)
+    if entry is not None and hasattr(entry, "async_create_background_task"):
+        return entry.async_create_background_task(hass, coro, name)
+    if hasattr(hass, "async_create_background_task"):
+        return hass.async_create_background_task(coro, name)
+    return asyncio.get_running_loop().create_task(coro)
+
+
+def _local(ts: float) -> datetime:
+    """Home Assistant's own time zone."""
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts))
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _iso_ts(s: Any) -> float | None:
+    try:
+        return datetime.fromisoformat(str(s)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _h8(obj: Any) -> str:
+    return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:8]
+
+
+# ── pure helpers ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _continued(before: dict | None, after: dict | None) -> bool | None:
+    """Did the same job carry on (contracts §21.4.6)? None when its area or time was unknown before the pause."""
+    b, a = before or {}, after or {}
+    if not isinstance(b.get("area"), (int, float)) or not isinstance(b.get("time"), (int, float)):
+        return None
+    if a.get("status") not in ("cleaning", "returning", "docked"):
+        return False
+    # Heading home or at its dock, the task word follows the status (Dreame's returning or charging, Valetudo's
+    # returning/none): only a robot cleaning again on another task has begun a new job.
+    if a["status"] == "cleaning" and b.get("task") and a.get("task") and a["task"] != b["task"]:
+        return False
+    if isinstance(a.get("area"), (int, float)) and a["area"] < b["area"] - 0.01:
+        return False
+    if isinstance(a.get("time"), (int, float)) and a["time"] < b["time"]:
+        return False
+    return True
+
+
+def _held(job: dict | None) -> bool:
+    """The robot still holding its job where it stopped, so its own Start carries that job on: paused, or idle with
+    the job resumable (Valetudo's flag resumable, where a robot left paused long goes idle)."""
+    st = (job or {}).get("status")
+    return st == "paused" or (st == "idle" and str((job or {}).get("task") or "").endswith("/resumable"))
+
+
+def _bins(timed: dict[str, list[tuple[float, float]]], t0: float, top: float | None = None) -> dict[str, list[list]]:
+    """Per receiver, one row a second from t0: [t, n, mean (0.1 dB), min, max], RSSI as the receiver gave it."""
+    out: dict[str, list[list]] = {}
+    for src, pairs in sorted((timed or {}).items()):
+        by: dict[int, list[float]] = {}
+        for t, rssi in pairs:
+            dt = float(t) - t0
+            if dt < 0 or (top is not None and dt > top):
+                continue
+            by.setdefault(int(dt), []).append(float(rssi))
+        rows = [[s, len(v), round(statistics.fmean(v), 1), round(min(v)), round(max(v))] for s, v in sorted(by.items())]
+        if rows:
+            out[str(src)] = rows
+    return out
+
+
+def _adv_ms(timed: dict[str, list[tuple[float, float]]]) -> float | None:
+    """The median gap between packets at the receiver with the most packets, in ms."""
+    best = max((v for v in (timed or {}).values()), key=len, default=None)
+    if not best or len(best) < 2:
+        return None
+    ts = sorted(float(t) for t, _r in best)
+    return round(statistics.median(b - a for a, b in zip(ts, ts[1:])) * 1000.0, 1)
+
+
+def _buffer_bins(readings: list[dict]) -> dict[str, list[list]]:
+    """The buffer's samples (vacuum_import.tag_samples) as one bin a receiver."""
+    out = {}
+    for r in readings or []:
+        v = [float(x) for x in r.get("rssi_samples") or []]
+        if v:
+            out[str(r["source"])] = [[0, len(v), round(statistics.fmean(v), 1), round(min(v)), round(max(v))]]
+    return out
+
+
+def _estimate(pc: Any, tag: str) -> dict | None:
+    """PadSpan's own answer for the tag, read from the coordinator's last poll (pc.data) and nothing else: no
+    confirmed-room memory, no pin (contracts §21.6.8)."""
+    data = getattr(pc, "data", None)
+    if not isinstance(data, dict) or not tag:
+        return None
+    obj = data.get(f"ble:{tag}")
+    if not isinstance(obj, dict):
+        obj = next((v for v in data.values() if isinstance(v, dict) and str(v.get("address") or "").upper() == tag), None)
+    if not isinstance(obj, dict):
+        return None
+
+    def num(k: str) -> float | None:
+        v = obj.get(k)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    src = "knn" if obj.get("room_scores") else "spatial" if obj.get("x_m") is not None else None
+    sm = obj.get("_source_rssi") if isinstance(obj.get("_source_rssi"), dict) else {}
+    return {"x_m": num("x_m"), "y_m": num("y_m"), "floor_id": obj.get("floor_id") or None,
+            "room": str(obj.get("room") or ""), "room_confidence": num("room_confidence"), "src": src,
+            "age_s": num("age_s"), "smoothed": {str(k): round(float(v), 1) for k, v in sm.items()
+                                                if isinstance(v, (int, float)) and math.isfinite(v)}}
+
+
+def _truth(positions: list[tuple], lk: dict) -> dict:
+    """The mean of the positions seen, their spread (largest distance from the mean) and drift (first to last)."""
+    xs = [p[1] for p in positions]
+    ys = [p[2] for p in positions]
+    if not xs:
+        return {"x_m": None, "y_m": None, "spread_m": None, "drift_m": None, "positions": 0, "a0": None, "a1": None}
+    mx, my = statistics.fmean(xs), statistics.fmean(ys)
+    return {"x_m": round(mx, 3), "y_m": round(my, 3),
+            "spread_m": round(max(math.hypot(x - mx, y - my) for x, y in zip(xs, ys)), 3),
+            "drift_m": round(math.hypot(xs[-1] - xs[0], ys[-1] - ys[0]), 3), "positions": len(xs),
+            "a0": positions[0][3], "a1": positions[-1][3]}
+
+
+def _dock_xy(lk: dict | None) -> tuple[float, float] | None:
+    d = (lk or {}).get("dock")
+    if isinstance(d, dict) and isinstance(d.get("x_m"), (int, float)) and isinstance(d.get("y_m"), (int, float)):
+        return float(d["x_m"]), float(d["y_m"])
+    return None
+
+
+def beacon_for(vs: vi.VacuumStore) -> BeaconEngine:
+    """The store's one engine (as vacuum_moving.moving_for)."""
+    bk = getattr(vs, "_beacon", None)
+    if bk is None:
+        bk = vs._beacon = BeaconEngine(vs)
+    return bk
+
+
+# ── the engine ────────────────────────────────────────────────────────────────────────────────────────────────
+
+class BeaconEngine:
+    """The program on one install: its outing, its reading, its listeners."""
+
+    def __init__(self, vs: vi.VacuumStore) -> None:
+        self.vs, self.hass = vs, vs.hass
+        self.o: dict | None = None             # the open outing, in memory (robot.beacon.outing_open is saved)
+        self.r: dict | None = None             # the reading going
+        self.stuck: dict | None = None         # a reading that ended with the robot not resumed
+        self._task = None
+        self._side: set = set()                # recovery, dock readings and outings being written
+        self._unsubs: list = []                # while on
+        self._outing_unsubs: list = []         # while an outing is open
+        self._stop_unsub = None
+        self._recovered = False
+        self._deciding = False
+        self._own: list = []                   # the program's own context ids, the last OWN_CONTEXTS
+        self._pose: dict | None = None
+        self._moves: list[tuple[float, float, float]] = []
+        self._job: dict | None = None
+        self._job_t = 0.0
+        self._docked_since: float | None = None
+        self._prev_clean_t: float | None = None
+        self._still: dict | None = None
+        self._payload: Any = None
+        self._dock_busy = False
+        self._dock_r: dict | None = None
+
+    # ── settings ──────────────────────────────────────────────────────────────
+
+    def cfg(self) -> dict:
+        b = (self.vs.data.get("robot") or {}).get("beacon")
+        return b if isinstance(b, dict) else {}
+
+    def _cfgw(self) -> dict:
+        robot = self.vs.data.setdefault("robot", {"url": ""})
+        if not isinstance(robot.get("beacon"), dict):
+            robot["beacon"] = {}
+        return robot["beacon"]
+
+    @property
+    def on(self) -> bool:
+        return self.cfg().get("on") is True
+
+    def _tag(self) -> str:
+        return str((self.vs.data.get("walker") or {}).get("tag") or "").strip().upper()
+
+    def _link(self) -> dict | None:
+        lk = self.vs.data.get("link")
+        if self.vs.link_on() and isinstance(lk, dict) and isinstance(lk.get("to_m"), list) and len(lk["to_m"]) == 6:
+            return lk
+        return None
+
+    def _drv(self) -> vr.RobotDriver:
+        return vr.driver_for(self.hass, self.vs)
+
+    def _run_busy(self) -> bool:
+        eng = self.hass.data.get(DOMAIN, {}).get(vr.DATA_RUN)
+        return bool(eng is not None and (eng.running or getattr(eng, "_starting", False)))
+
+    def _ctx(self):
+        c = _context()
+        self._mine(c)
+        return c
+
+    def _mine(self, c) -> None:
+        cid = getattr(c, "id", None)
+        if cid is not None:
+            self._own = (self._own + [cid])[-OWN_CONTEXTS:]
+
+    def _pc(self):
+        return self.hass.data.get(DOMAIN, {}).get("presence_coordinator")
+
+    def _rooms_flat(self) -> dict:
+        fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        return fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+
+    def _loaded_store(self) -> BS.BeaconStore | None:
+        st = self.hass.data.get(DOMAIN, {}).get(DATA_STORE)
+        return st if isinstance(st, BS.BeaconStore) else None
+
+    def _allowed(self) -> bool:
+        """The Robot vacuum add-on, and the house's Robot Vacuum Import switch."""
+        return vi.licensed(self.hass) and _switch_on(self.hass)
+
+    def holding(self) -> bool:
+        """A program pause is open: the walker makes no point of it (contracts §21.6.9)."""
+        return self.r is not None or bool(self.cfg().get("open"))
+
+    # ── lifecycle ────────────────────────────────────────────────────────────
+
+    def start(self) -> None:
+        """From VacuumStore.start(): the stop listener, once per run the restart recovery, and while on the
+        listeners and the 03:00 timer. Never raises into the store."""
+        try:
+            if self._stop_unsub is None:
+                # Home Assistant cancels its background tasks, a reading among them, before it fires
+                # homeassistant_stop: its shutdown job runs before either (the stop event where it has none).
+                self._stop_unsub = _shutdown_job(self.hass, self._on_ha_stop) or _listen(
+                    self.hass, EVENT_HOMEASSISTANT_STOP, self._on_ha_stop, once=True)
+            if not self._recovered:
+                self._recovered = True
+                b = self.cfg()
+                if b.get("open") or b.get("outing_open"):
+                    self._side_task(self._async_recover(), "padspan_ha beacon restart recovery")
+            if self.on:
+                self._register()
+                self._side_task(self._async_load(), "padspan_ha beacon store")
+        except Exception:  # noqa: BLE001 — the program's trouble never stops the store
+            _quiet_error("robot_beacon:start")
+
+    async def _async_load(self) -> None:
+        """The store, loaded while the program is on; holds unanswered for vr.HELD_DAYS dropped (they stay
+        unscored)."""
+        try:
+            store = await BS.store_for(self.hass)
+            n = len(store.data.get("held") or {})
+            self._expire_held(store.data)
+            if len(store.data.get("held") or {}) != n:
+                await store.async_save_manifest()
+        except Exception:  # noqa: BLE001 — loaded again on the first record
+            _quiet_error("robot_beacon:load")
+
+    def cancel(self) -> None:
+        """From VacuumStore.stop(): listeners off; a reading going is resumed (its own task sends it)."""
+        try:
+            self._unregister()
+            unsub, self._stop_unsub = self._stop_unsub, None     # a reload makes a new engine, with its own
+            if callable(unsub):
+                unsub()
+            if self.r is not None and not self.r.get("end"):
+                self.r["end"] = ("unload", True, None)
+        except Exception:  # noqa: BLE001 — stopping goes on regardless
+            _quiet_error("robot_beacon:cancel")
+
+    async def async_shutdown(self) -> None:
+        """PadSpan unloading, or Home Assistant stopping: a reading going is resumed (10 s at most), its record written
+        while the outing is open (10 s more at most), the outing written. A reading that ended with no resume sent (one
+        cancelled, one whose resume failed) leaves robot.beacon.open saved: the next start recovers it."""
+        r = self.r
+        if r is not None:
+            if not r.get("end"):
+                r["end"] = ("unload", True, None)
+            try:
+                await asyncio.wait_for(r["resumed_ev"].wait(), SHUTDOWN_S)
+                await asyncio.wait_for(r["done"].wait(), SHUTDOWN_S)
+            except asyncio.TimeoutError:
+                pass
+            if r.get("resume_ok"):
+                b = self.cfg()
+                if isinstance(b.get("open"), dict) and b["open"].get("rec") == r["id"] and not self.stuck:
+                    b["open"] = None
+                    await self.vs.async_save()
+        if self.o is not None:
+            await self._finish_outing(self._close_outing("unload"), "unload")
+        self._unregister()
+        for t in list(self._side) + ([self._task] if self._task else []):
+            if t is not None and not t.done():
+                t.cancel()
+
+    async def _on_ha_stop(self, _event=None) -> None:
+        self._stop_unsub = None                          # it has run: nothing is left to remove
+        if self.cfg().get("open") or self.r is not None:
+            await self.async_shutdown()
+
+    def _side_task(self, coro, name: str):
+        t = _spawn(self.hass, coro, name)
+        if t is not None and hasattr(t, "add_done_callback"):
+            self._side.add(t)
+            t.add_done_callback(self._side.discard)
+        return t
+
+    def _register(self) -> None:
+        if self._unsubs:
+            return
+        hass = self.hass
+        self._unsubs.append(_track_time(hass, self._cb(self._on_dock_time)))
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else {}
+        ent = str((self.vs.data.get("robot") or {}).get("entity") or "")
+        if lk.get("read") == "camera_attrs" and not vr.robot_base(self.vs):
+            ids = [i for i in (ent if ent.startswith("vacuum.") else "", str(lk.get("ref") or "")) if i]
+            if ids:
+                self._unsubs.append(_track_state(hass, ids, self._cb(self._on_state)))
+
+    def _unregister(self) -> None:
+        for u in self._unsubs + self._outing_unsubs:
+            if callable(u):
+                u()
+        self._unsubs, self._outing_unsubs = [], []
+
+    def _cb(self, fn):
+        """A listener callback that never raises into Home Assistant's dispatch, marked as Home Assistant's own
+        callback: an unmarked one is run in a worker thread, where the tasks it makes are refused."""
+        from homeassistant.core import callback  # noqa: PLC0415
+
+        def run(*a: Any) -> None:
+            try:
+                fn(*a)
+            except Exception:  # noqa: BLE001 — one bad event is no reason to stop listening
+                _quiet_error("robot_beacon:event")
+        return callback(run)
+
+    def _soon(self, coro) -> None:
+        if hasattr(self.hass, "async_create_task"):
+            self.hass.async_create_task(coro)
+        else:
+            asyncio.get_running_loop().create_task(coro)
+
+    # ── what comes in ────────────────────────────────────────────────────────
+
+    async def async_after_tick(self, m: tuple[float, float], lk: dict, spot: dict, payload: Any) -> None:
+        """From VacuumStore.async_tick: the spot just read. Returns at once while the program is off."""
+        if not self.on:
+            if self.stuck is not None:                # B2: a stuck reading clears once the robot is seen going
+                job = await self._read_job(True)
+                if job is not None:
+                    self._unstick(job)
+            return
+        self._payload = payload
+        await self._observe(m, spot, lk, tick=True, fresh=lk.get("read") == "url")
+
+    def _on_state(self, event: Any) -> None:
+        if self.on:
+            self._soon(self._observe_event())
+
+    async def _observe_event(self) -> None:
+        lk = self._link()
+        if lk is None or not self._allowed():
+            return
+        payload = await self.vs.async_read_payload(lk)
+        spot = vi.robot_spot(lk.get("format") or "", payload)
+        if spot:
+            await self._observe(vi._apply(lk["to_m"], spot["x"], spot["y"]), spot, lk, tick=False, fresh=True)
+
+    def _on_poll(self) -> None:
+        """The coordinator's poll: PadSpan's published answer for the tag (unpinned)."""
+        est = _estimate(self._pc(), self._tag())
+        if est is None:
+            return
+        now = _now()
+        if self.o is not None and len(self.o["published"]) < PUBLISHED_MAX:
+            self.o["published"].append([round(now - self.o["t_start"], 1), est["x_m"], est["y_m"], est["floor_id"],
+                                        est["room"], est["src"], est["age_s"]])
+        self._poll_into(self.r, est, now)
+
+    def _on_dock_poll(self) -> None:
+        """The coordinator's poll during a dock reading (its own listener: the outing's is gone by then)."""
+        self._poll_into(self._dock_r, _estimate(self._pc(), self._tag()), _now())
+
+    @staticmethod
+    def _poll_into(r: dict | None, est: dict | None, now: float) -> None:
+        if r is not None and est is not None and r.get("settled") and not r.get("resume_sent"):
+            t = round(now - r["settled"], 1)
+            r["polls"].append([t, est["x_m"], est["y_m"], est["floor_id"], est["room"], est["room_confidence"],
+                               est["src"], est["age_s"]])
+            r["psm"].append([t, est["smoothed"]])
+
+    def _on_call(self, event: Any) -> None:
+        """A Home Assistant service call on the robot whose context is not the program's: someone else's command."""
+        d = getattr(event, "data", None) or {}
+        drv = self._drv()
+        ent = getattr(drv, "entity_id", "")
+        plat = str((getattr(drv, "prof", None) or {}).get("platform") or "")
+        if not ent or d.get("domain") not in ("vacuum", plat):
+            return
+        sd = d.get("service_data") or {}
+        ids = sd.get("entity_id")
+        ids = [ids] if isinstance(ids, str) else list(ids or [])
+        if ent not in ids:
+            return
+        if getattr(getattr(event, "context", None), "id", None) in self._own:
+            return
+        self._foreign()
+
+    def note_sent(self, action: str, how: str | None = None, preset_id: str | None = None) -> None:
+        """One of PadSpan's own controls was sent. A start marks the clean as PadSpan's (§21.5); anything else, or a
+        start with an outing open, is someone else's command (§21.6.6)."""
+        if action == "preset" or (action == "start" and self.o is None):
+            self.vs._beacon_mark = {"how": how or "card", "preset": preset_id, "at": _now()}
+            if action == "start":
+                return
+        if self.o is not None or self.r is not None:
+            self._foreign()
+
+    def _foreign(self) -> None:
+        r = self.r
+        if r is not None and r.get("phase") in ("send", "settle", "listen") and not r.get("end"):
+            r["end"] = ("owner", False, None)
+        if self.o is not None:
+            self._stop(self.o, "owner")
+
+    # ── observing ────────────────────────────────────────────────────────────
+
+    def _sample(self, now: float, m: tuple[float, float], spot: dict, fresh: bool) -> bool:
+        x, y = float(m[0]), float(m[1])
+        a = spot.get("a") if isinstance(spot.get("a"), (int, float)) else None
+        seq = spot.get("seq")
+        p = self._pose
+        changed = p is None or (seq is not None and seq != p.get("seq")) or math.hypot(x - p["x"], y - p["y"]) > 1e-6
+        fresh = bool(fresh or changed)
+        self._pose = {"x": x, "y": y, "a": a, "seq": seq, "t": now,
+                      "fresh_t": now if fresh else (p or {}).get("fresh_t", now)}
+        if not fresh:
+            return False
+        self._moves = [mv for mv in self._moves if now - mv[0] <= 2 * MOVING_S] + [(now, x, y)]
+        for r in (self.r, getattr(self, "_dock_r", None)):
+            if r is not None and r.get("settled") and not r.get("resume_sent"):
+                r["positions"].append((now, round(x, 3), round(y, 3), a))
+        o = self.o
+        if o is not None:
+            tr = o["track"]
+            if len(tr) < TRACK_MAX and (not tr or now - o["t_start"] - tr[-1][0] >= TRACK_EVERY_S):
+                tr.append([round(now - o["t_start"], 1), round(x, 3), round(y, 3), a])
+        return True
+
+    async def _read_job(self, tick: bool) -> dict | None:
+        drv = self._drv()
+        now = _now()
+        if isinstance(drv, vr.ValetudoRestDriver):
+            if not drv.base or not tick:
+                return None
+            mark = getattr(self.vs, "_beacon_mark", None)
+            busy = self.o is not None or self.r is not None or self.stuck is not None or (
+                isinstance(mark, dict) and now - mark["at"] <= MARK_TTL_S)
+            if not busy and self._job is not None and now - self._job_t < STATE_IDLE_S:
+                return None
+        try:
+            return await drv.beacon_job()
+        except (vr.RobotError, vr.RunRefused, AddressRefused, vi.VacuumImportError):
+            return None
+
+    def _dock_track(self, now: float, job: dict) -> None:
+        if job.get("status") == "docked" and job.get("on_power") is True:
+            self._docked_since = self._docked_since or now
+        else:
+            self._docked_since = None
+
+    def _cleaning_now(self, job: dict | None, pos: tuple[float, float] | None, lk: dict | None) -> bool:
+        """Gate 8 (until the §17 derived status lands: then derived["state"] == "cleaning"): cleaning a clean job,
+        0.6 m or more from the dock, and moved more than vi.WALK_STILL_M within the last 30 s."""
+        if not job or job.get("status") != "cleaning" or job.get("kind") != "clean" or pos is None:
+            return False
+        d = _dock_xy(lk)
+        if d is None or math.dist(pos, d) < DOCK_NEAR_M:
+            return False
+        now = _now()
+        return any(now - t <= MOVING_S and math.hypot(x - pos[0], y - pos[1]) > vi.WALK_STILL_M for t, x, y in self._moves)
+
+    async def _observe(self, m: tuple[float, float], spot: dict, lk: dict, *, tick: bool, fresh: bool) -> None:
+        hass, now = self.hass, _now()
+        if not self.on:
+            return
+        if self.vs.link_on():
+            vi.count_event_daily(hass, "robot_dwell:on")
+        if not self._allowed():
+            return
+        new = self._sample(now, m, spot, fresh)
+        job = await self._read_job(tick)
+        if job is None:
+            # Between reads (a Valetudo robot's camera-less ticks, a read lost): the last one while it is recent.
+            if self.o is None or self._job is None or now - self._job_t > 1.5 * vi.TICK_S:
+                return
+            job = self._job
+        else:
+            self._job, self._job_t = job, now
+            self._dock_track(now, job)
+        pos = (self._pose["x"], self._pose["y"])
+        if self.r is not None:
+            # The reading's own loop reads the robot; during its job check the clean goes on, and so does its clock.
+            if self.r.get("phase") == "check" and self.o is not None:
+                self._count_cleaning(now, job, pos, lk)
+            return
+        if self.stuck is not None:
+            self._unstick(job)
+        if job.get("status") == "cleaning":
+            self._close_pause_time(now)
+        if self.o is None:
+            if job.get("status") == "cleaning" and job.get("kind") == "clean" and not self._run_busy() \
+                    and self._link() is not None:
+                await self._open_outing(job, lk, now)
+            if self.o is None:
+                return
+        ended = self._end_word(job, now)
+        if ended:
+            self._side_task(self._finish_outing(self._close_outing(ended), ended), "padspan_ha beacon outing")
+            return
+        self._account(now, job, pos, lk, new)
+        await self._decide(now, job, lk, spot)
+
+    def _unstick(self, job: dict) -> None:
+        """A stuck reading: cleared once the robot is seen no longer holding its job (_held): going again, heading home,
+        docked or idle (no_resume, which an error keeps too), or anything else (restart). Its Resume would start a new
+        clean then."""
+        st = self.stuck
+        if not _held(job) and (st["why"] == "restart" or job.get("status") not in ("error", None)):
+            self.stuck = None
+            self._side_task(self._clear_open(cut="restart" if st["why"] == "restart" else None),
+                            "padspan_ha beacon clear")
+
+    def _end_word(self, job: dict, now: float) -> str | None:
+        o = self.o
+        if self._run_busy():
+            return "run"
+        st = job.get("status")
+        if st in ("docked", "idle"):
+            if job.get("active") is False:
+                return st
+            if job.get("active") is None:
+                o["idle_since"] = o.get("idle_since") or now
+                if now - o["idle_since"] >= OUTING_END_S:
+                    return st
+            return None
+        o["idle_since"] = None
+        return None
+
+    def _count_cleaning(self, now: float, job: dict, pos: tuple[float, float], lk: dict) -> None:
+        """cleaning_s grows only between two observations that both saw Cleaning (never overcounted)."""
+        cleaning = self._cleaning_now(job, pos, lk)
+        if cleaning and self._prev_clean_t is not None:
+            self.o["cleaning_s"] += min(now - self._prev_clean_t, CLEAN_GAP_MAX_S)
+        self._prev_clean_t = now if cleaning else None
+
+    def _account(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
+        o = self.o
+        self._count_cleaning(now, job, pos, lk)
+        if job.get("status") == "error" and o.get("stopped") != "error":
+            self._stop(o, "error")
+            if self._skip_once(o, "error"):
+                vi.count_event(self.hass, "robot_dwell:skip_error")
+        if job.get("mode"):
+            o["mode"] = job["mode"]
+        self._still_step(now, job, pos, lk, new)
+
+    def _stop(self, o: dict, word: str) -> None:
+        o["stopped"] = o.get("stopped") or word
+        o["quiet"] = o.get("quiet") or word
+
+    def _quiet(self, o: dict, word: str) -> None:
+        o["quiet"] = o.get("quiet") or word
+
+    @staticmethod
+    def _skip_once(o: dict, word: str) -> bool:
+        if word in o["skips"]:
+            return False
+        o["skips"].append(word)
+        return True
+
+    def _pauses_s(self, now: float) -> float:
+        o = self.o
+        return o["pauses_s"] + (now - o["open_since"] if o.get("open_since") else 0.0)
+
+    def _close_pause_time(self, now: float) -> None:
+        o = self.o
+        if o is not None and o.get("open_since") and (self.r is None or self.r.get("resume_sent") or self.r.get("end")):
+            o["pauses_s"] += max(0.0, now - o["open_since"])
+            o["open_since"] = None
+
+    # ── the outing ───────────────────────────────────────────────────────────
+
+    def _preset_rooms(self, preset_id: str | None) -> list[str]:
+        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them through link.room_match."""
+        presets = (self.vs.data.get("robot") or {}).get("presets")
+        p = next((x for x in presets if isinstance(x, dict) and x.get("id") == preset_id), None) \
+            if isinstance(presets, list) and preset_id else None
+        if not p:
+            return []
+        if isinstance(p.get("rooms"), list):
+            return [str(r) for r in p["rooms"]]
+        lk = self.vs.data.get("link") or {}
+        match = {str(m.get("segment_id")): str(m.get("room") or "") for m in lk.get("room_match") or []
+                 if isinstance(m, dict)}
+        return [match[str(s)] for s in p.get("segments") or [] if match.get(str(s))]
+
+    async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
+        mark = getattr(self.vs, "_beacon_mark", None)
+        fresh = isinstance(mark, dict) and now - float(mark.get("at") or 0) <= MARK_TTL_S
+        self.vs._beacon_mark = None                  # bound to this outing, or expired: used up either way
+        by = "padspan" if fresh and job.get("scheduled") is not True else "outside"
+        how = mark.get("how") if by == "padspan" else None
+        preset = mark.get("preset") if by == "padspan" else None
+        task = str(job.get("task") or "")
+        zoneish = task in ZONEISH or task.endswith(("/zone", "/segment"))
+        scope = "rooms" if how in ("rooms", "zones") or (by == "outside" and zoneish) else "house"
+        oid = BS.new_id("bo")
+        cfg = self._cfgw()
+        bp = cfg.get("bypass")
+        if isinstance(bp, dict) and bp.get("outing") is None:
+            bp["outing"] = oid
+        drv = self._drv()
+        self.o = {
+            "id": oid, "t_start": now, "started": _iso(now), "by": by, "how": how, "preset": preset, "scope": scope,
+            "rooms": self._preset_rooms(preset) if how in ("rooms", "zones") else [],
+            "floor_id": str(lk.get("floor_id") or ""), "robot_kind": drv.kind or "valetudo_rest", "mode": job.get("mode"),
+            "frame": None, "frame2": None, "quiet": None, "stopped": None, "cleaning_s": 0.0, "pauses_s": 0.0,
+            "open_since": None, "forecast_s": None, "planned": 0, "pauses": [], "pause_xy": [], "stills": [],
+            "docks": [], "skips": [], "tag": {}, "watch": vu.TagWatch(), "came_off": False, "track": [],
+            "published": [], "recs": [], "key": f"{how}:{preset or ''}" if by == "padspan" else "outside",
+            "stats0": None, "plan": None, "idle_since": None, "budget_blocked": False, "versions": None,
+            "map_id": str(lk.get("map_id") or ""), "bypassed": isinstance(bp, dict) and bp.get("outing") == oid}
+        cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
+                              "pauses": [], "pauses_s": 0.0, "cleaning_s": 0.0, "floor_id": self.o["floor_id"]}
+        await self.vs.async_save()
+        self._prev_clean_t = None
+        self._still = None
+        try:
+            self.o["versions"] = BS.versions(self.hass, self._pc(), drv)
+        except Exception:  # noqa: BLE001 — a record without versions is still a record
+            _quiet_error("robot_beacon:versions")
+            self.o["versions"] = {"padspan": None}
+        pc = self._pc()
+        if pc is not None and hasattr(pc, "async_add_listener"):
+            self._outing_unsubs.append(pc.async_add_listener(self._cb(self._on_poll)))
+        if getattr(drv, "entity_id", None):
+            self._outing_unsubs.append(_listen(self.hass, EVENT_CALL_SERVICE, self._cb(self._on_call)))
+
+    def _close_outing(self, ended_by: str) -> dict:
+        """The outing taken out of memory (its record is written by _finish_outing)."""
+        o, self.o = self.o, None
+        now = _now()
+        if o.get("open_since"):
+            o["pauses_s"] += max(0.0, now - o["open_since"])
+            o["open_since"] = None
+        for u in self._outing_unsubs:
+            if callable(u):
+                u()
+        self._outing_unsubs = []
+        self._still = None
+        o["ended_by"], o["t_end"] = ended_by, now
+        return o
+
+    async def _finish_outing(self, o: dict, ended_by: str) -> None:
+        try:
+            await self._write_outing(o, ended_by)
+        except Exception:  # noqa: BLE001 — an outing not written is lost data, never a robot left anywhere
+            _quiet_error("robot_beacon:outing")
+
+    async def _write_outing(self, o: dict, ended_by: str) -> None:
+        hass = self.hass
+        if ended_by == "docked" and self.on and self._tag():
+            await self._dock_reading("after", o)
+        good, held, out, _unchecked = o["watch"].rest()
+        for s in good:
+            o["tag"][s["rec"]] = "proven"
+        for s in held:
+            o["tag"][s["rec"]] = "held"
+        for s in out:
+            o["tag"][s["rec"]] = "left_out"
+        if not o["pauses"] and not o["quiet"] and (o["cleaning_s"] < (PAUSE_S + RESUME_ALLOW_S) / P.BUDGET_SHARE
+                                                    or o["budget_blocked"]):
+            o["quiet"] = "short"
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else {}
+        if o["frame"] is None and lk:
+            o["frame"] = await self._frame_check(self._drv(), lk, self._payload)
+        if o["frame"] == "ok" and not self._frame_track_ok(o, lk):
+            o["frame"] = "moved"
+        pct = round(100.0 * o["pauses_s"] / o["cleaning_s"], 1) if o["cleaning_s"] > 0 else 0.0
+        ended = _iso(o["t_end"])
+        store = await BS.store_for(hass)
+        # Every non-survey record on this floor: no survey cell is ever placed within 1 m of one.
+        fl = o["floor_id"]
+        survey_ids = {c["id"] for c in (store.data.get("survey") or {}).get(fl) or []}
+        o["others_xy"] = [(float(x["truth"]["x_m"]), float(x["truth"]["y_m"]))
+                          for x in await store.async_records(("pause", "still", "dock"))
+                          if (x.get("truth") or {}).get("floor_id") == fl and x["truth"].get("x_m") is not None
+                          and x.get("stream") != "survey" and x.get("cell") not in survey_ids]
+        rec = {"v": 1, "kind": "outing", "id": o["id"], "ts": _now(), "started": o["started"], "ended": ended,
+               "ended_by": ended_by, "by": o["by"], "how": o["how"], "preset": o["preset"], "scope": o["scope"],
+               "rooms": o["rooms"], "floor_id": o["floor_id"], "robot_kind": o["robot_kind"], "mode": o["mode"],
+               "frame": o["frame"], "bypassed": o["bypassed"], "quiet": o["quiet"],
+               "cleaning_s": round(o["cleaning_s"], 1), "pauses_s": round(o["pauses_s"], 1), "pct": pct,
+               "forecast_s": o["forecast_s"], "planned": o["planned"], "pauses": list(o["pauses"]),
+               "stills": list(o["stills"]), "docks": list(o["docks"]), "skips": list(o["skips"]), "tag": dict(o["tag"]),
+               "came_off": o["came_off"], "track": o["track"], "published": o["published"],
+               "versions": {"padspan": (o.get("versions") or {}).get("padspan")}}
+        await store.async_append(rec)
+        self._grow(store.data, o, lk, ended, pct)
+        n_held = sum(1 for w in o["tag"].values() if w == "held")
+        if n_held:
+            store.data.setdefault("held", {})[o["id"]] = {"n": n_held, "since": ended}
+            for _i in range(n_held):
+                vi.count_event(hass, "robot_dwell:held_for_owner")
+        self._expire_held(store.data)
+        await store.async_save_manifest()
+        cfg = self._cfgw()
+        bp = cfg.get("bypass")
+        if isinstance(bp, dict) and bp.get("outing") == o["id"]:
+            cfg.pop("bypass", None)                       # the owner's "next clean only"
+        oo = cfg.get("outing_open")
+        if isinstance(oo, dict) and oo.get("id") == o["id"]:
+            cfg["outing_open"] = None
+        await self.vs.async_save()
+        if o["by"] == "padspan":
+            vi.count_event(hass, "robot_dwell:outing_padspan")
+        else:
+            vi.count_event(hass, "robot_dwell:outing_outside")
+        counted = ended_by not in ("off", "unload", "restart") and not o["bypassed"] and o["cleaning_s"] >= 60 and (
+            o["by"] == "padspan" or self.cfg().get("outside"))
+        if counted:
+            if pct < 10:
+                vi.count_event(hass, "robot_dwell:pct_0_9")
+            elif pct < 20:
+                vi.count_event(hass, "robot_dwell:pct_10_19")
+            else:
+                vi.count_event(hass, "robot_dwell:pct_20_30")
+            if o["pauses_s"] < 120:
+                vi.count_event(hass, "robot_dwell:secs_0_119")
+            elif o["pauses_s"] < 300:
+                vi.count_event(hass, "robot_dwell:secs_120_299")
+            else:
+                vi.count_event(hass, "robot_dwell:secs_300_plus")
+
+    def _frame_track_ok(self, o: dict, lk: dict) -> bool:
+        """§21.6.4 point 2: with 20 samples or more, 80 % of them near the floor's reached raster or in a room."""
+        tr = o["track"]
+        if len(tr) < FRAME_MIN_SAMPLES:
+            return True
+        st = self._loaded_store()
+        reached = {(int(c[0]), int(c[1])) for c in ((st.data if st else {}).get("reached") or {}).get(o["floor_id"], [])}
+        k = math.ceil(FRAME_NEAR_M / P.RASTER_M)
+
+        def near(x: float, y: float) -> bool:
+            i, j = math.floor(x / P.RASTER_M), math.floor(y / P.RASTER_M)
+            return any((i + di, j + dj) in reached for di in range(-k, k + 1) for dj in range(-k, k + 1))
+        ok = sum(1 for _t, x, y, _a in tr if near(x, y) or vi.room_of(self.hass, o["floor_id"], x, y))
+        return ok >= FRAME_SHARE * len(tr)
+
+    def _grow(self, man: dict, o: dict, lk: dict, ended: str, pct: float) -> None:
+        """The manifest after an outing: the raster and the survey (frame ok only), the visits, the reference, the
+        last 10 outings."""
+        fl = o["floor_id"]
+        rooms_flat = self._rooms_flat()
+        stairs = self._stairs(fl)
+        if o["frame"] == "ok":
+            reached = {(int(c[0]), int(c[1])) for c in (man.setdefault("reached", {}).get(fl) or [])}
+            reached = P.raster_add(reached, [(t[1], t[2]) for t in o["track"]])
+            man["reached"][fl] = sorted([list(c) for c in reached])
+            cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs)
+            others = [(r["x"], r["y"]) for r in o["recs"] if r["stream"] != "survey"] + list(o.get("others_xy") or [])
+            man.setdefault("survey", {})[fl] = P.extend_survey(
+                (man.get("survey") or {}).get(fl) or [], cands, others, P.room_areas(reached, rooms_flat, fl), o["id"])
+            ref = P.reference_cell(cands, stairs)
+            if ref:
+                was = (man.setdefault("reference", {}).get(fl) or {})
+                last = was.get("last") if was.get("cell") == ref else None
+                for r in o["recs"]:
+                    if r["stream"] == "reference":
+                        last = r["ts"]
+                man["reference"][fl] = {"cell": ref, "last": last}
+        visits = man.setdefault("visits", {})
+        for r in o["recs"]:
+            if r["x"] is None:
+                continue
+            visits.setdefault(P.cell_of(fl, r["x"], r["y"]), []).append(
+                {"rec": r["id"], "ts": r["ts"], "a": r["a"], "stream": r["stream"], "kind": r["kind"]})
+        outs = man.setdefault("outings", [])
+        outs.append({"id": o["id"], "ended": ended, "key": o["key"], "by": o["by"],
+                     "cleaning_s": round(o["cleaning_s"], 1), "pauses_s": round(o["pauses_s"], 1), "pct": round(pct),
+                     "quiet": o["quiet"], "pauses": [[r["x"], r["y"]] for r in o["recs"] if r["kind"] == "pause"
+                                                     and r["x"] is not None], "n": len(o["pauses"])})
+        man["outings"] = outs[-10:]
+
+    @staticmethod
+    def _expire_held(man: dict) -> None:
+        held = man.get("held") or {}
+        cut = _now() - vr.HELD_DAYS * 86400.0
+        for oid in [k for k, v in held.items() if (_iso_ts((v or {}).get("since")) or 0) < cut]:
+            held.pop(oid, None)
+
+    def _stairs(self, floor_id: str) -> list:
+        h3 = self.hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D)
+        data = getattr(h3, "data", None)
+        return P.stairs_of((data or {}).get("pieces") if isinstance(data, dict) else None, floor_id)
+
+    async def _frame_check(self, drv: vr.RobotDriver, lk: dict, payload: Any) -> str:
+        """§21.6.4: the link still carries this robot's map, its frame unmoved. Valetudo: the map the tick read."""
+        try:
+            bad = drv.check_link(lk)
+            if not bad:
+                vmap = payload if lk.get("format") == "valetudo" else await drv.plan_map()
+                bad = await drv.map_changed(lk, vmap)
+                bad = bad or await vr.frame_moved(self.hass, lk, vmap)
+        except (vr.RobotError, vi.VacuumImportError, AddressRefused):
+            bad = "map_unknown"
+        return "ok" if bad is None else "moved"
+
+    # ── the decision ─────────────────────────────────────────────────────────
+
+    async def _plan_ctx(self, o: dict, lk: dict) -> dict:
+        """What the pick needs, worked out once per outing from the manifest and the records."""
+        if o["plan"] is not None:
+            return o["plan"]
+        store = await BS.store_for(self.hass)
+        man = store.data
+        fl = o["floor_id"]
+        rooms_flat = self._rooms_flat()
+        stairs = self._stairs(fl)
+        reached = {(int(c[0]), int(c[1])) for c in (man.get("reached") or {}).get(fl, [])}
+        cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs)
+        area = [c for c in cands if not o["rooms"] or c["room"] in o["rooms"]]
+        survey = (man.get("survey") or {}).get(fl) or []
+        data, outings, answers = S.split(await store.async_records())
+        recs_xy = [[r["truth"]["x_m"], r["truth"]["y_m"]] for r in data
+                   if (r.get("truth") or {}).get("floor_id") == fl and r["truth"].get("x_m") is not None]
+        loc = _local(_now())
+        off = loc.utcoffset().total_seconds() if loc.utcoffset() is not None else 0.0
+        ctx = {"floor_id": fl, "rooms_flat": rooms_flat, "room_rw": S.room_rw(data, outings, answers, survey, fl),
+               "overlap": P.overlap(rooms_flat, fl), "stairs": stairs, "records_xy": recs_xy,
+               "visits": man.get("visits") or {}, "utc_offset_s": off}
+        ref_cell = P.reference_cell(cands, stairs)
+        was = (man.get("reference") or {}).get(fl) or {}
+        hist = [float(x["cleaning_s"]) for x in man.get("outings") or [] if x.get("key") == o["key"]]
+        areas = P.room_areas(reached, rooms_flat, fl)
+        a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
+        o["forecast_s"] = P.forecast_s(hist, a_m2)
+        o["planned"] = P.planned(o["forecast_s"], P.CAP_HOUSE if o["scope"] == "house" else P.CAP_ROOMS)
+        o["plan"] = {"by_id": {c["id"]: c for c in cands}, "area": area, "survey": survey,
+                     "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
+                     "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}
+                     if ref_cell else {},
+                     "values": {c["id"]: P.value(c, ctx) for c in area}}
+        return o["plan"]
+
+    async def _decide(self, now: float, job: dict, lk: dict, spot: dict) -> None:
+        o = self.o
+        if self._deciding or self.r is not None or self.stuck is not None or o is None:
+            return
+        self._deciding = True
+        try:
+            await self._gates(now, job, lk, spot, o)
+        finally:
+            self._deciding = False
+
+    async def _gates(self, now: float, job: dict, lk: dict, spot: dict, o: dict) -> None:
+        hass, cfg = self.hass, self.cfg()
+        if not (self.on and self._allowed()):                                       # 1
+            return
+        if self._run_busy():                                                        # 2
+            return
+        drv = self._drv()
+        if not drv.can_pause_resume():                                              # 3
+            self._quiet(o, "no_pause_resume")
+            return
+        if o["by"] != "padspan" and not cfg.get("outside"):                         # 4
+            self._quiet(o, "outside")
+            if self._skip_once(o, "outside"):
+                vi.count_event(hass, "robot_dwell:skip_outside")
+            return
+        bp = cfg.get("bypass")
+        if isinstance(bp, dict) and bp.get("outing") == o["id"]:                    # 5
+            o["bypassed"] = True
+            self._quiet(o, "bypassed")
+            return
+        if o["stopped"]:                                                            # 6
+            return
+        mode = job.get("mode")
+        if not (mode == "vacuum" or (cfg.get("mop") is True and mode in ("mop", "both"))):   # 7
+            self._quiet(o, "mop")
+            if self._skip_once(o, "mop"):
+                vi.count_event(hass, "robot_dwell:skip_mop")
+            return
+        pos = (self._pose["x"], self._pose["y"])
+        if not self._cleaning_now(job, pos, lk):                                    # 8
+            return
+        if o["cleaning_s"] < P.FIRST_MIN_S:                                         # 9
+            return
+        bat = job.get("battery")
+        if not isinstance(bat, (int, float)) or bat < vr.RUN_MIN_BATTERY:          # 10
+            if self._skip_once(o, "battery"):
+                vi.count_event(hass, "robot_dwell:skip_battery")
+            return
+        if o["frame"] is None:                                                      # 11
+            o["frame"] = await self._frame_check(drv, lk, self._payload)
+        if o["frame"] == "ok" and o["frame2"] is None and len(o["track"]) >= FRAME_MIN_SAMPLES:
+            o["frame2"] = True
+            if not self._frame_track_ok(o, lk):
+                o["frame"] = "moved"
+        if o["frame"] != "ok":
+            self._stop(o, "frame")
+            if self._skip_once(o, "frame"):
+                vi.count_event(hass, "robot_dwell:skip_frame")
+            return
+        if now - self._pose["fresh_t"] > FRESH_POSE_S:                              # 12
+            return
+        if o["stats0"] is None:                                                     # 13
+            o["stats0"] = await self._stats(drv)
+        if not o["stats0"] or o["stats0"].get("area") is None or o["stats0"].get("time") is None:
+            self._stop(o, "no_pause_resume")
+            return
+        heard = vr.tag_heard(hass, self._tag()).get("age_s")                       # 14
+        if heard is None or heard > HEARD_S or o["came_off"]:
+            self._stop(o, "tag_off" if o["came_off"] else "not_heard")
+            if not o["came_off"] and self._skip_once(o, "not_heard"):
+                vi.count_event(hass, "robot_dwell:skip_not_heard")
+            return
+        plan = await self._plan_ctx(o, lk)                                          # 15
+        cid = P.cell_of(o["floor_id"], pos[0], pos[1])
+        here = plan["by_id"].get(cid)
+        here = dict(here, a=self._pose.get("a")) if here else None
+        st = {"scope": o["scope"], "now": now, "cleaning_s": o["cleaning_s"], "forecast_s": o["forecast_s"],
+              "pauses": o["pause_xy"], "recent": plan["recent"], "survey": plan["survey"], "visits": plan["visits"],
+              "reference": plan["reference"], "area": plan["area"], "ctx": plan["ctx"], "values": plan["values"]}
+        res = P.pick(here, st)
+        if res.get("stream") is None:
+            return
+        if not P.budget_ok(self._pauses_s(now), o["cleaning_s"]):                  # 16
+            o["budget_blocked"] = True
+            if self._skip_once(o, "budget"):
+                vi.count_event(hass, "robot_dwell:skip_budget")
+            return
+        job0 = await self._stats(drv)
+        if not job0 or job0.get("area") is None or job0.get("time") is None or job0.get("status") != "cleaning":
+            return
+        self._begin(o, res, here, job0, drv, lk)
+
+    async def _stats(self, drv: vr.RobotDriver) -> dict | None:
+        try:
+            return await drv.beacon_job(stats=True)
+        except (vr.RobotError, vr.RunRefused, AddressRefused, vi.VacuumImportError):
+            return None
+
+    # ── the reading ──────────────────────────────────────────────────────────
+
+    def _begin(self, o: dict, res: dict, here: dict, job0: dict, drv: vr.RobotDriver, lk: dict) -> None:
+        visits = (o["plan"] or {}).get("visits") or {}
+        r = {"id": BS.new_id("bp"), "outing": o["id"], "stream": res["stream"], "cell": res["cell"],
+             "value": res.get("value"), "n": len(o["pauses"]) + 1, "phase": "send", "end": None,
+             "x_m": here["x_m"], "y_m": here["y_m"], "room": here.get("room") or "", "floor_id": o["floor_id"],
+             "new": not any(v.get("kind", "pause") == "pause" for v in visits.get(res["cell"]) or []),
+             "job0": job0, "job1": None, "continued": None, "retried": False, "cut": None, "sent": None,
+             "settled": None, "t0_mono": None, "resume_sent": None, "resumed": None, "positions": [], "polls": [],
+             "psm": [], "status0": None, "task0": None, "battery0": None, "status1": None, "task1": None,
+             "battery1": None, "silent0": {x["source"] for x in vi.tag_samples(self.hass, self._tag(), SILENT_WINDOW_S)},
+             "done": asyncio.Event(), "resumed_ev": asyncio.Event(), "made": False, "kind": drv.kind,
+             "how": o["how"], "by": o["by"], "valetudo": isinstance(drv, vr.ValetudoRestDriver),
+             "camera": lk.get("read") == "camera_attrs", "lk": lk,
+             "cleaning_s0": o["cleaning_s"], "pauses_s0": self._pauses_s(_now())}
+        self.r = r
+        self._still = None
+        self._task = _spawn(self.hass, self._reading(r, drv), "padspan_ha beacon reading")
+
+    async def _reading(self, r: dict, drv: vr.RobotDriver) -> None:
+        try:
+            await self._reading_steps(r, drv)
+        except asyncio.CancelledError:
+            # Cancelled (Home Assistant cancels its background tasks as it stops): B2, a robot paused here is resumed,
+            # SHUTDOWN_S at most. open stays saved unless the resume went: the next start recovers it.
+            if r.get("settled") and not r.get("resume_sent") and (r.get("end") or (None, True))[1] is not False:
+                r["resume_sent"] = _now()
+                try:
+                    await asyncio.wait_for(drv.resume_job(context=self._ctx()), SHUTDOWN_S)
+                    r["resume_ok"] = True
+                except Exception:  # noqa: BLE001 — the restart recovery has it
+                    _quiet_error("robot_beacon:resume_cancelled")
+            raise
+        except Exception:  # noqa: BLE001 — B2: on any doubt the robot is resumed
+            _quiet_error("robot_beacon:pause")
+            if r.get("settled") and not r.get("resume_sent") and (r.get("end") or (None, True))[1] is not False:
+                await self._resume(r, drv, None)
+        finally:
+            if r.get("sampler") is not None:
+                r["sampler"].stop()
+            if self.r is r:
+                self.r = None
+            r["done"].set()
+            r["resumed_ev"].set()
+            if not self.on and self.o is not None:
+                self._side_task(self._finish_outing(self._close_outing("off"), "off"), "padspan_ha beacon outing")
+
+    async def _job_read(self, r: dict, drv: vr.RobotDriver, stats: bool = False) -> dict | None:
+        now = _now()
+        if r["valetudo"] and not stats and now - r.get("read_t", -1e9) < vr.POLL_S and r.get("last_job"):
+            return r["last_job"]
+        try:
+            job = await drv.beacon_job(stats=stats)
+        except (vr.RobotError, vr.RunRefused, AddressRefused, vi.VacuumImportError):
+            return None
+        r["read_t"], r["last_job"] = now, job
+        if not stats:
+            self._job, self._job_t = job, now
+        return job
+
+    async def _reading_steps(self, r: dict, drv: vr.RobotDriver) -> None:
+        hass, o = self.hass, self.o
+        if o is None:
+            return
+        cfg = self._cfgw()
+        # 1. Write-ahead, then Pause.
+        ctx = self._ctx()
+        t_send = _now()
+        until = t_send + PAUSE_S + RESUME_ALLOW_S
+        cfg["open"] = {"rec": r["id"], "outing": o["id"], "sent": t_send, "until": until, "x_m": r["x_m"],
+                       "y_m": r["y_m"], "floor_id": r["floor_id"], "room": r["room"],
+                       "job": {k: r["job0"].get(k) for k in ("status", "task", "area", "time", "mode")}, "asked": False}
+        oo = cfg.get("outing_open")
+        if isinstance(oo, dict):
+            oo["pauses"] = list(oo.get("pauses") or []) + [r["id"]]
+            oo["pauses_s"], oo["cleaning_s"] = round(o["pauses_s"], 1), round(o["cleaning_s"], 1)
+        await self.vs.async_save()
+        r["sent"] = t_send
+        o["open_since"] = t_send
+        self._prev_clean_t = None
+        refused = False
+        try:
+            await drv.pause_job(context=ctx)
+        except (vr.RobotError, AddressRefused):
+            # Refused, or its answer lost: a slow cloud's Pause goes on after the wait for it gave up, and a robot can
+            # act on a request whose answer never came. B2: watched as long again from here, resumed if it paused.
+            refused = True
+        t_watch = _now() if refused else t_send
+        # 2. Settle.
+        r["phase"] = "settle"
+        resume = True
+        read = False                                     # the robot was read at least once
+        while True:
+            el = _now() - t_send
+            if r["end"]:
+                r["cut"], resume, _c = r["end"]
+                break
+            job = await self._job_read(r, drv)
+            read = read or job is not None
+            st = (job or {}).get("status")
+            if st == "error":
+                r["cut"], resume = "error", False
+                break
+            if st == "returning" or (job or {}).get("returning_paused") is True:
+                r["cut"] = "landed_on_return"
+                vi.count_event(hass, "robot_dwell:landed_on_return")
+                break
+            if st == "paused":
+                if el <= PAUSE_SHOW_S and not refused:
+                    self._settle(r, job)
+                    break
+                r["cut"] = "late_pause"
+                break
+            if _now() - t_watch >= PAUSE_LATE_S:
+                self._stop(o, "no_pause")
+                vi.count_event(hass, "robot_dwell:pause_failed")
+                o["pauses_s"] += max(0.0, _now() - t_send)
+                o["open_since"] = None
+                if read:
+                    self._no_pause_made(cfg, r)          # seen going on all along: nothing to resume
+                    await self.vs.async_save()
+                    return
+                # Not read once in all that time: whether it paused can't be told. B2: the stuck line asks, and its
+                # Resume reads the robot first (nothing is sent unless it is paused); open stays saved until then.
+                r["cut"] = "no_resume"
+                self.stuck = {"why": "no_resume", "since": _iso(_now()), "room": r["room"]}
+                await self.vs.async_save()
+                await self._write_pause(r, drv)
+                return
+            await _sleep(1.0 if not r["valetudo"] else vr.POLL_S or 1.0)
+        # 3. Listen until t0 + 90 s.
+        if r["settled"] and not r["cut"]:
+            r["phase"] = "listen"
+            x0, y0 = (self._pose or {}).get("x", r["x_m"]), (self._pose or {}).get("y", r["y_m"])
+            # The owner's 30 % is never passed: pause time runs from Pause sent, so a slow settle shortens the
+            # listen rather than the budget giving way (budget_ok allowed PAUSE_S + RESUME_ALLOW_S from t_send).
+            budget_end = t_send + P.BUDGET_SHARE * r["cleaning_s0"] - r["pauses_s0"] - RESUME_ALLOW_S
+            while True:
+                if _now() - r["settled"] >= PAUSE_S or _now() >= budget_end:
+                    break
+                if r["end"]:
+                    r["cut"], resume, _c = r["end"]
+                    break
+                if not self.on:
+                    r["cut"] = "off"
+                    break
+                if not self._allowed():
+                    r["cut"] = "addon"
+                    break
+                if not self.vs.link_on():
+                    r["cut"] = "link_off"
+                    break
+                r["sampler"].poll()
+                job = await self._job_read(r, drv)
+                if job is not None:
+                    if job.get("status") == "error":
+                        r["cut"], resume = "error", False
+                        break
+                    if job.get("status") != "paused":
+                        r["cut"], resume = "not_paused", False
+                        break
+                    bat = job.get("battery")
+                    if isinstance(bat, (int, float)) and bat < vr.RUN_MIN_BATTERY:
+                        r["cut"] = "battery"
+                        break
+                p = self._pose
+                if p is not None and math.hypot(p["x"] - x0, p["y"] - y0) > MOVED_IN_PAUSE_M:
+                    r["cut"], resume = "moved", False
+                    break
+                await _sleep(1.0)
+            r["sampler"].stop()
+        r["phase"] = "resume"
+        if r["settled"]:
+            r["made"] = True
+            vi.count_event(hass, "robot_dwell:pause_made")
+        if r["cut"] == "skip":
+            vi.count_event(hass, "robot_dwell:skip_pressed")
+        # Hands off: someone else's command, an unasked change or the robot's own error has the robot now.
+        if not resume:
+            if r["cut"] == "error":
+                self._stop(o, "error")
+                if self._skip_once(o, "error"):
+                    vi.count_event(hass, "robot_dwell:skip_error")
+            else:
+                self._stop(o, "owner")
+                vi.count_event(hass, "robot_dwell:cut_by_owner")
+            if r["cut"] == "moved":
+                # Moved while its status still says paused: someone may have it, or its map was drawn again in a new
+                # frame (a map made again each run). Nothing is sent; B2: the stuck line asks, and its Resume reads
+                # the robot first. open stays saved until it is seen not paused.
+                self.stuck = {"why": "no_resume", "since": _iso(_now()), "room": r["room"]}
+                await self.vs.async_save()
+                await self._write_pause(r, drv)
+                return
+            cfg["open"] = None
+            await self._write_pause(r, drv)
+            return
+        # 4.-5. Resume, and see it shown.
+        end_ctx = r["end"][2] if r["end"] else None
+        shown = await self._resume(r, drv, end_ctx)
+        if not shown:
+            r["cut"] = r["cut"] or "no_resume"
+            vi.count_event(hass, "robot_dwell:resume_failed")
+            cfg["resume_failed"] = int(cfg.get("resume_failed") or 0) + 1
+            self._stop(o, "resume_failed")
+            self.stuck = {"why": "no_resume", "since": _iso(_now()), "room": r["room"]}
+            self._auto_off_check(cfg)
+            await self.vs.async_save()
+            await self._write_pause(r, drv)                # open stays saved until Cleaning is seen
+            return
+        # 6. The job check, JOB_CHECK_S after Cleaning is seen again (after a pause that showed).
+        unload = bool(r["end"] and r["end"][0] == "unload")
+        check = bool(r["settled"] or r["cut"] == "late_pause") and not unload
+        r["phase"] = "check"
+        t_seen = _now()
+        while check and _now() - t_seen < JOB_CHECK_S and not (r["end"] and r["end"][0] == "unload"):
+            await _sleep(1.0)
+        if check and not (r["end"] and r["end"][0] == "unload"):
+            r["job1"] = await self._job_read(r, drv, stats=True)
+            r["continued"] = _continued(r["job0"], r["job1"])
+            if r["continued"] is False:
+                vi.count_event(hass, "robot_dwell:resume_failed")
+                cfg["resume_failed"] = int(cfg.get("resume_failed") or 0) + 1
+                self._stop(o, "resume_failed")
+            if cfg.get("f1") is None and r["continued"] is not None:
+                if r["continued"]:
+                    cfg["f1"] = "passed"
+                    vi.count_event(hass, "robot_dwell:f1_passed")
+                else:
+                    # The first resume on this install did not carry on with the same clean: off here. The robot is
+                    # left cleaning: sending it home would end the clean the person asked for (contracts §21.13).
+                    cfg["f1"], cfg["on"], cfg["off_why"] = "failed", False, "f1_failed"
+                    vi.count_event(hass, "robot_dwell:f1_failed")
+                    vi.count_event(hass, "robot_dwell:auto_off")
+                    self._unregister()
+            self._auto_off_check(cfg)
+            if r["continued"]:
+                vi.count_event(hass, "robot_dwell:pause_resumed")
+        # 7. The record.
+        cfg["open"] = None
+        await self._write_pause(r, drv)
+
+    @staticmethod
+    def _no_pause_made(cfg: dict, r: dict) -> None:
+        """A Pause that did not take: nothing is open, and a restart holds no reading for it."""
+        cfg["open"] = None
+        oo = cfg.get("outing_open")
+        if isinstance(oo, dict):
+            oo["pauses"] = [p for p in oo.get("pauses") or [] if p != r["id"]]
+
+    def _auto_off_check(self, cfg: dict) -> None:
+        if cfg.get("on") is True and int(cfg.get("resume_failed") or 0) >= 2:
+            cfg["on"], cfg["off_why"] = False, "resume_failed"
+            vi.count_event(self.hass, "robot_dwell:auto_off")
+            self._unregister()
+
+    def _settle(self, r: dict, job: dict) -> None:
+        r["settled"], r["t0_mono"] = _now(), _mono()
+        r["status0"], r["task0"], r["battery0"] = job.get("status"), job.get("task"), job.get("battery")
+        if self._pose is not None:
+            r["positions"].append((r["settled"], round(self._pose["x"], 3), round(self._pose["y"], 3),
+                                   self._pose.get("a")))
+        r["sampler"] = StopSampler(self.hass, self._tag(), timed=True)
+        r["sampler"].start()
+
+    async def _resume(self, r: dict, drv: vr.RobotDriver, ctx) -> bool:
+        """Resume, then see it shown within RESUME_SHOW_S (one retry). A refused resume is tried every 30 s for
+        RECOVER_WAIT_S with the stuck line shown. Whether it showed."""
+        if ctx is None:
+            ctx = self._ctx()
+        else:
+            self._mine(ctx)
+        r["resume_sent"] = _now()
+        t_first = r["resume_sent"]
+        while True:
+            try:
+                await drv.resume_job(context=ctx)
+                r["resume_ok"] = True
+                break
+            except Exception:  # noqa: BLE001 — a robot that cannot be reached now: tried again, stuck shown
+                _quiet_error("robot_beacon:resume")
+                self.stuck = self.stuck or {"why": "no_resume", "since": _iso(_now()), "room": r["room"]}
+                if _now() - t_first >= RECOVER_WAIT_S or (r["end"] and r["end"][0] == "unload"):
+                    return False
+                await _sleep(RECOVER_RETRY_S)
+        r["resumed_ev"].set()
+        for attempt in (0, 1):
+            t = _now()
+            while _now() - t < RESUME_SHOW_S:
+                job = await self._job_read(r, drv)
+                if job is not None and self._shown(r, job):
+                    self.stuck = None
+                    r["resumed"] = _now()
+                    r["status1"], r["task1"], r["battery1"] = job.get("status"), job.get("task"), job.get("battery")
+                    o = self.o
+                    if o is not None and o.get("open_since"):
+                        o["pauses_s"] += max(0.0, r["resumed"] - o["open_since"])
+                        o["open_since"] = None
+                    self._prev_clean_t = None
+                    return True
+                await _sleep(1.0)
+            if attempt == 0:
+                r["retried"] = True
+                try:
+                    await drv.resume_job(context=ctx)
+                except (vr.RobotError, AddressRefused):
+                    pass
+        return False
+
+    def _shown(self, r: dict, job: dict) -> bool:
+        st = job.get("status")
+        if st in ("returning", "docked"):
+            return True
+        if st != "cleaning":
+            return False
+        if not r["camera"]:
+            return True
+        # Where camera events come: moved, or no new sample yet to say it is standing (a slow cloud map).
+        p = self._pose
+        if p is None or p["fresh_t"] <= r["resume_sent"]:
+            return True
+        last = r["positions"][-1] if r["positions"] else None
+        return last is None or math.hypot(p["x"] - last[1], p["y"] - last[2]) > vi.WALK_STILL_M
+
+    async def _write_pause(self, r: dict, drv: vr.RobotDriver) -> None:
+        hass, o = self.hass, self.o
+        lk = r["lk"]
+        tag = self._tag()
+        positions = r["positions"]
+        tr = _truth(positions, lk)
+        fl = r["floor_id"]
+        if tr["x_m"] is None:
+            tr["x_m"], tr["y_m"] = r["x_m"], r["y_m"]
+        room = vi.room_of(hass, fl, tr["x_m"], tr["y_m"])
+        d = _dock_xy(lk)
+        sm = r.get("sampler")
+        timed = sm.timed if sm is not None else {}
+        if timed:
+            rx, mode = _bins(timed, r["t0_mono"], PAUSE_S), sm.mode
+        else:
+            span = (r["resume_sent"] or _now()) - (r["settled"] or _now())
+            rx = _buffer_bins(vi.tag_samples(hass, tag, max(1.0, span) + 2)) if r["settled"] else {}
+            mode = "buffer"
+        heard = set(rx)
+        rec = {"v": 1, "kind": "pause", "id": r["id"], "ts": _now(), "outing": r["outing"], "stream": r["stream"],
+               "cell": P.cell_of(fl, tr["x_m"], tr["y_m"]), "value": r["value"], "n": r["n"],
+               "of": max(r["n"], (o or {}).get("planned") or 0),
+               "truth": {"x_m": tr["x_m"], "y_m": tr["y_m"], "spread_m": tr["spread_m"], "drift_m": tr["drift_m"],
+                         "floor_id": fl, "room": room, "edge_m": S.edge_m(self._rooms_flat(), room, tr["x_m"], tr["y_m"]),
+                         "a0": tr["a0"], "a1": tr["a1"], "positions": tr["positions"], "map_id": str(lk.get("map_id") or ""),
+                         "robot_map_id": lk.get("robot_map_id"), "link": _h8(lk.get("to_m")),
+                         "frame": (o or {}).get("frame") or "ok",
+                         "dock_m": round(math.dist((tr["x_m"], tr["y_m"]), d), 2) if d else None},
+               "robot": {"kind": r["kind"], "by": r["by"], "how": r["how"], "mode": (o or {}).get("mode"),
+                         "status0": r["status0"], "task0": r["task0"], "status1": r["status1"], "task1": r["task1"],
+                         "battery0": r["battery0"], "battery1": r["battery1"], "sent": r["sent"], "settled": r["settled"],
+                         "resume_sent": r["resume_sent"], "resumed": r["resumed"],
+                         "job0": {"area": r["job0"].get("area"), "time": r["job0"].get("time")},
+                         "job1": {"area": (r["job1"] or {}).get("area"), "time": (r["job1"] or {}).get("time")}
+                         if r["job1"] else None,
+                         "continued": r["continued"], "retried": r["retried"], "cut": r["cut"]},
+               "readings": {"t0": r["settled"], "sampler": mode, "rx": rx, "silent": sorted(r["silent0"] - heard)},
+               "polls": r["polls"], "psm": r["psm"], "context": self._context_of(),
+               "versions": {**((o or {}).get("versions") or {}), "adv_ms": _adv_ms(timed)}, "tag": "pending"}
+        rec["gates"] = S.gates(rec)
+        store = await BS.store_for(hass)
+        await store.async_append(rec)
+        if o is not None:
+            o["pauses"].append(r["id"])
+            o["pause_xy"].append({"x_m": tr["x_m"], "y_m": tr["y_m"], "stream": r["stream"], "new": r["new"]})
+            o["recs"].append({"id": r["id"], "kind": "pause", "x": tr["x_m"], "y": tr["y_m"], "a": tr["a0"],
+                              "stream": r["stream"], "ts": rec["ts"]})
+            if r["settled"] and r["cut"] not in S.NOT_PAUSED_CUTS:
+                readings = [{"source": s, "rssi_samples": [v for _t, v in timed.get(s, [])]} for s in sorted(timed)]
+                stop = vu.stop_record(tr["x_m"], tr["y_m"], fl, room, _iso(r["settled"]), _iso(rec["ts"]), readings,
+                                      tr["a0"], str(lk.get("map_id") or ""))
+                stop["rec"] = r["id"]
+                self._watch(o, o["watch"].add(stop))
+            o["tag"].setdefault(r["id"], "pending")
+        await self.vs.async_save()
+
+    def _watch(self, o: dict, res: tuple) -> None:
+        good, out, came_off = res
+        for s in good:
+            if s.get("rec") in o["tag"] or s.get("rec") in o["pauses"]:
+                o["tag"][s["rec"]] = "proven"
+        for s in out:
+            if s.get("rec") in o["tag"] or s.get("rec") in o["pauses"]:
+                o["tag"][s["rec"]] = "left_out"
+        if came_off and not o["came_off"]:
+            o["came_off"] = True
+            self._stop(o, "tag_off")
+            vi.count_event(self.hass, "robot_dwell:tag_off")
+
+    def _context_of(self) -> dict:
+        st = self.hass.states.get("zone.home") if hasattr(self.hass, "states") else None
+        try:
+            people = int(float(st.state)) if st is not None else None
+        except (TypeError, ValueError):
+            people = None
+        return {"hour": _local(_now()).hour, "people_home": people}
+
+    async def _clear_open(self, cut: str | None = None) -> None:
+        """A stuck or asked reading resolved: open cleared, and a restart's pause written (cut restart, no readings)."""
+        cfg = self._cfgw()
+        op = cfg.get("open")
+        cfg["open"] = None
+        if self.o is not None:
+            self._close_pause_time(_now())
+        if cut == "restart" and isinstance(op, dict):
+            await self._write_restart(op)
+        await self.vs.async_save()
+
+    # ── Skip, Bypass, the settings, the held answer ──────────────────────────
+
+    async def async_act(self, action: str, *, context=None) -> dict:
+        """beacon_skip | beacon_bypass | beacon_unbypass: never refused for the program's state (idempotent). A resume
+        that fails raises the driver's RobotError (its code is in the Atlas's closed set)."""
+        cfg = self._cfgw() if action != "beacon_skip" else self.cfg()
+        r = self.r
+        going = r is not None and r.get("phase") in ("send", "settle", "listen") and not r.get("end")
+        if action == "beacon_unbypass":
+            if "bypass" in cfg:
+                cfg.pop("bypass", None)
+                if self.o is not None:
+                    self.o["bypassed"] = False
+                    if self.o.get("quiet") == "bypassed":
+                        self.o["quiet"] = None
+                await self.vs.async_save()
+            return {"done": "unbypassed"}
+        if action == "beacon_bypass":
+            cfg["bypass"] = {"outing": self.o["id"] if self.o is not None else None, "at": _iso(_now())}
+            if self.o is not None:
+                self.o["bypassed"] = True
+            vi.count_event(self.hass, "robot_dwell:bypass_on")
+            await self.vs.async_save()
+            if going:
+                r["end"] = ("bypass", True, context)
+                await self._wait_resumed(r)
+            elif self.stuck is not None:
+                await self._resume_stuck(context)
+            return {"done": "bypassed"}
+        if going:
+            r["end"] = ("skip", True, context)
+            await self._wait_resumed(r)
+            return {"done": "skipped"}
+        if self.stuck is not None:
+            return {"done": "resumed" if await self._resume_stuck(context) else "nothing"}
+        return {"done": "nothing"}
+
+    async def _wait_resumed(self, r: dict) -> None:
+        try:
+            await asyncio.wait_for(r["resumed_ev"].wait(), ACT_WAIT_S)
+        except asyncio.TimeoutError:
+            pass
+
+    async def _resume_stuck(self, context) -> bool:
+        """The stuck line's Resume: the robot's own Start, with the presser's context, only while it is still paused.
+        A line out of date (the robot docked, idle or going again since) goes with nothing sent: a Start then would
+        begin a new clean nobody confirmed. A robot that can't be read raises its RobotError. Whether it was sent."""
+        drv = self._drv()
+        job = await drv.beacon_job()
+        why = (self.stuck or {}).get("why")
+        held = _held(job)
+        if held:
+            if context is not None:
+                self._mine(context)
+            await drv.resume_job(context=context if context is not None else self._ctx())
+        self.stuck = None
+        await self._clear_open(cut="restart" if why == "restart" else None)
+        return held
+
+    async def async_set(self, changes: dict) -> None:
+        """robot_beacon_set's keys, in order: on, outside, mop; each saved at once."""
+        if "on" in changes:
+            cfg = self._cfgw()
+            if changes["on"]:
+                cfg["on"] = True
+                cfg["since"] = cfg.get("since") or _iso(_now())
+                cfg["off_why"] = None
+                if cfg.get("f1") == "failed":
+                    cfg["f1"] = None
+                cfg["resume_failed"] = 0
+                await self.vs.async_save()
+                self._register()
+                await BS.store_for(self.hass)
+            elif cfg.get("on") is not False or self.r is not None or self.o is not None:
+                cfg["on"] = False
+                await self.vs.async_save()
+                r = self.r
+                if r is not None:
+                    if not r.get("end"):
+                        r["end"] = ("off", True, None)
+                    await self._wait_resumed(r)
+                if self.o is not None and self.r is None:
+                    await self._finish_outing(self._close_outing("off"), "off")
+                self._unregister()
+        for k in ("outside", "mop"):
+            if k in changes:
+                self._cfgw()[k] = bool(changes[k])
+                await self.vs.async_save()
+
+    async def async_answer(self, outing_id: str, on: bool) -> dict:
+        store = await BS.store_for(self.hass)
+        held = store.data.setdefault("held", {})
+        self._expire_held(store.data)
+        entry = held.get(outing_id)
+        if not entry:
+            outs = await store.async_records(("outing",))
+            if any(x.get("id") == outing_id for x in outs):
+                raise vr.RunRefused("nothing_held", "Nothing from that clean waits for an answer")
+            raise vr.RunRefused("not_found", "That clean is no longer in the list")
+        await store.async_append({"v": 1, "kind": "answer", "id": BS.new_id("ba"), "ts": _now(), "outing": outing_id,
+                                  "on": bool(on)})
+        held.pop(outing_id, None)
+        await store.async_save_manifest()
+        return {"ok": True, "held": int(entry.get("n") or 0), "on": bool(on)}
+
+    # ── restart recovery ─────────────────────────────────────────────────────
+
+    async def _async_recover(self) -> None:
+        try:
+            await self._recover()
+        except Exception:  # noqa: BLE001 — open stays saved: the next start tries again
+            _quiet_error("robot_beacon:recover")
+
+    async def _recover(self) -> None:
+        hass = self.hass
+        cfg = self._cfgw()
+        oo = cfg.get("outing_open")
+        if isinstance(oo, dict) and oo.get("id"):
+            store = await BS.store_for(hass)
+            now = _now()
+            pauses = [str(p) for p in oo.get("pauses") or []]
+            op = cfg.get("open") if isinstance(cfg.get("open"), dict) else {}
+            done = [p for p in pauses if p != op.get("rec")]     # the open one is written below, cut restart
+            cl, ps = float(oo.get("cleaning_s") or 0.0), float(oo.get("pauses_s") or 0.0)
+            pct = round(100.0 * ps / cl, 1) if cl > 0 else 0.0
+            await store.async_append({
+                "v": 1, "kind": "outing", "id": oo["id"], "ts": now, "started": oo.get("started"), "ended": _iso(now),
+                "ended_by": "restart", "by": oo.get("by"), "how": oo.get("how"), "preset": oo.get("preset"),
+                "scope": None, "rooms": [], "floor_id": oo.get("floor_id"), "robot_kind": None, "mode": None,
+                "frame": None, "bypassed": False, "quiet": None, "cleaning_s": cl, "pauses_s": ps, "pct": pct,
+                "forecast_s": None, "planned": None, "pauses": pauses, "stills": [], "docks": [], "skips": [],
+                "tag": {p: "held" for p in done}, "came_off": False, "track": [], "published": [],
+                "versions": {"padspan": None}})
+            man = store.data
+            if done:
+                man.setdefault("held", {})[oo["id"]] = {"n": len(done), "since": _iso(now)}
+                for _p in done:
+                    vi.count_event(hass, "robot_dwell:held_for_owner")
+            man.setdefault("outings", []).append({"id": oo["id"], "ended": _iso(now), "key": "", "by": oo.get("by"),
+                                                  "cleaning_s": cl, "pauses_s": ps, "pct": round(pct), "quiet": None,
+                                                  "pauses": [], "n": len(pauses)})
+            man["outings"] = man["outings"][-10:]
+            self._expire_held(man)
+            await store.async_save_manifest()
+            cfg["outing_open"] = None
+            bp = cfg.get("bypass")
+            if isinstance(bp, dict) and bp.get("outing") == oo["id"]:
+                cfg.pop("bypass", None)
+            await self.vs.async_save()
+        op = cfg.get("open")
+        if not isinstance(op, dict):
+            return
+        # B2, whatever the add-on and the switch say: wait for the robot, then resume, ask, or let it be.
+        t_start = _now()
+        while True:
+            drv = self._drv()
+            try:
+                drv.ready()
+                job = await drv.beacon_job()
+                break
+            except (vr.RunRefused, vr.RobotError, AddressRefused, vi.VacuumImportError):
+                if _now() - t_start >= RECOVER_WAIT_S:
+                    await self._ask_restart(op)          # B2: whether it is still paused can't be told, so it is asked
+                    return
+                await _sleep(RECOVER_RETRY_S)
+        live = self.vs.live
+        if not _held(job):
+            await self._clear_open(cut="restart")
+            return
+        near = not live or math.hypot(float(live["x_m"]) - float(op.get("x_m") or 0),
+                                      float(live["y_m"]) - float(op.get("y_m") or 0)) <= RESTART_NEAR_M
+        if near and _now() <= float(op.get("until") or 0) + RECOVER_S:
+            r = {"room": op.get("room") or "", "end": None, "camera": False, "positions": [], "valetudo":
+                 isinstance(drv, vr.ValetudoRestDriver), "resumed_ev": asyncio.Event(), "retried": False}
+            shown = await self._resume(r, drv, None)
+            if shown:
+                vi.count_event(hass, "robot_dwell:resume_after_restart")
+                if isinstance(oo, dict) and oo.get("by") == "padspan":
+                    # The rest of that clean is still PadSpan's: the outing that opens now binds to it (§21.5).
+                    self.vs._beacon_mark = {"how": oo.get("how") or "card", "preset": oo.get("preset"), "at": _now()}
+                await self._clear_open(cut="restart")
+            else:
+                vi.count_event(hass, "robot_dwell:resume_failed")
+                cfg["resume_failed"] = int(cfg.get("resume_failed") or 0) + 1
+                self.stuck = {"why": "no_resume", "since": _iso(_now()), "room": op.get("room") or ""}
+                self._auto_off_check(cfg)
+                await self._write_restart(op)            # open stays saved until it is seen not paused
+                await self.vs.async_save()
+            return
+        await self._ask_restart(op)
+
+    async def _ask_restart(self, op: dict) -> None:
+        """The card and the Atlas ask "resume it?"; their Resume reads the robot first. open stays saved until the robot
+        is seen not paused."""
+        self.stuck = {"why": "restart", "since": _iso(_now()), "room": op.get("room") or ""}
+        op["asked"] = True
+        vi.count_event(self.hass, "robot_dwell:restart_asked")
+        await self.vs.async_save()
+
+    async def _write_restart(self, op: dict) -> None:
+        """The pause a restart cut: written with cut restart and no readings, which fails its gates."""
+        store = await BS.store_for(self.hass)
+        rec = {"v": 1, "kind": "pause", "id": str(op.get("rec") or BS.new_id("bp")), "ts": _now(),
+               "outing": op.get("outing"), "stream": None,
+               "cell": P.cell_of(str(op.get("floor_id") or ""), float(op.get("x_m") or 0), float(op.get("y_m") or 0)),
+               "value": None, "n": None, "of": None,
+               "truth": {"x_m": op.get("x_m"), "y_m": op.get("y_m"), "floor_id": op.get("floor_id"),
+                         "room": op.get("room"), "positions": 0, "frame": None},
+               "robot": {"sent": op.get("sent"), "settled": None, "job0": op.get("job"), "cut": "restart"},
+               "readings": {"t0": None, "sampler": None, "rx": {}, "silent": []}, "polls": [], "psm": [],
+               "context": None, "versions": None, "tag": "pending"}
+        rec["gates"] = S.gates(rec)
+        await store.async_append(rec)
+
+    # ── natural stills and the dock readings (never a command) ───────────────
+
+    def _still_step(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
+        """While cleaning and not in a reading: NATURAL_MIN_POS fresh positions within vi.WALK_STILL_M of the first,
+        spanning NATURAL_STILL_S, make a natural still, written when the robot moves on."""
+        if self.r is not None or job.get("status") != "cleaning" or job.get("kind") != "clean":
+            self._still = None
+            return
+        d = _dock_xy(lk)
+        if d is None or math.dist(pos, d) < DOCK_NEAR_M:
+            self._still = None
+            return
+        if not new:
+            return
+        s = self._still
+        p = self._pose
+        if s is not None and math.hypot(pos[0] - s["x"], pos[1] - s["y"]) <= vi.WALK_STILL_M:
+            s["pos"].append((now, pos[0], pos[1], p.get("a")))
+            return
+        if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
+            self._side_task(self._write_still(dict(s), lk), "padspan_ha beacon still")
+        self._still = {"x": pos[0], "y": pos[1], "pos": [(now, pos[0], pos[1], p.get("a"))]}
+
+    async def _write_still(self, s: dict, lk: dict) -> None:
+        try:
+            o = self.o
+            if o is None:
+                return
+            hass = self.hass
+            t0, t1 = s["pos"][0][0], s["pos"][-1][0]
+            still_s = t1 - t0
+            got = vi.tag_samples(hass, self._tag(), still_s + 2)
+            tr = _truth(s["pos"], lk)
+            fl = o["floor_id"]
+            room = vi.room_of(hass, fl, tr["x_m"], tr["y_m"])
+            d = _dock_xy(lk)
+            rid = BS.new_id("bs")
+            pub = [[round(p[0] - (t0 - o["t_start"]), 1), p[1], p[2], p[3], p[4], None, p[5], p[6]]
+                   for p in o["published"] if t0 - o["t_start"] <= p[0] <= t1 - o["t_start"]]
+            rec = {"v": 1, "kind": "still", "id": rid, "ts": _now(), "outing": o["id"],
+                   "truth": {"x_m": tr["x_m"], "y_m": tr["y_m"], "spread_m": tr["spread_m"], "drift_m": tr["drift_m"],
+                             "floor_id": fl, "room": room,
+                             "edge_m": S.edge_m(self._rooms_flat(), room, tr["x_m"], tr["y_m"]),
+                             "a0": tr["a0"], "a1": tr["a1"], "positions": tr["positions"],
+                             "map_id": str(lk.get("map_id") or ""), "robot_map_id": lk.get("robot_map_id"),
+                             "link": _h8(lk.get("to_m")), "frame": o.get("frame") or "ok",
+                             "dock_m": round(math.dist((tr["x_m"], tr["y_m"]), d), 2) if d else None},
+                   "since": _iso(t0), "still_s": round(still_s, 1),
+                   "readings": {"t0": t0, "sampler": "buffer", "rx": _buffer_bins(got)},
+                   "polls": pub, "versions": o.get("versions"), "tag": "pending"}
+            rec["gates"] = S.gates(rec)
+            store = await BS.store_for(hass)
+            await store.async_append(rec)
+            o["stills"].append(rid)
+            o["recs"].append({"id": rid, "kind": "still", "x": tr["x_m"], "y": tr["y_m"], "a": tr["a0"],
+                              "stream": None, "ts": rec["ts"]})
+            stop = vu.stop_record(tr["x_m"], tr["y_m"], fl, room, _iso(t0), _iso(t1), got, tr["a0"],
+                                  str(lk.get("map_id") or ""))
+            self._watch(o, o["watch"].probe(stop))       # a confirmer only, never a point
+            vi.count_event(hass, "robot_dwell:natural_still")
+        except Exception:  # noqa: BLE001 — a still not written is a still lost, nothing more
+            _quiet_error("robot_beacon:still")
+
+    def _on_dock_time(self, now: Any = None) -> None:
+        """03:00 in Home Assistant's own time zone: the nightly dock reading, when every rule holds."""
+        hass = self.hass
+        t = _now()
+        today = _local(t).date().isoformat()
+        cfg = self.cfg()
+        if not (self.on and self._allowed() and self._link() is not None and self._tag()):
+            return
+        if self.o is not None or self._run_busy() or self.r is not None or self._dock_busy:
+            return
+        if cfg.get("last_dock") == today:
+            return
+        job = self._job or {}
+        if job.get("status") != "docked" or job.get("on_power") is not True or self._docked_since is None \
+                or t - self._docked_since < DOCK_CHARGED_S:
+            return
+        self._side_task(self._dock_reading("night", None), "padspan_ha beacon dock reading")
+
+    async def _dock_reading(self, when: str, o: dict | None) -> None:
+        """DOCK_LISTEN_S (night) or AFTER_DOCK_S (after a clean) of listening at the dock: no command of any kind."""
+        hass = self.hass
+        self._dock_busy = True
+        unsub = None
+        try:
+            lk = self._link() or (self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else {})
+            tag = self._tag()
+            r = {"settled": _now(), "positions": [], "polls": [], "psm": [], "resume_sent": None}
+            r["t0_mono"] = _mono()
+            r["sampler"] = StopSampler(hass, tag, timed=True)
+            r["sampler"].start()
+            self._dock_r = r
+            pc = self._pc()
+            if pc is not None and hasattr(pc, "async_add_listener"):
+                unsub = pc.async_add_listener(self._cb(self._on_dock_poll))
+            live0 = dict(self.vs.live) if self.vs.live else None
+            span = DOCK_LISTEN_S if when == "night" else AFTER_DOCK_S
+            while _now() - r["settled"] < span:
+                if not self.on or (o is None and self.o is not None):
+                    return
+                r["sampler"].poll()
+                await _sleep(1.0)
+            r["sampler"].stop()
+            job = None
+            try:
+                job = await self._drv().beacon_job()
+            except (vr.RobotError, vr.RunRefused, AddressRefused, vi.VacuumImportError):
+                job = None
+            live1 = self.vs.live
+            if when == "night":
+                still = (job or {}).get("status") == "docked" and (
+                    not live0 or not live1 or math.hypot(live1["x_m"] - live0["x_m"], live1["y_m"] - live0["y_m"])
+                    <= MOVED_IN_PAUSE_M)
+                if not still:
+                    return
+            d = _dock_xy(lk)
+            fresh = live1 and _now() - float(live1.get("ts") or 0) <= vi.LIVE_STALE_S
+            x, y = (live1["x_m"], live1["y_m"]) if fresh else (d if d else (None, None))
+            fl = str(lk.get("floor_id") or "")
+            room = vi.room_of(hass, fl, x, y) if x is not None else ""
+            timed = r["sampler"].timed
+            rid = BS.new_id("bd")
+            rec = {"v": 1, "kind": "dock", "id": rid, "ts": _now(), "outing": o["id"] if o else None, "when": when,
+                   "truth": {"x_m": x, "y_m": y, "spread_m": None, "drift_m": None, "floor_id": fl, "room": room,
+                             "edge_m": S.edge_m(self._rooms_flat(), room, x, y) if x is not None else None,
+                             "a0": None, "a1": None, "positions": len(r["positions"]),
+                             "map_id": str(lk.get("map_id") or ""), "robot_map_id": lk.get("robot_map_id"),
+                             "link": _h8(lk.get("to_m")), "frame": (o or {}).get("frame") or "ok",
+                             "dock_m": round(math.dist((x, y), d), 2) if d and x is not None else None},
+                   "robot": {"kind": self._drv().kind, "by": (o or {}).get("by"), "mode": (o or {}).get("mode"),
+                             "status0": "docked", "status1": (job or {}).get("status"),
+                             "battery0": (self._job or {}).get("battery"), "battery1": (job or {}).get("battery"),
+                             "sent": None, "settled": r["settled"], "resume_sent": None, "resumed": None,
+                             "retried": False, "cut": None},
+                   "readings": {"t0": r["settled"], "sampler": r["sampler"].mode,
+                                "rx": _bins(timed, r["t0_mono"]) if timed else _buffer_bins(
+                                    vi.tag_samples(hass, tag, span + 2)), "silent": []},
+                   "polls": r["polls"], "psm": r["psm"], "context": self._context_of(),
+                   "versions": {**((o or {}).get("versions") or {"padspan": None}), "adv_ms": _adv_ms(timed)},
+                   "tag": "pending"}
+            rec["gates"] = S.gates(rec)
+            store = await BS.store_for(hass)
+            await store.async_append(rec)
+            if when == "night":
+                self._cfgw()["last_dock"] = _local(_now()).date().isoformat()
+                vi.count_event(hass, "robot_dwell:dock_reading")
+                await self.vs.async_save()
+            elif o is not None and x is not None:
+                o["docks"].append(rid)
+                o["recs"].append({"id": rid, "kind": "dock", "x": x, "y": y, "a": None, "stream": None, "ts": rec["ts"]})
+                readings = [{"source": s, "rssi_samples": [v for _t, v in timed.get(s, [])]} for s in sorted(timed)]
+                stop = vu.stop_record(x, y, fl, room, _iso(r["settled"]), _iso(rec["ts"]), readings, None,
+                                      str(lk.get("map_id") or ""))
+                self._watch(o, o["watch"].probe(stop))
+        except Exception:  # noqa: BLE001 — a dock reading lost is data lost, never a command
+            _quiet_error("robot_beacon:dock")
+        finally:
+            sm = getattr(self, "_dock_r", None)
+            if sm is not None and sm.get("sampler") is not None:
+                sm["sampler"].stop()
+            self._dock_r = None
+            if callable(unsub):
+                unsub()
+            self._dock_busy = False
+
+    # ── what the card and the Atlas read (no I/O) ────────────────────────────
+
+    def _why(self, can: bool) -> str | None:
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else None
+        if not self.vs.link_on() or not lk or not (isinstance(lk.get("to_m"), list) and len(lk["to_m"]) == 6):
+            return "no_link"
+        tag = self._tag()
+        if not tag:
+            return "no_tag"
+        if _dock_xy(lk) is None:
+            return "no_dock"
+        if not can:
+            return "no_pause_resume"
+        age = vr.tag_heard(self.hass, tag).get("age_s")
+        if age is None or age > HEARD_S:
+            return "not_heard"
+        return None
+
+    def _reading_block(self) -> dict | None:
+        r, o = self.r, self.o
+        if r is None or r.get("phase") not in ("send", "settle", "listen") or r.get("end"):
+            return None
+        left = PAUSE_S if not r.get("settled") else max(0, round(r["settled"] + PAUSE_S - _now()))
+        return {"n": r["n"], "of": max(r["n"], (o or {}).get("planned") or 0), "left_s": int(left),
+                "room": r["room"], "stream": r["stream"], "since": _iso(r["settled"] or r["sent"] or _now())}
+
+    def _can(self) -> bool:
+        try:
+            return bool(self._drv().can_pause_resume())
+        except (vr.RobotError, vr.RunRefused):
+            return False
+
+    def status_block(self) -> dict:
+        b = self.cfg()
+        on = b.get("on") is True
+        can = self._can()
+        bp = b.get("bypass")
+        st = self._loaded_store()
+        man = st.data if st is not None else BS.empty_manifest()
+        o = self.o
+        outing = None
+        if o is not None:
+            ps = self._pauses_s(_now())
+            outing = {"by": o["by"], "pauses": len(o["pauses"]) + (1 if self.r is not None and self.r["id"]
+                                                                   not in o["pauses"] else 0),
+                      "of": max(len(o["pauses"]), o.get("planned") or 0), "added_s": round(ps),
+                      "pct": round(100 * ps / o["cleaning_s"]) if o["cleaning_s"] > 0 else 0, "quiet": o["quiet"]}
+        last = None
+        outs = man.get("outings") or []
+        if outs:
+            x = outs[-1]
+            last = {"ended": x.get("ended"), "by": x.get("by"), "pauses": int(x.get("n", len(x.get("pauses") or []))),
+                    "added_s": round(float(x.get("pauses_s") or 0)), "pct": int(round(float(x.get("pct") or 0))),
+                    "quiet": x.get("quiet")}
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else {}
+        fl = str(lk.get("floor_id") or "")
+        survey = (man.get("survey") or {}).get(fl) or []
+        visits = man.get("visits") or {}
+        counts = man.get("counts") or {}
+        held = sorted(({"outing": k, "n": int(v.get("n") or 0), "since": v.get("since")}
+                       for k, v in (man.get("held") or {}).items() if isinstance(v, dict)),
+                      key=lambda h: str(h["since"] or ""))
+        return {"on": on, "can": can, "why": self._why(can) if on else None, "outside": b.get("outside") is True,
+                "mop": b.get("mop") is True,
+                "bypass": {"on": isinstance(bp, dict), "next": isinstance(bp, dict) and bp.get("outing") is None},
+                "off_why": b.get("off_why"), "f1": b.get("f1"), "reading": self._reading_block(),
+                "stuck": dict(self.stuck) if self.stuck else None, "outing": outing, "last": last, "held": held,
+                "counts": {"pauses": int(counts.get("pauses") or 0),
+                           "survey_visited": sum(1 for c in survey if visits.get(c["id"])),
+                           "survey_total": len(survey), "docks": int(counts.get("docks") or 0),
+                           "stills": int(counts.get("stills") or 0)},
+                "rev": int(man.get("rev") or 0), "since": b.get("since")}
+
+    def atlas_block(self) -> dict | None:
+        """Null unless on and able, or a stuck reading waits for its Resume: that is anyone's to press, the program on
+        or off (its second resume failure turns it off, and a restart is asked about whatever the switch says)."""
+        b = self.cfg()
+        can = self._can()
+        if not can or (b.get("on") is not True and not self.stuck):
+            return None
+        bp = b.get("bypass")
+        return {"on": b.get("on") is True, "reading": self._reading_block(),
+                "stuck": dict(self.stuck) if self.stuck else None,
+                "bypass": {"on": isinstance(bp, dict), "next": isinstance(bp, dict) and bp.get("outing") is None},
+                "can_bypass": self._why(can) is None, "outing": self.o is not None}
+
+
+# ── the hooks other files call (each safe with the program off, never raising into its caller) ──────────────────
+
+def _vs(hass, vs):
+    return vs if vs is not None else hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
+
+
+def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | None = None) -> None:
+    try:
+        vs = _vs(hass, vs)
+        if vs is not None:
+            beacon_for(vs).note_sent(action, how, preset_id)
+    except Exception:  # noqa: BLE001 — the command was sent; the program's bookkeeping is never its trouble
+        _quiet_error("robot_beacon:note")
+
+
+async def async_act(hass, vs, action: str, *, context=None) -> dict:
+    """The Atlas's and the card's Skip, Bypass and Turn back on. A resume refused raises the driver's RobotError
+    (or AddressRefused): its code is one the Atlas words already."""
+    vs = _vs(hass, vs)
+    if vs is None or action not in ACTS:
+        return {"done": "nothing"}
+    try:
+        return await beacon_for(vs).async_act(action, context=context)
+    except (vr.RobotError, AddressRefused):
+        raise
+    except Exception:  # noqa: BLE001 — never refused for the program's state
+        _quiet_error("robot_beacon:act")
+        return {"done": "nothing"}
+
+
+def _block(hass, vs, which: str) -> dict | None:
+    try:
+        vs = _vs(hass, vs)
+        bk = beacon_for(vs) if vs is not None else None
+        if which == "atlas":
+            return bk.atlas_block() if bk is not None else None
+        return bk.status_block() if bk is not None else _off_block()
+    except Exception:  # noqa: BLE001 — the card's answer never fails for the program
+        _quiet_error("robot_beacon:status")
+        return None if which == "atlas" else _off_block()
+
+
+def _off_block() -> dict:
+    return {"on": False, "can": False, "why": None, "outside": False, "mop": False,
+            "bypass": {"on": False, "next": False}, "off_why": None, "f1": None, "reading": None, "stuck": None,
+            "outing": None, "last": None, "held": [],
+            "counts": {"pauses": 0, "survey_visited": 0, "survey_total": 0, "docks": 0, "stills": 0},
+            "rev": 0, "since": None}
+
+
+def status_block(hass, vs) -> dict:
+    """vacuum_robot_status's "beacon" (contracts §21.7.1): no I/O."""
+    return _block(hass, vs, "status")
+
+
+def atlas_block(hass, vs) -> dict | None:
+    """robot_vacuum_atlas's "beacon" (contracts §21.7.2): null unless on and able, or a stuck reading waits; no I/O."""
+    return _block(hass, vs, "atlas")
+
+
+async def async_shutdown(hass) -> None:
+    """Unload: a reading going resumed (10 s at most), the outing written."""
+    try:
+        vs = hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
+        bk = getattr(vs, "_beacon", None) if vs is not None else None
+        if bk is not None:
+            await bk.async_shutdown()
+    except Exception:  # noqa: BLE001 — unloading goes on
+        _quiet_error("robot_beacon:shutdown")

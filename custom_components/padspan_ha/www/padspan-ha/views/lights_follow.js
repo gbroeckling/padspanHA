@@ -37,6 +37,14 @@ export function choices(states){
   return out;
 }
 
+/** A sensor's name in the picker, with Ripple's kind beside it (lights_follow_get's ripple: {entity id: kind}).
+ * A Ripple device's or link's motion may be someone in another room, so a new room never starts with one. */
+export function sensorLabel(eid, name, ripple){
+  const kind = (ripple || {})[eid];
+  const word = kind === "room" ? t("Ripple room") : kind === "device" ? t("Ripple device") : kind === "line" ? t("Ripple link") : "";
+  return word ? `${name} · ${word}` : name;
+}
+
 /** A newly added room: its Home Assistant area's lights and motion sensors, the rest as the server's defaults. */
 export function newRoom(name, info){
   const lights = ((info && info.area_lights) || {})[name] || [];
@@ -146,7 +154,7 @@ export function lightsFollowSection(ctx, el){
     qFrom.addEventListener("change", quietChanged); qTo.addEventListener("change", quietChanged);
     box.appendChild(row(t("Quiet hours (nothing turns on)"), qFrom, el("span", { class: "muted" }, "–"), qTo));
     // Motion sensors
-    const addSensor = select([["", t("Add a motion or occupancy sensor…")], ...pick.sensors.filter(([e]) => !(r.sensors || []).includes(e))],
+    const addSensor = select([["", t("Add a motion or occupancy sensor…")], ...pick.sensors.filter(([e]) => !(r.sensors || []).includes(e)).map(([e, n]) => [e, sensorLabel(e, n, info && info.ripple)])],
       "", { "data-add-sensor": name });
     addSensor.addEventListener("change", async () => {
       if (!addSensor.value) return;

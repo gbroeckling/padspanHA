@@ -1,0 +1,5 @@
+{"on": true, "can": false, "why": "no_pause_resume", "outside": false, "mop": false,
+ "bypass": {"on": false, "next": false}, "off_why": null, "f1": null,
+ "reading": null, "stuck": null, "outing": null, "last": null, "held": [],
+ "counts": {"pauses": 0, "survey_visited": 0, "survey_total": 0, "docks": 1, "stills": 4},
+ "rev": 6, "since": "2026-11-28T09:00:00+00:00"}

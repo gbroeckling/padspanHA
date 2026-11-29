@@ -108,9 +108,14 @@ class Rule:
     uuids: frozenset = field(default_factory=frozenset)  # iBeacon UUID, any major/minor
     ouis: frozenset = field(default_factory=frozenset)   # vendor prefix, public MACs
     addrs: frozenset = field(default_factory=frozenset)  # exact MACs, for static devices
+    # Exact advertised names. For what has nothing else that lasts: one name
+    # ESPresense gave a service's adverts ("sd:0xfef1") on thousands of
+    # non-resolvable private addresses (#91). Its key is the address it wears
+    # now and its OUI is random, so no other field can hold it.
+    names: frozenset = field(default_factory=frozenset)
 
     def matches(self, ident: Identity) -> bool:
-        if not (self.keys or self.uuids or self.ouis or self.addrs):
+        if not (self.keys or self.uuids or self.ouis or self.addrs or self.names):
             return False
         if self.keys and any(k in self.keys for k in ident.key_forms()):
             return True
@@ -119,6 +124,8 @@ class Rule:
         if self.addrs and (ident.addr or "").upper() in self.addrs:
             return True
         if self.ouis and ident.oui and ident.oui in self.ouis:
+            return True
+        if self.names and (ident.name or "").strip().upper() in self.names:
             return True
         return False
 
@@ -139,12 +146,13 @@ class IngestPolicy:
         self.rules: list[Rule] = list(rules or [])
         self.masked: dict[str, int] = {}   # reason → count, this poll
         # Everything any rule matches on, for could_match(): a rule matches
-        # when one of its four lists does, so "some rule matches" is the same
-        # four tests against the four lists of all the rules together.
+        # when one of its lists does, so "some rule matches" is the same
+        # tests against the lists of all the rules together.
         self._keys = frozenset().union(*(r.keys for r in self.rules))
         self._uuids = frozenset().union(*(r.uuids for r in self.rules))
         self._ouis = frozenset().union(*(r.ouis for r in self.rules))
         self._addrs = frozenset().union(*(r.addrs for r in self.rules))
+        self._names = frozenset().union(*(r.names for r in self.rules))
 
     @classmethod
     def from_settings(cls, data: dict[str, Any] | None) -> "IngestPolicy":
@@ -173,10 +181,11 @@ class IngestPolicy:
                 uuids=_upper_set(match.get("uuids")),
                 ouis=_upper_set(match.get("ouis")),
                 addrs=_upper_set(match.get("addrs")),
+                names=_upper_set(match.get("names")),
             )
             # A rule that matches nothing is dropped rather than stored, so the
             # diagnostics count reflects rules that can actually fire.
-            if rule.keys or rule.uuids or rule.ouis or rule.addrs:
+            if rule.keys or rule.uuids or rule.ouis or rule.addrs or rule.names:
                 rules.append(rule)
         return cls(rules)
 
@@ -190,7 +199,7 @@ class IngestPolicy:
         count=False asks without counting: for a device this poll has already
         counted, met again in another form (its row in the object history).
         """
-        if self.could_match(ident.addr, (ident.key, *ident.also), ident.uuid):
+        if self.could_match(ident.addr, (ident.key, *ident.also), ident.uuid, ident.name):
             for rule in self.rules:
                 if rule.matches(ident):
                     if rule.action == MASK and count:
@@ -198,10 +207,10 @@ class IngestPolicy:
                     return rule.action, rule.reason
         return ALLOW, ""
 
-    def could_match(self, addr: str, keys: Iterable[str], uuid: str = "") -> bool:
+    def could_match(self, addr: str, keys: Iterable[str], uuid: str = "", name: str = "") -> bool:
         """Whether any rule, MASK or ALLOW, matches a thing with this address,
-        these keys (its key and any other it is listed under) and this iBeacon
-        UUID: exactly when decide() would find a rule for it.
+        these keys (its key and any other it is listed under), this iBeacon
+        UUID and this name: exactly when decide() would find a rule for it.
 
         A few set lookups whatever the number of rules, and no Identity to
         build. The object history is asked row by row on every poll, and
@@ -214,6 +223,8 @@ class IngestPolicy:
             if self._ouis and len(a) >= 8 and a[:8] in self._ouis:
                 return True
         if uuid and self._uuids and uuid.upper() in self._uuids:
+            return True
+        if name and self._names and name.strip().upper() in self._names:
             return True
         if self._keys:
             for k in keys:

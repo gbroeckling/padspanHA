@@ -50,6 +50,7 @@ from .presence_rules import (
     person_identity,
 )
 from .perf_sampler import record_duration
+from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, ROOM as _RIPPLE_ROOM, kinds as _ripple_kinds
 from .ws_common import admin_if_enhanced_security, _is_rpa_addr, name_text
 from .quiet_errors import note as _quiet_error
 
@@ -346,15 +347,26 @@ def _cluster(fps: dict[str, dict[str, float]], thresh: float) -> list[list[str]]
 
 
 def _sensor_rooms(hass: HomeAssistant, room_names: dict[str, str], room_floor: dict[str, str]) -> dict[str, Any]:
-    """Rooms with a person-shaped sensor signal, from device_class, indoors only."""
+    """Rooms with a person-shaped sensor signal, from device_class, indoors only.
+
+    Ripple (ripple.py, while PadSpan reads it): a room's sensor is motion
+    whatever its device class; a switch's or a line's is kept out, as it may
+    be someone in another room.
+    """
     occupancy: list[str] = []
     motion: list[str] = []
     stuck: list[str] = []
     now = time.time()
+    ripple_kinds = _ripple_kinds(hass)
     for st in hass.states.async_all("binary_sensor"):
         dc = (st.attributes or {}).get("device_class")
         if dc not in PERSON_SENSOR_CLASSES or st.state not in ("on", "off"):
             continue
+        ripple = ripple_kinds.get(st.entity_id)
+        if ripple in _RIPPLE_KEPT_OUT:
+            continue
+        if ripple == _RIPPLE_ROOM:
+            dc = "motion"
         room = _sensor_room(hass, st, room_names)
         if not room or is_outdoor_floor(room_floor.get(room)) or is_outdoor_floor(room):
             continue

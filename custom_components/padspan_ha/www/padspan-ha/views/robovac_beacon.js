@@ -1,0 +1,306 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The Beacon improvement program's block on the robovac card
+// (robot_beacon.py; contracts §21.9.3). Its words are group robot.
+//
+// The owner, 2026-11-27: on a clean PadSpan starts, the robot pauses in place
+// at a new spot for 90 s while PadSpan listens to the tag on it, then the same
+// clean goes on; at most 30 % is added to a clean, never while it mops, and
+// nothing goes into calibration. Off for every house until an administrator
+// turns it on here. "Bypass beacon improvement program" applies to the next
+// clean only (or the one going), then clears itself.
+//
+//   beaconPart(kit, s, st)   the block, in this order: the switch and its line;
+//                            why it turned itself off; while on, which cleans,
+//                            "Also pause cleans started outside PadSpan",
+//                            sweeping only, what it still needs, Bypass; this
+//                            clean so far or the last clean; the readings
+//                            waiting for "is the tag still on the robot?"; the
+//                            scoreboard "The robot's tag at rest" and its
+//                            results map; Download the readings
+//   headline, statusLine     the reading's own line (robovac_beacon_line.js)
+//   BEACON_WHY, BEACON_OFF, BEACON_QUIET, BEACON_REFUSED   the codes in words
+//
+// Drawn by the card only for an administrator and never on a wall (the card
+// returns before it). Its calls, through the card's kit.call:
+// robot_beacon_set, robot_beacon_results, robot_beacon_export,
+// robot_beacon_answer, and robot_vacuum_clean for Bypass and Turn back on.
+// The results are read when the block is first drawn, then again only when
+// the status's beacon.rev changes, at most once a minute. The mop setting is
+// kept by the server but not drawn in this beta (after the wet-pad check).
+
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
+// The line module through the view's own ?v= stamp, as every view import (a static re-export can't carry it).
+const L = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`);
+export const headline = (b) => L.headline(b);
+export const statusLine = (kit, b, o) => L.statusLine(kit, b, o);
+
+/** What the program still needs before it pauses (beacon.why; beacon_codes.json "why"). */
+export const BEACON_WHY = {
+  no_link: () => t("It needs the robot's live position: Mapping → Layout → Import from a robot vacuum."),
+  no_tag: () => t("It needs the tag on the robot named, below."),
+  no_dock: () => t("The robot's map shows no dock: import its map again while it sits on its dock."),
+  no_pause_resume: () => t("PadSpan can't pause this robot and have it carry on with the same clean, so it makes no pauses. It still records where the robot cleaned and where it stood still."),
+  not_heard: () => t("The tag on the robot is not heard right now."),
+};
+/** Why the program turned itself off on this house (beacon.off_why). */
+export const BEACON_OFF = {
+  f1_failed: () => t("Turned off: after its first beacon reading the robot did not carry on with the same clean. Turn it on to try once more."),
+  resume_failed: () => t("Turned off: twice the robot did not carry on after a beacon reading. Turn it on to try once more."),
+};
+/** Why a clean made no more pauses (outing.quiet, last.quiet). */
+export const BEACON_QUIET = {
+  outside: () => t("Started outside PadSpan, so no pauses."),
+  mop: () => t("It mopped, so no pauses."),
+  bypassed: () => t("Bypassed, so no pauses."),
+  short: () => t("Too short for a reading within the 30 %."),
+  tag_off: () => t("The tag seems to have come off the robot, so no more readings were made. Put it back on top of the robot."),
+  not_heard: () => t("The tag on the robot was not heard, so no more readings were made."),
+  owner: () => t("Someone used the robot during the clean, so no more readings were made."),
+  error: () => t("The robot reported a problem, so no more readings were made."),
+  frame: () => t("The robot's map has moved since it was lined up with the floor, so no readings were made."),
+  resume_failed: () => t("The robot did not carry on after a reading, so no more were made."),
+  no_pause: () => t("The robot did not pause when asked, so no readings were made."),
+  off: () => t("The program was turned off during the clean."),
+  no_pause_resume: () => BEACON_WHY.no_pause_resume(),
+};
+/** The program's own refusals (beacon_codes.json "beacon_refused"); any other code is the card's words. */
+export const BEACON_REFUSED = {
+  nothing_held: () => t("Nothing from that clean waits for an answer."),
+  not_found: () => t("That clean is no longer in the list."),
+};
+/** A survey spot's dot on the results map, by its result (beacon_codes.json "results_cell"). */
+export const DOT = { right: "#52b788", wrong_room: "#fbbf24", wrong_floor: "#f87171", unscored: "#64748b", none: "#64748b" };
+export const RESULTS_EVERY_MS = 60000;
+export const EXPORT_FILE = "padspan-beacon-readings.jsonl";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (v) => (Math.round(Number(v) * 100) / 100).toString();
+/** Seconds as "4 min 51 s", or "45 s" under a minute. */
+export function duration(sec){
+  const v = Math.max(0, Math.round(Number(sec) || 0));
+  return v < 60 ? t("{s} s", { s: v }) : t("{m} min {s} s", { m: Math.floor(v / 60), s: v % 60 });
+}
+/** A dot's radius in floor metres: the bigger the error, the bigger the dot. */
+export const dotRadius = (err) => (typeof err === "number" ? Math.min(0.45, Math.max(0.12, 0.12 + 0.08 * err)) : 0.12);
+
+/** The results map: the room outlines, the dock and each survey spot as a dot, an SVG made as a string. */
+export function mapSvg(res){
+  const outlines = (res && res.outlines) || [], cells = (res && res.cells) || [], dock = res && res.dock_xy;
+  const xs = [], ys = [];
+  for (const o of outlines) for (const p of o.points_m || []) { xs.push(p[0]); ys.push(p[1]); }
+  for (const c of cells) { xs.push(c.x_m); ys.push(c.y_m); }
+  if (Array.isArray(dock)) { xs.push(dock[0]); ys.push(dock[1]); }
+  if (!xs.length) return "";
+  const pad = 0.6, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  const w = Math.max(...xs) - x0 + pad, h = Math.max(...ys) - y0 + pad, fs = Math.max(0.22, Math.max(w, h) / 32);
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${num(x0)} ${num(y0)} ${num(w)} ${num(h)}" width="100%" `
+    + `preserveAspectRatio="xMidYMid meet" style="display:block;max-height:60vh;background:#0a140e;border-radius:8px" `
+    + `role="img" aria-label="${esc(t("The results map"))}">`;
+  for (const o of outlines) {
+    const pts = (o.points_m || []).map(p => `${num(p[0])},${num(p[1])}`).join(" ");
+    if (!pts) continue;
+    const cx = (o.points_m || []).reduce((a, p) => a + p[0], 0) / o.points_m.length;
+    const cy = (o.points_m || []).reduce((a, p) => a + p[1], 0) / o.points_m.length;
+    out += `<polygon class="beacon-room" points="${pts}" fill="rgba(82,183,136,.06)" stroke="rgba(120,190,155,.45)" stroke-width="${num(fs / 6)}"/>`
+      + `<text x="${num(cx)}" y="${num(cy)}" text-anchor="middle" font-size="${num(fs)}" fill="#94a3b8" font-family="Inter,system-ui,sans-serif">${esc(o.room)}</text>`;
+  }
+  if (Array.isArray(dock)) {
+    const d = fs * 0.9;
+    out += `<rect class="beacon-dock" x="${num(dock[0] - d / 2)}" y="${num(dock[1] - d / 2)}" width="${num(d)}" height="${num(d)}" rx="${num(d / 5)}" fill="#5eead4"/>`;
+  }
+  for (const c of cells) {
+    const r = DOT[c.result] ? c.result : "none";
+    out += `<circle class="beacon-cell" data-result="${r}" cx="${num(c.x_m)}" cy="${num(c.y_m)}" r="${num(dotRadius(c.err_m))}" fill="${DOT[r]}"`
+      + ` stroke="#0a140e" stroke-width="${num(fs / 10)}"/>`;
+  }
+  return out + "</svg>";
+}
+
+/** The program's block on the robovac card, or null with no beacon block. */
+export function beaconPart(kit, s, st){
+  const b = s && s.beacon;
+  if (!b) return null;
+  const { mk, button, doing, call, C } = kit;
+  const on = !!b.on;
+  const box = mk("div");
+  box.setAttribute("data-robovac", "beacon");
+  const line = (text, style) => box.appendChild(mk("div", style || "font-size:12px", text));
+  // A switch as "Collect Wi-Fi while it cleans" is: a button, so a redraw never steals focus.
+  const toggle = (label, value, key, send) => {
+    const row = mk("div", C.row), bt = button(label, doing(send), value);
+    bt.setAttribute("role", "switch");
+    bt.setAttribute("aria-checked", value ? "true" : "false");
+    bt.setAttribute("data-robovac", key);
+    row.append(bt, mk("span", "font-size:12px;font-weight:600", value ? t("On") : t("Off")));
+    return row;
+  };
+  // The program's own refusals in its words; the rest go to the card's (kit.doing).
+  const ask = async (type, data) => {
+    try { return await call(type, data); }
+    catch (e) { if (e && BEACON_REFUSED[e.code]) throw new Error(BEACON_REFUSED[e.code]()); throw e; }
+  };
+
+  // 1. The heading with its switch (On / Off beside the name), and its line. 2. Why it turned itself off.
+  const head = mk("div", `${C.h};display:flex;justify-content:space-between;align-items:center;gap:10px`);
+  const sw = button(on ? t("On") : t("Off"), doing(() => call("robot_beacon_set", { on: !on })), on);
+  sw.setAttribute("role", "switch");
+  sw.setAttribute("aria-checked", on ? "true" : "false");
+  sw.setAttribute("aria-label", t("Beacon improvement program"));
+  sw.setAttribute("data-robovac", "beacon-on");
+  head.append(mk("span", null, t("Beacon improvement program")), sw);
+  box.appendChild(head);
+  line(t("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean. Nothing goes into calibration."), C.muted);
+  if (b.off_why && BEACON_OFF[b.off_why]) line(BEACON_OFF[b.off_why](), C.warn);
+
+  // 3. While on: which cleans, the outside switch, sweeping only, what it still needs, and Bypass.
+  if (on) {
+    line(t("Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card. A clean started in the robot's own app, or by its schedules, runs as it is."), C.muted);
+    box.appendChild(toggle(t("Also pause cleans started outside PadSpan"), !!b.outside, "beacon-outside",
+      () => call("robot_beacon_set", { outside: !b.outside })));
+    line(t("Someone who started a clean in the robot's own app may not expect it to stop for a minute and a half."), C.muted);
+    line(t("Sweeping only: a clean that mops makes no pauses."), C.muted);
+    if (b.why) line(BEACON_WHY[b.why] ? BEACON_WHY[b.why]() : String(b.why), C.warn);
+    const bp = b.bypass || {};
+    if (bp.on) {
+      const row = mk("div", C.row), un = button(t("Turn back on"), doing(() => call("robot_vacuum_clean", { action: "beacon_unbypass" }),
+        t("Beacon readings are on again")));
+      un.setAttribute("data-robovac", "beacon-unbypass");
+      row.append(mk("span", "font-size:12px;font-weight:600", bp.next ? t("Beacon readings bypassed for the next clean")
+        : t("Beacon readings bypassed for this clean")), un);
+      box.appendChild(row);
+    } else if (!b.why) {
+      const row = mk("div", C.row), by = button(t("Bypass beacon improvement program"), doing(() => call("robot_vacuum_clean", { action: "beacon_bypass" }),
+        b.outing ? t("Bypassed: this clean makes no more beacon readings") : t("Bypassed: the next clean makes no beacon readings")));
+      by.setAttribute("data-robovac", "beacon-bypass");
+      row.appendChild(by);
+      box.appendChild(row);
+      line(t("The next clean makes no beacon readings; after it the program carries on by itself."), C.muted);
+    }
+  }
+  // Everything below is what the program recorded: also shown once it is off, while there is any (rev > 0).
+  if (!on && !(b.rev > 0) && !(b.held || []).length) return box;
+
+  // 4. This clean so far, else the last clean.
+  const o = b.outing, last = b.last, q = (o || last || {}).quiet;
+  if (o) {
+    line(tn(o.pauses || 0, "This clean so far: {n} beacon reading, +{time} ({pct} %)", "This clean so far: {n} beacon readings, +{time} ({pct} %)",
+      { time: duration(o.added_s), pct: o.pct ?? 0 }), "font-size:12px;margin-top:8px");
+  } else if (last) {
+    line(last.pauses ? tn(last.pauses, "Last clean: {n} beacon reading, +{time} ({pct} % of the clean)",
+      "Last clean: {n} beacon readings, +{time} ({pct} % of the clean)", { time: duration(last.added_s), pct: last.pct ?? 0 })
+      : t("Last clean: no beacon readings"), "font-size:12px;margin-top:8px");
+  }
+  if ((o || last) && q && BEACON_QUIET[q]) line(BEACON_QUIET[q](), C.muted);
+
+  // 5. The readings that wait for "is the tag still on the robot?": Yes lets them count in the scores, No leaves them out.
+  const held = b.held || [];
+  for (const h of held) {
+    box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", tn(h.n || 0,
+      "{n} reading waits for your answer: is the tag still on the robot?", "{n} readings wait for your answer: is the tag still on the robot?")));
+    const row = mk("div", C.row);
+    row.setAttribute("data-robovac", "beacon-held-" + h.outing);
+    row.append(button(t("Yes"), doing(() => ask("robot_beacon_answer", { outing: h.outing, on: true })), true),
+      button(t("No"), doing(() => ask("robot_beacon_answer", { outing: h.outing, on: false }))));
+    box.appendChild(row);
+  }
+  if (held.length) line(t("Yes: they count in the scores. No: they are left out. With no answer for a week, they are left out."), C.muted);
+
+  // 6. The scoreboard, read first when drawn, then only when rev changes, at most once a minute. Its read goes through
+  // kit.doing, so a refusal is said in the card's words and the card is drawn again with the answer.
+  const mem = st.beaconMem || (st.beaconMem = { results: null, rev: null, at: 0, map: false, busy: false, failed: false });
+  const now = Date.now();
+  if (!mem.busy && (mem.rev === null || (b.rev !== mem.rev && now - mem.at >= RESULTS_EVERY_MS))) {
+    mem.busy = true; mem.at = now; mem.rev = b.rev;
+    doing(async () => {
+      try { mem.results = await call("robot_beacon_results", {}); mem.failed = false; }
+      catch (e) { mem.failed = true; throw e; }
+      finally { mem.busy = false; }
+      return null;
+    })();
+  }
+  box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:12px", t("The robot's tag at rest")));
+  const res = mem.results;
+  if (!res && !mem.failed) line(t("Reading the results…"), C.muted);
+  if (res) {
+    const sv = res.survey || {}, fl = res.floor || {}, rm = res.room || {}, er = res.error_m || {};
+    line(t("Survey spots visited: {v} of {n}", { v: sv.visited || 0, n: sv.total || 0 }));
+    if (!fl.n) line(t("No survey spot scored yet: the first ones come with the next cleans."), C.muted);
+    else {
+      line(t("Right floor: {r} of {n} spots ({lo}–{hi} %)", { r: fl.right, n: fl.n, lo: fl.lo, hi: fl.hi }));
+      line(t("Right room: {r} of {n} spots ({lo}–{hi} %)", { r: rm.right || 0, n: rm.n || 0, lo: rm.lo ?? 0, hi: rm.hi ?? 100 }));
+      if (typeof er.p50 === "number") line(t("Typical error {p50} m; 3 in 4 within {p75} m", { p50: num(er.p50), p75: num(er.p75 ?? er.p50) }));
+    }
+    for (const r of res.rooms || []) {
+      line(`${t("{room}: right room {r} of {n}", { room: r.room, r: r.right, n: r.n })} (${r.lo}–${r.hi} %)`, `${C.muted};padding-left:10px`);
+    }
+    if ((res.few || []).length) line(t("Too few spots yet: {rooms}", { rooms: res.few.join(", ") }), C.muted);
+  }
+  line(t("These scores are for the tag riding on the robot, about 10 cm off the floor and standing still, not for a phone someone carries."), C.muted);
+  const rsRooms = (s.room_score && s.room_score.rooms) || [];
+  const rsN = rsRooms.reduce((a, r) => a + (r.n || 0), 0);
+  if (rsN > 0) line(t("While it cleans: {pc} % right room", { pc: Math.round(rsRooms.reduce((a, r) => a + (r.pc || 0) * (r.n || 0), 0) / rsN) }), C.muted);
+
+  // 7. The results map, shown on request: drawn in place, so nothing is read for it.
+  if (res && (res.cells || []).length) {
+    const mapBox = mk("div", "margin:6px 0");
+    mapBox.setAttribute("data-robovac", "beacon-map");
+    const fill = () => {
+      while (mapBox.firstChild) mapBox.removeChild(mapBox.firstChild);
+      mapBox.innerHTML = "";
+      if (!mem.map) return;
+      const svg = mk("div");
+      svg.innerHTML = mapSvg(res);
+      mapBox.appendChild(svg);
+      const legend = mk("div", `${C.row};font-size:12px`);
+      for (const [key, word] of [["right", t("right room")], ["wrong_room", t("wrong room, right floor")], ["wrong_floor", t("wrong floor")],
+        ["none", t("not visited yet")]]) {
+        const it = mk("span", "display:inline-flex;align-items:center;gap:5px");
+        it.append(mk("span", `display:inline-block;width:10px;height:10px;border-radius:50%;background:${DOT[key]}`), mk("span", null, word));
+        legend.appendChild(it);
+      }
+      mapBox.appendChild(legend);
+      mapBox.appendChild(mk("div", C.muted, t("The bigger the dot, the bigger the error.")));
+    };
+    const label = () => (mem.map ? t("Hide the results map") : t("Show the results map"));
+    const mb = button(label(), async () => { mem.map = !mem.map; mb.textContent = label(); fill(); });
+    mb.setAttribute("data-robovac", "beacon-map-toggle");
+    box.appendChild(mk("div", C.row)).appendChild(mb);
+    fill();
+    box.appendChild(mapBox);
+  }
+
+  // 8. Download the readings: every month, page by page until each one's end, as one file made here.
+  const dl = button(t("Download the readings"), doing(async () => {
+    const lines = [];
+    let page = await call("robot_beacon_export", {});
+    if (page && page.manifest) lines.push(JSON.stringify({ kind: "manifest", ...page.manifest }));
+    for (const month of (page && page.months) || []) {
+      if (!page || page.month !== month) page = await call("robot_beacon_export", { month, offset: 0 });
+      for (;;) {
+        const got = (page && page.lines) || [];
+        lines.push(...got);
+        if (!page || page.eof || !got.length) break;
+        page = await call("robot_beacon_export", { month, offset: (page.offset || 0) + got.length });
+      }
+      page = null;
+    }
+    const url = URL.createObjectURL(new Blob([lines.length ? lines.join("\n") + "\n" : ""], { type: "application/x-ndjson" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = EXPORT_FILE; a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return null;
+  }));
+  dl.setAttribute("data-robovac", "beacon-download");
+  box.appendChild(mk("div", `${C.row};margin-top:10px`)).appendChild(dl);
+  line(t("The readings stay on this Home Assistant: nothing is sent anywhere."), C.muted);
+  return box;
+}

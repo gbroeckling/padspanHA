@@ -357,7 +357,7 @@ def test_the_market_from_what_the_house_has(monkeypatch) -> None:
     env = {"power_teams": {"n": 1, "colour_bulbs_by_brand": {"hue": 6, "ikea": 2}}, "plans": {"picture": "full", "scan": "rooms", "scan_n": "1"}}
     m = A.market(h, h.data[DOMAIN][DATA_SETTINGS].data, env)
     assert m == {"alarm": 1, "garage": 1, "gate": 1, "temp": 1, "humidity": 1, "co2": 1, "emergency": 2,
-                 "audio": {"control4": 3, "denon": 1}, "valetudo": True, "vacuum": 1,
+                 "audio": {"control4": 3, "denon": 1}, "valetudo": True, "vacuum": 1, "vacuum_by": {"mqtt": 1},
                  "c4": {"entry": "setup_retry", "os": "2", "local": True}, "wifi": "utopia", "history": "7_13d",
                  "wled": 2, "teams": 1, "colour_bulbs": 8, "plans": ["picture", "scan"], "roomplan": True}
     A.check({"licence": "free", "market": m})

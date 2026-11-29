@@ -40,8 +40,19 @@ A run:
      skipped); then the tag is listened to for DWELL_S (once DWELL_MORE_S
      more when too few receivers heard it), by the walker's own rules; then
      one point is added through calibration_store's normal path, where the
-     robot says it stands, labelled "[robot] <run id> <room>".
-  4. the end, Stop, an error or RUN_LIMIT_S: the robot is sent home.
+     robot says it stands, labelled "[robot] <run id> <room>". A stop waits,
+     in memory only, until the tag's readings at two later stops clearly
+     moved from its own (vacuum_use.TagWatch); stops whose readings stayed
+     put are left out, and when the robot moved 2 m or more that way the tag
+     has come off the robot and the run ends ("beacon_off"). A stop where
+     another run stood goes in as this run's own point, the spot's weight
+     split between the visits (vacuum_use.async_add_stop). The robot's
+     heading is kept with each stop where its position carries one.
+  4. having gone to every spot, the robot goes back to up to two spots it
+     already stood on to settle the stops still waiting (_confirm); those
+     readings never go in. Whatever is still unconfirmed at any end is left
+     out and counted.
+  5. the end, Stop, an error or RUN_LIMIT_S: the robot is sent home.
 
 Nothing survives a Home Assistant restart: a run going then is over (its
 points stay, and stay undoable).
@@ -133,11 +144,19 @@ RUN_LIMIT_S = 2 * 3600.0     # a run ends after this, wherever it is
 TAG_Z_M = 0.1                # the tag rides on the robot's top, about this off the floor
 RUNS_KEPT = 20               # runs in the history; one whose points are still in calibration is never dropped
 LOW_BATTERY = 20             # %: below this a run does not start, and one going ends (the robot needs its dock)
+# The field rule (plan §13), for robots whose runs go through Home Assistant (RobotDriver.leave_dock_refusal,
+# .answering); a Valetudo robot at its address keeps LOW_BATTERY and no dock rule.
+RUN_MIN_BATTERY = 40         # %: such a robot leaves its dock, for a run or to map, only charging there with this much
+ROBOT_SILENT_S = 180.0       # one that should be on the move and sends no new map frame this long is not answering
+SILENT_WHILE = ("cleaning", "moving", "returning")
+HELD_DAYS = 7                # a run's held stops, unanswered this long, are left out (never committed unasked)
 POLL_FAILS = 3               # robot reads in a row that may fail while it drives before the run gives up
 LABEL_PREFIX = ROBOT_LABEL     # calibration_store.is_owner_point: a run's points are PadSpan's, not the owner's
 HEARD_WINDOW_S = 60.0        # "heard now": within the last minute
 ACCEPT_M = 1.0               # a robot settled this near its target, in the planned room, is at its stop (research S4)
 DOCK_MOVED_M = 0.3           # the dock further than this from the import's: the map has changed (research B3)
+FRAME_MOVED_M = 0.5          # RL: the robot's map fits best this far from where its link puts it: another frame
+FRAME_BETTER = 0.05          # ...and better there by this much (a part of the house, mapped again, wanders less)
 TIMER_AHEAD_S = 2 * 3600.0   # a Valetudo timer firing this soon is said on the card (research S10)
 SAMPLE_EVERY_S = 1.0         # the scanners read this often during a stop, without the every-packet callback
 WIFI_READS = 3               # Wi-Fi reads per stop; the median signal is kept (research S8)
@@ -149,7 +168,16 @@ ATTRS_PATH = "/api/v2/robot/state/attributes"
 GOTO_PATH = "/api/v2/robot/capabilities/GoToLocationCapability"
 CONTROL_PATH = "/api/v2/robot/capabilities/BasicControlCapability"
 CONTROL_ACTIONS = ("start", "pause", "home")
+STATS_PATH = "/api/v2/robot/capabilities/CurrentStatisticsCapability"   # [ValetudoDataPoint]: the clean's area, time
 WIFI_PATH = "/api/v2/robot/capabilities/WifiConfigurationCapability"
+# Cleaning presets from an Atlas screen (ws_robot_atlas.py, WP11): a Valetudo robot's own rooms and zones, and the
+# list of what its Valetudo can do (CapabilitiesRouter.js: the capability type names), read at most once an hour.
+SEGMENT_PATH = "/api/v2/robot/capabilities/MapSegmentationCapability"
+ZONE_PATH = "/api/v2/robot/capabilities/ZoneCleaningCapability"
+CAPS_PATH = "/api/v2/robot/capabilities"
+CAPS_TTL_S = 3600.0
+CAPS_KEPT = "robot_caps"     # hass.data[DOMAIN][CAPS_KEPT]: {address: (monotonic, [type names])}
+MAX_ZONES = 4                # rectangles one zone clean takes: Valetudo's maxZoneCount for the Dreame family, the P10's
 WIFI_KEPT = 2000             # Wi-Fi readings kept, the oldest dropped first
 WIFI_VERSION = 1             # padspan_ha/robot_wifi_readings' shape
 # How much one reading counts on the coverage map (the owner, 2026-11-25: "a far lower weight than standing
@@ -260,6 +288,34 @@ def robot_state(attrs: Any) -> dict[str, Any]:
     return out
 
 
+def job_of(attrs: Any) -> dict[str, Any]:
+    """The job's signals from Valetudo's attributes (the Beacon improvement program, contracts §21.4.2): status,
+    battery, error and on_power (charging) from robot_state; task "status/flag"; kind mapping, clean or other; the
+    operation mode (vacuum, mop, both). A robot with no such preset mops whenever its mop is fitted (Valetudo's
+    AttachmentStateAttribute mop attached: many Roborock and Dreame models, which have no operation mode), so both;
+    else vacuum. active while cleaning, paused, returning, moving or resumable. area and time come with
+    beacon_job(stats=True)."""
+    st = robot_state(attrs)
+    status, flag = st["status"], st["flag"]
+    mode, chosen, mop_on = "vacuum", False, False
+    for a in attrs if isinstance(attrs, list) else []:
+        if not isinstance(a, dict):
+            continue
+        if a.get("__class") == "PresetSelectionStateAttribute" and a.get("type") == "operation_mode":
+            v = str(a.get("value") or "")
+            mode = {"vacuum": "vacuum", "mop": "mop", "vacuum_and_mop": "both", "vacuum_then_mop": "both"}.get(v)
+            chosen = True
+        elif a.get("__class") == "AttachmentStateAttribute" and a.get("type") == "mop" and a.get("attached") is True:
+            mop_on = True
+    if mop_on and not chosen:
+        mode = "both"
+    return {"status": status, "kind": "mapping" if flag == "mapping" else "clean" if status == "cleaning" else "other",
+            "task": f"{status}/{flag}", "area": None, "time": None, "mode": mode,
+            "active": status in ("cleaning", "paused", "returning", "moving") or flag == "resumable",
+            "returning_paused": None, "scheduled": None, "battery": st["battery"], "on_power": st["charging"],
+            "error": st["error"]}
+
+
 def wifi_of(status: Any) -> dict[str, Any] | None:
     """A ValetudoWifiStatus as one reading's Wi-Fi part, or None (not one)."""
     if not isinstance(status, dict):
@@ -287,6 +343,151 @@ def robot_ip(status: Any) -> str | None:
             good.append(ip)
     good.sort(key=lambda ip: ip.version)
     return str(good[0]) if good else None
+
+
+def map_check(lk: dict, vmap: Any) -> str | None:
+    """Is the robot's map still the one imported (research B3)? "no_dock": it shows no dock; "map_changed":
+    its dock is more than DOCK_MOVED_M from the import's, a map made again (some firmware wipes the robot's
+    map), in another frame, where a stop's place would be wrong; None: the same map."""
+    ents = vmap.get("entities") if isinstance(vmap, dict) and isinstance(vmap.get("entities"), list) else []
+    return dock_check(lk, vi._point_entity(ents, "charger_location"))
+
+
+def dock_check(lk: dict, dock: dict | None) -> str | None:
+    """map_check's rule on the robot's dock as its map has it now ({x, y} in the link's units, or None), whatever
+    the map came from: "no_dock", "map_changed" or None."""
+    was = lk.get("dock") if isinstance(lk, dict) and isinstance(lk.get("dock"), dict) else None
+    if not dock:
+        return "no_dock"
+    if not was or not isinstance(was.get("x_m"), (int, float)) or not isinstance(lk.get("to_m"), list) or \
+            math.dist(vi._apply(lk["to_m"], dock["x"], dock["y"]), (was["x_m"], was["y_m"])) > DOCK_MOVED_M:
+        return "map_changed"
+    return None
+
+
+def frame_check(lk: dict, cand: dict, house_rooms: dict) -> str | None:
+    """RL (plan §16): is the robot still in the frame its link was fitted in? An unsaved map is made again on every
+    run (the owner's P10: map_count 0, from its dock each time), so the frame is read before every clean. cand: its map
+    now (vacuum_import.parse_valetudo or parse_calibrated_camera); house_rooms: the link floor's rooms
+    (roomplan_import.floor_rooms_m). "map_changed": its dock is off the link's (dock_check), or its reached floor no
+    longer fits where the link puts it (roomplan_import.reach_refit: not well anywhere near, or better FRAME_MOVED_M
+    or more away); "map_unknown": its picture says too little; None: the same frame."""
+    from . import roomplan_import as RP  # noqa: PLC0415
+    inv = vi.invert(cand.get("to_m"))
+    to_m = lk.get("to_m") if isinstance(lk, dict) else None
+    if inv is None or not isinstance(to_m, list) or len(to_m) != 6:
+        return "map_unknown"
+    dock, was = cand.get("dock"), lk.get("dock")
+    if dock and isinstance(was, dict) and isinstance(was.get("x_m"), (int, float)):
+        x, y = vi._apply(inv, dock["x_m"], dock["y_m"])
+        if dock_check(lk, {"x": x, "y": y}):
+            return "map_changed"
+    reached = vi.reached_of(cand["png"], cand["m_per_px"])
+    if not reached:
+        return "map_unknown"
+    world = lambda pts: [vi._apply(to_m, *vi._apply(inv, x, y)) for x, y in pts]  # noqa: E731
+    got = RP.reach_refit({"floor": world(reached["floor"]), "walls": world(reached["walls"])}, house_rooms)
+    if got is None:
+        return "map_unknown"
+    if got["score"] < RP.REACH_MIN or (got["moved_m"] > FRAME_MOVED_M and got["score"] > got["here"] + FRAME_BETTER):
+        return "map_changed"
+    return None
+
+
+async def frame_moved(hass, lk: dict, vmap: Any = None) -> str | None:
+    """frame_check on the robot's map as it is now, for a link made onto a floor's kept rooms (RL; any other link:
+    None, its dock rule is map_check's). vmap: the ValetudoMap already read (a run's start, the card); without one
+    the link's camera is read in Home Assistant (its picture and attributes). Read before every clean, a run or a
+    zone (plan §16): a map that cannot be read says "map_unknown", so nothing is sent on a frame not known."""
+    if not (isinstance(lk, dict) and lk.get("kept_rooms")):
+        return None
+    from . import roomplan_import as RP  # noqa: PLC0415
+    try:
+        if isinstance(vmap, dict):
+            cand = await hass.async_add_executor_job(vi.parse_valetudo, vmap)
+        elif lk.get("read") in ("camera_attrs", "camera_png") and lk.get("ref"):
+            png = await vi.camera_image(hass, lk["ref"])
+            if lk.get("read") == "camera_png":
+                got = await hass.async_add_executor_job(vi.extract_valetudo_json, png)
+                if got is None:
+                    return "map_unknown"
+                cand = await hass.async_add_executor_job(vi.parse_valetudo, got)
+            else:
+                st = hass.states.get(lk["ref"])
+                attrs, _ = vi.plain_attrs(st.attributes) if st else ({}, False)
+                cand = await hass.async_add_executor_job(vi.parse_calibrated_camera, attrs, png)
+        else:
+            return "map_unknown"
+        fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        rooms = RP.floor_rooms_m(fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {},
+                                 str(lk.get("floor_id") or ""))
+        return await hass.async_add_executor_job(frame_check, lk, cand, rooms)
+    except vi.VacuumImportError:
+        return "map_unknown"
+    except Exception:  # noqa: BLE001 — a frame that cannot be read is not known: nothing is sent on it
+        _quiet_error("vacuum_run:frame")
+        _LOGGER.debug("PadSpan: the robot's map could not be checked against its link", exc_info=True)
+        return "map_unknown"
+
+
+def padspan_rooms(plan: dict, lk: dict, rooms_flat: dict, room: str | None) -> dict:
+    """A plan on a link made onto a floor's kept rooms (RL, contracts §8.5), in PadSpan's room names: each spot's room
+    is the PadSpan room it lands in through the link, and a spot in none is dropped; rooms the names in spot order;
+    small the PadSpan rooms with no spot that the plan found too small, by the robot's name for them (link.room_match)
+    or by their own (a plan on PadSpan's rooms), never one the robot did not map. room, a PadSpan name: its spots
+    only."""
+    from .subzones import room_at  # noqa: PLC0415
+    fid = str(lk.get("floor_id") or "")
+    spots = []
+    for s in plan.get("spots") or []:
+        name = room_at(rooms_flat, fid, *vi._apply(lk["to_m"], s["x"], s["y"]))
+        if name:
+            spots.append({**s, "room": name})
+    if room:
+        spots = [s for s in spots if s["room"] == room]
+    names = list(dict.fromkeys(s["room"] for s in spots))
+    match = {m.get("robot_name"): m.get("room") for m in lk.get("room_match") or [] if isinstance(m, dict)}
+    mine = {n for n, g in (rooms_flat or {}).items() if isinstance(g, dict) and str(g.get("floor_id") or "") == fid}
+    small: list[str] = []
+    for n in plan.get("small") or []:
+        p = match.get(n) or (n if n in mine else "")
+        if p and p not in names and p not in small and (not room or p == room):
+            small.append(p)
+    return {**plan, "spots": spots, "rooms": names, "small": small}
+
+
+MAP_REFUSED = {
+    "no_dock": "The robot's map shows no dock",
+    "map_changed": "The robot's map has changed since it was imported (a robot can lose its map and make a new one), "
+                   "so its spots would land in the wrong places: import it again",
+    # A robot through Home Assistant (robot_ha, robot_dreame; contracts §3.4): its link or its map now.
+    "map_unknown": "PadSpan cannot tell whether the robot's map is still the one imported: import its map again",
+    "map_other_robot": "Its map was imported from another robot's camera: import this robot's map",
+    "map_saved_frame": "That is one of its saved maps, which are in another frame: import its live map",
+    "map_not_ready": "The robot has no map yet: let it finish a mapping run, then read its camera again",
+}
+MAP_AGAIN = "Import the robot's map again first"      # a link or map code a driver gives that MAP_REFUSED does not word
+
+
+def segments_of(vmap: Any) -> list[dict]:
+    """A ValetudoMap's rooms as the robot knows them: [{"id", "name"}] of its segment layers, in layer order, the
+    name as the import gives it (vi.segment_name). A layer without a segment id is skipped. Reads nothing."""
+    out = []
+    for n, lay in enumerate(vmap.get("layers") or [] if isinstance(vmap, dict) else []):
+        if not isinstance(lay, dict):
+            continue
+        md = lay.get("metaData") if isinstance(lay.get("metaData"), dict) else {}
+        if lay.get("type") == "segment" and md.get("segmentId") not in (None, ""):
+            out.append({"id": str(md["segmentId"])[:40], "name": vi.segment_name(lay, n)})
+    return out
+
+# A start refused from the robot's state (RobotDriver.start_refusal; contracts §3.5): the code, and why in plain words.
+START_REFUSED = {
+    "robot_busy": "The robot is busy (cleaning, paused or on its way home): let it finish or dock it first",
+    "not_charging": "A room location run needs the robot charging on its dock, so it is never left flat away from it: "
+                    "check that the dock has power and the robot sits on it",
+    "battery_low_run": f"A room location run needs the robot at {RUN_MIN_BATTERY} % or more: let it charge first",
+}
 
 
 def timer_soon(timers: Any, now: datetime | None = None, ahead_s: float = TIMER_AHEAD_S) -> str | None:
@@ -436,16 +637,354 @@ def good_readings(readings: list[dict]) -> list[dict]:
 
 def tag_heard(hass, tag: str) -> dict[str, Any]:
     """Whether the tag on the robot is heard now: by how many receivers in the
-    last minute, and how long ago it was last heard (None: not in the buffer)."""
+    last minute, and how long ago it was last heard (None: heard by none).
+
+    Each receiver's last time is the later of its newest sample and its newest
+    record of the tag (bluetooth_live's per-receiver records, which the scanner
+    reseed brings up to date every poll): Home Assistant passes an advert that
+    says what the last one said to no callback, so a tag that sends the same
+    packet every time is in the sample buffer once, at its first."""
     from .bluetooth_live import DATA_KEY, _now  # noqa: PLC0415
     tag = str(tag or "").strip().upper()
-    out: dict[str, Any] = {"receivers": len(vi.tag_samples(hass, tag, HEARD_WINDOW_S)) if tag else 0, "age_s": None}
-    samples = getattr(hass.data.get(DOMAIN, {}).get(DATA_KEY), "_rssi_samples", None)
-    per = next((v for k, v in samples.items() if str(k).upper() == tag), None) if tag and isinstance(samples, dict) else None
-    last = [dq[-1][0] for src, dq in (per or {}).items() if dq and src != "_unknown"]
+    out: dict[str, Any] = {"receivers": 0, "age_s": None}
+    if not tag:
+        return out
+    bl = hass.data.get(DOMAIN, {}).get(DATA_KEY)
+    now = _now()
+    heard = {r["source"] for r in vi.tag_samples(hass, tag, HEARD_WINDOW_S)}
+    last: dict[str, datetime] = {}
+    for name, read in (("_rssi_samples", lambda v: v[-1][0] if v else None),
+                       ("_seen_by_source", lambda v: getattr(v, "seen", None))):
+        held = getattr(bl, name, None)
+        per = next((v for k, v in held.items() if str(k).upper() == tag), None) if isinstance(held, dict) else None
+        for src, v in (per or {}).items():
+            t = read(v)
+            if src != "_unknown" and isinstance(t, datetime) and (src not in last or t > last[src]):
+                last[src] = t
+    heard |= {s for s, t in last.items() if (now - t).total_seconds() <= HEARD_WINDOW_S}
+    out["receivers"] = len(heard)
     if last:
-        out["age_s"] = max(0, round((_now() - max(last)).total_seconds()))
+        out["age_s"] = max(0, round((now - max(last.values())).total_seconds()))
     return out
+
+
+# ── the driver: how the run engine reaches the robot ────────────────────────
+
+class RobotDriver:
+    """How the run engine reaches one robot (robot_driver_plan §3.2): plain dicts, in the link's units. The
+    engine talks to a robot through these alone. The defaults are those of the first kind, a robot running
+    Valetudo (ValetudoRestDriver): the link in its centimetres, its "moving" meaning on its way, a stop kept
+    while it is idle, one OK never needed. Each method that reaches the robot is the kind's own."""
+
+    kind = ""                                    # a closed word, the run's "via": valetudo_rest
+    tested = True                                # PadSpan has driven this kind on a real robot; False: the owner's OK first
+    can_run = True                               # it can be sent to a spot at all (else no_runs)
+    frames: tuple[str, ...] = ("valetudo",)      # the link formats its runs may use
+    moving_is_driving = True                     # its "moving" means still on its way; False: arrival by position alone
+    settled: tuple[str, ...] = ("idle",)         # the statuses a stop is kept in
+    seq_at_goto: Any = None                      # the position sample current as the last go-to went: never an arrival
+
+    def __init__(self, hass, vs: vi.VacuumStore) -> None:
+        self.hass, self.vs = hass, vs
+
+    @property
+    def poll_s(self) -> float:                   # each read at the time it is asked (tests set vr.POLL_S)
+        return POLL_S
+
+    @property
+    def goto_timeout_s(self) -> float:
+        return GOTO_TIMEOUT_S
+
+    @property
+    def still_m(self) -> float:
+        return STILL_M
+
+    def units_per_m(self, lk: dict | None) -> float:   # the link's units in a metre
+        return 100.0
+
+    def count(self, word: str) -> None:          # robot_drv:<word>, each word a literal at its call (telemetry)
+        vi.robot_count(self.hass, word)
+
+    def count_daily(self, word: str) -> None:
+        vi.robot_count_daily(self.hass, word)
+
+    def check_link(self, lk: dict) -> str | None:   # no I/O: a code when this link cannot carry this robot's runs
+        return None
+
+    def start_refusal(self, st: dict) -> str | None:   # no I/O: the code a start is refused with (START_REFUSED)
+        return None
+
+    def has_wifi(self) -> bool:                  # it reports its own Wi-Fi at a stop
+        return True
+
+    def ready(self) -> None:                     # no I/O: RunRefused when the robot cannot be reached at all
+        raise NotImplementedError
+
+    async def state(self) -> dict[str, Any]:     # robot_state()'s keys
+        raise NotImplementedError
+
+    async def pose(self) -> dict | None:         # {x, y, a} where it stands, and "seq" (the sample's own id) where the
+        raise NotImplementedError                # kind repeats a sample until the next comes; or None
+
+    async def plan_map(self) -> Any:             # the map a start checks and plans on
+        raise NotImplementedError
+
+    async def map_changed(self, lk: dict, vmap: Any) -> str | None:   # a MAP_REFUSED code, or None
+        raise NotImplementedError
+
+    async def plan(self, lk: dict, vmap: Any, room: str | None) -> dict[str, Any]:   # plan_spots' answer
+        raise NotImplementedError
+
+    async def timer_soon(self) -> str | None:    # its own timer firing soon, or None; never raises
+        raise NotImplementedError
+
+    async def goto(self, x: float, y: float) -> str:   # "sent" (on its way), "there" (at it already), "unreachable"
+        raise NotImplementedError
+
+    async def wifi(self) -> Any:                 # one read of its Wi-Fi
+        raise NotImplementedError
+
+    async def control(self, action: str, *, context=None) -> None:   # one of CONTROL_ACTIONS; context: HA's, who asked
+        raise NotImplementedError
+
+    # ── cleaning presets, for anyone at an Atlas screen (ws_robot_atlas.py, robot_presets.py; WP11) ──
+    # A kind that cleans its own rooms or zones from PadSpan says so (can_rooms, can_zones) and sends them; the defaults
+    # are a robot that only starts its own whole clean (Full house).
+    max_zones = MAX_ZONES                        # rectangles one zone clean takes
+
+    def buttons(self) -> dict[str, bool]:        # Start, Pause and Dock: a robot running Valetudo has all three
+        return {"start": True, "pause": True, "home": True}
+
+    def can_start(self) -> bool:                 # no I/O: Full house is offered
+        return self.buttons()["start"]
+
+    def can_rooms(self) -> bool:                 # no I/O: it cleans its own rooms (segments) when PadSpan names them
+        return False
+
+    def can_zones(self) -> bool:                 # no I/O: it cleans rectangles in its map's frame (the link's units)
+        return False
+
+    def on_power(self, st: dict) -> bool | None:   # no I/O: sitting on a dock that charges it (true on a full battery)
+        return st.get("status") == "docked"
+
+    def clean_refusal(self, st: dict) -> str | None:
+        """May a cleaning preset start now? The field rule a run keeps (plan §13; leave_dock_refusal): from its dock,
+        charging there, RUN_MIN_BATTERY % or more, for every kind. The code that says why not, or None; reads
+        nothing."""
+        return self.leave_dock_refusal(st, self.on_power(st))
+
+    async def capabilities(self) -> None:        # what can_rooms and can_zones answer from, where the kind must ask
+        return None
+
+    async def segments(self, vmap: Any = None) -> list[dict] | None:   # [{"id", "name"}] in its order; None: none known
+        return None
+
+    def segment_key(self, segment_id: str) -> str:   # the id a map import's rooms (link.room_match) give this segment
+        return str(segment_id)
+
+    async def start(self, *, context=None) -> None:  # Full house: its own whole clean
+        await self.control("start", context=context)
+
+    async def clean_rooms(self, segment_ids: list[str], *, context=None) -> None:
+        raise RobotError("not_supported", "This robot can't clean single rooms from here")
+
+    async def clean_zones(self, rects: list[list[int]], *, context=None) -> None:   # [x1, y1, x2, y2] in link units
+        raise RobotError("not_supported", "This robot can't clean single rooms from here")
+
+    # ── the field rule (plan §13: the owner's P10, 2026-11-27), for the kinds whose runs go through Home Assistant ──
+
+    def leave_dock_refusal(self, st: dict, on_power: bool | None, *, counted: bool = True) -> str | None:
+        """May the robot leave its dock now, for a room location run, a mapping run or a setup step? Only from its
+        dock, charging there, with RUN_MIN_BATTERY % or more. The owner's P10 sat on a dock that gave it no power,
+        mapped from 33 %, ended away from any charger at 15 % and shut down. on_power: the kind's own reading of
+        "on a dock that charges it" (true on a full battery too). The code that says why not, or None; reads
+        nothing. A Valetudo robot at its address is never asked: its runs keep LOW_BATTERY (contracts R5).
+        counted False: only asked, for a card saying beforehand whether a button would be refused."""
+        if st.get("status") not in ("docked", "idle"):
+            return "robot_busy"
+        if on_power is not True:
+            if counted:
+                self.count("start_not_charging")
+            return "not_charging"
+        bat = st.get("battery")
+        if isinstance(bat, (int, float)) and bat < RUN_MIN_BATTERY:
+            if counted:
+                self.count("start_battery_low")
+            return "battery_low_run"
+        return None
+
+    def answering(self, key: Any, status: str | None) -> None:
+        """A robot that has stopped answering (plan §13: once the owner's P10 shut down, Home Assistant went on
+        showing its last state). key: the kind's newest map frame (Dreame: its frame id with updated_at). While
+        the robot should be on the move (SILENT_WHILE) and that frame has not changed for ROBOT_SILENT_S:
+        RobotError "robot_silent", so a start refuses and a run going ends after POLL_FAILS reads. A docked or
+        idle robot sends no frames, so it is never judged (no alarm overnight). The memo is the store's, in
+        memory only: a driver is made for each use."""
+        now = time.monotonic()
+        moving = status in SILENT_WHILE
+        memo = getattr(self.vs, "_robot_frame", None)
+        if not isinstance(memo, dict) or memo.get("key") != key or (moving and not memo.get("moving")):
+            self.vs._robot_frame = {"key": key, "since": now, "moving": moving}
+            return
+        memo["moving"] = moving
+        if moving and now - memo["since"] > ROBOT_SILENT_S:
+            self.count_daily("robot_silent")
+            raise RobotError("robot_silent", f"The robot has sent nothing new for {round(ROBOT_SILENT_S / 60)} "
+                                             "minutes while Home Assistant says it is moving")
+
+    # ── the Beacon improvement program (robot_beacon.py): pause in place, resume the same clean ──
+    beacon_pause = False                     # this kind pauses and resumes the same clean from PadSpan (checked per kind)
+
+    def can_pause_resume(self) -> bool:      # no I/O: beacon_pause, and what the kind needs is there now
+        return False
+
+    async def pause_job(self, *, context=None) -> None:     # the robot's own Pause, where it is; never a go-to
+        raise RobotError("not_supported", "This robot can't be paused from here")
+
+    async def resume_job(self, *, context=None) -> None:    # the robot's own Start, which resumes a paused clean
+        raise RobotError("not_supported", "This robot can't be resumed from here")
+
+    async def beacon_job(self, *, stats: bool = False) -> dict:
+        """The job's signals (contracts §21.4.5's shape). stats: also the clean's area and time so far (Valetudo: one
+        more request; Home Assistant: free)."""
+        return {"status": None, "kind": None, "task": None, "area": None, "time": None, "mode": None,
+                "active": None, "returning_paused": None, "scheduled": None, "battery": None, "on_power": None,
+                "error": None}
+
+
+class ValetudoRestDriver(RobotDriver):
+    """A robot running Valetudo, through its REST API (robot_call). Each method holds the lines the engine had
+    before the drivers, as they were: the same requests in the same order, the login read as each is sent."""
+
+    kind = "valetudo_rest"
+
+    def __init__(self, hass, vs: vi.VacuumStore, base: str) -> None:
+        super().__init__(hass, vs)
+        self.base = base
+
+    def count(self, word: str) -> None:          # a Valetudo robot's house reports no robot_drv words (plan §8)
+        return None
+
+    def count_daily(self, word: str) -> None:
+        return None
+
+    def ready(self) -> None:
+        if not self.base:
+            raise RunRefused("no_address", "Give the robot's address first")
+
+    async def state(self) -> dict[str, Any]:
+        return robot_state(await robot_call(self.hass, self.base, "GET", ATTRS_PATH, auth=self.vs.basic_auth()))
+
+    async def pose(self) -> dict | None:
+        return vi.robot_spot("valetudo", await robot_call(self.hass, self.base, "GET", MAP_PATH, auth=self.vs.basic_auth()))
+
+    async def plan_map(self) -> Any:
+        return await robot_call(self.hass, self.base, "GET", MAP_PATH, auth=self.vs.basic_auth())
+
+    async def map_changed(self, lk: dict, vmap: Any) -> str | None:
+        return map_check(lk, vmap)
+
+    async def plan(self, lk: dict, vmap: Any, room: str | None) -> dict[str, Any]:
+        return await self.hass.async_add_executor_job(plan_spots, vmap, room or None)
+
+    async def timer_soon(self) -> str | None:
+        try:
+            return timer_soon(await robot_call(self.hass, self.base, "GET", TIMERS_PATH, auth=self.vs.basic_auth()))
+        except Exception:  # noqa: BLE001 — no timers read: nothing to say
+            _quiet_error("vacuum_run:timers")
+            return None
+
+    async def goto(self, x: float, y: float) -> str:
+        await robot_call(self.hass, self.base, "PUT", GOTO_PATH,
+                         {"action": "goto", "coordinates": {"x": x, "y": y}}, auth=self.vs.basic_auth())
+        return "sent"
+
+    async def wifi(self) -> Any:
+        return await robot_call(self.hass, self.base, "GET", WIFI_PATH, auth=self.vs.basic_auth())
+
+    async def control(self, action: str, *, context=None) -> None:     # context: Home Assistant's, unused here
+        await robot_call(self.hass, self.base, "PUT", CONTROL_PATH, {"action": action}, auth=self.vs.basic_auth())
+
+    # ── cleaning presets (WP11): only an Atlas card or a preset start reads these; a run or the card never does ──
+
+    def _caps(self) -> list[str] | None:
+        """Its Valetudo's capability names as last read (CAPS_TTL_S), or None when not known."""
+        kept = (self.hass.data.get(DOMAIN, {}).get(CAPS_KEPT) or {}).get(self.base)
+        return kept[1] if kept and time.monotonic() - kept[0] < CAPS_TTL_S else None
+
+    def can_rooms(self) -> bool:                 # not known yet counts as yes: a preset's start reads them first
+        caps = self._caps()
+        return caps is None or "MapSegmentationCapability" in caps
+
+    def can_zones(self) -> bool:
+        caps = self._caps()
+        return caps is None or "ZoneCleaningCapability" in caps
+
+    async def capabilities(self) -> None:
+        if self.base and self._caps() is None:
+            got = await robot_call(self.hass, self.base, "GET", CAPS_PATH, auth=self.vs.basic_auth())
+            names = [str(c)[:80] for c in got[:200]] if isinstance(got, list) else []
+            self.hass.data.setdefault(DOMAIN, {}).setdefault(CAPS_KEPT, {})[self.base] = (time.monotonic(), names)
+
+    async def segments(self, vmap: Any = None) -> list[dict] | None:
+        """Its rooms: from a map already read (no request), else MapSegmentationCapability's list
+        (MapSegmentationCapabilityRouter.js: ValetudoMapSegment {id, name?}); a room without a name gets ""."""
+        if vmap is not None:
+            return segments_of(vmap)
+        got = await robot_call(self.hass, self.base, "GET", SEGMENT_PATH, auth=self.vs.basic_auth())
+        return [{"id": str(s["id"])[:40], "name": str(s.get("name") or "")[:60]}
+                for s in (got if isinstance(got, list) else []) if isinstance(s, dict) and s.get("id") not in (None, "")]
+
+    async def clean_rooms(self, segment_ids: list[str], *, context=None) -> None:
+        await robot_call(self.hass, self.base, "PUT", SEGMENT_PATH,
+                         {"action": "start_segment_action", "segment_ids": [str(i) for i in segment_ids],
+                          "iterations": 1, "customOrder": True}, auth=self.vs.basic_auth())
+
+    async def clean_zones(self, rects: list[list[int]], *, context=None) -> None:
+        """ZoneCleaningCapabilityRouter.js: each zone its four corners (ValetudoZone pA-pD), in the map's cm."""
+        zones = [{"points": {"pA": {"x": x1, "y": y1}, "pB": {"x": x2, "y": y1},
+                             "pC": {"x": x2, "y": y2}, "pD": {"x": x1, "y": y2}}} for x1, y1, x2, y2 in rects]
+        await robot_call(self.hass, self.base, "PUT", ZONE_PATH, {"action": "clean", "zones": zones, "iterations": 1},
+                         auth=self.vs.basic_auth())
+    # ── the Beacon improvement program (robot_beacon.py; contracts §21.4.2): only ever asked while it is on ──
+    beacon_pause = True
+
+    def can_pause_resume(self) -> bool:
+        return bool(self.base)
+
+    async def pause_job(self, *, context=None) -> None:
+        await robot_call(self.hass, self.base, "PUT", CONTROL_PATH, {"action": "pause"}, auth=self.vs.basic_auth())
+
+    async def resume_job(self, *, context=None) -> None:
+        await robot_call(self.hass, self.base, "PUT", CONTROL_PATH, {"action": "start"}, auth=self.vs.basic_auth())
+
+    async def beacon_job(self, *, stats: bool = False) -> dict:
+        job = job_of(await robot_call(self.hass, self.base, "GET", ATTRS_PATH, auth=self.vs.basic_auth()))
+        if stats:
+            try:
+                pts = await robot_call(self.hass, self.base, "GET", STATS_PATH, auth=self.vs.basic_auth())
+            except RobotError:                      # no CurrentStatisticsCapability (4xx): unknown, not an error
+                pts = None
+            for p in pts if isinstance(pts, list) else []:
+                if isinstance(p, dict) and isinstance(p.get("value"), (int, float)):
+                    if p.get("type") == "area":
+                        job["area"] = round(p["value"] / 10000.0, 2)        # cm² → m² (ValetudoDataPoint.TYPES)
+                    elif p.get("type") == "time":
+                        job["time"] = float(p["value"])                     # seconds
+        return job
+
+
+def driver_for(hass, vs: vi.VacuumStore) -> RobotDriver:
+    """The driver for the robot (robot_driver_plan §0.3, §3.3). Its address always wins: Valetudo REST at it,
+    whatever else is saved. Without one, the vacuum entity the owner picked in Home Assistant (robot.entity,
+    robot_ha). With neither, Valetudo REST, whose ready() refuses no_address where the engine did before the
+    drivers. A house with an address never reads Home Assistant's registries here."""
+    base = robot_base(vs)
+    ent = str((vs.data.get("robot") or {}).get("entity") or "")
+    if base or not ent.startswith("vacuum."):
+        return ValetudoRestDriver(hass, vs, base)
+    from .robot_ha import driver_for_entity  # noqa: PLC0415 — robot_ha builds on this module
+    return driver_for_entity(hass, vs, ent)
 
 
 # ── the run ─────────────────────────────────────────────────────────────────
@@ -454,27 +993,45 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def run_for_client(r: dict) -> dict:
-    """A run as the card shows it: no point ids, no stops' readings."""
+def run_for_client(r: dict, runs: list[dict] | None = None, points: list[dict] | None = None) -> dict:
+    """A run as the card shows it: no point ids, no stops' readings; with every run given, how many of its stops
+    are averaged with another run's visit to the same spot. points_kept: its points in calibration, by their
+    label (calibration's points given; third review, 2026-11-27: labels are the truth, the ids a cache)."""
     out = {k: v for k, v in r.items() if k not in ("points", "stops")}
-    out["points_kept"] = len(r.get("points") or [])
-    out["stops_kept"] = len(r.get("stops") or [])
+    out["points_kept"] = len(vu.labelled(points, str(r.get("id")))) if points is not None else len(r.get("points") or [])
+    out["stops_kept"] = sum(1 for s in r.get("stops") or [] if not s.get("held"))
+    out["held"] = sum(1 for s in r.get("stops") or [] if s.get("held"))
+    if runs is not None:
+        out["averaged"] = vu.averaged(runs, r)
     return out
 
 
-def runs_for_card(runs: list[dict]) -> list[dict]:
-    """Newest first: the last run, and every older one whose points can still be undone."""
+def runs_for_card(runs: list[dict], points: list[dict] | None = None) -> list[dict]:
+    """Newest first: the last run, and every older one whose points can still be undone: with calibration's
+    points given, every one that has a point labelled as its own, whatever its record says, or stops waiting for
+    the owner's answer."""
     if not runs:
         return []
+    if points is not None:
+        owners = {vu.owner_of(p) for p in points}
+        return [runs[-1]] + [r for r in reversed(runs[:-1])
+                             if str(r.get("id")) in owners or any(s.get("held") for s in r.get("stops") or [])]
     return [runs[-1]] + [r for r in reversed(runs[:-1]) if r.get("points") and not r.get("undone")]
 
 
-def trim_runs(runs: list[dict], in_calibration: set[str]) -> None:
-    """The oldest runs over RUNS_KEPT go, but never one going, nor one with a point still in calibration."""
+def trim_runs(runs: list[dict], in_calibration: set[str], labels: Any = None) -> None:
+    """The oldest runs over RUNS_KEPT go, but never one going, nor one with a point in calibration: by its label
+    (calibration's labels given; undone or not, since a restore can bring an undone run's points back and only
+    its Undo takes them out, vacuum_use.async_take_out), else by the ids its record lists."""
     extra = len(runs) - RUNS_KEPT
+    owners = None if labels is None else {vu.owner_of({"label": x}) for x in labels}
     keep = []
     for r in runs:
-        if extra > 0 and r.get("state") != "running" and (r.get("undone") or not set(r.get("points") or []) & in_calibration):
+        held = (str(r.get("id")) in owners) if owners is not None else \
+            (not r.get("undone") and bool(set(r.get("points") or []) & in_calibration))
+        # Nor one whose stops wait for the owner's answer (fourth review): they end on time, counted, by expire_held.
+        held = held or any(s.get("held") for s in r.get("stops") or [])
+        if extra > 0 and r.get("state") != "running" and not held:
             extra -= 1
             continue
         keep.append(r)
@@ -499,6 +1056,8 @@ class RunEngine:
         self._rooms: dict = {}                 # the house's rooms, read at the run's start (a stop's room)
         self._own: dict[str, int] = {}         # the owner's own points per room, at the run's start (vacuum_use)
         self._sampled = "buffer"               # how the last stop heard the tag (vacuum_sampler)
+        # A stop going in and an older run's Undo never interleave: both may remake a point two runs share.
+        self._writing = asyncio.Lock()
         # A run the store says was going is from before a restart: it is over.
         changed = False
         for r in vs.data.get("runs") or []:
@@ -520,25 +1079,31 @@ class RunEngine:
             self._dirty = False
             await self.vs.async_save()
 
-    async def async_start(self, room: str | None = None) -> dict:
-        """Check, plan, back up, then start the run in the background."""
+    async def async_start(self, room: str | None = None, ok_untested: bool = False) -> dict:
+        """Check, plan, back up, then start the run in the background. ok_untested: the owner's one OK for a
+        kind of robot PadSpan has not driven itself yet (RobotDriver.tested), kept for that kind."""
         if self.running or self._starting:
             raise RunRefused("busy", "A run is going already")
         self._starting = True
         try:
-            return await self._async_start(room)
+            return await self._async_start(room, ok_untested)
         finally:
             self._starting = False
 
-    async def _async_start(self, room: str | None) -> dict:
+    async def _async_start(self, room: str | None, ok_untested: bool = False) -> dict:
         vs, hass = self.vs, self.hass
+        # Every check up to the robot's state reads nothing from the robot.
+        drv = driver_for(hass, vs)
+        if not drv.can_run:
+            raise RunRefused("no_runs", "This robot cannot be sent to a spot, so it cannot do room location runs")
         lk = vs.data.get("link")
-        if not (isinstance(lk, dict) and lk.get("map_id") and lk.get("format") == "valetudo"
+        if not (isinstance(lk, dict) and lk.get("map_id") and lk.get("format") in drv.frames
                 and isinstance(lk.get("to_m"), list) and len(lk["to_m"]) == 6):
             raise RunRefused("no_map", "Import the robot's map from Valetudo first")
-        base = robot_base(vs)
-        if not base:
-            raise RunRefused("no_address", "Give the robot's address first")
+        bad = drv.check_link(lk)
+        if bad:
+            raise RunRefused(bad, MAP_REFUSED.get(bad, MAP_AGAIN))
+        drv.ready()
         tag = str((vs.data.get("walker") or {}).get("tag") or "").strip().upper()
         if not tag:
             raise RunRefused("no_tag", "Name the tag on the robot first")
@@ -548,52 +1113,77 @@ class RunEngine:
         use = vu.use_of(vs)
         if use is None:
             raise RunRefused("no_use", "Choose how the robot's points are used first")
-        st = robot_state(await robot_call(hass, base, "GET", ATTRS_PATH, auth=vs.basic_auth()))
+        if not drv.tested:
+            robot = vs.data.setdefault("robot", {"url": ""})
+            kinds = robot.get("ok_kinds")
+            ok = [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
+            if drv.kind not in ok:
+                if not ok_untested:
+                    raise RunRefused("untested", "PadSpan has not driven a robot of this kind yet")
+                robot["ok_kinds"] = ok + [drv.kind]
+                drv.count("untested_ok")
+        st = await drv.state()
+        # The kind's own rule first (contracts §3.5: busy, then not charging, then under RUN_MIN_BATTERY): a robot
+        # flat on a dock that gives it no power is told to check the dock, not to let it charge (plan §13, WP3
+        # review). LOW_BATTERY is the floor after it, for a kind with no rule of its own: Valetudo, as before.
+        busy = drv.start_refusal(st)
+        if busy:
+            if busy == "robot_busy":
+                drv.count("start_busy")
+            raise RunRefused(busy, START_REFUSED.get(busy, "The robot cannot start a run now"))
         if isinstance(st["battery"], (int, float)) and st["battery"] < LOW_BATTERY:
             raise RunRefused("low_battery", "The robot's battery is low: let it charge first")
-        vmap = await robot_call(hass, base, "GET", MAP_PATH, auth=vs.basic_auth())
+        vmap = await drv.plan_map()
         # Data safety (research B3): a map the robot has made again since the import is in
         # another frame; its points would land in the wrong places. Its dock tells.
-        ents = vmap.get("entities") if isinstance(vmap, dict) and isinstance(vmap.get("entities"), list) else []
-        dock = vi._point_entity(ents, "charger_location")
-        was = lk.get("dock") if isinstance(lk.get("dock"), dict) else None
-        if not dock:
-            raise RunRefused("no_dock", "The robot's map shows no dock")
-        if not was or not isinstance(was.get("x_m"), (int, float)) or \
-                math.dist(vi._apply(lk["to_m"], dock["x"], dock["y"]), (was["x_m"], was["y_m"])) > DOCK_MOVED_M:
-            raise RunRefused("map_changed", "The robot's map has changed since it was imported: import it again")
-        plan = await hass.async_add_executor_job(plan_spots, vmap, room or None)
+        moved = await drv.map_changed(lk, vmap)
+        if not moved and lk.get("kept_rooms"):
+            # RL (plan §16): a link made onto a floor's kept rooms holds only while the robot's map is in the frame it
+            # was fitted in, and an unsaved map is made again on every run.
+            moved = await frame_moved(hass, lk, vmap)
+            if moved == "map_changed":
+                vi.count_event(hass, "robot_link:frame_moved")
+        if moved:
+            raise RunRefused(moved, MAP_REFUSED.get(moved, MAP_AGAIN))
+        kept = bool(lk.get("kept_rooms"))
+        plan = await drv.plan(lk, vmap, None if kept else room)
+        if kept:                                  # the robot's room names are not PadSpan's (contracts §8.5)
+            fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+            plan = padspan_rooms(plan, lk, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}, room or None)
         if not plan["spots"]:
             raise RunRefused("no_spots", "No room on the robot's map has a spot clear of its walls")
         # A Valetudo timer about to fire (research S10): said on the card, never a reason not to run.
-        try:
-            soon = timer_soon(await robot_call(hass, base, "GET", TIMERS_PATH, auth=vs.basic_auth()))
-        except Exception:  # noqa: BLE001 — no timers read: nothing to say
-            _quiet_error("vacuum_run:timers")
-            soon = None
+        soon = await drv.timer_soon()
         rid = f"rr_{os.urandom(3).hex()}"
+        before = await self._accuracy()
         from .ws_backup import _auto_backup  # noqa: PLC0415
-        backup_id = await _auto_backup(hass, f"Before the robot's room location run {rid}", [CALIBRATION_STORE_KEY],
-                                       slot="robot_run", slot_keep=3)
-        if not backup_id:
-            raise RunRefused("backup_failed", "Calibration could not be backed up, so the run did not start")
-        run = {"id": rid, "started": _now_iso(), "ended": None, "state": "running", "room": room or "",
-               "rooms": sorted({s["room"] for s in plan["spots"]}), "small": plan["small"],
-               "spots": len(plan["spots"]), "spot": 0, "at_room": "", "added": 0, "skipped": 0,
-               "points": [], "undone": False, "error": "", "backup_id": backup_id, "wifi": 0,
-               "use": use, "tag": tag, "stops": [], "kept": 0, "timer_soon": soon,
-               "accuracy": {"before": await self._accuracy(), "after": None}}
-        runs = vs.data.setdefault("runs", [])
-        runs.append(run)
-        trim_runs(runs, {str(p.get("id")) for p in cal.list_points()})
-        await vs.async_save()
+        # The engine's lock (second review, 2026-11-27): a start waits for a choice being applied, so its
+        # backup is never of a half-applied calibration and its trim never drops a run Apply is putting back.
+        async with self._writing:
+            backup_id = await _auto_backup(hass, f"Before the robot's room location run {rid}", [CALIBRATION_STORE_KEY],
+                                           slot="robot_run", slot_keep=3)
+            if not backup_id:
+                raise RunRefused("backup_failed", "Calibration could not be backed up, so the run did not start")
+            run = {"id": rid, "started": _now_iso(), "ended": None, "state": "running", "room": room or "",
+                   "rooms": sorted({s["room"] for s in plan["spots"]}), "small": plan["small"],
+                   "spots": len(plan["spots"]), "spot": 0, "at_room": "", "added": 0, "skipped": 0,
+                   "points": [], "undone": False, "error": "", "backup_id": backup_id, "wifi": 0,
+                   "use": use, "tag": tag, "stops": [], "kept": 0, "timer_soon": soon,
+                   "accuracy": {"before": before, "after": None}}
+            if drv.kind != "valetudo_rest":
+                run["via"] = drv.kind                 # which kind's units and heading its stops carry
+            runs = vs.data.setdefault("runs", [])
+            vu.sync_undone(runs, cal.list_points())
+            runs.append(run)
+            trim_runs(runs, {str(p.get("id")) for p in cal.list_points()}, [p.get("label") for p in cal.list_points()])
+            await vs.async_save()
         self.current = run
         self._stop.clear()
         self._interrupt = self._left_dock = False
         fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
         self._rooms = fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}
         self._own = vu.own_per_room(cal.list_points(), self._rooms)
-        coro = self._async_run(run, plan["spots"], base, dict(lk), tag, cal)
+        coro = self._async_run(run, plan["spots"], drv, dict(lk), tag, cal)
         # The config entry's own background task where there is one (research N1): Home
         # Assistant then ends it with PadSpan; async_shutdown_run has sent the robot home first.
         entry = next(iter(getattr(getattr(hass, "config_entries", None), "async_entries", lambda d: [])(DOMAIN)), None)
@@ -651,60 +1241,101 @@ class RunEngine:
         except asyncio.TimeoutError:
             return False
 
-    async def _arrive(self, spot: dict, base: str, lk: dict | None = None) -> dict | None:
+    async def _go(self, spot: dict, drv: RobotDriver, lk: dict) -> dict | None:
+        """Send the robot to the spot: where it then stands, or None (a spot it says it cannot reach, one not
+        reached in time, or stopped). Each go-to's answer counted."""
+        res = await drv.goto(spot["x"], spot["y"])
+        if res == "unreachable":
+            drv.count("goto_unreachable")
+            return None
+        if res == "there":                            # at it already: where it stands is the stop
+            drv.count("goto_there")
+            return await drv.pose()
+        drv.count("goto_sent")
+        return await self._arrive(spot, drv, lk)
+
+    async def _arrive(self, spot: dict, drv: RobotDriver, lk: dict | None = None) -> dict | None:
         """Read the robot until it stands at the spot: where it stands, or None
-        (timed out, a spot it cannot reach, or stopped)."""
-        end = time.monotonic() + GOTO_TIMEOUT_S
-        last, fails = None, 0
-        while time.monotonic() < end:
-            if await self._wait(POLL_S):
-                return None
-            auth = self.vs.basic_auth()
-            try:
-                st = robot_state(await robot_call(self.hass, base, "GET", ATTRS_PATH, auth=auth))
-                vmap = await robot_call(self.hass, base, "GET", MAP_PATH, auth=auth)
-            except RobotError as exc:
-                # A read lost on Wi-Fi now and then is no reason to end the run; a few in a row are.
-                fails += 1
-                if exc.code == "auth" or fails >= POLL_FAILS:
-                    raise
-                continue
-            fails = 0
-            if st["status"] == "error":
-                # "Cannot reach target" is transient (Valetudo's Dreame robots: severity transient,
-                # subsystem navigation): that spot is skipped and the run goes on (research S2).
-                if st.get("error_kind") == "transient":
+        (timed out, a spot it cannot reach, or stopped). Where its place comes as samples that repeat until the
+        next arrives (pose's "seq"), only a sample newer than the last one, and than the one current as the
+        go-to went, counts; how many a go-to saw is counted."""
+        end = time.monotonic() + drv.goto_timeout_s
+        last, last_seq, fails, fresh_n = None, None, 0, 0
+        try:
+            while time.monotonic() < end:
+                if await self._wait(drv.poll_s):
                     return None
-                raise RobotError("robot_error", st["error"] or "The robot reports an error")
-            # Going home on its own (to charge, or someone pressed Dock), or a low battery: the run ends.
-            if st["status"] == "returning" or (st["status"] == "docked" and self._left_dock):
-                raise RobotLeft("robot_home")
-            # Cleaning, driven by hand or paused: a person or a Valetudo timer has it now (research B2).
-            if st["status"] in TAKEN_OVER:
-                raise RobotLeft("taken_over")
-            if isinstance(st["battery"], (int, float)) and st["battery"] < LOW_BATTERY:
-                raise RobotLeft("low_battery")
-            if st["status"] not in (None, "docked"):
-                self._left_dock = True
-            pos = vi.robot_spot("valetudo", vmap)
-            still = bool(pos and last and st["status"] != "moving"
-                         and math.hypot(pos["x"] - last["x"], pos["y"] - last["y"]) / 100 < STILL_M)
-            off = math.hypot(pos["x"] - spot["x"], pos["y"] - spot["y"]) / 100 if pos else None
-            if still and off <= ARRIVE_M:
-                return pos
-            # Settled near it, in the room it was planned in: that is the stop (research S4);
-            # where it stands is what is stored anyway.
-            if still and off <= ACCEPT_M and lk and self._in_room(pos, spot["room"], lk):
-                return pos
-            last = pos
-        return None
+                try:
+                    st = await drv.state()
+                    pos = await drv.pose()
+                except RobotError as exc:
+                    # A read lost on Wi-Fi now and then is no reason to end the run; a few in a row are.
+                    fails += 1
+                    if exc.code == "auth" or fails >= POLL_FAILS:
+                        raise
+                    continue
+                fails = 0
+                if st["status"] == "error":
+                    # "Cannot reach target" is transient (Valetudo's Dreame robots: severity transient,
+                    # subsystem navigation): that spot is skipped and the run goes on (research S2).
+                    if st.get("error_kind") == "transient":
+                        return None
+                    raise RobotError("robot_error", st["error"] or "The robot reports an error")
+                # Going home on its own (to charge, or someone pressed Dock), or a low battery: the run ends.
+                if st["status"] == "returning" or (st["status"] == "docked" and self._left_dock):
+                    raise RobotLeft("robot_home")
+                # Cleaning, driven by hand or paused: a person or a Valetudo timer has it now (research B2).
+                if st["status"] in TAKEN_OVER:
+                    raise RobotLeft("taken_over")
+                if isinstance(st["battery"], (int, float)) and st["battery"] < LOW_BATTERY:
+                    raise RobotLeft("low_battery")
+                if st["status"] not in (None, "docked"):
+                    self._left_dock = True
+                seq = pos.get("seq") if pos else None
+                fresh = pos is not None and (seq is None or (seq != last_seq and seq != drv.seq_at_goto))
+                fresh_n += fresh
+                per_m = drv.units_per_m(lk)
+                still = bool(fresh and last and (not drv.moving_is_driving or st["status"] != "moving")
+                             and math.hypot(pos["x"] - last["x"], pos["y"] - last["y"]) / per_m < drv.still_m)
+                off = math.hypot(pos["x"] - spot["x"], pos["y"] - spot["y"]) / per_m if pos else None
+                if still and off <= ARRIVE_M:
+                    self._arrived(drv, st)
+                    return pos
+                # Settled near it, in the room it was planned in: that is the stop (research S4);
+                # where it stands is what is stored anyway.
+                if still and off <= ACCEPT_M and lk and self._in_room(pos, spot["room"], lk):
+                    self._arrived(drv, st)
+                    return pos
+                if pos is None:
+                    last = None                       # a read with no place: the next pair starts again
+                elif fresh:
+                    last, last_seq = pos, seq
+            return None
+        finally:
+            if fresh_n >= 10:
+                drv.count("fresh_10_plus")
+            elif fresh_n >= 3:
+                drv.count("fresh_3_9")
+            elif fresh_n >= 1:
+                drv.count("fresh_1_2")
+
+    @staticmethod
+    def _arrived(drv: RobotDriver, st: dict) -> None:
+        """The status it stood in on getting there (a cruise ends idle or still "moving"; plan §8)."""
+        if st["status"] == "idle":
+            drv.count("arrived_idle")
+        elif st["status"] == "moving":
+            drv.count("arrived_moving")
+        else:
+            drv.count("arrived_other")
 
     def _in_room(self, pos: dict, room: str, lk: dict) -> bool:
         from .subzones import room_at  # noqa: PLC0415
         x, y = vi._apply(lk["to_m"], pos["x"], pos["y"])
         return bool(self._rooms) and room_at(self._rooms, str(lk.get("floor_id") or ""), x, y) == room
 
-    async def _listen(self, sampler: StopSampler, seconds: float, base: str, wifi: list, wifi_at: list) -> bool:
+    async def _listen(self, sampler: StopSampler, seconds: float, drv: RobotDriver | None, wifi: list,
+                      wifi_at: list) -> bool:
         """seconds of the stop, read a second at a time (the scanners, and Wi-Fi at its
         moments); True when Stop was pressed."""
         t0 = time.monotonic()
@@ -713,7 +1344,7 @@ class RunEngine:
             if wifi_at and time.monotonic() - t0 >= wifi_at[0]:
                 wifi_at.pop(0)
                 try:
-                    wifi.append(await robot_call(self.hass, base, "GET", WIFI_PATH, auth=self.vs.basic_auth()))
+                    wifi.append(await drv.wifi())
                 except Exception:  # noqa: BLE001 — no Wi-Fi reading this time, the run goes on
                     _quiet_error("vacuum_run:wifi")
             if left <= 0:
@@ -722,20 +1353,20 @@ class RunEngine:
                 return True
             sampler.poll()
 
-    async def _dwell(self, tag: str, base: str = "", wifi: list | None = None) -> list[dict] | None:
+    async def _dwell(self, tag: str, drv: RobotDriver | None = None, wifi: list | None = None) -> list[dict] | None:
         """The tag's readings over the stop ([] too few heard; None stopped). Every
         packet each receiver hears (vacuum_sampler.py), with the buffer's samples as
         the fallback; the robot's Wi-Fi read WIFI_READS times along the way."""
         sampler = StopSampler(self.hass, tag)
         sampler.start()
         wifi = wifi if wifi is not None else []
-        wifi_at = [DWELL_S * i / max(1, WIFI_READS - 1) for i in range(WIFI_READS)] if base else []
+        wifi_at = [DWELL_S * i / max(1, WIFI_READS - 1) for i in range(WIFI_READS)] if drv and drv.has_wifi() else []
         try:
-            if await self._listen(sampler, DWELL_S, base, wifi, wifi_at):
+            if await self._listen(sampler, DWELL_S, drv, wifi, wifi_at):
                 return None
             got = good_readings(sampler.merged(vi.tag_samples(self.hass, tag, DWELL_S + 1)))
             if not got:
-                if await self._listen(sampler, DWELL_MORE_S, base, wifi, []):
+                if await self._listen(sampler, DWELL_MORE_S, drv, wifi, []):
                     return None
                 got = good_readings(sampler.merged(vi.tag_samples(self.hass, tag, DWELL_S + DWELL_MORE_S + 1)))
         finally:
@@ -745,19 +1376,48 @@ class RunEngine:
             self._bump(samples_bucket(len(r["rssi_samples"])))
         return got
 
-    async def _still_there(self, pos: dict, base: str) -> bool:
-        """After the stop: the robot where it was and idle, or the stop is not kept (research B2)."""
-        auth = self.vs.basic_auth()
-        st = robot_state(await robot_call(self.hass, base, "GET", ATTRS_PATH, auth=auth))
+    async def _still_there(self, pos: dict, drv: RobotDriver, lk: dict | None = None) -> bool:
+        """After the stop: the robot where it was and settled (idle), or the stop is not kept (research B2). A
+        sample no newer than the one it arrived on still keeps it, settled and unmoved: a robot whose place comes
+        through its maker's cloud may send none while it stands (plan §2.14). Counted either way."""
+        st = await drv.state()
         if st["status"] in TAKEN_OVER or st["status"] == "returning" or st["status"] == "docked":
             raise RobotLeft("taken_over" if st["status"] in TAKEN_OVER else "robot_home")
-        now = vi.robot_spot("valetudo", await robot_call(self.hass, base, "GET", MAP_PATH, auth=auth))
-        return bool(now and st["status"] == "idle"
-                    and math.hypot(now["x"] - pos["x"], now["y"] - pos["y"]) / 100 <= STILL_M)
+        now = await drv.pose()
+        kept = bool(now and st["status"] in drv.settled
+                    and math.hypot(now["x"] - pos["x"], now["y"] - pos["y"]) / drv.units_per_m(lk) <= drv.still_m)
+        if not kept:
+            drv.count("stop_moved")
+        elif now.get("seq") is not None and now["seq"] == pos.get("seq"):
+            drv.count("stop_same_frame")
+        return kept
 
-    async def _async_run(self, run: dict, spots: list[dict], base: str, lk: dict, tag: str, cal) -> None:
+    async def _use(self, run: dict, stops: list[dict], cal) -> None:
+        """Stops the tag watch let through (vacuum_use.TagWatch): into the run's record, and by the owner's
+        choice (vacuum_use.py) into calibration at its weight (split with other runs' visits to the same spot),
+        or kept in the record only. A stop reaches the record nowhere else, so a run cut short by a crash or a
+        restart never leaves an undecided stop in it."""
+        for stop in stops:
+            run["stops"].append(stop)
+            async with self._writing:
+                await self._commit(run, stop, cal, self._own)
+
+    async def _commit(self, run: dict, stop: dict, cal, own: dict[str, int]) -> None:
+        """One stop already in the run's record, by the owner's choice: into calibration at its weight, or kept in
+        the record only. The caller holds the engine's lock."""
+        w = vu.decide(run["use"], stop["room"], own)
+        if w is None:
+            run["kept"] += 1
+            return
+        if await vu.async_add_stop(cal, self.vs.data.get("runs") or [], run, stop, w, TAG_Z_M, DWELL_S):
+            self._bump("repeat_averaged")
+        run["added"] += 1
+
+    async def _async_run(self, run: dict, spots: list[dict], drv: RobotDriver, lk: dict, tag: str, cal) -> None:
         deadline = time.monotonic() + RUN_LIMIT_S
         why = "finished"
+        watch = vu.TagWatch()
+        visited: list[tuple[dict, dict]] = []        # every stop made, and where the robot stood: confirmation spots
         try:
             for i, sp in enumerate(spots):
                 if self._stop.is_set():
@@ -767,9 +1427,7 @@ class RunEngine:
                     why = "time_limit"
                     break
                 run["spot"], run["at_room"] = i + 1, sp["room"]
-                await robot_call(self.hass, base, "PUT", GOTO_PATH,
-                                 {"action": "goto", "coordinates": {"x": sp["x"], "y": sp["y"]}}, auth=self.vs.basic_auth())
-                pos = await self._arrive(sp, base, lk)
+                pos = await self._go(sp, drv, lk)
                 if self._stop.is_set():
                     why = self._stopped()
                     break
@@ -777,28 +1435,32 @@ class RunEngine:
                     run["skipped"] += 1
                     continue
                 t_start, wifi = _now_iso(), []
-                readings = await self._dwell(tag, base, wifi)
+                readings = await self._dwell(tag, drv, wifi)
                 t_end = _now_iso()
                 self._wifi(run, sp, pos, lk, wifi, t_start, t_end)
                 if readings is None:
                     why = self._stopped()
                     break
-                if not readings or not await self._still_there(pos, base):
+                if not readings or not await self._still_there(pos, drv, lk):
                     run["skipped"] += 1                   # too little heard, or it moved during the stop
                     continue
                 x_m, y_m = vi._apply(lk["to_m"], pos["x"], pos["y"])
-                stop = vu.stop_record(x_m, y_m, lk.get("floor_id") or "", sp["room"], t_start, t_end, readings)
-                run["stops"].append(stop)
-                # The owner's choice (vacuum_use.py): into calibration at its weight, or kept in the run's record.
-                w = vu.decide(run["use"], sp["room"], self._own)
-                if w is not None:
-                    saved = await cal.async_add_point(vu.stop_point(run["id"], stop, w, tag, TAG_Z_M, DWELL_S))
-                    stop["point_id"], stop["weight"] = saved["id"], w
-                    run["points"].append(saved["id"])
-                    run["added"] += 1
-                else:
-                    run["kept"] += 1
+                stop = vu.stop_record(x_m, y_m, lk.get("floor_id") or "", sp["room"], t_start, t_end, readings,
+                                      heading=pos.get("a"), map_id=str(lk.get("map_id") or ""))
+                if stop["heading"] is not None:
+                    self._bump("heading_kept")
+                self._few(stop)
+                visited.append((stop, {"room": sp["room"], "x": pos["x"], "y": pos["y"]}))
+                # In memory until later stops show the tag still rides the robot (vacuum_use.TagWatch).
+                good, out, came_off = watch.add(stop)
+                self._leave_out(run, out)
+                if came_off:
+                    why = "beacon_off"
+                    break
+                await self._use(run, good, cal)
                 await self.vs.async_save()
+            if why == "finished":
+                why = await self._confirm(run, watch, visited, drv, lk, tag, cal, deadline)
         except RobotLeft as exc:
             why = exc.why
         except RobotError as exc:
@@ -811,7 +1473,152 @@ class RunEngine:
             _LOGGER.debug("Robot room location run failed", exc_info=True)
             why, run["error"] = "failed", "other"
         finally:
-            await self._finish(run, why, base)
+            # However it ended: the stops confirmed go in; one still unconfirmed and in no chain is held in the record
+            # for the owner's answer (the owner, 2026-11-27: "Ask at the end"); the rest are left out. After a fall
+            # nothing is waiting.
+            try:
+                good, held, out, unchecked = watch.rest()
+                self._leave_out(run, out, unchecked)
+                await self._use(run, good, cal)
+                self._hold(run, held)
+            except Exception:  # noqa: BLE001 — the run ends regardless; its record keeps the stops it has
+                _quiet_error("vacuum_run:use")
+            await self._finish(run, why, drv)
+
+    async def _confirm(self, run: dict, watch, visited: list[tuple[dict, dict]], drv: RobotDriver, lk: dict,
+                       tag: str, cal, deadline: float) -> str:
+        """A run that went to every spot, with stops still waiting (the last ones always are): the robot goes back
+        to up to CONFIRM spots it already stood on, at least MOVED_M from each, the ones heard by the most
+        receivers (vacuum_use.confirm_spots), and stands there as at any stop. Those readings only settle the
+        stops waiting: they never go in, nor into the record. How the run ends: "finished", or "beacon_off"
+        when they show the tag lying where it fell, or how a stop or a takeover ended it."""
+        for _prev, at in vu.confirm_spots(watch.waiting(), visited):
+            if self._stop.is_set():
+                return self._stopped()
+            if time.monotonic() > deadline:
+                return "time_limit"
+            self._bump("confirm_drive")
+            run["at_room"] = at["room"]
+            pos = await self._go(at, drv, lk)
+            if self._stop.is_set():
+                return self._stopped()
+            if pos is None:
+                continue
+            t_start = _now_iso()
+            readings = await self._dwell(tag)
+            if readings is None:
+                return self._stopped()
+            if not readings or not await self._still_there(pos, drv, lk):
+                continue
+            x_m, y_m = vi._apply(lk["to_m"], pos["x"], pos["y"])
+            probe = vu.stop_record(x_m, y_m, lk.get("floor_id") or "", at["room"], t_start, _now_iso(), readings)
+            self._few(probe)
+            good, out, came_off = watch.probe(probe)
+            self._leave_out(run, out)
+            if came_off:
+                return "beacon_off"
+            await self._use(run, good, cal)
+            await self.vs.async_save()
+            if not watch.waiting():
+                break
+        return "finished"
+
+    def _hold(self, run: dict, stops: list[dict]) -> None:
+        """Stops PadSpan could not prove the tag rode the robot for, nor show it did not: in the run's record,
+        marked held, never in calibration, until the owner answers on the card (async_confirm) or HELD_DAYS pass."""
+        if not stops:
+            return
+        for s in stops:
+            s["held"] = True
+            run["stops"].append(s)
+        run["held_at"] = _now_iso()
+
+    def expire_held(self) -> bool:
+        """Held stops unanswered for HELD_DAYS are left out, for good (counted). Whether any were."""
+        now = datetime.now(timezone.utc)
+        changed = False
+        for r in self.vs.data.get("runs") or []:
+            held = [s for s in r.get("stops") or [] if s.get("held")]
+            if not held or r is self.current and self.running:
+                continue
+            try:
+                since = datetime.fromisoformat(str(r.get("held_at") or ""))
+            except ValueError:
+                since = now
+            if now - since < timedelta(days=HELD_DAYS):
+                continue
+            r["stops"] = [s for s in r["stops"] if not s.get("held")]
+            r["left_out"] = r.get("left_out", 0) + len(held)
+            r["answered"] = "expired"
+            r.pop("held_at", None)
+            for _s in held:
+                self._bump("tag_unanswered")
+            changed = True
+        return changed
+
+    async def async_confirm(self, run_id: str, on: bool) -> dict:
+        """The owner's answer for a run's held stops: is the tag still on the robot? Yes: each goes into calibration
+        under the run's label, by the choice, as a stop the watch let through would (one no receiver heard often
+        enough to compare stays out). No: they are left out for good. Never asked of a run going or undone."""
+        run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
+        if not run:
+            raise RunRefused("not_found", "That run is no longer in the list")
+        cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        if not cal:
+            raise RunRefused("not_ready", "PadSpan is still loading")
+        added = 0
+        async with self._writing:
+            # Looked up again with the lock held (fourth review): a start waited on may have trimmed it; and nothing
+            # is answered while a run goes or starts, as no choice is applied then.
+            run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
+            if not run:
+                raise RunRefused("not_found", "That run is no longer in the list")
+            if self.running or self._starting:
+                raise RunRefused("busy", "Stop the run first")
+            held = [s for s in run.get("stops") or [] if s.get("held")]
+            if run.get("undone") or not held:
+                raise RunRefused("nothing_held", "Nothing from that run waits for an answer")
+            if on:
+                fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+                own = vu.own_per_room(cal.list_points(), fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {})
+                for s in held:
+                    s.pop("held", None)
+                    if not vu._stats(s):                  # no receiver heard it often enough: never proven, stays out
+                        run["stops"] = [x for x in run["stops"] if x is not s]
+                        run["left_out"] = run.get("left_out", 0) + 1
+                        continue
+                    before = run["added"]
+                    await self._commit(run, s, cal, own)
+                    added += run["added"] - before
+                    self._bump("tag_confirmed_yes")
+            else:
+                run["stops"] = [s for s in run["stops"] if not s.get("held")]
+                run["left_out"] = run.get("left_out", 0) + len(held)
+                for _s in held:
+                    self._bump("tag_confirmed_no")
+            run["answered"] = "yes" if on else "no"
+            run.pop("held_at", None)
+        await self.vs.async_save()
+        return {"held": len(held), "added": added}
+
+    def _few(self, stop: dict) -> None:
+        """Each receiver that sits out a stop's comparisons for too few samples (vacuum_use.N_MIN), counted."""
+        for _i in range(vu.few_samples(stop)):
+            self._bump("few_samples")
+
+    def _leave_out(self, run: dict, stops: list[dict], unchecked: int = 0) -> None:
+        """Stops the tag may not have ridden the robot for: never in the run's record nor calibration, so no
+        choice applied later, nor Find mistakes, ever reads them; counted on the run (the card says it, and how
+        many of them too few receivers heard to check) and in the report."""
+        if not stops:
+            return
+        run["left_out"] = run.get("left_out", 0) + len(stops)
+        for _s in stops:
+            self._bump("left_out")
+        if unchecked:
+            run["unchecked"] = run.get("unchecked", 0) + unchecked
+            for _i in range(unchecked):
+                self._bump("unchecked")
 
     def _wifi(self, run: dict, sp: dict, pos: dict, lk: dict, statuses: list, t_start: str, t_end: str) -> None:
         """The robot's Wi-Fi where it stood, kept for the coverage map: the median
@@ -835,11 +1642,11 @@ class RunEngine:
         del rd[:max(0, len(rd) - WIFI_KEPT)]
         run["wifi"] = run.get("wifi", 0) + 1
 
-    async def _finish(self, run: dict, why: str, base: str) -> None:
+    async def _finish(self, run: dict, why: str, drv: RobotDriver) -> None:
         # Going home already, low on battery, or someone else has it now: nothing more is sent.
         if why not in ("robot_home", "low_battery", "taken_over"):
             try:
-                await robot_call(self.hass, base, "PUT", CONTROL_PATH, {"action": "home"}, auth=self.vs.basic_auth())
+                await drv.control("home")
             except Exception:  # noqa: BLE001 — sent home when it can be; the run is over either way
                 _quiet_error("vacuum_run:home")
                 run["home_failed"] = True
@@ -863,26 +1670,32 @@ class RunEngine:
                      run["id"], why, run["added"], run["skipped"])
 
     async def async_undo(self, run_id: str) -> int:
-        """Remove exactly that run's points: its recorded ids, each still
-        labelled as that run's. Nothing else is touched."""
+        """Remove exactly that run's points: every point labelled as its own
+        (vacuum_use.async_take_out), then the other runs' visits at those spots
+        weigh again. Nothing else is touched."""
         run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
         if not run:
             raise RunRefused("not_found", "That run is no longer in the list")
-        if self.current is run and self.running:
-            raise RunRefused("busy", "Stop the run first")
-        if run.get("undone"):
-            raise RunRefused("undone", "That run was undone already")
         cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if not cal:
             raise RunRefused("not_ready", "PadSpan is still loading")
-        mine = set(run.get("points") or [])
-        prefix = f"{LABEL_PREFIX} {run_id} "
-        ids = {p["id"] for p in cal.list_points() if p.get("id") in mine and str(p.get("label") or "").startswith(prefix)}
-        removed = await cal.async_delete_points(ids) if ids else 0
-        for s in run.get("stops") or []:
-            if s.get("point_id") in ids:
-                s["point_id"], s["weight"] = None, None
-        run["undone"], run["undone_at"], run["removed"] = True, _now_iso(), removed
+        # Checked with the lock held: an undo waiting on a stop going in, or on a choice applied
+        # (ws_vacuum.ws_vacuum_robot_use_apply), sees the run as it is then.
+        async with self._writing:
+            run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
+            if not run:
+                raise RunRefused("not_found", "That run is no longer in the list")
+            if self.current is run and self.running:
+                raise RunRefused("busy", "Stop the run first")
+            # Undone, and no point labelled as its own left (a restore can have brought them back: then it is a
+            # run again, and undoable).
+            vu.sync_undone(self.vs.data.get("runs") or [], cal.list_points())
+            if run.get("undone"):
+                raise RunRefused("undone", "That run was undone already")
+            removed = await vu.async_take_out(cal, self.vs.data.get("runs") or [], run)
+            run["undone"], run["undone_at"], run["removed"] = True, _now_iso(), removed
+            run["stops"] = [s for s in run.get("stops") or [] if not s.get("held")]    # no answer for a run undone
+            run.pop("held_at", None)
         await self.vs.async_save()
         self._bump("undone")
         return removed

@@ -3226,8 +3226,40 @@ function _settingsPresence(ctx, el){
     ]),
   ]));
 
+  // Ripple (ripple.py, #108): only in a house with the Ripple integration (settings.ripple names its add-on).
+  if (settings.ripple && settings.ripple.addon) put("integrations", _rippleCard(ctx, el, settings));
+
   for (const sec of _presenceSections(ctx, el, bins)) wrap.appendChild(sec);
   return wrap;
+}
+
+/** Settings → Home Assistant and integrations → Ripple: off by default, and read only with its add-on (the server's
+ * settings.ripple.addon, ripple.RIPPLE_ADDON). Off or without it, Ripple's sensors are motion sensors like any other. */
+export function _rippleCard(ctx, el, settings){
+  const addon = settings.ripple.addon;
+  const allowed = addonAllowed(settings, addon);
+  const toggle = el("input",{type:"checkbox",id:"rippleToggle",style:"width:16px;height:16px;accent-color:#52b788;cursor:pointer"});
+  toggle.checked = settings.ripple_enabled === true;
+  toggle.disabled = !allowed;
+  toggle.addEventListener("change", async()=>{
+    try {
+      await ctx.actions.settingsSet({ ripple_enabled: toggle.checked });
+      ctx.toast(toggle.checked ? t("Ripple: on") : t("Ripple: off"));
+    } catch(e){ toggle.checked = !toggle.checked; ctx.toast(t("Failed to save setting"), true); }
+  });
+  const kids = [
+    el("div",{class:"h2"},t("Ripple")),
+    el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:4px"},[
+      toggle,
+      el("label",{for:"rippleToggle",style:"font-size:13px;color:#e2e8f0;cursor:pointer"},
+        t("Read Ripple's rooms, switches and links")),
+    ]),
+    el("div",{class:"muted",style:"font-size:12px"},
+      t("Each Ripple room in a Home Assistant area counts as that room's motion. Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room, so one movement counts once. Off: they are read as motion sensors like any other.")),
+  ];
+  if (!allowed) kids.push(el("div",{style:"font-size:12px;color:#fbbf24;margin-top:6px"},
+    t("Needs {what}. Enter a key in Settings → Features → PadSpan licence.", { what: proOrAddon(addon) })));
+  return el("div",{class:"card"},kids);
 }
 
 // ── Voice: "Which room is Alice in?" (2026-11-21) ──────────────────────────

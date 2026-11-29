@@ -1,0 +1,8 @@
+{
+  "source": "ESPresense tools/robot-survey/maps/live.json @6355e31: the calibration_points a stock MOVA P10 Pro Ultra's live map camera (Tasshack dreame_vacuum) reported. Calibration only.",
+  "calibration_points": [
+    {"vacuum": {"x": 0, "y": 0}, "map": {"x": 426, "y": 697}},
+    {"vacuum": {"x": 1000, "y": 0}, "map": {"x": 506, "y": 697}},
+    {"vacuum": {"x": 0, "y": 1000}, "map": {"x": 426, "y": 617}}
+  ]
+}

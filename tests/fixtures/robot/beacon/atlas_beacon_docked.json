@@ -1,0 +1,7 @@
+{"shown": true, "kind": "dreame",
+ "state": {"status": "docked", "battery": 100, "charging": null},
+ "run": null,
+ "presets": [{"id": "full"}, {"id": "p_0d1e2f", "name": "Kitchen + hall", "rooms": 2}],
+ "can": {"start": true, "rooms": true, "pause": false, "home": false},
+ "poll_s": 5,
+ "beacon": {"on": true, "reading": null, "stuck": null, "bypass": {"on": false, "next": false}, "can_bypass": true, "outing": false}}

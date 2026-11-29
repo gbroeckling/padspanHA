@@ -139,7 +139,9 @@ def test_the_card_gives_way_and_says_what_it_does():
     css = _src("styles.css")
     assert ".lv-mapcard:has([data-show-list]) .lv-emerg{display:none}" in css   # a neutral word: the shared sheet knows no 3D
     lm = _src("views/lights_map.js")
-    assert "const audioSetup = () => (host.roomControls && !host.wall ? {" in lm
+    # A wall keeps the Audio line (a null audioSetup takes the line away) and has no Set up ›.
+    assert "const audioSetup = () => (host.roomControls ? { setup: !host.wall && host.roomControls.canMatch() ?" in lm
+    assert "host.roomControls && !host.wall ?" not in lm
     la = _src("views/live_aboard.js")
     body = la[la.index("function paintRoomMore(api){"):][:900]
     assert "api.roomControls.shownIn(room, api.roomParts)" in body and "...parts]" in body

@@ -1,0 +1,26 @@
+{
+  "robot": {"url": "", "auth": false, "use": null, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "link": {"map": false, "valetudo": false, "on": false, "vacuum_entity": "", "kept_rooms": false},
+  "tag": {"address": "", "receivers": 0, "age_s": null},
+  "state": {"status": "docked", "flag": null, "error": null, "error_kind": null, "error_subsystem": null,
+            "battery": 100, "charging": null, "raw": null},
+  "driver": {
+    "kind": "valetudo_mqtt", "entity_id": "vacuum.valetudo_robot", "name": "Valetudo robot", "tier": "live",
+    "tested": true, "ok": false, "can_run": false,
+    "buttons": {"start": true, "pause": true, "home": true},
+    "rows": [
+      {"feature": "controls", "state": "yes", "why": null, "link": null, "note": null},
+      {"feature": "map", "state": "step", "why": "import_map", "link": "padspan:import", "note": null},
+      {"feature": "live", "state": "step", "why": "import_map", "link": "padspan:import", "note": null},
+      {"feature": "runs", "state": "step", "why": "give_address", "link": null, "note": null},
+      {"feature": "find", "state": "step", "why": "give_address", "link": null, "note": null},
+      {"feature": "wifi_stop", "state": "step", "why": "give_address", "link": null, "note": null},
+      {"feature": "wifi_moving", "state": "step", "why": "give_address", "link": null, "note": null}],
+    "notes": [],
+    "device_url": "/config/devices/device/3c4d5e6f", "suggest_url": "http://valetudo-robot.local", "refresh_s": null,
+    "camera": "camera.valetudo_robot_map_data"},
+  "run": null, "use_change": null, "runs": [], "live": null,
+  "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "list": []},
+  "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
+  "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
+}

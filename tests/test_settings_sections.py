@@ -42,7 +42,8 @@ EXPECTED = {
 }
 # Cards drawn only sometimes, so not in the drawing above: OS 2 Local for Control4, to an administrator once Home
 # Assistant has Control4 (views/c4local.js; tests/test_c4local.py draws it in its section).
-SOMETIMES = {"integrations": ["OS 2 Local for Control4"]}
+# Ripple, only in a house with the Ripple integration (settings.ripple; tests/test_ripple.py).
+SOMETIMES = {"integrations": ["OS 2 Local for Control4", "Ripple"]}
 
 
 def _presence_src() -> str:

@@ -1185,6 +1185,9 @@ class PadSpanHaApp extends HTMLElement {
       if (reqView === "maps" && reqTab && /^[a-z]+$/.test(reqTab)) this.state.mapsTab = reqTab;
       // ?view=maps&guide=scan: the phone's walk-through of a room scan (views/rough_plan.js), for the person holding the phone.
       if (reqView === "maps" && q.get("guide") === "scan") this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true };
+      // ?view=maps&tab=rooms&robot=refit: the robot's card saw its map moved (robovac_works.js refitLine); the robot
+      // vacuum block opens and reads the robot's map again for its floor (vacuum_import.js, robovac_link.js refitPart).
+      this._robotRefitLink(q);
       // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
       if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;
       // ?view=settings&tab=atlas&part=atlas_weather (Live Aboard's ⋯ list):
@@ -4191,7 +4194,7 @@ class PadSpanHaApp extends HTMLElement {
    *  are drawn again in it. A string not translated stays English. */
   _loadPanelLanguage(){
     const req = this._panelLangReq = (this._panelLangReq || 0) + 1;
-    _i18nPromise.then(m => m ? m.useLanguage(this._hass, ["panel", "setup", "mapping", "stack", "plans", "calibration", "beacon", "screens", "health", "devices", "bluetooth", "settings", "tracking", "tracking2", "features", "ai", "atlas", "manage", "manage2", "training", "training2", "training3", "rooms", "traceback", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "furnish", "furnish2", "furniture", "energy", "tips", "server"]) : "en").then(got => {
+    _i18nPromise.then(m => m ? m.useLanguage(this._hass, ["panel", "setup", "mapping", "stack", "plans", "calibration", "beacon", "screens", "health", "devices", "bluetooth", "settings", "tracking", "tracking2", "features", "ai", "atlas", "manage", "manage2", "training", "training2", "training3", "rooms", "traceback", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "furnish", "furnish2", "furniture", "energy", "tips", "robot", "server"]) : "en").then(got => {
       if(req !== this._panelLangReq || got === (this._panelLangShown || "en")) return;
       this._panelLangShown = got;
       if(this.$){ this._paintShellWords(); this._paintDataModeLabel(); }
@@ -5489,8 +5492,8 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** A link followed while PadSpan is already open (a notification's tap):
-   *  Home Assistant only changes the route, so ?follow= and ?room= are read
-   *  again here, once per new link. */
+   *  Home Assistant only changes the route, so ?follow=, ?room= and
+   *  ?robot=refit are read again here, once per new link. */
   _urlLinks(){
     let q;
     try { q = new URLSearchParams(window.location.search); } catch(e) { return; }
@@ -5510,6 +5513,29 @@ class PadSpanHaApp extends HTMLElement {
       this._urlPinnedView = "traceback";
       this._openCountedView("traceback");
     }
+    // The robot's card on the Atlas shown in this panel (Overview, or Mapping's Atlas builder) asks for a re-fit: that
+    // Mapping tab, its robot vacuum block reading the robot's map again, as a page load with the link does.
+    if(this._robotRefitLink(q)){
+      const tab = q.get("tab");
+      if(tab && /^[a-z]+$/.test(tab)) this.state.mapsTab = tab;
+      this._urlPinnedView = "maps";
+      this._openCountedView("maps");
+    }
+  }
+
+  /** ?view=maps&robot=refit (the robot's card, robovac_works.js refitLine): the robot vacuum block opens and reads
+   *  the robot's map again for its floor. Read once: robot= leaves the address, so a reload or a rebuild never asks
+   *  again, and the card's next re-fit is a new link for _urlLinks. True when the link asked. */
+  _robotRefitLink(q){
+    if(q.get("view") !== "maps" || q.get("robot") !== "refit") return false;
+    this.state._vacuumImport = { open: true, refit: true };
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("robot");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      this._urlLinksSeen = window.location.search;
+    } catch(e) { /* the address keeps it; the block opened once */ }
+    return true;
   }
 
   /** ?from=&to= (epoch seconds) with ?view=traceback: that window for Traceback's

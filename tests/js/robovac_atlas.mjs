@@ -1,0 +1,362 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+//
+// The robot vacuum's card on the Atlas (views/robovac_atlas.js), RUN against
+// the contract's fixture answers (tests/fixtures/robot/atlas_*.json, the same
+// files the backend's own test builds from its handlers): hidden until the
+// robot can be read, Full house first and the named presets after, a start
+// always asked first and nothing sent on Cancel, Pause and Dock asking
+// nothing, a room location run with Dock alone, every refusal worded, a wall
+// with nowhere to go, its place over Live Aboard's bar and a wall's scene row,
+// one element across renders, the reads stopping, and its words in German.
+//
+// usage: robovac_atlas.mjs <www/padspan-ha dir>
+// prints one JSON line: { cases: {name: result}, failures: [...] }
+
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { install, timerQueue } from "./dom_shim.mjs";
+
+const WWW = process.argv[2];
+if (!WWW) { console.error("usage: robovac_atlas.mjs <www/padspan-ha dir>"); process.exit(2); }
+install(globalThis);
+
+const failures = [];
+const cases = {};
+const check = (name, ok, detail) => { if (cases[name] !== false) cases[name] = !!ok; if (!ok) failures.push({ name, detail: detail === undefined ? null : detail }); };
+const tryCase = async (name, fn) => { try { await fn(); } catch (e) { check(name, false, String(e && e.stack || e)); } };
+
+globalThis.fetch = async (url) => {
+  const key = new URL(String(url)).pathname.split("/i18n/")[1];
+  try { return { ok: true, json: async () => JSON.parse(readFileSync(join(WWW, "i18n", key), "utf-8")) }; }
+  catch (_) { return { ok: false, json: async () => ({}) }; }
+};
+
+const I = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href);
+const RA = await import(pathToFileURL(join(WWW, "views", "robovac_atlas.js")).href);
+const ED = await import(pathToFileURL(join(WWW, "views", "editions.js")).href);
+const FIX = (name) => JSON.parse(readFileSync(new URL(`../fixtures/robot/${name}.json`, import.meta.url), "utf-8"));
+const DOCKED = FIX("atlas_docked"), CLEANING = FIX("atlas_cleaning"), RUN = FIX("atlas_location_run"), HIDDEN = FIX("atlas_hidden");
+const CODES = FIX("atlas_errors").codes;
+const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
+const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
+const all = (n, out = []) => { for (const c of n.children || []) { out.push(c); all(c, out); } return out; };
+const buttons = (el) => all(el).filter(n => n.localName === "button");
+const words = (el) => buttons(el).map(b => b.textContent);
+const press = async (b) => { for (const f of (b._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: b }); await settle(); };
+const pending = () => timerQueue.filter(Boolean);
+
+/** A card with a scripted backend. answers: what each read gives, in turn (the last one repeats); an Error throws. */
+function make({ answers = [DOCKED], acted = null, ask = true } = {}) {
+  const log = { reads: 0, acts: [], counts: [], toasts: [], asks: [], redraws: 0 };
+  const card = RA.createRobotCard({
+    read: async () => { const a = answers[Math.min(log.reads, answers.length - 1)]; log.reads += 1; if (a instanceof Error) throw a; return JSON.parse(JSON.stringify(a)); },
+    act: async (d) => { log.acts.push(d); if (acted instanceof Error) throw acted; return acted ? JSON.parse(JSON.stringify(acted)) : { ok: true, ...JSON.parse(JSON.stringify(answers[answers.length - 1])) }; },
+    count: (w) => log.counts.push(w),
+    toast: (m, bad) => log.toasts.push([m, !!bad]),
+    redraw: () => { log.redraws += 1; },
+  });
+  const opts = (more = {}) => ({ on: true, wall: false, look: "flat", foot: 0,
+    ask: async (q, yes) => { log.asks.push([q, yes]); return typeof ask === "function" ? ask(q) : ask; }, ...more });
+  return { card, log, opts };
+}
+const reset = () => { timerQueue.length = 0; document.hidden = false; };
+
+await tryCase("hidden", async () => {
+  reset();
+  // Not ticked: nothing at all, never read.
+  let m = make();
+  const off = m.card.node(m.opts({ on: false }));
+  check("hidden", off === null && m.log.reads === 0 && pending().length === 0, { off, reads: m.log.reads });
+  // Before the first answer: nothing yet; the answer in, the host is told to draw again.
+  const first = m.card.node(m.opts());
+  await settle();
+  const after = m.card.node(m.opts());
+  check("hidden", first === null && after !== null && m.log.redraws === 1 && m.log.reads === 1, { first: !!first, after: !!after, redraws: m.log.redraws });
+  m.card.stop();
+  // The backend says it cannot be shown (no robot, unreadable, not ready): nothing, and no words.
+  for (const a of [HIDDEN, { shown: false, why: "no_robot" }, { shown: false, why: "not_ready" }]) {
+    reset(); m = make({ answers: [a] });
+    m.card.node(m.opts()); await settle();
+    check("hidden", m.card.node(m.opts()) === null && m.log.toasts.length === 0, a);
+    m.card.stop();
+  }
+  // A failed read hides a card that was shown.
+  reset(); m = make({ answers: [DOCKED, new Error("gone")] });
+  m.card.node(m.opts()); await settle();
+  const was = m.card.node(m.opts());
+  const t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  check("hidden", !!was && m.card.node(m.opts()) === null && was.style.display === "none" && m.log.redraws === 2, { redraws: m.log.redraws });
+  m.card.stop();
+});
+
+await tryCase("docked-presets", async () => {
+  reset();
+  const m = make();
+  m.card.node(m.opts()); await settle();
+  const el = m.card.node(m.opts());
+  const w = words(el);
+  check("docked-presets", JSON.stringify(w) === JSON.stringify(["Full house", "Kitchen + hall"]), w);
+  check("docked-presets", el.textContent.includes("Robot vacuum") && el.textContent.includes("Docked · battery 100 % (charging)"), el.textContent);
+  // Full house first and set apart; the named one plain; every button a finger's size.
+  const [full, named] = buttons(el);
+  check("docked-presets", full.style.getPropertyValue("background") === "#2d6a4f" && named.style.getPropertyValue("background") !== "#2d6a4f"
+    && buttons(el).every(b => b.style.getPropertyValue("min-height") === "44px"), [full.style.cssText, named.style.cssText]);
+  // Named presets only while the robot can clean rooms from here.
+  reset();
+  const m2 = make({ answers: [{ ...DOCKED, can: { ...DOCKED.can, rooms: false } }] });
+  m2.card.node(m2.opts()); await settle();
+  check("docked-presets", JSON.stringify(words(m2.card.node(m2.opts()))) === JSON.stringify(["Full house"]), words(m2.card.node(m2.opts())));
+  m.card.stop(); m2.card.stop();
+});
+
+await tryCase("confirm-start", async () => {
+  reset();
+  const m = make({ ask: true });
+  m.card.node(m.opts()); await settle();
+  let el = m.card.node(m.opts());
+  await press(buttons(el).find(b => b.textContent === "Kitchen + hall"));
+  check("confirm-start", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning Kitchen + hall?", "Start"]])
+    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "p_1a2b3c", confirm: true }])
+    && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Kitchen + hall", false]]), m.log);
+  el = m.card.node(m.opts());
+  await press(buttons(el).find(b => b.textContent === "Full house"));
+  check("confirm-start", m.log.asks[1][0] === "Start cleaning the whole house?" && m.log.acts[1].preset_id === "full"
+    && m.log.acts[1].confirm === true
+    && m.log.toasts[1][0] === "Started: Full house" && m.log.counts.length === 0, m.log);
+  // The answer to the start is the card's next look (robot_vacuum_clean answers a fresh Atlas read).
+  reset();
+  const m2 = make({ acted: { ok: true, ...CLEANING } });
+  m2.card.node(m2.opts()); await settle();
+  await press(buttons(m2.card.node(m2.opts()))[0]);
+  check("confirm-start", JSON.stringify(words(m2.card.node(m2.opts()))) === JSON.stringify(["Pause", "Dock"]), words(m2.card.node(m2.opts())));
+  m.card.stop(); m2.card.stop();
+});
+
+await tryCase("confirm-cancel", async () => {
+  reset();
+  const m = make({ ask: false });
+  m.card.node(m.opts()); await settle();
+  const el = m.card.node(m.opts());
+  await press(buttons(el)[0]);
+  await press(buttons(el)[1]);
+  check("confirm-cancel", m.log.asks.length === 2 && m.log.acts.length === 0 && JSON.stringify(m.log.counts) === JSON.stringify(["cancelled", "cancelled"])
+    && m.log.toasts.length === 0, m.log);
+  // A confirm that fails to open is a Cancel, never a start.
+  reset();
+  const m2 = make({ ask: () => { throw new Error("no box"); } });
+  m2.card.node(m2.opts()); await settle();
+  await press(buttons(m2.card.node(m2.opts()))[0]);
+  check("confirm-cancel", m2.log.acts.length === 0 && JSON.stringify(m2.log.counts) === JSON.stringify(["cancelled"]), m2.log);
+  m.card.stop(); m2.card.stop();
+});
+
+await tryCase("cleaning-pause-dock", async () => {
+  reset();
+  const m = make({ answers: [CLEANING] });
+  m.card.node(m.opts()); await settle();
+  const el = m.card.node(m.opts());
+  check("cleaning-pause-dock", JSON.stringify(words(el)) === JSON.stringify(["Pause", "Dock"]) && el.textContent.includes("Cleaning · battery 81 %")
+    && !el.textContent.includes("(charging)"), [words(el), el.textContent]);
+  await press(buttons(el).find(b => b.textContent === "Pause"));
+  await press(buttons(m.card.node(m.opts())).find(b => b.textContent === "Dock"));
+  check("cleaning-pause-dock", m.log.asks.length === 0 && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "pause" }, { action: "home" }])
+    && m.log.toasts.length === 0, m.log);
+  m.card.stop();
+});
+
+await tryCase("location-run", async () => {
+  reset();
+  const m = make({ answers: [RUN] });
+  m.card.node(m.opts()); await settle();
+  const el = m.card.node(m.opts());
+  check("location-run", JSON.stringify(words(el)) === JSON.stringify(["Dock (ends the run)"]) && el.textContent.includes("A room location run is going")
+    && el.textContent.includes("Moving · battery 74 %"), [words(el), el.textContent]);
+  await press(buttons(el)[0]);
+  check("location-run", m.log.asks.length === 0 && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "home" }]), m.log);
+  m.card.stop();
+});
+
+await tryCase("refused", async () => {
+  // Exactly the codes robot_vacuum_clean can send, each in words; nothing else falls back to a code.
+  const keys = Object.keys(RA.ATLAS_REFUSED).sort();
+  check("refused", JSON.stringify(keys) === JSON.stringify([...CODES].sort()), { keys, CODES });
+  for (const code of CODES) {
+    reset();
+    const err = Object.assign(new Error("server words"), { code });
+    const m = make({ acted: err });
+    m.card.node(m.opts()); await settle();
+    await press(buttons(m.card.node(m.opts()))[0]);
+    const said = m.log.toasts[0] || [];
+    check("refused", said[1] === true && said[0] === RA.ATLAS_REFUSED[code]() && said[0] !== "server words" && said[0].length > 12, { code, said });
+    // The card stays as it was and can be pressed again.
+    check("refused", buttons(m.card.node(m.opts())).every(b => !b.disabled), code);
+    m.card.stop();
+  }
+  // A code outside the set (it cannot happen while atlas_errors.json holds): the host's words for it (ui_error.js
+  // errorText), and the server's own sentence where the host has none.
+  reset();
+  const m = make({ acted: Object.assign(new Error("Something new"), { code: "brand_new" }) });
+  m.card.node(m.opts()); await settle();
+  await press(buttons(m.card.node(m.opts()))[0]);
+  check("refused", m.log.toasts[0] && m.log.toasts[0][0] === "Something new" && m.log.toasts[0][1] === true, m.log.toasts);
+  m.card.stop();
+  reset();
+  const said = [];
+  const h = RA.createRobotCard({ read: async () => JSON.parse(JSON.stringify(DOCKED)), act: async () => { throw { code: 3 }; },
+    toast: (t2, bad) => said.push([t2, bad]), errorText: (e) => `plain ${e.code}`, redraw: () => {} });
+  h.node({ on: true, ask: async () => true }); await settle();
+  await press(buttons(h.node({ on: true, ask: async () => true }))[0]);
+  check("refused", JSON.stringify(said) === JSON.stringify([["plain 3", true]]), said);
+  h.stop();
+});
+
+await tryCase("wall", async () => {
+  reset();
+  const m = make();
+  m.card.node(m.opts({ wall: true })); await settle();
+  const el = m.card.node(m.opts({ wall: true }));
+  const nodes = all(el);
+  // No link, no field, nothing that leads off the wall: buttons only, each acting through the host.
+  check("wall", nodes.every(n => !["a", "input", "select", "textarea", "iframe"].includes(n.localName)) && !nodes.some(n => n.attributes && n.attributes.href)
+    && el.style.getPropertyValue("zoom") === "var(--wall-ctl,var(--wall-ui,1))", { tags: [...new Set(nodes.map(n => n.localName))], zoom: el.style.getPropertyValue("zoom") });
+  // Off a wall, no wall scale.
+  const flat = m.card.node(m.opts({ wall: false }));
+  check("wall", flat.style.getPropertyValue("zoom") === "", flat.style.cssText);
+  m.card.stop();
+});
+
+await tryCase("3d", async () => {
+  reset();
+  const m = make();
+  m.card.node(m.opts({ look: "3d", foot: 64 })); await settle();
+  const el = m.card.node(m.opts({ look: "3d", foot: 64 }));
+  check("3d", el.style.getPropertyValue("bottom") === "76px" && el.style.getPropertyValue("right") === "12px" && el.style.getPropertyValue("z-index") === "4"
+    && el.style.getPropertyValue("position") === "absolute" && el.getAttribute("data-look") === "3d", el.style.cssText);
+  // Back to the flat look: down to the corner.
+  const flat = m.card.node(m.opts({ look: "flat", foot: 0 }));
+  check("3d", flat === el && el.style.getPropertyValue("bottom") === "12px" && el.getAttribute("data-look") === "flat", el.style.cssText);
+  m.card.stop();
+});
+
+await tryCase("wall-foot", async () => {
+  reset();
+  const m = make();
+  // The wall's scene row is laid out only after the card is built: foot is read again whenever the card is drawn.
+  let row = 0;
+  const foot = () => row;
+  m.card.node(m.opts({ wall: true, foot })); await settle();
+  const el = m.card.node(m.opts({ wall: true, foot }));
+  const before = el.style.getPropertyValue("bottom");
+  row = 58;
+  m.card.node(m.opts({ wall: true, foot }));
+  check("wall-foot", before === "12px" && el.style.getPropertyValue("bottom") === "70px" && el.style.getPropertyValue("z-index") === "4", [before, el.style.cssText]);
+  // A foot that throws is no foot.
+  m.card.node(m.opts({ wall: true, foot: () => { throw new Error("gone"); } }));
+  check("wall-foot", el.style.getPropertyValue("bottom") === "12px", el.style.cssText);
+  // The map's foot below the screen (a tall house at 100 %): pinned at the panel's bottom right, where ⛶ waits, and
+  // back to the map's corner once its foot shows.
+  let below = true;
+  m.card.node(m.opts({ foot: 44, pin: () => below }));
+  const pinned = [el.style.getPropertyValue("position"), el.style.getPropertyValue("right"), el.style.getPropertyValue("bottom")];
+  below = false;
+  m.card.node(m.opts({ foot: 44, pin: () => below }));
+  const back = [el.style.getPropertyValue("position"), el.style.getPropertyValue("right")];
+  check("wall-foot", JSON.stringify(pinned) === JSON.stringify(["fixed", "var(--lv-pin-r,12px)", "56px"])
+    && JSON.stringify(back) === JSON.stringify(["absolute", "12px"]), { pinned, back });
+  m.card.stop();
+});
+
+await tryCase("same-node", async () => {
+  reset();
+  const m = make({ answers: [DOCKED, CLEANING] });
+  m.card.node(m.opts()); await settle();
+  const a = m.card.node(m.opts()), b = m.card.node(m.opts({ look: "3d", foot: 64 }));
+  const t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  const c = m.card.node(m.opts());
+  // Its own redraw in place: the next answer's buttons in the same element, the host not asked again.
+  check("same-node", a && a === b && b === c && JSON.stringify(words(c)) === JSON.stringify(["Pause", "Dock"]) && m.log.redraws === 1, { redraws: m.log.redraws, w: words(c) });
+  m.card.stop();
+});
+
+await tryCase("poll-stops", async () => {
+  reset();
+  const m = make();
+  m.card.node(m.opts()); await settle();
+  // One read waiting, at the answer's poll_s; renders in between start no second one.
+  m.card.node(m.opts()); m.card.node(m.opts());
+  check("poll-stops", pending().length === 1 && pending()[0].ms === 5000 && m.log.reads === 1, pending().map(x => x.ms));
+  // The page hidden: the robot is not read, and looked at again later.
+  document.hidden = true;
+  let t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  check("poll-stops", m.log.reads === 1 && pending().length === 1, { reads: m.log.reads, n: pending().length });
+  document.hidden = false;
+  t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  check("poll-stops", m.log.reads === 2, m.log.reads);
+  // Unticked: the waiting read goes; nothing more is read.
+  check("poll-stops", m.card.node(m.opts({ on: false })) === null && pending().length === 0, pending().length);
+  // Ticked again: read at once. stop() (the page left): no more reads.
+  m.card.node(m.opts()); await settle();
+  check("poll-stops", m.log.reads === 3 && pending().length === 1, m.log.reads);
+  m.card.stop();
+  check("poll-stops", pending().length === 0, pending().length);
+  // Three failed reads in a row: the reads slow to SLOW_MS; one that works brings poll_s back.
+  reset();
+  const e = new Error("down");
+  const f = make({ answers: [e, e, e, DOCKED] });
+  f.card.node(f.opts()); await settle();
+  for (let i = 0; i < 2; i++) { t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle(); }
+  const slow = pending()[0] && pending()[0].ms;
+  t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  check("poll-stops", f.log.reads === 4 && slow === RA.SLOW_MS && pending()[0].ms === 5000, { reads: f.log.reads, slow, next: pending().map(x => x.ms) });
+  f.card.stop();
+  // A read still on its way when the line is unticked: its answer is nobody's, and ticking again reads afresh.
+  reset();
+  let release = null, reads = 0;
+  const late = RA.createRobotCard({ read: () => { reads += 1; return reads === 1 ? new Promise(r => { release = r; }) : Promise.resolve(CLEANING); },
+    act: async () => ({}), redraw: () => {} });
+  late.node({ on: true, foot: 0 });
+  late.node({ on: false });
+  release(JSON.parse(JSON.stringify(DOCKED))); await settle();
+  const off = late.node({ on: false });
+  const back = late.node({ on: true, foot: 0 });
+  await settle();
+  const fresh = late.node({ on: true, foot: 0 });
+  check("poll-stops", off === null && back === null && reads === 2 && fresh && JSON.stringify(words(fresh)) === JSON.stringify(["Pause", "Dock"]),
+    { reads, back: !!back, w: fresh && words(fresh) });
+  late.stop();
+});
+
+await tryCase("addon-on-sale-unlicensed", async () => {
+  // The gate the host uses (lights_panel.js _robotCardHouse): with the add-on on sale, a free house without it has none.
+  const no = ED.vacuumAllowed({ tier: "free", addons_licensed: [], addons_on_sale: ["vacuum"] });
+  const yes = ED.vacuumAllowed({ tier: "free", addons_licensed: ["vacuum"], addons_on_sale: ["vacuum"] });
+  const pro = ED.vacuumAllowed({ tier: "pro", addons_licensed: [], addons_on_sale: ["vacuum"] });
+  check("addon-on-sale-unlicensed", no === false && yes === true && pro === true, { no, yes, pro });
+});
+
+await tryCase("german", async () => {
+  reset();
+  const en = Object.fromEntries(CODES.map(c => [c, RA.ATLAS_REFUSED[c]()]));
+  const lang = await I.useLanguage({ language: "de" }, ["robot"]);
+  check("german", lang === "de", lang);
+  const m = make({ ask: false });
+  m.card.node(m.opts()); await settle();
+  const el = m.card.node(m.opts());
+  check("german", JSON.stringify(words(el)) === JSON.stringify(["Ganzes Haus", "Kitchen + hall"]) && el.textContent.includes("Saugroboter")
+    && el.textContent.includes("In der Station · Akku 100 % (lädt)"), [words(el), el.textContent]);
+  await press(buttons(el)[1]);
+  check("german", m.log.asks[0] && m.log.asks[0][0] === "Kitchen + hall reinigen?" && m.log.asks[0][1] === "Starten", m.log.asks);
+  const r = make({ answers: [RUN] });
+  r.card.node(r.opts()); await settle();
+  check("german", JSON.stringify(words(r.card.node(r.opts()))) === JSON.stringify(["Zur Station (beendet die Fahrt)"]), words(r.card.node(r.opts())));
+  // Every refusal has its German words.
+  const missing = CODES.filter(c => RA.ATLAS_REFUSED[c]() === en[c]);
+  check("german", missing.length === 0, missing);
+  m.card.stop(); r.card.stop();
+  await I.useLanguage({ language: "en" }, ["robot"]);
+});
+
+process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

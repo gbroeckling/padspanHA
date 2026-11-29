@@ -12,6 +12,12 @@ person made, answer every read, and write back what it can read again.
 
 When the next stable ships, capture its house the same way and point
 FIXTURE at the new file.
+
+The house is loaded as if it was in use until a minute ago, not on the day it
+was captured: every time it holds moves forward by the same amount
+(_brought_to_now). Otherwise the house ages as the calendar turns and today's
+code rightly lets go of what has gone stale (a guest's stay unseen for a week
+ends itself, captures past their retention are deleted), which no update did.
 """
 
 from __future__ import annotations
@@ -21,6 +27,9 @@ import copy
 import fnmatch
 import json
 import logging
+import re
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +46,50 @@ from .conftest import DOMAIN, call
 from .upgrade_house import ENTRY_ID, build_ha_house, poll, stand_in_bluetooth
 
 FIXTURE = Path(__file__).parent / "upgrade_fixtures" / "v0.38.231.json"
-OLD = json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+_ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d|Z)?")
+_EPOCH_WINDOW_S = 400 * 86400   # epoch seconds this close to the newest date written are times
+
+
+def _brought_to_now(house: dict, now: float) -> dict:
+    """The captured house with every time in it (epoch seconds and ISO dates,
+    outside the files' bytes) moved by one whole number of seconds, so the
+    newest is a minute before `now`: what the person did is as recent as an
+    update would find it, and every gap between two times is kept."""
+    dates = []
+
+    def find(o: Any) -> None:
+        if isinstance(o, dict):
+            for v in o.values():
+                find(v)
+        elif isinstance(o, list):
+            for v in o:
+                find(v)
+        elif isinstance(o, str) and _ISO.fullmatch(o):
+            dates.append(datetime.fromisoformat(o).timestamp())
+
+    find({k: v for k, v in house.items() if k != "files"})
+    newest = max(dates)
+    shift = round(now - 60 - newest)
+
+    def moved(o: Any) -> Any:
+        if isinstance(o, dict):
+            return {k: moved(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [moved(v) for v in o]
+        if isinstance(o, str) and _ISO.fullmatch(o):
+            spec = "microseconds" if "." in o else "seconds"
+            return (datetime.fromisoformat(o) + timedelta(seconds=shift)).isoformat(timespec=spec)
+        if (isinstance(o, (int, float)) and not isinstance(o, bool)
+                and abs(o - newest) <= _EPOCH_WINDOW_S):
+            return o + shift
+        return o
+
+    return {k: (v if k == "files" else moved(v)) for k, v in house.items()}
+
+
+CAPTURED = json.loads(FIXTURE.read_text(encoding="utf-8"))
+OLD = _brought_to_now(CAPTURED, time.time())
 
 # Settings today's code changes on purpose when it loads an older home's file
 # (settings_store.SettingsStore.async_load), and why.
@@ -147,6 +199,30 @@ async def _start(hass, hass_ws_client, monkeypatch):
     await hass.async_block_till_done()
     await poll(hass, DOMAIN, 3)
     return entry, await hass_ws_client(hass)
+
+
+@pytest.mark.parametrize("day", ["today", "2026-12-17", "2027-06-01", "2031-01-15"])
+def test_the_house_is_as_recent_on_any_day(day):
+    """Whatever day the suite runs on, the house was in use a minute ago:
+    the guest's stay was seen then (so it has not ended itself), and every
+    gap between two times, every format and every other number is as captured."""
+    now = time.time() if day == "today" else datetime.fromisoformat(day + "T12:00:00+00:00").timestamp()
+    house = _brought_to_now(CAPTURED, now)
+    old = CAPTURED["storage"]["padspan_ha.guests"]["data"]["sessions"]
+    new = house["storage"]["padspan_ha.guests"]["data"]["sessions"]
+    for sid, stay in old.items():
+        seen = new[sid]["summary"]["last_seen"]
+        assert now - 120 < seen < now, "the stay was not seen a minute ago"
+        assert abs((seen - new[sid]["start"]) - (stay["summary"]["last_seen"] - stay["start"])) < 1e-6
+    cal_old = CAPTURED["storage"]["padspan_ha.calibration"]["data"]["points"][0]["collected_at"]
+    cal_new = house["storage"]["padspan_ha.calibration"]["data"]["points"][0]["collected_at"]
+    assert len(cal_new) == len(cal_old) and abs(datetime.fromisoformat(cal_new).timestamp() - now) < 120
+    for key in ("kalman_q", "ble_reseed_interval_s", "object_history_days", "fabric_origin_lat"):
+        settings = "padspan_ha.settings"
+        assert house["storage"][settings]["data"].get(key) == CAPTURED["storage"][settings]["data"].get(key)
+    assert house["files"] == CAPTURED["files"]
+    assert abs(OLD["storage"]["padspan_ha.guests"]["data"]["sessions"][sid]["summary"]["last_seen"]
+               - time.time()) < 3600, "the house this module loads is not today's"
 
 
 async def test_it_sets_up_on_the_last_stable_s_house(hass, hass_storage, hass_ws_client, monkeypatch, caplog):

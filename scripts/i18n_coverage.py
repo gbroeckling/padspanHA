@@ -94,6 +94,11 @@ GROUPS: dict[str, tuple[str, ...]] = {
     # Feature tips (2026-11-26): the catalogue, the Overview's card, the Atlas's line and Settings' Tips card. German
     # first, like the groups above.
     "tips": ("views/tips.js",),
+    # Robot vacuums (2026-11-27): the robovac card's parts for a robot through Home Assistant and the Mapping block's
+    # picker, the Atlas's robot card, linking a robot map onto a floor with rooms, and the robot's Wi-Fi scan layer.
+    # Its own group, as aboard2 is near its budget. German first, like the groups above.
+    "robot": ("views/robovac_works.js", "views/robovac_atlas.js", "views/robovac_link.js", "views/wifi_robot.js",
+              "views/robovac_setup.js", "views/robovac_beacon.js", "views/robovac_beacon_line.js"),
 }
 SERVER = "server"
 

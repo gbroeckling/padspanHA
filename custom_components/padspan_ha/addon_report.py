@@ -21,7 +21,8 @@ key and word to these lists). What it says, for the owner's add-ons (licence.ADD
               override runs (market's c4.local)
     market    what the house has that an add-on is for: counts of alarm panels, garage and gate openers, emergency
               lights, whole-house audio players by system, temperature / humidity / CO2 sensors, WLED devices, power
-              teams and colour bulbs, robot vacuums; Control4's controller OS (2 or 3), its config entry's state and
+              teams and colour bulbs, robot vacuums (and by the integration that runs them, VACUUM_SYSTEMS);
+              Control4's controller OS (2 or 3), its config entry's state and
               whether the local-token override is installed; UniFi (Utopia or UniFi Network); the recorder's days of
               history; the plan sources used. Zeros and noes are left out.
 
@@ -52,6 +53,11 @@ USED_WORDS: tuple[str, ...] = ADDONS
 # russound_rio, denonavr, yamaha_musiccast, anthemav, nuvo_serial, triad_ams ...).
 AUDIO_SYSTEMS: tuple[str, ...] = ("control4", "crestron", "savant", "russound", "nuvo", "monoprice", "xantech", "triad",
                                   "denon", "yamaha", "anthem")
+# Robot vacuums by the integration that runs them (its exact name; robot_driver_plan §8): which robots houses would
+# bring to PadSpan through Home Assistant. Any other integration, or a vacuum with no registry entry: "other".
+VACUUM_SYSTEMS: tuple[str, ...] = ("dreame_vacuum", "roborock", "xiaomi_miio", "ecovacs", "roomba", "sharkiq", "tuya",
+                                   "matter", "switchbot_cloud", "xiaomi_miot", "xiaomi_home", "robovac_mqtt", "mqtt",
+                                   "other")
 C4_OS_WORDS: tuple[str, ...] = ("2", "3", "other", "unknown")
 C4_ENTRY_WORDS: tuple[str, ...] = ("loaded", "setup_error", "setup_retry", "not_loaded", "other")
 WIFI_WORDS: tuple[str, ...] = ("utopia", "unifi")
@@ -185,7 +191,13 @@ def used_words(settings: dict[str, Any], usage: dict[str, Any], key_active: bool
         got.add("forensics")
     if _count(usage, "plan_ai_session:started", "rough_plan:scan"):
         got.add("maps")
-    if _count(usage, "vacuum_imported", "robot_run:started"):
+    # Robot vacuum, too: a cleaning preset started from the Atlas's robot card (ws_robot_atlas.py).
+    if _count(usage, "robot_atlas:started_full", "robot_atlas:started_group"):
+        got.add("vacuum")
+    # Robot vacuum: a map imported, a room location run, or a robot through Home Assistant driven from its card.
+    if _count(usage, "vacuum_imported", "robot_run:started", "robot_drv:control_start", "robot_drv:control_pause",
+              "robot_drv:control_home", "robot_drv:clean_zone_sent", "robot_drv:clean_segment_sent",
+              "robot_drv:mapping_started"):
         got.add("vacuum")
     if any(isinstance(t, dict) and t.get("adaptive") is True for t in settings.get("power_teams") or []):
         got.add("lighting")
@@ -346,6 +358,12 @@ def market(hass: Any, settings: dict[str, Any], env: dict[str, Any]) -> dict[str
             if audio:
                 out["audio"] = audio
             if vacuums:
+                by: dict[str, int] = {}
+                for s in vacuums:
+                    plat = str(getattr(ents.async_get(getattr(s, "entity_id", "")), "platform", "") or "").lower()
+                    system = plat if plat in VACUUM_SYSTEMS else "other"
+                    by[system] = min(by.get(system, 0) + 1, CAP)
+                out["vacuum_by"] = by
                 devs = {d.id: d for d in ha_devices(_dr.async_get(hass))}
                 for s in vacuums:
                     e = ents.async_get(getattr(s, "entity_id", ""))
@@ -429,6 +447,7 @@ def check(sec: Any) -> None:
     for k, v in sec["market"].items() if "market" in sec else ():
         ok = ((k in MARKET_COUNTS and count(v))
               or (k == "audio" and isinstance(v, dict) and all(s in AUDIO_SYSTEMS and count(c) for s, c in v.items()))
+              or (k == "vacuum_by" and isinstance(v, dict) and all(s in VACUUM_SYSTEMS and count(c) for s, c in v.items()))
               or (k == "c4" and isinstance(v, dict) and v.get("os") in C4_OS_WORDS and v.get("entry") in C4_ENTRY_WORDS
                   and set(v) <= {"os", "entry", "local"} and v.get("local", True) is True)
               or (k == "wifi" and v in WIFI_WORDS)

@@ -1027,4 +1027,55 @@ if (Cls) {
   } catch (e) { fail("energy", "lifecycle", e); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, savedFloor, alarm, roomCtl, energy }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The robot vacuum's card (views/robovac_atlas.js, the Robot vacuum add-on), through the panel itself (the owner,
+// 2026-11-27): off by default means nothing at all (robot_vacuum_atlas never asked, no card); Robot Vacuum Import on
+// alone draws nothing until a screen ticks its ⋯ line; ticked, the card at the map's lower right with Full house first;
+// the add-on on sale and not bought, or the classic layout (no ⋯ list), nothing; and the page gone, no more reads.
+const robot = {};
+if (Cls) {
+  const { readFileSync } = await import("node:fs");
+  const ATLAS = JSON.parse(readFileSync(new URL("../fixtures/robot/atlas_docked.json", import.meta.url), "utf-8"));
+  const settings = { ...BASE, atlas_layout_v2: true, telemetry_enabled: true, pro_has_key: true };
+  const open = async ({ ticked = false, tier = "pro", addons = null, more = {} } = {}) => {
+    if (ticked) localStorage.setItem("padspan_la3d_show_atlas", JSON.stringify({ robot_vacuum: true })); else localStorage.removeItem("padspan_la3d_show_atlas");
+    const hass = makeHass({ settings: { ...settings, tier, ...(addons ? { addons_licensed: addons } : {}), ...more } });
+    const real = hass.callWS, asked = [];
+    hass.callWS = async (m) => {
+      if (m.type === "padspan_ha/robot_vacuum_atlas" || m.type === "padspan_ha/robot_vacuum_clean") { asked.push(m.type); return JSON.parse(JSON.stringify(ATLAS)); }
+      return real(m);
+    };
+    const el = new Cls();
+    el.connectedCallback();
+    el.hass = hass;
+    await el._boot(); await flush(); await flush();
+    el._render(); await flush(); await flush(); await flush();
+    const card = () => el.shadowRoot.querySelector("#content")._all().find(n => n.className === "ps-robot-atlas") || null;
+    return { el, asked, card, done: () => { el.disconnectedCallback(); document.body.children.length = 0; } };
+  };
+  const seen = (q) => {
+    const c = q.card();
+    return { house: q.el._robotCardHouse(), card: !!c, asked: q.asked.length > 0,
+      words: c ? c._all().filter(n => n.localName === "button").map(b => b.textContent) : [],
+      corner: c ? [c.style.getPropertyValue("right"), c.style.getPropertyValue("z-index")] : null };
+  };
+  try {
+    let p;
+    p = await open({}); robot.off = seen(p); p.done();
+    p = await open({ ticked: true }); robot.offTicked = seen(p); p.done();
+    p = await open({ more: { vacuum_import_enabled: true } }); robot.houseOnly = seen(p); p.done();
+    p = await open({ ticked: true, more: { vacuum_import_enabled: true } }); robot.ticked = seen(p);
+    // The page gone: the card reads nothing more, whatever is still queued.
+    const before = p.asked.length;
+    p.done(); await flush(); await flush();
+    robot.stopped = { reads: p.asked.length - before };
+    // The add-on on sale and not bought: nothing, ticked and on.
+    p = await open({ ticked: true, tier: "free", addons: [], more: { vacuum_import_enabled: true, addons_on_sale: ["vacuum"] } });
+    robot.onSaleUnlicensed = seen(p); p.done();
+    // The classic layout has no ⋯ list: no card, never read.
+    p = await open({ ticked: true, more: { vacuum_import_enabled: true, atlas_layout_v2: false } });
+    robot.classic = seen(p); p.done();
+    localStorage.removeItem("padspan_la3d_show_atlas");
+  } catch (e) { fail("robot card", "lifecycle", e); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, savedFloor, alarm, roomCtl, energy, robot }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

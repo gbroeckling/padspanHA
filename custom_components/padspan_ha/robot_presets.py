@@ -1,0 +1,325 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""Cleaning presets: "Full house" and named groups of PadSpan's rooms (robot_driver_plan §14, §16; robot contracts
+§2.2, §7, §20 and §24).
+
+The owner, 2026-11-27: the robot's card at the Atlas's lower right offers "Full house" and the groups an
+administrator sets up on the robot's card ("Kitchen + dining", "Main floor"); anyone at the screen starts one, after a
+confirm (ws_robot_atlas.py). Full house is never stored: it is the robot's own whole clean.
+
+A group holds one of two things (contracts §20.1); the card's editor writes the first while the robot's map has rooms
+of its own, else the second:
+  - "segments": the robot's own rooms, by its ids; cleaned as they are (RobotDriver.clean_rooms), refused
+    preset_stale once one is gone from the robot's map;
+  - "rooms": PadSpan's own rooms on the floor the robot's map is linked onto, so it outlives a robot that makes its map
+    again. They clean as the robot's own rooms when every one of them has one (the robot room the link's import
+    matched to it, link.room_match, else the robot room of the same name); else as zones (RobotDriver.clean_zones):
+    each room's outline taken into the robot's map frame through the link (its to_m turned round), kept
+    ZONE_MARGIN_M clear of the neighbouring rooms, and covered by 1 to ZONE_RECTS rectangles. Plan §16: zones from
+    PadSpan's rooms reached the right room on the owner's P10 three times out of three, on a map with no rooms of its
+    own (map_count 0).
+A zone clean depends on the robot's map frame, so ws_robot_atlas checks the robot's map first.
+
+Pure: nothing here reads a robot, Home Assistant or the network.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+from typing import Any
+
+import voluptuous as vol
+
+from . import vacuum_import as vi
+from . import vacuum_run as vr
+from .robot_ha import _room_poly
+from .subzones import _in_poly, _seg_dist
+
+PRESETS_MAX = 12                 # presets kept (vacuum_robot_set's schema)
+PRESET_ROOMS_MAX = 40            # rooms in one preset
+PRESET_NAME_MAX = 40
+PRESET_ID = re.compile(r"^p_[0-9a-f]{6}$")
+ZONE_MARGIN_M = 0.15             # a zone keeps this clear of a neighbouring room (plan §16: "pulled in 150 mm")
+ZONE_RECTS = 3                   # rectangles one room is covered by, at most
+ZONE_MIN_SIDE_M = 0.3            # a rectangle narrower than this is no room for the robot
+ZONE_GRID_M = 0.05               # the grid a room is covered on, in the robot's frame
+ZONE_GRID_CELLS = 20000          # a bigger room gets a coarser grid
+ZONE_LEFT_M2 = 0.25              # no further rectangle once less than this is left uncovered,
+ZONE_LEFT_SHARE = 0.1            # or less than this share of the room
+
+
+# ── the stored presets (robot.presets) ──────────────────────────────────────
+
+def _new_id(taken: set[str]) -> str:
+    while True:
+        pid = f"p_{os.urandom(3).hex()}"
+        if pid not in taken:
+            return pid
+
+
+def one_kind(preset: dict) -> dict:
+    """vacuum_robot_set's schema: a preset holds its segments or its rooms, never both, never neither."""
+    if ("segments" in preset) == ("rooms" in preset):
+        raise vol.Invalid("a preset holds either the robot's rooms (segments) or PadSpan's rooms (rooms)")
+    return preset
+
+
+def normalise(presets: list[dict]) -> list[dict]:
+    """What vacuum_robot_set stores of the list it was sent (its schema bounds it): each {id, name} with its segments
+    [{id, name}] or its rooms [names], the id kept when it is one of ours and not given twice, else a new one; the name
+    and the rooms trimmed; each segment and each room once."""
+    out: list[dict] = []
+    taken: set[str] = set()
+    for p in presets:
+        pid = str(p.get("id") or "")
+        if not PRESET_ID.match(pid) or pid in taken:
+            pid = _new_id(taken)
+        taken.add(pid)
+        name = str(p["name"])
+        one = {"id": pid, "name": (name.strip() or name)[:PRESET_NAME_MAX]}
+        if "segments" in p:
+            segs = {str(s["id"]): {"id": str(s["id"]), "name": str(s.get("name") or "")} for s in p["segments"]}
+            one["segments"] = list(segs.values())[:PRESET_ROOMS_MAX]
+        else:
+            one["rooms"] = list(dict.fromkeys(str(r).strip() or str(r) for r in p["rooms"]))[:PRESET_ROOMS_MAX]
+        out.append(one)
+    return out
+
+
+def _kind_ok(p: Any) -> bool:
+    if not isinstance(p, dict) or not isinstance(p.get("id"), str):
+        return False
+    return isinstance(p.get("segments"), list) != isinstance(p.get("rooms"), list)
+
+
+def stored(vs: vi.VacuumStore) -> list[dict]:
+    """The presets an administrator saved, as saved; [] when none."""
+    got = (vs.data.get("robot") or {}).get("presets")
+    return [p for p in got if _kind_ok(p)] if isinstance(got, list) else []
+
+
+def size(preset: dict) -> int:
+    """How many rooms a preset cleans: its segments, or its PadSpan rooms (the Atlas answer's `rooms`)."""
+    return len(preset.get("segments") or preset.get("rooms") or [])
+
+
+def find(vs: vi.VacuumStore, preset_id: str) -> dict | None:
+    return next((p for p in stored(vs) if p["id"] == preset_id), None)
+
+
+# ── the robot's floor and its rooms ─────────────────────────────────────────
+
+def link_floor(lk: Any) -> str | None:
+    """The floor the robot's map is linked onto, when the link can carry a preset (its map, its floor and a to_m of six
+    numbers); else None."""
+    if isinstance(lk, dict) and lk.get("map_id") and lk.get("floor_id") and isinstance(lk.get("to_m"), list) \
+            and len(lk["to_m"]) == 6:
+        return str(lk["floor_id"])
+    return None
+
+
+def floor_rooms(rooms_flat: dict, floor_id: str | None) -> dict[str, dict]:
+    """PadSpan's rooms on that floor that have an outline (subzones.room_at's floor rule)."""
+    out: dict[str, dict] = {}
+    for name, g in (rooms_flat or {}).items():
+        if not floor_id or not isinstance(g, dict) or str(g.get("floor_id") or "") != floor_id:
+            continue
+        try:
+            if _room_poly(g):
+                out[str(name)] = g
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def segment_rooms(segments: list[dict] | None, lk: Any, rooms_flat: dict, key=str) -> list[dict]:
+    """Each of the robot's own rooms with the PadSpan room it is (contracts §5.7 `segments`): the one the link's import
+    matched it to (link.room_match, joined on key(id): RobotDriver.segment_key), else the PadSpan room of the same
+    name on the link's floor, else ""."""
+    here = floor_rooms(rooms_flat, link_floor(lk))
+    by_name = {n.strip().lower(): n for n in here}
+    matched: dict[str, str] = {}
+    for m in ((lk or {}).get("room_match") or []) if isinstance(lk, dict) else []:
+        room = str(m.get("room") or "") if isinstance(m, dict) else ""
+        if room in here:
+            matched[str(m.get("segment_id"))] = room
+    return [{"id": str(s["id"]), "name": str(s.get("name") or ""),
+             "room": matched.get(key(str(s["id"]))) or by_name.get(str(s.get("name") or "").strip().lower(), "")}
+            for s in segments or [] if isinstance(s, dict) and s.get("id") not in (None, "")]
+
+
+def can_zones(drv: vr.RobotDriver | None, lk: Any) -> bool:
+    """Zones from PadSpan's rooms: a robot that cleans zones, and a link onto a floor in the units it cleans them in."""
+    return bool(drv is not None and link_floor(lk) and drv.can_zones() and lk.get("format") in drv.frames)
+
+
+def status_block(drv: vr.RobotDriver | None, vs: vi.VacuumStore, lk: Any) -> dict[str, Any]:
+    """The status's `presets` (contracts §5.7, §20.2): Full house offered (can_start), the robot's own rooms cleaned from
+    here (can_rooms), zones from PadSpan's rooms (can_zones), and the presets saved. drv None: no robot, nothing
+    offered. Reads nothing."""
+    return {"can_start": bool(drv is not None and drv.can_start()), "can_rooms": bool(drv is not None and drv.can_rooms()),
+            "can_zones": can_zones(drv, lk), "list": stored(vs)}
+
+
+def zone_rooms(lk: Any, rooms_flat: dict) -> list[str]:
+    """The status's `zone_rooms` (contracts §20.2): PadSpan's rooms on the linked floor, a "rooms" preset's choices."""
+    return list(floor_rooms(rooms_flat, link_floor(lk)))
+
+
+def listed(preset: dict, drv: vr.RobotDriver, lk: Any) -> bool:
+    """A preset the Atlas offers now (contracts §20.3): its segments, where the robot cleans its own rooms; its rooms,
+    on a linked floor, where it cleans zones or its own rooms (matched when it starts). Reads nothing."""
+    if "segments" in preset:
+        return drv.can_rooms()
+    return bool(link_floor(lk) and (can_zones(drv, lk) or drv.can_rooms()))
+
+
+# ── zones from PadSpan's rooms ──────────────────────────────────────────────
+
+def _largest(mask: list[list[bool]], w: int, h: int, min_i: int, min_j: int) -> tuple[int, int, int, int] | None:
+    """The largest rectangle of set cells at least min_i by min_j (the histogram method, row by row): (i0, j0, i1, j1),
+    inclusive; None when none fits."""
+    heights = [0] * w
+    best, area = None, 0
+    for j in range(h):
+        row = mask[j]
+        for i in range(w):
+            heights[i] = heights[i] + 1 if row[i] else 0
+        stack: list[tuple[int, int]] = []
+        for i in range(w + 1):
+            hi = heights[i] if i < w else 0
+            start = i
+            while stack and stack[-1][1] >= hi:
+                s, sh = stack.pop()
+                if sh >= min_j and i - s >= min_i and sh * (i - s) > area:
+                    best, area = (s, j - sh + 1, i - 1, j), sh * (i - s)
+                start = s
+            stack.append((start, hi))
+    return best
+
+
+def room_zones(rooms: dict[str, dict], name: str, to_m: list[float], *, margin_m: float = ZONE_MARGIN_M,
+               most: int = ZONE_RECTS) -> list[list[int]]:
+    """Rectangles [x1, y1, x2, y2] (x1 < x2, y1 < y2) in the robot's map frame, the link's units (to_m turned round),
+    covering PadSpan's room `name` of `rooms` (one floor's): the room's cells, on a grid in the robot's frame, that are
+    margin_m or more from every other room of the floor; the largest rectangle first, each at least ZONE_MIN_SIDE_M a
+    side, at most `most`, and none more once what is left is under ZONE_LEFT_M2 or ZONE_LEFT_SHARE of the room. []
+    when none fits. VacuumImportError when to_m cannot be turned round."""
+    inv = vi.invert(to_m)
+    if inv is None:
+        raise vi.VacuumImportError("The robot's map link cannot be turned round to the robot's units")
+    m_per_u = math.sqrt(abs(to_m[0] * to_m[4] - to_m[1] * to_m[3]))
+    poly = _room_poly(rooms[name])
+    others = []
+    for n, g in rooms.items():
+        p = _room_poly(g) if n != name else None
+        if p:
+            xs, ys = [q[0] for q in p], [q[1] for q in p]
+            others.append((p, min(xs) - margin_m, min(ys) - margin_m, max(xs) + margin_m, max(ys) + margin_m))
+    own = [vi._apply(inv, x, y) for x, y in poly]
+    x0, y0 = min(p[0] for p in own), min(p[1] for p in own)
+    x1, y1 = max(p[0] for p in own), max(p[1] for p in own)
+    step = max(ZONE_GRID_M / m_per_u, math.sqrt((x1 - x0) * (y1 - y0) / ZONE_GRID_CELLS))
+    w, h = max(1, math.ceil((x1 - x0) / step)), max(1, math.ceil((y1 - y0) / step))
+
+    def near(wx: float, wy: float) -> bool:
+        for p, bx0, by0, bx1, by1 in others:
+            if bx0 <= wx <= bx1 and by0 <= wy <= by1 and (
+                    _in_poly(wx, wy, p) or min(_seg_dist(wx, wy, *p[k], *p[(k + 1) % len(p)])
+                                               for k in range(len(p))) < margin_m):
+                return True
+        return False
+
+    mask = []
+    for j in range(h):
+        row = []
+        for i in range(w):
+            wx, wy = vi._apply(to_m, x0 + (i + 0.5) * step, y0 + (j + 0.5) * step)
+            row.append(_in_poly(wx, wy, poly) and not near(wx, wy))
+        mask.append(row)
+    cell_m2 = (step * m_per_u) ** 2
+    total = sum(map(sum, mask))
+    side = max(1, math.ceil(ZONE_MIN_SIDE_M / (step * m_per_u) - 1e-9))
+    out: list[list[int]] = []
+    while total and len(out) < most:
+        got = _largest(mask, w, h, side, side)
+        if got is None:
+            break
+        i0, j0, i1, j1 = got
+        rect = [round(x0 + i0 * step), round(y0 + j0 * step), round(x0 + (i1 + 1) * step), round(y0 + (j1 + 1) * step)]
+        if rect[0] < rect[2] and rect[1] < rect[3]:
+            out.append(rect)
+        for j in range(j0, j1 + 1):
+            mask[j][i0:i1 + 1] = [False] * (i1 - i0 + 1)
+        left = sum(map(sum, mask)) * cell_m2
+        if left < max(ZONE_LEFT_M2, ZONE_LEFT_SHARE * total * cell_m2):
+            break
+    return out
+
+
+def fit_zones(per_room: list[list[list[int]]], most: int) -> list[list[int]] | None:
+    """At most `most` rectangles for the rooms together, room by room: each room's largest, then the largest of the
+    rest; None when there are more rooms than that."""
+    if len(per_room) > most:
+        return None
+    rest = sorted((((r[2] - r[0]) * (r[3] - r[1]), -k, i, k) for i, rs in enumerate(per_room)
+                   for k, r in enumerate(rs) if k), reverse=True)
+    take = {(i, 0) for i in range(len(per_room))} | {(i, k) for _a, _k, i, k in rest[:most - len(per_room)]}
+    return [r for i, rs in enumerate(per_room) for k, r in enumerate(rs) if (i, k) in take]
+
+
+def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | None, *, can_rooms: bool,
+               can_zones: bool, frames: tuple[str, ...], most: int) -> dict[str, Any]:
+    """How a preset is cleaned: {"how": "rooms", "ids": [the robot's own room ids]} or {"how": "zones", "rects": [...]}
+    in the link's units. segments: the robot's rooms now, as segment_rooms answers (None: not known). A "segments"
+    preset is its ids, while every one is still on the robot's map. A "rooms" preset is the robot's own rooms when
+    every one of its rooms has one, else zones. RunRefused (contracts §20.4's order): not_supported (neither way),
+    preset_stale (a robot room gone, or a PadSpan room no longer on the linked floor), no_map (no linked floor),
+    no_zones (a room too small once kept clear of its neighbours), too_many_zones (more rooms than one zone clean
+    takes). Pure."""
+    if "segments" in preset:
+        if not can_rooms or segments is None:
+            raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+        have = {s["id"] for s in segments}
+        ids = [str(s.get("id")) for s in preset.get("segments") or [] if isinstance(s, dict)]
+        if not ids or any(i not in have for i in ids):
+            raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robot's map: "
+                                                "set it up again on the robot's card")
+        return {"how": "rooms", "ids": ids}
+    floor = link_floor(lk)
+    if floor is None:
+        raise vr.RunRefused("no_map", "The robot's map is not linked to a floor yet: import it on Mapping first")
+    zones = can_zones and lk.get("format") in frames
+    if not zones and not can_rooms:
+        raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+    here = floor_rooms(rooms_flat, floor)
+    names = [str(r) for r in preset.get("rooms") or []]
+    if not names or any(n not in here for n in names):
+        raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robot's floor: "
+                                            "set it up again on the robot's card")
+    if can_rooms and segments:
+        ids: list[str] = []
+        for n in names:
+            mine = [s["id"] for s in segments if s.get("room") == n]
+            if not mine:
+                break
+            ids += mine
+        else:
+            return {"how": "rooms", "ids": ids}
+    if not zones:
+        raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+    try:
+        per_room = [room_zones(here, n, lk["to_m"]) for n in names]
+    except vi.VacuumImportError as exc:
+        raise vr.RunRefused("no_map", str(exc)) from exc
+    if not all(per_room):
+        raise vr.RunRefused("no_zones", "A room of that preset is too small to clean as a zone clear of its neighbours")
+    rects = fit_zones(per_room, most)
+    if rects is None:
+        raise vr.RunRefused("too_many_zones", f"That preset has more rooms than the robot cleans as zones at once "
+                                              f"({most}): split it into smaller presets")
+    return {"how": "zones", "rects": rects}

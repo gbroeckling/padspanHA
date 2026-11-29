@@ -85,12 +85,72 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         not, how many colour bulbs of each brand and integration the house
         has — words from fixed lists, never a name or an entity id
         (env.power_teams); and the team card's buttons used (TEAM_CARD_EVENTS)
-    robot vacuum room location runs: started, how each ended, undone, and
-        the points a run added in buckets (ROBOT_RUN_EVENTS); never the
-        robot's address, a room or a name
+    robot vacuum room location runs: started, how each ended (the tag
+        come off the robot among them), undone, the points a run added in
+        buckets, stops at a spot another run's visit shares, stops that
+        carried the robot's heading, stops left out because the tag may not
+        have ridden the robot there (and of those, the ones too few receivers
+        heard to check), drives back to confirm the last stops, and
+        receivers that sat out a stop for too few samples, and the owner's
+        Yes, No or no answer for stops held for it (ROBOT_RUN_EVENTS); never
+        the robot's
+        address, a room, a name, a place or a heading
+    robots read through Home Assistant: that a robot's map camera held its
+        robot, dock, rooms or calibration as its integration's own objects,
+        and that a map camera gave the robot's spot, once a day each
+        (ROBOT_DRIVER_EVENTS); counts only, never an entity, a name, a room,
+        a position, a heading or an address
+    room location runs with a robot through Home Assistant: the owner's one
+        OK for a kind PadSpan had not driven, starts refused (the robot busy,
+        not charging on its dock, under 40 %), each go-to's answer, the status
+        at each spot, how many new position samples a go-to saw, stops kept
+        on the sample they arrived on or not kept, and, once a day, a robot
+        that stopped answering while it should be moving
+        (ROBOT_DRIVER_EVENTS); counts only, never an entity, a name, a room,
+        a position, a heading or an address
+    the robot's card for a robot through Home Assistant: once a day the kind
+        read (any vacuum, or one running Valetudo over MQTT), a robot picked,
+        such a Valetudo robot given its own address, Start, Pause and Dock
+        sent and those Home Assistant refused, once a day a robot Home
+        Assistant says is unavailable, and what a run planned on and how its
+        map was checked (ROBOT_DRIVER_EVENTS); counts only, never an entity,
+        a name, a room, a position, a heading or an address
+    a robot of the Dreame family through Home Assistant: once a day that
+        the card reads one, one not located yet, one on another saved map
+        than the one imported, a status word PadSpan does not know (never
+        the word), and a map saved or not saved; each go-to Home Assistant
+        refused or did not answer in time; how a start or a clean checked
+        the robot's map frame (its rooms, the floor it reached: the same, or
+        moved, or taken as the link's); a held job stopped before a new
+        one; a zone clean or a rooms clean sent; a mapping run started from
+        PadSpan; a room named from PadSpan's rooms (ROBOT_DRIVER_EVENTS);
+        counts only, never an entity, a name, a room, a zone, a position, a
+        heading or an address
+    a robot's map lined up with a floor that already has rooms: a fit
+        shown, none found, or one found on another floor instead; the robot
+        linked onto such a floor or linked again, placed by hand or moved
+        from the fit shown, and a run refused because
+        the robot's map was no longer where its link put it
+        (ROBOT_LINK_EVENTS); counts only, never a floor, a room, a name, a
+        place or a network name or address
+    the robot vacuum's Beacon improvement program (off by default): once a
+        day while on; each clean by who started it; readings made, carried on
+        from, cut short by a person, skipped or bypassed; a pause or resume
+        that did not take, a robot resumed or asked about after a restart; the
+        first-run check and the program turning itself off; why a clean made
+        no pause; readings held for the owner's answer; the tag come off; dock
+        readings and natural stills; each clean's added time in buckets
+        (ROBOT_DWELL_EVENTS); counts only, never a room, a place, a heading,
+        an entity, a network name or address
     the alarm on the Atlas's emergency button: its controls shown, an arm,
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
+    the robot's card on the Atlas: Full house or a group of rooms started
+        (and of those, the groups sent as zones), a group refused because
+        the robot's map had moved, a room location run ended with Dock, a
+        press refused, and a start's confirm answered Cancel
+        (ROBOT_ATLAS_EVENTS); counts only, never a preset, a room, an
+        entity or an address
     Yesterday at home's morning message: sent, sent with nothing to
         report, or failed, and which of its lines had something
         (YESTERDAY_HOME_EVENTS); never a name, a room or a time
@@ -109,6 +169,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (env.energy); the Energy view, a room card's Energy part, the
         always-on list saved and the spikes opened (ENERGY_EVENTS); never
         watts, kWh or money, which tell a household's routines
+    Ripple (the ripple_presence integration's Zigbee motion, ripple.py):
+        how many of its rooms, devices and lines Home Assistant has, and
+        how many rooms are in an area (used as motion) or in none
+        (env.ripple), only from a house with Ripple, read or not; never a
+        room, a name or a Zigbee address
     Share a replay: its dialog opened, a clip saved by format and shape,
         the names and room choices and the mark switched off, a clip that
         failed (SHARE_REPLAY_EVENTS); never a name, a room or the clip
@@ -288,6 +353,14 @@ EVENTS: frozenset[str] = frozenset({
     "tagged_arrived", "tagged_departed", "follow_alert_sent", "follow_alert_failed",
     "companion_tx_sent", "companion_tx_no_service", "companion_tx_failed",
     "mqtt_publish_failed",
+    # A round of MQTT publishes skipped because Home Assistant's MQTT was not connected (presence_coordinator
+    # mqtt_ready): once a round, where every labelled device used to count as a failure.
+    "mqtt_publish_skipped",
+    # The owner, 2026-11-27: "Add any more opt in pieces for mqtt testing". A round that reached the broker (the
+    # denominator for failed and skipped), the first round after MQTT was down, and why one publish failed
+    # (presence_coordinator mqtt_fail_kind).
+    "mqtt_publish_ok", "mqtt_publish_recovered",
+    "mqtt_publish_failed_kind:ha", "mqtt_publish_failed_kind:value", "mqtt_publish_failed_kind:other",
     # 0.38.122's fixes, from the field: the IRK cache cleared because the keys
     # changed (#148: about 0 a day, it was every 5-minute reload); an auto
     # calibration point that dropped its pin's room (#149); a restore that
@@ -298,6 +371,18 @@ EVENTS: frozenset[str] = frozenset({
     "irk_cache_cleared", "autocal_pin_room_dropped",
     "lost_and_found_restore_merged", "lost_and_found_restore_kept_current",
     "follow_test_sent", "follow_test_failed", "bermuda_history_purged",
+    # A guessing merge (same name, same maker data) that gathered more
+    # addresses than one device keeps, the freshest kept (#91: one ESPresense
+    # name on thousands of passers-by's private addresses). One per build
+    # while such a group is on the air; none in a house without one.
+    "merge_addresses_capped",
+    # A build that kept non-resolvable private addresses out of the guessing
+    # merges (#91): one per build while any is on the air.
+    "merge_nrpa_kept_apart",
+    # A slow cycle (#91): a refresh skipped because the last was still
+    # running, and once a run the per-object loop moved off the event loop
+    # after taking over half a second on it.
+    "poll_skipped_busy", "poll_loop_moved_off",
     # The three guided wizards (v0.38.21): which step was REACHED, once per
     # distinct visit to that step (the wizard dedupes against its own last-
     # counted step, the same way a tab-open event never double-counts a
@@ -633,8 +718,13 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "live_aboard_storey",                           # Live Aboard: the house itself (each storey's floor, the roof, stair openings)
     "live_aboard_finish",                           # Live Aboard: Furnish's floors and walls (a room's floor material, wall colours)
     "vacuum_import",                                # the Mapping tab's "Import from a robot vacuum"
+    "robovac_setup",                                # its Set up step: map the floor, name its rooms, then presets
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
+    "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
+    "robovac_atlas",                                # its card on the Atlas: status, battery and cleaning presets
+    "robovac_link",                                 # the Mapping block's link onto a floor with rooms, and the re-fit
+    "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
@@ -833,7 +923,7 @@ STAIR_USE_EVENTS: frozenset[str] = frozenset(
 HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
     "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
-    "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "energy", "room_controls", "glass_walls", "roof",
+    "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "energy", "room_controls", "robot_vacuum", "glass_walls", "roof",
     "rain", "theme", "forest",
 )
 HOUSE3D_SHOW_EVENTS: frozenset[str] = frozenset(
@@ -1471,7 +1561,19 @@ ROBOT_RUN_WORDS: tuple[str, ...] = ("started", "finished", "stopped", "failed", 
                                     "rx_samples_0_2", "rx_samples_3_9", "rx_samples_10_29", "rx_samples_30_plus",
                                     "sampled_every", "sampled_poll",
                                     # how the owner chose to use the robot's points (vacuum_use.py), once per run
-                                    "use_full", "use_fill", "use_none")
+                                    "use_full", "use_fill", "use_none",
+                                    # 2026-11-27: a run ended because the tag came off the robot (its readings
+                                    # stayed put while it moved, vacuum_use.TagWatch); a stop at a spot another
+                                    # run's visit shares (its weight split between them); a stop that carried the
+                                    # robot's heading; a stop left out (in a chain of unchanged readings, or never
+                                    # confirmed), and of those the ones too few receivers heard to check; a drive
+                                    # back to a spot to confirm the last stops at a run's end; a receiver that sat
+                                    # out a stop's comparisons for too few samples (vacuum_use.N_MIN); a held stop
+                                    # the owner said Yes or No for ("Is the tag still on the robot?"), or left
+                                    # unanswered for a week
+                                    "beacon_off", "repeat_averaged", "heading_kept", "left_out", "unchecked",
+                                    "confirm_drive", "few_samples", "tag_confirmed_yes", "tag_confirmed_no",
+                                    "tag_unanswered")
 ROBOT_RUN_EVENTS: frozenset[str] = frozenset(f"robot_run:{w}" for w in ROBOT_RUN_WORDS)
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
@@ -1516,6 +1618,87 @@ SHARE_REPLAY_EVENTS: frozenset[str] = frozenset(f"share_replay:{w}" for w in SHA
 ROBOT_WIFI_WORDS: tuple[str, ...] = ("moving_on", "moving_read_1", "moving_read_100", "moving_read_1000",
                                      "moving_skipped", "moving_failed")
 ROBOT_WIFI_EVENTS: frozenset[str] = frozenset(f"robot_wifi:{w}" for w in ROBOT_WIFI_WORDS)
+# The robot's card on the Atlas (ws_robot_atlas.py, WP11; vacuum_import.count_event, each word a literal at its site):
+# started_full Full house started; started_group a group of rooms started, started_zones such a group sent as zones
+# (its rooms not the robot's own); frame_moved a group refused, the robot's map no longer in the link's frame;
+# run_stopped a room location run ended with Dock; refused a press refused, by PadSpan or the robot; cancelled a
+# start's confirm answered Cancel (sent by views/robovac_atlas.js through padspan_ha/telemetry_event). Counts only,
+# never a preset, a room, an entity or an address.
+ROBOT_ATLAS_WORDS: tuple[str, ...] = ("started_full", "started_group", "started_zones", "frame_moved", "run_stopped",
+                                      "refused", "cancelled")
+ROBOT_ATLAS_JS_WORDS: tuple[str, ...] = ("cancelled",)
+ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT_ATLAS_WORDS)
+# Robots read through Home Assistant (vacuum_import.robot_count, 2026-11-27): attrs_objects once a day when what
+# PadSpan reads from a linked map camera (vacuum_import.CAMERA_READ_KEYS) held its integration's own objects (Dreame's
+# or XCME's Point, XCME's Room), which PadSpan used to lose; Home Assistant's own camera attributes never count.
+# attrs_pose_ok once a day when any camera_attrs link gave the robot's spot: with attrs_objects, a repaired robot;
+# alone, a camera that always gave plain values.
+# Room location runs through a driver (vacuum_run.RobotDriver, WP3; a robot running Valetudo at its address counts
+# none of these, its driver's count does nothing): untested_ok the owner's one OK for a kind PadSpan had not driven;
+# start_busy a start refused with the robot busy; goto_sent / goto_there / goto_unreachable each go-to's answer (on
+# its way, at the spot already, cannot get there); arrived_idle / arrived_moving / arrived_other the status it stood
+# in on getting to a spot; fresh_1_2 / fresh_3_9 / fresh_10_plus the new position samples one go-to saw (how often
+# its place really arrives); stop_same_frame a stop kept on the sample it arrived on, stop_moved a stop not kept.
+# The field rule (plan §13): start_not_charging / start_battery_low a robot kept on its dock, not charging there or
+# under 40 %; robot_silent once a day, one that should be on the move and sent no new map frame for 3 minutes.
+# A robot through Home Assistant (robot_ha.py, WP4): kind_ha_vacuum / kind_valetudo_mqtt once a day while its card reads
+# one (any vacuum; one running Valetudo over MQTT); picked a robot picked; mqtt_address_used such a Valetudo robot
+# given its own address; control_start / control_pause / control_home its buttons sent through Home Assistant,
+# control_failed one Home Assistant refused or did not answer; state_unavailable once a day, Home Assistant says the
+# robot is unavailable; plan_robot_map / plan_padspan_rooms what a run planned on (its own map, PadSpan's rooms);
+# map_dock / map_unknown / map_changed how a start checked that its map is the one imported, and that it was not.
+# The Dreame family (robot_dreame.py, WP5): kind_dreame once a day while its card reads one; goto_refused a go-to Home
+# Assistant refused for no reason PadSpan knows, goto_slow one it did not answer in time (taken as sent);
+# dreame_not_located once a day, its camera with no place for it; dreame_map_other once a day, on another saved map
+# than the one imported; status_unknown once a day, a status word PadSpan has no meaning for (never the word);
+# map_rooms a map checked by its saved rooms; frame_ok / frame_moved a start or a zone clean that checked the floor
+# the robot reached against the link's (the same frame, or turned or moved), frame_baseline that floor taken as the
+# link's; held_job_stopped a held (paused) job stopped before a new one was sent; clean_zone_sent / clean_segment_sent
+# a zone clean or a clean of its own rooms sent; mapping_started a mapping run started from PadSpan's setup;
+# map_saved / map_unsaved once a day, its map saved or only in its memory; segment_renamed one of its rooms named
+# from PadSpan's. Every word has a literal call site. Counts only, never an entity, a name, a room, a zone, a
+# position, a heading or an address.
+ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
+                                       "untested_ok", "start_busy", "goto_sent", "goto_there", "goto_unreachable",
+                                       "arrived_idle", "arrived_moving", "arrived_other",
+                                       "fresh_1_2", "fresh_3_9", "fresh_10_plus", "stop_same_frame", "stop_moved",
+                                       "start_not_charging", "start_battery_low", "robot_silent",
+                                       "kind_ha_vacuum", "kind_valetudo_mqtt", "picked", "mqtt_address_used",
+                                       "control_start", "control_pause", "control_home", "control_failed",
+                                       "state_unavailable", "plan_robot_map", "plan_padspan_rooms",
+                                       "map_dock", "map_unknown", "map_changed",
+                                       "kind_dreame", "goto_refused", "goto_slow", "dreame_not_located",
+                                       "dreame_map_other", "status_unknown", "map_rooms", "frame_ok", "frame_moved",
+                                       "frame_baseline", "held_job_stopped", "clean_zone_sent", "clean_segment_sent",
+                                       "mapping_started", "map_saved", "map_unsaved", "segment_renamed")
+ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
+# A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
+# preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;
+# linked / relinked the robot linked onto such a floor, first or again; adjusted linked where an administrator moved
+# the fit shown, or placed the map by hand; frame_moved a run refused because the robot's map was no longer where its
+# link put it (an unsaved map made again in another frame). Each with one literal
+# vacuum_import.count_event site. Counts only, never a floor, a room, a name, a place or a network name or address.
+ROBOT_LINK_WORDS: tuple[str, ...] = ("fit_shown", "fit_none", "fit_other_floor", "linked", "relinked", "adjusted",
+                                     "frame_moved")
+ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_LINK_WORDS)
+# The Beacon improvement program (robot_beacon.py, 2026-11-27, off by default): on once a day while it is on with the
+# link on; outing_padspan / outing_outside each clean by who started it; pause_made a reading made, pause_resumed one
+# whose clean carried on, pause_failed a Pause that did not take, resume_failed one the robot did not carry on from,
+# resume_after_restart one resumed after Home Assistant restarted, restart_asked one found too late to resume unasked;
+# landed_on_return a Pause that met a return; skip_pressed Skip, cut_by_owner a reading someone else's command ended,
+# bypass_on Bypass; f1_passed / f1_failed the first-run check, auto_off the program turning itself off; skip_outside,
+# skip_mop, skip_battery, skip_frame, skip_not_heard, skip_budget, skip_error why a clean made no pause (each at most
+# once a clean); held_for_owner a reading waiting for "Is the tag still on the robot?"; tag_off the tag come off;
+# dock_reading a nightly dock reading; natural_still a still recorded; pct_* and secs_* each clean's added share and
+# seconds, one literal branch each. Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
+ROBOT_DWELL_WORDS: tuple[str, ...] = (
+    "on", "outing_padspan", "outing_outside",
+    "pause_made", "pause_resumed", "pause_failed", "resume_failed", "resume_after_restart", "restart_asked",
+    "landed_on_return", "skip_pressed", "cut_by_owner", "bypass_on", "f1_passed", "f1_failed", "auto_off",
+    "skip_outside", "skip_mop", "skip_battery", "skip_frame", "skip_not_heard", "skip_budget", "skip_error",
+    "held_for_owner", "tag_off", "dock_reading", "natural_still",
+    "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus")
+ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Drawing rooms (views/maps.js, 2026-11-15): a room's name pressed above the plan in the Setup Wizard, the plan clicked
 # with no room chosen, and rooms or receivers the wizard saved without Save Layout.
 WIZARD_DRAW_WORDS: tuple[str, ...] = ("name", "no_room", "kept")
@@ -1678,6 +1861,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "yesterday_home_enabled": "yesterday_home",
     # Lights follow people (2026-11-24, off by default): on only.
     "lights_follow_enabled": "lights_follow",
+    # Ripple's Zigbee motion read as Ripple (ripple.py, 2026-11-29, off by default): on only.
+    "ripple_enabled": "ripple",
     # 0.38.165's positioning settings, all off by default.
     "positioning_pick_better": "pick_better", "positioning_unsure": "unsure",
     "positioning_sensor_fusion": "fusion",
@@ -1984,6 +2169,7 @@ def enabled(hass: HomeAssistant) -> bool:
 
 def event_allowed(name: str) -> bool:
     return (name in EVENTS or name in TAB_EVENTS or name in UI_ERRORS or ui_error_at_allowed(name) or name in OFFER_EVENTS
+            or name in ROBOT_ATLAS_EVENTS
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
@@ -1991,6 +2177,9 @@ def event_allowed(name: str) -> bool:
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
             or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
+            or name in ROBOT_DRIVER_EVENTS
+            or name in ROBOT_LINK_EVENTS
+            or name in ROBOT_DWELL_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS)
 
@@ -3190,6 +3379,15 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["energy"] = _en
     except Exception:
         _quiet_error("telemetry:payload_energy")
+    # Ripple (ripple.report): counts only, only from a house with Ripple's sensors.
+    try:
+        from .ripple import report as _ripple_report  # noqa: PLC0415
+        from .ws_occupancy import _entity_area_name  # noqa: PLC0415
+        _rp = _ripple_report(hass, lambda eid: _entity_area_name(hass, eid))
+        if _rp:
+            env["ripple"] = _rp
+    except Exception:
+        _quiet_error("telemetry:payload_ripple")
     # Power teams and the house's colour bulbs (power_teams_report), only from a house with either.
     try:
         _pt = power_teams_report(hass, settings.get("power_teams"))
@@ -3684,6 +3882,10 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
         from .energy import report_ok as _energy_ok  # noqa: PLC0415
         if not _energy_ok(env["energy"]):
             raise ValueError("env.energy not in the vocabulary")
+    if isinstance(env, dict) and "ripple" in env:
+        from .ripple import report_ok as _ripple_ok  # noqa: PLC0415
+        if not _ripple_ok(env["ripple"]):
+            raise ValueError("env.ripple not in the vocabulary")
     if isinstance(env, dict) and "top_screen" in env:
         ts = env["top_screen"]
         if (not isinstance(ts, dict) or set(ts) != set(TOP_SCREEN_KEYS)

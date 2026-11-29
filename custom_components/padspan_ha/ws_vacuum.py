@@ -5,16 +5,22 @@
 """Websocket handlers for the robot-vacuum import (vacuum_import.py).
 
 preview  parses a map into a candidate and keeps it; nothing is written.
+         With a floor that already has rooms, also where the map fits it
+         (RL: vacuum_import.fit_robot_map), to be confirmed.
 commit   writes the kept candidate through the existing writers — a NEW map,
          its placement, and rooms as external_import (merge-only: a room that
          already exists anywhere is skipped, never overwritten). The link it
-         records is OFF.
+         records is OFF. keep_rooms (RL): the map placed where the preview
+         showed it fits a floor that has rooms, no room added, and the robot
+         linked (again) through that fit.
 link     turns the live position and the calibration walker on or off.
 pending  the walker's review pile: list, accept (the one road into
          calibration_store.async_add_point), reject.
 robot    the robovac card (2026-11-24): the robot's state and battery read
-         from its own Valetudo, Start / Pause / Dock, its address and login.
-run      room location runs (vacuum_run.py): start, stop, undo one run.
+         from its own Valetudo, Start / Pause / Dock, its address and login;
+         without an address, a robot picked in Home Assistant (robot_ha.py).
+run      room location runs (vacuum_run.py): start, stop, undo one run, and the owner's
+         answer for its held stops (is the tag still on the robot?).
 findings where the runs' points say a receiver really is (vacuum_findings.py).
 robot_wifi_readings  the robot's Wi-Fi at each run spot, and while it cleans
          when the owner turned that on (vacuum_moving.py), for other
@@ -30,6 +36,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import math
 from urllib.parse import urlsplit
 
 import voluptuous as vol
@@ -37,12 +44,13 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, NOT_LOADED_MESSAGE
+from . import robot_presets as rp
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from . import vacuum_use as vu
 from .quiet_errors import note as _quiet_error
 from .util import AddressRefused
-from .ws_common import id_text
+from .ws_common import _text_up_to, id_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,6 +100,7 @@ def _status(vs: vi.VacuumStore) -> dict:
     vol.Optional("json_text"): str,
     vol.Optional("url"): str,
     vol.Optional("entity_id"): str,
+    vol.Optional("floor_id"): id_text,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -134,12 +143,17 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
                 read = {"read": "camera_png", "ref": eid, "format": "valetudo"}
             else:
                 st = hass.states.get(eid)
-                attrs = dict(st.attributes) if st else {}
+                attrs, _ = vi.plain_attrs(st.attributes) if st else ({}, False)
                 cand = await hass.async_add_executor_job(vi.parse_calibrated_camera, attrs, png)
                 read = {"read": "camera_attrs", "ref": eid, "format": "attrs"}
+                cand["footprint"] = await _footprint(hass, png, attrs)
         else:
             connection.send_error(msg["id"], "invalid", "Give a map file, the robot's address, or its camera")
             return
+    except vi.MapNotReady as exc:
+        # A robot with no map in its camera yet (the owner's new P10, plan §13): said plainly, by its own code.
+        connection.send_error(msg["id"], "map_not_ready", str(exc))
+        return
     except vi.VacuumImportError as exc:
         connection.send_error(msg["id"], "parse_failed", str(exc))
         return
@@ -152,8 +166,91 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
         connection.send_error(msg["id"], "fetch_failed", f"Could not read the map: {exc}")
         return
     cand["read"] = read
+    if (msg.get("floor_id") or "").strip():
+        await _fit_preview(hass, cand, msg["floor_id"].strip())
     vs.preview = cand
     connection.send_result(msg["id"], vi.candidate_for_client(cand))
+
+
+async def _footprint(hass: HomeAssistant, png: bytes, attrs: dict) -> dict | None:
+    """The floor the robot had reached when its map was read (vacuum_import.reached_floor), for the link it may
+    make: a robot that makes its map again on every run is checked against it before anything lands on its map by
+    the link's frame (robot_dreame.frame_check). None when its picture cannot say."""
+    try:
+        got = await hass.async_add_executor_job(vi.reached_floor, png, attrs)
+        return vi.footprint_of(*got) if got else None
+    except Exception:  # noqa: BLE001 — the import goes on; the first frame check takes the footprint instead
+        _quiet_error("ws_vacuum:footprint")
+        return None
+async def _fit_preview(hass: HomeAssistant, cand: dict, floor_id: str) -> None:
+    """RL (contracts §4.1): the floor a preview is for, and on one that already has rooms, where the robot's map fits
+    it (vacuum_import.fit_robot_map), shown before anything is written; the commit writes exactly what was shown."""
+    dom = hass.data.get(DOMAIN, {})
+    ms, fab = dom.get(DATA_MAPS), dom.get(DATA_FABRIC)
+    empty = _floor_is_empty(ms, fab, floor_id) if ms else True
+    cand["floor"] = {"id": floor_id, "empty": empty}
+    if empty:
+        return
+    from . import roomplan_import as RP  # noqa: PLC0415
+    rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+    try:
+        got = await hass.async_add_executor_job(vi.fit_robot_map, cand, rooms, floor_id)
+    except Exception:  # noqa: BLE001 — a fit that can't be worked out is no fit; the picture still comes in
+        _quiet_error("ws_vacuum:fit")
+        _LOGGER.debug("PadSpan: no fit for the robot's map", exc_info=True)
+        got = {"fit": None, "fit_needs": {"robot_rooms": len(cand.get("rooms") or []),
+                                          "floor_rooms": len(RP.floor_rooms_m(rooms, floor_id)),
+                                          "why": "no_place", "floor_best": None}}
+    fit = got["fit"]
+    if fit:
+        fit["linkable"] = bool((cand.get("read") or {}).get("read"))   # a pasted file never links
+        vi.count_event(hass, "robot_link:fit_shown")
+    elif got["fit_needs"]["why"] == "other_floor":
+        vi.count_event(hass, "robot_link:fit_other_floor")
+    else:
+        vi.count_event(hass, "robot_link:fit_none")
+    cand["fit"], cand["fit_needs"] = fit, got["fit_needs"]
+
+
+def _kept_fit(cand: dict, floor_id: str, placed: dict | None, rooms_flat: dict) -> dict:
+    """The fit a keep_rooms commit writes (RL, contracts §4.2, §22.3): the one its preview showed for this floor, or
+    the placement an administrator moved it to or made by hand over that preview (placed: then its score is None and
+    it is adjusted), else RunRefused, before anything is written."""
+    floor = cand.get("floor") or {}
+    fit = cand.get("fit") if floor.get("id") == floor_id else None
+    if placed is not None and floor.get("id") == floor_id and floor.get("empty") is False:
+        fit = {**placed, "score": None, "adjusted": True}
+        fit["matches"] = vi.fit_matches(cand, fit, rooms_flat, floor_id)
+    if not isinstance(fit, dict):
+        raise vr.RunRefused("no_fit", "Read the robot's map again for this floor first: the fit shown is for another "
+                                      "floor, or has gone")
+    if not (cand.get("read") or {}).get("read"):
+        raise vr.RunRefused("no_link", "This map came from a file, so it cannot link the robot: read it from the "
+                                       "robot's address or camera")
+    return fit
+
+
+def _kept_link(cand: dict, fit: dict, map_id: str, floor_id: str, old: dict | None, entity: str) -> dict:
+    """The link a keep_rooms commit records (contracts §2.3): the robot's units to world metres through the fit, the
+    dock where the fit puts it, the fit and each robot room's PadSpan room. On and the vacuum entity as the link
+    before had them."""
+    read = cand.get("read") or {}
+    dock = cand.get("dock")
+    if dock:
+        x, y = vi.fit_point(fit, dock["x_m"], dock["y_m"])
+        dock = {**dock, "x_m": round(x, 3), "y_m": round(y, 3)}
+    link = {"enabled": bool(old.get("enabled")) if old else False, "map_id": map_id, "floor_id": floor_id,
+            "to_m": vi.compose_fit(cand["to_m"], fit), "read": read.get("read"), "ref": read.get("ref"),
+            "format": read.get("format"), "vacuum_entity": str(old.get("vacuum_entity") or "") if old else entity,
+            "dock": dock, "kept_rooms": True,
+            "fit": {k: fit[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad", "score", "adjusted") if k in fit},
+            "room_match": list(fit.get("matches") or [])}
+    # WP5 (contracts §20.8): the floor the robot had reached at this preview goes with the new link, so its frame check
+    # compares against this link's frame, never an earlier link's.
+    for k in ("robot_rooms", "robot_map_id", "footprint"):
+        if cand.get(k) is not None:
+            link[k] = cand[k]
+    return link
 
 
 @websocket_api.websocket_command({
@@ -162,6 +259,13 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
     vol.Optional("name"): str,
     vol.Optional("include_rooms", default=True): bool,
     vol.Optional("vacuum_entity"): str,
+    vol.Optional("keep_rooms", default=False): bool,
+    # RL: where an administrator moved the robot's map, or placed it by hand (contracts §22.3); keep_rooms only.
+    vol.Optional("fit"): vol.Schema({
+        vol.Required("origin_x_m"): vol.All(vol.Coerce(float), vol.Range(min=-1000.0, max=1000.0)),
+        vol.Required("origin_y_m"): vol.All(vol.Coerce(float), vol.Range(min=-1000.0, max=1000.0)),
+        vol.Required("rotation_rad"): vol.All(vol.Coerce(float), vol.Range(min=-2 * math.pi, max=2 * math.pi)),
+    }),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -180,10 +284,19 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
     floor_id = (msg.get("floor_id") or DEFAULT_FLOOR_ID).strip() or DEFAULT_FLOOR_ID
+    keep = msg.get("keep_rooms") is True
+    fit = None
+    if keep:
+        try:
+            fit = _kept_fit(cand, floor_id, msg.get("fit"), fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {})
+        except vr.RunRefused as exc:
+            connection.send_error(msg["id"], exc.code, str(exc))
+            return
     # Rooms and the robot link (its live spot, the walker's points) only on
-    # a floor with nothing on it yet; elsewhere the picture alone, to line up.
+    # a floor with nothing on it yet; elsewhere the picture alone, to line up,
+    # or (keep_rooms) placed and linked where the preview showed it fits.
     empty = _floor_is_empty(ms, fab, floor_id)
-    if not empty and msg.get("include_rooms", True):
+    if not keep and not empty and msg.get("include_rooms", True):
         connection.send_error(
             msg["id"], "floor_not_empty",
             "This floor already has maps or rooms, and the robot's rooms would not line up with them. "
@@ -202,16 +315,17 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
     # The new map's placement: the vacuum's own metre scale, square, at the
     # world origin — the writer every measurement comes through. A brand-new
     # map has no calibration points, so there is nothing to remap.
+    place = fit or {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0}
     await mdl.async_set_map_transform(map_id, {
-        "origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0, "shear_rad": 0.0,
-        "scale_x_m": cand["scale_x_m"], "scale_y_m": cand["scale_y_m"], "floor_id": floor_id,
+        "origin_x_m": place["origin_x_m"], "origin_y_m": place["origin_y_m"], "rotation_rad": place["rotation_rad"],
+        "shear_rad": 0.0, "scale_x_m": cand["scale_x_m"], "scale_y_m": cand["scale_y_m"], "floor_id": floor_id,
     })
     try:
         await mdl.async_ensure_world_gauge(ms.data.get("maps") or [])
     except Exception:  # a gauge that could not be seeded is refusal, not failure
         _LOGGER.exception("Could not seed the world gauge after a vacuum import")
     added, skipped = [], []
-    if msg.get("include_rooms", True) and fab:
+    if msg.get("include_rooms", True) and fab and not keep:
         for r in cand["rooms"]:
             # The vacuum's own metres, on the frame the map was just placed
             # at (origin 0, square) — not a photo coordinate converted.
@@ -223,20 +337,37 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
                                                committed_by="external_import")
             (added if res.get("ok") else skipped).append(r["name"])
     read = cand.get("read") or {}
-    vs.data["link"] = {
-        "enabled": False, "map_id": map_id, "floor_id": floor_id, "to_m": cand["to_m"],
-        "read": read.get("read"), "ref": read.get("ref"), "format": read.get("format"),
-        "vacuum_entity": (msg.get("vacuum_entity") or "").strip(),
-        "dock": cand.get("dock"),
-    } if read.get("read") and empty else vs.data.get("link")
+    old = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else None
+    if keep:
+        # RL: the earlier robot map stays on the floor's plans, never deleted or edited (data safety).
+        vs.data["link"] = _kept_link(cand, fit, map_id, floor_id, old, (msg.get("vacuum_entity") or "").strip())
+        if old:
+            vi.count_event(hass, "robot_link:relinked")
+        else:
+            vi.count_event(hass, "robot_link:linked")
+        if fit.get("adjusted"):
+            vi.count_event(hass, "robot_link:adjusted")
+    else:
+        vs.data["link"] = {
+            "enabled": False, "map_id": map_id, "floor_id": floor_id, "to_m": cand["to_m"],
+            "read": read.get("read"), "ref": read.get("ref"), "format": read.get("format"),
+            "vacuum_entity": (msg.get("vacuum_entity") or "").strip(),
+            "dock": cand.get("dock"),
+            # From a map camera of a robot through Home Assistant only, each where it says something (contracts §2.3):
+            # its rooms' centres, its map's id and the floor it had reached. A Valetudo import's link is as it was.
+            **{k: cand[k] for k in ("robot_rooms", "robot_map_id", "footprint") if cand.get(k) is not None},
+        } if read.get("read") and empty else vs.data.get("link")
     vs.preview = None
     await vs.async_save()
     _LOGGER.info("Vacuum map imported as map %s on %s: %d rooms added, %d skipped (already there)",
                  map_id, floor_id, len(added), len(skipped))
     from .telemetry import bump as _bump  # noqa: PLC0415
     _bump(hass, "vacuum_imported")
-    connection.send_result(msg["id"], {"ok": True, "map": info, "rooms_added": added,
-                                       "rooms_skipped": skipped, "linkable": bool(read.get("read")) and empty})
+    out = {"ok": True, "map": info, "rooms_added": added, "rooms_skipped": skipped,
+           "linkable": bool(read.get("read")) and (empty or keep)}
+    if keep:
+        out.update(kept_rooms=True, relinked=old is not None, old_map_id=old.get("map_id") if old else None)
+    connection.send_result(msg["id"], out)
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/vacuum_status"})
@@ -255,8 +386,17 @@ async def _runs(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
     the store says was going, left so by a restart, interrupted (vacuum_run.RunEngine), and that is saved here."""
     eng = vr.engine(hass, vs)
     await eng.async_settle()
-    return {"run": vr.run_for_client(eng.current) if eng.current and eng.running else None,
-            "runs": [vr.run_for_client(r) for r in vr.runs_for_card(vs.data.get("runs") or [])]}
+    every = vs.data.get("runs") or []
+    if eng.expire_held():                                 # held stops unanswered for a week: left out, for good
+        await vs.async_save()
+    # Calibration's labels are the truth about which points are a run's (third review, 2026-11-27): a run whose
+    # points a restore brought back is listed with its Undo, and one marked undone is a run again.
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    points = cal.list_points() if cal else None
+    if points is not None and vu.sync_undone(every, points):
+        await vs.async_save()
+    return {"run": vr.run_for_client(eng.current, every, points) if eng.current and eng.running else None,
+            "runs": [vr.run_for_client(r, every, points) for r in vr.runs_for_card(every, points)]}
 
 
 @websocket_api.websocket_command({
@@ -378,6 +518,7 @@ def _use_change(hass: HomeAssistant, vs: vi.VacuumStore) -> dict | None:
 
 
 async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) -> dict:
+    from .robot_beacon import status_block as _beacon_status  # noqa: PLC0415
     runs = await _runs(hass, vs)
     lk = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else None
     base = vr.robot_base(vs)
@@ -390,7 +531,8 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
                   "wifi_moving": bool((vs.data.get("robot") or {}).get("wifi_moving")),
                   "wifi_moving_n": len((vs.data.get("wifi") or {}).get("moving") or [])},
         "link": {"map": bool(lk and lk.get("map_id")), "valetudo": bool(lk and lk.get("format") == "valetudo"),
-                 "on": vs.link_on(), "vacuum_entity": (lk or {}).get("vacuum_entity") or ""},
+                 "on": vs.link_on(), "vacuum_entity": (lk or {}).get("vacuum_entity") or "",
+                 "kept_rooms": bool(lk and lk.get("kept_rooms"))},
         "tag": {"address": tag, **vr.tag_heard(hass, tag)},
         "state": None,
         "run": runs["run"],
@@ -399,6 +541,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
         # The last run and every run whose points can still be undone, newest first.
         "runs": runs["runs"],
         "live": vi.live_position(hass),
+        "beacon": _beacon_status(hass, vs),
     }
 
     def failed(exc: Exception) -> dict:
@@ -406,6 +549,8 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
             return {"error": exc.code, "text": str(exc)}
         return {"error": "address_refused" if isinstance(exc, AddressRefused) else "refused", "text": str(exc)}
 
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    house = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
     if base:
         # The state and the rooms apart: a map that cannot be read never hides the robot's state.
         try:
@@ -415,10 +560,64 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
         if rooms and not (out["state"] or {}).get("error"):
             try:
                 vmap = await vr.robot_call(hass, base, "GET", vr.MAP_PATH, auth=vs.basic_auth())
-                out["rooms"] = (await hass.async_add_executor_job(vr.plan_spots, vmap, None))["rooms"]
+                # Its own rooms, from the map just read (no request more), each with the PadSpan room it is (WP11).
+                out["segments"] = rp.segment_rooms(vr.segments_of(vmap), lk, house)
+                # A map the robot has made again since the import (a wiped map): said on the card before Start.
+                out["map_check"] = vr.map_check(lk, vmap) if lk and lk.get("format") == "valetudo" else None
+                plan = await hass.async_add_executor_job(vr.plan_spots, vmap, None)
+                out["rooms"] = (await _kept(hass, lk, vmap, plan, out))["rooms"]
             except (vr.RobotError, AddressRefused, vi.VacuumImportError) as exc:
                 out["rooms_error"] = failed(exc)
+        # The cleaning presets (robot_presets.py): what its capabilities were last read as, no request (contracts §5.8).
+        out["presets"] = rp.status_block(vr.driver_for(hass, vs), vs, lk)
+        if rooms and out["presets"]["can_zones"]:
+            out["zone_rooms"] = rp.zone_rooms(lk, house)
+        return out
+    # No address: the robot picked in Home Assistant (robot_ha.py), or, with none picked, Home Assistant's vacuums to
+    # pick from (contracts §5.3-§5.7). A Valetudo robot at its address never reaches this.
+    drv = vr.driver_for(hass, vs)
+    if isinstance(drv, vr.ValetudoRestDriver):
+        if rooms:
+            from .robot_ha import vacuum_entities  # noqa: PLC0415
+            out["robots"] = vacuum_entities(hass)
+        out["presets"] = rp.status_block(None, vs, lk)
+        return out
+    drv.seen()
+    out["driver"] = drv.describe(lk)
+    out["presets"] = rp.status_block(drv, vs, lk)
+    if rooms and out["presets"]["can_zones"]:
+        out["zone_rooms"] = rp.zone_rooms(lk, house)
+    try:
+        out["state"] = await drv.state()
+    except vr.RobotError as exc:
+        out["state"] = failed(exc)
+    if rooms and drv.can_rooms():
+        try:
+            segs = await drv.segments()
+            if segs is not None:
+                out["segments"] = rp.segment_rooms(segs, lk, house, drv.segment_key)
+        except (vr.RobotError, vi.VacuumImportError) as exc:
+            out["rooms_error"] = failed(exc)
+    if rooms and drv.can_run and lk and not out["state"].get("error"):
+        try:
+            vmap = await drv.plan_map()
+            out["map_check"] = await drv.map_changed(lk, vmap)
+            out["rooms"] = (await _kept(hass, lk, vmap, await drv.plan(lk, vmap, None), out))["rooms"]
+        except (vr.RobotError, vi.VacuumImportError) as exc:
+            out["rooms_error"] = failed(exc)
     return out
+
+
+async def _kept(hass: HomeAssistant, lk: dict | None, vmap, plan: dict, out: dict) -> dict:
+    """A link made onto a floor's kept rooms (RL), on the card: its frame read as before a clean (vr.frame_moved), so
+    map_check says when the robot's map has moved and the card offers the re-fit (contracts §22.7); the plan in
+    PadSpan's room names (vr.padspan_rooms). Any other link: the plan as it is."""
+    if not (lk and lk.get("kept_rooms")):
+        return plan
+    if not out.get("map_check"):
+        out["map_check"] = await vr.frame_moved(hass, lk, vmap)
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    return vr.padspan_rooms(plan, lk, fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}, None)
 
 
 @websocket_api.websocket_command({
@@ -434,21 +633,68 @@ async def ws_vacuum_robot_status(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], await _robot_status(hass, await _store(hass), msg.get("rooms", False)))
 
 
+def _pick(hass: HomeAssistant, vs: vi.VacuumStore, eid: str) -> None:
+    """robot.entity: one of Home Assistant's vacuum entities, else RunRefused "not_vacuum"; "" forgets it. Sends
+    nothing to Home Assistant or the robot."""
+    robot = vs.data.setdefault("robot", {"url": ""})
+    if not eid:
+        robot.pop("entity", None)
+        return
+    if not eid.startswith("vacuum.") or hass.states.get(eid) is None:
+        raise vr.RunRefused("not_vacuum", "Pick one of Home Assistant's vacuum entities")
+    robot["entity"] = eid
+    vi.robot_count(hass, "picked")
+
+
+def _picked_kind(hass: HomeAssistant, vs: vi.VacuumStore) -> str | None:
+    """The kind of the robot picked in Home Assistant (robot_ha.profile), or None when none is."""
+    eid = str((vs.data.get("robot") or {}).get("entity") or "")
+    if not eid.startswith("vacuum."):
+        return None
+    from .robot_ha import profile  # noqa: PLC0415
+    return profile(hass, eid)["kind"]
+
+
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_set",
     vol.Optional("url"): id_text,
     vol.Optional("user"): id_text,
     vol.Optional("password"): id_text,
     vol.Optional("wifi_moving"): bool,
+    vol.Optional("entity"): id_text,
+    # Cleaning presets (robot_presets.py, WP11; contracts §4.4, §20.1): the whole list, each a name and either the
+    # robot's own rooms (segments) or PadSpan's rooms on the floor its map is linked onto (rooms).
+    vol.Optional("presets"): vol.All([vol.All(vol.Schema({
+        vol.Optional("id"): id_text,
+        vol.Required("name"): vol.All(_text_up_to(40, "a preset name"), vol.Length(min=1)),
+        vol.Optional("segments"): vol.All([vol.Schema({
+            vol.Required("id"): vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min=1)),
+            vol.Optional("name", default=""): _text_up_to(60, "a room name")})], vol.Length(min=1, max=40)),
+        vol.Optional("rooms"): vol.All([vol.All(_text_up_to(60, "a room name"), vol.Length(min=1))],
+                                       vol.Length(min=1, max=40)),
+    }), rp.one_kind)], vol.Length(max=12)),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
     """The robot's Valetudo address, and its user and password when Valetudo asks for them;
-    and the switch "Collect Wi-Fi while it cleans" (vacuum_moving.py), off until the owner turns it on."""
+    and the switch "Collect Wi-Fi while it cleans" (vacuum_moving.py), off until the owner turns it on.
+    entity: the robot picked in Home Assistant, for a robot without an address (robot_ha.py); "" forgets it.
+    presets: the cleaning presets anyone at an Atlas screen may start (robot_presets.py), the whole list; saving
+    them sends the robot nothing."""
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass)
+    if "entity" in msg:
+        try:
+            _pick(hass, vs, msg["entity"].strip())
+        except vr.RunRefused as exc:
+            connection.send_error(msg["id"], exc.code, str(exc))
+            return
+        await vs.async_save()
+    if "presets" in msg:
+        vs.data.setdefault("robot", {"url": ""})["presets"] = rp.normalise(msg["presets"])
+        await vs.async_save()
     if "wifi_moving" in msg:
         vs.data.setdefault("robot", {})["wifi_moving"] = bool(msg["wifi_moving"])
         await vs.async_save()
@@ -464,6 +710,8 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
             # A login in the address would ride every request in the clear and in logs: it has its own boxes.
             connection.send_error(msg["id"], "bad_login", "Put the user and password in their own boxes, not in the address")
             return
+        if url and _picked_kind(hass, vs) == "valetudo_mqtt":
+            vi.robot_count(hass, "mqtt_address_used")    # a robot running Valetudo over MQTT given its own address
         vs.data.setdefault("robot", {})["url"] = url
         await vs.async_save()
     if "user" in msg or "password" in msg:
@@ -483,12 +731,23 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
-    """Start, Pause or Dock, through Valetudo's BasicControlCapability (not while a run goes)."""
+    """Start, Pause or Dock, through Valetudo's BasicControlCapability (not while a run goes); for a robot picked in
+    Home Assistant, through its vacuum services, as the one who pressed it (robot_ha.HaVacuumDriver.control)."""
     if _refused(hass, connection, msg):
         return
+    from .robot_beacon import note_sent as _beacon_note  # noqa: PLC0415
     vs = await _store(hass)
     base = vr.robot_base(vs)
+    drv = None if base else vr.driver_for(hass, vs)
     try:
+        if drv is not None and not isinstance(drv, vr.ValetudoRestDriver):
+            drv.ready()
+            if vr.engine(hass, vs).running:
+                raise vr.RunRefused("busy", "Stop the run first")
+            await drv.control(msg["action"], context=connection.context(msg))
+            _beacon_note(hass, vs, msg["action"], how="card" if msg["action"] == "start" else None)
+            connection.send_result(msg["id"], {"ok": True})
+            return
         if not base:
             raise vr.RunRefused("no_address", "Give the robot's address first")
         if vr.engine(hass, vs).running:
@@ -500,22 +759,26 @@ async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
     except AddressRefused as exc:
         connection.send_error(msg["id"], "address_refused", str(exc))
         return
+    _beacon_note(hass, vs, msg["action"], how="card" if msg["action"] == "start" else None)
     connection.send_result(msg["id"], {"ok": True})
 
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_run_start",
     vol.Optional("room"): id_text,
+    vol.Optional("ok_untested", default=False): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_vacuum_run_start(hass: HomeAssistant, connection, msg) -> None:
-    """Start a room location run (every room, or one): calibration is backed up first."""
+    """Start a room location run (every room, or one): calibration is backed up first. ok_untested: the owner's
+    one OK for a kind of robot PadSpan has not driven yet, sent after the card asked (refusal "untested")."""
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass)
     try:
-        run = await vr.engine(hass, vs).async_start((msg.get("room") or "").strip() or None)
+        run = await vr.engine(hass, vs).async_start((msg.get("room") or "").strip() or None,
+                                                    ok_untested=msg.get("ok_untested") is True)
     except (vr.RunRefused, vr.RobotError) as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
@@ -550,6 +813,26 @@ async def ws_vacuum_run_undo(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
     connection.send_result(msg["id"], {"ok": True, "removed": removed})
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/vacuum_run_confirm",
+    vol.Required("run_id"): id_text,
+    vol.Required("on"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_vacuum_run_confirm(hass: HomeAssistant, connection, msg) -> None:
+    """Answer "Is the tag still on the robot?" for a run's held stops: Yes puts them into calibration (refused
+    without the Robot vacuum add-on, as a run's start is); No leaves them out for good, always."""
+    if msg["on"] and _refused(hass, connection, msg):
+        return
+    try:
+        done = await vr.engine(hass, await _store(hass)).async_confirm(msg["run_id"], msg["on"])
+    except vr.RunRefused as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    connection.send_result(msg["id"], {"ok": True, **done})
 
 
 @websocket_api.websocket_command({
@@ -599,10 +882,11 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
     target = was.get("from") if isinstance(was, dict) else use
     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
+    eng = vr.engine(hass, vs)
     try:
         if not cal:
             raise vr.RunRefused("not_ready", "PadSpan is still loading")
-        if vr.engine(hass, vs).running:
+        if eng.running:
             raise vr.RunRefused("busy", "Stop the run first")
         if target not in vu.USES:
             raise vr.RunRefused("no_use", "Choose how the robot's points are used first")
@@ -610,13 +894,19 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
                                        slot="robot_run", slot_keep=3)
         if not backup_id:
             raise vr.RunRefused("backup_failed", "Calibration could not be backed up, so nothing was changed")
+        # The engine's lock (review, 2026-11-27): an Undo pressed meanwhile waits, then takes out exactly the
+        # points this put back; and a run started during the backup is refused here, not interleaved.
+        async with eng._writing:
+            if eng.running or eng._starting:
+                raise vr.RunRefused("busy", "Stop the run first")
+            done = await vu.async_apply(cal, vs.data.get("runs") or [], fab.rooms_flat() if fab else {}, target,
+                                        vr.TAG_Z_M, vr.DWELL_S)
+            robot["applied"] = None if msg.get("undo") else {"from": robot.get("use_left"), "to": target, "backup_id": backup_id, **done}
+            robot["use"] = robot["use_left"] = target
+            await vs.async_save()
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
-    done = await vu.async_apply(cal, vs.data.get("runs") or [], fab.rooms_flat() if fab else {}, target, vr.TAG_Z_M, vr.DWELL_S)
-    robot["applied"] = None if msg.get("undo") else {"from": robot.get("use_left"), "to": target, "backup_id": backup_id, **done}
-    robot["use"] = robot["use_left"] = target
-    await vs.async_save()
     connection.send_result(msg["id"], {**await _robot_status(hass, vs, False), "done": done})
 
 
@@ -641,7 +931,7 @@ async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
         return
     pts, pos, rooms = cal.list_points(), mdl.scanner_positions_m() or {}, fab.rooms_flat() if fab else {}
     # And the stops kept in the runs' records, not in calibration (the owner's choice, vacuum_use.py).
-    pts = pts + vu.stops_as_points((await _store(hass)).data.get("runs") or [], {str(p.get("id")) for p in pts})
+    pts = pts + vu.stops_as_points((await _store(hass)).data.get("runs") or [], {str(p.get("id")) for p in pts}, pts)
     key = await hass.async_add_executor_job(cache_key, pts, pos, rooms)
     kept = dom.get(_FINDINGS_KEPT)
     if kept and kept[0] == key:
@@ -667,6 +957,6 @@ HANDLERS = (
     ws_vacuum_import_preview, ws_vacuum_import_commit, ws_vacuum_status, ws_vacuum_link_set,
     ws_vacuum_cal_pending_list, ws_vacuum_cal_pending_accept, ws_vacuum_cal_pending_reject,
     ws_vacuum_robot_status, ws_vacuum_robot_set, ws_vacuum_robot_control,
-    ws_vacuum_run_start, ws_vacuum_run_stop, ws_vacuum_run_undo,
+    ws_vacuum_run_start, ws_vacuum_run_stop, ws_vacuum_run_undo, ws_vacuum_run_confirm,
     ws_vacuum_findings, ws_robot_wifi_readings, ws_vacuum_robot_use_set, ws_vacuum_robot_use_apply,
 )

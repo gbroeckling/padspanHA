@@ -1,0 +1,8 @@
+{"on": true, "can": true, "why": null, "outside": false, "mop": false,
+ "bypass": {"on": false, "next": false}, "off_why": null, "f1": "passed",
+ "reading": null,
+ "stuck": {"why": "no_resume", "since": "2026-11-28T17:22:48+00:00", "room": "Kitchen"},
+ "outing": {"by": "padspan", "pauses": 2, "of": 3, "added_s": 231, "pct": 19, "quiet": "resume_failed"},
+ "last": null, "held": [],
+ "counts": {"pauses": 13, "survey_visited": 6, "survey_total": 8, "docks": 3, "stills": 20},
+ "rev": 56, "since": "2026-11-28T09:00:00+00:00"}

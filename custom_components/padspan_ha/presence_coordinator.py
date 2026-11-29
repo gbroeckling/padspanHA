@@ -120,6 +120,7 @@ from . import fabric_truth as _fabric_truth
 from .beacon_drift import compute_drift_m, drift_severity
 from .perf_sampler import record_duration
 from .presence_rules import below_floor as _below_floor
+from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on
 from .presence_rules import (
     indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s,
@@ -131,6 +132,12 @@ from .quiet_errors import COUNTS as _QUIET_COUNTS, note as _quiet_error
 _LOGGER = logging.getLogger(__name__)
 
 _SCAN_INTERVAL = timedelta(seconds=10)
+# The per-object loop runs on Home Assistant's event loop in cpu_mode
+# "shared". Once one has taken longer than this, it runs on the compute
+# worker from then on (#91: a house next to a street took 13 s a cycle, with
+# Home Assistant answering nothing meanwhile). A house's own few hundred
+# devices take a few milliseconds and never get there.
+_LOOP_ON_LOOP_MAX_S = 0.5
 
 # ── Kalman / smoothing constants ─────────────────────────────────────────────
 # Defaults — overridable via Settings → Presence → Signal Filter
@@ -222,6 +229,32 @@ _AWAY_GRACE_S: float = 120.0
 # it is, unsmoothed, and its smoothing state is let go. Heard again, it starts
 # fresh — exactly what the re-entry reset below does for one back from away.
 _BACKGROUND_AGE_S: float = 60.0
+
+
+def mqtt_ready(hass: Any) -> bool:
+    """Whether Home Assistant's MQTT can take a publish now. Its async_publish raises while MQTT is not set
+    up or its setup is being retried (a broker it can't reach): every labelled device then failed on every
+    update (the opt-in reports, 2026-11-27: up to 116,291 a day on one install). A publish while it is merely
+    disconnected is dropped anyway (QoS 0), and the retained state goes out again on the next update. An HA
+    without mqtt.is_connected publishes as before."""
+    try:
+        from homeassistant.components.mqtt import is_connected  # noqa: PLC0415
+    except ImportError:
+        return True
+    try:
+        return bool(is_connected(hass))
+    except (KeyError, AttributeError):  # hass.data[DATA_MQTT] or its client missing: MQTT not set up
+        return False
+
+
+def mqtt_fail_kind(err: BaseException) -> str:
+    """Why one publish failed, as a report word: "ha" (Home Assistant refused it: MQTT not set up, a bad
+    option), "value" (a topic or payload the broker library won't take), else "other". By class name, so no
+    Home Assistant import is needed here."""
+    names = {c.__name__ for c in type(err).__mro__}
+    if "HomeAssistantError" in names:
+        return "ha"
+    return "value" if isinstance(err, (ValueError, TypeError)) else "other"
 
 
 def mqtt_topic_slug(label: str) -> str:
@@ -1106,6 +1139,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # pins that thread to one core (Linux sched_setaffinity).
         self._compute_executor: ThreadPoolExecutor | None = None
         self._compute_executor_mode: str | None = None
+        # The per-object loop moved off the event loop after a slow one (#91).
+        self._loop_off_event_loop = False
+        # A cycle is running: one asked for meanwhile is skipped (#91).
+        self._cycle_running = False
         # ── home/away persistence ────────────────────────────────────────────
         # {key: monotonic_ts}  — when each object was last in the live snapshot
         self._last_seen: dict[str, float] = {}
@@ -1482,7 +1519,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """One poll, timed for the opt-in report (perf_sampler.py: a no-op
-        while the report is off, never raises) — the poll itself unchanged."""
+        while the report is off, never raises) — the poll itself unchanged.
+
+        Never two at once (#91): a refresh asked for while one is still
+        running (an entity's update, the timer once a slow cycle yields to
+        the event loop) is skipped and hands back the last result. The
+        smoothing state is one cycle's at a time."""
+        if self._cycle_running:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(self.hass, "poll_skipped_busy")
+            return self.data if isinstance(self.data, dict) else {}
+        self._cycle_running = True
         _t0 = time.perf_counter()
         try:
             result = await self._async_poll()
@@ -1491,6 +1538,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._maybe_refresh_heldout()
             return result
         finally:
+            self._cycle_running = False
             record_duration(self.hass, "cycle", (time.perf_counter() - _t0) * 1000.0)
 
     def _note_steadiness(self, result: Any) -> None:
@@ -2223,15 +2271,24 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     len(_failed), len(objects), ", ".join(_failed[:5]),
                 )
         _cpu_mode = self._effective_cpu_mode()
+        if _cpu_mode == "shared" and self._loop_off_event_loop:
+            _cpu_mode = "single"     # moved off after a slow loop (#91)
         _t_loop = time.perf_counter()
         if _cpu_mode == "shared":
             _object_loop()
         else:
             await self.hass.loop.run_in_executor(
                 self._compute_executor_for(_cpu_mode), _object_loop)
+        _loop_s = time.perf_counter() - _t_loop
         # The opt-in report's view of the work: how long the per-object
         # pipeline took, and how many objects it smoothed vs. listed as-is.
-        record_duration(self.hass, "loop", (time.perf_counter() - _t_loop) * 1000.0)
+        record_duration(self.hass, "loop", _loop_s * 1000.0)
+        if _cpu_mode == "shared" and _loop_s > _LOOP_ON_LOOP_MAX_S:
+            # Home Assistant answered nothing for that long: the next loops
+            # run on the compute worker, as cpu_mode "single" does.
+            self._loop_off_event_loop = True
+            from .telemetry import bump  # noqa: PLC0415
+            bump(self.hass, "poll_loop_moved_off")
         self.last_object_counts = dict(_counts)
 
         # ── RSSI vector capture (opt-in, session-scoped, off by default) ─────
@@ -2535,12 +2592,22 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not st or not (st.data or {}).get("mqtt_publish_enabled", False):
                 return
             from homeassistant.components.mqtt import async_publish  # noqa: PLC0415
+            # MQTT not set up or not connected: this round is skipped and counted once, not once per device.
+            from .telemetry import bump  # noqa: PLC0415
+            # Nothing labelled, nothing to publish: no round, so no count either way (the report's skipped share).
+            if not any(obj.get("user_label") for obj in result.values()):
+                return
+            if not mqtt_ready(self.hass):
+                self._mqtt_down = True
+                bump(self.hass, "mqtt_publish_skipped")
+                return
             import json as _json  # noqa: PLC0415
             from .presence_rules import calc_distance  # noqa: PLC0415
             # The same away rule as the HA Area/Distance sensors: "home" used a
             # fixed 300 s, /area kept the last room while the sensor said
             # not_home, and /distance was never sent (nothing set "distance").
             _away_s = away_timeout_s(self.hass)
+            sent = 0
             for key, obj in result.items():
                 label = obj.get("user_label")
                 if not label:
@@ -2568,11 +2635,24 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if not _away and isinstance(rssi, (int, float)):
                         await async_publish(self.hass, f"{topic_base}/distance",
                                             str(calc_distance(float(rssi), obj, self.hass)), retain=True)
-                except Exception:
+                    sent += 1
+                except Exception as err:  # noqa: BLE001
                     _QUIET_COUNTS["presence:mqtt_publish_one"] += 1
                     _LOGGER.debug("MQTT publish for %s failed", slug, exc_info=True)
-                    from .telemetry import bump  # noqa: PLC0415
                     bump(self.hass, "mqtt_publish_failed")
+                    kind = mqtt_fail_kind(err)          # each name written out: the vocabulary test finds its call
+                    if kind == "ha":
+                        bump(self.hass, "mqtt_publish_failed_kind:ha")
+                    elif kind == "value":
+                        bump(self.hass, "mqtt_publish_failed_kind:value")
+                    else:
+                        bump(self.hass, "mqtt_publish_failed_kind:other")
+            # The opt-in report's MQTT pieces: a round that reached the broker, and the first one after MQTT was down.
+            if sent:
+                bump(self.hass, "mqtt_publish_ok")
+                if getattr(self, "_mqtt_down", False):
+                    self._mqtt_down = False
+                    bump(self.hass, "mqtt_publish_recovered")
         except ImportError:
             _LOGGER.debug("MQTT component not available — skipping MQTT publish")
         except Exception:
@@ -4148,7 +4228,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         room's area is 'on' (or switched off within the last 30 s), False if
         such sensors exist but none corroborate, None if the area has no such
         sensors.  Fails open (None) on registry errors — never block learning
-        on lookup problems.
+        on lookup problems.  A Ripple switch's or line's motion (ripple.py)
+        is not the area's: it may be someone in another room.
         """
         try:
             _area = next(
@@ -4168,6 +4249,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for e in er.async_entries_for_device(_ent_reg, _dev.id):
                     if e.area_id is None:
                         _entity_ids.add(e.entity_id)
+            _ripple = _ripple_kinds(self.hass)
+            _entity_ids = {e for e in _entity_ids if _ripple.get(e) not in _RIPPLE_KEPT_OUT}
 
             _found_sensor = False
             for _eid in _entity_ids:

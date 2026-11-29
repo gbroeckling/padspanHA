@@ -63,6 +63,7 @@ _LOO_CACHE_MAX = 8        # leave-one-out answers kept (the house's, each plan's
 # that run's Undo and nothing else.
 AUTO_LABEL = "[auto]"
 ROBOT_LABEL = "[robot]"
+ROBOT_SHARE_MIN = 1e-3      # the least a robot visit in a spot group weighs (vacuum_use.SHARE_MIN)
 
 
 def is_owner_point(label: Any) -> bool:
@@ -393,7 +394,10 @@ class CalibrationStore:
             "device_id": str(point.get("device_id") or "")[:80],
             "collected_at": _collected_at(point.get("collected_at")),
             "duration_s": max(5, min(120, int(_finite(point.get("duration_s") or 15, "duration_s")))),
-            "weight": max(0.1, min(10.0, _finite(point.get("weight") or 1.0, "weight"))),
+            # A robot visit's share of its spot may weigh far less (vacuum_use.SHARE_MIN, 2026-11-27), so a spot
+            # several runs stood on always adds up to its run's weight; 0.1 for every other point, as before.
+            "weight": max(ROBOT_SHARE_MIN if point.get("robot_spot") else 0.1,
+                          min(10.0, _finite(point.get("weight") or 1.0, "weight"))),
             "scanner_readings": clean_readings,
         }
         if point_quality:
@@ -402,6 +406,11 @@ class CalibrationStore:
         # one: a robot's tag rides at ~0.1 m (vacuum_run.py). The path-loss fits use it.
         if isinstance(point.get("device_height_m"), (int, float)) and math.isfinite(point["device_height_m"]):
             clean["device_height_m"] = round(max(0.0, min(3.0, float(point["device_height_m"]))), 2)
+        # A robot run's spot (vacuum_use.py, 2026-11-27): visits of several runs to one spot share a group id,
+        # each weighing its run's weight over the visits there; the run's own weight is kept beside it.
+        if point.get("robot_spot"):
+            clean["robot_spot"] = str(point["robot_spot"])[:120]
+            clean["robot_weight"] = max(0.1, min(10.0, _finite(point.get("robot_weight") or clean["weight"], "robot_weight")))
         # Beacon Tune marks its own points, so a hard relocation can replace
         # them without touching points collected by carrying the same device.
         if point.get("source") == BEACON_TUNE_SOURCE:
@@ -690,6 +699,22 @@ class CalibrationStore:
             await self.store.async_save(self.data)
             self.rf_points_changed()
         return count
+
+    async def async_set_weights(self, weights: dict[str, float]) -> int:
+        """Set these points' weights ({point id: weight}, within the bounds _clean_point keeps), in one save:
+        a robot run's visits to one spot weigh again when a run there is added or undone (vacuum_use.py).
+        Nothing else of a point changes. Returns how many changed."""
+        n = 0
+        for p in self.data.get("points") or []:
+            w = weights.get(str(p.get("id"))) if isinstance(p, dict) else None
+            if not isinstance(w, (int, float)) or not math.isfinite(w):
+                continue
+            p["weight"] = max(ROBOT_SHARE_MIN if p.get("robot_spot") else 0.1, min(10.0, float(w)))
+            n += 1
+        if n:
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return n
 
     async def async_move_points(self, moves: dict[str, tuple[float, float]], map_id: str | None = None) -> int:
         """Set where these points are, in metres ({point id: (x_m, y_m)}): carry-along's write (plan_carry.py), only

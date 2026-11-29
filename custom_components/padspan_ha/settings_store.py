@@ -151,7 +151,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "excluded_objects": [],
     # ingest_rules is the general form, for sites that cannot enumerate devices
     # by hand: [{action: mask|allow, reason: str,
-    #            match: {keys: [], uuids: [], ouis: [], addrs: []}}]
+    #            match: {keys: [], uuids: [], ouis: [], addrs: [], names: []}}]
     # First match wins, so an allow rule carves an exception out of a broad mask.
     "ingest_rules": [],
     "positioning_algorithm": "knn",    # "knn" | "rf" (Random Forest)
@@ -402,6 +402,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "subzones_enabled": False,             # sub-zones (subzones.py): bed/couch/desk areas with their own sensors
     "screens_remote_enabled": False,       # open screens listed, reloaded and spoken to from HA (screens.py)
     "bermuda_ignore": False,  # experimental: ignore all Bermuda integration data
+    "ripple_enabled": False,  # Ripple's Zigbee motion read as Ripple (ripple.py): its add-on (ripple.RIPPLE_ADDON) and on
     # HA Tags integration
     "tags_room_events_enabled": False,     # emit tag_scanned on room changes
     "tags_nfc_identify_enabled": False,    # NFC tap-to-identify BLE objects

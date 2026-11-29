@@ -17,7 +17,7 @@ import voluptuous as vol
 from custom_components.padspan_ha import fabric_store
 from custom_components.padspan_ha import websocket as W
 from custom_components.padspan_ha import ws_backup, ws_companion, ws_devices, ws_fabric, ws_follow, ws_guests
-from custom_components.padspan_ha import ws_maps, ws_objects, ws_occupancy, ws_radios, ws_settings, ws_vacuum
+from custom_components.padspan_ha import ws_maps, ws_objects, ws_occupancy, ws_radios, ws_robot_atlas, ws_settings, ws_vacuum
 from custom_components.padspan_ha.ws_common import DEPTH_MAX, NAME_MAX, NOTE_MAX, POSITION_MAX_M, SETTINGS_LIST_MAX
 
 
@@ -57,9 +57,11 @@ NAMES = [
     (ws_objects.ws_label_link_hint_off, "key"),
     (ws_objects.ws_object_label_set, "address"), (ws_objects.ws_object_label_set, "label"),
     (ws_radios.ws_radio_disabled_set, "source"), (ws_radios.ws_radio_lost_set, "source"),
+    (ws_robot_atlas.ws_robot_vacuum_clean, "preset_id"),
     (ws_maps.ws_maps_update, "map_id"), (ws_maps.ws_maps_update, "floor_id"),
     (ws_settings.ws_settings_set, "espresense_topic_prefix"), (ws_settings.ws_settings_set, "locate_self_key"),
     (ws_vacuum.ws_vacuum_link_set, "walker_tag"), (ws_vacuum.ws_vacuum_link_set, "vacuum_entity"),
+    (ws_vacuum.ws_vacuum_robot_set, "entity"), (ws_vacuum.ws_vacuum_import_preview, "floor_id"),
 ]
 NOTES = [(ws_backup.ws_store_backup_create, "note"), (ws_maps.ws_maps_update, "notes")]
 _IDS = [f"{h.__name__}.{f}" for h, f in NAMES]

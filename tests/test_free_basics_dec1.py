@@ -179,10 +179,14 @@ def test_who_has_the_robot_vacuum_before_and_from_the_moment(monkeypatch, who, b
 # Every handler that uses a robot-vacuum feature, with a message that would use it.
 _GATED = [
     (wv.ws_vacuum_import_preview, {"json_text": "{}"}),
+    (wv.ws_vacuum_import_preview, {"json_text": "{}", "floor_id": "main"}),
     (wv.ws_vacuum_import_commit, {}),
+    (wv.ws_vacuum_import_commit, {"floor_id": "main", "keep_rooms": True}),
     (wv.ws_vacuum_cal_pending_accept, {"pending_id": "x"}),
     (wv.ws_vacuum_robot_status, {}),
     (wv.ws_vacuum_robot_set, {"url": "http://robot.local"}),
+    (wv.ws_vacuum_robot_set, {"entity": "vacuum.x"}),
+    (wv.ws_vacuum_robot_set, {"presets": []}),
     (wv.ws_vacuum_robot_control, {"action": "start"}),
     (wv.ws_vacuum_run_start, {}),
     (wv.ws_vacuum_robot_use_set, {"use": "all"}),
@@ -202,6 +206,16 @@ def test_from_the_moment_each_robot_vacuum_feature_says_what_brings_it_back(monk
     assert getattr(conn, "error", None) == (vi.ADDON_CODE, vi.ADDON_MESSAGE), handler.__name__
     assert vi.ADDON_CODE == "addon_required" and "Robot vacuum add-on" in vi.ADDON_MESSAGE
     assert "https://padspan.traks.ca/#addons" in vi.ADDON_MESSAGE
+
+
+@pytest.mark.parametrize("msg", [{"action": "map"}, {"action": "names", "names": [{"segment_id": "1", "name": "Hall"}]}])
+def test_from_the_moment_a_robots_setup_says_what_brings_it_back(monkeypatch, msg) -> None:
+    """Mapping a floor and naming the robot's rooms without its maker's app (ws_robot_setup.py) are the add-on's too."""
+    from custom_components.padspan_ha import ws_robot_setup as wrs
+    _at(monkeypatch, _T)
+    conn = _Conn()
+    _run(wrs.ws_robot_setup(_hass({}), conn, {"id": 1, **msg}))
+    assert getattr(conn, "error", None) == (vi.ADDON_CODE, vi.ADDON_MESSAGE)
 
 
 def test_the_gate_comes_first_in_every_gated_handler_and_never_on_stop_undo_or_off() -> None:

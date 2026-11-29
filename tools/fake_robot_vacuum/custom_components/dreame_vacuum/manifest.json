@@ -1,0 +1,10 @@
+{
+  "domain": "dreame_vacuum",
+  "name": "Dreame Vacuum (PadSpan test fake)",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "2.0.3-fake"
+}

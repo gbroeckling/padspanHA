@@ -1,0 +1,12 @@
+{"link": {"enabled": true, "map_id": "m_11aa", "floor_id": "main",
+          "to_m": [-0.001, 0.0, 7.12, 0.0, 0.001, -6.27],
+          "read": "camera_attrs", "ref": "camera.mova_p10_map", "format": "attrs", "vacuum_entity": "vacuum.mova_p10",
+          "dock": {"x_frac": 0.320455, "y_frac": 0.829121, "x_m": 7.12, "y_m": -6.27},
+          "robot_map_id": "2", "kept_rooms": true,
+          "fit": {"origin_x_m": 10.645, "origin_y_m": 12.5925, "rotation_rad": 3.141593, "score": 0.68},
+          "room_match": []},
+ "walker": {"enabled": false, "tag": "AA:BB:CC:DD:EE:FF"},
+ "pending": 0,
+ "live": {"x_m": 7.12, "y_m": -6.27, "floor_id": "main", "map_id": "m_11aa", "angle": 87.0,
+          "entity_id": "vacuum.mova_p10", "ts": 1764267601.0},
+ "run": null, "runs": []}

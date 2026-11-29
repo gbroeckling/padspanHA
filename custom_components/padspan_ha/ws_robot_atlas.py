@@ -1,0 +1,261 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""The robot vacuum's card on the Atlas (robot contracts §4.9, §4.10, §7, §20, §24; robot_driver_plan §14).
+
+Two commands open to every logged-in user, as Home Assistant's own vacuum controls are (the owner, 2026-11-27: "anyone
+at the screen"), behind the Robot vacuum add-on:
+
+    robot_vacuum_atlas  what the card shows: the robot's state, a room location run going, the presets and what may be
+                        pressed now. Kept STATE_TTL_S, so several screens polling cost one robot read. Never refused
+                        for the robot: one that cannot be read hides the card ("shown": false).
+    robot_vacuum_clean  start a preset, Pause, or Dock. A preset starts only with confirm: true, the screen's own
+                        confirm ("a stray tap on a wall screen must not send the robot off"); Pause and Dock are the
+                        safe direction and ask nothing. Dock during a room location run ends the run, through the
+                        engine's own stop, which sends the robot home.
+
+A preset is Full house or a group an administrator saved (robot_presets.py; vacuum_robot_set): the robot's own rooms,
+or PadSpan's rooms, cleaned as the robot's own where each has one, else as zones. Every preset
+starts only from the robot's dock, charging there, with RUN_MIN_BATTERY % or more (the field rule, plan §13: the owner's
+P10 once mapped from an unpowered dock and died away from it). A group cleaned as zones depends on the frame the robot's
+map was linked in, and the owner's P10 makes its map again on every run (plan §16), so its map is checked first: a
+moved dock (or rooms) refuses map_changed.
+
+Every robot is reached through its driver (vacuum_run.driver_for), never from here.
+"""
+
+from __future__ import annotations
+
+import functools
+import time
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+
+from .const import DATA_FABRIC, DOMAIN
+from . import robot_presets as rp
+from . import vacuum_import as vi
+from . import vacuum_run as vr
+from .quiet_errors import note as _quiet_error
+from .util import AddressRefused
+from .ws_common import id_text
+from .ws_vacuum import _refused, _store
+
+STATE_TTL_S = 2.0                # one robot read for every screen polling within this
+POLL_S = 5                       # the card reads this often
+DATA_ATLAS = "robot_atlas"       # hass.data[DOMAIN][DATA_ATLAS]: {"ts": monotonic, "answer": the last read}
+# Every code robot_vacuum_clean sends (tests/fixtures/robot/atlas_errors.json): the card words each.
+ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", "not_supported", "preset_stale",
+               "auth", "refused", "unreachable", "bad_login", "address_refused", "ha_refused", "unavailable",
+               "robot_silent", "map_changed", "no_map",
+               "not_confirmed", "not_charging", "battery_low_run", "too_many_zones", "no_zones")
+# A robot's map that no longer carries the link's frame, however its driver says it: one word on the Atlas; and one
+# with no map at all yet (a Dreame robot that has not mapped, plan §13) is the Atlas's no_map.
+FRAME_CODES = ("map_changed", "no_dock", "map_unknown", "map_other_robot", "map_saved_frame")
+NO_MAP_CODES = ("map_not_ready",)
+CLEAN_REFUSED = {
+    "robot_busy": "The robot is busy: pause or dock it first",
+    "not_charging": "A clean starts only with the robot charging on its dock: check that the dock has power and the "
+                    "robot sits on it",
+    "battery_low_run": f"A clean starts only with the robot at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
+}
+
+
+def _has_robot(vs: vi.VacuumStore) -> bool:
+    """A robot is set up: its Valetudo address, or a vacuum picked in Home Assistant."""
+    return bool(vr.robot_base(vs)) or str((vs.data.get("robot") or {}).get("entity") or "").startswith("vacuum.")
+
+
+def _rooms_flat(hass: HomeAssistant) -> dict:
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    return fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+
+
+def _link(vs: vi.VacuumStore) -> dict | None:
+    return vs.data.get("link") if isinstance(vs.data.get("link"), dict) else None
+
+
+async def _read(hass: HomeAssistant) -> dict:
+    vs = await _store(hass)
+    if not _has_robot(vs):
+        return {"shown": False, "why": "no_robot"}
+    drv = vr.driver_for(hass, vs)
+    try:
+        drv.ready()
+    except vr.RunRefused:
+        return {"shown": False, "why": "not_ready"}
+    st = await drv.state()
+    try:
+        await drv.capabilities()
+    except (vr.RobotError, AddressRefused, vi.VacuumImportError):
+        pass                     # not known: a group counts as offered, and its start asks again
+    eng = vr.engine(hass, vs)
+    going = eng.running or eng._starting
+    cur = eng.current if eng.running and isinstance(eng.current, dict) else {}
+    lk = _link(vs)
+    block = rp.status_block(drv, vs, lk)
+    named = [p for p in block["list"] if rp.listed(p, drv, lk)]
+    from .robot_beacon import atlas_block as _beacon_block  # noqa: PLC0415
+    status, btn = st.get("status"), drv.buttons()
+    start = not going and status in ("docked", "idle") and block["can_start"]
+    return {"shown": True, "kind": drv.kind,
+            "state": {"status": status, "battery": st.get("battery"), "charging": st.get("charging")},
+            "run": {"spot": int(cur.get("spot") or 0), "spots": int(cur.get("spots") or 0),
+                    "at_room": str(cur.get("at_room") or "")} if going else None,
+            "presets": ([{"id": "full"}] if block["can_start"] else [])
+            + [{"id": p["id"], "name": p["name"], "rooms": rp.size(p)} for p in named],
+            "can": {"start": start, "rooms": start and bool(named),
+                    "pause": not going and status in ("cleaning", "moving") and btn["pause"],
+                    "home": True if going else status in ("cleaning", "moving", "paused") and btn["home"]},
+            "poll_s": POLL_S,
+            "beacon": _beacon_block(hass, vs)}
+
+
+async def atlas_read(hass: HomeAssistant) -> dict:
+    """The card's answer, kept STATE_TTL_S. A robot that cannot be read: {"shown": false, "why": "unreadable"}."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    kept = dom.get(DATA_ATLAS)
+    now = time.monotonic()
+    if kept and now - kept["ts"] < STATE_TTL_S:
+        return kept["answer"]
+    try:
+        answer = await _read(hass)
+    except (vr.RunRefused, vr.RobotError, AddressRefused, vi.VacuumImportError):
+        answer = {"shown": False, "why": "unreadable"}
+    except Exception:  # noqa: BLE001 — the card hides; the error is counted
+        _quiet_error("ws_robot_atlas:read")
+        answer = {"shown": False, "why": "unreadable"}
+    dom[DATA_ATLAS] = {"ts": now, "answer": answer}
+    return answer
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/robot_vacuum_atlas"})
+@websocket_api.async_response
+async def ws_robot_vacuum_atlas(hass: HomeAssistant, connection, msg) -> None:
+    """The Atlas's robot card: any logged-in user, as Home Assistant's own vacuum state is."""
+    if _refused(hass, connection, msg):
+        return
+    connection.send_result(msg["id"], await atlas_read(hass))
+
+
+async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) -> None:
+    """robot_vacuum_clean's rules, in order (contracts §4.10, §24.5). Raises the refusal."""
+    from .robot_beacon import note_sent as _beacon_note  # noqa: PLC0415
+    if not _has_robot(vs):
+        raise vr.RunRefused("no_robot", "No robot is set up")
+    drv = vr.driver_for(hass, vs)
+    drv.ready()
+    eng = vr.engine(hass, vs)
+    action = msg["action"]
+    if action.startswith("beacon_"):
+        # The Beacon improvement program's closed actions (robot_beacon.py; contracts §21.6.7): never refused for its state.
+        from .robot_beacon import async_act as _beacon_act  # noqa: PLC0415
+        await _beacon_act(hass, vs, action, context=context)
+        return
+    if eng.running and action == "home":
+        eng.stop()                    # the run ends "stopped"; its _finish sends the robot home; its points stay
+        vi.count_event(hass, "robot_atlas:run_stopped")
+        return
+    if eng.running or eng._starting:
+        raise vr.RunRefused("busy", "A room location run has the robot now")
+    if action == "preset":
+        if msg.get("confirm") is not True:
+            raise vr.RunRefused("not_confirmed", "Starting a clean needs the screen's confirm first")
+        pid = str(msg.get("preset_id") or "")
+        preset = None if pid == "full" else rp.find(vs, pid)
+        if preset is None and pid != "full":
+            raise vr.RunRefused("no_preset", "That preset is gone")
+        bad = drv.clean_refusal(await drv.state())
+        if bad:
+            raise vr.RunRefused(bad, CLEAN_REFUSED.get(bad, "The robot cannot start a clean now"))
+        if preset is None:
+            if not drv.can_start():
+                raise vr.RunRefused("not_supported", "This robot can't do that from here")
+            await drv.start(context=context)
+            _beacon_note(hass, vs, "preset", how="full")
+            vi.count_event(hass, "robot_atlas:started_full")
+            return
+        await drv.capabilities()
+        lk, rooms_flat = _link(vs), _rooms_flat(hass)
+        segs = await drv.segments() if drv.can_rooms() else None
+        plan = await hass.async_add_executor_job(functools.partial(
+            rp.plan_clean, preset, lk, rooms_flat,
+            None if segs is None else rp.segment_rooms(segs, lk, rooms_flat, drv.segment_key),
+            can_rooms=drv.can_rooms(), can_zones=drv.can_zones(), frames=drv.frames, most=drv.max_zones))
+        if plan["how"] == "rooms":
+            await drv.clean_rooms(plan["ids"], context=context)
+            _beacon_note(hass, vs, "preset", how="rooms", preset_id=pid)
+        else:
+            # Zones are in the frame the link was made in: the robot's map must still be that one (plan §16): its
+            # driver's dock (and rooms) rule, then the whole-frame check of a link onto kept rooms, RL's
+            # vacuum_run.frame_moved (contracts §23.6).
+            moved = drv.check_link(lk)
+            if not moved:
+                vmap = await drv.plan_map()
+                moved = await drv.map_changed(lk, vmap)
+                if not moved:
+                    moved = await vr.frame_moved(hass, lk, vmap)
+            if moved:
+                vi.count_event(hass, "robot_atlas:frame_moved")
+                raise vr.RunRefused(moved, vr.MAP_REFUSED.get(moved, vr.MAP_AGAIN))
+            await drv.clean_zones(plan["rects"], context=context)
+            _beacon_note(hass, vs, "preset", how="zones", preset_id=pid)
+            vi.count_event(hass, "robot_atlas:started_zones")
+        vi.count_event(hass, "robot_atlas:started_group")
+        return
+    status = (await drv.state()).get("status")
+    if status not in (("cleaning", "moving") if action == "pause" else ("cleaning", "moving", "paused")):
+        raise vr.RunRefused("robot_busy", "The robot is not cleaning or on its way now")
+    await drv.control(action, context=context)
+    _beacon_note(hass, vs, action)
+
+
+def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
+    """One refusal: counted, and sent with one of ATLAS_CODES (a map problem as map_changed or no_map)."""
+    vi.count_event(hass, "robot_atlas:refused")
+    if code in FRAME_CODES:
+        code = "map_changed"
+    elif code in NO_MAP_CODES:
+        code = "no_map"
+    elif code not in ATLAS_CODES:
+        code = "refused"
+    connection.send_error(msg["id"], code, text)
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/robot_vacuum_clean",
+    vol.Required("action"): vol.In(("preset", "pause", "home", "beacon_skip", "beacon_bypass", "beacon_unbypass")),
+    vol.Optional("preset_id"): id_text,
+    vol.Optional("confirm", default=False): bool,
+})
+@websocket_api.async_response
+async def ws_robot_vacuum_clean(hass: HomeAssistant, connection, msg) -> None:
+    """Start a preset (with the screen's confirm), Pause or Dock: any logged-in user, as Home Assistant's own vacuum
+    controls are. Answers {"ok": true} and a fresh robot_vacuum_atlas answer."""
+    if _refused(hass, connection, msg):
+        return
+    vs = await _store(hass)
+    try:
+        await _clean(hass, vs, msg, connection.context(msg))
+    except (vr.RunRefused, vr.RobotError) as exc:
+        _refuse(hass, connection, msg, exc.code, str(exc))
+        return
+    except AddressRefused as exc:
+        _refuse(hass, connection, msg, "address_refused", str(exc))
+        return
+    except vi.VacuumImportError as exc:
+        _refuse(hass, connection, msg, "refused", str(exc))
+        return
+    except Exception:  # noqa: BLE001 — said to the screen, and counted
+        _quiet_error("ws_robot_atlas:act")
+        exc = vr.RobotError("refused", "The robot could not be reached from here")
+        _refuse(hass, connection, msg, exc.code, str(exc))
+        return
+    finally:
+        hass.data.get(DOMAIN, {}).pop(DATA_ATLAS, None)
+    connection.send_result(msg["id"], {"ok": True, **await atlas_read(hass)})
+
+
+WS_COMMANDS = (ws_robot_vacuum_atlas, ws_robot_vacuum_clean)

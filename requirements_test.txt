@@ -30,3 +30,6 @@ tzdata==2026.6
 # The undefined-name check on the Python (tests/test_backend_lint.py and the
 # Tests workflow's lint step): rules F821, F822 and F823 only.
 ruff==0.17.5
+# tools/robot_shape_check.py reads Home Assistant over its websocket with it;
+# tests/test_robot_shape_check.py runs it against a local websockets server.
+websockets==16.0

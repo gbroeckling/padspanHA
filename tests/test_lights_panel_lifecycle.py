@@ -332,6 +332,22 @@ def test_room_controls_through_the_panel(result) -> None:
     assert '_screenLines(){ return (String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2) || this.hasAttribute("data-wall"); }' in panel
 
 
+def test_robot_card_through_the_panel(result) -> None:
+    """The robot vacuum's card (views/robovac_atlas.js, the Robot vacuum add-on; the owner, 2026-11-27): OFF BY DEFAULT
+    means nothing at all, robot_vacuum_atlas never asked, ticked or not; Robot Vacuum Import on alone offers the ⋯ line
+    and draws nothing; ticked on this screen, the card at the map's lower right with Full house first; the add-on on
+    sale and not bought, or the classic layout, nothing; and once the page is gone the card reads nothing more."""
+    r = result["robot"]
+    nothing = {"card": False, "asked": False, "words": [], "corner": None}
+    assert r["off"] == {"house": False, **nothing}, r["off"]
+    assert r["offTicked"] == {"house": False, **nothing}, r["offTicked"]
+    assert r["houseOnly"] == {"house": True, **nothing}, r["houseOnly"]
+    assert r["ticked"] == {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall"], "corner": ["12px", "4"]}, r["ticked"]
+    assert r["stopped"] == {"reads": 0}, r["stopped"]
+    assert r["onSaleUnlicensed"] == {"house": False, **nothing}, r["onSaleUnlicensed"]
+    assert r["classic"] == {"house": True, **nothing}, r["classic"]
+
+
 def test_energy_through_the_panel(result) -> None:
     """Energy (views/energy_map.js, the Energy add-on; the owner, 2026-11-26): OFF BY DEFAULT means nothing at all, the
     drawing and a room's sheet the panel's without the module and energy_get never asked, ticked or not; the house's

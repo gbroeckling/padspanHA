@@ -1,0 +1,26 @@
+{
+  "robot": {"url": "", "auth": false, "use": null, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "link": {"map": false, "valetudo": false, "on": false, "vacuum_entity": "", "kept_rooms": false},
+  "tag": {"address": "", "receivers": 0, "age_s": null},
+  "state": {"status": "docked", "flag": null, "error": null, "error_kind": null, "error_subsystem": null,
+            "battery": 88, "charging": null, "raw": null},
+  "driver": {
+    "kind": "ha_vacuum", "entity_id": "vacuum.roomba", "name": "Roomba", "tier": "card",
+    "tested": true, "ok": false, "can_run": false,
+    "buttons": {"start": true, "pause": true, "home": true},
+    "rows": [
+      {"feature": "controls", "state": "yes", "why": null, "link": null, "note": null},
+      {"feature": "map", "state": "no", "why": "no_map_in_ha", "link": null, "note": null},
+      {"feature": "live", "state": "no", "why": "no_position_in_ha", "link": null, "note": null},
+      {"feature": "runs", "state": "no", "why": "no_goto_in_ha", "link": null, "note": null},
+      {"feature": "find", "state": "no", "why": "no_goto_in_ha", "link": null, "note": null},
+      {"feature": "wifi_stop", "state": "no", "why": "no_wifi_in_ha", "link": null, "note": null},
+      {"feature": "wifi_moving", "state": "no", "why": "no_wifi_in_ha", "link": null, "note": null}],
+    "notes": [],
+    "device_url": "/config/devices/device/9a8b7c6d", "suggest_url": null, "refresh_s": null,
+    "camera": null},
+  "run": null, "use_change": null, "runs": [], "live": null,
+  "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "list": []},
+  "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
+  "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
+}

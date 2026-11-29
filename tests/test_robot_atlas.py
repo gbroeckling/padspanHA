@@ -1,0 +1,604 @@
+"""The robot vacuum's card on the Atlas: its two open commands (ws_robot_atlas.py; robot_driver_plan §14, §16; robot
+contracts §4.9, §4.10, §7, §12.2, §20 and §24).
+
+What matters most: a preset starts only with the screen's confirm, only from the robot's dock, charging, with 40 % or
+more, and a group cleaned as zones only on the map frame the link was made in; anyone may press, nothing here is an
+administrator's, and every refusal is one of the codes the card words.
+
+Two robots: the fake Valetudo of test_vacuum_run, answering also what the card reads and sends (ValetudoAtlas), and a
+robot through Home Assistant that cleans its own rooms and zones as the Dreame family's driver does (ZoneDriver, a fake
+of the interface: the Dreame driver itself is its own package), linked through the owner's P10 fit.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.padspan_ha import quiet_errors as Q
+from custom_components.padspan_ha import robot_ha as rh
+from custom_components.padspan_ha import telemetry as T
+from custom_components.padspan_ha import vacuum_import as vi
+from custom_components.padspan_ha import vacuum_run as vr
+from custom_components.padspan_ha import ws_robot_atlas as wra
+from custom_components.padspan_ha import ws_vacuum as wsv
+from custom_components.padspan_ha.const import DATA_FABRIC, DOMAIN
+from custom_components.padspan_ha.util import AddressRefused
+from tests.robot_fakes import FakeHaVacuum, VacuumEntityFeature as VF
+from tests.test_robot_ha import CTX, _ha, _wsc
+from tests.test_robot_presets import P10, ROOMS, _inside
+from tests.test_vacuum_run import _Valetudo, _house_with
+
+CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+FIX = Path(__file__).resolve().parent / "fixtures" / "robot"
+CAPS_ALL = ["BasicControlCapability", "GoToLocationCapability", "MapSegmentationCapability", "ZoneCleaningCapability"]
+# The Valetudo house (test_vacuum_run._house) as PadSpan's rooms: its link is the map's cm, so world m = cm / 100.
+REST_ROOMS = {"Kitchen": {"type": "poly", "points_m": [[0, 0], [4, 0], [4, 4.05], [0, 4.05]], "floor_id": "main"},
+              "Hall": {"type": "poly", "points_m": [[4, 0], [8, 0], [8, 4.05], [4, 4.05]], "floor_id": "main"},
+              "Pantry": {"type": "poly", "points_m": [[1, 4.1], [2.2, 4.1], [2.2, 5.1], [1, 5.1]], "floor_id": "main"}}
+KH = {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
+
+
+class ValetudoAtlas(_Valetudo):
+    """test_vacuum_run's fake Valetudo, also answering what the Atlas card reads and sends (Valetudo 2026.10.0): the
+    capability list (CapabilitiesRouter.js: type names), MapSegmentationCapability's list (ValetudoMapSegment) and its
+    PUT, ZoneCleaningCapability's PUT. status and flag: its StatusStateAttribute and BatteryStateAttribute (on its dock,
+    charging, by default)."""
+
+    def __init__(self, *a, caps=CAPS_ALL, status="docked", flag="charging", **kw):
+        super().__init__(*a, **kw)
+        self.caps, self.status, self.flag = list(caps), status, flag
+
+    async def call(self, hass, base, method, path, body=None, auth=None):
+        if path == vr.CAPS_PATH:
+            self.log.append((method, path, body))
+            return list(self.caps)
+        if path in (vr.SEGMENT_PATH, vr.ZONE_PATH):
+            self.log.append((method, path, body))
+            return vr.segments_of(self.vmap) if method == "GET" else None
+        if path == vr.ATTRS_PATH and self.status is not None:
+            self.log.append((method, path, body))
+            bat = self.battery(self) if callable(self.battery) else self.battery
+            return [{"__class": "StatusStateAttribute", "value": self.status, "flag": "none"},
+                    {"__class": "BatteryStateAttribute", "level": bat, "flag": self.flag}]
+        return await super().call(hass, base, method, path, body, auth)
+
+
+class ZoneDriver(rh.HaVacuumDriver):
+    """A robot through Home Assistant that cleans its own rooms and zones, as the Dreame family's driver does (contracts
+    §3.2, §18.8): dreame_vacuum.vacuum_clean_segment {segments: [int]} and dreame_vacuum.vacuum_clean_zone {zone:
+    [[x1, y1, x2, y2]], repeats: 1} (Tasshack's services.yaml:34-60, vacuum.py:234-242), its rooms the vacuum's `rooms`
+    attribute (none on a map not saved, the owner's P10 today), its dock now the `charger` attribute (mm)."""
+
+    frames = ("attrs",)
+
+    @classmethod
+    def kind_of(cls, prof):
+        return "dreame"
+
+    @classmethod
+    def tier_of(cls, prof):
+        return "runs"
+
+    def can_rooms(self):
+        return True
+
+    def can_zones(self):
+        return True
+
+    def _attrs(self):
+        return getattr(self._st(), "attributes", None) or {}
+
+    async def segments(self, vmap=None):
+        rooms = self._attrs().get("rooms")
+        return [{"id": str(k), "name": str(v)} for k, v in rooms.items()] if isinstance(rooms, dict) else None
+
+    async def clean_rooms(self, segment_ids, *, context=None):
+        await self._service("dreame_vacuum", "vacuum_clean_segment", {"segments": [int(i) for i in segment_ids]},
+                            context=context)
+
+    async def clean_zones(self, rects, *, context=None):
+        await self._service("dreame_vacuum", "vacuum_clean_zone", {"zone": rects, "repeats": 1}, context=context)
+
+    async def map_changed(self, lk, vmap):
+        return vr.dock_check(lk, self._attrs().get("charger"))
+
+
+def _counted(monkeypatch) -> list:
+    got: list = []
+    monkeypatch.setattr(T, "bump", lambda hass, ev, n=1: got.append(ev) or True)
+    return got
+
+
+def _rest(monkeypatch, *, presets=(KH,), **robot):
+    rob = ValetudoAtlas(**robot)
+    h, vs, _cal, _ = _house_with(monkeypatch, rob)
+    h.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: REST_ROOMS)
+    vs.data["robot"]["presets"] = [dict(p) for p in presets]
+    return h, vs, rob
+
+
+def _p10(monkeypatch, *, rooms=None, docked=True, battery=96, activity="docked", charger=(0, 0),
+         features=VF.START | VF.PAUSE | VF.RETURN_HOME | VF.STATE, presets=None):
+    """The owner's P10 through Home Assistant, linked through its proven fit onto a floor of PadSpan's rooms; its map not
+    saved (no rooms of its own) unless `rooms`; its dock at its own map's origin."""
+    h, vs, reg, rob = _ha(monkeypatch)
+    monkeypatch.setattr(rh, "driver_class", lambda platform: ZoneDriver if platform == "dreame_vacuum" else rh.HaVacuumDriver)
+    attrs = {"docked": docked, "charger": {"x": charger[0], "y": charger[1]} if charger else None,
+             **({"rooms": rooms} if rooms else {})}
+    FakeHaVacuum(h, reg, "vacuum.mova_p10", name="MOVA P10 Pro Ultra", platform="dreame_vacuum",
+                 device_id="5f0c1d2e", manufacturer="Dreame", battery=battery, activity=activity, features=features,
+                 attributes=attrs)
+    for svc in ("vacuum_clean_segment", "vacuum_clean_zone"):
+        h.services.handlers[("dreame_vacuum", svc)] = lambda data: None
+    h.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: ROOMS)
+    vs.data["robot"]["entity"] = "vacuum.mova_p10"
+    vs.data["link"] = {"enabled": True, "map_id": "m_p10", "floor_id": "main", "read": "camera_attrs",
+                       "ref": "camera.mova_p10_map", "format": "attrs", "to_m": list(P10),
+                       "dock": {"x_m": 7.12, "y_m": -6.27}}
+    vs.data["robot"]["presets"] = presets if presets is not None else [
+        {"id": "p_000001", "name": "Hall + den", "rooms": ["Hall", "Den"]},
+        {"id": "p_000002", "name": "Hall", "rooms": ["Hall"]}]
+    return h, vs, rob
+
+
+def _read(h):
+    return asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h)).result
+
+
+def _clean(h, **msg):
+    return asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, **msg))
+
+
+def _sent(rob, path=None):
+    return [(m, p, b) for m, p, b in rob.log if m != "GET" and (path is None or p == path)]
+
+
+def _ha_calls(h, domain=None):
+    return [c for c in h.services.calls if domain is None or c["domain"] == domain]
+
+
+# ── open to anyone, behind the add-on ───────────────────────────────────────
+
+def _body(src: str, fn) -> str:
+    i = src.index(f"async def {fn.__name__}(")
+    j = src.find("\n@websocket_api.websocket_command", i)
+    return src[i:j if j > 0 else len(src)]
+
+
+def test_the_gate_comes_first_and_no_command_here_is_an_administrators():
+    src = (CC / "ws_robot_atlas.py").read_text(encoding="utf-8")
+    for fn in (wra.ws_robot_vacuum_atlas, wra.ws_robot_vacuum_clean):
+        b = re.sub(r'""".*?"""\n', "", _body(src, fn), count=1, flags=re.S)
+        assert b.split("\n")[1].strip() == "if _refused(hass, connection, msg):", fn.__name__
+    assert "require_admin" not in src and "robot_call(" not in src and "async_add_point" not in src
+    assert wra.WS_COMMANDS == (wra.ws_robot_vacuum_atlas, wra.ws_robot_vacuum_clean)
+    assert "from .ws_robot_atlas import WS_COMMANDS" in (CC / "websocket.py").read_text(encoding="utf-8")
+
+
+def test_without_the_add_on_both_say_what_brings_it_back(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    monkeypatch.setattr(vi, "licensed", lambda hass: False)
+    for fn, msg in ((wra.ws_robot_vacuum_atlas, {}), (wra.ws_robot_vacuum_clean, {"action": "preset",
+                                                                                   "preset_id": "full", "confirm": True})):
+        conn = asyncio.run(_wsc(fn, h, **msg))
+        assert conn.error == (vi.ADDON_CODE, vi.ADDON_MESSAGE)
+    assert rob.log == []
+
+
+def test_no_robot_hides_the_card_and_presses_nothing(monkeypatch):
+    h, vs, reg, rob = _ha(monkeypatch)
+    assert _read(h) == {"shown": False, "why": "no_robot"}
+    assert _clean(h, action="preset", preset_id="full", confirm=True).error[0] == "no_robot" and rob.log == []
+
+
+# ── what the card shows ─────────────────────────────────────────────────────
+
+def test_a_docked_robot_offers_full_house_then_each_preset(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    r = _read(h)
+    assert r["shown"] and r["kind"] == "valetudo_rest" and r["poll_s"] == 5 and r["run"] is None
+    assert r["state"] == {"status": "docked", "battery": 87, "charging": True}
+    assert r["presets"] == [{"id": "full"}, {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": 2}]
+    assert r["can"] == {"start": True, "rooms": True, "pause": False, "home": False}
+    assert _sent(rob) == []                                     # reading sends nothing
+
+
+@pytest.mark.parametrize("status, can", [
+    ("cleaning", {"start": False, "rooms": False, "pause": True, "home": True}),
+    ("moving", {"start": False, "rooms": False, "pause": True, "home": True}),
+    ("paused", {"start": False, "rooms": False, "pause": False, "home": True}),
+    ("returning", {"start": False, "rooms": False, "pause": False, "home": False}),
+    ("idle", {"start": True, "rooms": True, "pause": False, "home": False}),
+])
+def test_what_may_be_pressed_follows_the_robots_status(monkeypatch, status, can):
+    h, vs, rob = _rest(monkeypatch, status=status, flag="discharging")
+    assert _read(h)["can"] == can
+
+
+def test_a_robot_with_no_room_presets_offers_full_house_alone(monkeypatch):
+    # No preset saved; or no linked floor (a group is PadSpan's rooms on the robot's floor).
+    h, vs, rob = _rest(monkeypatch, presets=())
+    assert _read(h)["presets"] == [{"id": "full"}] and _read(h)["can"]["rooms"] is False
+    h, vs, rob = _rest(monkeypatch)
+    vs.data["link"] = None
+    vs.data["robot"]["url"] = "http://192.168.1.50"
+    assert _read(h)["presets"] == [{"id": "full"}]
+    # A robot through Home Assistant with no room cleaning of its own (the card tier): Full house alone.
+    h, vs, reg, _ = _ha(monkeypatch)
+    FakeHaVacuum(h, reg)
+    vs.data["robot"].update(entity="vacuum.roomba", presets=[KH])
+    r = _read(h)
+    assert r["kind"] == "ha_vacuum" and r["presets"] == [{"id": "full"}] and r["can"]["start"] is True
+
+
+def test_the_read_is_kept_two_seconds_so_screens_cost_one_robot_read(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    clock = [100.0]
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    reads = lambda: sum(1 for _m, p, _b in rob.log if p == vr.ATTRS_PATH)
+    _read(h)
+    _read(h)
+    assert reads() == 1
+    clock[0] += wra.STATE_TTL_S
+    _read(h)
+    assert reads() == 2
+    # A press drops it: the answer after a press is the robot as it is now.
+    _clean(h, action="pause")
+    assert reads() > 2
+
+
+def test_the_capabilities_are_read_once_an_hour(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(vr, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    caps = lambda: sum(1 for _m, p, _b in rob.log if p == vr.CAPS_PATH)
+    for _ in range(3):
+        clock[0] += wra.STATE_TTL_S
+        _read(h)
+    assert caps() == 1
+    clock[0] += vr.CAPS_TTL_S
+    _read(h)
+    assert caps() == 2
+
+
+def test_a_robot_that_cannot_be_read_hides_the_card(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+
+    async def gone(*a, **kw):
+        raise AddressRefused("PadSpan does not fetch from that address")
+    monkeypatch.setattr(vr, "robot_call", gone)
+    assert _read(h) == {"shown": False, "why": "unreadable"}
+    # Home Assistant says the robot is unavailable: not ready; one gone quiet while it should be moving: unreadable.
+    h, vs, rob = _p10(monkeypatch)
+    h.states.set("vacuum.mova_p10", "unavailable", {})
+    assert _read(h) == {"shown": False, "why": "not_ready"}
+    h, vs, rob = _p10(monkeypatch)
+
+    async def silent(self):
+        raise vr.RobotError("robot_silent", "The robot has sent nothing new for 3 minutes")
+    monkeypatch.setattr(ZoneDriver, "state", silent)
+    assert _read(h) == {"shown": False, "why": "unreadable"}
+    assert _clean(h, action="preset", preset_id="full", confirm=True).error[0] == "robot_silent"
+
+
+def test_anything_else_that_breaks_hides_the_card_and_is_counted(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+
+    async def broken(*a, **kw):
+        raise KeyError("x")
+    monkeypatch.setattr(vr, "robot_call", broken)
+    before = Q.COUNTS["ws_robot_atlas:read"]
+    assert _read(h) == {"shown": False, "why": "unreadable"} and Q.COUNTS["ws_robot_atlas:read"] == before + 1
+    before = Q.COUNTS["ws_robot_atlas:act"]
+    conn = _clean(h, action="preset", preset_id="full", confirm=True)
+    assert conn.error[0] == "refused" and Q.COUNTS["ws_robot_atlas:act"] == before + 1
+
+
+# ── starting a preset ───────────────────────────────────────────────────────
+
+def test_a_start_needs_the_screens_confirm(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    got = _counted(monkeypatch)
+    for msg in ({}, {"confirm": False}):
+        conn = _clean(h, action="preset", preset_id="full", **msg)
+        assert conn.error[0] == "not_confirmed"
+    assert _sent(rob) == [] and got.count("robot_atlas:refused") == 2 and "robot_atlas:started_full" not in got
+
+
+def test_full_house_is_the_robots_own_start(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    got = _counted(monkeypatch)
+    conn = _clean(h, action="preset", preset_id="full", confirm=True)
+    assert conn.error is None and conn.result["ok"] is True and conn.result["shown"] is True
+    assert _sent(rob) == [("PUT", vr.CONTROL_PATH, {"action": "start"})]
+    assert got.count("robot_atlas:started_full") == 1 and "robot_atlas:refused" not in got
+
+
+@pytest.mark.parametrize("robot, code", [
+    ({"battery": 39}, "battery_low_run"),
+    ({"status": "idle", "flag": "discharging"}, "not_charging"),       # stopped away from its dock
+    ({"status": "cleaning", "flag": "discharging"}, "robot_busy"),
+    ({"status": "paused", "flag": "discharging"}, "robot_busy"),
+])
+def test_a_start_is_refused_off_a_powered_dock_or_under_40_percent(monkeypatch, robot, code):
+    # The field rule (plan §13): the owner's P10 mapped from an unpowered dock at 33 % and died away from any charger.
+    for pid in ("full", "p_1a2b3c"):
+        h, vs, rob = _rest(monkeypatch, **robot)
+        conn = _clean(h, action="preset", preset_id=pid, confirm=True)
+        assert conn.error[0] == code and _sent(rob) == [], (pid, code)
+    h, vs, rob = _rest(monkeypatch, battery=40)
+    assert _clean(h, action="preset", preset_id="full", confirm=True).error is None
+
+
+def test_a_preset_gone_or_unknown_is_said(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    for pid in ("p_ffffff", "", "kitchen"):
+        assert _clean(h, action="preset", preset_id=pid, confirm=True).error[0] == "no_preset"
+    vs.data["robot"]["presets"] = [{**KH, "rooms": ["Kitchen", "Larder"]}]          # a room renamed since
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error[0] == "preset_stale"
+    assert _sent(rob) == []
+
+
+def test_a_valetudo_robot_cleans_its_own_rooms_when_padspans_have_them(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    got = _counted(monkeypatch)
+    conn = _clean(h, action="preset", preset_id=KH["id"], confirm=True)
+    assert conn.error is None
+    assert _sent(rob) == [("PUT", vr.SEGMENT_PATH, {"action": "start_segment_action", "segment_ids": ["1", "2"],
+                                                    "iterations": 1, "customOrder": True})]
+    assert got.count("robot_atlas:started_group") == 1 and "robot_atlas:started_zones" not in got
+    # Its own rooms are frame-free: the map is not read for them.
+    assert not [p for m, p, b in rob.log if p == vr.MAP_PATH]
+
+
+def test_a_preset_of_the_robots_own_rooms_is_sent_as_it_is(monkeypatch):
+    own = {"id": "p_00aa01", "name": "Kitchen + pantry", "segments": [{"id": "1", "name": "Kitchen"},
+                                                                     {"id": "4", "name": "Pantry"}]}
+    h, vs, rob = _rest(monkeypatch, presets=(own,))
+    assert _read(h)["presets"][1] == {"id": "p_00aa01", "name": "Kitchen + pantry", "rooms": 2}
+    assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error is None
+    assert _sent(rob) == [("PUT", vr.SEGMENT_PATH, {"action": "start_segment_action", "segment_ids": ["1", "4"],
+                                                    "iterations": 1, "customOrder": True})]
+    # A room the robot no longer has (its map made again): nothing is sent.
+    vs.data["robot"]["presets"] = [{**own, "segments": [{"id": "1", "name": "Kitchen"}, {"id": "9", "name": "Den"}]}]
+    assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error[0] == "preset_stale"
+    # A robot that cleans none of its own rooms: the preset is not offered, and refused if pressed.
+    h, vs, rob = _rest(monkeypatch, presets=(own,), caps=["BasicControlCapability", "ZoneCleaningCapability"])
+    assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error[0] == "not_supported"
+    assert _read(h)["presets"] == [{"id": "full"}] and _sent(rob) == []
+
+
+def test_else_zones_from_padspans_rooms_on_the_frame_the_link_was_made_in(monkeypatch):
+    h, vs, rob = _rest(monkeypatch, caps=["BasicControlCapability", "ZoneCleaningCapability"])
+    got = _counted(monkeypatch)
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error is None
+    ((_m, _p, body),) = _sent(rob, vr.ZONE_PATH)
+    assert body["action"] == "clean" and body["iterations"] == 1 and len(body["zones"]) == 2
+    kitchen = body["zones"][0]["points"]
+    assert kitchen["pA"]["x"] == kitchen["pD"]["x"] < kitchen["pB"]["x"] == kitchen["pC"]["x"] <= 400 - 15
+    assert kitchen["pA"]["y"] == kitchen["pB"]["y"] < kitchen["pC"]["y"] == kitchen["pD"]["y"]
+    # The map was read (its dock where the link has it) before the zones went, and nothing else was sent.
+    order = [p for _m, p, _b in rob.log]
+    assert vr.MAP_PATH in order and order.index(vr.MAP_PATH) < order.index(vr.ZONE_PATH)
+    assert got.count("robot_atlas:started_zones") == 1 and got.count("robot_atlas:started_group") == 1
+
+
+def test_a_robot_map_made_again_since_the_link_refuses_zones(monkeypatch):
+    h, vs, rob = _rest(monkeypatch, caps=["ZoneCleaningCapability"])
+    vs.data["link"]["dock"] = {"x_m": 6.5, "y_m": 3.5}                  # 1 m from where its map has the dock now
+    got = _counted(monkeypatch)
+    conn = _clean(h, action="preset", preset_id=KH["id"], confirm=True)
+    assert conn.error[0] == "map_changed" and _sent(rob) == []
+    assert got.count("robot_atlas:frame_moved") == 1 and got.count("robot_atlas:refused") == 1
+    # A map with no dock at all says the same, in the one word the card has for it.
+    vs.data["link"]["dock"] = {"x_m": 7.5, "y_m": 3.5}
+    rob.vmap = {**rob.vmap, "entities": []}
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error[0] == "map_changed"
+
+
+def test_a_link_onto_kept_rooms_has_its_whole_frame_checked_before_zones(monkeypatch):
+    # RL's vacuum_run.frame_moved (contracts §23.6), where that package is in: asked after the dock rule passed, with
+    # the map the start read; its answer refuses as the dock rule's does.
+    h, vs, rob = _rest(monkeypatch, caps=["ZoneCleaningCapability"])
+    asked: list = []
+
+    async def frame_moved(hass, lk, vmap=None):
+        asked.append((lk["map_id"], isinstance(vmap, dict)))
+        return "map_changed" if len(asked) > 1 else None
+    monkeypatch.setattr(vr, "frame_moved", frame_moved)
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error is None
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error[0] == "map_changed"
+    assert asked == [("m1", True), ("m1", True)] and len(_sent(rob, vr.ZONE_PATH)) == 1
+    # Its own rooms need no frame: not asked.
+    h, vs, rob = _rest(monkeypatch)
+    asked.clear()
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error is None and asked == []
+
+
+def test_a_valetudo_robot_with_neither_cleans_full_house_only(monkeypatch):
+    h, vs, rob = _rest(monkeypatch, caps=["BasicControlCapability"])
+    clock = [1.0]
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    _read(h)                                                             # the capabilities read, kept
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error[0] == "not_supported"
+    clock[0] += wra.STATE_TTL_S
+    assert _read(h)["presets"] == [{"id": "full"}] and _sent(rob) == []
+
+
+# ── the owner's P10 through Home Assistant ──────────────────────────────────
+
+def test_the_p10_with_an_unsaved_map_cleans_a_group_as_zones_through_its_fit(monkeypatch):
+    h, vs, rob = _p10(monkeypatch)
+    got = _counted(monkeypatch)
+    r = _read(h)
+    assert r["kind"] == "dreame" and r["can"] == {"start": True, "rooms": True, "pause": False, "home": False}
+    assert r["presets"][1:] == [{"id": "p_000001", "name": "Hall + den", "rooms": 2},
+                                {"id": "p_000002", "name": "Hall", "rooms": 1}]
+    conn = _clean(h, action="preset", preset_id="p_000001", confirm=True)
+    assert conn.error is None
+    (call,) = _ha_calls(h, "dreame_vacuum")
+    assert call["service"] == "vacuum_clean_zone" and call["context"] is CTX and call["blocking"] is True
+    assert call["data"]["entity_id"] == "vacuum.mova_p10" and call["data"]["repeats"] == 1
+    zones = call["data"]["zone"]
+    assert len(zones) == 3 and all(isinstance(v, int) for z in zones for v in z)
+    assert _inside(zones[0], "Hall") and all(_inside(z, "Den") for z in zones[1:])
+    assert got.count("robot_atlas:started_zones") == 1 and rob.log == []
+
+
+def test_the_p10s_own_rooms_once_named_after_padspans(monkeypatch):
+    h, vs, rob = _p10(monkeypatch, rooms={3: "Hall", 5: "Den", 7: "Den"})
+    assert _clean(h, action="preset", preset_id="p_000001", confirm=True).error is None
+    (call,) = _ha_calls(h, "dreame_vacuum")
+    assert call["service"] == "vacuum_clean_segment" and call["data"]["segments"] == [3, 5, 7]
+
+
+def test_the_p10s_map_remade_in_another_frame_refuses_its_zones(monkeypatch):
+    # Plan §16: its map is not saved and is made again each run; so far from the dock, the same way round.
+    h, vs, rob = _p10(monkeypatch, charger=(1000, 0))
+    conn = _clean(h, action="preset", preset_id="p_000002", confirm=True)
+    assert conn.error[0] == "map_changed" and _ha_calls(h, "dreame_vacuum") == []
+    h, vs, rob = _p10(monkeypatch, charger=None)
+    assert _clean(h, action="preset", preset_id="p_000002", confirm=True).error[0] == "map_changed"
+
+
+@pytest.mark.parametrize("kw, code", [
+    ({"docked": False}, "not_charging"),                     # on a dock that gives it no power: the morning of 11-27
+    ({"battery": 39}, "battery_low_run"),
+    ({"activity": "cleaning"}, "robot_busy"),
+])
+def test_the_p10_starts_only_charging_on_its_dock(monkeypatch, kw, code):
+    h, vs, rob = _p10(monkeypatch, **kw)
+    for pid in ("full", "p_000002"):
+        assert _clean(h, action="preset", preset_id=pid, confirm=True).error[0] == code
+    assert _ha_calls(h) == []
+
+
+def test_a_full_battery_on_its_dock_reads_idle_and_starts(monkeypatch):
+    # Tasshack's status reads idle once the battery is full on the dock; its `docked` attribute still says so.
+    h, vs, rob = _p10(monkeypatch, activity="idle", battery=100)
+    assert _clean(h, action="preset", preset_id="full", confirm=True).error is None
+    (call,) = _ha_calls(h)
+    assert (call["domain"], call["service"], call["context"]) == ("vacuum", "start", CTX)
+
+
+def test_full_house_needs_its_start_button(monkeypatch):
+    h, vs, rob = _p10(monkeypatch, features=VF.PAUSE | VF.RETURN_HOME)
+    assert _read(h)["presets"][0] != {"id": "full"}
+    assert _clean(h, action="preset", preset_id="full", confirm=True).error[0] == "not_supported"
+    assert _ha_calls(h) == []
+
+
+def test_pause_and_dock_ask_nothing_and_follow_the_status(monkeypatch):
+    h, vs, rob = _p10(monkeypatch, activity="cleaning")
+    assert _clean(h, action="pause").error is None
+    h, vs, rob = _p10(monkeypatch, activity="paused")
+    assert _clean(h, action="pause").error[0] == "robot_busy"
+    assert _clean(h, action="home").error is None
+    assert [(c["service"], c["context"]) for c in _ha_calls(h)] == [("return_to_base", CTX)]
+    h, vs, rob = _p10(monkeypatch, activity="docked")
+    assert _clean(h, action="home").error[0] == "robot_busy" and _ha_calls(h) == []
+    h, vs, rob = _p10(monkeypatch, activity="cleaning", features=VF.START | VF.RETURN_HOME)
+    assert _read(h)["can"]["pause"] is False and _clean(h, action="pause").error[0] == "not_supported"
+
+
+# ── a room location run going ───────────────────────────────────────────────
+
+def _running(h, vs):
+    eng = vr.engine(h, vs)
+    eng.current = {"spot": 3, "spots": 9, "at_room": "Kitchen"}
+    return eng
+
+
+def test_during_a_run_only_dock_which_ends_it(monkeypatch):
+    h, vs, rob = _rest(monkeypatch, status="moving", flag="discharging", battery=74)
+    got = _counted(monkeypatch)
+
+    async def go():
+        eng = _running(h, vs)
+        eng._task = asyncio.get_running_loop().create_future()
+        out = {"read": (await _wsc(wra.ws_robot_vacuum_atlas, h)).result}
+        for a in ("preset", "pause"):
+            out[a] = (await _wsc(wra.ws_robot_vacuum_clean, h, action=a, preset_id="full", confirm=True)).error
+        out["home"] = await _wsc(wra.ws_robot_vacuum_clean, h, action="home")
+        out["stopped"] = eng._stop.is_set()
+        eng._task = None
+        return out
+    out = asyncio.run(go())
+    assert out["read"]["run"] == {"spot": 3, "spots": 9, "at_room": "Kitchen"}
+    assert out["read"]["can"] == {"start": False, "rooms": False, "pause": False, "home": True}
+    assert out["preset"][0] == "busy" and out["pause"][0] == "busy"
+    # Dock ends the run through the engine's own stop; its end sends the robot home, not this command.
+    assert out["home"].error is None and out["stopped"] is True and _sent(rob) == []
+    assert got.count("robot_atlas:run_stopped") == 1
+
+
+# ── the closed sets ─────────────────────────────────────────────────────────
+
+def test_every_code_it_can_send_is_one_the_card_words():
+    codes = json.loads((FIX / "atlas_errors.json").read_text(encoding="utf-8"))["codes"]
+    assert sorted(wra.ATLAS_CODES) == sorted(codes) and len(set(codes)) == len(codes)
+    worded = json.loads((FIX / "errors.json").read_text(encoding="utf-8"))
+    assert set(codes) <= set(worded["worded"]) | set(worded["server_text"])
+    # Every refusal written in the module and in the presets' planner, and every one the drivers give a start.
+    src = "\n".join((CC / f).read_text(encoding="utf-8") for f in ("ws_robot_atlas.py", "robot_presets.py"))
+    raised = set(re.findall(r'(?:RunRefused|RobotError)\(\s*"([a-z_]+)"', src))
+    assert raised and raised <= set(codes) | set(wra.FRAME_CODES) | set(wra.NO_MAP_CODES)
+    assert set(wra.CLEAN_REFUSED) <= set(codes) and "map_changed" in codes
+
+
+def test_a_code_outside_the_set_goes_as_refused():
+    conn = SimpleNamespace(sent=None, send_error=lambda i, c, t: setattr(conn, "sent", (c, t)))
+    hass = SimpleNamespace(data={})
+    wra._refuse(hass, conn, {"id": 1}, "something_new", "text")
+    assert conn.sent == ("refused", "text")
+    wra._refuse(hass, conn, {"id": 1}, "map_saved_frame", "That is one of its saved maps")
+    assert conn.sent[0] == "map_changed"
+    wra._refuse(hass, conn, {"id": 1}, "map_not_ready", "The robot has no map yet")
+    assert conn.sent[0] == "no_map"
+
+
+def test_every_atlas_word_has_a_literal_site_and_nothing_else_is_counted():
+    site = re.compile(r'count_event(?:_daily)?\([^,()]*,\s*"(robot_atlas):([a-z0-9_]+)"')
+    found: set = set()
+    for p in sorted(CC.glob("*.py")):
+        src = p.read_text(encoding="utf-8")
+        found |= {w for _f, w in site.findall(src)}
+        assert not re.search(r'count_event(?:_daily)?\([^,()]*,\s*f"', src), p.name      # never an f-string
+    assert found == set(T.ROBOT_ATLAS_WORDS) - set(T.ROBOT_ATLAS_JS_WORDS)
+    assert set(T.ROBOT_ATLAS_JS_WORDS) <= set(T.ROBOT_ATLAS_WORDS)
+    for w in T.ROBOT_ATLAS_WORDS:
+        assert T.event_allowed(f"robot_atlas:{w}"), w
+    for bad in ("robot_atlas:Kitchen", "robot_atlas:p_1a2b3c", "robot_atlas:vacuum.mova_p10", "robot_atlas:"):
+        assert not T.event_allowed(bad), bad
+
+
+def test_a_started_preset_counts_as_using_the_add_on():
+    from custom_components.padspan_ha import addon_report as A
+    for word in ("robot_atlas:started_full", "robot_atlas:started_group"):
+        assert A.used_words({}, {word: 1}, False) == ["vacuum"], word
+    assert A.used_words({}, {"robot_atlas:refused": 3, "robot_atlas:cancelled": 1}, False) == []
+
+
+def test_the_status_the_robots_card_reads_has_the_presets_block(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    r = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h, rooms=True)).result
+    assert r["presets"] == {"can_start": True, "can_rooms": True, "can_zones": True, "list": [KH]}
+    assert r["zone_rooms"] == ["Kitchen", "Hall", "Pantry"]
+    assert r["segments"][:2] == [{"id": "1", "name": "Kitchen", "room": "Kitchen"},
+                                 {"id": "2", "name": "Hall", "room": "Hall"}]
+    # The card's later reads ask for no rooms: no zone rooms, no segments, and no request more.
+    r = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h)).result
+    assert "zone_rooms" not in r and "segments" not in r and r["presets"]["can_zones"] is True
+    # The P10: its own rooms (none, its map unsaved) and zones offered.
+    h, vs, rob = _p10(monkeypatch)
+    r = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h, rooms=True)).result
+    assert r["presets"]["can_zones"] is True and r["presets"]["can_rooms"] is True
+    assert r["zone_rooms"] == ["Hall", "Kitchen", "Den", "Closet", "Nook"]
+    assert "segments" not in r and rob.log == []

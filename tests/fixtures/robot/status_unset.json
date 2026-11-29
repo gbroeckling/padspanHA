@@ -1,0 +1,18 @@
+{
+  "robot": {"url": "", "auth": false, "use": null, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "link": {"map": false, "valetudo": false, "on": false, "vacuum_entity": "", "kept_rooms": false},
+  "tag": {"address": "", "receivers": 0, "age_s": null},
+  "state": null, "run": null, "use_change": null, "runs": [], "live": null,
+  "robots": [
+    {"entity_id": "vacuum.mova_p10", "name": "MOVA P10 Pro Ultra", "platform": "dreame_vacuum", "kind": "dreame",
+     "tier": "runs", "suggest_url": null},
+    {"entity_id": "vacuum.roborock_s8", "name": "Roborock S8", "platform": "roborock", "kind": "roborock",
+     "tier": "runs", "suggest_url": null},
+    {"entity_id": "vacuum.valetudo_robot", "name": "Valetudo robot", "platform": "mqtt", "kind": "valetudo_mqtt",
+     "tier": "live", "suggest_url": "http://valetudo-robot.local"},
+    {"entity_id": "vacuum.roomba", "name": "Roomba", "platform": "roomba", "kind": "ha_vacuum", "tier": "card",
+     "suggest_url": null}],
+  "presets": {"can_start": false, "can_rooms": false, "can_zones": false, "list": []},
+  "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
+  "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
+}

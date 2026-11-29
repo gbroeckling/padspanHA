@@ -912,6 +912,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception:
         _quiet_error("setup:unload_robot_run")
 
+    # The Beacon improvement program (robot_beacon.py): a reading going is resumed before the store goes.
+    try:
+        from .robot_beacon import async_shutdown as _beacon_shutdown
+        await _beacon_shutdown(hass)
+    except Exception:
+        _quiet_error("setup:unload_robot_beacon")
+
     # Power teams (power_team.py): their listeners and their minute tick.
     try:
         from .power_team import async_stop_power_teams

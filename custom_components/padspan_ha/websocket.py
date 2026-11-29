@@ -335,6 +335,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_floorplan_import_roomplan)
     for _h in _VACUUM_HANDLERS:   # robot-vacuum import (ws_vacuum.py)
         websocket_api.async_register_command(hass, _h)
+    # The robot vacuum's card on the Atlas (ws_robot_atlas.py, behind the Robot vacuum add-on): its state and the
+    # cleaning presets, for any logged-in user, as Home Assistant's own vacuum controls are; a start needs the confirm.
+    from .ws_robot_atlas import WS_COMMANDS as _robot_atlas_commands
+    for _cmd in _robot_atlas_commands:
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_model_get)
     websocket_api.async_register_command(hass, ws_model_update)
     websocket_api.async_register_command(hass, ws_room_height_set)
@@ -438,6 +443,16 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # (any logged-in user), and who was home at spikes (an administrator's).
     from .energy import WS_COMMANDS as _energy_commands
     for _cmd in _energy_commands:
+        websocket_api.async_register_command(hass, _cmd)
+    # A robot vacuum's setup without its maker's app (ws_robot_setup.py, the Robot vacuum add-on, an administrator's):
+    # map this floor, name its rooms.
+    from .ws_robot_setup import WS_COMMANDS as _robot_setup_commands
+    for _cmd in _robot_setup_commands:
+        websocket_api.async_register_command(hass, _cmd)
+    # The robot vacuum's Beacon improvement program (ws_robot_beacon.py, off by default): its settings, results, the
+    # download of its readings and the held answer; administrators only.
+    from .ws_robot_beacon import WS_COMMANDS as _robot_beacon_commands
+    for _cmd in _robot_beacon_commands:
         websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_flood_reset)
     # "Use the Zigbee2MQTT one": the kept copy of a Zigbee device in two integrations takes its duplicate's place (zigbee_twins.py).

@@ -1,0 +1,915 @@
+{
+ "_about": "A MOVA P10 Pro Ultra through Tasshack's dreame_vacuum v2.0.3, its behaviour as one showed it (read only, no robot moved for this file), on an INVENTED floor: no real house's outlines, places or times are in this file. fit: the robot's map lined up with the floor \"main\" (180 degrees, not mirrored), robot millimetres to PadSpan metres. camera: the live map camera's calibration and picture round this floor (12.5 mm a pixel, y up, 58 px round its floor; transparent outside, floor and wall colours as it draws them) and its attribute names. docks_seen: its charger in two maps it made again, one per run (map_count 0, nothing saved). rooms: the invented floor's rooms, in metres (rectangles and one L, 0.2 m walls), with whether the robot's map reaches each. zones_sent: each room's box in robot millimetres 150 mm in from its edges, the rule a zone that reached the right room was sent by. vacuum: its supported_features and the attributes PadSpan reads, docked and charging. timeline: a sequence of the vacuum's states as Home Assistant recorded them, its status, charging status, self-wash base status and error, timed from its first row (zone cleans, a mop clean with \"mop removed\" and \"water tank dry\", the station washing the pads on the dock before it). No network names or addresses.",
+ "model": "mova.vacuum.r2491a",
+ "firmware": "4.3.9_1753",
+ "fit": {
+  "to_m": [
+   -0.001,
+   0.0,
+   7.12,
+   0.0,
+   0.001,
+   -6.27
+  ],
+  "floor_id": "main",
+  "theta_deg": 180.0,
+  "mirror": false
+ },
+ "camera": {
+  "calibration_points": [
+   {
+    "vacuum": {
+     "x": 0,
+     "y": 0
+    },
+    "map": {
+     "x": 272,
+     "y": 1520
+    }
+   },
+   {
+    "vacuum": {
+     "x": 1000,
+     "y": 0
+    },
+    "map": {
+     "x": 352,
+     "y": 1520
+    }
+   },
+   {
+    "vacuum": {
+     "x": 0,
+     "y": 1000
+    },
+    "map": {
+     "x": 272,
+     "y": 1440
+    }
+   }
+  ],
+  "width": 852,
+  "height": 1796,
+  "mm_per_px": 12.5,
+  "colours": {
+   "outside": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    153,
+    191,
+    255,
+    255
+   ],
+   "wall": [
+    159,
+    159,
+    159,
+    255
+   ]
+  },
+  "attribute_keys": [
+   "active_areas",
+   "calibration_points",
+   "charger_position",
+   "cleaning_history_picture",
+   "color_scheme",
+   "dust_collection_count",
+   "entity_picture",
+   "frame_id",
+   "friendly_name",
+   "icon",
+   "is_empty",
+   "map_id",
+   "mop_wash_count",
+   "no_go_areas",
+   "no_mopping_areas",
+   "rotation",
+   "startup_method",
+   "supported_features",
+   "updated_at",
+   "vacuum_position",
+   "virtual_walls"
+  ]
+ },
+ "docks_seen": [
+  {
+   "map_id": 3,
+   "charger_position": {
+    "x": -137,
+    "y": 4,
+    "a": 0
+   }
+  },
+  {
+   "map_id": 5,
+   "charger_position": {
+    "x": -113,
+    "y": 15,
+    "a": 0
+   }
+  }
+ ],
+ "rooms": {
+  "Living Room": {
+   "points_m": [
+    [
+     0.6,
+     -9.0
+    ],
+    [
+     7.8,
+     -9.0
+    ],
+    [
+     7.8,
+     -4.0
+    ],
+    [
+     3.6,
+     -4.0
+    ],
+    [
+     3.6,
+     1.0
+    ],
+    [
+     0.6,
+     1.0
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Laundry": {
+   "points_m": [
+    [
+     8.0,
+     -9.0
+    ],
+    [
+     9.8,
+     -9.0
+    ],
+    [
+     9.8,
+     -6.6
+    ],
+    [
+     8.0,
+     -6.6
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Kitchen": {
+   "points_m": [
+    [
+     3.8,
+     -3.8
+    ],
+    [
+     5.8,
+     -3.8
+    ],
+    [
+     5.8,
+     2.8
+    ],
+    [
+     3.8,
+     2.8
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Upper Deck": {
+   "points_m": [
+    [
+     -3.5,
+     -3.0
+    ],
+    [
+     0.4,
+     -3.0
+    ],
+    [
+     0.4,
+     6.0
+    ],
+    [
+     -3.5,
+     6.0
+    ]
+   ],
+   "reached": "outside"
+  },
+  "Garage": {
+   "points_m": [
+    [
+     2.0,
+     -16.0
+    ],
+    [
+     10.0,
+     -16.0
+    ],
+    [
+     10.0,
+     -9.4
+    ],
+    [
+     2.0,
+     -9.4
+    ]
+   ],
+   "reached": "outside"
+  },
+  "Bedroom": {
+   "points_m": [
+    [
+     0.6,
+     3.2
+    ],
+    [
+     5.0,
+     3.2
+    ],
+    [
+     5.0,
+     10.4
+    ],
+    [
+     0.6,
+     10.4
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Entry": {
+   "points_m": [
+    [
+     6.0,
+     -2.4
+    ],
+    [
+     9.8,
+     -2.4
+    ],
+    [
+     9.8,
+     3.0
+    ],
+    [
+     6.0,
+     3.0
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Bedroom Closet": {
+   "points_m": [
+    [
+     5.2,
+     3.2
+    ],
+    [
+     7.0,
+     3.2
+    ],
+    [
+     7.0,
+     12.0
+    ],
+    [
+     5.2,
+     12.0
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Bedroom Bath": {
+   "points_m": [
+    [
+     7.2,
+     3.2
+    ],
+    [
+     9.8,
+     3.2
+    ],
+    [
+     9.8,
+     10.4
+    ],
+    [
+     7.2,
+     10.4
+    ]
+   ],
+   "reached": "inside"
+  },
+  "PowderRoom": {
+   "points_m": [
+    [
+     8.0,
+     -4.4
+    ],
+    [
+     9.8,
+     -4.4
+    ],
+    [
+     9.8,
+     -2.6
+    ],
+    [
+     8.0,
+     -2.6
+    ]
+   ],
+   "reached": "inside"
+  },
+  "Pantry": {
+   "points_m": [
+    [
+     8.0,
+     -6.4
+    ],
+    [
+     9.8,
+     -6.4
+    ],
+    [
+     9.8,
+     -4.6
+    ],
+    [
+     8.0,
+     -4.6
+    ]
+   ],
+   "reached": "partly"
+  }
+ },
+ "zones_sent": {
+  "PowderRoom": [
+   -2530,
+   2020,
+   -1030,
+   3520
+  ],
+  "Entry": [
+   -2530,
+   4020,
+   970,
+   9120
+  ],
+  "Laundry": [
+   -2530,
+   -2580,
+   -1030,
+   -480
+  ],
+  "Bedroom Bath": [
+   -2530,
+   9620,
+   -230,
+   16520
+  ]
+ },
+ "vacuum": {
+  "supported_features": 31676,
+  "state": "docked",
+  "attributes": {
+   "status": "sleeping",
+   "battery": 47,
+   "charging": true,
+   "docked": true,
+   "located": true,
+   "started": false,
+   "paused": false,
+   "running": false,
+   "returning": false,
+   "segment_cleaning": false,
+   "zone_cleaning": false,
+   "spot_cleaning": false,
+   "cruising": false,
+   "vacuum_state": "charging",
+   "has_saved_map": false,
+   "has_temporary_map": false,
+   "has_error": false,
+   "mapping": false,
+   "mapping_available": true,
+   "map_count": 0,
+   "error": "No error",
+   "cleaned_area": 3,
+   "cleaning_time": 8,
+   "cleaning_mode": "Sweeping",
+   "cleaning_mode_list": [
+    "Sweeping"
+   ],
+   "relocation_status": "Located",
+   "low_water_warning": "No warning",
+   "self_clean": true,
+   "mop_pad": false,
+   "capabilities": [
+    "lidar_navigation",
+    "multi_floor_map",
+    "self_wash_base",
+    "auto_empty_base",
+    "mop_pad_lifting",
+    "backup_map",
+    "fill_light",
+    "auto_rename_segment",
+    "camera_streaming",
+    "cruising",
+    "map"
+   ]
+  }
+ },
+ "timeline_columns": [
+  "since_start",
+  "ha_state",
+  "status",
+  "charging_status",
+  "self_wash_base_status",
+  "error"
+ ],
+ "timeline": [
+  [
+   "0:00:00",
+   "docked",
+   "sleeping",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:09:36",
+   "docked",
+   "standby",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:09:37",
+   "idle",
+   "standby",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:10:04",
+   "idle",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:10:05",
+   "returning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:10:58",
+   "returning",
+   "returning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:11:01",
+   "returning",
+   "charging",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:11:02",
+   "docked",
+   "charging",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:16:03",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:16:10",
+   "cleaning",
+   "zone_cleaning",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:24:07",
+   "paused",
+   "paused",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:24:18",
+   "paused",
+   "zone_cleaning",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:24:20",
+   "cleaning",
+   "zone_cleaning",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:32:36",
+   "cleaning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:32:37",
+   "returning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:33:47",
+   "returning",
+   "returning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:33:52",
+   "docked",
+   "charging",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:42:55",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:43:02",
+   "cleaning",
+   "zone_cleaning",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:49:16",
+   "cleaning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:49:17",
+   "returning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:49:54",
+   "returning",
+   "returning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "0:49:58",
+   "docked",
+   "charging",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:01:40",
+   "docked",
+   "sleeping",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:37:37",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:37:44",
+   "error",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "mop_removed"
+  ],
+  [
+   "1:37:45",
+   "error",
+   "idle",
+   "not_charging",
+   "idle",
+   "mop_removed"
+  ],
+  [
+   "1:37:56",
+   "error",
+   "standby",
+   "not_charging",
+   "idle",
+   "mop_removed"
+  ],
+  [
+   "1:38:52",
+   "idle",
+   "standby",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:39:00",
+   "docked",
+   "standby",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:39:02",
+   "docked",
+   "charging",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:39:12",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:39:16",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "1:39:18",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "washing",
+   "water_tank_dry"
+  ],
+  [
+   "1:39:19",
+   "paused",
+   "charging",
+   "charging",
+   "paused",
+   "water_tank_dry"
+  ],
+  [
+   "1:43:08",
+   "paused",
+   "charging",
+   "charging",
+   "paused",
+   "no_error"
+  ],
+  [
+   "1:45:36",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "paused",
+   "no_error"
+  ],
+  [
+   "1:45:37",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:45:40",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "1:45:44",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "clean_add_water",
+   "no_error"
+  ],
+  [
+   "1:46:08",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "1:46:44",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "clean_add_water",
+   "no_error"
+  ],
+  [
+   "1:46:54",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "1:48:05",
+   "cleaning",
+   "zone_cleaning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:48:08",
+   "cleaning",
+   "zone_cleaning",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:49:57",
+   "cleaning",
+   "standby",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:50:02",
+   "idle",
+   "standby",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "1:50:19",
+   "cleaning",
+   "zone_cleaning",
+   "not_charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "2:08:27",
+   "cleaning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "2:08:28",
+   "returning",
+   "returning",
+   "return_to_charge",
+   "idle",
+   "no_error"
+  ],
+  [
+   "2:09:24",
+   "returning",
+   "returning",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "2:09:28",
+   "docked",
+   "charging",
+   "charging",
+   "idle",
+   "no_error"
+  ],
+  [
+   "2:09:31",
+   "docked",
+   "charging",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "2:09:33",
+   "cleaning",
+   "charging",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "2:09:35",
+   "cleaning",
+   "charging",
+   "charging",
+   "clean_add_water",
+   "no_error"
+  ],
+  [
+   "2:09:41",
+   "cleaning",
+   "charging",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "2:10:59",
+   "cleaning",
+   "charging",
+   "charging",
+   "clean_add_water",
+   "no_error"
+  ],
+  [
+   "2:11:05",
+   "cleaning",
+   "charging",
+   "charging",
+   "washing",
+   "no_error"
+  ],
+  [
+   "2:12:30",
+   "docked",
+   "charging",
+   "charging",
+   "drying",
+   "no_error"
+  ]
+ ]
+}

@@ -248,6 +248,12 @@
 "Refresh failed: {why}": "Aktualisieren fehlgeschlagen: {why}",
 "Ignore Bermuda": "Bermuda ignorieren",
 "Ignore all Bermuda integration data": "Alle Daten der Bermuda-Integration ignorieren",
+"Ripple": "Ripple",
+"Ripple: on": "Ripple: an",
+"Ripple: off": "Ripple: aus",
+"Read Ripple's rooms, switches and links": "Ripples Räume, Schalter und Verbindungen auslesen",
+"Each Ripple room in a Home Assistant area counts as that room's motion. Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room, so one movement counts once. Off: they are read as motion sensors like any other.": "Jeder Ripple-Raum in einem Home-Assistant-Bereich zählt als Bewegung in diesem Raum. Ripples Schalter- und Verbindungssensoren bleiben aus dem Raum heraus, in dem sie hängen, denn sie können jemanden im Nebenraum bemerken; so zählt eine Bewegung nur einmal. Aus: Sie werden wie jeder andere Bewegungsmelder gelesen.",
+"Needs {what}. Enter a key in Settings → Features → PadSpan licence.": "Braucht {what}. Gib einen Schlüssel unter Einstellungen → Funktionen → PadSpan-Lizenz ein.",
 "When enabled, PadSpan completely ignores all data from the Bermuda integration — no Bermuda devices, receivers, or entity candidates will appear in snapshots. Useful for troubleshooting to isolate whether unexpected activity originates from Bermuda.": "Eingeschaltet ignoriert PadSpan alle Daten der Bermuda-Integration vollständig — keine Bermuda-Geräte, -Empfänger oder Entitätskandidaten erscheinen in Snapshots. Hilft bei der Fehlersuche, um zu klären, ob unerwartete Aktivität von Bermuda kommt.",
 "{n} calibration points · newest is {age} old": {
 "one": "{n} Kalibrierpunkt · der neueste ist {age} alt",

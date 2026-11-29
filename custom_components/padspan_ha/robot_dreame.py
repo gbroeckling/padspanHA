@@ -1,0 +1,663 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""Robots of the Dreame family through Home Assistant: Tasshack's dreame_vacuum (Dreame, MOVA, Mijia and Trouver
+robots; robot_driver_plan §3.6, §13-§16; robot contracts §3, §18; WP5).
+
+The owner's MOVA P10 Pro Ultra (mova.vacuum.r2491a, firmware 4.3.9_1753, the MOVAhome cloud) is the robot this was
+checked against on 2026-11-27, read only; tests/fixtures/vacuum/dreame_p10_house.json keeps how it behaved, on an
+invented floor. What the
+integration hands Home Assistant, and what PadSpan makes of it:
+
+    the vacuum            its `status` attribute is the robot's own word (dreame/const.py STATUS_*), PadSpan's status
+                          through STATUS. Home Assistant's own state is never taken for "docked" or "home": the P10
+                          read `docked` all through a fast mapping run across the house (plan §13). It is taken when
+                          it says the robot is busy on its dock (the station washing the pads before a mop job reads
+                          `charging`) or that a job is held (`paused`, while the status says `charging`).
+    the live map camera   `camera.<name>_map` (unique id "<mac>_map_map"): vacuum_position and charger_position in
+                          millimetres, y up, heading `a`; frame_id and updated_at, which change about every 2.6 s
+                          while it moves (plan §14); calibration_points, which only follow the map once its picture is
+                          drawn (plan §15), so a check that needs them asks for the picture first. A robot with no map
+                          yet has all three calibration points on one picture point (vacuum_import.MapNotReady).
+    the "Map data" camera `camera.<name>_map_data` ("<mac>_map_map_data", off until the owner turns it on): a
+                          ValetudoMap with the real walls, for runs planned on them (a link of format "valetudo").
+    its services          dreame_vacuum.vacuum_goto (x, y mm), vacuum_clean_zone (zone [[x1, y1, x2, y2]] mm),
+                          vacuum_clean_segment (segments [int]), vacuum_rename_segment (segment_id, segment_name),
+                          and the button "Start fast mapping" (plan §15). Home Assistant's own vacuum.start, pause,
+                          stop and return_to_base.
+
+Its map may not be saved: the owner's P10 makes a new one on every run (map_count 0, a new map_id each time, from
+its dock with the same heading so far, plan §16). So whatever lands on the map by its frame (a room location run's
+spots, a zone) is checked against the frame the link was made in first (frame_check): the dock, then the robot's own
+rooms where it has a saved map, then the floor it reached against the floor it reached when linked (the link's
+footprint), or, before that is known, against the floor's rooms.
+
+Nothing here writes calibration or reaches a robot over the network; every command goes to the robot the owner
+picked, through Home Assistant, as the one who asked (tests/test_robot_dreame.py holds both).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from typing import Any
+
+from homeassistant.exceptions import HomeAssistantError
+
+from .const import DATA_FABRIC, DOMAIN
+from . import robot_ha as rh
+from . import vacuum_import as vi
+from . import vacuum_run as vr
+from .quiet_errors import note as _quiet_error
+
+DREAME = "dreame_vacuum"
+POLL_S = 3.0                # read while it drives: its place arrives about every 2.6 s then (the owner's P10, plan §14)
+GOTO_TIMEOUT_S = 180.0      # a spot not reached by then is skipped (ESPresense waits as long on the same robot)
+STILL_M = 0.1
+REFRESH_S = 3               # seconds between its position's updates through Home Assistant while it moves (2.6 measured)
+AT_DOCK_M = 0.6             # at its dock: this near its charger (plan §17)
+FRAME_KEEP = 0.85           # of the floor it reaches now, this much on the floor it reached when linked: the same frame
+FRAME_ROOMS_MIN = 0.75      # with no floor kept yet: this much within FRAME_ROOM_GROW_M of the floor's rooms
+FRAME_ROOM_GROW_M = 0.3
+FRAME_SAMPLES = 2000        # reached-floor points a frame check compares at most
+ROOM_REACHED = 0.1          # a room the robot reached less of than this is left out of its runs (a garage it never saw)
+HALF_INT16, MAX_CM = 32768, 6554   # the "Map data" camera's centimetres (dreame/map.py:6851-6856)
+STOP = 8                    # VacuumEntityFeature.STOP
+NO_ERROR = ("", "no error", "no_error", "none")
+
+# The robot's own status word (dreame/const.py:193-220, the vacuum's `status` attribute, device.py:11027-11045) as
+# PadSpan's status (plan §3.6). A go-to reads cruising_point both ways it is done (plan §2.1), so raw zone_cleaning is
+# always someone's own clean.
+STATUS = {"cruising_point": "moving", "cruising_path": "moving",
+          "idle": "idle", "standby": "idle", "sleeping": "idle",
+          "charging": "docked", "returning": "returning", "paused": "paused", "remote_control": "manual_control",
+          "error": "error",
+          **{w: "cleaning" for w in ("cleaning", "room_cleaning", "zone_cleaning", "spot_cleaning",
+                                     "follow_wall_cleaning", "fast_mapping", "summon_clean", "shortcut",
+                                     "person_follow", "pet_guarding", "auto_arrangement", "smart_arrangement",
+                                     "zoned_arrangement", "water_check")}}
+SETTLED_RAW = ("idle", "standby", "sleeping", "charging")   # its heading counts standing only: it turns to scan (§14)
+BUSY_HA = ("cleaning", "paused", "returning", "error")      # Home Assistant saying so, the status says it is on its dock
+
+
+def to_cm(x: float, y: float) -> tuple[int, int]:
+    """Its millimetres as the "Map data" camera's centimetres, y down (dreame/map.py:6851-6856)."""
+    return round((x + HALF_INT16) / 10), MAX_CM - round((y + HALF_INT16) / 10)
+
+
+def to_mm(x: float, y: float) -> tuple[int, int]:
+    """to_cm turned round, to within 10 mm."""
+    return round(x * 10 - HALF_INT16), round((MAX_CM - y) * 10 - HALF_INT16)
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+class DreameDriver(rh.HaVacuumDriver):
+    """A robot of the Dreame family through Home Assistant: the universal tier plus room location runs, its map and
+    place, zone and room cleaning and its setup without the maker's app (map a floor, check the map is saved, name its
+    rooms from PadSpan's). PadSpan has not driven one itself yet (tested False: the owner's one OK first). It gets
+    to a spot by its own position alone (a go-to ends idle or still cruising); a stop is kept standing or cruising."""
+
+    kind = "dreame"
+    tested = False
+    beacon_pause = True  # pause in place resumes the same clean (contracts §21.4.3); F1 checks it per install
+    can_run = True
+    frames: tuple[str, ...] = ("attrs", "valetudo")
+    moving_is_driving = False
+    settled: tuple[str, ...] = ("idle", "moving")
+    refresh_s = REFRESH_S
+
+    @classmethod
+    def kind_of(cls, prof: dict) -> str:
+        return "dreame"
+
+    @classmethod
+    def tier_of(cls, prof: dict) -> str:
+        return "runs"
+
+    @property
+    def poll_s(self) -> float:
+        return POLL_S
+
+    @property
+    def goto_timeout_s(self) -> float:
+        return GOTO_TIMEOUT_S
+
+    @property
+    def still_m(self) -> float:
+        return STILL_M
+
+    def units_per_m(self, lk: dict | None) -> float:
+        """Millimetres on its live camera's link; the "Map data" camera's centimetres on one of format valetudo."""
+        return 100.0 if (lk or {}).get("format") == "valetudo" else 1000.0
+
+    def seen(self) -> None:
+        self.count_daily("kind_dreame")
+
+    # ── what Home Assistant holds of it, read in-process (no I/O) ──
+
+    def _plain(self, eid: str | None) -> dict[str, Any]:
+        st = self.hass.states.get(eid) if eid else None
+        return vi.plain_attrs(st.attributes)[0] if st is not None else {}
+
+    def _vac(self) -> dict[str, Any]:
+        return self._plain(self.entity_id)
+
+    def _cam_id(self) -> str | None:
+        return self.prof["companions"].get("camera")
+
+    def _cam(self) -> dict[str, Any]:
+        return self._plain(self._cam_id())
+
+    def _link(self) -> dict | None:
+        lk = self.vs.data.get("link")
+        return lk if isinstance(lk, dict) else None
+
+    @staticmethod
+    def _at_dock(cam: dict) -> bool:
+        """Its place within AT_DOCK_M of its charger (of (0, 0), where its map starts, with no charger shown)."""
+        p = vi._xy(cam.get("vacuum_position"))
+        return p is not None and math.dist(p, vi._xy(cam.get("charger_position")) or (0.0, 0.0)) <= AT_DOCK_M * 1000
+
+    def _battery(self, attrs: Any) -> int | None:
+        """Its battery sensor's reading, else the vacuum's own `battery` attribute (dreame/device.py:11083)."""
+        b = super()._battery(attrs)
+        lv = _num(attrs.get("battery")) if b is None else None
+        return max(0, min(100, int(lv))) if lv is not None else b
+
+    def _derive(self) -> dict[str, Any]:
+        """robot_state()'s keys from the vacuum's attributes (state() without the quiet-robot check)."""
+        st = self._st()
+        if st is None or st.state in rh.GONE:
+            self.count_daily("state_unavailable")
+            raise vr.RobotError("unavailable", "Home Assistant says the robot is unavailable")
+        a, cam, ha = self._vac(), self._cam(), str(st.state or "")
+        raw = str(a.get("status") or "").strip().lower()[:40]
+        status = STATUS.get(raw)
+        if status is None:
+            if raw:
+                self.count_daily("status_unknown")       # the word itself is never sent
+            status = ha if ha in ("cleaning", "idle", "paused", "returning", "error") else "idle"
+        # Its status says it is on its dock: Home Assistant saying it is busy wins (the field: the station washing the
+        # pads before a mop job read charging; a job held for a dry water tank read charging as Home Assistant said
+        # paused). Off its dock, only a held job or an error ("Mop removed" read idle and standby, the state error).
+        if status == "docked" and ha in BUSY_HA:
+            status = ha
+        elif status == "idle" and ha in ("paused", "error"):
+            status = ha
+        # Charged full on its dock it reads idle or sleeping (device.py:8211-8212): docked by its own `docked`
+        # attribute and its place, never by Home Assistant's state.
+        if status == "idle" and a.get("docked") is True and self._at_dock(cam):
+            status = "docked"
+        err = a.get("error")
+        err = err.strip()[:200] if status == "error" and isinstance(err, str) and err.strip().lower() not in NO_ERROR \
+            else None
+        return {"status": status, "flag": None, "error": err, "error_kind": None, "error_subsystem": None,
+                "battery": self._battery(a), "charging": a.get("charging") if isinstance(a.get("charging"), bool) else None,
+                "raw": raw or None}
+
+    async def state(self) -> dict[str, Any]:
+        """Its status from its own word (STATUS and _derive's rules), its battery, and whether it is still
+        answering: one that should be on the move and sends no new map frame for ROBOT_SILENT_S raises
+        robot_silent (vacuum_run.RobotDriver.answering)."""
+        out = self._derive()
+        cam = self._cam()
+        self.answering((cam.get("frame_id"), cam.get("updated_at")), out["status"])
+        return out
+
+    def start_refusal(self, st: dict) -> str | None:
+        """The field rule (contracts §18.1): from its dock only, on power, with RUN_MIN_BATTERY %. On power is its
+        own `docked` attribute: charging or charged full there, never Home Assistant's state (plan §13)."""
+        return self.leave_dock_refusal(st, self._vac().get("docked") is True)
+
+    def has_wifi(self) -> bool:
+        return False
+
+    # ── where it is ──
+
+    async def pose(self) -> dict | None:
+        """Where it stands, in the link's units: its live camera's vacuum_position (millimetres), in the "Map data"
+        camera's centimetres on a link of that format. `a` in Valetudo's convention, (90 − a) mod 360 (map.py:6858-6860,
+        from the code, not checked on a robot), and only while it stands (SETTLED_RAW): it turns in place to scan,
+        311° to 48° in a few millimetres on the owner's P10 (plan §14). `seq` is its frame (frame_id, updated_at)."""
+        cam = self._cam()
+        p = cam.get("vacuum_position")
+        xy = vi._xy(p)
+        if xy is None:
+            if cam.get("calibration_points"):
+                self.count_daily("dreame_not_located")     # no map, or not located: only the calibration shown
+            return None
+        a = _num(p.get("a")) if isinstance(p, dict) else None
+        raw = str(self._vac().get("status") or "").strip().lower()
+        x, y = xy
+        if (self._link() or {}).get("format") == "valetudo":
+            x, y = to_cm(x, y)
+        return {"x": x, "y": y, "a": (90 - a) % 360 if a is not None and raw in SETTLED_RAW else None,
+                "seq": (cam.get("frame_id"), cam.get("updated_at"))}
+
+    def check_link(self, lk: dict) -> str | None:
+        """The link must come from one of this robot's own cameras (map_other_robot), its live map or its "Map data"
+        camera, never a saved map: those are in another frame (map_saved_frame; ESPresense's notes)."""
+        c = self.prof["companions"]
+        ref = lk.get("ref")
+        if lk.get("read") not in ("camera_png", "camera_attrs") or not ref or ref not in c["entities"]:
+            return "map_other_robot"
+        if ref in c["saved_cameras"]:
+            return "map_saved_frame"
+        return None
+
+    async def plan_map(self) -> Any:
+        """The "Map data" camera's ValetudoMap on a link of that format (its real walls, for the one planner); None on
+        its live camera's link, whose runs plan on PadSpan's rooms."""
+        lk = self._link()
+        if not lk or lk.get("format") != "valetudo":
+            return None
+        cam = self.prof["companions"].get("json_camera") or lk.get("ref")
+        try:
+            png = await vi.camera_image(self.hass, cam)
+            vmap = await self.hass.async_add_executor_job(vi.extract_valetudo_json, png)
+        except vi.VacuumImportError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — a camera turned off again, or the cloud down: no map to plan on
+            _quiet_error("robot_dreame:json_map")
+            raise vi.VacuumImportError("The robot's map data camera could not be read") from exc
+        if not isinstance(vmap, dict):
+            raise vi.VacuumImportError("The robot's map data camera carries no map")
+        return vmap
+
+    async def map_changed(self, lk: dict, vmap: Any) -> str | None:
+        """Its "Map data" camera's map: Valetudo's dock rule (vacuum_run.map_check). Its live camera: frame_check."""
+        if lk.get("format") == "valetudo":
+            self.count("map_dock")
+            res = vr.map_check(lk, vmap)
+            if res == "map_changed":
+                self.count("map_changed")
+            return res
+        return await self.frame_check(lk)
+
+    async def frame_check(self, lk: dict) -> str | None:
+        """Is its live map still in the frame the link was made in (plan §16)? Its picture is asked for first, so the
+        camera's calibration follows the map now (plan §15). Then, in order: no map yet (map_not_ready); its dock, at
+        most vacuum_run.DOCK_MOVED_M from the link's, where the link has one; its saved rooms' centres (rooms_check),
+        where it has a saved map and the link kept them; the floor it reaches now, FRAME_KEEP of it on the floor it
+        reached when linked (the link's footprint; a 10° turn about the dock leaves about 0.82 of the owner's P10
+        floor on it, a metre's move about 0.85). A link with no footprint yet has it taken here, once FRAME_ROOMS_MIN
+        of the floor reached lies on the floor's rooms (0.99 for the owner's P10 as lined up). "map_changed",
+        "map_not_ready", "map_unknown" (nothing to compare), or None. Counted. It reads the map the robot's last job
+        made: a dock moved or turned since then shows once a job has made the map again."""
+        cam_id = self._cam_id()
+        png = None
+        if cam_id:
+            try:
+                png = await vi.camera_image(self.hass, cam_id)
+            except Exception:  # noqa: BLE001 — its picture not to be had: the rest of the check still says what it can
+                _quiet_error("robot_dreame:frame")
+        cam = self._cam()
+        if vi.calibration_empty(cam):
+            return "map_not_ready"
+        dock, was = vi._xy(cam.get("charger_position")), lk.get("dock")
+        if dock is not None and isinstance(was, dict) and isinstance(was.get("x_m"), (int, float)):
+            self.count("map_dock")
+            if vr.dock_check(lk, {"x": dock[0], "y": dock[1]}) == "map_changed":
+                self.count("map_changed")
+                return "map_changed"
+        now_rooms = vi.room_centres(cam)
+        if now_rooms and isinstance(lk.get("robot_rooms"), dict):
+            self.count("map_rooms")
+            res = rh.rooms_check(lk, now_rooms)
+            if res == "map_changed":
+                self.count("map_changed")
+                return res
+            if res is None:
+                return None
+        fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+        try:
+            verdict, base = await self.hass.async_add_executor_job(floor_verdict, lk, png, cam, rooms)
+        except Exception:  # noqa: BLE001 — a picture that cannot be read says nothing of the frame
+            _quiet_error("robot_dreame:floor")
+            verdict, base = "unknown", None
+        if verdict == "moved":
+            self.count("frame_moved")
+            self.count("map_changed")
+            return "map_changed"
+        if verdict != "same":
+            self.count("map_unknown")
+            return "map_unknown"
+        self.count("frame_ok")
+        if base is not None:
+            lk["footprint"] = base                       # the frame it was linked in, kept for the next checks
+            self.count("frame_baseline")
+            await self.vs.async_save()
+        return None
+
+    def _plan_rooms(self, lk: dict, rooms_flat: dict) -> dict:
+        """The floor's rooms the robot has reached (ROOM_REACHED of them, by the link's footprint), so a run sends it
+        nowhere it never mapped (the owner's garage and deck); all of them while no footprint is kept."""
+        fp, inv = lk.get("footprint"), vi.invert(lk.get("to_m"))
+        if not isinstance(fp, dict) or inv is None:
+            return rooms_flat
+        out = {}
+        for name, g in (rooms_flat or {}).items():
+            try:
+                poly = rh._room_poly(g) if isinstance(g, dict) else None
+            except (KeyError, TypeError, ValueError):
+                poly = None
+            cover = vi.footprint_covers(fp, [vi._apply(inv, x, y) for x, y in poly]) if poly else None
+            if cover is None or cover >= ROOM_REACHED:
+                out[name] = g
+        return out
+
+    # ── a room location run's go-to ──
+
+    async def goto(self, x: float, y: float) -> str:
+        """dreame_vacuum.vacuum_goto in whole millimetres (vacuum.py:270-277). Its answer (plan §3.6): sent; there
+        (already at it, an emulated go-to's refusal); unreachable (not inside its map); a low battery ends the run
+        with nothing more sent (RobotLeft); anything else refused. The call blocks while a go-to runs on some
+        robots (ESPresense): one not answered in time counts goto_slow and is taken as sent."""
+        lk = self._link() or {}
+        xm, ym = to_mm(x, y) if lk.get("format") == "valetudo" else (round(x), round(y))
+        cam = self._cam()
+        self.seq_at_goto = (cam.get("frame_id"), cam.get("updated_at"))
+        try:
+            await self._service(DREAME, "vacuum_goto", {"x": xm, "y": ym})
+        except (asyncio.TimeoutError, TimeoutError):
+            self.count("goto_slow")
+            return "sent"
+        except HomeAssistantError as exc:
+            k = rh.goto_error_kind(exc)
+            if k == "coordinate_outside_map":
+                return "unreachable"
+            if k == "already_at_coordinate":
+                return "there"
+            if k == "low_battery":
+                raise vr.RobotLeft("low_battery") from exc
+            self.count("goto_refused")
+            raise vr.RobotError("refused", str(exc)[:200] or "The robot refused") from exc
+        return "sent"
+
+    # ── cleaning: Full house, its rooms, PadSpan's rooms as zones (plan §14, §16; the Atlas card is WP11's) ──
+
+    def _segments(self) -> list[dict] | None:
+        """Its rooms on the map it uses now: the vacuum's `rooms` under its `selected_map` (device.py:11155-11172),
+        [{id, name}], ids as text. None without a saved map (the owner's P10 today: no rooms at all)."""
+        a = self._vac()
+        sel, rooms = a.get("selected_map"), a.get("rooms")
+        got = rooms.get(sel) if isinstance(rooms, dict) and isinstance(sel, str) else None
+        if not isinstance(got, list):
+            return None
+        out = [{"id": str(r["id"])[:40], "name": str(r.get("name") or "")[:60]}
+               for r in got if isinstance(r, dict) and isinstance(r.get("id"), int) and not isinstance(r.get("id"), bool)]
+        return out or None
+
+    async def segments(self, vmap: Any = None) -> list[dict] | None:
+        return self._segments()
+
+    def can_rooms(self) -> bool:
+        return bool(self._segments())
+
+    def can_zones(self) -> bool:
+        """Zones go by the link's frame: a link from its own camera that can be turned round. No I/O."""
+        lk = self._link()
+        return bool(lk and lk.get("format") in self.frames and vi.invert(lk.get("to_m")) is not None
+                    and self.check_link(lk) is None)
+
+    async def _held_job(self, context=None) -> None:
+        """A job it holds (paused: Home Assistant's state, or its own `paused`) is stopped before a new one is sent:
+        on the owner's P10 an Entry zone sent while a Kitchen zone was paused for a dry water tank went on with the
+        Kitchen (plan §17)."""
+        st = self._st()
+        if not ((st is not None and st.state == "paused") or self._vac().get("paused") is True) or not self.features & STOP:
+            return
+        await self._command("vacuum", "stop", None, context)
+        self.count("held_job_stopped")
+
+    async def _command(self, domain: str, service: str, data: dict | None, context=None) -> None:
+        try:
+            await self._service(domain, service, data, context=context)
+        except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
+            self.count("control_failed")
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+
+    async def start(self, *, context=None) -> None:
+        """Full house: a job held stopped first, then vacuum.start (which on a held job would go on with it)."""
+        await self._held_job(context)
+        await self.control("start", context=context)
+
+    async def clean_rooms(self, segment_ids: list[str], *, context=None) -> None:
+        """Its own rooms: dreame_vacuum.vacuum_clean_segment with their ids as whole numbers (vacuum.py:234-242), the
+        owner's pick over Home Assistant's own area cleaning (contracts §3.2). A room no longer on its map:
+        preset_stale, nothing sent. Its own rooms do not depend on the link's frame."""
+        cur = self._segments()
+        if cur is None:
+            raise vr.RobotError("not_supported", "The robot has no rooms of its own on its map")
+        known = {s["id"] for s in cur}
+        ids = [str(i) for i in segment_ids]
+        if not ids or any(i not in known for i in ids):
+            raise vr.RobotError("preset_stale", "Some of those rooms are no longer on the robot's map")
+        await self._held_job(context)
+        await self._command(DREAME, "vacuum_clean_segment", {"segments": [int(i) for i in ids], "repeats": 1}, context)
+        self.count("clean_segment_sent")
+
+    async def clean_zones(self, rects: list[list[float]], *, context=None) -> None:
+        """Rectangles of its map, each [x1, y1, x2, y2] in the link's units: dreame_vacuum.vacuum_clean_zone in
+        millimetres, once each (services.yaml:34-60). Proven on the owner's P10, whose map has no rooms of its own:
+        zones built from PadSpan's rooms (robot_presets.room_zones) reached the PowderRoom, the Entry and the Laundry
+        (plan §16). The link's frame is checked first, because its map is made again on every run: a frame that has
+        moved refuses (map_changed) with nothing sent."""
+        lk = self._link()
+        if not self.can_zones():
+            raise vr.RunRefused("no_map", "Import the robot's map from its map camera first")
+        moved = await self.map_changed(lk, await self.plan_map())
+        if moved:
+            raise vr.RunRefused(moved, vr.MAP_REFUSED.get(moved, vr.MAP_AGAIN))
+        zones = []
+        for r in rects or []:
+            try:
+                (ax, ay), (bx, by) = ((to_mm(r[0], r[1]), to_mm(r[2], r[3])) if lk.get("format") == "valetudo"
+                                      else ((round(r[0]), round(r[1])), (round(r[2]), round(r[3]))))
+            except (TypeError, ValueError, IndexError, OverflowError) as exc:
+                raise vr.RobotError("refused", "A zone is not four numbers") from exc
+            z = [min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)]
+            if z[0] == z[2] or z[1] == z[3] or any(abs(v) >= HALF_INT16 for v in z):
+                raise vr.RobotError("refused", "A zone is off the robot's map")
+            zones.append(z)
+        if not zones:
+            raise vr.RobotError("refused", "No zone to clean")
+        await self._held_job(context)
+        await self._command(DREAME, "vacuum_clean_zone", {"zone": zones, "repeats": 1}, context)
+        self.count("clean_zone_sent")
+
+    # ── setup without the maker's app (plan §15) ──
+
+    def map_state(self, lk: dict | None) -> dict[str, Any]:
+        """The status's driver.setup (contracts note, WP5): its map, none (no map yet), unsaved (in its memory, a new
+        one each run: the owner's P10, map_count 0) or saved (map_count and has_saved_map); a mapping run going, with
+        the floor so far, its minutes and battery and whether it is at its dock; stopped_away, idle off its dock and
+        not charging (where the P10 shut down after mapping); can_map, the code "Map this floor" would be refused
+        with, or None; and names, its saved rooms with the PadSpan room each centre lies in, for review."""
+        a, cam = self._vac(), self._cam()
+        raw = str(a.get("status") or "").strip().lower()
+        if not self._cam_id() or not cam or vi.calibration_empty(cam) or not cam.get("calibration_points"):
+            kind = "none"
+        elif (_num(a.get("map_count")) or 0) > 0 and a.get("has_saved_map") is True:
+            kind = "saved"
+            self.count_daily("map_saved")
+        else:
+            kind = "unsaved"
+            self.count_daily("map_unsaved")
+        mapping = raw == "fast_mapping" or a.get("mapping") is True
+        try:
+            st = self._derive()
+            can_map = None if self.prof["companions"].get("fast_mapping") else "not_supported"
+            can_map = can_map or self.leave_dock_refusal(st, a.get("docked") is True, counted=False)
+        except vr.RobotError as exc:
+            can_map = exc.code
+        return {"map": kind, "map_count": int(_num(a.get("map_count")) or 0),
+                "mapping": {"area_m2": _num(a.get("cleaned_area")), "minutes": _num(a.get("cleaning_time")),
+                            "battery": self._battery(a), "at_dock": self._at_dock(cam)} if mapping else None,
+                "stopped_away": bool(not mapping and raw in ("idle", "standby", "sleeping") and a.get("charging") is not True
+                                     and a.get("docked") is not True and vi._xy(cam.get("vacuum_position"))
+                                     and not self._at_dock(cam)),
+                "can_map": can_map, "names": self.name_proposal(lk) if kind == "saved" else []}
+
+    async def start_mapping(self, *, context=None) -> None:
+        """Map this floor (plan §15 step 1): its "Start fast mapping" button, from its dock only, charging there, with
+        RUN_MIN_BATTERY % or more (the field rule; the owner's P10 mapped from 33 % on a dock without power and
+        shut down away from it). The run then shows in the status (map_state's mapping), its own status reading
+        fast_mapping while Home Assistant says docked."""
+        btn = self.prof["companions"].get("fast_mapping")
+        if not btn:
+            raise vr.RobotError("not_supported", "Its Home Assistant integration has no fast mapping button")
+        code = self.start_refusal(await self.state())
+        if code:
+            raise vr.RunRefused(code, MAPPING_REFUSED.get(code, "The robot cannot map now"))
+        try:
+            await self._press(btn, context=context)
+        except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
+            self.count("control_failed")
+            raise vr.RobotError("ha_refused", str(exc)[:200] or "Home Assistant could not pass that on to the robot") from exc
+        self.count("mapping_started")
+
+    async def _press(self, button: str, *, context=None) -> None:
+        """One of the robot's own buttons, on its device (its "Start fast mapping"), pressed through Home Assistant as
+        the one who asked; never another entity (tests/test_never_touches_others.py holds this guard)."""
+        if button not in self.prof["companions"]["entities"]:
+            raise vr.RobotError("not_supported", "That is not one of the robot's own buttons")
+        await asyncio.wait_for(self.hass.services.async_call("button", "press", {"entity_id": button}, blocking=True,
+                                                             context=context), rh.SERVICE_TIMEOUT_S)
+
+    def name_proposal(self, lk: dict | None) -> list[dict[str, Any]]:
+        """Its saved rooms named from PadSpan's floor plan (plan §15 step 4): each room's centre (where the camera
+        draws its name, the segment's own) through the link's to_m, and the PadSpan room it lies in ("" in none, or
+        without a link from this robot): [{segment_id, robot_name, room}], for the owner to review."""
+        cam = self._cam()
+        raw = cam.get("rooms") if isinstance(cam.get("rooms"), dict) else {}
+        centres = vi.room_centres(cam) or {}
+        mine = isinstance(lk, dict) and self.check_link(lk) is None and isinstance(lk.get("to_m"), list)
+        out = []
+        for key, (x, y) in centres.items():
+            r = raw.get(key) or {}
+            name = str(r.get("custom_name") or r.get("name") or "").strip()[:60]
+            room = ""
+            if mine:
+                if lk.get("format") == "valetudo":
+                    x, y = to_cm(x, y)
+                xm, ym = vi._apply(lk["to_m"], x, y)
+                room = vi.room_of(self.hass, str(lk.get("floor_id") or ""), xm, ym)
+            out.append({"segment_id": key, "robot_name": name, "room": room})
+        return out
+
+    async def rename_segments(self, names: list[dict], *, context=None) -> None:
+        """Name its rooms (plan §15 step 4): dreame_vacuum.vacuum_rename_segment, one call a room (vacuum.py:660-666).
+        Only on a saved map with those rooms on it (map_not_saved, segment_gone), checked before anything is sent."""
+        cur = self._segments()
+        if not cur:
+            raise vr.RunRefused("map_not_saved", "The robot has not saved its map yet, so its rooms cannot be named: "
+                                                 "let it finish a mapping run on its dock")
+        known = {s["id"] for s in cur}
+        if not names or any(str(n.get("segment_id")) not in known for n in names):
+            raise vr.RunRefused("segment_gone", "That room is no longer on the robot's map: read its rooms again")
+        for n in names:
+            await self._command(DREAME, "vacuum_rename_segment",
+                                {"segment_id": int(str(n["segment_id"])), "segment_name": str(n["name"])}, context)
+            self.count("segment_renamed")
+
+    # ── the card ──
+
+    def rows(self, lk: dict | None) -> list[dict[str, Any]]:
+        """What works with it (contracts §6.2). Its map, place and runs once imported from its live camera (with the
+        "Map data" camera's hint for runs on its real walls); before that a step: import its map, or, with no map in
+        the camera yet, let it map the house (map_not_ready, to its device page). Find mistakes after its first run.
+        No Wi-Fi: Home Assistant does not report the robot's."""
+        def row(feature, state, why=None, link=None, note=None):
+            return {"feature": feature, "state": state, "why": why, "link": link, "note": note}
+        c = self.prof["companions"]
+        dev = self.prof.get("device_id")
+        dev_url = f"/config/devices/device/{dev}" if dev else None
+        out = [row("controls", "yes" if any(self.buttons().values()) else "no")]
+        mine = self._mine(lk) and self.check_link(lk) is None
+        cam = self._cam()
+        if mine:
+            out.append(row("map", "yes", note="map_other" if self._map_other(lk) else None))
+            out.append(row("live", "yes") if self.vs.link_on() else row("live", "step", "live_off", rh.IMPORT_LINK))
+            out.append(row("runs", "yes", note="json_camera_hint" if lk.get("format") != "valetudo" and c.get("json_camera")
+                           else None))
+        elif c.get("camera") and (not cam or vi.calibration_empty(cam)):
+            out += [row(f, "step", "map_not_ready", dev_url) for f in ("map", "live", "runs")]
+        elif c.get("camera"):
+            out += [row(f, "step", "import_map", rh.IMPORT_LINK) for f in ("map", "live", "runs")]
+        else:
+            out += [row("map", "no", "no_map_in_ha"), row("live", "no", "no_position_in_ha"),
+                    row("runs", "no", "no_map_in_ha")]
+        ran = any(r.get("via") == self.kind and r.get("stops") for r in self.vs.data.get("runs") or [])
+        out.append(row("find", "yes") if ran else row("find", "step", "first_run"))
+        out += [row("wifi_stop", "no", "no_wifi_in_ha"), row("wifi_moving", "no", "no_wifi_in_ha")]
+        return out
+
+    def _map_other(self, lk: dict) -> bool:
+        """A saved map other than the one imported (advisory until the owner's robot shows its id stays put, plan
+        §3.6): counted once a day. An unsaved map gets a new id every run, so it is never said."""
+        a, cam = self._vac(), self._cam()
+        if not (a.get("has_saved_map") is True and lk.get("robot_map_id")):
+            return False
+        mid = cam.get("saved_map_id") or cam.get("map_id")
+        if mid is None or str(mid) == str(lk["robot_map_id"]):
+            return False
+        self.count_daily("dreame_map_other")
+        return True
+
+    def notes(self) -> list[dict[str, Any]]:
+        return [{"code": "cloud", "s": self.refresh_s}, {"code": "schedules", "s": None}]
+
+    def describe(self, lk: dict | None) -> dict[str, Any]:
+        return {**super().describe(lk), "setup": self.map_state(lk)}
+
+
+# Mapping refused by the field rule: the same codes as a room location run (vacuum_run.START_REFUSED), said for mapping.
+MAPPING_REFUSED = {
+    "robot_busy": "The robot is busy (cleaning, paused or on its way home): let it finish or dock it first",
+    "not_charging": "Mapping needs the robot charging on its dock, so it is never left flat away from it: check that "
+                    "the dock has power and the robot sits on it",
+    "battery_low_run": f"Mapping needs the robot at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
+}
+
+
+def floor_verdict(lk: dict, png: bytes | None, attrs: dict, rooms_flat: dict) -> tuple[str, dict | None]:
+    """frame_check's floor part, pure, for the executor, on a link of its live camera (millimetres): ("same" |
+    "moved" | "unknown", the footprint to keep or None). The floor reached now against the link's footprint; with
+    none, against the floor's rooms through to_m, and then the footprint to keep."""
+    got = vi.reached_floor(png, attrs) if png else None
+    if not got:
+        return "unknown", None
+    pts, per_m = got
+    sample = pts[::max(1, math.ceil(len(pts) / FRAME_SAMPLES))]
+    fp = lk.get("footprint")
+    if isinstance(fp, dict):
+        share = vi.footprint_share(sample, fp)
+        if share is None:
+            return "unknown", None
+        return ("same" if share >= FRAME_KEEP else "moved"), None
+    from .subzones import depth_m  # noqa: PLC0415
+    floor = str(lk.get("floor_id") or "")
+    rooms = [g for g in (rooms_flat or {}).values()
+             if isinstance(g, dict) and str(g.get("floor_id") or "") == floor and (g.get("points_m") or g.get("type") == "circle")]
+    to_m = lk.get("to_m")
+    if not rooms or not isinstance(to_m, list) or len(to_m) != 6:
+        return "unknown", None
+    near = 0
+    for x, y in sample:
+        wx, wy = vi._apply(to_m, x, y)
+        for g in rooms:
+            try:
+                if depth_m(g, wx, wy) >= -FRAME_ROOM_GROW_M:
+                    near += 1
+                    break
+            except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                continue
+    if near / len(sample) < FRAME_ROOMS_MIN:
+        return "moved", None
+    return "same", vi.footprint_of(pts, per_m)

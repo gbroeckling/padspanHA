@@ -387,10 +387,12 @@ def test_the_nesting_limit_is_the_same_everywhere_and_ignores_text():
 def test_a_megabyte_of_hostile_text_is_read_in_linear_time(data):
     import time
     assert len(data) >= 990_000
-    t0 = time.perf_counter()
+    # this process's CPU time, not the wall clock: a CI runner busy with the rest of the suite ran 10-30 times slower. Up to 0.4 s of
+    # work here; quadratic on a megabyte is minutes, so 5 s still tells them apart.
+    t0 = time.process_time()
     with pytest.raises(RoomPlanParseError):
         parse_roomplan(data)
-    assert time.perf_counter() - t0 < 1.0
+    assert time.process_time() - t0 < 5.0
 
 
 def test_brackets_in_strings_still_do_not_count_toward_the_nesting_limit():
@@ -597,10 +599,10 @@ def test_hostile_layers_are_read_in_linear_time(text):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("a.usda", text)
-    t = time.perf_counter()
+    t = time.process_time()             # this process's CPU time, not the wall clock: a CI runner busy with the rest of the suite ran 10-30 times slower
     with pytest.raises(RoomPlanParseError):
         parse_roomplan(buf.getvalue())
-    assert time.perf_counter() - t < 2.0
+    assert time.process_time() - t < 2.0
 
 
 def test_a_damaged_member_is_skipped_and_the_rest_still_read():

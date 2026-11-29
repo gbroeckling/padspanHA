@@ -1,0 +1,8 @@
+{"on": true, "can": true, "why": null, "outside": false, "mop": false,
+ "bypass": {"on": false, "next": false}, "off_why": null, "f1": "passed",
+ "reading": {"n": 2, "of": 3, "left_s": 45, "room": "Kitchen", "stream": "survey", "since": "2026-11-28T17:21:03+00:00"},
+ "stuck": null,
+ "outing": {"by": "padspan", "pauses": 2, "of": 3, "added_s": 150, "pct": 14, "quiet": null},
+ "last": null, "held": [],
+ "counts": {"pauses": 13, "survey_visited": 6, "survey_total": 8, "docks": 3, "stills": 20},
+ "rev": 55, "since": "2026-11-28T09:00:00+00:00"}

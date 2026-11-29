@@ -15,23 +15,71 @@ the vacuum store (robot.use), changeable any time:
          other stops stay in the run's record.
   none   "Find mistakes and Wi-Fi only": nothing goes into calibration.
 
-Every stop is kept in its run's record (run["stops"]: where the robot stood,
-when, and the tag's readings) whatever the choice, so Find mistakes reads them
-(stops_as_points) and a change of choice can be applied to earlier runs: their
-points come out and go back in by the new choice, as one step after a backup
-(async_apply), and the choice before is kept so the card can put it back the
-same way. A choice changed and not applied leaves calibration as it is.
+Every stop the tag watch lets through is kept in its run's record (run["stops"]:
+where the robot stood, when, and the tag's readings) whatever the choice, so
+Find mistakes reads them (stops_as_points) and a change of choice can be applied
+to earlier runs: their points come out and go back in by the new choice, as one
+step after a backup (async_apply), and the choice before is kept so the card can
+put it back the same way. A choice changed and not applied leaves calibration as
+it is.
 
 A point's weight is the one calibration already has (calibration_store
 _clean_point "weight"): k-NN weighs its neighbours by it, and the path-loss fit
 behind the spatial model weighs its rows by it.
+
+The tag fell off the robot (2026-11-27; ESPresense companion's robot survey,
+on the same MOVA P10, lost its beacon mid-run: "every node's RSSI then stayed
+within ~1 dB while the robot moved up to 15 m"; their run now ends on it, and
+their test BeaconMovesWithRobot fails a recording that does not change with
+position). TagWatch keeps every stop out of calibration, and out of the run's
+record, until the readings at CONFIRM later stops moved from its own and are
+clearly apart from each other (apart(): after a fall every reading is the lying
+tag, so two that only "moved" from each other, or cannot be told apart, are not
+two pieces of evidence). compare() has three answers: "unchanged" (the two stops
+link into a chain: the tag may have been lying still, and a stop in a chain
+never goes in), "moved", or neither (it cannot tell: too few receivers heard
+both, or only one receiver beyond the allowance moved; that neither links nor
+confirms). When a chain of links with no receiver off, seen by FROZEN_MIN_RX
+receivers or more, spans MOVED_M and no two of its stops moved from each other,
+the tag is lying somewhere: the run ends and every stop waiting is left out.
+Every margin is noise-aware (the constants' comment): each receiver's readings
+at a stop keep their median and standard error, a receiver heard fewer than
+N_MIN times sits that stop out, and a fall's span grows with the noise. At a normal end the run first drives back to spots it already stood on to
+settle the last ones (vacuum_run), and those readings only ever settle, never
+go in. Whatever is still unconfirmed when a run ends, and in no chain, is held
+in the run's record for the owner's answer to "Is the tag still on the robot?"
+(the owner, 2026-11-27: "Ask at the end"): PadSpan checks the readings itself;
+anything it can't prove waits for the owner. Held stops never reach
+calibration, a choice applied or Find mistakes until the answer is Yes.
+
+Repeat visits (2026-11-27, redone after review): each run owns its points,
+always. A stop within REPEAT_M of another run's visit, in the same room on the
+same floor of the same imported map, still goes in as a point of its own run;
+the visits at that spot share a group id on each point ("robot_spot") and split
+the weight, each its run's weight over how many visits the spot has, so the spot
+weighs what one point did. Adding or undoing a run writes the new weights of the
+other visits in its groups and nothing else of theirs (a share may go down to
+SHARE_MIN, below calibration's usual 0.1, so a spot always adds up). Undo takes
+out exactly the points labelled "[robot] <run id> ", so it stays exact after any
+calibration-only restore: every point names its one owner.
+
+Calibration's labels are the one truth about which points are a run's (third
+review, 2026-11-27); a record's point ids are a cache. A run marked undone whose
+points a restore brought back is a run again (sync_undone): listed with its
+Undo, weighed, applied. A choice applied never brings back a point the owner
+deleted by hand ("owner_removed" on its stop), only one a restore explains (a
+point of the run at that stop's spot), and never adds afresh the stops of a run
+recorded before the tag watch (legacy): those points stay as they are.
 """
 
 from __future__ import annotations
 
+import itertools
+import math
+import os
 import statistics
 
-from .calibration_store import ROBOT_LABEL, is_owner_point
+from .calibration_store import ROBOT_LABEL, ROBOT_SHARE_MIN, is_owner_point
 from .subzones import room_at
 
 USE_FULL, USE_FILL, USE_NONE = "full", "fill", "none"
@@ -39,6 +87,35 @@ USES = (USE_FULL, USE_FILL, USE_NONE)
 FILL_WEIGHT = 0.5            # a robot point counts half an owner's point
 FILL_OWN_MIN = 3             # a room with this many of the owner's own points or more needs no filling
 STOP_SAMPLES_KEPT = 40       # per receiver, in a run's record of a stop
+FROZEN_DB = 2.0              # a receiver's median moving less than this between two stops stayed put
+MOVED_M = 2.0                # a chain of unchanged stops this long: the tag has come off the robot
+FROZEN_MIN_RX = 3            # receivers that heard both stops; with two, "unchanged" or "moved" only when both agree
+CONFIRM = 2                  # later stops, from different chains, whose readings moved, before a stop goes in
+# One receiver in five may be off and the readings still count as unchanged. Not one in four: with the tag on
+# the robot, two stops 1.5 m apart on the line between two pairs of corner receivers matched on three of four
+# and chained into a false "come off" (the test house, 2026-11-27). "Moved" needs two more than that allowance.
+OUTLIER_PER = 5
+# Two confirmers of a stop must be this far apart from each other, on two receivers more than the allowance: after
+# the tag falls every reading is the lying tag, and two of those differ by FROZEN_DB on two receivers from noise
+# alone often enough to let one in (third review; a seeded Monte Carlo, 2.5 dB shadow, sigma 0.75 dB on four
+# receivers: 3 runs in 200 with plain "moved", none with this).
+CLEAR_DB = 2 * FROZEN_DB
+MOVED_DB = FROZEN_DB         # a receiver moved: more than this, and more than MOVED_SE of the pair's standard error
+# Noise-aware (2026-11-27, the coordinator: per-advert noise of ~5 dB over ~20 adverts leaves a 20 s median ~1.4 dB of its
+# own): each receiver at each stop keeps its median and its standard error, SE = 1.253 * sigma / sqrt(n), sigma from the
+# median absolute deviation (1.4826 * MAD, never under SIGMA_MIN: RSSI comes in whole dB). For two stops, per receiver,
+# SEc = sqrt(SE1^2 + SE2^2): "within" |d| < FROZEN_DB or |d| <= WITHIN_SE * SEc; "moved" |d| > max(MOVED_DB, MOVED_SE *
+# SEc); "clearly apart" |d| > max(CLEAR_DB, CLEAR_SE * SEc). A receiver with fewer than N_MIN samples at a stop sits out.
+WITHIN_SE, MOVED_SE, CLEAR_SE = 2.0, 3.0, 4.0
+# A chain ends a run (the tag came off) when two of its stops, unchanged directly, stand MOVED_M apart, times how
+# far noise widens "within" past FROZEN_DB for them: with readings of ~5 dB per advert and ~15 adverts, a tag still
+# on the robot moves less than the noise over 2 m, and 2 m alone ended two runs in three (a seeded Monte Carlo,
+# 2026-11-27); clean readings keep the 2 m.
+SIGMA_MIN = 1.0
+N_MIN = 8
+REPEAT_M = 0.5               # a stop this near another run's visit: the same spot, the weight split
+SHARE_MIN = ROBOT_SHARE_MIN  # the least a visit's share of its spot weighs (calibration_store keeps it for robot_spot points)
+UNCHANGED, MOVED, UNSURE = "unchanged", "moved", "unsure"
 
 
 def use_of(vs) -> str | None:
@@ -75,12 +152,267 @@ def label_of(run_id: str, room: str, tag_z_m: float) -> str:
 
 
 def stop_record(x_m: float, y_m: float, floor_id: str, room: str, ts_start: str, ts_end: str,
-                readings: list[dict]) -> dict:
+                readings: list[dict], heading: float | None = None, map_id: str = "") -> dict:
+    """heading: the robot's angle where its position carries one (Valetudo's robot_position
+    metaData.angle, degrees in the robot's own map), kept as data only (2026-11-27); map_id:
+    the imported map the stop was made on, so a repeat visit is only ever on the same one."""
     return {"x_m": round(x_m, 3), "y_m": round(y_m, 3), "floor_id": floor_id, "room": room,
             "ts_start": ts_start, "ts_end": ts_end, "point_id": None, "weight": None,
-            "readings": [{"source": r["source"], "rssi_samples": [round(v, 1) for v in r["rssi_samples"][-STOP_SAMPLES_KEPT:]]}
-                         for r in readings]}
+            "heading": round(float(heading), 1) if isinstance(heading, (int, float)) and math.isfinite(heading) else None,
+            "map_id": str(map_id or ""),
+            "readings": [{"source": r["source"], "rssi_samples": [round(v, 1) for v in r["rssi_samples"][-STOP_SAMPLES_KEPT:]],
+                          **_spread(r["rssi_samples"])} for r in readings]}
 
+
+def _spread(samples: list[float]) -> dict:
+    """A receiver's samples at one stop: their median, its standard error and how many (numbers only)."""
+    vals = [float(v) for v in samples or []]
+    if not vals:
+        return {"median": None, "se": None, "n": 0}
+    m = statistics.median(vals)
+    sigma = max(SIGMA_MIN, 1.4826 * statistics.median(abs(v - m) for v in vals))
+    return {"median": round(m, 2), "se": round(1.253 * sigma / math.sqrt(len(vals)), 3), "n": len(vals)}
+
+
+# ── the tag watch (the module docstring) ────────────────────────────────────
+
+def _stats(stop: dict) -> dict[str, tuple[float, float]]:
+    """Each receiver that takes part in comparisons at this stop (N_MIN samples or more): (median, standard
+    error). A record without them (an earlier version's) has them worked out from its samples."""
+    out: dict[str, tuple[float, float]] = {}
+    for r in stop.get("readings") or []:
+        if not r.get("source"):
+            continue
+        if r.get("median") is not None and r.get("se") is not None and r.get("n"):
+            m, se, n = float(r["median"]), float(r["se"]), int(r["n"])
+        else:
+            sp = _spread(r.get("rssi_samples") or [])
+            if not sp["n"]:
+                continue
+            m, se, n = sp["median"], sp["se"], sp["n"]
+        if n >= N_MIN:
+            out[str(r["source"])] = (m, se)
+    return out
+
+
+def _widened(a: dict, b: dict) -> float:
+    """How far noise widens "within" past FROZEN_DB for two stops (1: not at all), by their noisiest receiver's
+    combined standard error (the typical one let 3 to 4 riding runs in 100 end as a fall)."""
+    pairs = _pairs(a, b)
+    if not pairs:
+        return 1.0
+    return max(1.0, WITHIN_SE * max(sec for _d, sec in pairs) / FROZEN_DB)
+
+
+def few_samples(stop: dict) -> int:
+    """How many of a stop's receivers sit out its comparisons for having fewer than N_MIN samples."""
+    return sum(1 for r in stop.get("readings") or [] if r.get("source") and int(r.get("n") or len(r.get("rssi_samples") or [])) < N_MIN)
+
+
+def _pairs(a: dict, b: dict) -> list[tuple[float, float]] | None:
+    """(|difference|, combined standard error) for each receiver both stops can compare, or None when they
+    cannot be compared: fewer than two such receivers, or under half of those that heard either."""
+    ma, mb = _stats(a), _stats(b)
+    both = ma.keys() & mb.keys()
+    if len(both) < 2 or 2 * len(both) < len(ma.keys() | mb.keys()):
+        return None
+    return [(abs(ma[s][0] - mb[s][0]), math.hypot(ma[s][1], mb[s][1])) for s in sorted(both)]
+
+
+def compare(a: dict, b: dict) -> tuple[str | None, int, int]:
+    """(answer, receivers both heard, how many of them moved FROZEN_DB or more). The answer: UNCHANGED,
+    MOVED, UNSURE (comparable, but only one receiver beyond the allowance moved), or None (not comparable:
+    fewer than two receivers heard both, or they are under half of those that heard either; a lying tag at
+    the edge of a receiver's range comes and goes, so a receiver heard at one stop only is left out). With
+    FROZEN_MIN_RX or more, one receiver in each OUTLIER_PER may be off for UNCHANGED, and MOVED needs two
+    more than that off. With two, both stayed (UNCHANGED, suspect) or both moved (MOVED)."""
+    pairs = _pairs(a, b)
+    if pairs is None:
+        return None, len(_stats(a).keys() & _stats(b).keys()), 0
+    n = len(pairs)
+    # Not "within": FROZEN_DB or more and past the noise (exactly 2.0 dB, common with whole-dB samples, is off: counted
+    # within, it made riding runs with three receivers end "come off" eight times as often; fourth review).
+    off = sum(1 for d, sec in pairs if d >= FROZEN_DB and d > WITHIN_SE * sec)
+    moved = sum(1 for d, sec in pairs if d > max(MOVED_DB, MOVED_SE * sec))
+    if n < FROZEN_MIN_RX:
+        return (MOVED if moved == n else UNCHANGED if off == 0 else UNSURE), n, off
+    allow = n // OUTLIER_PER
+    return (UNCHANGED if off <= allow else MOVED if moved > allow + 1 else UNSURE), n, off
+
+
+def apart(a: dict, b: dict) -> bool:
+    """Are two stops' readings clearly apart, as two confirmers of a third must be: comparable as compare() has
+    it, and two receivers more than its allowance off by CLEAR_DB or more (with two receivers, both)."""
+    pairs = _pairs(a, b)
+    if pairs is None:
+        return False
+    far = sum(1 for d, sec in pairs if d > max(CLEAR_DB, CLEAR_SE * sec))
+    return far == len(pairs) if len(pairs) < FROZEN_MIN_RX else far > len(pairs) // OUTLIER_PER + 1
+
+
+class TagWatch:
+    """Whether the tag still rides on the robot, stop by stop (the module docstring; the second review,
+    2026-11-27: "cannot tell" had counted as "moved", one shadowed receiver could confirm twice, and the
+    last stops of a run went in on one comparison or none)."""
+
+    def __init__(self) -> None:
+        self.pending: list[tuple[int, dict]] = []    # (serial, stop), in memory only, none in calibration
+        self._probes: list[tuple[int, dict]] = []    # confirmation readings: compared, never in
+        self._stops: dict[int, dict] = {}            # serial -> its readings, probes included
+        self._answer: dict[tuple[int, int], tuple] = {}        # (older, newer) -> compare()
+        self._clear: dict[tuple[int, int], bool] = {}          # (older, newer) -> apart()
+        self._strong: dict[int, set[int]] = {}       # links that can end a run: every receiver within FROZEN_DB
+        self._linked: set[int] = set()               # in a chain: never goes in
+        self._confirm: dict[int, set[int]] = {}      # serial -> later serials whose readings moved from it
+        self._tried: set[int] = set()                # compared with something
+        self._seen: set[int] = set()                 # compared, and enough receivers heard both to tell
+        self._place: dict[int, tuple[float, float]] = {}
+        self._n = 0
+
+    def _new(self, stop: dict) -> int:
+        self._n += 1
+        k = self._n
+        self._stops[k], self._strong[k], self._confirm[k] = stop, set(), set()
+        self._place[k] = (float(stop["x_m"]), float(stop["y_m"]))
+        return k
+
+    def _cmp(self, a: int, b: int) -> str | None:
+        return self._full(a, b)[0]
+
+    def _full(self, a: int, b: int) -> tuple[str | None, int, int]:
+        key = (min(a, b), max(a, b))
+        if key not in self._answer:
+            self._answer[key] = compare(self._stops[key[0]], self._stops[key[1]])
+        return self._answer[key]
+
+    def _meet(self, k: int, stop: dict, others: list[tuple[int, dict]]) -> None:
+        for j, p in others:
+            answer, n, off = self._full(j, k)
+            self._tried.update((j, k))
+            if answer is not None:
+                self._seen.update((j, k))
+            if answer == UNCHANGED:
+                self._linked.update((j, k))
+                # Only a link with no receiver off can end a run (third review: with five receivers the one in
+                # five allowed off chained a tag still on the robot into a false "come off").
+                if n >= FROZEN_MIN_RX and off == 0:
+                    self._strong[j].add(k)
+                    self._strong[k].add(j)
+            elif answer == MOVED:
+                self._confirm[j].add(k)
+
+    def _came_off(self, k: int) -> bool:
+        """The stops linked to k, chain by chain, span MOVED_M or more, no two of them moved from each other (a
+        chain whose ends contradict it is not a tag lying still), and every two MOVED_M apart are unchanged directly."""
+        alive = {j for j, _s in self.pending} | {j for j, _s in self._probes}
+        chain, todo = {k}, [k]
+        while todo:
+            for j in self._strong[todo.pop()]:
+                if j in alive and j not in chain:
+                    chain.add(j)
+                    todo.append(j)
+        far = [(a, b) for a, b in itertools.combinations(sorted(chain), 2)
+               if math.dist(self._place[a], self._place[b]) >= MOVED_M * _widened(self._stops[a], self._stops[b])]
+        if not far or any(self._cmp(a, b) == MOVED for a, b in itertools.combinations(sorted(chain), 2)):
+            return False
+        # And every two of them MOVED_M apart unchanged directly, every receiver within (noise-aware "within" links
+        # noisy stops of a tag still on the robot more easily; a chain alone must not end its run).
+        return all(self._full(a, b)[0] == UNCHANGED and self._full(a, b)[2] == 0 for a, b in far)
+
+    def _apart(self, a: int, b: int) -> bool:
+        key = (min(a, b), max(a, b))
+        if key not in self._clear:
+            self._clear[key] = apart(self._stops[key[0]], self._stops[key[1]])
+        return self._clear[key]
+
+    def _confirmed(self, j: int) -> bool:
+        """CONFIRM later readings moved from j, and clearly apart from each other, pairwise (third review: two
+        confirmers only "unsure" about each other, not comparable, or apart by noise alone, are not two pieces of
+        evidence: both may be the lying tag)."""
+        return any(all(self._apart(a, b) for a, b in itertools.combinations(group, 2))
+                   for group in itertools.combinations(sorted(self._confirm[j]), CONFIRM))
+
+    def _decide(self) -> tuple[list[dict], list[dict]]:
+        good: list[dict] = []
+        out: list[dict] = []
+        for j, s in list(self.pending):
+            if self._confirmed(j):
+                (out if j in self._linked else good).append(s)
+                self.pending = [(i, x) for i, x in self.pending if i != j]
+        return good, out
+
+    def _all_out(self) -> list[dict]:
+        out = [s for _j, s in self.pending]
+        self.pending = []
+        return out
+
+    def add(self, stop: dict) -> tuple[list[dict], list[dict], bool]:
+        """The stop just made: (good, left_out, came_off)."""
+        k = self._new(stop)
+        self._meet(k, stop, self.pending)
+        self.pending.append((k, stop))
+        if self._came_off(k):
+            return [], self._all_out(), True
+        good, out = self._decide()
+        return good, out, False
+
+    def probe(self, stop: dict) -> tuple[list[dict], list[dict], bool]:
+        """Readings from a confirmation spot (vacuum_run): compared with the stops waiting, and with the
+        probes before (two probes that stayed put are one chain), never let in. (good, left_out, came_off)."""
+        k = self._new(stop)
+        self._meet(k, stop, self.pending)
+        self._meet(k, stop, self._probes)
+        self._probes.append((k, stop))
+        if self._came_off(k):
+            return [], self._all_out(), True
+        good, out = self._decide()
+        return good, out, False
+
+    def waiting(self) -> list[dict]:
+        """The stops still waiting that a confirmation drive could settle (not in a chain)."""
+        return [s for j, s in self.pending if j not in self._linked]
+
+    def rest(self) -> tuple[list[dict], list[dict], list[dict], int]:
+        """The run is over, any way: (good, held, left_out, unchecked). A stop still unconfirmed and in no chain is
+        held for the owner's answer (the owner, 2026-11-27: "Ask at the end"); one in a chain is left out, and so is
+        one no receiver heard often enough to compare (unchecked: how many of those)."""
+        good, out = self._decide()
+        held: list[dict] = []
+        unchecked = 0
+        for j, s in self.pending:
+            if j in self._linked:
+                out.append(s)
+            elif not _stats(s):
+                out.append(s)
+                unchecked += 1
+            else:
+                held.append(s)
+        self.pending = []
+        return good, held, out, unchecked
+
+
+def confirm_spots(waiting: list[dict], visited: list[tuple[dict, dict]]) -> list[tuple[dict, dict]]:
+    """Up to CONFIRM spots this run already stood on to settle the stops still waiting: (stop record, the
+    robot's own position there). Each at least MOVED_M from every stop waiting; heard by the most receivers
+    first; a second one only where its readings are clearly apart from the first's (apart()), so the two can
+    confirm a stop together. Nothing
+    waiting: none (the robot is not sent anywhere for nothing)."""
+    if not waiting:
+        return []
+    far = [v for v in visited
+           if all(math.hypot(v[0]["x_m"] - w["x_m"], v[0]["y_m"] - w["y_m"]) >= MOVED_M for w in waiting)]
+    far.sort(key=lambda v: -len(_stats(v[0])))
+    picked: list[tuple[dict, dict]] = []
+    for v in far:
+        if len(picked) >= CONFIRM:
+            break
+        if picked and not apart(picked[0][0], v[0]):
+            continue
+        picked.append(v)
+    return picked
+
+
+# ── points ──────────────────────────────────────────────────────────────────
 
 def stop_point(run_id: str, stop: dict, weight: float, tag: str, tag_z_m: float, dwell_s: float) -> dict:
     """A stop as calibration_store.async_add_point takes it."""
@@ -92,16 +424,177 @@ def stop_point(run_id: str, stop: dict, weight: float, tag: str, tag_z_m: float,
             "scanner_readings": [dict(r) for r in stop.get("readings") or []]}
 
 
-def stops_as_points(runs: list[dict], in_calibration: set[str]) -> list[dict]:
+def owner_of(point: dict) -> str:
+    """The run a robot point belongs to, from its label "[robot] <run id> ..." ("": none)."""
+    parts = str(point.get("label") or "").split(" ")
+    return parts[1] if len(parts) > 2 and parts[0] == ROBOT_LABEL else ""
+
+
+def labelled(points: list[dict], run_id: str) -> list[dict]:
+    """A run's points: exactly the calibration points labelled "[robot] <run id> " (third review, 2026-11-27:
+    calibration's labels are the one truth about which points are whose; a record's point ids are a cache)."""
+    prefix = f"{ROBOT_LABEL} {run_id} "
+    return [p for p in points or [] if str(p.get("label") or "").startswith(prefix)]
+
+
+def sync_undone(runs: list[dict], points: list[dict]) -> bool:
+    """A run marked undone whose points are back in calibration (a backup restored after its Undo) is a run
+    again: undoable, weighed and applied like any other. Whether any changed."""
+    owners = {owner_of(p) for p in points or []}
+    changed = False
+    for r in runs or []:
+        if r.get("undone") and str(r.get("id")) in owners:
+            r["undone"] = False
+            r.pop("undone_at", None)
+            changed = True
+    return changed
+
+
+def legacy(run: dict) -> bool:
+    """Stops recorded by a released version, before the tag watch (none has a "map_id"): never added fresh;
+    their points stay while they are there, and Undo takes them out."""
+    return any("map_id" not in s for s in run.get("stops") or [])
+
+
+def _at(item: dict) -> tuple:
+    return (round(float(item.get("x_m") or 0.0), 3), round(float(item.get("y_m") or 0.0), 3), str(item.get("floor_id") or ""))
+
+
+def _standing(s: dict, by_id: dict[str, dict], mine: set[str], at: set[tuple]) -> str:
+    """Where a stop of a run stands, for a choice applied: "skip" (its point relabelled by the owner: the owner's
+    now, left alone), "now" (its point is in calibration as the run's), "free" (to go in by the choice: never in,
+    taken out by an earlier choice, or a restore brought a point of the run back at its spot), or "by_hand" (its
+    point is gone and no restore explains it: the owner deleted it, and it never comes back)."""
+    pid = s.get("point_id")
+    if s.get("held"):
+        return "skip"                                     # waiting for the owner's answer: never by a choice
+    if pid and pid in by_id and pid not in mine:
+        return "skip"
+    if pid and pid in mine:
+        return "now"
+    if _at(s) in at:
+        return "free"
+    if s.get("owner_removed") or pid:
+        return "by_hand"
+    return "free"
+
+
+def _live(runs: list[dict], skip: dict | None = None) -> set[str]:
+    return {str(r.get("id")) for r in runs or [] if not r.get("undone") and r is not skip}
+
+
+def _spot_of(points: list[dict], runs: list[dict], run: dict, stop: dict) -> str | None:
+    """The spot group of another run's visit this stop is a repeat of: the nearest whose visits' middle is
+    within REPEAT_M, all in the same room on the same floor of the same imported map, none this run's."""
+    if not stop.get("map_id"):
+        return None
+    live = _live(runs)
+    groups: dict[str, list[dict]] = {}
+    for p in points:
+        g = str(p.get("robot_spot") or "")
+        if g and owner_of(p) in live and g.rsplit("#", 1)[0] == stop["map_id"]:
+            groups.setdefault(g, []).append(p)
+    best = None
+    for g, ps in groups.items():
+        if any(owner_of(p) == str(run.get("id")) or p.get("floor_id") != stop.get("floor_id")
+               or p.get("room") != stop.get("room") for p in ps):
+            continue
+        d = math.hypot(statistics.fmean(float(p["x_m"]) for p in ps) - stop["x_m"],
+                       statistics.fmean(float(p["y_m"]) for p in ps) - stop["y_m"])
+        if d <= REPEAT_M and (best is None or d < best[0]):
+            best = (d, g)
+    return best[1] if best else None
+
+
+def shares(points: list[dict], runs: list[dict], spots: set[str], skip: dict | None = None) -> dict[str, float]:
+    """Each point of these spot groups whose label names a live run, at its share: its run's weight
+    ("robot_weight") over how many such visits the spot has."""
+    live = _live(runs, skip)
+    by: dict[str, list[dict]] = {}
+    for p in points:
+        if p.get("robot_spot") in spots and owner_of(p) in live:
+            by.setdefault(p["robot_spot"], []).append(p)
+    return {str(p.get("id")): float(p.get("robot_weight") or p.get("weight") or 1.0) / len(ps)
+            for ps in by.values() for p in ps}
+
+
+async def _reweigh(cal, runs: list[dict], spots: set[str], skip: dict | None = None) -> None:
+    """The visits left at these spots weigh again: a weight write, on points whose label names a live run."""
+    spots = {s for s in spots if s}
+    if not spots:
+        return
+    points = cal.list_points()
+    have = {str(p.get("id")): float(p.get("weight") or 1.0) for p in points}
+    # A visit's share may go far below calibration's 0.1 floor (third review: eleven full visits made a spot weigh
+    # 1.1): calibration keeps SHARE_MIN for a point in a spot group, so a spot always adds up to its run's weight.
+    want = {k: max(SHARE_MIN, min(10.0, v)) for k, v in shares(points, runs, spots, skip).items()}
+    changed = {k: v for k, v in want.items() if abs(have.get(k, -1.0) - v) > 1e-9}
+    if changed:
+        await cal.async_set_weights(changed)
+
+
+async def async_add_stop(cal, runs: list[dict], run: dict, stop: dict, weight: float, tag_z_m: float,
+                         dwell_s: float) -> bool:
+    """One stop into calibration as a point of its own run. At a spot another run already stood on it joins
+    that spot's group (True), and every visit there weighs its run's weight over how many visits it has."""
+    points = cal.list_points()
+    spot = _spot_of(points, runs, run, stop)
+    joined = spot is not None
+    if spot is None and stop.get("map_id"):
+        spot = f"{stop['map_id']}#{os.urandom(4).hex()}"
+    n = 1 + (len(shares(points, runs, {spot})) if joined else 0)
+    point = stop_point(str(run.get("id")), stop, weight / n, str(run.get("tag") or ""), tag_z_m, dwell_s)
+    if spot:
+        point["robot_spot"], point["robot_weight"] = spot, weight
+    saved = await cal.async_add_point(point)
+    stop["point_id"], stop["weight"], stop["spot"] = saved["id"], weight, spot
+    run.setdefault("points", []).append(saved["id"])
+    if joined:
+        await _reweigh(cal, runs, {spot})
+    return joined
+
+
+async def async_take_out(cal, runs: list[dict], run: dict) -> int:
+    """Undo one run: exactly the points labelled as its own, "[robot] <run id> " (its listed ids among them;
+    one the owner has relabelled is the owner's now), whatever ids its record lists: a calibration-only
+    restore brings points back under ids no record lists, and every point names its one owner. The other
+    visits at those spots then weigh again without it. How many points were taken out."""
+    prefix = f"{ROBOT_LABEL} {run.get('id')} "
+    points = cal.list_points()
+    taken = {str(p.get("id")) for p in points if str(p.get("label") or "").startswith(prefix)}
+    spots = {p.get("robot_spot") for p in points if str(p.get("id")) in taken and p.get("robot_spot")}
+    removed = await cal.async_delete_points(taken) if taken else 0
+    await _reweigh(cal, runs, spots, skip=run)       # the stops keep their ids: a restore can bring them back
+    return removed
+
+
+def averaged(runs: list[dict], run: dict) -> int:
+    """How many of the run's stops in calibration are at a spot another live run's visit shares."""
+    others = {s.get("spot") for r in runs or [] if r is not run and not r.get("undone")
+              for s in r.get("stops") or [] if s.get("point_id") and s.get("spot")}
+    return sum(1 for s in run.get("stops") or [] if s.get("point_id") and s.get("spot") in others)
+
+
+def stops_as_points(runs: list[dict], in_calibration: set[str], points: list[dict] | None = None) -> list[dict]:
     """The stops not in calibration (kept in their run's record), shaped as robot
-    points for Find mistakes: the robot's exact spot and each receiver's median."""
+    points for Find mistakes: the robot's exact spot and each receiver's median.
+    points: calibration's, so a stop whose run has a point at its spot (one a
+    restore brought back under another id) is read from calibration, not twice."""
+    at_by_run: dict[str, set[tuple]] = {}
+    for p in points or []:
+        if owner_of(p):
+            at_by_run.setdefault(owner_of(p), set()).add(_at(p))
     out = []
     for r in runs or []:
         if r.get("undone"):
             continue
         for i, s in enumerate(r.get("stops") or []):
+            if s.get("held"):
+                continue                                  # waiting for the owner's answer
             if s.get("point_id") and s["point_id"] in in_calibration:
                 continue                                  # read from calibration itself
+            if _at(s) in at_by_run.get(str(r.get("id")), ()):
+                continue
             reads = [{"source": x["source"], "name": x["source"], "mean_rssi": statistics.median(x["rssi_samples"])}
                      for x in s.get("readings") or [] if x.get("rssi_samples")]
             out.append({"id": f"{r.get('id')}:{i}", "label": f"{ROBOT_LABEL} {r.get('id')} {s.get('room') or ''}",
@@ -110,64 +603,92 @@ def stops_as_points(runs: list[dict], in_calibration: set[str]) -> list[dict]:
 
 
 def plan_change(runs: list[dict], points: list[dict], rooms: dict, use: str | None) -> dict[str, int]:
-    """What applying `use` to the earlier runs would do: points to add, to take
-    out, to keep at another weight; runs without stop records (before 2026-11-24)
-    stay as they are."""
+    """What applying `use` to the earlier runs would do, in points (one a stop): points to add, to take out, to
+    keep at another weight; spots whose point the owner deleted by hand, which stay out (by_hand); runs without
+    stop records (before 2026-11-24, old_runs) and runs recorded before the tag watch (legacy), which stay as
+    they are. A run's points are the ones labelled as its own, as async_apply takes them."""
     own = own_per_room(points, rooms)
-    ids = {str(p.get("id")) for p in points}
-    weight_of = {str(p.get("id")): float(p.get("weight") or 1.0) for p in points}
-    add = remove = reweight = old = 0
+    by_id = {str(p.get("id")): p for p in points}
+    owners = {owner_of(p) for p in points}
+    add = remove = reweight = old = old_watch = by_hand = 0
     for r in runs or []:
-        if r.get("undone") or r.get("state") == "running":
+        rid = str(r.get("id"))
+        if (r.get("undone") and rid not in owners) or r.get("state") == "running":
             continue
         if not r.get("stops"):
-            old += 1 if r.get("points") else 0
+            old += 1 if (r.get("points") or rid in owners) else 0
             continue
+        if legacy(r):
+            old_watch += 1
+            continue
+        mine_pts = labelled(points, rid)
+        mine, at = {str(p.get("id")) for p in mine_pts}, {_at(p) for p in mine_pts}
+        listed: set[str] = set()
         for s in r["stops"]:
+            standing = _standing(s, by_id, mine, at)
+            if standing == "skip":
+                continue
+            if standing == "by_hand":
+                by_hand += 1
+                continue
             w = decide(use, s.get("room") or "", own)
-            now = s.get("point_id") if s.get("point_id") in ids else None
+            now = s["point_id"] if standing == "now" else None
+            if now:
+                listed.add(now)
             if now and w is None:
                 remove += 1
             elif not now and w is not None:
                 add += 1
-            elif now and abs(weight_of.get(now, 1.0) - w) > 1e-6:
+            elif now and abs(float(by_id[now].get("robot_weight") or by_id[now].get("weight") or 1.0) - w) > 1e-6:
                 reweight += 1
-    return {"add": add, "remove": remove, "reweight": reweight, "old_runs": old}
+        remove += len(mine - listed)
+    return {"add": add, "remove": remove, "reweight": reweight, "old_runs": old, "legacy": old_watch, "by_hand": by_hand}
 
 
 async def async_apply(cal, runs: list[dict], rooms: dict, use: str | None, tag_z_m: float, dwell_s: float) -> dict[str, int]:
-    """Earlier runs by `use`: each run's points out, then back in by the choice,
-    from its stops. Only robot points of those runs are touched (each still
-    labelled as its run's). The caller backs calibration up first."""
+    """Earlier runs by `use`, each run on its own points only: every point labelled as the run's out (a restore
+    can have brought some back under ids its record no longer lists), then its stops back in by the choice, run
+    by run, repeat visits grouped again (async_add_stop). Never a stop whose point the owner deleted by hand
+    (marked "owner_removed", for good), nor a run recorded before the tag watch (legacy: left as it is). Counts
+    are points, one a stop. The caller backs calibration up first and holds the run engine's lock."""
     points = cal.list_points()
+    sync_undone(runs, points)
     own = own_per_room(points, rooms)
-    ids = {str(p.get("id")): p for p in points}
-    out = {"added": 0, "removed": 0}
+    by_id = {str(p.get("id")): p for p in points}
+    live = [r for r in runs or []
+            if not (r.get("undone") or r.get("state") == "running" or not r.get("stops") or legacy(r))]
     gone: set[str] = set()
-    for r in runs or []:
-        if r.get("undone") or r.get("state") == "running" or not r.get("stops"):
-            continue
-        prefix = f"{ROBOT_LABEL} {r.get('id')} "
+    spots: set[str] = set()
+    back: list[tuple[dict, dict]] = []
+    for r in live:
+        mine_pts = labelled(points, str(r.get("id")))
+        mine, at = {str(p.get("id")) for p in mine_pts}, {_at(p) for p in mine_pts}
         for s in r["stops"]:
-            pid = s.get("point_id")
-            if pid and pid in ids and str(ids[pid].get("label") or "").startswith(prefix):
-                gone.add(pid)
-    removed = await cal.async_delete_points(gone) if gone else 0
-    out["removed"] = removed
-    for r in runs or []:
-        if r.get("undone") or r.get("state") == "running" or not r.get("stops"):
-            continue
-        tag = str(r.get("tag") or "")
-        r["points"] = [p for p in (r.get("points") or []) if p not in gone]
-        for s in r["stops"]:
-            if s.get("point_id") in gone:
-                s["point_id"], s["weight"] = None, None
-            w = decide(use, s.get("room") or "", own)
-            if w is None or s.get("point_id"):
+            standing = _standing(s, by_id, mine, at)
+            if standing == "skip":
                 continue
-            saved = await cal.async_add_point(stop_point(str(r.get("id")), s, w, tag, tag_z_m, dwell_s))
-            s["point_id"], s["weight"] = saved["id"], w
-            r["points"].append(saved["id"])
-            out["added"] += 1
+            if standing == "by_hand":
+                s["owner_removed"] = True
+                continue
+            s.pop("owner_removed", None)
+            s["point_id"], s["weight"] = None, None
+            back.append((r, s))
+        gone |= mine
+        spots |= {p["robot_spot"] for p in mine_pts if p.get("robot_spot")}
+    out = {"added": 0, "removed": await cal.async_delete_points(gone) if gone else 0}
+    left = {str(p.get("id")) for p in cal.list_points()}
+    for r in live:
+        r["points"] = [p for p in (r.get("points") or []) if p in left]
+    for r, s in back:
+        w = decide(use, s.get("room") or "", own)
+        if w is None:
+            continue
+        await async_add_stop(cal, runs, r, s, w, tag_z_m, dwell_s)
+        out["added"] += 1
+    for r in live:
         r["added"] = len(r["points"])
+        # The choice applied is the run's now (fourth review): its held stops, answered Yes later, go by it, and
+        # an Apply undone puts the earlier one back the same way.
+        r["use"] = use
+    await _reweigh(cal, runs, spots)
     return out

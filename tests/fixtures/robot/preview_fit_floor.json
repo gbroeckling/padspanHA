@@ -1,0 +1,11 @@
+{"source": "calibration_points", "width": 880, "height": 1820, "m_per_px": 0.0125, "scale_x_m": 11.0, "scale_y_m": 22.75,
+ "to_frac": [9.090909e-05, 0.0, 0.320455, 0.0, -4.395604e-05, 0.829121], "to_m": [0.001, 0.0, 3.525, 0.0, -0.001, 18.8625],
+ "levels": [], "warnings": [],
+ "rooms": [],
+ "dock": {"x_frac": 0.320455, "y_frac": 0.829121, "x_m": 3.525, "y_m": 18.862},
+ "robot": {"x_frac": 0.320455, "y_frac": 0.829121, "x_m": 3.525, "y_m": 18.862},
+ "read": {"read": "camera_attrs", "ref": "camera.mova_p10_map", "format": "attrs"},
+ "png_base64": "iVBORw0KGgo",
+ "floor": {"id": "main", "empty": false},
+ "fit": {"origin_x_m": 10.645, "origin_y_m": 12.5925, "rotation_rad": 3.141593, "score": 0.68, "matches": [], "linkable": true},
+ "fit_needs": null}

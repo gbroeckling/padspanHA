@@ -574,6 +574,6 @@ def test_clustering_matches_the_old_answer_and_is_fast():
     fps = {f"a{i}": {s: float(-50 - rnd.randint(0, 40)) for s in rnd.sample(srcs, 4)} for i in range(40)}
     assert sorted(sorted(c) for c in O._cluster(fps, 8.0)) == _old(fps, 8.0)
     big = {f"b{i}": {s: float(-50 - rnd.randint(0, 40)) for s in rnd.sample(srcs, 4)} for i in range(150)}
-    t0 = _t.perf_counter()
+    t0 = _t.process_time()              # this process's CPU time, not the wall clock: a CI runner busy with the rest of the suite ran 10-30 times slower
     O._cluster(big, 8.0)
-    assert _t.perf_counter() - t0 < 1.0
+    assert _t.process_time() - t0 < 1.0

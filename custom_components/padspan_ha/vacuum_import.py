@@ -23,6 +23,9 @@ Three things, every one of them off until the user asks for it:
      (maps_store.async_add_map), its placement (model.async_set_map_transform)
      and rooms through fabric.async_correct_room as external_import, which
      refuses any room that already exists. Nothing existing is overwritten.
+     On a floor that already has rooms (RL, 2026-11-27) the preview also says
+     where the map fits them, by the floor the robot reached and its walls
+     (fit_robot_map), and the commit can link the robot there, adding no room.
 
   2. LIVE POSITION. With the link turned on, the robot's spot (Valetudo
      robot_position / attribute vacuum_position) goes through the vacuum→
@@ -50,6 +53,8 @@ Three things, every one of them off until the user asks for it:
 """
 
 import base64
+import dataclasses
+import io
 import json
 import logging
 import math
@@ -57,10 +62,13 @@ import os
 import struct
 import time
 import zlib
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from collections.abc import Mapping
+from datetime import date, datetime, time as dt_time, timedelta, timezone
+from enum import Enum
 from typing import Any
 
-from .const import DOMAIN
+from .const import DATA_FABRIC, DEFAULT_FLOOR_ID, DOMAIN
 from .quiet_errors import note as _quiet_error
 from .safe_store import async_load_readable
 from .util import address_url, async_check_address
@@ -107,6 +115,16 @@ _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 class VacuumImportError(Exception):
     """The input could not be read as a vacuum map. Raised rather than
     returning a partial or guessed candidate."""
+
+
+class MapNotReady(VacuumImportError):
+    """A map camera with no map in it yet: a robot that has not finished a mapping run. Its calibration points then
+    all fall on one point of the picture (Tasshack's renderer before a map is in, dreame/map.py:7424-7455; the owner's
+    new P10, plan §13), so there is nothing to line up. The import preview says so plainly (code map_not_ready)."""
+
+    def __init__(self, text: str = "The robot has no map yet: let it finish a mapping run, then read its camera "
+                                   "again") -> None:
+        super().__init__(text)
 
 
 # ── reading the formats ─────────────────────────────────────────────────────
@@ -303,6 +321,19 @@ def _apply(aff: list[float], x: float, y: float) -> tuple[float, float]:
     return (aff[0] * x + aff[1] * y + aff[2], aff[3] * x + aff[4] * y + aff[5])
 
 
+def invert(aff: list[float]) -> list[float] | None:
+    """The inverse of _apply's [a, b, c, d, e, f]: a link's to_m turned round, world metres back to the robot's
+    units. None when there is none (|a·e − b·d| < 1e-12, or not six numbers)."""
+    try:
+        a, b, c, d, e, f = (float(v) for v in aff)
+    except (TypeError, ValueError):
+        return None
+    det = a * e - b * d
+    if not math.isfinite(det) or abs(det) < 1e-12:
+        return None
+    return [e / det, -b / det, (b * f - c * e) / det, -d / det, a / det, (c * d - a * f) / det]
+
+
 def segment_name(layer: dict, n: int) -> str:
     """A segment's room name: its own, else "Room <its id>" (else its place, from 1)."""
     md = layer.get("metaData") or {}
@@ -338,7 +369,7 @@ def parse_valetudo(vmap: Any) -> dict[str, Any]:
             continue
         layers.append((kind, len(segs), px))
         if kind == "segment":
-            segs.append((segment_name(lay, len(segs)), set(px)))
+            segs.append((segment_name(lay, len(segs)), set(px), (lay.get("metaData") or {}).get("segmentId")))
     if not layers:
         raise VacuumImportError("The map has no floor, walls or rooms in it")
     xs = [p[0] for _, _, px in layers for p in px]
@@ -355,12 +386,13 @@ def parse_valetudo(vmap: Any) -> dict[str, Any]:
     # vacuum cm → picture fraction: cm/ps is a grid pixel, minus the crop.
     to_frac = [1.0 / (ps * gw), 0.0, -ox / gw, 0.0, 1.0 / (ps * gh), -oy / gh]
     rooms = []
-    for name, mask in segs:
+    for name, mask, sid in segs:
         ring = _outline(mask)
         if len(ring) < 3:
             warnings.append(f"{name}: no outline could be traced")
             continue
-        rooms.append({"name": name, "points_frac": [[round((x - ox) / gw, 6), round((y - oy) / gh, 6)] for x, y in ring]})
+        rooms.append({"name": name, "segment_id": None if sid is None else str(sid),
+                      "points_frac": [[round((x - ox) / gw, 6), round((y - oy) / gh, 6)] for x, y in ring]})
     if not segs:
         warnings.append("The map has no rooms (segments) — only the picture comes in")
     ents = vmap.get("entities") if isinstance(vmap.get("entities"), list) else []
@@ -384,6 +416,104 @@ def _solve_affine(pairs: list[tuple[tuple[float, float], tuple[float, float]]]) 
     return out
 
 
+# ── a camera's attributes as Home Assistant's JSON carries them ────────────
+
+PLAIN_MAX_DEPTH = 12
+
+
+def plain(v: Any, _depth: int = 0, _objs: list[bool] | None = None) -> Any:
+    """An attribute value as Home Assistant's JSON would carry it (helpers/json.py json_encoder_default + orjson):
+    never compares or hashes an object (Dreame/XCME Point.__eq__ raises on a dict, types.py:3597-3598).
+
+    In Home Assistant a state's attributes are the integration's own objects (helpers/entity.py:1166-1167): Dreame's
+    and XCME's Point, RoborockCustomMap's parser Room. Only its JSON turns them into dicts, so REST and websocket
+    readers see dicts and PadSpan, reading in-process, did not. A dataclass is written field by field as orjson
+    writes it, before any as_dict; anything with as_dict through it; anything else unknown becomes None, never
+    str(v) and never a raise. `_objs[0]` is set when a value was not already plain."""
+    objs = [False] if _objs is None else _objs
+    if _depth > PLAIN_MAX_DEPTH:
+        return None
+    if isinstance(v, Enum):
+        objs[0] = True
+        return plain(v.value, _depth + 1, objs)
+    if v is None or isinstance(v, (bool, int, str)):
+        return v
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    try:
+        if isinstance(v, Mapping):
+            objs[0] = objs[0] or not isinstance(v, dict)
+            return {str(k): plain(x, _depth + 1, objs) for k, x in v.items()}
+        if isinstance(v, (list, tuple, set, frozenset)):
+            objs[0] = objs[0] or not isinstance(v, list)
+            return [plain(x, _depth + 1, objs) for x in v]
+        objs[0] = True
+        if isinstance(v, (date, dt_time)):              # a datetime is a date
+            return v.isoformat()
+        if dataclasses.is_dataclass(v) and not isinstance(v, type):
+            return plain({f.name: getattr(v, f.name) for f in dataclasses.fields(v)}, _depth + 1, objs)
+        as_dict = getattr(v, "as_dict", None)
+        if callable(as_dict):
+            return plain(as_dict(), _depth + 1, objs)
+    except Exception:  # noqa: BLE001 — an object that cannot say what it holds is left out
+        _quiet_error("vacuum_import:plain")
+        return None
+    return None
+
+
+# What PadSpan reads from a map camera's attributes (parse_calibrated_camera, robot_spot). Only these say whether a
+# camera needed plain(): Home Assistant's own attributes hold an object on every camera (supported_features is the
+# CameraEntityFeature itself, helpers/entity.py:1212-1213), and so do an integration's others (Dreame's updated_at).
+CAMERA_READ_KEYS = ("calibration_points", "rooms", "vacuum_position", "charger_position", "charger")
+
+
+def plain_attrs(attrs: Any) -> tuple[dict[str, Any], bool]:
+    """(plain dict of the attributes, True when a value PadSpan reads, CAMERA_READ_KEYS, was not already plain)."""
+    if not isinstance(attrs, Mapping):
+        return {}, False
+    out: dict[str, Any] = {}
+    objs = False
+    for k, v in attrs.items():
+        o = [False]
+        out[str(k)] = plain(v, 1, o)
+        objs = objs or (o[0] and str(k) in CAMERA_READ_KEYS)
+    return out, objs
+
+
+# The day each robot_drv word was last counted by robot_count_daily.
+_counted_on: dict[str, str] = {}
+
+
+def robot_count(hass, word: str) -> bool:
+    """One robot_drv:<word> in the opt-in report (telemetry.ROBOT_DRIVER_WORDS): counts only. Whether it counted
+    (False while the report is off)."""
+    from .telemetry import bump  # noqa: PLC0415 — telemetry reads a lot
+    return bump(hass, "robot_drv:" + word)
+
+
+def robot_count_daily(hass, word: str) -> None:
+    """robot_count at most once a day per word. The day is marked only once it counted, so a report switched on
+    later that day (which clears the counters) still gets the word that day (the real-HA check, 2026-11-27)."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    if _counted_on.get(word) != today and robot_count(hass, word):
+        _counted_on[word] = today
+
+
+def count_event(hass, event: str) -> bool:
+    """One event of the other robot families in the opt-in report (robot_atlas:…, robot_link:…, robot_dwell:…;
+    telemetry's ROBOT_ATLAS_WORDS, ROBOT_LINK_WORDS and ROBOT_DWELL_WORDS), called with its full literal, never an
+    f-string (robot contracts R6); counts only. Whether it counted."""
+    from .telemetry import bump  # noqa: PLC0415 — telemetry reads a lot
+    return bump(hass, event)
+
+
+def count_event_daily(hass, event: str) -> None:
+    """count_event at most once a day per event, the day marked only once it counted (robot_count_daily's rule)."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    if _counted_on.get(event) != today and count_event(hass, event):
+        _counted_on[event] = today
+
+
 def _xy(d: Any) -> tuple[float, float] | None:
     if isinstance(d, dict):
         try:
@@ -393,16 +523,51 @@ def _xy(d: Any) -> tuple[float, float] | None:
     return None
 
 
-def parse_calibrated_camera(attrs: dict, png: bytes) -> dict[str, Any]:
-    """A camera with `calibration_points` (XCME, Dreame) into a candidate."""
-    cal = attrs.get("calibration_points")
+def _cal_pairs(attrs: Any) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """A camera's calibration_points as (vacuum, picture) pairs, the readable ones."""
+    cal = attrs.get("calibration_points") if isinstance(attrs, dict) else None
     pairs = []
     for p in cal if isinstance(cal, list) else []:
-        v, m = _xy((p or {}).get("vacuum")), _xy((p or {}).get("map"))
+        v, m = (_xy(p.get("vacuum")), _xy(p.get("map"))) if isinstance(p, dict) else (None, None)
         if v and m:
             pairs.append((v, m))
+    return pairs
+
+
+def calibration_empty(attrs: Any) -> bool:
+    """The camera has calibration points and they all fall on one picture point: no map in it yet (MapNotReady)."""
+    pairs = _cal_pairs(attrs)
+    return len(pairs) >= 3 and len({m for _v, m in pairs[:3]}) == 1
+
+
+def room_centres(attrs: Any) -> dict[str, list[float]] | None:
+    """A camera's rooms as {key: [x, y]} in the robot's units: where each room's name is drawn (Dreame's x, y, the
+    segment's own centre), else the middle of its box. None when it has no rooms (an unsaved Dreame map has none).
+    The import keeps them in the link (robot_rooms) and a start compares them with the robot's now (robot_ha.rooms_check)."""
+    raw = attrs.get("rooms") if isinstance(attrs, dict) else None
+    items = raw.items() if isinstance(raw, dict) else enumerate(raw) if isinstance(raw, list) else []
+    out: dict[str, list[float]] = {}
+    for num, r in items:
+        if not isinstance(r, dict):
+            continue
+        xy = _xy(r)
+        if xy is None:
+            try:
+                xy = ((float(r["x0"]) + float(r["x1"])) / 2, (float(r["y0"]) + float(r["y1"])) / 2)
+            except (KeyError, TypeError, ValueError):
+                continue
+        if all(math.isfinite(v) for v in xy):
+            out[str(num)] = [round(xy[0], 1), round(xy[1], 1)]
+    return out or None
+
+
+def parse_calibrated_camera(attrs: dict, png: bytes) -> dict[str, Any]:
+    """A camera with `calibration_points` (XCME, Dreame) into a candidate."""
+    pairs = _cal_pairs(attrs)
     if len(pairs) < 3:
         raise VacuumImportError("The camera has no calibration_points (turn the attribute on in its settings)")
+    if calibration_empty(attrs):
+        raise MapNotReady()
     to_px = _solve_affine(pairs)
     if not to_px or abs(to_px[0] * to_px[4] - to_px[1] * to_px[3]) < 1e-12:
         raise VacuumImportError("The camera's calibration points are empty or in a line (is the map loaded?)")
@@ -424,14 +589,132 @@ def parse_calibrated_camera(attrs: dict, png: bytes) -> dict[str, Any]:
             x0, y0, x1, y1 = (float(r[k]) for k in ("x0", "y0", "x1", "y1"))
         except (KeyError, TypeError, ValueError):
             continue
-        name = str(r.get("custom_name") or r.get("name") or "").strip() or f"Room {num}"
+        name = str(r.get("custom_name") or r.get("name") or "").strip()
+        if name.lower() == "unknown":           # RoborockCustomMap's name for a room it has none for (rcm/image.py:241-244)
+            name = ""
+        name = name or f"Room {num}"
         corners = [_apply(to_frac, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-        rooms.append({"name": name[:60], "points_frac": [[round(fx, 6), round(fy, 6)] for fx, fy in corners]})
+        rooms.append({"name": name[:60], "segment_id": str(num),
+                      "points_frac": [[round(fx, 6), round(fy, 6)] for fx, fy in corners]})
     dock = _xy(attrs.get("charger_position") or attrs.get("charger"))
     robot = _xy(attrs.get("vacuum_position"))
-    return _candidate("calibration_points", png, w, h, m_per_unit / px_per_unit, to_frac, rooms,
+    cand = _candidate("calibration_points", png, w, h, m_per_unit / px_per_unit, to_frac, rooms,
                       {"x": dock[0], "y": dock[1], "a": None} if dock else None,
                       {"x": robot[0], "y": robot[1], "a": None} if robot else None, warnings)
+    # What a camera on a robot through Home Assistant says of its map now, kept in the link at import (contracts §2.3,
+    # WP5): its rooms' centres and its map's id, so a later start can tell a map made again.
+    mid = attrs.get("saved_map_id") or attrs.get("map_id")
+    cand["robot_rooms"] = room_centres(attrs)
+    cand["robot_map_id"] = str(mid)[:40] if isinstance(mid, (int, str)) and not isinstance(mid, bool) and str(mid) else None
+    return cand
+
+
+# ── the floor a robot has mapped, from its map camera's picture (plan §16: a map remade each run) ──
+
+FOOT_CELL_M = 0.2           # the reached floor kept as cells this big (a link's footprint)
+FOOT_SAMPLE_M = 0.05        # the picture read about every 5 cm (the owner's P10 draws 4 px a 50 mm cell)
+FOOT_MAX_PX = 25_000_000    # a bigger picture is not read
+
+
+def reached_floor(png: bytes, attrs: Any) -> tuple[list[tuple[float, float]], float] | None:
+    """The floor a robot has mapped, from its live map camera's picture: a point, in the robot's own units, on every
+    part of the picture the camera drew (anything but its background; Tasshack's live map is transparent outside the
+    map, its floor and walls in colour), about every FOOT_SAMPLE_M; and the robot's units in a metre. None when the
+    picture or its calibration cannot say. Pure, for the executor (Pillow, which Home Assistant ships)."""
+    pairs = _cal_pairs(attrs)
+    if len(pairs) < 3 or calibration_empty(attrs):
+        return None
+    to_px = _solve_affine(pairs)
+    back = invert(to_px) if to_px else None
+    if back is None:
+        return None
+    from PIL import Image  # noqa: PLC0415 — Home Assistant ships Pillow
+    im = Image.open(io.BytesIO(png))
+    w, h = im.size
+    if w < 2 or h < 2 or w * h > FOOT_MAX_PX:
+        return None
+    per_m = 1.0 if math.dist(pairs[0][0], pairs[1][0]) < 50 else 1000.0     # Viomi's unit is the metre (as above)
+    px_per_unit = math.sqrt(abs(to_px[0] * to_px[4] - to_px[1] * to_px[3]))
+    s = max(1, round(FOOT_SAMPLE_M * per_m * px_per_unit))
+    gw, gh = max(1, w // s), max(1, h // s)
+    data = im.convert("RGBA").resize((gw, gh), Image.Resampling.NEAREST, box=(0, 0, gw * s, gh * s)).tobytes()
+    px = [data[i:i + 4] for i in range(0, len(data), 4)]
+    border = px[:gw] + px[-gw:] + px[::gw] + px[gw - 1::gw]
+    bg = max(set(border), key=border.count)
+    pts = []
+    for k, c in enumerate(px):
+        if c[3] == 0 or c == bg:
+            continue
+        x, y = (k % gw + 0.5) * s, (k // gw + 0.5) * s
+        pts.append(_apply(back, x, y))
+    return (pts, per_m) if pts else None
+
+
+def footprint_of(points: list[tuple[float, float]], per_m: float) -> dict[str, Any] | None:
+    """The reached floor as a link keeps it: its FOOT_CELL_M cells in the robot's units, a bitmap row by row, packed
+    ({cell, x0, y0, w, h, bits}). None for no points."""
+    cell = FOOT_CELL_M * per_m
+    cells = {(math.floor(x / cell), math.floor(y / cell)) for x, y in points}
+    if not cells:
+        return None
+    i0, j0 = min(c[0] for c in cells), min(c[1] for c in cells)
+    w, h = max(c[0] for c in cells) - i0 + 1, max(c[1] for c in cells) - j0 + 1
+    bits = bytearray((w * h + 7) // 8)
+    for i, j in cells:
+        n = (j - j0) * w + (i - i0)
+        bits[n >> 3] |= 1 << (n & 7)
+    return {"cell": cell, "x0": i0, "y0": j0, "w": w, "h": h,
+            "bits": base64.b64encode(zlib.compress(bytes(bits), 9)).decode("ascii")}
+
+
+def _footprint_cells(fp: Any, grow: int = 0) -> tuple[set[tuple[int, int]], float] | None:
+    try:
+        cell, i0, j0, w, h = float(fp["cell"]), int(fp["x0"]), int(fp["y0"]), int(fp["w"]), int(fp["h"])
+        bits = zlib.decompress(base64.b64decode(fp["bits"]))
+    except (KeyError, TypeError, ValueError, zlib.error):
+        return None
+    if cell <= 0 or w <= 0 or h <= 0 or len(bits) < (w * h + 7) // 8 or w * h > MAX_MASK_PX:
+        return None
+    out = {(i0 + n % w, j0 + n // w) for n in range(w * h) if bits[n >> 3] >> (n & 7) & 1}
+    if grow:
+        out = {(i + di, j + dj) for i, j in out for di in range(-grow, grow + 1) for dj in range(-grow, grow + 1)}
+    return out, cell
+
+
+def footprint_share(points: list[tuple[float, float]], fp: Any) -> float | None:
+    """How much of the floor the robot reaches now lies on the floor it reached when the link was made, a cell's
+    give allowed: 1.0 in the same frame; well under for a map turned or moved (plan §16: the owner's P10 makes its map
+    again on every run). None when the footprint cannot be read or there is nothing to compare."""
+    got = _footprint_cells(fp, grow=1)
+    if got is None or not points:
+        return None
+    cells, cell = got
+    return sum((math.floor(x / cell), math.floor(y / cell)) in cells for x, y in points) / len(points)
+
+
+def footprint_covers(fp: Any, poly: list[tuple[float, float]]) -> float | None:
+    """How much of a room (its outline in the robot's units) the robot has reached: the share of its footprint's
+    cells whose middle is inside the outline that are reached, a cell's give allowed. None without a readable
+    footprint; 0.0 for a room smaller than a cell's middle or off the map."""
+    got = _footprint_cells(fp)
+    if got is None or len(poly) < 3:
+        return None
+    cells, cell = got
+    grown = {(i + di, j + dj) for i, j in cells for di in (-1, 0, 1) for dj in (-1, 0, 1)}
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    n = hit = 0
+    for i in range(math.floor(min(xs) / cell), math.floor(max(xs) / cell) + 1):
+        for j in range(math.floor(min(ys) / cell), math.floor(max(ys) / cell) + 1):
+            cx, cy = (i + 0.5) * cell, (j + 0.5) * cell
+            inside = False
+            for k in range(len(poly)):
+                (x1, y1), (x2, y2) = poly[k - 1], poly[k]
+                if (y1 > cy) != (y2 > cy) and cx < (x2 - x1) * (cy - y1) / (y2 - y1) + x1:
+                    inside = not inside
+            if inside:
+                n += 1
+                hit += (i, j) in grown
+    return hit / n if n else 0.0
 
 
 def _candidate(source: str, png: bytes, w: int, h: int, m_per_px: float, to_frac: list[float],
@@ -463,8 +746,146 @@ def _candidate(source: str, png: bytes, w: int, h: int, m_per_px: float, to_frac
     }
 
 
+# ── RL: a robot's map lined up with a floor that already has rooms (contracts §8, 2026-11-27) ─────────────────────
+REACH_STEP_M = 0.3           # the reached floor's samples at least this far apart...
+REACH_SAMPLES = 2000         # ...and about this many at most
+REACH_WALL_M = 0.1           # the walls' samples this far apart...
+REACH_WALLS = 2500           # ...and this many at most
+REACH_TOL = 24               # a pixel within this of a colour, in every channel, is that colour
+REACH_MAX_PX = 12_000_000    # a robot's map picture larger than this is not read for its floor
+OUTLINE_MAX = 600            # the outline the preview draws, in points at most
+_NOT_A_COLOUR = (1, 2, 3, 4)
+
+
+def reached_of(png: bytes, m_per_px: float) -> dict[str, Any] | None:
+    """What a robot's map picture says it reached, for roomplan_import.fit_to_floor: {floor: samples of the floor it
+    reached, walls: samples of the walls it saw, edges: its outline's edges, outline: that outline}, in the picture's
+    metres from its top-left corner, y down (the candidate's points_m). Read from the picture alone, so a camera's own
+    picture and the one parse_valetudo draws come the same way, in any colours: the background is the commonest
+    colour round the border, the floor reached is everything else, and the walls are the commonest colour along that
+    floor's rim (the robot's lidar stops at walls; where that colour is most of the floor, the rim itself). None when
+    the picture cannot be read or holds too little."""
+    from PIL import Image, ImageChops, ImageFilter  # noqa: PLC0415 — Home Assistant ships Pillow
+    try:
+        im = Image.open(io.BytesIO(png))
+        w, h = im.size
+        if not m_per_px or m_per_px <= 0 or w * h > REACH_MAX_PX or min(w, h) < 8:
+            return None
+        im = im.convert("RGBA")
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+    border: Counter = Counter()
+    for box in ((0, 0, w, 1), (0, h - 1, w, h), (0, 0, 1, h), (w - 1, 0, w, h)):
+        for n, col in im.crop(box).getcolors(2 * (w + h)) or []:
+            border[col] += n
+    if not border:
+        return None
+
+    def off(col: tuple) -> Any:              # how far each pixel is from col: its largest channel difference
+        r, g, b, a = ImageChops.difference(im, Image.new("RGBA", im.size, col)).split()
+        return ImageChops.lighter(ImageChops.lighter(r, g), ImageChops.lighter(b, a))
+
+    foot = off(border.most_common(1)[0][0]).point(lambda v: 255 if v > REACH_TOL else 0)
+    n_foot = foot.histogram()[255]
+    if n_foot * m_per_px * m_per_px < 2.0:
+        return None
+    rim = ImageChops.subtract(foot, foot.filter(ImageFilter.MinFilter(3)))
+    cols = [c for c in Image.composite(im, Image.new("RGBA", im.size, _NOT_A_COLOUR), rim).getcolors(1 << 22) or []
+            if c[1] != _NOT_A_COLOUR]
+    walls = rim
+    if cols:
+        wm = ImageChops.multiply(off(max(cols)[1]).point(lambda v: 255 if v <= REACH_TOL else 0), foot)
+        if wm.histogram()[255] <= 0.6 * n_foot:
+            walls = wm
+
+    def cells(mask: Any, step_m: float, least: int) -> tuple[list[tuple[int, int]], float, float]:
+        k = max(1, int(round(step_m / m_per_px)))
+        gw, gh = max(1, w // k), max(1, h // k)
+        px = mask.resize((gw, gh), Image.BOX).load()
+        return [(i, j) for j in range(gh) for i in range(gw) if px[i, j] >= least], w / gw * m_per_px, h / gh * m_per_px
+
+    step = max(REACH_STEP_M, math.sqrt(n_foot * m_per_px * m_per_px / REACH_SAMPLES))
+    fl, sx, sy = cells(foot, step, 128)
+    floor = [(round((i + 0.5) * sx, 3), round((j + 0.5) * sy, 3)) for i, j in fl]
+    wl, sx, sy = cells(walls, REACH_WALL_M, 1)
+    wall = [(round((i + 0.5) * sx, 3), round((j + 0.5) * sy, 3)) for i, j in wl[::len(wl) // REACH_WALLS + 1]]
+    ol, sx, sy = cells(foot, REACH_WALL_M, 128)
+    ring = _outline(set(ol))
+    if len(ring) > OUTLINE_MAX:
+        ring = _simplify(ring, 3.0)
+    outline = [(round(x * sx, 3), round(y * sy, 3)) for x, y in ring]
+    if len(floor) < 12 or len(wall) < 12:
+        return None
+    return {"floor": floor, "walls": wall, "outline": outline,
+            "edges": [(outline[i - 1], outline[i]) for i in range(len(outline))] if len(outline) >= 3 else []}
+
+
+def fit_point(fit: dict, x_m: float, y_m: float) -> tuple[float, float]:
+    """A point in the robot map picture's own metres (origin top-left) to world metres: R(rotation_rad)·p + origin,
+    the placement model of fabric_truth.placement_metres with shear 0 (fabric_truth.py, placement_metres)."""
+    c, s = math.cos(float(fit["rotation_rad"])), math.sin(float(fit["rotation_rad"]))
+    return (c * x_m - s * y_m + float(fit["origin_x_m"]), s * x_m + c * y_m + float(fit["origin_y_m"]))
+
+
+def compose_fit(to_m: list[float], fit: dict) -> list[float]:
+    """The candidate's robot-units to picture-metres affine, followed by the fit: robot units to world metres."""
+    a, b, c0, d, e, f = (float(v) for v in to_m)
+    c, s = math.cos(float(fit["rotation_rad"])), math.sin(float(fit["rotation_rad"]))
+    return [c * a - s * d, c * b - s * e, c * c0 - s * f + float(fit["origin_x_m"]),
+            s * a + c * d, s * b + c * e, s * c0 + c * f + float(fit["origin_y_m"])]
+
+
+def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str) -> dict[str, Any]:
+    """Pure (an executor job): where a robot's map belongs on a floor that already has rooms, for the import preview
+    to show and an administrator to confirm. Placed by roomplan_import.fit_to_floor on the floor it reached and the
+    walls it saw (reached_of), so a map with no rooms of its own (an unsaved map) fits too. Every floor with rooms is
+    tried, and a map that fits another floor clearly better is not offered for this one. {fit: {origin_x_m,
+    origin_y_m, rotation_rad, score, inside, walls, matches: [{segment_id, robot_name, room}] each robot room's
+    PadSpan room ("" between rooms), outline_m: its reached floor's outline in world metres, dock_m: its dock there or
+    None} or None; fit_needs: None, or {robot_rooms, floor_rooms, why: "no_place" | "other_floor" | "mirrored",
+    floor_best: the floor that fits clearly better, or None}}."""
+    from . import roomplan_import as RP  # noqa: PLC0415
+    mine = {r["name"]: r["points_m"] for r in cand.get("rooms") or [] if len(r.get("points_m") or []) >= 3}
+    reached = reached_of(cand["png"], cand["m_per_px"])
+    floors = {str(g.get("floor_id") or DEFAULT_FLOOR_ID) for g in (rooms_flat or {}).values() if isinstance(g, dict)}
+    fits = {fid: RP.fit_to_floor(mine, RP.floor_rooms_m(rooms_flat, fid), reached) for fid in floors | {floor_id}}
+    fit = fits.get(floor_id)
+    other = max(((f["score"], fid) for fid, f in fits.items() if fid != floor_id and f and not f.get("mirrored")),
+                default=None)
+    why = None
+    if fit and fit.get("mirrored"):
+        why = "mirrored"                                  # a frame read the wrong way round: never linked
+    elif other and other[0] > (fit["score"] if fit else 0.0) + RP.FIT_CLEAR:
+        why = "other_floor"
+    elif not fit:
+        why = "no_place"
+    if why:
+        return {"fit": None, "fit_needs": {"robot_rooms": len(mine), "floor_rooms": len(RP.floor_rooms_m(rooms_flat, floor_id)),
+                                           "why": why, "floor_best": other[1] if why == "other_floor" else None}}
+    put = lambda x, y: [round(v, 3) for v in fit_point(fit, x, y)]  # noqa: E731
+    dock = cand.get("dock")
+    return {"fit": {**{k: fit.get(k) for k in ("origin_x_m", "origin_y_m", "rotation_rad", "score", "inside", "walls")},
+                    "matches": fit_matches(cand, fit, rooms_flat, floor_id),
+                    "outline_m": [put(x, y) for x, y in (reached or {}).get("outline") or []],
+                    "dock_m": put(dock["x_m"], dock["y_m"]) if dock else None},
+            "fit_needs": None}
+
+
+def fit_matches(cand: dict[str, Any], fit: dict, rooms_flat: dict, floor_id: str) -> list[dict[str, Any]]:
+    """Each of the robot map's rooms and the PadSpan room its middle lands in through the fit ("" between rooms):
+    [{segment_id, robot_name, room}], the link's room_match."""
+    from .subzones import room_at  # noqa: PLC0415
+    out = []
+    for r in cand.get("rooms") or []:
+        pts = r.get("points_m") or []
+        if len(pts) >= 3:
+            x, y = fit_point(fit, sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+            out.append({"segment_id": r.get("segment_id"), "robot_name": r["name"], "room": room_at(rooms_flat, floor_id, x, y)})
+    return out
+
+
 def candidate_for_client(c: dict[str, Any]) -> dict[str, Any]:
-    out = {k: v for k, v in c.items() if k != "png"}
+    out = {k: v for k, v in c.items() if k not in ("png", "footprint")}     # the reached floor stays server-side
     out["png_base64"] = base64.b64encode(c["png"]).decode("ascii")
     return out
 
@@ -482,6 +903,16 @@ def robot_spot(source: str, payload: Any) -> dict | None:
             a = v.get("a")
             return {"x": xy[0], "y": xy[1], "a": float(a) if isinstance(a, (int, float)) else None}
     return None
+
+
+def room_of(hass, floor_id: str, x_m: float, y_m: float) -> str:
+    """The PadSpan room this point is in on that floor ("" when none, or no fabric): subzones.room_at on the fabric's
+    rooms. The one "which PadSpan room is this point in" helper (robot contracts §3.1)."""
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    if fab is None or not hasattr(fab, "rooms_flat"):
+        return ""
+    from .subzones import room_at  # noqa: PLC0415
+    return room_at(fab.rooms_flat(), str(floor_id or ""), x_m, y_m)
 
 
 # ── the store: link, walker, review pile ────────────────────────────────────
@@ -548,6 +979,9 @@ class VacuumStore:
     def start(self) -> None:
         """Read the robot every TICK_S — only while a link is on."""
         self.stop()
+        # The Beacon improvement program: its listeners while on, and once per run its restart recovery (robot_beacon.py).
+        from .robot_beacon import beacon_for  # noqa: PLC0415 — it imports this module
+        beacon_for(self).start()
         if not self.link_on():
             return
         from homeassistant.helpers.event import async_track_time_interval  # noqa: PLC0415
@@ -567,6 +1001,9 @@ class VacuumStore:
         mw = getattr(self, "_moving", None)
         if mw is not None:
             mw.cancel()
+        bk = getattr(self, "_beacon", None)
+        if bk is not None:
+            bk.cancel()              # a reading going in this run is resumed (never a saved one: that is start()'s)
         self.live = None
         self._last_spot = None
 
@@ -580,7 +1017,12 @@ class VacuumStore:
             return await self.hass.async_add_executor_job(extract_valetudo_json, png)
         if kind == "camera_attrs":
             st = self.hass.states.get(ref)
-            return dict(st.attributes) if st else None
+            if not st:
+                return None
+            d, objs = plain_attrs(st.attributes)
+            if objs:
+                robot_count_daily(self.hass, "attrs_objects")
+            return d or None
         return None
 
     async def async_tick(self) -> None:
@@ -602,11 +1044,20 @@ class VacuumStore:
         self.live = {"x_m": round(m[0], 3), "y_m": round(m[1], 3), "floor_id": lk.get("floor_id"),
                      "map_id": lk["map_id"],
                      "angle": spot.get("a"), "entity_id": lk.get("vacuum_entity") or "", "ts": time.time()}
+        if lk.get("read") == "camera_attrs":
+            robot_count_daily(self.hass, "attrs_pose_ok")
         await self.async_walk(m[0], m[1], lk)
         # Wi-Fi while it cleans (off unless the owner turned it on): the position just read, and when
         # Valetudo was asked for it; a camera's picture is of an unknown moment, so its own map read then.
         from .vacuum_moving import moving_for  # noqa: PLC0415 — it imports this module
         moving_for(self).after_tick(t_read if lk.get("read") == "url" else None, m)
+        # The Beacon improvement program (robot_beacon.py; off unless the owner turned it on): the truth track, natural
+        # stills and the pause decision, from the spot just read.
+        from .robot_beacon import beacon_for  # noqa: PLC0415 — it imports this module
+        try:
+            await beacon_for(self).async_after_tick(m, lk, spot, payload)
+        except Exception:  # noqa: BLE001 — the program's trouble is never the tick's
+            _quiet_error("robot_beacon:tick")
 
     # The walker ---------------------------------------------------------------
     async def async_walk(self, x_m: float, y_m: float, lk: dict) -> dict | None:
@@ -615,6 +1066,8 @@ class VacuumStore:
         tag = str(wk.get("tag") or "").strip().upper()
         fl = str(lk.get("floor_id") or "")
         prev, self._last_spot = self._last_spot, (x_m, y_m, fl)
+        if getattr(self, "_beacon", None) is not None and self._beacon.holding():
+            return None              # a program pause is never a walker point (R10; contracts §21.6.9)
         if not wk.get("enabled") or not tag:
             return None
         if not prev or prev[2] != fl or math.hypot(x_m - prev[0], y_m - prev[1]) > WALK_STILL_M:
@@ -721,6 +1174,16 @@ def valetudo_map_url(url: str) -> str:
     if not u.lower().startswith(("http://", "https://")):
         raise VacuumImportError("The robot's address must start with http:// or https://")
     return address_url(u, "/api/v2/robot/state/map")
+
+
+def room_of(hass, floor_id: str, x_m: float, y_m: float) -> str:
+    """The PadSpan room on that floor a point in world metres is in, "" in none (and without a fabric): the one
+    "which room is this" helper for a robot's places (contracts §3.1), subzones.room_at on the fabric's rooms."""
+    from .const import DATA_FABRIC  # noqa: PLC0415
+    from .subzones import room_at  # noqa: PLC0415
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else None
+    return room_at(rooms, str(floor_id or ""), x_m, y_m) if rooms else ""
 
 
 def live_position(hass) -> dict | None:

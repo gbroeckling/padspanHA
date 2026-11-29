@@ -62,12 +62,13 @@ def test_mapping_is_told_which_rooms_overlap_by_the_reports_own_rule():
     assert C.WS_COMMANDS == (C.ws_setup_tips, C.ws_rooms_overlap, C.ws_setup_phones)
 
 
-def test_the_count_stays_cheap_on_a_house_of_hundreds_of_rooms():
+def test_the_count_stays_cheap_on_a_house_of_hundreds_of_rooms(monkeypatch):
     # It runs inside the report, on Home Assistant's event loop (the stable
     # review, 2026-10-29: every pair compared point by point could block it
     # for tens of seconds). 600 rooms on one floor, 40 corners each, a grid
     # of 3 m rooms with 25 of them drawn 20 cm into the room to their left.
-    import math, time
+    # What is held is the point-by-point work itself, counted, not the time
+    # it took: a busy CI runner once took 1.15 s over a 1 s bound.
     geo = {}
     for i in range(30):
         for j in range(20):
@@ -79,11 +80,19 @@ def test_the_count_stays_cheap_on_a_house_of_hundreds_of_rooms():
                 side, f = int(a), a - int(a)
                 pts.append([[x0 + 3 * f, y0], [x0 + 3, y0 + 3 * f], [x0 + 3 - 3 * f, y0 + 3], [x0, y0 + 3 - 3 * f]][side])
             geo[f"R{k}"] = {"type": "poly", "floor_id": "main", "points_m": pts}
-    t = time.perf_counter()
+    # Only rooms whose boxes are over each other are compared point by point,
+    # each pair at most both ways round: 25 pairs here, of 179,700.
+    real, compared = C._reaches_into, []
+
+    def reaches_into(A, B):
+        compared.append(1)
+        assert len(compared) <= 2 * 25, "rooms whose boxes are apart were compared point by point"
+        return real(A, B)
+
+    monkeypatch.setattr(C, "_reaches_into", reaches_into)
     n = C.rooms_overlapping(geo)
-    took = time.perf_counter() - t
     assert n == 25, n           # columns 5, 10, 15, 20, 25 x rows 0, 4, 8, 12, 16
-    assert took < 1.0, f"{took:.2f} s"
+    assert 25 <= len(compared) <= 50, len(compared)
 
 
 # ── the stairs in the 3D file ───────────────────────────────────────────────

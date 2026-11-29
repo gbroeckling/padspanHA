@@ -110,6 +110,35 @@ async def _findmy_bridge(hass: HomeAssistant):
 _LABEL_LINKS = "label_links"
 _LABEL_LINKS_STORE = "label_links_store"
 
+# How long an object on a non-resolvable private address stays listed after
+# it was last heard (#91): 15 minutes, the longest such an address is
+# normally kept by the device that made it up.
+_NRPA_LISTED_S = 900.0
+
+
+def _non_resolvable_private(obj: dict[str, Any]) -> bool:
+    """A Bluetooth object on a non-resolvable private address (#91): a random
+    address whose top two bits are 00. It is a throwaway: no key resolves it,
+    and nothing ties one to the next or to a device, so a group of them is a
+    group of strangers (one name, "sd:0xfef1", on every passer-by's gathered
+    7,957 into one device). The guessing merges never group them and the
+    history keeps none (unless someone looks after it: MergeGuard).
+
+    Random when a radio said so or, with no word from one (ESPresense,
+    Tasmota, Shelly), when the address is locally administered (0x02), the
+    test the merges already go by; a confirmed public address never is. An
+    Eddystone-UID beacon names its own identity (D2) and is left alone."""
+    if obj.get("kind") != "ble" or obj.get("address_type") == "public" or obj.get("eddystone_uid"):
+        return False
+    addr = obj.get("address")
+    if not isinstance(addr, str) or len(addr) != 17:
+        return False
+    try:
+        first = int(addr[:2], 16)
+    except ValueError:
+        return False
+    return first < 0x40 and (obj.get("address_type") == "random" or bool(first & 0x02))
+
 
 async def _label_links(hass: HomeAssistant):
     """The screen's name links (label_follow.py), loaded from their Store once."""
@@ -507,6 +536,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         pass
 
     _phase_done("ble")
+    await asyncio.sleep(0)   # a slow build lets Home Assistant run between its parts (#91)
 
     # --- Areas (rooms) ---
     area_by_id: dict[str, str] = {}
@@ -1101,6 +1131,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         snapshot["bermuda_devices"] = snapshot.get("receivers") or []
 
     _phase_done("ha")
+    await asyncio.sleep(0)   # a slow build lets Home Assistant run between its parts (#91)
 
     # --- Derived "objects" list (entities + BLE addresses) ---
     # This is the core data structure the UI consumes.  It merges three sources:
@@ -1353,7 +1384,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # when no rule names the row itself does its address decide.
             # (Asked the quick way first: the history is thousands of rows,
             # every poll, and a rule names very few of them.)
-            if not _ingest.could_match(_addr, _keys, _uuid):
+            if not _ingest.could_match(_addr, _keys, _uuid, str(row.get("name") or "")):
                 return _addr in _masked_addrs
             _again = _addr in _masked_addrs or any(k.upper() in _masked_keys for k in _keys if k)
             return _ingest.is_masked(
@@ -2284,18 +2315,34 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             merged one by one, a group of k re-read, re-checked and re-sorted
             the primary's growing list k times (k² work; D5 and D7 groups are
             hundreds next to a street). Nothing reads the list between the
-            merges of one group, and sorted at the end it is the same list."""
+            merges of one group, and sorted at the end it is the same list.
+
+            At most _ALL_ADDR_CAP addresses are kept, the freshest: the lead's
+            own, then each member's by how recently it was heard (#91: one
+            ESPresense name, "sd:0xfef1", on every passer-by's non-resolvable
+            address gathered 7,957 into one device, shipped in every snapshot).
+            It is the object history's cap: a phone changing its address every
+            15 minutes uses 96 in the day the history keeps, so only a group
+            of strangers reaches it."""
             ea = [a for a in dst.setdefault("all_addresses", []) if _is_mac(a)]
             _held = set(ea)
             if _is_mac(dst.get("address")) and dst["address"] not in _held:
                 ea.append(dst["address"])
                 _held.add(dst["address"])
+            _age: dict[str, float] = {}   # a member's address -> its age, for the cap
             for src in srcs:
+                _src_age = src.get("age_s") if isinstance(src.get("age_s"), (int, float)) else 1e9
                 for _ma in (src.get("all_addresses") or [src.get("address")]):
                     if _is_mac(_ma) and _ma not in _held:
                         ea.append(_ma)
                         _held.add(_ma)
+                        _age[_ma] = _src_age
                 _merge_fields(dst, src)
+            if len(ea) > _ALL_ADDR_CAP:
+                # Stable: the lead's addresses (no age here) stay ahead of
+                # its members', members heard at the same age in group order.
+                ea = sorted(ea, key=lambda a: _age.get(a, -1.0))[:_ALL_ADDR_CAP]
+                _merge_counts["addresses_capped"] += 1
             dst["all_addresses"] = sorted(ea)
 
         def _merge_fields(dst: dict, src: dict) -> None:
@@ -2345,7 +2392,41 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # The merges below that go by a guess (D3-D7): what they may touch, and
         # what they did, for the opt-in report (raw_counts).
         _merge_guard = MergeGuard(hass)
-        _merge_counts = {"merge_same_name": 0, "merge_same_data": 0, "merge_held": 0}
+        _merge_counts = {"merge_same_name": 0, "merge_same_data": 0, "merge_held": 0,
+                         "addresses_capped": 0, "nrpa_kept_apart": 0, "nrpa_dropped": 0}
+        # Objects on a non-resolvable private address the merges below left
+        # alone, by key, both passes (counted once each).
+        _nrpa_apart: set[str] = set()
+
+        def _apart(obj: dict[str, Any]) -> bool:
+            """Whether a guessing merge must leave obj out: a non-resolvable
+            private address is nobody that can be grouped (#91)."""
+            if _non_resolvable_private(obj):
+                _nrpa_apart.add(str(obj.get("key") or ""))
+                return True
+            return False
+
+        # The addresses the name links follow or ask about (label_follow.py):
+        # a named device's, whatever kind of address it moved to.
+        _linked_addrs: set[str] = set()
+        try:
+            _ll_n = hass.data.get(DOMAIN, {}).get(_LABEL_LINKS)
+            if _ll_n is not None:
+                for _root, _link in (_ll_n.links or {}).items():
+                    _linked_addrs.add(str(_root).upper())
+                    _linked_addrs.update(str((_p or {}).get("a") or "").upper()
+                                         for _p in (_link or {}).get("path") or ())
+                for _root, _ask in (_ll_n.asks or {}).items():
+                    _linked_addrs.update((str(_root).upper(), str((_ask or {}).get("a") or "").upper()))
+        except Exception:
+            _quiet_error("snapshot:nrpa_linked")
+
+        def _nrpa_stranger(obj: dict[str, Any]) -> bool:
+            """A non-resolvable private address nobody looks after (#91): not
+            labelled, followed, pinned, linked or named by a name link."""
+            return (_non_resolvable_private(obj)
+                    and str(obj.get("address") or "").upper() not in _linked_addrs
+                    and not _merge_guard(obj))
 
         def _mergeable(group: list) -> list:
             """The group without anything the guard protects, the one to lead first:
@@ -2449,7 +2530,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",):
+                if obj.get("kind") not in ("ble",) or _apart(obj):
                     continue
                 name = (obj.get("name") or "").strip()
                 addr = (obj.get("address") or "").upper()
@@ -2490,7 +2571,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",):
+                if obj.get("kind") not in ("ble",) or _apart(obj):
                     continue
                 md = obj.get("manufacturer_data") or {}
                 if not md:
@@ -2537,7 +2618,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",):
+                if obj.get("kind") not in ("ble",) or _apart(obj):
                     continue
                 md = obj.get("manufacturer_data") or {}
                 apple_raw = None
@@ -2600,7 +2681,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",):
+                if obj.get("kind") not in ("ble",) or _apart(obj):
                     continue
                 su = obj.get("service_uuids") or []
                 if not su:
@@ -2643,7 +2724,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",):
+                if obj.get("kind") not in ("ble",) or _apart(obj):
                     continue
                 addr = (obj.get("address") or "").upper()
                 try:
@@ -2695,6 +2776,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         except Exception as _dedup_err:
             _quiet_error("snapshot:dedup")
             _LOGGER.debug("Aggressive dedup error: %s", _dedup_err)
+        await asyncio.sleep(0)   # a slow build lets Home Assistant run between its parts (#91)
 
         # Attach user labels — DeviceRegistry is the primary source (resolved later
         # in the DeviceRegistry enrichment block). ObjectStore is a thin fallback for
@@ -2722,6 +2804,22 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         except Exception:
             _quiet_error("snapshot:object_labels")
             pass
+
+        # A non-resolvable private address is listed while it is on the air
+        # and gone once it has not been heard for _NRPA_LISTED_S: by then the
+        # device that made it up has a new one, and nothing can find it again
+        # (#91: 25 a minute next to a street, each kept the whole BLE timeout).
+        # Anything someone looks after stays, as any device does.
+        try:
+            _nrpa_n = len(objects)
+            objects = [o for o in objects
+                       if not (_non_resolvable_private(o)
+                               and isinstance(o.get("age_s"), (int, float))
+                               and o["age_s"] > _NRPA_LISTED_S
+                               and _nrpa_stranger(o))]
+            _merge_counts["nrpa_dropped"] += _nrpa_n - len(objects)
+        except Exception:
+            _quiet_error("snapshot:nrpa_listed")
 
         # BLE enrichment: decode company names, device types, service names
         for obj in objects:
@@ -2787,6 +2885,11 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             if not key:
                 continue
             _current_keys.add(key)
+            # Not a non-resolvable private address nobody looks after (#91):
+            # kept, it would come back as a device for a whole day.
+            if _nrpa_stranger(obj):
+                _cache.pop(key, None)
+                continue
 
             # The name it broadcast outlives the advert that carried it, so a
             # device doesn't fall back from its name to its maker between
@@ -2868,6 +2971,11 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 continue  # already in this cycle's list
             if key in _dedup_absorbed:
                 del _cache[key]  # purge absorbed ghost from cache
+                continue
+            # One an older version kept (the crowd's one device among them).
+            if _nrpa_stranger(cached_obj):
+                del _cache[key]
+                _merge_counts["nrpa_dropped"] += 1
                 continue
             # When bermuda_ignore is on, purge cached entity objects from Bermuda
             # so they don't keep resurrecting after being filtered out
@@ -3112,9 +3220,22 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         identified = [o for o in objects if not (o.get("kind") in ("ble", "private_ble", "ibeacon") and not o.get("identified"))]
         common_prefixes = {p: c for p, c in prefix_counts.items() if c >= 3}
 
+        _merge_counts["nrpa_kept_apart"] = len(_nrpa_apart)
         for _mc_key, _mc_n in _merge_counts.items():
             if _mc_n:
                 (snapshot.get("raw_counts") or {})[_mc_key] = _mc_n
+        if _merge_counts["addresses_capped"]:
+            # The opt-in report (#91): merges the address cap trimmed. Only a
+            # group of strangers on one name or payload reaches it; a house
+            # with none sends nothing.
+            from .telemetry import bump as _bump  # noqa: PLC0415
+            _bump(hass, "merge_addresses_capped", _merge_counts["addresses_capped"])
+        if _nrpa_apart:
+            # The opt-in report (#91): builds that kept non-resolvable private
+            # addresses out of a guessing merge. One per build while any is on
+            # the air; merge_addresses_capped should stop where this starts.
+            from .telemetry import bump as _bump  # noqa: PLC0415
+            _bump(hass, "merge_nrpa_kept_apart")
 
         snapshot["objects"] = {
             "list": objects,
@@ -3141,6 +3262,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         snapshot["objects"] = {"list": [], "summary": {"total": 0, "identified": 0, "unidentified": 0, "entities": 0, "ble": 0, "common_prefixes": {}}}
 
     _phase_done("objects")
+    await asyncio.sleep(0)   # a slow build lets Home Assistant run between its parts (#91)
 
     # ── Enrich objects with stable padspan_id from DeviceRegistry ──
     try:

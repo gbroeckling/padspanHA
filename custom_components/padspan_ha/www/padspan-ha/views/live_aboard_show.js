@@ -125,6 +125,10 @@ export const SHOW_ITEMS = [
   // sheet or panel gains its audio (its shades and thermostats are lines of their own: room_shades, room_climate). Per screen, off unless ticked. Its Set up › opens the
   // matching card over the map, ticked or not (audio_setup, an administrator's).
   { key: "room_controls", group: "house", get words() { return t("Audio"); }, get hint() { return t("Each room's players in its panel: on and off, volume, mute, source, sound mode and tone, play, pause and skip, sharing with other rooms, and Room off; a speaker beside a room's name while one plays"); }, link: "audio_setup", flat: true, dflt: false },
+  // The robot vacuum's card at the map's lower right (robovac_atlas.js; the owner, 2026-11-27): its status, battery and
+  // cleaning presets, "Full house" first; anyone at the screen starts one after a confirm. The Robot vacuum add-on's,
+  // offered only where the host hands it (roomLines). Per screen, off unless ticked.
+  { key: "robot_vacuum", group: "house", get words() { return t("Robot vacuum"); }, get hint() { return t("Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm"); }, flat: true, dflt: false },
   // Walls: Glass (live_aboard.js): the walls Cut takes away stand as tinted glass, the far ones solid. The same choice
   // as Glass and Cut under Walls on this screen. Off unless a screen ticks it (Cut, as ever).
   { key: "glass_walls", group: "house", get words() { return t("Glass walls"); }, get hint() { return t("The walls between you and the rooms show as see-through glass instead of being cut away (Walls: Glass)"); }, dflt: false },

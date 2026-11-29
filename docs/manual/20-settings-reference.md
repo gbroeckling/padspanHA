@@ -127,6 +127,7 @@ folding heading on that tab.
 | HA Tags Integration: NFC tap-to-identify | off | on or off | Scanning an NFC tag names the strongest unnamed Bluetooth signal in that phone's room. | `tags_nfc_identify_enabled` |
 | HA Tags Integration: Phone auto-link on NFC scan | off | on or off | A phone that scans any NFC tag is followed by its BLE Transmitter. | `tags_phone_autolink_enabled` |
 | Ignore Bermuda: Ignore all Bermuda integration data | off | on or off | Experimental: PadSpan uses nothing from the Bermuda integration. | `bermuda_ignore` |
+| Ripple: Read Ripple's rooms, switches and links | off | on or off | Shown only with the Ripple integration. Each Ripple room in a Home Assistant area is that room's motion; Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room. Off: they are motion sensors like any other. Needs Pro or the add-on named on its card. | `ripple_enabled` |
 
 ### Settings → Tracking → Privacy, updates and feedback
 
@@ -325,7 +326,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | Key | Default | Range or choices | What it is |
 |---|---|---|---|
 | `excluded_objects` | empty |  | Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history. |
-| `ingest_rules` | empty |  | Rules that drop or keep devices as they arrive, by key, UUID, maker or address. |
+| `ingest_rules` | empty |  | Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name. |
 | `espresense_room_map` | empty | a mapping | ESPresense room names matched to Home Assistant areas. |
 | `atlas_3d_showcase` | off | on or off | An older Live Aboard look switch, kept so old backups load; Look decides now. |
 | `emergency_entities` | empty |  | The lights the Atlas's emergency lighting test switches. Empty: Home Assistant's emergency groups, or PadSpan's own rule. |

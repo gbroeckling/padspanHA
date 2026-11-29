@@ -195,6 +195,7 @@ def test_the_quick_test_says_exactly_whether_a_rule_decides():
         {"ingest_rules": [{"match": {"addrs": ["AA:BB:CC:00:11:22"]}}]},
         {"ingest_rules": [{"action": "allow", "match": {"keys": ["entity:sensor.x"]}},
                           {"match": {"ouis": ["C4:00:00"], "uuids": [uuid]}}]},
+        {"ingest_rules": [{"match": {"names": ["sd:0xfef1"]}}]},
     )]
     identities = [
         Identity(), _keypad("7A:11:22:33:44:55"), Identity(key=KEYPAD_KEY.upper()),
@@ -203,8 +204,44 @@ def test_the_quick_test_says_exactly_whether_a_rule_decides():
         Identity(addr="48:87:2D:00:00:01"), Identity(addr="48:87"), Identity(addr="AA:BB:CC:00:11:22"),
         Identity(key="ibeacon:other:1:1", uuid=uuid.upper()), Identity(key="entity:sensor.x"),
         Identity(addr="C4:00:00:00:00:21", key="entity:sensor.x"), Identity(key="irk:00ff", also=("", "ble:x")),
+        Identity(addr="06:24:82:96:2B:C0", name="sd:0xfef1"), Identity(addr="06:24:82:96:2B:C1", name=" SD:0XFEF1 "),
+        Identity(addr="06:24:82:96:2B:C2", name="sd:0xfcf1"),
     ]
     for policy in policies:
         for ident in identities:
-            assert policy.could_match(ident.addr, (ident.key, *ident.also), ident.uuid) \
+            assert policy.could_match(ident.addr, (ident.key, *ident.also), ident.uuid, ident.name) \
                 == any(rule.matches(ident) for rule in policy.rules), (policy.rules, ident)
+
+
+# One name ESPresense gave a service's adverts, on every passer-by's
+# non-resolvable private address (#91): key, address and OUI all rotate.
+BUCKET = "sd:0xfef1"
+
+
+def _passer_by(i: int, name: str = BUCKET) -> Identity:
+    addr = "%02X:24:82:96:2B:%02X" % ((i % 0x40) | 0x02, i & 0xFF)
+    return Identity(addr=addr, key="", name=name)
+
+
+def test_a_device_with_nothing_lasting_but_its_name_is_masked_by_the_name():
+    policy = IngestPolicy.from_settings({"ingest_rules": [
+        {"reason": "fef1 crowd", "match": {"names": [BUCKET]}}]})
+    assert policy.active
+    assert all(policy.is_masked(_passer_by(i)) for i in range(200))
+    assert policy.masked == {"fef1 crowd": 200}
+    # Exactly that name, in any case and with spaces around it: not another
+    # service's name, nor a device with no name at all.
+    assert policy.is_masked(_passer_by(1, " SD:0XFEF1 "))
+    assert not policy.is_masked(_passer_by(1, "sd:0xfcf1"))
+    assert not policy.is_masked(_passer_by(1, ""))
+    assert not policy.is_masked(_passer_by(1, "sd:0xfef1 2"))
+
+
+def test_a_name_rule_alone_is_a_rule_and_an_allow_still_wins_first():
+    assert len(IngestPolicy.from_settings({"ingest_rules": [{"match": {"names": [BUCKET]}}]}).rules) == 1
+    assert IngestPolicy.from_settings({"ingest_rules": [{"match": {"names": ["", "  "]}}]}).rules == []
+    policy = IngestPolicy.from_settings({"ingest_rules": [
+        {"action": "allow", "match": {"addrs": [_passer_by(7).addr]}},
+        {"match": {"names": [BUCKET]}}]})
+    assert not policy.is_masked(_passer_by(7))
+    assert policy.is_masked(_passer_by(8))

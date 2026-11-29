@@ -320,8 +320,9 @@ the list, the rougher the plan.
 4. **Use your robot vacuum's map.** A Valetudo, Dreame or Xiaomi robot that Home Assistant can see.
    Turn on **Settings → Features → Experimental Features → Robot Vacuum Import**, then use
    **Mapping → Layout → 🤖 Import from a robot vacuum**, and **Add as a new map**. It becomes a floor plan with
-   its rooms; rooms you already have are kept. From December 1, 2026, it needs PadSpan Pro or the
-   Robot vacuum add-on.
+   its rooms; rooms you already have are kept. On a floor that already has a plan and rooms, it is
+   lined up with them instead ([below](#the-robots-map-on-a-floor-with-rooms)). From December 1,
+   2026, it needs PadSpan Pro or the Robot vacuum add-on.
 5. **Draw it yourself and photograph it.** On plain paper, the outside walls first, then the walls
    between rooms, with a gap for each door. Write the length of one long wall across and one down.
    Photograph it from straight above. **I have my sketch: upload it** ticks "my own sketch" on the
@@ -344,6 +345,24 @@ Two more ways, in Advanced, on **Mapping → Layout**:
 [Your robot vacuum's map as your floor plan](https://padspan.traks.ca/guides/robot-vacuum-floor-plan/)
 go further.
 
+### The robot's map on a floor with rooms
+
+When the floor already has a plan and rooms, the import lines the robot's map up with them and
+keeps your rooms as they are (a map read from the robot's address or its map camera; a map file
+can't link the robot). Under the preview, **Line it up with this floor's rooms** draws the robot's
+map over the floor's rooms where it fits best, with your room names, its score, and the room each
+of the robot's own rooms lands in. A robot whose map has no rooms of its own yet is lined up by
+the floor it covers. If it isn't quite right, drag the robot's map, or nudge it and turn it a
+quarter with the buttons beside it; with no fit to suggest, **Place it by hand** starts it in the
+middle of the floor. **Link the robot to this floor (keeps your rooms)** then links it, so it can
+show live on that floor and run in your rooms. Nothing is saved until you press it.
+
+A robot can lose its map and make a new one. Its card then says its map has changed, with **Re-fit
+its map to its floor**: on Mapping → Layout that reads the robot's map again (**Re-fit the robot's
+map**, under its link), says whether it has moved since it was linked, and **Link it again (keeps
+your rooms)** links it again. The robot's earlier map stays on the floor's plans until you remove
+it.
+
 ### Room location runs with the robot
 
 A robot that runs Valetudo, with its map imported that way, can also help PadSpan learn your rooms.
@@ -356,12 +375,14 @@ the 3D house with its card, room location runs, **Find mistakes**, and Wi-Fi whi
 PadSpan Pro or the Robot vacuum add-on ([chapter 25](25-padspan-pro.md#add-ons)); a Bright Pro key
 keeps them. Without one, the robot is not drawn, and the import and **Start a run** say what they
 need. Nothing stored is deleted: the link, the map and earlier runs stay, **Stop** and **Undo this
-run** always work, and it all comes back with a key.
+run** always work, and it all comes back with a key. The same add-on covers a robot through Home
+Assistant ([below](#a-robot-through-home-assistant)).
 
 The robot shows on the Atlas and in the 3D house while its live position is on and Robot Vacuum
 Import is turned on, whether people and tags are shown there or not. Press and hold it to open its
-card. The card talks to the robot's own Valetudo,
-so Home Assistant's vacuum entity and MQTT are not needed. It shows what the robot is doing and its
+card. For a robot running Valetudo, the card talks to the robot's own Valetudo,
+so Home Assistant's vacuum entity and MQTT are not needed (any other robot goes [through Home
+Assistant](#a-robot-through-home-assistant)). It shows what the robot is doing and its
 battery, with **Start**, **Pause** and **Dock**. Only an administrator can use it.
 
 Under **Room location** the card lists what a run needs: the robot's address (and its Valetudo user
@@ -373,8 +394,53 @@ PadSpan listens to the beacon, every packet each receiver hears (a little longer
 receivers heard it, and the spot is skipped if still too few did). If the robot moved during the
 stop, the spot is dropped; one it cannot reach is skipped. Calibration is backed up before every
 run, and a run does not start if the robot's map has changed since it was imported (its dock
-moved): import it again then. If a Valetudo timer is due to start the robot within two hours, the
-card says so.
+moved; a robot can lose its map and make a new one). The card says so beside its map when it opens,
+with **Re-fit its map to its floor**, which lines its new map up with your rooms again (above). If a
+Valetudo timer is due to start the robot within two hours, the card says so.
+
+If the beacon comes off the robot (a rug or a table can knock it off), it is still heard where it
+lies, and its readings stop changing while the robot moves on. Every reading wobbles, and how much
+depends on the house, so each receiver's readings at a spot count with their own spread: a receiver
+heard fewer than 8 times there sits that spot out, and every margin below grows with how much the
+two spots' readings wobble. No spot goes into calibration straight away: it waits until the
+beacon's readings at two later spots have clearly moved from its own (at least two of the receivers
+that heard the beacon at both, at least three of them, more than 2 dB and more than three times the
+wobble), and those two spots' readings are clearly apart from each other too (two receivers 4 dB
+and four times the wobble or more), since after a fall every reading is the beacon lying still. Two
+spots whose readings stayed put (every receiver within 2 dB, or twice the wobble; one in five may be
+off, and with only two receivers, both) are left out, even when the readings change again after
+them. When such spots, every receiver within that margin and none of them moved from another, are
+2 m or more apart (further when the readings wobble a lot), the beacon has come off: the run ends
+there, the card says so, and every spot not yet in calibration is left out. A comparison that can't
+tell either way (too few receivers heard both spots often enough, or only one moved) counts for
+nothing. When the run has been to every spot, the robot goes back to up to two spots it already
+stood on, at least 2 m from the last spots, and stands there again to confirm them; those readings
+are only compared, never added; after **Stop** or when someone takes the robot over it doesn't go
+back first.
+
+PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was
+still on the robot. When a run ends, however it ends, the spots it could neither confirm nor rule
+out are held, out of calibration, and the robot's card asks **Is the tag still on the robot?** for
+that run. **Yes** adds them to calibration as that run's points (Undo takes them out with the rest);
+**No** leaves them out for good; unanswered, they are left out after 7 days and never added. Only
+an administrator can answer. Spots whose readings stayed put, spots after the beacon came off, and
+spots no receiver heard often enough are never held: they are left out. A spot left out or held
+reaches neither calibration nor **Find mistakes**, and the card says how many were left out, and how
+many of them too few receivers hear the beacon often enough to check. In a house where the readings
+wobble a lot, few spots get in: PadSpan would rather leave a spot out than keep a doubtful one. The
+spots already in calibration stay, with the run's **Undo**.
+
+A spot another run stood on (within 0.5 m, in the same room on the same imported map) still goes in
+as this run's own point, and the visits there share the weight, so the spot as a whole counts as
+much as one point did instead of two that disagree, however many runs stood there. Every point
+belongs to exactly one run, named in its label: Undo takes out exactly that run's points, and the
+other runs' visits there count fully again. That holds after you restore any backup too: a run
+whose points a restore brought back, even one you had undone, is listed again with its Undo.
+Applying a choice to earlier runs never brings back a point you deleted by hand, and never adds the
+spots of a run recorded by an earlier version, before they were checked for a fallen beacon: its
+points stay as they are, and its Undo still works. The card says how many of a run's spots another
+run's visit shares. Each spot also keeps the way the robot was facing, so its effect can be checked
+later; nothing uses it yet.
 
 Before the first run you choose how the robot's points are used; nothing is picked for you, and you
 can change it any time:
@@ -417,6 +483,176 @@ position is on, PadSpan reads its Wi-Fi and where it is about every 5 seconds, a
 is docked or during a run. These readings are taken on the move, so each counts a tenth of a
 standing-still one; PadSpan keeps the last 5,000, apart from the run spots. On the Wi-Fi coverage
 screen they are faint squares under the diamonds, with **While it cleaned** to hide them.
+
+### A robot through Home Assistant
+
+A robot that doesn't run Valetudo still gets its card, through Home Assistant's own vacuum entity.
+Pick it once: on **Mapping → Layout → 🤖 Import from a robot vacuum**, under **Your robot vacuum**,
+press **Pick it from Home Assistant**, choose the robot and press **Use this one**. Its card offers
+the same choice under **How PadSpan reaches the robot** while neither a robot nor an address is set,
+and **Change** on the card picks another. A robot with an address always goes by its address, so a
+robot running Valetudo keeps everything above. Nothing is read from a robot until you pick it, and
+**Open its card** there opens the card even when the robot isn't drawn on the Atlas.
+
+The list says how far PadSpan goes with each robot, best first:
+
+- **room location runs**: the Dreame family (Dreame, MOVA, Mijia and Trouver, through the Dreame
+  integration from HACS).
+- **map and live place**: a robot running Valetudo that Home Assistant knows over MQTT. Its card
+  offers its own address in one tap (**Use** and the address), and from then on it is a robot
+  running Valetudo as above, with runs and Wi-Fi.
+- **card only**: every other vacuum in Home Assistant.
+
+The card shows what the robot is doing and its battery, with **Start**, **Pause** and **Dock**
+where its integration has them, and **Open in Home Assistant**. **What works with this robot** goes
+through each feature (Start, Pause and Dock; its map as a floor plan; the robot on the maps; room
+location runs; **Find mistakes**; Wi-Fi at each stop and while it cleans): a ✓, a → with the one
+thing to do, linked to the page where you do it, or a ✗ and why. A robot whose map and place come
+through its maker's cloud says so, and about how often they arrive; PadSpan reads them from Home
+Assistant and sends nothing to any cloud itself. The two Wi-Fi lines are a ✗ when its integration
+doesn't report the robot's Wi-Fi signal; for a robot running Valetudo over MQTT they are a → to its
+own address, as above.
+
+Its map comes in from its map camera, with the same import. For a Dreame-family robot that is its
+live map camera, and a run then plans its spots on PadSpan's own rooms; turn on its **Map data**
+camera in Home Assistant and import from that one for runs on the robot's real walls (PadSpan never
+turns an entity on itself). A robot with no map yet (a new one, or one whose mapping run was cut
+short) says so: let it finish a mapping run first.
+
+Room location runs with these robots are experimental. The first run of a kind PadSpan hasn't
+driven itself asks you once before it starts. Some Dreame-family robots reach a spot by cleaning a
+10 cm square there at the quietest suction, or by mopping it at low water on a robot without a
+self-washing dock; Home Assistant's Dreame integration puts the settings back afterwards. A run
+starts only while the robot is charging on its dock with at least 40 % battery, never while it
+cleans: a dock without power, or a robot not seated on it, is said plainly before anything is sent.
+A robot that has sent nothing new for a few minutes while Home Assistant says it is moving is shown
+as not answering (it may be off, stuck or out of battery), and a run going then ends. A schedule in
+the maker's app can still start the robot during a run, which then ends. Everything else about a
+run (the beacon, the backup, **Undo this run**, **Find mistakes**) is as above. On a wall screen the
+card shows only what the robot is doing and its battery.
+
+**Setting it up without its maker's app.** A Dreame-family robot needs its maker's app once, to sign
+in and join your Wi-Fi. The rest is done under **Set up** on its card, by an administrator:
+
+1. **Map this floor** sends the robot to map the floor it sits on. It goes only while it charges on
+   its dock with at least 40 % battery; when it can't, the card says why before you press anything
+   (a dock without power, a robot not seated on it, a battery too low). While it maps, the card shows
+   how much floor it has covered, its battery and how long it has been at it. The robot saves its map
+   when it gets back to its dock by itself, and the card then says whether it did. If it stopped away
+   from its dock (its battery may have run out), no map was saved: put it back on its dock, let it
+   charge, and press **Map again**. Once a map is saved, **Map again** asks first: the new map can
+   take the place of the saved one, with its rooms' names and anything set on it in the maker's app
+   (such as no-go zones), and the new map has to be lined up with your floor again.
+2. **Name the rooms from your floor plan.** Its map has to be lined up with your floor first
+   (**Mapping → Layout → 🤖 Import from a robot vacuum**). Each of the robot's own rooms then gets the
+   room of your plan it lies in: check the list, change any that are wrong, and press **Name them on
+   the robot**, which renames them on the robot. The list waits until PadSpan has checked that the
+   robot's map still sits where it was lined up; if it has moved (the robot made a new map), the card
+   asks you to line it up again first, so no room gets the wrong name. A robot whose map has no rooms
+   of its own yet (a map it hasn't saved) says so: its rooms come from your floor plan, and presets
+   clean each of them as a zone.
+3. **Cleaning presets**, further down the card, made of those rooms.
+
+### The robot on the Atlas, and its cleaning presets
+
+Tick **Robot vacuum** in a screen's **⋯** list (**Show on this screen**) and that screen shows the
+robot's card in the map's lower right corner, on the flat map and in 3D, wall screens included. It
+shows what the robot is doing and its battery, and only while PadSpan can read the robot. The line
+is offered while Robot Vacuum Import is on, with the Robot vacuum add-on, and it is off on every
+screen until it is ticked there.
+
+While the robot can start, the card lists its cleaning presets: **Full house** first, then each
+preset set up for it. Anyone at the screen can start one, and is always asked first ("Start
+cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. While it cleans,
+the card offers **Pause** and **Dock**, which ask nothing. During a room location run it offers only
+**Dock (ends the run)**: the run ends, the robot goes back to its dock, and the points made so far
+stay.
+
+An administrator sets the presets up on the robot's own card, under **Cleaning presets**: a name
+(such as "Kitchen + dining") and its rooms, then **Save presets**; **Delete** takes one away. The
+rooms are the robot's own rooms from its map, named after your rooms where its map is lined up with
+your floor. A robot whose map has no rooms of its own (a map it has not saved) is cleaned room by
+room all the same: its presets are made from your rooms on the floor its map is linked to, and are
+cleaned as zones drawn from those rooms. A room the robot's map no longer has is struck through
+until the preset is set up again.
+
+### The Beacon improvement program
+
+The Beacon improvement program lets a robot vacuum check, during its ordinary cleans, where PadSpan
+places the tag riding on it. It is in the Robot vacuum add-on and off on every house until an
+administrator turns it on, on the robot's card (**Beacon improvement program**, On). It needs the
+robot's live position (**Mapping → Layout → 🤖 Import from a robot vacuum**), the tag on the robot
+named on the card, and the robot's dock on its map; the card says which one is missing.
+
+On a clean PadSpan starts, the robot stops for 90 seconds at a spot it has already cleaned, away
+from its dock, the stairs and the walls, with the robot's own Pause, and PadSpan listens to the tag
+on it. Then the same clean carries on: PadSpan never sends the robot anywhere. Each clean stops at a
+new spot. The stops add at most 30 % to a clean, counted from the time it has spent cleaning so
+far, and a clean too short for that makes none.
+
+- **Which cleans:** only cleans PadSpan starts, which are **Full house** and the presets on an Atlas
+  screen, and **Start** on the robot's card. A clean started in the robot's own app, or by its
+  schedules, runs as it is, unless **Also pause cleans started outside PadSpan** is on (it is off
+  until you turn it on). Never during a room location run.
+- **Sweeping only:** a clean that mops, or sweeps and mops, makes no stops, and neither does a clean
+  with the mop fitted on a robot that mops whenever it has one.
+- **Bypass beacon improvement program,** on the robot's card and on the Atlas's robot card, for
+  anyone at the screen: the next clean (or the one going) makes no stops, and after it the program
+  carries on by itself. **Turn back on** undoes it before then.
+- **Skip,** also for anyone at the screen, ends a stop going at once, and the robot carries on
+  cleaning.
+
+While a stop is going, the robot's status says **Pausing for a beacon reading (2 of 3)** instead of
+Paused, with the seconds left and the room, and **Skip this reading**. On a wall screen the card
+shows the line without the button.
+
+The robot is never left paused:
+
+- it is resumed at once on Skip, Bypass, a low battery, the program, the add-on or Robot Vacuum
+  Import turned off, an unload of PadSpan or a restart of Home Assistant (before Home Assistant
+  stops);
+- a command from anyone else (the card, the Atlas, Home Assistant, or the robot doing something it
+  was not asked to) lets the program go, and that clean makes no more stops;
+- if the robot does not carry on after a stop, the card and the Atlas say so, with **Resume**, and
+  so they do when PadSpan can't tell whether it paused (it can't be read, or it was moved while it
+  stood paused). A stop found more than 3 minutes late after a restart, or whose robot can't be read
+  for 10 minutes after it, is asked about the same way ("Paused for a beacon reading before Home
+  Assistant restarted: resume it?") rather than resumed by itself. Anyone at the screen can press
+  **Resume**, also once the program has turned itself off. It sends the robot's Start only while the
+  robot is still paused: once it has docked, gone idle or carried on, the line goes by itself;
+- after its first stop, PadSpan checks that the robot carried on with the same clean, not a new
+  one. If not, it turns the program off on that house and says why on the card; it does the same
+  after two stops the robot did not carry on from. Turning it on again tries once more. If the robot
+  started a new clean instead, it is left cleaning.
+- A problem the robot reports ends that clean's stops.
+
+The card shows, under **Beacon improvement program**:
+
+- **This clean so far** (or **Last clean**): how many readings, the time they added and its share of
+  the clean, and why a clean made none, when it made none;
+- the readings that wait for your answer, "is the tag still on the robot?", with **Yes** and **No**.
+  PadSpan checks itself that the tag rode on the robot; what it can't prove waits here. Yes lets
+  them count in the scores, No leaves them out, and with no answer for a week they are left out;
+- **The robot's tag at rest:** how many of the survey spots were visited, then the right floor and
+  the right room, each as so many of so many spots with the range the true share most likely lies
+  in, the typical error and the distance 3 in 4 lie within, one line per room (with its range), and
+  the rooms with too few spots yet. Survey spots are a fixed set, about one per 5 m² of each room,
+  that nothing is ever tuned on, so the score stays honest. Where the card also scores the right
+  room while the robot cleans, that score is shown beside it;
+- **Show the results map:** the survey spots on the floor, green for the right room, amber for the
+  wrong room on the right floor, red for the wrong floor and grey for not visited yet; the bigger
+  the dot, the bigger the error.
+
+These scores are for the tag riding on the robot, about 10 cm off the floor and standing still, not
+for a phone someone carries.
+
+What it records, and where: the readings at each stop; a 2-minute reading at the dock at 03:00 each
+night, only after the robot has charged there for 30 minutes, without moving it; a minute at the
+dock after a clean; the robot's track and the moments it stood still on its own during a clean.
+Everything is kept only on this Home Assistant (up to 50 MB; the oldest months go first, after 24
+months at most), and **Download the readings** saves it as one file. Nothing is sent anywhere, and
+nothing goes into calibration. With the opt-in usage report on, it counts readings made, resumed,
+skipped and bypassed, why a clean made none, and each clean's added time in ranges: counts only.
 
 ## More than one floor: lining them up
 

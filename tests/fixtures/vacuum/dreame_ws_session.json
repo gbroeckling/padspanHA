@@ -1,0 +1,2988 @@
+{
+ "_about": "One read-only websocket session in the form Home Assistant sends it, for tests/test_robot_shape_check.py. No P10 has been paired yet, so this is not a capture: entities, devices and states follow Tasshack dreame_vacuum v2.0.3 (entity.py unique ids, camera.py and dreame/types.py MapData.as_dict for the camera, dreame/device.py for the vacuum, sensor.py for the battery), the services come from its services.yaml and strings.json and HA core's vacuum services.yaml, and the calibration is the stock P10's (ESPresense live.json). Names, ids, positions and tokens are invented. Answers are in the order the tool asks; get_states holds one answer per read.",
+ "ha_version": "2026.11.2",
+ "config/entity_registry/list": [
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "vacuum.p10_pro_ultra",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000015766729",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "dreame_vacuum",
+   "unique_id": "d4:f0:ea:5a:b1:c2_dreame_vacuum"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "camera.p10_pro_ultra_map",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000018720516",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "map",
+   "unique_id": "d4:f0:ea:5a:b1:c2_map_map"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": "integration",
+   "entity_category": "config",
+   "entity_id": "camera.p10_pro_ultra_map_data",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000022719611",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "map_data",
+   "unique_id": "d4:f0:ea:5a:b1:c2_map_map_data"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "camera.p10_pro_ultra_map_1",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000019860852",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "saved_map",
+   "unique_id": "d4:f0:ea:5a:b1:c2_map_1"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": "integration",
+   "entity_category": null,
+   "entity_id": "camera.p10_pro_ultra_wifi_map_1",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000024026246",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "wifi_map",
+   "unique_id": "d4:f0:ea:5a:b1:c2_wifi_map_1"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "sensor.p10_pro_ultra_battery_level",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000027629391",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "battery_level",
+   "unique_id": "d4:f0:ea:5a:b1:c2_battery_level"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "sensor.p10_pro_ultra_state",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000020906160",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "state",
+   "unique_id": "d4:f0:ea:5a:b1:c2_state"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "sensor.p10_pro_ultra_cleaning_time",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000027352226",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "cleaning_time",
+   "unique_id": "d4:f0:ea:5a:b1:c2_cleaning_time"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "select.p10_pro_ultra_suction_level",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000027502687",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "suction_level",
+   "unique_id": "d4:f0:ea:5a:b1:c2_suction_level"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.p10_pro_ultra_child_lock",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000024731037",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "child_lock",
+   "unique_id": "d4:f0:ea:5a:b1:c2_child_lock"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "disabled_by": null,
+   "entity_category": "diagnostic",
+   "entity_id": "button.p10_pro_ultra_reset_main_brush",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000030115957",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "dreame_vacuum",
+   "translation_key": "reset_main_brush",
+   "unique_id": "d4:f0:ea:5a:b1:c2_reset_main_brush"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": "9a8b7c6d5e4f40312a1b0c9d8e7f6a5b",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "vacuum.downstairs_s7",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000016392330",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "roborock",
+   "translation_key": null,
+   "unique_id": "roborock_a1b2c3_vacuum"
+  },
+  {
+   "area_id": null,
+   "categories": {},
+   "config_entry_id": "01JREG0CONFIGENTRY000000001",
+   "config_subentry_id": null,
+   "created_at": 1760000000.0,
+   "device_id": null,
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "light.kitchen_pendant",
+   "has_entity_name": true,
+   "hidden_by": null,
+   "icon": null,
+   "id": "01JREGENTRY000000017144635",
+   "labels": [],
+   "modified_at": 1760000000.0,
+   "name": null,
+   "options": {},
+   "original_name": null,
+   "platform": "hue",
+   "translation_key": null,
+   "unique_id": "hue_00178801aabbccdd"
+  }
+ ],
+ "config/device_registry/list": [
+  {
+   "area_id": "lower_hallway",
+   "configuration_url": null,
+   "config_entries": [
+    "01JREG0CONFIGENTRY000000001"
+   ],
+   "config_entries_subentries": {
+    "01JREG0CONFIGENTRY000000001": [
+     null
+    ]
+   },
+   "connections": [
+    [
+     "mac",
+     "d4:f0:ea:5a:b1:c2"
+    ]
+   ],
+   "created_at": 1760000000.0,
+   "disabled_by": null,
+   "entry_type": null,
+   "hw_version": null,
+   "id": "5f0c1d2e3a4b49c8a7d6e5f4c3b2a190",
+   "identifiers": [
+    [
+     "dreame_vacuum",
+     "d4:f0:ea:5a:b1:c2"
+    ]
+   ],
+   "labels": [],
+   "manufacturer": "MOVA",
+   "model": "mova.vacuum.r2xxx",
+   "model_id": null,
+   "modified_at": 1760000000.0,
+   "name_by_user": "Hallway Robot",
+   "name": "P10 Pro Ultra",
+   "primary_config_entry": "01JREG0CONFIGENTRY000000001",
+   "serial_number": "SN-MOVA-7731",
+   "sw_version": "4.3.9_2231",
+   "via_device_id": null
+  },
+  {
+   "area_id": null,
+   "configuration_url": null,
+   "config_entries": [
+    "01JREG0CONFIGENTRY000000002"
+   ],
+   "config_entries_subentries": {},
+   "connections": [],
+   "created_at": 1760000000.0,
+   "disabled_by": null,
+   "entry_type": null,
+   "hw_version": null,
+   "id": "9a8b7c6d5e4f40312a1b0c9d8e7f6a5b",
+   "identifiers": [
+    [
+     "roborock",
+     "a1b2c3"
+    ]
+   ],
+   "labels": [],
+   "manufacturer": "Roborock",
+   "model": "roborock.vacuum.a15",
+   "model_id": null,
+   "modified_at": 1760000000.0,
+   "name_by_user": null,
+   "name": "Downstairs S7",
+   "primary_config_entry": "01JREG0CONFIGENTRY000000002",
+   "serial_number": null,
+   "sw_version": null,
+   "via_device_id": null
+  }
+ ],
+ "get_services": {
+  "dreame_vacuum": {
+   "update": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_backup_map": {
+    "name": "Backup Map",
+    "description": "Backup a map to cloud.",
+    "fields": {
+     "map_id": {
+      "example": 14,
+      "required": false,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map to be restored."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_call_action": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_clean_segment": {
+    "name": "Clean Segment",
+    "description": "Start the cleaning operation in the selected rooms.",
+    "fields": {
+     "segments": {
+      "example": "[3,2] or 3",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Segments",
+      "description": "List of rooms to be cleaned. Only room's Character or an array of room's character, cleaning times, fan speed and mop mode to override the default values per room."
+     },
+     "repeats": {
+      "example": "[1,2] or 1",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 3
+       }
+      },
+      "name": "Repeats",
+      "description": "Number of cleaning passes for every selected room (unless it is overridden by customized cleaning parameter)."
+     },
+     "suction_level": {
+      "example": "[0,3] or 0",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 0,
+        "max": 3
+       }
+      },
+      "name": "Suction Level",
+      "description": "Fan speed for every selected room (unless it is overridden by customized cleaning parameter)."
+     },
+     "water_volume": {
+      "example": "[1,3] or 1",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 3
+       }
+      },
+      "name": "Water Volume",
+      "description": "Water level for every selected room (unless it is overridden by customized cleaning parameter)."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_clean_spot": {
+    "name": "Clean Spot",
+    "description": "Start the cleaning operation in the selected points on the map.",
+    "fields": {
+     "points": {
+      "example": "[819,-263] or [[819,-263],[819,-263]]",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Points",
+      "description": "List of coordinates to be cleaned."
+     },
+     "repeats": {
+      "example": "[1,2] or 1",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 3
+       }
+      },
+      "name": "Repeats",
+      "description": "Number of cleaning passes for every selected zone."
+     },
+     "suction_level": {
+      "example": "[0,3] or 0",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 0,
+        "max": 3
+       }
+      },
+      "name": "Suction Level",
+      "description": "Fan speed for every selected zone."
+     },
+     "water_volume": {
+      "example": "[1,3] or 1",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 3
+       }
+      },
+      "name": "Water Volume",
+      "description": "Water level for every selected zone."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_clean_zone": {
+    "name": "Clean Zone",
+    "description": "Start the cleaning operation in the selected area.",
+    "fields": {
+     "zone": {
+      "example": "[819,-263,4424,2105] or [[819,-263,4424,2105],[-2001,-3050,-542,515]]",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Zone",
+      "description": "Coordinates."
+     },
+     "repeats": {
+      "example": "[1,2] or 1",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 3
+       }
+      },
+      "name": "Repeats",
+      "description": "Number of cleaning passes for every selected zone."
+     },
+     "suction_level": {
+      "example": "[0,3] or 0",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 0,
+        "max": 3
+       }
+      },
+      "name": "Suction Level",
+      "description": "Fan speed for every selected zone."
+     },
+     "water_volume": {
+      "example": "[1,3] or 1",
+      "required": false,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 3
+       }
+      },
+      "name": "Water Volume",
+      "description": "Water level for every selected zone."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_delete_map": {
+    "name": "Delete map",
+    "description": "Delete a map.",
+    "fields": {
+     "map_id": {
+      "example": 14,
+      "required": false,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map to be deleted."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_delete_shortcut": {
+    "name": "Delete Shortcut",
+    "description": "Delete a shortcut. (Only on supported devices)",
+    "fields": {
+     "shortcut_id": {
+      "example": "34",
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Shortcut ID",
+      "description": "ID of the shortcut."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_discard_temporary_map": {
+    "name": "Discard Temporary Map",
+    "description": "Discard the temporary map.",
+    "fields": {},
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_follow_path": {
+    "name": "Follow Path",
+    "description": "Follow list of coordinates on the map and return to base. (Only supported on vacuums with camera)",
+    "fields": {
+     "points": {
+      "example": "[819,-263] or [[819,-263],[900,-463]]",
+      "required": false,
+      "selector": {
+       "object": null
+      },
+      "name": "Points",
+      "description": "List of coordinates of the path."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_goto": {
+    "name": "Go To",
+    "description": "Go to the coordinate of the map and stop.",
+    "fields": {
+     "x": {
+      "example": 819,
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "X",
+      "description": "X Coordinate of the point."
+     },
+     "y": {
+      "example": -263,
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Y",
+      "description": "Y Coordinate of the point."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_install_voice_pack": {
+    "name": "Install Voice Pack",
+    "description": "Install official or custom voice pack.",
+    "fields": {
+     "lang_id": {
+      "example": "DE",
+      "required": true,
+      "selector": {
+       "text": null
+      },
+      "name": "Language ID",
+      "description": "Language ID of this pack."
+     },
+     "url": {
+      "example": "http://awsde0.fds.api.xiaomi.com/dreame-product/dreame.vacuum.p2009/voices/package/deyu.tar.gz",
+      "required": true,
+      "selector": {
+       "text": {
+        "type": "url"
+       }
+      },
+      "name": "URL",
+      "description": "Url of this pack it should be reachable by the vacuum bot."
+     },
+     "md5": {
+      "example": "d25986c1f608c0897475707e77d856f9",
+      "required": true,
+      "selector": {
+       "text": null
+      },
+      "name": "MD5",
+      "description": "MD5 checksum of the language pack."
+     },
+     "size": {
+      "example": 4067845,
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Size",
+      "description": "Size of the language pack in bytes."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_merge_segments": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_remote_control_move_step": {
+    "name": "Remote Control Move Step",
+    "description": "Remotely control move the bot one step.",
+    "fields": {
+     "rotation": {
+      "example": 64,
+      "required": true,
+      "selector": {
+       "number": {
+        "min": -360,
+        "max": 360,
+        "mode": "box"
+       }
+      },
+      "name": "Rotation",
+      "description": "Turn in binary degrees between -128 and 128."
+     },
+     "velocity": {
+      "example": 100,
+      "required": true,
+      "selector": {
+       "number": {
+        "min": -600,
+        "max": 600,
+        "mode": "box"
+       }
+      },
+      "name": "Velocity",
+      "description": "Move speed, from 100 (forward) to -300 (backward)."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_rename_map": {
+    "name": "Rename map",
+    "description": "Rename a map.",
+    "fields": {
+     "map_id": {
+      "example": "14",
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map."
+     },
+     "map_name": {
+      "example": "Ground Floor",
+      "required": true,
+      "selector": {
+       "text": null
+      },
+      "name": "Map Name",
+      "description": "New name of the map."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_rename_segment": {
+    "name": "Rename Segment",
+    "description": "Rename a segment.",
+    "fields": {
+     "segment_id": {
+      "example": "3",
+      "required": true,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 60,
+        "mode": "box"
+       }
+      },
+      "name": "Segment ID",
+      "description": "ID of the segment"
+     },
+     "segment_name": {
+      "example": "Playroom",
+      "required": true,
+      "selector": {
+       "text": null
+      },
+      "name": "Segment Name",
+      "description": "New name of the segment"
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_rename_shortcut": {
+    "name": "Rename Shortcut",
+    "description": "Rename a shortcut. (Only on supported devices)",
+    "fields": {
+     "shortcut_id": {
+      "example": "32",
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Shortcut ID",
+      "description": "ID of the shortcut."
+     },
+     "shortcut_name": {
+      "example": "Mopping after sweeping",
+      "required": true,
+      "selector": {
+       "text": null
+      },
+      "name": "Shortcut Name",
+      "description": "New name of the shortcut."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_replace_temporary_map": {
+    "name": "Replace Temporary Map",
+    "description": "Replace the temporary map with another saved map.",
+    "fields": {
+     "map_id": {
+      "example": 14,
+      "required": false,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map to be replaced with."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_request_map": {
+    "name": "Request Map",
+    "description": "Request map data",
+    "fields": {},
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_reset_consumable": {
+    "name": "Reset Consumable",
+    "description": "Reset a consumable.",
+    "fields": {
+     "consumable": {
+      "required": true,
+      "selector": {
+       "select": {
+        "options": [
+         "main_brush",
+         "side_brush",
+         "filter",
+         "tank_filter",
+         "sensor",
+         "mop_pad",
+         "silver_ion",
+         "detergent",
+         "squeegee",
+         "onboard_dirty_water_tank",
+         "dirty_water_tank",
+         "deodorizer",
+         "wheel",
+         "scale_inhibitor",
+         "fluffing_roller",
+         "roller_mop_filter",
+         "water_outlet_filter",
+         "washboard_cleaning"
+        ]
+       }
+      },
+      "name": "Consumable",
+      "description": "Consumable type."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_restore_map": {
+    "name": "Restore Map",
+    "description": "Restore a map.",
+    "fields": {
+     "recovery_map_index": {
+      "required": true,
+      "selector": {
+       "number": {
+        "min": 1,
+        "max": 4,
+        "mode": "box"
+       }
+      },
+      "name": "Recovery Map Index",
+      "description": "Index of the saved recovery map"
+     },
+     "map_id": {
+      "example": 14,
+      "required": false,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map to be restored."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_restore_map_from_file": {
+    "name": "Restore Map From File",
+    "description": "Restore a map from file.",
+    "fields": {
+     "file_url": {
+      "example": "http://192.168.1.10/local/2023-11-04-1724223415-423528451_284320462.1156.mb.tbz2",
+      "required": true,
+      "selector": {
+       "text": {
+        "type": "url"
+       }
+      },
+      "name": "File Url",
+      "description": "Url of the saved tbz2.gz or tar.gz file"
+     },
+     "map_id": {
+      "example": 14,
+      "required": false,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map to be restored."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_save_temporary_map": {
+    "name": "Save Temporary Map",
+    "description": "Save the temporary map.",
+    "fields": {},
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_select_map": {
+    "name": "Select Map",
+    "description": "Select current map. Used when having multiple maps/floors.",
+    "fields": {
+     "map_id": {
+      "example": 14,
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Map ID",
+      "description": "ID of the map to be selected."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_set_carpet_area": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_carpet_type": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_cleaning_sequence": {
+    "name": "Set Cleaning Sequence",
+    "description": "Set room cleaning sequence. (Only on supported devices)",
+    "fields": {
+     "cleaning_sequence": {
+      "example": "[5,3,2,1,4] or []",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Cleaning sequence",
+      "description": "Segment ID list of cleaning sequence."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_set_curtain": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_custom_carpet_cleaning": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_custom_cleaning": {
+    "name": "Set Custom Cleaning",
+    "description": "Set custom cleaning parameters. (Only on supported devices)",
+    "fields": {
+     "segment_id": {
+      "example": "[1,2,3,4,5]",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Segment ID",
+      "description": "Room IDs."
+     },
+     "suction_level": {
+      "example": "[0,0,2,3,1]",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Suction Level",
+      "description": "Suction level for each room."
+     },
+     "water_volume": {
+      "example": "[1,1,2,3,1]",
+      "required": false,
+      "selector": {
+       "object": null
+      },
+      "name": "Water Volume",
+      "description": "Water volume for each room."
+     },
+     "wetness_level": {
+      "example": "[16,10,32,8,1]",
+      "required": false,
+      "selector": {
+       "object": null
+      },
+      "name": "Wetness Level",
+      "description": "Wetness level for each room (On supported devices)."
+     },
+     "cleaning_mode": {
+      "example": "[2,2,0,1,0]",
+      "required": false,
+      "selector": {
+       "object": null
+      },
+      "name": "Cleaning Mode",
+      "description": "Cleaning for each room (only supported on vacuums with mop pad lifting feature)."
+     },
+     "repeats": {
+      "example": "[2,2,1,3,1]",
+      "required": true,
+      "selector": {
+       "object": null
+      },
+      "name": "Repeats",
+      "description": "Cleaning times for each room."
+     },
+     "mop_temperature": {
+      "example": "[0,0,1,0,1]",
+      "required": false,
+      "selector": {
+       "object": null
+      },
+      "name": "Mop Temperature",
+      "description": "Mop temperature for each room (On supported devices)."
+     },
+     "mop_pressure": {
+      "example": "[2,0,0,2,0]",
+      "required": false,
+      "selector": {
+       "object": null
+      },
+      "name": "Mop Pressure",
+      "description": "Mop pressure for each room (On supported devices)."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_set_floor_material": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_furniture": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_hidden_segments": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_low_lying_area": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_mop_type": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_obstacle_ignore": {
+    "name": "Set Obstacle Ignore",
+    "description": "Set ignore status of an obstacle. (Only supported on vacuums with AI Obstacle detection feature)",
+    "fields": {
+     "x": {
+      "example": 819,
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "X",
+      "description": "X Coordinate of the obstacle."
+     },
+     "y": {
+      "example": -263,
+      "required": true,
+      "selector": {
+       "number": {
+        "mode": "box"
+       }
+      },
+      "name": "Y",
+      "description": "Y Coordinate of the obstacle."
+     },
+     "obstacle_ignored": {
+      "example": "false",
+      "required": true,
+      "selector": {
+       "boolean": null
+      },
+      "name": "Obstacle Ignored",
+      "description": "Obstacle is ignored or not."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   },
+   "vacuum_set_predefined_points": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_property": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_restricted_zone": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_router_position": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_segment_type": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_threshold": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_virtual_threshold": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_set_walls": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_split_segments": {
+    "name": "",
+    "description": "",
+    "fields": {}
+   },
+   "vacuum_start_shortcut": {
+    "name": "Start Shortcut",
+    "description": "Start a shortcut task. (Only on supported devices)",
+    "fields": {
+     "shortcut_id": {
+      "example": 32,
+      "required": true,
+      "selector": {
+       "number": {
+        "min": 32,
+        "max": 128,
+        "mode": "box"
+       }
+      },
+      "name": "Shortcut ID",
+      "description": "ID of the shortcut."
+     }
+    },
+    "target": {
+     "entity": {
+      "integration": "dreame_vacuum",
+      "domain": "vacuum"
+     }
+    }
+   }
+  },
+  "vacuum": {
+   "clean_area": {
+    "name": "",
+    "description": "",
+    "fields": {
+     "cleaning_area_id": {
+      "required": true,
+      "selector": {
+       "area": {
+        "multiple": true,
+        "reorder": true
+       }
+      }
+     }
+    },
+    "target": {
+     "entity": {
+      "domain": "vacuum",
+      "supported_features": [
+       "vacuum.VacuumEntityFeature.CLEAN_AREA"
+      ]
+     }
+    }
+   },
+   "clean_spot": {
+    "name": "",
+    "description": "",
+    "fields": {},
+    "target": {
+     "entity": {
+      "domain": "vacuum"
+     }
+    }
+   },
+   "locate": {
+    "name": "",
+    "description": "",
+    "fields": {},
+    "target": {
+     "entity": {
+      "domain": "vacuum",
+      "supported_features": [
+       "vacuum.VacuumEntityFeature.LOCATE"
+      ]
+     }
+    }
+   },
+   "pause": {
+    "name": "",
+    "description": "",
+    "fields": {},
+    "target": {
+     "entity": {
+      "domain": "vacuum",
+      "supported_features": [
+       "vacuum.VacuumEntityFeature.PAUSE"
+      ]
+     }
+    }
+   },
+   "return_to_base": {
+    "name": "",
+    "description": "",
+    "fields": {},
+    "target": {
+     "entity": {
+      "domain": "vacuum",
+      "supported_features": [
+       "vacuum.VacuumEntityFeature.RETURN_HOME"
+      ]
+     }
+    }
+   },
+   "send_command": {
+    "name": "",
+    "description": "",
+    "fields": {
+     "command": {
+      "required": true,
+      "example": "set_dnd_timer",
+      "selector": {
+       "text": null
+      }
+     },
+     "params": {
+      "example": "{ \"key\": \"value\" }",
+      "selector": {
+       "object": null
+      }
+     }
+    },
+    "target": {
+     "entity": {
+      "domain": "vacuum"
+     }
+    }
+   },
+   "set_fan_speed": {
+    "name": "",
+    "description": "",
+    "fields": {
+     "fan_speed": {
+      "required": true,
+      "example": "low",
+      "selector": {
+       "state": {
+        "attribute": "fan_speed"
+       }
+      }
+     }
+    },
+    "target": {
+     "entity": {
+      "domain": "vacuum"
+     }
+    }
+   },
+   "start": {
+    "name": "",
+    "description": "",
+    "fields": {},
+    "target": {
+     "entity": {
+      "domain": "vacuum",
+      "supported_features": [
+       "vacuum.VacuumEntityFeature.START"
+      ]
+     }
+    }
+   },
+   "stop": {
+    "name": "",
+    "description": "",
+    "fields": {},
+    "target": {
+     "entity": {
+      "domain": "vacuum",
+      "supported_features": [
+       "vacuum.VacuumEntityFeature.STOP"
+      ]
+     }
+    }
+   }
+  },
+  "light": {
+   "turn_on": {
+    "name": "Turn on",
+    "description": "",
+    "fields": {}
+   }
+  }
+ },
+ "get_states": [
+  [
+   {
+    "entity_id": "vacuum.p10_pro_ultra",
+    "state": "docked",
+    "attributes": {
+     "fan_speed_list": [
+      "silent",
+      "standard",
+      "strong",
+      "turbo"
+     ],
+     "fan_speed": "standard",
+     "status": "charging",
+     "vacuum_state": "charging",
+     "battery": 100,
+     "cleaning_sequence": null,
+     "charging": true,
+     "docked": true,
+     "located": true,
+     "started": false,
+     "paused": false,
+     "running": false,
+     "returning": false,
+     "segment_cleaning": false,
+     "zone_cleaning": false,
+     "spot_cleaning": false,
+     "cruising": false,
+     "has_saved_map": true,
+     "has_temporary_map": false,
+     "map_count": 1,
+     "current_segment": 0,
+     "selected_map": "Ground Floor",
+     "selected_map_id": 12,
+     "selected_map_index": 1,
+     "rooms": {
+      "Ground Floor": [
+       {
+        "id": 1,
+        "name": "Living Room",
+        "icon": "mdi:sofa",
+        "type": 1,
+        "index": 0
+       },
+       {
+        "id": 2,
+        "name": "Kitchen",
+        "icon": "mdi:chef-hat",
+        "type": 2,
+        "index": 0
+       },
+       {
+        "id": 3,
+        "name": "Hallway",
+        "icon": "mdi:door",
+        "type": 0,
+        "index": 0
+       }
+      ]
+     },
+     "maps": [
+      {
+       "id": 12,
+       "date": "2026-11-20T08:12:33",
+       "index": 1,
+       "name": "Ground Floor",
+       "custom_name": "Ground Floor",
+       "recovery_map_list": null
+      }
+     ],
+     "cleaned_area": 0,
+     "cleaning_time": 0,
+     "error": "no_error",
+     "friendly_name": "Hallway Robot",
+     "supported_features": 15292,
+     "icon": "mdi:lightning-bolt-circle"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "camera.p10_pro_ultra_map",
+    "state": "idle",
+    "attributes": {
+     "access_token": "f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
+     "model_name": "Dreame",
+     "charger_position": {
+      "x": 6,
+      "y": -11,
+      "a": 90
+     },
+     "rooms": {
+      "1": {
+       "x0": -3213,
+       "y0": -1487,
+       "x1": 233,
+       "y1": 2071,
+       "room_id": 1,
+       "name": "Living Room",
+       "order": 1,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 1,
+       "unique_id": "1-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": -1490,
+       "y": 292
+      },
+      "2": {
+       "x0": 241,
+       "y0": -1502,
+       "x1": 3388,
+       "y1": 1180,
+       "room_id": 2,
+       "name": "Kitchen",
+       "custom_name": "Kitchen",
+       "order": 2,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 2,
+       "unique_id": "2-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": -161
+      },
+      "3": {
+       "x0": 241,
+       "y0": 1188,
+       "x1": 3388,
+       "y1": 2602,
+       "room_id": 3,
+       "name": "Hallway",
+       "order": 3,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 3,
+       "unique_id": "3-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": 1895
+      }
+     },
+     "vacuum_position": {
+      "x": 1187,
+      "y": 693,
+      "a": 87
+     },
+     "map_id": 12,
+     "saved_map_id": 3,
+     "rotation": 0,
+     "updated_at": "2026-11-27T09:40:00",
+     "active_segments": null,
+     "no_go_areas": [
+      {
+       "x0": -2900,
+       "y0": 1500,
+       "x1": -2400,
+       "y1": 1900,
+       "x2": -2400,
+       "y2": 1500,
+       "x3": -2900,
+       "y3": 1900
+      }
+     ],
+     "is_empty": false,
+     "frame_id": 431,
+     "map_index": 0,
+     "router_position": {
+      "x": -2731,
+      "y": 1904
+     },
+     "calibration_points": [
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 0
+       },
+       "map": {
+        "x": 426,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 1000,
+        "y": 0
+       },
+       "map": {
+        "x": 506,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 1000
+       },
+       "map": {
+        "x": 426,
+        "y": 617
+       }
+      }
+     ],
+     "color_scheme": "Dreame Light",
+     "cleaning_history_picture": {
+      "1: 11/26 18:05 - Room Cleaning (Completed)": "/api/camera_history_map_proxy/camera.p10_pro_ultra_map?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&index=1&v=1764205500"
+     },
+     "entity_picture": "/api/camera_proxy/camera.p10_pro_ultra_map?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&v=1764236400",
+     "friendly_name": "Hallway Robot Current Map"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "camera.p10_pro_ultra_map_1",
+    "state": "idle",
+    "attributes": {
+     "access_token": "f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
+     "rooms": {
+      "1": {
+       "x0": -3213,
+       "y0": -1487,
+       "x1": 233,
+       "y1": 2071,
+       "room_id": 1,
+       "name": "Living Room",
+       "order": 1,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 1,
+       "unique_id": "1-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": -1490,
+       "y": 292
+      },
+      "2": {
+       "x0": 241,
+       "y0": -1502,
+       "x1": 3388,
+       "y1": 1180,
+       "room_id": 2,
+       "name": "Kitchen",
+       "custom_name": "Kitchen",
+       "order": 2,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 2,
+       "unique_id": "2-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": -161
+      },
+      "3": {
+       "x0": 241,
+       "y0": 1188,
+       "x1": 3388,
+       "y1": 2602,
+       "room_id": 3,
+       "name": "Hallway",
+       "order": 3,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 3,
+       "unique_id": "3-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": 1895
+      }
+     },
+     "map_id": 12,
+     "saved_map_id": 3,
+     "map_name": "Ground Floor",
+     "rotation": 0,
+     "calibration_points": [
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 0
+       },
+       "map": {
+        "x": 426,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 1000,
+        "y": 0
+       },
+       "map": {
+        "x": 506,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 1000
+       },
+       "map": {
+        "x": 426,
+        "y": 617
+       }
+      }
+     ],
+     "selected": true,
+     "entity_picture": "/api/camera_proxy/camera.p10_pro_ultra_map_1?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&v=1764236400",
+     "friendly_name": "Hallway Robot Ground Floor"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_battery_level",
+    "state": "100",
+    "attributes": {
+     "state_class": "measurement",
+     "unit_of_measurement": "%",
+     "device_class": "battery",
+     "icon": "mdi:battery-charging-100",
+     "friendly_name": "Hallway Robot Battery Level"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_state",
+    "state": "charging",
+    "attributes": {
+     "friendly_name": "Hallway Robot State"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_cleaning_time",
+    "state": "0",
+    "attributes": {
+     "unit_of_measurement": "min",
+     "device_class": "duration",
+     "friendly_name": "Hallway Robot Cleaning Time"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "select.p10_pro_ultra_suction_level",
+    "state": "standard",
+    "attributes": {
+     "options": [
+      "quiet",
+      "standard",
+      "strong",
+      "turbo"
+     ],
+     "friendly_name": "Hallway Robot Suction Level"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "switch.p10_pro_ultra_child_lock",
+    "state": "off",
+    "attributes": {
+     "friendly_name": "Hallway Robot Child Lock"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "button.p10_pro_ultra_reset_main_brush",
+    "state": "unknown",
+    "attributes": {
+     "friendly_name": "Hallway Robot Reset Main Brush"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "vacuum.downstairs_s7",
+    "state": "docked",
+    "attributes": {
+     "battery_level": 100,
+     "friendly_name": "Downstairs S7",
+     "supported_features": 14204
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "light.kitchen_pendant",
+    "state": "on",
+    "attributes": {
+     "brightness": 180,
+     "friendly_name": "Kitchen Pendant"
+    },
+    "last_changed": "2026-11-27T16:40:00.123456+00:00",
+    "last_reported": "2026-11-27T16:40:00.123456+00:00",
+    "last_updated": "2026-11-27T16:40:00.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000000",
+     "parent_id": null,
+     "user_id": null
+    }
+   }
+  ],
+  [
+   {
+    "entity_id": "vacuum.p10_pro_ultra",
+    "state": "docked",
+    "attributes": {
+     "fan_speed_list": [
+      "silent",
+      "standard",
+      "strong",
+      "turbo"
+     ],
+     "fan_speed": "standard",
+     "status": "charging",
+     "vacuum_state": "charging",
+     "battery": 100,
+     "cleaning_sequence": null,
+     "charging": true,
+     "docked": true,
+     "located": true,
+     "started": false,
+     "paused": false,
+     "running": false,
+     "returning": false,
+     "segment_cleaning": false,
+     "zone_cleaning": false,
+     "spot_cleaning": false,
+     "cruising": false,
+     "has_saved_map": true,
+     "has_temporary_map": false,
+     "map_count": 1,
+     "current_segment": 0,
+     "selected_map": "Ground Floor",
+     "selected_map_id": 12,
+     "selected_map_index": 1,
+     "rooms": {
+      "Ground Floor": [
+       {
+        "id": 1,
+        "name": "Living Room",
+        "icon": "mdi:sofa",
+        "type": 1,
+        "index": 0
+       },
+       {
+        "id": 2,
+        "name": "Kitchen",
+        "icon": "mdi:chef-hat",
+        "type": 2,
+        "index": 0
+       },
+       {
+        "id": 3,
+        "name": "Hallway",
+        "icon": "mdi:door",
+        "type": 0,
+        "index": 0
+       }
+      ]
+     },
+     "maps": [
+      {
+       "id": 12,
+       "date": "2026-11-20T08:12:33",
+       "index": 1,
+       "name": "Ground Floor",
+       "custom_name": "Ground Floor",
+       "recovery_map_list": null
+      }
+     ],
+     "cleaned_area": 0,
+     "cleaning_time": 0,
+     "error": "no_error",
+     "friendly_name": "Hallway Robot",
+     "supported_features": 15292,
+     "icon": "mdi:lightning-bolt-circle"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "camera.p10_pro_ultra_map",
+    "state": "idle",
+    "attributes": {
+     "access_token": "f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
+     "model_name": "Dreame",
+     "charger_position": {
+      "x": 6,
+      "y": -11,
+      "a": 90
+     },
+     "rooms": {
+      "1": {
+       "x0": -3213,
+       "y0": -1487,
+       "x1": 233,
+       "y1": 2071,
+       "room_id": 1,
+       "name": "Living Room",
+       "order": 1,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 1,
+       "unique_id": "1-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": -1490,
+       "y": 292
+      },
+      "2": {
+       "x0": 241,
+       "y0": -1502,
+       "x1": 3388,
+       "y1": 1180,
+       "room_id": 2,
+       "name": "Kitchen",
+       "custom_name": "Kitchen",
+       "order": 2,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 2,
+       "unique_id": "2-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": -161
+      },
+      "3": {
+       "x0": 241,
+       "y0": 1188,
+       "x1": 3388,
+       "y1": 2602,
+       "room_id": 3,
+       "name": "Hallway",
+       "order": 3,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 3,
+       "unique_id": "3-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": 1895
+      }
+     },
+     "vacuum_position": {
+      "x": 1187,
+      "y": 693,
+      "a": 87
+     },
+     "map_id": 12,
+     "saved_map_id": 3,
+     "rotation": 0,
+     "updated_at": "2026-11-27T09:40:15",
+     "active_segments": null,
+     "no_go_areas": [
+      {
+       "x0": -2900,
+       "y0": 1500,
+       "x1": -2400,
+       "y1": 1900,
+       "x2": -2400,
+       "y2": 1500,
+       "x3": -2900,
+       "y3": 1900
+      }
+     ],
+     "is_empty": false,
+     "frame_id": 432,
+     "map_index": 0,
+     "router_position": {
+      "x": -2731,
+      "y": 1904
+     },
+     "calibration_points": [
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 0
+       },
+       "map": {
+        "x": 426,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 1000,
+        "y": 0
+       },
+       "map": {
+        "x": 506,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 1000
+       },
+       "map": {
+        "x": 426,
+        "y": 617
+       }
+      }
+     ],
+     "color_scheme": "Dreame Light",
+     "cleaning_history_picture": {
+      "1: 11/26 18:05 - Room Cleaning (Completed)": "/api/camera_history_map_proxy/camera.p10_pro_ultra_map?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&index=1&v=1764205500"
+     },
+     "entity_picture": "/api/camera_proxy/camera.p10_pro_ultra_map?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&v=1764236400",
+     "friendly_name": "Hallway Robot Current Map"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "camera.p10_pro_ultra_map_1",
+    "state": "idle",
+    "attributes": {
+     "access_token": "f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
+     "rooms": {
+      "1": {
+       "x0": -3213,
+       "y0": -1487,
+       "x1": 233,
+       "y1": 2071,
+       "room_id": 1,
+       "name": "Living Room",
+       "order": 1,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 1,
+       "unique_id": "1-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": -1490,
+       "y": 292
+      },
+      "2": {
+       "x0": 241,
+       "y0": -1502,
+       "x1": 3388,
+       "y1": 1180,
+       "room_id": 2,
+       "name": "Kitchen",
+       "custom_name": "Kitchen",
+       "order": 2,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 2,
+       "unique_id": "2-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": -161
+      },
+      "3": {
+       "x0": 241,
+       "y0": 1188,
+       "x1": 3388,
+       "y1": 2602,
+       "room_id": 3,
+       "name": "Hallway",
+       "order": 3,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 3,
+       "unique_id": "3-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": 1895
+      }
+     },
+     "map_id": 12,
+     "saved_map_id": 3,
+     "map_name": "Ground Floor",
+     "rotation": 0,
+     "calibration_points": [
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 0
+       },
+       "map": {
+        "x": 426,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 1000,
+        "y": 0
+       },
+       "map": {
+        "x": 506,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 1000
+       },
+       "map": {
+        "x": 426,
+        "y": 617
+       }
+      }
+     ],
+     "selected": true,
+     "entity_picture": "/api/camera_proxy/camera.p10_pro_ultra_map_1?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&v=1764236400",
+     "friendly_name": "Hallway Robot Ground Floor"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_battery_level",
+    "state": "100",
+    "attributes": {
+     "state_class": "measurement",
+     "unit_of_measurement": "%",
+     "device_class": "battery",
+     "icon": "mdi:battery-charging-100",
+     "friendly_name": "Hallway Robot Battery Level"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_state",
+    "state": "charging",
+    "attributes": {
+     "friendly_name": "Hallway Robot State"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_cleaning_time",
+    "state": "0",
+    "attributes": {
+     "unit_of_measurement": "min",
+     "device_class": "duration",
+     "friendly_name": "Hallway Robot Cleaning Time"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "select.p10_pro_ultra_suction_level",
+    "state": "standard",
+    "attributes": {
+     "options": [
+      "quiet",
+      "standard",
+      "strong",
+      "turbo"
+     ],
+     "friendly_name": "Hallway Robot Suction Level"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "switch.p10_pro_ultra_child_lock",
+    "state": "off",
+    "attributes": {
+     "friendly_name": "Hallway Robot Child Lock"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "button.p10_pro_ultra_reset_main_brush",
+    "state": "unknown",
+    "attributes": {
+     "friendly_name": "Hallway Robot Reset Main Brush"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "vacuum.downstairs_s7",
+    "state": "docked",
+    "attributes": {
+     "battery_level": 100,
+     "friendly_name": "Downstairs S7",
+     "supported_features": 14204
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "light.kitchen_pendant",
+    "state": "on",
+    "attributes": {
+     "brightness": 180,
+     "friendly_name": "Kitchen Pendant"
+    },
+    "last_changed": "2026-11-27T16:40:15.123456+00:00",
+    "last_reported": "2026-11-27T16:40:15.123456+00:00",
+    "last_updated": "2026-11-27T16:40:15.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000001",
+     "parent_id": null,
+     "user_id": null
+    }
+   }
+  ],
+  [
+   {
+    "entity_id": "vacuum.p10_pro_ultra",
+    "state": "docked",
+    "attributes": {
+     "fan_speed_list": [
+      "silent",
+      "standard",
+      "strong",
+      "turbo"
+     ],
+     "fan_speed": "standard",
+     "status": "charging",
+     "vacuum_state": "charging",
+     "battery": 100,
+     "cleaning_sequence": null,
+     "charging": true,
+     "docked": true,
+     "located": true,
+     "started": false,
+     "paused": false,
+     "running": false,
+     "returning": false,
+     "segment_cleaning": false,
+     "zone_cleaning": false,
+     "spot_cleaning": false,
+     "cruising": false,
+     "has_saved_map": true,
+     "has_temporary_map": false,
+     "map_count": 1,
+     "current_segment": 0,
+     "selected_map": "Ground Floor",
+     "selected_map_id": 12,
+     "selected_map_index": 1,
+     "rooms": {
+      "Ground Floor": [
+       {
+        "id": 1,
+        "name": "Living Room",
+        "icon": "mdi:sofa",
+        "type": 1,
+        "index": 0
+       },
+       {
+        "id": 2,
+        "name": "Kitchen",
+        "icon": "mdi:chef-hat",
+        "type": 2,
+        "index": 0
+       },
+       {
+        "id": 3,
+        "name": "Hallway",
+        "icon": "mdi:door",
+        "type": 0,
+        "index": 0
+       }
+      ]
+     },
+     "maps": [
+      {
+       "id": 12,
+       "date": "2026-11-20T08:12:33",
+       "index": 1,
+       "name": "Ground Floor",
+       "custom_name": "Ground Floor",
+       "recovery_map_list": null
+      }
+     ],
+     "cleaned_area": 0,
+     "cleaning_time": 0,
+     "error": "no_error",
+     "friendly_name": "Hallway Robot",
+     "supported_features": 15292,
+     "icon": "mdi:lightning-bolt-circle"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "camera.p10_pro_ultra_map",
+    "state": "idle",
+    "attributes": {
+     "access_token": "f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
+     "model_name": "Dreame",
+     "charger_position": {
+      "x": 6,
+      "y": -11,
+      "a": 90
+     },
+     "rooms": {
+      "1": {
+       "x0": -3213,
+       "y0": -1487,
+       "x1": 233,
+       "y1": 2071,
+       "room_id": 1,
+       "name": "Living Room",
+       "order": 1,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 1,
+       "unique_id": "1-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": -1490,
+       "y": 292
+      },
+      "2": {
+       "x0": 241,
+       "y0": -1502,
+       "x1": 3388,
+       "y1": 1180,
+       "room_id": 2,
+       "name": "Kitchen",
+       "custom_name": "Kitchen",
+       "order": 2,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 2,
+       "unique_id": "2-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": -161
+      },
+      "3": {
+       "x0": 241,
+       "y0": 1188,
+       "x1": 3388,
+       "y1": 2602,
+       "room_id": 3,
+       "name": "Hallway",
+       "order": 3,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 3,
+       "unique_id": "3-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": 1895
+      }
+     },
+     "vacuum_position": {
+      "x": 1187,
+      "y": 693,
+      "a": 87
+     },
+     "map_id": 12,
+     "saved_map_id": 3,
+     "rotation": 0,
+     "updated_at": "2026-11-27T09:40:15",
+     "active_segments": null,
+     "no_go_areas": [
+      {
+       "x0": -2900,
+       "y0": 1500,
+       "x1": -2400,
+       "y1": 1900,
+       "x2": -2400,
+       "y2": 1500,
+       "x3": -2900,
+       "y3": 1900
+      }
+     ],
+     "is_empty": false,
+     "frame_id": 432,
+     "map_index": 0,
+     "router_position": {
+      "x": -2731,
+      "y": 1904
+     },
+     "calibration_points": [
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 0
+       },
+       "map": {
+        "x": 426,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 1000,
+        "y": 0
+       },
+       "map": {
+        "x": 506,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 1000
+       },
+       "map": {
+        "x": 426,
+        "y": 617
+       }
+      }
+     ],
+     "color_scheme": "Dreame Light",
+     "cleaning_history_picture": {
+      "1: 11/26 18:05 - Room Cleaning (Completed)": "/api/camera_history_map_proxy/camera.p10_pro_ultra_map?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&index=1&v=1764205500"
+     },
+     "entity_picture": "/api/camera_proxy/camera.p10_pro_ultra_map?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&v=1764236400",
+     "friendly_name": "Hallway Robot Current Map"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "camera.p10_pro_ultra_map_1",
+    "state": "idle",
+    "attributes": {
+     "access_token": "f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
+     "rooms": {
+      "1": {
+       "x0": -3213,
+       "y0": -1487,
+       "x1": 233,
+       "y1": 2071,
+       "room_id": 1,
+       "name": "Living Room",
+       "order": 1,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 1,
+       "unique_id": "1-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": -1490,
+       "y": 292
+      },
+      "2": {
+       "x0": 241,
+       "y0": -1502,
+       "x1": 3388,
+       "y1": 1180,
+       "room_id": 2,
+       "name": "Kitchen",
+       "custom_name": "Kitchen",
+       "order": 2,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 2,
+       "unique_id": "2-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": -161
+      },
+      "3": {
+       "x0": 241,
+       "y0": 1188,
+       "x1": 3388,
+       "y1": 2602,
+       "room_id": 3,
+       "name": "Hallway",
+       "order": 3,
+       "cleaning_times": 1,
+       "suction_level": 1,
+       "water_volume": 2,
+       "cleaning_route": 1,
+       "type": 0,
+       "index": 0,
+       "icon": "mdi:home-outline",
+       "color_index": 3,
+       "unique_id": "3-uid",
+       "floor_material": "Wood",
+       "visibility": "Visible",
+       "x": 1814,
+       "y": 1895
+      }
+     },
+     "map_id": 12,
+     "saved_map_id": 3,
+     "map_name": "Ground Floor",
+     "rotation": 0,
+     "calibration_points": [
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 0
+       },
+       "map": {
+        "x": 426,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 1000,
+        "y": 0
+       },
+       "map": {
+        "x": 506,
+        "y": 697
+       }
+      },
+      {
+       "vacuum": {
+        "x": 0,
+        "y": 1000
+       },
+       "map": {
+        "x": 426,
+        "y": 617
+       }
+      }
+     ],
+     "selected": true,
+     "entity_picture": "/api/camera_proxy/camera.p10_pro_ultra_map_1?token=f3c9e1d2b7a64c0e9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d&v=1764236400",
+     "friendly_name": "Hallway Robot Ground Floor"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_battery_level",
+    "state": "100",
+    "attributes": {
+     "state_class": "measurement",
+     "unit_of_measurement": "%",
+     "device_class": "battery",
+     "icon": "mdi:battery-charging-100",
+     "friendly_name": "Hallway Robot Battery Level"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_state",
+    "state": "charging",
+    "attributes": {
+     "friendly_name": "Hallway Robot State"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "sensor.p10_pro_ultra_cleaning_time",
+    "state": "0",
+    "attributes": {
+     "unit_of_measurement": "min",
+     "device_class": "duration",
+     "friendly_name": "Hallway Robot Cleaning Time"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "select.p10_pro_ultra_suction_level",
+    "state": "standard",
+    "attributes": {
+     "options": [
+      "quiet",
+      "standard",
+      "strong",
+      "turbo"
+     ],
+     "friendly_name": "Hallway Robot Suction Level"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "switch.p10_pro_ultra_child_lock",
+    "state": "off",
+    "attributes": {
+     "friendly_name": "Hallway Robot Child Lock"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "button.p10_pro_ultra_reset_main_brush",
+    "state": "unknown",
+    "attributes": {
+     "friendly_name": "Hallway Robot Reset Main Brush"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "vacuum.downstairs_s7",
+    "state": "docked",
+    "attributes": {
+     "battery_level": 100,
+     "friendly_name": "Downstairs S7",
+     "supported_features": 14204
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   },
+   {
+    "entity_id": "light.kitchen_pendant",
+    "state": "on",
+    "attributes": {
+     "brightness": 180,
+     "friendly_name": "Kitchen Pendant"
+    },
+    "last_changed": "2026-11-27T16:40:30.123456+00:00",
+    "last_reported": "2026-11-27T16:40:30.123456+00:00",
+    "last_updated": "2026-11-27T16:40:30.123456+00:00",
+    "context": {
+     "id": "01JCTX00000000000000000002",
+     "parent_id": null,
+     "user_id": null
+    }
+   }
+  ]
+ ]
+}

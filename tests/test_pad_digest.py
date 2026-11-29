@@ -773,10 +773,10 @@ def test_pad_put_strips_addresses_and_writes_safely(tmp_path):
 
 def test_scrub_is_quick_on_a_long_token():
     long = "x" * 50_000
-    t0 = time.monotonic()
+    t0 = time.process_time()            # this process's CPU time, not the wall clock: a CI runner busy with the rest of the suite ran 10-30 times slower
     assert P.scrub(long + " a.b@example.com " + long) == long + " (address) " + long
     assert P.scrub(long * 4) == long * 4
-    assert time.monotonic() - t0 < 2, "the address patterns must stay linear: an upload may be 2 MB"
+    assert time.process_time() - t0 < 2, "the address patterns must stay linear: an upload may be 2 MB"
 
 
 def test_markers_lose_addresses_before_the_page_even_if_uploaded_raw(tmp_path):

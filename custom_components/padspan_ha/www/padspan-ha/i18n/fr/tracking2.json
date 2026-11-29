@@ -248,6 +248,12 @@
 "Refresh failed: {why}": "Échec de l’actualisation : {why}",
 "Ignore Bermuda": "Ignorer Bermuda",
 "Ignore all Bermuda integration data": "Ignorer toutes les données de l’intégration Bermuda",
+"Ripple": "Ripple",
+"Ripple: on": "Ripple : activé",
+"Ripple: off": "Ripple : désactivé",
+"Read Ripple's rooms, switches and links": "Lire les pièces, interrupteurs et liaisons de Ripple",
+"Each Ripple room in a Home Assistant area counts as that room's motion. Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room, so one movement counts once. Off: they are read as motion sensors like any other.": "Chaque pièce Ripple placée dans une zone de Home Assistant compte comme le mouvement de cette pièce. Les capteurs d’interrupteur et de liaison de Ripple ne comptent pas pour la pièce où ils se trouvent, car ils peuvent détecter quelqu’un dans la pièce voisine : un mouvement ne compte qu’une fois. Désactivé : ils sont lus comme n’importe quel autre détecteur de mouvement.",
+"Needs {what}. Enter a key in Settings → Features → PadSpan licence.": "Nécessite {what}. Saisissez une clé dans Paramètres → Fonctions → Licence PadSpan.",
 "When enabled, PadSpan completely ignores all data from the Bermuda integration — no Bermuda devices, receivers, or entity candidates will appear in snapshots. Useful for troubleshooting to isolate whether unexpected activity originates from Bermuda.": "Une fois activé, PadSpan ignore complètement toutes les données de l’intégration Bermuda — aucun appareil, récepteur ou candidat d’entité Bermuda n’apparaît dans les instantanés. Utile au dépannage pour savoir si une activité inattendue vient de Bermuda.",
 "{n} calibration points · newest is {age} old": {
 "one": "{n} point d’étalonnage · le plus récent date de {age}",

@@ -61,6 +61,7 @@ from homeassistant.components import websocket_api
 
 from .const import DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
+from .ripple import KEPT_OUT as RIPPLE_KEPT_OUT, kinds as ripple_kinds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -420,6 +421,7 @@ def _area_entities(hass: Any) -> tuple[dict[str, list[str]], dict[str, list[str]
         from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
         names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
         devs = dr.async_get(hass)
+        ripple = ripple_kinds(hass)
         for e in er.async_get(hass).entities.values():
             if e.disabled_by:
                 continue
@@ -432,7 +434,9 @@ def _area_entities(hass: Any) -> tuple[dict[str, list[str]], dict[str, list[str]
                 continue
             if _LIGHT_RE.match(e.entity_id) and e.entity_id.startswith("light."):
                 lights.setdefault(name, []).append(e.entity_id)
-            elif _SENSOR_RE.match(e.entity_id) and (e.device_class or e.original_device_class) in SENSOR_CLASSES:
+            elif (_SENSOR_RE.match(e.entity_id) and (e.device_class or e.original_device_class) in SENSOR_CLASSES
+                  and ripple.get(e.entity_id) not in RIPPLE_KEPT_OUT):
+                # A Ripple switch's or line's motion may be someone in another room (ripple.py): not suggested.
                 sensors.setdefault(name, []).append(e.entity_id)
     except Exception:  # noqa: BLE001 — registries not ready: nothing to suggest
         _quiet_error("lights_follow:area_entities")
@@ -501,7 +505,9 @@ def status(hass: Any) -> dict[str, Any]:
     area_lights, area_sensors = _area_entities(hass)
     return {"enabled": enabled(hass), "rooms": rooms, "now": now_rooms,
             "room_names": _room_names(hass, objects), "area_lights": area_lights, "area_sensors": area_sensors,
-            "people": sorted(people.values(), key=lambda r: r["name"].lower())}
+            "people": sorted(people.values(), key=lambda r: r["name"].lower()),
+            # Ripple's sensors, so the picker can say which is a room and which a switch or line ({} unless read)
+            "ripple": ripple_kinds(hass)}
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/lights_follow_get"})

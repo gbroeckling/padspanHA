@@ -1,0 +1,330 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+//
+// The robovac card's Set up step (views/robovac_setup.js; robot_driver_plan.md §15, the WP5 note of
+// robot_contracts.md and its §25), RUN in the real card against a fake Home Assistant connection and the contract's
+// fixture statuses (tests/fixtures/robot/status_dreame_setup.json, status_dreame_mapping.json; the setup block is
+// the driver block's): Map this floor asked and sent (padspan_ha/robot_setup map), refused before it is pressed and
+// when the server refuses, in a mapping's words; Map again over a saved map asked with what it can cost; its
+// progress while it maps, and the rooms read again once it ends and again once its map is saved; no map saved said;
+// the robot's rooms named from the floor plan after a review (robot_setup names), only once the card's map check
+// has read the map it has now, and never while that check says the map moved; or its rooms said to come from the
+// plan as zones; nothing without a setup block, on a wall or for someone who is not an administrator; and German.
+//
+// usage: robovac_setup.mjs <www/padspan-ha dir>
+// prints one JSON line: { cases: {name: result}, failures: [...] }
+
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { install, flush } from "./dom_shim.mjs";
+
+const WWW = process.argv[2];
+if (!WWW) { console.error("usage: robovac_setup.mjs <www/padspan-ha dir>"); process.exit(2); }
+install(globalThis);
+globalThis.CustomEvent = class { constructor(type, o) { this.type = type; Object.assign(this, o || {}); } };
+
+const failures = [];
+const cases = {};
+const check = (name, ok, detail) => { if (cases[name] !== false) cases[name] = !!ok; if (!ok) failures.push({ name, detail: detail === undefined ? null : detail }); };
+
+globalThis.fetch = async (url) => {
+  const key = new URL(String(url)).pathname.split("/i18n/")[1];
+  try { return { ok: true, json: async () => JSON.parse(readFileSync(join(WWW, "i18n", key), "utf-8")) }; }
+  catch (_) { return { ok: false, json: async () => ({}) }; }
+};
+
+const I = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href);
+const RC = await import(pathToFileURL(join(WWW, "views", "robovac_card.js")).href);
+const FIX = (name) => JSON.parse(readFileSync(new URL(`../fixtures/robot/${name}.json`, import.meta.url), "utf-8"));
+const READY = FIX("status_dreame_setup"), MAPPING = FIX("status_dreame_mapping");
+const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
+const all = (n, tag, out = []) => { for (const c of n.children || []) { if (c.localName === tag) out.push(c); all(c, tag, out); } return out; };
+const sheet = () => all(document.body, "div").find(d => d.className === "ps-robovac-card");
+const part = () => all(sheet(), "div").find(d => d.getAttribute && d.getAttribute("data-robovac") === "setup");
+const btn = (label) => all(sheet(), "button").find(b => b.textContent === label);
+const press = async (b) => { if (!b) return; for (const f of (b._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: b }); await tick(); };
+const pick = (sel, value) => { sel.value = value; for (const f of sel._listeners.change || []) f({}); };
+// A status like the fixture's, with its driver block's setup block changed (and any top-level key).
+const setup = (over, base = READY, top = {}) => ({ ...base, ...top, driver: { ...base.driver, setup: { ...base.driver.setup, ...over } } });
+// A read without the rooms has none of their keys (ws_vacuum._robot_status).
+const noRooms = (s) => { const o = { ...s }; delete o.rooms; delete o.zone_rooms; delete o.map_check; return o; };
+const NAMES = [{ segment_id: "1", robot_name: "Room 1", room: "Kitchen" }, { segment_id: "2", robot_name: "Room 2", room: "" },
+  { segment_id: "3", robot_name: "Entry", room: "Entry" }];
+const SAVED = setup({ map: "saved", map_count: 1, names: NAMES });
+
+/** A fake connection: status() answers each vacuum_robot_status; refuse(msg) may throw for any other. */
+function fakeHass(status, admin = true, refuse = null) {
+  const sent = [];
+  return {
+    sent,
+    user: { is_admin: admin },
+    callWS: async (msg) => {
+      sent.push(msg);
+      if (refuse) { const e = refuse(msg); if (e) throw e; }
+      if (msg.type === "padspan_ha/vacuum_robot_status") return typeof status === "function" ? status(msg) : status;
+      return { ok: true };
+    },
+  };
+}
+async function open(status, { admin = true, kiosk = false, refuse = null } = {}) {
+  const hass = fakeHass(status, admin, refuse), toasts = [];
+  RC.openRobovacCard({ hass, kiosk, toast: (m, bad) => toasts.push([m, !!bad]) }, { lines: [] });
+  await tick(); await tick();
+  return { hass, toasts };
+}
+const controls = (h) => h.sent.filter(m => m.type === "padspan_ha/robot_setup");
+const reads = (h) => h.sent.filter(m => m.type === "padspan_ha/vacuum_robot_status");
+const refusal = (code, message) => Object.assign(new Error(message), { code });
+
+// The owner's P10 on its dock, charging, its map lined up and not saved: Map this floor is asked, then sent alone.
+{
+  const { hass, toasts } = await open(READY);
+  const text = part() ? part().textContent : "";
+  check("setup-map", text.includes("Set up") && text.includes("1. Map this floor") && text.includes("2. Name the rooms from your floor plan")
+    && text.includes("3. Cleaning presets") && text.includes("✗ The robot has not saved a map yet"), text);
+  // After What works with this robot, as one section of the card.
+  const all_ = sheet().textContent;
+  check("setup-map", all_.indexOf("What works with this robot") < all_.indexOf("1. Map this floor"), all_);
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(btn("Map this floor"));
+  check("setup-map", asked && asked.startsWith("Send the robot to map this floor?") && controls(hass).length === 0, { asked, sent: hass.sent });
+  globalThis.confirm = () => true;
+  check("setup-map", btn("Map this floor").disabled === false, "the button is free");
+  await press(btn("Map this floor"));
+  const c = controls(hass);
+  check("setup-map", c.length === 1 && c[0].action === "map" && Object.keys(c[0]).join() === "type,action", c);
+  check("setup-map", toasts.some(([m, bad]) => !bad && m === "Mapping started: leave the robot be until it is back on its dock."), toasts);
+  // Nothing goes through the card's own control command.
+  check("setup-map", !hass.sent.some(m => m.type === "padspan_ha/vacuum_robot_control"), hass.sent);
+  RC.closeRobovacCard();
+}
+
+// Refused before it is pressed (the leave-dock rule, driver.setup.can_map), and when the server refuses: a mapping's
+// words, never a run's.
+{
+  const { hass } = await open(setup({ can_map: "not_charging" }));
+  const b = btn("Map this floor");
+  check("setup-refused", b && b.disabled === true && part().textContent.includes("Mapping needs the robot charging on its dock, so it never runs flat away from it"), part().textContent);
+  await press(b);
+  check("setup-refused", controls(hass).length === 0, hass.sent);
+  RC.closeRobovacCard();
+  await open(setup({ can_map: "battery_low_run" }));
+  check("setup-refused", part().textContent.includes("Mapping needs the robot at 40 % or more: let it charge on its dock first."), part().textContent);
+  RC.closeRobovacCard();
+  await open(setup({ can_map: "robot_busy" }));
+  check("setup-refused", part().textContent.includes("The robot is busy (cleaning, paused or on its way home)"), part().textContent);
+  RC.closeRobovacCard();
+  await open(setup({ can_map: "unavailable" }));
+  check("setup-refused", btn("Map this floor").disabled === true && part().textContent.includes("Home Assistant says the robot is unavailable."), part().textContent);
+  RC.closeRobovacCard();
+  // The server says no on the press (the robot's state changed since the read).
+  const r = await open(READY, { refuse: (m) => (m.type === "padspan_ha/robot_setup"
+    ? refusal("battery_low_run", "Mapping needs the robot at 40 % or more: let it charge first") : null) });
+  await press(btn("Map this floor"));
+  check("setup-refused", r.toasts.some(([m, bad]) => bad && m === "Mapping needs the robot at 40 % or more: let it charge on its dock first."), r.toasts);
+  RC.closeRobovacCard();
+  const r2 = await open(READY, { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal("ha_refused", "x") : null) });
+  await press(btn("Map this floor"));
+  check("setup-refused", r2.toasts.some(([m, bad]) => bad && m === "Home Assistant could not pass that on to the robot."), r2.toasts);
+  RC.closeRobovacCard();
+  // A robot PadSpan can't send to map (its integration has no fast-mapping button): said, no button.
+  await open(setup({ can_map: "not_supported" }));
+  check("setup-refused", !btn("Map this floor") && !btn("Map again") && part().textContent.includes("This robot can't be sent to map from PadSpan: map the floor in its own app."), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// While it maps: area, battery and time, no button, no reading of the rooms; when it ends away from its dock, said
+// with Map again, and its rooms read again.
+{
+  let now = MAPPING;
+  const { hass } = await open(() => now);
+  const text = part().textContent;
+  check("setup-progress", text.includes("Mapping this floor: 24 m² so far · battery 61 % · 7 minutes so far")
+    && text.includes("It saves its map once it is back on its dock by itself") && !btn("Map this floor") && !btn("Map again"), text);
+  // The card's own reads go on without the rooms meanwhile.
+  await flush(1);
+  check("setup-progress", reads(hass).length === 2 && reads(hass)[1].rooms === undefined, reads(hass));
+  // It stopped away from its dock (its battery ran out) and saved nothing: said, with Map again, once it has power.
+  now = setup({ can_map: "not_charging", stopped_away: true });
+  await flush(1);
+  const t2 = part().textContent;
+  check("setup-progress", t2.includes("The robot has stopped away from its dock and is not charging (its battery may have run out), so no map was saved.")
+    && btn("Map again") && btn("Map again").disabled === true && t2.includes("✗ The robot has not saved a map yet"), t2);
+  await flush(1);
+  check("setup-progress", reads(hass)[3].rooms === true, reads(hass));   // the map it made: its rooms read again
+  RC.closeRobovacCard();
+}
+
+// Mapping again over a saved map: asked with what it can cost (its saved map, its rooms' names, the line-up), a
+// second button, not the step's first.
+{
+  const { hass } = await open(SAVED);
+  const b = btn("Map again");
+  check("setup-again", b && !btn("Map this floor") && part().textContent.includes("✓ The robot has saved its map.") && !part().textContent.includes("not saved"), part().textContent);
+  check("setup-again", b && !b.style.cssText.includes("#2d6a4f"), b && b.style.cssText);
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(b);
+  check("setup-again", asked && asked.startsWith("Map this floor again?") && asked.includes("can take the place of the one it has saved")
+    && asked.includes("its rooms' names") && asked.includes("lined up with your floor again") && controls(hass).length === 0, asked);
+  globalThis.confirm = () => true;
+  await press(btn("Map again"));
+  check("setup-again", controls(hass).length === 1 && controls(hass)[0].action === "map", controls(hass));
+  RC.closeRobovacCard();
+  // A first mapping keeps the first question.
+  asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await open(READY);
+  await press(btn("Map this floor"));
+  check("setup-again", asked && asked.startsWith("Send the robot to map this floor?") && !asked.includes("take the place"), asked);
+  globalThis.confirm = () => true;
+  RC.closeRobovacCard();
+}
+
+// The review's case: a mapping run ends with no rooms yet, and its map is saved a little later. The rooms are read
+// again at each, and the naming list comes once its map check has read the saved map, without closing the card.
+{
+  let now = MAPPING;
+  const { hass } = await open((msg) => (msg.rooms ? now : noRooms(now)));
+  await flush(1);                                     // mapping: a read without the rooms
+  now = setup({});                                    // mapping stopped, its map not saved yet
+  await flush(1);
+  check("setup-saved", !all(part(), "select").length && part().textContent.includes("so its rooms come from your floor plan"), part().textContent);
+  await flush(1);                                     // the rooms read again: the map it made
+  now = SAVED;                                        // saved, with rooms of its own
+  await flush(1);                                     // a read without the rooms: saved now, the check not read yet
+  const t1 = part().textContent;
+  check("setup-saved", t1.includes("✓ The robot has saved its map.") && t1.includes("Checking the robot's map against your floor…")
+    && !all(part(), "select").length && !btn("Name them on the robot") && !t1.includes("has no rooms of its own yet"), t1);
+  await flush(1);                                     // the rooms and the map check read again
+  const sels = all(part(), "select");
+  check("setup-saved", sels.length === 3 && sels.map(s => s.value).join("|") === "Kitchen||Entry" && btn("Name them on the robot"), sels.map(s => s.value));
+  const r = reads(hass).map(m => !!m.rooms);
+  check("setup-saved", JSON.stringify(r) === JSON.stringify([true, false, false, true, false, true]), r);
+  RC.closeRobovacCard();
+}
+
+// Its own rooms: each with the plan's room it lies in, checked, then named on the robot; the choices outlive a redraw.
+{
+  let named = false;
+  const { hass, toasts } = await open((msg) => {
+    const s = named ? setup({ map: "saved", map_count: 1, names: NAMES.map(g => ({ ...g, robot_name: g.segment_id === "1" ? "Kitchen" : g.segment_id === "2" ? "Laundry" : g.robot_name })) }) : SAVED;
+    return msg.rooms ? s : noRooms(s);
+  });
+  const sels = all(part(), "select");
+  check("setup-name", sels.length === 3 && sels.map(s => s.value).join("|") === "Kitchen||Entry"
+    && sels[0].children.map(o => o.textContent).join("|") === "(keep its name)|Kitchen|Dining|Entry|Laundry|Powder room", sels.map(s => s.value));
+  check("setup-name", part().textContent.includes("Room 1 →") && part().textContent.includes("Each of the robot's rooms gets the room of your floor plan it lies in."), part().textContent);
+  if (sels[1]) pick(sels[1], "Laundry");
+  // A read without the rooms draws the card again: the list stays, with the choice made.
+  await flush(1);
+  const again = all(part(), "select");
+  check("setup-name", again.length === 3 && again[1].value === "Laundry", again.map(s => s.value));
+  named = true;
+  await press(btn("Name them on the robot"));
+  const c = controls(hass);
+  check("setup-name", c.length === 1 && c[0].action === "names" && Object.keys(c[0]).join() === "type,action,names"
+    && JSON.stringify(c[0].names) === JSON.stringify([{ segment_id: "1", name: "Kitchen" }, { segment_id: "2", name: "Laundry" }]), c);
+  check("setup-name", toasts.some(([m, bad]) => !bad && m === "Named 2 rooms on the robot"), toasts);
+  // Their new names come with the next read, the list starts from them, and the rooms are read again.
+  const after = all(part(), "select");
+  check("setup-name", after.map(s => s.value).join("|") === "Kitchen||Entry" && part().textContent.includes("Laundry →"), after.map(s => s.value));
+  await flush(1);
+  check("setup-name", reads(hass)[reads(hass).length - 1].rooms === true && all(part(), "select").length === 3, reads(hass));
+  // Nothing to change: said, nothing sent.
+  const n = controls(hass).length;
+  await press(btn("Name them on the robot"));
+  check("setup-name", controls(hass).length === n && toasts.some(([m]) => m === "Its rooms already have these names."), toasts);
+  RC.closeRobovacCard();
+  // The server refuses the names: in words.
+  for (const [code, said] of [["not_supported", "This robot's rooms can't be renamed from PadSpan."],
+    ["segment_gone", "One of those rooms is no longer on the robot's map: check the list again."],
+    ["map_not_saved", "The robot has not saved its map yet, so its rooms can't be named: let it finish a mapping run on its dock."]]) {
+    const r = await open(SAVED, { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal(code, "x") : null) });
+    if (all(part(), "select")[1]) pick(all(part(), "select")[1], "Laundry");
+    await press(btn("Name them on the robot"));
+    check("setup-name", r.toasts.some(([m, bad]) => bad && m === said), [code, r.toasts]);
+    RC.closeRobovacCard();
+  }
+}
+
+// Its map moved since it was lined up (or that can't be told; the card's map check, read with the rooms): nothing is
+// suggested and nothing renamed, only the way to line it up again. While it maps, nothing is named either.
+{
+  for (const code of ["map_changed", "map_unknown"]) {
+    const { hass } = await open((msg) => (msg.rooms ? { ...SAVED, map_check: code } : noRooms(SAVED)));
+    const text = part().textContent;
+    const a = all(part(), "a").find(x => x.textContent.startsWith("The robot's map has moved since it was lined up with your floor"));
+    check("setup-moved", a && a.href === "/padspan-ha?view=maps&tab=rooms" && !all(part(), "select").length && !btn("Name them on the robot")
+      && !text.includes("Room 1 →"), [code, text]);
+    await flush(1);
+    check("setup-moved", !all(part(), "select").length && controls(hass).length === 0, code);
+    RC.closeRobovacCard();
+  }
+  await open(setup({ map: "saved", map_count: 1, names: NAMES, mapping: MAPPING.driver.setup.mapping, can_map: "robot_busy" }));
+  check("setup-moved", !all(part(), "select").length && part().textContent.includes("Its rooms are named once it is back on its dock with its map saved."), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// No rooms of its own (the owner's P10 today): they come from the plan, as zones. Not lined up yet: that comes first.
+{
+  await open(READY);
+  const text = part().textContent;
+  check("setup-zones", text.includes("The robot's map has no rooms of its own yet, so its rooms come from your floor plan: presets clean each of them as a zone.")
+    && all(part(), "select").length === 0 && !btn("Name them on the robot"), text);
+  RC.closeRobovacCard();
+  await open({ ...READY, presets: { ...READY.presets, can_zones: false } });
+  check("setup-zones", part().textContent.includes("so only Full house can be offered."), part().textContent);
+  RC.closeRobovacCard();
+  await open({ ...SAVED, link: { ...READY.link, map: false, on: false, kept_rooms: false } });
+  const a = all(part(), "a").find(x => x.textContent.startsWith("First line the robot's map up with your floor"));
+  check("setup-zones", a && a.href === "/padspan-ha?view=maps&tab=rooms" && !part().textContent.includes("as a zone") && !all(part(), "select").length, part().textContent);
+  RC.closeRobovacCard();
+}
+
+// No setup block in the driver block (a robot running Valetudo, or one that can't be set up from here, or a setup
+// block outside the driver block), a wall, someone not an administrator: no Set up at all.
+{
+  const { hass } = await open(FIX("status_dreame"));
+  check("setup-absent", !part() && !sheet().textContent.includes("1. Map this floor"), sheet().textContent);
+  RC.closeRobovacCard();
+  await open(FIX("status_rest"));
+  check("setup-absent", !part(), sheet().textContent);
+  RC.closeRobovacCard();
+  await open({ ...FIX("status_dreame"), setup: READY.driver.setup });
+  check("setup-absent", !part(), sheet().textContent);
+  RC.closeRobovacCard();
+  const w = await open(READY, { kiosk: true });
+  check("setup-absent", !part() && all(sheet(), "select").length === 0 && !btn("Map this floor"), sheet().textContent);
+  RC.closeRobovacCard();
+  const na = await open(READY, { admin: false });
+  check("setup-absent", !part() && na.hass.sent.length === 0, na.hass.sent);
+  RC.closeRobovacCard();
+  check("setup-absent", controls(hass).length === 0 && controls(w.hass).length === 0, "nothing sent");
+}
+
+// In German.
+{
+  const lang = await I.useLanguage({ language: "de" }, ["robot", "aboard2"]);
+  await open(setup({ can_map: "not_charging" }));
+  const text = part().textContent;
+  check("setup-german", lang === "de" && text.includes("Einrichten") && text.includes("1. Dieses Stockwerk kartieren") && btn("Dieses Stockwerk kartieren")
+    && text.includes("Zum Kartieren muss der Roboter in seiner Station laden") && !text.includes("Map this floor") && !text.includes("Set up"), text);
+  RC.closeRobovacCard();
+  await open(MAPPING);
+  check("setup-german", part().textContent.includes("Kartiert dieses Stockwerk: 24 m² bisher · Akku 61 % · 7 Minuten bisher"), part().textContent);
+  RC.closeRobovacCard();
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await open((msg) => (msg.rooms ? { ...SAVED, map_check: "map_changed" } : noRooms(SAVED)));
+  await press(btn("Erneut kartieren"));
+  check("setup-german", asked && asked.startsWith("Dieses Stockwerk erneut kartieren?") && part().textContent.includes("Die Karte des Roboters hat sich verschoben"), [asked, part().textContent]);
+  globalThis.confirm = () => true;
+  RC.closeRobovacCard();
+  await I.useLanguage({ language: "en" }, ["robot", "aboard2"]);
+}
+
+console.log(JSON.stringify({ cases, failures }));

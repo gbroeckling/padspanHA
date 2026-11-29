@@ -17,7 +17,9 @@ import json
 import re
 import struct
 import zlib
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import IntEnum
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -30,6 +32,7 @@ from custom_components.padspan_ha.const import (
     DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DOMAIN,
 )
 from custom_components.padspan_ha.maps_store import _encode_rgba_to_png
+from tests import robot_fakes as rf
 
 ROOT = Path(__file__).resolve().parents[1]
 CC = ROOT / "custom_components" / "padspan_ha"
@@ -411,7 +414,7 @@ def test_snapshot_only_carries_the_vacuum_when_linked():
 def test_every_vacuum_command_is_admin_only():
     src = (CC / "ws_vacuum.py").read_text(encoding="utf-8")
     cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', src)
-    assert len(cmds) == len(wsv.HANDLERS) == 17
+    assert len(cmds) == len(wsv.HANDLERS) == 18                            # 2026-11-27: vacuum_run_confirm
     for chunk in src.split("@websocket_api.websocket_command(")[1:]:
         head = chunk[:chunk.index("async def")]
         assert "@websocket_api.require_admin" in head
@@ -556,3 +559,232 @@ def test_a_link_already_on_keeps_reading_whatever_the_setting():
     # live snapshot never look at it.
     for name in ("vacuum_import.py", "ws_vacuum.py", "snapshot_builder.py", "__init__.py"):
         assert "vacuum_import_enabled" not in (CC / name).read_text(encoding="utf-8")
+
+
+# ── a camera's attributes as Home Assistant holds them: objects, not dicts ──
+# In Home Assistant a state's attributes are the integration's own objects (Dreame's and XCME's Point,
+# RoborockCustomMap's Room); only its JSON makes dicts of them. Read through dict(st.attributes), the robot,
+# its dock and XCME's and RoborockCustomMap's rooms were lost. The fakes copy each integration's classes
+# (tests/robot_fakes.py); the dict-fed tests above stay as they were.
+
+def _p10_state():
+    return rf.FakeState("camera.robot", "idle", rf.dreame_map_attrs())
+
+
+def test_a_dreame_cameras_robot_was_lost_through_dict_and_is_read_through_plain_attrs():
+    st = _p10_state()
+    assert vi.robot_spot("attrs", dict(st.attributes)) is None        # the bug: _xy() reads dicts only
+    d, objs = vi.plain_attrs(st.attributes)
+    assert objs is True
+    assert vi.robot_spot("attrs", d) == {"x": 1190, "y": 698, "a": 87}
+    assert d["updated_at"] == datetime.fromtimestamp(1796040000.0).isoformat()   # a datetime: ISO, as HA's JSON
+    assert d["rooms"]["1"]["name"] == "Living Room"                    # keys as Home Assistant's JSON writes them
+
+
+def test_importing_a_dreame_camera_brings_its_robot_and_dock_in_metres():
+    st, png = _p10_state(), _blank_png(800, 800)
+    before = vi.parse_calibrated_camera(dict(st.attributes), png)
+    assert before["robot"] is None and before["dock"] is None
+    c = vi.parse_calibrated_camera(vi.plain_attrs(st.attributes)[0], png)
+    assert c["m_per_px"] == pytest.approx(0.0125)                     # the P10: 12.5 mm a pixel, Y up
+    # (1190, 698) mm → picture (426 + 0.08·1190, 697 − 0.08·698) px; the dock (−120, 40) the same way.
+    assert (c["robot"]["x_m"], c["robot"]["y_m"]) == pytest.approx((521.2 * 0.0125, 641.16 * 0.0125), abs=1e-3)
+    assert (c["dock"]["x_m"], c["dock"]["y_m"]) == pytest.approx((416.4 * 0.0125, 693.8 * 0.0125), abs=1e-3)
+    assert [r["name"] for r in c["rooms"]] == ["Living Room", "Kitchen"]
+    # The import preview reads the camera the same way.
+    h = _hass()
+    h.states = SimpleNamespace(get=lambda eid: st if eid == "camera.robot" else None)
+    vs = _vstore(h)
+    orig = vi.camera_image
+    vi.camera_image = AsyncMock(return_value=png)
+    try:
+        conn = _call(wsv.ws_vacuum_import_preview, h, entity_id="camera.robot")
+    finally:
+        vi.camera_image = orig
+    assert conn.error is None and conn.result["source"] == "calibration_points"
+    assert conn.result["robot"] == c["robot"] and conn.result["dock"] == c["dock"]
+    assert vs.preview["read"] == {"read": "camera_attrs", "ref": "camera.robot", "format": "attrs"}
+
+
+def test_the_live_tick_reads_a_dreame_camera_and_counts_the_bug_and_the_fix_once_a_day(monkeypatch):
+    from custom_components.padspan_ha import telemetry as T
+    bumps: list = []
+    monkeypatch.setattr(T, "bump", lambda hass, event, n=1: bumps.append(event) or True)
+    monkeypatch.setattr(vi, "_counted_on", {})
+    h = _hass()
+    st = _p10_state()
+    h.states = SimpleNamespace(get=lambda eid: st if eid == "camera.robot" else None)
+    vs = _linked(h, walker=False)                     # read camera_attrs from camera.robot, no AsyncMock
+    _run(vs.async_tick())
+    live = vi.live_position(h)
+    assert (live["x_m"], live["y_m"], live["angle"]) == (2.19, 2.698, 87.0)   # 1.19 m, 0.698 m from (1, 2)
+    _run(vs.async_tick())
+    assert [b for b in bumps if b.startswith("robot_drv:")] == ["robot_drv:attrs_objects", "robot_drv:attrs_pose_ok"]
+
+
+def test_a_camera_with_plain_attributes_counts_no_objects(monkeypatch):
+    from custom_components.padspan_ha import telemetry as T
+    bumps: list = []
+    monkeypatch.setattr(T, "bump", lambda hass, event, n=1: bumps.append(event) or True)
+    monkeypatch.setattr(vi, "_counted_on", {})
+    h = _hass()
+    # Dicts already, as from a camera that worked before, beside Home Assistant's own camera attributes (an object on
+    # every camera: supported_features) and a datetime: nothing PadSpan reads needed making plain.
+    st = rf.FakeState("camera.robot", "idle", {**_xcme_attrs(), "updated_at": datetime(2026, 11, 27, 9, 40)},
+                      supported_features=rf.CameraEntityFeature.ON_OFF)
+    assert isinstance(st.attributes["supported_features"], rf.CameraEntityFeature)
+    h.states = SimpleNamespace(get=lambda eid: st if eid == "camera.robot" else None)
+    vs = _linked(h, walker=False)
+    _run(vs.async_tick())
+    assert vi.live_position(h) and [b for b in bumps if b.startswith("robot_drv:")] == ["robot_drv:attrs_pose_ok"]
+    # Unavailable, Home Assistant leaves the integration's attributes out: no spot, nothing counted.
+    bumps.clear()
+    monkeypatch.setattr(vi, "_counted_on", {})
+    h.states = SimpleNamespace(get=lambda eid: rf.FakeState(eid, "unavailable", rf.dreame_map_attrs()))
+    assert vi.robot_spot("attrs", _run(vs.async_read_payload(vs.data["link"]))) is None
+    assert [b for b in bumps if b.startswith("robot_drv:")] == []
+
+
+def test_only_what_padspan_reads_says_a_camera_needed_making_plain():
+    attrs = rf.FakeState("camera.robot", "idle", {**_xcme_attrs(), "updated_at": datetime(2026, 11, 27)}).attributes
+    d, objs = vi.plain_attrs(attrs)
+    assert objs is False and d["supported_features"] == 0 and d["updated_at"] == "2026-11-27T00:00:00"
+    for key, obj in (("vacuum_position", rf.DreamePoint(1, 2, 3)), ("charger_position", rf.DreamePoint(4, 5)),
+                     ("charger", rf.XcmePoint(6, 7)), ("rooms", {16: rf.XcmeRoom(16, 0, 0, 1, 1)}),
+                     ("calibration_points", tuple(attrs["calibration_points"]))):
+        assert vi.plain_attrs({**attrs, key: obj})[1] is True, key
+
+
+def _xcme_objects():
+    # XCME's camera attributes as its camera.py:233-271 leaves them: Points, and Rooms keyed by number.
+    return {
+        "calibration_points": _xcme_attrs()["calibration_points"],
+        "rooms": {16: rf.XcmeRoom(16, 25500, 25500, 29500, 28500),
+                  17: rf.XcmeRoom(17, 29500, 25500, 32500, 28500, name="Kitchen", pos_x=31000, pos_y=27000)},
+        "vacuum_position": rf.XcmePoint(26500, 26500, 90),
+        "charger": rf.XcmePoint(25600, 25600),
+    }
+
+
+def test_xcme_rooms_robot_and_dock_come_in_from_its_objects():
+    st, png = rf.FakeState("camera.xiaomi_map", "idle", _xcme_objects()), _blank_png(300, 500)
+    before = vi.parse_calibrated_camera(dict(st.attributes), png)
+    assert before["rooms"] == [] and before["robot"] is None and before["dock"] is None
+    c = vi.parse_calibrated_camera(vi.plain_attrs(st.attributes)[0], png)
+    assert [r["name"] for r in c["rooms"]] == ["Room 16", "Kitchen"]   # an unnamed room keeps its number
+    kitchen = _bbox(c["rooms"][1]["points_m"])
+    assert (round(kitchen[2] - kitchen[0], 3), round(kitchen[3] - kitchen[1], 3)) == (3.0, 3.0)
+    # The same candidate as the dict-fed one for what both hold.
+    want = vi.parse_calibrated_camera(_xcme_attrs(), png)
+    assert c["rooms"][0] == want["rooms"][0] and c["robot"] == want["robot"] and c["dock"] == want["dock"]
+
+
+def test_roborock_custom_map_rooms_named_unknown_get_their_number():
+    # The parse rule only. RoborockCustomMap's map is an image.* entity (rcm/__init__.py:12), and the picker and the
+    # import preview take camera.* only, so no user reaches this until they take image.* too.
+    attrs = {"calibration_points": _xcme_attrs()["calibration_points"],
+             "rooms": {16: rf.ParserRoom(25500, 25500, 29500, 28500, number=16, name="Unknown"),
+                       17: rf.ParserRoom(29500, 25500, 32500, 28500, number=17, name="Unknown")},
+             "zones": []}
+    st = rf.FakeState("image.roborock_map", "2026-11-27T09:40:00+00:00", attrs)
+    assert vi.parse_calibrated_camera(dict(st.attributes), _blank_png(300, 500))["rooms"] == []
+    c = vi.parse_calibrated_camera(vi.plain_attrs(st.attributes)[0], _blank_png(300, 500))
+    assert [r["name"] for r in c["rooms"]] == ["Room 16", "Room 17"]  # two no longer collide as "Unknown"
+
+
+class _Mode(IntEnum):
+    CRUISE = 3
+
+
+@dataclass
+class _Spot:
+    x: int
+    y: int
+
+
+class _Broken:
+    def as_dict(self):
+        raise ValueError("no")
+
+
+class _Touchy(rf.DreamePoint):
+    def __eq__(self, other):
+        raise AssertionError("plain compared an object")
+
+
+def test_plain_is_what_home_assistants_json_carries_and_never_raises():
+    assert vi.plain(datetime(2026, 11, 27, 9, 40)) == "2026-11-27T09:40:00"
+    out = vi.plain({3, 1})
+    assert isinstance(out, list) and sorted(out) == [1, 3]
+    assert vi.plain((1, 2)) == [1, 2]
+    assert vi.plain(float("nan")) is None and vi.plain(float("inf")) is None and vi.plain(0.5) == 0.5
+    assert vi.plain(_Mode.CRUISE) == 3 and type(vi.plain(_Mode.CRUISE)) is int
+    assert vi.plain(_Broken()) is None                               # as_dict raised
+    assert vi.plain(object()) is None and vi.plain(b"\x00") is None  # unknown: None, never str(v)
+    assert vi.plain(_Spot(1, 2)) == {"x": 1, "y": 2} and vi.plain(_Spot) is None
+    # A dataclass as orjson writes it, field by field (None kept), not through its own as_dict.
+    assert vi.plain(rf.ParserRoom(1, 2, 3, 4, number=5)) == {"x0": 1, "y0": 2, "x1": 3, "y1": 4, "number": 5,
+                                                             "name": None, "pos_x": None, "pos_y": None}
+    deep = "leaf"
+    for _ in range(14):
+        deep = {"k": deep}
+    out = vi.plain(deep)
+    for _ in range(12):
+        out = out["k"]
+    assert out == {"k": None}                                         # past depth 12: None
+    ok = 5
+    for _ in range(12):
+        ok = {"k": ok}
+    assert vi.plain(ok) == ok
+    plain = _xcme_attrs()
+    assert vi.plain(plain) == plain and vi.plain_attrs(plain) == (plain, False)
+    assert vi.plain_attrs(None) == ({}, False) and vi.plain_attrs("x") == ({}, False)
+    # Never compared or hashed: Dreame's own Point raises when compared with a dict.
+    with pytest.raises(AttributeError):
+        rf.DreamePoint(1, 2) == {"x": 1, "y": 2}                      # noqa: B015
+    assert vi.plain({"vacuum_position": _Touchy(1, 2, 3), "path": [_Touchy(4, 5)]}) == {
+        "vacuum_position": {"x": 1, "y": 2, "a": 3}, "path": [{"x": 4, "y": 5}]}
+
+
+def test_the_report_counts_robot_drivers_in_closed_words():
+    from custom_components.padspan_ha import telemetry as T
+    assert T.event_allowed("robot_drv:attrs_objects") and T.event_allowed("robot_drv:attrs_pose_ok")
+    assert not T.event_allowed("robot_drv:camera.p10_map") and not T.event_allowed("robot_drv:")
+
+
+# A robot_drv word counted with a literal: robot_count / robot_count_daily, or a driver's count / count_daily.
+_ROBOT_COUNT_SITE = re.compile(r'\b(?:robot_count(?:_daily)?\([^,()]*,|(?:self|drv)\.count(?:_daily)?\()\s*"([a-z0-9_]+)"')
+
+
+def test_every_robot_driver_word_has_a_literal_call_site_and_nothing_else_is_counted():
+    from custom_components.padspan_ha import telemetry as T
+    found: set = set()
+    for path in sorted(CC.glob("*.py")):
+        found |= set(_ROBOT_COUNT_SITE.findall(path.read_text(encoding="utf-8")))
+    assert found == set(T.ROBOT_DRIVER_WORDS)
+    assert len(set(T.ROBOT_DRIVER_WORDS)) == len(T.ROBOT_DRIVER_WORDS)
+    src = (CC / "vacuum_import.py").read_text(encoding="utf-8")
+    read = src[src.index("async def async_read_payload"):src.index("async def async_tick")]
+    tick = src[src.index("async def async_tick"):src.index("# The walker")]
+    assert 'robot_count_daily(self.hass, "attrs_objects")' in read
+    assert 'robot_count_daily(self.hass, "attrs_pose_ok")' in tick
+
+
+def test_a_daily_word_waits_for_the_report_to_be_on(monkeypatch):
+    """The real-HA check: the day was marked before the bump, so with the report off at the day's first tick (or
+    switched on later that day) the word never counted that day. It is marked only once it counted."""
+    from custom_components.padspan_ha import telemetry
+    monkeypatch.setattr(vi, "_counted_on", {})
+    on = {"v": False}
+    got = []
+
+    def _bump(h, name, *a, **k):
+        if on["v"]:
+            got.append(name)
+        return on["v"]
+    monkeypatch.setattr(telemetry, "bump", _bump)
+    vi.robot_count_daily(None, "attrs_pose_ok")          # report off: nothing counted, the day not taken
+    on["v"] = True
+    vi.robot_count_daily(None, "attrs_pose_ok")          # switched on later that day: counts now
+    vi.robot_count_daily(None, "attrs_pose_ok")          # and only once
+    assert got == ["robot_drv:attrs_pose_ok"]

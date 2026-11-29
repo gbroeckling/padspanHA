@@ -1,0 +1,267 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The robot vacuum's card on the Atlas (the owner, 2026-11-27: "when padspan
+// has a working robovac, the lower right side of the map should have a robovac
+// control card, with a preset clean list for either start full house clean, or
+// quick section of house clean"). In the map's lower right corner, flat and in
+// 3D, wall screens included, on a screen whose ⋯ list has "Robot vacuum"
+// ticked (per screen, off unless ticked), and only while the backend says the
+// robot can be read (ws_robot_atlas.py robot_vacuum_atlas, "shown").
+//
+//   the state    the robot's status in words and its battery
+//   the presets  while it can start: "Full house" first, then each preset an
+//                administrator set up on the robovac card (robovac_works.js
+//                presetsPart). Anyone at the screen starts one, always after
+//                a confirm: a stray tap on a wall never sends the robot off.
+//   while it cleans  Pause and Dock, which ask nothing (the safe direction)
+//   a room location run  its line, and Dock only, which ends the run
+//   the Beacon improvement program  while it is on: "Beacon reading", its
+//                time left and Skip; a reading the robot did not resume from,
+//                with Resume; else Bypass (or Turn back on) after Dock
+//                (robovac_beacon_line.js; contracts §21.9.4)
+//
+// It reads and acts only through its host (read, act: the host's WebSocket
+// calls), never navigates anywhere (a wall stays where it is), and imports
+// nothing but its words (group robot) and the beacon line's words and buttons.
+
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill }));
+// The Beacon improvement program's line and buttons (robovac_beacon_line.js, group robot). Optional.
+const BEACON = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`).catch(() => null);
+
+/** Seconds between reads when the answer names none (robot_vacuum_atlas poll_s). */
+export const POLL_S = 5;
+/** After this many failed reads in a row, the reads slow to SLOW_MS. */
+export const FAILS = 3;
+export const SLOW_MS = 30000;
+
+// The robot's status (vacuum_run.py robot_state, a driver's mapped status), in words.
+const STATUS = {
+  docked: () => t("Docked"), idle: () => t("Idle"), cleaning: () => t("Cleaning"),
+  returning: () => t("Returning to its dock"), paused: () => t("Paused"), moving: () => t("Moving"),
+  manual_control: () => t("Under manual control"), error: () => t("Error"),
+};
+
+/** What robot_vacuum_clean can refuse (tests/fixtures/robot/atlas_errors.json, exactly), in words for anyone at the
+ *  screen: what to do, or who does it. */
+export const ATLAS_REFUSED = {
+  addon_required: () => t("The Robot vacuum add-on is needed for this."),
+  no_robot: () => t("No robot is set up."),
+  busy: () => t("A room location run has the robot now."),
+  no_preset: () => t("That preset is gone: an administrator sets presets up on the robot's card."),
+  robot_busy: () => t("The robot is busy: pause or dock it first."),
+  not_supported: () => t("This robot can't do that from here."),
+  preset_stale: () => t("Some of that preset's rooms are no longer on the robot's map: an administrator sets it up again on the robot's card."),
+  auth: () => t("The robot asked for its login: an administrator sets it on the robot's card."),
+  refused: () => t("The robot refused."),
+  unreachable: () => t("The robot did not answer. Is it on and on the network?"),
+  bad_login: () => t("The robot's login can't be used: an administrator fixes it on the robot's card."),
+  address_refused: () => t("PadSpan won't reach the robot at that address: an administrator checks it on the robot's card."),
+  ha_refused: () => t("Home Assistant could not pass that on to the robot."),
+  unavailable: () => t("Home Assistant says the robot is unavailable."),
+  robot_silent: () => t("The robot is not answering: it may be off or out of battery."),
+  // Zones from PadSpan's rooms (plan §16): the robot's map must still sit where it was lined up with the floor.
+  map_changed: () => t("The robot's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here."),
+  no_map: () => t("The robot's map isn't lined up with a floor yet: an administrator does that before rooms can be cleaned from here."),
+  // The server's own rules for every preset (ws_robot_atlas.py, contracts §24.5-§24.7): the screen's confirm, the
+  // robot charging on its dock with 40 % or more (vacuum_run.RUN_MIN_BATTERY), and a group that fits one zone clean.
+  not_confirmed: () => t("Starting a clean needs this screen's confirm: press the preset again."),
+  not_charging: () => t("A clean starts only with the robot charging on its dock: check that the dock has power and the robot sits on it."),
+  battery_low_run: () => t("A clean starts only with the robot at 40 % or more: let it charge on its dock first."),
+  too_many_zones: () => t("That preset has more rooms than the robot cleans at once: an administrator splits it into smaller presets on the robot's card."),
+  no_zones: () => t("A room of that preset is too small to clean from here: an administrator changes the preset on the robot's card."),
+};
+
+// The overlay family's look (the 0.38.152 Atlas chrome): glass, the normal border, the popover shadow; touch targets
+// at least 44 px. Lifted over the map by z-index 4: below Live Aboard's menus (5), above a wall's scene row (3).
+const C = {
+  card: "position:absolute;right:12px;z-index:4;box-sizing:border-box;width:236px;max-width:calc(100% - 24px);"
+    + "padding:10px 12px 12px;border-radius:14px;background:rgba(6,14,9,.95);border:1px solid rgba(120,190,155,.26);"
+    + "box-shadow:0 12px 32px rgba(0,0,0,.5);color:#e2e8f0;font:13px/1.35 Inter,system-ui,sans-serif;pointer-events:auto",
+  title: "font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin-bottom:4px",
+  state: "font-size:14px;font-weight:700;margin-bottom:8px",
+  run: "font-size:12px;color:#a7f3d0;margin-bottom:8px",
+  list: "display:flex;flex-direction:column;gap:6px",
+  btn: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
+    + "font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
+  primary: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
+    + "font:700 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:#2d6a4f;border:1px solid #52b788",
+};
+
+/**
+ * The robot's card for one screen. o:
+ *   read()      resolves to robot_vacuum_atlas's answer (the host's WebSocket call)
+ *   act(data)   resolves to robot_vacuum_clean's answer for {action, preset_id, confirm}
+ *   count(word) the opt-in report's robot_atlas:<word>
+ *   toast(m, bad), and redraw(): the host draws its map again (the card turned shown or hidden)
+ *   errorText(e) the host's words for an error outside ATLAS_REFUSED (ui_error.js errorText; it cannot happen while
+ *               atlas_errors.json holds); without it, the server's own sentence
+ * Returns { node, stop }.
+ */
+export function createRobotCard(o = {}){
+  let answer = null, on = false, timer = null, asking = false, fails = 0, busy = false;
+  let wall = false, look = "flat", ask = null, foot = 0, pin = false, drawn = "";
+  const say = (fn, ...a) => { try { if (typeof fn === "function") fn(...a); } catch (_) { /* the host's */ } };
+  const count = (w) => say(o.count, w);
+  const toast = (m, bad) => say(o.toast, m, bad);
+  // A refusal in words: the Atlas's own for every code robot_vacuum_clean sends, else the host's.
+  const refusal = (e) => {
+    const code = e && e.code;
+    if (ATLAS_REFUSED[code]) return ATLAS_REFUSED[code]();
+    try { if (typeof o.errorText === "function") return o.errorText(e); } catch (_) { /* the server's sentence below */ }
+    return String((e && e.message) || code || "");
+  };
+  const el = document.createElement("div");
+  el.className = "ps-robot-atlas";
+  el.setAttribute("data-robot-atlas", "");
+  el.setAttribute("role", "group");
+  el.setAttribute("aria-label", t("Robot vacuum"));
+  // The map under it neither pans, zooms nor picks a room from a press on the card.
+  for (const ev of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "touchstart"]) el.addEventListener(ev, (e) => { if (e && e.stopPropagation) e.stopPropagation(); });
+  const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
+  const shown = () => !!(on && answer && answer.shown === true);
+  const pollMs = () => 1000 * (Number(answer && answer.poll_s) > 0 ? Number(answer.poll_s) : POLL_S);
+  const hidden = () => typeof document !== "undefined" && document.hidden === true;
+
+  function halt(){ if (timer) clearTimeout(timer); timer = null; }
+  function schedule(ms){ halt(); timer = setTimeout(tick, ms); }
+  async function tick(){
+    timer = null;
+    if (!on) return;
+    // The page hidden (a wall's screen off, another tab): the robot is not read for nobody; looked at again later.
+    if (!hidden()) await readNow();
+    if (on && !timer) schedule(fails >= FAILS ? SLOW_MS : pollMs());
+  }
+  async function readNow(){
+    if (asking) return;
+    asking = true;
+    const was = shown();
+    let got = null, ok = true;
+    try { got = await o.read(); } catch (_) { ok = false; }
+    asking = false;
+    if (!on) return;                          // unticked or stopped meanwhile: the answer is nobody's
+    // A failed read hides the card (it may say what is no longer so).
+    answer = ok && got && typeof got === "object" ? got : { shown: false, why: "unreadable" };
+    fails = ok ? 0 : fails + 1;
+    settle(was);
+  }
+  // Drawn again from the newest answer; the host told when the card came or went.
+  function settle(was){
+    draw();
+    if (shown() !== was) say(o.redraw);
+  }
+
+  const now = (v) => { try { return typeof v === "function" ? v() : v; } catch (_) { return null; } };
+  function place(){
+    const f = Number(now(foot)) || 0;
+    el.style.bottom = `${12 + Math.max(0, f)}px`;
+    // The map's foot below the screen (the host's pin): at the panel's bottom right instead, where ⛶ waits.
+    const pinned = now(pin) === true;
+    el.style.position = pinned ? "fixed" : "absolute";
+    el.style.right = pinned ? "var(--lv-pin-r,12px)" : "12px";
+    // A wall's controls are scaled up to finger size for the distance, as its scene row is.
+    if (wall) el.style.zoom = "var(--wall-ctl,var(--wall-ui,1))"; else el.style.removeProperty("zoom");
+  }
+
+  function draw(){
+    if (!shown()) { el.style.display = "none"; drawn = ""; return; }
+    const sig = JSON.stringify([answer, busy, wall, look]);
+    el.style.display = "";
+    if (sig === drawn) { place(); return; }
+    drawn = sig;
+    el.style.cssText = C.card;
+    el.setAttribute("data-look", look);
+    place();
+    while (el.firstChild) el.removeChild(el.firstChild);
+    el.appendChild(mk("div", C.title, t("Robot vacuum")));
+    const st = answer.state || {}, can = answer.can || {};
+    const bk = BEACON ? BEACON.atlasBeacon(answer.beacon) : null;
+    const said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
+    const bat = typeof st.battery === "number" ? " · " + t("battery {n} %", { n: st.battery }) + (st.charging === true ? " " + t("(charging)") : "") : "";
+    const line = mk("div", C.state, said + bat);
+    line.setAttribute("data-robot-atlas", "state");
+    el.appendChild(line);
+    if (bk && bk.line) el.appendChild(mk("div", C.run, bk.line));
+    const list = mk("div", C.list);
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", t("Cleaning presets"));
+    const button = (text, primary, fn, key) => {
+      const b = mk("button", primary ? C.primary : C.btn, text);
+      b.type = "button";
+      b.setAttribute("data-robot-atlas", key);
+      b.disabled = busy;
+      if (busy) b.style.opacity = "0.5";
+      b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy) fn(); });
+      list.appendChild(b);
+      return b;
+    };
+    if (answer.run) {
+      // A room location run (an administrator's): only Dock, which ends it; the points so far stay.
+      el.appendChild(mk("div", C.run, t("A room location run is going")));
+      if (can.home) button(t("Dock (ends the run)"), false, () => doAct({ action: "home" }), "home");
+    } else {
+      for (const b of bk ? bk.first : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
+      if (can.start) {
+        for (const p of Array.isArray(answer.presets) ? answer.presets : []) {
+          if (!p || !p.id) continue;
+          const full = p.id === "full";
+          if (!full && !can.rooms) continue;
+          button(full ? t("Full house") : String(p.name || ""), full, () => start(p), "preset-" + p.id);
+        }
+      }
+      if (can.pause) button(t("Pause"), false, () => doAct({ action: "pause" }), "pause");
+      if (can.home) button(t("Dock"), false, () => doAct({ action: "home" }), "home");
+      for (const b of bk ? bk.last : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
+    }
+    if (list.firstChild) el.appendChild(list);
+  }
+
+  // A preset: asked first, always (the in-page confirm, which does not freeze a wall). No: nothing is sent.
+  async function start(p){
+    const full = p.id === "full";
+    const name = full ? t("Full house") : String(p.name || "");
+    const question = full ? t("Start cleaning the whole house?") : t("Start cleaning {name}?", { name });
+    let ok = false;
+    try { ok = typeof ask === "function" ? await ask(question, t("Start")) : confirm(question); } catch (_) { ok = false; }
+    if (ok !== true) { count("cancelled"); return; }
+    // Said yes: the server starts a preset only with confirm (robot_vacuum_clean, contracts §24.4).
+    await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }));
+  }
+  async function doAct(data, okText){
+    if (busy) return;
+    busy = true; draw();
+    const was = shown();
+    try {
+      const got = await o.act(data);
+      if (got && typeof got === "object" && "shown" in got) answer = got;
+      if (okText) toast(okText);
+    } catch (e) {
+      toast(refusal(e), true);
+    }
+    busy = false;
+    settle(was);
+  }
+
+  /**
+   * The card for this render, or null. h: {on (this screen's ⋯ tick), wall, look ("flat" | "3d"), ask (the host's
+   * confirm), foot (the px the host keeps clear across the map's bottom now), pin (true while the map's foot is below
+   * the screen: the card goes to the panel's bottom right)}; foot and pin may be functions, read each time the card is
+   * drawn. The same element every call; reading starts while on and stops when not.
+   */
+  function node(h = {}){
+    const was = on;
+    on = !!h.on; wall = !!h.wall; look = h.look === "3d" ? "3d" : "flat"; ask = h.ask || null; foot = h.foot || 0; pin = h.pin || false;
+    if (!on) { stop(); return null; }
+    // Turned on: read at once (never an answer from before); on already, reading again only if nothing waits.
+    if (!was) tick(); else if (!timer && !asking) schedule(pollMs());
+    draw();
+    return shown() ? el : null;
+  }
+  /** No more reads until node() is asked with on again (the page left), and nothing shown from before. */
+  function stop(){ on = false; halt(); answer = null; fails = 0; drawn = ""; el.style.display = "none"; }
+  return { node, stop };
+}

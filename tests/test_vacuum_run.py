@@ -200,12 +200,14 @@ class _Cal:
     def __init__(self, points=None):
         self.points = [dict(p) for p in (points or [])]
         self.added = []
+        self.made = len(self.points)                  # ids never reused, as calibration_store's random ones
 
     def list_points(self):
         return list(self.points)
 
     async def async_add_point(self, point, auto_cap=None):
-        p = {**point, "id": f"cp_{len(self.points)}"}
+        self.made += 1
+        p = {**point, "id": f"cp_{self.made}"}
         self.points.append(p)
         self.added.append(p)
         return p
@@ -215,8 +217,31 @@ class _Cal:
         self.points = [p for p in self.points if p["id"] not in ids]
         return before - len(self.points)
 
+    async def async_set_weights(self, weights):
+        n = 0
+        for p in self.points:
+            if p["id"] in weights:
+                p["weight"] = max(1e-3 if p.get("robot_spot") else 0.1, min(10.0, float(weights[p["id"]])))   # calibration_store's
+                n += 1
+        return n
+
 
 OWNER_POINT = {"id": "cp_owner", "label": "Kitchen table", "x_m": 1.0, "y_m": 1.0}
+
+
+def _held(run):
+    """The run's stops held for the owner's answer (2026-11-27: "Ask at the end")."""
+    return sum(1 for s in run.get("stops") or [] if s.get("held"))
+RX4 = {"rx_a": (0.5, 0.5), "rx_b": (7.5, 0.5), "rx_c": (0.5, 3.5), "rx_d": (7.5, 3.5)}   # the house's corners, metres
+
+
+def _riding(rob, rx=RX4, offset=0.0):
+    """The tag riding the robot: -45 - 25 log10(d) from each receiver where the robot stands, 12 samples each.
+    (Until 2026-11-27 the default was two receivers reading the same at every stop: a lying tag, as the tag
+    watch now sees it.)"""
+    x, y = rob.pos[0] / 100, rob.pos[1] / 100
+    return [{"source": s, "rssi_samples": [round(-45 - 25 * math.log10(max(0.3, math.hypot(x - a, y - b))) + offset, 1)] * 12}
+            for s, (a, b) in rx.items()]
 
 
 @pytest.fixture
@@ -258,12 +283,11 @@ def _house_with(monkeypatch, valetudo, *, readings=None, backup="bk_1", events=N
         events.append(("robot", a[3]))
         return await valetudo.call(*a, **kw)
     monkeypatch.setattr(vr, "robot_call", _call)
-    good = [{"source": "scanner_a", "rssi_samples": [-60.0] * 5}, {"source": "scanner_b", "rssi_samples": [-70.0] * 5}]
     calls = {"n": 0}
 
     def _samples(hass, tag, window):
         calls["n"] += 1
-        return good if readings is None else readings
+        return _riding(valetudo) if readings is None else readings
     monkeypatch.setattr(vi, "tag_samples", _samples)
     return h, vs, cal, calls
 
@@ -313,9 +337,12 @@ def test_a_run_backs_up_first_adds_a_point_per_spot_and_goes_home(monkeypatch, f
     for p, s in zip(cal.added, spots):
         assert p["label"].startswith(f"[robot] {run['id']} {s['room']} ")
         assert (p["x_m"], p["y_m"]) == (round(s["x"] / 100, 3), round(s["y"] / 100, 3))   # where the robot stood, in metres
-        assert p["floor_id"] == "main" and p["device_id"] == "AA:BB:CC:DD:EE:FF" and len(p["scanner_readings"]) == 2
+        assert p["floor_id"] == "main" and p["device_id"] == "AA:BB:CC:DD:EE:FF" and len(p["scanner_readings"]) == 4
     assert rob.sent(vr.CONTROL_PATH)[-1] == {"action": "home"}
-    assert [b["coordinates"] for b in rob.sent(vr.GOTO_PATH)] == [{"x": s["x"], "y": s["y"]} for s in spots]
+    # Every spot in order; then (2026-11-27) up to two drives back to spots it stood on, to confirm the last stops.
+    gotos = [b["coordinates"] for b in rob.sent(vr.GOTO_PATH)]
+    assert gotos[:len(spots)] == [{"x": s["x"], "y": s["y"]} for s in spots] and len(gotos) - len(spots) <= 2
+    assert all(g in gotos[:len(spots)] for g in gotos[len(spots):])
     assert cal.points[0] == OWNER_POINT
 
 
@@ -365,7 +392,8 @@ def test_a_robot_error_ends_the_run_and_sends_it_home(monkeypatch, fast):
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    assert run["state"] == "failed" and run["error"] == "robot_error" and run["added"] == 1
+    assert run["state"] == "failed" and run["error"] == "robot_error"
+    assert run["added"] == 0 and _held(run) == 1 and not run.get("left_out")   # one stop, never confirmed: held
     assert rob.sent(vr.CONTROL_PATH)[-1] == {"action": "home"}
 
 
@@ -533,6 +561,22 @@ def test_the_tag_heard_now(monkeypatch):
     assert vr.tag_heard(h, "11:22:33:44:55:66") == {"receivers": 0, "age_s": None}
 
 
+def test_a_tag_sending_the_same_packet_every_time_is_heard_from_its_receivers_records():
+    """Home Assistant passes an unchanged advert to no callback: the sample buffer has the first one only, the
+    receivers' own records (bluetooth_live._seen_by_source, brought up to date by the scanner reseed) the last."""
+    from collections import deque
+    from custom_components.padspan_ha.bluetooth_live import DATA_KEY, _now
+    from datetime import timedelta
+    h = SimpleNamespace(data={DOMAIN: {}})
+    now = _now()
+    adv = lambda s: SimpleNamespace(seen=now - timedelta(seconds=s))   # noqa: E731
+    h.data[DOMAIN][DATA_KEY] = SimpleNamespace(
+        _rssi_samples={"AA:BB:CC:DD:EE:FF": {"scanner_a": deque([(now - timedelta(seconds=1058), -60.0)])}},
+        _seen_by_source={"AA:BB:CC:DD:EE:FF": {"scanner_a": adv(2), "scanner_b": adv(5), "scanner_c": adv(300),
+                                               "_unknown": adv(0)}})
+    assert vr.tag_heard(h, "aa:bb:cc:dd:ee:ff") == {"receivers": 2, "age_s": 2}
+
+
 # ── robot_call against a real web server playing Valetudo ───────────────────
 
 def test_robot_call_sends_the_login_and_reads_401_as_auth(monkeypatch):
@@ -588,13 +632,35 @@ def test_robot_call_sends_the_login_and_reads_401_as_auth(monkeypatch):
 # ── the rules, read from the code ───────────────────────────────────────────
 
 def test_calibration_is_written_only_by_the_run_and_its_undo():
+    # Since 2026-11-27 (repeat visits averaged) the run writes through vacuum_use's one path, async_add_stop,
+    # called from _use, which only _async_run calls; its undo through async_take_out. Nothing else here writes.
     src = (CC / "vacuum_run.py").read_text(encoding="utf-8")
-    adds = [m.start() for m in re.finditer(r"\.async_add_point\(", src)]
-    assert len(adds) == 1 and src.rfind("async def ", 0, adds[0]) == src.index("async def _async_run")
-    dels = [m.start() for m in re.finditer(r"\.async_delete_points\(", src)]
+    assert ".async_add_point(" not in src and ".async_delete_points(" not in src
+    adds = [m.start() for m in re.finditer(r"vu\.async_add_stop\(", src)]
+    assert len(adds) == 1 and src.rfind("async def ", 0, adds[0]) == src.index("async def _commit")
+    # _commit: from _use (a stop the watch let through) and from the owner's Yes (async_confirm); nowhere else.
+    commits = [m.start() for m in re.finditer(r"self\._commit\(", src)]
+    assert len(commits) == 2 and {src.rfind("async def ", 0, c) for c in commits} == {src.index("async def _use"),
+                                                                                  src.index("async def async_confirm")}
+    # _use: from the run, its end, and the drives back that confirm its last stops; nowhere else.
+    uses = [m.start() for m in re.finditer(r"self\._use\(", src)]
+    assert len(uses) == 3 and {src.rfind("async def ", 0, u) for u in uses} == {src.index("async def _async_run"),
+                                                                               src.index("async def _confirm")}
+    dels = [m.start() for m in re.finditer(r"vu\.async_take_out\(", src)]
     assert len(dels) == 1 and src.rfind("async def ", 0, dels[0]) == src.index("async def async_undo")
     for forbidden in ("async_delete_point(", "async_clear", "async_remap_from_metres", "async_prune", "async_move_points"):
         assert forbidden not in src
+    # vacuum_use's writers (2026-11-27, each run owning its points): a stop in, the weights of a spot's visits,
+    # a run out, a choice applied. Never another run's point but for its weight.
+    use = (CC / "vacuum_use.py").read_text(encoding="utf-8")
+    where = {r"\.async_add_point\(": {"async_add_stop"}, r"\.async_set_weights\(": {"_reweigh"},
+             r"\.async_delete_points\(": {"async_take_out", "async_apply"}}
+    for call, fns in where.items():
+        found = {use[use.rfind("def ", 0, m.start()):].split("(")[0].split()[-1] for m in re.finditer(call, use)}
+        assert found == fns, (call, found)
+    assert "_remake" not in use and "_visits_point" not in use
+    for forbidden in ("async_delete_point(", "async_clear", "async_remap_from_metres", "async_prune", "async_move_points"):
+        assert forbidden not in use
     # The backup comes before the run is recorded or the robot is moved.
     start = src[src.index("async def async_start"):src.index("def stop(self)")]
     assert start.index("_auto_backup(") < start.index("runs.append(run)") < start.index("async_create_background_task")
@@ -617,9 +683,16 @@ def test_the_report_counts_runs_and_nothing_else():
     assert not T.event_allowed("robot_run:Kitchen") and not T.event_allowed("robot_run:http://192.168.1.50")
     # Only the engine's own words: two fixed ones, how the run ended, and the points bucket.
     src = (CC / "vacuum_run.py").read_text(encoding="utf-8")
-    # (and the samples bucket, and two f-strings over closed lists: the sampler's way, the choice)
+    # (and the samples bucket, and two f-strings over closed lists: the sampler's way, the choice;
+    # 2026-11-27: a stop averaged with an earlier visit, a stop with the robot's heading)
     assert set(re.findall(r'self\._bump\(("[a-z_]+"|\w+)', src)) == {'"started"', '"undone"', '"wifi_read"', "why", "_points_bucket",
-                                                                         "samples_bucket", "f"}
+                                                                         "samples_bucket", "f", '"repeat_averaged"', '"heading_kept"',
+                                                                         '"left_out"', '"unchecked"', '"confirm_drive"',
+                                                                         '"few_samples"', '"tag_confirmed_yes"',
+                                                                         '"tag_confirmed_no"', '"tag_unanswered"'}
+    for w in ("repeat_averaged", "heading_kept", "beacon_off", "left_out", "unchecked", "confirm_drive", "few_samples",
+              "tag_confirmed_yes", "tag_confirmed_no", "tag_unanswered"):
+        assert T.event_allowed(f"robot_run:{w}")
     assert 'self._bump(f"sampled_{self._sampled}")' in src and "self._bump(f\"use_{run['use']}\")" in src
 
 
@@ -976,7 +1049,8 @@ def test_a_robot_going_home_on_its_own_ends_the_run_and_is_sent_nothing(monkeypa
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    assert run["state"] == "robot_home" and run["added"] == 2 and rob.gotos == 3
+    assert run["state"] == "robot_home" and rob.gotos == 3
+    assert run["added"] == 0 and _held(run) == 2                           # two stops: neither confirmed by two others
     assert rob.sent(vr.CONTROL_PATH) == []                                 # nothing more sent
 
 
@@ -985,7 +1059,8 @@ def test_a_low_battery_ends_the_run_or_never_starts_it(monkeypatch, fast):
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    assert run["state"] == "low_battery" and run["added"] == 1 and rob.sent(vr.CONTROL_PATH) == []
+    assert run["state"] == "low_battery" and rob.sent(vr.CONTROL_PATH) == []
+    assert run["added"] == 0 and _held(run) == 1
     rob2 = _Valetudo(battery=12)
     h2, vs2, cal2, _ = _house_with(monkeypatch, rob2)
     conn, _ = asyncio.run(_start_and_wait(h2))
@@ -996,7 +1071,8 @@ def test_a_read_lost_now_and_then_is_no_reason_to_end_a_run(monkeypatch, fast):
     rob = _Valetudo(fail_reads={2, 3})                                    # two in a row, after the start's own read
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h, "Pantry"))
-    assert vs.data["runs"][-1]["state"] == "finished" and vs.data["runs"][-1]["added"] == 1
+    run = vs.data["runs"][-1]
+    assert run["state"] == "finished" and run["added"] + _held(run) == 1   # its one stop made (nothing to confirm it by)
     rob3 = _Valetudo(fail_reads={2, 3, 4})                                # three in a row: it gives up
     h3, vs3, cal3, _ = _house_with(monkeypatch, rob3)
     asyncio.run(_start_and_wait(h3, "Pantry"))
@@ -1120,7 +1196,7 @@ def test_a_changed_choice_says_what_it_would_do_and_applies_as_one_undoable_step
     asyncio.run(_start_and_wait(h, "Kitchen"))
     n = len(cal.added)
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result
-    assert r["use_change"] == {"add": 0, "remove": n, "reweight": 0, "old_runs": 0}
+    assert r["use_change"] == {"add": 0, "remove": n, "reweight": 0, "old_runs": 0, "legacy": 0, "by_hand": 0}
     assert len([p for p in cal.points if p["label"].startswith("[robot]")]) == n   # nothing changed yet
     done = asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result
     assert done["done"] == {"added": 0, "removed": n} and not [p for p in cal.points if p["label"].startswith("[robot]")]
@@ -1264,7 +1340,7 @@ def test_a_robot_settled_near_its_target_in_the_room_is_at_its_stop(monkeypatch,
     monkeypatch.setattr(vr, "GOTO_TIMEOUT_S", 5.0)
     asyncio.run(_start_and_wait(h, "Pantry"))
     run = vs.data["runs"][-1]
-    assert run["added"] == 1 and run["skipped"] == 0
+    assert run["added"] + _held(run) == 1 and run["skipped"] == 0           # the stop made, short of its target
 
 
 def test_a_map_made_again_since_the_import_is_refused(monkeypatch, fast):
@@ -1273,10 +1349,16 @@ def test_a_map_made_again_since_the_import_is_refused(monkeypatch, fast):
     vs.data["link"]["dock"] = {"x_m": 7.0, "y_m": 3.5}                     # 0.5 m from where the map has it
     conn, _ = asyncio.run(_start_and_wait(h))
     assert conn.error[0] == "map_changed" and "import it again" in conn.error[1] and rob.sent(vr.GOTO_PATH) == []
+    assert "lose its map" in conn.error[1]                                  # why: a wiped map (2026-11-27)
+    # The card says so before Start is pressed: the status that reads the rooms reads the dock too.
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result["map_check"] == "map_changed"
+    vs.data["link"]["dock"] = {"x_m": 7.5, "y_m": 3.5}
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result["map_check"] is None
     rob2 = _Valetudo()
     rob2.vmap = {**_house(), "entities": [e for e in _house()["entities"] if e["type"] != "charger_location"]}
     h2, vs2, cal2, _ = _house_with(monkeypatch, rob2)
     assert asyncio.run(_start_and_wait(h2))[0].error[0] == "no_dock"
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_status, h2, rooms=True)).result["map_check"] == "no_dock"
 
 
 def test_spots_keep_clear_of_no_go_areas_virtual_walls_and_obstacles():
@@ -1626,3 +1708,1254 @@ def test_stopping_the_link_ends_a_round_going(monkeypatch):
         return task
     task = asyncio.run(go())
     assert task.cancelled() and len(vs.data["wifi"]["moving"]) == 1
+
+
+# ── the robot ideas (2026-11-27): a tag fallen off, repeat visits, the heading ──
+# From the research brief on ESPresense companion's robot survey (the same MOVA P10): its beacon came off
+# mid-run and "every node's RSSI then stayed within ~1 dB while the robot moved up to 15 m"; the same spot
+# measured morning and evening differed by 7-10 dB a receiver; heading moved inferred distance up to 2.9x.
+# Then two adversarial reviews: every scenario they reproduced is a test here.
+
+import copy  # noqa: E402
+import itertools  # noqa: E402
+
+from custom_components.padspan_ha import vacuum_use as vu  # noqa: E402
+
+
+def _tag_on(rob, offset=0.0, fell_after=None, rx=RX4, jitter=None, lie_at=None, lying_rx=None):
+    """The tag's readings where the robot stands (_riding). From go-to fell_after + 1 on (confirmation drives
+    count as go-tos too), the tag lies where it fell (lie_at, else where the robot stood then), heard only by
+    lying_rx when given, and its readings no longer change with the robot. jitter: {go-to: {receiver: dB}}."""
+    lying = {}
+
+    def samples(hass, tag, window):
+        x, y = rob.pos[0] / 100, rob.pos[1] / 100
+        hear = rx
+        if fell_after is not None and rob.gotos > fell_after:
+            x, y = lying.setdefault("at", lie_at or (x, y))
+            hear = {k: v for k, v in rx.items() if lying_rx is None or k in lying_rx}
+        j = (jitter or {}).get(rob.gotos, {})
+        return [{"source": s, "rssi_samples": [round(-45 - 25 * math.log10(max(0.3, math.hypot(x - a, y - b))) + offset
+                                                     + j.get(s, 0.0), 1)] * 12}
+                for s, (a, b) in hear.items()]
+    return samples
+
+
+def _bumps(monkeypatch):
+    from custom_components.padspan_ha import telemetry as T
+    got: list = []
+    monkeypatch.setattr(T, "bump", lambda hass, ev, n=1: got.append(ev) or True)
+    return got
+
+
+def _stop(x, y, rssi, room="Kitchen", map_id="m1", floor="main"):
+    return vu.stop_record(x, y, floor, room, "2026-11-27T10:00:00+00:00", "2026-11-27T10:00:20+00:00",
+                          [{"source": s, "rssi_samples": [v] * 10} for s, v in rssi.items()], map_id=map_id)
+
+
+def _xy(spots):
+    return [(round(s["x"] / 100, 3), round(s["y"] / 100, 3)) for s in spots]
+
+
+def _robot_pts(cal):
+    return [p for p in cal.points if str(p.get("label") or "").startswith("[robot]")]
+
+
+def _spot_sums(cal, runs):
+    """Each spot group's live visits: (sum of weights, the run weight each stands for)."""
+    live = {r["id"] for r in runs if not r.get("undone")}
+    out: dict = {}
+    for p in _robot_pts(cal):
+        if p.get("robot_spot") and vu.owner_of(p) in live:
+            w, base = out.get(p["robot_spot"], (0.0, set()))
+            out[p["robot_spot"]] = (w + p["weight"], base | {p["robot_weight"]})
+    return out
+
+
+def _sums_hold(cal, runs):
+    for g, (w, base) in _spot_sums(cal, runs).items():
+        assert len(base) == 1 and w == pytest.approx(next(iter(base)), abs=1e-9), (g, w, base)
+
+
+# ── how two stops compare, and the watch ──
+
+BASE = {"a": -60.0, "b": -70.0, "c": -75.0, "d": -82.0}
+
+
+def _moved(k):
+    """Readings 6 dB apart a step: the tag riding the robot."""
+    return {"a": -60.0 - 6 * k, "b": -70.0 + 6 * k, "c": -75.0 - 3 * k, "d": -82.0 + 3 * k}
+
+
+def test_two_stops_compare_three_ways():
+    cmp = lambda a, b: vu.compare(_stop(1, 1, a), _stop(4, 1, b))[0]       # noqa: E731
+    near = {k: v + 1.5 for k, v in BASE.items()}
+    assert cmp(BASE, near) == vu.UNCHANGED
+    assert cmp(BASE, {**near, "c": -77.5}) == vu.UNSURE                     # one of four off: it cannot tell
+    assert cmp(BASE, {**near, "c": -77.0}) == vu.UNSURE                     # exactly 2.0 dB is not "within" (fourth review)
+    assert vu.compare(_stop(1, 1, BASE), _stop(4, 1, {**BASE, "c": -77.0}))[2] == 1
+    assert cmp(BASE, {**near, "c": -77.5, "d": -85.0}) == vu.MOVED          # two of four: moved
+    five = {**BASE, "e": -78.0}
+    assert cmp(five, {**five, "c": -79.0}) == vu.UNCHANGED                  # one in five may be shadowed
+    assert cmp(five, {**five, "c": -79.0, "d": -85.0}) == vu.UNSURE
+    assert cmp(five, {**five, "a": -66.0, "c": -79.0, "d": -85.0}) == vu.MOVED
+    two = {"a": -60.0, "b": -70.0}
+    assert cmp(two, two) == vu.UNCHANGED                                    # two receivers: both stayed, suspect
+    assert cmp(two, {"a": -64.0, "b": -66.0}) == vu.MOVED                   # both moved
+    assert cmp(two, {"a": -64.0, "b": -70.5}) == vu.UNSURE
+    assert cmp(two, {"a": -60.0}) is None                                   # one receiver in common: no comparison
+    assert cmp({**two, "c": -70.0, "d": -71.0}, {**two, "x": -70.0, "y": -71.0}) is None   # two of six: not comparable
+    assert vu.compare(_stop(1, 1, BASE), _stop(4, 1, near))[1] == 4
+
+
+def test_the_watch_lets_a_stop_in_only_once_two_later_chains_moved_from_it():
+    w = vu.TagWatch()
+    a, b, c, d = (_stop(1.5 * k, 1.0, _moved(k)) for k in range(4))
+    assert w.add(a) == ([], [], False) and w.add(b) == ([], [], False)
+    assert w.add(c) == ([a], [], False) and w.add(d) == ([b], [], False)
+    assert w.rest() == ([], [c, d], [], 0)                                  # the last ones never confirmed: held for the owner
+
+
+def test_cannot_tell_neither_links_nor_confirms():
+    """Second review: "cannot tell" counted as "moved", so stops only two receivers heard went in."""
+    w = vu.TagWatch()
+    a = _stop(0.0, 1.0, BASE)
+    w.add(a)
+    for k in range(1, 4):                                                   # each shares one receiver with a: no comparison
+        good, out, off = w.add(_stop(1.5 * k, 1.0, {f"x{k}": -60.0, f"y{k}": -70.0, "a": -60.0 - 6 * k}))
+        assert a not in good
+    good, held, out, unchecked = w.rest()
+    assert a in held and a not in good                                      # never proven either way: the owner answers
+
+
+def test_one_shadowed_receiver_never_confirms_and_one_chain_confirms_once():
+    """Second review: a lying stop with one receiver 2.5 dB off differed from the two lying stops after it, and
+    those two (one chain) let it in."""
+    lie = {"a": -66.0, "b": -64.0, "c": -71.0, "d": -69.0}
+    w = vu.TagWatch()
+    s6 = _stop(6.0, 0.5, {**lie, "b": -66.5})                               # one receiver shadowed
+    s7, s8 = _stop(6.0, 2.0, lie), _stop(7.5, 2.0, lie)
+    w.add(s6)
+    assert w.add(s7)[0] == [] and w.add(s8)[0] == []                        # "unsure": no confirmation
+    # Even two receivers off: s7 and s8 are one chain, so they confirm s6 once.
+    w = vu.TagWatch()
+    s6 = _stop(6.0, 0.5, {**lie, "b": -66.5, "d": -71.5})
+    w.add(s6)
+    w.add(_stop(6.0, 1.0, lie))
+    good, out, off = w.add(_stop(6.0, 1.5, lie))
+    assert s6 not in good and not off and s6 in w.rest()[1]
+
+
+def test_a_chain_once_seen_never_goes_in():
+    w = vu.TagWatch()
+    a, b = _stop(1.0, 1.0, BASE), _stop(2.5, 1.0, BASE)                     # the same readings 1.5 m apart
+    w.add(a)
+    w.add(b)
+    c, d = _stop(1.0, 4.0, _moved(3)), _stop(2.5, 4.0, _moved(5))
+    assert w.add(c) == ([], [], False)
+    assert w.add(d) == ([], [a, b], False)                                  # two chains moved from them: left out
+    w = vu.TagWatch()
+    first = _stop(1.0, 1.0, BASE)
+    w.add(first)
+    w.add(_stop(2.5, 1.0, BASE))
+    good, out, off = w.add(_stop(3.1, 1.0, BASE))                           # 2 m: the tag came off
+    assert off and good == [] and len(out) == 3 and out[0] is first and w.pending == []
+    w = vu.TagWatch()
+    a, b = _stop(1.0, 1.0, BASE), _stop(2.5, 1.0, BASE)
+    w.add(a)
+    w.add(b)
+    assert w.rest() == ([], [], [a, b], 0)                                  # a chain: left out, not held
+
+
+def test_a_receiver_drifting_never_lets_a_lying_tag_in():
+    on = _stop(0.0, 1.0, _moved(4))
+    lying = {"a": -60.0, "b": -70.0, "c": -75.0}
+    let_in, off = [], False
+    w = vu.TagWatch()
+    for s in (on, _stop(1.5, 1.0, lying), _stop(3.0, 1.0, {**lying, "b": -72.1}), _stop(3.0, 3.2, {**lying, "b": -71.0})):
+        good, out, off = w.add(s)
+        let_in += good
+    # Not even the stop before the fall: its two confirmers both read the lying tag, only "unsure" about each
+    # other (third review), so they are not two pieces of evidence. Left out, never a lying one in.
+    assert off and let_in == [] and on in out
+    w = vu.TagWatch()
+    let_in, left = [], []
+    for k in range(6):
+        good, out, off = w.add(_stop(1.5 * k, 1.0, {**lying, "a": -60.0 - 1.1 * k}))
+        let_in += good
+        left += out
+        if off:
+            break
+    # A slow drift no longer ends the run (stops 3 m apart differ 2.2 dB: not unchanged directly), but every stop
+    # of the chain stays out.
+    good, held, out, _u = w.rest()
+    assert let_in == [] and good == [] and held == [] and len(left + out) == 6
+
+
+def test_confirmation_spots_are_far_heard_well_and_not_one_chain():
+    waiting = [_stop(3.5, 3.5, _moved(0))]
+    near = (_stop(3.5, 2.0, _moved(1)), {"x": 1})
+    loud = (_stop(0.5, 0.5, {**_moved(2), "e": -80.0}), {"x": 2})
+    same = (_stop(0.5, 3.0, {**_moved(2), "e": -80.0}), {"x": 3})          # reads as loud does: one chain with it
+    other = (_stop(6.0, 0.5, _moved(5)), {"x": 4})
+    assert vu.confirm_spots(waiting, [near, loud, same, other]) == [loud, other]
+    assert vu.confirm_spots([], [near, loud, same, other]) == []           # nothing waiting: nowhere to go
+
+
+# ── runs: a tag that moves with the robot, and one that does not ──
+
+def test_a_tag_that_does_not_move_with_the_robot_ends_the_run_and_nothing_is_kept(monkeypatch, fast):
+    """ESPresense's BeaconMovesWithRobot: a run whose readings do not change with position is ended, and
+    nothing from it reaches calibration, Find mistakes or the run's record."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=0))
+    bumps = _bumps(monkeypatch)
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    assert run["state"] == "beacon_off" and run["left_out"] >= 2 and run["spot"] < run["spots"]
+    assert cal.added == [] and run["added"] == 0 and run["points"] == [] and run["stops"] == []
+    assert cal.points == [OWNER_POINT] and vu.stops_as_points(vs.data["runs"], set()) == []
+    assert rob.sent(vr.CONTROL_PATH)[-1] == {"action": "home"}
+    assert bumps.count("robot_run:beacon_off") == 1 and "robot_run:finished" not in bumps
+    card = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result["runs"][0]
+    assert card["state"] == "beacon_off" and card["left_out"] == run["left_out"] and card["points_kept"] == 0
+
+
+def test_a_tag_that_moves_with_the_robot_is_confirmed_to_the_last_stop(monkeypatch, fast):
+    """At a normal end the robot drives back to spots it stood on to settle the last stops; those readings only
+    settle, never go in: the points are exactly the planned spots, once each."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    bumps = _bumps(monkeypatch)
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    spots = vr.plan_spots(_house())["spots"]
+    assert run["state"] == "finished" and run["added"] == run["spots"] == len(cal.added) and not run.get("left_out")
+    assert sorted((p["x_m"], p["y_m"]) for p in cal.added) == sorted(_xy(spots))
+    assert sorted((s["x_m"], s["y_m"]) for s in run["stops"]) == sorted(_xy(spots))
+    drives = bumps.count("robot_run:confirm_drive")
+    assert 1 <= drives <= vu.CONFIRM and len(rob.sent(vr.GOTO_PATH)) == len(spots) + drives
+
+
+def test_a_tag_that_falls_off_mid_run_keeps_only_what_came_before(monkeypatch, fast):
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=4))
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    spots = vr.plan_spots(_house())["spots"]
+    assert run["state"] == "beacon_off" and run["added"] == len(cal.added) == len(run["stops"]) <= 4
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(spots[:4]))
+    assert run["added"] + run["left_out"] == run["spot"] - run["skipped"]
+    assert vu.stops_as_points(vs.data["runs"], {p["id"] for p in cal.points}) == []
+
+
+def test_one_receiver_shadowed_while_the_tag_lies_lets_none_of_it_in(monkeypatch, fast):
+    """First review: the tag falls before go-to 6 and one receiver reads 2.2 dB low at go-to 8."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=5, jitter={8: {"rx_b": -2.2}}))
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    assert run["state"] == "beacon_off"
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(vr.plan_spots(_house())["spots"][:5]))
+
+
+def test_a_shadow_beside_the_fallen_tag_lets_none_of_it_in(monkeypatch, fast):
+    """Second review: the tag lies between spots 5 and 6; at go-to 6 the robot is parked beside it and one of
+    the four receivers reads 2.5 dB off."""
+    spots = vr.plan_spots(_house())["spots"]
+    mid = ((spots[4]["x"] + spots[5]["x"]) / 200, (spots[4]["y"] + spots[5]["y"]) / 200)
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=5, lie_at=mid, jitter={6: {"rx_c": -2.5}}))
+    asyncio.run(_start_and_wait(h))
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(spots[:5]))
+
+
+@pytest.mark.parametrize("rx", [{k: RX4[k] for k in ("rx_a", "rx_b", "rx_d")}, RX4], ids=["3-receivers", "4-receivers"])
+def test_a_shadow_on_the_first_lying_stop_lets_none_of_it_in(monkeypatch, fast, rx):
+    """Second review: the first stop heard from the fallen tag, one receiver 2.0 dB off, its next comparisons
+    failing on noise: it went in before any chain formed."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=4, rx=rx, jitter={5: {"rx_b": -2.0}, 6: {"rx_a": 2.0}}))
+    asyncio.run(_start_and_wait(h))
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(vr.plan_spots(_house())["spots"][:4]))
+
+
+def test_a_tag_only_two_receivers_hear_once_fallen_never_goes_in(monkeypatch, fast):
+    """Second review: the tag falls under furniture where only two receivers hear it."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=3, lie_at=(7.0, 3.0), lying_rx=("rx_b", "rx_d")))
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(vr.plan_spots(_house())["spots"][:3]))
+    assert run["left_out"] >= run["spot"] - run["skipped"] - 3
+
+
+def test_a_two_receiver_house_with_the_tag_on_the_floor_adds_nothing(monkeypatch, fast):
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=0, rx={k: RX4[k] for k in ("rx_a", "rx_d")}))
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    assert cal.added == [] and run["added"] == 0 and run["stops"] == [] and run["left_out"] == run["spot"] - run["skipped"]
+    assert len(rob.sent(vr.GOTO_PATH)) == run["spots"]                      # every stop in a chain: no drive back for nothing
+
+
+def test_a_tag_lost_before_the_last_stops_is_found_by_the_drive_back(monkeypatch, fast):
+    """Both reviews: the tag falls before the last two stops of a Kitchen run, 1.5 m apart, one receiver 2.1 dB off
+    at the last; neither goes in, and the drive back to an earlier spot finds the tag lying."""
+    spots = vr.plan_spots(_house(), "Kitchen")["spots"]
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=len(spots) - 2, jitter={len(spots): {"rx_b": -2.1}}))
+    bumps = _bumps(monkeypatch)
+    asyncio.run(_start_and_wait(h, "Kitchen"))
+    run = vs.data["runs"][-1]
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(spots[:-2]))
+    assert run["left_out"] >= 2 and run["state"] == "beacon_off" and bumps.count("robot_run:confirm_drive") >= 1
+    card = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result["runs"][0]
+    assert card["state"] == "beacon_off" and card["left_out"] == run["left_out"]
+
+
+def test_a_one_spot_run_adds_nothing_it_could_not_check(monkeypatch, fast):
+    """Second review: a Pantry-only run (one spot) added its stop unconfirmed. Nowhere 2 m away to drive back to:
+    left out, and said."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    asyncio.run(_start_and_wait(h, "Pantry"))
+    run = vs.data["runs"][-1]
+    assert run["state"] == "finished" and run["added"] == 0 and cal.added == [] and _held(run) == 1
+    assert not run.get("unchecked") and not run.get("left_out")             # held for the owner's answer
+
+
+def test_a_tag_too_few_receivers_hear_is_left_out_and_said(monkeypatch, fast):
+    """Every comparison shares one receiver: nothing can be told, nothing goes in, and the card says why."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    calls = {"n": 0}
+
+    def one_shared(hass, tag, window):
+        calls["n"] += 1
+        return [{"source": "rx_a", "rssi_samples": [-60.0] * 12}, {"source": f"rx_{calls['n']}", "rssi_samples": [-70.0] * 12}]
+    monkeypatch.setattr(vi, "tag_samples", one_shared)
+    asyncio.run(_start_and_wait(h, "Kitchen"))
+    run = vs.data["runs"][-1]
+    # Never comparable, never proven either way: every stop held for the owner's answer, none in calibration.
+    assert cal.added == [] and _held(run) == run["spot"] - run["skipped"] and not run.get("left_out")
+    # Heard fewer than 8 times by every receiver: nothing to compare at all, left out and said ("could not be checked").
+    rob2 = _Valetudo()
+    h2, vs2, cal2, _ = _house_with(monkeypatch, rob2)
+    monkeypatch.setattr(vi, "tag_samples", lambda hass, tag, window: [{"source": s, "rssi_samples": r["rssi_samples"][:5]}
+                                                                     for s, r in ((r["source"], r) for r in _riding(rob2))])
+    asyncio.run(_start_and_wait(h2, "Kitchen"))
+    run2 = vs2.data["runs"][-1]
+    assert cal2.added == [] and _held(run2) == 0 and run2["unchecked"] == run2["left_out"] == run2["spot"] - run2["skipped"]
+
+
+def test_stop_leaves_out_the_stops_not_yet_confirmed(monkeypatch, fast):
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    bumps = _bumps(monkeypatch)
+
+    async def go():
+        await _ws(wsv.ws_vacuum_run_start, h)
+        eng = h.data[DOMAIN][vr.DATA_RUN]
+        while vs.data["runs"][-1]["added"] < 2:
+            await asyncio.sleep(0)
+        await _ws(wsv.ws_vacuum_run_stop, h)
+        await eng._task
+    asyncio.run(go())
+    run = vs.data["runs"][-1]
+    made = bumps.count("robot_run:heading_kept")
+    assert run["state"] == "stopped" and _held(run) >= 1 and "robot_run:confirm_drive" not in bumps
+    assert run["added"] == len(cal.added) == len(run["stops"]) - _held(run)
+    assert run["added"] + _held(run) + run.get("left_out", 0) == made
+
+
+@pytest.mark.parametrize("status", ["cleaning", "paused"])
+def test_a_takeover_leaves_out_the_stops_not_yet_confirmed(monkeypatch, fast, status):
+    rob = _Valetudo(status_after=(5, status))
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    bumps = _bumps(monkeypatch)
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    assert run["state"] == "taken_over" and _held(run) >= 1 and "robot_run:confirm_drive" not in bumps
+    assert run["added"] + _held(run) + run.get("left_out", 0) == bumps.count("robot_run:heading_kept")
+
+
+def test_a_crash_mid_run_leaves_no_undecided_stop_in_the_record(monkeypatch, fast):
+    """Second review: stops were saved before the watch decided on them; after a power cut, Apply put them in."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=6))
+    saved: list = []
+
+    async def save(data):
+        saved.append(copy.deepcopy(data))
+    vs.store.async_save = save
+    asyncio.run(_start_and_wait(h))
+    mid = [d for d in saved if d["runs"] and d["runs"][-1]["state"] == "running" and d["runs"][-1]["spot"] >= 8]
+    assert mid
+    for d in mid:                                                           # every save a crash could leave behind
+        stops = d["runs"][-1]["stops"]
+        assert all(s["point_id"] for s in stops) and len(stops) == d["runs"][-1]["added"]
+        assert set((s["x_m"], s["y_m"]) for s in stops) <= set(_xy(vr.plan_spots(_house())["spots"][:6]))
+    # Home Assistant restarts from that save: the run is over, and a choice applied adds nothing new.
+    vs.data = copy.deepcopy(mid[-1])
+    h.data[DOMAIN].pop(vr.DATA_RUN, None)
+    cal.points = [p for p in cal.points if p["id"] in {s["point_id"] for s in vs.data["runs"][-1]["stops"]} or p == OWNER_POINT]
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert st["runs"][0]["state"] == "interrupted"
+    assert vu.plan_change(vs.data["runs"], cal.points, {}, "full")["add"] == 0
+
+
+def test_the_robots_heading_is_kept_with_each_stop_as_data(monkeypatch, fast):
+    rob = _Valetudo()                                    # its position carries metaData.angle 90
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    bumps = _bumps(monkeypatch)
+    asyncio.run(_start_and_wait(h, "Kitchen"))
+    run = vs.data["runs"][-1]
+    assert run["stops"] and all(s["heading"] == 90.0 and s["map_id"] == "m1" for s in run["stops"])
+    assert bumps.count("robot_run:heading_kept") == len(run["stops"]) + run.get("left_out", 0)
+    assert all("heading" not in p for p in cal.added)                       # the stop's record only, not calibration
+    assert vu.stop_record(1, 1, "main", "Kitchen", "", "", [])["heading"] is None
+    assert vu.stop_record(1, 1, "main", "Kitchen", "", "", [], heading=float("nan"))["heading"] is None
+    assert vi.robot_spot("valetudo", {"entities": [{"type": "robot_position", "points": [10, 20]}]})["a"] is None
+
+
+# ── repeat visits: each run owns its points, the spot's weight split ──
+
+def _runs_at_the_same_spots(monkeypatch, n=2, backups=None):
+    """n Kitchen runs, each "another day" 6 dB weaker. backups: filled with calibration before each run."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    for k in range(n):
+        if backups is not None:
+            backups.append(copy.deepcopy(cal.points))
+        monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, offset=-6.0 * k))
+        asyncio.run(_start_and_wait(h, "Kitchen"))
+    return h, vs, cal, rob
+
+
+def test_a_repeat_visit_is_its_own_runs_point_and_the_spot_weighs_one(monkeypatch, fast):
+    bumps = _bumps(monkeypatch)
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch)
+    first, second = vs.data["runs"]
+    n = len(first["stops"])
+    assert n > 1 and len(_robot_pts(cal)) == 2 * n and second["added"] == n
+    assert bumps.count("robot_run:repeat_averaged") == n
+    for r in (first, second):                                               # each point names its one owner
+        mine = [p for p in _robot_pts(cal) if vu.owner_of(p) == r["id"]]
+        assert {p["id"] for p in mine} == set(r["points"]) and len(mine) == n
+        assert all(len(rd["rssi_samples"]) == 12 for p in mine for rd in p["scanner_readings"])
+    groups = _spot_sums(cal, vs.data["runs"])
+    assert len(groups) == n and all(w == pytest.approx(1.0) for w, _b in groups.values())
+    assert all(p["weight"] == pytest.approx(0.5) for p in _robot_pts(cal))
+    status = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert [r["averaged"] for r in status["runs"]] == [n, n]
+
+
+def test_undoing_either_run_leaves_the_other_runs_points_untouched(monkeypatch, fast):
+    for undo in (0, 1):
+        h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch)
+        runs = vs.data["runs"]
+        keep = copy.deepcopy([p for p in _robot_pts(cal) if vu.owner_of(p) == runs[1 - undo]["id"]])
+        conn = asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=runs[undo]["id"]))
+        assert conn.error is None and conn.result["removed"] == len(keep)
+        left = _robot_pts(cal)
+        assert [{k: v for k, v in p.items() if k != "weight"} for p in left] == [{k: v for k, v in p.items() if k != "weight"} for p in keep]
+        assert all(p["weight"] == pytest.approx(1.0) for p in left)       # alone at their spots again
+        _sums_hold(cal, runs)
+        assert OWNER_POINT in cal.points
+
+
+def test_three_runs_and_every_runs_backup_restored_leave_undo_exact(monkeypatch, fast):
+    """Second review: with merged points, three runs and a calibration-only restore left a run's visit that no
+    Undo could reach, or took another run's with it. Each run owns its points now: for each run's "Before…"
+    backup restored, every Undo order leaves nothing but the owner's point, the weights adding up at every step."""
+    backups: list = []
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=3, backups=backups)
+    runs0 = copy.deepcopy(vs.data["runs"])
+    for k, before in enumerate(backups):
+        for order in itertools.permutations(range(3)):
+            vs.data["runs"] = copy.deepcopy(runs0)
+            cal.points = copy.deepcopy(before)                              # "Before the robot's room location run <k+1>"
+            runs = vs.data["runs"]
+            assert all(vu.owner_of(p) in {r["id"] for r in runs[:k]} for p in _robot_pts(cal))
+            for i in order:
+                assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=runs[i]["id"])).error is None
+                _sums_hold(cal, runs)
+                assert not [p for p in _robot_pts(cal) if vu.owner_of(p) == runs[i]["id"]]
+            assert cal.points == [OWNER_POINT], (k, order)
+
+
+def test_a_run_is_never_trimmed_while_a_point_carries_its_label(monkeypatch, fast):
+    backups: list = []
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2, backups=backups)
+    runs = vs.data["runs"]
+    cal.points = copy.deepcopy(backups[1])                                  # run 1's points only, as before run 2
+    for s in runs[0]["stops"]:
+        s["point_id"] = "cp_gone"                                           # and a record that no longer lists them
+    runs[0]["points"] = ["cp_gone"]
+    kept = list(runs) + [{"id": f"rr_old{i}", "state": "finished", "points": [], "undone": False} for i in range(vr.RUNS_KEPT)]
+    vr.trim_runs(kept, {p["id"] for p in cal.points}, [p.get("label") for p in cal.points])
+    assert runs[0] in kept and runs[1] not in kept
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=runs[0]["id"])).result["removed"] == len(runs[0]["stops"])
+    assert cal.points == [OWNER_POINT]
+
+
+def test_a_choice_applied_after_a_restore_takes_the_restored_points_too(monkeypatch, fast):
+    """Second review: Apply looked only at the ids the records list, so points a restore brought back stayed."""
+    backups: list = []
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2, backups=backups)
+    n = len(vs.data["runs"][0]["stops"])
+    cal.points = copy.deepcopy(backups[1])                                  # "Before the robot's room location run <2>"
+    vs.data["robot"]["use_left"] = "full"
+    out = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result["use_change"]
+    assert out["remove"] == n
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": n}
+    assert _robot_pts(cal) == [] and cal.points == [OWNER_POINT]
+    # Run 2's points went with the restore (calibration as it was before run 2): nothing labelled as run 2's
+    # is at its spots, so they count as taken out by the owner and never come back (third review, P1).
+    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result["use_change"]
+    done = asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"]
+    assert fill["add"] == done["added"] == n and fill["by_hand"] == n and done["removed"] == 0
+    assert {vu.owner_of(p) for p in _robot_pts(cal)} == {vs.data["runs"][0]["id"]}
+    assert all(p["robot_weight"] == 0.5 and p["weight"] == pytest.approx(0.5) for p in _robot_pts(cal))
+    _sums_hold(cal, vs.data["runs"])
+
+
+def test_restoring_the_backup_before_a_choice_was_applied_leaves_undo_exact(monkeypatch, fast):
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2)
+    before = copy.deepcopy(cal.points)
+    vs.data["robot"]["use_left"] = "full"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    cal.points = before                                                     # "Before the robot's points were used another way"
+    for r in vs.data["runs"]:
+        assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=r["id"])).error is None
+        _sums_hold(cal, vs.data["runs"])
+    assert cal.points == [OWNER_POINT]
+
+
+def test_a_choice_applied_after_restoring_the_backup_before_the_last_one_takes_the_restored_points(monkeypatch, fast):
+    """The restored points carry ids no record lists any more (Apply put the runs' points back under new ones):
+    the next Apply still takes them out, by their labels, and puts each run's stops back by the choice."""
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2)
+    n = len(_robot_pts(cal))
+    before = copy.deepcopy(cal.points)
+    vs.data["robot"]["use_left"] = "full"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    cal.points = before                                                     # "Before the robot's points were used another way"
+    listed = {s["point_id"] for r in vs.data["runs"] for s in r["stops"]}
+    assert not listed & {p["id"] for p in cal.points}
+    out = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result["use_change"]
+    assert out["remove"] == n
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": n}
+    assert cal.points == [OWNER_POINT]
+
+
+def test_a_start_while_a_choice_is_applied_waits_and_trims_nothing_apply_puts_back(monkeypatch, fast):
+    """Second review: a start during Apply trimmed a run Apply had not put back yet; its points then named no run."""
+    monkeypatch.setattr(vr, "RUNS_KEPT", 2)
+    h, vs, cal, rob = _runs_at_the_same_spots(monkeypatch, n=2)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob))
+    add = cal.async_add_point
+    pressed: dict = {}
+
+    async def add_then_start(point, auto_cap=None):
+        saved = await add(point, auto_cap)
+        if "start" not in pressed:
+            pressed["start"] = asyncio.ensure_future(_ws(wsv.ws_vacuum_run_start, h, room="Kitchen"))
+            for _ in range(20):
+                await asyncio.sleep(0)
+        return saved
+    cal.async_add_point = add_then_start
+
+    async def go():
+        done = await _ws(wsv.ws_vacuum_robot_use_apply, h)
+        start = await pressed["start"]
+        await h.data[DOMAIN][vr.DATA_RUN]._task
+        return done, start
+    done, start = asyncio.run(go())
+    runs = vs.data["runs"]
+    assert done.error is None and start.error is None and len(runs) == 3
+    assert {vu.owner_of(p) for p in _robot_pts(cal)} <= {r["id"] for r in runs}
+    cal.async_add_point = add
+    for r in list(runs):
+        assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=r["id"])).error is None
+    assert cal.points == [OWNER_POINT]
+
+
+def test_an_undo_while_a_run_adds_a_repeat_visit_leaves_none_of_the_undone_run(monkeypatch, fast):
+    """Undo of an earlier run pressed while the next run adds a visit to one of its spots."""
+    h, vs, cal, rob = _runs_at_the_same_spots(monkeypatch, n=1)
+    first = vs.data["runs"][-1]
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, offset=-6.0))
+    add = cal.async_add_point
+    pressed: dict = {}
+
+    async def add_slowly(point, auto_cap=None):
+        if point.get("robot_spot") and "undo" not in pressed and not str(point["label"]).startswith(f"[robot] {first['id']} "):
+            pressed["undo"] = asyncio.ensure_future(_ws(wsv.ws_vacuum_run_undo, h, run_id=first["id"]))
+            for _ in range(20):
+                await asyncio.sleep(0)
+        return await add(point, auto_cap)
+    cal.async_add_point = add_slowly
+
+    async def go():
+        await _ws(wsv.ws_vacuum_run_start, h, room="Kitchen")
+        await h.data[DOMAIN][vr.DATA_RUN]._task
+        return await pressed["undo"]
+    undo = asyncio.run(go())
+    second = vs.data["runs"][-1]
+    assert undo.error is None and first["undone"] and second["state"] == "finished"
+    assert {vu.owner_of(p) for p in _robot_pts(cal)} == {second["id"]}
+    assert all(p["weight"] == pytest.approx(1.0) for p in _robot_pts(cal))
+    _sums_hold(cal, vs.data["runs"])
+
+
+def test_an_undo_pressed_while_a_choice_is_applied_takes_out_what_it_put_back(monkeypatch, fast):
+    """First review: Apply ran outside the engine's lock; an Undo during it took nothing and left the run's
+    points back in calibration."""
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=1)
+    run = vs.data["runs"][-1]
+    n = len(_robot_pts(cal))
+    add = cal.async_add_point
+    pressed: dict = {}
+
+    async def add_then_undo(point, auto_cap=None):
+        saved = await add(point, auto_cap)
+        if "undo" not in pressed:
+            pressed["undo"] = asyncio.ensure_future(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"]))
+            for _ in range(20):
+                await asyncio.sleep(0)
+        return saved
+    cal.async_add_point = add_then_undo
+
+    async def go():
+        done = await _ws(wsv.ws_vacuum_robot_use_apply, h)
+        return done, await pressed["undo"]
+    done, undo = asyncio.run(go())
+    assert done.error is None and done.result["done"] == {"added": n, "removed": n}
+    assert undo.error is None and undo.result["removed"] == n and run["undone"]
+    assert cal.points == [OWNER_POINT]
+
+
+def test_a_choice_counts_points(monkeypatch, fast):
+    """One point a stop, each run's own: the preview and the result agree."""
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch)
+    n = len(_robot_pts(cal))
+    vs.data["robot"]["use_left"] = "full"
+    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result["use_change"]
+    assert fill == {"add": 0, "remove": 0, "reweight": n, "old_runs": 0, "legacy": 0, "by_hand": 0}
+    out = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result["use_change"]
+    assert out == {"add": 0, "remove": n, "reweight": 0, "old_runs": 0, "legacy": 0, "by_hand": 0}
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": n}
+    back = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full")).result["use_change"]
+    assert back == {"add": n, "remove": 0, "reweight": 0, "old_runs": 0, "legacy": 0, "by_hand": 0}
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": n, "removed": 0}
+    assert len(_robot_pts(cal)) == n
+    _sums_hold(cal, vs.data["runs"])
+
+
+def test_a_repeat_visit_is_the_same_spot_room_floor_and_map():
+    run1 = {"id": "rr_one", "tag": "T", "points": ["cp_1"], "stops": [], "undone": False}
+    s1 = {**_stop(2.0, 2.0, {"a": -60.0, "b": -70.0}), "point_id": "cp_1", "weight": 1.0, "spot": "m1#aaaa"}
+    run1["stops"].append(s1)
+    p1 = {**vu.stop_point("rr_one", s1, 1.0, "T", 0.1, 20), "id": "cp_1", "robot_spot": "m1#aaaa", "robot_weight": 1.0}
+    cal = _Cal([OWNER_POINT, p1])
+    run2 = {"id": "rr_two", "tag": "T", "points": [], "stops": [], "undone": False}
+    runs = [run1, run2]
+    for stop, joined in ((_stop(2.6, 2.0, {"a": -66.0}), False),                 # 0.6 m away
+                         (_stop(2.3, 2.0, {"a": -66.0}, room="Hall"), False),    # another room
+                         (_stop(2.3, 2.0, {"a": -66.0}, floor="upper"), False),  # another floor
+                         (_stop(2.3, 2.0, {"a": -66.0}, map_id="m2"), False),    # a map imported again
+                         (_stop(2.3, 2.0, {"a": -66.0}, map_id=""), False),      # a stop from before map ids
+                         (_stop(2.4, 2.0, {"a": -66.0}), True)):                 # 0.4 m: the same spot
+        run2["stops"].append(stop)
+        assert asyncio.run(vu.async_add_stop(cal, runs, run2, stop, 1.0, 0.1, 20)) is joined, stop
+    assert next(p for p in cal.points if p["id"] == "cp_1")["weight"] == pytest.approx(0.5)
+    assert [p for p in cal.points if p["id"] == run2["points"][-1]][0]["weight"] == pytest.approx(0.5)
+    assert next(p for p in cal.points if p["id"] == run2["points"][4]).get("robot_spot") is None   # no map id: no spot
+    assert all(p["label"].startswith("[robot] rr_two ") for p in cal.points if p["id"] in run2["points"])
+    # A point relabelled by hand is the owner's now: never a visit to share a spot with.
+    cal2 = _Cal([{**p1, "label": "By the fridge"}])
+    run3 = {"id": "rr_three", "tag": "T", "points": [], "stops": [], "undone": False}
+    s3 = _stop(2.0, 2.0, {"a": -66.0})
+    run3["stops"].append(s3)
+    assert asyncio.run(vu.async_add_stop(cal2, [run1, run3], run3, s3, 1.0, 0.1, 20)) is False
+    assert cal2.points[0]["label"] == "By the fridge" and cal2.points[0]["weight"] == 1.0
+
+
+def test_calibration_keeps_a_spots_group_and_sets_weights_in_one_save():
+    from custom_components.padspan_ha.calibration_store import CalibrationStore
+    cs = _cal_store([])
+    cs._model = None
+    cs.excluded_sources = lambda: set()
+    p = cs._clean_point({"x_m": 1.0, "y_m": 2.0, "weight": 0.5, "robot_spot": "m1#ab", "robot_weight": 1.0, "label": "[robot] rr_1 K"})
+    assert p["robot_spot"] == "m1#ab" and p["robot_weight"] == 1.0 and p["weight"] == 0.5
+    assert "robot_spot" not in cs._clean_point({"x_m": 1.0, "y_m": 2.0})
+    cs.data["points"] = [p, {"id": "x", "weight": 1.0}]
+    assert asyncio.run(cs.async_set_weights({p["id"]: 0.25, "nope": 3.0})) == 1
+    assert cs.data["points"][0]["weight"] == 0.25 and cs.data["points"][1]["weight"] == 1.0
+    cs.store.async_save.assert_awaited_once()
+    assert CalibrationStore.async_set_weights.__doc__
+
+
+# ── third review (2026-11-27): labels are the truth (P1); confirmers clearly apart (P2); a spot's weight ──
+
+def test_undo_then_restoring_the_backup_from_before_it_makes_the_run_undoable_again(monkeypatch, fast):
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2)
+    runs = vs.data["runs"]
+    n = len(runs[1]["stops"])
+    before = copy.deepcopy(cal.points)                                      # a later run's "Before…" backup: both runs in it
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=runs[1]["id"])).result["removed"] == n
+    assert runs[1]["undone"]
+    cal.points = copy.deepcopy(before)                                      # restored: run 2's points are back
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    rows = {r["id"]: r for r in st["runs"]}
+    assert not runs[1]["undone"] and rows[runs[1]["id"]]["points_kept"] == n and rows[runs[0]["id"]]["points_kept"] == n
+    kept = list(runs) + [{"id": f"rr_old{i}", "state": "finished", "points": [], "undone": True} for i in range(vr.RUNS_KEPT)]
+    vr.trim_runs(kept, {p["id"] for p in cal.points}, [p.get("label") for p in cal.points])
+    assert runs[0] in kept and runs[1] in kept
+    _sums_hold(cal, runs)
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=runs[1]["id"])).result["removed"] == n
+    _sums_hold(cal, runs)
+    assert {vu.owner_of(p) for p in _robot_pts(cal)} == {runs[0]["id"]}
+    # And restored once more, a choice applied takes both runs' points: none left behind for good.
+    cal.points = copy.deepcopy(before)
+    vs.data["robot"]["use_left"] = "full"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"]["removed"] == 2 * n
+    assert cal.points == [OWNER_POINT]
+
+
+def test_find_mistakes_only_then_restoring_its_backup_lists_every_run_with_its_undo(monkeypatch, fast):
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2)
+    runs = vs.data["runs"]
+    n = len(runs[0]["stops"])
+    before = copy.deepcopy(cal.points)
+    vs.data["robot"]["use_left"] = "full"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    assert _robot_pts(cal) == []
+    cal.points = before                                                     # "Before the robot's points were used another way"
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert sorted((r["id"], r["points_kept"]) for r in st["runs"]) == sorted((r["id"], n) for r in runs)
+    assert vu.plan_change(runs, cal.points, {}, "none")["remove"] == 2 * n  # "none" applied again would take them
+    assert vu.stops_as_points(runs, {p["id"] for p in cal.points}, cal.points) == []   # read from calibration, not twice
+    for r in runs:
+        assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=r["id"])).result["removed"] == n
+    assert cal.points == [OWNER_POINT]
+
+
+def test_a_point_deleted_by_hand_never_comes_back(monkeypatch, fast):
+    """Third review: Apply re-added a stop whose point the owner had deleted by hand."""
+    h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=1)
+    run = vs.data["runs"][0]
+    gone = _robot_pts(cal)[2]
+    cal.points = [p for p in cal.points if p["id"] != gone["id"]]           # Calibration → delete this point
+    spot = (gone["x_m"], gone["y_m"])
+    vs.data["robot"]["use_left"] = "full"
+    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result["use_change"]
+    assert fill["by_hand"] == 1 and fill["add"] == 0
+    for msg in ({}, {"undo": True}):                                        # applied, then that undone
+        asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h, **msg))
+        assert spot not in {(p["x_m"], p["y_m"]) for p in _robot_pts(cal)}
+        assert len(_robot_pts(cal)) == len(run["stops"]) - 1
+    assert sum(1 for s in run["stops"] if s.get("owner_removed")) == 1
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    assert spot not in {(p["x_m"], p["y_m"]) for p in _robot_pts(cal)}
+
+
+def test_a_run_from_a_released_version_is_never_added_fresh(monkeypatch, fast):
+    """Third review: runs recorded by released versions (no tag watch) went into calibration through Apply."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob, use="none")
+    frozen = [{"source": s, "rssi_samples": [v] * 12} for s, v in (("rx_a", -60.0), ("rx_b", -70.0), ("rx_c", -72.0))]
+    old = {"id": "rr_v306", "state": "finished", "points": [], "undone": False, "use": "none", "tag": "T", "stops": [
+        {"x_m": x, "y_m": 0.52, "floor_id": "main", "room": "Kitchen", "ts_start": "", "ts_end": "", "point_id": None,
+         "weight": None, "readings": copy.deepcopy(frozen)} for x in (0.52, 2.02, 3.52)]}       # the v0.38.306 shape
+    labelled_pt = {**vu.stop_point("rr_v307", {"x_m": 1.0, "y_m": 1.0, "readings": frozen}, 1.0, "T", 0.1, 20), "id": "cp_old"}
+    old2 = {"id": "rr_v307", "state": "finished", "points": ["cp_old"], "undone": False, "use": "full", "tag": "T", "stops": [
+        {"x_m": 1.0, "y_m": 1.0, "floor_id": "main", "room": "Kitchen", "ts_start": "", "ts_end": "", "point_id": "cp_old",
+         "weight": 1.0, "readings": copy.deepcopy(frozen)}]}
+    vs.data["runs"] = [old, old2]
+    cal.points.append(labelled_pt)
+    vs.data["robot"]["use_left"] = "none"
+    plan = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full")).result
+    assert plan["use_change"] is None and vu.plan_change(vs.data["runs"], cal.points, {}, "full")["legacy"] == 2
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": 0}
+    assert cal.points == [OWNER_POINT, labelled_pt]                         # nothing fresh, and its point as it was
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    assert labelled_pt in cal.points                                        # left as it is
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id="rr_v307")).result["removed"] == 1   # its Undo still takes it
+    assert cal.points == [OWNER_POINT]
+
+
+def test_two_shadows_then_a_wobble_let_nothing_lying_in(monkeypatch, fast):
+    """Third review: the robot's body shadows two receivers 3 dB beside the fallen tag, then someone walks past a
+    third (+2.1 dB): the two later lying stops were only "unsure" about each other and let the first in."""
+    spots = vr.plan_spots(_house())["spots"]
+    mid = ((spots[4]["x"] + spots[5]["x"]) / 200, (spots[4]["y"] + spots[5]["y"]) / 200)
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=5, lie_at=mid,
+                                                   jitter={6: {"rx_a": -3.0, "rx_c": -3.0}, 7: {"rx_b": 2.1}}))
+    asyncio.run(_start_and_wait(h))
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(spots[:5]))
+
+
+def test_two_shadows_beside_the_tag_and_a_wobble_later_let_nothing_lying_in(monkeypatch, fast):
+    """Third review: the tag falls 0.375 m after spot 2; at go-to 3 two receivers read 2.5 dB low, at go-to 5 one
+    reads 2.1 dB high."""
+    spots = vr.plan_spots(_house())["spots"]
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=2, lie_at=(5.645, 3.52),
+                                                   jitter={3: {"rx_a": -2.5, "rx_b": -2.5}, 5: {"rx_c": 2.1}}))
+    asyncio.run(_start_and_wait(h))
+    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(spots[:2]))
+
+
+@pytest.mark.parametrize("far", [{"rx_e": (12.0, 2.0)}, {"rx_e": (-4.0, 2.0)}, {"rx_e": (12.0, 2.0), "rx_f": (-4.0, 2.0)}],
+                         ids=["east", "west", "both"])
+def test_five_or_more_receivers_never_end_a_ride_as_a_fall(monkeypatch, fast, far):
+    """Third review: a fifth receiver in the next room made one in five allowed off, two links each with one
+    receiver off chained a tag still on the robot, and the run ended "beacon_off"."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, rx={**RX4, **far}))
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    assert run["state"] == "finished" and run["added"] > 0
+
+
+def _monte_carlo(runs=200, sigma=0.75, shadow_db=2.5, shadowed=2, seed=20261127):
+    """A fallen tag in a 15-stop serpentine, 1.5 m steps, four corner receivers: each receiver's median off by
+    Gaussian noise, two receivers shadowed at the first stop heard from the fallen tag, the drives back at the
+    end. How many runs let a stop heard from the fallen tag in."""
+    import random
+    rng = random.Random(seed)
+    rx = {"a": (0.5, 0.5), "b": (8.5, 0.5), "c": (0.5, 5.5), "d": (8.5, 5.5)}
+    cols, rows = [1.0, 2.5, 4.0, 5.5, 7.0], [1.0, 2.5, 4.0]
+    path = [(x, y) for j, y in enumerate(rows) for x in (cols if j % 2 == 0 else cols[::-1])]
+
+    def stop(x, y, src, shadow, i):
+        vals = {k: -45 - 25 * math.log10(max(0.3, math.hypot(src[0] - a, src[1] - b))) + rng.gauss(0, sigma)
+                + shadow.get(k, 0.0) for k, (a, b) in rx.items()}
+        s = _stop(x, y, vals)
+        s["i"] = i
+        return s
+    leaks = 0
+    for _ in range(runs):
+        f = rng.randrange(2, len(path))
+        t = rng.random()
+        (x0, y0), (x1, y1) = path[f - 1], path[f]
+        lie = (x0 + t * (x1 - x0), y0 + t * (y1 - y0))
+        sh = {k: -shadow_db for k in rng.sample(sorted(rx), shadowed)}
+        w, let_in, visited, off = vu.TagWatch(), [], [], False
+        for i, (x, y) in enumerate(path):
+            s = stop(x, y, (x, y) if i < f else lie, sh if i == f else {}, i)
+            visited.append((s, {}))
+            good, out, off = w.add(s)
+            let_in += good
+            if off:
+                break
+        if not off:
+            for prev, _at in vu.confirm_spots(w.waiting(), visited):
+                good, out, off = w.probe(stop(prev["x_m"], prev["y_m"], lie, {}, -1))
+                let_in += good
+                if off:
+                    break
+        let_in += w.rest()[0]
+        leaks += any(s["i"] >= f for s in let_in)
+    return leaks
+
+
+def test_a_seeded_monte_carlo_of_clean_medians_lets_no_lying_tag_in():
+    """Third review: readings with little spread each (every packet counted: a standard error near the whole-dB
+    floor) but medians off by 0.75 dB of noise, a 2.5 dB shadow: about 2 in 100 falls let a lying stop in with
+    confirmers merely "moved" from each other; with them clearly apart, none in 200 (nor at 1.0 dB, nor with a 4 dB
+    shadow)."""
+    assert _monte_carlo() == 0
+    assert _monte_carlo(sigma=1.0) == 0 and _monte_carlo(shadow_db=4.0) == 0 and _monte_carlo(shadowed=1) == 0
+
+
+SIM_RX = {
+    3: {"a": (0.5, 0.5), "b": (8.5, 0.5), "c": (0.5, 5.5)},
+    4: {"a": (0.5, 0.5), "b": (8.5, 0.5), "c": (0.5, 5.5), "d": (8.5, 5.5)},
+    5: {"a": (0.5, 0.5), "b": (8.5, 0.5), "c": (0.5, 5.5), "d": (8.5, 5.5), "e": (4.5, 3.0)},
+    8: {"a": (0.5, 0.5), "b": (8.5, 0.5), "c": (0.5, 5.5), "d": (8.5, 5.5), "e": (4.5, 0.5), "f": (4.5, 5.5),
+        "g": (0.5, 3.0), "h": (8.5, 3.0)},
+}
+
+
+def tagwatch_sim(runs, nrx, seed, fall=True, sigma=(3.0, 7.0), adverts=(6, 30)):
+    """Runs of a 15-stop serpentine (1.5 m steps) in a 9 x 6 m house, as the run engine drives the tag watch (stops,
+    then the drives back, then the end). Every advert is heard with its receiver's own noise (sigma drawn from 3 to 7
+    dB per receiver and run), 6 to 30 adverts a receiver at each stop (sigma, adverts), in whole dB. With fall, the tag falls between
+    two stops and lies there, 1 or 2 receivers shadowed 2.5 to 4 dB at the first stop heard from it. Returns (runs
+    that let a stop heard from the fallen tag in, stops kept from before the fall, stops before the fall, runs that
+    ended "come off")."""
+    import random
+    rng = random.Random(seed)
+    rx = SIM_RX[nrx]
+    cols, rows = [1.0, 2.5, 4.0, 5.5, 7.0], [1.0, 2.5, 4.0]
+    path = [(x, y) for j, y in enumerate(rows) for x in (cols if j % 2 == 0 else cols[::-1])]
+    leaks = kept = before = offs = 0
+    for _ in range(runs):
+        sig = {k: rng.uniform(*sigma) for k in rx}
+        f, lie, sh = len(path) + 1, None, {}
+        if fall:
+            f = rng.randrange(2, len(path))
+            t = rng.random()
+            (x0, y0), (x1, y1) = path[f - 1], path[f]
+            lie = (x0 + t * (x1 - x0), y0 + t * (y1 - y0))
+            sh = {k: -rng.uniform(2.5, 4.0) for k in rng.sample(sorted(rx), rng.choice((1, 2)))}
+
+        def stop(x, y, src, shadow, i):
+            reads = []
+            for k, (a, b) in rx.items():
+                true = -45 - 25 * math.log10(max(0.3, math.hypot(src[0] - a, src[1] - b))) + shadow.get(k, 0.0)
+                reads.append({"source": k, "rssi_samples": [float(round(true + rng.gauss(0, sig[k])))
+                                                            for _ in range(rng.randint(*adverts))]})
+            s = vu.stop_record(x, y, "main", "Kitchen", "", "", reads, map_id="m1")
+            s["i"] = i
+            return s
+        w, let_in, visited, off = vu.TagWatch(), [], [], False
+        for i, (x, y) in enumerate(path):
+            s = stop(x, y, (x, y) if i < f else lie, sh if i == f else {}, i)
+            visited.append((s, {}))
+            good, out, off = w.add(s)
+            let_in += good
+            if off:
+                break
+        if not off:
+            for prev, _at in vu.confirm_spots(w.waiting(), visited):
+                good, out, off = w.probe(stop(prev["x_m"], prev["y_m"], lie if fall else (prev["x_m"], prev["y_m"]), {}, -1))
+                let_in += good
+                if off:
+                    break
+        let_in += w.rest()[0]
+        leaks += any(s["i"] >= f for s in let_in)
+        kept += sum(1 for s in let_in if s["i"] < f)
+        before += min(f, len(path))
+        offs += off
+    return leaks, kept, before, offs
+
+
+def test_a_seeded_monte_carlo_of_noisy_adverts_lets_no_lying_tag_in():
+    """The coordinator, 2026-11-27: per-advert noise of 3 to 7 dB over 6 to 30 adverts, a 2.5 to 4 dB shadow on one or
+    two receivers at the first stop heard from the fallen tag, 3, 4, 5 and 8 receivers: no stop heard from it goes in.
+    (The full sweep, 500 runs a setting and the riding runs: scripts/robot_tagwatch_sweep.py.)"""
+    for nrx in (3, 4, 5, 8):
+        leaks, kept, before, _offs = tagwatch_sim(90, nrx, seed=nrx)
+        assert leaks == 0 and kept > 0, (nrx, leaks, kept, before)
+        # And a tag riding the whole way seldom ends its run "come off" (2 m alone, with this noise: two runs in three).
+        _l, _k, _b, offs = tagwatch_sim(40, nrx, seed=100 + nrx, fall=False)
+        assert offs <= 2, (nrx, offs)
+    # Every packet counted (60 to 200 adverts a receiver), three receivers: exactly 2.0 dB, common in whole-dB medians,
+    # counted "within" ended about 8 riding runs in 100 "come off" (fourth review); counted off, about 1 in 200.
+    _l, _k, _b, offs = tagwatch_sim(60, 3, seed=103, fall=False, adverts=(60, 200))
+    assert offs <= 2, offs
+
+
+def test_the_tagwatch_sweep():
+    """The full sweep, run by scripts/robot_tagwatch_sweep.py (TAGWATCH_SWEEP=<runs a setting>); skipped otherwise."""
+    import os
+    runs = int(os.environ.get("TAGWATCH_SWEEP") or 0)
+    if not runs:
+        pytest.skip("the full sweep: scripts/robot_tagwatch_sweep.py")
+    print()
+    print("receivers | falls: let in | kept before the fall | ended 'come off' | riding: kept | ended 'come off'")
+    for nrx in (3, 4, 5, 8):
+        leaks, kept, before, offs = tagwatch_sim(runs, nrx, seed=nrx)
+        _l, rkept, rbefore, roffs = tagwatch_sim(max(1, runs * 2 // 5), nrx, seed=100 + nrx, fall=False)
+        print(f"{nrx:9} | {leaks:4}/{runs} | {kept / before:6.0%} | {offs:4}/{runs} | {rkept / rbefore:6.0%} | "
+              f"{roffs:3}/{max(1, runs * 2 // 5)}")
+        assert leaks == 0
+    print("every packet counted: 60 to 200 adverts")
+    for nrx in (3, 4, 5, 8):
+        leaks, kept, before, offs = tagwatch_sim(runs, nrx, seed=400 + nrx, adverts=(60, 200))
+        _l, rkept, rbefore, roffs = tagwatch_sim(max(1, runs * 2 // 5), nrx, seed=500 + nrx, fall=False, adverts=(60, 200))
+        print(f"{nrx:9} | {leaks:4}/{runs} | {kept / before:6.0%} | {offs:4}/{runs} | {rkept / rbefore:6.0%} | "
+              f"{roffs:3}/{max(1, runs * 2 // 5)}")
+        assert leaks == 0
+    print("the noisiest: sigma 6 to 7 dB an advert, 6 to 12 adverts")
+    for nrx in (3, 4, 5, 8):
+        leaks, kept, before, offs = tagwatch_sim(runs, nrx, seed=200 + nrx, sigma=(6.0, 7.0), adverts=(6, 12))
+        _l, rkept, rbefore, roffs = tagwatch_sim(max(1, runs * 2 // 5), nrx, seed=300 + nrx, fall=False, sigma=(6.0, 7.0),
+                                                 adverts=(6, 12))
+        print(f"{nrx:9} | {leaks:4}/{runs} | {kept / before:6.0%} | {offs:4}/{runs} | {rkept / rbefore:6.0%} | "
+              f"{roffs:3}/{max(1, runs * 2 // 5)}")
+        assert leaks == 0
+
+
+def test_each_receiver_keeps_its_median_and_standard_error_and_few_samples_sit_out():
+    s = vu.stop_record(1, 1, "main", "Kitchen", "", "", [
+        {"source": "a", "rssi_samples": [-60.0, -62.0, -58.0, -61.0, -59.0, -60.0, -63.0, -57.0, -60.0, -60.0]},
+        {"source": "b", "rssi_samples": [-70.0] * 5}], map_id="m1")
+    a, b = s["readings"]
+    assert a["median"] == -60.0 and a["n"] == 10 and 0.5 < a["se"] < 1.0 and b["n"] == 5
+    assert b["se"] == pytest.approx(1.253 * vu.SIGMA_MIN / math.sqrt(5), abs=1e-3)   # whole-dB floor, not 0
+    assert vu.few_samples(s) == 1 and set(vu._stats(s)) == {"a"}
+    # The same 3 dB: moved between two clean stops, within between two noisy ones.
+    clean = lambda v: [{"source": k, "rssi_samples": [x] * 30} for k, x in v.items()]          # noqa: E731
+    noisy = lambda v: [{"source": k, "rssi_samples": [x + d for d in (-8, 8, -6, 6, -4, 4, 0, 0)]} for k, x in v.items()]   # noqa: E731
+    lo, hi = {"a": -60.0, "b": -70.0, "c": -75.0}, {"a": -63.0, "b": -73.0, "c": -78.0}
+    st = lambda r: vu.stop_record(1, 1, "main", "K", "", "", r, map_id="m1")                  # noqa: E731
+    assert vu.compare(st(clean(lo)), st(clean(hi)))[0] == vu.MOVED
+    assert vu.compare(st(noisy(lo)), st(noisy(hi)))[0] == vu.UNCHANGED
+    # 11 dB on every receiver (past twice the noisy pair's combined error, short of three times): moved and clearly
+    # apart between clean stops; neither between noisy ones.
+    far = {k: v - 11.0 for k, v in lo.items()}
+    assert vu.compare(st(clean(lo)), st(clean(far)))[0] == vu.MOVED and vu.apart(st(clean(lo)), st(clean(far)))
+    assert vu.compare(st(noisy(lo)), st(noisy(far)))[0] != vu.MOVED and not vu.apart(st(noisy(lo)), st(noisy(far)))
+
+
+def test_a_receiver_with_few_samples_is_counted(monkeypatch, fast):
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+
+    def thin(hass, tag, window):
+        out = _riding(rob)
+        out[0]["rssi_samples"] = out[0]["rssi_samples"][:5]                 # one receiver heard five times
+        return out
+    monkeypatch.setattr(vi, "tag_samples", thin)
+    bumps = _bumps(monkeypatch)
+    asyncio.run(_start_and_wait(h, "Kitchen"))
+    assert bumps.count("robot_run:few_samples") >= len(vr.plan_spots(_house(), "Kitchen")["spots"])
+
+
+def test_a_spot_many_runs_stood_on_still_weighs_one_runs_weight():
+    """Third review: calibration's 0.1 floor made a spot of eleven full visits weigh 1.1, six fill visits 0.6."""
+    cal = _Cal([OWNER_POINT])
+    runs = []
+    for k, (x, w) in enumerate([(2.0, 1.0)] * 11 + [(3.5, 0.5)] * 6):
+        r = {"id": f"rr_{k:02d}", "tag": "T", "points": [], "stops": [], "undone": False}
+        runs.append(r)
+        s = _stop(x, 2.0, {"a": -60.0, "b": -70.0})
+        r["stops"].append(s)
+        asyncio.run(vu.async_add_stop(cal, runs, r, s, w, 0.1, 20))
+        _sums_hold(cal, runs)
+    sums = sorted(round(w, 9) for w, _b in _spot_sums(cal, runs).values())
+    assert sums == [0.5, 1.0] and min(p["weight"] for p in _robot_pts(cal)) == pytest.approx(0.5 / 6)
+    asyncio.run(vu.async_take_out(cal, runs, runs[0]))
+    runs[0]["undone"] = True
+    _sums_hold(cal, runs)
+    assert sorted(round(w, 9) for w, _b in _spot_sums(cal, runs).values()) == [0.5, 1.0]
+    # Calibration keeps such a share; every other point keeps its floor of 0.1.
+    cs = _cal_store([])
+    cs._model = None
+    cs.excluded_sources = lambda: set()
+    small = cs._clean_point({"x_m": 1.0, "y_m": 1.0, "weight": 0.05, "robot_spot": "m1#ab", "robot_weight": 0.5})
+    plain = cs._clean_point({"x_m": 1.0, "y_m": 1.0, "weight": 0.05})
+    assert small["weight"] == 0.05 and plain["weight"] == 0.1
+    cs.data["points"] = [small, plain]
+    asyncio.run(cs.async_set_weights({small["id"]: 0.0005, plain["id"]: 0.05}))
+    assert small["weight"] == 1e-3 and plain["weight"] == 0.1
+
+
+def test_trim_keeps_a_run_marked_undone_while_its_label_is_in_calibration():
+    """Third review: trim dropped undone runs first, whatever labels were in calibration."""
+    back = {"id": "rr_back", "state": "finished", "points": [], "undone": True}
+    gone = {"id": "rr_gone", "state": "finished", "points": [], "undone": True}
+    runs = [back, gone] + [{"id": f"rr_{i}", "state": "finished", "points": [], "undone": False} for i in range(vr.RUNS_KEPT)]
+    vr.trim_runs(runs, set(), ["[robot] rr_back Kitchen (tag 0.1 m above the floor)", "Kitchen table"])
+    assert back in runs and gone not in runs and len(runs) == vr.RUNS_KEPT
+
+
+def test_a_chain_whose_ends_moved_from_each_other_is_no_fall():
+    """Third review: a chain was taken for a lying tag though its two ends compared "moved"."""
+    base = {"a": -60.0, "b": -70.0, "c": -75.0, "d": -82.0}
+    w = vu.TagWatch()
+    stops = [_stop(1.5 * k, 1.0, {s: v + 1.5 * k for s, v in base.items()}) for k in range(3)]   # 1.5 dB a step
+    offs = [w.add(s)[2] for s in stops]
+    assert vu.compare(stops[0], stops[2])[0] == vu.MOVED and offs == [False, False, False]
+    assert w.add(_stop(4.5, 1.0, {s: v + 4.5 for s, v in base.items()}))[2] is False
+
+
+# ── "Ask at the end" (the owner, 2026-11-27): held stops wait for "Is the tag still on the robot?" ──
+
+def _held_run(monkeypatch):
+    """A finished all-rooms run whose tag fell under furniture after go-to 3, where only two receivers hear it: the
+    lying stops form a chain (left out), and stop 3, never confirmed, is held for the owner's answer."""
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=3, lie_at=(7.0, 3.0), lying_rx=("rx_b", "rx_d")))
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    spots = vr.plan_spots(_house())["spots"]
+    return h, vs, cal, run, spots
+
+
+def test_yes_commits_the_held_stops_and_the_frozen_chain_stays_out(monkeypatch, fast):
+    h, vs, cal, run, spots = _held_run(monkeypatch)
+    held = [s for s in run["stops"] if s.get("held")]
+    lying = set(_xy(spots[3:]))
+    assert run["state"] == "finished" and held and run["left_out"] >= 1
+    assert not {(s["x_m"], s["y_m"]) for s in held} & lying                # only what the watch could not judge
+    before = len(cal.added)
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert st["runs"][0]["held"] == len(held)
+    bumps = _bumps(monkeypatch)
+    conn = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True))
+    assert conn.error is None and conn.result == {"ok": True, "held": len(held), "added": len(held)}
+    new = cal.added[before:]
+    assert {(p["x_m"], p["y_m"]) for p in new} == {(s["x_m"], s["y_m"]) for s in held}
+    assert all(p["label"].startswith(f"[robot] {run['id']} ") for p in new)
+    assert not {(p["x_m"], p["y_m"]) for p in cal.added} & lying            # the chain stays out
+    assert _held(run) == 0 and run["answered"] == "yes" and bumps.count("robot_run:tag_confirmed_yes") == len(held)
+    again = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True))
+    assert again.error[0] == "nothing_held"
+    # A Yes stop is an ordinary point of its run: its Undo takes it out with the rest.
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"])).error is None
+    assert cal.points == [OWNER_POINT]
+
+
+def test_no_commits_nothing_and_leaves_them_out_for_good(monkeypatch, fast):
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    n, left, points = _held(run), run["left_out"], copy.deepcopy(cal.points)
+    bumps = _bumps(monkeypatch)
+    conn = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=False))
+    assert conn.error is None and conn.result == {"ok": True, "held": n, "added": 0}
+    assert cal.points == points and _held(run) == 0 and run["left_out"] == left + n and run["answered"] == "no"
+    assert bumps.count("robot_run:tag_confirmed_no") == n
+
+
+def test_unanswered_never_commits_and_is_left_out_after_seven_days(monkeypatch, fast):
+    from datetime import datetime, timedelta, timezone
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    n, points = _held(run), copy.deepcopy(cal.points)
+    bumps = _bumps(monkeypatch)
+    run["held_at"] = (datetime.now(timezone.utc) - timedelta(days=6)).isoformat()
+    asyncio.run(_ws(wsv.ws_vacuum_robot_status, h))
+    assert _held(run) == n and cal.points == points                         # six days: still waiting, still out
+    vs.data["robot"]["use_left"] = "fill"
+    plan = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full")).result["use_change"]
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    robot_at = lambda pts: sorted((p["x_m"], p["y_m"]) for p in pts if str(p.get("label") or "").startswith("[robot]"))   # noqa: E731
+    assert _held(run) == n and robot_at(cal.points) == robot_at(points)    # Apply never commits a held stop
+    assert plan is None or plan["add"] == 0
+    assert vu.stops_as_points(vs.data["runs"], {p["id"] for p in cal.points}, cal.points) == []   # nor Find mistakes reads it
+    run["held_at"] = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+    left = run["left_out"]
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert _held(run) == 0 and run["left_out"] == left + n and run["answered"] == "expired"
+    assert bumps.count("robot_run:tag_unanswered") == n and st["runs"][0]["held"] == 0
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).error[0] == "nothing_held"
+
+
+def test_a_restart_keeps_the_question(monkeypatch, fast):
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    n = _held(run)
+    vs.data = copy.deepcopy(vs.data)                                        # what the store holds after a restart
+    h.data[DOMAIN].pop(vr.DATA_RUN, None)
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    row = next(r for r in st["runs"] if r["id"] == run["id"])
+    assert row["held"] == n and row["state"] == "finished"
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).result["added"] == n
+
+
+def test_only_an_administrator_answers_and_yes_needs_the_add_on(monkeypatch, fast):
+    src = (CC / "ws_vacuum.py").read_text(encoding="utf-8")
+    head = src[src.index('"type": "padspan_ha/vacuum_run_confirm"'):src.index("async def ws_vacuum_run_confirm")]
+    assert "@websocket_api.require_admin" in head
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    monkeypatch.setattr(vi, "licensed", lambda hass: False)
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).error[0] == vi.ADDON_CODE
+    assert _held(run) > 0
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=False)).error is None   # No always works
+
+
+def test_undo_drops_the_held_stops_so_no_answer_reaches_a_run_undone(monkeypatch, fast):
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    assert _held(run) > 0
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"])).error is None
+    assert _held(run) == 0 and cal.points == [OWNER_POINT]
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).error[0] == "nothing_held"
+
+
+# ── fourth review (2026-11-27) ──
+
+def test_yes_goes_by_the_choice_applied_since_the_run(monkeypatch, fast):
+    """A run made on "Count them like your own" with stops held; "Find mistakes only" applied to earlier runs; then Yes:
+    nothing goes into calibration, the stops stay in the run's record. And the other way round."""
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    n = _held(run)
+    vs.data["robot"]["use_left"] = "full"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
+    assert run["use"] == "none" and _robot_pts(cal) == [] and _held(run) == n
+    done = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).result
+    assert done["added"] == 0 and _robot_pts(cal) == [] and cal.points == [OWNER_POINT]
+    assert _held(run) == 0 and len(run["stops"]) >= n and run["kept"] >= n          # kept in the record
+    # Made under "none", then "Count them like your own" applied: Yes adds them.
+    rob = _Valetudo()
+    h2, vs2, cal2, _ = _house_with(monkeypatch, rob, use="none")
+    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=3, lie_at=(7.0, 3.0), lying_rx=("rx_b", "rx_d")))
+    asyncio.run(_start_and_wait(h2))
+    run2 = vs2.data["runs"][-1]
+    n2 = _held(run2)
+    assert n2 > 0 and _robot_pts(cal2) == []
+    vs2.data["robot"]["use_left"] = "none"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h2, use="full"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h2))
+    assert run2["use"] == "full"
+    added = len(_robot_pts(cal2))
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h2, run_id=run2["id"], on=True)).result["added"] == n2
+    assert len(_robot_pts(cal2)) == added + n2
+
+
+def test_a_run_whose_stops_are_all_held_is_never_trimmed_before_its_answer(monkeypatch, fast):
+    """Fourth review: a held-only run (a one-spot Pantry run) was trimmed by a later start; its question vanished."""
+    monkeypatch.setattr(vr, "RUNS_KEPT", 3)
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob)
+    asyncio.run(_start_and_wait(h, "Pantry"))
+    pantry = vs.data["runs"][-1]
+    assert _held(pantry) == 1 and not _robot_pts(cal)
+    for _ in range(3):
+        asyncio.run(_start_and_wait(h, "Kitchen"))                         # three runs that own points
+    asyncio.run(_start_and_wait(h, "Kitchen"))                             # and one more start: a trim
+    assert pantry in vs.data["runs"]
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert next(r for r in st["runs"] if r["id"] == pantry["id"])["held"] == 1
+
+
+def test_a_yes_racing_a_start_never_leaves_a_point_no_run_lists(monkeypatch, fast):
+    """Fourth review: Yes waited on a start's lock, the start trimmed the run, and Yes committed under a run gone."""
+    monkeypatch.setattr(vr, "RUNS_KEPT", 1)
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    real = ws_backup._auto_backup
+    pressed: dict = {}
+
+    async def slow_backup(hass, note, keys, **kw):
+        if "yes" not in pressed:
+            pressed["yes"] = asyncio.ensure_future(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True))
+            for _ in range(20):
+                await asyncio.sleep(0)
+        return await real(hass, note, keys, **kw)
+    monkeypatch.setattr(ws_backup, "_auto_backup", slow_backup)
+
+    async def go():
+        await _ws(wsv.ws_vacuum_run_start, h, room="Pantry")
+        yes = await pressed["yes"]
+        await h.data[DOMAIN][vr.DATA_RUN]._task
+        return yes
+    yes = asyncio.run(go())
+    listed = {r["id"] for r in vs.data["runs"]}
+    assert {vu.owner_of(p) for p in _robot_pts(cal)} <= listed              # no point of a run gone
+    assert yes.error is None or yes.error[0] in ("busy", "not_found")
+    assert run in vs.data["runs"] or yes.error is not None
+

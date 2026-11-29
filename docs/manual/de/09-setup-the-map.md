@@ -363,7 +363,9 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    Assistant sieht. Schalte **Einstellungen → Funktionen → Experimentelle Funktionen →
    Saugroboter-Import** ein, nimm dann **Karten → Aufteilung → 🤖 Import from a robot vacuum** und
    **Add as a new map**. Daraus wird ein Grundriss mit seinen Räumen; Räume, die du schon hast, bleiben
-   erhalten. Ab dem 1. Dezember 2026 braucht das PadSpan Pro oder das Add-on Saugroboter.
+   erhalten. Auf einer Etage, die schon einen Grundriss und Räume hat, wird sie stattdessen an ihnen
+   ausgerichtet ([unten](#die-karte-des-roboters-auf-einer-etage-mit-räumen)). Ab dem 1. Dezember
+   2026 braucht das PadSpan Pro oder das Add-on Saugroboter.
 5. **Selbst zeichnen und fotografieren.** Auf weißem Papier, zuerst die Außenwände, dann die Wände
    zwischen den Räumen, mit einer Lücke für jede Tür. Schreib die Länge einer langen Wand quer und
    einer längs dazu. Fotografier es von direkt oben. **Ich habe meine Skizze: hochladen** hakt im
@@ -388,6 +390,27 @@ Zwei weitere Wege, im Modus Erweitert, unter **Karten → Aufteilung**:
 [Dein Saugroboter hat deinen Grundriss schon gezeichnet](https://padspan.traks.ca/guides/robot-vacuum-floor-plan/)
 gehen weiter.
 
+### Die Karte des Roboters auf einer Etage mit Räumen
+
+Hat die Etage schon einen Grundriss und Räume, richtet der Import die Karte des Roboters an ihnen
+aus und lässt deine Räume, wie sie sind (bei einer Karte von der Adresse oder der Kartenkamera des
+Roboters; eine Kartendatei kann den Roboter nicht verknüpfen). Unter der Vorschau zeichnet **An den
+Räumen dieser Etage ausrichten** die Karte des Roboters dort über die Räume der Etage, wo sie am
+besten passt, mit deinen Raumnamen, ihrem Wert und dem Raum, in dem jeder Raum des Roboters landet.
+Hat seine Karte noch keine eigenen Räume, wird sie an der Fläche ausgerichtet, die sie abdeckt.
+Passt es nicht ganz, zieh die Karte des Roboters, oder schieb sie und dreh sie mit den Tasten
+daneben um eine Vierteldrehung; gibt es keine Anpassung vorzuschlagen, legt **Von Hand platzieren**
+sie in die Mitte der Etage. **Roboter mit dieser Etage verknüpfen (deine Räume bleiben)** verknüpft
+ihn dann, damit er live auf dieser Etage erscheinen und in deinen Räumen fahren kann. Vorher wird
+nichts gespeichert.
+
+Ein Roboter kann seine Karte verlieren und eine neue anlegen. Seine Karte (die zum Gedrückthalten)
+sagt dann, dass sich seine Karte geändert hat, mit **Seine Karte neu an seine Etage anpassen**:
+unter Karten → Aufteilung liest das die Karte des Roboters noch einmal (**Karte des Roboters neu
+anpassen**, unter seiner Verknüpfung), sagt, ob sie sich seit dem Verknüpfen verschoben hat, und
+**Neu verknüpfen (deine Räume bleiben)** verknüpft ihn wieder. Die frühere Karte des Roboters bleibt
+bei den Grundrissen der Etage, bis du sie entfernst.
+
 ### Raumortung mit dem Roboter
 
 Ein Roboter mit Valetudo, dessen Karte so importiert wurde, kann PadSpan auch helfen, deine Räume
@@ -402,13 +425,15 @@ beim Saugen) PadSpan Pro oder das Add-on Saugroboter ([Kapitel 25](25-padspan-pr
 Bright-Pro-Schlüssel behält sie. Ohne eins davon wird der Roboter nicht gezeichnet, und der Import
 und **Fahrt starten** sagen, was sie brauchen. Nichts Gespeichertes wird gelöscht: Die Verbindung,
 die Karte und frühere Fahrten bleiben, **Stopp** und **Diese Fahrt rückgängig machen** gehen immer,
-und mit einem Schlüssel kommt alles zurück.
+und mit einem Schlüssel kommt alles zurück. Dasselbe Add-on gilt für einen Roboter über Home
+Assistant ([unten](#ein-roboter-über-home-assistant)).
 
 Der Roboter erscheint im Atlas und im 3D-Haus, solange seine Live-Position an ist und der
 Saugroboter-Import eingeschaltet ist, ob dort Personen und Tags gezeigt werden oder nicht. Halte
-ihn gedrückt, um seine Karte zu öffnen. Die Karte spricht direkt mit
+ihn gedrückt, um seine Karte zu öffnen. Bei einem Roboter mit Valetudo spricht die Karte direkt mit
 dem Valetudo des Roboters, also braucht es weder die Saugroboter-Entität von Home Assistant noch
-MQTT. Sie zeigt, was der Roboter gerade tut, und seinen Akku, mit **Starten**, **Pausieren** und
+MQTT (jeder andere Roboter geht [über Home Assistant](#ein-roboter-über-home-assistant)). Sie zeigt,
+was der Roboter gerade tut, und seinen Akku, mit **Starten**, **Pausieren** und
 **Zur Station**. Nur ein Administrator kann sie benutzen.
 
 Unter **Raumortung** zeigt die Karte, was eine Fahrt braucht: die Adresse des Roboters (und seinen
@@ -421,9 +446,65 @@ zuhört, jedem Paket, das jeder Empfänger hört (etwas länger, wenn zu wenige 
 haben, und die Stelle wird übersprungen, wenn es dann immer noch zu wenige sind). Hat sich der
 Roboter während des Halts bewegt, fällt die Stelle weg; eine, die er nicht erreicht, wird
 übersprungen. Vor jeder Fahrt wird die Kalibrierung gesichert, und eine Fahrt beginnt nicht, wenn
-sich die Karte des Roboters seit dem Import geändert hat (seine Station ist umgezogen): importiere
-sie dann neu. Startet ein Valetudo-Zeitplan den Roboter innerhalb von zwei Stunden, sagt die Karte
-es.
+sich die Karte des Roboters seit dem Import geändert hat (seine Station ist umgezogen; ein Roboter
+kann seine Karte verlieren und eine neue anlegen). Die Karte sagt das beim Öffnen neben seiner
+Karte, mit **Seine Karte neu an seine Etage anpassen**, das seine neue Karte wieder an deinen Räumen
+ausrichtet (oben). Startet ein Valetudo-Zeitplan den Roboter innerhalb von zwei Stunden, sagt die
+Karte es.
+
+Fällt der Beacon vom Roboter (ein Teppich oder ein Tisch kann ihn abstreifen), wird er dort, wo er
+liegt, weiter gehört, und seine Messwerte ändern sich nicht mehr, während der Roboter weiterfährt.
+Jeder Messwert schwankt, und wie stark, hängt vom Haus ab; deshalb zählen die Messwerte jedes
+Empfängers an einer Stelle mit ihrer eigenen Streuung: ein Empfänger, der dort weniger als 8 Mal
+gehört wurde, setzt bei dieser Stelle aus, und jede der folgenden Grenzen wächst mit der Schwankung
+der beiden Stellen. Keine Stelle kommt sofort in die Kalibrierung: sie wartet, bis sich die
+Messwerte des Beacons an zwei späteren Stellen deutlich von ihren eigenen entfernt haben (mindestens
+zwei der Empfänger, die ihn an beiden gehört haben, mindestens drei, um mehr als 2 dB und mehr als
+das Dreifache der Schwankung) und die Messwerte dieser beiden Stellen auch voneinander deutlich
+abweichen (zwei Empfänger um 4 dB und das Vierfache der Schwankung oder mehr), denn nach einem Sturz
+ist jeder Messwert der still liegende Beacon. Zwei Stellen, an denen die Messwerte gleich blieben
+(jeder Empfänger innerhalb von 2 dB oder der doppelten Schwankung; einer von fünf darf abweichen,
+und bei nur zwei Empfängern beide), werden weggelassen, auch wenn sich die Messwerte danach wieder
+ändern. Liegen solche Stellen, jeder Empfänger innerhalb dieser Grenze und keine von einer anderen
+entfernt, 2 m oder weiter auseinander (weiter, wenn die Messwerte stark schwanken), ist der Beacon
+abgefallen: die Fahrt endet dort, die Karte sagt es, und jede Stelle, die noch nicht in der
+Kalibrierung ist, wird weggelassen. Ein Vergleich, der nichts entscheiden kann (zu wenige Empfänger
+haben beide Stellen oft genug gehört, oder nur einer hat sich bewegt), zählt nicht. Ist die Fahrt
+an jeder Stelle gewesen, fährt der Roboter zu bis zu zwei Stellen zurück, an denen er schon stand,
+mindestens 2 m von den letzten Stellen entfernt, und steht dort noch einmal, um sie zu bestätigen;
+diese Messwerte werden nur verglichen, nie hinzugefügt; nach **Stopp** oder wenn jemand den Roboter
+übernimmt, fährt er vorher nicht zurück.
+
+PadSpan prüft die Messwerte selbst; was es nicht beweisen kann, wartet darauf, dass du bestätigst,
+dass der Tag noch auf dem Roboter war. Endet eine Fahrt, wie auch immer, werden die Stellen, die es
+weder bestätigen noch ausschließen konnte, zurückgehalten, außerhalb der Kalibrierung, und die
+Karte des Roboters fragt für diese Fahrt **Ist der Tag noch auf dem Roboter?**. **Ja** nimmt sie
+als Punkte dieser Fahrt in die Kalibrierung auf (Rückgängig nimmt sie mit dem Rest heraus); **Nein**
+lässt sie endgültig weg; ohne Antwort werden sie nach 7 Tagen weggelassen und nie aufgenommen. Nur
+ein Administrator kann antworten. Stellen, an denen die Messwerte gleich blieben, Stellen nach dem
+Abfallen des Beacons und Stellen, die kein Empfänger oft genug gehört hat, werden nie
+zurückgehalten: sie werden weggelassen. Eine weggelassene oder zurückgehaltene Stelle kommt weder
+in die Kalibrierung noch zu **Fehler finden**, und die Karte sagt, wie viele weggelassen wurden und
+wie viele davon zu wenige Empfänger oft genug hören, um sie zu prüfen. In einem Haus, in dem die Messwerte stark schwanken,
+kommen wenige Stellen hinein: PadSpan lässt lieber eine Stelle weg, als eine zweifelhafte zu
+behalten. Die Stellen, die schon in der Kalibrierung sind, bleiben, mit dem **Rückgängig** der
+Fahrt.
+
+Eine Stelle, an der schon eine andere Fahrt stand (innerhalb von 0,5 m, im selben Raum auf
+derselben importierten Karte), kommt trotzdem als eigener Punkt dieser Fahrt hinein, und die
+Besuche dort teilen sich das Gewicht, sodass die Stelle insgesamt so viel zählt wie ein Punkt
+statt zweier, die sich widersprechen, wie viele Fahrten auch dort standen. Jeder Punkt gehört genau
+einer Fahrt, die seine Beschriftung nennt: Rückgängig nimmt genau die Punkte dieser Fahrt heraus,
+und die Besuche der anderen Fahrten dort zählen wieder voll. Das gilt auch, nachdem du eine
+beliebige Sicherung wiederhergestellt hast: eine Fahrt, deren Punkte eine Wiederherstellung
+zurückgebracht hat, auch eine schon rückgängig gemachte, steht wieder mit ihrem Rückgängig da. Eine
+Wahl auf frühere Fahrten anzuwenden bringt nie einen Punkt zurück, den du von Hand gelöscht hast,
+und fügt nie die Stellen einer Fahrt aus einer früheren Version hinzu, die noch nicht auf einen
+abgefallenen Beacon geprüft wurden: ihre Punkte bleiben, wie sie sind, und ihr Rückgängig
+funktioniert weiter. Die Karte sagt, wie viele
+Stellen einer Fahrt mit dem Besuch einer anderen Fahrt geteilt sind. Jede Stelle speichert auch,
+in welche Richtung der Roboter schaute, damit sich deren Einfluss später prüfen lässt; noch nutzt
+das nichts.
 
 Vor der ersten Fahrt wählst du, wie die Punkte des Roboters genutzt werden; nichts wird für dich
 gewählt, und du kannst es jederzeit ändern:
@@ -472,6 +553,198 @@ solange er in der Station steht oder eine Fahrt läuft. Diese Messwerte entstehe
 deshalb zählt jeder nur ein Zehntel eines Messwerts im Stillstand; PadSpan behält die letzten 5.000,
 getrennt von den Stellen der Fahrten. Auf dem Bildschirm zur WLAN-Abdeckung sind sie blasse Quadrate
 unter den Rauten, mit **Beim Saugen** zum Ausblenden.
+
+### Ein Roboter über Home Assistant
+
+Ein Roboter ohne Valetudo bekommt seine Karte trotzdem, über die Saugroboter-Entität von Home
+Assistant. Wähle ihn einmal aus: unter **Karten → Aufteilung → 🤖 Import from a robot vacuum**, bei
+**Dein Saugroboter**, drück **Aus Home Assistant wählen**, wähle den Roboter und drück **Diesen
+nehmen**. Seine Karte bietet dieselbe Wahl unter **Wie PadSpan den Roboter erreicht**, solange weder
+ein Roboter noch eine Adresse eingestellt ist, und **Ändern** auf der Karte wählt einen anderen. Ein
+Roboter mit Adresse geht immer über seine Adresse, ein Roboter mit Valetudo behält also alles oben
+Beschriebene. Von einem Roboter wird nichts gelesen, bevor du ihn wählst, und **Seine Karte öffnen**
+dort öffnet die Karte auch, wenn der Roboter nicht im Atlas gezeichnet ist.
+
+Die Liste sagt, wie weit PadSpan mit jedem Roboter kommt, die besten zuerst:
+
+- **Raumortungsfahrten**: die Dreame-Familie (Dreame, MOVA, Mijia und Trouver, über die
+  Dreame-Integration aus HACS).
+- **Karte und Live-Position**: ein Roboter mit Valetudo, den Home Assistant über MQTT kennt. Seine
+  Karte bietet seine eigene Adresse mit einem Tipp an (die Adresse und **nehmen**), und ab dann ist
+  er ein Roboter mit Valetudo wie oben, mit Fahrten und WLAN.
+- **nur Status und Tasten**: jeder andere Saugroboter in Home Assistant.
+
+Die Karte zeigt, was der Roboter gerade tut, und seinen Akku, mit **Starten**, **Pausieren** und
+**Zur Station**, wo seine Integration sie hat, und **In Home Assistant öffnen**. **Was mit diesem
+Roboter geht** geht jede Funktion durch (Starten, Pausieren und Zur Station; seine Karte als
+Grundriss; der Roboter auf den Karten; Raumortungsfahrten; **Fehler finden**; WLAN an jedem Halt und
+beim Saugen): ein ✓, ein → mit dem einen Schritt, verlinkt mit der Seite, auf der du ihn machst, oder
+ein ✗ und der Grund. Ein Roboter, dessen Karte und Ort über die Cloud seines Herstellers kommen, sagt
+das, und etwa wie oft sie kommen; PadSpan liest sie aus Home Assistant und schickt selbst nichts an
+eine Cloud. Die beiden WLAN-Zeilen stehen auf ✗, wenn seine Integration das WLAN-Signal des Roboters
+nicht meldet; bei einem Roboter mit Valetudo über MQTT sind sie ein → zu seiner eigenen Adresse, wie
+oben.
+
+Seine Karte kommt mit demselben Import von seiner Kartenkamera. Bei einem Roboter der Dreame-Familie
+ist das seine Live-Kartenkamera, und eine Fahrt plant ihre Stellen dann auf PadSpans eigenen Räumen;
+schalte seine Kamera **Map data** in Home Assistant ein und importiere von dieser, damit Fahrten die
+echten Wände des Roboters nutzen (PadSpan schaltet nie selbst eine Entität ein). Ein Roboter, der
+noch keine Karte hat (ein neuer, oder einer, dessen Kartierungsfahrt abgebrochen wurde), sagt das:
+lass ihn zuerst eine Kartierungsfahrt zu Ende fahren.
+
+Raumortungsfahrten mit diesen Robotern sind experimentell. Die erste Fahrt einer Art, die PadSpan
+selbst noch nie gesteuert hat, fragt dich einmal, bevor sie beginnt. Manche Roboter der
+Dreame-Familie erreichen eine Stelle, indem sie dort ein Quadrat von 10 cm mit der leisesten
+Saugstufe saugen oder es bei einem Roboter ohne selbstreinigende Station mit wenig Wasser wischen;
+die Dreame-Integration von Home Assistant stellt die Einstellungen danach zurück. Eine Fahrt beginnt
+nur, wenn der Roboter in seiner Station lädt und mindestens 40 % Akku hat, nie während er saugt: eine
+Station ohne Strom oder ein Roboter, der nicht richtig darin steht, wird klar gesagt, bevor etwas
+gesendet wird. Ein Roboter, der seit einigen Minuten nichts Neues geschickt hat, während Home
+Assistant sagt, dass er fährt, wird als nicht antwortend gezeigt (er ist vielleicht aus, steckt fest
+oder hat keinen Akku mehr), und eine laufende Fahrt endet dann. Ein Zeitplan in der App des
+Herstellers kann den Roboter während einer Fahrt trotzdem starten; die Fahrt endet dann. Alles andere
+an einer Fahrt (der Beacon, die Sicherung, **Diese Fahrt rückgängig machen**, **Fehler finden**) ist
+wie oben. Auf einem Wandbildschirm zeigt die Karte nur, was der Roboter gerade tut, und seinen Akku.
+
+**Einrichten ohne die App des Herstellers.** Ein Roboter der Dreame-Familie braucht die App seines
+Herstellers einmal, zum Anmelden und für dein WLAN. Der Rest geht unter **Einrichten** auf seiner
+Karte, durch einen Administrator:
+
+1. **Dieses Stockwerk kartieren** schickt den Roboter los, das Stockwerk zu kartieren, auf dem er
+   steht. Er fährt nur, wenn er in seiner Station lädt und mindestens 40 % Akku hat; wenn nicht, sagt
+   die Karte vorher, warum (eine Station ohne Strom, ein Roboter, der nicht richtig darin steht, zu
+   wenig Akku). Während er kartiert, zeigt die Karte, wie viel Fläche er schon abgedeckt hat, seinen
+   Akku und wie lange er schon fährt. Der Roboter speichert seine Karte, wenn er von selbst in seine
+   Station zurückkommt, und die Karte sagt dann, ob er das getan hat. Endete er fern von seiner
+   Station (vielleicht war der Akku leer), wurde keine Karte gespeichert: stell ihn zurück in seine
+   Station, lass ihn laden und drücke **Erneut kartieren**. Ist eine Karte gespeichert, fragt
+   **Erneut kartieren** zuerst: die neue Karte kann an die Stelle der gespeicherten treten, mit den
+   Namen ihrer Räume und allem, was in der App des Herstellers darauf eingestellt ist (etwa
+   Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden.
+2. **Die Räume nach deinem Grundriss benennen.** Seine Karte muss dafür zuerst an deinem Stockwerk
+   ausgerichtet sein (**Karten → Aufteilung → 🤖 Import from a robot vacuum**). Dann bekommt jeder
+   eigene Raum des Roboters den Raum deines Grundrisses, in dem er liegt: prüfe die Liste, ändere, was
+   nicht stimmt, und drücke **Auf dem Roboter benennen**; das benennt die Räume auf dem Roboter um. Die
+   Liste wartet, bis PadSpan geprüft hat, dass die Karte des Roboters noch dort liegt, wo sie
+   ausgerichtet wurde; hat sie sich verschoben (der Roboter hat eine neue Karte gemacht), bittet die
+   Karte dich, sie zuerst erneut auszurichten, damit kein Raum einen falschen Namen bekommt. Ein
+   Roboter, dessen Karte noch keine eigenen Räume hat (eine Karte, die er nicht gespeichert hat), sagt
+   das: seine Räume kommen dann aus deinem Grundriss, und Presets reinigen jeden davon als Zone.
+3. **Reinigungs-Presets**, weiter unten auf der Karte, aus diesen Räumen.
+
+### Der Roboter im Atlas, und seine Reinigungs-Presets
+
+Hake **Saugroboter** in der Liste **⋯** eines Bildschirms an (**Auf diesem Bildschirm zeigen**), und
+dieser Bildschirm zeigt die Karte des Roboters unten rechts auf der Karte, flach und in 3D, auch auf
+Wandbildschirmen. Sie zeigt, was der Roboter gerade tut, und seinen Akku, und nur, solange PadSpan
+den Roboter lesen kann. Die Zeile gibt es, solange Saugroboter-Import an ist, mit dem Add-on
+Saugroboter, und sie ist auf jedem Bildschirm aus, bis sie dort angehakt wird.
+
+Solange der Roboter starten kann, listet die Karte seine Reinigungs-Presets: zuerst **Ganzes Haus**,
+dann jedes Preset, das für ihn eingerichtet ist. Jeder am Bildschirm kann eines starten und wird
+immer zuerst gefragt („Küche + Essen reinigen?“), damit ein versehentlicher Tipp an der Wand den
+Roboter nie losschickt. Während er saugt, bietet die Karte **Pausieren** und **Zur Station**, die
+nichts fragen. Während einer Raumortungsfahrt bietet sie nur **Zur Station (beendet die Fahrt)**:
+die Fahrt endet, der Roboter fährt zur Station zurück, und die bisherigen Punkte bleiben.
+
+Ein Administrator richtet die Presets auf der eigenen Karte des Roboters ein, unter
+**Reinigungs-Presets**: ein Name (etwa „Küche + Essen“) und seine Räume, dann **Presets speichern**;
+**Löschen** nimmt eines weg. Die Räume sind die eigenen Räume des Roboters von seiner Karte, nach
+deinen Räumen benannt, wo seine Karte an deiner Etage ausgerichtet ist. Ein Roboter, dessen Karte
+keine eigenen Räume hat (eine Karte, die er nicht gespeichert hat), wird trotzdem Raum für Raum
+gereinigt: seine Presets entstehen aus deinen Räumen auf der Etage, mit der seine Karte verknüpft
+ist, und werden als Zonen gereinigt, die aus diesen Räumen gezeichnet sind. Ein Raum, den die Karte
+des Roboters nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
+
+### Das Beacon-Verbesserungsprogramm
+
+Mit dem Beacon-Verbesserungsprogramm prüft ein Saugroboter bei seinen gewöhnlichen Reinigungen, wo
+PadSpan den Tag verortet, der auf ihm mitfährt. Es gehört zum Add-on Saugroboter und ist in jedem
+Haus aus, bis ein Administrator es auf der Karte des Roboters einschaltet (**Beacon-Verbesserungsprogramm**,
+An). Es braucht die Live-Position des Roboters (**Karten → Aufteilung → 🤖 Import from a robot
+vacuum**), den Tag auf dem Roboter, auf der Karte angegeben, und die Station auf seiner Karte; die
+Karte sagt, was davon fehlt.
+
+Bei einer Reinigung, die PadSpan startet, hält der Roboter mit seiner eigenen Pause für 90 Sekunden
+an einer Stelle an, die er schon gereinigt hat, weg von seiner Station, der Treppe und den Wänden,
+und PadSpan hört dem Tag auf ihm zu. Danach geht dieselbe Reinigung weiter: PadSpan schickt den
+Roboter nie irgendwohin. Jede Reinigung hält an einer neuen Stelle. Die Halte verlängern eine
+Reinigung um höchstens 30 %, gerechnet von der Zeit, die sie bisher gereinigt hat, und eine
+Reinigung, die dafür zu kurz ist, hält nicht an.
+
+- **Welche Reinigungen:** nur Reinigungen, die PadSpan startet, also **Ganzes Haus** und die Presets
+  auf einem Atlas-Bildschirm sowie **Starten** auf der Karte des Roboters. Eine Reinigung aus der App
+  des Roboters oder aus ihren Zeitplänen läuft unverändert, außer **Auch Reinigungen anhalten, die
+  außerhalb von PadSpan gestartet wurden** ist an (bis du es einschaltest, ist es aus). Nie während
+  einer Raumortungsfahrt.
+- **Nur beim Saugen:** eine Reinigung mit Wischen, oder mit Saugen und Wischen, hält nicht an, und
+  ebenso wenig eine Reinigung mit angebautem Wischmopp bei einem Roboter, der immer wischt, wenn er
+  einen hat.
+- **Beacon-Verbesserungsprogramm umgehen,** auf der Karte des Roboters und auf der Roboterkarte im
+  Atlas, für jeden am Bildschirm: die nächste Reinigung (oder die laufende) hält nicht an, und danach
+  läuft das Programm von selbst weiter. **Wieder einschalten** nimmt es vorher zurück.
+- **Überspringen,** ebenfalls für jeden am Bildschirm, beendet einen laufenden Halt sofort, und der
+  Roboter reinigt weiter.
+
+Während eines Halts sagt der Status des Roboters **Pause für eine Beacon-Messung (2 von 3)** statt
+Pausiert, mit den restlichen Sekunden und dem Raum, und **Diese Messung überspringen**. Auf einem
+Wandbildschirm zeigt die Karte die Zeile ohne die Taste.
+
+Der Roboter bleibt nie angehalten:
+
+- er macht sofort weiter bei Überspringen, Umgehen, schwachem Akku, wenn das Programm, das Add-on
+  oder der Saugroboter-Import ausgeschaltet wird, wenn PadSpan entladen oder Home Assistant
+  neu gestartet wird (bevor Home Assistant anhält);
+- ein Befehl von jemand anderem (die Karte, der Atlas, Home Assistant, oder der Roboter tut etwas,
+  worum er nicht gebeten wurde) lässt das Programm los, und diese Reinigung hält nicht mehr an;
+- macht der Roboter nach einem Halt nicht weiter, sagen die Karte und der Atlas das, mit
+  **Fortsetzen**, und ebenso, wenn PadSpan nicht sagen kann, ob er angehalten hat (er lässt sich
+  nicht lesen, oder er wurde bewegt, während er angehalten stand). Ein Halt, der nach einem Neustart
+  erst mehr als 3 Minuten zu spät gefunden wird oder dessen Roboter sich danach 10 Minuten lang
+  nicht lesen lässt, wird genauso erfragt („Vor dem Neustart von Home Assistant für eine
+  Beacon-Messung angehalten: fortsetzen?“) statt von selbst fortgesetzt. Jeder am Bildschirm kann
+  **Fortsetzen** drücken, auch wenn sich das Programm selbst ausgeschaltet hat. Es sendet das Starten
+  des Roboters nur, solange er noch angehalten ist: hat er inzwischen angedockt, ist er untätig oder
+  reinigt er weiter, verschwindet die Zeile von selbst;
+- nach seinem ersten Halt prüft PadSpan, dass der Roboter dieselbe Reinigung fortgesetzt hat und
+  keine neue. Wenn nicht, schaltet es das Programm in diesem Haus aus und sagt auf der Karte, warum;
+  ebenso nach zwei Halten, nach denen der Roboter nicht weitergemacht hat. Wieder einschalten
+  versucht es noch einmal. Hat der Roboter stattdessen eine neue Reinigung begonnen, reinigt er
+  weiter.
+- Ein Problem, das der Roboter meldet, beendet die Halte dieser Reinigung.
+
+Die Karte zeigt unter **Beacon-Verbesserungsprogramm**:
+
+- **Diese Reinigung bisher** (oder **Letzte Reinigung**): wie viele Messungen, die Zeit, die sie
+  dazugebracht haben, und ihren Anteil an der Reinigung, und warum eine Reinigung keine gemacht hat,
+  wenn sie keine gemacht hat;
+- die Messungen, die auf deine Antwort warten, „ist der Tag noch auf dem Roboter?“, mit **Ja** und
+  **Nein**. PadSpan prüft selbst, ob der Tag auf dem Roboter mitfuhr; was es nicht beweisen kann,
+  wartet hier. Ja lässt sie in den Ergebnissen zählen, Nein lässt sie weg, und ohne Antwort binnen
+  einer Woche bleiben sie weg;
+- **Der Tag des Roboters im Stillstand:** wie viele der Prüfstellen besucht wurden, dann die richtige
+  Etage und der richtige Raum, jeweils als so viele von so vielen Stellen mit dem Bereich, in dem der
+  wahre Anteil am wahrscheinlichsten liegt, der typische Fehler und die Entfernung, innerhalb der 3
+  von 4 liegen, eine Zeile pro Raum (mit seinem Bereich) und die Räume mit noch zu wenigen Stellen.
+  Prüfstellen sind eine feste Auswahl, etwa eine pro 5 m² jedes Raums, an der nie etwas abgestimmt
+  wird, damit das Ergebnis ehrlich bleibt. Wo die Karte auch den richtigen Raum beim Saugen bewertet,
+  steht dieses Ergebnis daneben;
+- **Ergebniskarte zeigen:** die Prüfstellen auf der Etage, grün für den richtigen Raum, gelb für den
+  falschen Raum auf der richtigen Etage, rot für die falsche Etage und grau für noch nicht besucht;
+  je größer der Punkt, desto größer der Fehler.
+
+Diese Ergebnisse gelten für den Tag auf dem Roboter, etwa 10 cm über dem Boden und im Stillstand,
+nicht für ein Handy, das jemand trägt.
+
+Was es aufzeichnet, und wo: die Messwerte an jedem Halt; jede Nacht um 03:00 eine Messung von 2
+Minuten an der Station, nur nachdem der Roboter dort 30 Minuten geladen hat, ohne ihn zu bewegen;
+eine Minute an der Station nach einer Reinigung; die Spur des Roboters und die Momente, in denen er
+während einer Reinigung von selbst stillstand. Alles bleibt nur in diesem Home Assistant (bis zu 50
+MB; die ältesten Monate gehen zuerst, nach höchstens 24 Monaten), und **Messungen herunterladen**
+speichert es als eine Datei. Nichts wird irgendwohin geschickt, und nichts kommt in die Kalibrierung.
+Mit dem freiwilligen Nutzungsbericht zählt es gemachte, fortgesetzte, übersprungene und umgangene
+Messungen, warum eine Reinigung keine gemacht hat, und die dazugekommene Zeit jeder Reinigung in
+Bereichen: nur Zählungen.
 
 ## Mehr als eine Etage: sie ausrichten
 

@@ -53,6 +53,8 @@ import zipfile
 import zlib
 from typing import Any
 
+from .const import DEFAULT_FLOOR_ID
+
 # The plan's single level: RoomPlan's world origin is wherever the phone
 # started, so there is no meaningful elevation, and a CapturedStructure's
 # rooms (even several stories of them) all land on this one level.
@@ -577,12 +579,7 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
     edges = walls or [(r["points_m"][i - 1], r["points_m"][i]) for r in rooms for i in range(len(r["points_m"]))]
     if not edges:
         return None
-    sx = sy = 0.0
-    for a, b in edges:                                      # the mean direction of 4x the angle: quarter turns agree
-        ln, ang = math.dist(a, b), math.atan2(b[1] - a[1], b[0] - a[0])
-        sx += ln * math.cos(4 * ang)
-        sy += ln * math.sin(4 * ang)
-    turn = -math.atan2(sy, sx) / 4
+    turn = _main_turn(edges)
     c, s = math.cos(turn), math.sin(turn)
     rot = lambda p: (p[0] * c - p[1] * s, p[0] * s + p[1] * c)  # noqa: E731
     pts = [rot(p) for e in edges for p in e] + [rot(p) for r in rooms for p in r["points_m"]]
@@ -595,6 +592,17 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
             "objects": [{"category": o.get("category"), "center_m": put(o["center_m"]), "size_m": o["size_m"], "height_m": o.get("height_m"),
                          "angle_deg": round(float(o.get("angle_deg") or 0.0) + math.degrees(turn), 1)}
                         for o in parsed.get("objects") or [] if o.get("center_m") and o.get("size_m")]}
+
+
+def _main_turn(edges: list) -> float:
+    """The turn that lays edges' main direction (by length, modulo a quarter turn) along the axes: the mean
+    direction of 4x the angle, so quarter turns agree."""
+    sx = sy = 0.0
+    for a, b in edges:
+        ln, ang = math.dist(a, b), math.atan2(b[1] - a[1], b[0] - a[0])
+        sx += ln * math.cos(4 * ang)
+        sy += ln * math.sin(4 * ang)
+    return -math.atan2(sy, sx) / 4
 
 
 # ── Autoplace (owner, 2026-11-16: "a test in a house like mine with plans would be an autoplace for lidar files") ────
@@ -731,9 +739,22 @@ def _area(P: list) -> float:
     return abs(sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P)))) / 2
 
 
-def fit_to_floor(plan_rooms: dict[str, list], house_rooms: dict[str, list]) -> dict[str, Any] | None:
+def floor_rooms_m(rooms_flat: dict, floor_id: str, skip=()) -> dict[str, list]:
+    """fit_to_floor's house_rooms: {name: [[x_m, y_m], ...]} of the rooms on floor_id, the names in skip left out."""
+    return {n: [p[:2] for p in (g.get("points_m") or [])] for n, g in (rooms_flat or {}).items()
+            if isinstance(g, dict) and str(g.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and n not in skip}
+
+
+def fit_to_floor(plan_rooms: dict[str, list], house_rooms: dict[str, list], reached: dict | None = None) -> dict[str, Any] | None:
     """Pure. Where a plan belongs over another floor's rooms, from the rooms traced on it, in the plan's own metres
-    from its top-left corner ({name: [[x_m, y_m], ...]}): autoplace's answer, or None where it would be a guess."""
+    from its top-left corner ({name: [[x_m, y_m], ...]}): autoplace's answer, or None where it would be a guess.
+    reached: a robot vacuum's map, by the floor it reached and the walls it saw (vacuum_import.reached_of, the same
+    metres): then those place it (_place_reached), whatever rooms it has, at any turn."""
+    if reached:
+        theirs = [pts for pts in (house_rooms or {}).values() if isinstance(pts, list) and len(pts) >= 3]
+        if len(theirs) < FIT_ROOMS[1]:
+            return None
+        return autoplace({"reached": reached}, house_rooms, least=REACH_MIN, clear=FIT_CLEAR)
     mine = [[list(p[:2]) for p in pts] for pts in (plan_rooms or {}).values() if isinstance(pts, list) and len(pts) >= 3]
     theirs = [pts for pts in (house_rooms or {}).values() if isinstance(pts, list) and len(pts) >= 3]
     if len(mine) < FIT_ROOMS[0] or len(theirs) < FIT_ROOMS[1] or sum(map(_area, theirs)) < sum(map(_area, mine)):
@@ -749,9 +770,12 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     the share of its walls on drawn edges; room: the room it lies in, when it lies in one; fits_both_ways: its outline
     fits as well turned round (a plain rectangle), so its doors may be on the wrong walls; size_scan_m / size_room_m:
     the scan's own width and depth and that room's, the scan's turned to match}. `openings`: the house's drawn doors
-    and windows on this floor ([[a_m, b_m], ...], Live Aboard's), which settle which way round where they exist."""
+    and windows on this floor ([[a_m, b_m], ...], Live Aboard's), which settle which way round where they exist.
+    frame["reached"]: a robot vacuum's map by its reached floor and walls instead (_place_reached)."""
     walls = [(tuple(a), tuple(b)) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     rooms = {n: [tuple(p[:2]) for p in pts] for n, pts in (house_rooms or {}).items() if isinstance(pts, list) and len(pts) >= 3}
+    if frame.get("reached") and rooms:
+        return _place_reached(frame["reached"], rooms, REACH_MIN if least is None else least, FIT_CLEAR if clear is None else clear)
     if len(walls) < 3 or not rooms:
         return None
     # One closed room in the scan: laid over each drawn room of about its size, scored by how much of the two cover
@@ -827,3 +851,206 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
         P = rooms[out["room"]]
         out["size_room_m"] = [round(max(p[0] for p in P) - min(p[0] for p in P), 2), round(max(p[1] for p in P) - min(p[1] for p in P), 2)]
     return out
+
+
+# ── A robot vacuum's map lined up by the floor it reached (the owner's P10, 2026-11-27) ─────────────────────────────
+# The owner's robot had mapped his main floor without saving the map, so its map had no rooms to fit by (fit_to_floor
+# needs two): only the floor it reached and the walls its lidar saw. Laid over the floor's rooms in the right place,
+# nearly all of that floor lies in a room (a hall drawn as no room is the rest) and its walls lie along the rooms'
+# edges. So each place is scored by both: the share of its reached floor inside a room, and its walls' nearness to a
+# drawn edge (a chamfer: 1 on an edge, falling to 0 REACH_NEAR away), averaged. The robot's frame is any turn of the
+# plan's, so the first guesses are the turn that lines its walls up with the rooms' edges and its quarter turns, each
+# then turned up to REACH_SWEEP[0] either way. Its picture is y down as the plan is (its calibration turned the robot's
+# y-up frame round), so a fit needs no mirror; the mirror is tried only to say when a map fits better mirrored, which
+# would mean a frame read the wrong way round. Like autoplace it only answers, and None where it would be a guess.
+REACH_MIN = 0.5               # the score the best place needs
+REACH_NEAR = (0.5, 0.3)       # a wall sample's credit falls to 0 this far from a drawn edge: to search, then to score
+REACH_SWEEP = (math.radians(2.5), math.radians(0.25))   # the turn tried either side of the first guess, in these steps
+REACH_COARSE = 300            # samples of each kind in the first search
+REACH_KEEP = 5                # places taken from the first search to the second
+REFIT_TURN = math.radians(10)  # how far reach_refit turns a placed map, either way
+
+
+def _fill(polys: list) -> set[tuple[int, int]]:
+    """The PLACE_CELL_M cells whose centre is inside any of the polygons (even-odd, by rows)."""
+    out: set[tuple[int, int]] = set()
+    for P in polys:
+        ys = [p[1] for p in P]
+        for j in range(int(math.floor(min(ys) / PLACE_CELL_M)), int(math.ceil(max(ys) / PLACE_CELL_M)) + 1):
+            yc = j * PLACE_CELL_M
+            xs = sorted(a[0] + (yc - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                        for a, b in zip(P[-1:] + P[:-1], P) if (a[1] > yc) != (b[1] > yc))
+            for x0, x1 in zip(xs[::2], xs[1::2]):
+                out.update((i, j) for i in range(int(math.ceil(x0 / PLACE_CELL_M)), int(math.floor(x1 / PLACE_CELL_M)) + 1))
+    return out
+
+
+def _stamp_near(points: list[tuple[float, float]], near_m: float) -> dict[tuple[int, int], float]:
+    """_stamp with a nearness: each cell within near_m of a point, 1 on it falling to 0 at near_m."""
+    r = int(round(near_m / PLACE_CELL_M))
+    disc = [(i, j, 1.0 - math.hypot(i, j) * PLACE_CELL_M / near_m) for i in range(-r, r + 1) for j in range(-r, r + 1)
+            if i * i + j * j <= r * r]
+    out: dict[tuple[int, int], float] = {}
+    for x, y in points:
+        cx, cy = int(round(x / PLACE_CELL_M)), int(round(y / PLACE_CELL_M))
+        for i, j, v in disc:
+            if v > out.get((cx + i, cy + j), 0.0):
+                out[(cx + i, cy + j)] = v
+    return out
+
+
+class _Reach:
+    """A floor's rooms as the reached-floor fit scores a robot map against them."""
+
+    def __init__(self, rooms: dict[str, list]) -> None:
+        polys = list(rooms.values())
+        self.inside = _fill(polys)
+        drawn = [(P[i - 1], P[i]) for P in polys for i in range(len(P))]
+        pts = _samples(drawn, PLACE_CELL_M)
+        self.near = [_stamp_near(pts, n) for n in REACH_NEAR]
+        self.turn = _main_turn(drawn)
+        box = lambda P: ((min(p[0] for p in P) + max(p[0] for p in P)) / 2, (min(p[1] for p in P) + max(p[1] for p in P)) / 2)  # noqa: E731
+        self.anchors = [box(P) for P in polys] + [box([p for P in polys for p in P])]
+
+    def score(self, floor: list, walls: list, tx: float, ty: float, near: dict) -> tuple[float, float, float]:
+        """(score, share of the floor samples in a room, the walls' mean nearness), slid by tx, ty."""
+        ux, uy = tx / PLACE_CELL_M, ty / PLACE_CELL_M
+        a = sum(1 for x, y in floor if (int(round(x / PLACE_CELL_M + ux)), int(round(y / PLACE_CELL_M + uy))) in self.inside) / len(floor)
+        b = sum(near.get((int(round(x / PLACE_CELL_M + ux)), int(round(y / PLACE_CELL_M + uy))), 0.0) for x, y in walls) / len(walls)
+        return (a + b) / 2, a, b
+
+    def climb(self, floor: list, walls: list, tx: float, ty: float, near: dict, steps: tuple) -> tuple[float, float, float]:
+        """Slid a step at a time while the score grows: (score, tx, ty)."""
+        best = self.score(floor, walls, tx, ty, near)[0]
+        for st in steps:
+            moved = True
+            while moved:
+                moved = False
+                for dx, dy in ((st, 0), (-st, 0), (0, st), (0, -st)):
+                    v = self.score(floor, walls, tx + dx, ty + dy, near)[0]
+                    if v > best + 1e-9:
+                        best, tx, ty, moved = v, tx + dx, ty + dy, True
+        return best, tx, ty
+
+    def sweep(self, floor: list, walls: list, turned, th0: float, tx: float, ty: float, half: float,
+              step: float, near: dict) -> tuple[float, float, float, float]:
+        """Slid at th0, then turned from it out to half either way, the slide followed along: (score, th, tx, ty), the
+        best."""
+        v, tx, ty = self.climb(turned(floor, th0), turned(walls, th0), tx, ty, near, (0.2, 0.1, 0.05))
+        best = (v, th0, tx, ty)
+        for sgn in (1, -1):
+            bx, by = tx, ty
+            for i in range(1, int(round(half / step)) + 1):
+                th = th0 + sgn * i * step
+                v, bx, by = self.climb(turned(floor, th), turned(walls, th), bx, by, near, (0.2, 0.1, 0.05))
+                if v > best[0] + 1e-9:
+                    best = (v, th, bx, by)
+        return best
+
+
+def _turner(cx: float, cy: float, mirror: bool = False):
+    """Points turned by th about (cx, cy), first mirrored top to bottom about it when mirror."""
+    def turned(pts: list, th: float) -> list[tuple[float, float]]:
+        c, s = math.cos(th), math.sin(th)
+        return [(cx + (x - cx) * c - ((cy - y) if mirror else (y - cy)) * s,
+                 cy + (x - cx) * s + ((cy - y) if mirror else (y - cy)) * c) for x, y in pts]
+    return turned
+
+
+def _reached_samples(reached: dict) -> tuple[list, list] | None:
+    floor = [(float(p[0]), float(p[1])) for p in reached.get("floor") or []]
+    walls = [(float(p[0]), float(p[1])) for p in reached.get("walls") or []]
+    return (floor, walls) if len(floor) >= 12 and len(walls) >= 12 else None
+
+
+def _place_reached(reached: dict, rooms: dict[str, list], least: float, clear: float) -> dict[str, Any] | None:
+    """autoplace for a robot vacuum's map by its reached floor (reached["floor"], samples in the picture's metres from
+    its top-left, y down), its walls (reached["walls"]) and, for the first guess at its turn, its outline's edges
+    (reached["edges"]). {origin_x_m, origin_y_m, rotation_rad: the picture's placement, as fit_to_floor's; score;
+    inside: the share of its floor in a room; walls: its walls' mean nearness to a drawn edge; mirrored: True only
+    when it fits clearly better mirrored (then world = R(rotation)·(x, −y) + origin, a frame read the wrong way round:
+    never linked); room None, fits_both_ways False}, or None: no clear best place, or none good enough."""
+    got = _reached_samples(reached)
+    if not got:
+        return None
+    floor, walls = got
+    fl = _Reach(rooms)
+    cx, cy = sum(p[0] for p in floor) / len(floor), sum(p[1] for p in floor) / len(floor)
+    t_r = _main_turn(reached.get("edges") or [])
+    sub_f, sub_w = floor[::len(floor) // REACH_COARSE + 1], walls[::len(walls) // REACH_COARSE + 1]
+    # First: from each room's middle and the floor's, at each first-guess turn, mirrored or not, slid on the coarse
+    # nearness and the thinned samples.
+    found: list[tuple[float, bool, int, float, float, float]] = []
+    for mirror in (False, True):
+        turned = _turner(cx, cy, mirror)
+        for k in range(4):
+            th = (-t_r if mirror else t_r) - fl.turn + k * math.pi / 2
+            f, w = turned(sub_f, th), turned(sub_w, th)
+            for ax, ay in fl.anchors:
+                v, tx, ty = fl.climb(f, w, ax - cx, ay - cy, fl.near[0], (0.8, 0.4, 0.2))
+                found.append((v, mirror, k, th, tx, ty))
+    found.sort(key=lambda f: -f[0])
+    if not found or found[0][0] < least:
+        return None
+    same = lambda a, b: a[1] == b[1] and a[2] == b[2] and math.hypot(a[4] - b[4], a[5] - b[5]) <= 0.5  # noqa: E731
+    picked: list = []
+    for f in found:
+        if not any(same(f, g) for g in picked):
+            picked.append(f)
+        if len(picked) == REACH_KEEP:
+            break
+    # Then the best few places slid again on every sample and the close nearness.
+    fine = []
+    for _v, mirror, k, th, tx, ty in picked:
+        turned = _turner(cx, cy, mirror)
+        v, tx, ty = fl.climb(turned(floor, th), turned(walls, th), tx, ty, fl.near[1], (0.2, 0.1, 0.05))
+        fine.append((v, mirror, k, th, tx, ty))
+    fine.sort(key=lambda f: -f[0])
+    flat = [f for f in fine if not f[1]]
+    mirrored = [f for f in fine if f[1]]
+    top = flat[0] if flat else None
+    if top is None or (mirrored and mirrored[0][0] > top[0] + clear):
+        top, mirror = mirrored[0], True                   # it fits clearly better mirrored: said, never linked
+    else:
+        mirror = False
+    other = next((f for f in fine if f[1] == mirror and not same(f, top)), None)
+    if top[0] < least or (other and other[0] > top[0] - clear):
+        return None                                       # as good a fit somewhere else, or turned another way
+    turned = _turner(cx, cy, mirror)
+    _v, th, tx, ty = fl.sweep(floor, walls, turned, top[3], top[4], top[5], REACH_SWEEP[0], REACH_SWEEP[1], fl.near[1])
+    f, w = turned(floor, th), turned(walls, th)
+    _v, tx, ty = fl.climb(f, w, tx, ty, fl.near[1], (0.05, 0.025))
+    score, inside, near = fl.score(f, w, tx, ty, fl.near[1])
+    c, s = math.cos(th), math.sin(th)
+    oy0 = 2 * cy if mirror else 0.0                       # the picture's (0, 0), mirrored about the middle first
+    ox, oy = cx - cx * c - (oy0 - cy) * s + tx, cy - cx * s + (oy0 - cy) * c + ty
+    return {"origin_x_m": round(ox, 3), "origin_y_m": round(oy, 3), "rotation_rad": round(th % (2 * math.pi), 6),
+            "score": round(score, 3), "inside": round(inside, 3), "walls": round(near, 3), "mirrored": mirror,
+            "room": None, "fits_both_ways": False}
+
+
+def reach_refit(reached: dict, house_rooms: dict[str, list]) -> dict[str, Any] | None:
+    """Pure. A robot map already placed (reached as _place_reached takes it, in world metres through its link): its
+    score where it is, and where near there it fits best, turned up to REFIT_TURN either way and slid. {here: the
+    score where it is, score: the best near there, moved_m: how far that best place moves the map's farthest reached
+    corner, turn_rad}, or None with too little of it to go on. A map the robot made again in another frame scores
+    low where its link puts it, or fits better a turn or a slide away."""
+    got = _reached_samples(reached)
+    rooms = {n: [tuple(p[:2]) for p in pts] for n, pts in (house_rooms or {}).items() if isinstance(pts, list) and len(pts) >= 3}
+    if not got or not rooms:
+        return None
+    floor, walls = got
+    fl = _Reach(rooms)
+    cx, cy = sum(p[0] for p in floor) / len(floor), sum(p[1] for p in floor) / len(floor)
+    turned = _turner(cx, cy)
+    here = fl.score(floor, walls, 0.0, 0.0, fl.near[1])[0]
+    sub_f, sub_w = floor[::len(floor) // REACH_COARSE + 1], walls[::len(walls) // REACH_COARSE + 1]
+    _v, th, tx, ty = fl.sweep(sub_f, sub_w, turned, 0.0, 0.0, 0.0, REFIT_TURN, math.radians(1), fl.near[0])
+    _v, th, tx, ty = fl.sweep(floor, walls, turned, th, tx, ty, math.radians(1), REACH_SWEEP[1], fl.near[1])
+    best = fl.score(turned(floor, th), turned(walls, th), tx, ty, fl.near[1])[0]
+    if best <= here + 1e-9:
+        th, tx, ty, best = 0.0, 0.0, 0.0, here
+    xs, ys = [p[0] for p in floor], [p[1] for p in floor]
+    corners = [(x, y) for x in (min(xs), max(xs)) for y in (min(ys), max(ys))]
+    moved = max(math.dist(p, (q[0] + tx, q[1] + ty)) for p, q in zip(corners, turned(corners, th)))
+    return {"here": round(here, 3), "score": round(best, 3), "moved_m": round(moved, 2), "turn_rad": round(th, 4)}

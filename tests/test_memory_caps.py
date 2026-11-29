@@ -449,12 +449,12 @@ class TestBermudaTagAddresses:
         import time as _t
         house = self._house(monkeypatch, 3000)
         await house.poll(0, [])
-        t0 = _t.perf_counter()
+        t0 = _t.process_time()          # this process's CPU time, not the wall clock: a CI runner busy with the rest of the suite ran 10-30 times slower
         objs, _x = await house.poll(5, [])
         assert sum(1 for k in objs if k.startswith("entity:")) == 3000
         # 1,500 unresolved tags x 3,000 Bluetooth devices: ~4.5M dead iterations,
         # 0.63 s -> 0.06 s for this build when the step was removed
-        assert _t.perf_counter() - t0 < 5.0
+        assert _t.process_time() - t0 < 5.0
 
     @pytest.mark.asyncio
     async def test_missing_saved_tags_share_one_walk_over_the_states(self, monkeypatch):

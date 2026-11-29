@@ -1,0 +1,12 @@
+{"set": ["addon_required"],
+ "results": ["addon_required", "not_ready"],
+ "export": ["not_ready"],
+ "answer": ["addon_required", "not_found", "nothing_held", "not_ready"],
+ "act": [],
+ "why": ["no_link", "no_tag", "no_dock", "no_pause_resume", "not_heard"],
+ "off_why": ["f1_failed", "resume_failed"],
+ "quiet": ["outside", "mop", "bypassed", "short", "tag_off", "not_heard", "owner", "error", "frame", "resume_failed",
+           "no_pause", "off", "no_pause_resume"],
+ "stuck": ["no_resume", "restart"],
+ "results_cell": ["right", "wrong_room", "wrong_floor", "unscored", "none"],
+ "beacon_refused": ["nothing_held", "not_found"]}

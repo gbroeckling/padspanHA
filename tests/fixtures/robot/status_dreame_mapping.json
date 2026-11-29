@@ -1,0 +1,17 @@
+{
+  "robot": {"url": "", "auth": false, "use": "none", "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "link": {"map": true, "valetudo": false, "on": true, "vacuum_entity": "vacuum.mova_p10", "kept_rooms": true},
+  "tag": {"address": "AA:BB:CC:DD:EE:FF", "receivers": 2, "age_s": 3},
+  "state": {"status": "cleaning", "flag": null, "error": null, "error_kind": null, "error_subsystem": null, "battery": 61, "charging": null, "raw": "fast_mapping"},
+  "driver": {"kind": "dreame", "entity_id": "vacuum.mova_p10", "name": "MOVA P10 Pro Ultra", "tier": "runs", "tested": false, "ok": false, "can_run": true, "buttons": {"start": true, "pause": true, "home": true}, "rows": [{"feature": "controls", "state": "yes", "why": null, "link": null, "note": null}, {"feature": "map", "state": "yes", "why": null, "link": null, "note": null}, {"feature": "live", "state": "yes", "why": null, "link": null, "note": null}, {"feature": "runs", "state": "yes", "why": null, "link": null, "note": "json_camera_hint"}, {"feature": "find", "state": "step", "why": "first_run", "link": null, "note": null}, {"feature": "wifi_stop", "state": "no", "why": "no_wifi_in_ha", "link": null, "note": null}, {"feature": "wifi_moving", "state": "no", "why": "no_wifi_in_ha", "link": null, "note": null}], "notes": [{"code": "cloud", "s": 10}, {"code": "schedules", "s": null}], "device_url": "/config/devices/device/5f0c1d2e", "suggest_url": null, "refresh_s": 10, "camera": "camera.mova_p10_map", "setup": {"map": "unsaved", "map_count": 0, "mapping": {"area_m2": 23.5, "minutes": 7, "battery": 61, "at_dock": false}, "stopped_away": false, "can_map": "robot_busy", "names": []}},
+  "run": null,
+  "use_change": null,
+  "runs": [],
+  "live": {"x_m": 5.3, "y_m": 2.98, "floor_id": "main", "map_id": "m_11aa", "angle": 148.0, "entity_id": "vacuum.mova_p10", "ts": 1764267900.0},
+  "map_check": null,
+  "rooms": ["Kitchen", "Dining", "Entry", "Laundry"],
+  "zone_rooms": ["Kitchen", "Dining", "Entry", "Laundry", "Powder room"],
+  "presets": {"can_start": true, "can_rooms": true, "can_zones": true, "list": [{"id": "p_0d1e2f", "name": "Kitchen + dining", "rooms": ["Kitchen", "Dining"]}]},
+  "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
+  "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
+}

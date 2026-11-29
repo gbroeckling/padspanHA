@@ -1,0 +1,277 @@
+"""Cleaning presets of PadSpan's rooms (robot_presets.py; robot_driver_plan §14, §16; robot contracts §2.2, §7, §20
+and §24): what is stored, which of the robot's own rooms each PadSpan room is, and the zones a room
+becomes in the robot's map frame when the robot has no room of its own for it.
+
+The zone geometry is checked on a made-up floor through the owner's P10 fit (180°, not mirrored, mm; the transform
+test_robot_driver.py already turns round), and through a quarter turn in centimetres, as a fit onto a floor can be.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import re
+
+import pytest
+import voluptuous as vol
+
+from custom_components.padspan_ha import robot_presets as rp
+from custom_components.padspan_ha import subzones
+from custom_components.padspan_ha import vacuum_import as vi
+from custom_components.padspan_ha import vacuum_run as vr
+from custom_components.padspan_ha import ws_vacuum as wsv
+from tests.test_vacuum_run import _Valetudo, _house_with, _ws
+
+P10 = [-0.001, 0.0, 7.12, 0.0, 0.001, -6.27]      # robot mm → world m: x_m = 7.12 − x_mm/1000, y_m = y_mm/1000 − 6.27
+QUARTER = [0.0, -0.01, 5.0, 0.01, 0.0, 0.0]       # robot cm → world m, turned a quarter
+
+
+def _poly(*pts, floor="main"):
+    return {"type": "poly", "points_m": [list(p) for p in pts], "floor_id": floor}
+
+
+def _rect(x0, y0, x1, y1, floor="main"):
+    return _poly((x0, y0), (x1, y0), (x1, y1), (x0, y1), floor=floor)
+
+
+# A made-up floor: two rooms side by side, an L-shaped one below them, a closet too small for a zone once kept clear
+# of its neighbours, a round nook, and a room upstairs.
+ROOMS = {
+    "Hall": _rect(0, 0, 4, 3),
+    "Kitchen": _rect(4, 0, 8, 3),
+    "Den": _poly((0, 3), (6, 3), (6, 5), (3, 5), (3, 7), (0, 7)),
+    "Closet": _rect(6, 3, 6.4, 3.4),
+    "Nook": {"type": "circle", "cx_m": 7.2, "cy_m": 5.2, "r_m": 0.9, "floor_id": "main"},
+    "Office": _rect(0, 0, 3, 3, floor="upper"),
+}
+MAIN = rp.floor_rooms(ROOMS, "main")
+LINK = {"map_id": "m1", "floor_id": "main", "format": "attrs", "to_m": P10, "dock": {"x_m": 7.12, "y_m": -6.27}}
+
+
+def _world(rect, to_m=P10):
+    """A rectangle's corners in world metres."""
+    x1, y1, x2, y2 = rect
+    return [vi._apply(to_m, x, y) for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2))]
+
+
+def _inside(rect, name, to_m=P10, slack=0.0):
+    """Every corner in the room (at most `slack` outside its edge)."""
+    return all(subzones.depth_m(ROOMS[name], x, y) >= -slack for x, y in _world(rect, to_m))
+
+
+def _clear(rect, name, to_m=P10, gap=rp.ZONE_MARGIN_M - 0.03):
+    """The rectangle keeps `gap` from every other room of its floor (sampled along its edges and inside)."""
+    xs = [rect[0] + (rect[2] - rect[0]) * k / 10 for k in range(11)]
+    ys = [rect[1] + (rect[3] - rect[1]) * k / 10 for k in range(11)]
+    for x in xs:
+        for y in ys:
+            wx, wy = vi._apply(to_m, x, y)
+            for other, g in MAIN.items():
+                if other != name and subzones.depth_m(g, wx, wy) > -gap:
+                    return False
+    return True
+
+
+def _area_m2(rect, to_m=P10):
+    m = math.sqrt(abs(to_m[0] * to_m[4] - to_m[1] * to_m[3]))
+    return (rect[2] - rect[0]) * (rect[3] - rect[1]) * m * m
+
+
+# ── zones from PadSpan's rooms ──────────────────────────────────────────────
+
+def test_a_rectangular_room_is_one_zone_pulled_in_only_from_its_neighbours():
+    rects = rp.room_zones(MAIN, "Hall", P10)
+    assert len(rects) == 1
+    (r,) = rects
+    assert r[0] < r[2] and r[1] < r[3] and all(isinstance(v, int) for v in r)
+    assert _inside(r, "Hall") and _clear(r, "Hall")
+    xs, ys = [p[0] for p in _world(r)], [p[1] for p in _world(r)]
+    # Its outer walls (x 0, y 0) are cleaned up to; the Kitchen (x 4) and the Den (y 3) are kept 150 mm off.
+    assert min(xs) == pytest.approx(0.0, abs=0.06) and min(ys) == pytest.approx(0.0, abs=0.06)
+    assert max(xs) == pytest.approx(4 - rp.ZONE_MARGIN_M, abs=0.06)
+    assert max(ys) == pytest.approx(3 - rp.ZONE_MARGIN_M, abs=0.06)
+    # In the P10's own frame: millimetres, x falling as the house's x rises (its 180° turn).
+    assert r == pytest.approx([3270, 6270, 7120, 9120], abs=60)
+
+
+def test_an_l_shaped_room_is_two_zones_each_inside_it_and_clear_of_the_rest():
+    rects = rp.room_zones(MAIN, "Den", P10)
+    assert len(rects) == 2
+    assert all(_inside(r, "Den") and _clear(r, "Den") for r in rects)
+    # Together they cover the room but for the strips kept off the Hall, the Kitchen, the closet and the edges' grid.
+    den = 6 * 2 + 3 * 2
+    assert sum(_area_m2(r) for r in rects) > 0.8 * den
+    assert _area_m2(rects[0]) >= _area_m2(rects[1])                # the largest first
+
+
+def test_a_room_too_small_once_kept_clear_of_its_neighbours_has_no_zone():
+    assert rp.room_zones(MAIN, "Closet", P10) == []
+
+
+def test_a_round_room_and_another_floor():
+    rects = rp.room_zones(MAIN, "Nook", P10)
+    assert rects and all(_inside(r, "Nook", slack=0.05) for r in rects)
+    # Rooms on another floor are no neighbours: the Office upstairs lies over the Hall and changes nothing.
+    assert "Office" not in MAIN and _plan(["Hall"])["rects"] == rp.room_zones(MAIN, "Hall", P10)
+
+
+def test_a_fit_turned_a_quarter_still_gives_rectangles_in_the_robots_frame():
+    rects = rp.room_zones(MAIN, "Kitchen", QUARTER)
+    assert len(rects) == 1 and _inside(rects[0], "Kitchen", QUARTER) and _clear(rects[0], "Kitchen", QUARTER)
+    assert _area_m2(rects[0], QUARTER) == pytest.approx((4 - 0.15) * (3 - 0.15), rel=0.06)
+
+
+def test_a_link_that_cannot_be_turned_round_is_refused():
+    with pytest.raises(vi.VacuumImportError):
+        rp.room_zones(MAIN, "Hall", [1, 2, 0, 2, 4, 0])
+
+
+def test_the_zones_of_one_clean_fit_what_the_robot_takes():
+    a, b, c = [[0, 0, 10, 10], [0, 0, 5, 5]], [[0, 0, 8, 8]], [[0, 0, 9, 9], [0, 0, 7, 7], [0, 0, 1, 1]]
+    assert rp.fit_zones([a, b], 4) == a + b
+    # Each room its largest first; then the largest of the rest.
+    assert rp.fit_zones([a, b, c], 4) == [a[0], b[0], c[0], c[1]]
+    assert rp.fit_zones([a, b, c, b], 4) == [a[0], b[0], c[0], b[0]]
+    assert rp.fit_zones([b] * 5, 4) is None
+
+
+# ── the robot's own rooms ───────────────────────────────────────────────────
+
+def test_each_robot_room_is_the_padspan_room_the_link_matched_else_the_one_of_its_name():
+    segs = [{"id": "16", "name": "Room 16"}, {"id": "17", "name": "kitchen "}, {"id": "18", "name": "Study"},
+            {"id": "19", "name": "Hall"}]
+    lk = {**LINK, "room_match": [{"segment_id": "16", "robot_name": "Room 16", "room": "Den"},
+                                 {"segment_id": "19", "robot_name": "Hall", "room": "Office"}]}   # upstairs: not here
+    assert rp.segment_rooms(segs, lk, ROOMS) == [
+        {"id": "16", "name": "Room 16", "room": "Den"}, {"id": "17", "name": "kitchen ", "room": "Kitchen"},
+        {"id": "18", "name": "Study", "room": ""}, {"id": "19", "name": "Hall", "room": "Hall"}]
+    # The id a map import gave a robot room (Roborock's "{map}_{id}" drops its map, RobotDriver.segment_key).
+    got = rp.segment_rooms([{"id": "1_16", "name": "x"}], lk, ROOMS, key=lambda i: re.sub(r"^\d+_", "", i))
+    assert got[0]["room"] == "Den"
+    assert rp.segment_rooms(segs, None, ROOMS)[1]["room"] == "" and rp.segment_rooms(None, lk, ROOMS) == []
+
+
+# ── how a preset cleans ─────────────────────────────────────────────────────
+
+def _plan(rooms, segs=None, *, can_rooms=True, can_zones=True, lk=LINK, frames=("attrs",), most=4):
+    return rp.plan_clean({"id": "p_000001", "name": "x", "rooms": rooms}, lk, ROOMS,
+                         rp.segment_rooms(segs, lk, ROOMS) if segs else None,
+                         can_rooms=can_rooms, can_zones=can_zones, frames=frames, most=most)
+
+
+SEGS = [{"id": "3", "name": "Hall"}, {"id": "5", "name": "Kitchen"}, {"id": "6", "name": "Kitchen"}]
+
+
+def test_a_preset_cleans_the_robots_own_rooms_when_every_room_has_one():
+    assert _plan(["Kitchen", "Hall"], SEGS) == {"how": "rooms", "ids": ["5", "6", "3"]}
+
+
+def test_else_it_cleans_zones_from_padspans_rooms():
+    # The Den has no robot room: the whole preset goes as zones (one clean cannot be both).
+    got = _plan(["Hall", "Den"], SEGS)
+    assert got["how"] == "zones" and len(got["rects"]) == 3
+    assert _inside(got["rects"][0], "Hall") and all(_inside(r, "Den") for r in got["rects"][1:])
+    # No robot rooms at all (the owner's P10: an unsaved map, map_count 0), or a robot that cleans none of its own.
+    assert _plan(["Hall"])["how"] == "zones" and _plan(["Hall"], SEGS, can_rooms=False)["how"] == "zones"
+
+
+@pytest.mark.parametrize("kw, rooms, code", [
+    ({"lk": None}, ["Hall"], "no_map"),
+    ({"lk": {**LINK, "to_m": [1, 2]}}, ["Hall"], "no_map"),
+    ({}, ["Hall", "Pantry"], "preset_stale"),                    # renamed or gone
+    ({}, ["Office"], "preset_stale"),                            # upstairs, the robot's map is on the main floor
+    ({}, [], "preset_stale"),
+    ({"can_zones": False}, ["Den"], "not_supported"),
+    ({"frames": ("valetudo",)}, ["Den"], "not_supported"),       # the link's units are not the ones it cleans zones in
+    ({}, ["Closet"], "no_zones"),
+    ({"most": 2}, ["Hall", "Kitchen", "Nook"], "too_many_zones"),
+])
+def test_what_a_preset_cannot_do_is_said(kw, rooms, code):
+    with pytest.raises(vr.RunRefused) as got:
+        _plan(rooms, **kw)
+    assert got.value.code == code
+
+
+def _plan_segs(ids, segs=SEGS, **kw):
+    kw = {"can_rooms": True, "can_zones": True, "frames": ("attrs",), "most": 4, **kw}
+    return rp.plan_clean({"id": "p_000003", "name": "x", "segments": [{"id": i, "name": ""} for i in ids]}, LINK,
+                         ROOMS, rp.segment_rooms(segs, LINK, ROOMS) if segs is not None else None, **kw)
+
+
+def test_a_preset_of_the_robots_own_rooms_is_cleaned_as_it_is():
+    # The editor's kind while the robot's map has rooms of its own (contracts §20.1): its ids, in its order.
+    assert _plan_segs(["6", "3"]) == {"how": "rooms", "ids": ["6", "3"]}
+    for ids, segs, kw, code in ((["6", "9"], SEGS, {}, "preset_stale"),       # a room the robot no longer has
+                                ([], SEGS, {}, "preset_stale"),
+                                (["6"], None, {}, "not_supported"),            # its rooms not known
+                                (["6"], SEGS, {"can_rooms": False}, "not_supported")):
+        with pytest.raises(vr.RunRefused) as got:
+            _plan_segs(ids, segs, **kw)
+        assert got.value.code == code, (ids, kw)
+
+
+# ── what is stored ──────────────────────────────────────────────────────────
+
+def test_presets_keep_their_ids_draw_new_ones_and_list_a_room_once():
+    got = rp.normalise([{"id": "p_1a2b3c", "name": "  Kitchen + hall ", "rooms": ["Kitchen", " Hall", "Kitchen"]},
+                        {"id": "p_1a2b3c", "name": "Again", "rooms": ["Den"]},            # an id given twice
+                        {"id": "kitchen", "name": "Mine", "rooms": ["Den"]},              # not one of ours
+                        {"name": "New", "segments": [{"id": "16", "name": "Kitchen"}, {"id": "16", "name": ""},
+                                                     {"id": "17", "name": ""}]}])
+    assert got[0] == {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
+    assert got[3]["segments"] == [{"id": "16", "name": ""}, {"id": "17", "name": ""}] and "rooms" not in got[3]
+    ids = [p["id"] for p in got]
+    assert len(set(ids)) == 4 and all(rp.PRESET_ID.match(i) for i in ids)
+    assert [rp.size(p) for p in got] == [2, 1, 1, 2]
+
+
+def _field(name):
+    for key, validator in wsv.ws_vacuum_robot_set.ws_schema.items():
+        if str(getattr(key, "schema", key)) == name:
+            return vol.Schema(validator)
+    raise AssertionError(name)
+
+
+def _ok(value) -> bool:
+    try:
+        _field("presets")(value)
+    except vol.Invalid:
+        return False
+    return True
+
+
+def test_the_schema_bounds_the_presets():
+    one = {"name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
+    own = {"name": "Kitchen + hall", "segments": [{"id": 16, "name": "Kitchen"}, {"id": "17"}]}
+    assert _ok([]) and _ok([one] * 6 + [own] * 6) and _ok([{**one, "id": "p_1a2b3c"}])
+    assert _ok([{"name": "n" * 40, "rooms": ["é" * 60] * 40}])
+    # A Valetudo robot's ids are any text: its mock robot's "foo_id" and a 36-character uuid.
+    assert _ok([{"name": "x", "segments": [{"id": "foo_id"}, {"id": "6d5e8b2f-5a0c-4c2e-9f3a-1b2c3d4e5f60"}]}])
+    for bad in ([one] * 13, [{"name": "", "rooms": ["Kitchen"]}], [{"name": "n" * 41, "rooms": ["Kitchen"]}],
+                [{"name": "x", "rooms": []}], [{"name": "x", "rooms": ["r"] * 41}], [{"name": "x", "rooms": [""]}],
+                [{"name": "x", "rooms": ["a\x00b"]}], [{"name": "x", "rooms": ["r" * 61]}], [{"name": "x"}],
+                [{"name": "x", "rooms": ["Kitchen"], "segments": [{"id": "1"}]}],          # both kinds
+                [{"name": "x", "segments": []}], [{"name": "x", "segments": [{"id": ""}]}],
+                [{"name": "x", "segments": [{"id": "i" * 41}]}], [{"name": "x", "segments": [{"name": "Kitchen"}]}],
+                "Kitchen"):
+        assert not _ok(bad), bad
+
+
+def test_an_administrator_saves_the_whole_list_and_the_robot_is_sent_nothing(monkeypatch):
+    rob = _Valetudo()
+    h, vs, _cal, _ = _house_with(monkeypatch, rob)
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, presets=[{"name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}]))
+    sent = lambda: [e for e in rob.log if e[0] != "GET"]      # the answer reads its state, as every robot_set does
+    assert r.error is None and sent() == []
+    (p,) = vs.data["robot"]["presets"]
+    assert p["name"] == "Kitchen + hall" and p["rooms"] == ["Kitchen", "Hall"] and rp.PRESET_ID.match(p["id"])
+    assert r.result["presets"]["list"] == [p]
+    # Saved again with its id, the id stays; an empty list takes them all away.
+    asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, presets=[{**p, "name": "Downstairs"}]))
+    assert vs.data["robot"]["presets"] == [{**p, "name": "Downstairs"}]
+    asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, presets=[]))
+    assert vs.data["robot"]["presets"] == [] and sent() == []
+
+
+def test_no_preset_is_stored_until_one_is_saved():
+    assert "presets" not in vi._default_data()["robot"]

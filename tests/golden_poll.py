@@ -85,6 +85,7 @@ STATE_LEFT_OUT = {
     "logger": "logging", "name": "a constant", "data": "set by Home Assistant, not by the poll",
     "update_interval": "recorded as poll_s",
     "_compute_executor": "the worker thread", "_compute_executor_mode": "the worker thread",
+    "_loop_off_event_loop": "the worker thread", "_cycle_running": "between polls always False",
     # The house as the poll reads it from the model each time: an input, the
     # same on every poll of a scenario. What it does shows in every position.
     "_room_centroids": "geometry read each poll", "_scanner_positions": "geometry read each poll",

@@ -4029,6 +4029,9 @@ export const la3dCarryOpenings = async (got, floorId, before, after) => {
   const D = await import(`./live_aboard_draft.js${new URL(import.meta.url).search}`);
   return { ...D.carryOpenings(got && got.data && got.data.openings, floorId, before, after), writable: D.writable(got && got.data, got && got.writable) };
 };
+// The robot vacuum's card follows ⛶ as it pins to the panel's corner and back (atlas_screen.js paint): one watch per
+// ⛶ button, which moves the newest map card's robot card (robotMount below).
+const _robotPinWatch = new WeakMap();
 export function buildLightsMapCard(hostIn){
   const keep = hostIn.keepCard || null;
   if (keep && keep.refresh && keep.card && keep.card.isConnected && keep.refresh(hostIn)) return keep.card;
@@ -4342,8 +4345,9 @@ export function buildLightsMapCard(hostIn){
   const roomControlsOn = () => !!host.roomControls && (DISPLAY ? flatShow("room_controls") === true : host.audioOn === true);
   // The ⋯ list's Audio line, offered where the host hands Audio: its Set up › opens the matching card over the map
   // (live_aboard_show.js goShow "audio_setup"), for an administrator (setup null for anyone else: no link).
-  // Never on a wall: nobody sets up from across the room (the owner's wall screens show what is set up).
-  const audioSetup = () => (host.roomControls && !host.wall ? { setup: host.roomControls.canMatch() ? () => host.roomControls.openMatch() : null } : null);
+  // Set up › never on a wall: nobody sets up from across the room (the owner's wall screens show what is set up). The
+  // Audio line itself stays there, so a wall still ticks Audio for itself (null here would take the line away).
+  const audioSetup = () => (host.roomControls ? { setup: !host.wall && host.roomControls.canMatch() ? () => host.roomControls.openMatch() : null } : null);
   // Energy (energy_map.js through host.energy, handed only where the house has Energy on and the add-on): the ⋯ list's
   // Energy line, per screen, off unless ticked; the classic layout has no ⋯ list: there the host's energyOn (Settings →
   // Atlas → Energy, house-wide) says it.
@@ -4369,6 +4373,51 @@ export function buildLightsMapCard(hostIn){
   // Mapping → Furnish (P2) is the 3D view, whatever this screen last picked.
   const la3dWant = () => !!h3 && (h3.furnish === true || _la3dPicked(h3.slot));
   const la3dOn = () => la3dWant() && !la3dWhyNot();
+  // The robot vacuum's card (robovac_atlas.js through host.robotCard, handed only where the house has Robot Vacuum
+  // Import on and the Robot vacuum add-on): at the map's lower right, flat and in 3D, on a display screen (the Atlas
+  // tab, the sidebar, a wall) whose ⋯ list has "Robot vacuum" ticked; per screen, off unless ticked. The classic
+  // layout has no ⋯ list, and Mapping's builder is not a display screen: neither shows it.
+  const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;
+  // Where it sits, so it is on the map that shows: in 3D, in the 3D view's own element (laid over the whole panel
+  // when the bars are aside, the card with it); on the flat map, at the stage's foot in the anchor ⛶ sits in (laid over
+  // the panel with the stage when the map is alone, atlas_screen.js); else in this card.
+  const robotHome = () => {
+    const s = la3dOn() ? la3dSlot() : null;
+    if (s && s.element) return s.element;
+    return scr && scr.anchor ? scr.anchor : mapCard;
+  };
+  const robotFull = () => (!la3dOn() && scr && scr.anchor && scr.anchor.querySelector ? scr.anchor.querySelector(".lv-alone-full") : null);
+  // What it keeps clear of at the bottom: Live Aboard's bar in 3D; on the flat map ⛶ below it, and a wall's scene
+  // row, laid across the map's bottom there. Read each time the card is drawn: none of it is laid out as this card is built.
+  const robotFoot = () => {
+    if (la3dOn()) return 64;
+    const row = WALL && sceneRow && sceneRow.el && sceneRow.el.parentNode === mapCard ? Number(sceneRow.el.offsetHeight) || 0 : 0;
+    return Math.max(robotFull() ? 44 : 0, row);
+  };
+  // The stage's foot below the screen (a tall house at 100 %): ⛶ waits at the panel's bottom right, and the card above it.
+  const robotPin = () => { const f = robotFull(); return !!(f && f.classList && f.classList.contains("lv-alone-pin")); };
+  // The card mounted or dropped as it is now: as the map card is built, on each poll's refresh of a kept card, when
+  // the look flips and when its ⋯ line is ticked. node() hands the same element every time (null: not shown here).
+  let robotEl = null;
+  const robotMount = () => {
+    const rc = host.robotCard ? host.robotCard.node({ on: robotOn(), wall: !!host.wall, look: la3dOn() ? "3d" : "flat",
+      ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;
+    if (robotEl && robotEl !== rc && robotEl.parentNode) robotEl.parentNode.removeChild(robotEl);
+    if (rc) { const home = robotHome(); if (rc.parentNode !== home) home.appendChild(rc); }
+    robotEl = rc;
+    const f = rc ? robotFull() : null;
+    if (f && typeof MutationObserver !== "undefined") {
+      let w = _robotPinWatch.get(f);
+      if (!w) {
+        w = { mount: null };
+        new MutationObserver(() => { try { if (w.mount) w.mount(); } catch (_) { /* the next poll places it */ } })
+          .observe(f, { attributes: true, attributeFilter: ["class"] });
+        _robotPinWatch.set(f, w);
+      }
+      w.mount = robotMount;
+    }
+  };
+  la3dPaints.push(robotMount);
   const mount3d = () => {
     if (!h3) return;
     if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
@@ -5896,6 +5945,8 @@ export function buildLightsMapCard(hostIn){
               if (key === "room_controls" && host.roomControls) host.roomControls.switched(roomControlsOn());
               // "Furniture from scans" ticked: its reader is fetched now, and the map drawn again when it arrives.
               if (key === "scan_furniture" && scanOn()) { _abRedraw.set(abSlot, () => rebuildISO()); _abLoad(); }
+              // The robot's card comes or goes at once.
+              if (key === "robot_vacuum" || key === null) robotMount();
               if (sceneRow) sceneRow.update(scenesFlat()); rebuildISO(); } }) });
       };
       // ⋯'s dot from the saved pref as the card is built (review 2026-11-11: no mark() was ever called): wired at once
@@ -5920,6 +5971,7 @@ export function buildLightsMapCard(hostIn){
   }
   mapCard.appendChild(isoDiv);
   if (scr) mapCard.appendChild(scr.anchor);
+  robotMount();
   // The scene row under the map (scene_row.js): Live Aboard draws its own.
   if (sceneRow) { mapCard.appendChild(sceneRow.el); sceneRow.update(scenesFlat(host)); }
   // The shapes as drawn: with Live Aboard's kinds once its file has been read,
@@ -5978,6 +6030,7 @@ export function buildLightsMapCard(hostIn){
       }
       if (scr) scr.paint();
       if (sceneRow) sceneRow.update(scenesFlat(host));
+      robotMount();
       // A new drawing (the zoom or the codes changed it whole) empties the
       // stage for a moment, and the browser takes the pan back to 0,0: put
       // it back where it was, as a new card does (view.scrollLeft below).

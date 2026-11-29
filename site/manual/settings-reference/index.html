@@ -194,6 +194,7 @@ folding heading on that tab.</p>
   <tr><td>HA Tags Integration: NFC tap-to-identify</td><td>off</td><td>on or off</td><td>Scanning an NFC tag names the strongest unnamed Bluetooth signal in that phone's room.</td><td><code>tags_nfc_identify_enabled</code></td></tr>
   <tr><td>HA Tags Integration: Phone auto-link on NFC scan</td><td>off</td><td>on or off</td><td>A phone that scans any NFC tag is followed by its BLE Transmitter.</td><td><code>tags_phone_autolink_enabled</code></td></tr>
   <tr><td>Ignore Bermuda: Ignore all Bermuda integration data</td><td>off</td><td>on or off</td><td>Experimental: PadSpan uses nothing from the Bermuda integration.</td><td><code>bermuda_ignore</code></td></tr>
+  <tr><td>Ripple: Read Ripple's rooms, switches and links</td><td>off</td><td>on or off</td><td>Shown only with the Ripple integration. Each Ripple room in a Home Assistant area is that room's motion; Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room. Off: they are motion sensors like any other. Needs Pro or the add-on named on its card.</td><td><code>ripple_enabled</code></td></tr>
 </table>
 </div>
 <h3 id="settings--tracking--privacy-updates-and-feedback">Settings → Tracking → Privacy, updates and feedback</h3>
@@ -393,7 +394,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 <table>
   <tr><th>Key</th><th>Default</th><th>Range or choices</th><th>What it is</th></tr>
   <tr><td><code>excluded_objects</code></td><td>empty</td><td></td><td>Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history.</td></tr>
-  <tr><td><code>ingest_rules</code></td><td>empty</td><td></td><td>Rules that drop or keep devices as they arrive, by key, UUID, maker or address.</td></tr>
+  <tr><td><code>ingest_rules</code></td><td>empty</td><td></td><td>Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name.</td></tr>
   <tr><td><code>espresense_room_map</code></td><td>empty</td><td>a mapping</td><td>ESPresense room names matched to Home Assistant areas.</td></tr>
   <tr><td><code>atlas_3d_showcase</code></td><td>off</td><td>on or off</td><td>An older Live Aboard look switch, kept so old backups load; Look decides now.</td></tr>
   <tr><td><code>emergency_entities</code></td><td>empty</td><td></td><td>The lights the Atlas's emergency lighting test switches. Empty: Home Assistant's emergency groups, or PadSpan's own rule.</td></tr>

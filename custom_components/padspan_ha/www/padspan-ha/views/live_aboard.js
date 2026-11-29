@@ -6578,6 +6578,8 @@ function createSlot(slotKey){
     // Energy the same way (roomLines: the Atlas tab, where the house has Energy on and the add-on).
     for (const g of groups) g.rows = g.rows.filter(r => (r.key !== "room_shades" && r.key !== "room_climate" && r.key !== "energy")
       || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
+    // The robot vacuum's card only where the host offers it (roomLines: the Atlas tab, with the add-on), as on the flat Map.
+    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_vacuum" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // Edgecut on a display screen only (the Atlas tab and its walls), as on the flat Map: the builder edits the whole house.
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "edgecut" || mapOnly);
     // The room chips' row only where it can show: a wide screen, not a wall (there it is always Rooms ▾).

@@ -87,6 +87,14 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "Track a phone: asks the Companion App (via notify) to turn its BLE transmitter on"),
     ("ws_house3d_photo.py", "_ask_once", "services.async_call"):
         (OWN, '"ai_task", "generate_data"', "Live Aboard photo: asks the user's AI Task entity to read a photo"),
+    ("robot_ha.py", "_service", "services.async_call"):
+        (OWN, '"entity_id": self.entity_id',
+         "a robot vacuum through Home Assistant (the Robot vacuum add-on): Start, Pause or Dock from its card (admin), "
+         "a vacuum service on the one vacuum the owner picked; the target is always that robot, never another"),
+    ("robot_dreame.py", "_press", "services.async_call"):
+        (OWN, 'button not in self.prof["companions"]["entities"]',
+         "a robot of the Dreame family (the Robot vacuum add-on): its own \"Start fast mapping\" button, pressed from "
+         "its setup by an administrator (ws_robot_setup.py); only a button on the device of the vacuum the owner picked"),
     # ── OTHER: acts on another integration's object, only on a button press ──
     ("ws_companion.py", "ws_companion_follow", "registry.async_update_entity"):
         (OTHER, "_is_ble_transmitter(ent_entry) and ent_entry.disabled_by is not None",

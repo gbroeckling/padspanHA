@@ -191,10 +191,11 @@ async def test_the_poll_never_waits_for_a_training() -> None:
         coord._beacon_autocal_buf = {"ble:B1": {"sc_a": [-60.0] * 3, "sc_b": [-70.0] * 3}}
         pinned = {"ble:B1": {"room": "room0", "x_m": 1.0, "y_m": 2.0, "floor_id": ""}}
         result = {"ble:B1": {"room": "room0", "address": "B1"}}
-        started = time.monotonic()
+        # The training is held and never finishes: had the poll waited for it,
+        # wait_for would give up. No wall-clock bound beside it (a busy CI runner
+        # ran 10-30 times slower than the work takes).
         await asyncio.wait_for(
             coord._inject_beacon_calibration(time.monotonic() + 1e6, pinned, result, {}, {}), 2.0)
-        assert time.monotonic() - started < 1.0
         assert len(store.data["points"]) == 6, algorithm
         await asyncio.sleep(0.01)
         assert len(house.trainings) == trainings, algorithm

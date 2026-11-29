@@ -1391,6 +1391,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "tags_nfc_identify_enabled": (T + "Home Assistant and integrations", "HA Tags Integration", "NFC tap-to-identify", "Scanning an NFC tag names the strongest unnamed Bluetooth signal in that phone's room."),
     "tags_phone_autolink_enabled": (T + "Home Assistant and integrations", "HA Tags Integration", "Phone auto-link on NFC scan", "A phone that scans any NFC tag is followed by its BLE Transmitter."),
     "bermuda_ignore": (T + "Home Assistant and integrations", "Ignore Bermuda", "Ignore all Bermuda integration data", "Experimental: PadSpan uses nothing from the Bermuda integration."),
+    "ripple_enabled": (T + "Home Assistant and integrations", "Ripple", "Read Ripple's rooms, switches and links", "Shown only with the Ripple integration. Each Ripple room in a Home Assistant area is that room's motion; Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room. Off: they are motion sensors like any other. Needs Pro or the add-on named on its card."),
     "update_check_enabled": (T + "Privacy, updates and feedback", "Update Check", "Update check", "The daily check for a new version ([chapter 3](03-install-update-uninstall.md))."),
     "enhanced_security": (T + "Privacy, updates and feedback", "Enhanced security", "", "Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had."),
     "telemetry_enabled": (T + "Privacy, updates and feedback", "Help improve PadSpan", "", "The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends."),
@@ -1544,7 +1545,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     # Not in the panel: changed by a service or command, or kept by PadSpan itself.
     "room_tag_map": (None, "service", "", "The objects that belong in each room: set by `padspan_ha.set_room_tag_map`."),
     "excluded_objects": (None, "command", "", "Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history."),
-    "ingest_rules": (None, "command", "", "Rules that drop or keep devices as they arrive, by key, UUID, maker or address."),
+    "ingest_rules": (None, "command", "", "Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name."),
     "espresense_room_map": (None, "command", "", "ESPresense room names matched to Home Assistant areas."),
     "atlas_3d_showcase": (None, "command", "", "An older Live Aboard look switch, kept so old backups load; Look decides now."),
     "emergency_entities": (None, "command", "", "The lights the Atlas's emergency lighting test switches. Empty: Home Assistant's emergency groups, or PadSpan's own rule."),

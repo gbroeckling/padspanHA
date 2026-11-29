@@ -1220,6 +1220,41 @@ def tips_section(latest: dict[str, dict], reports: list[dict], exclude: set[str]
     return out
 
 
+# MQTT publishing (the owner, 2026-11-27: the opt-in pieces for MQTT testing). Installs publishing in their latest
+# report (features.mqtt_publish_enabled), and over the window: rounds that reached the broker, rounds skipped while
+# Home Assistant's MQTT was down (from the beta after 0.38.306), returns after it was down, failed publishes and why.
+_MQTT_WORDS = ("ok", "skipped", "recovered", "failed")
+_MQTT_KINDS = ("ha", "value", "other")
+
+
+def mqtt_section(latest: dict[str, dict], reports: list[dict], exclude: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    on = sorted(i for i, r in latest.items() if i not in exclude and (r.get("features") or {}).get("mqtt_publish_enabled") is True)
+    per: dict[str, Counter] = defaultdict(Counter)
+    for r in reports:
+        i = r.get("install_id")
+        if i in exclude:
+            continue
+        for k, v in (r.get("usage") or {}).items():
+            if str(k).startswith("mqtt_publish_") and _num(v):
+                per[i][str(k)[len("mqtt_publish_"):]] += int(_num(v))
+    out = [f"MQTT publishing (latest report; usage over the window)",
+           f"  installs publishing now                  {len(on)}  / {sum(1 for i in latest if i not in exclude)}"]
+    tot = Counter()
+    for c in per.values():
+        tot.update(c)
+    out.append("  over the window: " + ", ".join(f"{w} {tot[w]} ({sum(1 for c in per.values() if c[w])} installs)" for w in _MQTT_WORDS))
+    if tot["failed"]:
+        out.append("  failed, why: " + ", ".join(f"{k} {tot['failed_kind:' + k]}" for k in _MQTT_KINDS))
+    rounds = tot["ok"] + tot["skipped"]
+    if rounds:
+        out.append(f"  rounds skipped while MQTT was down       {100 * tot['skipped'] / rounds:.1f} %  of {rounds}")
+    for i, c in sorted(per.items(), key=lambda kv: -(kv[1]["failed"] + kv[1]["skipped"]))[:8]:
+        if c["failed"] or c["skipped"]:
+            v = (latest.get(i) or {}).get("version")
+            out.append(f"    {str(i)[:6]} ({v}): " + ", ".join(f"{w} {c[w]}" for w in _MQTT_WORDS if c[w]))
+    return out
+
+
 # One screen up all day (2026-11-22, the owner: "get it so people want it up on one screen all the time"; one display at
 # 90% or better is a dashboard adopted fully). env.top_screen of each install's latest report: the busiest single
 # screen's minutes against the report's window, all hours and 07:00-23:00 in the house's time zone. A window under
@@ -1325,6 +1360,9 @@ def main() -> int:
         print(line)
     print()
     for line in tips_section(latest, reports, set(a.exclude_install_id)):
+        print(line)
+    print()
+    for line in mqtt_section(latest, reports, set(a.exclude_install_id)):
         print(line)
     print()
     if a.tips_out:

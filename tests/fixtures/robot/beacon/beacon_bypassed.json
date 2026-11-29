@@ -1,0 +1,7 @@
+{"on": true, "can": true, "why": null, "outside": false, "mop": false,
+ "bypass": {"on": true, "next": true}, "off_why": null, "f1": "passed",
+ "reading": null, "stuck": null, "outing": null,
+ "last": {"ended": "2026-11-28T17:40:12+00:00", "by": "padspan", "pauses": 3, "added_s": 291, "pct": 16, "quiet": null},
+ "held": [],
+ "counts": {"pauses": 14, "survey_visited": 7, "survey_total": 8, "docks": 3, "stills": 22},
+ "rev": 57, "since": "2026-11-28T09:00:00+00:00"}

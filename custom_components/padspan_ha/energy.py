@@ -60,6 +60,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import DATA_MODEL, DATA_SETTINGS, DATA_TRACEBACK, DOMAIN
 from .quiet_errors import note as _quiet_error
+from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -737,10 +738,13 @@ def _receiver_rooms(hass: Any) -> list[str]:
 
 
 def _room_sensors(hass: Any, rooms: list[str]) -> dict[str, list[tuple[bool, float | None]]]:
-    """Each map room's motion, occupancy and presence binary sensors (by their area) as (on, last changed)."""
+    """Each map room's motion, occupancy and presence binary sensors (by their area) as (on, last changed).
+    A Ripple switch's or line's motion is left out (ripple.py: it may be someone in another room)."""
     keys = {_key(r) for r in rooms}
+    ripple = _ripple_kinds(hass)
     states = [s for s in _all_states(hass, "binary_sensor")
-              if _attrs(s).get("device_class") in OCCUPANCY_CLASSES and getattr(s, "state", None) in ("on", "off")]
+              if _attrs(s).get("device_class") in OCCUPANCY_CLASSES and getattr(s, "state", None) in ("on", "off")
+              and ripple.get(getattr(s, "entity_id", "")) not in _RIPPLE_KEPT_OUT]
     areas = _area_of(hass, {s.entity_id for s in states if isinstance(getattr(s, "entity_id", None), str)})
     out: dict[str, list[tuple[bool, float | None]]] = {}
     for s in states:

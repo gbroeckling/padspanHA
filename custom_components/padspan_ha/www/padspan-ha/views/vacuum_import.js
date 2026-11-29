@@ -13,6 +13,9 @@
 //            maps (off until ticked)
 //   walker   a BLE tag riding on the robot: spots it stood still on wait in
 //            a review pile; nothing goes into calibration until accepted here
+//   link     onto a floor that already has a plan and rooms (2026-11-27):
+//            the robot's map lined up with them, keeping them, and read
+//            again to re-fit it (robovac_link.js, its own words)
 //   locked   without the Robot vacuum add-on (from December 1, editions.js
 //            vacuumAllowed): what brings it back, and what never needs it
 //            (ws_vacuum.py refuses none of these): the link and the walker
@@ -136,10 +139,15 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
     wrap.appendChild(box);
     return wrap;
   }
+  // Sent here by the robot's card to re-fit its map (panel.js ?robot=refit): the link is read first.
+  if (st.refit && !st.status && !st.reading) { st.reading = true; refresh(ctx).then(() => { st.reading = false; }); }
   const run = async (args) => {
     st.busy = true; ctx.actions.renderRooms();
+    // Always for a floor (the Rooms card's, or the link's for a re-fit): one with rooms answers with a fit.
+    const fl = args.floor_id || floorId;
     try {
-      st.preview = await ctx.actions.wsCall("padspan_ha/vacuum_import_preview", args);
+      st.preview = await ctx.actions.wsCall("padspan_ha/vacuum_import_preview", { ...args, floor_id: fl });
+      st.previewFloor = fl;
     } catch (err) {
       st.preview = null;
       ctx.toast("Robot map: " + ctx.helpers.errorText(err), true);
@@ -200,6 +208,16 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       "It is placed at the house's origin — line it up with your other plans in 3D Stack if you have them."));
     pv.appendChild(info);
     box.appendChild(pv);
+    // A floor that already has rooms: the robot's map lined up with them, to link it keeping them (robovac_link.js
+    // fitPart, loaded only here). The button above stays, for the picture alone.
+    if (p.floor && p.floor.empty === false) {
+      const fit = el("div", { style: "display:flex;flex-direction:column;gap:6px;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px" });
+      box.appendChild(fit);
+      const linked = async () => { st.preview = null; await ctx.actions.mapsRefresh(); await ctx.actions.modelRefresh(); await refresh(ctx); };
+      import(`./robovac_link.js${new URL(import.meta.url).search}`)
+        .then(L => L.fitPart(ctx, fit, p, st.previewFloor || floorId, linked, () => name.value.trim()))
+        .catch(err => console.warn("PadSpan: robovac_link failed to load", err));
+    }
   }
 
   // ── the link and the walker ──
@@ -217,6 +235,12 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       el("code", {}, lk.ref || "?"), ")"]));
     if (s.live) box.appendChild(el("span", { class: "muted", style: "font-size:11px" },
       `Robot now at ${s.live.x_m.toFixed(1)}, ${s.live.y_m.toFixed(1)} m on ${s.live.floor_id}`));
+    // How its map was lined up, and reading it again to re-fit it (robovac_link.js refitPart).
+    const refit = el("div", { style: "display:flex;flex-direction:column;gap:4px" });
+    box.appendChild(refit);
+    import(`./robovac_link.js${new URL(import.meta.url).search}`)
+      .then(L => L.refitPart(ctx, refit, lk, run))
+      .catch(err => console.warn("PadSpan: robovac_link failed to load", err));
     const wk = s.walker || {};
     const tag = el("input", { type: "text", placeholder: "Tag address on the robot (AA:BB:…)", value: wk.tag || "", style: "font-size:12px;min-width:200px" });
     const walk = el("input", { type: "checkbox", onchange: (e) => set({ walker_enabled: e.currentTarget.checked, walker_tag: tag.value.trim() }) });
@@ -233,6 +257,13 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   } else if (s && s.error) {
     box.appendChild(el("span", { class: "muted", style: "font-size:11px" }, s.error));
   }
+  // Your robot vacuum: the robot picked from Home Assistant, and its card (robovac_works.js pickPart, loaded only
+  // here, with its own words). It reads nothing until asked.
+  const pick = el("div", { style: "display:flex;flex-direction:column;gap:4px;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px" });
+  box.appendChild(pick);
+  import(`./robovac_works.js${new URL(import.meta.url).search}`)
+    .then(W => W.pickPart(ctx, pick))
+    .catch(err => console.warn("PadSpan: robovac_works failed to load", err));
   wrap.appendChild(box);
   return wrap;
 }

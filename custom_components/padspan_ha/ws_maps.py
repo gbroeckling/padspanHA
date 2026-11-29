@@ -1006,8 +1006,7 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
             mine = {n: [[float(p[0]) * sx, float(p[1]) * sy] for p in (b.get("points") or [])] for n, b in (m.get("room_bounds") or {}).items()
                     if isinstance(b, dict) and b.get("type", "poly") == "poly"}
             on_it = set(m.get("room_bounds") or {})
-            house = {n: [p[:2] for p in (g.get("points_m") or [])] for n, g in (mdl.room_geometry_m() or {}).items()
-                     if isinstance(g, dict) and str(g.get("floor_id") or DEFAULT_FLOOR_ID) == floor and n not in on_it}
+            house = RP.floor_rooms_m(mdl.room_geometry_m() or {}, floor, skip=on_it)
             got = await hass.async_add_executor_job(RP.fit_to_floor, mine, house)
             if got:
                 fit = {k: got[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad", "score")}

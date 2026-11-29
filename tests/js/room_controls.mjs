@@ -370,9 +370,9 @@ await tryCase("features", async () => {
 // ── quick: each − / + moves the number one step at once, in place; presses add up; Home Assistant's word after ──
 // (the owner, 2026-11-25: "The volume doesn't update fast enough")
 await tryCase("quick", async () => {
-  const realNow = Date.now;
+  const realNow = Date.now, base = realNow();   // the test's clock alone: a busy machine's own lag never counts
   let clk = 0;
-  Date.now = () => realNow() + clk;
+  Date.now = () => base + clk;
   try {
     const h = house({ "media_player.kitchen_speaker": ST("media_player.kitchen_speaker", "playing", { friendly_name: "Kitchen speaker", volume_level: 0.2, supported_features: F.SET | F.MUTE }) });
     const r = controls(h, { matches: { great_room: ["media_player.c4_great_room", "media_player.kitchen_speaker"] }, ha: true });
@@ -735,9 +735,9 @@ await tryCase("scan", async () => {
 // ── the slider: a plain range input; at most every 250 ms while dragged, the last value on letting go; never drawn
 // again under the finger; capped by the limit ──
 await tryCase("slider", async () => {
-  const realNow = Date.now;
+  const realNow = Date.now, base = realNow();   // the test's clock alone: a busy machine's own lag never counts
   let clk = 0;
-  Date.now = () => realNow() + clk;
+  Date.now = () => base + clk;
   try {
     const h = house();
     const r = controls(h, { matches: { great_room: ["media_player.denon_zone_2"] } });
@@ -794,9 +794,9 @@ await tryCase("slider", async () => {
 
 // ── the limit: the slider stops at it, + is greyed at it, a level set is capped ──
 await tryCase("limit", async () => {
-  const realNow = Date.now;
+  const realNow = Date.now, base = realNow();   // the test's clock alone: a busy machine's own lag never counts
   let clk = 0;
-  Date.now = () => realNow() + clk;
+  Date.now = () => base + clk;
   try {
     const h = house();
     h.hass.states["media_player.c4_great_room"].attributes.volume_level = 0.49;
@@ -1160,9 +1160,9 @@ await tryCase("no-level", async () => {
 
 // ── a slider held: a light changing mid-drag draws nothing again; a slider gone mid-drag never sticks ──
 await tryCase("held", async () => {
-  const realNow = Date.now;
+  const realNow = Date.now, base = realNow();   // the test's clock alone: a busy machine's own lag never counts
   let clk = 0;
-  Date.now = () => realNow() + clk;
+  Date.now = () => base + clk;
   try {
     const h = house();
     const r = controls(h, { matches: { great_room: ["media_player.denon_zone_2"] } });
@@ -1376,9 +1376,9 @@ await tryCase("memo", async () => {
 
 // ── − and + right after a slider was let go of: they start from the dragged level, add up, and the limit holds ──
 await tryCase("drag-then-step", async () => {
-  const realNow = Date.now;
+  const realNow = Date.now, base = realNow();   // the test's clock alone: a busy machine's own lag never counts
   let clk = 0;
-  Date.now = () => realNow() + clk;
+  Date.now = () => base + clk;
   try {
     const h = house();
     const r = controls(h, { matches: { great_room: ["media_player.denon_zone_2"] }, limits: { "media_player.denon_zone_2": 0.5 } });
