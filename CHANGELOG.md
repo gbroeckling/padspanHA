@@ -4,6 +4,25 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.309 — A robot button in the Atlas's corner; the robot card shows by default; the emergency button per screen; The robot's map and its own settings on its card; Furniture from your robot vacuum's map (2026-11-30)
+
+### New
+- **A round robot button in the Atlas's lower right corner.** For an administrator (never on a wall), a round green button with a robot icon sits in the map's lower right corner, under the robot's card, like the Test emergency lighting button at the top right. It opens the robot's own card with every robot choice. It is there whenever the house has a robot set up: also on a screen where the robot's card is unticked, and while the robot does not answer, since that card is where such things are fixed. It replaces the card's Settings and results button. In English and German.
+- **Hide the Test emergency lighting button on one screen.** The Atlas's **⋯** list has a **Test emergency lighting button** line, ticked by default. Untick it to hide the button on that screen only; the house-wide switch in Settings stays as it was. A test that is running always shows, so it can be ended. In English and German.
+- **The robot's map on its card.** Press and hold the robot vacuum to open its card, and you now see the map it made, from its map camera in Home Assistant. It updates every 10 seconds while the card is open. Once its map is linked onto one of your floors, you can switch between Robot (its own map), House (your floor plan's rooms, with where the robot is now) and Both (its map under your rooms, lined up the way the link fits them). Each browser remembers your last choice. A robot running Valetudo at its own address doesn't send a map picture, so for it the card offers House once its map is linked.
+- **The robot's own settings on its card.** Under "The robot's own settings", folded until you open it, are the settings its Home Assistant integration has for it: cleaning mode, suction, mopping, volume, voice, do not disturb, maintenance resets and the rest. They are grouped, each with a control that works (a list, an on/off switch, a slider or a time), and show their state in Home Assistant as it is now. A button that resets or deletes something asks first. Nothing changes until you use a control. Only an administrator sees this.
+- **Furnish can read furniture off your robot vacuum's map.** In Mapping → Furnish (PadSpan Pro), with a robot vacuum linked to a floor (Robot vacuum import), Furnish gets a **Robot map** button: the robot's map shows faintly under the house, and the furniture it drove round shows as dashed outlines (a bed, a sofa, a table and its chairs, a counter run, a kitchen island). Tap one and PadSpan says what it most likely is; pick that or any other kind and it is placed at the robot's size and spot, with the kind's own height. **Place all plain ones** puts the clear-cut beds, sofas, tables and counters in at once, and one Undo takes them all back. A shape that isn't furniture (a bag, a box) can be forgotten with **Not furniture**. Nothing is kept until you press Save.
+- **Only what the robot saw more than once.** A shape is offered once two or more of the robot's maps (after different cleans) show it, so a chair pulled out for a day or a bag left on the floor is not offered. PadSpan reads the robot's map after each clean and keeps the shapes it found and one coarse copy of the latest map to draw under the house. If your robot names furniture on its map itself, those come first, by name.
+- **Size to the robot map.** A piece you already placed over one of the robot's shapes can take its width and depth in one press (it keeps its own height).
+- **Sofas can be sectionals.** A sofa now has an L (return on the left or the right) or a U shape, with the return's length and depth, up to about 5 m a side. Sofas you already placed stay straight, exactly as they were.
+- **Bigger base cabinets, and three new pieces.** A base cabinet can be up to about 7 m long and 1.6 m deep, so one piece can be a whole counter run or an island. New in Build: nightstand, bench and ottoman.
+- Nothing changes in a house without Furnish and a linked robot: the robot's map is only read, and only shown, where both are.
+
+### Changed
+- **The robot vacuum's card shows by default.** Once a house has a robot set up (Robot Vacuum Import on, with the Robot vacuum add-on), the card in the Atlas's lower right corner shows on every display screen, walls included, without first ticking it. Untick **Robot vacuum** in a screen's **⋯** list to hide it there.
+
+---
+
 ## 0.38.308 — The robot's beacon readings tighten PadSpan's guesses; What the robot found; A Dreame or MOVA robot's rooms named from your floor plan; How far the robot's clean has got, on the Atlas; Setting up a robot vacuum on a house already drawn (2026-11-29)
 
 ### New

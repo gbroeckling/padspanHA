@@ -1,9 +1,0 @@
-# Furniture from your robot vacuum's map
-
-### New
-- **Furnish can read furniture off your robot vacuum's map.** In Mapping → Furnish (PadSpan Pro), with a robot vacuum linked to a floor (Robot vacuum import), Furnish gets a **Robot map** button: the robot's map shows faintly under the house, and the furniture it drove round shows as dashed outlines (a bed, a sofa, a table and its chairs, a counter run, a kitchen island). Tap one and PadSpan says what it most likely is; pick that or any other kind and it is placed at the robot's size and spot, with the kind's own height. **Place all plain ones** puts the clear-cut beds, sofas, tables and counters in at once, and one Undo takes them all back. A shape that isn't furniture (a bag, a box) can be forgotten with **Not furniture**. Nothing is kept until you press Save.
-- **Only what the robot saw more than once.** A shape is offered once two or more of the robot's maps (after different cleans) show it, so a chair pulled out for a day or a bag left on the floor is not offered. PadSpan reads the robot's map after each clean and keeps the shapes it found and one coarse copy of the latest map to draw under the house. If your robot names furniture on its map itself, those come first, by name.
-- **Size to the robot map.** A piece you already placed over one of the robot's shapes can take its width and depth in one press (it keeps its own height).
-- **Sofas can be sectionals.** A sofa now has an L (return on the left or the right) or a U shape, with the return's length and depth, up to about 5 m a side. Sofas you already placed stay straight, exactly as they were.
-- **Bigger base cabinets, and three new pieces.** A base cabinet can be up to about 7 m long and 1.6 m deep, so one piece can be a whole counter run or an island. New in Build: nightstand, bench and ottoman.
-- Nothing changes in a house without Furnish and a linked robot: the robot's map is only read, and only shown, where both are.
