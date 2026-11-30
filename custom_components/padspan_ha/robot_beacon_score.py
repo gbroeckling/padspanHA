@@ -103,9 +103,15 @@ def _num(v: Any) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _one_bin(rec: dict, rd: dict) -> bool:
+    """A still's readings, and any read from the buffer, are one bin a receiver at t=0 (robot_beacon._buffer_bins),
+    whatever sampler heard them: that bin is counted whole."""
+    return rd.get("sampler") == "buffer" or rec.get("kind") == "still"
+
+
 def _rx_ok(rec: dict) -> bool:
     rd = rec.get("readings") or {}
-    buffer = rd.get("sampler") == "buffer"
+    buffer = _one_bin(rec, rd)
     top = PAUSE_S if rec.get("kind") == "pause" else math.inf
     heard = 0
     for rows in (rd.get("rx") or {}).values():
@@ -245,7 +251,7 @@ def fingerprint(rec: dict, until_s: float | None = None) -> dict[str, float]:
     """Per receiver, the packet-weighted mean RSSI of its bins from RAW_FROM_S
     to until_s (a still: its one bin)."""
     rd = rec.get("readings") or {}
-    buffer = rd.get("sampler") == "buffer"
+    buffer = _one_bin(rec, rd)
     top = math.inf if until_s is None else float(until_s)
     out: dict[str, float] = {}
     for src, rows in (rd.get("rx") or {}).items():

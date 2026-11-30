@@ -253,6 +253,83 @@ def test_padspan_reads_the_json_camera():
     assert abs(x_mm - R.CHARGER[0]) <= 10 and abs(y_mm - R.CHARGER[1]) <= 10
 
 
+# ── its rooms: named, split and merged as Tasshack takes them (vacuum.py:631-666) ──
+
+def _frame(rb):
+    """The next map frame (a split or merge shows with it)."""
+    rb.advance(rb._t + rb.refresh_s() + 0.1)
+
+
+# PadSpan's rooms drawn on the fake's floor (world metres = its millimetres / 1000): its kitchen drawn as a kitchen
+# and a pantry, 10 cm of wall between them at x 1.6 m.
+LINK = {"to_m": [0.001, 0.0, 0.0, 0.0, 0.001, 0.0], "floor_id": "f", "format": "attrs"}
+PADSPAN = {"Living Room": [[-3.2, -1.5], [0.2, -1.5], [0.2, 2.1], [-3.2, 2.1]],
+           "Kitchen": [[0.2, -1.5], [1.55, -1.5], [1.55, 1.0], [0.2, 1.0]],
+           "Pantry": [[1.65, -1.5], [3.0, -1.5], [3.0, 1.0], [1.65, 1.0]],
+           "Hall": [[0.2, 1.0], [3.0, 1.0], [3.0, 2.1], [0.2, 2.1]]}
+PADSPAN = {n: {"type": "poly", "floor_id": "f", "points_m": p} for n, p in PADSPAN.items()}
+
+
+def test_its_rooms_are_named_split_and_merged_on_its_saved_map():
+    rb = R.FakeRobot("Fake P10", "02:00:00:00:00:01", now=T0)
+    a = rb.vacuum_attributes()
+    assert (a["has_saved_map"], a["map_count"], [r["id"] for r in a["rooms"]["Map 1"]]) == (True, 1, [1, 2, 3])
+    rb.rename_segment(1, "Lounge")
+    assert rb.camera_attributes("map")["rooms"][1]["name"] == "Lounge" and rb.vacuum_attributes()["rooms"]["Map 1"][0]["name"] == "Lounge"
+    rb.rename_segment(9, "Nowhere")                                    # no such room: dropped unsent, nothing raised
+    assert sorted(rb.meta) == [1, 2, 3]
+    # The kitchen split down x 1600 mm: shown with the next map frame, the part on the line's left a new room 4.
+    rb.split_segments(2, [1600, -1800, 1600, 1300])
+    assert sorted(rb.camera_attributes("map")["rooms"]) == [1, 2, 3]
+    _frame(rb)
+    rooms = rb.camera_attributes("map")["rooms"]
+    assert sorted(rooms) == [1, 2, 3, 4] and rooms[4]["name"] == "Room 4" and rooms[4]["x1"] == 1600 and rooms[2]["x0"] == 1600
+    assert sorted(r["metaData"]["segmentId"] for r in rb.map_json()["layers"] if r["type"] == "segment") == [1, 2, 3, 4]
+    # Merged back (they touch); the living room and the pantry part do not touch: left as they are.
+    rb.merge_segments([2, 4])
+    rb.merge_segments([1, 2])                                          # applied after 2 and 4 are one: they touch
+    _frame(rb)
+    assert sorted(rb.camera_attributes("map")["rooms"]) == [1, 3]
+    rb.split_segments(3, [5000, 5000, 6000, 6000])                     # a line that misses the room: nothing
+    _frame(rb)
+    assert sorted(rb.meta) == [1, 3]
+
+
+def test_its_map_unsaved_has_no_rooms_and_names_nothing():
+    rb = R.FakeRobot("Fake P10", "02:00:00:00:00:01", now=T0)
+    rb.saved_map = False
+    a = rb.vacuum_attributes()
+    assert (a["has_saved_map"], a["map_count"], "rooms" in a, "selected_map" in a) == (False, 0, False, False)
+    assert "rooms" not in rb.camera_attributes("map") and rb.camera_attributes("map")["calibration_points"] == R.CALIBRATION
+    rb.rename_segment(1, "Lounge")
+    rb.split_segments(2, [1600, -1800, 1600, 1300])
+    _frame(rb)
+    rb.saved_map = True
+    assert rb.camera_attributes("map")["rooms"][1]["name"] == "Living Room" and sorted(rb.meta) == [1, 2, 3]
+
+
+def test_padspan_matches_its_rooms_and_its_split_line_cuts_along_padspans_wall():
+    """PadSpan's own match (robot_dreame.box_rooms / json_rooms, robot_names.plan) on what the fake shows: its kitchen
+    is PadSpan's kitchen and pantry, split along their wall; the line PadSpan sends splits it there."""
+    from custom_components.padspan_ha import robot_dreame as rd
+    from custom_components.padspan_ha import robot_names as rn
+    rb = R.FakeRobot("Fake P10", "02:00:00:00:00:01", now=T0)
+    ids = {"1": "Living Room", "2": "Kitchen", "3": "Hall"}
+    for got in (rd.box_rooms(rb.map_png(), _encoded(rb.camera_attributes("map")), ids, False),
+                rd.json_rooms(vi.extract_valetudo_json(rb.map_data_png()), ids, False)):
+        plan = {e["segment_id"]: e for e in rn.plan(got[0], LINK["to_m"], PADSPAN, got[1])}
+        assert (plan["2"]["case"], plan["2"]["rooms"], plan["2"]["wall"]) == ("split", ["Kitchen", "Pantry"], True)
+        assert plan["1"]["room"] == "Living Room" and plan["3"]["room"] == "Hall"
+    (ax, ay), (bx, by) = rn.wall_between(PADSPAN["Kitchen"], PADSPAN["Pantry"])
+    rb.split_segments(2, [round(ax * 1000), round(ay * 1000), round(bx * 1000), round(by * 1000)])
+    _frame(rb)
+    boxes = rb.camera_attributes("map")["rooms"]
+    assert sorted(boxes) == [1, 2, 3, 4] and {boxes[2]["x0"], boxes[4]["x1"]} == {1600}
+    got = rd.box_rooms(rb.map_png(), _encoded(rb.camera_attributes("map")), {**ids, "4": "Room 4"}, False)
+    plan = {e["segment_id"]: e for e in rn.plan(got[0], LINK["to_m"], PADSPAN, got[1])}
+    assert (plan["2"]["room"], plan["4"]["room"]) == ("Pantry", "Kitchen") and plan["2"]["case"] == plan["4"]["case"] == "one"
+
+
 # ── the entities, on the suite's Home Assistant stubs ───────────────────────
 
 class _RichHomeAssistantError(Exception):
@@ -324,7 +401,9 @@ def fake(monkeypatch):
         _module("homeassistant.helpers.event", async_track_time_interval=lambda *a, **k: (lambda: None)),
         _module("homeassistant.helpers.icon", icon_for_battery_level=lambda battery_level=None, charging=False: "mdi:battery"),
     ]
-    cv = _module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda d: None, boolean=bool)
+    import voluptuous as vol
+    cv = _module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda d: None, boolean=bool,
+                 positive_int=vol.All(vol.Coerce(int), vol.Range(min=0)), string=str)
     for m in [*stubs, cv]:
         monkeypatch.setitem(sys.modules, m.__name__, m)
     monkeypatch.setattr(sys.modules["homeassistant.helpers"], "config_validation", cv, raising=False)
@@ -406,6 +485,28 @@ async def test_vacuum_goto_has_tasshacks_schema_and_refusals(fake):
     fake.robot.connected = True
     await vac.async_goto(*TARGET)
     assert vac.extra_state_attributes["status"] == "cruising_point" and vac.activity.value == "cleaning"
+
+
+async def test_its_room_services_have_tasshacks_schemas(fake):
+    import voluptuous as vol
+    ents = await _setup(fake)
+    split, f1 = fake.platform.services["vacuum_split_segments"]
+    merge, f2 = fake.platform.services["vacuum_merge_segments"]
+    rename, f3 = fake.platform.services["vacuum_rename_segment"]
+    assert (f1, f2, f3) == ("async_split_segments", "async_merge_segments", "async_rename_segment")
+    assert vol.Schema(split)({"segment": "2", "line": [1, 2, 3, 4]}) == {"segment": 2, "line": [1, 2, 3, 4]}
+    for bad in ({"segment": 2, "line": [1, 2, 3]}, {"line": [1, 2, 3, 4]}):
+        with pytest.raises(vol.Invalid):
+            vol.Schema(split)(bad)
+    assert vol.Schema(merge)({"segments": ["1", 2]}) == {"segments": [1, 2]}
+    assert vol.Schema(rename)({"segment_id": "3", "segment_name": "Pantry"}) == {"segment_id": 3, "segment_name": "Pantry"}
+    vac = ents["vacuum.fake_p10"]
+    await vac.async_rename_segment(3, "Pantry")
+    assert fake.robot.meta[3]["custom_name"] == "Pantry"
+    fake.robot.meta.update({k: {"type": 0, "index": 0} for k in range(4, 30)})
+    with pytest.raises(_RichHomeAssistantError) as e:
+        await vac.async_split_segments(segment=2, line=[1600, -1800, 1600, 1300])
+    assert e.value.translation_key == "max_rooms_reached"
 
 
 async def test_entities_write_their_state_when_the_robot_changes(fake):

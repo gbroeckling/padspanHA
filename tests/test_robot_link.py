@@ -642,3 +642,14 @@ def test_the_owners_p10_picture_links_to_his_main_floor_through_the_import(monke
     assert vr.frame_check(lk, same, house) is None
     turned = _turn_about(lk["to_m"], 5.0, vi._apply(lk["to_m"], 0, 0))
     assert vr.frame_check({**lk, "to_m": turned}, same, house) == "map_changed"
+
+
+def test_a_camera_map_with_no_rooms_has_no_note_about_its_rooms():
+    """The owner's P10 (an unsaved map, no rooms) showed "Rooms from this camera are rectangles" over 0 rooms
+    (2026-11-29); a camera with rooms still says it."""
+    png, cal = _picture(180.0)
+    assert vi.parse_calibrated_camera({"calibration_points": cal}, png)["warnings"] == []
+    roomed = vi.parse_calibrated_camera({"calibration_points": cal,
+                                         "rooms": {"1": {"x0": 0, "y0": 0, "x1": 2000, "y1": 2000, "name": "Hall"}}}, png)
+    assert [r["name"] for r in roomed["rooms"]] == ["Hall"]
+    assert roomed["warnings"] == ["Rooms from this camera are rectangles (its rooms attribute is bounding boxes only)"]

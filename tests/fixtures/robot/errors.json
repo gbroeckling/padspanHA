@@ -42,7 +42,9 @@
    "too_many_zones": "That preset has more rooms than the robot cleans as zones at once",
    "no_zones": "A room of that preset is too small to clean as a zone clear of its neighbours",
    "map_not_saved": "The robot has not saved its map yet, so its rooms cannot be named: let it finish a mapping run on its dock",
-   "segment_gone": "That room is no longer on the robot's map: read its rooms again"},
+   "segment_gone": "That room is no longer on the robot's map: read its rooms again",
+   "rooms_changed": "The robot's rooms no longer match as shown: read its rooms again",
+   "map_edit_unseen": "The robot has not shown that change on its map: read its rooms again in a minute, or make it in its app"},
  "server_text": {
    "refused": "The robot answered HTTP 500",
    "address_refused": "PadSpan does not fetch from that address",

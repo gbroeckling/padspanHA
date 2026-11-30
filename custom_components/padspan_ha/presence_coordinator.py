@@ -1269,6 +1269,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_dwell_start: dict[str, float] = {}
         # {key: floor_id} — each device's current confirmed floor
         self._device_floor: dict[str, str] = {}
+        # positioning_room_floor (robot_beacon_tighten.room_floor_step): the room's floor decided on its own, per
+        # device, and the solve's own last floor (which then holds the solve, not the room's floor).
+        self._room_floor_state: dict[str, dict] = {}
+        self._solve_floor: dict[str, str] = {}
         # {room_name: (cx, cy, map_id)} — room centroids (rebuilt each poll)
         self._room_centroids: dict[str, tuple[float, float, str]] = {}
         # RF barrier data for Gaussian scoring penalty (rebuilt each poll)
@@ -1436,6 +1440,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._room_dwell_start.clear()
         self._floor_dwell_start.clear()
         self._device_floor.clear()
+        self._room_floor_state.clear()
+        self._solve_floor.clear()
         self._co_visible.clear()
         self._adj_learn_polls = 0
         self._adaptive_last_obs.clear()
@@ -2045,6 +2051,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._outside_by_cov.pop(key, None)
                         self._floor_evidence.pop(key, None)
                         self._device_floor.pop(key, None)
+                        self._room_floor_state.pop(key, None)
+                        self._solve_floor.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
                         # clear the confirmed room and the adaptive novelty vector too.
                         # Back from a short gap (quiet, never away): the room
@@ -2132,6 +2140,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             # _pos came from k-NN (spatial has no vote to show).
                             if _pos.get("room_scores"):
                                 obj["room_scores"] = _pos["room_scores"]
+                            # The guess before a robot room correction moved it (robot_tighten.py).
+                            if _pos.get("tighten_from"):
+                                obj["tighten_from"] = _pos["tighten_from"]
                         # Store Kalman-smoothed per-source RSSI for scanner distance sensors
                         obj["_source_rssi"] = dict(self._ema_rssi.get(smooth_addr, {}))
                         # Propagate TX power if seen in advertisements
@@ -2180,6 +2191,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 obj["floor_id"] = _pos_ib.get("floor_id", obj.get("floor_id", ""))
                             if _pos_ib.get("room_scores"):
                                 obj["room_scores"] = _pos_ib["room_scores"]
+                            if _pos_ib.get("tighten_from"):
+                                obj["tighten_from"] = _pos_ib["tighten_from"]
                         # Store Kalman-smoothed per-source RSSI for scanner distance sensors
                         obj["_source_rssi"] = dict(self._ema_rssi.get(key, {}))
                         obj["source_distances_m"] = self._source_distances_m(obj["_source_rssi"], obj)
@@ -3045,6 +3058,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         room_scores: dict[str, float] = {}
         _spatial_xy: tuple[float, float, str] | None = None  # (x_m, y_m, floor_id)
         _spatial_candidate: str | None = None  # room from geometry check
+        _tight_from: list[float] | None = None  # the guess a robot room correction moved (robot_tighten.py)
         _cur_confirmed = self._confirmed_room.get(key)
 
         # ── Outside, by the site's coverage envelope ─────────────────────────
@@ -3147,6 +3161,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._spatial_debug[key] = f"need_3_pos_scanners:got_{len(_src_list)}_of_{len(ema)}_ema"
                 if len(_src_list) >= 3:
                     _fl_sticky = self._device_floor.get(key) or _room_to_floor.get(_cur_confirmed or "", "")
+                    # The room's floor decided on its own (positioning_room_floor, off by default): the solve then
+                    # holds its OWN last floor, not the room's, so it picks its receivers as it always did.
+                    _rf_on = self._room_floor_setting()
+                    if _rf_on:
+                        _fl_sticky = self._solve_floor.get(key) or _fl_sticky
                     _best_floor = self._select_floor(key, _src_list, _fl_sticky)
 
                     # Cross-floor scanners take a slab penalty per SLAB CROSSED
@@ -3336,7 +3355,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             # per-poll estimate jitters across polygon
                             # boundaries; the room lookup must see the same
                             # stabilized position the user sees on the map.
-                            _prev_sp_fl = (self._spatial_position.get(key) or {}).get("floor_id")
+                            # With the room's floor on its own the published floor can differ from the
+                            # solve's: the filter starts afresh when the SOLVE's floor changes.
+                            if _rf_on:
+                                _prev_sp_fl = self._solve_floor.get(key)
+                                self._solve_floor[key] = _best_floor
+                            else:
+                                _prev_sp_fl = (self._spatial_position.get(key) or {}).get("floor_id")
                             if _prev_sp_fl and _prev_sp_fl != _best_floor:
                                 self._spatial_smooth_xy.pop(key, None)  # floor change → fresh state
                             # Keep the filter state so a rejected solve can be
@@ -3350,11 +3375,25 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 + (_sigma_note if len(_all_scanners) >= 3 else "")
                             )
 
+                            # The floor the room is named on (and so the floor shown): the solve's, unless the
+                            # room's floor is decided on its own. Then the robot's room corrections, when on
+                            # (robot_tighten.py): a shift of the smoothed guess only, the filter untouched.
+                            _room_fl = _best_floor
+                            if _rf_on:
+                                _room_fl = self._room_floor_pick(key, _src_list, _best_floor)
+                                if _room_fl != _best_floor:
+                                    self._spatial_debug[key] += f"|room_floor={_room_fl}"
+                            _moved = self._tighten_xy(_model, _room_fl, _est_x, _est_y)
+                            if _moved is not None:
+                                _tight_from = [round(_est_x, 3), round(_est_y, 3)]
+                                _est_x, _est_y = _moved
+                                self._spatial_debug[key] += "|tightened"
+
                             _geo_room = _model.beacon_room_from_geometry(
-                                _est_x, _est_y, _best_floor
+                                _est_x, _est_y, _room_fl
                             )
                             _in_building = _fabric_truth.inside_building_footprint(
-                                _est_x, _est_y, self._floor_rooms.get(str(_best_floor or "main"))
+                                _est_x, _est_y, self._floor_rooms.get(str(_room_fl or "main"))
                             )
                             # Hysteresis, as the strongest-scanner path has in
                             # dB: a position only just over the line into the
@@ -3363,7 +3402,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             # with the noise, and with no margin every wander
                             # across a wall was a vote for next door.
                             if _geo_room and _cur_confirmed and _geo_room != _cur_confirmed:
-                                _fl_rooms = self._floor_rooms.get(str(_best_floor or "main")) or {}
+                                _fl_rooms = self._floor_rooms.get(str(_room_fl or "main")) or {}
                                 _d_cur = _fabric_truth.room_distance_m(
                                     _fl_rooms.get(_cur_confirmed), _est_x, _est_y)
                                 if _d_cur is not None and _d_cur < _spatial_hyst_m(
@@ -3372,7 +3411,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     _geo_room = _cur_confirmed
                             if _geo_room:
                                 # Inside a drawn room: position AND room.
-                                _spatial_xy = (_est_x, _est_y, _best_floor)
+                                _spatial_xy = (_est_x, _est_y, _room_fl)
                                 _spatial_candidate = _geo_room
                                 self._spatial_debug[key] += f">{_geo_room}"
                             elif _in_building:
@@ -3382,7 +3421,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 # stands; only the room name is left to RSSI
                                 # scoring, which uses every scanner rather than
                                 # just the positioned ones.
-                                _spatial_xy = (_est_x, _est_y, _best_floor)
+                                _spatial_xy = (_est_x, _est_y, _room_fl)
                                 self._spatial_debug[key] += ">between_rooms"
                             else:
                                 # The solve landed OUTSIDE THE BUILDING — not
@@ -3765,6 +3804,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "room": _spatial_candidate or "",
                 "source": "spatial",
             }
+            if _tight_from is not None:
+                _sp_entry["tighten_from"] = _tight_from
             # Convert metres to map fracs for rendering
             if _model:
                 for _mid, _t in (_model.data.get("map_transforms") or {}).items():
@@ -4290,6 +4331,63 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:usual_move"] += 1
             return False
 
+    def _room_floor_setting(self) -> bool:
+        """positioning_room_floor: the room's floor decided on its own (robot_beacon_tighten.room_floor_step)."""
+        try:
+            _d = (getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
+            return _d.get("positioning_room_floor") is True
+        except Exception:
+            _QUIET_COUNTS["presence:room_floor_setting"] += 1
+            return False
+
+    def _room_floor_pick(self, key: str, src_list: list[tuple[str, float, float, float, str]], base: str) -> str:
+        """The floor a device's room is named on, decided apart from the solve's floor (the deep dig's fix 1).
+
+        Next to an open stairwell the floor above hears the room below louder than that room's own floor does:
+        on the owner's house the two loudest receivers in the Entry were both upstairs, on the stairwell's edge,
+        so the solve's floor (and with it the room) went upstairs 81-87 % of the time while the x/y was often
+        within a metre. Moving the solve to the right floor is no fix: it would then solve on that floor's
+        receivers only, and those were 5-8 m away. So the solve keeps its floor and its receivers, and the room
+        is looked up on a second floor choice: each floor's single loudest receiver, with a floor taken from
+        another only on a clear lead held for two polls, and given back once the lead shrinks.
+        """
+        from . import robot_beacon_tighten as _rbt  # noqa: PLC0415 — off by default; loaded once it is used
+        from . import robot_tighten as _rt  # noqa: PLC0415
+        top1: dict[str, float] = {}
+        for _src, _sx, _sy, _rssi, _sf in src_list:
+            if _sf and (_sf not in top1 or _rssi > top1[_sf]):
+                top1[_sf] = _rssi
+        prev = self._room_floor_state.get(key)
+        fl, st = _rbt.room_floor_step(prev, base, top1, is_outdoor_floor)
+        fl = fl or base
+        st["apart"] = fl != base
+        self._room_floor_state[key] = st
+        try:
+            _rt.note_room_floor(self.hass, bool(prev and prev.get("floor") and prev.get("floor") != fl),
+                                st["apart"] and not (prev or {}).get("apart"))
+        except Exception:
+            _QUIET_COUNTS["presence:room_floor_count"] += 1
+        return fl
+
+    def _tighten_xy(self, model: Any, floor_id: str, x: float, y: float) -> tuple[float, float] | None:
+        """A guess moved by the robot's room corrections (robot_tighten.py: on only with its switch, the add-on
+        and a batch with an applied room), or None. Never while the databases are suspended."""
+        try:
+            from . import robot_beacon_tighten as _rbt  # noqa: PLC0415 — off by default; loaded once it is used
+            from . import robot_tighten as _rt  # noqa: PLC0415
+            a = _rt.active(self.hass)
+            if not a or self.suspended:
+                return None
+            moved = _rbt.shifted(a["shifts"], model.beacon_room_from_geometry,
+                                 self._floor_rooms.get(str(floor_id or "main")), str(floor_id or ""),
+                                 float(x), float(y))
+            if moved is not None:
+                _rt.note_applied(self.hass)
+            return moved
+        except Exception:
+            _QUIET_COUNTS["presence:smooth_tighten"] += 1
+            return None
+
     def _prefer_knn_now(self) -> bool:
         """positioning_pick_better is on and the held-out test chose k-NN."""
         if self._preferred_method != "knn":
@@ -4587,6 +4685,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._room_dwell_start.pop(key, None)
         self._floor_dwell_start.pop(key, None)
         self._device_floor.pop(key, None)
+        self._room_floor_state.pop(key, None)
+        self._solve_floor.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)
         for _sfx in ("room", "arrive", "depart"):

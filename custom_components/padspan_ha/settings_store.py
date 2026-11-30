@@ -182,6 +182,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "positioning_pick_better": False,
     "positioning_unsure": False,
     "positioning_sensor_fusion": False,
+    # The room's floor decided on its own (robot_beacon_tighten.room_floor_step, 2026-11-29): the solve keeps its
+    # floor and receivers; the room, and so the floor shown, is named on each floor's loudest receiver, a floor
+    # taken only on a clear lead held for two polls. Fixes a stairwell's floor above taking the room below.
+    "positioning_room_floor": False,
     # Walk a room (0.38.167): a "Walk a room" tab on Calibration
     # (room_walk.py), and Setup's calibration step offers the walk first.
     # On by default from 2026-11-22 (owner). Off, Calibration is exactly what

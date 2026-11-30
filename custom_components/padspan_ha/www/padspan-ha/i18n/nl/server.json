@@ -219,6 +219,7 @@
 "That pending point is gone": "Dat openstaande punt is weg",
 "The map file is too large": "Het kaartbestand is te groot",
 "Import a vacuum map from its camera or address first": "Importeer eerst een stofzuigerkaart via de camera of het adres",
+"That is not a Bluetooth address: enter the tag's address as six pairs, such as AA:BB:CC:DD:EE:FF.": "Dat is geen Bluetooth-adres: voer het adres van de tag in als zes paren, zoals AA:BB:CC:DD:EE:FF.",
 "That is not JSON": "Dat is geen JSON",
 "Give a map file, the robot's address, or its camera": "Geef een kaartbestand, het adres van de robot of de camera op",
 "Pick the vacuum's map camera": "Kies de kaartcamera van de stofzuiger",

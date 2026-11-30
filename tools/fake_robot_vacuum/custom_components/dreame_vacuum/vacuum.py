@@ -15,6 +15,7 @@ from homeassistant.components.vacuum import (
     VacuumEntityFeature,
 )
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity import async_generate_entity_id
 
@@ -37,6 +38,33 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
             vol.Required("y"): vol.All(vol.Coerce(int)),
         },
         DreameVacuum.async_goto.__name__,
+    )
+    # vacuum.py:631-666, the schemas as they are (split and merge are not in Tasshack's services.yaml, so Home
+    # Assistant lists no fields for them).
+    platform.async_register_entity_service(
+        "vacuum_merge_segments",
+        {
+            vol.Optional("map_id"): cv.positive_int,
+            vol.Required("segments"): vol.All([vol.Coerce(int)]),
+        },
+        DreameVacuum.async_merge_segments.__name__,
+    )
+    platform.async_register_entity_service(
+        "vacuum_split_segments",
+        {
+            vol.Optional("map_id"): cv.positive_int,
+            vol.Required("segment"): vol.All(vol.Coerce(int)),
+            vol.Required("line"): vol.All(list, [vol.Coerce(int)], vol.Length(min=4, max=4)),
+        },
+        DreameVacuum.async_split_segments.__name__,
+    )
+    platform.async_register_entity_service(
+        "vacuum_rename_segment",
+        {
+            vol.Required("segment_id"): cv.positive_int,
+            vol.Required("segment_name"): cv.string,
+        },
+        DreameVacuum.async_rename_segment.__name__,
     )
     async_add_entities([DreameVacuum(hass, robot)])
 
@@ -124,6 +152,21 @@ class DreameVacuum(RobotEntity, StateVacuumEntity):
         if fan_speed in FAN_SPEEDS:
             self.robot.fan_speed = fan_speed
             self.robot.notify()
+
+    async def async_merge_segments(self, map_id=None, segments=None) -> None:
+        """vacuum.py:1411-1419: nothing without segments."""
+        if segments is not None:
+            self._try_command(self.robot.merge_segments, segments)
+
+    async def async_split_segments(self, map_id=None, segment=None, line=None) -> None:
+        """vacuum.py:1421-1430: nothing without both."""
+        if segment is not None and line is not None:
+            self._try_command(self.robot.split_segments, segment, line)
+
+    async def async_rename_segment(self, segment_id, segment_name="") -> None:
+        """vacuum.py:1401-1409: set_segment_name(segment_id, 0, segment_name)."""
+        if segment_name != "":
+            self._try_command(self.robot.rename_segment, segment_id, segment_name)
 
     async def async_goto(self, x, y) -> None:
         """vacuum.py:1201-1204. The call returns once the robot took the job (it does not wait for it to

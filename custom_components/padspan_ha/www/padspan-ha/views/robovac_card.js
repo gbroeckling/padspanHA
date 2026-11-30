@@ -50,6 +50,8 @@ const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).c
 const S = await import(`./robovac_setup.js${new URL(import.meta.url).search}`).catch(() => null);
 // The Beacon improvement program (robovac_beacon.js; group robot). Optional: without it the card is as before.
 const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);
+// What the robot found (robovac_found.js; group robot). Optional: without it the card is as before.
+const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).catch(() => null);
 
 export const POLL_MS = 3000;
 // The sheet's look, shared with its findings card (robovac_findings.js).
@@ -95,6 +97,8 @@ const REFUSED = {
   no_map: () => t("Import the robot's map from Valetudo first."),
   no_address: () => t("Give the robot's address first."),
   no_tag: () => t("Name the tag on the robot first."),
+  // 2026-11-29: what was typed holds no Bluetooth address, so the tag would never be heard (ws_vacuum.tag_address).
+  bad_tag: () => t("That is not the tag's Bluetooth address. Enter it as six pairs, such as AA:BB:CC:DD:EE:FF, or paste PadSpan's own name for it (ble:… or ibeacon:…, ending in its address)."),
   not_ready: () => t("PadSpan is still loading. Try again in a moment."),
   no_spots: () => t("No room on the robot's map has a spot clear of its walls."),
   backup_failed: () => t("Calibration could not be backed up, so the run did not start."),
@@ -123,7 +127,8 @@ const words = (code, text) => (REFUSED[code] ? REFUSED[code]()
 
 let _open = null;
 
-/** Close the card, if one is open. */
+/** Close the card, if one is open; then the host's api.onClose, if it gave one (the Mapping block's picker reads
+ *  which robot is picked again). */
 export function closeRobovacCard(){
   if (!_open) return;
   const o = _open;
@@ -131,6 +136,7 @@ export function closeRobovacCard(){
   if (o.timer) clearTimeout(o.timer);
   if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("keydown", o.esc);
   try { o.overlay.remove(); } catch (_) { /* gone with the page */ }
+  try { if (typeof o.onClose === "function") o.onClose(); } catch (_) { /* the host's */ }
 }
 
 /** The card as it is now: {admin, status, text} (for the tests). */
@@ -165,7 +171,8 @@ export function openRobovacCard(api, info){
   // had them: only the reads with the rooms carry them.
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
     segments: null, zoneRooms: null };
-  const o = { overlay, sheet, admin, st, timer: null, esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
+  const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
+    esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
   _open = o;
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", o.esc);
 
@@ -330,6 +337,8 @@ export function openRobovacCard(api, info){
     // ── room location ──
     // Not for a robot its Home Assistant integration cannot send to a spot (robovac_works.js says why), unless
     // earlier runs are still listed, each with its Undo.
+    // What the robot found (robovac_found.js): an administrator's too, only while the Beacon program is on.
+    if (F) { const fp = F.foundPart(kit, s, st); if (fp) sheet.appendChild(fp); }
     // The Beacon improvement program's block (robovac_beacon.js): an administrator's, never on a wall (returned above).
     if (B && s.beacon) { const bp = B.beaconPart(kit, s, st); if (bp) sheet.appendChild(bp); }
     if (drv && !drv.can_run && !(s.runs || []).length) return;

@@ -24,8 +24,12 @@ integration hands Home Assistant, and what PadSpan makes of it:
                           ValetudoMap with the real walls, for runs planned on them (a link of format "valetudo").
     its services          dreame_vacuum.vacuum_goto (x, y mm), vacuum_clean_zone (zone [[x1, y1, x2, y2]] mm),
                           vacuum_clean_segment (segments [int]), vacuum_rename_segment (segment_id, segment_name),
-                          and the button "Start fast mapping" (plan §15). Home Assistant's own vacuum.start, pause,
-                          stop and return_to_base.
+                          vacuum_split_segments (segment int, line [x1, y1, x2, y2] mm), vacuum_merge_segments
+                          (segments [int, int]: two rooms, any more are dropped, vacuum.py:631-656 and
+                          dreame/device.py:7093-7140), and the button "Start fast mapping" (plan §15). Home
+                          Assistant's own vacuum.start, pause, stop and return_to_base. A split or a merge the robot
+                          refuses raises nothing (device.py sends it and never reads the answer), and a rename on a
+                          map it cannot name is dropped unsent (dreame/map.py:3839), so each is checked on its map.
 
 Its map may not be saved: the owner's P10 makes a new one on every run (map_count 0, a new map_id each time, from
 its dock with the same heading so far, plan §16). So whatever lands on the map by its frame (a room location run's
@@ -40,6 +44,8 @@ picked, through Home Assistant, as the one who asked (tests/test_robot_dreame.py
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import math
 from typing import Any
 
@@ -47,6 +53,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import DATA_FABRIC, DOMAIN
 from . import robot_ha as rh
+from . import robot_names as rn
+from .robot_presets import floor_rooms
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from .quiet_errors import note as _quiet_error
@@ -64,6 +72,11 @@ FRAME_SAMPLES = 2000        # reached-floor points a frame check compares at mos
 ROOM_REACHED = 0.1          # a room the robot reached less of than this is left out of its runs (a garage it never saw)
 HALF_INT16, MAX_CM = 32768, 6554   # the "Map data" camera's centimetres (dreame/map.py:6851-6856)
 STOP = 8                    # VacuumEntityFeature.STOP
+NAME_MAX = 24               # a room name sent at most this long: PadSpan's own limit (Tasshack sets none, the robot's
+                            # own is not known; the maker's app keeps names short)
+EDIT_WAIT_S = 90.0          # a split or merge shows on its map within this, or is said not to have (the cloud's map
+EDIT_POLL_S = 1.0           # comes every 10 to 30 s, plan §14), read this often
+DATA_NAMES = "robot_dreame_names"   # hass.data[DOMAIN]: the last rooms matched (name_plan), by what they were made of
 NO_ERROR = ("", "no error", "no_error", "none")
 
 # The robot's own status word (dreame/const.py:193-220, the vacuum's `status` attribute, device.py:11027-11045) as
@@ -198,6 +211,10 @@ class DreameDriver(rh.HaVacuumDriver):
         return {"status": status, "flag": None, "error": err, "error_kind": None, "error_subsystem": None,
                 "battery": self._battery(a), "charging": a.get("charging") if isinstance(a.get("charging"), bool) else None,
                 "raw": raw or None}
+
+    def _status_now(self) -> str | None:
+        """Its status by its own word (_derive's rules), for job_progress: never Home Assistant's state alone."""
+        return self._derive()["status"]
 
     async def state(self) -> dict[str, Any]:
         """Its status from its own word (STATUS and _derive's rules), its battery, and whether it is still
@@ -478,9 +495,15 @@ class DreameDriver(rh.HaVacuumDriver):
         one each run: the owner's P10, map_count 0) or saved (map_count and has_saved_map); a mapping run going, with
         the floor so far, its minutes and battery and whether it is at its dock; stopped_away, idle off its dock and
         not charging (where the P10 shut down after mapping); can_map, the code "Map this floor" would be refused
-        with, or None; and names, its saved rooms with the PadSpan room each centre lies in, for review."""
+        with, or None; names, its saved rooms each matched to PadSpan's (name_plan's, as last worked out on a read
+        with the rooms), for review, and names_from, where their floor came from ("map_data", "boxes", or None);
+        working, an unsaved map its map camera shows whole (map_id, is_empty false: the owner's P10 after a first
+        mapping run that ran flat on an unpowered dock: it cleans by that map, but a Dreame robot divides a map into
+        rooms only once it is saved, so Map this floor is still the step); and has_rooms, whether it has rooms of its
+        own now."""
         a, cam = self._vac(), self._cam()
         raw = str(a.get("status") or "").strip().lower()
+        working = False
         if not self._cam_id() or not cam or vi.calibration_empty(cam) or not cam.get("calibration_points"):
             kind = "none"
         elif (_num(a.get("map_count")) or 0) > 0 and a.get("has_saved_map") is True:
@@ -489,6 +512,9 @@ class DreameDriver(rh.HaVacuumDriver):
         else:
             kind = "unsaved"
             self.count_daily("map_unsaved")
+            working = cam.get("is_empty") is False and cam.get("map_id") is not None
+            if working:
+                self.count_daily("map_working")
         mapping = raw == "fast_mapping" or a.get("mapping") is True
         try:
             st = self._derive()
@@ -496,13 +522,15 @@ class DreameDriver(rh.HaVacuumDriver):
             can_map = can_map or self.leave_dock_refusal(st, a.get("docked") is True, counted=False)
         except vr.RobotError as exc:
             can_map = exc.code
+        names, names_from = self._names_kept(lk) if kind == "saved" else ([], None)
         return {"map": kind, "map_count": int(_num(a.get("map_count")) or 0),
                 "mapping": {"area_m2": _num(a.get("cleaned_area")), "minutes": _num(a.get("cleaning_time")),
                             "battery": self._battery(a), "at_dock": self._at_dock(cam)} if mapping else None,
                 "stopped_away": bool(not mapping and raw in ("idle", "standby", "sleeping") and a.get("charging") is not True
                                      and a.get("docked") is not True and vi._xy(cam.get("vacuum_position"))
                                      and not self._at_dock(cam)),
-                "can_map": can_map, "names": self.name_proposal(lk) if kind == "saved" else []}
+                "can_map": can_map, "names": names, "names_from": names_from,
+                "working": working, "has_rooms": bool(self._segments())}
 
     async def start_mapping(self, *, context=None) -> None:
         """Map this floor (plan §15 step 1): its "Start fast mapping" button, from its dock only, charging there, with
@@ -530,40 +558,190 @@ class DreameDriver(rh.HaVacuumDriver):
         await asyncio.wait_for(self.hass.services.async_call("button", "press", {"entity_id": button}, blocking=True,
                                                              context=context), rh.SERVICE_TIMEOUT_S)
 
-    def name_proposal(self, lk: dict | None) -> list[dict[str, Any]]:
-        """Its saved rooms named from PadSpan's floor plan (plan §15 step 4): each room's centre (where the camera
-        draws its name, the segment's own) through the link's to_m, and the PadSpan room it lies in ("" in none, or
-        without a link from this robot): [{segment_id, robot_name, room}], for the owner to review."""
-        cam = self._cam()
-        raw = cam.get("rooms") if isinstance(cam.get("rooms"), dict) else {}
-        centres = vi.room_centres(cam) or {}
-        mine = isinstance(lk, dict) and self.check_link(lk) is None and isinstance(lk.get("to_m"), list)
-        out = []
-        for key, (x, y) in centres.items():
-            r = raw.get(key) or {}
-            name = str(r.get("custom_name") or r.get("name") or "").strip()[:60]
-            room = ""
-            if mine:
-                if lk.get("format") == "valetudo":
-                    x, y = to_cm(x, y)
-                xm, ym = vi._apply(lk["to_m"], x, y)
-                room = vi.room_of(self.hass, str(lk.get("floor_id") or ""), xm, ym)
-            out.append({"segment_id": key, "robot_name": name, "room": room})
-        return out
+    # ── its rooms named from PadSpan's (plan §15 step 4; the owner, 2026-11-29) ──
 
-    async def rename_segments(self, names: list[dict], *, context=None) -> None:
-        """Name its rooms (plan §15 step 4): dreame_vacuum.vacuum_rename_segment, one call a room (vacuum.py:660-666).
-        Only on a saved map with those rooms on it (map_not_saved, segment_gone), checked before anything is sent."""
+    def _floor_rooms(self, lk: dict) -> dict[str, dict]:
+        fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+        return floor_rooms(rooms, str(lk.get("floor_id") or ""))
+
+    def _names_key(self, lk: dict | None) -> str | None:
+        """What its rooms' match is made of: the link, its floor's rooms, and the robot's rooms (ids, names and boxes).
+        None without a link from this robot or a saved map with rooms."""
+        segs = self._segments()
+        if not (segs and isinstance(lk, dict) and self.check_link(lk) is None and isinstance(lk.get("to_m"), list)):
+            return None
+        raw = self._cam().get("rooms")
+        boxes = {str(k): [r.get(c) for c in ("x0", "y0", "x1", "y1")]
+                 for k, r in (raw.items() if isinstance(raw, dict) else []) if isinstance(r, dict)}
+        blob = json.dumps({"link": [lk.get("to_m"), lk.get("floor_id"), lk.get("format")], "rooms": self._floor_rooms(lk),
+                           "segments": segs, "boxes": boxes}, sort_keys=True, default=str)
+        return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+
+    def _names_kept(self, lk: dict | None) -> tuple[list[dict], str | None]:
+        """The match name_plan last worked out, while what it was made of is unchanged (no I/O); else nothing yet."""
+        got = self.hass.data.get(DOMAIN, {}).get(DATA_NAMES) or {}
+        key = self._names_key(lk)
+        return (got["names"], got["from"]) if key is not None and got.get("key") == key else ([], None)
+
+    async def _room_points(self, lk: dict, segs: list[dict]) -> tuple[list[dict], float, str] | None:
+        """Its saved rooms as points of its floor in the link's units, how much floor a point stands for (m²), and
+        where they came from: "map_data", its "Map data" camera's room pixels (exact, where the owner turned that camera
+        on), else "boxes", its live map's floor shared out by its rooms' boxes. None when neither can be read."""
+        ids = {s["id"]: s["name"] for s in segs}
+        cm = lk.get("format") == "valetudo"
+        js = self.prof["companions"].get("json_camera")
+        st = self.hass.states.get(js) if js else None
+        if st is not None and st.state not in rh.GONE:
+            try:
+                vmap = await self.hass.async_add_executor_job(vi.extract_valetudo_json,
+                                                              await vi.camera_image(self.hass, js))
+                got = await self.hass.async_add_executor_job(json_rooms, vmap, ids, cm) if isinstance(vmap, dict) else None
+                if got:
+                    return got[0], got[1], "map_data"
+            except Exception:  # noqa: BLE001 — that camera turned off again, or the cloud down: its live map next
+                _quiet_error("robot_dreame:names_json")
+        cam_id = self._cam_id()
+        if not cam_id:
+            return None
+        try:
+            png = await vi.camera_image(self.hass, cam_id)
+            got = await self.hass.async_add_executor_job(box_rooms, png, self._cam(), ids, cm)
+        except Exception:  # noqa: BLE001 — its picture not to be had: no match now, said as none
+            _quiet_error("robot_dreame:names_live")
+            return None
+        return (got[0], got[1], "boxes") if got else None
+
+    async def name_plan(self, lk: dict | None) -> tuple[list[dict], str | None]:
+        """Its saved rooms matched to PadSpan's rooms by the floor they share (robot_names.plan: one, split, several,
+        none), worked out on a read with the rooms and kept while the link, the floor's rooms and the robot's rooms
+        stay as they are: (the rooms, where their floor came from). ([], None) without a saved map, a link from this
+        robot, or a map to read. Counted once a day by where their floor came from."""
+        key = self._names_key(lk)
+        if key is None:
+            return [], None
+        kept = self.hass.data.setdefault(DOMAIN, {}).get(DATA_NAMES) or {}
+        if kept.get("key") == key:
+            return kept["names"], kept["from"]
+        got = await self._room_points(lk, self._segments() or [])
+        if got is None:
+            return [], None
+        pts, cell_m2, src = got
+        names = await self.hass.async_add_executor_job(rn.plan, pts, lk["to_m"], self._floor_rooms(lk), cell_m2)
+        if src == "map_data":
+            self.count_daily("names_map_data")
+        else:
+            self.count_daily("names_boxes")
+        self.hass.data[DOMAIN][DATA_NAMES] = {"key": key, "names": names, "from": src}
+        return names, src
+
+    def _split_line(self, lk: dict, a: str, b: str) -> list[int] | None:
+        """PadSpan's wall between rooms a and b (robot_names.wall_between) as the robot's [x1, y1, x2, y2] in its
+        millimetres, through the link turned round."""
+        rooms, inv = self._floor_rooms(lk), vi.invert(lk.get("to_m"))
+        wall = rn.wall_between(rooms[a], rooms[b]) if a in rooms and b in rooms and inv is not None else None
+        if wall is None:
+            return None
+        pts = [vi._apply(inv, x, y) for x, y in wall]
+        if lk.get("format") == "valetudo":
+            pts = [to_mm(x, y) for x, y in pts]
+        return [round(v) for p in pts for v in p]
+
+    def _ids(self) -> set[str]:
+        return {s["id"] for s in self._segments() or []}
+
+    async def _edit(self, service: str, data: dict, context) -> set[str]:
+        """One split or merge, then its map read until the change shows (its rooms, and its live camera's, other than
+        before): the rooms it has then. A robot that refuses one says nothing (device.py:7093-7140), so a change not
+        shown in EDIT_WAIT_S is map_edit_unseen, and nothing more is sent. Each is sent only to a robot on its dock or
+        idle: a clean started while an earlier one was read back (a schedule, a preset) gets none (robot_busy)."""
+        if self._derive()["status"] not in ("docked", "idle"):
+            raise vr.RunRefused("robot_busy", "The robot is busy: let it finish or dock it first")
+        before = self._ids()
+        await self._command(DREAME, service, data, context)
+        waited = 0.0
+        while True:
+            now = self._ids()
+            raw = self._cam().get("rooms")
+            if now and now != before and isinstance(raw, dict) and {str(k) for k in raw} == now:
+                return now
+            if waited >= EDIT_WAIT_S:
+                self.count("map_edit_unseen")
+                raise vr.RunRefused("map_edit_unseen", "The robot has not shown that change on its map: read its rooms "
+                                                       "again in a minute, or make it in its app")
+            await asyncio.sleep(EDIT_POLL_S)
+            waited += EDIT_POLL_S
+
+    async def rename_segments(self, names: list[dict], *, splits=(), merges=(), context=None) -> None:
+        """Name its rooms from PadSpan's (plan §15 step 4), splitting and merging first where the owner chose to, all
+        checked before anything is sent: a saved map (map_not_saved), the rooms still on it (segment_gone), and each
+        split and merge still the match's (rooms_changed: read its rooms again), on a robot on its dock or idle
+        (robot_busy). Each split goes along PadSpan's wall between the room's two largest parts
+        (vacuum_split_segments), each merge two rooms at a time (vacuum_merge_segments), each read back on its map
+        before the next (_edit: its rooms' ids change). Then its rooms are matched again and the new parts named after
+        the PadSpan room each lies in, the rest as the owner chose (vacuum_rename_segment, one call a room,
+        vacuum.py:660-666), each name NAME_MAX long at most. Counted: segment_split, segment_merged, segment_renamed."""
         cur = self._segments()
-        if not cur:
+        if not cur or self._vac().get("has_temporary_map") is True:
             raise vr.RunRefused("map_not_saved", "The robot has not saved its map yet, so its rooms cannot be named: "
                                                  "let it finish a mapping run on its dock")
         known = {s["id"] for s in cur}
-        if not names or any(str(n.get("segment_id")) not in known for n in names):
+        splits, merges = [str(i) for i in splits], [[str(i) for i in g] for g in merges]
+        touched = set(splits) | {i for g in merges for i in g}
+        asked = [str(n.get("segment_id")) for n in names] + sorted(touched)
+        if not asked or any(i not in known for i in asked):
             raise vr.RunRefused("segment_gone", "That room is no longer on the robot's map: read its rooms again")
-        for n in names:
+        lk = self._link() or {}
+        lines: dict[str, list[int] | None] = {}
+        if touched:
+            if self._derive()["status"] not in ("docked", "idle"):
+                raise vr.RunRefused("robot_busy", "The robot is busy: let it finish or dock it first")
+            plan = {e["segment_id"]: e for e in (await self.name_plan(lk))[0]}
+            lines = {i: self._split_line(lk, *plan[i]["rooms"][:2]) for i in splits
+                     if i in plan and plan[i]["case"] == "split" and plan[i]["wall"]}
+            ok = len(lines) == len(splits) and all(lines.values()) and all(
+                len(g) >= 2 and all(i in plan and plan[i]["case"] == "several" and plan[i]["merge"] for i in g)
+                and set(g) == set(plan[g[0]]["group"]) for g in merges)
+            if not ok:
+                raise vr.RunRefused("rooms_changed", "The robot's rooms no longer match as shown: read its rooms again")
+            merges = [plan[g[0]]["merge_order"] for g in merges]     # each merged with rooms it touches
+        named = {str(n["segment_id"]): str(n["name"]) for n in names if str(n["segment_id"]) not in touched}
+        fresh: set[str] = set()                      # its rooms a split or a merge made, named from the match after
+        for i in splits:
+            before = self._ids()
+            now = await self._edit("vacuum_split_segments", {"segment": int(i), "line": lines[i]}, context)
+            self.count("segment_split")
+            fresh |= (now - before) | ({i} & now)
+        for g in merges:
+            keep = g[0]
+            for other in g[1:]:
+                before = self._ids()
+                now = await self._edit("vacuum_merge_segments", {"segments": [int(keep), int(other)]}, context)
+                self.count("segment_merged")
+                left = (now - before) | ({keep, other} & now)
+                if len(left) != 1:
+                    raise vr.RunRefused("rooms_changed", "The robot's rooms no longer match as shown: read its rooms "
+                                                         "again")
+                keep = next(iter(left))
+            fresh.add(keep)
+        if fresh:
+            if isinstance(lk.get("robot_rooms"), dict) and vi.room_centres(self._cam()):
+                lk["robot_rooms"] = vi.room_centres(self._cam())     # the same frame, its rooms now (rooms_check)
+                await self.vs.async_save()
+            again = {e["segment_id"]: e for e in (await self.name_plan(lk))[0]}
+            for i in sorted(fresh, key=lambda k: (len(k), k)):
+                e = again.get(i)
+                if e and e["case"] in ("one", "several") and e["room"]:
+                    n, name = 2, e["room"]
+                    while name in named.values():
+                        name, n = f"{e['room']} {n}", n + 1
+                    named[i] = name
+        now = self._ids()
+        for sid, name in named.items():
+            if sid not in now:
+                continue
             await self._command(DREAME, "vacuum_rename_segment",
-                                {"segment_id": int(str(n["segment_id"])), "segment_name": str(n["name"])}, context)
+                                {"segment_id": int(sid), "segment_name": name.strip()[:NAME_MAX]}, context)
             self.count("segment_renamed")
 
     # ── the card ──
@@ -661,3 +839,52 @@ def floor_verdict(lk: dict, png: bytes | None, attrs: dict, rooms_flat: dict) ->
     if near / len(sample) < FRAME_ROOMS_MIN:
         return "moved", None
     return "same", vi.footprint_of(pts, per_m)
+
+
+def json_rooms(vmap: dict, ids: dict[str, str], cm: bool) -> tuple[list[dict], float] | None:
+    """Its rooms' floor from its "Map data" camera's ValetudoMap (dreame/map.py:6834-7360): each segment layer's pixels
+    (metaData.segmentId) as points in the link's units, centimetres on a link of that camera, else its millimetres;
+    and the floor a pixel stands for, in m². Only the rooms in ids ({id: name}, its rooms now); None for none."""
+    try:
+        ps = float(vmap.get("pixelSize") or 5)
+    except (TypeError, ValueError):
+        return None
+    out = {}
+    for lay in vmap.get("layers") or []:
+        sid = str((lay.get("metaData") or {}).get("segmentId")) if isinstance(lay, dict) else None
+        if not sid or lay.get("type") != "segment" or sid not in ids:
+            continue
+        pts = [((x + 0.5) * ps, (y + 0.5) * ps) for x, y in vi._layer_pixels(lay)]
+        out[sid] = pts if cm else [to_mm(x, y) for x, y in pts]
+    if not out:
+        return None
+    return [{"id": k, "name": n, "points": out.get(k, [])} for k, n in ids.items()], (ps / 100) ** 2
+
+
+def box_rooms(png: bytes, attrs: dict, ids: dict[str, str], cm: bool) -> tuple[list[dict], float] | None:
+    """Its rooms' floor from its live map: the floor it drew (vacuum_import.reached_floor) shared out by its rooms'
+    boxes (the camera's rooms: x0, y0, x1, y1, their only outline in its attributes, camera.py:1200-1257), a point in
+    more than one box going to the room whose centre is nearest; in the link's units (as json_rooms), each point about
+    FOOT_SAMPLE_M square of floor. None when the picture or its rooms say nothing. Pure, for the executor."""
+    got = vi.reached_floor(png, attrs) if png else None
+    raw = attrs.get("rooms") if isinstance(attrs, dict) else None
+    if not got or not isinstance(raw, dict):
+        return None
+    centres = vi.room_centres(attrs) or {}
+    boxes = []
+    for k, r in raw.items():
+        try:
+            x0, y0, x1, y1 = (float(r[c]) for c in ("x0", "y0", "x1", "y1"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if str(k) in ids and str(k) in centres:
+            boxes.append((str(k), min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1), *centres[str(k)]))
+    if not boxes:
+        return None
+    by: dict[str, list] = {b[0]: [] for b in boxes}
+    for x, y in got[0]:
+        inn = [b for b in boxes if b[1] <= x <= b[3] and b[2] <= y <= b[4]]
+        if inn:
+            b = inn[0] if len(inn) == 1 else min(inn, key=lambda b: (x - b[5]) ** 2 + (y - b[6]) ** 2)
+            by[b[0]].append(to_cm(x, y) if cm else (x, y))
+    return [{"id": k, "name": n, "points": by.get(k, [])} for k, n in ids.items()], vi.FOOT_SAMPLE_M ** 2

@@ -41,7 +41,8 @@ def run():
 
 
 @pytest.mark.parametrize("case", ["setup-map", "setup-refused", "setup-progress", "setup-again", "setup-saved",
-                                  "setup-name", "setup-moved", "setup-zones", "setup-absent", "setup-german"])
+                                  "setup-name", "setup-moved", "setup-zones", "setup-absent", "setup-german",
+                                  "setup-working", "setup-split", "setup-merge", "setup-unsaved"])
 def test_the_set_up_step(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -57,7 +58,7 @@ def test_it_calls_only_the_setup_command_and_never_the_robot():
     assert "fetch(" not in src and "XMLHttpRequest" not in src and "/api/v2" not in src and "padspan_ha/" not in src
     assert set(re.findall(r'call\("([a-z_]+)"', src)) == {"robot_setup"}
     assert set(re.findall(r'action: "([a-z_]+)"', src)) == {"map", "names"}
-    assert "segment_id: id(g), name: chosen(g)" in src
+    assert "segment_id: id(g), name: want" in src and 'msg.splits = splits' in src and 'msg.merges = merges' in src
     # Its only imports: its words and the robot's other parts (for the step link), both optional.
     assert re.findall(r"import\(`\./([a-z0-9_]+)\.js", src) == ["i18n", "robovac_works"]
     assert "\nimport " not in src
@@ -75,7 +76,7 @@ def test_the_card_draws_it_only_where_the_status_has_one():
     # The card's own call set stays as it is (tests/test_robovac_card.py): Set up's calls are in its own file.
     assert "robot_setup" not in card and '"map"' not in card
     works = _src("robovac_works.js")
-    assert "export function linked(kit, link, text) {" in works
+    assert "export function linked(kit, link, text, opts) {" in works   # opts: what openImport is handed (2026-11-29)
 
 
 def test_its_refusals_are_codes_the_backend_sends():
@@ -94,19 +95,20 @@ def test_its_refusals_are_codes_the_backend_sends():
     # The codes driver.setup.can_map gives (the leave-dock rule's, and unavailable) and those of "names" all have a
     # mapping's words, or the robot's (robovac_works.js REFUSED_MORE).
     more = codes.js_keys(_src("robovac_works.js"), "REFUSED_MORE")
-    assert {"robot_busy", "unavailable", "map_not_saved", "segment_gone"} <= more <= known
+    assert {"robot_busy", "unavailable", "map_not_saved", "segment_gone", "rooms_changed", "map_edit_unseen"} <= more <= known
 
 
 def test_the_fixtures_hold_the_setup_block():
     """WP5's driver.setup (robot_dreame.DreameDriver.map_state; tests/test_robot_dreame.py holds the handler to the
     same keys), key for key, in both fixtures, inside the driver block and nowhere else; the rest is §20's P10
     status (status_dreame_zones.json: no rooms of its own, presets as zones, zone_rooms)."""
-    keys = {"map", "map_count", "mapping", "stopped_away", "can_map", "names"}
+    keys = {"map", "map_count", "mapping", "stopped_away", "can_map", "names", "names_from", "working", "has_rooms"}
     ready = json.loads((_FIX / "status_dreame_setup.json").read_text(encoding="utf-8"))
     mapping = json.loads((_FIX / "status_dreame_mapping.json").read_text(encoding="utf-8"))
     rs, ms = ready["driver"]["setup"], mapping["driver"]["setup"]
     assert set(rs) == set(ms) == keys and "setup" not in ready and "setup" not in mapping
     assert rs["map"] == ms["map"] == "unsaved" and rs["map_count"] == 0 and rs["names"] == ms["names"] == []
+    assert rs["names_from"] is ms["names_from"] is None
     assert rs["mapping"] is None and set(ms["mapping"]) == {"area_m2", "minutes", "battery", "at_dock"}
     assert rs["can_map"] is None and ms["can_map"] == "robot_busy" and rs["stopped_away"] is ms["stopped_away"] is False
     assert "segments" not in ready and "segments" not in mapping   # the owner's P10: no rooms of its own yet

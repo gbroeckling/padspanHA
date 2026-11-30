@@ -544,13 +544,27 @@ in and join your Wi-Fi. The rest is done under **Set up** on its card, by an adm
    take the place of the saved one, with its rooms' names and anything set on it in the maker's app
    (such as no-go zones), and the new map has to be lined up with your floor again.
 2. **Name the rooms from your floor plan.** Its map has to be lined up with your floor first
-   (**Mapping → Layout → 🤖 Import from a robot vacuum**). Each of the robot's own rooms then gets the
-   room of your plan it lies in: check the list, change any that are wrong, and press **Name them on
-   the robot**, which renames them on the robot. The list waits until PadSpan has checked that the
-   robot's map still sits where it was lined up; if it has moved (the robot made a new map), the card
-   asks you to line it up again first, so no room gets the wrong name. A robot whose map has no rooms
-   of its own yet (a map it hasn't saved) says so: its rooms come from your floor plan, and presets
-   clean each of them as a zone.
+   (**Mapping → Layout → 🤖 Import from a robot vacuum**). Each of the robot's own rooms is then
+   matched to your rooms by the floor they share:
+   - one that lies in one of your rooms gets that room's name;
+   - one that covers two of your rooms (a kitchen and a pantry) can be split along your wall between
+     them, then each part is named; with no wall between them in your plan, it gets the larger
+     one's name;
+   - two or more that lie in one of your rooms are named "Kitchen", "Kitchen 2", largest first, so
+     they stay separate rooms; you can choose to merge them into one instead (if they touch);
+   - one in none of your rooms keeps its own name, unless you pick one.
+
+   Check the list, change any that are wrong, and press **Name them on the robot**. One question
+   says everything that will happen (each split and merge, and how many rooms get named) before
+   anything is sent. Each split and merge is read back on the robot's map before its rooms are
+   named; presets made of the robot's rooms may need setting up again after one. With the robot's
+   "Map data" camera turned on in Home Assistant, the match uses the robot's own room outlines;
+   without it, the rooms' boxes on its live map, and the card says so. The list waits until PadSpan
+   has checked that the robot's map still sits where it was lined up; if it has moved (the robot
+   made a new map), the card asks you to line it up again first, so no room gets the wrong name.
+   Naming needs the robot's own rooms, and it gets them when it saves its map: a robot whose map is
+   not saved says so, and meanwhile its rooms come from your floor plan, and presets clean each of
+   them as a zone.
 3. **Cleaning presets**, further down the card, made of those rooms.
 
 ### The robot on the Atlas, and its cleaning presets
@@ -653,6 +667,37 @@ Everything is kept only on this Home Assistant (up to 50 MB; the oldest months g
 months at most), and **Download the readings** saves it as one file. Nothing is sent anywhere, and
 nothing goes into calibration. With the opt-in usage report on, it counts readings made, resumed,
 skipped and bypassed, why a clean made none, and each clean's added time in ranges: counts only.
+
+#### Tighten PadSpan's guesses
+
+Under the program's block, **Tighten PadSpan's guesses** uses these readings to correct where PadSpan
+places things. Both of its switches are off until you turn them on, and neither ever adds to,
+changes or deletes a calibration point.
+
+- **Decide the room's floor on its own.** Next to an open stairwell, receivers on the floor above
+  can hear a room below louder than that room's own floor does, and a device standing downstairs is
+  shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so
+  the floor shown, by each floor's loudest receiver, and moves it to another floor only when that
+  floor leads by 8 dB for two readings in a row; it goes back once the lead falls under 4 dB. The
+  same switch is in **Settings → Tracking → Positioning Choices**. It changes how every device is placed.
+- **Correct guesses room by room.** In a room where the robot's readings agree that PadSpan's
+  guesses sit off to one side, later guesses there are moved back by that much: at most 2.5 m, and
+  less near the room's walls, so a guess never jumps at a line. A room is corrected only from 4
+  readings at 3 different spots over 2 cleans or more; a room whose readings disagree, or whose
+  guesses are already within half a metre, is left alone. Only readings on the right floor count.
+  It moves every device PadSpan places in that room, not only the robot's tag.
+
+One line per room says how many readings, spots and cleans it has, and whether its guesses are
+corrected, waiting (and for what) or left alone. The corrections are worked out again after each
+clean, and each new set is judged on the readings that came after it: the card says how much closer
+PadSpan's guesses got on readings the corrections had never seen, or that there are too few yet. A
+room whose new readings got worse is held back by itself until they recover.
+
+**Go back to the previous corrections** returns to the set before the newest one. **Undo** turns
+both switches off and puts every correction away (kept on this Home Assistant, not deleted); new
+ones are worked out from the next cleans and used only once you turn them on again. With the
+opt-in usage report on, it counts the days each was on, the sets made, undone and gone back from,
+the effect in four ranges, and how often the room's floor changed: counts only.
 
 ## More than one floor: lining them up
 

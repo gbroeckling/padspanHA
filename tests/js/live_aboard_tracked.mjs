@@ -235,6 +235,24 @@ await tryCase("tags: a tapped tag says its room, when it was seen and which scan
     && hit && hit.hit === "beacon:ble:keys",
     { keys: keys.card, watch: watch.card, found: found.card, at, hit });
 });
+await tryCase("tags: the robot vacuum's clean so far rides in its name's pill while the backend sends it, and goes after", async () => {
+  // snapshot.vacuum.progress (robot_progress.py; the owner, 2026-11-29): "Robot vacuum · 42 %" over it, sized as names are.
+  const vac = { x_m: 12, y_m: 4, floor_id: "main", ts: Date.now() / 1000 };
+  snap = { ...SNAP(), vacuum: { ...vac, progress: { pct: 42, source: "robot" } } };
+  poll(); await settle();
+  const on = item("vacuum");
+  snap = { ...SNAP(), vacuum: { ...vac, progress: { pct: 140, source: "estimate" } } };
+  poll(); await settle();
+  const held = item("vacuum");
+  snap = { ...SNAP(), vacuum: vac };
+  poll(); await settle();
+  const off = item("vacuum");
+  snap = SNAP();
+  poll(); await settle();
+  check("tags: the robot vacuum's clean so far rides in its name's pill while the backend sends it, and goes after",
+    on && on.name === "Robot vacuum · 42 %" && held && held.name === "Robot vacuum · 99 %" && off && off.name === "Robot vacuum" && !item("vacuum"),
+    { on: on && on.name, held: held && held.name, off: off && off.name });
+});
 await tryCase("tags: read through the host no more often than it says; off, the tags and plain scanners go and nothing is read", async () => {
   fetches = 0;
   tags = { read: async () => { fetches++; return snap; }, everyMs: 8000 };

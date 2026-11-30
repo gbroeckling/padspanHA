@@ -25,7 +25,7 @@ from custom_components.padspan_ha import robot_beacon as rb
 from custom_components.padspan_ha import robot_beacon_score as S
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DOMAIN
-from tests.robot_beacon_rig import ENTITY, RX, T0, TAG, TZ, Rig
+from tests.robot_beacon_rig import ENTITY, RX, T0, TAG, TZ, Rig, rssi_at
 
 CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 BEACON_FILES = sorted(CC.glob("robot_beacon*.py")) + [CC / "ws_robot_beacon.py"]
@@ -870,6 +870,62 @@ async def test_a_natural_still_is_recorded_and_never_a_pending_point(rig):
     assert rig.vs.data["pending"] == pending and _pauses(rig) == 0
 
 
+async def test_the_first_clean_on_a_floor_says_it_learns_where_the_robot_cleans(monkeypatch, tmp_path):
+    """No reached floor yet (the owner's P10, 2026-11-29: a Kitchen sweep with no pause and no word why): no pause, and
+    the clean says it is learning; with the floor reached before, it pauses as ever."""
+    rig = Rig(monkeypatch, tmp_path / "first", seed_reached=False)
+    await _clean(rig, 40)
+    assert _pauses(rig) == 0 and rig.eng.o["quiet"] == "learning" and rig.eng.status_block()["outing"]["quiet"] == "learning"
+    seeded = Rig(monkeypatch, tmp_path / "seeded")
+    await _reading(seeded)
+    assert _pauses(seeded) == 1 and seeded.eng.o["quiet"] is None
+
+
+async def test_a_natural_still_keeps_what_its_stop_sampler_heard(rig, monkeypatch):
+    """The sample buffer holds next to nothing for a tag that repeats one packet (the owner's P10 tag, 2026-11-29:
+    three stills, no receiver in any): a still polls the stop sampler a reading uses at every fresh position, and
+    every sampler it starts is stopped."""
+    made = []
+
+    class PollSampler:
+        def __init__(self, hass, tag, timed=False):
+            self.samples, self.mode, self.stopped = {}, "buffer", False
+            made.append(self)
+
+        def start(self):
+            self.mode = "poll"
+
+        def poll(self):
+            x, y = rig.tag_xy()
+            for src in RX:
+                if src not in rig.silent:
+                    self.samples.setdefault(src, []).append(rssi_at(x, y, src))
+
+        def stop(self):
+            self.stopped = True
+    monkeypatch.setattr(rb, "StopSampler", PollSampler)
+    monkeypatch.setattr(vi, "tag_samples", lambda *a, **k: [])          # the buffer: nothing, as on the P10
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    for _ in range(3):
+        await rig.tick()
+    for _ in range(3):
+        await rig.tick(move=False)
+    await rig.tick()
+    await rig.drain()
+    (s,) = await rig.records("still")
+    rx = s["readings"]["rx"]
+    assert s["readings"]["sampler"] == "poll" and set(rx) == set(RX) and all(v[0][1] >= 3 for v in rx.values())
+    # Its one bin counts, whatever sampler heard it (a still recorded "poll" or "every" was unscorable before).
+    fp = rb.S.fingerprint(s)
+    assert set(fp) == set(RX) and rb.S._rx_ok(s) == (sum(v[0][1] >= rb.S.RX_MIN_N for v in rx.values()) >= rb.S.RX_MIN)
+    assert rb.S._rx_ok({**s, "readings": {**s["readings"], "rx": {k: [[0, 9, -70, -72, -68]] for k in RX}}})
+    rig.eng.cancel()
+    assert made and all(m.stopped for m in made if m is not (rig.eng._still or {}).get("sampler"))
+    assert rig.eng._still is None
+
+
 async def test_a_program_pause_is_never_a_walker_point(rig, monkeypatch):
     rig.vs.data["walker"]["enabled"] = True
     walks = []
@@ -987,6 +1043,13 @@ def test_padspans_answer_is_read_from_the_coordinators_data_alone():
     e = rb._estimate(pc, TAG)
     assert e["x_m"] == 3.0 and e["src"] == "spatial"
     assert rb._estimate(SimpleNamespace(data={}), TAG) is None
+    # An iBeacon's answer: under ibeacon:<uuid>:<major>:<minor>:<address>, its address there that same name, the tag's
+    # own only in all_addresses (the owner's P10 tag, 2026-11-29: no answer recorded at all).
+    name = "ibeacon:fda50693-a4e2-4fb1-afcf-c6eb07647825:10001:12345:" + TAG
+    pc.data = {name: {"key": name, "address": name, "all_addresses": [TAG.lower()], "x_m": 5.0, "y_m": 6.0, "room": "Kitchen"},
+               "twin": {"address": "x", "all_addresses": ["AA:00:00:00:00:53"], "x_m": 0.0, "y_m": 0.0}}
+    e = rb._estimate(pc, TAG)
+    assert e is not None and (e["x_m"], e["room"]) == (5.0, "Kitchen")
     src = (CC / "robot_beacon.py").read_text(encoding="utf-8")
     for word in ("_confirmed_room", "_known_objs", "presence_coordinator."):
         assert word not in src, word

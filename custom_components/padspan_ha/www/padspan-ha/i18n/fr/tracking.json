@@ -291,5 +291,7 @@
 "Lights left on in rooms where nobody was": "Les lumières allumées dans des pièces où il n'y avait personne",
 "Only an administrator can change this. Turned on after today's time, the first message comes tomorrow.": "Seul un administrateur peut modifier ceci. Activé après l'heure du jour, le premier message arrive demain.",
 "Only add the phones of people who've agreed.": "N’ajoutez que les téléphones des personnes qui ont donné leur accord.",
-"The power used in rooms nobody was in (Energy)": "L'électricité utilisée dans les pièces où personne n'était (Énergie)"
+"The power used in rooms nobody was in (Energy)": "L'électricité utilisée dans les pièces où personne n'était (Énergie)",
+"Decide the room's floor on its own": "Décider à part l'étage de la pièce",
+"Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robot vacuum's card has it too.": "Près d'un escalier ouvert, les récepteurs de l'étage du dessus peuvent entendre une pièce du dessous plus fort que ceux de son propre étage, et l'appareil s'affiche en haut. Activé, PadSpan calcule la position comme avant, mais nomme la pièce, et donc l'étage affiché, d'après le récepteur le plus fort de chaque étage, et ne la fait passer à un autre étage que sur une avance nette tenue pendant deux mesures. Cela change le placement de chaque appareil, donc c'est désactivé par défaut. La carte de l'aspirateur robot l'a aussi."
 }

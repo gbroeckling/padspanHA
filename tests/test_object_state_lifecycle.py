@@ -71,6 +71,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_clear_run",                       # how many polls in a row a move has been clear
     "_advert_gap",                      # by address: each scanner's longest recent advert gap
     "_pin_rooms",                       # this poll's pinned objects shown in their pin's room (rebuilt every poll)
+    "_room_floor_state", "_solve_floor",  # positioning_room_floor: the room's floor on its own, the solve's own floor
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks
@@ -82,6 +83,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_smooth_xy", "_spatial_position", "_spatial_smooth_xy",
     "_coverage_hist", "_outside_by_cov", "_floor_evidence", "_device_floor",
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
+    "_room_floor_state", "_solve_floor",
 })
 
 

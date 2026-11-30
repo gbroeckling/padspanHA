@@ -1248,6 +1248,8 @@ function _settingsPresence(ctx, el){
        t("When fewer than 3 scanners hear a device, or no calibration point matches it well, the device keeps the room it had and is marked unsure (a room_unsure attribute) instead of being moved on weak evidence.")],
       ["positioning_sensor_fusion", t("Use motion sensors and usual moves to break ties"),
        t("When two rooms read almost the same, a motion, occupancy or presence sensor in one of them, and the room-to-room moves PadSpan has learned, decide between them. It never picks a room no scanner hears. In a busy house a motion sensor may be someone else, so this is off by default.")],
+      ["positioning_room_floor", t("Decide the room's floor on its own"),
+       t("Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robot vacuum's card has it too.")],
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
     for (const [key, label, help] of rows) {
@@ -3956,7 +3958,8 @@ function _settingsFeatures(ctx, el){
     {
       key: "vacuum_import_enabled",
       label: t("Robot Vacuum Import"),
-      desc: t("Lets Mapping → Layout import a robot vacuum's map (Valetudo, Dreame or Xiaomi) as a new floor plan, with its rooms on a floor that has no plans yet. Admins only. A robot already linked keeps working while this is off."),
+      // 2026-11-29: it said "on a floor that has no plans yet" only, so a house already drawn passed its robot by.
+      desc: t("Lets Mapping → Layout set up your robot vacuum: pick it from Home Assistant or give its Valetudo address, then line its map up with a floor you already drew (your rooms stay) or import it as a new floor plan. The robot then shows live on the maps, and its card holds its tag and the Beacon improvement program. Admins only. A robot already linked keeps working while this is off."),
       // The Robot vacuum add-on's once it is on sale (editions.js vacuumAllowed): what it needs, said here.
       needs: vacuumAllowed(settings) ? "" : proOrAddon("vacuum"), addon: "vacuum",
     },

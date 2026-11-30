@@ -21,7 +21,11 @@ robot    the robovac card (2026-11-24): the robot's state and battery read
          without an address, a robot picked in Home Assistant (robot_ha.py).
 run      room location runs (vacuum_run.py): start, stop, undo one run, and the owner's
          answer for its held stops (is the tag still on the robot?).
-findings where the runs' points say a receiver really is (vacuum_findings.py).
+findings where the runs' points say a receiver really is (vacuum_findings.py), and, while the
+         Beacon improvement program is on, "What the robot found" (vacuum_findings.found:
+         placement, operation, mapping, calibration, doors), each shown until Ignored or answered; found_act
+         Ignores one, answers a door question, Applies a receiver's place, or Undoes that (walls and a receiver's
+         place only, backed up first; never calibration, never by itself).
 robot_wifi_readings  the robot's Wi-Fi at each run spot, and while it cleans
          when the owner turned that on (vacuum_moving.py), for other
          integrations (its shape: vacuum_run.py's docstring).
@@ -37,6 +41,7 @@ import base64
 import json
 import logging
 import math
+import time
 from urllib.parse import urlsplit
 
 import voluptuous as vol
@@ -50,6 +55,7 @@ from . import vacuum_run as vr
 from . import vacuum_use as vu
 from .quiet_errors import note as _quiet_error
 from .util import AddressRefused
+from .vacuum_import import tag_address
 from .ws_common import _text_up_to, id_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -414,6 +420,15 @@ async def ws_vacuum_link_set(hass: HomeAssistant, connection, msg) -> None:
     if (msg.get("enabled") or msg.get("walker_enabled")) and not msg.get("unlink") and _refused(hass, connection, msg):
         return
     vs = await _store(hass)
+    tag = tag_address(msg["walker_tag"]) if "walker_tag" in msg else ""
+    if tag is None:
+        # A tag kept before 2026-11-29 that holds no address, sent back unchanged to turn the walker off: it stays.
+        kept = str((vs.data.get("walker") or {}).get("tag") or "")
+        if msg.get("walker_enabled") is not False or str(msg.get("walker_tag") or "").strip().upper() != kept.strip().upper():
+            connection.send_error(msg["id"], "bad_tag",
+                                  "That is not a Bluetooth address: enter the tag's address as six pairs, such as AA:BB:CC:DD:EE:FF.")
+            return
+        tag = kept
     lk = vs.data.get("link")
     if msg.get("unlink"):
         vs.data["link"] = None
@@ -427,7 +442,7 @@ async def ws_vacuum_link_set(hass: HomeAssistant, connection, msg) -> None:
         return
     wk = vs.data.setdefault("walker", {"enabled": False, "tag": ""})
     if "walker_tag" in msg:
-        wk["tag"] = msg["walker_tag"].strip().upper()[:40]
+        wk["tag"] = tag
     if "walker_enabled" in msg:
         wk["enabled"] = bool(msg["walker_enabled"]) and bool(wk.get("tag"))
     await vs.async_save()
@@ -598,6 +613,11 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
                 out["segments"] = rp.segment_rooms(segs, lk, house, drv.segment_key)
         except (vr.RobotError, vi.VacuumImportError) as exc:
             out["rooms_error"] = failed(exc)
+    setup = out["driver"].get("setup")
+    if rooms and isinstance(setup, dict) and setup.get("map") == "saved" and hasattr(drv, "name_plan"):
+        # Its rooms matched to PadSpan's by the floor they share (robot_dreame.DreameDriver.name_plan): worked out on a
+        # read with the rooms, and kept for the reads between.
+        setup["names"], setup["names_from"] = await drv.name_plan(lk)
     if rooms and drv.can_run and lk and not out["state"].get("error"):
         try:
             vmap = await drv.plan_map()
@@ -913,33 +933,242 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
 _FINDINGS_KEPT = "vacuum_findings_kept"     # (what they were worked out from, the findings)
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/vacuum_findings"})
+@websocket_api.websocket_command({"type": "padspan_ha/vacuum_findings", vol.Optional("card"): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
-    """Receivers the robot runs' points say are placed wrongly. Reads only; moves nothing.
+    """Receivers the robot runs' points say are placed wrongly, and What the robot found (_found_now). Reads only;
+    changes nothing. card: asked by the robot card, which counts each group shown (once a day).
 
-    Off the event loop, and kept until the robot points, the receivers' places
-    or the rooms change: a big house after many runs is seconds of arithmetic."""
+    Off the event loop, and kept until the robot points, the Beacon records, the receivers' places, the walls or
+    the rooms change: a big house after many runs is seconds of arithmetic."""
     if _refused(hass, connection, msg):
         return
-    from .vacuum_findings import cache_key, find_mistakes  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
-    cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
-    if not cal or not mdl:
+    if not dom.get(DATA_CALIBRATION) or not dom.get(DATA_MODEL):
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
-    pts, pos, rooms = cal.list_points(), mdl.scanner_positions_m() or {}, fab.rooms_flat() if fab else {}
+    vs = await _store(hass)
+    out = await _found_now(hass, vs)
+    found = out.get("found") or []
+    if found and msg.get("card"):
+        _count_shown(hass, {f["group"] for f in found})
+    connection.send_result(msg["id"], out)
+
+
+def found_on(vs: vi.VacuumStore) -> bool:
+    """What the robot found is worked out while the Beacon improvement program is on (off on every install until an
+    administrator turns it on): its readings and tracks are what it learns from. A linked robot alone changes nothing
+    on its card."""
+    beacon = (vs.data.get("robot") or {}).get("beacon")
+    return bool(isinstance(beacon, dict) and beacon.get("on") is True)
+
+
+def _found_state(vs: vi.VacuumStore) -> dict:
+    robot = vs.data.setdefault("robot", {"url": ""})
+    st = robot.get("found")
+    if not isinstance(st, dict):
+        st = robot["found"] = {}
+    for k in ("ignored", "later", "done"):
+        if not isinstance(st.get(k), dict):
+            st[k] = {}
+    return st
+
+
+async def _found_now(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
+    """find_mistakes' answer, and (while found_on) "found": the findings neither Ignored, answered nor put off,
+    and "done": the ones answered or applied, newest first, each with its Undo when it changed the map."""
+    from . import vacuum_findings as vf  # noqa: PLC0415
+    from . import robot_beacon_store as BS  # noqa: PLC0415
+    dom = hass.data.get(DOMAIN, {})
+    cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
+    cal_pts, pos, rooms = cal.list_points(), mdl.scanner_positions_m() or {}, fab.rooms_flat() if fab else {}
     # And the stops kept in the runs' records, not in calibration (the owner's choice, vacuum_use.py).
-    pts = pts + vu.stops_as_points((await _store(hass)).data.get("runs") or [], {str(p.get("id")) for p in pts}, pts)
-    key = await hass.async_add_executor_job(cache_key, pts, pos, rooms)
+    pts = cal_pts + vu.stops_as_points(vs.data.get("runs") or [], {str(p.get("id")) for p in cal_pts}, cal_pts)
+    on = found_on(vs)
+    records, barriers = [], []
+    if on:
+        records = await (await BS.store_for(hass)).async_records()
+        barriers = mdl.rf_barriers_m() or []
+    key = (await hass.async_add_executor_job(vf.cache_key, pts, pos, rooms), on,
+           await hass.async_add_executor_job(vf.finding_key, pts, records, barriers))
     kept = dom.get(_FINDINGS_KEPT)
     if kept and kept[0] == key:
         out = kept[1]
+    elif on:
+        out = await hass.async_add_executor_job(vf.found, pts, pos, rooms, records, barriers, cal_pts)
     else:
-        out = await hass.async_add_executor_job(find_mistakes, pts, pos, rooms)
-        dom[_FINDINGS_KEPT] = (key, out)
-    connection.send_result(msg["id"], out)
+        out = await hass.async_add_executor_job(vf.find_mistakes, pts, pos, rooms)
+    dom[_FINDINGS_KEPT] = (key, out)
+    st = _found_state(vs)
+    now = time.time()
+    hide = set(st["ignored"]) | set(st["done"]) | {k for k, v in st["later"].items()
+                                                   if isinstance(v, (int, float)) and now - v < _LATER_S}
+    done = sorted(({"id": k, **{x: v.get(x) for x in ("kind", "group", "answer", "action", "ts", "label")},
+                    "undo": bool(v.get("undo"))} for k, v in st["done"].items() if isinstance(v, dict)),
+                  key=lambda d: -(d.get("ts") or 0))[:_DONE_SHOWN]
+    return {**out, "found": [f for f in out.get("found") or [] if f["id"] not in hide] if on else [],
+            "done": done if on else [], "found_on": on}
+
+
+_LATER_S = 7 * 86400.0     # "Not sure, ask later": asked again after a week
+_DONE_SHOWN = 10
+_ACTIONS = ("ignore", "later", "apply", "answer", "undo")
+
+
+def _count_shown(hass: HomeAssistant, groups: set[str]) -> None:
+    """Each group shown on the robot card, at most once a day (one literal per word: robot_found:<word>)."""
+    if "placement" in groups:
+        vi.count_event_daily(hass, "robot_found:placement_shown")
+    if "operation" in groups:
+        vi.count_event_daily(hass, "robot_found:operation_shown")
+    if "mapping" in groups:
+        vi.count_event_daily(hass, "robot_found:mapping_shown")
+    if "calibration" in groups:
+        vi.count_event_daily(hass, "robot_found:calibration_shown")
+    if "doors" in groups:
+        vi.count_event_daily(hass, "robot_found:doors_shown")
+
+
+def _count_ignored(hass: HomeAssistant, group: str) -> None:
+    if group == "placement":
+        vi.count_event(hass, "robot_found:placement_ignored")
+    elif group == "operation":
+        vi.count_event(hass, "robot_found:operation_ignored")
+    elif group == "mapping":
+        vi.count_event(hass, "robot_found:mapping_ignored")
+    elif group == "calibration":
+        vi.count_event(hass, "robot_found:calibration_ignored")
+    elif group == "doors":
+        vi.count_event(hass, "robot_found:doors_ignored")
+
+
+def _count_answer(hass: HomeAssistant, answer: str) -> None:
+    if answer == "door_open":
+        vi.count_event(hass, "robot_found:answer_door_open")
+    elif answer == "door_closed":
+        vi.count_event(hass, "robot_found:answer_door_closed")
+    elif answer == "open_space":
+        vi.count_event(hass, "robot_found:answer_open_space")
+    elif answer == "merge":
+        vi.count_event(hass, "robot_found:answer_merge")
+    elif answer == "wall":
+        vi.count_event(hass, "robot_found:answer_wall")
+    elif answer == "later":
+        vi.count_event(hass, "robot_found:answer_later")
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/vacuum_found_act",
+    vol.Required("finding_id"): id_text,        # never "id": that is the websocket message's own number
+    vol.Required("action"): vol.In(_ACTIONS),
+    vol.Optional("answer"): vol.In(("door_open", "door_closed", "open_space", "merge", "wall", "later")),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
+    """One finding of What the robot found: Ignore it, put it off (later), answer its door question, Apply its
+    receiver's place, or Undo what an answer or Apply changed. Only walls (rf_barriers_m) and a receiver's place are
+    ever changed, the fabric backed up first; calibration never. Nothing happens unasked."""
+    if _refused(hass, connection, msg):
+        return
+    from . import vacuum_findings as vf  # noqa: PLC0415
+    from .const import FABRIC_STORE_KEY  # noqa: PLC0415
+    from .ws_backup import _auto_backup  # noqa: PLC0415
+    dom = hass.data.get(DOMAIN, {})
+    mdl, fab = dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
+    vs = await _store(hass)
+    st = _found_state(vs)
+    fid, action = msg["finding_id"], msg["action"]
+    try:
+        if not mdl or not dom.get(DATA_CALIBRATION):
+            raise vr.RunRefused("not_ready", NOT_LOADED_MESSAGE)
+        if action == "undo":
+            rec = st["done"].get(fid)
+            if not isinstance(rec, dict):
+                raise vr.RunRefused("not_found", "That finding is no longer listed")
+            und = rec.get("undo") or {}
+            # A later answer (done is kept in the order they were made) that changed the same walls was made on top
+            # of this one: undoing this first would put back walls that one had already cut, overlapping it, and
+            # leave it listed. That one is undone first.
+            mine = set(und.get("added") or ()) | {str(b.get("id")) for b in und.get("before") or ()}
+            done_ids = list(st["done"])
+            for k in done_ids[done_ids.index(fid) + 1:]:
+                ou = st["done"][k].get("undo") if isinstance(st["done"][k], dict) else None
+                if isinstance(ou, dict) and mine & (set(ou.get("added") or ())
+                                                    | {str(b.get("id")) for b in ou.get("before") or ()}):
+                    raise vr.RunRefused("undo_later_first", "A later answer changed the same wall: undo that one first")
+            if und and not await _auto_backup(hass, "Before a robot finding was undone", [FABRIC_STORE_KEY],
+                                              slot="robot_found", slot_keep=3):
+                raise vr.RunRefused("backup_failed", "The map could not be backed up, so nothing was changed")
+            for bid in und.get("added") or ():
+                await mdl.async_remove_rf_barrier_m(bid)
+            for b in und.get("before") or ():
+                await mdl.async_set_rf_barrier_m(b)
+            sc = und.get("scanner")
+            if isinstance(sc, dict) and sc.get("source") and isinstance(sc.get("from"), dict):
+                p = sc["from"]
+                await mdl.async_set_scanner_position_m(sc["source"], p["x_m"], p["y_m"], p.get("z_m", 2.4),
+                                                       p.get("floor_id"))
+            st["done"].pop(fid, None)
+            await vs.async_save()
+            if rec.get("group") == "placement":
+                vi.count_event(hass, "robot_found:placement_undone")
+            elif rec.get("group") == "doors":
+                vi.count_event(hass, "robot_found:doors_undone")
+            connection.send_result(msg["id"], await _found_now(hass, vs))
+            return
+        now_out = await _found_now(hass, vs)
+        f = next((x for x in now_out.get("found") or [] if x["id"] == fid), None)
+        if f is None:
+            raise vr.RunRefused("not_found", "That finding is no longer listed")
+        if action == "ignore":
+            st["ignored"][fid] = time.time()
+            _count_ignored(hass, f["group"])
+        elif action == "later" or (action == "answer" and msg.get("answer") == "later"):
+            st["later"][fid] = time.time()
+            _count_answer(hass, "later")
+        elif action == "apply":
+            if f.get("kind") != "moved":
+                raise vr.RunRefused("no_apply", "Only a receiver's place can be applied from here")
+            src, to = f["source"], f["found"]
+            was = dict((mdl.scanner_positions_m() or {}).get(src) or {})
+            if not was:
+                raise vr.RunRefused("not_found", "That receiver is no longer placed")
+            if not await _auto_backup(hass, "Before a receiver was moved where the robot found it", [FABRIC_STORE_KEY],
+                                      slot="robot_found", slot_keep=3):
+                raise vr.RunRefused("backup_failed", "The map could not be backed up, so nothing was changed")
+            await mdl.async_set_scanner_position_m(src, to["x_m"], to["y_m"], was.get("z_m", 2.4), was.get("floor_id"))
+            st["done"][fid] = {"kind": f["kind"], "group": f["group"], "action": "apply", "ts": time.time(),
+                               "label": src, "undo": {"scanner": {"source": src, "from": was}}}
+            vi.count_event(hass, "robot_found:placement_applied")
+        else:                                   # answer
+            ans = msg.get("answer")
+            if f.get("group") != "doors" or ans not in vf.ANSWERS:
+                raise vr.RunRefused("no_answer", "Only a door or an opening is answered here")
+            plan = vf.plan_answer(f, ans, mdl.rf_barriers_m() or [], fab.rooms_flat() if fab else {})
+            undo: dict = {}
+            if plan["set"] or plan["remove"]:
+                if not await _auto_backup(hass, "Before a robot finding changed the walls", [FABRIC_STORE_KEY],
+                                          slot="robot_found", slot_keep=3):
+                    raise vr.RunRefused("backup_failed", "The map could not be backed up, so nothing was changed")
+                added = []
+                for b in plan["set"]:
+                    stored = await mdl.async_set_rf_barrier_m(b)
+                    if stored is not None and not b.get("id"):
+                        added.append(stored["id"])
+                for bid in plan["remove"]:
+                    await mdl.async_remove_rf_barrier_m(bid)
+                undo = {"added": added, "before": plan["before"]}
+                vi.count_event(hass, "robot_found:doors_applied")
+            st["done"][fid] = {"kind": f["kind"], "group": f["group"], "action": "answer", "answer": ans,
+                               "ts": time.time(), "label": " / ".join(f.get("rooms") or []), "undo": undo}
+            _count_answer(hass, ans)
+        await vs.async_save()
+    except vr.RunRefused as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    connection.send_result(msg["id"], await _found_now(hass, vs))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/robot_wifi_readings"})
@@ -958,5 +1187,6 @@ HANDLERS = (
     ws_vacuum_cal_pending_list, ws_vacuum_cal_pending_accept, ws_vacuum_cal_pending_reject,
     ws_vacuum_robot_status, ws_vacuum_robot_set, ws_vacuum_robot_control,
     ws_vacuum_run_start, ws_vacuum_run_stop, ws_vacuum_run_undo, ws_vacuum_run_confirm,
-    ws_vacuum_findings, ws_robot_wifi_readings, ws_vacuum_robot_use_set, ws_vacuum_robot_use_apply,
+    ws_vacuum_findings, ws_vacuum_found_act, ws_robot_wifi_readings, ws_vacuum_robot_use_set,
+    ws_vacuum_robot_use_apply,
 )

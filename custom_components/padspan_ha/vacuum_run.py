@@ -844,6 +844,13 @@ class RobotDriver:
     async def resume_job(self, *, context=None) -> None:    # the robot's own Start, which resumes a paused clean
         raise RobotError("not_supported", "This robot can't be resumed from here")
 
+    def job_progress(self) -> dict | None:
+        """No I/O: how far the clean going has got, where the kind reads that for free (robot_progress.py, the Atlas's
+        percentage): {status, pct (the robot's own, 0-100, or None), area_m2 (cleaned so far, or None)} while it cleans
+        or holds a clean paused, else None. A robot running Valetudo gives none here: its area costs a request
+        (CurrentStatisticsCapability), and the Atlas's reads send none."""
+        return None
+
     async def beacon_job(self, *, stats: bool = False) -> dict:
         """The job's signals (contracts §21.4.5's shape). stats: also the clean's area and time so far (Valetudo: one
         more request; Home Assistant: free)."""

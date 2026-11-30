@@ -454,6 +454,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_robot_beacon import WS_COMMANDS as _robot_beacon_commands
     for _cmd in _robot_beacon_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # Its tightening (ws_robot_tighten.py, both switches off by default): the room's floor on its own and the robot's
+    # room corrections, their Undo and roll back; administrators only.
+    from .ws_robot_tighten import WS_COMMANDS as _robot_tighten_commands
+    for _cmd in _robot_tighten_commands:
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_flood_reset)
     # "Use the Zigbee2MQTT one": the kept copy of a Zigbee device in two integrations takes its duplicate's place (zigbee_twins.py).
     from .zigbee_twins import WS_COMMANDS as _twin_commands

@@ -38,10 +38,12 @@ FAKE_SET_SCHEMA = vol.Schema({
     vol.Optional("cleaning_mode"): vol.In(("sweeping", "mopping", "sweeping_and_mopping")),
     vol.Optional("scheduled_clean"): cv.boolean,
     vol.Optional("resume_new_job"): cv.boolean,
+    vol.Optional("saved_map"): cv.boolean,
 })
 _FIELDS = {"battery_level": "battery", "located": "located", "connected": "connected", "draining": "draining",
            "go_to_mode": "mode", "cloud": "cloud", "cruise_end": "cruise_end", "goto_block_s": "goto_block_s",
-           "cleaning_mode": "cleaning_mode", "scheduled_clean": "scheduled", "resume_new_job": "resume_new_job"}
+           "cleaning_mode": "cleaning_mode", "scheduled_clean": "scheduled", "resume_new_job": "resume_new_job",
+           "saved_map": "saved_map"}
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

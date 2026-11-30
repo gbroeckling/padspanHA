@@ -40,7 +40,11 @@ def run():
 
 @pytest.mark.parametrize("case", ["hidden", "docked-presets", "confirm-start", "confirm-cancel", "cleaning-pause-dock",
                                   "location-run", "refused", "wall", "3d", "wall-foot", "same-node", "poll-stops",
-                                  "addon-on-sale-unlicensed", "german"])
+                                  "addon-on-sale-unlicensed", "german",
+                                  # the robot's own card from the Atlas card (2026-11-29)
+                                  "open-card",
+                                  # how far the clean has got, on the status line (2026-11-29)
+                                  "progress"])
 def test_robot_card_on_the_atlas(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

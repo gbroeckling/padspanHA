@@ -24,6 +24,19 @@
 //
 // Its state lives on ctx.state._vacuumImport so the Rooms card can redraw
 // around it without losing a preview.
+//
+// 2026-11-29 (the owner's P10 set up through these screens): the words changed
+// since then are group robot; the map camera picked stays picked, and is the
+// robot's own once the robot is picked (st.cam); on a floor that has rooms,
+// adding the picture alone is no longer the button that stands out, and adds
+// no rooms unless ticked; and a link whose live place is off says what it is for.
+
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill }));
+
+/** A floor's name from the model (its id while the model has none). */
+const floorName = (ctx, id) => ((((ctx.state.model && ctx.state.model.floors) || []).find(f => f && f.id === id)) || {}).name || id;
 
 function S(ctx){
   if (!ctx.state._vacuumImport) ctx.state._vacuumImport = { open: false, preview: null, status: null, pending: null, busy: false };
@@ -127,7 +140,7 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
     ? el("span", { class: "muted", "data-vacuum": "addon", style: "font-size:11px" },
       `${locked.needs || ""} You can still turn its link off, reject its waiting points, and stop or undo a run.`.trim())
     : el("span", { class: "muted", style: "font-size:11px" },
-      "Valetudo, Dreame or Xiaomi map → a new floor plan with its rooms. Rooms you already have are kept."));
+      t("Valetudo, or a robot in Home Assistant: line its map up with this floor (your rooms stay), or add it as a new floor plan.")));
   wrap.appendChild(row);
   if (!st.open) return wrap;
 
@@ -169,9 +182,13 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   const url = el("input", { type: "text", placeholder: "Valetudo address, e.g. http://valetudo.local", style: "min-width:220px;font-size:12px" });
   src.appendChild(url);
   src.appendChild(el("button", { class: "btn inline", onclick: () => url.value.trim() && run({ url: url.value.trim() }) }, "Read"));
-  const cam = el("select", { style: "font-size:12px;max-width:240px" });
+  // The camera picked stays picked while the block is drawn again; the robot's own map camera once it is picked
+  // (robovac_works.js pickPart, or its card's import link).
+  const cams = cameras(ctx), picked = st.cam && cams.includes(st.cam) ? st.cam : "";
+  const cam = el("select", { style: "font-size:12px;max-width:240px", onchange: (e) => { st.cam = e.currentTarget.value; } });
   cam.appendChild(el("option", { value: "" }, "…or its map camera"));
-  for (const id of cameras(ctx)) cam.appendChild(el("option", { value: id }, id));
+  for (const id of cams) cam.appendChild(el("option", { value: id, selected: id === picked ? "" : null }, id));
+  if (picked) cam.value = picked;
   src.appendChild(cam);
   src.appendChild(el("button", { class: "btn inline", onclick: () => cam.value && run({ entity_id: cam.value }) }, "Read camera"));
   box.appendChild(src);
@@ -188,10 +205,12 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
     if (p.rooms.length) info.appendChild(el("div", { class: "muted" }, p.rooms.map(r => r.name).join(", ")));
     if (p.warnings.length) info.appendChild(el("div", { class: "muted", style: "font-size:11px" }, "Notes: " + p.warnings.join(" · ")));
     const name = el("input", { type: "text", value: "Robot vacuum map", style: "font-size:12px" });
-    const rooms = el("input", { type: "checkbox" }); rooms.checked = true;
+    // A floor that already has rooms: the robot is linked below; the picture alone, unlinked, adds no rooms unless ticked.
+    const drawn = !!(p.floor && p.floor.empty === false);
+    const rooms = el("input", { type: "checkbox" }); rooms.checked = !drawn;
     info.appendChild(name);
     info.appendChild(el("label", { style: "font-size:11px" }, [rooms, " Add its rooms (any room PadSpan already has is skipped)"]));
-    info.appendChild(el("button", { class: "btn inline primary", onclick: async (e) => {
+    info.appendChild(el("button", { class: "btn inline" + (drawn ? "" : " primary"), "data-vacuum": "add-map", onclick: async (e) => {
       e.currentTarget.disabled = true;
       try {
         const r = await ctx.actions.wsCall("padspan_ha/vacuum_import_commit",
@@ -203,7 +222,8 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
         await ctx.actions.modelRefresh();
         await refresh(ctx);
       } catch (err) { ctx.toast("Import failed: " + ctx.helpers.errorText(err), true); ctx.actions.renderRooms(); }
-    } }, `Add as a new map on "${floorId}"`));
+    } }, drawn ? t("Add the picture only, without linking the robot, on {floor}", { floor: floorName(ctx, floorId) })
+      : t("Add as a new map on {floor}", { floor: floorName(ctx, floorId) })));
     info.appendChild(el("span", { class: "muted", style: "font-size:11px" },
       "It is placed at the house's origin — line it up with your other plans in 3D Stack if you have them."));
     pv.appendChild(info);
@@ -233,6 +253,9 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
     live.checked = !!lk.enabled;
     box.appendChild(el("label", { style: "font-size:12px" }, [live, " Show the robot live on the maps (read every 10 s from ",
       el("code", {}, lk.ref || "?"), ")"]));
+    // Off after a link: what it is for, so the step after the link is not missed.
+    if (!lk.enabled) box.appendChild(el("span", { class: "muted", "data-vacuum": "live-hint", style: "font-size:11px;color:#fbbf24" },
+      t("Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.")));
     if (s.live) box.appendChild(el("span", { class: "muted", style: "font-size:11px" },
       `Robot now at ${s.live.x_m.toFixed(1)}, ${s.live.y_m.toFixed(1)} m on ${s.live.floor_id}`));
     // How its map was lined up, and reading it again to re-fit it (robovac_link.js refitPart).

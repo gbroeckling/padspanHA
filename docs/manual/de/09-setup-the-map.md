@@ -622,14 +622,30 @@ Karte, durch einen Administrator:
    Namen ihrer Räume und allem, was in der App des Herstellers darauf eingestellt ist (etwa
    Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden.
 2. **Die Räume nach deinem Grundriss benennen.** Seine Karte muss dafür zuerst an deinem Stockwerk
-   ausgerichtet sein (**Karten → Aufteilung → 🤖 Import from a robot vacuum**). Dann bekommt jeder
-   eigene Raum des Roboters den Raum deines Grundrisses, in dem er liegt: prüfe die Liste, ändere, was
-   nicht stimmt, und drücke **Auf dem Roboter benennen**; das benennt die Räume auf dem Roboter um. Die
-   Liste wartet, bis PadSpan geprüft hat, dass die Karte des Roboters noch dort liegt, wo sie
-   ausgerichtet wurde; hat sie sich verschoben (der Roboter hat eine neue Karte gemacht), bittet die
-   Karte dich, sie zuerst erneut auszurichten, damit kein Raum einen falschen Namen bekommt. Ein
-   Roboter, dessen Karte noch keine eigenen Räume hat (eine Karte, die er nicht gespeichert hat), sagt
-   das: seine Räume kommen dann aus deinem Grundriss, und Presets reinigen jeden davon als Zone.
+   ausgerichtet sein (**Karten → Aufteilung → 🤖 Import from a robot vacuum**). Dann wird jeder eigene
+   Raum des Roboters deinen Räumen nach der Fläche zugeordnet, die sie teilen:
+   - einer, der in einem deiner Räume liegt, bekommt dessen Namen;
+   - einer, der zwei deiner Räume umfasst (eine Küche und eine Speisekammer), kann an deiner Wand
+     dazwischen geteilt werden; dann wird jeder Teil benannt. Hat dein Grundriss keine Wand
+     dazwischen, bekommt er den Namen des größeren;
+   - zwei oder mehr, die in einem deiner Räume liegen, heißen „Küche“, „Küche 2“, der größte zuerst,
+     und bleiben so getrennte Räume; stattdessen kannst du sie zu einem zusammenlegen (wenn sie sich
+     berühren);
+   - einer, der in keinem deiner Räume liegt, behält seinen Namen, wenn du keinen auswählst.
+
+   Prüfe die Liste, ändere, was nicht stimmt, und drücke **Auf dem Roboter benennen**. Eine Frage
+   sagt alles, was geschehen wird (jedes Teilen und Zusammenlegen und wie viele Räume benannt werden),
+   bevor etwas gesendet wird. Jedes Teilen und Zusammenlegen wird auf der Karte des Roboters
+   nachgelesen, bevor seine Räume benannt werden; Presets aus den Räumen des Roboters müssen danach
+   vielleicht neu eingerichtet werden. Ist die Kamera „Map data“ des Roboters in Home Assistant
+   eingeschaltet, nutzt die Zuordnung die Umrisse seiner eigenen Räume; sonst die Rechtecke seiner
+   Räume auf seiner Live-Karte, und die Karte sagt das. Die Liste wartet, bis PadSpan geprüft hat,
+   dass die Karte des Roboters noch dort liegt, wo sie ausgerichtet wurde; hat sie sich verschoben
+   (der Roboter hat eine neue Karte gemacht), bittet die Karte dich, sie zuerst erneut auszurichten,
+   damit kein Raum einen falschen Namen bekommt. Zum Benennen braucht es die eigenen Räume des
+   Roboters, und er bekommt sie, wenn er seine Karte speichert: ein Roboter, dessen Karte nicht
+   gespeichert ist, sagt das, und bis dahin kommen seine Räume aus deinem Grundriss, und Presets
+   reinigen jeden davon als Zone.
 3. **Reinigungs-Presets**, weiter unten auf der Karte, aus diesen Räumen.
 
 ### Der Roboter im Atlas, und seine Reinigungs-Presets
@@ -745,6 +761,42 @@ speichert es als eine Datei. Nichts wird irgendwohin geschickt, und nichts kommt
 Mit dem freiwilligen Nutzungsbericht zählt es gemachte, fortgesetzte, übersprungene und umgangene
 Messungen, warum eine Reinigung keine gemacht hat, und die dazugekommene Zeit jeder Reinigung in
 Bereichen: nur Zählungen.
+
+#### PadSpans Schätzungen schärfen
+
+Unter dem Block des Programms nutzt **PadSpans Schätzungen schärfen** diese Messungen, um zu
+korrigieren, wo PadSpan Dinge platziert. Beide Schalter sind aus, bis du sie einschaltest, und keiner
+fügt je einen Kalibrierpunkt hinzu, ändert oder löscht einen.
+
+- **Das Stockwerk des Raums für sich bestimmen.** Neben einem offenen Treppenhaus können Empfänger im
+  Stockwerk darüber einen Raum darunter lauter hören als die seines eigenen Stockwerks, und ein Gerät,
+  das unten steht, wird oben angezeigt. Ist das an, berechnet PadSpan die Position wie bisher, benennt
+  den Raum und damit das angezeigte Stockwerk aber nach dem lautesten Empfänger jedes Stockwerks und
+  wechselt nur dann in ein anderes Stockwerk, wenn es zwei Messungen in Folge um 8 dB vorn liegt; es
+  geht zurück, sobald der Vorsprung unter 4 dB fällt. Derselbe Schalter steht unter **Einstellungen →
+  Ortung → Positionierungsoptionen**. Es ändert, wie jedes Gerät platziert wird.
+- **Schätzungen Raum für Raum korrigieren.** In einem Raum, in dem die Messungen des Roboters
+  übereinstimmen, dass PadSpans Schätzungen zu einer Seite verschoben liegen, werden spätere
+  Schätzungen dort um so viel zurückgeschoben: höchstens 2,5 m, und weniger nahe an den Wänden des
+  Raums, damit eine Schätzung nie an einer Linie springt. Ein Raum wird erst ab 4 Messungen an 3
+  verschiedenen Stellen aus 2 Reinigungen korrigiert; ein Raum, dessen Messungen sich nicht einig sind
+  oder dessen Schätzungen schon innerhalb eines halben Meters liegen, bleibt, wie er ist. Nur
+  Messungen auf der richtigen Etage zählen. Es verschiebt jedes Gerät, das PadSpan in diesem Raum
+  platziert, nicht nur den Tag des Roboters.
+
+Eine Zeile pro Raum sagt, wie viele Messungen, Stellen und Reinigungen er hat und ob seine
+Schätzungen korrigiert werden, warten (und worauf) oder bleiben, wie sie sind. Die Korrekturen werden
+nach jeder Reinigung neu berechnet, und jede neue Fassung wird an den Messungen gemessen, die danach
+kamen: die Karte sagt, um wie viel näher PadSpans Schätzungen bei Messungen lagen, die die Korrekturen
+nie gesehen hatten, oder dass es dafür noch zu wenige sind. Ein Raum, dessen neue Messungen schlechter
+wurden, wird von selbst zurückgehalten, bis sie sich erholen.
+
+**Zu den vorigen Korrekturen zurück** kehrt zur Fassung vor der neuesten zurück. **Rückgängig**
+schaltet beide Schalter aus und legt jede Korrektur weg (in diesem Home Assistant aufbewahrt, nicht
+gelöscht); neue werden aus den nächsten Reinigungen berechnet und erst genutzt, wenn du sie wieder
+einschaltest. Mit dem freiwilligen Nutzungsbericht zählt es die Tage, an denen beides an war, die
+gemachten, rückgängig gemachten und zurückgenommenen Fassungen, die Wirkung in vier Bereichen und wie
+oft das Stockwerk des Raums wechselte: nur Zählungen.
 
 ## Mehr als eine Etage: sie ausrichten
 

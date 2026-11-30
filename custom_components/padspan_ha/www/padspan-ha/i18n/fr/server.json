@@ -219,6 +219,7 @@
 "That pending point is gone": "Ce point en attente a disparu",
 "The map file is too large": "Le fichier du plan est trop volumineux",
 "Import a vacuum map from its camera or address first": "Importez d’abord un plan d’aspirateur depuis sa caméra ou son adresse",
+"That is not a Bluetooth address: enter the tag's address as six pairs, such as AA:BB:CC:DD:EE:FF.": "Ce n’est pas une adresse Bluetooth : saisissez l’adresse de la balise en six paires, par exemple AA:BB:CC:DD:EE:FF.",
 "That is not JSON": "Ce n’est pas du JSON",
 "Give a map file, the robot's address, or its camera": "Indiquez un fichier de plan, l’adresse du robot ou sa caméra",
 "Pick the vacuum's map camera": "Choisissez la caméra de plan de l’aspirateur",

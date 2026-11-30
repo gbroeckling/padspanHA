@@ -48,6 +48,8 @@ const TAG = "#5eead4";                      // the flat Atlas's beacon teal (Liv
 const SCANNER = "#cbd5e1";                  // a plain scanner
 const NEUTRAL = "#7dd3fc";                  // someone with no figure (Live Aboard's soft marker)
 const GUEST = "#fbbf24";                    // a tag lent to a guest: its ring (amber, the panel's guest pill)
+const PILL = "rgba(6,14,9,0.86)";           // the robot's clean-so-far badge: Live Aboard's name pill, teal-edged
+const PILL_INK = "#e8f6f0";
 const JUMP_M = 8;                           // further than this (or another floor): there at once
 const HOLD_MS = 500;                        // a hold (lights_map.js HOLD_MS): the robot vacuum's card, on release
 const HOLD_SLOP_PX = 10;                    // moved further than this, it is no hold
@@ -267,6 +269,16 @@ function createLiveLayer(slot){
       it.parts.name = svgEl("text", { x: 0, y: -8, "text-anchor": "middle", "font-family": "system-ui,sans-serif", "font-size": 9, "font-weight": 600,
                                       fill: TAG, "paint-order": "stroke", stroke: "#0a1a12", "stroke-width": 2.2, "stroke-linejoin": "round", "pointer-events": "none" });
       n.append(it.parts.ring, it.parts.dot, it.parts.name);
+      // The robot vacuum: how far its clean has got, a small pill to the right of its dot (hidden while it isn't
+      // cleaning: wantedOf's badge is null then).
+      if (w.key === "vacuum") {
+        it.parts.badge = svgEl("g", { "data-live-badge": "", "pointer-events": "none" });
+        it.parts.badgeBox = svgEl("rect", { x: 6, y: -6, width: 22, height: 12, rx: 6, fill: PILL, stroke: TAG, "stroke-opacity": 0.55, "stroke-width": 0.8 });
+        it.parts.badgeText = svgEl("text", { x: 17, y: 3.2, "text-anchor": "middle", "font-family": "system-ui,sans-serif", "font-size": 9, "font-weight": 700, fill: PILL_INK });
+        it.parts.badge.append(it.parts.badgeBox, it.parts.badgeText);
+        it.parts.badge.style.display = "none";
+        n.append(it.parts.badge);
+      }
     } else if (w.kind === "scanner") {
       n.append(svgEl("rect", { x: -3.5, y: -3.5, width: 7, height: 7, rx: 1.2, fill: SCANNER, stroke: "#0a1a12", "stroke-width": 1 }),
                svgEl("circle", { cx: 0, cy: 0, r: 1.3, fill: TAG, "pointer-events": "none" }));
@@ -347,6 +359,17 @@ function createLiveLayer(slot){
           it.parts.ring.setAttribute("stroke-width", it.guest ? 1.4 : 0.8);
         }
         it.card = w.card; it.name = w.name;
+        if (it.parts.badge) {
+          const b = w.badge ? String(w.badge) : "";
+          it.parts.badge.style.display = b ? "" : "none";
+          if (it.parts.badgeText.textContent !== b) {
+            it.parts.badgeText.textContent = b;
+            const bw = Math.max(18, b.length * 5.4 + 8);
+            it.parts.badgeBox.setAttribute("width", bw.toFixed(1));
+            it.parts.badgeText.setAttribute("x", (6 + bw / 2).toFixed(1));
+          }
+          it.badgeW = b ? Number(it.parts.badgeBox.getAttribute("width")) : 0;
+        }
       } else if (w.kind === "scanner") {
         it.card = w.card;
       } else {
@@ -389,6 +412,7 @@ function createLiveLayer(slot){
         over.push([z, x - 6.5, y - 6.5, x + 6.5, y + 6.5]);
         const n = it.parts.name ? it.parts.name.textContent.length : 0;
         if (n) over.push([z, x - n * 2.6 - 2.5, y - 16.5, x + n * 2.6 + 2.5, y - 4]);   // 9 px type, its baseline 8 above the dot
+        if (it.badgeW) over.push([z, x + 5, y - 7, x + 7 + it.badgeW, y + 7]);              // the robot's clean-so-far pill
       }
     }
     // A name drawn over its room's markers (g.lroom-name: no spot in the room was clear) goes with its tap box.
@@ -457,6 +481,7 @@ function createLiveLayer(slot){
     state: () => [...items.entries()].map(([key, it]) => ({ key, kind: it.kind, at: it.at, shown: it.g.style.display !== "none",
       jump: it.g.classList.contains("lv-live-jump"), name: it.name || null, label: it.parts.name ? it.parts.name.textContent : null, color: it.color || null,
       initial: it.parts.initial ? it.parts.initial.textContent : null, dim: !!it.dim, opacity: it.g.getAttribute("opacity"), ring: it.parts.ring ? [Number(it.parts.ring.getAttribute("rx")), Number(it.parts.ring.getAttribute("ry"))] : null,
+      badge: it.parts.badge && it.parts.badge.style.display !== "none" ? it.parts.badgeText.textContent : null,
       card: it.card || null })),
     hasSnapshot: () => !!snap,
   };

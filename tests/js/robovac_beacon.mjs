@@ -244,7 +244,8 @@ const text = () => sheet().textContent;
 {
   await open(status(BK("beacon_docked")), { answers: { robot_beacon_results: BK("beacon_results_empty") } });
   const tx = text();
-  check("scoreboard-empty", tx.includes("Survey spots visited: 0 of 0") && tx.includes("No survey spot scored yet: the first ones come with the next cleans.")
+  // No survey spot planned yet (2026-11-29, seen on a real house just turned on): no "0 of 0", the next line says when.
+  check("scoreboard-empty", !tx.includes("Survey spots visited") && tx.includes("No survey spot scored yet: the first ones come with the next cleans.")
     && !tx.includes("Right floor:") && !btn("Show the results map") && tx.includes("These scores are for the tag riding on the robot"), tx);
   // Before the answer is in: said so, once.
   RC.closeRobovacCard();

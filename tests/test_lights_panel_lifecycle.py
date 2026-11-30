@@ -342,7 +342,9 @@ def test_robot_card_through_the_panel(result) -> None:
     assert r["off"] == {"house": False, **nothing}, r["off"]
     assert r["offTicked"] == {"house": False, **nothing}, r["offTicked"]
     assert r["houseOnly"] == {"house": True, **nothing}, r["houseOnly"]
-    assert r["ticked"] == {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall"], "corner": ["12px", "4"]}, r["ticked"]
+    # An administrator's screen: Settings and results opens the robot's own card (2026-11-29).
+    assert r["ticked"] == {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall", "Settings and results"],
+                           "corner": ["12px", "4"]}, r["ticked"]
     assert r["stopped"] == {"reads": 0}, r["stopped"]
     assert r["onSaleUnlicensed"] == {"house": False, **nothing}, r["onSaleUnlicensed"]
     assert r["classic"] == {"house": True, **nothing}, r["classic"]

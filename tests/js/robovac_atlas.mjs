@@ -49,7 +49,7 @@ const press = async (b) => { for (const f of (b._listeners.click || []).slice())
 const pending = () => timerQueue.filter(Boolean);
 
 /** A card with a scripted backend. answers: what each read gives, in turn (the last one repeats); an Error throws. */
-function make({ answers = [DOCKED], acted = null, ask = true } = {}) {
+function make({ answers = [DOCKED], acted = null, ask = true, more = {} } = {}) {
   const log = { reads: 0, acts: [], counts: [], toasts: [], asks: [], redraws: 0 };
   const card = RA.createRobotCard({
     read: async () => { const a = answers[Math.min(log.reads, answers.length - 1)]; log.reads += 1; if (a instanceof Error) throw a; return JSON.parse(JSON.stringify(a)); },
@@ -57,6 +57,7 @@ function make({ answers = [DOCKED], acted = null, ask = true } = {}) {
     count: (w) => log.counts.push(w),
     toast: (m, bad) => log.toasts.push([m, !!bad]),
     redraw: () => { log.redraws += 1; },
+    ...more,
   });
   const opts = (more = {}) => ({ on: true, wall: false, look: "flat", foot: 0,
     ask: async (q, yes) => { log.asks.push([q, yes]); return typeof ask === "function" ? ask(q) : ask; }, ...more });
@@ -337,6 +338,30 @@ await tryCase("addon-on-sale-unlicensed", async () => {
   check("addon-on-sale-unlicensed", no === false && yes === true && pro === true, { no, yes, pro });
 });
 
+// Settings and results (2026-11-29): an administrator off a wall opens the robot's own card, the one home of every other
+// choice; anyone else, a wall, or a host without the card: no such button.
+await tryCase("open-card", async () => {
+  reset();
+  let opened = 0, admin = true;
+  const m = make({ more: { openCard: () => { opened += 1; }, admin: () => admin } });
+  m.card.node(m.opts()); await settle();
+  let el = m.card.node(m.opts());
+  const open = () => buttons(el).find(b => b.getAttribute("data-robot-atlas") === "open-card");
+  check("open-card", open() && open().textContent === "Settings and results" && buttons(el).indexOf(open()) === buttons(el).length - 1, words(el));
+  open().dispatchEvent(new Event("click"));
+  check("open-card", opened === 1 && m.log.acts.length === 0, [opened, m.log.acts]);
+  el = m.card.node(m.opts({ wall: true }));
+  check("open-card", !open(), words(el));
+  admin = false;
+  el = m.card.node(m.opts({ wall: false, foot: 1 }));
+  check("open-card", !open(), words(el));
+  const plain = make();
+  plain.card.node(plain.opts()); await settle();
+  el = plain.card.node(plain.opts());
+  check("open-card", !open(), words(el));
+  m.card.stop(); plain.card.stop();
+});
+
 await tryCase("german", async () => {
   reset();
   const en = Object.fromEntries(CODES.map(c => [c, RA.ATLAS_REFUSED[c]()]));
@@ -356,6 +381,41 @@ await tryCase("german", async () => {
   const missing = CODES.filter(c => RA.ATLAS_REFUSED[c]() === en[c]);
   check("german", missing.length === 0, missing);
   m.card.stop(); r.card.stop();
+  await I.useLanguage({ language: "en" }, ["robot"]);
+});
+
+await tryCase("progress", async () => {
+  // How far the clean has got (the answer's progress, robot_progress.py; the owner, 2026-11-29), on the status line, the
+  // same number as the icon's badge: only while it cleans or holds a clean paused, held to 0-99.
+  reset();
+  const state = async (a) => {
+    const m = make({ answers: [a] });
+    m.card.node(m.opts()); await settle();
+    const el = m.card.node(m.opts());
+    const line = all(el).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "state");
+    m.card.stop();
+    return line ? line.textContent : null;
+  };
+  const P = (progress, st = {}) => ({ ...CLEANING, state: { ...CLEANING.state, ...st }, progress });
+  const got = {
+    plain: await state(CLEANING), robot: await state(P({ pct: 42, source: "robot", name: null })),
+    named: await state(P({ pct: 42, source: "estimate", name: "Kitchen" })),
+    paused: await state(P({ pct: 42, source: "estimate", name: "Kitchen" }, { status: "paused" })),
+    high: await state(P({ pct: 120, source: "estimate" })), low: await state(P({ pct: -4, source: "estimate" })),
+    docked: await state(P({ pct: 42, source: "robot" }, { status: "docked", charging: true })),
+    home: await state(P({ pct: 42, source: "robot" }, { status: "returning" })),
+    text: await state(P({ pct: "42", source: "robot" })), none: await state(P({})),
+  };
+  check("progress", got.plain === "Cleaning · battery 81 %" && got.robot === "Cleaning · 42 % · battery 81 %"
+    && got.named === "Cleaning Kitchen · 42 % · battery 81 %" && got.paused === "Paused · 42 % · battery 81 %"
+    && got.high === "Cleaning · 99 % · battery 81 %" && got.low === "Cleaning · 0 % · battery 81 %"
+    && got.docked === "Docked · battery 81 % (charging)" && got.home === "Returning to its dock · battery 81 %"
+    && got.text === "Cleaning · battery 81 %" && got.none === "Cleaning · battery 81 %", got);
+  check("progress", RA.progressOf({ state: { status: "cleaning" }, progress: { pct: 41.5 } }).pct === 42 && RA.progressOf(DOCKED) === null);
+  // In German.
+  await I.useLanguage({ language: "de" }, ["robot"]);
+  const de = await state(P({ pct: 42, source: "estimate", name: "Kitchen" }));
+  check("progress", de === "Saugt Kitchen · 42 % · Akku 81 %", de);
   await I.useLanguage({ language: "en" }, ["robot"]);
 });
 

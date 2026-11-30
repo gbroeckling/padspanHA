@@ -45,6 +45,7 @@ from .const import DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, DOMAIN
 from . import robot_beacon_plan as P
 from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
+from . import robot_tighten as RT
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from . import vacuum_use as vu
@@ -102,7 +103,7 @@ ACTS = ("beacon_skip", "beacon_bypass", "beacon_unbypass")
 CUTS = ("skip", "bypass", "off", "owner", "landed_on_return", "late_pause", "battery", "error", "addon", "moved",
         "not_paused", "restart", "unload", "link_off", "no_resume")
 QUIET = ("outside", "mop", "bypassed", "short", "tag_off", "not_heard", "owner", "error", "frame", "resume_failed",
-         "no_pause", "off", "no_pause_resume")
+         "no_pause", "off", "no_pause_resume", "learning")
 
 
 # ── the clock and Home Assistant's hooks (one seam each, so tests drive them) ─────────────────────────────────────
@@ -258,7 +259,13 @@ def _estimate(pc: Any, tag: str) -> dict | None:
         return None
     obj = data.get(f"ble:{tag}")
     if not isinstance(obj, dict):
-        obj = next((v for v in data.values() if isinstance(v, dict) and str(v.get("address") or "").upper() == tag), None)
+        # Its address as an object's own first (ble:<address> filed otherwise), then among an object's all_addresses:
+        # an iBeacon is kept under ibeacon:<uuid>:<major>:<minor>:<address>, its address there that same name and the
+        # tag's own only in all_addresses (the owner's P10 tag, 2026-11-29: no estimate recorded at all, every polls
+        # list empty, so the scoreboard could never score it).
+        objs = [v for v in data.values() if isinstance(v, dict)]
+        obj = (next((v for v in objs if str(v.get("address") or "").upper() == tag), None)
+               or next((v for v in objs if tag in {str(a).upper() for a in (v.get("all_addresses") or ()) if a}), None))
     if not isinstance(obj, dict):
         return None
 
@@ -267,10 +274,15 @@ def _estimate(pc: Any, tag: str) -> dict | None:
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
     src = "knn" if obj.get("room_scores") else "spatial" if obj.get("x_m") is not None else None
     sm = obj.get("_source_rssi") if isinstance(obj.get("_source_rssi"), dict) else {}
+    # The guess before a robot room correction moved it (robot_tighten.py), kept so the effect is measured exactly.
+    fr = obj.get("tighten_from")
+    fr = [float(fr[0]), float(fr[1])] if isinstance(fr, (list, tuple)) and len(fr) == 2 and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in fr) else None
     return {"x_m": num("x_m"), "y_m": num("y_m"), "floor_id": obj.get("floor_id") or None,
             "room": str(obj.get("room") or ""), "room_confidence": num("room_confidence"), "src": src,
             "age_s": num("age_s"), "smoothed": {str(k): round(float(v), 1) for k, v in sm.items()
-                                                if isinstance(v, (int, float)) and math.isfinite(v)}}
+                                                if isinstance(v, (int, float)) and math.isfinite(v)},
+            **({"from": fr} if fr else {})}
 
 
 def _truth(positions: list[tuple], lk: dict) -> dict:
@@ -402,6 +414,8 @@ class BeaconEngine:
                 # homeassistant_stop: its shutdown job runs before either (the stop event where it has none).
                 self._stop_unsub = _shutdown_job(self.hass, self._on_ha_stop) or _listen(
                     self.hass, EVENT_HOMEASSISTANT_STOP, self._on_ha_stop, once=True)
+            # The robot's room corrections (robot_tighten.py; their own switch, on or off whatever this one is).
+            RT.on_start(self.hass, self.vs)
             if not self._recovered:
                 self._recovered = True
                 b = self.cfg()
@@ -429,6 +443,7 @@ class BeaconEngine:
         """From VacuumStore.stop(): listeners off; a reading going is resumed (its own task sends it)."""
         try:
             self._unregister()
+            self._drop_still()
             unsub, self._stop_unsub = self._stop_unsub, None     # a reload makes a new engine, with its own
             if callable(unsub):
                 unsub()
@@ -555,8 +570,9 @@ class BeaconEngine:
     def _poll_into(r: dict | None, est: dict | None, now: float) -> None:
         if r is not None and est is not None and r.get("settled") and not r.get("resume_sent"):
             t = round(now - r["settled"], 1)
+            # A ninth field only when a robot room correction moved the guess: the guess before it.
             r["polls"].append([t, est["x_m"], est["y_m"], est["floor_id"], est["room"], est["room_confidence"],
-                               est["src"], est["age_s"]])
+                               est["src"], est["age_s"]] + ([est["from"]] if est.get("from") else []))
             r["psm"].append([t, est["smoothed"]])
 
     def _on_call(self, event: Any) -> None:
@@ -829,7 +845,7 @@ class BeaconEngine:
                               "pauses": [], "pauses_s": 0.0, "cleaning_s": 0.0, "floor_id": self.o["floor_id"]}
         await self.vs.async_save()
         self._prev_clean_t = None
-        self._still = None
+        self._drop_still()
         try:
             self.o["versions"] = BS.versions(self.hass, self._pc(), drv)
         except Exception:  # noqa: BLE001 — a record without versions is still a record
@@ -852,7 +868,7 @@ class BeaconEngine:
             if callable(u):
                 u()
         self._outing_unsubs = []
-        self._still = None
+        self._drop_still()
         o["ended_by"], o["t_end"] = ended_by, now
         return o
 
@@ -936,6 +952,8 @@ class BeaconEngine:
                 vi.count_event(hass, "robot_dwell:secs_120_299")
             else:
                 vi.count_event(hass, "robot_dwell:secs_300_plus")
+        # The robot's room corrections brought up to date with this clean's readings (never raises).
+        await RT.async_after_records(hass, self.vs)
 
     def _frame_track_ok(self, o: dict, lk: dict) -> bool:
         """§21.6.4 point 2: with 20 samples or more, 80 % of them near the floor's reached raster or in a room."""
@@ -1121,6 +1139,10 @@ class BeaconEngine:
                 vi.count_event(hass, "robot_dwell:skip_not_heard")
             return
         plan = await self._plan_ctx(o, lk)                                          # 15
+        if not plan["by_id"]:
+            # No floor this robot is known to reach here yet (the first clean on a floor): this clean learns it, and
+            # pauses start with the next one. Said, where it said nothing until 2026-11-29.
+            self._quiet(o, "learning")
         cid = P.cell_of(o["floor_id"], pos[0], pos[1])
         here = plan["by_id"].get(cid)
         here = dict(here, a=self._pose.get("a")) if here else None
@@ -1163,7 +1185,7 @@ class BeaconEngine:
              "camera": lk.get("read") == "camera_attrs", "lk": lk,
              "cleaning_s0": o["cleaning_s"], "pauses_s0": self._pauses_s(_now())}
         self.r = r
-        self._still = None
+        self._drop_still()
         self._task = _spawn(self.hass, self._reading(r, drv), "padspan_ha beacon reading")
 
     async def _reading(self, r: dict, drv: vr.RobotDriver) -> None:
@@ -1663,6 +1685,8 @@ class BeaconEngine:
                                   "on": bool(on)})
         held.pop(outing_id, None)
         await store.async_save_manifest()
+        if on:
+            await RT.async_after_records(self.hass, self.vs)
         return {"ok": True, "held": int(entry.get("n") or 0), "on": bool(on)}
 
     # ── restart recovery ─────────────────────────────────────────────────────
@@ -1780,11 +1804,11 @@ class BeaconEngine:
         """While cleaning and not in a reading: NATURAL_MIN_POS fresh positions within vi.WALK_STILL_M of the first,
         spanning NATURAL_STILL_S, make a natural still, written when the robot moves on."""
         if self.r is not None or job.get("status") != "cleaning" or job.get("kind") != "clean":
-            self._still = None
+            self._drop_still()
             return
         d = _dock_xy(lk)
         if d is None or math.dist(pos, d) < DOCK_NEAR_M:
-            self._still = None
+            self._drop_still()
             return
         if not new:
             return
@@ -1792,10 +1816,46 @@ class BeaconEngine:
         p = self._pose
         if s is not None and math.hypot(pos[0] - s["x"], pos[1] - s["y"]) <= vi.WALK_STILL_M:
             s["pos"].append((now, pos[0], pos[1], p.get("a")))
+            self._still_poll(s)
             return
         if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
-            self._side_task(self._write_still(dict(s), lk), "padspan_ha beacon still")
-        self._still = {"x": pos[0], "y": pos[1], "pos": [(now, pos[0], pos[1], p.get("a"))]}
+            self._side_task(self._write_still(dict(s), lk), "padspan_ha beacon still")   # it stops the sampler
+            self._still = None
+        self._drop_still()
+        # The tag's readings while it stands: the stop sampler a reading uses (its every-packet callback, else each
+        # scanner's latest record polled at every fresh position). The sample buffer alone held nothing for a tag
+        # that repeats one packet (the owner's P10 tag, 2026-11-29: three stills, no receiver in any of them).
+        self._still = {"x": pos[0], "y": pos[1], "pos": [(now, pos[0], pos[1], p.get("a"))], "sampler": self._still_sampler()}
+        self._still_poll(self._still)
+
+    def _still_sampler(self) -> StopSampler | None:
+        try:
+            sm = StopSampler(self.hass, self._tag())
+            sm.start()
+            return sm
+        except Exception:  # noqa: BLE001 — no sampler: the buffer's samples, as before
+            _quiet_error("robot_beacon:still_sampler")
+            return None
+
+    @staticmethod
+    def _still_poll(s: dict | None) -> None:
+        sm = (s or {}).get("sampler")
+        if sm is not None:
+            sm.poll()
+
+    @staticmethod
+    def _stop_sampler(s: dict | None) -> None:
+        sm = (s or {}).get("sampler")
+        if sm is not None:
+            try:
+                sm.stop()
+            except Exception:  # noqa: BLE001 — a callback already gone
+                _quiet_error("robot_beacon:still_sampler_stop")
+
+    def _drop_still(self) -> None:
+        """The still under way given up (its sampler stopped)."""
+        self._stop_sampler(self._still)
+        self._still = None
 
     async def _write_still(self, s: dict, lk: dict) -> None:
         try:
@@ -1805,7 +1865,13 @@ class BeaconEngine:
             hass = self.hass
             t0, t1 = s["pos"][0][0], s["pos"][-1][0]
             still_s = t1 - t0
-            got = vi.tag_samples(hass, self._tag(), still_s + 2)
+            sm = s.get("sampler")
+            if sm is not None and sm.samples:
+                got = [{"source": k, "rssi_samples": list(v)} for k, v in sm.samples.items()]
+                how = sm.mode
+            else:
+                got = vi.tag_samples(hass, self._tag(), still_s + 2)
+                how = "buffer"
             tr = _truth(s["pos"], lk)
             fl = o["floor_id"]
             room = vi.room_of(hass, fl, tr["x_m"], tr["y_m"])
@@ -1822,7 +1888,7 @@ class BeaconEngine:
                              "link": _h8(lk.get("to_m")), "frame": o.get("frame") or "ok",
                              "dock_m": round(math.dist((tr["x_m"], tr["y_m"]), d), 2) if d else None},
                    "since": _iso(t0), "still_s": round(still_s, 1),
-                   "readings": {"t0": t0, "sampler": "buffer", "rx": _buffer_bins(got)},
+                   "readings": {"t0": t0, "sampler": how, "rx": _buffer_bins(got)},
                    "polls": pub, "versions": o.get("versions"), "tag": "pending"}
             rec["gates"] = S.gates(rec)
             store = await BS.store_for(hass)
@@ -1836,6 +1902,8 @@ class BeaconEngine:
             vi.count_event(hass, "robot_dwell:natural_still")
         except Exception:  # noqa: BLE001 — a still not written is a still lost, nothing more
             _quiet_error("robot_beacon:still")
+        finally:
+            self._stop_sampler(s)
 
     def _on_dock_time(self, now: Any = None) -> None:
         """03:00 in Home Assistant's own time zone: the nightly dock reading, when every rule holds."""

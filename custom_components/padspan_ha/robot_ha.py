@@ -452,9 +452,31 @@ class HaVacuumDriver(vr.RobotDriver):
     async def resume_job(self, *, context=None) -> None:
         await self._beacon_call("start", START, context)
 
+    def _status_now(self) -> str | None:
+        """Its status now, without the quiet-robot check (job_progress): Home Assistant's activity; None unavailable."""
+        st = self._st()
+        return None if st is None or st.state in GONE else str(st.state or "")[:40] or None
+
+    def job_progress(self) -> dict | None:
+        """How far the clean going has got (vr.RobotDriver.job_progress), from the vacuum's attributes alone: its own
+        cleaning_progress (%) and cleaned_area (m²), Tasshack dreame_vacuum's names (both 0 while docked). Only while
+        it cleans or holds a clean paused, never while it maps (its status fast_mapping)."""
+        a = getattr(self._st(), "attributes", None) or {}
+        raw = a.get("status")
+        if isinstance(raw, str) and raw.strip().lower().replace(" ", "_") == "fast_mapping":
+            return None
+        try:
+            status = self._status_now()
+        except vr.RobotError:
+            return None
+        if status not in ("cleaning", "paused"):
+            return None
+        return {"status": status, "pct": job_pct(a.get("cleaning_progress")), "area_m2": _area(a.get("cleaned_area"))}
+
     async def beacon_job(self, *, stats: bool = False) -> dict:
         """The job's signals from the vacuum entity's attributes (Tasshack dreame_vacuum v2.0.3's names; another
-        integration gives None where it has none). hass.states only: stats costs nothing here."""
+        integration gives None where it has none). hass.states only: stats costs nothing here. With its own
+        cleaning_progress a number, also "progress" (0-100); without, no such key."""
         st = await self.state()
         a = (getattr(self._st(), "attributes", None) or {})
         status = st["status"]
@@ -470,13 +492,35 @@ class HaVacuumDriver(vr.RobotDriver):
         cm = str(a.get("cleaning_mode") or "").lower()
         mode = "both" if "and" in cm else "mop" if "mop" in cm else "vacuum" if "sweep" in cm else None
         t = num(a.get("cleaning_time"))
-        return {"status": status, "task": task,
-                "kind": "mapping" if task == "fast_mapping" else "clean" if status == "cleaning" else "other",
-                "area": num(a.get("cleaned_area")), "time": t * 60.0 if t is not None else None, "mode": mode,
-                "active": flag("started"), "returning_paused": flag("returning_paused"),
-                "scheduled": flag("scheduled_clean"), "battery": st["battery"],
-                "on_power": flag("docked") if flag("docked") is not None else status == "docked",
-                "error": st["error"] if status == "error" else None}
+        out = {"status": status, "task": task,
+               "kind": "mapping" if task == "fast_mapping" else "clean" if status == "cleaning" else "other",
+               "area": num(a.get("cleaned_area")), "time": t * 60.0 if t is not None else None, "mode": mode,
+               "active": flag("started"), "returning_paused": flag("returning_paused"),
+               "scheduled": flag("scheduled_clean"), "battery": st["battery"],
+               "on_power": flag("docked") if flag("docked") is not None else status == "docked",
+               "error": st["error"] if status == "error" else None}
+        pct = job_pct(a.get("cleaning_progress"))
+        if pct is not None:
+            out["progress"] = pct
+        return out
+
+
+def job_pct(v: Any) -> float | None:
+    """A robot's own cleaning progress: a finite number from 0 to 100 (a numeric string too, as some integrations send
+    it), else None."""
+    if isinstance(v, str):
+        try:
+            v = float(v.strip().rstrip("%"))
+        except ValueError:
+            return None
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or not 0 <= v <= 100:
+        return None
+    return float(v)
+
+
+def _area(v: Any) -> float | None:
+    """Cleaned area so far in m²: a finite number, 0 or more, else None."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
 
 
 # ── planning on PadSpan's rooms, and the rooms' witness (plan §3.7) ─────────

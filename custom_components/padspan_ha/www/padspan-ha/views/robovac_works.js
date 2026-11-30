@@ -109,6 +109,8 @@ export const REFUSED_MORE = {
   // Naming its rooms from the card's Set up (robovac_setup.js; ws_robot_setup "names").
   map_not_saved: () => t("The robot has not saved its map yet, so its rooms can't be named: let it finish a mapping run on its dock."),
   segment_gone: () => t("One of those rooms is no longer on the robot's map: check the list again."),
+  rooms_changed: () => t("The robot's rooms have changed since the list was drawn: check the list again."),
+  map_edit_unseen: () => t("The robot has not shown that change on its map yet: open its card again in a minute, or make the change in its app."),
 };
 /** Words that differ for a robot through Home Assistant (its map comes from its map camera, never from Valetudo). */
 export const HA_REFUSED = { no_map: () => t("Import the robot's map from its map camera first.") };
@@ -164,8 +166,9 @@ function goTo(path) {
 }
 
 /** A step's link: a page of Home Assistant's (/config/...), HACS in a new tab (https://), or the Mapping tab's
- *  import (IMPORT_LINK: the host's own way there when it has one, kit.api.openImport). Anything else stays text. */
-export function linked(kit, link, text) {
+ *  import (IMPORT_LINK: the host's own way there when it has one, kit.api.openImport, handed `opts`, such as the
+ *  robot's map camera to read). Anything else stays text. */
+export function linked(kit, link, text, opts) {
   const ok = typeof link === "string" && (link === IMPORT_LINK || link.startsWith("/config/") || link.startsWith("https://"));
   if (!ok) return kit.mk("div", kit.C.muted, text);
   const a = kit.mk("a", LINK, text);
@@ -174,7 +177,7 @@ export function linked(kit, link, text) {
   else a.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
     if (kit.close) kit.close();
-    if (link === IMPORT_LINK && kit.api && typeof kit.api.openImport === "function") kit.api.openImport();
+    if (link === IMPORT_LINK && kit.api && typeof kit.api.openImport === "function") kit.api.openImport(opts);
     else goTo(a.href);
   });
   const row = kit.mk("div", "margin-top:2px");
@@ -242,7 +245,8 @@ export function worksPart(kit, s) {
         if (d.suggest_url) row.appendChild(button(t("Use {url}", { url: d.suggest_url }),
           doing(async () => { await call("vacuum_robot_set", { url: d.suggest_url }); return null; }), true));
         box.appendChild(row);
-      } else box.appendChild(linked(kit, r.link, STEP[r.why] ? STEP[r.why](d) : String(r.why)));
+      } else box.appendChild(linked(kit, r.link, STEP[r.why] ? STEP[r.why](d) : String(r.why),
+        r.why === "import_map" && d.camera ? { camera: d.camera } : undefined));
     }
     if (r.note === "json_camera_hint") box.appendChild(linked(kit, d.device_url, NOTE.json_camera_hint()));
     else if (r.note) box.appendChild(mk("div", C.muted, NOTE[r.note] ? NOTE[r.note]() : String(r.note)));
@@ -362,17 +366,19 @@ export function presetsPart(kit, s, got) {
 
 /** "Open its card" from the Mapping tab: the robovac card with the panel's api; its import link opens this block. */
 async function openCard(ctx, P) {
-  P.s = null;   // the card may change the robot: asked again afterwards
+  P.s = null;   // the card may change the robot: asked again once it closes (it said "Pick it" again until 2026-11-29)
   try {
     const RC = await import(`./robovac_card.js${new URL(import.meta.url).search}`);
     RC.openRobovacCard({
       hass: ctx.hass, kiosk: !!ctx.state.kioskMode, toast: (m, bad) => ctx.toast(m, bad),
       // {refit: true}: the robot's map moved; the block reads it again for its floor (robovac_link.js refitPart).
+      // {camera}: the robot's map camera, picked in the block's camera list for its read.
       openImport: (o) => {
         const v = ctx.state._vacuumImport;
-        if (v) { v.open = true; if (o && o.refit) v.refit = true; }
+        if (v) { v.open = true; if (o && o.refit) v.refit = true; if (o && o.camera) v.cam = o.camera; }
         ctx.actions.renderRooms();
       },
+      onClose: () => { if (!P.s && !P.busy && P.box && P.box.isConnected !== false) readPick(ctx, P); },
     }, { lines: [] });
   } catch (err) { console.warn("PadSpan: robovac_card failed to load", err); }
 }
@@ -388,24 +394,39 @@ export function pickPart(ctx, box) {
   drawPick(ctx, P);
 }
 
+const caller = (ctx) => (type, data) => ctx.actions.wsCall(`padspan_ha/${type}`, data || {});
+const pickWhy = (ctx, e) => (e && REFUSED_MORE[e.code] ? REFUSED_MORE[e.code]()
+  : ctx.helpers.errorText ? ctx.helpers.errorText(e) : String((e && e.message) || e));
+
+/** The robot picked, its map camera handed to the block's camera list (st.cam) unless one is picked there already. */
+function pickCamera(ctx, s) {
+  const v = ctx.state._vacuumImport, camera = s && s.driver && s.driver.camera;
+  if (!v || !camera || v.cam) return;
+  v.cam = camera;
+  ctx.actions.renderRooms();
+}
+
+/** Read which robot is picked (asked: "Pick it from Home Assistant", or the robot's card closed). */
+async function readPick(ctx, P) {
+  const call = caller(ctx);
+  P.busy = true; P.err = ""; drawPick(ctx, P);
+  try { P.s = await call("vacuum_robot_status", { rooms: true }); } catch (e) { P.err = pickWhy(ctx, e); }
+  P.busy = false; drawPick(ctx, P);
+  pickCamera(ctx, P.s);
+}
+
 function drawPick(ctx, P) {
   const { el } = ctx.helpers;
   const box = P.box;
   while (box.firstChild) box.removeChild(box.firstChild);
   box.setAttribute("data-robovac", "pick");
-  const call = (type, data) => ctx.actions.wsCall(`padspan_ha/${type}`, data || {});
-  const why = (e) => (e && REFUSED_MORE[e.code] ? REFUSED_MORE[e.code]()
-    : ctx.helpers.errorText ? ctx.helpers.errorText(e) : String((e && e.message) || e));
-  const again = () => drawPick(ctx, P);
-  const read = async () => {
-    P.busy = true; P.err = ""; again();
-    try { P.s = await call("vacuum_robot_status", { rooms: true }); } catch (e) { P.err = why(e); }
-    P.busy = false; again();
-  };
+  const read = () => readPick(ctx, P);
+  const call = caller(ctx);
   const set = async (entity) => {
-    P.busy = true; P.err = ""; again();
-    try { P.s = await call("vacuum_robot_set", { entity }); } catch (e) { P.err = why(e); }
-    P.busy = false; again();
+    P.busy = true; P.err = ""; drawPick(ctx, P);
+    try { P.s = await call("vacuum_robot_set", { entity }); } catch (e) { P.err = pickWhy(ctx, e); }
+    P.busy = false; drawPick(ctx, P);
+    pickCamera(ctx, P.s);
   };
   const muted = (text) => el("span", { class: "muted", style: "font-size:11px" }, text);
   const row = (kids) => el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px" }, kids);

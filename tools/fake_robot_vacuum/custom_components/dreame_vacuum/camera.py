@@ -15,7 +15,7 @@ from homeassistant.components.camera import ENTITY_ID_FORMAT, Camera
 from homeassistant.const import EntityCategory
 from homeassistant.helpers.entity import async_generate_entity_id
 
-from .robot import DOMAIN, MAP_PNG, RobotEntity
+from .robot import DOMAIN, RobotEntity
 
 PNG_CONTENT_TYPE = "image/png"              # camera.py:76-77
 JSON_CONTENT_TYPE = "application/json"      # camera.py:584: what the JSON camera says it serves (a PNG)
@@ -68,4 +68,4 @@ class DreameMapCamera(RobotEntity, Camera):
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
         if self.kind == "map_data":
             return self.robot.map_data_png()
-        return MAP_PNG
+        return self.robot.map_png()

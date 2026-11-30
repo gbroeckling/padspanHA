@@ -122,10 +122,22 @@ export function vacuumOf(snapshot){
   const v = snapshot && snapshot.vacuum;
   const x = fin(v && v.x_m), y = fin(v && v.y_m);
   if (x === null || y === null) return null;
+  // How far its clean has got: a badge beside it (the flat Atlas) or in its name's pill (3D), and a line on its card.
+  const pct = vacuumPct(v);
+  const lines = [t("Where its own map says it is"), seenText(fin(v.ts) !== null ? Date.now() / 1000 - v.ts : null) || t("Seen just now"),
+                 t("Hold it for its card")];
+  if (pct !== null) lines.splice(1, 0, t("{n} % of this clean done", { n: pct }));
   return { key: "vacuum", kind: "beacon", recipe: null, floor_id: v.floor_id || null, x, y, z: 0.05, centre: true,
-           name: t("Robot vacuum"), halo: haloOf(1),
-           card: { title: t("Robot vacuum"), lines: [t("Where its own map says it is"), seenText(fin(v.ts) !== null ? Date.now() / 1000 - v.ts : null) || t("Seen just now"),
-                                                    t("Hold it for its card")] } };
+           name: t("Robot vacuum"), halo: haloOf(1), pct, badge: pct === null ? null : `${pct} %`,
+           card: { title: t("Robot vacuum"), lines } };
+}
+
+/** How far the robot's clean has got (snapshot.vacuum.progress, robot_progress.py: there only while it cleans or
+ *  holds a clean paused, and only with a number PadSpan stands by: the robot's own, or its estimate), as a whole
+ *  percent held to 0-99 (not done until the clean ends), or null: no badge. */
+export function vacuumPct(v){
+  const p = v && v.progress && typeof v.progress === "object" ? fin(v.progress.pct) : null;
+  return p === null ? null : Math.max(0, Math.min(99, Math.round(p)));
 }
 
 /** What each person carries (settings.atlas_3d_carries, picked in People &
@@ -571,9 +583,11 @@ export function createTrackedLayer(ctx){
       I.root.add(I.stem);
     }
     I.halo.scale.set(w.halo, 1, w.halo);
-    if (!I.name || I.name.text !== w.name) {
+    // The robot vacuum's clean so far rides in its name's pill ("Robot vacuum · 42 %"), sized for a wall as names are.
+    const label = w.badge ? `${w.name} · ${w.badge}` : w.name;
+    if (!I.name || I.name.text !== label) {
       dropName(I);
-      I.name = nameSprite(w.name);
+      I.name = nameSprite(label);
       I.root.add(I.name.sp);
     }
   }

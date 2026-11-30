@@ -21,7 +21,7 @@ One config entry is one robot. With the name `Fake P10`:
 
 | Entity | Unique id | What PadSpan reads |
 |---|---|---|
-| `vacuum.fake_p10` | `<mac>_dreame_vacuum` | the HA activity, and the attribute `status` (Dreame's own word: `cruising_point`, `standby`, `cleaning`, `returning`, `charging`, `idle`, `paused`); `battery`, `rooms`, `current_segment` |
+| `vacuum.fake_p10` | `<mac>_dreame_vacuum` | the HA activity, and the attribute `status` (Dreame's own word: `cruising_point`, `standby`, `cleaning`, `returning`, `charging`, `idle`, `paused`); `battery`, `has_saved_map`, `map_count`, `rooms` (under `selected_map`), `current_segment` |
 | `sensor.fake_p10_battery_level` | `<mac>_battery_level` | the battery (device class battery) |
 | `camera.fake_p10_map` | `<mac>_map_map` | the live map: `vacuum_position` and `charger_position` as **Point objects** (in-process; HA's JSON turns them into dicts), `rooms` (int keys, mm boxes), `calibration_points`, `frame_id`, `updated_at`, `map_id`, `saved_map_id` |
 | `camera.fake_p10_map_data` | `<mac>_map_map_data` | **disabled by default**, as in Tasshack. Its picture carries a ValetudoMap in a zTXt chunk (rooms, walls, robot and dock) |
@@ -64,18 +64,34 @@ are Dreame's: millimetres, Y up, the heading `a` in degrees.
   `cleaned_area` kept (as the real P10 does); **`vacuum.return_to_base`** drives to the dock:
   status `returning`, then `charging` (activity `docked`), then `idle` on the
   dock once full.
+- **Its rooms** (vacuum.py:631-666; dreame/device.py:7093-7140, 7725-7760).
+  `dreame_vacuum.vacuum_rename_segment {segment_id, segment_name}` gives a
+  room its custom name at once (type 0); on a room the map does not have, or
+  an unsaved map, it is dropped unsent and nothing is raised (map.py:3839).
+  `vacuum_split_segments {segment, line: [x1, y1, x2, y2]}` (mm) and
+  `vacuum_merge_segments {segments: [a, b]}` (the first two only) raise
+  nothing and show with the next map frame, as the robot's new map does: a
+  split makes the room's cells on the line's left a new room with the next
+  id, "Room <id>" (a line that misses the room, or leaves it whole, changes
+  nothing); a merge makes the second room the first's, if they touch.
+  `max_rooms_reached` at 29 rooms. How a real robot splits a room along a
+  line, and which id it keeps, are the fake's own (illustrative). Like
+  Tasshack, its services.yaml describes the rename only.
 - **`dreame_vacuum.fake_set`** (test only, every fake robot at once):
   `battery_level`, `located` (off: the live camera shows only the default
   calibration points and reads `unavailable`), `connected` (off: the vacuum and
   the battery sensor are unavailable), `draining`, `go_to_mode`, `cloud`,
-  `cruise_end`, `goto_block_s` (each go-to call blocks that long), and for the
+  `cruise_end`, `goto_block_s` (each go-to call blocks that long), `saved_map`
+  (off: its map in its memory only, `has_saved_map` false, `map_count` 0, no
+  rooms, as the owner's P10 on 2026-11-27), and for the
   Beacon improvement program's checks `cleaning_mode` (`sweeping`, `mopping`,
   `sweeping_and_mopping`), `scheduled_clean`, and `resume_new_job` (on: `start`
   on a paused clean starts a new one, time and area back to 0, the first-run
   check's failure).
 
 The robot keeps nothing: a restart or a reload of the entry (enabling the JSON
-camera reloads it) puts it back on its dock, full, emulated, MOVAhome.
+camera reloads it) puts it back on its dock, full, emulated, MOVAhome, its
+three rooms as they were.
 
 Each shape cites the Tasshack file and line it is copied from. What is the
 fake's own (the floor, the ids, the speed, the battery drain) is marked
@@ -89,7 +105,7 @@ illustrative there.
   the saved map is drawn in the live map's frame. On a real robot a saved map
   is in a frame of its own.
 - No other Tasshack entity or service (no rooms as selects, no consumables, no
-  `vacuum_clean_zone`), and no CLEAN_AREA feature.
+  `vacuum_clean_zone` or `vacuum_clean_segment`), and no CLEAN_AREA feature.
 - Tasshack also stamps the live map on its other task-status changes
   (`dreame/device.py:1242-1262`), and asks the cloud for a new map 2 s after a
   go-to ends (`:1264-1272`). The fake does neither.

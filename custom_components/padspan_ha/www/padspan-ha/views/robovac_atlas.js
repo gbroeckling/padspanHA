@@ -11,7 +11,8 @@
 // ticked (per screen, off unless ticked), and only while the backend says the
 // robot can be read (ws_robot_atlas.py robot_vacuum_atlas, "shown").
 //
-//   the state    the robot's status in words and its battery
+//   the state    the robot's status in words and its battery; while it cleans (or holds a clean paused), how far
+//                the clean has got ("Cleaning Kitchen · 42 %"), the same number as the badge on its icon
 //   the presets  while it can start: "Full house" first, then each preset an
 //                administrator set up on the robovac card (robovac_works.js
 //                presetsPart). Anyone at the screen starts one, always after
@@ -22,6 +23,13 @@
 //                time left and Skip; a reading the robot did not resume from,
 //                with Resume; else Bypass (or Turn back on) after Dock
 //                (robovac_beacon_line.js; contracts §21.9.4)
+//   Settings and results  an administrator's, never on a wall: the robot's
+//                own card (robovac_card.js, through the host's openCard), the
+//                one home of every other choice (the program on or off, cleans
+//                started outside PadSpan, the readings waiting for an answer,
+//                presets set up, the results). The owner, 2026-11-29: the
+//                choices belong on the card that comes up from the Atlas, and
+//                a press and hold on the robot was the only way to it.
 //
 // It reads and acts only through its host (read, act: the host's WebSocket
 // calls), never navigates anywhere (a wall stays where it is), and imports
@@ -45,6 +53,16 @@ const STATUS = {
   returning: () => t("Returning to its dock"), paused: () => t("Paused"), moving: () => t("Moving"),
   manual_control: () => t("Under manual control"), error: () => t("Error"),
 };
+
+/** How far the clean has got, from the answer's progress (ws_robot_atlas.py through robot_progress.py: there only
+ *  while it cleans or holds a clean paused, with the robot's own number or PadSpan's estimate): {pct (0-99), name (the
+ *  preset PadSpan started, or null)}, or null: nothing said. */
+export function progressOf(answer){
+  const p = answer && answer.progress, st = (answer && answer.state) || {};
+  if (!p || typeof p !== "object" || !["cleaning", "paused"].includes(st.status)) return null;
+  if (typeof p.pct !== "number" || !Number.isFinite(p.pct)) return null;
+  return { pct: Math.max(0, Math.min(99, Math.round(p.pct))), name: typeof p.name === "string" && p.name ? p.name : null };
+}
 
 /** What robot_vacuum_clean can refuse (tests/fixtures/robot/atlas_errors.json, exactly), in words for anyone at the
  *  screen: what to do, or who does it. */
@@ -100,6 +118,8 @@ const C = {
  *   toast(m, bad), and redraw(): the host draws its map again (the card turned shown or hidden)
  *   errorText(e) the host's words for an error outside ATLAS_REFUSED (ui_error.js errorText; it cannot happen while
  *               atlas_errors.json holds); without it, the server's own sentence
+ *   openCard()  optional: opens the robot's own card (robovac_card.js); admin() says whether this user may use it.
+ *               Without both, or on a wall, no Settings and results button
  * Returns { node, stop }.
  */
 export function createRobotCard(o = {}){
@@ -169,7 +189,7 @@ export function createRobotCard(o = {}){
 
   function draw(){
     if (!shown()) { el.style.display = "none"; drawn = ""; return; }
-    const sig = JSON.stringify([answer, busy, wall, look]);
+    const sig = JSON.stringify([answer, busy, wall, look, now(o.admin) === true]);
     el.style.display = "";
     if (sig === drawn) { place(); return; }
     drawn = sig;
@@ -180,7 +200,10 @@ export function createRobotCard(o = {}){
     el.appendChild(mk("div", C.title, t("Robot vacuum")));
     const st = answer.state || {}, can = answer.can || {};
     const bk = BEACON ? BEACON.atlasBeacon(answer.beacon) : null;
-    const said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
+    let said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
+    // How far the clean has got, as on its icon; the Beacon program's own line says what it is doing instead.
+    const pg = bk && bk.headline ? null : progressOf(answer);
+    if (pg) said = (st.status === "cleaning" && pg.name ? t("Cleaning {name}", { name: pg.name }) : said) + ` · ${pg.pct} %`;
     const bat = typeof st.battery === "number" ? " · " + t("battery {n} %", { n: st.battery }) + (st.charging === true ? " " + t("(charging)") : "") : "";
     const line = mk("div", C.state, said + bat);
     line.setAttribute("data-robot-atlas", "state");
@@ -216,6 +239,9 @@ export function createRobotCard(o = {}){
       if (can.pause) button(t("Pause"), false, () => doAct({ action: "pause" }), "pause");
       if (can.home) button(t("Dock"), false, () => doAct({ action: "home" }), "home");
       for (const b of bk ? bk.last : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
+    }
+    if (!wall && typeof o.openCard === "function" && now(o.admin) === true) {
+      button(t("Settings and results"), false, () => say(o.openCard), "open-card");
     }
     if (list.firstChild) el.appendChild(list);
   }

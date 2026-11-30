@@ -614,7 +614,7 @@ wie oben. Auf einem Wandbildschirm zeigt die Karte nur, was der Roboter gerade t
 Herstellers einmal, zum Anmelden und für dein WLAN. Der Rest geht unter <b>Einrichten</b> auf seiner
 Karte, durch einen Administrator:</p>
 <ol>
-<li><b>Dieses Stockwerk kartieren</b> schickt den Roboter los, das Stockwerk zu kartieren, auf dem er
+<li><p><b>Dieses Stockwerk kartieren</b> schickt den Roboter los, das Stockwerk zu kartieren, auf dem er
 steht. Er fährt nur, wenn er in seiner Station lädt und mindestens 40 % Akku hat; wenn nicht, sagt
 die Karte vorher, warum (eine Station ohne Strom, ein Roboter, der nicht richtig darin steht, zu
 wenig Akku). Während er kartiert, zeigt die Karte, wie viel Fläche er schon abgedeckt hat, seinen
@@ -624,17 +624,34 @@ Station (vielleicht war der Akku leer), wurde keine Karte gespeichert: stell ihn
 Station, lass ihn laden und drücke <b>Erneut kartieren</b>. Ist eine Karte gespeichert, fragt
 <b>Erneut kartieren</b> zuerst: die neue Karte kann an die Stelle der gespeicherten treten, mit den
 Namen ihrer Räume und allem, was in der App des Herstellers darauf eingestellt ist (etwa
-Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden.</li>
-<li><b>Die Räume nach deinem Grundriss benennen.</b> Seine Karte muss dafür zuerst an deinem Stockwerk
-ausgerichtet sein (<b>Karten → Aufteilung → 🤖 Import from a robot vacuum</b>). Dann bekommt jeder
-eigene Raum des Roboters den Raum deines Grundrisses, in dem er liegt: prüfe die Liste, ändere, was
-nicht stimmt, und drücke <b>Auf dem Roboter benennen</b>; das benennt die Räume auf dem Roboter um. Die
-Liste wartet, bis PadSpan geprüft hat, dass die Karte des Roboters noch dort liegt, wo sie
-ausgerichtet wurde; hat sie sich verschoben (der Roboter hat eine neue Karte gemacht), bittet die
-Karte dich, sie zuerst erneut auszurichten, damit kein Raum einen falschen Namen bekommt. Ein
-Roboter, dessen Karte noch keine eigenen Räume hat (eine Karte, die er nicht gespeichert hat), sagt
-das: seine Räume kommen dann aus deinem Grundriss, und Presets reinigen jeden davon als Zone.</li>
-<li><b>Reinigungs-Presets</b>, weiter unten auf der Karte, aus diesen Räumen.</li>
+Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden.</p></li>
+<li><p><b>Die Räume nach deinem Grundriss benennen.</b> Seine Karte muss dafür zuerst an deinem Stockwerk
+ausgerichtet sein (<b>Karten → Aufteilung → 🤖 Import from a robot vacuum</b>). Dann wird jeder eigene
+Raum des Roboters deinen Räumen nach der Fläche zugeordnet, die sie teilen:</p>
+<ul>
+<li>einer, der in einem deiner Räume liegt, bekommt dessen Namen;</li>
+<li>einer, der zwei deiner Räume umfasst (eine Küche und eine Speisekammer), kann an deiner Wand
+dazwischen geteilt werden; dann wird jeder Teil benannt. Hat dein Grundriss keine Wand
+dazwischen, bekommt er den Namen des größeren;</li>
+<li>zwei oder mehr, die in einem deiner Räume liegen, heißen „Küche“, „Küche 2“, der größte zuerst,
+und bleiben so getrennte Räume; stattdessen kannst du sie zu einem zusammenlegen (wenn sie sich
+berühren);</li>
+<li>einer, der in keinem deiner Räume liegt, behält seinen Namen, wenn du keinen auswählst.</li>
+</ul>
+<p>Prüfe die Liste, ändere, was nicht stimmt, und drücke <b>Auf dem Roboter benennen</b>. Eine Frage
+sagt alles, was geschehen wird (jedes Teilen und Zusammenlegen und wie viele Räume benannt werden),
+bevor etwas gesendet wird. Jedes Teilen und Zusammenlegen wird auf der Karte des Roboters
+nachgelesen, bevor seine Räume benannt werden; Presets aus den Räumen des Roboters müssen danach
+vielleicht neu eingerichtet werden. Ist die Kamera „Map data“ des Roboters in Home Assistant
+eingeschaltet, nutzt die Zuordnung die Umrisse seiner eigenen Räume; sonst die Rechtecke seiner
+Räume auf seiner Live-Karte, und die Karte sagt das. Die Liste wartet, bis PadSpan geprüft hat,
+dass die Karte des Roboters noch dort liegt, wo sie ausgerichtet wurde; hat sie sich verschoben
+(der Roboter hat eine neue Karte gemacht), bittet die Karte dich, sie zuerst erneut auszurichten,
+damit kein Raum einen falschen Namen bekommt. Zum Benennen braucht es die eigenen Räume des
+Roboters, und er bekommt sie, wenn er seine Karte speichert: ein Roboter, dessen Karte nicht
+gespeichert ist, sagt das, und bis dahin kommen seine Räume aus deinem Grundriss, und Presets
+reinigen jeden davon als Zone.</p></li>
+<li><p><b>Reinigungs-Presets</b>, weiter unten auf der Karte, aus diesen Räumen.</p></li>
 </ol>
 <h3 id="der-roboter-im-atlas-und-seine-reinigungs-presets">Der Roboter im Atlas, und seine Reinigungs-Presets</h3>
 <p>Hake <b>Saugroboter</b> in der Liste <b>⋯</b> eines Bildschirms an (<b>Auf diesem Bildschirm zeigen</b>), und
@@ -741,6 +758,39 @@ speichert es als eine Datei. Nichts wird irgendwohin geschickt, und nichts kommt
 Mit dem freiwilligen Nutzungsbericht zählt es gemachte, fortgesetzte, übersprungene und umgangene
 Messungen, warum eine Reinigung keine gemacht hat, und die dazugekommene Zeit jeder Reinigung in
 Bereichen: nur Zählungen.</p>
+<h4 id="padspans-schätzungen-schärfen">PadSpans Schätzungen schärfen</h4>
+<p>Unter dem Block des Programms nutzt <b>PadSpans Schätzungen schärfen</b> diese Messungen, um zu
+korrigieren, wo PadSpan Dinge platziert. Beide Schalter sind aus, bis du sie einschaltest, und keiner
+fügt je einen Kalibrierpunkt hinzu, ändert oder löscht einen.</p>
+<ul>
+<li><b>Das Stockwerk des Raums für sich bestimmen.</b> Neben einem offenen Treppenhaus können Empfänger im
+Stockwerk darüber einen Raum darunter lauter hören als die seines eigenen Stockwerks, und ein Gerät,
+das unten steht, wird oben angezeigt. Ist das an, berechnet PadSpan die Position wie bisher, benennt
+den Raum und damit das angezeigte Stockwerk aber nach dem lautesten Empfänger jedes Stockwerks und
+wechselt nur dann in ein anderes Stockwerk, wenn es zwei Messungen in Folge um 8 dB vorn liegt; es
+geht zurück, sobald der Vorsprung unter 4 dB fällt. Derselbe Schalter steht unter <b>Einstellungen →
+Ortung → Positionierungsoptionen</b>. Es ändert, wie jedes Gerät platziert wird.</li>
+<li><b>Schätzungen Raum für Raum korrigieren.</b> In einem Raum, in dem die Messungen des Roboters
+übereinstimmen, dass PadSpans Schätzungen zu einer Seite verschoben liegen, werden spätere
+Schätzungen dort um so viel zurückgeschoben: höchstens 2,5 m, und weniger nahe an den Wänden des
+Raums, damit eine Schätzung nie an einer Linie springt. Ein Raum wird erst ab 4 Messungen an 3
+verschiedenen Stellen aus 2 Reinigungen korrigiert; ein Raum, dessen Messungen sich nicht einig sind
+oder dessen Schätzungen schon innerhalb eines halben Meters liegen, bleibt, wie er ist. Nur
+Messungen auf der richtigen Etage zählen. Es verschiebt jedes Gerät, das PadSpan in diesem Raum
+platziert, nicht nur den Tag des Roboters.</li>
+</ul>
+<p>Eine Zeile pro Raum sagt, wie viele Messungen, Stellen und Reinigungen er hat und ob seine
+Schätzungen korrigiert werden, warten (und worauf) oder bleiben, wie sie sind. Die Korrekturen werden
+nach jeder Reinigung neu berechnet, und jede neue Fassung wird an den Messungen gemessen, die danach
+kamen: die Karte sagt, um wie viel näher PadSpans Schätzungen bei Messungen lagen, die die Korrekturen
+nie gesehen hatten, oder dass es dafür noch zu wenige sind. Ein Raum, dessen neue Messungen schlechter
+wurden, wird von selbst zurückgehalten, bis sie sich erholen.</p>
+<p><b>Zu den vorigen Korrekturen zurück</b> kehrt zur Fassung vor der neuesten zurück. <b>Rückgängig</b>
+schaltet beide Schalter aus und legt jede Korrektur weg (in diesem Home Assistant aufbewahrt, nicht
+gelöscht); neue werden aus den nächsten Reinigungen berechnet und erst genutzt, wenn du sie wieder
+einschaltest. Mit dem freiwilligen Nutzungsbericht zählt es die Tage, an denen beides an war, die
+gemachten, rückgängig gemachten und zurückgenommenen Fassungen, die Wirkung in vier Bereichen und wie
+oft das Stockwerk des Raums wechselte: nur Zählungen.</p>
 <h2 id="mehr-als-eine-etage-sie-ausrichten">Mehr als eine Etage: sie ausrichten</h2>
 <p>Jeder Grundriss behält seinen eigenen Platz in Metern. Mit zwei oder mehr Etagen richtest du sie so
 aus, dass ein Treppenhaus auf der einen über dem Treppenhaus auf der anderen liegt. Das geht unter

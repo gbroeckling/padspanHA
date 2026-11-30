@@ -1118,6 +1118,11 @@ class PadSpanLightsApp extends HTMLElement {
       toast: (m, bad)=>this._toast(m, bad),
       errorText: (e)=>this._errorText(e),
       redraw: ()=>this._render(),
+      // Settings and results (2026-11-29): the robot's own card, as a press and hold on the robot opens it.
+      admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
+      openCard: ()=>import(`./views/robovac_card.js${STAMP}`)
+        .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), toast:(m2, bad)=>this._toast(m2, bad) }, { lines: [] }))
+        .catch(err=>console.warn("PadSpan: robovac_card failed to load", err)),
     });
     return this._rcard;
   }

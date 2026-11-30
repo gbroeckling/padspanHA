@@ -78,8 +78,9 @@ def test_the_block_calls_exactly_its_five_commands():
     acts = set(re.findall(r'call\("robot_vacuum_clean", \{ action: "([a-z_]+)" \}\)', src))
     assert acts == {"beacon_bypass", "beacon_unbypass"} and src.count('call("robot_vacuum_clean"') == 2, acts
     assert "fetch(" not in src and "callWS" not in src and "padspan_ha/" not in src and "/api/" not in src
-    # Its only imports: its words and its line module, each with the view's own ?v= stamp.
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js"]
+    # Its only imports: its words, its line module and its tightening (robovac_tighten.js, 2026-11-29), each with the
+    # view's own ?v= stamp.
+    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_tighten.js"]
     assert "const L = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`);" in src
     # The SVG is made as a string, and every name that goes into it is escaped.
     assert "createElementNS" not in src and "svg.innerHTML = mapSvg(res);" in src and "${esc(o.room)}" in src

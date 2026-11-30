@@ -1,4 +1,5 @@
-# vacuum_goto as Tasshack's services.yaml:100-116. fake_set is the test's own lever.
+# vacuum_goto as Tasshack's services.yaml:100-116, vacuum_rename_segment as its :325-343 (vacuum_split_segments and
+# vacuum_merge_segments are registered without a description there too). fake_set is the test's own lever.
 vacuum_goto:
   name: Go To
   description: Go to the coordinate of the map and stop.
@@ -23,6 +24,32 @@ vacuum_goto:
       selector:
         number:
           mode: box
+
+vacuum_rename_segment:
+  name: Rename Segment
+  description: Set the custom name of a segment.
+  target:
+    entity:
+      integration: dreame_vacuum
+      domain: vacuum
+  fields:
+    segment_id:
+      name: Segment ID
+      description: ID of the segment.
+      example: 3
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+    segment_name:
+      name: Segment Name
+      description: New name of the segment.
+      example: "Kitchen"
+      required: true
+      selector:
+        text:
 
 fake_set:
   name: Set the fake robot
@@ -89,5 +116,10 @@ fake_set:
     resume_new_job:
       name: Resume starts a new job
       description: On, vacuum.start on a paused clean starts a new one (time and area back to 0).
+      selector:
+        boolean:
+    saved_map:
+      name: Saved map
+      description: Off, its map is in its memory only (has_saved_map false, map_count 0, no rooms).
       selector:
         boolean:

@@ -374,7 +374,8 @@ def test_the_card_does_not_promise_whole_home_display_settings():
 
 # 0.38.165's positioning choices change how every device is placed, so they
 # are the home's setup: an admin's while the switch is on.
-_POSITIONING_CHOICES = ("positioning_pick_better", "positioning_unsure", "positioning_sensor_fusion")
+_POSITIONING_CHOICES = ("positioning_pick_better", "positioning_unsure", "positioning_sensor_fusion",
+                        "positioning_room_floor")
 
 
 @pytest.mark.parametrize("key", _POSITIONING_CHOICES)

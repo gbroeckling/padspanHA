@@ -42,7 +42,9 @@ def run():
 
 
 @pytest.mark.parametrize("case", ["fit-shown", "fit-not-linkable", "no-fit", "fit-floor", "adjust", "relink", "refused",
-                                  "refit", "not-admin", "block", "german"])
+                                  "refit", "not-admin", "block", "german",
+                                  # set up on a real house (2026-11-29)
+                                  "block-setup"])
 def test_robovac_link(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -58,8 +60,11 @@ def test_the_block_loads_the_link_part_only_where_used_and_reads_every_preview_f
     # One preview call, and it always names its floor (the Rooms card's, or the link's for a re-fit).
     assert vi.count('"padspan_ha/vacuum_import_preview"') == 1
     assert 'wsCall("padspan_ha/vacuum_import_preview", { ...args, floor_id: fl })' in vi
-    # Still no words of its own (the block has no i18n; robovac_link.js has them).
-    assert not re.search(r"(?<![\w.$])tn?\(", vi)
+    # Its words written since 2026-11-29 are group robot's, through the views' i18n.js with its ?v= stamp (the rest of
+    # the block is still English only).
+    assert "const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)" in vi
+    cov = (_ROOT / "scripts" / "i18n_coverage.py").read_text(encoding="utf-8")
+    assert '"views/vacuum_import.js",' in cov[cov.index('"robot": ('):cov.index("SERVER = ")]
 
 
 def test_the_link_part_calls_only_the_commit_and_imports_only_its_words():

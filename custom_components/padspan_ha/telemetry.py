@@ -142,6 +142,19 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         readings and natural stills; each clean's added time in buckets
         (ROBOT_DWELL_EVENTS); counts only, never a room, a place, a heading,
         an entity, a network name or address
+    its tightening (off by default): a day the robot's room corrections were
+        live, and a day one moved a guess; a batch of corrections made, rolled
+        back or undone; the corrections' effect on readings they never saw, in
+        four buckets; the room's floor decided on its own: a day it was on, a
+        change of the room's floor, and the room's floor and the solve's floor
+        coming apart (ROBOT_TIGHTEN_EVENTS); counts only, never a room, a
+        floor, a place, a distance, an entity or an address
+    what the robot found, on the robot vacuum's card (while its Beacon
+        improvement program is on): each group of findings shown
+        (once a day), Ignored, a receiver's place applied or undone, a door
+        question answered and how, its wall change applied or undone
+        (ROBOT_FOUND_EVENTS); counts only, never a room, a place, a receiver,
+        a calibration point or an address
     the alarm on the Atlas's emergency button: its controls shown, an arm,
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
@@ -721,10 +734,12 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_setup",                                # its Set up step: map the floor, name its rooms, then presets
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
+    "robovac_found",                                # What the robot found: the card's section of findings and questions
     "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
     "robovac_atlas",                                # its card on the Atlas: status, battery and cleaning presets
     "robovac_link",                                 # the Mapping block's link onto a floor with rooms, and the re-fit
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
+    "robovac_tighten",                              # its tightening: the robot's readings correcting PadSpan's guesses
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
@@ -1655,8 +1670,13 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # the robot reached against the link's (the same frame, or turned or moved), frame_baseline that floor taken as the
 # link's; held_job_stopped a held (paused) job stopped before a new one was sent; clean_zone_sent / clean_segment_sent
 # a zone clean or a clean of its own rooms sent; mapping_started a mapping run started from PadSpan's setup;
-# map_saved / map_unsaved once a day, its map saved or only in its memory; segment_renamed one of its rooms named
-# from PadSpan's. Every word has a literal call site. Counts only, never an entity, a name, a room, a zone, a
+# map_saved / map_unsaved once a day, its map saved or only in its memory (map_working of those unsaved, its map
+# camera showing a working map); segment_renamed one of its rooms named from PadSpan's; segment_split /
+# segment_merged one of its rooms split along PadSpan's wall, two merged into one; map_edit_unseen a split or merge
+# its map did not show in time; names_map_data / names_boxes once a day, its rooms matched to PadSpan's by its "Map
+# data" camera's room pixels or by its live map's room boxes; progress_robot / progress_estimate once a day, the
+# Atlas showing how far a clean has got by the robot's own number or PadSpan's estimate (robot_progress.py). Every
+# word has a literal call site. Counts only, never an entity, a name, a room, a zone, a
 # position, a heading or an address.
 ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "untested_ok", "start_busy", "goto_sent", "goto_there", "goto_unreachable",
@@ -1670,7 +1690,10 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "kind_dreame", "goto_refused", "goto_slow", "dreame_not_located",
                                        "dreame_map_other", "status_unknown", "map_rooms", "frame_ok", "frame_moved",
                                        "frame_baseline", "held_job_stopped", "clean_zone_sent", "clean_segment_sent",
-                                       "mapping_started", "map_saved", "map_unsaved", "segment_renamed")
+                                       "mapping_started", "map_saved", "map_unsaved", "segment_renamed",
+                                       "map_working", "progress_robot", "progress_estimate",
+                                       "segment_split", "segment_merged", "map_edit_unseen", "names_map_data",
+                                       "names_boxes")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;
@@ -1699,6 +1722,29 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "held_for_owner", "tag_off", "dock_reading", "natural_still",
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
+# Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
+# were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one
+# before put back, undo every one archived and both switches off; heldout_worse / heldout_same / heldout_closer /
+# heldout_closer_1m the corrections' median effect on readings they never saw, when a batch is made (at most once a
+# batch); floor_on a day the room's floor was decided on its own, floor_flip the room's floor changed, floor_apart it
+# came apart from the solve's floor. Counts only, never a room, a floor, a place, a distance, an entity or an address.
+ROBOT_TIGHTEN_WORDS: tuple[str, ...] = (
+    "on", "applied", "batch_made", "rollback", "undo",
+    "heldout_worse", "heldout_same", "heldout_closer", "heldout_closer_1m",
+    "floor_on", "floor_flip", "floor_apart")
+ROBOT_TIGHTEN_EVENTS: frozenset[str] = frozenset(f"robot_tighten:{w}" for w in ROBOT_TIGHTEN_WORDS)
+# What the robot found (ws_vacuum.py, vacuum_findings.found, 2026-11-29, on the robot card only while the Beacon program
+# is on): <group>_shown once a day for each group the card showed (placement, operation, mapping,
+# calibration, doors); <group>_ignored one Ignored; placement_applied / placement_undone a receiver moved where the
+# robot found it, and moved back; doors_applied / doors_undone a door answer that changed the walls, and its Undo;
+# answer_<word> each door question's answer (door_open, door_closed, open_space, merge, wall, later). Each word has one
+# literal vacuum_import.count_event(_daily) site. Counts only, never a room, a place, a receiver, a point or an address.
+ROBOT_FOUND_WORDS: tuple[str, ...] = (
+    "placement_shown", "placement_applied", "placement_ignored", "placement_undone",
+    "operation_shown", "operation_ignored", "mapping_shown", "mapping_ignored",
+    "calibration_shown", "calibration_ignored", "doors_shown", "doors_ignored", "doors_applied", "doors_undone",
+    "answer_door_open", "answer_door_closed", "answer_open_space", "answer_merge", "answer_wall", "answer_later")
+ROBOT_FOUND_EVENTS: frozenset[str] = frozenset(f"robot_found:{w}" for w in ROBOT_FOUND_WORDS)
 # Drawing rooms (views/maps.js, 2026-11-15): a room's name pressed above the plan in the Setup Wizard, the plan clicked
 # with no room chosen, and rooms or receivers the wizard saved without Save Layout.
 WIZARD_DRAW_WORDS: tuple[str, ...] = ("name", "no_room", "kept")
@@ -1866,6 +1912,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     # 0.38.165's positioning settings, all off by default.
     "positioning_pick_better": "pick_better", "positioning_unsure": "unsure",
     "positioning_sensor_fusion": "fusion",
+    # The room's floor decided on its own (robot_beacon_tighten.py, 2026-11-29, off by default): on only.
+    "positioning_room_floor": "room_floor",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2180,6 +2228,8 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
+            or name in ROBOT_TIGHTEN_EVENTS
+            or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS)
 

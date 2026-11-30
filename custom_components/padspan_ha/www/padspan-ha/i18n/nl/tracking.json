@@ -291,5 +291,7 @@
 "Lights left on in rooms where nobody was": "Lampen die aan bleven in kamers waar niemand was",
 "Only an administrator can change this. Turned on after today's time, the first message comes tomorrow.": "Alleen een beheerder kan dit wijzigen. Na het tijdstip van vandaag aangezet, komt het eerste bericht morgen.",
 "Only add the phones of people who've agreed.": "Voeg alleen de telefoons toe van mensen die ermee hebben ingestemd.",
-"The power used in rooms nobody was in (Energy)": "De stroom in kamers waar niemand was (Energie)"
+"The power used in rooms nobody was in (Energy)": "De stroom in kamers waar niemand was (Energie)",
+"Decide the room's floor on its own": "De verdieping van de kamer apart bepalen",
+"Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robot vacuum's card has it too.": "Naast een open trappenhuis kunnen ontvangers op de verdieping erboven een kamer eronder harder horen dan de ontvangers van die kamer zelf, en het apparaat staat dan boven. Staat dit aan, dan berekent PadSpan de positie zoals voorheen, maar noemt de kamer, en dus de getoonde verdieping, naar de sterkste ontvanger van elke verdieping, en gaat alleen naar een andere verdieping bij een duidelijke voorsprong over twee metingen. Het verandert hoe elk apparaat wordt geplaatst, dus het staat standaard uit. De kaart van de robotstofzuiger heeft het ook."
 }

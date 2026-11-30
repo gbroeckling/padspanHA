@@ -353,6 +353,8 @@ presence:prefer_knn_now
 presence:record_movement
 presence:resolve_door_attenuation
 presence:room_corroborated
+presence:room_floor_count
+presence:room_floor_setting
 presence:run_automations
 presence:smooth_adaptive_setting
 presence:smooth_floor_attenuation
@@ -360,6 +362,7 @@ presence:smooth_floor_transition
 presence:smooth_fusion_settings
 presence:smooth_kalman_settings
 presence:smooth_path_loss_settings
+presence:smooth_tighten
 presence:suspend_databases
 presence:unsuspend_databases
 presence:usual_move
@@ -409,6 +412,8 @@ robot_beacon:shutdown
 robot_beacon:start
 robot_beacon:status
 robot_beacon:still
+robot_beacon:still_sampler
+robot_beacon:still_sampler_stop
 robot_beacon:tick
 robot_beacon:versions
 robot_beacon_store:prune
@@ -417,7 +422,13 @@ robot_beacon_store:write
 robot_dreame:floor
 robot_dreame:frame
 robot_dreame:json_map
+robot_dreame:names_json
+robot_dreame:names_live
 robot_ha:registry
+robot_progress:read
+robot_tighten:build
+robot_tighten:load
+robot_tighten:start
 safe_store:notice
 sensor:ha_version
 sensor:room_reason
@@ -644,6 +655,7 @@ vacation_mode:tick_bump
 vacation_mode:tick_wled_power
 vacation_mode:who_from_connection
 vacuum_import:plain
+vacuum_import:progress
 vacuum_import:tick
 vacuum_moving:read
 vacuum_moving:status
@@ -816,6 +828,7 @@ ws_radios:area_set_match
 ws_robot_atlas:act
 ws_robot_atlas:read
 ws_robot_beacon:results
+ws_robot_tighten:status
 ws_settings:free_basics_3d_once
 ws_settings:set_espresense
 ws_settings:set_excluded_scanners

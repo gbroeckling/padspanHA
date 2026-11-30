@@ -37,6 +37,8 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 // The line module through the view's own ?v= stamp, as every view import (a static re-export can't carry it).
 const L = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`);
+// Its tightening (robovac_tighten.js, group robot): drawn at the block's end. Optional: without it the block is as before.
+const TG = await import(`./robovac_tighten.js${new URL(import.meta.url).search}`).catch(() => null);
 export const headline = (b) => L.headline(b);
 export const statusLine = (kit, b, o) => L.statusLine(kit, b, o);
 
@@ -68,6 +70,7 @@ export const BEACON_QUIET = {
   no_pause: () => t("The robot did not pause when asked, so no readings were made."),
   off: () => t("The program was turned off during the clean."),
   no_pause_resume: () => BEACON_WHY.no_pause_resume(),
+  learning: () => t("Its first clean on this floor: PadSpan learns where it cleans, and pauses start with the next clean."),
 };
 /** The program's own refusals (beacon_codes.json "beacon_refused"); any other code is the card's words. */
 export const BEACON_REFUSED = {
@@ -229,7 +232,8 @@ export function beaconPart(kit, s, st){
   if (!res && !mem.failed) line(t("Reading the results…"), C.muted);
   if (res) {
     const sv = res.survey || {}, fl = res.floor || {}, rm = res.room || {}, er = res.error_m || {};
-    line(t("Survey spots visited: {v} of {n}", { v: sv.visited || 0, n: sv.total || 0 }));
+    // None planned yet (before its first clean): "0 of 0" read as broken, and the next line says when they come.
+    if (sv.total) line(t("Survey spots visited: {v} of {n}", { v: sv.visited || 0, n: sv.total }));
     if (!fl.n) line(t("No survey spot scored yet: the first ones come with the next cleans."), C.muted);
     else {
       line(t("Right floor: {r} of {n} spots ({lo}–{hi} %)", { r: fl.right, n: fl.n, lo: fl.lo, hi: fl.hi }));
@@ -302,5 +306,7 @@ export function beaconPart(kit, s, st){
   dl.setAttribute("data-robovac", "beacon-download");
   box.appendChild(mk("div", `${C.row};margin-top:10px`)).appendChild(dl);
   line(t("The readings stay on this Home Assistant: nothing is sent anywhere."), C.muted);
+  // 9. Tighten PadSpan's guesses with these readings (robovac_tighten.js).
+  if (TG) { const tp = TG.tightenPart(kit, s, st); if (tp) box.appendChild(tp); }
   return box;
 }

@@ -358,7 +358,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   await ticks(10);
   check("block", reads.length === 1 && reads[0].url === "http://192.168.1.50" && reads[0].floor_id === "main", reads);
   const part = () => all(wrap, "div").find(d => d.getAttribute("data-robovac") === "fit");
-  check("block", part() && part().textContent.includes("Line it up with this floor's rooms") && btnText(wrap, 'Add as a new map on "main"'), wrap.textContent.slice(0, 400));
+  check("block", part() && part().textContent.includes("Line it up with this floor's rooms") && btnText(wrap, "Add the picture only, without linking the robot, on Main"), wrap.textContent.slice(0, 400));
   // An empty floor: today's import, no fit part.
   ctx.state._vacuumImport.preview = { ...FIX("preview_fit"), floor: { id: "main", empty: true }, fit: undefined };
   ctx.onRender();
@@ -384,6 +384,42 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   // The fit is drawn for the link's floor (Main), though the Rooms card shows another, and Link it again sends Main.
   const p2 = all(w2, "div").find(d => d.getAttribute("data-robovac") === "fit");
   check("block", p2 && btnText(p2, "Link it again (keeps your rooms)") && p2.textContent.includes("nothing has moved"), p2 && p2.textContent);
+}
+
+// Set up on a real house (2026-11-29): on a floor with rooms the picture alone is not the button that stands out and
+// adds no rooms unless ticked; on an empty floor it is today's import; the camera picked stays picked; a link whose
+// live place is off says what it is for.
+{
+  let wrap = null;
+  const ctx = makeCtx({ answers: { vacuum_status: FIX("vacuum_status_linked"), vacuum_cal_pending_list: { pending: [] } } });
+  ctx.state._vacuumImport = { open: true, preview: FIX("preview_fit"), previewFloor: "main", status: FIX("vacuum_status_linked"), pending: [], busy: false };
+  ctx.onRender = () => { wrap = VI.vacuumImportBlock(ctx, "main"); };
+  ctx.onRender();
+  await ticks(10);
+  const add = () => all(wrap, "button").find(b => b.getAttribute("data-vacuum") === "add-map");
+  const roomsBox = () => all(wrap, "input").find(i => i.getAttribute("type") === "checkbox" && i.parentNode && String(i.parentNode.textContent).includes("Add its rooms"));
+  check("block-setup", add() && add().textContent === "Add the picture only, without linking the robot, on Main" && !add().className.includes("primary")
+    && roomsBox() && roomsBox().checked === false, [add() && add().className, roomsBox() && roomsBox().checked]);
+  ctx.state._vacuumImport.preview = { ...FIX("preview_fit"), floor: { id: "main", empty: true }, fit: undefined };
+  ctx.onRender();
+  await ticks(10);
+  check("block-setup", add() && add().textContent === "Add as a new map on Main" && add().className.includes("primary") && roomsBox().checked === true,
+    add() && add().textContent);
+  // The camera: what was picked (or handed on by the robot's card) is selected, and a change is kept.
+  ctx.state._vacuumImport.cam = "camera.mova_p10_map";
+  ctx.onRender();
+  const sel = () => all(wrap, "select")[0];
+  check("block-setup", sel().value === "camera.mova_p10_map", sel().value);
+  ctx.state._vacuumImport.cam = "camera.gone";
+  ctx.onRender();
+  check("block-setup", sel().value !== "camera.gone", sel().value);
+  // Live on: no hint; off after a link: the hint.
+  const hint = () => all(wrap, "span").find(s => s.getAttribute("data-vacuum") === "live-hint");
+  check("block-setup", !hint(), "no hint while live is on");
+  ctx.state._vacuumImport.status = { ...FIX("vacuum_status_linked"), link: { ...FIX("vacuum_status_linked").link, enabled: false } };
+  ctx.onRender();
+  check("block-setup", hint() && hint().textContent === "Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.",
+    hint() && hint().textContent);
 }
 
 // In German.

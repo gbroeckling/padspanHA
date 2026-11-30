@@ -10,7 +10,9 @@
 // progress while it maps, and the rooms read again once it ends and again once its map is saved; no map saved said;
 // the robot's rooms named from the floor plan after a review (robot_setup names), only once the card's map check
 // has read the map it has now, and never while that check says the map moved; or its rooms said to come from the
-// plan as zones; nothing without a setup block, on a wall or for someone who is not an administrator; and German.
+// plan as zones; its rooms matched to yours by the floor they share, split along your wall, merged or numbered, all
+// asked once (robot_setup names with splits and merges); naming said to wait for its saved map; nothing without a
+// setup block, on a wall or for someone who is not an administrator; and German.
 //
 // usage: robovac_setup.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -306,13 +308,141 @@ const refusal = (code, message) => Object.assign(new Error(message), { code });
   check("setup-absent", controls(hass).length === 0 && controls(w.hass).length === 0, "nothing sent");
 }
 
+// A working map it hasn't saved (the owner's P10, 2026-11-29: its map camera shows map 2, not empty; has_saved_map
+// false, map_count 0, no rooms): said as such, Map this floor stays the step (primary), and naming says why it has to
+// wait. Only a saved map or rooms of its own make Map this floor a second choice ("Map again").
+{
+  const primary = (b) => !!b && /2d6a4f/i.test(b.style.cssText || "");
+  await open(setup({ working: true, has_rooms: false }));
+  let text = part().textContent;
+  check("setup-working", text.includes("✗ The robot has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 2 gives them your room names.")
+    && !text.includes("The robot has not saved a map yet") && primary(btn("Map this floor")) && !btn("Map again"), text);
+  check("setup-working", text.includes("Naming isn't available yet: the robot has no rooms of its own until it has saved its map (step 1)."), text);
+  RC.closeRobovacCard();
+  // Rooms of its own on a map it reports unsaved: the map counts as done; Map again is there, not pressed for.
+  await open(setup({ working: true, has_rooms: true }));
+  text = part().textContent;
+  check("setup-working", btn("Map again") && !primary(btn("Map again")) && !btn("Map this floor") && !text.includes("Naming isn't available yet")
+    && !text.includes("has a working map but hasn't saved it"), text);
+  RC.closeRobovacCard();
+  // Saved (the fixture's names): Map again, a second choice, as before.
+  await open((msg) => (msg.rooms ? { ...SAVED, map_check: null } : noRooms(SAVED)));
+  check("setup-working", btn("Map again") && !primary(btn("Map again")), part().textContent);
+  RC.closeRobovacCard();
+  // The fixture as it is (no working map flagged): the words of before, Map this floor primary.
+  await open(READY);
+  text = part().textContent;
+  check("setup-working", text.includes("✗ The robot has not saved a map yet") && primary(btn("Map this floor")) && text.includes("Naming isn't available yet"), text);
+  RC.closeRobovacCard();
+}
+
+// Its rooms matched to yours by the floor they share (robot_names.py; the owner, 2026-11-29): one of its rooms over
+// your Laundry and Pantry, split along your wall unless kept as one; two of its rooms in your Living Room, merged or
+// numbered; one in none of your rooms, its own name kept. One question says it all before anything is sent.
+const MATCHED = [
+  { segment_id: "1", robot_name: "Room 1", room: "Laundry", case: "split", rooms: ["Laundry", "Pantry"], group: [], wall: true, merge: false },
+  { segment_id: "2", robot_name: "Room 2", room: "Living Room", case: "several", rooms: ["Living Room"], group: ["3", "2"], wall: false, merge: true },
+  { segment_id: "3", robot_name: "Room 3", room: "Living Room", case: "several", rooms: ["Living Room"], group: ["3", "2"], wall: false, merge: true },
+  { segment_id: "4", robot_name: "Room 4", room: "Kitchen", case: "one", rooms: ["Kitchen"], group: [], wall: false, merge: false },
+  { segment_id: "5", robot_name: "Deck", room: "", case: "none", rooms: [], group: [], wall: false, merge: false },
+];
+const MATCH = setup({ map: "saved", map_count: 1, names: MATCHED, names_from: "boxes" });
+{
+  const { hass, toasts } = await open(MATCH);
+  const text = part().textContent;
+  check("setup-split", text.includes("Laundry and Pantry are one room on the robot.") && text.includes("Room 3 and Room 2 are all in your Living Room:")
+    && text.includes("It lies in none of your rooms, so it keeps its own name unless you pick one.")
+    && text.includes("PadSpan matched the robot's rooms by their outer edges only.") && !text.includes("Room 2 →"), text);
+  const row1 = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-segment") === "1");
+  const [how1, name1] = all(row1, "select");
+  check("setup-split", how1 && how1.value === "split" && name1.disabled === true
+    && how1.children.map(o => o.textContent).join("|") === "Split it along your wall into Laundry and Pantry|Keep it one room", how1 && how1.children.map(o => o.textContent));
+  const grp = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-group") === "3,2");
+  const g = all(grp, "select")[0];
+  check("setup-merge", g && g.value === "number" && g.children.map(o => o.textContent).join("|") === "Name them Living Room and Living Room 2|Merge them into one Living Room", g && g.children.map(o => o.textContent));
+  pick(g, "merge");
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(btn("Name them on the robot"));
+  check("setup-split", asked && asked.includes("Laundry and Pantry are one room on the robot: split it along your wall?")
+    && asked.includes("Room 3 and Room 2 are all your Living Room on the robot: merge them into one?")
+    && asked.includes("Then name 4 rooms on the robot.") && asked.includes("Its cleaning presets made of these rooms may need setting up again.")
+    && controls(hass).length === 0, asked);
+  globalThis.confirm = () => true;
+  await press(btn("Name them on the robot"));
+  const c = controls(hass);
+  check("setup-split", c.length === 1 && JSON.stringify(c[0]) === JSON.stringify({ type: "padspan_ha/robot_setup", action: "names",
+    names: [{ segment_id: "4", name: "Kitchen" }], splits: ["1"], merges: [["3", "2"]] }), c);
+  check("setup-split", toasts.some(([m, bad]) => !bad && m === "Named 4 rooms on the robot"), toasts);
+  RC.closeRobovacCard();
+}
+// Kept as one room, numbered (as pre-selected), the deck given a name: names only, nothing split or merged.
+{
+  const { hass } = await open(MATCH);
+  const row1 = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-segment") === "1");
+  const [how1, name1] = all(row1, "select");
+  pick(how1, "one");
+  check("setup-merge", name1.disabled === false && name1.value === "Laundry", name1.value);
+  pick(all(all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-segment") === "5"), "select")[0], "Kitchen");
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return true; };
+  await press(btn("Name them on the robot"));
+  const c = controls(hass);
+  check("setup-merge", c.length === 1 && Object.keys(c[0]).join() === "type,action,names" && JSON.stringify(c[0].names) === JSON.stringify([
+    { segment_id: "1", name: "Laundry" }, { segment_id: "2", name: "Living Room 2" }, { segment_id: "3", name: "Living Room" },
+    { segment_id: "4", name: "Kitchen" }, { segment_id: "5", name: "Kitchen" }]) && asked === "Then name 5 rooms on the robot.", [c, asked]);
+  globalThis.confirm = () => true;
+  RC.closeRobovacCard();
+  // Two of its rooms that don't touch: numbered only. No wall between the two rooms it covers: the larger's name.
+  const apart = MATCHED.map(g => (g.case === "several" ? { ...g, merge: false } : g.case === "split" ? { ...g, wall: false } : g));
+  await open(setup({ map: "saved", map_count: 1, names: apart, names_from: "map_data" }));
+  const t2 = part().textContent;
+  const g2 = all(all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-group") === "3,2"), "select")[0];
+  const r1 = all(all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-segment") === "1"), "select");
+  check("setup-merge", g2.children.length === 1 && g2.value === "number" && t2.includes("They don't touch on the robot's map, so it can't merge them.")
+    && r1.length === 1 && r1[0].value === "Laundry" && t2.includes("It covers Laundry and Pantry, and your floor plan has no wall between them")
+    && !t2.includes("outer edges only"), t2);
+  RC.closeRobovacCard();
+  // The server says the rooms changed, or the robot never showed the split: in words.
+  for (const [code, said] of [["rooms_changed", "The robot's rooms have changed since the list was drawn: check the list again."],
+    ["map_edit_unseen", "The robot has not shown that change on its map yet: open its card again in a minute, or make the change in its app."]]) {
+    const r = await open(MATCH, { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal(code, "x") : null) });
+    await press(btn("Name them on the robot"));
+    check("setup-merge", r.toasts.some(([m, bad]) => bad && m === said), [code, r.toasts]);
+    RC.closeRobovacCard();
+  }
+}
+// Its map not saved (the owner's P10 today): naming waits for its rooms, which come with its saved map. Saved, read,
+// and none matched (its camera could not be read): said.
+{
+  await open(READY);
+  check("setup-unsaved", part().textContent.includes("Naming isn't available yet: the robot has no rooms of its own until it has saved its map (step 1).")
+    && !part().textContent.includes("Name rooms needs") && !btn("Name them on the robot"), part().textContent);
+  RC.closeRobovacCard();
+  await open(setup({ map: "saved", map_count: 1, names: [] }));
+  check("setup-unsaved", part().textContent.includes("PadSpan couldn't read the robot's rooms from its map camera")
+    && !part().textContent.includes("Name rooms needs") && !part().textContent.includes("Naming isn't available yet")
+    && !btn("Name them on the robot"), part().textContent);
+  RC.closeRobovacCard();
+}
+
 // In German.
 {
   const lang = await I.useLanguage({ language: "de" }, ["robot", "aboard2"]);
   await open(setup({ can_map: "not_charging" }));
   const text = part().textContent;
   check("setup-german", lang === "de" && text.includes("Einrichten") && text.includes("1. Dieses Stockwerk kartieren") && btn("Dieses Stockwerk kartieren")
-    && text.includes("Zum Kartieren muss der Roboter in seiner Station laden") && !text.includes("Map this floor") && !text.includes("Set up"), text);
+    && text.includes("Zum Kartieren muss der Roboter in seiner Station laden") && !text.includes("Map this floor") && !text.includes("Set up")
+    && text.includes("Benennen geht noch nicht: Der Roboter hat erst eigene Räume, wenn er seine Karte gespeichert hat (Schritt 1).")
+    && !text.includes("Zum Benennen braucht es"), text);
+  RC.closeRobovacCard();
+  await open(MATCH);
+  const tm = part().textContent;
+  check("setup-german", tm.includes("Laundry und Pantry sind auf dem Roboter ein Raum.") && tm.includes("Room 3 und Room 2 liegen alle in deinem Raum Living Room:"), tm);
+  RC.closeRobovacCard();
+  await open(setup({ working: true, has_rooms: false }));
+  check("setup-german", part().textContent.includes("Der Roboter hat eine funktionierende Karte, hat sie aber nicht gespeichert")
+    && part().textContent.includes("Benennen geht noch nicht"), part().textContent);
   RC.closeRobovacCard();
   await open(MAPPING);
   check("setup-german", part().textContent.includes("Kartiert dieses Stockwerk: 24 m² bisher · Akku 61 % · 7 Minuten bisher"), part().textContent);

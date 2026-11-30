@@ -323,6 +323,7 @@
 "Import the robot's map from Valetudo first.": "Importiere zuerst die Karte des Roboters aus Valetudo.",
 "Give the robot's address first.": "Gib zuerst die Adresse des Roboters ein.",
 "Name the tag on the robot first.": "Gib zuerst den Tag auf dem Roboter an.",
+"That is not the tag's Bluetooth address. Enter it as six pairs, such as AA:BB:CC:DD:EE:FF, or paste PadSpan's own name for it (ble:… or ibeacon:…, ending in its address).": "Das ist nicht die Bluetooth-Adresse des Tags. Gib sie als sechs Paare ein, etwa AA:BB:CC:DD:EE:FF, oder füge PadSpans eigenen Namen dafür ein (ble:… oder ibeacon:…, endend auf seine Adresse).",
 "PadSpan is still loading. Try again in a moment.": "PadSpan lädt noch. Versuch es gleich noch einmal.",
 "No room on the robot's map has a spot clear of its walls.": "Kein Raum auf der Karte des Roboters hat eine Stelle mit genug Abstand zu den Wänden.",
 "Calibration could not be backed up, so the run did not start.": "Die Kalibrierung ließ sich nicht sichern, deshalb hat die Fahrt nicht begonnen.",
@@ -460,5 +461,6 @@
 "No": "Nein",
 "Added {n} points": {"one": "1 Punkt hinzugefügt", "other": "{n} Punkte hinzugefügt"},
 "Left out {n} spots": {"one": "1 Stelle weggelassen", "other": "{n} Stellen weggelassen"},
-"Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm": "Sein Zustand, Akku und seine Reinigungs-Presets unten rechts auf der Karte; jeder an diesem Bildschirm kann ein Preset starten, nach einer Rückfrage"
+"Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm": "Sein Zustand, Akku und seine Reinigungs-Presets unten rechts auf der Karte; jeder an diesem Bildschirm kann ein Preset starten, nach einer Rückfrage",
+"{n} % of this clean done": "{n} % dieser Reinigung erledigt"
 }

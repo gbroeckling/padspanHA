@@ -414,7 +414,7 @@ def test_snapshot_only_carries_the_vacuum_when_linked():
 def test_every_vacuum_command_is_admin_only():
     src = (CC / "ws_vacuum.py").read_text(encoding="utf-8")
     cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', src)
-    assert len(cmds) == len(wsv.HANDLERS) == 18                            # 2026-11-27: vacuum_run_confirm
+    assert len(cmds) == len(wsv.HANDLERS) == 19                            # 2026-11-29: vacuum_found_act
     for chunk in src.split("@websocket_api.websocket_command(")[1:]:
         head = chunk[:chunk.index("async def")]
         assert "@websocket_api.require_admin" in head
@@ -788,3 +788,67 @@ def test_a_daily_word_waits_for_the_report_to_be_on(monkeypatch):
     vi.robot_count_daily(None, "attrs_pose_ok")          # switched on later that day: counts now
     vi.robot_count_daily(None, "attrs_pose_ok")          # and only once
     assert got == ["robot_drv:attrs_pose_ok"]
+
+
+# ── the tag on the robot (2026-11-29, the owner's P10 set up through the panel) ──
+
+@pytest.mark.parametrize(("typed", "kept"), [
+    ("aa:00:00:00:00:51", "AA:00:00:00:00:51"),
+    ("  AA-00-00-00-00-51 ", "AA:00:00:00:00:51"),
+    ("ble:AA:00:00:00:00:52", "AA:00:00:00:00:52"),                       # PadSpan's own name for a device
+    ("ibeacon:fda50693-a4e2-4fb1-afcf-c6eb07647825:10001:12345:AA:00:00:00:00:51", "AA:00:00:00:00:51"),
+    ("", ""), ("   ", ""),                                                  # no tag
+])
+def test_the_tag_is_kept_as_the_address_its_readings_are_kept_under(typed, kept):
+    assert wsv.tag_address(typed) == kept
+
+
+@pytest.mark.parametrize("typed", ["ibeacon:fda50693-a4e2-4fb1-afcf-c6eb07647825:10001:12345", "Robovac", "AA", "AA:00:00:00:00"])
+def test_a_tag_with_no_address_in_it_is_refused_and_nothing_is_kept(typed):
+    """It was kept, cut to 40 characters, and never heard: the card said only "not heard"."""
+    h = _hass()
+    vs = _vstore(h)
+    vs.data["walker"] = {"enabled": False, "tag": "AA:00:00:00:00:51"}
+    conn = _call(wsv.ws_vacuum_link_set, h, walker_tag=typed)
+    assert conn.error and conn.error[0] == "bad_tag" and conn.result is None
+    assert vs.data["walker"]["tag"] == "AA:00:00:00:00:51"
+    vs.store.async_save.assert_not_called()
+
+
+def test_a_tag_kept_before_with_no_address_still_lets_the_walker_be_turned_off():
+    """Mapping's checkbox sends the tag box with the toggle: a cut iBeacon name kept before 2026-11-29 stays and the
+    walker goes off; turning it on, or typing something new without an address, is refused as before."""
+    cut = "IBEACON:FDA50693-A4E2-4FB1-AFCF-C6EB0764"
+    h = _hass()
+    vs = _vstore(h)
+    vs.data["walker"] = {"enabled": True, "tag": cut}
+    conn = _call(wsv.ws_vacuum_link_set, h, walker_enabled=False, walker_tag=cut.lower())
+    assert conn.error is None and vs.data["walker"] == {"enabled": False, "tag": cut}
+    assert _call(wsv.ws_vacuum_link_set, h, walker_enabled=True, walker_tag=cut).error[0] == "bad_tag"
+    assert _call(wsv.ws_vacuum_link_set, h, walker_enabled=False, walker_tag="Robovac").error[0] == "bad_tag"
+    assert vs.data["walker"] == {"enabled": False, "tag": cut}
+
+
+@pytest.mark.parametrize(("kept", "now"), [
+    ("BLE:AA:00:00:00:00:52", "AA:00:00:00:00:52"),                      # typed as PadSpan's own name before
+    ("aa-00-00-00-00-51", "AA:00:00:00:00:51"),
+    ("IBEACON:FDA50693-A4E2-4FB1-AFCF-C6EB0764", "IBEACON:FDA50693-A4E2-4FB1-AFCF-C6EB0764"),   # no address: as it was
+    ("", ""),
+])
+def test_a_tag_kept_as_typed_is_read_back_as_its_address(kept, now):
+    h = _hass()
+    vs = _vstore(h)
+    vs.auth_store = SimpleNamespace(async_load=AsyncMock(return_value=None))
+    vs.store.async_load = AsyncMock(return_value={"walker": {"enabled": True, "tag": kept}})
+    _run(vs.async_load())
+    assert vs.data["walker"] == {"enabled": True, "tag": now}
+
+
+def test_padspans_own_device_name_for_the_tag_is_kept_as_its_address():
+    h = _hass()
+    vs = _vstore(h)
+    conn = _call(wsv.ws_vacuum_link_set, h, walker_tag="ibeacon:fda50693-a4e2-4fb1-afcf-c6eb07647825:10001:12345:AA:00:00:00:00:51")
+    assert conn.error is None and vs.data["walker"]["tag"] == "AA:00:00:00:00:51"
+    # The card has words for the refusal (robovac_card.js REFUSED, group aboard2).
+    card = (CC / "www" / "padspan-ha" / "views" / "robovac_card.js").read_text(encoding="utf-8")
+    assert "  bad_tag: () => t(\"That is not the tag's Bluetooth address." in card

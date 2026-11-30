@@ -552,6 +552,28 @@ await tryCase("live: a tapped tag or scanner shows Live Aboard's own card; a per
     && /^In Living Room since /.test(moved[0]) && open && open.key === "beacon:ble:keys" && /Keys/.test(open.text) && closed === null,
     { keys: keys.card, scanner: scanner.card, firstSeen, moved, open, closed });
 });
+await tryCase("live: the robot vacuum's clean so far is a badge beside its dot, 0-99, only while the backend sends it", async () => {
+  // snapshot.vacuum.progress (robot_progress.py; the owner, 2026-11-29). People and tags off: the robot's own read.
+  const L = AB.liveLayer("t-vac");
+  const vac = (progress) => ({ ...SNAP(), vacuum: { x_m: 5, y_m: 2, floor_id: "main", ts: Date.now() / 1000, ...(progress ? { progress } : {}) } });
+  const { svg } = layerDraw(L, { people: false, tags: false }, vac({ pct: 42, source: "robot" }));
+  const v = () => L.state().find(i => i.key === "vacuum");
+  const on = v(), g = svg._all().find(n => n.getAttribute && n.getAttribute("data-live-key") === "vacuum");
+  const badgeEl = g && g._all ? g._all().find(n => n.getAttribute && n.getAttribute("data-live-badge") === "") : null;
+  L.draw(null, vac({ pct: 100, source: "estimate" }));
+  const held = v().badge;
+  L.draw(null, vac({ pct: -3, source: "estimate" }));
+  const low = v().badge;
+  L.draw(null, vac(null));
+  const off = v();
+  L.draw(null, vac({ pct: 7, source: "robot" }));
+  const back = v().badge;
+  L.clear();
+  check("live: the robot vacuum's clean so far is a badge beside its dot, 0-99, only while the backend sends it",
+    on && on.badge === "42 %" && on.name === "Robot vacuum" && on.label === "Robot vacuum" && !!badgeEl && held === "99 %" && low === "0 %"
+    && off && off.badge === null && back === "7 %" && on.card.lines.includes("42 % of this clean done"),
+    { on, held, low, off, back, badgeEl: !!badgeEl });
+});
 await tryCase("live: on the sidebar, one read serves both views at Overview's interval, through the same reader; none while off", async () => {
   reads = 0;
   SCREEN.dropReads();

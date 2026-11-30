@@ -85,6 +85,7 @@ folding heading on that tab.
 | Positioning Choices: Pick the better method for this house | off | on or off | Uses whichever placing method did better on calibration spots it had not seen. | `positioning_pick_better` |
 | Positioning Choices: Mark a room as unsure when the signal is thin | off | on or off | With fewer than 3 receivers, or no good calibration match, a device keeps its room and is marked unsure. | `positioning_unsure` |
 | Positioning Choices: Use motion sensors and usual moves to break ties | off | on or off | Motion and occupancy sensors, and the moves PadSpan has learned, decide between two rooms that read almost the same. | `positioning_sensor_fusion` |
+| Positioning Choices: Decide the room's floor on its own | off | on or off | The position is worked out as before; the room, and the floor shown, follow each floor's loudest receiver, changing floor only on a clear lead held for two readings. | `positioning_room_floor` |
 | Walk a Room (Calibration): Add a "Walk a room" tab to Calibration | on | on or off | Adds Walk a room to Calibration. | `calibration_room_walk` |
 | Distance Calibration: Reference power | -59 | -100 to 0 | Signal strength in dBm at 1 metre, for the distance sensors. | `ref_power` |
 | Distance Calibration: Path-loss exponent | 2.5 | 1 to 4 | How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors. | `path_loss_exp` |

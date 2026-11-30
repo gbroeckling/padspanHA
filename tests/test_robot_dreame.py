@@ -679,8 +679,38 @@ def test_its_map_none_unsaved_or_saved_in_the_cards_setup(monkeypatch):
     assert (s["map"], s["map_count"], s["mapping"], s["stopped_away"], s["can_map"], s["names"]) == (
         "unsaved", 0, None, False, None, [])
     h, vs, dre, rob = _p10(monkeypatch, saved=True)
+    drv = _drv(h, vs)
+    s = drv.describe(vs.data["link"])["setup"]
+    assert (s["map"], s["map_count"], s["names"], s["names_from"]) == ("saved", 1, [], None)
+    asyncio.run(drv.name_plan(vs.data["link"]))                # a read with the rooms works its rooms' match out
+    s = drv.describe(vs.data["link"])["setup"]
+    assert s["names"] and s["names_from"] == "boxes"
+
+
+def test_a_working_map_it_has_not_saved_is_said_and_mapping_stays_the_step(monkeypatch):
+    """The owner's P10, 2026-11-29: its map camera shows a working map (map_id 2, is_empty false) it cleans by, but
+    has_saved_map false, map_count 0 and no rooms: its first mapping ran flat on an unpowered dock. A Dreame robot
+    divides a map into rooms only once it is saved, so the map stays unsaved (Map this floor the step, the card's
+    words say why) and has_rooms says naming has nothing to name yet."""
+    h, vs, dre, rob = _p10(monkeypatch)
+    got = _bumps(monkeypatch)
+    cam = h.states.get(dre.cam).attributes
+    assert cam["map_id"] == 2 and cam["is_empty"] is False
     s = _drv(h, vs).describe(vs.data["link"])["setup"]
-    assert s["map"] == "saved" and s["map_count"] == 1 and s["names"]
+    assert (s["map"], s["working"], s["has_rooms"], s["names"]) == ("unsaved", True, False, [])
+    assert "robot_drv:map_working" in got and "robot_drv:map_unsaved" in got
+    # Its camera with no whole map (is_empty true, or no map id): not a working one.
+    for over in ({"is_empty": True}, {"map_id": None}):
+        h.states.set(dre.cam, h.states.get(dre.cam).state, {**cam, **over})
+        assert _drv(h, vs).describe(vs.data["link"])["setup"]["working"] is False, over
+    # Saved: its rooms are there, and the working flag is the unsaved map's alone.
+    h, vs, dre, rob = _p10(monkeypatch, saved=True)
+    s = _drv(h, vs).describe(vs.data["link"])["setup"]
+    assert (s["map"], s["working"], s["has_rooms"]) == ("saved", False, True)
+    # No map in the camera yet.
+    h, vs, dre, rob = _p10(monkeypatch, mapped=False)
+    s = _drv(h, vs).describe(vs.data["link"])["setup"]
+    assert (s["map"], s["working"], s["has_rooms"]) == ("none", False, False)
 
 
 def test_mapping_a_floor_from_its_dock_and_its_progress(monkeypatch):
@@ -728,27 +758,143 @@ def test_a_mapping_run_that_ran_flat_away_from_its_dock_left_its_map_unsaved(mon
     assert dre.battery <= 15 and "robot_drv:map_unsaved" in got
 
 
+def _names(h, vs):
+    """Its rooms matched to PadSpan's, as the card reads them: a status read with the rooms."""
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
+    return {n["segment_id"]: n for n in r["driver"]["setup"]["names"]}, r["driver"]["setup"]["names_from"]
+
+
+def _robot_names(h, dre):
+    return {r["id"]: r["name"] for r in h.states.get(dre.eid).attributes["rooms"]["Map 1"]}
+
+
 def test_its_rooms_named_from_padspans_floor_plan(monkeypatch):
     h, vs, dre, rob = _p10(monkeypatch, saved=True)
     got = _bumps(monkeypatch)
     drv = _drv(h, vs)
-    names = drv.describe(vs.data["link"])["setup"]["names"]
-    by_seg = {n["segment_id"]: n for n in names}
+    assert drv.describe(vs.data["link"])["setup"]["names"] == []      # worked out on a read with the rooms
+    names, src = _names(h, vs)
+    assert src == "boxes" and "robot_drv:names_boxes" in got
     for k, s in dre.segments().items():                        # each robot room lands in the PadSpan room it was drawn from
-        assert by_seg[str(k)]["robot_name"] == f"Room {k}" and by_seg[str(k)]["room"] == s["room"], s
-    ask = [{"segment_id": n["segment_id"], "name": n["room"]} for n in names if n["room"]][:3]
+        n = names[str(k)]
+        assert (n["robot_name"], n["room"], n["case"], n["rooms"]) == (f"Room {k}", s["room"], "one", [s["room"]]), n
+    # Kept for the reads between, while nothing it was made of changes.
+    assert drv.describe(vs.data["link"])["setup"]["names"] == list(names.values())
+    ask = [{"segment_id": k, "name": n["room"]} for k, n in names.items()][:3]
     conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=ask))
     assert conn.error is None
     sent = [c["data"] for c in h.services.calls if c["service"] == "vacuum_rename_segment"]
     assert sent == [{"segment_id": int(a["segment_id"]), "segment_name": a["name"], "entity_id": dre.eid} for a in ask]
     assert all(c["context"] is CTX for c in h.services.calls) and got.count("robot_drv:segment_renamed") == 3
     assert {r["name"] for r in asyncio.run(drv.segments())} >= {a["name"] for a in ask}
+    # Renamed, its rooms are matched again (their names are part of what the match was made of).
+    assert drv.describe(vs.data["link"])["setup"]["names"] == []
     n = len(h.services.calls)
     assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=[*ask, {"segment_id": "99", "name": "X"}])
                        ).error[0] == "segment_gone"
     assert len(h.services.calls) == n                          # checked before anything was sent
+    long = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=[{"segment_id": "1", "name": "A" * 30}]))
+    assert long.error is None and h.services.calls[-1]["data"]["segment_name"] == "A" * rd.NAME_MAX
     h2, vs2, dre2, _ = _p10(monkeypatch)
     assert asyncio.run(_wsc(wrs.ws_robot_setup, h2, action="names", names=ask)).error[0] == "map_not_saved"
+    assert _names(h2, vs2) == ({}, None) and h2.services.calls == []
+
+
+def test_one_robot_room_over_two_of_padspans_is_split_along_padspans_wall_then_each_part_named(monkeypatch):
+    """The robot made one room of the laundry and the pantry: split along PadSpan's wall between them (in its
+    millimetres, through the link), read back on its map, and each part named after the room it lies in."""
+    rest = [n for n in sorted(rp.floor_rooms(ROOMS, "main")) if n not in ("Laundry", "Pantry", "Upper Deck", "Garage")]
+    layout = {1: ["Laundry", "Pantry"], **{k: [n] for k, n in enumerate(rest, 2)}}
+    h, vs, dre, rob = _p10(monkeypatch, saved=True, layout=layout)
+    vs.data["link"]["robot_rooms"] = vi.room_centres(vi.plain_attrs(h.states.get(dre.cam).attributes)[0])
+    got = _bumps(monkeypatch)
+    names, _ = _names(h, vs)
+    assert (names["1"]["case"], names["1"]["rooms"], names["1"]["wall"]) == ("split", ["Laundry", "Pantry"], True)
+    assert all(names[str(k)]["case"] == "one" for k in layout if k != 1)
+    ask = [{"segment_id": k, "name": n["room"]} for k, n in names.items() if k != "1"]
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=ask, splits=["1"]))
+    assert conn.error is None, conn.error
+    split = [c for c in h.services.calls if c["service"] == "vacuum_split_segments"]
+    assert len(split) == 1 and split[0]["data"]["segment"] == 1 and split[0]["context"] is CTX
+    x1, y1, x2, y2 = split[0]["data"]["line"]
+    assert all(isinstance(v, int) for v in split[0]["data"]["line"])
+    (wx1, wy1), (wx2, wy2) = vi._apply(P10_TO_M, x1, y1), vi._apply(P10_TO_M, x2, y2)
+    assert abs(wy1 + 6.5) < 0.01 and abs(wy2 + 6.5) < 0.01 and min(wx1, wx2) < 8.0 < 9.8 < max(wx1, wx2)
+    # The new room is named after the PadSpan room it lies in, and so is the part the old id kept; the split comes
+    # before any name.
+    new = max(dre.layout)
+    assert sorted([dre.layout[1], dre.layout[new]]) == [["Laundry"], ["Pantry"]]
+    robot = _robot_names(h, dre)
+    assert robot[1] == dre.layout[1][0] and robot[new] == dre.layout[new][0]
+    assert {robot[int(a["segment_id"])] for a in ask} == {a["name"] for a in ask}
+    i = [c["service"] for c in h.services.calls].index("vacuum_split_segments")
+    assert "vacuum_rename_segment" not in [c["service"] for c in h.services.calls[:i]]
+    assert got.count("robot_drv:segment_split") == 1 and got.count("robot_drv:segment_renamed") == len(ask) + 2
+    # The link keeps its rooms' centres as they are now (the same frame): a start is not refused for the split.
+    assert set(vs.data["link"]["robot_rooms"]) == {str(k) for k in dre.layout}
+
+
+def test_two_robot_rooms_in_one_of_padspans_are_merged_or_numbered_as_the_owner_chooses(monkeypatch):
+    rest = [n for n in sorted(rp.floor_rooms(ROOMS, "main")) if n not in ("Living Room", "Upper Deck", "Garage")]
+    layout = {1: ["Living Room|a"], 2: ["Living Room|b"], **{k: [n] for k, n in enumerate(rest, 3)}}
+    h, vs, dre, rob = _p10(monkeypatch, saved=True, layout=layout)
+    got = _bumps(monkeypatch)
+    names, _ = _names(h, vs)
+    assert names["1"]["case"] == names["2"]["case"] == "several" and names["1"]["room"] == "Living Room"
+    assert names["1"]["group"] == ["1", "2"] and names["1"]["merge"] is True    # the larger half first; they touch
+    # Numbered: two names, nothing merged.
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=[{"segment_id": "1", "name": "Living Room"},
+                                                                          {"segment_id": "2", "name": "Living Room 2"}]))
+    assert conn.error is None and _robot_names(h, dre)[2] == "Living Room 2"
+    assert not [c for c in h.services.calls if c["service"] == "vacuum_merge_segments"]
+    # Merged: one room, named once it shows on its map.
+    names, _ = _names(h, vs)
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", merges=[["1", "2"]]))
+    assert conn.error is None, conn.error
+    merge = [c for c in h.services.calls if c["service"] == "vacuum_merge_segments"]
+    assert [c["data"]["segments"] for c in merge] == [[1, 2]] and 2 not in dre.layout
+    assert _robot_names(h, dre)[1] == "Living Room" and got.count("robot_drv:segment_merged") == 1
+
+
+def test_a_split_or_merge_is_checked_before_anything_is_sent_and_one_that_never_shows_stops_the_rest(monkeypatch):
+    layout = {1: ["Laundry", "Pantry"], 2: ["Living Room|a"], 3: ["Living Room|b"], 4: ["Kitchen"]}
+    h, vs, dre, rob = _p10(monkeypatch, saved=True, layout=layout)
+    got = _bumps(monkeypatch)
+    names, _ = _names(h, vs)
+    for msg, code in (({"splits": ["4"]}, "rooms_changed"),                       # one room, nothing to split
+                      ({"merges": [["2", "4"]]}, "rooms_changed"),                 # not one PadSpan room
+                      ({"merges": [["2"]]}, "rooms_changed"),                      # a merge is two rooms or more
+                      ({"splits": ["9"]}, "segment_gone")):
+        conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", **msg))
+        assert conn.error is not None and conn.error[0] == code, (msg, conn.error)
+    dre.set(status="sweeping", ha="cleaning", charging_status="not_charging", job="clean")
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", splits=["1"])).error[0] == "robot_busy"
+    assert h.services.calls == []
+    dre.set(status="charging", ha="docked", charging_status="charging", job=None)
+    # A clean that starts while the split is read back: the merge and the names are not sent to it.
+    split = h.services.handlers[("dreame_vacuum", "vacuum_split_segments")]
+
+    def _split_then_clean(data):
+        out = split(data)
+        dre.set(status="sweeping", ha="cleaning", charging_status="not_charging", job="clean")
+        return out
+    h.services.handlers[("dreame_vacuum", "vacuum_split_segments")] = _split_then_clean
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", splits=["1"], merges=[["2", "3"]],
+                            names=[{"segment_id": "4", "name": "Kitchen"}]))
+    assert conn.error is not None and conn.error[0] == "robot_busy", conn.error
+    assert [c["service"] for c in h.services.calls] == ["vacuum_split_segments"]
+    h, vs, dre, rob = _p10(monkeypatch, saved=True, layout=layout)
+    got = _bumps(monkeypatch)
+    names, _ = _names(h, vs)
+    # The robot takes the split and shows nothing (a line it would not cut along): said, nothing more sent.
+    monkeypatch.setattr(rd, "EDIT_WAIT_S", 0.0)
+    h.services.handlers[("dreame_vacuum", "vacuum_split_segments")] = lambda data: None
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", splits=["1"], merges=[["2", "3"]],
+                            names=[{"segment_id": "4", "name": "Kitchen"}]))
+    assert conn.error[0] == "map_edit_unseen" and "robot_drv:map_edit_unseen" in got
+    assert [c["service"] for c in h.services.calls] == ["vacuum_split_segments"]
+    h2, vs2, dre2, _ = _p10(monkeypatch)
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h2, action="names", splits=["1"])).error[0] == "map_not_saved"
     assert h2.services.calls == []
 
 
@@ -788,7 +934,8 @@ def test_its_status_is_the_one_the_card_reads(monkeypatch):
     _same_tree(drv_got, want["driver"])
     _same_tree(r["state"], want["state"])
     assert r["state"]["status"] == "docked" and r["state"]["raw"] == "charging" and r["state"]["battery"] == 96
-    assert set(r["driver"]["setup"]) == {"map", "map_count", "mapping", "stopped_away", "can_map", "names"}
+    assert set(r["driver"]["setup"]) == {"map", "map_count", "mapping", "stopped_away", "can_map", "names",
+                                         "names_from", "working", "has_rooms"}
     # The card's Set up reads this block (contracts §25.1): its key tree is the UI lane's fixture's.
     _same_tree(r["driver"]["setup"], json.loads((FIX / "status_dreame_setup.json").read_text(encoding="utf-8"))["driver"]["setup"])
     assert rob.log == [] and h.services.calls == []
@@ -823,6 +970,7 @@ def test_it_reaches_no_robot_writes_no_calibration_and_every_command_is_the_robo
 def test_the_dreame_words_are_counts_only():
     for w in ("kind_dreame", "goto_refused", "goto_slow", "dreame_not_located", "dreame_map_other", "status_unknown",
               "map_rooms", "frame_ok", "frame_moved", "frame_baseline", "held_job_stopped", "clean_zone_sent",
-              "clean_segment_sent", "mapping_started", "map_saved", "map_unsaved", "segment_renamed"):
+              "clean_segment_sent", "mapping_started", "map_saved", "map_unsaved", "segment_renamed",
+              "segment_split", "segment_merged", "map_edit_unseen", "names_map_data", "names_boxes"):
         assert w in T.ROBOT_DRIVER_WORDS and T.event_allowed(f"robot_drv:{w}"), w
     assert not T.event_allowed("robot_drv:zone_cleaning") and not T.event_allowed("robot_drv:Kitchen")

@@ -98,9 +98,13 @@ async def _read(hass: HomeAssistant) -> dict:
     block = rp.status_block(drv, vs, lk)
     named = [p for p in block["list"] if rp.listed(p, drv, lk)]
     from .robot_beacon import atlas_block as _beacon_block  # noqa: PLC0415
+    from .robot_progress import progress as _progress  # noqa: PLC0415
     status, btn = st.get("status"), drv.buttons()
     start = not going and status in ("docked", "idle") and block["can_start"]
-    return {"shown": True, "kind": drv.kind,
+    # How far the clean has got (robot_progress.py): only while it cleans or holds a clean paused, and only with a
+    # number PadSpan can stand by; else no such key (the fixtures' answers).
+    prog = None if going else _progress(hass, vs, drv)
+    resp = {"shown": True, "kind": drv.kind,
             "state": {"status": status, "battery": st.get("battery"), "charging": st.get("charging")},
             "run": {"spot": int(cur.get("spot") or 0), "spots": int(cur.get("spots") or 0),
                     "at_room": str(cur.get("at_room") or "")} if going else None,
@@ -111,6 +115,9 @@ async def _read(hass: HomeAssistant) -> dict:
                     "home": True if going else status in ("cleaning", "moving", "paused") and btn["home"]},
             "poll_s": POLL_S,
             "beacon": _beacon_block(hass, vs)}
+    if prog:
+        resp["progress"] = prog
+    return resp
 
 
 async def atlas_read(hass: HomeAssistant) -> dict:
@@ -143,6 +150,7 @@ async def ws_robot_vacuum_atlas(hass: HomeAssistant, connection, msg) -> None:
 async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) -> None:
     """robot_vacuum_clean's rules, in order (contracts §4.10, §24.5). Raises the refusal."""
     from .robot_beacon import note_sent as _beacon_note  # noqa: PLC0415
+    from .robot_progress import note_start as _progress_start  # noqa: PLC0415
     if not _has_robot(vs):
         raise vr.RunRefused("no_robot", "No robot is set up")
     drv = vr.driver_for(hass, vs)
@@ -175,6 +183,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
                 raise vr.RunRefused("not_supported", "This robot can't do that from here")
             await drv.start(context=context)
             _beacon_note(hass, vs, "preset", how="full")
+            _progress_start(vs, "full")
             vi.count_event(hass, "robot_atlas:started_full")
             return
         await drv.capabilities()
@@ -187,6 +196,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         if plan["how"] == "rooms":
             await drv.clean_rooms(plan["ids"], context=context)
             _beacon_note(hass, vs, "preset", how="rooms", preset_id=pid)
+            _progress_start(vs, pid)
         else:
             # Zones are in the frame the link was made in: the robot's map must still be that one (plan §16): its
             # driver's dock (and rooms) rule, then the whole-frame check of a link onto kept rooms, RL's
@@ -202,6 +212,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
                 raise vr.RunRefused(moved, vr.MAP_REFUSED.get(moved, vr.MAP_AGAIN))
             await drv.clean_zones(plan["rects"], context=context)
             _beacon_note(hass, vs, "preset", how="zones", preset_id=pid)
+            _progress_start(vs, pid)
             vi.count_event(hass, "robot_atlas:started_zones")
         vi.count_event(hass, "robot_atlas:started_group")
         return

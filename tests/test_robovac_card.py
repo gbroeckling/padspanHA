@@ -63,7 +63,9 @@ def run_works():
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.parametrize("case", ["pick-mapping", "pick-address", "pick-refused", "pick-open-card", "pick-german"])
+@pytest.mark.parametrize("case", ["pick-mapping", "pick-address", "pick-refused", "pick-open-card", "pick-german",
+                                  # set up on a real house (2026-11-29): the camera handed on, the pick kept
+                                  "pick-camera", "pick-card-closed"])
 def test_the_mapping_blocks_robot_picker(run_works, case):
     assert run_works["cases"].get(case) is True, json.dumps([f for f in run_works["failures"] if f["name"] == case], indent=1)[:4000]
 

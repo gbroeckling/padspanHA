@@ -159,11 +159,14 @@ def error_message(exc: DeviceException) -> str:
     return msg
 
 
-def room_name(rid: int) -> str:
-    """A room's name: the custom name, else the type's (Segment.set_name, types.py:3896-3903; entity.py:186-196)."""
-    r = ROOMS[rid]
+def room_name(rid: int, meta: dict[int, dict] | None = None) -> str:
+    """A room's name: the custom name, else the type's, else "Room <id>" (Segment.set_name, types.py:3896-3903;
+    entity.py:186-196). meta: a robot's rooms now (its splits and merges), else the floor's (ROOMS)."""
+    r = (ROOMS if meta is None else meta)[rid]
     if r.get("custom_name"):
         return r["custom_name"]
+    if r["type"] not in SEGMENT_TYPES:
+        return f"Room {rid}"
     name = SEGMENT_TYPES[r["type"]][0]
     return f"{name} {r['index'] + 1}" if r["index"] > 0 else name
 
@@ -197,33 +200,50 @@ def _build_grid() -> list[list[int]]:
 GRID = _build_grid()
 
 
-def check_point(x: float, y: float) -> bool:
+def check_point(x: float, y: float, grid: list[list[int]] | None = None) -> bool:
     """MapData.check_point (dreame/types.py:5074-5085): on a room's cell, not a wall or outside."""
+    g = GRID if grid is None else grid
     cx, cy = int((x - LEFT) / GRID_MM), int((y - TOP) / GRID_MM)
     if cx < 0 or cx >= GRID_W or cy < 0 or cy >= GRID_H:
         return False
-    v = GRID[cx][cy]
+    v = g[cx][cy]
     return v > 0 and v != 255
 
 
-def room_at(x: float, y: float) -> int:
+def room_at(x: float, y: float, grid: list[list[int]] | None = None) -> int:
+    g = GRID if grid is None else grid
     cx, cy = int((x - LEFT) / GRID_MM), int((y - TOP) / GRID_MM)
-    if 0 <= cx < GRID_W and 0 <= cy < GRID_H and GRID[cx][cy] not in (OUTSIDE, WALL):
-        return GRID[cx][cy]
+    if 0 <= cx < GRID_W and 0 <= cy < GRID_H and g[cx][cy] not in (OUTSIDE, WALL):
+        return g[cx][cy]
     return 0
 
 
-def rooms_attr() -> dict[int, dict[str, Any]]:
-    """The camera's `rooms`: int keys, Segment.as_dict (types.py:3937-3990) + the shown name."""
-    out = {}
-    for rid in sorted(ROOMS):
-        r = ROOMS[rid]
-        d = {"x0": r["x0"], "y0": r["y0"], "x1": r["x1"], "y1": r["y1"], "room_id": rid, "name": room_name(rid)}
+def room_boxes(grid: list[list[int]] | None = None) -> dict[int, tuple[int, int, int, int]]:
+    """Each room's box in mm, from its cells (Segment x0..y1, map.py:6284-6290): ROOMS' boxes for the floor's own."""
+    g, out = GRID if grid is None else grid, {}
+    for cx in range(GRID_W):
+        for cy in range(GRID_H):
+            v = g[cx][cy]
+            if v in (OUTSIDE, WALL):
+                continue
+            x, y = LEFT + cx * GRID_MM, TOP + cy * GRID_MM
+            b = out.get(v)
+            out[v] = (x, y, x + GRID_MM, y + GRID_MM) if b is None else (
+                min(b[0], x), min(b[1], y), max(b[2], x + GRID_MM), max(b[3], y + GRID_MM))
+    return out
+
+
+def rooms_attr(grid: list[list[int]] | None = None, meta: dict[int, dict] | None = None) -> dict[int, dict[str, Any]]:
+    """The camera's `rooms`: int keys, Segment.as_dict (types.py:3937-3990) + the shown name. Its box only: Tasshack's
+    attributes carry no outline (camera.py:1200-1257)."""
+    m, out = ROOMS if meta is None else meta, {}
+    for rid, (x0, y0, x1, y1) in sorted(room_boxes(grid).items()):
+        r = m[rid]
+        d = {"x0": x0, "y0": y0, "x1": x1, "y1": y1, "room_id": rid, "name": room_name(rid, m)}
         if r.get("custom_name"):
             d["custom_name"] = r["custom_name"]
-        d.update({"type": r["type"], "index": r["index"], "icon": SEGMENT_TYPES[r["type"]][1],
-                  "color_index": (rid - 1) % 4,
-                  "x": (r["x0"] + r["x1"]) // 2, "y": (r["y0"] + r["y1"]) // 2})
+        d.update({"type": r["type"], "index": r["index"], "icon": SEGMENT_TYPES.get(r["type"], ("", "mdi:home-outline"))[1],
+                  "color_index": (rid - 1) % 4, "x": (x0 + x1) // 2, "y": (y0 + y1) // 2})
         out[rid] = d
     return out
 
@@ -246,8 +266,9 @@ def png(width: int, height: int, rows: list[bytes], text: dict[str, str] | None 
 _COLOURS = [(171, 199, 248, 255), (249, 224, 125, 255), (184, 227, 255, 255), (184, 217, 141, 255)]
 
 
-def _map_png() -> bytes:
+def _map_png(grid: list[list[int]] | None = None) -> bytes:
     """The live map picture at CALIBRATION: GRID_MM / MM_PER_PX pixels a cell."""
+    g = GRID if grid is None else grid
     s = round(GRID_MM / MM_PER_PX)
     x0 = round(426 + LEFT / MM_PER_PX)              # the picture column of cell cx = 0
     y0 = round(697 - TOP / MM_PER_PX)               # one past the picture row of cell cy = 0 (Y up)
@@ -260,7 +281,7 @@ def _map_png() -> bytes:
             continue
         line = [clear * x0]
         for cx in range(GRID_W):
-            v = GRID[cx][cy]
+            v = g[cx][cy]
             c = clear if v == OUTSIDE else bytes((90, 90, 90, 255)) if v == WALL else bytes(_COLOURS[(v - 1) % 4])
             line.append(c * s)
         row = b"".join(line)
@@ -312,13 +333,14 @@ def _layer(kind: str, pixels: list[list[int]], meta: dict | None = None) -> dict
     return lay
 
 
-def _image_layers() -> list[dict[str, Any]]:
+def _image_layers(cells: list[list[int]] | None = None, meta: dict[int, dict] | None = None) -> list[dict[str, Any]]:
+    g = GRID if cells is None else cells
     left, top, grid = round((LEFT + HALF_INT16) / 10), round((TOP + HALF_INT16) / 10), round(GRID_MM / 10)
     walls: list[list[int]] = []
     segs: dict[int, list[list[int]]] = {}
     for y in range(GRID_H):                                 # map.py:7155-7180
         for x in range(GRID_W):
-            v = GRID[x][y]
+            v = g[x][y]
             c = [x + (left / grid), y + (top / grid)]
             c[1] = (MAX / grid) - c[1]
             c = [round(c[0]), round(c[1])]
@@ -327,7 +349,7 @@ def _image_layers() -> list[dict[str, Any]]:
             elif 0 < v < 61:
                 segs.setdefault(v, []).append(c)
     out = [_layer("wall", walls)] if walls else []
-    out += [_layer("segment", px, {"segmentId": k, "active": False, "name": room_name(k)}) for k, px in segs.items()]
+    out += [_layer("segment", px, {"segmentId": k, "active": False, "name": room_name(k, meta)}) for k, px in segs.items()]
     return out
 
 
@@ -372,6 +394,17 @@ class FakeRobot:
         self.resume_new_job = False       # test lever: start() on a paused job starts a new one (F1's failure)
         self.fan_speed = "standard"
         self.map_id, self.saved_map_id = 31, 12      # illustrative ids
+        # Its saved map's rooms: each cell's room (the floor's to begin with) and each room's type, index and custom
+        # name, changed by its splits, merges and names. saved_map off: a map in its memory only (the owner's P10 on
+        # 2026-11-27: has_saved_map false, map_count 0, no rooms).
+        self.saved_map = True
+        self.cells = [col[:] for col in GRID]
+        self.meta = {k: {"type": r["type"], "index": r["index"], **({"custom_name": r["custom_name"]}
+                                                                      if r.get("custom_name") else {})}
+                     for k, r in ROOMS.items()}
+        self._pending: list[Callable[[], None]] = []    # splits and merges sent, shown with the next map frame
+        self._png: tuple[int, bytes] | None = None
+        self._cells_v = 0
         self.frame_id = 0
         self.last_updated = 0.0
         self.pos: Point | None = None     # the robot's place in the last map frame (map_data.robot_position)
@@ -416,8 +449,8 @@ class FakeRobot:
 
     def vacuum_attributes(self) -> dict[str, Any]:
         """A subset of DreameVacuumDeviceStatus.attributes (device.py:10693-11170), same keys."""
-        rid = room_at(self.x, self.y)
-        return {
+        rid = room_at(self.x, self.y, self.cells)
+        out = {
             "status": self.status,
             "relocation_status": "located" if self.located else "locating",
             "cleaning_time": self.cleaning_time,
@@ -438,16 +471,18 @@ class FakeRobot:
             "spot_cleaning": False,
             "cruising": self.job == "goto",
             "vacuum_state": self.state,
-            "has_saved_map": True,
+            "has_saved_map": self.saved_map,
             "has_temporary_map": False,
             "has_error": False,
-            "current_segment": rid,
-            "selected_map": "Map 1",
-            "selected_map_id": self.saved_map_id,
-            "selected_map_index": 1,
-            "rooms": {"Map 1": [{"id": k, "name": room_name(k), "icon": SEGMENT_TYPES[ROOMS[k]["type"]][1],
-                                 "type": ROOMS[k]["type"], "index": ROOMS[k]["index"]} for k in sorted(ROOMS)]},
+            "map_count": 1 if self.saved_map else 0,
+            "current_segment": rid if self.saved_map else 0,
         }
+        if self.saved_map:                              # device.py:11155-11172, only with a map list
+            out.update({"selected_map": "Map 1", "selected_map_id": self.saved_map_id, "selected_map_index": 1,
+                        "rooms": {"Map 1": [{"id": k, "name": room_name(k, self.meta),
+                                             "icon": SEGMENT_TYPES.get(m["type"], ("", "mdi:home-outline"))[1],
+                                             "type": m["type"], "index": m["index"]} for k, m in sorted(self.meta.items())]}})
+        return out
 
     def camera_state(self, kind: str) -> datetime | str:
         """camera.py:709-716: the map's time when located (always for a saved map), else "unavailable"."""
@@ -465,7 +500,9 @@ class FakeRobot:
             return {"map_id": self.map_id, "saved_map_id": self.saved_map_id, "color_scheme": None} if shown else None
         if not shown:
             return {"calibration_points": DEFAULT_CALIBRATION, "color_scheme": None}
-        out: dict[str, Any] = {"charger_position": Point(*CHARGER), "rooms": rooms_attr()}
+        out: dict[str, Any] = {"charger_position": Point(*CHARGER)}
+        if self.saved_map:                              # a saved map's rooms only (camera.py:1200-1257)
+            out["rooms"] = rooms_attr(self.cells, self.meta)
         if kind == "map":
             if self.pos is not None:
                 out["vacuum_position"] = self.pos
@@ -497,10 +534,76 @@ class FakeRobot:
         ents.append({"type": "charger_location", "points": convert_coordinates(CHARGER[0], CHARGER[1]),
                      "metaData": {"angle": convert_angle(CHARGER[2])}})
         return {"__class": "ValetudoMap", "size": {"x": MAX, "y": MAX}, "pixelSize": round(GRID_MM / 10),
-                "layers": IMAGE_LAYERS, "entities": ents, "metaData": {"version": 2, "rotation": 0}}
+                "layers": _image_layers(self.cells, self.meta) if self.saved_map
+                else IMAGE_LAYERS[:1], "entities": ents, "metaData": {"version": 2, "rotation": 0}}
 
     def map_data_png(self) -> bytes:
         return png(1, 1, [bytes(4)], {"ValetudoMap": json.dumps(self.map_json(), separators=(",", ":"))})
+
+    def map_png(self) -> bytes:
+        """The live map's picture, its rooms in their colours as they are now."""
+        if self._png is None or self._png[0] != self._cells_v:
+            self._png = (self._cells_v, _map_png(self.cells))
+        return self._png[1]
+
+    # ── its rooms (vacuum.py:631-666, dreame/device.py:7093-7140 and 7725-7760) ──
+    def rename_segment(self, segment_id: int, name: str) -> None:
+        """set_segment_name(id, 0, name): its custom name, type 0, index 0. On a map with no such room, or not saved,
+        the editor drops it unsent (map.py:3839), raising nothing."""
+        self.ready()
+        if not self.saved_map or segment_id not in self.meta:
+            return
+        self.meta[segment_id] = {"type": 0, "index": 0, "custom_name": str(name)}
+        self._edit_map()
+        self.notify()
+
+    def split_segments(self, segment: int, line: list[int]) -> None:
+        """split_segments: sent, its answer never read; max_rooms_reached at 29 rooms. The robot's new map, with the
+        next frame (illustrative): the room's cells on the left of the line from (x1, y1) to (x2, y2) a new room, the
+        next id, type 0 ("Room <id>"); a line that does not cross the room's box, or leaves it whole, changes nothing."""
+        self.ready()
+        if len(self.meta) >= 29:
+            raise InvalidActionException(key="max_rooms_reached")
+        x1, y1, x2, y2 = (float(v) for v in line)
+
+        def apply() -> None:
+            box = room_boxes(self.cells).get(segment)
+            if not self.saved_map or box is None or not _crosses(box, x1, y1, x2, y2):
+                return
+            left = [(cx, cy) for cx in range(GRID_W) for cy in range(GRID_H) if self.cells[cx][cy] == segment and
+                    (x2 - x1) * (TOP + (cy + 0.5) * GRID_MM - y1) - (y2 - y1) * (LEFT + (cx + 0.5) * GRID_MM - x1) > 0]
+            if not left or len(left) == sum(col.count(segment) for col in self.cells):
+                return
+            new = max(self.meta) + 1
+            for cx, cy in left:
+                self.cells[cx][cy] = new
+            self.meta[new] = {"type": 0, "index": 0}
+            self._cells_v += 1
+        self._pending.append(apply)
+
+    def merge_segments(self, segments: list[int]) -> None:
+        """merge_segments: the first two rooms sent, its answer never read. The robot's new map, with the next frame
+        (illustrative): the second room's cells the first's, if they touch; two that do not stay as they are."""
+        self.ready()
+        if len(segments) < 2:
+            return
+        a, b = int(segments[0]), int(segments[1])
+
+        def apply() -> None:
+            if not self.saved_map or a == b or a not in self.meta or b not in self.meta:
+                return
+            near = any(self.cells[cx][cy] == a and any(
+                0 <= cx + i < GRID_W and 0 <= cy + j < GRID_H and self.cells[cx + i][cy + j] == b
+                for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))) for cx in range(GRID_W) for cy in range(GRID_H))
+            if not near:
+                return
+            for col in self.cells:
+                for j, v in enumerate(col):
+                    if v == b:
+                        col[j] = a
+            del self.meta[b]
+            self._cells_v += 1
+        self._pending.append(apply)
 
     # ── commands (dreame/device.py) ──
     def ready(self) -> None:
@@ -698,6 +801,9 @@ class FakeRobot:
         return True
 
     def _frame(self, now: float) -> None:
+        for apply in self._pending:                     # the map the robot sent after its rooms were changed
+            apply()
+        self._pending = []
         self._frame_t = now
         self.frame_id += 1
         self.last_updated = now
@@ -708,6 +814,13 @@ class FakeRobot:
         return {"connections": {("mac", self.mac)}, "identifiers": {(DOMAIN, self.mac)}, "name": self.name,
                 "manufacturer": MANUFACTURER, "model": MODEL, "sw_version": "4.3.9_1782 (fake)",
                 "hw_version": "Linux"}
+
+
+def _crosses(box: tuple[int, int, int, int], x1: float, y1: float, x2: float, y2: float) -> bool:
+    """The line from (x1, y1) to (x2, y2) passes through the box (its corners on both sides, the line reaching it)."""
+    bx0, by0, bx1, by1 = box
+    side = [(x2 - x1) * (cy - y1) - (y2 - y1) * (cx - x1) for cx, cy in ((bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1))]
+    return min(side) < 0 < max(side) and max(x1, x2) >= bx0 and min(x1, x2) <= bx1 and max(y1, y2) >= by0 and min(y1, y2) <= by1
 
 
 class RobotEntity:

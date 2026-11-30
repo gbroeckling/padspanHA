@@ -38,6 +38,7 @@ const W = await import(pathToFileURL(join(WWW, "views", "robovac_works.js")).hre
 const RC = await import(pathToFileURL(join(WWW, "views", "robovac_card.js")).href);
 const FIX = (name) => JSON.parse(readFileSync(new URL(`../fixtures/robot/${name}.json`, import.meta.url), "utf-8"));
 const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
+const ticks = async (n = 6) => { for (let i = 0; i < n; i++) await tick(); };
 const all = (n, tag, out = []) => { for (const c of n.children || []) { if (c.localName === tag) out.push(c); all(c, tag, out); } return out; };
 const press = async (b) => { for (const f of (b._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: b }); await tick(); await tick(); };
 
@@ -161,7 +162,29 @@ const btn = (box, label) => all(box, "button").find(b => b.textContent === label
   const a = all(card, "a").find(x => x.textContent.startsWith("Import its map from"));
   for (const f of (a._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: a });
   check("pick-open-card", ctx.state._vacuumImport.open === true && ctx.renders === 1 && !all(document.body, "div").some(d => d.className === "ps-robovac-card"), ctx.renders);
+  // The card's import step hands the block the robot's map camera to read (2026-11-29: the list stayed blank).
+  check("pick-camera", ctx.state._vacuumImport.cam === "camera.valetudo_robot_map_data", ctx.state._vacuumImport.cam);
   RC.closeRobovacCard();
+  // The card closed: the robot picked is read again, not offered as "Pick it from Home Assistant" (2026-11-29).
+  await ticks(10);
+  const after = ctx.state._robotPick.box;
+  check("pick-card-closed", after.textContent.includes("Through Home Assistant: Valetudo robot") && !btn(after, "Pick it from Home Assistant"), after.textContent);
+}
+
+// Picked here: its map camera goes to the block's camera list, unless one was picked there already.
+{
+  const ctx = makeCtx({ vacuum_robot_status: FIX("status_unset"), vacuum_robot_set: () => FIX("status_dreame") });
+  const box = draw(ctx);
+  await press(btn(box, "Pick it from Home Assistant"));
+  const b = ctx.state._robotPick.box;
+  all(b, "select")[0].value = "vacuum.mova_p10";
+  const before = ctx.renders;
+  await press(btn(b, "Use this one"));
+  check("pick-camera", ctx.state._vacuumImport.cam === "camera.mova_p10_map" && ctx.renders === before + 1, [ctx.state._vacuumImport.cam, ctx.renders]);
+  const c2 = makeCtx({ vacuum_robot_status: FIX("status_dreame") });
+  c2.state._vacuumImport.cam = "camera.other_map";
+  await press(btn(draw(c2), "Pick it from Home Assistant"));
+  check("pick-camera", c2.state._vacuumImport.cam === "camera.other_map" && c2.renders === 0, [c2.state._vacuumImport.cam, c2.renders]);
 }
 
 // In German.

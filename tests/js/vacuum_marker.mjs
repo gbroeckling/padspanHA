@@ -36,4 +36,16 @@ check("vac:no-snapshot", TR.wantedOf({ ...base, tags: false, snapshot: null }).l
 const people = TR.wantedOf({ ...base, tags: false, people: true, snapshot: { ...snap, vacuum: { x_m: 3.5, y_m: 4.25 } } });
 check("vac:people-on", people.some(w => w.key === "vacuum") && !people.some(w => w.key === "beacon:AA"));
 check("vac:hold-said", v && v.card.lines.includes("Hold it for its card"), v && v.card);
+// How far its clean has got (snapshot.vacuum.progress, robot_progress.py; the owner, 2026-11-29): a badge while the
+// backend sends a number (only while it cleans or holds a clean paused), held to 0-99, a line on its card; none else.
+const at = { x_m: 3.5, y_m: 4.25, floor_id: "main", ts: Date.now() / 1000 };
+const vp = (progress) => TR.vacuumOf({ vacuum: { ...at, ...(progress === undefined ? {} : { progress }) } });
+check("progress:none", vp().badge === null && vp().pct === null && vp().card.lines.length === 3 && vp().name === "Robot vacuum", vp());
+const p42 = vp({ pct: 42, source: "robot" });
+check("progress:badge", p42.badge === "42 %" && p42.pct === 42 && p42.name === "Robot vacuum"
+  && p42.card.lines[1] === "42 % of this clean done" && p42.card.lines.includes("Hold it for its card"), p42);
+check("progress:clamp", vp({ pct: 100 }).badge === "99 %" && vp({ pct: 140 }).badge === "99 %" && vp({ pct: -5 }).badge === "0 %"
+  && vp({ pct: 41.6 }).badge === "42 %" && vp({ pct: 0 }).badge === "0 %", [vp({ pct: 100 }).badge, vp({ pct: -5 }).badge]);
+check("progress:bad-hidden", [null, {}, { pct: "42" }, { pct: NaN }, { pct: Infinity }, "42"].every(p => vp(p).badge === null && vp(p).card.lines.length === 3));
+check("progress:wanted", TR.wantedOf({ ...base, tags: false, snapshot: { ...snap, vacuum: { ...at, progress: { pct: 7 } } } })[0].badge === "7 %");
 console.log(JSON.stringify({ cases, failures }));

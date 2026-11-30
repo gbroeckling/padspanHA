@@ -59,6 +59,7 @@ import json
 import logging
 import math
 import os
+import re
 import struct
 import time
 import zlib
@@ -578,7 +579,6 @@ def parse_calibrated_camera(attrs: dict, png: bytes) -> dict[str, Any]:
     m_per_unit = 1.0 if span < 50 else 0.001
     px_per_unit = math.sqrt(abs(to_px[0] * to_px[4] - to_px[1] * to_px[3]))
     to_frac = [to_px[0] / w, to_px[1] / w, to_px[2] / w, to_px[3] / h, to_px[4] / h, to_px[5] / h]
-    warnings = ["Rooms from this camera are rectangles (its rooms attribute is bounding boxes only)"]
     rooms = []
     raw_rooms = attrs.get("rooms")
     items = raw_rooms.items() if isinstance(raw_rooms, dict) else enumerate(raw_rooms or [])
@@ -596,6 +596,8 @@ def parse_calibrated_camera(attrs: dict, png: bytes) -> dict[str, Any]:
         corners = [_apply(to_frac, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
         rooms.append({"name": name[:60], "segment_id": str(num),
                       "points_frac": [[round(fx, 6), round(fy, 6)] for fx, fy in corners]})
+    # Said only of rooms it has: a map with none (an unsaved Dreame map) has no rectangles to warn of.
+    warnings = ["Rooms from this camera are rectangles (its rooms attribute is bounding boxes only)"] if rooms else []
     dock = _xy(attrs.get("charger_position") or attrs.get("charger"))
     robot = _xy(attrs.get("vacuum_position"))
     cand = _candidate("calibration_points", png, w, h, m_per_unit / px_per_unit, to_frac, rooms,
@@ -917,6 +919,22 @@ def room_of(hass, floor_id: str, x_m: float, y_m: float) -> str:
 
 # ── the store: link, walker, review pile ────────────────────────────────────
 
+# A Bluetooth address at the end of what was typed for the tag on the robot (":" or "-" between its six pairs).
+_TAG_ADDRESS = re.compile(r"(?:.*[^0-9A-F])?((?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2})")
+
+
+def tag_address(text) -> str | None:
+    """The tag on the robot, as the address its readings are kept under: the address itself, or PadSpan's own name
+    for the device as its lists show it (ble:<address>, ibeacon:<uuid>:<major>:<minor>:<address>). "" (no tag) stays
+    "". None: no address in it, so it would never be heard (an iBeacon id without its address, a name); before
+    2026-11-29 such a value was kept, cut to 40 characters, and the card said only that the tag was not heard."""
+    s = str(text or "").strip().upper()
+    if not s:
+        return ""
+    m = _TAG_ADDRESS.fullmatch(s)
+    return m.group(1).replace("-", ":") if m else None
+
+
 def _default_data() -> dict[str, Any]:
     return {
         "link": None,                          # set by an import commit, off until turned on
@@ -950,6 +968,11 @@ class VacuumStore:
             base = _default_data()
             base.update({k: loaded[k] for k in base if k in loaded})
             self.data = base
+            # A tag kept as typed before 2026-11-29 (ble:<address>, its own name in PadSpan's lists) is kept as its
+            # address, so it is heard after the update; one with no address in it stays as it was.
+            wk = base.get("walker")
+            if isinstance(wk, dict) and isinstance(wk.get("tag"), str) and tag_address(wk["tag"]):
+                wk["tag"] = tag_address(wk["tag"])
         auth = await async_load_readable(self.auth_store, lambda d: isinstance(d, dict))
         if isinstance(auth, dict):
             self.auth = {"user": str(auth.get("user") or ""), "password": str(auth.get("password") or "")}
@@ -1046,6 +1069,16 @@ class VacuumStore:
                      "angle": spot.get("a"), "entity_id": lk.get("vacuum_entity") or "", "ts": time.time()}
         if lk.get("read") == "camera_attrs":
             robot_count_daily(self.hass, "attrs_pose_ok")
+        # How far its clean has got, for the badge on its icon (robot_progress.py): in-process only, never a request.
+        from .robot_progress import progress  # noqa: PLC0415 — it imports this module
+        from .vacuum_run import driver_for  # noqa: PLC0415
+        try:
+            prog = progress(self.hass, self, driver_for(self.hass, self))
+        except Exception:  # noqa: BLE001 — no driver here: no number
+            _quiet_error("vacuum_import:progress")
+            prog = None
+        if prog:
+            self.live["progress"] = {"pct": prog["pct"], "source": prog["source"]}
         await self.async_walk(m[0], m[1], lk)
         # Wi-Fi while it cleans (off unless the owner turned it on): the position just read, and when
         # Valetudo was asked for it; a camera's picture is of an unknown moment, so its own map read then.

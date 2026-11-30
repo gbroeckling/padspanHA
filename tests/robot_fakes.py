@@ -513,7 +513,7 @@ class FakeDreame:
                  saved: bool = False, mapped: bool = True, located: bool = True, battery: int = 96,
                  on_power: bool = True, turn_deg: float = 0.0, dock: tuple[float, float] = (-137.0, 4.0),
                  frame_every: int = 1, idle_frame_every: int = 10, button: bool = True, json_camera: bool = True,
-                 features: int = 31676) -> None:
+                 features: int = 31676, layout: dict[int, list[str]] | None = None) -> None:
         self.hass, self.reg = hass, reg
         self.eid, self.cam = f"vacuum.{name}", f"camera.{name}_map"
         self.json_cam, self.saved_cam = f"camera.{name}_map_data", f"camera.{name}_map_1"
@@ -539,6 +539,11 @@ class FakeDreame:
         self.map_id, self.frame_id, self.t = 2, 41, 0.0
         self.saved = saved
         self.names: dict[int, str] = {}
+        # Its saved rooms, each made of pieces of its floor (floor()'s rooms, or a half of the living room, PIECES):
+        # one room per room it reached unless a test lays them out otherwise (its rooms not drawn as PadSpan's).
+        self.layout_asked = layout
+        self.layout: dict[int, list[str]] = {}
+        self.split_lines: list[list[float]] = []      # every split line sent, in its millimetres
         self.ticks = 0
         self.frame_pos: tuple[float, float, float] | None = None
         self.frame_t = 0.0
@@ -559,6 +564,8 @@ class FakeDreame:
         for key, fn in ((("dreame_vacuum", "vacuum_goto"), self._goto), (("dreame_vacuum", "vacuum_clean_zone"), self._zone),
                         (("dreame_vacuum", "vacuum_clean_segment"), self._segment),
                         (("dreame_vacuum", "vacuum_rename_segment"), self._rename),
+                        (("dreame_vacuum", "vacuum_split_segments"), self._split),
+                        (("dreame_vacuum", "vacuum_merge_segments"), self._merge),
                         (("vacuum", "start"), self._start), (("vacuum", "pause"), self._pause),
                         (("vacuum", "stop"), self._stop), (("vacuum", "return_to_base"), self._home),
                         (("button", "press"), self._press)):
@@ -615,22 +622,46 @@ class FakeDreame:
         im.save(buf, "PNG")
         return buf.getvalue()
 
+    # The living room cut in two where its L turns (world metres; tests/fixtures/vacuum/dreame_p10_house.json).
+    HALVES = {"Living Room|a": [(0.6, -9.0), (3.6, -9.0), (3.6, 1.0), (0.6, 1.0)],
+              "Living Room|b": [(3.6, -9.0), (7.8, -9.0), (7.8, -4.0), (3.6, -4.0)]}
+
+    def pieces(self) -> dict[str, list[tuple[float, float]]]:
+        """What its rooms are made of, in its millimetres: the rooms it reached, and the living room's two halves."""
+        inv, t = _inverse(P10_TO_M), math.radians(self.turn_deg)
+        out = self.floor()
+        for n, poly in self.HALVES.items():
+            pts = [_aff(inv, x, y) for x, y in poly]
+            out[n] = [(math.cos(t) * x - math.sin(t) * y, math.sin(t) * x + math.cos(t) * y) for x, y in pts]
+        return out
+
+    @staticmethod
+    def _centroid(polys: list[list[tuple[float, float]]]) -> tuple[float, float, float]:
+        sa = sx = sy = 0.0
+        for poly in polys:
+            for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+                c = x1 * y2 - x2 * y1
+                sa, sx, sy = sa + c, sx + (x1 + x2) * c, sy + (y1 + y2) * c
+        return sx / (3 * sa), sy / (3 * sa), sa / 2
+
     def segments(self) -> dict[int, dict[str, Any]]:
-        """Its saved rooms: one per room it reached, its box and its centre (the area's, where the camera draws its
-        name; a saved map only)."""
-        out = {}
-        for k, (n, poly) in enumerate(sorted(self.floor().items()), 1):
-            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
-            a2 = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]))
-            cx = sum((x1 + x2) * (x1 * y2 - x2 * y1) for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1])) / (3 * a2)
-            cy = sum((y1 + y2) * (x1 * y2 - x2 * y1) for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1])) / (3 * a2)
-            out[k] = {"room": n, "x0": round(min(xs)), "y0": round(min(ys)), "x1": round(max(xs)), "y1": round(max(ys)),
-                      "x": round(cx), "y": round(cy)}
+        """Its rooms (one per room it reached until its map is saved): each its box and its centre (the area's,
+        where the camera draws its name), and the PadSpan room its first piece was drawn from."""
+        out, pieces = {}, self.pieces()
+        layout = self.layout if self.saved else {k: [n] for k, n in enumerate(sorted(self.floor()), 1)}
+        for k, names in sorted(layout.items()):
+            polys = [pieces[n] for n in names]
+            xs, ys = [p[0] for q in polys for p in q], [p[1] for q in polys for p in q]
+            cx, cy, _a = self._centroid(polys)
+            out[k] = {"room": names[0].split("|")[0], "x0": round(min(xs)), "y0": round(min(ys)), "x1": round(max(xs)),
+                      "y1": round(max(ys)), "x": round(cx), "y": round(cy)}
         return out
 
     def _save_map(self) -> None:
         self.saved = True
-        self.names = {k: f"Room {k}" for k in self.segments()}
+        self.layout = {k: list(v) for k, v in self.layout_asked.items()} if self.layout_asked else {
+            k: [n] for k, n in enumerate(sorted(self.floor()), 1)}
+        self.names = {k: f"Room {k}" for k in self.layout}
 
     # ── what Home Assistant holds ──
     @property
@@ -825,6 +856,39 @@ class FakeDreame:
         segs = self.segments()
         ids = data["segments"] if isinstance(data["segments"], list) else [data["segments"]]
         self._begin("segment", [(segs[i]["x"], segs[i]["y"]) for i in ids if i in segs], "room_cleaning")
+
+    def _split(self, data: dict) -> None:
+        """device.py:7118-7140: sent, its answer never read. On the map (illustrative): the room's pieces on the
+        line's two sides, the far side a new room with the next id ("Room <id>"); a line that leaves every piece on one
+        side changes nothing. Each piece goes by its centre."""
+        k, (x1, y1, x2, y2) = int(data["segment"]), (float(v) for v in data["line"])
+        if not self.saved or k not in self.layout:
+            return
+        self.split_lines.append([x1, y1, x2, y2])
+        pieces = self.pieces()
+        side = {n: (x2 - x1) * (self._centroid([pieces[n]])[1] - y1) - (y2 - y1) * (self._centroid([pieces[n]])[0] - x1) > 0
+                for n in self.layout[k]}
+        keep, away = [n for n, s in side.items() if s], [n for n, s in side.items() if not s]
+        if not keep or not away:
+            return
+        new = max(self.layout) + 1
+        self.layout[k], self.layout[new] = keep, away
+        self.names[new] = f"Room {new}"
+        self.publish()
+
+    def _merge(self, data: dict) -> None:
+        """device.py:7093-7116: the first two rooms sent, its answer never read. On the map (illustrative): two
+        rooms that touch (their boxes within 300 mm) become the first one; two that do not are left as they are."""
+        a, b = (int(v) for v in data["segments"][:2])
+        segs = self.segments()
+        if not self.saved or a not in segs or b not in segs or a == b:
+            return
+        sa, sb = segs[a], segs[b]
+        if sa["x0"] > sb["x1"] + 300 or sb["x0"] > sa["x1"] + 300 or sa["y0"] > sb["y1"] + 300 or sb["y0"] > sa["y1"] + 300:
+            return
+        self.layout[a] += self.layout.pop(b)
+        self.names.pop(b, None)
+        self.publish()
 
     def _rename(self, data: dict) -> None:
         if not self.saved or int(data["segment_id"]) not in self.names:
