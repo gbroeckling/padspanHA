@@ -70,10 +70,10 @@ footer p{margin:4px 0}
 </div>
 
 <figure>
-  <video controls preload="metadata" playsinline poster="/guides/robot-vacuum/img/video-poster.png">
-    <source src="/guides/robot-vacuum/robot-vacuum.mp4" type="video/mp4">
-    <track kind="subtitles" src="/guides/robot-vacuum/robot-vacuum.de.vtt" srclang="de" label="Deutsch" default>
-    <track kind="subtitles" src="/guides/robot-vacuum/robot-vacuum.en.vtt" srclang="en" label="English">
+  <video controls preload="metadata" playsinline poster="/demo/media/robot-vacuum-poster.jpg">
+    <source src="/demo/media/robot-vacuum.mp4" type="video/mp4">
+    <track kind="subtitles" src="/demo/media/robot-vacuum.de.vtt" srclang="de" label="Deutsch" default>
+    <track kind="subtitles" src="/demo/media/robot-vacuum.en.vtt" srclang="en" label="English">
   </video>
   <figcaption>Der Saugroboter in PadSpan, von der Einrichtung bis zu den Möbeln. Untertitel auf Deutsch und Englisch; das Panel im Video ist englisch.</figcaption>
 </figure>
@@ -89,19 +89,11 @@ footer p{margin:4px 0}
 
 <h2>1. Den Roboter wählen</h2>
 <p>Öffne <b>Karten → Aufteilung</b>, wähl die Etage, die der Roboter reinigt, und dann <b>🤖 Import from a robot vacuum</b> (dieser Import ist noch englisch). Ein Roboter mit Valetudo: Gib seine Adresse ein und wähl <b>Read</b>. Jeder andere Roboter: Wähl unter <b>Dein Saugroboter</b> <b>Aus Home Assistant wählen</b>, dann den Roboter und <b>Diesen nehmen</b>. Von einem Roboter wird nichts gelesen, bis du ihn wählst, und das Wählen schickt ihm nichts.</p>
-<figure>
-  <img src="/guides/robot-vacuum/img/setup-pick-robot.png" alt="Karten, Aufteilung, Import from a robot vacuum: der Kasten Dein Saugroboter mit Aus Home Assistant wählen, und die Kartenkamera des Roboters in der Liste gewählt" loading="lazy">
-  <figcaption>Den Roboter wählen. Seine Kartenkamera wird für dich gewählt, sobald der Roboter gewählt ist.</figcaption>
-</figure>
 
 <h2>2. Seine Karte auf deine Etage bringen</h2>
 <p>Wähl <b>Read camera</b> (oder <b>Read</b> bei einer Valetudo-Adresse), um die Karte des Roboters zu sehen. Was dann kommt, hängt davon ab, ob die Etage schon gezeichnet ist.</p>
 <h3>Eine Etage, die du schon gezeichnet hast</h3>
 <p>Deine Räume bleiben, wie sie sind. Unter der Vorschau legt <b>An den Räumen dieser Etage ausrichten</b> die Karte des Roboters dort über deine Räume, wo sie am besten passt, mit deinen Raumnamen und dem Raum, in dem jeder Raum des Roboters landet. Passt es nicht ganz, zieh sie, oder schieb sie und dreh sie mit den Tasten daneben um eine Vierteldrehung; gibt es keine Anpassung vorzuschlagen, legt <b>Von Hand platzieren</b> sie in die Mitte der Etage. Dann wähl <b>Roboter mit dieser Etage verknüpfen (deine Räume bleiben)</b>. Vorher wird nichts gespeichert.</p>
-<figure>
-  <img src="/guides/robot-vacuum/img/setup-link-floor.png" alt="Die Karte des Roboters über den Räumen einer Etage, mit den Raumnamen, der Passung und der Taste zum Verknüpfen" loading="lazy">
-  <figcaption>Die Karte des Roboters an Räumen ausrichten, die du schon gezeichnet hast.</figcaption>
-</figure>
 <h3>Ein neues Haus, auf der Etage ist noch nichts</h3>
 <p>Die Karte des Roboters kann dein Grundriss werden: Prüf die Vorschau, gib ihr einen Namen und wähl <b>Add as a new map</b>. Sie kommt maßstabsgetreu und mit den Räumen des Roboters. <a href="/guides/robot-vacuum-floor-plan/de/">Dein Saugroboter hat deinen Grundriss schon gezeichnet</a> zeigt diesen Teil Schritt für Schritt.</p>
 <h3>Danach: der Roboter live auf den Karten</h3>
@@ -115,7 +107,7 @@ footer p{margin:4px 0}
   <li><b>Reinigungs-Presets.</b> Weiter unten auf der Karte, unter <b>Reinigungs-Presets</b>: ein Name (etwa „Küche + Essen“) und seine Räume, dann <b>Presets speichern</b>. <b>Ganzes Haus</b> ist immer da. Ein Roboter, dessen Karte noch keine eigenen Räume hat, reinigt trotzdem Raum für Raum: Seine Presets bestehen aus deinen Räumen und werden als Zonen gereinigt.</li>
 </ol>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-setup.png" alt="Die Karte des Roboters, Einrichten: 1. Dieses Stockwerk kartieren, 2. Die Räume nach deinem Grundriss benennen, mit den Räumen des Roboters denen des Grundrisses zugeordnet, 3. Reinigungs-Presets" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-setup.jpg" alt="Die Karte des Roboters, Einrichten: 1. Dieses Stockwerk kartieren, 2. Die Räume nach deinem Grundriss benennen, mit den Räumen des Roboters denen des Grundrisses zugeordnet, 3. Reinigungs-Presets" loading="lazy">
   <figcaption>Einrichten auf der Karte des Roboters. Kartieren und Benennen gibt es für einen Roboter der Dreame-Familie über Home Assistant.</figcaption>
 </figure>
 
@@ -128,7 +120,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Für einen Administrator sitzt ein runder grüner Knopf mit einem Roboter-Symbol unten rechts auf der Karte, unter der Karte des Roboters. Er öffnet die eigene Karte des Roboters, wie es Gedrückthalten des Roboters auf der Karte tut. An einer Wand gibt es ihn nie, und er ist auch da, wo die Karte abgehakt ist oder der Roboter nicht antwortet, denn auf seiner Karte wird das behoben.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/atlas-robot-card.png" alt="Der Atlas mit der Karte des Saugroboters unten rechts: Saugt Küche, der Akku, Pausieren und Zur Station, darunter der runde Roboter-Knopf, und der Roboter auf der Karte mit seinem Prozent-Abzeichen" loading="lazy">
+  <img src="/demo/media/robot-vacuum-atlas-robot-card.jpg" alt="Der Atlas mit der Karte des Saugroboters unten rechts: Saugt Küche, der Akku, Pausieren und Zur Station, darunter der runde Roboter-Knopf, und der Roboter auf der Karte mit seinem Prozent-Abzeichen" loading="lazy">
   <figcaption>Die Karte des Roboters im Atlas, der runde Knopf zu seiner eigenen Karte und der Roboter mitten in einer Reinigung. Das Bild zeigt das englische Panel.</figcaption>
 </figure>
 
@@ -139,11 +131,11 @@ footer p{margin:4px 0}
   <li><b>Die eigenen Einstellungen des Roboters.</b> Zugeklappt, bis du sie öffnest: jede Einstellung, die seine Home-Assistant-Integration für ihn hat, gruppiert unter <b>Reinigung</b>, <b>Ton</b>, <b>Nicht stören</b>, <b>Wartung</b> und <b>Sonstiges</b>. Reinigungsmodus, Saugstärke, Lautstärke, Nicht stören, Wartungszähler zurücksetzen: jede mit einem Bedienelement, das funktioniert, und mit ihrem Stand in Home Assistant gerade jetzt. Nichts ändert sich, bis du ein Bedienelement benutzt. Eine Taste, die etwas zurücksetzt oder löscht, fragt zuerst, ebenso der Wechsel des Roboters auf eine andere seiner Karten, denn das trennt die Verknüpfung mit deiner Etage, bis sie neu verknüpft ist.</li>
 </ul>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-map-both.png" alt="Die Karte des Roboters, Ansicht Beides: die eigene Karte des Roboters unter den Räumen des Grundrisses, und die Stelle des Roboters" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-map-both.jpg" alt="Die Karte des Roboters, Ansicht Beides: die eigene Karte des Roboters unter den Räumen des Grundrisses, und die Stelle des Roboters" loading="lazy">
   <figcaption>Die Karte des Roboters auf seiner Karte, Ansicht <b>Beides</b>.</figcaption>
 </figure>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-settings.png" alt="Die eigenen Einstellungen des Roboters, aufgeklappt: Reinigung, Ton, Nicht stören und Wartung, jede Einstellung mit ihrem Bedienelement" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-settings.jpg" alt="Die eigenen Einstellungen des Roboters, aufgeklappt: Reinigung, Ton, Nicht stören und Wartung, jede Einstellung mit ihrem Bedienelement" loading="lazy">
   <figcaption>Die eigenen Einstellungen des Roboters, direkt aus seiner Home-Assistant-Integration.</figcaption>
 </figure>
 
@@ -158,7 +150,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Alles, was es aufzeichnet, bleibt in deinem Home Assistant (<b>Messungen herunterladen</b> speichert es als eine Datei), nichts wird irgendwohin geschickt, und nichts kommt in deine Kalibrierung.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-beacon.png" alt="Das Beacon-Verbesserungsprogramm auf der Karte des Roboters: der Schalter, die Messungen dieser Reinigung, Beacon-Verbesserungsprogramm umgehen, und Der Tag des Roboters im Stillstand" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-beacon.jpg" alt="Das Beacon-Verbesserungsprogramm auf der Karte des Roboters: der Schalter, die Messungen dieser Reinigung, Beacon-Verbesserungsprogramm umgehen, und Der Tag des Roboters im Stillstand" loading="lazy">
   <figcaption>Das Beacon-Verbesserungsprogramm auf der Karte des Roboters.</figcaption>
 </figure>
 
@@ -180,7 +172,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Jeder Fund hat <b>Zeig es mir</b> und <b>Ignorieren</b>. Was du von hier aus geändert hast, steht unter <b>Von hier aus geändert</b>, jeweils mit <b>Rückgängig</b>.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-found.png" alt="Was der Roboter gefunden hat, auf der Karte des Roboters: ein Empfänger im falschen Raum mit Auf der Karte dorthin verschieben, und eine Türfrage zwischen zwei Räumen mit ihren Antworten" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-found.jpg" alt="Was der Roboter gefunden hat, auf der Karte des Roboters: ein Empfänger im falschen Raum mit Auf der Karte dorthin verschieben, und eine Türfrage zwischen zwei Räumen mit ihren Antworten" loading="lazy">
   <figcaption>Was der Roboter gefunden hat, mit einem Empfänger zum Verschieben und einer Tür zum Beantworten.</figcaption>
 </figure>
 
@@ -195,7 +187,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Der Reiter Einrichten hat die passenden Stücke dazu: Ein Sofa kann unter <b>Sofaform</b> ein Ecksofa sein (ein L nach links oder rechts, oder ein U), ein Unterschrank kann eine ganze Küchenzeile oder eine Insel sein, und <b>Bauen ▾</b> hat einen Nachttisch, eine Sitzbank und einen Polsterhocker. Nichts bleibt, bis du speicherst.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/furnish-robot-map.png" alt="Der Reiter Einrichten in 3D mit der Karte des Roboters unter dem Haus, Möbelformen gestrichelt, und die Karte Aus der Roboterkarte mit der Frage Was ist es?" loading="lazy">
+  <img src="/demo/media/robot-vacuum-furnish-robot-map.jpg" alt="Der Reiter Einrichten in 3D mit der Karte des Roboters unter dem Haus, Möbelformen gestrichelt, und die Karte Aus der Roboterkarte mit der Frage Was ist es?" loading="lazy">
   <figcaption>Der Reiter Einrichten mit eingeschalteter <b>Roboterkarte</b>: Tipp eine gestrichelte Form an und sag, was sie ist. Das Bild zeigt das englische Panel.</figcaption>
 </figure>
 

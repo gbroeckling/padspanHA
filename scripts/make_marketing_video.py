@@ -153,18 +153,30 @@ def _load(name: str, fx: float, fy: float, dim: float = 1.0) -> Image.Image:
 
 def _scrim(img: Image.Image, band: int = 400) -> None:
     """Darken the bottom so two lines of type are legible over any screenshot."""
+    w, h = img.size
     grad = Image.new("L", (1, band))
     for y in range(band):
         grad.putpixel((0, y), int(215 * (y / band) ** 1.3))
-    mask = grad.resize((W, band))
-    black = Image.new("RGB", (W, band), (4, 10, 6))
-    region = img.crop((0, H - band, W, H))
-    img.paste(Image.composite(black, region, mask), (0, H - band))
+    mask = grad.resize((w, band))
+    black = Image.new("RGB", (w, band), (4, 10, 6))
+    region = img.crop((0, h - band, w, h))
+    img.paste(Image.composite(black, region, mask), (0, h - band))
 
 
-def _mark(d: ImageDraw.ImageDraw) -> None:
-    d.text((W - 168, H - 62), "traks", font=F_MARK, fill=(206, 222, 214))
-    d.line([(W - 168, H - 30), (W - 118, H - 30)], fill=ACC, width=3)
+def _mark(d: ImageDraw.ImageDraw, w: int = W, h: int = H) -> None:
+    d.text((w - 168, h - 62), "traks", font=F_MARK, fill=(206, 222, 214))
+    d.line([(w - 168, h - 30), (w - 118, h - 30)], fill=ACC, width=3)
+
+
+def _ground(w: int = W, h: int = H) -> Image.Image:
+    """The title and end cards' ground: the forest green with a faint 60 px grid."""
+    img = Image.new("RGB", (w, h), GROUND)
+    d = ImageDraw.Draw(img)
+    for x in range(0, w, 60):
+        d.line([(x, 0), (x, h)], fill=(11, 22, 16))
+    for y in range(0, h, 60):
+        d.line([(0, y), (w, y)], fill=(11, 22, 16))
+    return img
 
 
 def render_shot(idx: int, p: float) -> Image.Image:
@@ -192,12 +204,8 @@ def render_shot(idx: int, p: float) -> Image.Image:
 
 
 def render_title(p: float) -> Image.Image:
-    img = Image.new("RGB", (W, H), GROUND)
+    img = _ground()
     d = ImageDraw.Draw(img)
-    for x in range(0, W, 60):
-        d.line([(x, 0), (x, H)], fill=(11, 22, 16))
-    for y in range(0, H, 60):
-        d.line([(0, y), (W, y)], fill=(11, 22, 16))
     t = "Which room is every device in?"
     s = "PadSpan HA \u00b7 room-level Bluetooth presence for Home Assistant"
     tw = d.textlength(t, font=F_TITLE)
@@ -211,12 +219,8 @@ def render_title(p: float) -> Image.Image:
 
 
 def render_end(p: float) -> Image.Image:
-    img = Image.new("RGB", (W, H), GROUND)
+    img = _ground()
     d = ImageDraw.Draw(img)
-    for x in range(0, W, 60):
-        d.line([(x, 0), (x, H)], fill=(11, 22, 16))
-    for y in range(0, H, 60):
-        d.line([(0, y), (W, y)], fill=(11, 22, 16))
     lines = [
         (F_END, "traks", INK, -180),
         (F_END_SUB, "Works with HA Bluetooth proxies, Bermuda and ESPresense", DIM, -70),

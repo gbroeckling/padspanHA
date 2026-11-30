@@ -70,10 +70,10 @@ footer p{margin:4px 0}
 </div>
 
 <figure>
-  <video controls preload="metadata" playsinline poster="/guides/robot-vacuum/img/video-poster.png">
-    <source src="/guides/robot-vacuum/robot-vacuum.mp4" type="video/mp4">
-    <track kind="subtitles" src="/guides/robot-vacuum/robot-vacuum.en.vtt" srclang="en" label="English" default>
-    <track kind="subtitles" src="/guides/robot-vacuum/robot-vacuum.de.vtt" srclang="de" label="Deutsch">
+  <video controls preload="metadata" playsinline poster="/demo/media/robot-vacuum-poster.jpg">
+    <source src="/demo/media/robot-vacuum.mp4" type="video/mp4">
+    <track kind="subtitles" src="/demo/media/robot-vacuum.en.vtt" srclang="en" label="English" default>
+    <track kind="subtitles" src="/demo/media/robot-vacuum.de.vtt" srclang="de" label="Deutsch">
   </video>
   <figcaption>The robot vacuum in PadSpan, from setup to furniture. Subtitles in English and German.</figcaption>
 </figure>
@@ -89,19 +89,11 @@ footer p{margin:4px 0}
 
 <h2>1. Pick the robot</h2>
 <p>Open <b>Mapping → Layout</b>, pick the floor the robot cleans, and select <b>🤖 Import from a robot vacuum</b>. A robot that runs Valetudo: type its address and select <b>Read</b>. Any other robot: under <b>Your robot vacuum</b>, select <b>Pick it from Home Assistant</b>, choose the robot and select <b>Use this one</b>. Nothing is read from a robot until you pick it, and picking it sends it nothing.</p>
-<figure>
-  <img src="/guides/robot-vacuum/img/setup-pick-robot.png" alt="Mapping, Layout, Import from a robot vacuum: the Your robot vacuum box with Pick it from Home Assistant, and the robot's map camera picked in the list" loading="lazy">
-  <figcaption>Picking the robot. Its map camera is picked for you once the robot is.</figcaption>
-</figure>
 
 <h2>2. Put its map on your floor</h2>
 <p>Select <b>Read camera</b> (or <b>Read</b> for a Valetudo address) to see the robot's map. What happens next depends on whether the floor is drawn yet.</p>
 <h3>A floor you already drew</h3>
 <p>Your rooms stay as they are. Under the preview, <b>Line it up with this floor's rooms</b> lays the robot's map over your rooms where it fits best, with your room names and the room each of the robot's own rooms lands in. If it's not quite right, drag it, or nudge it and turn it a quarter with the buttons beside it; with no fit to suggest, <b>Place it by hand</b> starts it in the middle of the floor. Then select <b>Link the robot to this floor (keeps your rooms)</b>. Nothing is saved before that.</p>
-<figure>
-  <img src="/guides/robot-vacuum/img/setup-link-floor.png" alt="The robot's map drawn over a floor's rooms, with the room names, the fit and the Link the robot to this floor (keeps your rooms) button" loading="lazy">
-  <figcaption>Lining the robot's map up with rooms you already drew.</figcaption>
-</figure>
 <h3>A new house, with nothing on the floor yet</h3>
 <p>The robot's map can be your floor plan: check the preview, name it, and select <b>Add as a new map</b>. It comes in to scale, with the robot's rooms. <a href="/guides/robot-vacuum-floor-plan/">Your robot vacuum already drew your floor plan</a> has that part step by step.</p>
 <h3>Then: the robot live on the maps</h3>
@@ -115,7 +107,7 @@ footer p{margin:4px 0}
   <li><b>Cleaning presets.</b> Further down the card, under <b>Cleaning presets</b>: a name (such as "Kitchen + dining") and its rooms, then <b>Save presets</b>. <b>Full house</b> is always there. A robot whose map has no rooms of its own yet still cleans room by room: its presets are made of your rooms and cleaned as zones.</li>
 </ol>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-setup.png" alt="The robot's card, Set up: 1. Map this floor, 2. Name the rooms from your floor plan with the robot's rooms matched to the plan's, 3. Cleaning presets" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-setup.jpg" alt="The robot's card, Set up: 1. Map this floor, 2. Name the rooms from your floor plan with the robot's rooms matched to the plan's, 3. Cleaning presets" loading="lazy">
   <figcaption>Set up on the robot's card. Map this floor and the room names are there for a Dreame-family robot through Home Assistant.</figcaption>
 </figure>
 
@@ -128,7 +120,7 @@ footer p{margin:4px 0}
 </ul>
 <p>For an administrator, a round green button with a robot icon sits in the map's lower right corner, under the robot's card. It opens the robot's own card, as pressing and holding the robot on the map does. It's never on a wall, and it's there even on a screen where the card is unticked, or while the robot doesn't answer, since its card is where that gets fixed.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/atlas-robot-card.png" alt="The Atlas with the robot vacuum's card at the lower right: Cleaning Kitchen, the battery, Pause and Dock, the round robot button under it, and the robot on the map with its percentage badge" loading="lazy">
+  <img src="/demo/media/robot-vacuum-atlas-robot-card.jpg" alt="The Atlas with the robot vacuum's card at the lower right: Cleaning Kitchen, the battery, Pause and Dock, the round robot button under it, and the robot on the map with its percentage badge" loading="lazy">
   <figcaption>The robot's card on the Atlas, the round button to its own card, and the robot on the map mid-clean.</figcaption>
 </figure>
 
@@ -139,11 +131,11 @@ footer p{margin:4px 0}
   <li><b>The robot's own settings.</b> Folded until you open it: every setting its Home Assistant integration has for it, grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not disturb</b>, <b>Maintenance</b> and <b>Other</b>. Cleaning mode, suction, volume, do not disturb, maintenance resets: each with a control that works, showing its state in Home Assistant now. Nothing changes until you use a control. A button that resets or deletes something asks first, and so does switching the robot to another of its maps, since that breaks the link to your floor until it's linked again.</li>
 </ul>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-map-both.png" alt="The robot's card with The robot's map set to Both: the robot's own map under the floor plan's rooms, and the robot's spot" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-map-both.jpg" alt="The robot's card with The robot's map set to Both: the robot's own map under the floor plan's rooms, and the robot's spot" loading="lazy">
   <figcaption>The robot's map on its card, set to <b>Both</b>.</figcaption>
 </figure>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-settings.png" alt="The robot's own settings opened on its card: Cleaning settings, Sound, Do not disturb and Maintenance, each setting with its control" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-settings.jpg" alt="The robot's own settings opened on its card: Cleaning settings, Sound, Do not disturb and Maintenance, each setting with its control" loading="lazy">
   <figcaption>The robot's own settings, straight from its Home Assistant integration.</figcaption>
 </figure>
 
@@ -158,7 +150,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Everything it records stays on your Home Assistant (<b>Download the readings</b> saves it as one file), nothing is sent anywhere, and nothing goes into your calibration.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-beacon.png" alt="The Beacon improvement program on the robot's card: the switch, this clean's readings, Bypass beacon improvement program, and The robot's tag at rest" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-beacon.jpg" alt="The Beacon improvement program on the robot's card: the switch, this clean's readings, Bypass beacon improvement program, and The robot's tag at rest" loading="lazy">
   <figcaption>The Beacon improvement program on the robot's card.</figcaption>
 </figure>
 
@@ -180,7 +172,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Each finding has <b>Show me</b> and <b>Ignore</b>. What you changed from here is listed under <b>Changed from here</b>, each with <b>Undo</b>.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/robot-card-found.png" alt="What the robot found on the robot's card: a receiver placed in the wrong room with Move it there on the map, and a door question between two rooms with its answers" loading="lazy">
+  <img src="/demo/media/robot-vacuum-robot-card-found.jpg" alt="What the robot found on the robot's card: a receiver placed in the wrong room with Move it there on the map, and a door question between two rooms with its answers" loading="lazy">
   <figcaption>What the robot found, with a receiver to move and a door to answer.</figcaption>
 </figure>
 
@@ -195,7 +187,7 @@ footer p{margin:4px 0}
 </ul>
 <p>Furnish has pieces to match: a sofa's <b>Sectional</b> makes it an L (to the left or the right) or a U, a base cabinet can be a whole counter run or an island, and <b>Build ▾</b> has a nightstand, a bench and an ottoman. Nothing is kept until you select <b>Save</b>.</p>
 <figure>
-  <img src="/guides/robot-vacuum/img/furnish-robot-map.png" alt="Furnish in 3D with the robot's map under the house, furniture shapes as dashed outlines, and the From the robot's map card asking What is it?" loading="lazy">
+  <img src="/demo/media/robot-vacuum-furnish-robot-map.jpg" alt="Furnish in 3D with the robot's map under the house, furniture shapes as dashed outlines, and the From the robot's map card asking What is it?" loading="lazy">
   <figcaption>Furnish with <b>Robot map</b> on: tap a dashed outline to say what it is.</figcaption>
 </figure>
 
