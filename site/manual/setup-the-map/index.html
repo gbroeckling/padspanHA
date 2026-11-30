@@ -369,7 +369,8 @@ the Advanced map creation add-on).</li>
 </ul>
 <p><a href="/guides/floor-plans/">Which floor plan for Home Assistant?</a> and
 <a href="/guides/robot-vacuum-floor-plan/">Your robot vacuum's map as your floor plan</a>
-go further.</p>
+go further. <a href="/guides/robot-vacuum/">Get the most out of your robot vacuum with PadSpan</a>
+goes through everything below about the robot in the order you meet it.</p>
 <h3 id="the-robots-map-on-a-floor-with-rooms">The robot's map on a floor with rooms</h3>
 <p>When the floor already has a plan and rooms, the import lines the robot's map up with them and
 keeps your rooms as they are (a map read from the robot's address or its map camera; a map file
@@ -398,8 +399,9 @@ need. Nothing stored is deleted: the link, the map and earlier runs stay, <b>Sto
 run</b> always work, and it all comes back with a key. The same add-on covers a robot through Home
 Assistant (<a href="#a-robot-through-home-assistant">below</a>).</p>
 <p>The robot shows on the Atlas and in the 3D house while its live position is on and Robot Vacuum
-Import is turned on, whether people and tags are shown there or not. Press and hold it to open its
-card. For a robot running Valetudo, the card talks to the robot's own Valetudo,
+Import is turned on, whether people and tags are shown there or not. Press and hold it, or press the
+round robot button in the Atlas's corner (<a href="#the-robot-on-the-atlas-and-its-cleaning-presets">below</a>),
+to open its card. For a robot running Valetudo, the card talks to the robot's own Valetudo,
 so Home Assistant's vacuum entity and MQTT are not needed (any other robot goes <a href="#a-robot-through-home-assistant">through Home
 Assistant</a>). It shows what the robot is doing and its
 battery, with <b>Start</b>, <b>Pause</b> and <b>Dock</b>. Only an administrator can use it.</p>
@@ -572,11 +574,25 @@ them as a zone.</p></li>
 <li><p><b>Cleaning presets</b>, further down the card, made of those rooms.</p></li>
 </ol>
 <h3 id="the-robot-on-the-atlas-and-its-cleaning-presets">The robot on the Atlas, and its cleaning presets</h3>
-<p>Tick <b>Robot vacuum</b> in a screen's <b>⋯</b> list (<b>Show on this screen</b>) and that screen shows the
-robot's card in the map's lower right corner, on the flat map and in 3D, wall screens included. It
-shows what the robot is doing and its battery, and only while PadSpan can read the robot. The line
-is offered while Robot Vacuum Import is on, with the Robot vacuum add-on, and it is off on every
-screen until it is ticked there.</p>
+<p>Once a house has a robot set up (Robot Vacuum Import on, with the Robot vacuum add-on), every
+screen shows the robot's card in the map's lower right corner, on the flat map and in 3D, wall
+screens included. It shows what the robot is doing and its battery, and only while PadSpan can read
+the robot. Untick <b>Robot vacuum</b> in a screen's <b>⋯</b> list (<b>Show on this screen</b>) to hide it on
+that screen.</p>
+<p>While the robot cleans, or holds a clean paused, the card's status line says how far the clean has
+got ("Cleaning Kitchen · 42 %"), a small badge beside the robot's icon on the flat map says the
+same, its name in 3D reads "Robot vacuum · 42 %", and a tap on the icon says "42 % of this clean
+done". The number is the robot's own where its integration reports one (Home Assistant's Dreame
+integration does, for Dreame, MOVA, Mijia and Trouver robots). Otherwise, for a clean started from
+the Atlas, PadSpan estimates it from the area cleaned so far and the rooms the clean covers (for
+<b>Full house</b>, the floor the robot has reached). With neither, no number is shown; a
+robot running Valetudo at its own address shows none. It never shows 100 % before the clean ends,
+and it goes once the robot docks, goes idle or heads home.</p>
+<p>For an administrator (never on a wall), a round green button with a robot icon sits in the map's
+lower right corner, under the robot's card (<b>Robot vacuum: settings and results</b>). It opens the
+robot's own card, as a press and hold on the robot does. It is there whenever the house has a robot
+set up: also on a screen where the robot's card is unticked, and while the robot does not answer,
+since its card is where that is fixed.</p>
 <p>While the robot can start, the card lists its cleaning presets: <b>Full house</b> first, then each
 preset set up for it. Anyone at the screen can start one, and is always asked first ("Start
 cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. While it cleans,
@@ -590,6 +606,25 @@ your floor. A robot whose map has no rooms of its own (a map it has not saved) i
 room all the same: its presets are made from your rooms on the floor its map is linked to, and are
 cleaned as zones drawn from those rooms. A room the robot's map no longer has is struck through
 until the preset is set up again.</p>
+<h3 id="the-robots-map-and-its-own-settings-on-its-card">The robot's map and its own settings, on its card</h3>
+<p>The robot's own card (the round button on the Atlas, or a press and hold on the robot) also shows,
+for an administrator and never on a wall:</p>
+<ul>
+<li><b>The robot's map</b>: the map it made, from its map camera in Home Assistant, read again every 10
+seconds while the card is open. Once its map is linked onto one of your floors, switch between
+<b>Robot</b> (its own map), <b>House</b> (your floor plan's rooms, with where the robot is now) and
+<b>Both</b> (its map under your rooms, lined up the way the link fits them). Each browser remembers
+the last choice. A robot running Valetudo at its own address sends no map picture, so its card
+offers <b>House</b> once its map is linked.</li>
+<li><b>The robot's own settings</b>, folded until you open it: every setting its Home Assistant
+integration has for the robot (cleaning mode, suction, mopping, volume, voice, do not disturb,
+maintenance resets and the rest), grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not
+disturb</b>, <b>Maintenance</b> and <b>Other</b>. Each has a control that works (a list, an <b>On</b>/<b>Off</b>
+switch, a number with <b>Set</b>, a time, or <b>Press</b> for a button) and shows its state in Home
+Assistant now. Nothing changes until you use a control, and a change goes straight to the robot. A
+button that resets or deletes something asks first, and so does choosing another of the robot's
+maps: that breaks PadSpan's link to the floor and its presets until it is linked again.</li>
+</ul>
 <h3 id="the-beacon-improvement-program">The Beacon improvement program</h3>
 <p>The Beacon improvement program lets a robot vacuum check, during its ordinary cleans, where PadSpan
 places the tag riding on it. It is in the Robot vacuum add-on and off on every house until an
@@ -691,6 +726,37 @@ both switches off and puts every correction away (kept on this Home Assistant, n
 ones are worked out from the next cleans and used only once you turn them on again. With the
 opt-in usage report on, it counts the days each was on, the sets made, undone and gone back from,
 the effect in four ranges, and how often the room's floor changed: counts only.</p>
+<h4 id="what-the-robot-found">What the robot found</h4>
+<p>While the Beacon improvement program is on, <b>What the robot found</b> on the robot's card compares
+where the robot really was while it cleaned with what each receiver heard there and with your map,
+and lists what looks wrong in plain words, each with how sure it is (<b>How sure: high</b>, medium or
+low). A finding needs enough readings before it is shown; until then the card says the robot needs
+a few cleans with the program on. Nothing changes unless you choose it, and calibration is never
+changed here.</p>
+<ul>
+<li><b>Receivers</b>: one placed in another room than its readings put it in (<b>Move it there on the
+map</b>), or on another floor; one far weaker than its distance allows, everywhere or on one side
+(a wall, an appliance or the way its antenna faces); one that never hears the robot's tag near
+where it is drawn, or catches few of its packets.</li>
+<li><b>Floor with no room</b>: floor the robot drives that no room covers (draw a room, or extend one
+over it), or floor just past a room's edge (its wall is probably drawn too far in).</li>
+<li><b>Calibration points</b>: points named for another room than the one they lie in, or matching the
+robot's readings far away (or on another floor) better than where it stood. They are listed by id
+only, to check in Calibration, never changed.</li>
+<li><b>Doors and openings</b>: where the robot crosses between two rooms, the card asks what is there:
+<b>Door, usually open</b>, <b>Door, usually closed</b>, <b>Open space</b>, <b>A wall, leave it</b> or <b>Not
+sure, ask later</b>. It also asks where the robot goes through a wall PadSpan has, and where it never
+uses a door PadSpan has between two rooms it cleans (<b>Usually closed</b>, <b>Open</b>). Where it
+crosses freely along a wide line, it asks whether it is one open space (<b>One open space, keep
+both rooms</b>, which is usually best, or <b>Merge the two rooms</b>). An answer changes only the walls
+PadSpan uses for positioning, after a backup: "Door, usually open" cuts the opening out of the
+wall, "Door, usually closed" adds a door, and "Open space" keeps both rooms but stops treating the
+line between them as a wall. Rooms are never merged by themselves: Merge is noted, and you merge
+them in Mapping.</li>
+</ul>
+<p>Each finding has <b>Show me</b> (to the place to fix it) and <b>Ignore</b>. What you applied or answered is
+listed under <b>Changed from here</b>, each with <b>Undo</b>; two answers that changed the same wall are
+undone newest first.</p>
 <h2 id="more-than-one-floor-lining-them-up">More than one floor: lining them up</h2>
 <p>Each plan keeps its own place in metres. With two floors or more, line them up so a stairwell on
 one sits over the stairwell on the other. This is on <b>Mapping → 3D Stack</b> (Advanced):</p>

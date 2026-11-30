@@ -388,7 +388,8 @@ Zwei weitere Wege, im Modus Erweitert, unter **Karten → Aufteilung**:
 
 [Welcher Grundriss für Home Assistant?](https://padspan.traks.ca/guides/floor-plans/) und
 [Dein Saugroboter hat deinen Grundriss schon gezeichnet](https://padspan.traks.ca/guides/robot-vacuum-floor-plan/)
-gehen weiter.
+gehen weiter. [Mehr aus deinem Saugroboter herausholen, mit PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
+geht alles, was unten über den Roboter steht, in der Reihenfolge durch, in der du darauf triffst.
 
 ### Die Karte des Roboters auf einer Etage mit Räumen
 
@@ -430,7 +431,8 @@ Assistant ([unten](#ein-roboter-über-home-assistant)).
 
 Der Roboter erscheint im Atlas und im 3D-Haus, solange seine Live-Position an ist und der
 Saugroboter-Import eingeschaltet ist, ob dort Personen und Tags gezeigt werden oder nicht. Halte
-ihn gedrückt, um seine Karte zu öffnen. Bei einem Roboter mit Valetudo spricht die Karte direkt mit
+ihn gedrückt, oder drück den runden Roboter-Knopf in der Ecke des Atlas
+([unten](#der-roboter-im-atlas-und-seine-reinigungs-presets)), um seine Karte zu öffnen. Bei einem Roboter mit Valetudo spricht die Karte direkt mit
 dem Valetudo des Roboters, also braucht es weder die Saugroboter-Entität von Home Assistant noch
 MQTT (jeder andere Roboter geht [über Home Assistant](#ein-roboter-über-home-assistant)). Sie zeigt,
 was der Roboter gerade tut, und seinen Akku, mit **Starten**, **Pausieren** und
@@ -650,11 +652,29 @@ Karte, durch einen Administrator:
 
 ### Der Roboter im Atlas, und seine Reinigungs-Presets
 
-Hake **Saugroboter** in der Liste **⋯** eines Bildschirms an (**Auf diesem Bildschirm zeigen**), und
-dieser Bildschirm zeigt die Karte des Roboters unten rechts auf der Karte, flach und in 3D, auch auf
+Hat ein Haus einen Roboter eingerichtet (Saugroboter-Import an, mit dem Add-on Saugroboter), zeigt
+jeder Bildschirm die Karte des Roboters unten rechts auf der Karte, flach und in 3D, auch auf
 Wandbildschirmen. Sie zeigt, was der Roboter gerade tut, und seinen Akku, und nur, solange PadSpan
-den Roboter lesen kann. Die Zeile gibt es, solange Saugroboter-Import an ist, mit dem Add-on
-Saugroboter, und sie ist auf jedem Bildschirm aus, bis sie dort angehakt wird.
+den Roboter lesen kann. Nimm den Haken bei **Saugroboter** in der Liste **⋯** eines Bildschirms raus
+(**Auf diesem Bildschirm zeigen**), um sie auf diesem Bildschirm auszublenden.
+
+Während der Roboter saugt oder eine Reinigung angehalten hält, sagt die Statuszeile der Karte, wie
+weit die Reinigung ist („Saugt Küche · 42 %“), ein kleines Abzeichen neben dem Symbol des Roboters
+auf der flachen Karte sagt dasselbe, sein Name in 3D lautet „Saugroboter · 42 %“, und ein Tipp auf
+das Symbol sagt „42 % dieser Reinigung erledigt“. Die Zahl ist die des Roboters, wo seine
+Integration eine meldet (die Dreame-Integration von Home Assistant tut das, für Roboter von Dreame,
+MOVA, Mijia und Trouver). Sonst schätzt PadSpan sie bei einer Reinigung, die im Atlas gestartet
+wurde, aus der bisher gereinigten Fläche und den Räumen der Reinigung (bei **Ganzes Haus** aus der
+Fläche, die der Roboter erreicht hat). Ohne beides steht keine Zahl da; ein Roboter mit Valetudo
+unter seiner eigenen Adresse zeigt keine. Vor dem Ende der Reinigung zeigt sie nie 100 %, und sie
+verschwindet, sobald der Roboter andockt, untätig wird oder heimfährt.
+
+Für einen Administrator (nie an einer Wand) sitzt ein runder grüner Knopf mit einem Roboter-Symbol
+unten rechts auf der Karte, unter der Karte des Roboters (**Saugroboter: Einstellungen und
+Ergebnisse**). Er öffnet die eigene Karte des Roboters, wie es Gedrückthalten des Roboters tut. Er
+ist da, sobald das Haus einen Roboter eingerichtet hat: auch auf einem Bildschirm, auf dem die Karte
+des Roboters abgehakt ist, und während der Roboter nicht antwortet, denn auf seiner Karte wird das
+behoben.
 
 Solange der Roboter starten kann, listet die Karte seine Reinigungs-Presets: zuerst **Ganzes Haus**,
 dann jedes Preset, das für ihn eingerichtet ist. Jeder am Bildschirm kann eines starten und wird
@@ -671,6 +691,29 @@ keine eigenen Räume hat (eine Karte, die er nicht gespeichert hat), wird trotzd
 gereinigt: seine Presets entstehen aus deinen Räumen auf der Etage, mit der seine Karte verknüpft
 ist, und werden als Zonen gereinigt, die aus diesen Räumen gezeichnet sind. Ein Raum, den die Karte
 des Roboters nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
+
+### Die Karte des Roboters und seine eigenen Einstellungen, auf seiner Karte
+
+Die eigene Karte des Roboters (der runde Knopf im Atlas oder Gedrückthalten des Roboters) zeigt
+außerdem, für einen Administrator und nie an einer Wand:
+
+- **Die Karte des Roboters**: die Karte, die er gemacht hat, aus seiner Kartenkamera in Home
+  Assistant, alle 10 Sekunden neu gelesen, solange die Karte offen ist. Sobald seine Karte mit einer
+  deiner Etagen verknüpft ist, wechselst du zwischen **Roboter** (seine eigene Karte), **Haus** (die
+  Räume deines Grundrisses, mit der Stelle, an der der Roboter gerade ist) und **Beides** (seine Karte
+  unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt). Jeder Browser merkt sich die
+  letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, also
+  bietet seine Karte **Haus**, sobald seine Karte verknüpft ist.
+- **Die eigenen Einstellungen des Roboters**, zugeklappt, bis du sie öffnest: jede Einstellung, die
+  seine Home-Assistant-Integration für den Roboter hat (Reinigungsmodus, Saugstärke, Wischen,
+  Lautstärke, Stimme, Nicht stören, Wartungszähler zurücksetzen und der Rest), gruppiert unter
+  **Reinigung**, **Ton**, **Nicht stören**, **Wartung** und **Sonstiges**. Jede hat ein
+  Bedienelement, das funktioniert (eine Liste, einen Schalter **An**/**Aus**, eine Zahl mit
+  **Setzen**, eine Uhrzeit, oder **Drücken** bei einer Taste), und zeigt ihren Stand in Home
+  Assistant gerade jetzt. Nichts ändert sich, bis du ein Bedienelement benutzt, und eine Änderung geht
+  direkt an den Roboter. Eine Taste, die etwas zurücksetzt oder löscht, fragt zuerst, ebenso die Wahl
+  einer anderen Karte des Roboters: Das trennt PadSpans Verknüpfung mit der Etage und seine Presets,
+  bis er neu verknüpft ist.
 
 ### Das Beacon-Verbesserungsprogramm
 
@@ -797,6 +840,44 @@ gelöscht); neue werden aus den nächsten Reinigungen berechnet und erst genutzt
 einschaltest. Mit dem freiwilligen Nutzungsbericht zählt es die Tage, an denen beides an war, die
 gemachten, rückgängig gemachten und zurückgenommenen Fassungen, die Wirkung in vier Bereichen und wie
 oft das Stockwerk des Raums wechselte: nur Zählungen.
+
+#### Was der Roboter gefunden hat
+
+Solange das Beacon-Verbesserungsprogramm an ist, vergleicht **Was der Roboter gefunden hat** auf der
+Karte des Roboters, wo der Roboter beim Saugen wirklich war, mit dem, was jeder Empfänger dort
+gehört hat, und mit deiner Karte, und listet in einfachen Worten, was falsch aussieht, jeweils mit
+seiner Sicherheit (**Wie sicher: hoch**, mittel oder gering). Ein Fund braucht genug Messungen, bevor er erscheint;
+bis dahin sagt die Karte, dass der Roboter erst ein paar Reinigungen mit dem Programm braucht.
+Nichts ändert sich, außer du wählst es, und die Kalibrierung wird hier nie geändert.
+
+- **Empfänger**: einer, der in einem anderen Raum platziert ist, als seine Messungen ihn sehen
+  (**Auf der Karte dorthin verschieben**), oder auf einer anderen Etage; einer, der viel schwächer
+  ist, als seine Entfernung zulässt, überall oder zu einer Seite (eine Wand, ein Gerät oder die
+  Richtung seiner Antenne); einer, der den Tag des Roboters in der Nähe seines gezeichneten Platzes
+  nie hört oder nur wenige seiner Pakete auffängt.
+- **Boden ohne Raum**: Boden, auf dem der Roboter fährt, den aber kein Raum abdeckt (zeichne einen
+  Raum oder erweitere einen darüber), oder Boden knapp hinter dem Rand eines Raums (seine Wand ist
+  wohl zu weit innen gezeichnet).
+- **Kalibrierpunkte**: Punkte, die nach einem anderen Raum benannt sind als dem, in dem sie liegen,
+  oder die zu den Messungen des Roboters weit weg (oder auf einer anderen Etage) besser passen als
+  dort, wo er stand. Sie stehen nur mit ihrer Nummer da, zum Prüfen unter Kalibrierung, und werden
+  nie geändert.
+- **Türen und Öffnungen**: Wo der Roboter zwischen zwei Räumen wechselt, fragt die Karte, was dort
+  ist: **Tür, meist offen**, **Tür, meist geschlossen**, **Offener Bereich**, **Eine Wand, so
+  lassen** oder **Nicht sicher, später fragen**. Sie fragt auch, wo der Roboter durch eine Wand
+  fährt, die PadSpan hat, und wo er eine Tür, die PadSpan zwischen zwei von ihm gereinigten Räumen
+  hat, nie benutzt (**Meist geschlossen**, **Offen**). Wo er auf breiter Linie frei hin und her
+  fährt, fragt sie, ob es ein offener Bereich ist (**Ein offener Bereich, beide Räume behalten**,
+  meist das Beste, oder **Die beiden Räume zusammenlegen**). Eine Antwort ändert nur die Wände, die
+  PadSpan zur Positionierung nutzt, nach einer Sicherung: „Tür, meist offen“ schneidet die Öffnung
+  aus der Wand, „Tür, meist geschlossen“ fügt eine Tür hinzu, und „Offener Bereich“ behält beide
+  Räume, behandelt die Linie zwischen ihnen aber nicht mehr als Wand. Räume werden nie von selbst
+  zusammengelegt: Zusammenlegen wird notiert, und du legst sie unter Karten zusammen.
+
+Jeder Fund hat **Zeig es mir** (zur Stelle, an der du es behebst) und **Ignorieren**. Was du
+übernommen oder beantwortet hast, steht unter **Von hier aus geändert**, jeweils mit
+**Rückgängig**; zwei Antworten, die dieselbe Wand geändert haben, werden von der neuesten an
+rückgängig gemacht.
 
 ## Mehr als eine Etage: sie ausrichten
 

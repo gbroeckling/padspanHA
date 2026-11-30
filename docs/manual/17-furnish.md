@@ -10,9 +10,14 @@ everything.
 
 ## Adding a piece
 
-**Build ▾** adds a piece of furniture or a device: a sofa, a bed, a table, a lamp, a TV, stairs and
-more, or a plain **Box**. Each kind has its own sliders (a sofa's seats and arms, a bed's size, a
-table's shape). They are simple shapes in the Sims' spirit, not scans.
+**Build ▾** adds a piece of furniture or a device: a sofa, a bed, a nightstand, a bench, an
+ottoman, a table, a lamp, a TV, stairs and more, or a plain **Box**. Each kind has its own sliders (a
+sofa's seats and arms, a bed's size, a table's shape). They are simple shapes in the Sims' spirit,
+not scans.
+
+A sofa's **Sectional** makes it straight, an L (its return on the left or the right) or a U, with
+**Main part depth** and **Return width**; a sofa can be up to 5 m wide and 3 m deep. Sofas placed
+before this stay straight, exactly as they were.
 
 The other ways in:
 
@@ -28,6 +33,7 @@ The other ways in:
   import on (**Settings → Features**), from a phone's room scan (`.usdz` or `.json`). Each door or
   window goes on the nearest wall; one with no wall near it is left out and counted. You see them
   first and pick what to keep.
+- **From the robot's map**: furniture your robot vacuum drove round ([below](#furniture-from-the-robot-vacuums-map)).
 - **People & devices**: below.
 
 ## Kitchens and bathrooms
@@ -43,6 +49,9 @@ The other ways in:
 - To put up a wall cabinet, set its **Height in room** to 1.45 m (the usual height over a 0.9 m
   worktop) and drag it to the wall, or use **Hang on wall**.
 
+A base cabinet can be up to 7 m long and 1.6 m deep, so one piece can be a whole counter run or a
+kitchen island.
+
 ## Room sets
 
 **Build ▾ → Room sets** furnishes a whole room in one tap: **Kitchen, one wall**,
@@ -54,6 +63,34 @@ The other ways in:
 - In a kitchen, the wall cabinets hang over the base units, and the sink goes under a window.
 - A piece with no room is left out, and the message says how many.
 - It is a first go to adjust. One **Undo** takes the whole set away.
+
+## Furniture from the robot vacuum's map
+
+A robot vacuum drives round your furniture, so its map has the furniture's footprint in it. With a
+robot vacuum linked to one of your floors ([chapter 9](09-setup-the-map.md#the-robots-map-on-a-floor-with-rooms);
+Robot Vacuum Import on), Furnish can read it:
+
+- **Robot map**, beside **Build ▾**, shows the robot's map faintly under the house, and the shapes it
+  drove round as dashed outlines (amber for a plain one): a bed, a sofa, a table and its chairs, a
+  counter run, a kitchen island. **Build ▾** has the same under **From the robot's map**.
+- A shape is offered once two or more of the robot's maps, after different cleans, show it, so a
+  chair pulled out for a day or a bag left on the floor is not. If the robot names furniture on its
+  map itself, those come first, by name (**The robot named it**).
+- Tap an outline and its card says what it most likely is (**Likely**, **Maybe** or **Not sure**),
+  its room, its size and how many cleans saw it. Under **What is it?**, pick that kind, or another
+  under **Something else…**: it is placed at the robot's size and spot, with the kind's own height,
+  to drag and change after. An island is offered as a base cabinet labelled Island.
+- **Place all plain ones**, under **Build ▾**, puts the clear-cut beds, sofas, tables and counters
+  in at once; one **Undo** takes them all back.
+- **Size to the robot map**, on a piece you already placed over one of the shapes, gives it the
+  shape's width and depth; it keeps its own height.
+- **Not furniture** forgets a shape (a bag, a box, a pet's bed) on this browser.
+
+Nothing is kept until you press **Save**. PadSpan reads the robot's map after each clean and keeps
+only the shapes it found and one coarse copy of the latest map to draw under the house. A house
+without Furnish and a linked robot is not read. [Get the most out of your robot vacuum with
+PadSpan](https://padspan.traks.ca/guides/robot-vacuum/) shows this with the rest of the robot's
+features.
 
 ## Floors and walls
 

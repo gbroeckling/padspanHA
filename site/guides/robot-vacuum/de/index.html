@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mehr aus deinem Saugroboter herausholen, mit PadSpan | PadSpan HA</title>
+<meta name="description" content="Ein Saugroboter in Home Assistant kann mehr als saugen: seine Karte mit deinem Grundriss verknüpfen, Reinigungs-Presets im Atlas starten, zeigen, wie weit eine Reinigung ist, prüfen, wo PadSpan Dinge platziert, und deine Möbel von seiner Karte lesen.">
+<link rel="canonical" href="https://padspan.traks.ca/guides/robot-vacuum/de/">
+<link rel="alternate" hreflang="en" href="https://padspan.traks.ca/guides/robot-vacuum/">
+<link rel="alternate" hreflang="de" href="https://padspan.traks.ca/guides/robot-vacuum/de/">
+<link rel="alternate" hreflang="x-default" href="https://padspan.traks.ca/guides/robot-vacuum/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="PadSpan">
+<meta property="og:title" content="Mehr aus deinem Saugroboter herausholen, mit PadSpan">
+<meta property="og:description" content="Dein Saugroboter auf deinem Grundriss: Reinigungs-Presets im Atlas, seine eigene Karte und Einstellungen auf seiner Karte, ein Programm, das prüft, wo PadSpan Dinge platziert, und Möbel aus seiner Karte.">
+<meta property="og:url" content="https://padspan.traks.ca/guides/robot-vacuum/de/">
+<meta property="og:image" content="https://padspan.traks.ca/demo/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="/images/icon.png">
+<style>
+:root{--bg:#071009;--card:#0d1d13;--line:rgba(154,230,180,.14);--fg:#e8f5ec;--mut:#93a99b;--acc:#34d399;--acc2:#a7f3d0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:radial-gradient(1100px 600px at 85% -10%,rgba(52,211,153,.12),transparent 60%),var(--bg);color:var(--fg);line-height:1.65}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+nav{border-bottom:1px solid var(--line);background:rgba(7,16,9,.82)}
+nav .in{max-width:820px;margin:0 auto;padding:12px 22px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+nav .brand{color:var(--fg);font-weight:900;margin-right:auto}
+nav a{font-size:14px;font-weight:600}
+main{max-width:820px;margin:0 auto;padding:40px 22px 70px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.15;font-weight:900;letter-spacing:-.01em;margin-bottom:14px}
+.lead{font-size:19px;color:#c8dccd;margin-bottom:22px}
+h2{font-size:23px;margin:38px 0 10px;font-weight:800}
+h3{font-size:18px;margin:24px 0 6px;font-weight:800}
+p{margin:10px 0}
+ul,ol{margin:10px 0 10px 22px}
+li{margin:6px 0}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0 6px}
+.btn{display:inline-block;padding:11px 22px;border-radius:12px;font-weight:800;font-size:15px}
+.btn.primary{background:var(--acc);color:#04160c}
+.btn.ghost{border:1px solid var(--line);color:var(--fg)}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}
+figure{margin:24px 0}
+figure img,figure video{width:100%;height:auto;border-radius:14px;border:1px solid var(--line);display:block}
+figure video{background:#000}
+figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 5px;overflow-wrap:anywhere}
+footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+footer .in{max-width:820px;margin:0 auto;padding:22px}
+footer p{margin:4px 0}
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="brand" href="/de/">PadSpan™ HA</a>
+  <a href="/guides/">Anleitungen</a>
+  <a href="/demo/?hl=de">Live-Demo</a>
+  <a href="/de/#install">Installieren</a>
+  <a href="https://github.com/gbroeckling/padspanHA">GitHub</a>
+  <a href="/guides/robot-vacuum/" hreflang="en" lang="en">English</a>
+</div></nav>
+<main>
+<h1>Mehr aus deinem Saugroboter herausholen, mit PadSpan</h1>
+<p class="lead">Dein Saugroboter kennt deine Böden schon. Mit PadSpan sitzt er auf deinem Grundriss, nimmt Reinigungs-Presets aus dem Atlas, zeigt, wie weit eine Reinigung ist, und prüft beim Saugen, wo PadSpan Dinge platziert, und liest deine Möbel von seiner Karte. Diese Seite geht alles in der Reihenfolge durch, in der du darauf triffst.</p>
+<div class="cta">
+  <a class="btn primary" href="/demo/?hl=de">Demo im Browser ausprobieren</a>
+  <a class="btn ghost" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=gbroeckling&amp;repository=padspanHA&amp;category=integration">PadSpan installieren</a>
+</div>
+
+<figure>
+  <video controls preload="metadata" playsinline poster="/guides/robot-vacuum/img/video-poster.png">
+    <source src="/guides/robot-vacuum/robot-vacuum.mp4" type="video/mp4">
+    <track kind="subtitles" src="/guides/robot-vacuum/robot-vacuum.de.vtt" srclang="de" label="Deutsch" default>
+    <track kind="subtitles" src="/guides/robot-vacuum/robot-vacuum.en.vtt" srclang="en" label="English">
+  </video>
+  <figcaption>Der Saugroboter in PadSpan, von der Einrichtung bis zu den Möbeln. Untertitel auf Deutsch und Englisch; das Panel im Video ist englisch.</figcaption>
+</figure>
+
+<h2>Was du brauchst</h2>
+<ul>
+  <li><b>Einen Saugroboter, den PadSpan erreicht.</b> Einen mit <a href="https://valetudo.cloud/">Valetudo</a>, unter seiner eigenen Adresse. Oder einen, den Home Assistant schon hat: einen Dreame, MOVA, Mijia oder Trouver über die <a href="https://github.com/Tasshack/dreame-vacuum">Dreame-Integration</a> aus HACS, einen Xiaomi oder einen Roborock (seine Karte über Roborock Custom Map, aus HACS). Jeder Saugroboter in Home Assistant bekommt eine Karte; wie viel mehr er kann, hängt vom Roboter ab, und seine Karte sagt es unter <b>Was mit diesem Roboter geht</b>.</li>
+  <li><b>Saugroboter-Import eingeschaltet</b> in PadSpan, unter <b>Einstellungen → Funktionen → Saugroboter-Import</b>. Das ist eine der experimentellen Funktionen, aus, bis du sie einschaltest, und nur ein Administrator richtet den Roboter ein.</li>
+  <li><b>PadSpan Pro oder das Add-on Saugroboter</b> ab dem 1. Dezember 2026. Das Programm und die Korrekturen weiter unten schaltet ebenfalls ein Administrator ein.</li>
+  <li><b>Für das Beacon-Verbesserungsprogramm:</b> ein Bluetooth-Beacon mit fester Adresse (iBeacon oder Eddystone), oben auf den Roboter geklebt, weg vom Laserturm. Kein AirTag und kein Tile: deren Adressen ändern sich ständig. <a href="/guides/bluetooth-tags/de/">Welcher Bluetooth-Tracker funktioniert mit Home Assistant?</a> sagt, was du kaufen kannst.</li>
+  <li><b>Für Möbel aus der Karte des Roboters:</b> PadSpan Pro, mit eingeschaltetem Live Aboard (der Reiter <b>Karten → Einrichten</b> gehört dazu).</li>
+</ul>
+
+<h2>1. Den Roboter wählen</h2>
+<p>Öffne <b>Karten → Aufteilung</b>, wähl die Etage, die der Roboter reinigt, und dann <b>🤖 Import from a robot vacuum</b> (dieser Import ist noch englisch). Ein Roboter mit Valetudo: Gib seine Adresse ein und wähl <b>Read</b>. Jeder andere Roboter: Wähl unter <b>Dein Saugroboter</b> <b>Aus Home Assistant wählen</b>, dann den Roboter und <b>Diesen nehmen</b>. Von einem Roboter wird nichts gelesen, bis du ihn wählst, und das Wählen schickt ihm nichts.</p>
+<figure>
+  <img src="/guides/robot-vacuum/img/setup-pick-robot.png" alt="Karten, Aufteilung, Import from a robot vacuum: der Kasten Dein Saugroboter mit Aus Home Assistant wählen, und die Kartenkamera des Roboters in der Liste gewählt" loading="lazy">
+  <figcaption>Den Roboter wählen. Seine Kartenkamera wird für dich gewählt, sobald der Roboter gewählt ist.</figcaption>
+</figure>
+
+<h2>2. Seine Karte auf deine Etage bringen</h2>
+<p>Wähl <b>Read camera</b> (oder <b>Read</b> bei einer Valetudo-Adresse), um die Karte des Roboters zu sehen. Was dann kommt, hängt davon ab, ob die Etage schon gezeichnet ist.</p>
+<h3>Eine Etage, die du schon gezeichnet hast</h3>
+<p>Deine Räume bleiben, wie sie sind. Unter der Vorschau legt <b>An den Räumen dieser Etage ausrichten</b> die Karte des Roboters dort über deine Räume, wo sie am besten passt, mit deinen Raumnamen und dem Raum, in dem jeder Raum des Roboters landet. Passt es nicht ganz, zieh sie, oder schieb sie und dreh sie mit den Tasten daneben um eine Vierteldrehung; gibt es keine Anpassung vorzuschlagen, legt <b>Von Hand platzieren</b> sie in die Mitte der Etage. Dann wähl <b>Roboter mit dieser Etage verknüpfen (deine Räume bleiben)</b>. Vorher wird nichts gespeichert.</p>
+<figure>
+  <img src="/guides/robot-vacuum/img/setup-link-floor.png" alt="Die Karte des Roboters über den Räumen einer Etage, mit den Raumnamen, der Passung und der Taste zum Verknüpfen" loading="lazy">
+  <figcaption>Die Karte des Roboters an Räumen ausrichten, die du schon gezeichnet hast.</figcaption>
+</figure>
+<h3>Ein neues Haus, auf der Etage ist noch nichts</h3>
+<p>Die Karte des Roboters kann dein Grundriss werden: Prüf die Vorschau, gib ihr einen Namen und wähl <b>Add as a new map</b>. Sie kommt maßstabsgetreu und mit den Räumen des Roboters. <a href="/guides/robot-vacuum-floor-plan/de/">Dein Saugroboter hat deinen Grundriss schon gezeichnet</a> zeigt diesen Teil Schritt für Schritt.</p>
+<h3>Danach: der Roboter live auf den Karten</h3>
+<p>Hake nach dem Verknüpfen auf derselben Seite <b>Show the robot live on the maps</b> an. Der Atlas braucht das, um den Roboter zu zeichnen, und das Beacon-Verbesserungsprogramm auch. Macht der Roboter einmal eine neue Karte (die Station ist umgezogen, die Karte ging verloren), sagt seine Karte es, mit <b>Seine Karte neu an seine Etage anpassen</b>, das dich hierher zurückbringt, um ihn neu zu verknüpfen. Deine Räume bleiben.</p>
+
+<h2>3. Den Roboter auf seiner Karte einrichten</h2>
+<p>Ein Roboter der Dreame-Familie über Home Assistant braucht die App seines Herstellers einmal, um sich anzumelden und in dein WLAN zu kommen. Der Rest steht unter <b>Einrichten</b> auf seiner Karte:</p>
+<ol>
+  <li><b>Dieses Stockwerk kartieren.</b> Der Roboter fährt durch jeden Raum, den er erreicht, fährt dann zu seiner Station zurück und speichert dort seine Karte. Er fährt nur los, während er mit genug Akku auf seiner Station lädt, und die Karte sagt, warum, wenn er es nicht kann. Öffne vorher die Türen und räum den Boden frei. Lass ihn in Ruhe, bis er wieder auf der Station ist: Bleibt er unterwegs stehen, wird keine Karte gespeichert, und die Karte bietet <b>Erneut kartieren</b>.</li>
+  <li><b>Die Räume nach deinem Grundriss benennen.</b> Jeder eigene Raum des Roboters wird deinen Räumen über die gemeinsame Fläche zugeordnet. Einer in deiner Küche heißt Küche. Einer, der Küche und Speisekammer abdeckt, kann an deiner Wand dazwischen geteilt werden. Zwei in einem deiner Räume heißen „Küche“ und „Küche 2“, oder werden zu einem zusammengelegt, wenn du das wählst. Prüf die Liste und wähl <b>Auf dem Roboter benennen</b>: Eine Frage sagt alles, was passieren wird, bevor etwas gesendet wird.</li>
+  <li><b>Reinigungs-Presets.</b> Weiter unten auf der Karte, unter <b>Reinigungs-Presets</b>: ein Name (etwa „Küche + Essen“) und seine Räume, dann <b>Presets speichern</b>. <b>Ganzes Haus</b> ist immer da. Ein Roboter, dessen Karte noch keine eigenen Räume hat, reinigt trotzdem Raum für Raum: Seine Presets bestehen aus deinen Räumen und werden als Zonen gereinigt.</li>
+</ol>
+<figure>
+  <img src="/guides/robot-vacuum/img/robot-card-setup.png" alt="Die Karte des Roboters, Einrichten: 1. Dieses Stockwerk kartieren, 2. Die Räume nach deinem Grundriss benennen, mit den Räumen des Roboters denen des Grundrisses zugeordnet, 3. Reinigungs-Presets" loading="lazy">
+  <figcaption>Einrichten auf der Karte des Roboters. Kartieren und Benennen gibt es für einen Roboter der Dreame-Familie über Home Assistant.</figcaption>
+</figure>
+
+<h2>4. Der Roboter im Atlas</h2>
+<p>Ist der Roboter eingerichtet, zeigt jeder Atlas-Bildschirm seine Karte unten rechts auf der Karte, flach und in 3D, auch auf Wandbildschirmen. Sie sagt, was der Roboter gerade tut, und zeigt seinen Akku, und sie erscheint nur, solange PadSpan den Roboter lesen kann. Um sie auf einem Bildschirm auszublenden, nimm den Haken bei <b>Saugroboter</b> in der Liste <b>⋯</b> dieses Bildschirms raus.</p>
+<ul>
+  <li><b>Eine Reinigung starten.</b> Solange der Roboter starten kann, listet die Karte <b>Ganzes Haus</b> und deine Presets. Jeder am Bildschirm kann eines starten und wird immer zuerst gefragt („Küche + Essen reinigen?“), damit ein versehentlicher Tipp an der Wand den Roboter nie losschickt. Eine Reinigung startet nur, wenn der Roboter auf seiner Station lädt.</li>
+  <li><b>Pausieren</b> und <b>Zur Station</b> erscheinen, während er saugt, und fragen nichts.</li>
+  <li><b>Wie weit er ist.</b> Während er saugt, sagt ein kleines Abzeichen neben dem Symbol des Roboters, wie viel der Reinigung erledigt ist, die Statuszeile der Karte sagt dasselbe („Saugt Küche · 42 %“), und in 3D steht es bei seinem Namen. Die Zahl ist die des Roboters, wo seine Integration eine meldet, oder PadSpans Schätzung bei einer Reinigung, die im Atlas gestartet wurde; ohne beides steht keine Zahl da. Sie verschwindet, sobald der Roboter angedockt hat.</li>
+</ul>
+<p>Für einen Administrator sitzt ein runder grüner Knopf mit einem Roboter-Symbol unten rechts auf der Karte, unter der Karte des Roboters. Er öffnet die eigene Karte des Roboters, wie es Gedrückthalten des Roboters auf der Karte tut. An einer Wand gibt es ihn nie, und er ist auch da, wo die Karte abgehakt ist oder der Roboter nicht antwortet, denn auf seiner Karte wird das behoben.</p>
+<figure>
+  <img src="/guides/robot-vacuum/img/atlas-robot-card.png" alt="Der Atlas mit der Karte des Saugroboters unten rechts: Saugt Küche, der Akku, Pausieren und Zur Station, darunter der runde Roboter-Knopf, und der Roboter auf der Karte mit seinem Prozent-Abzeichen" loading="lazy">
+  <figcaption>Die Karte des Roboters im Atlas, der runde Knopf zu seiner eigenen Karte und der Roboter mitten in einer Reinigung. Das Bild zeigt das englische Panel.</figcaption>
+</figure>
+
+<h2>5. Die eigene Karte des Roboters</h2>
+<p>Der runde Knopf oder Gedrückthalten des Roboters öffnet seine Karte. Sie gehört einem Administrator und erscheint nie an einer Wand. Neben <b>Einrichten</b>, <b>Reinigungs-Presets</b> und <b>Was mit diesem Roboter geht</b> hat sie:</p>
+<ul>
+  <li><b>Die Karte des Roboters.</b> <b>Roboter</b> ist die Karte, die er gemacht hat, aus seiner Kartenkamera in Home Assistant. Sobald seine Karte mit einer Etage verknüpft ist, zeigt <b>Haus</b> deine Räume mit der Stelle, an der der Roboter gerade ist, und <b>Beides</b> seine Karte unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt. Sie wird alle 10 Sekunden neu gelesen, solange die Karte offen ist, und jeder Browser merkt sich deine Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, er bekommt <b>Haus</b>, sobald seine Karte verknüpft ist.</li>
+  <li><b>Die eigenen Einstellungen des Roboters.</b> Zugeklappt, bis du sie öffnest: jede Einstellung, die seine Home-Assistant-Integration für ihn hat, gruppiert unter <b>Reinigung</b>, <b>Ton</b>, <b>Nicht stören</b>, <b>Wartung</b> und <b>Sonstiges</b>. Reinigungsmodus, Saugstärke, Lautstärke, Nicht stören, Wartungszähler zurücksetzen: jede mit einem Bedienelement, das funktioniert, und mit ihrem Stand in Home Assistant gerade jetzt. Nichts ändert sich, bis du ein Bedienelement benutzt. Eine Taste, die etwas zurücksetzt oder löscht, fragt zuerst, ebenso der Wechsel des Roboters auf eine andere seiner Karten, denn das trennt die Verknüpfung mit deiner Etage, bis sie neu verknüpft ist.</li>
+</ul>
+<figure>
+  <img src="/guides/robot-vacuum/img/robot-card-map-both.png" alt="Die Karte des Roboters, Ansicht Beides: die eigene Karte des Roboters unter den Räumen des Grundrisses, und die Stelle des Roboters" loading="lazy">
+  <figcaption>Die Karte des Roboters auf seiner Karte, Ansicht <b>Beides</b>.</figcaption>
+</figure>
+<figure>
+  <img src="/guides/robot-vacuum/img/robot-card-settings.png" alt="Die eigenen Einstellungen des Roboters, aufgeklappt: Reinigung, Ton, Nicht stören und Wartung, jede Einstellung mit ihrem Bedienelement" loading="lazy">
+  <figcaption>Die eigenen Einstellungen des Roboters, direkt aus seiner Home-Assistant-Integration.</figcaption>
+</figure>
+
+<h2>6. Das Beacon-Verbesserungsprogramm</h2>
+<p>Fährt ein Tag auf dem Roboter mit, können seine gewöhnlichen Reinigungen prüfen, wo PadSpan diesen Tag platziert, verglichen mit der Stelle, an der der Roboter wirklich ist. Es ist aus, bis ein Administrator es auf der Karte des Roboters einschaltet (<b>Beacon-Verbesserungsprogramm</b>). Es braucht den Roboter live auf den Karten (Schritt 2), die Adresse des Tags unter <b>Der Tag auf dem Roboter</b> auf der Karte und die Station auf seiner Karte; die Karte sagt, was fehlt.</p>
+<ul>
+  <li><b>Was es tut.</b> Bei einer Reinigung, die PadSpan startet, hält der Roboter 90 Sekunden an einer Stelle an, die er schon gereinigt hat, weg von seiner Station, der Treppe und den Wänden, während PadSpan dem Tag zuhört. Dann geht dieselbe Reinigung weiter. PadSpan schickt den Roboter nie irgendwohin, und die Halte verlängern eine Reinigung um höchstens 30 %. Seine erste Reinigung auf einer Etage hält nicht an: PadSpan lernt zuerst, wo er reinigt.</li>
+  <li><b>Welche Reinigungen.</b> Nur Reinigungen, die PadSpan startet: <b>Ganzes Haus</b> und die Presets im Atlas sowie <b>Starten</b> auf der Karte des Roboters. Eine Reinigung aus der App des Roboters oder aus ihren Zeitplänen läuft unverändert, außer du schaltest <b>Auch Reinigungen anhalten, die außerhalb von PadSpan gestartet wurden</b> ein. Nie, während er wischt.</li>
+  <li><b>Jetzt nicht.</b> Während er anhält, sagt der Status <b>Pause für eine Beacon-Messung (2 von 3)</b>, mit <b>Überspringen</b>. <b>Beacon-Verbesserungsprogramm umgehen</b> lässt die nächste Reinigung (oder die laufende) nirgends anhalten; das Programm kommt danach von selbst zurück, oder früher mit <b>Wieder einschalten</b>. Das kann jeder am Bildschirm.</li>
+  <li><b>Nie angehalten zurückgelassen.</b> Macht der Roboter nach einer Messung nicht weiter, sagen die Karte und der Atlas es, mit <b>Fortsetzen</b>.</li>
+  <li><b>Ergebnisse.</b> <b>Der Tag des Roboters im Stillstand</b> auf der Karte bewertet die Messungen Raum für Raum, und <b>Ergebniskarte zeigen</b> legt sie auf die Etage. Diese Ergebnisse gelten für den Tag auf dem Roboter, nicht für ein Handy, das jemand trägt. Wo PadSpan nicht beweisen kann, dass der Tag noch auf dem Roboter war, warten die Messungen auf deine Antwort, mit <b>Ja</b> und <b>Nein</b>.</li>
+</ul>
+<p>Alles, was es aufzeichnet, bleibt in deinem Home Assistant (<b>Messungen herunterladen</b> speichert es als eine Datei), nichts wird irgendwohin geschickt, und nichts kommt in deine Kalibrierung.</p>
+<figure>
+  <img src="/guides/robot-vacuum/img/robot-card-beacon.png" alt="Das Beacon-Verbesserungsprogramm auf der Karte des Roboters: der Schalter, die Messungen dieser Reinigung, Beacon-Verbesserungsprogramm umgehen, und Der Tag des Roboters im Stillstand" loading="lazy">
+  <figcaption>Das Beacon-Verbesserungsprogramm auf der Karte des Roboters.</figcaption>
+</figure>
+
+<h2>7. PadSpans Schätzungen mit den Messungen schärfen</h2>
+<p>Unter dem Programm hat <b>PadSpans Schätzungen schärfen</b> zwei Schalter, beide aus, bis du sie einschaltest. Keiner fügt je einen Kalibrierpunkt hinzu, ändert oder löscht einen.</p>
+<ul>
+  <li><b>Das Stockwerk des Raums für sich bestimmen.</b> Neben einem offenen Treppenhaus können Empfänger oben einen Raum darunter lauter hören als die seines eigenen Stockwerks, und ein Gerät unten wird oben angezeigt. Ist das an, wechselt das Stockwerk nur bei einem klaren Vorsprung. Es ändert, wie jedes Gerät platziert wird, und derselbe Schalter steht unter <b>Einstellungen → Ortung → Positionierungsoptionen</b>.</li>
+  <li><b>Schätzungen Raum für Raum korrigieren.</b> Wo die Messungen des Roboters übereinstimmen, dass PadSpans Schätzungen in einem Raum zu einer Seite verschoben liegen, werden spätere Schätzungen dort um so viel zurückgeschoben. Ein Raum wartet, bis er Messungen von einigen Stellen aus mehr als einer Reinigung hat, und einer, dessen Messungen sich nicht einig sind, bleibt, wie er ist. Es verschiebt jedes Gerät in diesem Raum, nicht nur den Tag des Roboters.</li>
+</ul>
+<p>Eine Zeile pro Raum sagt, wo er steht. Nach jeder Reinigung sagt die Karte, um wie viel näher die Schätzungen bei Messungen lagen, die die Korrekturen nie gesehen hatten, oder dass es dafür noch zu wenige sind. <b>Zu den vorigen Korrekturen zurück</b> kehrt zur Fassung vor der neuesten zurück. <b>Rückgängig</b> schaltet beide aus und legt die Korrekturen weg.</p>
+
+<h2>8. Was der Roboter gefunden hat</h2>
+<p>Solange das Programm an ist, vergleicht <b>Was der Roboter gefunden hat</b> auf der Karte, wo der Roboter wirklich war, mit dem, was jeder Empfänger dort gehört hat, und mit deiner Karte, und listet, was falsch aussieht, jeweils mit seiner Sicherheit. Nichts ändert sich, außer du wählst es.</p>
+<ul>
+  <li><b>Ein falsch platzierter Empfänger:</b> Seine Messungen legen ihn woanders hin, auf eine andere Etage, oder er ist viel schwächer, als seine Entfernung zulässt. <b>Auf der Karte dorthin verschieben</b> setzt ihn dorthin, wo die Messungen ihn sehen.</li>
+  <li><b>Boden ohne Raum:</b> Der Roboter fährt, wo kein Raum gezeichnet ist, oder über den Rand eines Raums hinaus. Zeichne den Raum oder schieb seine Wand nach außen.</li>
+  <li><b>Kalibrierpunkte zum Prüfen:</b> Punkte, die nach einem anderen Raum benannt sind, oder die zu weit entfernten Stellen passen. Sie stehen mit ihrer Nummer da, zum Prüfen unter Kalibrierung; hier ändert sich nichts an ihnen.</li>
+  <li><b>Türen und offene Bereiche:</b> Wo der Roboter zwischen zwei Räumen wechselt, fragt die Karte: <b>Tür, meist offen</b>, <b>Tür, meist geschlossen</b>, <b>Offener Bereich</b>, <b>Eine Wand, so lassen</b> oder <b>Nicht sicher, später fragen</b>. Sie fragt auch, wo der Roboter durch eine Wand fährt, die PadSpan hat, und wo er eine Tür zwischen zwei Räumen, die er reinigt, nie benutzt. Eine Antwort ändert nur die Wände, mit denen PadSpan Dinge platziert, nach einer Sicherung. Räume werden nie von selbst zusammengelegt.</li>
+</ul>
+<p>Jeder Fund hat <b>Zeig es mir</b> und <b>Ignorieren</b>. Was du von hier aus geändert hast, steht unter <b>Von hier aus geändert</b>, jeweils mit <b>Rückgängig</b>.</p>
+<figure>
+  <img src="/guides/robot-vacuum/img/robot-card-found.png" alt="Was der Roboter gefunden hat, auf der Karte des Roboters: ein Empfänger im falschen Raum mit Auf der Karte dorthin verschieben, und eine Türfrage zwischen zwei Räumen mit ihren Antworten" loading="lazy">
+  <figcaption>Was der Roboter gefunden hat, mit einem Empfänger zum Verschieben und einer Tür zum Beantworten.</figcaption>
+</figure>
+
+<h2>9. Möbel aus der Karte des Roboters</h2>
+<p>Der Roboter fährt um deine Möbel herum, also steckt ihre Grundfläche in seiner Karte. Mit PadSpan Pro und dem Roboter mit einer Etage verknüpft, öffne <b>Karten → Einrichten</b> und wähl <b>Roboterkarte</b>. Die Karte des Roboters liegt blass unter dem Haus, und die Formen, um die er herumgefahren ist, erscheinen gestrichelt.</p>
+<ul>
+  <li><b>Nur, was er mehr als einmal gesehen hat.</b> Eine Form wird erst angeboten, wenn zwei oder mehr Karten des Roboters, nach verschiedenen Reinigungen, sie zeigen; ein Stuhl, der einen Tag lang herausgezogen war, oder eine Tasche auf dem Boden kommt also nicht. Benennt dein Roboter Möbel auf seiner Karte selbst, kommen diese zuerst, mit Namen.</li>
+  <li><b>Tipp eine an</b>, und PadSpan sagt, was sie am wahrscheinlichsten ist. Wähl diese Art, oder eine andere unter <b>Etwas anderes…</b>, und sie wird in der Größe und an der Stelle des Roboters platziert, mit der eigenen Höhe der Art. Eine Kücheninsel wird als Unterschrank angeboten.</li>
+  <li><b>Alle eindeutigen platzieren</b>, unter <b>Bauen ▾</b>, setzt die klaren Betten, Sofas, Tische und Arbeitsflächen auf einmal. Ein <b>Rückgängig</b> nimmt sie alle zurück.</li>
+  <li><b>An die Roboterkarte anpassen</b> gibt einem Stück, das du schon über eine der Formen gestellt hast, deren Breite und Tiefe. Seine eigene Höhe behält es.</li>
+  <li><b>Kein Möbelstück</b> vergisst eine Form (eine Kiste, ein Hundebett) in diesem Browser.</li>
+</ul>
+<p>Der Reiter Einrichten hat die passenden Stücke dazu: Ein Sofa kann unter <b>Sofaform</b> ein Ecksofa sein (ein L nach links oder rechts, oder ein U), ein Unterschrank kann eine ganze Küchenzeile oder eine Insel sein, und <b>Bauen ▾</b> hat einen Nachttisch, eine Sitzbank und einen Polsterhocker. Nichts bleibt, bis du speicherst.</p>
+<figure>
+  <img src="/guides/robot-vacuum/img/furnish-robot-map.png" alt="Der Reiter Einrichten in 3D mit der Karte des Roboters unter dem Haus, Möbelformen gestrichelt, und die Karte Aus der Roboterkarte mit der Frage Was ist es?" loading="lazy">
+  <figcaption>Der Reiter Einrichten mit eingeschalteter <b>Roboterkarte</b>: Tipp eine gestrichelte Form an und sag, was sie ist. Das Bild zeigt das englische Panel.</figcaption>
+</figure>
+
+<h2>Tipps</h2>
+<ul>
+  <li><b>Für Messungen saugen lassen.</b> Eine Reinigung mit Wischen macht keine Beacon-Messungen; lass die Presets, von denen du Messungen willst, im Saugmodus.</li>
+  <li><b>Türen auf, Böden frei</b>, bevor du <b>Dieses Stockwerk kartieren</b> wählst. Ein Raum hinter einer geschlossenen Tür fehlt auf der Karte, und der Roboter kann ihn nicht nach deinem benennen.</li>
+  <li><b>Gib dem Programm eine Woche Reinigungen.</b> Jede Reinigung hält an einer neuen Stelle, also werden die Ergebnisse, die Korrekturen und die Funde über mehrere Reinigungen sicherer, und die Karte sagt, wenn es noch zu wenige Messungen sind.</li>
+  <li><b>Deine Kalibrierung ist sicher.</b> Weder das Programm noch die Korrekturen noch die Funde ändern einen Kalibrierpunkt. Rückgängig nimmt zurück, was du übernommen hast.</li>
+  <li><b>Starte Reinigungen in PadSpan</b>, im Atlas oder auf der Karte des Roboters, wenn du Messungen von ihnen willst; die Reinigungen aus der App bleiben unberührt, außer du sagst es anders.</li>
+</ul>
+
+<h2>Mehr</h2>
+<p>Jeder Schalter und jede Meldung steht im Handbuch: <a href="/manual/setup-the-map/de/">Einrichtung: dein Haus auf einer Karte</a> hat die Abschnitte zum Roboter, und <a href="/manual/furnish/de/">Furnish</a> die Möbel. Die Karte des Roboters als Grundriss für ein neues Haus steht in <a href="/guides/robot-vacuum-floor-plan/de/">Dein Saugroboter hat deinen Grundriss schon gezeichnet</a>.</p>
+<p style="font-size:13px;color:var(--mut)">Geschrieben für die Betaversionen von PadSpan ab 0.38.307; die Karte und die Einstellungen des Roboters auf seiner Karte, der runde Roboter-Knopf und die Möbel aus der Karte des Roboters kommen mit der Beta nach 0.38.308. Was sich geändert hat, steht im <a href="https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md">Changelog</a> (englisch). Ist hier etwas veraltet? <a href="https://github.com/gbroeckling/padspanHA/issues">Eröffne ein Issue</a>, und es wird korrigiert.</p>
+
+<div class="cta">
+  <a class="btn primary" href="/demo/?hl=de">Demo im Browser ausprobieren</a>
+  <a class="btn ghost" href="/guides/">Alle Anleitungen</a>
+</div>
+</main>
+<footer><div class="in">
+  <p>PadSpan HA wird von <a href="https://github.com/gbroeckling">Garry Broeckling</a> entwickelt. Architektur, Tests und Releases liegen in menschlicher Hand; die Umsetzung ist KI-gestützt, mit Claude. <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/HOW_PADSPAN_IS_BUILT.md">Wie PadSpan gebaut wird</a> (englisch).</p>
+  <p>© 2026 Garry Broeckling · GPL-3.0 · PadSpan ist eine Marke der Devcon Computer Services Limited · Valetudo, Dreame, MOVA, Mijia, Trouver, Xiaomi und Roborock sind eigenständige Projekte und Produkte; PadSpan ist nicht mit ihnen verbunden.</p>
+</div></footer>
+</body>
+</html>

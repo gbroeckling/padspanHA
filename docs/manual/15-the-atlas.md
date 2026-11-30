@@ -348,8 +348,10 @@ key keeps it); without either, there is no test, and the button shows only an al
 - **Force off** turns every emergency light off, including those on before; it asks for a second tap.
 - While a Home Assistant automation with "emergency" in its name runs (a real emergency), the test
   won't switch those lights off under it.
-- To hide the button on a screen anyone can tap: **Settings → Atlas → Atlas — Mapped Light Control →
-  Show the Test emergency lighting button on the Atlas**.
+- To hide the button on one screen, untick **Test emergency lighting button** in that screen's **⋯**
+  list (**Show on this screen**); it is ticked on every screen until you untick it. A test that is
+  running always shows, so it can be ended. To hide it on every screen: **Settings → Atlas → Atlas —
+  Mapped Light Control → Show the Test emergency lighting button on the Atlas**.
 - **Your house alarm** is inside the button when Home Assistant has an alarm panel: the centre
   becomes its shield in its colour, and the centre and the ring both open one card, the alarm on top
   (with PadSpan Pro, the Alarm & security add-on or Bright Pro, Arm and Disarm, always after a question and with the code when the

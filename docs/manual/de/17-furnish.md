@@ -10,10 +10,15 @@ an ist, im Modus Erweitert. Wie in Edit wird nichts gespeichert, bis du **Save**
 
 ## Ein Stück hinzufügen
 
-**Build ▾** fügt ein Möbelstück oder ein Gerät hinzu: ein Sofa, ein Bett, einen Tisch, eine Lampe,
-einen Fernseher, eine Treppe und mehr, oder eine einfache **Box**. Jede Art hat ihre eigenen
-Schieberegler (die Sitze und Armlehnen eines Sofas, die Größe eines Betts, die Form eines Tischs).
-Es sind einfache Formen im Geist der Sims, keine Scans.
+**Build ▾** fügt ein Möbelstück oder ein Gerät hinzu: ein Sofa, ein Bett, einen Nachttisch, eine
+Sitzbank, einen Polsterhocker, einen Tisch, eine Lampe, einen Fernseher, eine Treppe und mehr, oder
+eine einfache **Box**. Jede Art hat ihre eigenen Schieberegler (die Sitze und Armlehnen eines Sofas,
+die Größe eines Betts, die Form eines Tischs). Es sind einfache Formen im Geist der Sims, keine
+Scans.
+
+Die **Sofaform** eines Sofas macht es gerade, zu einem L (das Seitenteil links oder rechts) oder zu
+einem U, mit **Tiefe des Hauptteils** und **Breite des Seitenteils**; ein Sofa kann bis zu 5 m breit
+und 3 m tief sein. Sofas, die vorher platziert wurden, bleiben gerade, genau wie sie waren.
 
 Die anderen Wege:
 
@@ -31,6 +36,7 @@ Die anderen Wege:
   eingeschaltetem RoomPlan-Import (**Einstellungen → Funktionen**), aus dem Raumscan eines Handys
   (`.usdz` oder `.json`). Jede Tür und jedes Fenster kommt an die nächste Wand; eines ohne Wand in
   der Nähe wird weggelassen und gezählt. Du siehst sie zuerst und wählst, was du behältst.
+- **Aus der Roboterkarte**: Möbel, um die dein Saugroboter herumgefahren ist ([unten](#möbel-aus-der-karte-des-saugroboters)).
 - **People & devices**: siehe unten.
 
 ## Küchen und Bäder
@@ -49,6 +55,9 @@ Die anderen Wege:
 - Um einen Hängeschrank aufzuhängen, stell seine **Height in room** auf 1,45 m (die übliche Höhe
   über einer Arbeitsplatte auf 0,9 m) und zieh ihn an die Wand, oder nimm **Hang on wall**.
 
+Ein Unterschrank kann bis zu 7 m lang und 1,6 m tief sein, so kann ein Stück eine ganze Küchenzeile
+oder eine Kücheninsel sein.
+
 ## Raumsets
 
 **Build ▾ → Room sets** möbliert einen ganzen Raum mit einem Tipp: **Kitchen, one wall**,
@@ -62,6 +71,37 @@ Die anderen Wege:
   Fenster.
 - Ein Stück, für das kein Platz ist, wird weggelassen, und die Meldung sagt, wie viele.
 - Es ist ein erster Wurf zum Anpassen. Ein **Undo** nimmt das ganze Set wieder weg.
+
+## Möbel aus der Karte des Saugroboters
+
+Ein Saugroboter fährt um deine Möbel herum, also steckt ihre Grundfläche in seiner Karte. Ist ein
+Saugroboter mit einer deiner Etagen verknüpft ([Kapitel 9](09-setup-the-map.md#die-karte-des-roboters-auf-einer-etage-mit-räumen);
+Saugroboter-Import an), kann Furnish sie lesen:
+
+- **Roboterkarte**, neben **Bauen ▾**, legt die Karte des Roboters blass unter das Haus und zeigt die
+  Formen, um die er herumgefahren ist, gestrichelt (gelb für eine eindeutige): ein Bett, ein Sofa,
+  ein Tisch mit seinen Stühlen, eine Küchenzeile, eine Kücheninsel. **Bauen ▾** hat dasselbe unter
+  **Aus der Roboterkarte**.
+- Eine Form wird erst angeboten, wenn zwei oder mehr Karten des Roboters, nach verschiedenen
+  Reinigungen, sie zeigen; ein Stuhl, der einen Tag lang herausgezogen war, oder eine Tasche auf dem
+  Boden kommt also nicht. Benennt der Roboter Möbel auf seiner Karte selbst, kommen diese zuerst, mit
+  Namen (**Vom Roboter benannt**).
+- Tipp einen Umriss an, und seine Karte sagt, was er am wahrscheinlichsten ist (**Wahrscheinlich**,
+  **Vielleicht** oder **Unsicher**), seinen Raum, seine Größe und wie viele Reinigungen ihn gesehen
+  haben. Wähl unter **Was ist es?** diese Art oder eine andere unter **Etwas anderes…**: Sie wird in
+  der Größe und an der Stelle des Roboters platziert, mit der eigenen Höhe der Art, zum Verschieben
+  und Ändern danach. Eine Kücheninsel wird als Unterschrank mit dem Namen Kücheninsel angeboten.
+- **Alle eindeutigen platzieren**, unter **Bauen ▾**, setzt die klaren Betten, Sofas, Tische und
+  Küchenzeilen auf einmal; ein **Rückgängig** nimmt sie alle zurück.
+- **An die Roboterkarte anpassen**, bei einem Stück, das du schon über eine der Formen gestellt hast,
+  gibt ihm deren Breite und Tiefe; seine eigene Höhe behält es.
+- **Kein Möbelstück** vergisst eine Form (eine Tasche, eine Kiste, ein Hundebett) in diesem Browser.
+
+Nichts bleibt, bis du **Speichern** drückst. PadSpan liest die Karte des Roboters nach jeder
+Reinigung und behält nur die gefundenen Formen und eine grobe Kopie der neuesten Karte, um sie unter
+das Haus zu legen. Ein Haus ohne Furnish und ohne verknüpften Roboter wird nicht gelesen.
+[Mehr aus deinem Saugroboter herausholen, mit PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
+zeigt das mit den anderen Funktionen des Roboters.
 
 ## Böden und Wände
 

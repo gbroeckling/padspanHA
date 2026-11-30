@@ -391,9 +391,11 @@ Knopf zeigt nur eine auslösende Alarmanlage.
   Tippen.
 - Solange eine Home-Assistant-Automation mit „emergency“ im Namen läuft (ein echter Notfall),
   schaltet der Test diese Lichter nicht unter ihr aus.
-- Um den Knopf auf einem Bildschirm auszublenden, den jeder antippen kann:
-  **Einstellungen → Atlas → Atlas — Mapped Light Control → Show the Test emergency lighting button on
-  the Atlas**.
+- Um den Knopf auf einem Bildschirm auszublenden, nimm den Haken bei **Schaltfläche Test der
+  Notbeleuchtung** in der Liste **⋯** dieses Bildschirms raus (**Auf diesem Bildschirm zeigen**); er
+  ist auf jedem Bildschirm angehakt, bis du ihn rausnimmst. Ein laufender Test erscheint immer, damit
+  er sich beenden lässt. Um ihn auf jedem Bildschirm auszublenden: **Einstellungen → Atlas → Atlas —
+  Mapped Light Control → Show the Test emergency lighting button on the Atlas**.
 - **Deine Alarmanlage** ist im Knopf, wenn Home Assistant eine Alarmzentrale hat: Die Mitte wird
   ihr Schild in ihrer Farbe, und Mitte wie Ring öffnen eine Karte, oben die Alarmanlage (mit PadSpan
   Pro, dem Add-on Alarm & Sicherheit oder Bright Pro scharf und unscharf schalten, immer nach einer Frage und mit dem Code, wenn die
