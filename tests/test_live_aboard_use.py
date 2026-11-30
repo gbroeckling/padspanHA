@@ -191,6 +191,8 @@ def test_no_new_report_word_and_the_new_file_is_credited() -> None:
                                      # 2026-11-24: Furnish's floors and walls (a floor by its material, walls, a house drawn with them)
                                      *T.HOUSE3D_FINISH_EVENTS,
                                      # 2026-11-24: a walk-through started, and how it moved (keys, stick, drag, stairs)
-                                     *(f"house3d_walk:{w}" for w in ("start", "keys", "stick", "drag", "stairs"))}
+                                     *(f"house3d_walk:{w}" for w in ("start", "keys", "stick", "drag", "stairs")),
+                                     # 2026-11-30: furniture from the robot vacuum's map (robot_furnish.py)
+                                     *T.HOUSE3D_ROBOT_EVENTS}
     assert "live_aboard_use" in T.UI_ERROR_HELPERS and T.event_allowed("ui_error:live_aboard_use")
     assert "telemetry" not in _code(_VIEWS / "live_aboard_use.js")

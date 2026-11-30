@@ -740,6 +740,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_link",                                 # the Mapping block's link onto a floor with rooms, and the re-fit
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
     "robovac_tighten",                              # its tightening: the robot's readings correcting PadSpan's guesses
+    "robovac_own",                                  # its map (camera, house or both) and its own settings on the card
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
@@ -936,7 +937,7 @@ STAIR_USE_EVENTS: frozenset[str] = frozenset(
 # (button_tap:light), on a button standing for several (:several), on a room's floor (:room).
 # The list opened from the flat Map's own ⋯ (opened:flat), apart from the 3D look's (opened).
 HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
-    "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
+    "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
     "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "energy", "room_controls", "robot_vacuum", "glass_walls", "roof",
     "rain", "theme", "forest",
@@ -970,6 +971,18 @@ HOUSE3D_FINISH_EVENTS: frozenset[str] = frozenset(
 # (house3d_walk:start, each time), and once per page load each way of moving in one: the keys, the on-screen stick,
 # a drag to look, and stairs taken to another floor. Never where, which room or how far.
 HOUSE3D_WALK_WAYS: tuple[str, ...] = ("start", "keys", "stick", "drag", "stairs")
+# Furniture from the robot vacuum's map (2026-11-30, robot_furnish.py; views/live_aboard_house.js ROBOT_KINDS and
+# ROBOT_EVENTS, the same words), each time: Furnish's Robot map shown (house3d_robot:shown), a shape placed as a kind
+# (:picked:<kind>, an island its own word, any kind not listed "other"), the plain ones placed in one step (:plain), a
+# shape forgotten (:dismissed), a piece sized to one (:sized), and a Save that kept a piece from it (:saved). Never
+# where, which room or what size.
+HOUSE3D_ROBOT_KINDS: tuple[str, ...] = ("bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf",
+                                        "base_cabinet", "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman",
+                                        "island", "other")
+HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
+    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved")}
+    | {f"house3d_robot:picked:{k}" for k in HOUSE3D_ROBOT_KINDS}
+)
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
     {"house3d_opened", "house3d_wet_window", "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped",
      # Furnish, from a phone's room scan (2026-11-16): a piece sized to the scan's, and a room filled with the scan's guess.
@@ -984,6 +997,7 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | {"house3d_room_set"}
     | HOUSE3D_FINISH_EVENTS
     | {f"house3d_walk:{w}" for w in HOUSE3D_WALK_WAYS}
+    | HOUSE3D_ROBOT_EVENTS
 )
 # Its photo step (ws_house3d_photo.py), counted by the server once per photo
 # sent: photo_read:ok, :no_ai_task (none chosen, gone, can't read pictures, or

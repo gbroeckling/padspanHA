@@ -43,7 +43,7 @@ const NUDGE_M = 0.1;           // one press of an arrow
 const QUARTER = Math.PI / 2;   // one press of a turn
 const DEFAULT_FLOOR = "main";  // const.py DEFAULT_FLOOR_ID
 
-const apply = (m, x, y) => [m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]];
+export const apply = (m, x, y) => [m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]];
 const isAffine = (m) => Array.isArray(m) && m.length === 6 && m.every(Number.isFinite);
 
 /** A point in the robot map picture's own metres (origin top-left, y down) → world metres: R(rotation)·p + origin
@@ -60,6 +60,38 @@ export function composeFit(m, fit) {
   const ox = Number(fit.origin_x_m) || 0, oy = Number(fit.origin_y_m) || 0;
   return [c * m[0] - s * m[3], c * m[1] - s * m[4], c * m[2] - s * m[5] + ox,
     s * m[0] + c * m[3], s * m[1] + c * m[4], s * m[2] + c * m[5] + oy];
+}
+
+/** a after b, both six-number affines (x' = m0 x + m1 y + m2, y' = m3 x + m4 y + m5). */
+const compose = (a, b) => [a[0] * b[0] + a[1] * b[3], a[0] * b[1] + a[1] * b[4], a[0] * b[2] + a[1] * b[5] + a[2],
+  a[3] * b[0] + a[4] * b[3], a[3] * b[1] + a[4] * b[4], a[3] * b[2] + a[4] * b[5] + a[5]];
+
+/** The affine taking three robot points to three picture points (vacuum_import._solve_affine), or null. */
+function solveAffine(pairs) {
+  const [[x1, y1], [x2, y2], [x3, y3]] = pairs.map(p => p[0]);
+  const det = x1 * (y2 - y3) - y1 * (x2 - x3) + (x2 * y3 - x3 * y2);
+  if (!(Math.abs(det) >= 1e-12)) return null;
+  const out = [];
+  for (const k of [0, 1]) {
+    const [u1, u2, u3] = pairs.map(p => p[1][k]);
+    out.push((u1 * (y2 - y3) - y1 * (u2 - u3) + (u2 * y3 - u3 * y2)) / det,
+      (x1 * (u2 - u3) - u1 * (x2 - x3) + (x2 * u3 - x3 * u2)) / det,
+      (x1 * (y2 * u3 - y3 * u2) - y1 * (x2 * u3 - x3 * u2) + u1 * (x2 * y3 - x3 * y2)) / det);
+  }
+  return out;
+}
+
+/** A map camera's picture pixels → world metres, for its picture under the floor's rooms (the robot card's map,
+ *  robovac_own.js): its calibration_points now (robot units → pixels, the first three readable, as
+ *  vacuum_import._cal_pairs) turned round, then the link's to_m (robot units → world metres). null when they can't
+ *  say (no points, a map not loaded yet: every point on one pixel). */
+export function cameraToWorld(toM, cal) {
+  if (!isAffine(toM) || !Array.isArray(cal)) return null;
+  const xy = (d) => (d && typeof d === "object" ? [Number(d.x), Number(d.y)] : [NaN, NaN]);
+  const pairs = cal.map(p => [xy(p && p.vacuum), xy(p && p.map)]).filter(p => p.flat().every(Number.isFinite)).slice(0, 3);
+  if (pairs.length < 3) return null;
+  const toPx = solveAffine(pairs), back = toPx && invert(toPx);
+  return back ? compose(toM, back) : null;
 }
 
 function invert(m) {
@@ -88,8 +120,12 @@ export function linkMoved(link, cand, place) {
 }
 
 /** The floor's rooms from the model (FabricStore.rooms_flat): [{name, poly: [[x, y], ...]} | {name, circle: [cx, cy, r]}]. */
-function floorRooms(ctx, floorId) {
-  const geo = (ctx.state.model && ctx.state.model.room_geometry_m) || {};
+const floorRooms = (ctx, floorId) => roomShapes(ctx.state.model && ctx.state.model.room_geometry_m, floorId);
+
+/** A floor's rooms from room geometry ({name: {floor_id, type, points_m | cx_m, cy_m, r_m}}), as the drawing takes them;
+ *  also the robot card's map (robovac_own.js, the status's floor_map). */
+export function roomShapes(geo, floorId) {
+  geo = geo || {};
   const out = [];
   for (const [name, g] of Object.entries(geo)) {
     if (!g || typeof g !== "object" || String(g.floor_id || DEFAULT_FLOOR) !== floorId) continue;
@@ -134,8 +170,8 @@ function turned(place, cand, dir) {
   return { origin_x_m: mid[0] - k[0], origin_y_m: mid[1] - k[1], rotation_rad: rot };
 }
 
-function extent(rooms, cand, place) {
-  const pts = [];
+function extent(rooms, cand, place, extra) {
+  const pts = [...(extra || [])];
   for (const r of rooms) {
     if (r.circle) pts.push([r.circle[0] - r.circle[2], r.circle[1] - r.circle[2]], [r.circle[0] + r.circle[2], r.circle[1] + r.circle[2]]);
     else pts.push(...r.poly);
@@ -157,27 +193,20 @@ function startPlace(rooms, cand) {
 }
 
 // Text inside the drawing's markup (not the panel's ctx.helpers.esc: this module draws without the view context).
-const xml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const q = (v) => String(Math.round(v * 1000) / 1000);
+export const xml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export const q = (v) => String(Math.round(v * 1000) / 1000);
 const shape = (r, attrs) => (r.circle
   ? `<circle cx="${q(r.circle[0])}" cy="${q(r.circle[1])}" r="${q(r.circle[2])}" ${attrs}/>`
   : `<polygon points="${r.poly.map(p => `${q(p[0])},${q(p[1])}`).join(" ")}" ${attrs}/>`);
 const placeAttr = (p) => `translate(${q(p.origin_x_m)} ${q(p.origin_y_m)}) rotate(${q((p.rotation_rad * 180) / Math.PI)})`;
 
-/** The drawing, in world metres (x right, y down, as the plans): the floor's rooms, the robot's map picture with its
- *  own rooms and dock where `place` puts it, and PadSpan's room names on top. */
-function svg(rooms, cand, place, vb) {
+/** A floor's drawing, in world metres (x right, y down, as the plans): its rooms, `middle(u)` over them (u: a hundredth
+ *  of the drawing), and PadSpan's room names on top. Also the robot card's map (robovac_own.js). */
+export function houseSvg(rooms, vb, middle) {
   const [x0, y0, w, h] = vb, u = Math.max(w, h) / 100;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${q(x0)} ${q(y0)} ${q(w)} ${q(h)}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block">`];
   for (const r of rooms) out.push(shape(r, `fill="rgba(82,183,136,0.12)" stroke="#52b788" stroke-width="${q(u * 0.35)}"`));
-  out.push(`<g data-robot-map="1" transform="${placeAttr(place)}">`);
-  if (cand.png_base64) out.push(`<image href="data:image/png;base64,${xml(cand.png_base64)}" x="0" y="0" width="${q(Number(cand.scale_x_m) || 0)}" height="${q(Number(cand.scale_y_m) || 0)}" opacity="0.6" preserveAspectRatio="none"/>`);
-  for (const r of cand.rooms || []) {
-    if (Array.isArray(r.points_m) && r.points_m.length >= 3) out.push(shape({ poly: r.points_m }, `fill="none" stroke="#5eead4" stroke-width="${q(u * 0.3)}" stroke-dasharray="${q(u)} ${q(u * 0.7)}"`));
-  }
-  const d = cand.dock;
-  if (d && Number.isFinite(d.x_m) && Number.isFinite(d.y_m)) out.push(`<circle data-dock="1" cx="${q(d.x_m)}" cy="${q(d.y_m)}" r="${q(u * 1.2)}" fill="#fbbf24" stroke="#0a140e" stroke-width="${q(u * 0.3)}"/>`);
-  out.push("</g>");
+  if (middle) out.push(middle(u));
   for (const r of rooms) {
     const [x, y] = r.circle ? r.circle : centre(r.poly);
     out.push(`<text x="${q(x)}" y="${q(y)}" font-size="${q(u * 3)}" text-anchor="middle" dominant-baseline="middle" fill="#e2e8f0" stroke="#0a140e" stroke-width="${q(u * 0.6)}" paint-order="stroke" font-family="Inter,system-ui,sans-serif">${xml(r.name)}</text>`);
@@ -186,8 +215,23 @@ function svg(rooms, cand, place, vb) {
   return out.join("");
 }
 
-function viewBox(rooms, cand, place) {
-  const b = extent(rooms, cand, place) || [0, 0, 1, 1];
+/** The drawing: the floor's rooms, the robot's map picture with its own rooms and dock where `place` puts it, and
+ *  PadSpan's room names on top. */
+const svg = (rooms, cand, place, vb) => houseSvg(rooms, vb, (u) => {
+  const out = [`<g data-robot-map="1" transform="${placeAttr(place)}">`];
+  if (cand.png_base64) out.push(`<image href="data:image/png;base64,${xml(cand.png_base64)}" x="0" y="0" width="${q(Number(cand.scale_x_m) || 0)}" height="${q(Number(cand.scale_y_m) || 0)}" opacity="0.6" preserveAspectRatio="none"/>`);
+  for (const r of cand.rooms || []) {
+    if (Array.isArray(r.points_m) && r.points_m.length >= 3) out.push(shape({ poly: r.points_m }, `fill="none" stroke="#5eead4" stroke-width="${q(u * 0.3)}" stroke-dasharray="${q(u)} ${q(u * 0.7)}"`));
+  }
+  const d = cand.dock;
+  if (d && Number.isFinite(d.x_m) && Number.isFinite(d.y_m)) out.push(`<circle data-dock="1" cx="${q(d.x_m)}" cy="${q(d.y_m)}" r="${q(u * 1.2)}" fill="#fbbf24" stroke="#0a140e" stroke-width="${q(u * 0.3)}"/>`);
+  out.push("</g>");
+  return out.join("");
+});
+
+/** The drawing's frame around the rooms, the robot's map where `place` puts it (none without), and `extra` points. */
+export function viewBox(rooms, cand, place, extra) {
+  const b = extent(rooms, cand, place, extra) || [0, 0, 1, 1];
   const w = Math.max(b[2] - b[0], 1), h = Math.max(b[3] - b[1], 1), pad = Math.max(w, h) * 0.04 + 0.3;
   return [b[0] - pad, b[1] - pad, w + 2 * pad, h + 2 * pad];
 }

@@ -103,12 +103,22 @@ const sz = (w, d, h) => ({ width_m: w, depth_m: d, height_m: h });
 
 export const FURNITURE = {
   sofa: kind(() => t("Sofa"), "furniture", "seating", null, [() => t("Body"), () => t("Cushions")], ["#7f8489", "#959a9f"],
-    sz([0.6, 3.6, 2.1], [0.6, 1.2, 0.9], [0.55, 1.1, 0.82]), [
+    // Up to 5 m × 3 m (2026-11-30): a sectional's Width × Depth is its whole footprint (sectionalOf).
+    sz([0.6, 5.0, 2.1], [0.6, 3.0, 0.9], [0.55, 1.1, 0.82]), [
       int("seats", () => t("Seats"), 1, 4, 3, { sizes: { 1: { width_m: 0.95 }, 2: { width_m: 1.55 }, 3: { width_m: 2.1 }, 4: { width_m: 2.7 } } }),
       choice("arms", () => t("Arms"), ["none", "slim", "wide", "rolled"], "slim"),
       num("seat_h_m", () => t("Seat height"), 0.3, 0.55, 0.01, 0.44),
       choice("legs", () => t("Legs"), ["none", "block", "tapered", "metal"], "tapered"),
       int("cushions", () => t("Back cushions"), 0, 4, 3),
+      // Straight, an L with its return on the left (−x, as seen from the front: live_aboard_pieces.js cornersOf's
+      // left) or the right, or a U with both. A recipe without it is straight, drawn as it always was.
+      choice("sectional", () => t("Sectional"), ["straight", "l_left", "l_right", "u"], "straight", { sizes: {
+        straight: { depth_m: 0.9 }, l_left: { width_m: 2.6, depth_m: 1.7 }, l_right: { width_m: 2.6, depth_m: 1.7 },
+        u: { width_m: 3.2, depth_m: 2.0 } } }),
+      // A sectional's main run along the back, back to front of its seat; a return's own width across (its length
+      // is the Depth). Only a sectional uses them.
+      num("run_d_m", () => t("Main part depth"), 0.6, 1.2, 0.01, 0.9),
+      num("return_w_m", () => t("Return width"), 0.6, 1.2, 0.01, 0.9),
     ]),
   bed: kind(() => t("Bed"), "furniture", "sleeping", null, [() => t("Frame"), () => t("Bedding")], ["#9a7656", "#b7c0c8"],
     sz([0.6, 2.3, 1.66], [1.0, 2.4, 2.2], [0.35, 2.0, 1.1]), [
@@ -185,6 +195,27 @@ export const FURNITURE = {
       choice("handles", () => t("Handles"), ["bar", "knob", "none"], "bar"),
       bool("mirror", () => t("Mirror"), false),
     ]),
+  // Nightstand, bench and ottoman (2026-11-30), kinds of their own.
+  nightstand: kind(() => t("Nightstand"), "furniture", "storage", null, [() => t("Body"), () => t("Fronts")], ["#9c7752", "#b08a63"],
+    sz([0.3, 0.8, 0.45], [0.25, 0.6, 0.4], [0.3, 0.9, 0.55]), [
+      // door: one door; open: a drawer over an open shelf.
+      choice("fronts", () => t("Fronts"), ["drawers", "door", "open"], "drawers"),
+      int("rows", () => t("Drawers"), 1, 3, 2),
+      choice("base", () => t("Base"), ["feet", "legs", "plinth"], "feet"),
+      choice("handles", () => t("Handles"), ["knob", "bar", "none"], "knob"),
+    ]),
+  bench: kind(() => t("Bench"), "furniture", "seating", null, [() => t("Seat"), () => t("Frame")], ["#b58e66", "#3c3f44"],
+    sz([0.6, 3.0, 1.2], [0.25, 0.8, 0.4], [0.3, 0.8, 0.45]), [
+      choice("seat", () => t("Seat"), ["wood", "slats", "cushion"], "wood"),
+      choice("legs", () => t("Legs"), ["four", "sled", "panel"], "four"),
+      bool("shelf", () => t("Shelf below"), false),
+    ]),
+  ottoman: kind(() => t("Ottoman"), "furniture", "seating", null, [() => t("Body"), () => t("Legs")], ["#8a7f72", "#2f2621"],
+    sz([0.35, 1.4, 0.6], [0.35, 1.4, 0.6], [0.2, 0.6, 0.42]), [
+      choice("shape", () => t("Shape"), ["square", "round"], "square"),
+      choice("legs", () => t("Legs"), ["none", "feet"], "none"),
+      bool("tufted", () => t("Tufted"), false),
+    ]),
   plant: kind(() => t("Plant"), "furniture", "decor", null, [() => t("Leaves"), () => t("Pot")], ["#4f7a3a", "#b5653d"],
     sz([0.12, 2.0, 0.5], [0.12, 2.0, 0.5], [0.15, 3.0, 0.9]), [
       choice("style", () => t("Plant"), ["bush", "tree", "palm", "cactus", "fir"], "bush", { sizes: {
@@ -197,7 +228,8 @@ export const FURNITURE = {
   // sink's and a basin's height is up to the top of the tap: the worktop or
   // the rim is lower by the tap (1.2 m of sink is a 0.9 m worktop).
   base_cabinet: kind(() => t("Base cabinet"), "furniture", "kitchen", null, [() => t("Fronts"), () => t("Body"), () => t("Worktop")], ["#eae8e3", "#dedbd4", "#8c8780"],
-    sz([0.15, 3.0, 0.6], [0.3, 0.9, 0.62], [0.5, 1.1, 0.9]), [
+    // Up to 7 m × 1.6 m (2026-11-30): one piece can be a whole counter run, or an island.
+    sz([0.15, 7.0, 0.6], [0.3, 1.6, 0.62], [0.5, 1.1, 0.9]), [
       choice("fronts", () => t("Fronts"), ["doors", "drawers", "mixed"], "doors"),
       bool("worktop", () => t("Worktop"), true),
       choice("handles", () => t("Handles"), ["bar", "knob", "none"], "bar"),
@@ -358,7 +390,8 @@ export const FURNITURE = {
 
 // The Build menu, in order. Tags and scanners (groups "tag" and "scanner")
 // are in FURNITURE for the beacon screen, not here.
-export const FURNITURE_KINDS = ["sofa", "bed", "table", "chair", "desk", "dresser", "tv", "lamp", "rug", "shelf", "wardrobe", "plant",
+export const FURNITURE_KINDS = ["sofa", "bed", "table", "chair", "desk", "dresser", "tv", "lamp", "rug", "shelf", "wardrobe",
+                                "nightstand", "bench", "ottoman", "plant",
                                 "base_cabinet", "wall_cabinet", "tall_cabinet", "sink", "stove", "dishwasher", "fridge",
                                 "wc", "basin", "bath", "shower",
                                 "washer", "dryer", "vacuum_dock", "mower_dock", "car", "charger", "radiator", "fan", "speaker", "other"];
@@ -440,6 +473,22 @@ function tapOf(kind, H){
 export function worktopOf(recipe){
   const r = clampRecipe(recipe);
   return r.kind === "sink" || r.kind === "basin" ? r.height_m - tapOf(r.kind, r.height_m) : null;
+}
+
+/** A sectional sofa's shape in its W × D box (2026-11-30), from its clamped
+ *  params: {sides (-1 a return on the left, −x; 1 on the right), rd (the
+ *  main run's depth along the back), rw (a return's width; it runs from the
+ *  back to the front)}, or null when it is straight. One with no room to be
+ *  an L or a U (less than SECTIONAL_MIN_M of seat left between its returns,
+ *  or of return in front of the run) is drawn straight too.
+ *  live_aboard_pieces.js outlineOf keeps the same rule for its footprint. */
+export const SECTIONAL_MIN_M = 0.2;
+const SECTIONAL_SIDES = { l_left: [-1], l_right: [1], u: [-1, 1] };
+export function sectionalOf(p, W, D){
+  const k = p && p.sectional, sides = typeof k === "string" && Object.prototype.hasOwnProperty.call(SECTIONAL_SIDES, k) ? SECTIONAL_SIDES[k] : null;
+  const rd = toNum(p && p.run_d_m), rw = toNum(p && p.return_w_m);
+  if (!sides || !(rd > 0) || !(rw > 0) || D - rd < SECTIONAL_MIN_M - 1e-9 || W - sides.length * rw < SECTIONAL_MIN_M - 1e-9) return null;
+  return { sides, rd, rw };
 }
 
 // ── the starter set ──────────────────────────────────────────────────────────
@@ -1337,6 +1386,8 @@ function buildBox(K, S, p, C){
 // cushion a seat, soft back cushions leaning on a thin back, and arms a slim
 // track, a wider block or a soft roll.
 function buildSofa(K, S, p, C){
+  const sec = sectionalOf(p, S.w, S.d);
+  if (sec) return buildSectional(K, S, p, C, sec);
   const { w: W, d: D, h: H } = S;
   const body = L(C[0], "fabric"), cush = L(C[1], "fabric");
   const armW = Math.min({ none: 0, slim: 0.08, wide: 0.17, rolled: 0.15 }[p.arms], W * 0.16);
@@ -1380,6 +1431,144 @@ function buildSofa(K, S, p, C){
     if (p.legs === "block") K.box(0.05, legH, 0.05, sx * lx, legH / 2, sz2 * lz, L(LEG_DARK, "wood"), 0.006);
     else if (p.legs === "tapered") leg(K, sx * lx, sz2 * lz, legH, 0.021, L(LEG_WOOD, "wood"), 0.55, 0.02, sx * 0.7, sz2 * 0.7);
     else leg(K, sx * lx, sz2 * lz, legH, 0.009, L(BLACK, "metal"), 1);
+  }
+}
+
+// A sectional (sectionalOf): the run along the back, the whole Width and
+// rd deep, its seats between the returns (an arm at an end with none); each
+// return down its side to the front, its back along the outside and an arm
+// across its front end, a corner seat where it meets the run. The look is a
+// straight sofa's, its cushions a little less rounded, so a big U stays in
+// the triangle budget.
+function buildSectional(K, S, p, C, sec){
+  const { w: W, d: D, h: H } = S, { sides, rd, rw } = sec, has = (s) => sides.includes(s);
+  const body = L(C[0], "fabric"), cush = L(C[1], "fabric");
+  const z0 = -D / 2, zr = z0 + rd, retD = D - rd;
+  const xa = has(-1) ? -W / 2 + rw : -W / 2, xb = has(1) ? W / 2 - rw : W / 2;          // the run between the returns
+  const arm0 = { none: 0, slim: 0.08, wide: 0.17, rolled: 0.15 }[p.arms];
+  const armEnd = Math.min(arm0, (xb - xa) * 0.16), armRet = Math.min(arm0, retD * 0.25);
+  const legH = Math.min({ none: 0.03, block: 0.06, tapered: 0.15, metal: 0.15 }[p.legs], H * 0.22);
+  const backT = clamp(rd * 0.17, 0.1, 0.18), sideT = clamp(rw * 0.17, 0.1, 0.18);
+  const cushT = clamp(H * 0.16, 0.08, 0.15);
+  const seatTop = Math.max(Math.min(p.seat_h_m, H - 0.12), legH + 0.06 + cushT), baseTop = seatTop - cushT;
+  const armTop = Math.min(seatTop + 0.2, H - 0.02), baseH = baseTop - legH, backH = H - baseTop;
+  const soft = (t) => Math.min(0.028, t / 2);
+  // The base under the seats (the run, each return in front of it), the backs over it.
+  K.box(W, baseH, rd, 0, legH + baseH / 2, z0 + rd / 2, body, 0.025);
+  for (const s of sides) K.box(rw, baseH, retD, s * (W / 2 - rw / 2), legH + baseH / 2, zr + retD / 2, body, 0.025);
+  K.box(W, backH, backT, 0, baseTop + backH / 2, z0 + backT / 2, body, soft(backT));
+  for (const s of sides) K.box(sideT, backH, D - backT, s * (W / 2 - sideT / 2), baseTop + backH / 2, z0 + backT + (D - backT) / 2, body, soft(sideT));
+  // Arms: at an end of the run with no return, and across each return's front end.
+  const armR = p.arms === "wide" ? 0.06 : 0.035;
+  if (armEnd) for (const s of [-1, 1]) {
+    if (has(s)) continue;
+    const ax = s * (W / 2 - armEnd / 2), zc = z0 + rd / 2;
+    if (p.arms === "rolled") {
+      const rr = Math.min(armEnd * 0.6, (armTop - legH) / 2);
+      K.box(armEnd, armTop - rr - legH, rd, ax, legH + (armTop - rr - legH) / 2, zc, body, 0.025);
+      K.cyl(rr, rr, rd - 0.01, s * (W / 2 - rr), armTop - rr, zc + 0.005, body, 20, [Math.PI / 2, 0, 0]);
+    } else K.box(armEnd, armTop - legH, rd, ax, legH + (armTop - legH) / 2, zc, body, armR);
+  }
+  const cw = rw - sideT;                                         // a return's seat, across
+  if (armRet) for (const s of sides) {
+    const ax = s * (W / 2 - sideT - cw / 2), az = D / 2 - armRet / 2;
+    if (p.arms === "rolled") {
+      const rr = Math.min(armRet * 0.6, (armTop - legH) / 2);
+      K.box(cw, armTop - rr - legH, armRet, ax, legH + (armTop - rr - legH) / 2, az, body, 0.025);
+      K.cyl(rr, rr, cw - 0.01, ax, armTop - rr, D / 2 - rr, body, 20, [0, 0, Math.PI / 2]);
+    } else K.box(cw, armTop - legH, armRet, ax, legH + (armTop - legH) / 2, az, body, armR);
+  }
+  // Seats: the run's between its corners and any arm; a corner seat and the return's own down to its arm.
+  const seatD = rd - backT, ys = baseTop + cushT / 2, zs = z0 + backT + (seatD - 0.005) / 2;
+  const sa = has(-1) ? xa : -W / 2 + armEnd, sb = has(1) ? xb : W / 2 - armEnd, sw = (sb - sa) / p.seats;
+  for (let i = 0; i < p.seats; i++) K.box(sw - 0.012, cushT, seatD - 0.005, sa + sw * (i + 0.5), ys, zs, cush, soft(cushT));
+  const retLen = retD - armRet, nRet = clamp(Math.round(retLen / 0.75), 1, 3), sl = retLen / nRet;
+  for (const s of sides) {
+    const cx = s * (W / 2 - sideT - cw / 2);
+    K.box(cw - 0.012, cushT, seatD - 0.005, cx, ys, zs, cush, soft(cushT));
+    for (let i = 0; i < nRet; i++) K.box(cw - 0.012, cushT, sl - 0.012, cx, ys, zr + sl * (i + 0.5), cush, soft(cushT));
+  }
+  // Back cushions leaning on the backs: along the run, and down each return.
+  const bh = Math.min(H - seatTop - 0.02, 0.52), lean = 0.16, tip = bh / 2 * Math.sin(lean), yc = seatTop + bh / 2 * Math.cos(lean);
+  if (p.cushions > 0 && bh > 0.1) {
+    const bt = clamp(seatD * 0.2, 0.1, 0.17), bw = (sb - sa) / p.cushions, zc = z0 + backT + bt / 2 + tip - 0.01;
+    for (let i = 0; i < p.cushions; i++) K.box(bw - 0.02, bh, bt, sa + bw * (i + 0.5), yc, zc, cush, Math.min(0.028, bt * 0.48), [-lean, 0, 0]);
+    const rt = clamp(cw * 0.2, 0.1, 0.17), len = D - backT - armRet, n = clamp(Math.round(len / 0.8), 1, 4), bl = len / n;
+    for (const s of sides) {
+      const xc = s * (W / 2 - sideT - rt / 2 - tip + 0.01);
+      for (let i = 0; i < n; i++) K.box(rt, bh, bl - 0.02, xc, yc, z0 + backT + bl * (i + 0.5), cush, Math.min(0.028, rt * 0.48), [0, 0, -s * lean]);
+    }
+  }
+  // Legs at the footprint's corners (none: a dark plinth set back under each part).
+  if (p.legs === "none") {
+    K.box(W - 0.08, legH, rd - 0.08, 0, legH / 2, z0 + rd / 2, L(PLINTH));
+    for (const s of sides) K.box(rw - 0.08, legH, retD - 0.01, s * (W / 2 - rw / 2), legH / 2, zr - 0.04 + (retD - 0.01) / 2, L(PLINTH));
+    return;
+  }
+  const e = 0.07, feet = [[-1, -1, -W / 2, z0], [1, -1, W / 2, z0]];     // [out x, out z, x, z]: a corner, and which way is out
+  for (const s of [-1, 1]) if (!has(s)) feet.push([s, 1, s * W / 2, zr]);
+  // Each return's two front corners, and under the inside corner where it meets the run.
+  for (const s of sides) feet.push([s, 1, s * W / 2, D / 2], [-s, 1, s * (W / 2 - rw), D / 2], [0, 0, s * (W / 2 - rw - e), zr - e]);
+  for (const [ox, oz, cx, cz] of feet) {
+    const x = cx - ox * e, z = cz - oz * e;
+    if (p.legs === "block") K.box(0.05, legH, 0.05, x, legH / 2, z, L(LEG_DARK, "wood"), 0.006);
+    else if (p.legs === "tapered") leg(K, x, z, legH, 0.021, L(LEG_WOOD, "wood"), 0.55, ox || oz ? 0.02 : 0, ox * 0.7, oz * 0.7);
+    else leg(K, x, z, legH, 0.009, L(BLACK, "metal"), 1);
+  }
+}
+
+// Bench: a long seat, no back (so no front): a wooden top, slats on two
+// rails, or a soft cushion on a board; on four splayed legs (six on a long
+// one), slim metal sleds or two panels; a shelf under it if wanted.
+function buildBench(K, S, p, C){
+  const { w: W, d: D, h: H } = S;
+  const frame = L(C[1], p.legs === "sled" ? "metal" : "wood");
+  const t = p.seat === "cushion" ? Math.min(0.08, H * 0.2) : Math.min(0.035, H * 0.1), under = H - t;
+  if (p.seat === "slats") {
+    const n = Math.max(2, Math.round(D / 0.09)), sw = D / n;
+    for (let i = 0; i < n; i++) K.box(W, t, sw - 0.012, 0, under + t / 2, -D / 2 + sw * (i + 0.5), L(C[0], "wood"), 0.004);
+    for (const s of [-1, 1]) K.box(W - 0.06, 0.03, 0.025, 0, under - 0.015, s * (D / 2 - 0.04), frame, 0.003);
+  } else if (p.seat === "cushion") {
+    const bt = Math.min(0.022, t * 0.3);
+    K.box(W, bt, D, 0, under + bt / 2, 0, frame, 0.004);
+    K.box(W - 0.01, t - bt, D - 0.01, 0, under + bt + (t - bt) / 2, 0, L(C[0], "fabric"), Math.min(0.028, (t - bt) / 2));
+  } else K.slab("rect", W, t, D, 0, under, 0, L(C[0], "wood"), 0.01, 0.006);
+  const rail = p.seat === "slats" ? 0.03 : 0, top = under - rail;
+  if (p.legs === "panel") for (const s of [-1, 1]) K.box(0.03, top, D - 0.04, s * (W / 2 - 0.06), top / 2, 0, frame, 0.004);
+  else if (p.legs === "sled") {
+    for (const s of [-1, 1]) {
+      const x = s * (W / 2 - 0.04), bw = 0.025;
+      for (const sz2 of [-1, 1]) K.box(bw, top, bw, x, top / 2, sz2 * (D / 2 - 0.04), frame, 0.004);
+      K.box(bw, 0.02, D - 0.06, x, 0.01, 0, frame, 0.004);
+    }
+  } else {
+    const xs = W > 1.8 ? [-1, 0, 1] : [-1, 1];
+    for (const sx of xs) for (const sz2 of [-1, 1]) leg(K, sx * (W / 2 - 0.05), sz2 * (D / 2 - 0.05), top + 0.002, 0.02, frame, 0.55, sx ? 0.015 : 0, sx * 0.7, sz2 * 0.7);
+  }
+  if (p.shelf) K.box(W - 0.1, 0.018, D - 0.06, 0, Math.min(0.12, top * 0.3), 0, frame, 0.003);
+}
+
+// Ottoman: a soft upholstered block, or a round pouf, on the floor or on
+// small dark feet; tufted, a few buttons sunk in its top. No front.
+function buildOttoman(K, S, p, C){
+  const { w: W, d: D, h: H } = S;
+  const soft = L(C[0], "fabric"), dark = L(C[1], "satin");
+  const footH = p.legs === "feet" ? Math.min(0.06, H * 0.2) : 0, bh = H - footH;
+  const round = p.shape === "round";
+  if (round) K.slab("ellipse", W, bh, D, 0, footH, 0, soft, 0, Math.min(0.04, bh / 4));
+  else K.box(W, bh, D, 0, footH + bh / 2, 0, soft, Math.min(0.06, W / 4, D / 4, bh / 4));
+  if (footH) {
+    const f = round ? 0.32 : 0.5, ix = Math.min(0.05, W * 0.12), iz = Math.min(0.05, D * 0.12);
+    for (const sx of [-1, 1]) for (const sz2 of [-1, 1]) {
+      K.cyl(0.02, 0.016, footH, sx * (W * f - (round ? 0 : ix)), footH / 2, sz2 * (D * f - (round ? 0 : iz)), dark, 10);
+    }
+  }
+  if (p.tufted) {
+    const nx = W > 0.9 ? 3 : 2, nz = D > 0.9 ? 3 : 2, br = 0.012, darker = L(darken(C[0], 0.25), "fabric");
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const x = (i - (nx - 1) / 2) * W * 0.5 / (nx - 1), z = (j - (nz - 1) / 2) * D * 0.5 / (nz - 1);
+      K.ball(br, x, H - br, z, darker, null, null, 8);
+    }
   }
 }
 
@@ -1680,6 +1869,18 @@ function buildDesk(K, S, p, C){
   if (p.back) { const bh = under * 0.42; K.box(W - 0.12, bh, 0.016, 0, under - bh / 2, -D / 2 + 0.07, frame, 0.004); }
 }
 
+/** What a dresser or a nightstand stands on, under a carcass cD deep
+ *  centred at cz with its face at zf: a dark plinth set back under the
+ *  fronts (it seems to float), small round feet, or slim splayed legs, footH high. */
+function cabinetBase(K, W, D, cD, cz, zf, footH, base){
+  if (base === "plinth") { plinth(K, W, -D / 2, zf, footH, 0.04, 0.02); return; }
+  const ix = Math.min(0.06, W * 0.12), iz = Math.min(0.06, cD * 0.15);
+  for (const sx of [-1, 1]) for (const sz2 of [-1, 1]) {
+    const x = sx * (W / 2 - ix), z = cz + sz2 * (cD / 2 - iz);
+    if (base === "feet") K.cyl(0.026, 0.02, footH, x, footH / 2, z, L(BLACK, "satin"), 12);
+    else leg(K, x, z, footH + 0.002, 0.02, L(LEG_WOOD, "wood"), 0.55, clamp(ix - 0.025, 0, 0.02), sx * 0.7, sz2 * 0.7);
+  }
+}
 // Dresser or cabinet: drawers, doors or both on the front (+z), on a plinth, feet or legs.
 function buildDresser(K, S, p, C){
   const { w: W, d: D, h: H } = S;
@@ -1690,15 +1891,7 @@ function buildDresser(K, S, p, C){
   // small round feet, or up on slim splayed legs.
   const footH = Math.min({ plinth: 0.06, feet: 0.07, legs: 0.2 }[p.base], H * 0.25);
   K.box(W, H - footH, cD - GAP_T, 0, footH + (H - footH) / 2, cz - GAP_T / 2, body, 0.008);
-  if (p.base === "plinth") plinth(K, W, -D / 2, zf, footH, 0.04, 0.02);
-  else {
-    const ix = Math.min(0.06, W * 0.12), iz = Math.min(0.06, cD * 0.15);
-    for (const sx of [-1, 1]) for (const sz2 of [-1, 1]) {
-      const x = sx * (W / 2 - ix), z = cz + sz2 * (cD / 2 - iz);
-      if (p.base === "feet") K.cyl(0.026, 0.02, footH, x, footH / 2, z, L(BLACK, "satin"), 12);
-      else leg(K, x, z, footH + 0.002, 0.02, L(LEG_WOOD, "wood"), 0.55, clamp(ix - 0.025, 0, 0.02), sx * 0.7, sz2 * 0.7);
-    }
-  }
+  cabinetBase(K, W, D, cD, cz, zf, footH, p.base);
   const y0 = footH + 0.01, y1 = H - 0.015, colW = (W - 0.02) / p.columns;
   for (let c = 0; c < p.columns; c++) {
     const x = -W / 2 + 0.01 + colW * (c + 0.5), hinge = c % 2 ? 1 : -1;
@@ -1710,6 +1903,27 @@ function buildDresser(K, S, p, C){
       drawers(K, x, colW, ym, y1, Math.min(p.rows, 3), zf, front, p.handles, hl);
     }
   }
+}
+
+// Nightstand: a small cabinet by a bed, its fronts toward +z: drawers, one
+// door, or a drawer over an open shelf; on feet, legs or a plinth.
+function buildNightstand(K, S, p, C){
+  if (p.fronts !== "open") {
+    return buildDresser(K, S, { fronts: p.fronts === "door" ? "doors" : "drawers", columns: 1, rows: p.rows, base: p.base, handles: p.handles }, C);
+  }
+  const { w: W, d: D, h: H } = S;
+  const body = L(C[0], "wood"), front = L(C[1], "wood"), hl = L(METAL, "metal");
+  const hd = p.handles === "none" ? 0 : HANDLE_D;
+  const cD = D - 0.02 - hd, cz = -D / 2 + cD / 2, zf = -D / 2 + cD;
+  const footH = Math.min({ plinth: 0.06, feet: 0.07, legs: 0.2 }[p.base], H * 0.25);
+  // The drawer's part at the top, a board under the shelf, the sides and the back between them.
+  const t = 0.018, yd = H - Math.min(0.16, (H - footH) * 0.4), open = yd - footH - t;
+  K.box(W, H - yd, cD - GAP_T, 0, yd + (H - yd) / 2, cz - GAP_T / 2, body, 0.006);
+  K.box(W, t, cD, 0, footH + t / 2, cz, body, 0.004);
+  for (const s of [-1, 1]) K.box(t, open, cD, s * (W / 2 - t / 2), footH + t + open / 2, cz, body);
+  K.box(W - 2 * t, open, t, 0, footH + t + open / 2, -D / 2 + t / 2, body);
+  cabinetBase(K, W, D, cD, cz, zf, footH, p.base);
+  drawers(K, 0, W - 0.02, yd + 0.006, H - 0.012, 1, zf, front, p.handles, hl);
 }
 
 // TV + media unit: the TV at the top of the box, its screen toward +z (a part
@@ -2719,6 +2933,7 @@ function buildScanner(K, S, p, C){
 
 const BUILDERS = { sofa: buildSofa, bed: buildBed, table: buildTable, chair: buildChair, desk: buildDesk, dresser: buildDresser,
                    tv: buildTv, lamp: buildLamp, rug: buildRug, shelf: buildShelf, wardrobe: buildWardrobe, plant: buildPlant,
+                   nightstand: buildNightstand, bench: buildBench, ottoman: buildOttoman,
                    base_cabinet: buildBaseCabinet, wall_cabinet: buildWallCabinet, tall_cabinet: buildTallCabinet, sink: buildSink,
                    stove: buildStove, dishwasher: buildDishwasher, fridge: buildFridge,
                    wc: buildWc, basin: buildBasin, bath: buildBath, shower: buildShower,

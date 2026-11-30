@@ -802,7 +802,7 @@ const W_SHOW_LINE = {
   motion_rooms: "motion in rooms", motion_reach: "motion reach", readouts: "temperature and air", room_climate: "thermostats", doors: "doors", windows: "windows",
   covers: "garage doors and gates", locks: "locks", room_shades: "shades", railings: "railings", radios: "receivers", tags: "beacons and tags", people: "people",
   trails: "trails", codes: "device codes", furniture: "furniture", devices: "devices in furniture", scan_furniture: "furniture from scans", stairs: "stairs",
-  room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", room_controls: "audio", robot_vacuum: "robot vacuum card", glass_walls: "glass walls", roof: "the roof",
+  room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", room_controls: "audio", robot_vacuum: "robot vacuum card", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
   rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy",
 };
 const W_EVENT = {

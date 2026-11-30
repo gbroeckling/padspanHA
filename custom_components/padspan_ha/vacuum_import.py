@@ -759,14 +759,12 @@ OUTLINE_MAX = 600            # the outline the preview draws, in points at most
 _NOT_A_COLOUR = (1, 2, 3, 4)
 
 
-def reached_of(png: bytes, m_per_px: float) -> dict[str, Any] | None:
-    """What a robot's map picture says it reached, for roomplan_import.fit_to_floor: {floor: samples of the floor it
-    reached, walls: samples of the walls it saw, edges: its outline's edges, outline: that outline}, in the picture's
-    metres from its top-left corner, y down (the candidate's points_m). Read from the picture alone, so a camera's own
-    picture and the one parse_valetudo draws come the same way, in any colours: the background is the commonest
-    colour round the border, the floor reached is everything else, and the walls are the commonest colour along that
-    floor's rim (the robot's lidar stops at walls; where that colour is most of the floor, the rim itself). None when
-    the picture cannot be read or holds too little."""
+def map_masks(png: bytes, m_per_px: float) -> tuple[int, int, Any, Any, int] | None:
+    """A robot's map picture as two masks (Pillow "L", 255 = yes): (width, height, foot: the floor it reached, walls:
+    the walls it saw, the floor's pixels). The background is the commonest colour round the border, the floor reached is
+    everything else, and the walls are the commonest colour along that floor's rim (the robot's lidar stops at walls;
+    where that colour is most of the floor, the rim itself). None when the picture cannot be read or holds too little.
+    reached_of and the robot's furniture (robot_furnish.grid_of) read a picture through this one rule."""
     from PIL import Image, ImageChops, ImageFilter  # noqa: PLC0415 — Home Assistant ships Pillow
     try:
         im = Image.open(io.BytesIO(png))
@@ -799,6 +797,22 @@ def reached_of(png: bytes, m_per_px: float) -> dict[str, Any] | None:
         wm = ImageChops.multiply(off(max(cols)[1]).point(lambda v: 255 if v <= REACH_TOL else 0), foot)
         if wm.histogram()[255] <= 0.6 * n_foot:
             walls = wm
+    return w, h, foot, walls, n_foot
+
+
+def reached_of(png: bytes, m_per_px: float) -> dict[str, Any] | None:
+    """What a robot's map picture says it reached, for roomplan_import.fit_to_floor: {floor: samples of the floor it
+    reached, walls: samples of the walls it saw, edges: its outline's edges, outline: that outline}, in the picture's
+    metres from its top-left corner, y down (the candidate's points_m). Read from the picture alone, so a camera's own
+    picture and the one parse_valetudo draws come the same way, in any colours: the background is the commonest
+    colour round the border, the floor reached is everything else, and the walls are the commonest colour along that
+    floor's rim (the robot's lidar stops at walls; where that colour is most of the floor, the rim itself). None when
+    the picture cannot be read or holds too little."""
+    from PIL import Image  # noqa: PLC0415 — Home Assistant ships Pillow
+    got = map_masks(png, m_per_px)
+    if got is None:
+        return None
+    w, h, foot, walls, n_foot = got
 
     def cells(mask: Any, step_m: float, least: int) -> tuple[list[tuple[int, int]], float, float]:
         k = max(1, int(round(step_m / m_per_px)))
@@ -944,6 +958,7 @@ def _default_data() -> dict[str, Any]:
         "runs": [],                             # room location runs (vacuum_run.py), the last few
         "wifi": {"readings": [], "robot_ip": ""},   # the robot's Wi-Fi at each run spot (vacuum_run.py); "moving"
                                                     # added once it reads while it cleans (vacuum_moving.py)
+        "furnish": {},                          # the furniture its map shows, render by render (robot_furnish.py)
     }
 
 
@@ -1048,6 +1063,21 @@ class VacuumStore:
             return d or None
         return None
 
+    def _furnish_after_clean(self, lk: dict) -> None:
+        """A clean that has just ended (its vacuum cleaning or returning, now docked or idle): its map is read for the
+        furniture it shows (robot_furnish.async_read, which keeps to its own gate), once, off this tick."""
+        eid = lk.get("vacuum_entity") or ""
+        st = self.hass.states.get(eid) if eid else None
+        state = getattr(st, "state", None)
+        # Docked to recharge in the middle of a clean, it goes on afterwards: Tasshack's Dreame says so with its
+        # cleaning_paused attribute. The clean is still going, so nothing is read yet.
+        paused = (getattr(st, "attributes", None) or {}).get("cleaning_paused") is True
+        was = getattr(self, "_was_cleaning", False)
+        self._was_cleaning = state in ("cleaning", "returning") or (was and paused)
+        if was and not paused and state in ("docked", "idle") and hasattr(self.hass, "async_create_task"):
+            from .robot_furnish import async_read  # noqa: PLC0415 — it imports this module
+            self.hass.async_create_task(async_read(self.hass, self, force=True))
+
     async def async_tick(self) -> None:
         lk = self.data.get("link")
         # Without the Robot vacuum add-on (licensed): no spot, no walker, no Wi-Fi while it cleans. The link and what
@@ -1055,6 +1085,7 @@ class VacuumStore:
         if not self.link_on() or not licensed(self.hass):
             self.live = None
             return
+        self._furnish_after_clean(lk)
         t_read = time.time()
         payload = await self.async_read_payload(lk)
         spot = robot_spot(lk.get("format") or "", payload)
@@ -1155,6 +1186,30 @@ async def camera_image(hass, entity_id: str) -> bytes:
     from homeassistant.components.camera import async_get_image  # noqa: PLC0415
     img = await async_get_image(hass, entity_id, timeout=15)
     return img.content
+
+
+async def read_link_map(hass, lk: dict, auth: tuple[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The robot's map as it is now, from where its link reads it: (its candidate, parse_valetudo's or
+    parse_calibrated_camera's; the camera's attributes, {} for a ValetudoMap), or None for a link that reads neither a
+    camera nor an address. Raises VacuumImportError as the parsers do. vacuum_run.frame_moved (a camera link) and the
+    robot's furniture (robot_furnish.async_read) read through it."""
+    kind, ref = lk.get("read"), lk.get("ref") or ""
+    if not ref:
+        return None
+    if kind == "url":
+        vmap = await fetch_url_json(hass, ref, auth)
+        return await hass.async_add_executor_job(parse_valetudo, vmap), {}
+    if kind not in ("camera_png", "camera_attrs"):
+        return None
+    png = await camera_image(hass, ref)
+    if kind == "camera_png":
+        got = await hass.async_add_executor_job(extract_valetudo_json, png)
+        if got is None:
+            raise VacuumImportError("The camera's picture holds no map")
+        return await hass.async_add_executor_job(parse_valetudo, got), {}
+    st = hass.states.get(ref)
+    attrs, _ = plain_attrs(st.attributes) if st else ({}, False)
+    return await hass.async_add_executor_job(parse_calibrated_camera, attrs, png), attrs
 
 
 async def fetch_url_json(hass, url: str, auth: tuple[str, str] | None = None) -> Any:

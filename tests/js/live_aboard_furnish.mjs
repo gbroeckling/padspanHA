@@ -138,11 +138,13 @@ const slot = LA.liveAboardSlot("furnish-harness");
 let topIds = null;                               // the host's floor chips (null: every floor)
 let over = {};                                   // the card's data on another screen (furnish: null is Mapping → Atlas)
 let SCAN = null;                                 // a scanned plan's furniture, beside the file (house3d_get's scan_pieces)
+let ROBOT = null, ROBOT_MAP = null;              // the robot vacuum map's furniture and picture (house3d_get's robot_pieces, robot_map)
 const SENT_F = [];                               // the report words Furnish sent
 const P = () => ({ ...P0(), ...over });
 const P0 = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: new Set(), topFloorIds: topIds, quality: "low",
   telemetry: (n) => { SENT_F.push(n); }, states, config: {}, bearing: 0, saveNorth: null, useApi: () => null, haStartedMs: 0,
-  load: async () => ({ data: clone(server.file), ...(SCAN ? { scan_pieces: clone(SCAN) } : {}) }), edit: editFn,
+  load: async () => ({ data: clone(server.file), ...(SCAN ? { scan_pieces: clone(SCAN) } : {}),
+                      ...(ROBOT ? { robot_pieces: clone(ROBOT), robot_map: clone(ROBOT_MAP) } : {}) }), edit: editFn,
   furnish: { callWS, toast: () => {}, settings: { atlas_3d_enabled: true }, entities: {} },
   setTopFloor: (fid) => { tops.push(fid); topIds = new Set([fid]); poll(); } });
 function poll(){
@@ -894,6 +896,139 @@ await tryCase("hang: a sink hung before a window whose sill is over its worktop 
   click("Delete", "la3d-sheet"); await settle();
   server.file = { ...clone(server.file), openings: {} };
   slot.reload(); await settle(20);
+});
+
+// ── from the robot vacuum's map (2026-11-30, robot_furnish.py) ──────────────────────────────────────────────────
+// Its shapes come beside the file (house3d_get's robot_pieces) and are never in the draft. No robot: no Robot map
+// button and nothing in Build. With one: Place all plain ones places the clear-cut ones as pieces of their own
+// (origin import, source robot), one Undo; a tap on a dashed outline opens its kinds, a kind places it; Not furniture
+// forgets it on this browser; a piece over a shape takes its size (never its height); a Save that keeps one is counted.
+await tryCase("robot: no Robot map without a robot; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robot map; counted at Save", async () => {
+  const name = "robot: no Robot map without a robot; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robot map; counted at Save";
+  click("Save", "la3d-tools"); await settle(30);
+  removeAll(); await settle(30);
+  topIds = new Set(["main"]); poll(); await settle(20);
+  slot._look(0, 0.9, [5, 0, 4], 18);                                 // looking down at Main
+  const menuButtons = () => root().querySelectorAll(".la3d-furmenu")[0].querySelectorAll("button");
+  const noRobot = { bar: fur().robot.bar };
+  click("Build ▾", "la3d-tools");
+  noRobot.menu = menuButtons().some(b => b.getAttribute("data-la3d-robot"));
+  click("Build ▾", "la3d-tools");
+  const mk = (id, kind, x, y, long, short, plain, extra = {}) => ({ id, recipe: { kind, params: extra.params || {}, colors: [], width_m: extra.w ?? long, depth_m: extra.d ?? short, height_m: 0.7 },
+    origin: "robot", label: extra.label || "", library_id: null, submission_id: null, floor_id: "main", x_m: x, y_m: y, z_m: 0, rotation: extra.rot ?? 0,
+    entity_id: null, entity_reg_id: null,
+    robot: { kinds: extra.kinds || [{ kind }, { kind: "other" }], confidence: plain ? "likely" : "maybe", plain, src: "hole", room: "Den", seen: 3,
+             long, short, rot_long: 0, rot_short: 0, ...(extra.l ? { l: extra.l } : {}) } });
+  const L = { width_m: 3.0, depth_m: 2.2, rotation: 180, params: { sectional: "l_right", run_d_m: 0.9, return_w_m: 0.9 } };
+  ROBOT = { rb_00000001: mk("rb_00000001", "bed", 7.5, 2.0, 2.1, 1.6, true, { w: 1.6, d: 2.1 }),
+            rb_00000002: mk("rb_00000002", "sofa", 2.2, 5.0, 3.0, 2.2, true, { params: L.params, l: L, rot: 180, kinds: [{ kind: "sofa", params: L.params }, { kind: "other" }] }),
+            rb_00000003: mk("rb_00000003", "nightstand", 5.3, 0.5, 0.45, 0.45, false, { kinds: [{ kind: "nightstand" }, { kind: "plant" }] }),
+            rb_00000004: mk("rb_00000004", "table", 8.0, 6.0, 1.6, 0.9, false, { kinds: [{ kind: "table" }, { kind: "desk" }] }) };
+  ROBOT_MAP = { floor_id: "main", png_base64: "iVBORw0KGgo=", w: 4, h: 4, to_m: [2.5, 0, 0, 0, 2, 0] };
+  slot.reload(); await settle(30);
+  slot._look(0, 0.9, [5, 0, 4], 18); await settle();                   // a frame drawn: the bar follows what was read
+  const bar = fur().robot.bar;
+  click("Build ▾", "la3d-tools");
+  const showB = menuButtons().find(b => b.getAttribute("data-la3d-robot") === "show"), plainB = menuButtons().find(b => b.getAttribute("data-la3d-robot") === "plain");
+  const offered = { show: showB && showB.textContent, plain: plainB && plainB.textContent };
+  const before = Object.keys(draftPieces()).length;
+  if (plainB) plainB.click();
+  await settle();
+  const placed = Object.values(draftPieces()).filter(q => q.source === "robot");
+  const bed = placed.find(q => q.recipe.kind === "bed"), sofa = placed.find(q => q.recipe.kind === "sofa");
+  const plainOk = placed.length === 2 && placed.every(q => q.origin === "import" && /^fur_/.test(q.id) && q.floor_id === "main")
+    && !!bed && near(bed.recipe.width_m, 1.6, 1e-3) && near(bed.recipe.depth_m, 2.1, 1e-3) && near(bed.recipe.height_m, (FURN ? FURN.defaultRecipe("bed").height_m : 0.6), 1e-3)
+    && !!sofa && sofa.recipe.params.sectional === "l_right" && near(sofa.recipe.width_m, 3.0, 1e-3) && sofa.rotation === 180;
+  click("Undo", "la3d-tools"); await settle();
+  const undone = Object.keys(draftPieces()).length === before;
+  // The Robot map: its shapes drawn on Main; a tap on the small one opens its kinds.
+  fur();
+  slot._furnish().robotShow(true); await settle();
+  const drawn = clone(fur().robot.drawn).sort();
+  const a = slot._whereOf("main", 5.3, 0.5, 0);
+  fire("pointerdown", a[0], a[1]); fire("pointerup", a[0], a[1]); await settle();
+  const picked = fur().robot.pick, kindB = buttonsIn("la3d-sheet").find(b => b.getAttribute("data-la3d-robot-kind") === "nightstand");
+  const said = sheetText().includes("From the robot's map") && sheetText().includes("seen in 3 cleans");
+  if (kindB) kindB.click();
+  await settle();
+  const ns = Object.values(draftPieces()).find(q => q.source === "robot" && q.recipe.kind === "nightstand");
+  const nsOk = !!ns && near(ns.x_m, 5.3, 0.05) && near(ns.y_m, 0.5, 0.05) && !clone(fur().robot.drawn).includes("rb_00000003");
+  // Not furniture: the table shape forgotten on this browser.
+  slot._furnish().robotTapAt("main", 8.0, 6.0); await settle();
+  const pickedT = fur().robot.pick;
+  click("Not furniture", "la3d-sheet"); await settle();
+  const forgotten = !clone(fur().robot.drawn).includes("rb_00000004") && fur().robot.pick === null;
+  // Size to the robot map: a box over the bed's shape takes its size across and deep, never its height.
+  const box = slot._furnish().build("box"); await settle();
+  typeIn("X on the plan", 7.5); typeIn("Y on the plan", 2.0); await settle();
+  const h0 = draftPieces()[box].recipe.height_m;
+  const sizeB = buttonsIn("la3d-sheet").find(b => b.getAttribute("data-la3d-robot-size"));
+  if (sizeB) sizeB.click();
+  await settle();
+  const bx = clone(draftPieces()[box] || {});
+  // Across and deep the way the shape lies: a box a quarter turn from it takes the two swapped.
+  const quarter = Math.round(((bx.rotation || 0) % 180 + 180) % 180) === 90;
+  const sized = !!sizeB && bx.recipe && near(bx.recipe.width_m, quarter ? 2.1 : 1.6, 1e-3) && near(bx.recipe.depth_m, quarter ? 1.6 : 2.1, 1e-3) && bx.recipe.height_m === h0;
+  const n = payloads.length;
+  click("Save", "la3d-tools"); await settle(30);
+  const sent = payloads.slice(n).flatMap(c => Object.values(c.pieces || {})).filter(q => q && q.source === "robot");
+  const words = ["house3d_robot:plain", "house3d_robot:shown", "house3d_robot:picked:nightstand", "house3d_robot:dismissed", "house3d_robot:sized", "house3d_robot:saved"];
+  check(name, !noRobot.bar && !noRobot.menu && bar && offered.show === "Show the robot's map (4 shapes)" && offered.plain === "Place all plain ones (2)"
+    && plainOk && undone && JSON.stringify(drawn) === JSON.stringify(["rb_00000001", "rb_00000002", "rb_00000003", "rb_00000004"])
+    && picked === "rb_00000003" && !!kindB && said && nsOk && pickedT === "rb_00000004" && forgotten && sized && sent.length === 1
+    && words.every(w => SENT_F.includes(w)) && !Object.keys(server.file.pieces).some(k => /^rb_/.test(k)),
+    { noRobot, bar, offered, plainOk, placed: placed.map(q => [q.recipe.kind, q.recipe.width_m, q.recipe.depth_m, q.rotation, q.recipe.params]), undone, drawn, picked,
+      kindB: !!kindB, said, ns: ns && [ns.x_m, ns.y_m], pickedT, forgotten, sized, bx: bx.recipe, sent: sent.length,
+      words: words.filter(w => !SENT_F.includes(w)), sheet: sheetText().slice(0, 300) });
+  slot._furnish().robotShow(false);
+  ROBOT = null; ROBOT_MAP = null; slot.reload(); await settle(20);
+});
+
+// Review fixes (2026-11-30): a piece standing in an L's empty corner leaves the L shape offered; a sectional's size is
+// kept when its seats change and when its L turns the other way; a straight sofa's seats still set its width.
+await tryCase("robot+sectional: a piece in an L's empty corner hides no shape; seats never reset a sectional; an L turned keeps its size", async () => {
+  const name = "robot+sectional: a piece in an L's empty corner hides no shape; seats never reset a sectional; an L turned keeps its size";
+  click("Save", "la3d-tools"); await settle(30);
+  removeAll(); await settle(30);
+  topIds = new Set(["main"]); poll(); await settle(20);
+  slot._look(0, 0.9, [5, 0, 4], 18);
+  const params = { sectional: "l_right", run_d_m: 0.9, return_w_m: 0.9 };
+  ROBOT = { rb_000000a1: { id: "rb_000000a1", recipe: { kind: "sofa", params, colors: [], width_m: 3.0, depth_m: 2.2, height_m: 0.8 }, origin: "robot", label: "",
+    library_id: null, submission_id: null, floor_id: "main", x_m: 2.2, y_m: 5.0, z_m: 0, rotation: 180, entity_id: null, entity_reg_id: null,
+    robot: { kinds: [{ kind: "sofa", params }], confidence: "likely", plain: true, src: "hole", room: "Living", seen: 2, long: 3.0, short: 2.2,
+             rot_long: 180, rot_short: 90, l: { width_m: 3.0, depth_m: 2.2, rotation: 180, params } } } };
+  ROBOT_MAP = null;
+  slot.reload(); await settle(30);
+  // A box in the L's empty corner (its run along y 5.2-6.1, its return along x 0.7-1.6): the L stays offered.
+  const box = slot._furnish().build("box"); await settle();
+  typeIn("X on the plan", 2.7); typeIn("Y on the plan", 4.5); await settle();
+  slot._furnish().robotShow(true); await settle();
+  const stillOffered = clone(fur().robot.drawn).includes("rb_000000a1");
+  // On the run itself it is under a piece: no longer offered.
+  slot._furnish().select(box); typeIn("Y on the plan", 5.6); await settle();
+  const hidden = !clone(fur().robot.drawn).includes("rb_000000a1");
+  slot._furnish().robotShow(false);
+  click("Delete", "la3d-sheet"); await settle();
+  // Seats on a straight sofa set its width; on a sectional they don't; an L turned keeps its size.
+  const sofa = slot._furnish().build("sofa"); await settle();
+  const pick = (val) => { const s = root().querySelectorAll(".la3d-sheet")[0].querySelectorAll("select").find(x => x.querySelectorAll("option").some(o => o.value === val));
+    if (!s) return false; s.value = val; s.dispatchEvent({ type: "change" }); return true; };
+  slide("Seats", 2); await settle();
+  const straightW = clone(draftPieces()[sofa].recipe).width_m;
+  const toL = pick("l_left"); await settle();
+  slide("Width", 3.4); slide("Depth", 2.2); await settle();
+  const before = clone(draftPieces()[sofa].recipe);
+  slide("Seats", 4); await settle();
+  const afterSeats = clone(draftPieces()[sofa].recipe);
+  pick("l_right"); await settle();
+  const turned = clone(draftPieces()[sofa].recipe);
+  check(name, stillOffered && hidden && near(straightW, 1.55, 1e-3) && toL && before.params.sectional === "l_left"
+    && near(afterSeats.width_m, before.width_m, 1e-3) && near(afterSeats.depth_m, before.depth_m, 1e-3) && afterSeats.params.sectional === "l_left"
+    && turned.params.sectional === "l_right" && near(turned.width_m, before.width_m, 1e-3) && near(turned.depth_m, before.depth_m, 1e-3),
+    { stillOffered, hidden, straightW, toL, before: [before.width_m, before.depth_m, before.params.sectional],
+      afterSeats: [afterSeats.width_m, afterSeats.depth_m, afterSeats.params.sectional], turned: [turned.width_m, turned.depth_m, turned.params.sectional] });
+  click("Delete", "la3d-sheet"); await settle();
+  ROBOT = null; slot.reload(); await settle(20);
 });
 
 console.log(JSON.stringify({ cases, failures, payloads, live: LIVE }));

@@ -96,6 +96,26 @@ async def ws_house3d_get(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # noqa: BLE001 — a guide to draw; the file is what the view came for
         _quiet_error("ws_house3d:get")
         _LOGGER.debug("PadSpan: scan furniture not read", exc_info=True)
+    # The furniture the robot vacuum's map shows (robot_furnish.robot_pieces), beside the file the same way: only where
+    # Furnish can show it (robot_furnish.allowed: Pro with Live Aboard on, the Robot Vacuum Import switch, a robot
+    # linked); and its map, faint, to draw under Furnish's plan. A read of the robot's map at most hourly, off this
+    # answer (a new render for next time).
+    try:
+        from . import robot_furnish as RF  # noqa: PLC0415
+        if RF.allowed(hass):
+            from .house3d_builders import async_data, recipe_defaults  # noqa: PLC0415
+            await async_data(hass)
+            rp = RF.robot_pieces(hass, recipe_defaults)
+            if rp:
+                out["robot_pieces"] = rp
+            rm = RF.robot_map(hass)
+            if rm:
+                out["robot_map"] = rm
+            if hasattr(hass, "async_create_task"):
+                hass.async_create_task(RF.async_read(hass))
+    except Exception:  # noqa: BLE001 — a guide to draw; the file is what the view came for
+        _quiet_error("ws_house3d:get_robot")
+        _LOGGER.debug("PadSpan: robot furniture not read", exc_info=True)
     connection.send_result(msg["id"], out)
 
 

@@ -157,8 +157,9 @@ def _dump(cases: dict) -> str:
 # ── the golden log ──────────────────────────────────────────────────────────
 
 # What the robot's status answer gains later (contracts §5.8: today's answer plus exactly these keys): the Beacon
-# improvement program's block (§21.7.1), off here, and no request for it.
-ADDED = {"beacon"}
+# improvement program's block (§21.7.1), off here, and no request for it; and the robot card's map of the floor its map
+# is linked onto (floor_map, views/robovac_own.js, 2026-11-30), read from PadSpan's own rooms, no request either.
+ADDED = {"beacon", "floor_map"}
 
 
 def _base_answer(name: str, ended):

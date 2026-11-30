@@ -99,6 +99,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     # Its own group, as aboard2 is near its budget. German first, like the groups above.
     "robot": ("views/robovac_works.js", "views/robovac_atlas.js", "views/robovac_link.js", "views/wifi_robot.js",
               "views/robovac_setup.js", "views/robovac_tighten.js", "views/robovac_found.js",
+              # The robot card's map and the robot's own settings (2026-11-30).
+              "views/robovac_own.js",
               # The Mapping block's words written since 2026-11-29 (the rest of it is still English only).
               "views/vacuum_import.js",
               "views/robovac_beacon.js", "views/robovac_beacon_line.js"),

@@ -406,16 +406,7 @@ async def frame_moved(hass, lk: dict, vmap: Any = None) -> str | None:
         if isinstance(vmap, dict):
             cand = await hass.async_add_executor_job(vi.parse_valetudo, vmap)
         elif lk.get("read") in ("camera_attrs", "camera_png") and lk.get("ref"):
-            png = await vi.camera_image(hass, lk["ref"])
-            if lk.get("read") == "camera_png":
-                got = await hass.async_add_executor_job(vi.extract_valetudo_json, png)
-                if got is None:
-                    return "map_unknown"
-                cand = await hass.async_add_executor_job(vi.parse_valetudo, got)
-            else:
-                st = hass.states.get(lk["ref"])
-                attrs, _ = vi.plain_attrs(st.attributes) if st else ({}, False)
-                cand = await hass.async_add_executor_job(vi.parse_calibrated_camera, attrs, png)
+            cand = (await vi.read_link_map(hass, lk))[0]
         else:
             return "map_unknown"
         fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)

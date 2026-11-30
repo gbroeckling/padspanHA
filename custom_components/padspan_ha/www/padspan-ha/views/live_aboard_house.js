@@ -93,11 +93,18 @@ export const ROOM_WAYS = ["list", "chip"];
 // Walk-through (live_aboard_walk.js, 2026-11-24): a walk started (each time), and once per page load each way
 // of moving in one: the keys, the stick, a drag to look, and stairs taken to another floor. Never where.
 export const WALK_WAYS = ["start", "keys", "stick", "drag", "stairs"];
+// Furniture from the robot vacuum's map (2026-11-30, live_aboard_furnish.js; telemetry.py HOUSE3D_ROBOT_EVENTS): the
+// Robot map shown, a shape placed as a kind (by its kind only; an island its own word, any other kind "other"), the
+// plain ones placed in one step, a shape forgotten, a piece sized to one, and a Save that kept one. Never where.
+export const ROBOT_KINDS = ["bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf", "base_cabinet",
+  "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman", "island", "other"];
+export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved"].map(w => `house3d_robot:${w}`),
+  ...ROBOT_KINDS.map(k => `house3d_robot:picked:${k}`)];
 export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
-  ...WALK_WAYS.map(w => `house3d_walk:${w}`)];
+  ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS];
 const _ALLOWED = new Set(HOUSE3D_EVENTS);
 const _counted = new Set();
 /** Count `name` once per page load, and only a name from the closed list. */

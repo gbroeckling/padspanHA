@@ -4375,9 +4375,13 @@ export function buildLightsMapCard(hostIn){
   const la3dOn = () => la3dWant() && !la3dWhyNot();
   // The robot vacuum's card (robovac_atlas.js through host.robotCard, handed only where the house has Robot Vacuum
   // Import on and the Robot vacuum add-on): at the map's lower right, flat and in 3D, on a display screen (the Atlas
-  // tab, the sidebar, a wall) whose ⋯ list has "Robot vacuum" ticked; per screen, off unless ticked. The classic
+  // tab, the sidebar, a wall) whose ⋯ list has "Robot vacuum" ticked; per screen, ticked until unticked there (the
+  // owner, 2026-11-30: a house that set a robot up shows its card). The classic
   // layout has no ⋯ list, and Mapping's builder is not a display screen: neither shows it.
-  const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;
+  const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") !== false;
+  // Its round button to the robot's own card (the owner, 2026-11-30), on every display screen of a house with the robot,
+  // ticked or not; the card says whose it is (an administrator's, never on a wall).
+  const robotButtonOn = () => !!host.robotCard && DISPLAY;
   // Where it sits, so it is on the map that shows: in 3D, in the 3D view's own element (laid over the whole panel
   // when the bars are aside, the card with it); on the flat map, at the stage's foot in the anchor ⛶ sits in (laid over
   // the panel with the stage when the map is alone, atlas_screen.js); else in this card.
@@ -4400,7 +4404,7 @@ export function buildLightsMapCard(hostIn){
   // the look flips and when its ⋯ line is ticked. node() hands the same element every time (null: not shown here).
   let robotEl = null;
   const robotMount = () => {
-    const rc = host.robotCard ? host.robotCard.node({ on: robotOn(), wall: !!host.wall, look: la3dOn() ? "3d" : "flat",
+    const rc = host.robotCard ? host.robotCard.node({ on: robotOn(), button: robotButtonOn(), wall: !!host.wall, look: la3dOn() ? "3d" : "flat",
       ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;
     if (robotEl && robotEl !== rc && robotEl.parentNode) robotEl.parentNode.removeChild(robotEl);
     if (rc) { const home = robotHome(); if (rc.parentNode !== home) home.appendChild(rc); }
@@ -5939,6 +5943,10 @@ export function buildLightsMapCard(hostIn){
             },
             // A tap reads its line when it lands; the floors and the scene row are drawn again.
             changed: (key) => { if (key === "light_taps") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }
+              // The Test emergency lighting button is the panel's (lights_panel.js _emergencyOverlay): drawn again there at once.
+              if (key === "emergency_button") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }
+              // Back to house defaults: the panel draws it again once this map has been drawn again.
+              if (key === null && typeof host.onShowLine === "function") setTimeout(() => host.onShowLine("emergency_button"), 0);
               // Edgecut ticked: the hand's zoom is let go (the drawing below fits it; unticked, it goes back to the whole house).
               if ((key === "edgecut" || key === null) && edgecutOn()) view.zoomByHand = false;
               // Room controls ticked with nothing matched yet: the matching card opens for an administrator.

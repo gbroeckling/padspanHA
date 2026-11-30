@@ -578,6 +578,45 @@ if (Cls) {
   } catch (e) { fail("emergency button hidden in settings", "lifecycle", e); }
 }
 
+// The ⋯ list's "Test emergency lighting button" (emergency_button; the owner, 2026-11-30): offered where the button shows
+// for the house; unticked on this screen, no button while idle, back the moment a test runs and when ticked again (the
+// line's own redraw, onShowLine); with the house's switch off there is nothing to hide, so no line.
+const emerg4 = { line: null, hiddenIdle: null, shownRunning: null, backTicked: null, lineWhenHouseOff: null };
+if (Cls) {
+  try {
+    let test = { active: false, started_at: null, kept_on: [], manual: [] };
+    const settings = { ...BASE, atlas_layout_v2: true, tier: "pro", pro_has_key: true };
+    const hass = makeHass({ settings });
+    const real = hass.callWS;
+    hass.callWS = async (m) => {
+      if (m.type === "padspan_ha/emergency_status")
+        return { available: true, source: "group", groups: [], members: [{ entity_id: "light.a", name: "Closet", state: "off" }], test, emergency_ran: [], pending_off: [] };
+      return real(m);
+    };
+    localStorage.setItem("padspan_la3d_show_atlas", JSON.stringify({ emergency_button: false }));
+    const el = new Cls();
+    el.connectedCallback();
+    el.hass = hass;
+    await el._boot(); await flush(); await flush();
+    const find = (cls) => el.shadowRoot.querySelector("#content")._all().filter(n => (n.className || "").split(" ").includes(cls));
+    el._render(); await flush();
+    emerg4.line = el._emergencyLine();
+    emerg4.hiddenIdle = find("lv-emerg-btn").length;
+    test = { active: true, started_at: 1, kept_on: [], manual: [] };
+    el._emergTs = 0; await el._poll(); await flush();
+    emerg4.shownRunning = find("lv-emerg-btn").length;
+    test = { active: false, started_at: null, kept_on: [], manual: [] };
+    el._emergTs = 0; await el._poll(); await flush();
+    localStorage.setItem("padspan_la3d_show_atlas", JSON.stringify({ emergency_button: true }));
+    el._render(); await flush();
+    emerg4.backTicked = find("lv-emerg-btn").length;
+    el.state._emergButtonHidden = true;
+    emerg4.lineWhenHouseOff = el._emergencyLine();
+    el.disconnectedCallback();
+    localStorage.removeItem("padspan_la3d_show_atlas");
+  } catch (e) { fail("emergency button unticked on this screen", "lifecycle", e); }
+}
+
 // The saved floor when the page opens: the first card is drawn before the model
 // is read, with no floors to check it against, and it has to last until there
 // are. MODEL has two floors, so the view runs All, Main, the pair, Upstairs.
@@ -1029,15 +1068,16 @@ if (Cls) {
 
 // The robot vacuum's card (views/robovac_atlas.js, the Robot vacuum add-on), through the panel itself (the owner,
 // 2026-11-27): off by default means nothing at all (robot_vacuum_atlas never asked, no card); Robot Vacuum Import on
-// alone draws nothing until a screen ticks its ⋯ line; ticked, the card at the map's lower right with Full house first;
+// on shows the card at the map's lower right with Full house first until a screen unticks its ⋯ line (the owner,
+// 2026-11-30); unticked there, nothing;
 // the add-on on sale and not bought, or the classic layout (no ⋯ list), nothing; and the page gone, no more reads.
 const robot = {};
 if (Cls) {
   const { readFileSync } = await import("node:fs");
   const ATLAS = JSON.parse(readFileSync(new URL("../fixtures/robot/atlas_docked.json", import.meta.url), "utf-8"));
   const settings = { ...BASE, atlas_layout_v2: true, telemetry_enabled: true, pro_has_key: true };
-  const open = async ({ ticked = false, tier = "pro", addons = null, more = {} } = {}) => {
-    if (ticked) localStorage.setItem("padspan_la3d_show_atlas", JSON.stringify({ robot_vacuum: true })); else localStorage.removeItem("padspan_la3d_show_atlas");
+  const open = async ({ ticked = null, tier = "pro", addons = null, more = {} } = {}) => {
+    if (ticked !== null) localStorage.setItem("padspan_la3d_show_atlas", JSON.stringify({ robot_vacuum: ticked })); else localStorage.removeItem("padspan_la3d_show_atlas");
     const hass = makeHass({ settings: { ...settings, tier, ...(addons ? { addons_licensed: addons } : {}), ...more } });
     const real = hass.callWS, asked = [];
     hass.callWS = async (m) => {
@@ -1063,6 +1103,7 @@ if (Cls) {
     p = await open({}); robot.off = seen(p); p.done();
     p = await open({ ticked: true }); robot.offTicked = seen(p); p.done();
     p = await open({ more: { vacuum_import_enabled: true } }); robot.houseOnly = seen(p); p.done();
+    p = await open({ ticked: false, more: { vacuum_import_enabled: true } }); robot.unticked = seen(p); p.done();
     p = await open({ ticked: true, more: { vacuum_import_enabled: true } }); robot.ticked = seen(p);
     // The page gone: the card reads nothing more, whatever is still queued.
     const before = p.asked.length;
@@ -1078,4 +1119,4 @@ if (Cls) {
   } catch (e) { fail("robot card", "lifecycle", e); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, savedFloor, alarm, roomCtl, energy, robot }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

@@ -106,16 +106,66 @@ export function floorStep(floors, fid, dir){
 }
 
 // ── the footprint ────────────────────────────────────────────────────────────
-/** A piece's footprint on the plan: centre, its two axes, half its width and depth. */
+// A sectional sofa (2026-11-30; the builders' sectionalOf, the same rule
+// here, as this file imports nothing): an L with a return down its left
+// (l_left, the −u side) or its right (l_right), or a U with both. Its
+// width × depth is the whole footprint; the main run along the back is
+// run_d_m deep, each return return_w_m wide and as long as the depth. One
+// with no room for that (under SECTIONAL_MIN_M of seat left between the
+// returns, or of return in front of the run) is a rectangle, as it is drawn.
+const SECTIONAL_MIN_M = 0.2;
+const SECTIONAL_SIDES = { l_left: [-1], l_right: [1], u: [-1, 1] };
+/** {sides, rd, rw} for a sectional sofa's recipe (its params read as the
+ *  builders clamp them) in a w × d box, or null for anything else. */
+function sectionalOf(recipe, s){
+  const r = recipe && typeof recipe === "object" ? recipe : {};
+  if (typeof r.kind !== "string" || r.kind.trim().toLowerCase() !== "sofa" || !r.params || typeof r.params !== "object") return null;
+  const k = typeof r.params.sectional === "string" ? r.params.sectional.trim().toLowerCase() : null;
+  const sides = k && Object.prototype.hasOwnProperty.call(SECTIONAL_SIDES, k) ? SECTIONAL_SIDES[k] : null;
+  const read = (v) => { const n = typeof v === "string" && v.trim() !== "" ? Number(v) : num(v); return Number.isFinite(n) ? clamp(n, 0.6, 1.2) : 0.9; };
+  const rd = read(r.params.run_d_m), rw = read(r.params.return_w_m);
+  if (!sides || s.d - rd < SECTIONAL_MIN_M - 1e-9 || s.w - sides.length * rw < SECTIONAL_MIN_M - 1e-9) return null;
+  return { sides, rd, rw };
+}
+/** A piece's footprint on the plan: centre, its two axes, half its width and
+ *  depth (the box round it), and for a sectional sofa its shape (sectionalOf;
+ *  partsOf makes its parts from it). */
 export function boxOf(p, size){
-  const s = size || sizeOf(p && p.recipe);
+  const s = size || sizeOf(p && p.recipe), shape = sectionalOf(p && p.recipe, s);
   return { c: [num(p && p.x_m) ?? 0, num(p && p.y_m) ?? 0], u: acrossOf(p && p.rotation), v: frontOf(p && p.rotation),
-           hu: s.w / 2, hv: s.d / 2, z0: num(p && p.z_m) ?? 0, z1: (num(p && p.z_m) ?? 0) + s.h };
+           hu: s.w / 2, hv: s.d / 2, z0: num(p && p.z_m) ?? 0, z1: (num(p && p.z_m) ?? 0) + s.h, ...(shape ? { shape } : {}) };
 }
 /** Its four corners: back left, back right, front right, front left. */
 export function cornersOf(b){
   const at = (a, c) => [b.c[0] + b.u[0] * a + b.v[0] * c, b.c[1] + b.u[1] * a + b.v[1] * c];
   return [at(-b.hu, -b.hv), at(b.hu, -b.hv), at(b.hu, b.hv), at(-b.hu, b.hv)];
+}
+/** The rectangles a box is made of: itself, or a sectional's main run and its
+ *  returns (each a box in the same frame, touching, none overlapping). */
+export function partsOf(b){
+  if (!b.shape) return [b];
+  const { sides, rd, rw } = b.shape, at = (a, c) => [b.c[0] + b.u[0] * a + b.v[0] * c, b.c[1] + b.u[1] * a + b.v[1] * c];
+  const part = (a, c, hu, hv) => ({ c: at(a, c), u: b.u, v: b.v, hu, hv, z0: b.z0, z1: b.z1 });
+  const rest = 2 * b.hv - rd;
+  return [part(0, -b.hv + rd / 2, b.hu, rd / 2), ...sides.map(s => part(s * (b.hu - rw / 2), -b.hv + rd + rest / 2, rw / 2, rest / 2))];
+}
+/** A piece's footprint as a polygon in plan metres: a rectangle's four
+ *  corners (cornersOf: back left, back right, front right, front left); a
+ *  sectional sofa's L (6 corners) or U (8), from its back left round the same
+ *  way. What the flat Map draws, and what the fit checks hold a piece to. */
+export function outlineOf(p){
+  const b = boxOf(p);
+  if (!b.shape) return cornersOf(b);
+  const { sides, rd, rw } = b.shape, at = (a, c) => [b.c[0] + b.u[0] * a + b.v[0] * c, b.c[1] + b.u[1] * a + b.v[1] * c];
+  const hu = b.hu, hv = b.hv, zr = -hv + rd, pts = [[-hu, -hv], [hu, -hv]];
+  if (sides.includes(1)) pts.push([hu, hv], [hu - rw, hv], [hu - rw, zr]); else pts.push([hu, zr]);
+  if (sides.includes(-1)) pts.push([-hu + rw, zr], [-hu + rw, hv], [-hu, hv]); else pts.push([-hu, zr]);
+  return pts.map(([a, c]) => at(a, c));
+}
+/** Do two footprints overlap by more than `tol`: any part of one with any of the other. */
+function partsOverlap(a, b, tol = TOL_M){
+  const pa = partsOf(a), pb = partsOf(b);
+  return pa.some(x => pb.some(y => boxesOverlap(x, y, tol)));
 }
 /** A wall piece as a box on the plan (its centre line, half its thickness). */
 function wallBox(w){
@@ -169,7 +219,7 @@ function overSill(b, top, walls){
     if (w.kind !== "window") continue;
     const pane = (w.els || []).find(e => e.glass);
     if (!pane || !(top > pane.z0 + TOL_M && b.z0 < pane.z1)) continue;
-    if (boxesOverlap(b, windowZone(w))) return true;
+    if (partsOverlap(b, windowZone(w))) return true;
   }
   return false;
 }
@@ -327,7 +377,7 @@ export function standOn(p, others){
   for (const o of others || []) {
     if (!o || o.id === p.id) continue;
     const ob = boxOf(o);
-    if (ob.z0 > b.z0 + TOL_M || !inBox(ob, b.c, 0)) continue;
+    if (ob.z0 > b.z0 + TOL_M || !partsOf(ob).some(q => inBox(q, b.c, 0))) continue;
     if (!best || ob.z1 > best.z) best = { z: ob.z1, on: o.id };
   }
   return best ? { z_m: mm(best.z), on: best.on } : { z_m: 0, on: null };
@@ -383,6 +433,7 @@ function inSwing(dr, q){
   return Math.hypot(d[0], d[1]) < dr.r - TOL_M && d[0] * dr.ux + d[1] * dr.uy > TOL_M && d[0] * dr.sx + d[1] * dr.sy > TOL_M;
 }
 function swingHits(dr, b){
+  if (b.shape) return partsOf(b).some(q => swingHits(dr, q));
   const pts = cornersOf(b);
   for (let i = 0; i < 4; i++) { const a = pts[i], c = pts[(i + 1) % 4]; pts.push([(a[0] + c[0]) / 2, (a[1] + c[1]) / 2]); }
   pts.push(b.c);
@@ -422,19 +473,19 @@ export function fitChecks(p, scene){
   if (isFlat(b)) return out;                                   // a rug lies under things
   for (const w of sc.walls || []) {
     const wb = wallBox(w);
-    if (!boxesOverlap(b, wb)) continue;
+    if (!partsOverlap(b, wb)) continue;
     if (solidParts(w).some(e => spansOverlap(b.z0, b.z1, e.z0, e.z1))) { out.push({ kind: "wall" }); break; }
   }
   for (const o of sc.others || []) {
     if (!o || o.id === p.id) continue;
     const ob = boxOf(o);
     if (isFlat(ob)) continue;
-    if (boxesOverlap(b, ob) && spansOverlap(b.z0, b.z1, ob.z0, ob.z1)) out.push({ kind: "overlap", with: o.id });
+    if (partsOverlap(b, ob) && spansOverlap(b.z0, b.z1, ob.z0, ob.z1)) out.push({ kind: "overlap", with: o.id });
     for (const z of clearZones(o, ob)) {
-      if (boxesOverlap(b, z) && spansOverlap(b.z0, b.z1, ob.z0, ob.z1)) { out.push({ kind: "blocks", with: o.id, what: z.what }); break; }
+      if (partsOverlap(b, z) && spansOverlap(b.z0, b.z1, ob.z0, ob.z1)) { out.push({ kind: "blocks", with: o.id, what: z.what }); break; }
     }
     for (const z of clearZones(p, b)) {
-      if (boxesOverlap(ob, z) && spansOverlap(ob.z0, ob.z1, b.z0, b.z1)) { out.push({ kind: "blocked", with: o.id, what: z.what }); break; }
+      if (partsOverlap(ob, z) && spansOverlap(ob.z0, ob.z1, b.z0, b.z1)) { out.push({ kind: "blocked", with: o.id, what: z.what }); break; }
     }
   }
   for (const dr of sc.doors || []) {
@@ -564,6 +615,7 @@ const MOVED_SCORE = 0.75;                  // a row moved to another wall run co
 /** Is box b wholly inside outline pts (its corners and the middles of its
  *  sides, 1 cm in: a piece flush on the outline's own line is in)? */
 function inRoom(b, pts){
+  if (b.shape) return partsOf(b).every(q => inRoom(q, pts));
   const c = cornersOf(b), q = [...c];
   for (let i = 0; i < 4; i++) q.push([(c[i][0] + c[(i + 1) % 4][0]) / 2, (c[i][1] + c[(i + 1) % 4][1]) / 2]);
   return q.every(([x, y]) => {
@@ -629,13 +681,13 @@ function layoutFrame(e, P, walls, others, doors, rows, free, B, ways, runs){
   const fits = (b, skip = null, top = null) => {
     if (!inRoom(b, P)) return false;
     if (isFlat(b)) return true;                               // a rug lies under things
-    if (solid.some(({ wb, parts }) => boxesOverlap(b, wb) && parts.some(el => spansOverlap(b.z0, b.z1, el.z0, el.z1)))) return false;
+    if (solid.some(({ wb, parts }) => partsOverlap(b, wb) && parts.some(el => spansOverlap(b.z0, b.z1, el.z0, el.z1)))) return false;
     for (const o of [...others, ...placed.map(q => q.b)]) {
       if (o === skip || isFlat(o)) continue;
-      if (boxesOverlap(b, o) && spansOverlap(b.z0, b.z1, o.z0, o.z1)) return false;
+      if (partsOverlap(b, o) && spansOverlap(b.z0, b.z1, o.z0, o.z1)) return false;
     }
     if (top !== null && overSill(b, top, walls)) return false;
-    if (ways.some(o => b.z0 < o.head && boxesOverlap(b, o.zone))) return false;
+    if (ways.some(o => b.z0 < o.head && partsOverlap(b, o.zone))) return false;
     return !doors.some(dr => b.z0 < (num(dr.head) ?? 2.03) && swingHits(dr, b));
   };
   const boxAt = (recipe, c, rot, z) => boxOf({ recipe, x_m: c[0], y_m: c[1], z_m: z, rotation: rot });

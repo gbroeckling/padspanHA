@@ -168,6 +168,14 @@ def test_the_hidden_button_hides_only_while_idle(result) -> None:
     assert e["backWhenReEnabled"] == 1, e
 
 
+def test_the_emergency_button_unticked_on_this_screen(result) -> None:
+    """The owner, 2026-11-30: "an option in the pulldown to turn off the emergency lights button". The ⋯ list's line is
+    offered where the button shows for the house; unticked on this screen, no button while idle, back the moment a test
+    runs (so it can be ended) and when ticked again; with the house's switch off there is nothing to hide, so no line."""
+    e = result["emerg4"]
+    assert e == {"line": True, "hiddenIdle": 0, "shownRunning": 1, "backTicked": 1, "lineWhenHouseOff": False}, e
+
+
 def test_a_saved_floor_applies_when_the_page_opens(result) -> None:
     """2026-11-02: the first card is drawn before the model is read. With no
     floors to check against, the clamp took the saved floor to All, and it only
@@ -334,17 +342,21 @@ def test_room_controls_through_the_panel(result) -> None:
 
 def test_robot_card_through_the_panel(result) -> None:
     """The robot vacuum's card (views/robovac_atlas.js, the Robot vacuum add-on; the owner, 2026-11-27): OFF BY DEFAULT
-    means nothing at all, robot_vacuum_atlas never asked, ticked or not; Robot Vacuum Import on alone offers the ⋯ line
-    and draws nothing; ticked on this screen, the card at the map's lower right with Full house first; the add-on on
-    sale and not bought, or the classic layout, nothing; and once the page is gone the card reads nothing more."""
+    means nothing at all, robot_vacuum_atlas never asked, ticked or not; with Robot Vacuum Import on, the card at the map's
+    lower right with Full house first, ticked or never touched on this screen (the owner, 2026-11-30: a house that set a
+    robot up shows its card); unticked on this screen, nothing; the add-on on sale and not bought, or the classic layout, nothing; and once the page is gone the card reads nothing more."""
     r = result["robot"]
     nothing = {"card": False, "asked": False, "words": [], "corner": None}
     assert r["off"] == {"house": False, **nothing}, r["off"]
     assert r["offTicked"] == {"house": False, **nothing}, r["offTicked"]
-    assert r["houseOnly"] == {"house": True, **nothing}, r["houseOnly"]
     # An administrator's screen: Settings and results opens the robot's own card (2026-11-29).
-    assert r["ticked"] == {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall", "Settings and results"],
-                           "corner": ["12px", "4"]}, r["ticked"]
+    # Its last button is the round one to the robot's own card (2026-11-30): an icon, no words.
+    shown = {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall", ""],
+             "corner": ["12px", "4"]}
+    assert r["houseOnly"] == shown, r["houseOnly"]
+    assert r["ticked"] == shown, r["ticked"]
+    # Unticked on this screen: the round button alone, in the same corner, and the robot not read.
+    assert r["unticked"] == {"house": True, "card": True, "asked": False, "words": [""], "corner": ["12px", "4"]}, r["unticked"]
     assert r["stopped"] == {"reads": 0}, r["stopped"]
     assert r["onSaleUnlicensed"] == {"house": False, **nothing}, r["onSaleUnlicensed"]
     assert r["classic"] == {"house": True, **nothing}, r["classic"]

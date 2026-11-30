@@ -713,6 +713,12 @@ class PadSpanLightsApp extends HTMLElement {
   // exactly as before; an alarm and no emergency lights, the alarm's own
   // button, a plain ring in its colour (no emergency stripes, no list notch);
   // both, the emergency ring with the alarm's shield as its centre.
+  // This screen's ⋯ list has "Test emergency lighting button" unticked (only where the screen has the list).
+  _emergHereOff(){ return this._screenLines() && screenShowLine("atlas", "emergency_button")===false; }
+  // Its ⋯ line, where the button can show for the house: the emergency lights are Alarm & security's, and the house's
+  // switch (Settings → UI Structure) is not hiding it already. Not whether the lights answer now: the map card is kept
+  // while what it is built from stays the same (host.keepCard), and that comes and goes.
+  _emergencyLine(){ return !!this._alarmControls() && !this.state._emergButtonHidden; }
   _emergencyOverlay(){
     const s = this.state._emerg;
     const alarm = this._alarmSummary();
@@ -724,7 +730,9 @@ class PadSpanLightsApp extends HTMLElement {
     // test already running (it outlives a restart and a lapsed key) always
     // shows, so it can be ended or forced off (emergency_test.py allows both).
     const running = !!(s && s.test && s.test.active);
-    const lights = (this._alarmControls() || running) && !!(s && s.available) && !(this.state._emergButtonHidden && !running);
+    // And per screen, the ⋯ list's "Test emergency lighting button" (emergency_button, on unless unticked; 2026-11-30).
+    const lights = (this._alarmControls() || running) && !!(s && s.available)
+      && !((this.state._emergButtonHidden || this._emergHereOff()) && !running);
     if(!lights && !alarm) return null;
     const active = lights && !!(s.test && s.test.active);
     const busy = lights && !!this._emergBusy;
@@ -1118,7 +1126,7 @@ class PadSpanLightsApp extends HTMLElement {
       toast: (m, bad)=>this._toast(m, bad),
       errorText: (e)=>this._errorText(e),
       redraw: ()=>this._render(),
-      // Settings and results (2026-11-29): the robot's own card, as a press and hold on the robot opens it.
+      // The round button in the corner (2026-11-30): the robot's own card, as a press and hold on the robot opens it.
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
       openCard: ()=>import(`./views/robovac_card.js${STAMP}`)
         .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), toast:(m2, bad)=>this._toast(m2, bad) }, { lines: [] }))
@@ -1480,6 +1488,8 @@ class PadSpanLightsApp extends HTMLElement {
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),
         // The robot vacuum's card (robovac_atlas.js), where the house has Robot Vacuum Import on and the add-on.
         ...(this._robotCardHouse() ? ["robot_vacuum"] : []),
+        // The Test emergency lighting button's line, where it shows for the house (_emergencyLine).
+        ...(this._emergencyLine() ? ["emergency_button"] : []),
         // Energy's line, where the house has Energy turned on and the add-on (_energyHouse).
         ...(this._energyHouse() ? ["energy"] : [])],
       // Energy (views/energy_map.js) where the house has it on: drawn while ticked in the ⋯ list; on the classic layout
@@ -1788,7 +1798,8 @@ class PadSpanLightsApp extends HTMLElement {
       collapseUnplaced: true,
       classFilter: this.state._classFilter,
       // The header's tip follows the ⋯ "Tap a light" tick as it is pressed, not at the next redraw.
-      onShowLine: ()=>{ if(this._tipEl) this._tipEl.textContent = this._tipText(); },
+      // And the Test emergency lighting button as its ⋯ line is ticked or unticked (_emergHereOff).
+      onShowLine: (key)=>{ if(key === "emergency_button"){ this._render(); return; } if(this._tipEl) this._tipEl.textContent = this._tipText(); },
       onClassFilter: (cls)=>{
         this.state._classFilter=cls;
         try{ localStorage.setItem(LS_CLASS, cls); }catch(_){}

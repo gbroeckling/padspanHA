@@ -364,5 +364,40 @@
 "{n} walls have their own": {"one": "1 Wand hat ihre eigene", "other": "{n} Wände haben ihre eigene"},
 "Wall {n}, {len}": "Wand {n}, {len}",
 "Outside walls": "Außenwände",
-"The colour of the outside walls on {floor}": "Die Farbe der Außenwände auf {floor}"
+"The colour of the outside walls on {floor}": "Die Farbe der Außenwände auf {floor}",
+"The robot named it": "Vom Roboter benannt",
+"Likely": "Wahrscheinlich",
+"Maybe": "Vielleicht",
+"Not sure": "Unsicher",
+"Island": "Kücheninsel",
+"Robot map": "Roboterkarte",
+"The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is": "Die Karte des Saugroboters unter dem Haus und die Möbel, um die er herumgefahren ist, als gestrichelte Umrisse: Tippe auf einen, um zu sagen, was es ist",
+"From the robot's map": "Aus der Roboterkarte",
+"Hide the robot's map": "Roboterkarte ausblenden",
+"Show the robot's map ({n} shapes)": {
+"one": "Roboterkarte zeigen ({n} Form)",
+"other": "Roboterkarte zeigen ({n} Formen)"
+},
+"Place all plain ones ({n})": "Alle eindeutigen platzieren ({n})",
+"The beds, sofas, tables and counters the robot's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back": "Die Betten, Sofas, Tische und Arbeitsplatten, die die Roboterkarte eindeutig zeigt, dort platziert, wo sie stehen. Eine Vermutung zum Ziehen und Ändern; einmal „Rückgängig“ nimmt alle zurück",
+"Size to the robot map": "An die Roboterkarte anpassen",
+"Make it the size the robot's map shows here: {w} × {d}": "Auf die Größe bringen, die die Roboterkarte hier zeigt: {w} × {d}",
+"The robot's map shows {w} × {d} here": "Die Roboterkarte zeigt hier {w} × {d}",
+"Placed the robot map's plain ones for {where} ({n})": "Eindeutige Formen der Roboterkarte für {where} platziert ({n})",
+"Sized to the robot's map. Undo puts it back.": "An die Roboterkarte angepasst. „Rückgängig“ macht es rückgängig.",
+"Forgotten on this browser: it won't be offered again here.": "In diesem Browser vergessen: Es wird hier nicht mehr angeboten.",
+"The robot's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.": "Die Roboterkarte liegt unter dem Haus: Tippe auf einen gestrichelten Umriss, um zu sagen, was es ist. Nichts bleibt, bis du speicherst.",
+"Sofa, L to the left": "Sofa, L nach links",
+"Sofa, L to the right": "Sofa, L nach rechts",
+"What is it?": "Was ist es?",
+"Place it as this: the robot's size and place, its height the kind's own. Drag and change it after": "Als dies platzieren: Größe und Platz vom Roboter, die Höhe der Art. Danach ziehen und ändern",
+"Something else": "Etwas anderes",
+"Something else…": "Etwas anderes…",
+"Not furniture": "Kein Möbelstück",
+"Forget this shape on this browser: a bag, a box, a pet's bed": "Diese Form in diesem Browser vergessen: eine Tasche, eine Kiste, ein Tierbett",
+"Nothing is kept until Save.": "Nichts bleibt, bis du speicherst.",
+"seen in {n} cleans": {
+"one": "bei {n} Reinigung gesehen",
+"other": "bei {n} Reinigungen gesehen"
+}
 }

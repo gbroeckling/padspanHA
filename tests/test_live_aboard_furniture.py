@@ -43,7 +43,7 @@ def furniture() -> dict:
 
 
 @pytest.mark.parametrize("prefix,least", [
-    ("api:", 4), ("recipe:", 6), ("build:", 3), ("front:", 3), ("unknown:", 1), ("dispose:", 2), ("figure:", 2),
+    ("api:", 4), ("recipe:", 6), ("build:", 3), ("front:", 3), ("unknown:", 1), ("dispose:", 2), ("figure:", 2), ("sectional:", 3),
 ])
 def test_the_furniture_harness_covers_each_part(furniture, prefix, least) -> None:
     got = [k for k in furniture["cases"] if k.startswith(prefix)]

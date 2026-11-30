@@ -462,5 +462,7 @@
 "Added {n} points": {"one": "1 Punkt hinzugefügt", "other": "{n} Punkte hinzugefügt"},
 "Left out {n} spots": {"one": "1 Stelle weggelassen", "other": "{n} Stellen weggelassen"},
 "Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm": "Sein Zustand, Akku und seine Reinigungs-Presets unten rechts auf der Karte; jeder an diesem Bildschirm kann ein Preset starten, nach einer Rückfrage",
-"{n} % of this clean done": "{n} % dieser Reinigung erledigt"
+"{n} % of this clean done": "{n} % dieser Reinigung erledigt",
+"Test emergency lighting button": "Schaltfläche Test der Notbeleuchtung",
+"The Test emergency lighting button at the map's top right. Off: hidden on this screen while no test runs; a running test always shows, so it can be ended": "Die Schaltfläche Test der Notbeleuchtung oben rechts auf der Karte. Aus: auf diesem Bildschirm verborgen, solange kein Test läuft; ein laufender Test wird immer gezeigt, damit er beendet werden kann"
 }

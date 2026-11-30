@@ -41,6 +41,18 @@
 //                     wall marked while its row is pointed at), and its
 //                     floor's outside walls (live_aboard_finish.js). Each is
 //                     one Undo, kept at Save like the rest.
+//                     The robot vacuum's map (2026-11-30, robot_furnish.py):
+//                     where the Robot vacuum add-on has a robot linked, Build ▾
+//                     and the Robot map button show the robot's map faint under
+//                     the house with the furniture shapes it saw in two cleans
+//                     or more as dashed outlines; a tap on one says what it
+//                     likely is (a bed, an L sofa, an island…) and places the
+//                     kind picked, or forgets it ("Not furniture", this browser
+//                     only); Place all plain ones takes the clear-cut beds,
+//                     sofas, tables and counters in one Undo. Placed, a piece
+//                     is "import" with source "robot"; a piece over one of the
+//                     shapes can take its size (Size to the robot map). The same
+//                     guide helpers as a phone scan's (guides()).
 //
 // Imports nothing: three.js, the rules (live_aboard_pieces.js) and the
 // builders (live_aboard_furniture.js — or null, and every piece is a box)
@@ -291,8 +303,21 @@ export function createPieceLayer(ctx){
  *        top), setTopFloor(fid), viewAt(x, y) → {camera, rect} | null,
  *        centre() → [x, y] (the 3D view's middle on the plan), host() →
  *        {callWS, toast, settings, states, entities}, base (import.meta.url
- *        search, for the flows' modules), paintEditor()}
+ *        search, for the flows' modules), paintEditor(), scan() / robot()
+ *        (the guides beside the file: a phone scan's furniture, the robot
+ *        vacuum map's; {id: piece} or null), robotMap() (the robot's map
+ *        picture: {floor_id, png_base64, w, h, to_m} or null), pref (this
+ *        browser's store: {get(k), set(k, text)})}
  */
+// "Not furniture": the robot's shapes this browser was told to forget (their ids keep across cleans).
+const ROBOT_GONE_KEY = "robot_furniture_dismissed";
+const ROBOT_GONE_MAX = 300;
+// Kinds whose depth runs along the shape's long side (a bed's length is its depth).
+const LONG_DEPTH = new Set(["bed", "wc"]);
+// The labels a robot shape's kind may come with (robot_furnish.rank), in the panel's language.
+const LABEL_WORDS = { Island: () => t("Island") };
+const labelWord = (l) => (LABEL_WORDS[l] ? LABEL_WORDS[l]() : String(l));
+const CONF_WORDS = { named: () => t("The robot named it"), likely: () => t("Likely"), maybe: () => t("Maybe"), unsure: () => t("Not sure") };
 export function createFurnish(ctx){
   const { THREE, PIECES, root, guard } = ctx;
   let sel = null, gesture = null, menuOpen = false, picker = null, flowEl = null, flowGen = 0, shownNow = false, lastDrag = null;
@@ -307,6 +332,8 @@ export function createFurnish(ctx){
   let roomSel = null;                                // the room whose floor and walls the panel shows ({fid, name})
   let wallMark = null;                               // the wall of it marked ({fid, name, i}), and whether each wall is listed
   let eachWall = false;
+  let robotOn = false;                               // the robot's map and its shapes shown (Robot map)
+  let robotPick = null;                              // the robot's shape whose panel is open (its id)
   const FURN = () => (ctx.FURN ? ctx.FURN() : null);
   const cur = () => { const d = ctx.draft(); return d ? d.cur : null; };
   /** The changes the draft holds now (one Save takes at most so many). */
@@ -332,7 +359,10 @@ export function createFurnish(ctx){
   bBuild.setAttribute("aria-haspopup", "menu");
   const flowBtns = {};
   for (const [k] of FLOWS) { const label = FLOW_WORDS[k](); flowBtns[k] = btn(label, label, () => openFlow(k)); flowBtns[k].style.display = "none"; }
-  const bar = seg(bBuild, ...FLOWS.map(([k]) => flowBtns[k]));
+  const bRobot = btn(t("Robot map"), t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => setRobot(!robotOn));
+  bRobot.setAttribute("data-la3d-robot", "bar");
+  bRobot.style.display = "none";
+  const bar = seg(bBuild, ...FLOWS.map(([k]) => flowBtns[k]), bRobot);
   bar.classList.add("la3d-furbar-seg");
   bar.style.display = "none";
   ctx.tools.insertBefore(bar, ctx.tools.firstChild);
@@ -480,13 +510,29 @@ export function createFurnish(ctx){
     const starters = B && Array.isArray(B.STARTER_SET) ? B.STARTER_SET.filter(s => s && s.name && s.recipe) : [];
     // A phone's room scan of this floor (owner, 2026-11-16): its furniture as a first guess, for a floor with nothing
     // on it to pick yet. Listed only where the scan has pieces no placed piece already stands on.
-    const AF = addFloor(), guess = AF ? scanGuess(null, AF.fl.id) : null;
+    const AF = addFloor(), guess = AF ? guessOf(null, AF.fl.id) : null;
     if (guess && guess.list.length) {
       menu.appendChild(d("h5", null, t("From a room scan")));
       const gb = btn(t("Place the scan's guess ({n})", { n: guess.list.length }), t("Put the furniture a phone's room scan saw on this floor here, where it stood. A guess to drag and change; one Undo takes it all back"),
         () => { closeMenu(); placeGuess(guess); });
       gb.setAttribute("data-la3d-scan-fill", "menu");
       menu.appendChild(gb);
+    }
+    // The robot vacuum's map (2026-11-30): its shapes on this floor, and the clear-cut ones in one step.
+    const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null;
+    if (rLeft.length) {
+      menu.appendChild(d("h5", null, t("From the robot's map")));
+      const sb = btn(robotOn ? t("Hide the robot's map") : tn(rLeft.length, "Show the robot's map ({n} shape)", "Show the robot's map ({n} shapes)"),
+        t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
+      sb.setAttribute("data-la3d-robot", "show");
+      menu.appendChild(sb);
+      if (rGuess && rGuess.list.length) {
+        const pb = btn(t("Place all plain ones ({n})", { n: rGuess.list.length }),
+          t("The beds, sofas, tables and counters the robot's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back"),
+          () => { closeMenu(); placeGuess(rGuess, "robot"); });
+        pb.setAttribute("data-la3d-robot", "plain");
+        menu.appendChild(pb);
+      }
     }
     if (starters.length) {
       menu.appendChild(d("h5", null, t("Starter set")));
@@ -668,6 +714,7 @@ export function createFurnish(ctx){
     const el = ctx.sheet;
     if (!ctx.active()) return false;                    // the editor's other tools own the panel then
     const p = sel ? pieceOf(sel) : null;
+    if (!p && robotPick) { sel = null; return robotSheet(el); }
     if (!p && roomSel) { sel = null; return roomSheet(el); }
     if (!p) { sel = null; el.innerHTML = ""; el.classList.remove("on", "fur"); return false; }
     el.innerHTML = "";
@@ -704,17 +751,27 @@ export function createFurnish(ctx){
     }
     // Size to the scan (owner, 2026-11-16): where a phone's room scan found a piece of furniture under this one, its
     // measured size, in one press. The scan's piece is never placed or changed: only this piece's size is set from it.
-    const under = stairs ? null : scanUnder(p);
+    const under = stairs ? null : guideUnder(p);
     if (under) {
       const us = PIECES.sizeOf(under.recipe), row = d("div", "la3d-acts");
-      const b = btn(t("Size to the scan"), t("Make it the size the phone's scan measured here: {w} × {d}, {h} high", { w: metres(us.w), d: metres(us.d), h: metres(us.h) }), () => sizeToScan(under));
+      const b = btn(t("Size to the scan"), t("Make it the size the phone's scan measured here: {w} × {d}, {h} high", { w: metres(us.w), d: metres(us.d), h: metres(us.h) }), () => sizeTo(under));
       b.setAttribute("data-la3d-scan-size", "1");
       row.append(seg(b), d("span", "la3d-sub", t("The scan found {what} here: {w} × {d}", { what: low(String(under.label || t("a piece"))), w: metres(us.w), d: metres(us.d) })));
       el.appendChild(row);
     }
+    // Size to the robot map (2026-11-30): the same for a shape on the robot vacuum's map, across and deep (the robot
+    // never measures a height, so the piece keeps its own).
+    const rUnder = stairs ? null : guideUnder(p, "robot");
+    if (rUnder) {
+      const us = PIECES.sizeOf(rUnder.recipe), row = d("div", "la3d-acts");
+      const b = btn(t("Size to the robot map"), t("Make it the size the robot's map shows here: {w} × {d}", { w: metres(us.w), d: metres(us.d) }), () => sizeTo(rUnder, "robot"));
+      b.setAttribute("data-la3d-robot-size", "1");
+      row.append(seg(b), d("span", "la3d-sub", t("The robot's map shows {w} × {d} here", { w: metres(us.w), d: metres(us.d) })));
+      el.appendChild(row);
+    }
     // Place the scan's guess (owner, 2026-11-16): the rest of this room's furniture as the phone's scan saw it, as real
     // pieces to drag and change, in one step with one Undo. Only what no piece already stands on.
-    const guess = stairs ? null : scanGuess(p);
+    const guess = stairs ? null : guessOf(p);
     if (guess && guess.list.length) {
       const n = guess.list.length, row = d("div", "la3d-acts");
       const b = btn(t("Place the scan's guess ({n})", { n }), tn(n, "Put the piece of furniture the phone's scan saw in {where} here, where they stood. A guess to drag and change; one Undo takes them all back", "Put the {n} pieces of furniture the phone's scan saw in {where} here, where they stood. A guess to drag and change; one Undo takes them all back", { where: guess.where }),
@@ -1160,8 +1217,13 @@ export function createFurnish(ctx){
     // A setting may bring its own size (a sofa's seats its width, a bed's size
     // all three): the builder says so in `sizes`.
     const set = (val, g = null) => edit((q) => {
+      const was = (q.recipe.params || {})[pr.key];
       q.recipe.params = { ...(q.recipe.params || {}), [pr.key]: val };
-      const s = pr.sizes && pr.sizes[val];
+      // Not while a sofa is a sectional: its Width × Depth is its whole footprint, which a straight sofa's seats would
+      // undo; and an L turned the other way keeps its size.
+      const sec = q.recipe.params.sectional, keep = (pr.key !== "sectional" && typeof sec === "string" && sec !== "straight")
+        || (pr.key === "sectional" && /^l_/.test(String(was)) && /^l_/.test(String(val)));
+      const s = !keep && pr.sizes && pr.sizes[val];
       if (s && typeof s === "object") for (const k of ["width_m", "depth_m", "height_m"]) if (num(s[k]) !== null) q.recipe[k] = s[k];
       tidyRecipe(q);
       const F = floorById(q.floor_id);
@@ -1369,13 +1431,29 @@ export function createFurnish(ctx){
     ctx.hint(movedTo(towards(from, F, dir), F.fl.name));
     sheet();
   }
-  /** The scanned furniture this piece stands on, or null: on its floor, the nearest whose footprint holds this piece's
+  // ── the guides beside the file: a phone scan's furniture and the robot vacuum map's ───────────────────────
+  const inBox = (pt, b) => { const dx = pt[0] - b.c[0], dy = pt[1] - b.c[1];
+    return Math.abs(dx * b.u[0] + dy * b.u[1]) <= b.hu && Math.abs(dx * b.v[0] + dy * b.v[1]) <= b.hv; };
+  /** A guide's footprint as boxes: its rectangle, or a sectional's run and returns (PIECES.partsOf), so the empty
+   *  corner of an L is no part of it. */
+  const partsOfQ = (q) => (typeof PIECES.partsOf === "function" ? PIECES.partsOf(PIECES.boxOf(q)) : [PIECES.boxOf(q)]);
+  /** A placed piece (its box b) stands on guide q: b's middle on one of q's parts, or the middle of q's first part (a
+   *  rectangle's middle; a sectional's run) inside b. A coffee table in an L's empty corner stands on nothing. */
+  const standsOn = (b, q) => { const parts = partsOfQ(q); return parts.some(x => inBox(b.c, x)) || inBox(parts[0].c, b); };
+  /** A guide ({id: piece} beside the file, never in it or the draft): src "scan" a phone scan's furniture, "robot" the
+   *  robot vacuum map's, less the shapes this browser was told to forget. Null when there is none. */
+  function guides(src = "scan"){
+    const f = src === "robot" ? ctx.robot : ctx.scan;
+    const all = typeof f === "function" ? f() : null;
+    if (!all || src !== "robot") return all;
+    const gone = dismissed();
+    return Object.fromEntries(Object.entries(all).filter(([id, q]) => q && !gone.has(id)));
+  }
+  /** The guide's piece this piece stands on, or null: on its floor, the nearest whose footprint holds this piece's
    *  centre (or whose centre this piece's footprint holds), by how close their centres are. */
-  function scanUnder(p){
-    const all = typeof ctx.scan === "function" ? ctx.scan() : null;
+  function guideUnder(p, src = "scan"){
+    const all = guides(src);
     if (!all || !p) return null;
-    const inBox = (pt, b) => { const dx = pt[0] - b.c[0], dy = pt[1] - b.c[1];
-      return Math.abs(dx * b.u[0] + dy * b.u[1]) <= b.hu && Math.abs(dx * b.v[0] + dy * b.v[1]) <= b.hv; };
     const mine = PIECES.boxOf(p);
     let best = null, bestD = Infinity;
     for (const q of Object.values(all)) {
@@ -1385,32 +1463,37 @@ export function createFurnish(ctx){
     }
     return best;
   }
-  /** The scan's furniture for the room this piece stands in (its whole floor when it is in no room), less whatever a
-   *  placed piece already stands on: {list: [scan pieces], where: the room's name, or "this floor"}. */
-  function scanGuess(p, floorId = null){
-    const all = typeof ctx.scan === "function" ? ctx.scan() : null, c = cur();
+  /** A guide's pieces for the room this piece stands in (its whole floor when it is in no room, or nothing is picked),
+   *  less whatever a placed piece already stands on: {list: [guide pieces], where: the room's name, or "this floor"}.
+   *  The robot's: only its plain ones (the clear-cut beds, sofas, tables and counters). */
+  function guessOf(p, floorId = null, src = "scan"){
+    const all = guides(src), c = cur();
     if (!all || (!p && !floorId) || !c) return null;
     const fid = String(p ? (p.floor_id || "main") : floorId), F = floorById(fid);
     // With a piece picked: its room. From the Build menu, nothing picked: the whole floor showing.
     const room = p && F && F.rooms.find(r => !r.outdoor && Array.isArray(r.pts) && r.pts.length >= 3 && ctx.HOUSE.inPoly(num(p.x_m) ?? 0, num(p.y_m) ?? 0, r.pts));
-    const inBox = (pt, b) => { const dx = pt[0] - b.c[0], dy = pt[1] - b.c[1];
-      return Math.abs(dx * b.u[0] + dy * b.u[1]) <= b.hu && Math.abs(dx * b.v[0] + dy * b.v[1]) <= b.hv; };
     const placed = Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === fid).map(q => PIECES.boxOf(q));
     const list = Object.values(all).filter(q => q && q.recipe && String(q.floor_id || "main") === fid
+      && (src !== "robot" || (q.robot && q.robot.plain))
       && (!room || ctx.HOUSE.inPoly(num(q.x_m) ?? 0, num(q.y_m) ?? 0, room.pts))
-      && !placed.some(b => inBox([num(q.x_m) ?? 0, num(q.y_m) ?? 0], b) || inBox(b.c, PIECES.boxOf(q))));
+      && !placed.some(b => standsOn(b, q)));
     return { list, where: room && room.name ? String(room.name) : t("this floor") };
   }
-  /** The scan's guess into the draft, as pieces of their own (new ids, "Imported"), one step. */
-  function placeGuess(guess){
-    const list = guess.list.map(q => ({ piece: { ...copy(q), id: PIECES.newPieceId(), origin: "import" } }));
+  /** A guess into the draft, as pieces of their own (new ids, "Imported"), one step: a scan's as it saw them, the
+   *  robot's as its likeliest kind each, squared to their room. */
+  function placeGuess(guess, src = "scan"){
+    const robot = src === "robot";
+    const list = guess.list.map(q => (robot ? { piece: robotPiece(q, q.robot.kinds[0]), square: true }
+      : { piece: { ...copy(q), id: PIECES.newPieceId(), origin: "import" } }));
     if (!list.length) return;
-    tele("house3d_scan_fill");
-    add(list, null, t("Placed the scan's guess for {where} ({n})", { where: guess.where, n: list.length }));
+    tele(robot ? "house3d_robot:plain" : "house3d_scan_fill");
+    add(list, null, robot ? t("Placed the robot map's plain ones for {where} ({n})", { where: guess.where, n: list.length })
+      : t("Placed the scan's guess for {where} ({n})", { where: guess.where, n: list.length }));
   }
-  /** This piece's size set from the scan's: across and deep as the scan measured them, the two swapped where this piece
-   *  stands a quarter turn from the scan's, so the footprints lie the same way; its height the scan's. Never moved or turned. */
-  function sizeToScan(under){
+  /** This piece's size set from a guide's: across and deep as it measured them, the two swapped where this piece stands
+   *  a quarter turn from the guide's, so the footprints lie the same way; its height the scan's (the robot's map has
+   *  none: the piece keeps its own). Never moved or turned. */
+  function sizeTo(under, src = "scan"){
     const p = sel && pieceOf(sel);
     if (!p || !under) return;
     const us = PIECES.sizeOf(under.recipe);
@@ -1419,15 +1502,201 @@ export function createFurnish(ctx){
     if (edit((q) => {
       q.recipe.width_m = Math.round((quarter ? us.d : us.w) * 1000) / 1000;
       q.recipe.depth_m = Math.round((quarter ? us.w : us.d) * 1000) / 1000;
-      q.recipe.height_m = Math.round(us.h * 1000) / 1000;
+      if (src !== "robot") q.recipe.height_m = Math.round(us.h * 1000) / 1000;
       tidyRecipe(q);
       const F = floorById(q.floor_id);
       if (F) q.z_m = PIECES.clampZ(q.z_m, ceilOf(F), PIECES.sizeOf(q.recipe).h);
     }) !== false) {
-      tele("house3d_scan_size");
-      ctx.hint(t("Sized to the scan. Undo puts it back."));
+      tele(src === "robot" ? "house3d_robot:sized" : "house3d_scan_size");
+      ctx.hint(src === "robot" ? t("Sized to the robot's map. Undo puts it back.") : t("Sized to the scan. Undo puts it back."));
       sheet();
     }
+  }
+
+  // ── the robot vacuum's map (robot_furnish.py) ───────────────────────────────────────────────────────────
+  function dismissed(){
+    try { const v = JSON.parse((ctx.pref && ctx.pref.get(ROBOT_GONE_KEY)) || "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); }
+    catch (_) { return new Set(); }
+  }
+  /** The robot's shapes on a floor, less those forgotten and those a placed piece already stands on. */
+  function robotLeft(fid){
+    const all = guides("robot"), c = cur();
+    if (!all || !c) return [];
+    const placed = Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === String(fid)).map(q => PIECES.boxOf(q));
+    return Object.values(all).filter(q => q && q.recipe && q.robot && String(q.floor_id || "main") === String(fid)
+      && !placed.some(b => standsOn(b, q)));
+  }
+  /** A robot shape as a piece of kind entry.kind ({kind, label?, params?}): the kind's own recipe at the shape's size (a
+   *  bed's length its depth; an L sofa its sectional's), its front to the floor the robot reached; "import", source
+   *  "robot" (the owner's decision 4: no new origin). */
+  function robotPiece(q, entry){
+    const r = q.robot || {}, kind = String(entry.kind || "other"), base = recipeFor(kind);
+    let w = r.long, dd = r.short, rot = r.rot_long;
+    if (kind === "sofa" && r.l && entry.params && entry.params.sectional) { w = r.l.width_m; dd = r.l.depth_m; rot = r.l.rotation; }
+    else if (LONG_DEPTH.has(kind)) { w = r.short; dd = r.long; rot = r.rot_short; }
+    const recipe = { ...base, params: { ...(base.params || {}), ...(entry.params || {}) }, width_m: num(w) ?? 0.6, depth_m: num(dd) ?? 0.6 };
+    const p = PIECES.makePiece(recipe, String(q.floor_id || "main"), { x: q.x_m, y: q.y_m, rotation: rot }, "import");
+    p.source = "robot";
+    if (entry.label) p.label = labelWord(entry.label);
+    return p;
+  }
+  /** The report's word for a kind picked (live_aboard_house.js ROBOT_KINDS; an island its own). */
+  const robotWord = (entry) => (entry.label === "Island" ? "island"
+    : ((ctx.HOUSE && ctx.HOUSE.ROBOT_KINDS) || []).includes(entry.kind) ? entry.kind : "other");
+  function placeRobot(q, entry){
+    robotPick = null;
+    tele(`house3d_robot:picked:${robotWord(entry)}`);
+    add([{ piece: robotPiece(q, entry), square: true }], null, t("From the robot's map"));
+    paintRobot();
+  }
+  function dismissRobot(id){
+    const s = [...dismissed().add(String(id))].slice(-ROBOT_GONE_MAX);
+    try { if (ctx.pref) ctx.pref.set(ROBOT_GONE_KEY, JSON.stringify(s)); } catch (_) { /* private mode: forgotten for this page */ }
+    tele("house3d_robot:dismissed");
+    robotPick = null;
+    ctx.hint(t("Forgotten on this browser: it won't be offered again here."));
+    sheet(); paintRobot();
+  }
+  function setRobot(on){
+    robotOn = !!on;
+    if (!robotOn) robotPick = null;
+    if (robotOn) tele("house3d_robot:shown");
+    ctx.hint(robotOn ? t("The robot's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.") : "");
+    sheet(); paintRobot();
+  }
+  /** The robot's shape under (x, y) metres on floor fid (the smallest that holds it), or null. */
+  function robotHit(fid, x, y){
+    let best = null, area = Infinity;
+    for (const q of robotLeft(fid)) {
+      const b = PIECES.boxOf(q);
+      if (partsOfQ(q).some(x0 => inBox([x, y], x0)) && b.hu * b.hv < area) { best = q.id; area = b.hu * b.hv; }
+    }
+    return best;
+  }
+  function robotAtScreen(x, y){
+    for (const F of ctx.floors().filter(G => G.group.visible && !G.fl.outdoor).sort((a, b) => b.fl.elev - a.fl.elev)) {
+      const at = onPlane(x, y, F.fl.elev);
+      const id = at ? robotHit(F.fl.id, at[0], at[1]) : null;
+      if (id) return id;
+    }
+    return null;
+  }
+  function openRobot(id){
+    robotPick = id; sel = null; roomSel = null; wallMark = null;
+    sheet(); paintRobot(); ctx.paintEditor();
+  }
+  const kindName = (kind) => { const B = FURN(), b = B && B.FURNITURE && B.FURNITURE[kind]; return (b && b.name) || pieceName({ recipe: { kind } }, null); };
+  const entryName = (e) => {
+    if (e.label) return labelWord(e.label);
+    const sec = e.params && e.params.sectional;
+    return sec === "l_left" ? t("Sofa, L to the left") : sec === "l_right" ? t("Sofa, L to the right") : kindName(e.kind);
+  };
+  /** A robot shape's panel: what it likely is, each kind a button that places it; any other kind; Not furniture. */
+  function robotSheet(el){
+    const q = (guides("robot") || {})[robotPick];
+    if (!q || !q.robot) { robotPick = null; el.innerHTML = ""; el.classList.remove("on", "fur"); return false; }
+    const r = q.robot, B = FURN();
+    el.innerHTML = "";
+    el.classList.add("fur");
+    const h = d("h4");
+    h.append(d("span", null, t("From the robot's map")), btn("✕", t("Close"), () => { robotPick = null; sheet(); paintRobot(); }, "la3d-x"));
+    el.appendChild(h);
+    const seen = Number(r.seen) || 0;
+    const said = [(CONF_WORDS[r.confidence] || CONF_WORDS.unsure)(), r.room || null, `${metres(r.long)} × ${metres(r.short)}`,
+                  tn(seen, "seen in {n} clean", "seen in {n} cleans")].filter(Boolean).join(" · ");
+    el.appendChild(d("p", "la3d-sub", said));
+    el.appendChild(d("div", "la3d-sec", t("What is it?")));
+    const acts = d("div", "la3d-acts");
+    for (const e of Array.isArray(r.kinds) ? r.kinds : []) {
+      const b = btn(entryName(e), t("Place it as this: the robot's size and place, its height the kind's own. Drag and change it after"), () => placeRobot(q, e));
+      b.setAttribute("data-la3d-robot-kind", String(e.kind));
+      acts.appendChild(seg(b));
+    }
+    el.appendChild(acts);
+    const kinds = B && Array.isArray(B.FURNITURE_KINDS) ? B.FURNITURE_KINDS.filter(k => k !== "stairs" && B.FURNITURE[k] && B.FURNITURE[k].group === "furniture") : [];
+    if (kinds.length) {
+      const pick = d("select", "la3d-fin");
+      pick.setAttribute("aria-label", t("Something else"));
+      pick.appendChild(d("option", null, t("Something else…")));
+      for (const k of kinds) { const o = d("option", null, kindName(k)); o.value = k; pick.appendChild(o); }
+      pick.addEventListener("change", guard(() => { if (pick.value && kinds.includes(pick.value)) placeRobot(q, { kind: pick.value }); }));
+      el.appendChild(pick);
+    }
+    const no = btn(t("Not furniture"), t("Forget this shape on this browser: a bag, a box, a pet's bed"), () => dismissRobot(q.id));
+    no.setAttribute("data-la3d-robot", "dismiss");
+    const row2 = d("div", "la3d-acts");
+    row2.append(seg(no));
+    el.appendChild(row2);
+    el.appendChild(d("p", "la3d-keys", t("Nothing is kept until Save.")));
+    el.classList.add("on");
+    return true;
+  }
+  // The marks: the robot's map, faint, on its floor, and each shape's outline dashed (amber: a plain one), on its floor
+  // so they hide with it; drawn again only when what they show changes.
+  const robotMat = { plain: new THREE.LineDashedMaterial({ color: 0xfbbf24, dashSize: 0.18, gapSize: 0.12, depthTest: false, transparent: true, opacity: 0.95 }),
+                     other: new THREE.LineDashedMaterial({ color: 0x5eead4, dashSize: 0.18, gapSize: 0.12, depthTest: false, transparent: true, opacity: 0.9 }),
+                     pick: new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 1 }) };
+  let robotDrawn = [], robotKey = "", robotUnder = null;
+  function clearRobot(){
+    for (const o of robotDrawn) { if (o.parent) o.parent.remove(o); if (o.geometry) o.geometry.dispose(); }
+    robotDrawn = [];
+    robotKey = "";
+  }
+  /** The robot's map as a faint picture on its floor (its pixels through to_m), made once a picture. */
+  function underlayFor(F, m){
+    if (!robotUnder || robotUnder.src !== m.png_base64) {
+      if (robotUnder) { robotUnder.mesh.geometry.dispose(); robotUnder.mat.dispose(); if (robotUnder.tex) robotUnder.tex.dispose(); }
+      let tex = null;
+      try {
+        tex = new THREE.TextureLoader().load(`data:image/png;base64,${m.png_base64}`, () => ctx.render());
+        tex.magFilter = THREE.NearestFilter;
+        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      } catch (_) { tex = null; }                   // no picture here: the outlines alone
+      const A = m.to_m, at = (i, j) => [A[0] * i + A[1] * j + A[2], A[3] * i + A[4] * j + A[5]];
+      const c = [at(0, 0), at(m.w, 0), at(m.w, m.h), at(0, m.h)];
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(c.flatMap(p => [p[0], 0, p[1]]), 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
+      g.setIndex([0, 1, 2, 0, 2, 3]);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.renderOrder = 3;
+      robotUnder = { src: m.png_base64, mesh, mat, tex };
+    }
+    robotUnder.mesh.position.set(0, F.fl.elev + 0.006, 0);
+    return robotUnder.mesh;
+  }
+  function paintRobot(){
+    const all = guides("robot");
+    bRobot.setAttribute("aria-pressed", String(robotOn));
+    const on = robotOn && ctx.active() && !!all;
+    const shownF = on ? ctx.floors().filter(F => F.group.visible && !F.fl.outdoor) : [];
+    const lists = shownF.map(F => [F, robotLeft(F.fl.id)]);
+    const map = on && typeof ctx.robotMap === "function" ? ctx.robotMap() : null;
+    const key = on ? JSON.stringify([lists.map(([F, l]) => [F.group.uuid, l.map(q => [q.id, q.x_m, q.y_m, q.rotation, q.recipe.width_m, q.recipe.depth_m])]),
+      robotPick, map && map.png_base64 ? map.png_base64.length + String(map.floor_id) : null]) : "";
+    if (key === robotKey) return;
+    clearRobot();
+    if (robotUnder && robotUnder.mesh.parent) robotUnder.mesh.parent.remove(robotUnder.mesh);
+    robotKey = key;
+    if (!on) { ctx.render(); return; }
+    for (const [F, list] of lists) {
+      if (map && map.png_base64 && String(map.floor_id) === String(F.fl.id) && Array.isArray(map.to_m) && map.to_m.length === 6) F.group.add(underlayFor(F, map));
+      for (const q of list) {
+        const pts = typeof PIECES.outlineOf === "function" ? PIECES.outlineOf(q) : PIECES.cornersOf(PIECES.boxOf(q));
+        const g = new THREE.BufferGeometry();
+        const y = F.fl.elev + 0.03;
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pts.flatMap(p => [p[0], y, p[1]]), 3));
+        const line = new THREE.LineLoop(g, q.id === robotPick ? robotMat.pick : q.robot.plain ? robotMat.plain : robotMat.other);
+        line.computeLineDistances();
+        line.renderOrder = 39; line.frustumCulled = false;
+        line.userData.robotId = q.id;
+        F.group.add(line);
+        robotDrawn.push(line);
+      }
+    }
+    ctx.render();
   }
 
   function duplicate(){
@@ -1533,6 +1802,10 @@ export function createFurnish(ctx){
   function tap(e){
     gesture = null;
     if (sel) { select(null); return; }
+    // The robot's map showing: a tap on one of its shapes opens its panel.
+    const rid = e && robotOn ? robotAtScreen(e.clientX, e.clientY) : null;
+    if (rid) { openRobot(rid); return; }
+    if (robotPick) { robotPick = null; sheet(); paintRobot(); return; }
     const hit = e && ctx.FIN ? roomAt(e.clientX, e.clientY) : null;
     if (hit) openRoom(hit.F, hit.room);
     else if (roomSel) closeRoom();
@@ -1544,6 +1817,7 @@ export function createFurnish(ctx){
   /** The picked piece's outline, where the piece is drawn now (green, amber
    *  with a fit warning). render: ask for a frame (a redraw has one coming). */
   function paint3d(render = true){
+    paintRobot();
     const p = sel && pieceOf(sel), F = p && floorById(p.floor_id);
     if (!p && markWall()) { paintGaps(null, null); if (render) ctx.render(); return; }
     if (!p || !F || !ctx.active()) {
@@ -1594,17 +1868,32 @@ export function createFurnish(ctx){
       bar.style.display = on ? "" : "none";
       keys(!!on);
       if (on) loadFlows().catch(() => {});
-      else { closeMenu(); closeFlow(); sel = null; roomSel = null; wallMark = null; gesture = null; picker = null; measure = false; paint3d(); }
+      else { closeMenu(); closeFlow(); sel = null; roomSel = null; wallMark = null; gesture = null; picker = null; measure = false; robotPick = null; paint3d(); }
     },
     sheet, down, move, up, tap, cancel, hover, paint3d, select,
     /** After Undo, Redo, Discard or a Save: the selection only if it is still there. */
     refresh(){ if (sel && !pieceOf(sel)) sel = null; if (roomSel && !roomOf(roomSel)) { roomSel = null; wallMark = null; } picker = null; measure = false; burst = null; paint3d(); },
+    /** A Save went in (the editor's): the report counts one that kept a piece placed from the robot's map. */
+    saved(changes){
+      const ps = changes && changes.pieces && typeof changes.pieces === "object" ? Object.values(changes.pieces) : [];
+      if (ps.some(q => q && q.source === "robot")) tele("house3d_robot:saved");
+    },
+    /** For the harness and a test: the robot's map on or off, and a tap at (x, y) metres on a floor, as on screen. */
+    robotShow(on){ setRobot(on); return robotOn; },
+    robotTapAt(fid, x, y){ const id = robotOn ? robotHit(fid, x, y) : null; if (id) openRobot(id); else tap(null); return id; },
     /** Every frame (the view draws nothing at rest, so this asks for none). */
-    layout(){ if (menuOpen) placeMenu(); },
+    layout(){
+      if (menuOpen) placeMenu();
+      // The Robot map button: there while the robot's map has shapes (they come with the file's read, at any time).
+      const rb = typeof ctx.robot === "function" ? ctx.robot() : null, want = rb && Object.keys(rb).length ? "" : "none";
+      if (bRobot.style.display !== want) bRobot.style.display = want;
+    },
     state(){
       return { sel, room: roomSel ? { ...roomSel } : null, wallMark: wallMark ? { ...wallMark } : null, menu: menuOpen, flows: mods ? Object.keys(mods).filter(k => mods[k]) : null, gesture: gesture ? { id: gesture.id, moved: gesture.moved, snapped: gesture.snapped } : null,
                checks: sel && pieceOf(sel) ? checksOf(pieceOf(sel)).map(w => w.kind) : [], outline: outline.visible ? "#" + outlineMat.color.getHexString() : null,
                flowOpen: !!flowEl, picker: !!picker, lastDrag, keys: keysOn, right: rightOnPlan().map(mm),
+               robot: { on: robotOn, pick: robotPick, drawn: robotDrawn.map(o => o.userData.robotId), under: !!(robotUnder && robotUnder.mesh.parent),
+                        bar: bRobot.style.display !== "none" },
                gaps: gapsNow.map((g, i) => ({ side: g.side, d: g.d, label: gapMarks[i].label.text, shown: gapMarks[i].line.visible && !!gapMarks[i].line.parent })) };
     },
     /** For the harness and a test: add a piece of a kind, as Build does. */
@@ -1631,6 +1920,9 @@ export function createFurnish(ctx){
       outlineGeo.dispose(); outlineMat.dispose();
       for (const M of gapMarks) { for (const o of [M.line, M.label.sp]) if (o.parent) o.parent.remove(o); M.label.tex.dispose(); M.label.mat.dispose(); }
       gapGeo.dispose(); gapMat.dispose();
+      clearRobot();
+      if (robotUnder) { if (robotUnder.mesh.parent) robotUnder.mesh.parent.remove(robotUnder.mesh); robotUnder.mesh.geometry.dispose(); robotUnder.mat.dispose(); if (robotUnder.tex) robotUnder.tex.dispose(); }
+      for (const m of Object.values(robotMat)) m.dispose();
     },
   };
 }

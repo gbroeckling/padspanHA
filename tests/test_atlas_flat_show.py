@@ -84,7 +84,9 @@ def test_the_flat_lines_are_exactly_what_the_flat_map_reads() -> None:
     flat = set(re.findall(r'\{ key: "([a-z_]+)"[^\n]*flat: true', show))
     # A room sheet's Shades and Thermostats (2026-11-26) are read by the panel that draws the sheet (lights_panel.js
     # _roomParts, the same "atlas" slot), listed where it hands them (host.roomLines).
-    sheet = {"room_shades", "room_climate"}
+    # The Test emergency lighting button (2026-11-30) is the panel's too (lights_panel.js _emergHereOff), listed where it
+    # hands it (host.roomLines).
+    sheet = {"room_shades", "room_climate", "emergency_button"}
     # Energy (2026-11-26) is read by both: the flat map draws its chips (energyOn), the panel the sheet's part (_energyOn).
     # The robot vacuum's card (2026-11-27): the map draws it at its lower right, flat and in 3D (robotOn).
     assert read | sheet == flat == {"scenes", "light_taps", "other_floors", "scan_furniture", "edgecut", "room_controls", "energy",

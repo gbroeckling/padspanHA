@@ -352,6 +352,7 @@ export function prefillDetails(recipe, tools){
     if (p.arms === true || (typeof p.arms === "string" && p.arms !== "none") || p.style === "armchair") f.add("has_arms");
     if (p.style === "office") { f.add("on_wheels"); f.add("adjustable_height"); }
     if (p.reclines === true) f.add("reclines");
+    if (typeof p.sectional === "string" && p.sectional !== "straight") f.add("sectional");
     if (p.mount === "wall" || p.style === "wall") f.add("wall_mounted");
     if (d.category !== "storage" && typeof p.drawers === "string" && p.drawers !== "none") f.add("storage");
     d.features = FEATURES.filter(x => f.has(x));

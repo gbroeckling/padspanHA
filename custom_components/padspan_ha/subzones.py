@@ -103,16 +103,43 @@ def depth_m(zone: dict, x: float, y: float) -> float:
     return d if _in_poly(x, y, pts) else -d
 
 
+_SECTIONAL_SIDES = {"l_left": (-1,), "l_right": (1,), "u": (-1, 1)}
+_SECTIONAL_MIN_M = 0.2
+
+
+def _sectional_m(v: Any) -> float:
+    """A sectional sofa's run depth or return width as the builders read it: 0.6 to 1.2 m, else 0.9."""
+    try:
+        f = float(v.strip() if isinstance(v, str) else v) if not isinstance(v, bool) else math.nan
+    except (TypeError, ValueError):
+        f = math.nan
+    return min(1.2, max(0.6, f)) if math.isfinite(f) else 0.9
+
+
 def piece_footprint(piece: dict) -> list[list[float]]:
-    """A Live Aboard piece's four corners on its floor: centred on x_m/y_m,
-    width across and depth to the front, turned by its rotation (the same
-    frame as house3d_store.piece_point and live_aboard_pieces.js boxOf)."""
+    """A Live Aboard piece's footprint on its floor: its four corners, centred
+    on x_m/y_m, width across and depth to the front, turned by its rotation
+    (the same frame as house3d_store.piece_point and live_aboard_pieces.js
+    boxOf); a sectional sofa's L (6 corners) or U (8), as
+    live_aboard_pieces.js outlineOf draws it."""
     r = piece.get("recipe") or {}
-    hw, hd = float(r.get("width_m") or 0) / 2, float(r.get("depth_m") or 0) / 2
+    w, d = float(r.get("width_m") or 0), float(r.get("depth_m") or 0)
+    hw, hd = w / 2, d / 2
     t = math.radians(float(piece.get("rotation") or 0.0) % 360.0)
     cx, cy = float(piece.get("x_m") or 0.0), float(piece.get("y_m") or 0.0)
+    corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+    p = r.get("params") if isinstance(r.get("params"), dict) else {}
+    kind, word = r.get("kind"), p.get("sectional")
+    sides = _SECTIONAL_SIDES.get(word.strip().lower()) if isinstance(word, str) else None
+    if isinstance(kind, str) and kind.strip().lower() == "sofa" and sides:
+        rd, rw = _sectional_m(p.get("run_d_m")), _sectional_m(p.get("return_w_m"))
+        if d - rd >= _SECTIONAL_MIN_M - 1e-9 and w - len(sides) * rw >= _SECTIONAL_MIN_M - 1e-9:
+            zr = -hd + rd
+            corners = [(-hw, -hd), (hw, -hd)]
+            corners += [(hw, hd), (hw - rw, hd), (hw - rw, zr)] if 1 in sides else [(hw, zr)]
+            corners += [(-hw + rw, zr), (-hw + rw, hd), (-hw, hd)] if -1 in sides else [(-hw, zr)]
     return [[round(cx + math.cos(t) * a - math.sin(t) * b, 3), round(cy + math.sin(t) * a + math.cos(t) * b, 3)]
-            for a, b in ((-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd))]
+            for a, b in corners]
 
 
 def _num(v: Any, lo: float, hi: float, what: str) -> float:

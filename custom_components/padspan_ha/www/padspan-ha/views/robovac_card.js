@@ -39,6 +39,10 @@
 // And its cleaning presets (the owner, 2026-11-27), set up here by an
 // administrator and started by anyone from the Atlas's robot card
 // (robovac_atlas.js): Full house, and named groups of its rooms.
+//
+// And the robot's own map (its map camera, PadSpan's rooms on the floor it is
+// linked onto, or both) and its own settings from its Home Assistant
+// integration (the owner, 2026-11-30: "any and all options"): robovac_own.js.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
@@ -52,6 +56,8 @@ const S = await import(`./robovac_setup.js${new URL(import.meta.url).search}`).c
 const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);
 // What the robot found (robovac_found.js; group robot). Optional: without it the card is as before.
 const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's map and its own settings (robovac_own.js; group robot). Optional: without it the card is as before.
+const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);
 
 export const POLL_MS = 3000;
 // The sheet's look, shared with its findings card (robovac_findings.js).
@@ -169,8 +175,9 @@ export function openRobovacCard(api, info){
   // robots: Home Assistant's vacuums (read with the rooms while nothing is set up); who: the robot the rooms are of.
   // segments, zoneRooms: the robot's own rooms and your rooms on its floor (for its presets), from the last answer that
   // had them: only the reads with the rooms carry them.
+  // floorMap: the floor its map is linked onto, with its rooms (the status's floor_map, on the reads with the rooms).
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
-    segments: null, zoneRooms: null };
+    segments: null, zoneRooms: null, floorMap: null };
   const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
     esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
   _open = o;
@@ -215,7 +222,8 @@ export function openRobovacCard(api, info){
       if (_open !== o) return;
       // Another robot picked through Home Assistant (or Change): its rooms are read afresh.
       const who = s && s.driver ? s.driver.entity_id : "";
-      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; }
+      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.floorMap = null; }
+      if (rooms) st.floorMap = (s && s.floor_map) || null;
       if (s && s.rooms) { st.rooms = s.rooms; st.mapCheck = s.map_check || null; }
       if (s && s.segments) st.segments = s.segments;
       if (s && s.zone_rooms) st.zoneRooms = s.zone_rooms;
@@ -313,6 +321,8 @@ export function openRobovacCard(api, info){
       });
       sheet.appendChild(a);
     }
+    // The robot's map and its own settings (robovac_own.js).
+    if (O) for (const part of [O.mapPart(kit, s, st), O.settingsPart(kit, s, st)]) if (part) sheet.appendChild(part);
 
     // Wi-Fi while it cleans (the owner, 2026-11-25: "selectable, and a far lower weight than standing still"):
     // off until turned on here, per house (vacuum_moving.py). A button, not a box: a focused box would stop the redraws.

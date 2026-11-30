@@ -375,7 +375,7 @@ def test_defaults_are_off_and_read_nothing():
     h = _hass()
     vs = _vstore(h)
     assert vs.data == {"link": None, "walker": {"enabled": False, "tag": ""}, "pending": [],
-                       "robot": {"url": ""}, "runs": [], "wifi": {"readings": [], "robot_ip": ""}}
+                       "robot": {"url": ""}, "runs": [], "wifi": {"readings": [], "robot_ip": ""}, "furnish": {}}
     assert vs.link_on() is False
     vs.start()                                                 # no link on: no timer at all
     assert vs._unsub is None

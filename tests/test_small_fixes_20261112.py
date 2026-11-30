@@ -19,7 +19,8 @@ def test_the_atlas_header_tip_follows_the_tick_as_it_is_pressed() -> None:
     lm = (_VIEWS / "lights_map.js").read_text(encoding="utf-8")
     assert 'if (key === "light_taps") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }' in lm
     lp = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
-    assert "onShowLine: ()=>{ if(this._tipEl) this._tipEl.textContent = this._tipText(); }," in lp
+    assert ('onShowLine: (key)=>{ if(key === "emergency_button"){ this._render(); return; } '
+            "if(this._tipEl) this._tipEl.textContent = this._tipText(); },") in lp
     assert '(this._tipEl = el("span",{class:"lv-hint"},this._tipText())),' in lp
 
 

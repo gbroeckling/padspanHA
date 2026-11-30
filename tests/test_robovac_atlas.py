@@ -93,7 +93,7 @@ def test_the_panel_hands_the_card_only_where_the_house_has_it():
 
 def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     lm = _src("views/lights_map.js")
-    assert 'const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;' in lm
+    assert 'const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") !== false;' in lm
     assert "ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;" in lm and "la3dPaints.push(robotMount);" in lm
     # As the card is built, on a kept card's refresh, and when its ⋯ line is ticked.
     assert lm.count("robotMount();") == 3
@@ -111,10 +111,10 @@ def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     assert 'r.key !== "room_shades" && r.key !== "room_climate" && r.key !== "energy")' in la
 
 
-def test_the_line_is_the_house_s_off_unless_ticked_and_counted():
+def test_the_line_is_the_house_s_ticked_until_unticked_and_counted():
     show = _src("views/live_aboard_show.js")
     line = re.search(r'\{ key: "robot_vacuum", group: "house",[^\n]*\}', show).group(0)
-    assert "flat: true, dflt: false" in line and 't("Robot vacuum")' in line
+    assert line.endswith("flat: true }") and "dflt" not in line and 't("Robot vacuum")' in line
     lines = show.split("\n")
     i = next(n for n, ln in enumerate(lines) if ln.startswith('  { key: "room_controls",'))
-    assert lines[i + 1].startswith("  // The robot vacuum's card") and lines[i + 4].startswith('  { key: "robot_vacuum",')
+    assert lines[i + 1].startswith("  // The robot vacuum's card") and lines[i + 5].startswith('  { key: "robot_vacuum",')

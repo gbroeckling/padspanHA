@@ -68,6 +68,10 @@ export const SHOW_ITEMS = [
   // of one size on screen, and a tap anywhere else in a room opens the room's sheet. Off unless a screen ticks it (a
   // wall read from across a room); the 3D look on the Atlas tab and its walls only, and only while taps switch lights.
   { key: "light_buttons", group: "lights", get words() { return t("Lights as buttons"); }, get hint() { return t("Each light is a round button you can see and hit from across the room; buttons that overlap list their lights. A tap anywhere else in a room opens that room's lights. Holding a sensor still opens it"); }, dflt: false },
+  // The Test emergency lighting button at the map's top right (lights_panel.js _emergencyOverlay; the owner, 2026-11-30:
+  // "an option in the pulldown to turn off the emergency lights button"). On unless a screen unticks it; offered only where
+  // the button shows for the house (host.roomLines). Hidden only while idle: a running test always shows, so it can be ended.
+  { key: "emergency_button", group: "lights", get words() { return t("Test emergency lighting button"); }, get hint() { return t("The Test emergency lighting button at the map's top right. Off: hidden on this screen while no test runs; a running test always shows, so it can be ended"); }, flat: true },
   // Not a drawing either (live_aboard.js roomSwitchOn; 2026-11-14: lights "close to useless" in the 3D look: an
   // unlit fixture is a dark dot in a dark house, and people want a room's lights, seldom one light). A room's floor is
   // the switch for its lights, and a touch lights the house up so it can be seen. Off unless a screen ticks it.
@@ -127,8 +131,9 @@ export const SHOW_ITEMS = [
   { key: "room_controls", group: "house", get words() { return t("Audio"); }, get hint() { return t("Each room's players in its panel: on and off, volume, mute, source, sound mode and tone, play, pause and skip, sharing with other rooms, and Room off; a speaker beside a room's name while one plays"); }, link: "audio_setup", flat: true, dflt: false },
   // The robot vacuum's card at the map's lower right (robovac_atlas.js; the owner, 2026-11-27): its status, battery and
   // cleaning presets, "Full house" first; anyone at the screen starts one after a confirm. The Robot vacuum add-on's,
-  // offered only where the host hands it (roomLines). Per screen, off unless ticked.
-  { key: "robot_vacuum", group: "house", get words() { return t("Robot vacuum"); }, get hint() { return t("Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm"); }, flat: true, dflt: false },
+  // offered only where the host hands it (roomLines). Per screen, shown until a screen unticks it (the owner, 2026-11-30:
+  // a house that set a robot up shows its card).
+  { key: "robot_vacuum", group: "house", get words() { return t("Robot vacuum"); }, get hint() { return t("Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm"); }, flat: true },
   // Walls: Glass (live_aboard.js): the walls Cut takes away stand as tinted glass, the far ones solid. The same choice
   // as Glass and Cut under Walls on this screen. Off unless a screen ticks it (Cut, as ever).
   { key: "glass_walls", group: "house", get words() { return t("Glass walls"); }, get hint() { return t("The walls between you and the rooms show as see-through glass instead of being cut away (Walls: Glass)"); }, dflt: false },

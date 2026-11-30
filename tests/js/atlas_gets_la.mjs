@@ -671,6 +671,19 @@ await tryCase("furn: Show furniture draws each piece's footprint and Live Aboard
     && !off.includes('fill-opacity="0.18"'), { shapes, sofaW, polys, offIsNone: off === none });
 });
 
+// A sectional sofa (2026-11-30) lies on the flat Map as the L or U it is, not as the box round it.
+await tryCase("furn: a sectional sofa's footprint is its L or U", async () => {
+  const sofa = (sectional) => ({ id: "fur_000000" + sectional.length, recipe: { kind: "sofa", params: { sectional, run_d_m: 0.9, return_w_m: 0.9 },
+    width_m: 3.0, depth_m: 2.0 }, floor_id: "main", x_m: 5, y_m: 5, rotation: 0 });
+  const n = (sectional) => AB.underlayOf({ pieces: { a: sofa(sectional) } })[0].pts.length;
+  const L = AB.underlayOf({ pieces: { a: sofa("l_left") } })[0].pts;
+  // Its return down the left (x 3.5 to 4.4 at the front, y 6), the corner in front of the run (x 4.4 to 6.5) empty.
+  const near = (q, x, y) => Math.abs(q[0] - x) < 1e-9 && Math.abs(q[1] - y) < 1e-9;
+  check("furn: a sectional sofa's footprint is its L or U", n("straight") === 4 && n("l_left") === 6 && n("l_right") === 6 && n("u") === 8
+    && near(L[0], 3.5, 4) && near(L[1], 6.5, 4) && near(L[2], 6.5, 4.9) && near(L[3], 4.4, 4.9) && near(L[4], 4.4, 6) && near(L[5], 3.5, 6),
+    { straight: n("straight"), l: n("l_left"), u: n("u"), L });
+});
+
 await tryCase("hover: the sidebar's hover box says the height Live Aboard draws, a height only in its file too, with no read of its own", async () => {
   // Gaps finding 3: lights_panel.js's heightOf (screenHeight) read only the
   // record, so a height only in Live Aboard's file (a device placed after the

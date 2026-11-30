@@ -249,6 +249,35 @@ tryCase("fit: taller than a window's sill in front of it; under it is fine", () 
     { tall: P.fitChecks(tall, scene()), low: P.fitChecks(low, scene()), elsewhere: P.fitChecks(elsewhere, scene()) });
 });
 
+// A sectional sofa (2026-11-30) is the L or U it is drawn as: what stands in
+// the corner its L leaves empty overlaps nothing (its box round it would), what
+// stands on a return does; turned, the same; nothing stands on the empty corner.
+tryCase("fit: a sectional sofa is its L, not the box round it", () => {
+  const name = "fit: a sectional sofa is its L, not the box round it";
+  const L = (id, at, sectional = "l_left") => ({ ...piece(id, "sofa", 2.6, 1.7, 0.82, at),
+    recipe: { ...recipe("sofa", 2.6, 1.7, 0.82), params: { sectional, run_d_m: 0.9, return_w_m: 0.9 } } });
+  // Facing down the plan: the run along y 0.35 to 1.25, the return down the left (x 5.2 to 6.1) to y 2.05.
+  const sofa = L("fur_00000060", { x: 6.5, y: 1.2 });
+  const inCorner = piece("fur_00000061", "table", 0.6, 0.5, 0.45, { x: 7.0, y: 1.7 });
+  const onReturn = piece("fur_00000062", "chair", 0.5, 0.5, 0.9, { x: 5.6, y: 1.7 });
+  const o = (a, b) => P.fitChecks(a, scene([b])).filter(w => w.kind === "overlap");
+  check(name, P.outlineOf(sofa).length === 6 && P.boxesOverlap(P.boxOf(sofa), P.boxOf(inCorner))
+    && o(inCorner, sofa).length === 0 && o(sofa, inCorner).length === 0 && o(onReturn, sofa).length === 1 && o(sofa, onReturn).length === 1,
+    { corner: [o(inCorner, sofa), o(sofa, inCorner)], ret: [o(onReturn, sofa), o(sofa, onReturn)] });
+  // Turned to face left (−x): its back along x 7.35, the return down its left (−y, y 0.2 to 1.1); the empty corner at y 1.1 to 2.8.
+  const turned = L("fur_00000063", { x: 6.5, y: 1.5, r: 90 });
+  const corner2 = piece("fur_00000064", "table", 0.5, 0.5, 0.45, { x: 6.0, y: 2.0 });
+  const ret2 = piece("fur_00000065", "chair", 0.5, 0.5, 0.9, { x: 6.0, y: 0.6 });
+  check(name, o(corner2, turned).length === 0 && o(ret2, turned).length === 1 && P.boxesOverlap(P.boxOf(turned), P.boxOf(corner2)), { c: o(corner2, turned), r: o(ret2, turned) });
+  // A U: both front corners are its returns, the middle in front of the run is empty.
+  const u = L("fur_00000066", { x: 6.5, y: 1.2 }, "u");
+  const mid = piece("fur_00000067", "table", 0.6, 0.5, 0.45, { x: 6.5, y: 1.7 }), right = piece("fur_00000068", "chair", 0.5, 0.5, 0.9, { x: 7.4, y: 1.7 });
+  check(name, P.outlineOf(u).length === 8 && o(mid, u).length === 0 && o(right, u).length === 1, { mid: o(mid, u), right: o(right, u) });
+  // A lamp whose middle is over the empty corner stands on the floor; over the return, on the sofa.
+  const lamp = (x, y) => piece("fur_00000069", "lamp", 0.3, 0.3, 0.5, { x, y, z: 1 });
+  check(name, P.standOn(lamp(7.0, 1.7), [sofa]).on === null && P.standOn(lamp(5.6, 1.7), [sofa]).on === sofa.id, "stand");
+});
+
 // ── the one draft ───────────────────────────────────────────────────────────
 tryCase("draft: furniture is in the editor's one draft: a slider's drag one step, Discard undoable, Save whole or null", () => {
   const sofa = piece("fur_0000000a", "sofa", 2.2, 0.9, 0.8, { x: 1, y: 1 });

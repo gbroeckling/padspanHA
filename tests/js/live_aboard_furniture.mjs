@@ -25,11 +25,13 @@
 
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 const WWW = process.argv[2];
 if (!WWW) { console.error("usage: live_aboard_furniture.mjs <www/padspan-ha dir>"); process.exit(2); }
 const THREE = await import(pathToFileURL(join(WWW, "vendor", "three", "three.module.min.js")).href);
 const F = await import(pathToFileURL(join(WWW, "views", "live_aboard_furniture.js")).href);
+const P = await import(pathToFileURL(join(WWW, "views", "live_aboard_pieces.js")).href);
 
 const failures = [];
 const cases = {};
@@ -235,6 +237,20 @@ function variants(kind){
     for (const k of DIMS) r[k] = def.size[k][0] + (def.size[k][1] - def.size[k][0]) * R();
     out.push([`mix ${i}`, r]);
   }
+  // Sectional sofas (2026-11-30): every shape, small to the biggest box, each arm and leg style, the run and the
+  // returns at their ends.
+  if (kind === "sofa") {
+    const looks = [["none", "none"], ["rolled", "tapered"], ["wide", "block"], ["slim", "metal"]];
+    for (const sectional of ["l_left", "l_right", "u"]) for (const [w, d] of [[2.6, 1.7], [5, 3], [1.6, 1.1], [3.2, 2.0], [2.0, 1.4]]) {
+      for (const [arms, legs] of looks) {
+        out.push([`${sectional} ${w}x${d} ${arms} ${legs}`, { ...base, width_m: w, depth_m: d, params: { ...base.params, sectional, arms, legs, seats: 4, cushions: 4 } }]);
+      }
+      for (const [rd, rw] of [[0.6, 0.6], [1.2, 1.2], [0.6, 1.2], [1.2, 0.6]]) {
+        out.push([`${sectional} ${w}x${d} run ${rd} return ${rw}`, { ...base, width_m: w, depth_m: d, height_m: 1.1,
+          params: { ...base.params, sectional, run_d_m: rd, return_w_m: rw, arms: "rolled", seats: 1, cushions: 1 } }]);
+      }
+    }
+  }
   return out;
 }
 
@@ -376,8 +392,13 @@ function kitchenFront(g, s, lo, hi){
 // A front probe per kind: true when the front faces +z. null: no front.
 const FRONT = {
   // The back is the tall part at −z: straight down near the back hits higher than near the front.
-  sofa: (g, s) => Math.max(...[-0.2, 0, 0.2].map((f) => topAt(g, f * s.w, -s.d / 2 + 0.03)))
-    > Math.max(...[-0.2, 0, 0.2].map((f) => topAt(g, f * s.w, s.d / 2 - 0.04))) + 0.08,
+  // A sectional is looked at along its run, between its returns (nothing stands in front of the run there).
+  sofa: (g, s, r) => {
+    const sec = F.sectionalOf(r.params, s.w, s.d);
+    const a = sec && sec.sides.includes(-1) ? -s.w / 2 + sec.rw : -s.w / 2, b = sec && sec.sides.includes(1) ? s.w / 2 - sec.rw : s.w / 2;
+    const xs = sec ? [0.3, 0.5, 0.7].map((f) => a + (b - a) * f) : [-0.2, 0, 0.2].map((f) => f * s.w);
+    return Math.max(...xs.map((x) => topAt(g, x, -s.d / 2 + 0.03))) > Math.max(...xs.map((x) => topAt(g, x, s.d / 2 - 0.04))) + 0.08;
+  },
   // The pillows (the bedding's lightest colour) lie at the head, −z, behind
   // the duvet's middle; a crib has none, and no front.
   bed: (g, s, r) => {
@@ -442,6 +463,13 @@ const FRONT = {
     return shows(g, xs, ys, 1, (c) => c !== "ff0000") > 0.5 && shows(g, xs, ys, -1, (c) => c === "ff0000") > 0.9;
   },
   plant: null,
+  // A nightstand's fronts (its second colour) are in its front half; from behind only its body shows.
+  nightstand: (g, s) => {
+    const c = centreOfColour(g, "#000000"), xs = [-0.3, -0.1, 0.1, 0.3].map((f) => f * s.w), ys = [0.5, 0.7, 0.9].map((f) => s.h * f);
+    return c !== null && c.z > 0 && shows(g, xs, ys, -1, (k) => k === "ff0000") > 0.9;
+  },
+  bench: null,
+  ottoman: null,
   // Kitchen units (2026-11): their fronts (the first colour) face +z and only
   // the body (the second) shows from −z, looked at between the kick and the
   // worktop (a sink's worktop is lower than its box by the tap: 1.2 m of sink
@@ -676,6 +704,118 @@ tryCase("figure: across its range", () => {
       stats.figure = { low: Math.max(stats.figure?.low || 0, quality === "low" ? tris : 0), high: Math.max(stats.figure?.high || 0, quality === "high" ? tris : 0) };
       F.disposePiece(g);
     }
+  }
+});
+
+// ── sectional sofas (2026-11-30) ─────────────────────────────────────────────
+// A sofa saved before sectionals (no sectional, run_d_m or return_w_m) is
+// drawn exactly as it was: these are the digests of what 0.38.308's builder
+// drew for them (every vertex, colour and placement), at Low and High.
+const geoDigest = (g) => {
+  const h = createHash("sha256");
+  g.updateMatrixWorld(true);
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    h.update(o.material.color.getHexString() + "|");
+    h.update(Array.from(o.matrixWorld.elements, (v) => v.toFixed(5)).join(",") + "|");
+    h.update(Array.from(o.geometry.attributes.position.array, (v) => (Math.round(v * 1e5) / 1e5).toFixed(5)).join(",") + ";");
+  });
+  return h.digest("hex").slice(0, 16);
+};
+tryCase("sectional: a sofa saved before sectionals is drawn exactly as it was", () => {
+  const name = "sectional: a sofa saved before sectionals is drawn exactly as it was";
+  const OLD = [
+    [{ kind: "sofa" }, "cff55f0a3f1dcb01", "e7209622b12ab049"],
+    [{ kind: "sofa", params: { seats: 4, arms: "wide", cushions: 4 }, colors: ["#58616e", "#d9cdb8"] }, "59b4e0139db66eec", "80694340551fe664"],
+    [{ kind: "sofa", params: { seats: 2, arms: "rolled", legs: "metal", cushions: 2, seat_h_m: 0.4 }, width_m: 1.6, depth_m: 0.95, height_m: 0.8 },
+     "5f3cf38b524189a0", "dce9422606fb6dcb"],
+    [{ kind: "sofa", params: { seats: 1, arms: "none", legs: "none", cushions: 0 }, width_m: 0.9, depth_m: 0.7, height_m: 0.7 }, "1be27c8ac228ed73", "e1e22dd69f5ed330"],
+    [{ kind: "sofa", params: { seats: 3, arms: "slim", legs: "block" }, width_m: 3.6, depth_m: 1.2, height_m: 1.1 }, "221de25cd2bb2bb3", "7a064a56b2874a0a"],
+    // An armchair is drawn by the sofa's builder.
+    [{ kind: "chair", params: { style: "armchair", arms: true }, width_m: 0.85, depth_m: 0.85, height_m: 0.85 }, "a3f54806eb7432f8", "0efb8c87ce86c9e8"],
+  ];
+  for (const [r, low, high] of OLD) {
+    const got = ["low", "high"].map((quality) => { const g = F.buildPiece(THREE, r, { quality }); const d = geoDigest(g); F.disposePiece(g); return d; });
+    check(name, got[0] === low && got[1] === high, { r, got, want: [low, high] });
+    // Read, it keeps every number it had and is straight; its footprint is a rectangle's four corners.
+    const c = F.clampRecipe(r);
+    check(name, c.kind !== "sofa" || (c.params.sectional === "straight" && F.sectionalOf(c.params, c.width_m, c.depth_m) === null
+      && Object.entries(r.params || {}).every(([k, v]) => c.params[k] === v) && ["width_m", "depth_m", "height_m"].every((k) => !(k in r) || c[k] === r[k])), c);
+    const pc = { recipe: r, x_m: 3, y_m: 4, rotation: 30 };
+    check(name, JSON.stringify(P.outlineOf(pc)) === JSON.stringify(P.cornersOf(P.boxOf(pc))) && P.outlineOf(pc).length === 4, P.outlineOf(pc));
+  }
+});
+// Its shape: L with the return on the left (−x, the side live_aboard_pieces.js
+// calls left) or the right, U with both; Width × Depth is the whole footprint.
+// From above, the corner the L leaves empty is empty and each return and the
+// run are there, and the footprint (outlineOf) is the drawing's: a point well
+// inside it has sofa over it, a point well outside has none.
+tryCase("sectional: L left, L right and U are drawn where their footprint is", () => {
+  const name = "sectional: L left, L right and U are drawn where their footprint is";
+  const W = 2.8, D = 1.8, rd = 0.9, rw = 0.9;
+  const want = { l_left: 6, l_right: 6, u: 8 };
+  for (const sectional of ["l_left", "l_right", "u"]) for (const quality of ["low", "high"]) {
+    const r = { kind: "sofa", params: { sectional, run_d_m: rd, return_w_m: rw, arms: "slim" }, width_m: W, depth_m: D, height_m: 0.82, colors: ["#ff0000", "#000000"] };
+    const g = F.buildPiece(THREE, r, { quality }), sec = F.sectionalOf(F.clampRecipe(r).params, W, D);
+    const left = sec && sec.sides.includes(-1), right = sec && sec.sides.includes(1);
+    const has = (x, z) => topAt(g, x, z) > 0.05;
+    check(name, sec && JSON.stringify(sec.sides) === JSON.stringify({ l_left: [-1], l_right: [1], u: [-1, 1] }[sectional]), { sectional, sec });
+    // The run along the back, across the whole width.
+    check(name, [-1.2, 0, 1.2].every((x) => has(x, -D / 2 + 0.3)), { sectional, quality, run: false });
+    // In front of the run: a return on each side it has one, nothing on a side it has none, nothing in the middle.
+    const zf = D / 2 - 0.2;
+    check(name, has(-W / 2 + 0.3, zf) === left && has(W / 2 - 0.3, zf) === right && !has(0, zf), { sectional, quality, left, right });
+    // Its footprint, in its own frame at rotation 0 (across = +x, front = +z).
+    const pts = P.outlineOf({ recipe: r, x_m: 0, y_m: 0, rotation: 0 });
+    check(name, pts.length === want[sectional], { sectional, pts });
+    const inPoly = (x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+    const edge = (x, y) => pts.some((a, i) => { const b = pts[(i + 1) % pts.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < 0.12; });
+    const bad = [];
+    for (let x = -W / 2 + 0.05; x < W / 2; x += 0.1) for (let z = -D / 2 + 0.05; z < D / 2; z += 0.1) {
+      if (edge(x, z)) continue;
+      if (inPoly(x, z) !== has(x, z)) bad.push([+x.toFixed(2), +z.toFixed(2), inPoly(x, z)]);
+    }
+    check(name, bad.length === 0, { sectional, quality, bad: bad.slice(0, 6), n: bad.length });
+    F.disposePiece(g);
+  }
+});
+// The builder's rule and the footprint's are one: across sizes and settings,
+// outlineOf has 6 corners exactly when sectionalOf says L, 8 when U, else 4.
+tryCase("sectional: outlineOf follows sectionalOf", () => {
+  const name = "sectional: outlineOf follows sectionalOf", bad = [];
+  for (const sectional of ["straight", "l_left", "l_right", "u", "nonsense", undefined]) for (const W of [0.6, 1.2, 1.4, 2.1, 5]) for (const D of [0.6, 0.85, 0.9, 1.1, 3])
+    for (const [rd, rw] of [[0.6, 0.6], [0.9, 0.9], [1.2, 0.6], [undefined, "0.7"], ["x", null]]) {
+      const r = F.clampRecipe({ kind: "sofa", params: { sectional, run_d_m: rd, return_w_m: rw }, width_m: W, depth_m: D });
+      const sec = F.sectionalOf(r.params, r.width_m, r.depth_m), n = P.outlineOf({ recipe: { kind: "sofa", params: { sectional, run_d_m: rd, return_w_m: rw }, width_m: W, depth_m: D } }).length;
+      const want = !sec ? 4 : sec.sides.length === 2 ? 8 : 6;
+      if (n !== want) bad.push({ sectional, W, D, rd, rw, n, want });
+    }
+  check(name, bad.length === 0, bad.slice(0, 5));
+});
+// The base cabinet can be a whole counter run or an island: 7 m × 1.6 m is kept and drawn that size.
+tryCase("build: a base cabinet 7 m long and 1.6 m deep is kept and drawn at that size", () => {
+  const name = "build: a base cabinet 7 m long and 1.6 m deep is kept and drawn at that size";
+  const r = F.clampRecipe({ kind: "base_cabinet", width_m: 7, depth_m: 1.6, height_m: 0.9 });
+  check(name, r.width_m === 7 && r.depth_m === 1.6 && F.FURNITURE.base_cabinet.size.width_m[2] === 0.6 && F.FURNITURE.base_cabinet.size.depth_m[2] === 0.62, r);
+  for (const quality of ["low", "high"]) {
+    const g = F.buildPiece(THREE, r, { quality }), bb = boundsOf(g);
+    check(name, Math.abs(bb.max.x - bb.min.x - 7) < 0.01 && Math.abs(bb.max.z - bb.min.z - 1.6) < 0.01 && trianglesOf(g) <= BUDGET[quality], { quality, min: bb.min, max: bb.max });
+    F.disposePiece(g);
+  }
+});
+// Nightstand, bench and ottoman: kinds of their own in the Build menu, each with its own builder (no box).
+tryCase("build: nightstand, bench and ottoman are kinds of their own", () => {
+  const name = "build: nightstand, bench and ottoman are kinds of their own";
+  const want = { nightstand: ["storage", [0.45, 0.4, 0.55]], bench: ["seating", [1.2, 0.4, 0.45]], ottoman: ["seating", [0.6, 0.6, 0.42]] };
+  for (const [kind, [cat, size]] of Object.entries(want)) {
+    const def = F.FURNITURE[kind], r = F.defaultRecipe(kind);
+    check(name, def && def.group === "furniture" && def.category === cat && F.FURNITURE_KINDS.includes(kind)
+      && JSON.stringify([r.width_m, r.depth_m, r.height_m]) === JSON.stringify(size), { kind, def: def && def.category });
+    const g = F.buildPiece(THREE, r, { quality: "low" });
+    check(name, g.userData.fallback === false && meshesOf(g).length > 0, kind);
+    F.disposePiece(g);
   }
 });
 

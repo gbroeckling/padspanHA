@@ -167,6 +167,24 @@ def test_piece_footprint_turned():
     assert ys[0] == pytest.approx(4.0) and ys[-1] == pytest.approx(6.0)
 
 
+def test_piece_footprint_of_a_sectional_sofa_is_its_l_or_u():
+    """A sectional sofa (2026-11-30) makes a sub-zone of the L or U it is, as
+    live_aboard_pieces.js outlineOf draws it; a straight one, or one with no
+    room to be an L, its four corners."""
+    def sofa(sectional, w=3.0, d=2.0, rotation=0):
+        return {"x_m": 5, "y_m": 5, "rotation": rotation, "recipe": {
+            "kind": "sofa", "params": {"sectional": sectional, "run_d_m": 0.9, "return_w_m": 0.9}, "width_m": w, "depth_m": d}}
+    assert SZ.piece_footprint(sofa("l_left")) == [[3.5, 4.0], [6.5, 4.0], [6.5, 4.9], [4.4, 4.9], [4.4, 6.0], [3.5, 6.0]]
+    assert SZ.piece_footprint(sofa("l_right")) == [[3.5, 4.0], [6.5, 4.0], [6.5, 6.0], [5.6, 6.0], [5.6, 4.9], [3.5, 4.9]]
+    assert len(SZ.piece_footprint(sofa("u"))) == 8
+    assert len(SZ.piece_footprint(sofa("straight"))) == 4 and len(SZ.piece_footprint(sofa("l_left", d=1.0))) == 4
+    assert len(SZ.piece_footprint({"x_m": 0, "y_m": 0, "recipe": {"kind": "sofa", "width_m": 2, "depth_m": 0.9}})) == 4
+    # Kept as a sub-zone: a polygon like any other.
+    z = SZ.normalise_zone("sz_l", {"name": "Sofa", "floor_id": "main", "type": "poly", "points_m": SZ.piece_footprint(sofa("u"))})
+    assert len(z["points_m"]) == 8
+    assert SZ.depth_m(z, 5, 5.6) < 0 and SZ.depth_m(z, 5, 4.4) > 0      # the middle in front of the run is out, the run in
+
+
 def test_normalise_rejects_and_drops():
     with pytest.raises(SZ.ZoneError):
         SZ.normalise_zone("sz_x", {"name": "", "floor_id": "main", "type": "poly", "points_m": BED["points_m"]})

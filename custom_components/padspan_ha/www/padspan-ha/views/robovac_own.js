@@ -1,0 +1,284 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The robot's own map and settings on the robovac card (the owner, 2026-11-30:
+// "any and all options", "and also the ability to see the map the robovac
+// made"; and "Can you make a map that shows either the house map, robo map, or
+// overlayed?"). Two parts of the card, an administrator's, never on a wall (the
+// card returns before them). Its words are group robot.
+//
+//   mapPart(kit, s, st)       The robot's map: Robot (its map camera's picture,
+//                             the status's driver.camera, robot_ha._companions'
+//                             pick), House (PadSpan's rooms on the floor its map
+//                             is linked onto, the status's floor_map, and where
+//                             the robot is now) and Both (its picture under
+//                             those rooms, lined up by the camera's
+//                             calibration_points and the link's to_m:
+//                             robovac_link.js cameraToWorld). Each only where it
+//                             can be drawn; the pick kept per browser. The
+//                             picture is read again every MAP_EVERY_MS, only
+//                             while the card is open (the card's own redraws).
+//   settingsPart(kit, s, st)  The robot's own settings: every select, switch,
+//                             number, button and time entity its Home Assistant
+//                             integration has on the robot's device, grouped,
+//                             each with its control. Folded until opened.
+//
+// Calls only Home Assistant's own services from the browser (hass.callService),
+// and only when a control is used: nothing is set on its own (the owner keeps
+// the robot's volume at 0, and its cleaning mode is his to change).
+
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill }));
+// The link's drawing and transforms (one path: the Mapping block's fit preview draws the same way).
+const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);
+
+export const MAP_EVERY_MS = 10000;
+export const VIEW_KEY = "padspan_ha.robot_map_view";
+const VIEWS = [["robot", () => t("Robot")], ["house", () => t("House")], ["both", () => t("Both")]];
+
+/** Home Assistant as it is now: the page's own (its states change under the card), else the one the card was opened
+ *  with. */
+export function liveHass(api) {
+  try {
+    const h = typeof document !== "undefined" && document.querySelector ? document.querySelector("home-assistant") : null;
+    if (h && h.hass && h.hass.states) return h.hass;
+  } catch (_) { /* no page */ }
+  return (api && api.hass) || null;
+}
+
+/** The robot's map camera with a picture: {id, pic, cal}, or null. A robot running Valetudo over MQTT has none: its
+ *  camera carries Valetudo's map data, not a picture of the map. */
+function cameraOf(s, h) {
+  const d = s && s.driver, cam = d && d.kind !== "valetudo_mqtt" ? d.camera : null;
+  const cs = cam && h && h.states ? h.states[cam] : null;
+  const pic = cs && cs.state !== "unavailable" && cs.attributes ? cs.attributes.entity_picture : null;
+  return pic ? { id: cam, pic: String(pic), cal: cs.attributes.calibration_points } : null;
+}
+
+const stored = () => { try { return localStorage.getItem(VIEW_KEY) || ""; } catch (_) { return ""; } };
+const store = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* private browsing */ } };
+
+/** What the map can draw now: {cam, rooms, toWorld, views: ["robot" | "house" | "both", ...]}. */
+export function mapViews(s, st, h) {
+  const fm = st && st.floorMap, cam = cameraOf(s, h);
+  const rooms = fm && L ? L.roomShapes(fm.rooms, fm.floor_id) : [];
+  const toWorld = cam && rooms.length && L ? L.cameraToWorld(fm.to_m, cam.cal) : null;
+  const views = VIEWS.map(v => v[0]).filter(k => (k === "robot" ? !!cam : k === "house" ? rooms.length > 0 : !!toWorld));
+  return { cam, rooms, toWorld, fm, views };
+}
+
+/** The drawing for House or Both (robovac_link.js houseSvg, in world metres): the rooms, the robot's picture under
+ *  them for Both, and where the robot is now. */
+function drawing(M, g, live) {
+  const spot = live && Number.isFinite(live.x_m) && Number.isFinite(live.y_m) && (!live.floor_id || live.floor_id === g.fm.floor_id)
+    ? [live.x_m, live.y_m] : null;
+  const m = M.view === "both" && M.url ? g.toWorld : null;
+  const corners = m ? [[0, 0], [M.w, 0], [0, M.h], [M.w, M.h]].map(([x, y]) => L.apply(m, x, y)) : [];
+  const vb = L.viewBox(g.rooms, null, null, spot ? [...corners, spot] : corners);
+  const html = L.houseSvg(g.rooms, vb, (u) => (m
+    ? `<image data-robot-picture="1" href="${L.xml(M.url)}" x="0" y="0" width="${M.w}" height="${M.h}" preserveAspectRatio="none" opacity="0.8"`
+      // At full precision: a metre per pixel is about 0.016, and 3 decimals would move a far corner by half a metre.
+      + ` transform="matrix(${[m[0], m[3], m[1], m[4], m[2], m[5]].map(v => String(Number(v.toPrecision(9)))).join(" ")})"/>` : "")
+    + (spot ? `<circle data-robot-now="1" cx="${L.q(spot[0])}" cy="${L.q(spot[1])}" r="${L.q(u * 1.6)}" fill="#5eead4" stroke="#0a140e" stroke-width="${L.q(u * 0.4)}"/>` : ""));
+  return { html, ratio: vb[2] / vb[3] };
+}
+
+/** The robot's map section (see the top). st.robotMap keeps its picture and drawing between the card's redraws, so
+ *  nothing flickers and the picture is read only every MAP_EVERY_MS. */
+export function mapPart(kit, s, st) {
+  const { mk, C } = kit;
+  const M = st.robotMap || (st.robotMap = { node: mk("div", "margin:6px 0"), img: null, cam: "", want: "", url: "", w: 0, h: 0, err: false, html: "" });
+  const g = mapViews(s, st, liveHass(kit.api));
+  const box = mk("div");
+  box.appendChild(mk("div", C.h, t("The robot's map")));
+  if (!g.views.length) {
+    box.appendChild(mk("div", C.muted, s && s.driver
+      ? t("Its Home Assistant integration has no map camera for it, and its map isn't linked onto a floor yet.")
+      : t("The robot's map shows here for a robot through Home Assistant with a map camera, or once its map is linked onto a floor.")));
+    return box;
+  }
+  if (g.cam && g.cam.id !== M.cam) Object.assign(M, { cam: g.cam.id, want: "", url: "", err: false });
+
+  const paint = () => {
+    const n = M.node;
+    if (M.view === "robot" || (M.view === "both" && !M.url)) {
+      n.style.cssText = "margin:6px 0";
+      if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robot's map could not be read just now.") : t("Reading the robot's map…"))); M.html = ""; return; }
+      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;border-radius:8px;background:#0a140e"); M.img.alt = t("The robot's map"); }
+      if (M.imgUrl !== M.url) { M.imgUrl = M.url; M.img.src = M.url; }
+      if (n.firstChild !== M.img || n.children.length !== 1) { n.innerHTML = ""; n.appendChild(M.img); }
+      M.html = "";
+      return;
+    }
+    const d = drawing(M, g, s && s.live);
+    n.style.cssText = `margin:6px 0;width:100%;aspect-ratio:${L.q(d.ratio)};max-height:60vh;border-radius:8px;background:#0a140e`;
+    if (d.html !== M.html) { M.html = d.html; n.innerHTML = d.html; }
+  };
+
+  const fill = () => {
+    while (box.children.length > 1) box.removeChild(box.lastChild);
+    M.view = g.views.includes(stored()) ? stored() : g.views[0];
+    if (g.views.length > 1) {
+      const row = mk("div", C.row);
+      row.setAttribute("data-robovac", "map-views");
+      for (const [k, name] of VIEWS.filter(v => g.views.includes(v[0]))) {
+        const b = kit.button(name(), async () => { store(k); fill(); }, k === M.view);
+        b.setAttribute("aria-pressed", k === M.view ? "true" : "false");
+        b.setAttribute("data-view", k);
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
+    // The picture, read again once each MAP_EVERY_MS: loaded aside, then swapped in with its size (Both needs it).
+    if (M.view !== "house" && g.cam) {
+      const want = g.cam.pic + (g.cam.pic.includes("?") ? "&" : "?") + "ps=" + Math.floor(Date.now() / MAP_EVERY_MS);
+      if (want !== M.want) {
+        M.want = want;
+        const im = new Image();
+        im.onload = () => { if (M.want !== want) return; Object.assign(M, { url: want, w: im.naturalWidth || 0, h: im.naturalHeight || 0, err: false }); paint(); };
+        im.onerror = () => { if (M.want !== want) return; M.err = true; paint(); };
+        im.src = want;
+      }
+    }
+    paint();
+    box.appendChild(M.node);
+  };
+  fill();
+  return box;
+}
+
+// ── the robot's own settings ──
+
+const DOMAINS = ["select", "switch", "number", "button", "time"];
+// Each setting's group, by the words in its entity id and name: the first that matches; the rest are Other.
+const GROUPS = [
+  ["dnd", /dnd|do_not_disturb|do not disturb|quiet/, () => t("Do not disturb")],
+  ["sound", /volume|voice|sound|audio|language/, () => t("Sound")],
+  ["care", /reset|filter|brush|consumable|detergent|dust_bag|maintenance|sensor_dirty|clean_sensor/, () => t("Maintenance")],
+  ["clean", /clean|suction|mop|water|carpet|route|wet|dry|mode|edge|corner|intensity|repeat|fan_speed/, () => t("Cleaning settings")],
+];
+const ORDER = ["clean", "sound", "dnd", "care", "other"];
+// A button that resets or deletes something asks first.
+const RESETS = /reset|delete|clear|remove|erase|forget|factory|wipe/;
+
+/** The robot's own settings, from Home Assistant's entity registry on the page (hass.entities): every select, switch,
+ *  number, button and time entity on the device of `vacuum`, shown (not hidden or disabled) and available now, as
+ *  [{eid, dom, name, group, st}] by group, then name. Its name without the device's name in front. */
+export function ownSettings(h, vacuum) {
+  const ents = (h && h.entities) || {}, states = (h && h.states) || {};
+  const dev = vacuum && ents[vacuum] ? ents[vacuum].device_id : null;
+  if (!dev) return [];
+  const d = (h.devices || {})[dev] || {}, vs = states[vacuum];
+  const prefix = String(d.name_by_user || d.name || (vs && vs.attributes && vs.attributes.friendly_name) || "").trim().toLowerCase();
+  const out = [];
+  for (const [eid, e] of Object.entries(ents)) {
+    const dom = eid.split(".")[0], st = states[eid];
+    if (!e || e.device_id !== dev || !DOMAINS.includes(dom) || e.hidden === true || e.hidden_by || e.disabled_by) continue;
+    if (!st || st.state === "unavailable") continue;
+    let name = String((st.attributes && st.attributes.friendly_name) || e.name || eid).trim();
+    if (prefix && name.toLowerCase().startsWith(prefix + " ")) name = name.slice(prefix.length + 1).trim();
+    const words = `${eid} ${name}`.toLowerCase();
+    out.push({ eid, dom, name, group: (GROUPS.find(gr => gr[1].test(words)) || ["other"])[0], st, resets: dom === "button" && RESETS.test(words) });
+  }
+  // A device name that is not the start of its settings' names (an integration naming its robot "P10  P10"): the
+  // robot's own name once, where its friendly name is that name twice.
+  const fn = String((vs && vs.attributes && vs.attributes.friendly_name) || "").trim().split(/\s+/);
+  const half = fn.length % 2 === 0 && fn.slice(0, fn.length / 2).join(" ").toLowerCase() === fn.slice(fn.length / 2).join(" ").toLowerCase()
+    ? fn.slice(0, fn.length / 2).join(" ").toLowerCase() : "";
+  if (half && half !== prefix) for (const x of out) if (x.name.toLowerCase().startsWith(half + " ")) x.name = x.name.slice(half.length + 1).trim();
+  for (const x of out) x.name = x.name.charAt(0).toUpperCase() + x.name.slice(1);
+  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.name.localeCompare(b.name));
+}
+
+/** The robot's own settings section, or null where its integration has none (or it is not through Home Assistant).
+ *  Folded until opened (st.ownOpen): there can be 50 or more. */
+export function settingsPart(kit, s, st) {
+  const { mk } = kit;
+  const vacuum = (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || "";
+  const h = liveHass(kit.api), list = ownSettings(h, vacuum);
+  if (!list.length) return null;
+  const box = mk("div");
+  const head = mk("button", "all:unset;box-sizing:border-box;display:block;cursor:pointer;width:100%;font-weight:700;font-size:14px;"
+    + "margin:14px 0 4px;padding-top:10px;border-top:1px solid rgba(120,190,155,.15)");
+  head.type = "button";
+  head.setAttribute("data-robovac", "own-settings");
+  head.addEventListener("click", (e) => { e.stopPropagation(); st.ownOpen = !st.ownOpen; fill(); });
+  const fill = () => {
+    while (box.firstChild) box.removeChild(box.firstChild);
+    head.textContent = `${st.ownOpen ? "▾" : "▸"} ${t("The robot's own settings ({n})", { n: list.length })}`;
+    head.setAttribute("aria-expanded", st.ownOpen ? "true" : "false");
+    box.appendChild(head);
+    if (st.ownOpen) controls(kit, box, list);
+  };
+  fill();
+  return box;
+}
+
+/** Each setting's row under its group's name, with its control. */
+function controls(kit, box, list) {
+  const { mk, C } = kit;
+  box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robot.")));
+  // A service call, then the card read again (its redraw shows the state Home Assistant has then).
+  const svc = (dom, service, data) => kit.doing(() => liveHass(kit.api).callService(dom, service, data))();
+  const keep = (i) => { i.addEventListener("keydown", (e) => e.stopPropagation()); return i; };
+  let group = "";
+  for (const x of list) {
+    if (x.group !== group) {
+      group = x.group;
+      const gr = GROUPS.find(g => g[0] === group);
+      box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:8px", gr ? gr[2]() : t("Other")));
+    }
+    const row = mk("div", C.row), a = x.st.attributes || {};
+    row.setAttribute("data-entity", x.eid);
+    row.appendChild(mk("span", "font-size:12px;flex:1 1 160px", x.name));
+    const id = { entity_id: x.eid };
+    if (x.dom === "select") {
+      const sel = keep(mk("select", C.input));
+      for (const o of Array.isArray(a.options) ? a.options : []) { const op = mk("option", null, String(o)); op.value = String(o); sel.appendChild(op); }
+      sel.value = x.st.state;
+      sel.addEventListener("change", () => {
+        if (sel.blur) sel.blur();
+        // The robot's selected map: another map breaks PadSpan's link to this floor and its presets, so it asks first.
+        if (/map/.test(x.eid) && !confirm(t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name }))) { sel.value = x.st.state; return; }
+        svc("select", "select_option", { ...id, option: sel.value });
+      });
+      row.appendChild(sel);
+    } else if (x.dom === "switch") {
+      const on = x.st.state === "on";
+      const b = kit.button(on ? t("On") : t("Off"), () => svc("switch", on ? "turn_off" : "turn_on", id), on);
+      b.setAttribute("role", "switch");
+      b.setAttribute("aria-checked", on ? "true" : "false");
+      row.appendChild(b);
+    } else if (x.dom === "number") {
+      const unit = a.unit_of_measurement ? " " + a.unit_of_measurement : "";
+      // A number box and Set: a slider on a phone changes the robot's volume from a stray tap while scrolling.
+      const i = keep(mk("input", `${C.input};min-width:80px;width:90px`)), val = mk("span", "font-size:12px;min-width:24px", unit.trim());
+      i.type = "number";
+      for (const k of ["min", "max", "step"]) if (Number.isFinite(Number(a[k])) && a[k] !== null && a[k] !== undefined) i[k] = String(a[k]);
+      i.value = x.st.state;
+      const set = kit.button(t("Set"), async () => {
+        const v = Number(i.value), lo = Number(a.min), hi = Number(a.max);
+        if (!Number.isFinite(v) || (Number.isFinite(lo) && v < lo) || (Number.isFinite(hi) && v > hi)) { i.value = x.st.state; return; }
+        if (String(v) !== String(Number(x.st.state))) await svc("number", "set_value", { ...id, value: v });
+      });
+      row.append(i, val, set);
+    } else if (x.dom === "time") {
+      const i = keep(mk("input", `${C.input};min-width:110px`));
+      i.type = "time"; i.step = "1"; i.value = x.st.state;
+      i.addEventListener("change", () => {
+        if (i.blur) i.blur();
+        if (/^\d\d:\d\d(:\d\d)?$/.test(i.value)) svc("time", "set_value", { ...id, time: i.value.length === 5 ? i.value + ":00" : i.value });
+      });
+      row.appendChild(i);
+    } else {
+      row.appendChild(kit.button(t("Press"), async () => {
+        if (x.resets && !confirm(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: x.name }))) return;
+        await svc("button", "press", id);
+      }));
+    }
+    box.appendChild(row);
+  }
+}

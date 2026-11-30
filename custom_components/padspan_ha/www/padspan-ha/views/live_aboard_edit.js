@@ -278,6 +278,9 @@ export function createEditor(ctx){
     STOREY: ctx.STOREY || null,                              // stairs: the floor they reach and their rise
     FIN: ctx.FIN || null,                                    // a room's floor and walls (a tap on its floor)
     scan: () => (typeof ctx.scan === "function" ? ctx.scan() : null),   // a scanned plan's furniture: "Size to the scan"
+    // The robot vacuum's map: its furniture shapes and its picture (Furnish's Robot map).
+    robot: () => (typeof ctx.robot === "function" ? ctx.robot() : null), robotMap: () => (typeof ctx.robotMap === "function" ? ctx.robotMap() : null),
+    pref: ctx.pref || null,                                  // this browser's store (the robot's shapes forgotten here)
     count: (name) => { if (typeof ctx.count === "function") ctx.count(name); },
   }) : null;
   const furnishing = () => !!fur && active() && tool === "furnish";
@@ -612,7 +615,7 @@ export function createEditor(ctx){
       // Left meanwhile (Edit closed), there is no draft to start again: what
       // was sent is saved all the same.
       if (draft === sent) draft.rebase(ctx.file() || DRAFT.ownedOf(r.data));
-      if (fur) fur.refresh();
+      if (fur) { fur.refresh(); fur.saved(ch); }
       if (strip) strip.refresh();
       hint(kept ? kept.said : notKept ? t("Saved, but the items from the plans weren't kept: their session is gone, or the Plans tool is off here.") : t("Saved."), !kept && notKept);
       if (plans) plans.afterSave();                // each correction's target and each plan checked again

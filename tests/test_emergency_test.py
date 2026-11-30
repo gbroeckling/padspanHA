@@ -634,8 +634,9 @@ def test_the_button_can_be_hidden_in_settings():
     # Hidden, the test's button goes; the house's alarm inside the button stays (the button for the alarm alone;
     # nothing at all without one, as before).
     assert "const running = !!(s && s.test && s.test.active);" in lp
-    assert ("const lights = (this._alarmControls() || running) && !!(s && s.available) && "
-            "!(this.state._emergButtonHidden && !running);") in lp
+    # And per screen, the ⋯ list's line (2026-11-30): either one hides it, only while idle.
+    assert ("const lights = (this._alarmControls() || running) && !!(s && s.available)\n"
+            "      && !((this.state._emergButtonHidden || this._emergHereOff()) && !running);") in lp
     assert "if(!lights && !alarm) return null;" in lp
 
 

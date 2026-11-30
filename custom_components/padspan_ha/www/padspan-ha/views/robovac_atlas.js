@@ -8,7 +8,7 @@
 // control card, with a preset clean list for either start full house clean, or
 // quick section of house clean"). In the map's lower right corner, flat and in
 // 3D, wall screens included, on a screen whose ⋯ list has "Robot vacuum"
-// ticked (per screen, off unless ticked), and only while the backend says the
+// ticked (per screen, ticked until a screen unticks it: the owner, 2026-11-30), and only while the backend says the
 // robot can be read (ws_robot_atlas.py robot_vacuum_atlas, "shown").
 //
 //   the state    the robot's status in words and its battery; while it cleans (or holds a clean paused), how far
@@ -30,6 +30,10 @@
 //                presets set up, the results). The owner, 2026-11-29: the
 //                choices belong on the card that comes up from the Atlas, and
 //                a press and hold on the robot was the only way to it.
+//                The owner, 2026-11-30: a round button in the corner, as the
+//                emergency button is: below the card, and there on a screen
+//                whose ⋯ line is unticked too, and while the robot does not
+//                answer (the card is where that is fixed).
 //
 // It reads and acts only through its host (read, act: the host's WebSocket
 // calls), never navigates anywhere (a wall stays where it is), and imports
@@ -96,8 +100,11 @@ export const ATLAS_REFUSED = {
 
 // The overlay family's look (the 0.38.152 Atlas chrome): glass, the normal border, the popover shadow; touch targets
 // at least 44 px. Lifted over the map by z-index 4: below Live Aboard's menus (5), above a wall's scene row (3).
+// The card and the round button stack in one corner holder (wrap), the button at the bottom.
 const C = {
-  card: "position:absolute;right:12px;z-index:4;box-sizing:border-box;width:236px;max-width:calc(100% - 24px);"
+  wrap: "position:absolute;right:12px;z-index:4;box-sizing:border-box;max-width:calc(100% - 24px);display:flex;"
+    + "flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none",
+  card: "box-sizing:border-box;width:236px;max-width:100%;"
     + "padding:10px 12px 12px;border-radius:14px;background:rgba(6,14,9,.95);border:1px solid rgba(120,190,155,.26);"
     + "box-shadow:0 12px 32px rgba(0,0,0,.5);color:#e2e8f0;font:13px/1.35 Inter,system-ui,sans-serif;pointer-events:auto",
   title: "font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin-bottom:4px",
@@ -106,6 +113,9 @@ const C = {
   list: "display:flex;flex-direction:column;gap:6px",
   btn: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
+  fab: "box-sizing:border-box;width:56px;height:56px;flex:none;padding:0;border-radius:50%;cursor:pointer;display:flex;"
+    + "align-items:center;justify-content:center;color:#fff;background:radial-gradient(circle at 40% 35%,#40916c,#2d6a4f 60%,#1b4332);"
+    + "border:2px solid #95d5b2;box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 2px rgba(27,67,50,.7);pointer-events:auto",
   primary: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:700 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:#2d6a4f;border:1px solid #52b788",
 };
@@ -119,12 +129,12 @@ const C = {
  *   errorText(e) the host's words for an error outside ATLAS_REFUSED (ui_error.js errorText; it cannot happen while
  *               atlas_errors.json holds); without it, the server's own sentence
  *   openCard()  optional: opens the robot's own card (robovac_card.js); admin() says whether this user may use it.
- *               Without both, or on a wall, no Settings and results button
+ *               Without both, or on a wall, no round button for it
  * Returns { node, stop }.
  */
 export function createRobotCard(o = {}){
   let answer = null, on = false, timer = null, asking = false, fails = 0, busy = false;
-  let wall = false, look = "flat", ask = null, foot = 0, pin = false, drawn = "";
+  let btn = false, wall = false, look = "flat", ask = null, foot = 0, pin = false, drawn = "";
   const say = (fn, ...a) => { try { if (typeof fn === "function") fn(...a); } catch (_) { /* the host's */ } };
   const count = (w) => say(o.count, w);
   const toast = (m, bad) => say(o.toast, m, bad);
@@ -135,6 +145,7 @@ export function createRobotCard(o = {}){
     try { if (typeof o.errorText === "function") return o.errorText(e); } catch (_) { /* the server's sentence below */ }
     return String((e && e.message) || code || "");
   };
+  const now = (v) => { try { return typeof v === "function" ? v() : v; } catch (_) { return null; } };
   const el = document.createElement("div");
   el.className = "ps-robot-atlas";
   el.setAttribute("data-robot-atlas", "");
@@ -144,6 +155,9 @@ export function createRobotCard(o = {}){
   for (const ev of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "touchstart"]) el.addEventListener(ev, (e) => { if (e && e.stopPropagation) e.stopPropagation(); });
   const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
   const shown = () => !!(on && answer && answer.shown === true);
+  // The round button to the robot's own card: an administrator's, off a wall, wherever the host wants it (button).
+  const fabShown = () => btn && !wall && typeof o.openCard === "function" && now(o.admin) === true;
+  const visible = () => shown() || fabShown();
   const pollMs = () => 1000 * (Number(answer && answer.poll_s) > 0 ? Number(answer.poll_s) : POLL_S);
   const hidden = () => typeof document !== "undefined" && document.hidden === true;
 
@@ -159,7 +173,7 @@ export function createRobotCard(o = {}){
   async function readNow(){
     if (asking) return;
     asking = true;
-    const was = shown();
+    const was = visible();
     let got = null, ok = true;
     try { got = await o.read(); } catch (_) { ok = false; }
     asking = false;
@@ -172,10 +186,8 @@ export function createRobotCard(o = {}){
   // Drawn again from the newest answer; the host told when the card came or went.
   function settle(was){
     draw();
-    if (shown() !== was) say(o.redraw);
+    if (visible() !== was) say(o.redraw);
   }
-
-  const now = (v) => { try { return typeof v === "function" ? v() : v; } catch (_) { return null; } };
   function place(){
     const f = Number(now(foot)) || 0;
     el.style.bottom = `${12 + Math.max(0, f)}px`;
@@ -188,16 +200,37 @@ export function createRobotCard(o = {}){
   }
 
   function draw(){
-    if (!shown()) { el.style.display = "none"; drawn = ""; return; }
-    const sig = JSON.stringify([answer, busy, wall, look, now(o.admin) === true]);
+    const card = shown(), fab = fabShown();
+    if (!card && !fab) { el.style.display = "none"; drawn = ""; return; }
+    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab]);
     el.style.display = "";
     if (sig === drawn) { place(); return; }
     drawn = sig;
-    el.style.cssText = C.card;
+    el.style.cssText = C.wrap;
     el.setAttribute("data-look", look);
     place();
     while (el.firstChild) el.removeChild(el.firstChild);
-    el.appendChild(mk("div", C.title, t("Robot vacuum")));
+    if (card) el.appendChild(cardBox());
+    if (fab) el.appendChild(fabButton());
+  }
+  // The round button: the robot's own card, as a press and hold on the robot opens it.
+  function fabButton(){
+    const b = mk("button", C.fab);
+    b.type = "button";
+    b.setAttribute("data-robot-atlas", "open-card");
+    const words = t("Robot vacuum: settings and results");
+    b.title = words;
+    b.setAttribute("aria-label", words);
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" '
+      + 'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6.6 8.2a7 7 0 0 1 10.8 0"/>'
+      + '<circle cx="12" cy="13.6" r="2.3"/></svg>';
+    b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); say(o.openCard); });
+    return b;
+  }
+  // The card: the robot's status, the Beacon line and the buttons.
+  function cardBox(){
+    const box = mk("div", C.card);
+    box.appendChild(mk("div", C.title, t("Robot vacuum")));
     const st = answer.state || {}, can = answer.can || {};
     const bk = BEACON ? BEACON.atlasBeacon(answer.beacon) : null;
     let said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
@@ -207,8 +240,8 @@ export function createRobotCard(o = {}){
     const bat = typeof st.battery === "number" ? " · " + t("battery {n} %", { n: st.battery }) + (st.charging === true ? " " + t("(charging)") : "") : "";
     const line = mk("div", C.state, said + bat);
     line.setAttribute("data-robot-atlas", "state");
-    el.appendChild(line);
-    if (bk && bk.line) el.appendChild(mk("div", C.run, bk.line));
+    box.appendChild(line);
+    if (bk && bk.line) box.appendChild(mk("div", C.run, bk.line));
     const list = mk("div", C.list);
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", t("Cleaning presets"));
@@ -224,7 +257,7 @@ export function createRobotCard(o = {}){
     };
     if (answer.run) {
       // A room location run (an administrator's): only Dock, which ends it; the points so far stay.
-      el.appendChild(mk("div", C.run, t("A room location run is going")));
+      box.appendChild(mk("div", C.run, t("A room location run is going")));
       if (can.home) button(t("Dock (ends the run)"), false, () => doAct({ action: "home" }), "home");
     } else {
       for (const b of bk ? bk.first : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
@@ -240,10 +273,8 @@ export function createRobotCard(o = {}){
       if (can.home) button(t("Dock"), false, () => doAct({ action: "home" }), "home");
       for (const b of bk ? bk.last : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
     }
-    if (!wall && typeof o.openCard === "function" && now(o.admin) === true) {
-      button(t("Settings and results"), false, () => say(o.openCard), "open-card");
-    }
-    if (list.firstChild) el.appendChild(list);
+    if (list.firstChild) box.appendChild(list);
+    return box;
   }
 
   // A preset: asked first, always (the in-page confirm, which does not freeze a wall). No: nothing is sent.
@@ -260,7 +291,7 @@ export function createRobotCard(o = {}){
   async function doAct(data, okText){
     if (busy) return;
     busy = true; draw();
-    const was = shown();
+    const was = visible();
     try {
       const got = await o.act(data);
       if (got && typeof got === "object" && "shown" in got) answer = got;
@@ -273,21 +304,24 @@ export function createRobotCard(o = {}){
   }
 
   /**
-   * The card for this render, or null. h: {on (this screen's ⋯ tick), wall, look ("flat" | "3d"), ask (the host's
+   * The card for this render, or null. h: {on (this screen's ⋯ tick), button (the round button to the robot's own
+   * card wanted here, ticked or not; unsaid: as on), wall, look ("flat" | "3d"), ask (the host's
    * confirm), foot (the px the host keeps clear across the map's bottom now), pin (true while the map's foot is below
    * the screen: the card goes to the panel's bottom right)}; foot and pin may be functions, read each time the card is
    * drawn. The same element every call; reading starts while on and stops when not.
    */
   function node(h = {}){
     const was = on;
-    on = !!h.on; wall = !!h.wall; look = h.look === "3d" ? "3d" : "flat"; ask = h.ask || null; foot = h.foot || 0; pin = h.pin || false;
-    if (!on) { stop(); return null; }
+    on = !!h.on; btn = h.button === undefined ? on : !!h.button; wall = !!h.wall; look = h.look === "3d" ? "3d" : "flat"; ask = h.ask || null; foot = h.foot || 0; pin = h.pin || false;
+    // Unticked: nothing read, and only the round button where it is wanted.
+    // (the same button between calls: a refresh never rebuilds it under a finger).
+    if (!on) { halt(); answer = null; fails = 0; draw(); return visible() ? el : null; }
     // Turned on: read at once (never an answer from before); on already, reading again only if nothing waits.
     if (!was) tick(); else if (!timer && !asking) schedule(pollMs());
     draw();
-    return shown() ? el : null;
+    return visible() ? el : null;
   }
   /** No more reads until node() is asked with on again (the page left), and nothing shown from before. */
-  function stop(){ on = false; halt(); answer = null; fails = 0; drawn = ""; el.style.display = "none"; }
+  function stop(){ on = false; btn = false; halt(); answer = null; fails = 0; drawn = ""; el.style.display = "none"; }
   return { node, stop };
 }

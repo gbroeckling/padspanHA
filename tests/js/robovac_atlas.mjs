@@ -339,7 +339,8 @@ await tryCase("addon-on-sale-unlicensed", async () => {
 });
 
 // Settings and results (2026-11-29): an administrator off a wall opens the robot's own card, the one home of every other
-// choice; anyone else, a wall, or a host without the card: no such button.
+// choice; anyone else, a wall, or a host without the card: no such button. The owner, 2026-11-30: a round button in the
+// corner, below the card, there with the card unticked too (nothing read then) and while the robot does not answer.
 await tryCase("open-card", async () => {
   reset();
   let opened = 0, admin = true;
@@ -347,11 +348,22 @@ await tryCase("open-card", async () => {
   m.card.node(m.opts()); await settle();
   let el = m.card.node(m.opts());
   const open = () => buttons(el).find(b => b.getAttribute("data-robot-atlas") === "open-card");
-  check("open-card", open() && open().textContent === "Settings and results" && buttons(el).indexOf(open()) === buttons(el).length - 1, words(el));
+  check("open-card", open() && open().getAttribute("aria-label") === "Robot vacuum: settings and results"
+    && buttons(el).indexOf(open()) === buttons(el).length - 1 && el.lastChild === open(), words(el));
   open().dispatchEvent(new Event("click"));
   check("open-card", opened === 1 && m.log.acts.length === 0, [opened, m.log.acts]);
+  // Unticked, the button alone, and the robot not read.
+  const readsBefore = m.log.reads;
+  el = m.card.node(m.opts({ on: false, button: true })); await settle();
+  check("open-card", !!el && !!open() && buttons(el).length === 1 && m.log.reads === readsBefore, [words(el), m.log.reads, readsBefore]);
+  // The next refresh keeps the same button (never rebuilt under a finger; review 2026-11-30).
+  const fab1 = open(); el = m.card.node(m.opts({ on: false, button: true }));
+  check("open-card", open() === fab1, "rebuilt");
+  el = m.card.node(m.opts({ on: false, button: false }));
+  check("open-card", el === null, el);
+  m.card.node(m.opts({ wall: true })); await settle();
   el = m.card.node(m.opts({ wall: true }));
-  check("open-card", !open(), words(el));
+  check("open-card", !!el && !open(), words(el));
   admin = false;
   el = m.card.node(m.opts({ wall: false, foot: 1 }));
   check("open-card", !open(), words(el));

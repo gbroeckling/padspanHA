@@ -566,6 +566,13 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
 
     fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
     house = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+    # The robot card's map (views/robovac_own.js), on a read with the rooms: the floor the robot's map is linked onto,
+    # the link's to_m (robot units to world metres) and that floor's rooms, to draw them alone or over its map camera.
+    floor = rp.link_floor(lk)
+    if rooms and floor:
+        keep = ("type", "points_m", "cx_m", "cy_m", "r_m", "floor_id")
+        out["floor_map"] = {"floor_id": floor, "to_m": lk["to_m"],
+                            "rooms": {n: {k: g[k] for k in keep if k in g} for n, g in rp.floor_rooms(house, floor).items()}}
     if base:
         # The state and the rooms apart: a map that cannot be read never hides the robot's state.
         try:

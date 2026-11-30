@@ -673,6 +673,9 @@ function createSlot(slotKey){
   // A scanned plan's furniture ({id: piece}; house3d_get's scan_pieces): beside the file, never in it or in a draft.
   // Drawn only while this screen's ⋯ list has "Furniture from scans" ticked (piecesNow).
   let scanPieces = null;
+  // The furniture the robot vacuum's map shows ({id: piece}; house3d_get's robot_pieces) and its map picture
+  // (robot_map), beside the file the same way: only Furnish draws them (live_aboard_furnish.js, the Robot map).
+  let robotPieces = null, robotMap = null;
   // Railings became choices (2026-11-02): after a Save of the person's own, the
   // Open edges from before get the word for what they show (stampEdgeRails).
   // True while that runs.
@@ -1811,6 +1814,9 @@ function createSlot(slotKey){
       file: () => (file ? shownFile() : null), reload: () => reloadFile(), problem: () => fileErr, newer: () => setFileErr("house3d_newer"),
       // A scanned plan's furniture (house3d_get's scan_pieces), for Furnish's "Size to the scan".
       scan: () => scanPieces,
+      // The robot vacuum's map's furniture and picture (house3d_get's robot_pieces, robot_map), for Furnish's Robot map.
+      robot: () => robotPieces, robotMap: () => robotMap,
+      pref: { get: (k) => prefGet(k), set: (k, v) => prefSet(k, v) },     // this browser's (the robot's shapes forgotten here)
       count: (name) => { try { if (lastP && typeof lastP.telemetry === "function") lastP.telemetry(name); } catch (_) { /* the report is never the error */ } },
       saved: (data) => { fileRaw = data; file = DRAFT.ownedOf(data); setFileErr(DRAFT.writable(data) ? null : "house3d_newer"); },
       redraw: () => redraw(), preview: (t) => preview(t), render: () => requestRender(), topDown: (F) => topDownOn(F),
@@ -5787,6 +5793,8 @@ function createSlot(slotKey){
       fileRaw = (r && r.data) || null;
       file = DRAFT.ownedOf(r && r.data);
       scanPieces = r && r.scan_pieces && typeof r.scan_pieces === "object" ? r.scan_pieces : null;
+      robotPieces = r && r.robot_pieces && typeof r.robot_pieces === "object" ? r.robot_pieces : null;
+      robotMap = r && r.robot_map && typeof r.robot_map === "object" ? r.robot_map : null;
       // Sample mode's house is read-only for its own reason (sample_house.js), not a newer file.
       setFileErr(DRAFT.writable(r && r.data, r && r.writable) ? null : (r && r.sample ? "house3d_sample" : "house3d_newer"));
       if (editor) editor.fileChanged();                   // an open draft follows what was removed elsewhere
@@ -6580,6 +6588,8 @@ function createSlot(slotKey){
       || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // The robot vacuum's card only where the host offers it (roomLines: the Atlas tab, with the add-on), as on the flat Map.
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_vacuum" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
+    // The Test emergency lighting button's line only where the host offers it (roomLines: the Atlas tab, where it shows).
+    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "emergency_button" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // Edgecut on a display screen only (the Atlas tab and its walls), as on the flat Map: the builder edits the whole house.
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "edgecut" || mapOnly);
     // The room chips' row only where it can show: a wide screen, not a wall (there it is always Rooms ▾).

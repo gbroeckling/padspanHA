@@ -11,6 +11,9 @@
   "rug",
   "shelf",
   "wardrobe",
+  "nightstand",
+  "bench",
+  "ottoman",
   "plant",
   "base_cabinet",
   "wall_cabinet",
@@ -104,6 +107,53 @@
      "max": 4,
      "step": 1,
      "def": 3
+    },
+    {
+     "key": "sectional",
+     "label": "Sectional",
+     "type": "choice",
+     "choices": [
+      "straight",
+      "l_left",
+      "l_right",
+      "u"
+     ],
+     "def": "straight",
+     "sizes": {
+      "straight": {
+       "depth_m": 0.9
+      },
+      "l_left": {
+       "width_m": 2.6,
+       "depth_m": 1.7
+      },
+      "l_right": {
+       "width_m": 2.6,
+       "depth_m": 1.7
+      },
+      "u": {
+       "width_m": 3.2,
+       "depth_m": 2
+      }
+     }
+    },
+    {
+     "key": "run_d_m",
+     "label": "Main part depth",
+     "type": "num",
+     "min": 0.6,
+     "max": 1.2,
+     "step": 0.01,
+     "def": 0.9
+    },
+    {
+     "key": "return_w_m",
+     "label": "Return width",
+     "type": "num",
+     "min": 0.6,
+     "max": 1.2,
+     "step": 0.01,
+     "def": 0.9
     }
    ],
    "colorNames": [
@@ -117,12 +167,12 @@
    "size": {
     "width_m": [
      0.6,
-     3.6,
+     5,
      2.1
     ],
     "depth_m": [
      0.6,
-     1.2,
+     3,
      0.9
     ],
     "height_m": [
@@ -918,6 +968,201 @@
    },
    "live": null
   },
+  "nightstand": {
+   "name": "Nightstand",
+   "group": "furniture",
+   "category": "storage",
+   "params": [
+    {
+     "key": "fronts",
+     "label": "Fronts",
+     "type": "choice",
+     "choices": [
+      "drawers",
+      "door",
+      "open"
+     ],
+     "def": "drawers"
+    },
+    {
+     "key": "rows",
+     "label": "Drawers",
+     "type": "int",
+     "min": 1,
+     "max": 3,
+     "step": 1,
+     "def": 2
+    },
+    {
+     "key": "base",
+     "label": "Base",
+     "type": "choice",
+     "choices": [
+      "feet",
+      "legs",
+      "plinth"
+     ],
+     "def": "feet"
+    },
+    {
+     "key": "handles",
+     "label": "Handles",
+     "type": "choice",
+     "choices": [
+      "knob",
+      "bar",
+      "none"
+     ],
+     "def": "knob"
+    }
+   ],
+   "colorNames": [
+    "Body",
+    "Fronts"
+   ],
+   "colors": [
+    "#9c7752",
+    "#b08a63"
+   ],
+   "size": {
+    "width_m": [
+     0.3,
+     0.8,
+     0.45
+    ],
+    "depth_m": [
+     0.25,
+     0.6,
+     0.4
+    ],
+    "height_m": [
+     0.3,
+     0.9,
+     0.55
+    ]
+   },
+   "live": null
+  },
+  "bench": {
+   "name": "Bench",
+   "group": "furniture",
+   "category": "seating",
+   "params": [
+    {
+     "key": "seat",
+     "label": "Seat",
+     "type": "choice",
+     "choices": [
+      "wood",
+      "slats",
+      "cushion"
+     ],
+     "def": "wood"
+    },
+    {
+     "key": "legs",
+     "label": "Legs",
+     "type": "choice",
+     "choices": [
+      "four",
+      "sled",
+      "panel"
+     ],
+     "def": "four"
+    },
+    {
+     "key": "shelf",
+     "label": "Shelf below",
+     "type": "bool",
+     "def": false
+    }
+   ],
+   "colorNames": [
+    "Seat",
+    "Frame"
+   ],
+   "colors": [
+    "#b58e66",
+    "#3c3f44"
+   ],
+   "size": {
+    "width_m": [
+     0.6,
+     3,
+     1.2
+    ],
+    "depth_m": [
+     0.25,
+     0.8,
+     0.4
+    ],
+    "height_m": [
+     0.3,
+     0.8,
+     0.45
+    ]
+   },
+   "live": null
+  },
+  "ottoman": {
+   "name": "Ottoman",
+   "group": "furniture",
+   "category": "seating",
+   "params": [
+    {
+     "key": "shape",
+     "label": "Shape",
+     "type": "choice",
+     "choices": [
+      "square",
+      "round"
+     ],
+     "def": "square"
+    },
+    {
+     "key": "legs",
+     "label": "Legs",
+     "type": "choice",
+     "choices": [
+      "none",
+      "feet"
+     ],
+     "def": "none"
+    },
+    {
+     "key": "tufted",
+     "label": "Tufted",
+     "type": "bool",
+     "def": false
+    }
+   ],
+   "colorNames": [
+    "Body",
+    "Legs"
+   ],
+   "colors": [
+    "#8a7f72",
+    "#2f2621"
+   ],
+   "size": {
+    "width_m": [
+     0.35,
+     1.4,
+     0.6
+    ],
+    "depth_m": [
+     0.35,
+     1.4,
+     0.6
+    ],
+    "height_m": [
+     0.2,
+     0.6,
+     0.42
+    ]
+   },
+   "live": null
+  },
   "plant": {
    "name": "Plant",
    "group": "furniture",
@@ -1041,12 +1286,12 @@
    "size": {
     "width_m": [
      0.15,
-     3,
+     7,
      0.6
     ],
     "depth_m": [
      0.3,
-     0.9,
+     1.6,
      0.62
     ],
     "height_m": [
