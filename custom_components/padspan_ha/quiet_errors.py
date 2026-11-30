@@ -403,6 +403,7 @@ robot_beacon:dock
 robot_beacon:event
 robot_beacon:load
 robot_beacon:note
+robot_beacon:note_mapping
 robot_beacon:outing
 robot_beacon:pause
 robot_beacon:recover

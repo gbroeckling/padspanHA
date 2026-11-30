@@ -404,5 +404,6 @@
 "Press": "Drücken",
 "{name}: this resets or deletes something on the robot. Go ahead?": "{name}: Das setzt etwas am Roboter zurück oder löscht es. Fortfahren?",
 "Robot vacuum: controls, map and settings": "Saugroboter: Steuerung, Karte und Einstellungen",
-"Go ahead": "Fortfahren"
+"Go ahead": "Fortfahren",
+"The Beacon improvement program is on, so the robot can also stop for 90 s at a spot or two while it maps, for its beacon readings: at most 30 % added to the run.": "Das Beacon-Verbesserungsprogramm ist an, also kann der Roboter beim Kartieren auch an ein oder zwei Stellen für 90 s anhalten, für seine Beacon-Messungen: höchstens 30 % mehr Zeit für die Fahrt."
 }

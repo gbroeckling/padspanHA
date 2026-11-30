@@ -384,6 +384,133 @@ async def test_a_mapping_run_is_never_an_outing(rig):
     assert rig.eng.o is None and _pauses(rig) == 0
 
 
+# ── PadSpan's own mapping run (Map this floor; the owner, 2026-11-30: "The map house should by default have the 90
+# pauses for beacon data") ──
+
+async def _mapping(rig: Rig, *, start: bool = True) -> None:
+    """Map this floor pressed (ws_robot_setup marks it first), the robot fast mapping from its dock."""
+    rig.robot.task = "fast_mapping"
+    if start:
+        rig.eng.start()
+    rb.note_mapping(rig.hass, rig.vs)
+    rig.begin()
+
+
+async def test_padspans_mapping_run_is_an_outing_with_its_90_s_readings(rig):
+    f1 = rig.cfg.get("f1")
+    await _mapping(rig)
+    await rig.until_reading()
+    await rig.drain()
+    o = rig.eng.o
+    assert (o["by"], o["how"], o["scope"]) == ("padspan", "mapping", "house")
+    (rec,) = await rig.records("pause")
+    assert rec["robot"]["how"] == "mapping" and rec["robot"]["continued"] is True and rec["robot"]["task0"] == "fast_mapping"
+    # Its own Pause and Start, nothing else (Start resumes a paused fast mapping: Tasshack's device.start).
+    assert [c[0] for c in rig.commands()] == ["pause", "resume"]
+    assert rig.counted.count("robot_dwell:mapping_outing") == 1 and "robot_dwell:pause_resumed" in rig.counted
+    # F1 is about cleans: a mapping run's resume never settles it.
+    assert rig.cfg.get("f1") == f1
+    out = await _home(rig)
+    assert out["how"] == "mapping" and out["by"] == "padspan" and len(out["pauses"]) == 1
+
+
+async def test_the_mapping_mark_is_used_up_and_never_touches_a_clean_going(rig):
+    await _mapping(rig)
+    await rig.tick()
+    assert rig.eng.o["how"] == "mapping" and rig.vs._beacon_mark is None
+    await _home(rig)
+    # A clean going: Map this floor (refused for a busy robot anyway) marks nothing and stops nothing.
+    rig.robot.task = "zone_cleaning"
+    await _clean(rig, 3)
+    o = rig.eng.o
+    rb.note_mapping(rig.hass, rig.vs)
+    assert rig.vs._beacon_mark is None and rig.eng.o is o and not o["stopped"]
+
+
+async def test_a_mapping_runs_resume_that_did_not_carry_on_ends_its_readings_only(rig):
+    rig.robot.resume_effect = "new_job"
+    f1, on, failed = rig.cfg.get("f1"), rig.cfg["on"], int(rig.cfg.get("resume_failed") or 0)
+    await _mapping(rig)
+    await rig.until_reading()
+    await rig.drain()
+    (rec,) = await rig.records("pause")
+    assert rec["robot"]["continued"] is False and rig.eng.o["stopped"] == "resume_failed"
+    # Never F1, never the program's auto-off: those are about cleans.
+    assert rig.cfg.get("f1") == f1 and rig.cfg["on"] is on and int(rig.cfg.get("resume_failed") or 0) == failed
+    assert rig.counted.count("robot_dwell:mapping_resume_failed") == 1 and "robot_dwell:resume_failed" not in rig.counted
+    assert "robot_dwell:auto_off" not in rig.counted
+
+
+async def test_a_mapping_runs_frame_is_checked_again_while_its_map_grows(rig):
+    rig.robot.map_bad = "map_not_ready"
+    await _mapping(rig)
+    for _ in range(14):
+        await rig.tick()
+        await rig.drain()
+    o = rig.eng.o
+    assert o["stopped"] is None and int(o.get("frame_tries") or 0) >= 1 and _pauses(rig) == 0
+    rig.robot.map_bad = None
+    await rig.until_reading()
+    await rig.drain()
+    assert _pauses(rig) == 1 and rig.eng.o["frame"] == "ok"
+
+
+async def test_a_mapping_runs_frame_never_ok_ends_its_readings_after_five_tries(rig):
+    rig.robot.map_bad = "map_changed"
+    await _mapping(rig)
+    for _ in range(60):
+        await rig.tick()
+        await rig.drain()
+    o = rig.eng.o
+    assert o["stopped"] == "frame" and o["frame_tries"] == rb.FRAME_TRIES and _pauses(rig) == 0
+    assert rig.counted.count("robot_dwell:skip_frame") == 1
+
+
+async def test_a_mapping_mark_never_binds_to_a_clean(rig):
+    # Map this floor pressed, the robot did not map, and someone starts a clean in the maker's app (review 2026-11-30).
+    rig.eng.start()
+    rb.note_mapping(rig.hass, rig.vs)
+    rig.robot.task = "zone_cleaning"
+    rig.begin()
+    await rig.tick()
+    assert rig.eng.o["by"] == "outside" and rig.eng.o["how"] is None and rig.vs._beacon_mark is None
+
+
+async def test_after_a_mapping_resume_that_failed_no_mapping_run_reads_until_the_program_is_on_again(rig):
+    rig.robot.resume_effect = "new_job"
+    await _mapping(rig)
+    await rig.until_reading()
+    await rig.drain()
+    assert rig.cfg["mapping_failed"] is True
+    await _home(rig)
+    rig.robot.resume_effect = "resume"
+    await _mapping(rig, start=False)
+    for _ in range(80):
+        await rig.tick()
+        await rig.drain()
+    assert _pauses(rig) == 1 and rig.eng.o["how"] == "mapping" and rig.eng.o["quiet"] == "resume_failed"
+    await _home(rig)
+    # A clean still reads as ever.
+    rig.robot.task = "zone_cleaning"
+    await _reading(rig, start=False)
+    assert _pauses(rig) == 2
+    await _home(rig)
+    await rig.eng.async_set({"on": False})
+    await rig.eng.async_set({"on": True})
+    assert "mapping_failed" not in rig.cfg
+
+
+async def test_a_mapping_runs_track_check_runs_again_after_every_retry(rig, monkeypatch):
+    # A retry once forgot a failed track check (review 2026-11-30): it now runs again each time.
+    monkeypatch.setattr(rb.BeaconEngine, "_frame_track_ok", lambda self, o, lk: False)
+    await _mapping(rig)
+    for _ in range(120):
+        await rig.tick()
+        await rig.drain()
+    o = rig.eng.o
+    assert _pauses(rig) == 0 and o["stopped"] == "frame" and o["frame_tries"] == rb.FRAME_TRIES
+
+
 async def test_a_room_location_run_opens_no_outing_and_ends_one(rig):
     rig.run._task = asyncio.get_running_loop().create_future()          # a run going
     await _clean(rig, 20)

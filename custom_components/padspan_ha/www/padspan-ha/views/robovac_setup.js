@@ -121,6 +121,8 @@ export function setupPart(kit, s, st) {
         try { await call("robot_setup", { action: "map" }); } catch (e) { throw worded(e, MAP_REFUSED); }
         return true;
       };
+      // The Beacon improvement program on: the mapping run takes its 90 s readings too (the owner, 2026-11-30).
+      if (s.beacon && s.beacon.on === true) line(t("The Beacon improvement program is on, so the robot can also stop for 90 s at a spot or two while it maps, for its beacon readings: at most 30 % added to the run."), C.muted);
       const row = mk("div", C.row);
       row.appendChild(button(complete || su.stopped_away ? t("Map again") : t("Map this floor"),
         doing(map, (r) => (r ? t("Mapping started: leave the robot be until it is back on its dock.") : null)), !complete, !!su.can_map));

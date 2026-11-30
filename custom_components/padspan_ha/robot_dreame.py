@@ -201,6 +201,12 @@ class DreameDriver(rh.HaVacuumDriver):
             status = ha
         elif status == "idle" and ha in ("paused", "error"):
             status = ha
+        # A mapping run held (Tasshack's fast_mapping_paused, device.py:9320, shown as its `paused` and `mapping`
+        # attributes): its status word can stay fast_mapping, or read idle, while Home Assistant says docked. Held, so
+        # its own Start carries the mapping on (the Beacon program's readings while it maps, 2026-11-30).
+        if status in ("cleaning", "idle") and a.get("paused") is True and a.get("mapping") is True \
+                and a.get("docked") is not True:
+            status = "paused"
         # Charged full on its dock it reads idle or sleeping (device.py:8211-8212): docked by its own `docked`
         # attribute and its place, never by Home Assistant's state.
         if status == "idle" and a.get("docked") is True and self._at_dock(cam):

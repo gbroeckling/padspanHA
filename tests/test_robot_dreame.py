@@ -736,6 +736,38 @@ def test_mapping_a_floor_from_its_dock_and_its_progress(monkeypatch):
     assert (dre.status, s["map"], s["mapping"]) == ("charging", "saved", None) and "robot_drv:mapping_started" in got
 
 
+def test_map_this_floor_marks_its_run_for_the_beacon_program_and_a_refusal_takes_the_mark_back(monkeypatch):
+    """The owner, 2026-11-30: "The map house should by default have the 90 pauses for beacon data". Map this floor
+    marks its run as PadSpan's mapping run before the button is pressed (robot_beacon.note_mapping); refused, no
+    mark is left for a later clean to take."""
+    h, vs, dre, rob = _p10(monkeypatch, battery=80)
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map"))
+    assert conn.error is None, conn.error
+    mark = getattr(vs, "_beacon_mark", None)
+    assert isinstance(mark, dict) and mark["how"] == "mapping" and mark["preset"] is None
+    h, vs, dre, rob = _p10(monkeypatch, on_power=False)
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map")).error[0] == "not_charging"
+    assert getattr(vs, "_beacon_mark", None) is None
+
+
+def test_a_held_mapping_run_reads_paused_so_its_own_start_carries_it_on(monkeypatch):
+    """Tasshack's fast_mapping_paused (device.py:9320): its status word can stay fast_mapping, or read idle or standby,
+    while Home Assistant says docked; its `paused` and `mapping` attributes say it is held (review, 2026-11-30)."""
+    h, vs, dre, rob = _p10(monkeypatch, battery=80)
+    asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map"))
+    drv = _drv(h, vs)
+    dre.tick(2)
+    assert asyncio.run(drv.state())["status"] == "cleaning"
+    for word in ("fast_mapping", "idle", "standby"):
+        dre.set(status=word, ha="docked", paused=True)
+        assert asyncio.run(drv.state())["status"] == "paused", word
+    dre.set(status="fast_mapping", ha="docked", paused=False)
+    assert asyncio.run(drv.state())["status"] == "cleaning"
+    # Not a mapping run: a zone clean's words read as they always did (the fixture's timeline holds the rest).
+    dre.set(job="zone", status="zone_cleaning", ha="paused", paused=True)
+    assert asyncio.run(drv.state())["status"] == "cleaning"
+
+
 def test_mapping_is_refused_off_power_under_40_percent_or_busy_and_nothing_is_pressed(monkeypatch):
     for kw, code in (({"on_power": False}, "not_charging"), ({"battery": 35}, "battery_low_run")):
         h, vs, dre, rob = _p10(monkeypatch, **kw)

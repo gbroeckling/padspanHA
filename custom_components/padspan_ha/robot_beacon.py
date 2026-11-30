@@ -7,7 +7,12 @@
 Off on every install until an administrator turns it on (robot.beacon.on in the vacuum store), inside the Robot vacuum
 add-on. While it is on, on a clean PadSpan started (Full house or a preset from an Atlas screen, Start on the robot's
 card), the robot is paused IN PLACE with its own Pause for 90 s at a new spot, PadSpan listens to the tag riding on it,
-and the robot is resumed with its own Start: the same job carries on. The robot is never sent anywhere. At most 30 %
+and the robot is resumed with its own Start: the same job carries on. A mapping run PadSpan started (Map this floor,
+ws_robot_setup.py) is such an outing too (the owner, 2026-11-30: "The map house should by default have the 90 pauses
+for beacon data"): the robot's own Start resumes a paused fast mapping (Tasshack dreame_vacuum device.start,
+fast_mapping_paused). Its map grows as it goes, so its frame is checked again a minute later instead of ending its
+pauses, and a resume it did not carry on ends that run's pauses only: never F1, never the program's auto-off, which
+are about cleans. The robot is never sent anywhere. At most 30 %
 is added to a clean (robot_beacon_plan.budget_ok), never in a mop job, never during a room location run, never in a
 clean started outside PadSpan unless the owner allows it. Nothing here writes calibration (R10): it measures only.
 
@@ -96,6 +101,9 @@ RESTART_NEAR_M = 0.5
 SILENT_WINDOW_S = 120.0
 ACT_WAIT_S = 20.0
 ZONEISH = ("zone_cleaning", "segment_cleaning", "room_cleaning")
+MAPPING = "mapping"                  # the mark's how for Map this floor (ws_robot_setup.py): its run is an outing
+FRAME_RETRY_S = 60.0                 # a mapping run's frame not ok yet (its map still growing): checked again then...
+FRAME_TRIES = 5                      # ...this many times at most, then its pauses end as any outing's do
 
 EVENT_CALL_SERVICE = "call_service"              # homeassistant.const.EVENT_CALL_SERVICE
 EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"  # homeassistant.const.EVENT_HOMEASSISTANT_STOP
@@ -679,10 +687,24 @@ class BeaconEngine:
         else:
             self._docked_since = None
 
+    def _kind_ok(self, job: dict | None) -> bool:
+        """A clean; or a mapping run PadSpan started: the outing open is one (its how "mapping"), or, with none open,
+        Map this floor's mark is fresh (note_sent with how "mapping"). Any other mapping run is never an outing."""
+        kind = (job or {}).get("kind")
+        if kind == "clean":
+            return True
+        if kind != "mapping":
+            return False
+        if self.o is not None:
+            return self.o.get("how") == MAPPING
+        mark = getattr(self.vs, "_beacon_mark", None)
+        return isinstance(mark, dict) and mark.get("how") == MAPPING and _now() - float(mark.get("at") or 0) <= MARK_TTL_S
+
     def _cleaning_now(self, job: dict | None, pos: tuple[float, float] | None, lk: dict | None) -> bool:
-        """Gate 8 (until the §17 derived status lands: then derived["state"] == "cleaning"): cleaning a clean job,
-        0.6 m or more from the dock, and moved more than vi.WALK_STILL_M within the last 30 s."""
-        if not job or job.get("status") != "cleaning" or job.get("kind") != "clean" or pos is None:
+        """Gate 8 (until the §17 derived status lands: then derived["state"] == "cleaning"): cleaning a clean job (or
+        PadSpan's mapping run, _kind_ok), 0.6 m or more from the dock, and moved more than vi.WALK_STILL_M within the
+        last 30 s."""
+        if not job or job.get("status") != "cleaning" or not self._kind_ok(job) or pos is None:
             return False
         d = _dock_xy(lk)
         if d is None or math.dist(pos, d) < DOCK_NEAR_M:
@@ -719,7 +741,7 @@ class BeaconEngine:
         if job.get("status") == "cleaning":
             self._close_pause_time(now)
         if self.o is None:
-            if job.get("status") == "cleaning" and job.get("kind") == "clean" and not self._run_busy() \
+            if job.get("status") == "cleaning" and self._kind_ok(job) and not self._run_busy() \
                     and self._link() is not None:
                 await self._open_outing(job, lk, now)
             if self.o is None:
@@ -818,6 +840,9 @@ class BeaconEngine:
     async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
         mark = getattr(self.vs, "_beacon_mark", None)
         fresh = isinstance(mark, dict) and now - float(mark.get("at") or 0) <= MARK_TTL_S
+        # Map this floor's mark is for its mapping run only: a clean opening on it is someone else's.
+        if fresh and (mark.get("how") == MAPPING) != (job.get("kind") == "mapping"):
+            fresh = False
         self.vs._beacon_mark = None                  # bound to this outing, or expired: used up either way
         by = "padspan" if fresh and job.get("scheduled") is not True else "outside"
         how = mark.get("how") if by == "padspan" else None
@@ -841,6 +866,8 @@ class BeaconEngine:
             "published": [], "recs": [], "key": f"{how}:{preset or ''}" if by == "padspan" else "outside",
             "stats0": None, "plan": None, "idle_since": None, "budget_blocked": False, "versions": None,
             "map_id": str(lk.get("map_id") or ""), "bypassed": isinstance(bp, dict) and bp.get("outing") == oid}
+        if how == MAPPING:
+            vi.count_event(self.hass, "robot_dwell:mapping_outing")
         cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
                               "pauses": [], "pauses_s": 0.0, "cleaning_s": 0.0, "floor_id": self.o["floor_id"]}
         await self.vs.async_save()
@@ -1098,8 +1125,11 @@ class BeaconEngine:
             return
         if o["stopped"]:                                                            # 6
             return
+        if o.get("how") == MAPPING and cfg.get("mapping_failed") is True:           # 6b: its F1 failed
+            self._quiet(o, "resume_failed")
+            return
         mode = job.get("mode")
-        if not (mode == "vacuum" or (cfg.get("mop") is True and mode in ("mop", "both"))):   # 7
+        if o.get("how") != MAPPING and not (mode == "vacuum" or (cfg.get("mop") is True and mode in ("mop", "both"))):   # 7
             self._quiet(o, "mop")
             if self._skip_once(o, "mop"):
                 vi.count_event(hass, "robot_dwell:skip_mop")
@@ -1115,11 +1145,18 @@ class BeaconEngine:
                 vi.count_event(hass, "robot_dwell:skip_battery")
             return
         if o["frame"] is None:                                                      # 11
+            if now < float(o.get("frame_at") or 0.0):
+                return
             o["frame"] = await self._frame_check(drv, lk, self._payload)
         if o["frame"] == "ok" and o["frame2"] is None and len(o["track"]) >= FRAME_MIN_SAMPLES:
             o["frame2"] = True
             if not self._frame_track_ok(o, lk):
                 o["frame"] = "moved"
+        if o["frame"] != "ok" and o.get("how") == MAPPING and int(o.get("frame_tries") or 0) < FRAME_TRIES:
+            # A mapping run's map is still growing from its dock: its frame is checked again a minute later.
+            o["frame_tries"] = int(o.get("frame_tries") or 0) + 1
+            o["frame"], o["frame2"], o["frame_at"] = None, None, now + FRAME_RETRY_S
+            return
         if o["frame"] != "ok":
             self._stop(o, "frame")
             if self._skip_once(o, "frame"):
@@ -1389,11 +1426,19 @@ class BeaconEngine:
         if check and not (r["end"] and r["end"][0] == "unload"):
             r["job1"] = await self._job_read(r, drv, stats=True)
             r["continued"] = _continued(r["job0"], r["job1"])
-            if r["continued"] is False:
+            mapping = (o or {}).get("how") == MAPPING
+            if r["continued"] is False and mapping:
+                # The mapping run's own: its pauses end here, and no later mapping run gets any until the program is
+                # turned on again (its F1); the F1 and the auto-off of cleans are not touched.
+                vi.count_event(hass, "robot_dwell:mapping_resume_failed")
+                cfg["mapping_failed"] = True
+                if o is not None:
+                    self._stop(o, "resume_failed")
+            elif r["continued"] is False:
                 vi.count_event(hass, "robot_dwell:resume_failed")
                 cfg["resume_failed"] = int(cfg.get("resume_failed") or 0) + 1
                 self._stop(o, "resume_failed")
-            if cfg.get("f1") is None and r["continued"] is not None:
+            if cfg.get("f1") is None and r["continued"] is not None and not mapping:
                 if r["continued"]:
                     cfg["f1"] = "passed"
                     vi.count_event(hass, "robot_dwell:f1_passed")
@@ -1651,6 +1696,7 @@ class BeaconEngine:
                 cfg["off_why"] = None
                 if cfg.get("f1") == "failed":
                     cfg["f1"] = None
+                cfg.pop("mapping_failed", None)
                 cfg["resume_failed"] = 0
                 await self.vs.async_save()
                 self._register()
@@ -1803,7 +1849,7 @@ class BeaconEngine:
     def _still_step(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
         """While cleaning and not in a reading: NATURAL_MIN_POS fresh positions within vi.WALK_STILL_M of the first,
         spanning NATURAL_STILL_S, make a natural still, written when the robot moves on."""
-        if self.r is not None or job.get("status") != "cleaning" or job.get("kind") != "clean":
+        if self.r is not None or job.get("status") != "cleaning" or not self._kind_ok(job):
             self._drop_still()
             return
         d = _dock_xy(lk)
@@ -2109,6 +2155,17 @@ def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | No
             beacon_for(vs).note_sent(action, how, preset_id)
     except Exception:  # noqa: BLE001 — the command was sent; the program's bookkeeping is never its trouble
         _quiet_error("robot_beacon:note")
+
+
+def note_mapping(hass, vs) -> None:
+    """Map this floor is about to be pressed (ws_robot_setup.py): its run is PadSpan's mapping run, an outing (MAPPING).
+    Marked only with no outing open: a robot cleaning is refused the mapping anyway, and its clean stays as it is."""
+    try:
+        vs = _vs(hass, vs)
+        if vs is not None and beacon_for(vs).o is None:
+            vs._beacon_mark = {"how": MAPPING, "preset": None, "at": _now()}
+    except Exception:  # noqa: BLE001 — the mapping is pressed all the same; the program's bookkeeping is never its trouble
+        _quiet_error("robot_beacon:note_mapping")
 
 
 async def async_act(hass, vs, action: str, *, context=None) -> dict:

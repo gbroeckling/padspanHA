@@ -8,7 +8,9 @@ most of this to work without the mova app").
     padspan_ha/robot_setup {action: "map"}
         Map this floor: the robot's own fast mapping, from its dock only, charging there, with 40 % or more
         (robot_dreame.DreameDriver.start_mapping). Its progress, and then whether its map was saved, are in
-        vacuum_robot_status's driver.setup.
+        vacuum_robot_status's driver.setup. Marked as PadSpan's mapping run first (robot_beacon.note_mapping), so
+        the Beacon improvement program, where it is on, takes its 90 s readings on the way (the owner, 2026-11-30); a
+        press refused takes the mark back.
     padspan_ha/robot_setup {action: "names", names: [{segment_id, name}], splits: [segment_id], merges: [[segment_id]]}
         Name the robot's saved rooms from driver.setup.names (each of its rooms matched to PadSpan's by the floor they
         share, robot_names.py), reviewed: first splitting each room in splits along PadSpan's wall and merging each
@@ -26,6 +28,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
+from . import robot_beacon as rb
 from . import vacuum_run as vr
 from . import ws_vacuum as wsv
 from .ws_common import _text_up_to
@@ -60,7 +63,12 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
         if eng.running or eng._starting:
             raise vr.RunRefused("busy", "Stop the run first")
         if msg["action"] == "map":
-            await drv.start_mapping(context=connection.context(msg))
+            rb.note_mapping(hass, vs)
+            try:
+                await drv.start_mapping(context=connection.context(msg))
+            except (vr.RunRefused, vr.RobotError):
+                vs._beacon_mark = None
+                raise
         else:
             await drv.rename_segments(msg.get("names") or [], splits=msg.get("splits") or [],
                                       merges=msg.get("merges") or [], context=connection.context(msg))

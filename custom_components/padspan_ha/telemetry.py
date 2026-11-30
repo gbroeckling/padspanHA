@@ -1734,6 +1734,8 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "landed_on_return", "skip_pressed", "cut_by_owner", "bypass_on", "f1_passed", "f1_failed", "auto_off",
     "skip_outside", "skip_mop", "skip_battery", "skip_frame", "skip_not_heard", "skip_budget", "skip_error",
     "held_for_owner", "tag_off", "dock_reading", "natural_still",
+    # A mapping run PadSpan started (Map this floor, 2026-11-30): its outing opened, and a resume it did not carry on.
+    "mapping_outing", "mapping_resume_failed",
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
