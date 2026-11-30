@@ -464,5 +464,14 @@
 "Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm": "Sein Zustand, Akku und seine Reinigungs-Presets unten rechts auf der Karte; jeder an diesem Bildschirm kann ein Preset starten, nach einer Rückfrage",
 "{n} % of this clean done": "{n} % dieser Reinigung erledigt",
 "Test emergency lighting button": "Schaltfläche Test der Notbeleuchtung",
-"The Test emergency lighting button at the map's top right. Off: hidden on this screen while no test runs; a running test always shows, so it can be ended": "Die Schaltfläche Test der Notbeleuchtung oben rechts auf der Karte. Aus: auf diesem Bildschirm verborgen, solange kein Test läuft; ein laufender Test wird immer gezeigt, damit er beendet werden kann"
+"The Test emergency lighting button at the map's top right. Off: hidden on this screen while no test runs; a running test always shows, so it can be ended": "Die Schaltfläche Test der Notbeleuchtung oben rechts auf der Karte. Aus: auf diesem Bildschirm verborgen, solange kein Test läuft; ein laufender Test wird immer gezeigt, damit er beendet werden kann",
+"Robot vacuum button": "Schaltfläche Saugroboter",
+"The round robot button in the map's lower right corner: it opens the robot's full card, with its controls, presets, map and all its settings": "Die runde Roboter-Schaltfläche unten rechts auf der Karte: Sie öffnet die vollständige Karte des Roboters, mit Steuerung, Presets, Karte und allen Einstellungen",
+"Clean": "Reinigen",
+"Full house": "Ganzes Haus",
+"Start cleaning the whole house?": "Das ganze Haus reinigen?",
+"Start cleaning {name}?": "{name} reinigen?",
+"Started: {name}": "Gestartet: {name}",
+"Setup and results": "Einrichtung und Ergebnisse",
+"Start the robot vacuum?": "Den Saugroboter starten?"
 }

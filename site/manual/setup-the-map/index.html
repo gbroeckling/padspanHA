@@ -485,7 +485,8 @@ strongly as the receivers there do), with how sure it is and a link to that rece
 A receiver needs to be heard at six spots or more, spread over 3 m and lying round it, so a run of
 one room says nothing about a receiver in the next; the others are listed as not enough readings.
 It never moves anything.</p>
-<p>On a wall screen the card shows only what the robot is doing and its battery.</p>
+<p>On a wall screen the card shows the robot's controls, its cleaning presets, its map and its own settings, larger;
+nothing of its setup or its results.</p>
 <p>At each spot the robot also reports its own Wi-Fi signal. PadSpan keeps the last 2,000 of these for
 the Wi-Fi coverage map, and other integrations can read them.</p>
 <p>The robot can also report its Wi-Fi while it cleans on its own. Turn on <b>Collect Wi-Fi while it
@@ -535,7 +536,7 @@ A robot that has sent nothing new for a few minutes while Home Assistant says it
 as not answering (it may be off, stuck or out of battery), and a run going then ends. A schedule in
 the maker's app can still start the robot during a run, which then ends. Everything else about a
 run (the beacon, the backup, <b>Undo this run</b>, <b>Find mistakes</b>) is as above. On a wall screen the
-card shows only what the robot is doing and its battery.</p>
+card shows the robot's controls, presets, map and settings, never its setup or results.</p>
 <p><b>Setting it up without its maker's app.</b> A Dreame-family robot needs its maker's app once, to sign
 in and join your Wi-Fi. The rest is done under <b>Set up</b> on its card, by an administrator:</p>
 <ol>
@@ -575,10 +576,16 @@ them as a zone.</p></li>
 </ol>
 <h3 id="the-robot-on-the-atlas-and-its-cleaning-presets">The robot on the Atlas, and its cleaning presets</h3>
 <p>Once a house has a robot set up (Robot Vacuum Import on, with the Robot vacuum add-on), every
-screen shows the robot's card in the map's lower right corner, on the flat map and in 3D, wall
-screens included. It shows what the robot is doing and its battery, and only while PadSpan can read
-the robot. Untick <b>Robot vacuum</b> in a screen's <b>⋯</b> list (<b>Show on this screen</b>) to hide it on
-that screen.</p>
+screen has a round robot button in the map's lower right corner, made like the emergency button at
+the top right, on the flat map and in 3D, wall screens included (<b>Robot vacuum: controls, map and
+settings</b>). It opens the robot's full card, as a press and hold on the robot does: what it is
+doing, <b>Start</b>, <b>Pause</b> and <b>Dock</b>, its cleaning presets under <b>Clean</b>, its map and all its
+own settings, then <b>Setup and results</b>. The button is an administrator's, and it is there also
+while the robot does not answer, since its card is where that is fixed. Untick <b>Robot vacuum
+button</b> in a screen's <b>⋯</b> list (<b>Show on this screen</b>) to hide it on that screen.</p>
+<p>A smaller card can sit above the button, off unless a screen ticks <b>Robot vacuum</b> in its <b>⋯</b>
+list: what the robot is doing and its battery, and its presets, shown only while PadSpan can read
+the robot.</p>
 <p>While the robot cleans, or holds a clean paused, the card's status line says how far the clean has
 got ("Cleaning Kitchen · 42 %"), a small badge beside the robot's icon on the flat map says the
 same, its name in 3D reads "Robot vacuum · 42 %", and a tap on the icon says "42 % of this clean
@@ -588,12 +595,7 @@ the Atlas, PadSpan estimates it from the area cleaned so far and the rooms the c
 <b>Full house</b>, the floor the robot has reached). With neither, no number is shown; a
 robot running Valetudo at its own address shows none. It never shows 100 % before the clean ends,
 and it goes once the robot docks, goes idle or heads home.</p>
-<p>For an administrator (never on a wall), a round green button with a robot icon sits in the map's
-lower right corner, under the robot's card (<b>Robot vacuum: settings and results</b>). It opens the
-robot's own card, as a press and hold on the robot does. It is there whenever the house has a robot
-set up: also on a screen where the robot's card is unticked, and while the robot does not answer,
-since its card is where that is fixed.</p>
-<p>While the robot can start, the card lists its cleaning presets: <b>Full house</b> first, then each
+<p>While the robot can start, the small card lists its cleaning presets: <b>Full house</b> first, then each
 preset set up for it. Anyone at the screen can start one, and is always asked first ("Start
 cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. While it cleans,
 the card offers <b>Pause</b> and <b>Dock</b>, which ask nothing. During a room location run it offers only
@@ -607,8 +609,8 @@ room all the same: its presets are made from your rooms on the floor its map is 
 cleaned as zones drawn from those rooms. A room the robot's map no longer has is struck through
 until the preset is set up again.</p>
 <h3 id="the-robots-map-and-its-own-settings-on-its-card">The robot's map and its own settings, on its card</h3>
-<p>The robot's own card (the round button on the Atlas, or a press and hold on the robot) also shows,
-for an administrator and never on a wall:</p>
+<p>The robot's full card (the round button on the Atlas, or a press and hold on the robot) shows
+these right under its controls and presets, for an administrator, wall screens included:</p>
 <ul>
 <li><b>The robot's map</b>: the map it made, from its map camera in Home Assistant, read again every 10
 seconds while the card is open. Once its map is linked onto one of your floors, switch between
@@ -616,7 +618,7 @@ seconds while the card is open. Once its map is linked onto one of your floors, 
 <b>Both</b> (its map under your rooms, lined up the way the link fits them). Each browser remembers
 the last choice. A robot running Valetudo at its own address sends no map picture, so its card
 offers <b>House</b> once its map is linked.</li>
-<li><b>The robot's own settings</b>, folded until you open it: every setting its Home Assistant
+<li><b>The robot's own settings</b>, open (its heading folds them away): every setting its Home Assistant
 integration has for the robot (cleaning mode, suction, mopping, volume, voice, do not disturb,
 maintenance resets and the rest), grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not
 disturb</b>, <b>Maintenance</b> and <b>Other</b>. Each has a control that works (a list, an <b>On</b>/<b>Off</b>

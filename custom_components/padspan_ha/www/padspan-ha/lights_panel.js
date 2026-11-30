@@ -1126,10 +1126,11 @@ class PadSpanLightsApp extends HTMLElement {
       toast: (m, bad)=>this._toast(m, bad),
       errorText: (e)=>this._errorText(e),
       redraw: ()=>this._render(),
-      // The round button in the corner (2026-11-30): the robot's own card, as a press and hold on the robot opens it.
+      // The round button in the corner (2026-11-30): the robot's full card, as a press and hold on the robot opens it;
+      // its presets ask in the Atlas's own box (ask), which never freezes a wall.
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
       openCard: ()=>import(`./views/robovac_card.js${STAMP}`)
-        .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), toast:(m2, bad)=>this._toast(m2, bad) }, { lines: [] }))
+        .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) }, { lines: [] }))
         .catch(err=>console.warn("PadSpan: robovac_card failed to load", err)),
     });
     return this._rcard;
@@ -1251,6 +1252,8 @@ class PadSpanLightsApp extends HTMLElement {
       hass:this._hass, lightsByEid, lights, controlsFor,
       // A wall (?kiosk=1): cards opened from the map (the robot's) leave nothing to navigate away to.
       kiosk:this._kiosk(),
+      // The Atlas's own yes-or-no box (the robot's full card asks there before a preset starts a clean).
+      ask:confirmAsk,
       // Whether this screen shows people (Show people, and its ⋯ People line): the room sheet names no one otherwise.
       peopleShown: peopleShownOn("atlas", this.state._house3d, this.state._tier),
       // Room controls in the room sheet: Audio, Shades and Thermostats, each only while it is on for this screen
@@ -1488,6 +1491,8 @@ class PadSpanLightsApp extends HTMLElement {
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),
         // The robot vacuum's card (robovac_atlas.js), where the house has Robot Vacuum Import on and the add-on.
         ...(this._robotCardHouse() ? ["robot_vacuum"] : []),
+        // Its round button's line, where the button can show: the robot's, for an administrator (robovac_atlas.js).
+        ...(this._robotCardHouse() && this._isAdmin() ? ["robot_button"] : []),
         // The Test emergency lighting button's line, where it shows for the house (_emergencyLine).
         ...(this._emergencyLine() ? ["emergency_button"] : []),
         // Energy's line, where the house has Energy turned on and the add-on (_energyHouse).

@@ -555,7 +555,8 @@ der Angabe, wie sicher das ist, und einem Link zur Platzierung dieses Empfänger
 muss an sechs Stellen oder mehr gehört worden sein, über 3 m verteilt und rund um ihn, denn eine
 Fahrt durch einen Raum sagt nichts über einen Empfänger im nächsten; die anderen stehen unter zu
 wenigen Messwerten. Sie verschiebt nie etwas.</p>
-<p>Auf einem Wandbildschirm zeigt die Karte nur, was der Roboter gerade tut, und seinen Akku.</p>
+<p>Auf einem Wandbildschirm zeigt die Karte die Bedienung des Roboters, seine Reinigungs-Presets, seine
+Karte und seine eigenen Einstellungen, größer; nichts von seiner Einrichtung oder seinen Ergebnissen.</p>
 <p>An jeder Stelle meldet der Roboter auch sein eigenes WLAN-Signal. PadSpan behält die letzten 2.000
 davon für die WLAN-Abdeckungskarte, und andere Integrationen können sie lesen.</p>
 <p>Der Roboter kann sein WLAN auch melden, während er von sich aus saugt. Schalte dazu auf seiner Karte
@@ -611,7 +612,8 @@ Assistant sagt, dass er fährt, wird als nicht antwortend gezeigt (er ist vielle
 oder hat keinen Akku mehr), und eine laufende Fahrt endet dann. Ein Zeitplan in der App des
 Herstellers kann den Roboter während einer Fahrt trotzdem starten; die Fahrt endet dann. Alles andere
 an einer Fahrt (der Beacon, die Sicherung, <b>Diese Fahrt rückgängig machen</b>, <b>Fehler finden</b>) ist
-wie oben. Auf einem Wandbildschirm zeigt die Karte nur, was der Roboter gerade tut, und seinen Akku.</p>
+wie oben. Auf einem Wandbildschirm zeigt die Karte die Bedienung des Roboters, seine Reinigungs-Presets, seine
+Karte und seine eigenen Einstellungen, größer; nichts von seiner Einrichtung oder seinen Ergebnissen.</p>
 <p><b>Einrichten ohne die App des Herstellers.</b> Ein Roboter der Dreame-Familie braucht die App seines
 Herstellers einmal, zum Anmelden und für dein WLAN. Der Rest geht unter <b>Einrichten</b> auf seiner
 Karte, durch einen Administrator:</p>
@@ -656,11 +658,19 @@ reinigen jeden davon als Zone.</p></li>
 <li><p><b>Reinigungs-Presets</b>, weiter unten auf der Karte, aus diesen Räumen.</p></li>
 </ol>
 <h3 id="der-roboter-im-atlas-und-seine-reinigungs-presets">Der Roboter im Atlas, und seine Reinigungs-Presets</h3>
-<p>Hat ein Haus einen Roboter eingerichtet (Saugroboter-Import an, mit dem Add-on Saugroboter), zeigt
-jeder Bildschirm die Karte des Roboters unten rechts auf der Karte, flach und in 3D, auch auf
-Wandbildschirmen. Sie zeigt, was der Roboter gerade tut, und seinen Akku, und nur, solange PadSpan
-den Roboter lesen kann. Nimm den Haken bei <b>Saugroboter</b> in der Liste <b>⋯</b> eines Bildschirms raus
-(<b>Auf diesem Bildschirm zeigen</b>), um sie auf diesem Bildschirm auszublenden.</p>
+<p>Hat ein Haus einen Roboter eingerichtet (Saugroboter-Import an, mit dem Add-on Saugroboter), hat
+jeder Bildschirm unten rechts auf der Karte einen runden Roboter-Knopf, gemacht wie der Notfall-Knopf
+oben rechts, flach und in 3D, auch auf Wandbildschirmen (<b>Saugroboter: Steuerung, Karte und
+Einstellungen</b>). Er öffnet die vollständige Karte des Roboters, wie es Gedrückthalten des Roboters
+tut: was er gerade tut, <b>Starten</b>, <b>Pausieren</b> und <b>Zur Station</b>, seine Reinigungs-Presets
+unter <b>Reinigen</b>, seine Karte und alle seine eigenen Einstellungen, dann <b>Einrichtung und
+Ergebnisse</b>. Der Knopf ist für einen Administrator, und er ist auch da, während der Roboter nicht
+antwortet, denn auf seiner Karte wird das behoben. Nimm den Haken bei <b>Schaltfläche Saugroboter</b> in
+der Liste <b>⋯</b> eines Bildschirms raus (<b>Auf diesem Bildschirm zeigen</b>), um ihn auf diesem
+Bildschirm auszublenden.</p>
+<p>Über dem Knopf kann eine kleinere Karte sitzen, aus, bis ein Bildschirm <b>Saugroboter</b> in seiner
+Liste <b>⋯</b> anhakt: was der Roboter gerade tut, sein Akku und seine Presets, nur solange PadSpan den
+Roboter lesen kann.</p>
 <p>Während der Roboter saugt oder eine Reinigung angehalten hält, sagt die Statuszeile der Karte, wie
 weit die Reinigung ist („Saugt Küche · 42 %“), ein kleines Abzeichen neben dem Symbol des Roboters
 auf der flachen Karte sagt dasselbe, sein Name in 3D lautet „Saugroboter · 42 %“, und ein Tipp auf
@@ -671,13 +681,7 @@ wurde, aus der bisher gereinigten Fläche und den Räumen der Reinigung (bei <b>
 Fläche, die der Roboter erreicht hat). Ohne beides steht keine Zahl da; ein Roboter mit Valetudo
 unter seiner eigenen Adresse zeigt keine. Vor dem Ende der Reinigung zeigt sie nie 100 %, und sie
 verschwindet, sobald der Roboter andockt, untätig wird oder heimfährt.</p>
-<p>Für einen Administrator (nie an einer Wand) sitzt ein runder grüner Knopf mit einem Roboter-Symbol
-unten rechts auf der Karte, unter der Karte des Roboters (<b>Saugroboter: Einstellungen und
-Ergebnisse</b>). Er öffnet die eigene Karte des Roboters, wie es Gedrückthalten des Roboters tut. Er
-ist da, sobald das Haus einen Roboter eingerichtet hat: auch auf einem Bildschirm, auf dem die Karte
-des Roboters abgehakt ist, und während der Roboter nicht antwortet, denn auf seiner Karte wird das
-behoben.</p>
-<p>Solange der Roboter starten kann, listet die Karte seine Reinigungs-Presets: zuerst <b>Ganzes Haus</b>,
+<p>Solange der Roboter starten kann, listet die kleine Karte seine Reinigungs-Presets: zuerst <b>Ganzes Haus</b>,
 dann jedes Preset, das für ihn eingerichtet ist. Jeder am Bildschirm kann eines starten und wird
 immer zuerst gefragt („Küche + Essen reinigen?“), damit ein versehentlicher Tipp an der Wand den
 Roboter nie losschickt. Während er saugt, bietet die Karte <b>Pausieren</b> und <b>Zur Station</b>, die
@@ -692,8 +696,9 @@ gereinigt: seine Presets entstehen aus deinen Räumen auf der Etage, mit der sei
 ist, und werden als Zonen gereinigt, die aus diesen Räumen gezeichnet sind. Ein Raum, den die Karte
 des Roboters nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.</p>
 <h3 id="die-karte-des-roboters-und-seine-eigenen-einstellungen-auf-seiner-karte">Die Karte des Roboters und seine eigenen Einstellungen, auf seiner Karte</h3>
-<p>Die eigene Karte des Roboters (der runde Knopf im Atlas oder Gedrückthalten des Roboters) zeigt
-außerdem, für einen Administrator und nie an einer Wand:</p>
+<p>Die vollständige Karte des Roboters (der runde Knopf im Atlas oder Gedrückthalten des Roboters)
+zeigt diese direkt unter seiner Bedienung und seinen Presets, für einen Administrator, auch auf
+Wandbildschirmen:</p>
 <ul>
 <li><b>Die Karte des Roboters</b>: die Karte, die er gemacht hat, aus seiner Kartenkamera in Home
 Assistant, alle 10 Sekunden neu gelesen, solange die Karte offen ist. Sobald seine Karte mit einer
@@ -702,7 +707,7 @@ Räume deines Grundrisses, mit der Stelle, an der der Roboter gerade ist) und <b
 unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt). Jeder Browser merkt sich die
 letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, also
 bietet seine Karte <b>Haus</b>, sobald seine Karte verknüpft ist.</li>
-<li><b>Die eigenen Einstellungen des Roboters</b>, zugeklappt, bis du sie öffnest: jede Einstellung, die
+<li><b>Die eigenen Einstellungen des Roboters</b>, aufgeklappt (ihre Überschrift klappt sie zu): jede Einstellung, die
 seine Home-Assistant-Integration für den Roboter hat (Reinigungsmodus, Saugstärke, Wischen,
 Lautstärke, Stimme, Nicht stören, Wartungszähler zurücksetzen und der Rest), gruppiert unter
 <b>Reinigung</b>, <b>Ton</b>, <b>Nicht stören</b>, <b>Wartung</b> und <b>Sonstiges</b>. Jede hat ein

@@ -93,11 +93,13 @@ def test_the_panel_hands_the_card_only_where_the_house_has_it():
 
 def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     lm = _src("views/lights_map.js")
-    assert 'const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") !== false;' in lm
+    assert 'const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;' in lm
     assert "ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;" in lm and "la3dPaints.push(robotMount);" in lm
     # As the card is built, on a kept card's refresh, and when its ⋯ line is ticked.
     assert lm.count("robotMount();") == 3
-    assert 'if (key === "robot_vacuum" || key === null) robotMount();' in lm
+    assert 'if (key === "robot_vacuum" || key === "robot_button" || key === null) robotMount();' in lm
+    # Its round button (the owner, 2026-11-30): every display screen, walls included, until its own ⋯ line is unticked.
+    assert 'const robotButtonOn = () => !!host.robotCard && DISPLAY && flatShow("robot_button") !== false;' in lm
     assert "if (la3dOn()) return 64;" in lm
     # On the map that shows: in 3D the 3D view's own element (it covers the panel when the bars are aside); on the flat
     # map the stage's foot, in the anchor ⛶ sits in, above ⛶, and with ⛶ at the panel's corner while the foot is below.
@@ -109,12 +111,20 @@ def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     assert ('for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_vacuum" || !!(houseP && Array.isArray(houseP.roomLines)'
             ' && houseP.roomLines.includes(r.key)));') in la
     assert 'r.key !== "room_shades" && r.key !== "room_climate" && r.key !== "energy")' in la
+    assert ('for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_button" || !!(houseP && Array.isArray(houseP.roomLines)'
+            ' && houseP.roomLines.includes(r.key)));') in la
+    # The panel offers the button's line where the button can show: the robot's, for an administrator.
+    assert '...(this._robotCardHouse() && this._isAdmin() ? ["robot_button"] : []),' in _src("lights_panel.js")
 
 
-def test_the_line_is_the_house_s_ticked_until_unticked_and_counted():
+def test_the_line_is_the_house_s_off_until_ticked_and_counted():
+    # The owner, 2026-11-30: "Too cluttery to have that full card showing all the time": off unless a screen ticks it;
+    # its round button has a line of its own, on until unticked.
     show = _src("views/live_aboard_show.js")
     line = re.search(r'\{ key: "robot_vacuum", group: "house",[^\n]*\}', show).group(0)
-    assert line.endswith("flat: true }") and "dflt" not in line and 't("Robot vacuum")' in line
+    assert line.endswith("flat: true, dflt: false }") and 't("Robot vacuum")' in line
+    button = re.search(r'\{ key: "robot_button", group: "house",[^\n]*\}', show).group(0)
+    assert button.endswith("flat: true }") and "dflt" not in button and 't("Robot vacuum button")' in button
     lines = show.split("\n")
     i = next(n for n, ln in enumerate(lines) if ln.startswith('  { key: "room_controls",'))
     assert lines[i + 1].startswith("  // The robot vacuum's card") and lines[i + 5].startswith('  { key: "robot_vacuum",')

@@ -191,7 +191,7 @@ await tryCase("button: ⋯ beside the compass, clear of it, and the list opens g
   // Audio, so no Audio line (its own case below); nor a room sheet's Shades and Thermostats (their own case too); nor
   // Energy, the robot vacuum's card or the Test emergency lighting button (offered through roomLines, as Shades and
   // Thermostats are).
-  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "emergency_button"].includes(it.key)).map(it => it.key);
+  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button"].includes(it.key)).map(it => it.key);
   check("button: ⋯ beside the compass, clear of it, and the list opens grouped with the alarms ticked and greyed",
     b && compass && b.parentNode === compass.parentNode && b.textContent === "⋯" && b.getAttribute("aria-expanded") === "true"
     && S().show.menu.open && groups.length === SHOW.SHOW_GROUPS.length && want.every(k => keys.includes(k)) && !keys.includes("scenes")
@@ -628,10 +628,10 @@ await tryCase("setup: Energy is listed only where the host hands it, with the ho
 });
 
 // ── The robot vacuum's card (the Robot vacuum add-on, the owner, 2026-11-27): listed only where the host hands its line
-// (the house has Robot Vacuum Import on and the add-on), with the house's lines, ticked until unticked (the owner,
-// 2026-11-30), flat too ──
-await tryCase("setup: the robot vacuum's card is listed only where the host hands it, with the house's lines, ticked until unticked", async () => {
-  const name = "setup: the robot vacuum's card is listed only where the host hands it, with the house's lines, ticked until unticked";
+// (the house has Robot Vacuum Import on and the add-on), with the house's lines, off until ticked (the owner,
+// 2026-11-30: "Too cluttery to have that full card showing all the time"), flat too ──
+await tryCase("setup: the robot vacuum's card is listed only where the host hands it, with the house's lines, off until ticked", async () => {
+  const name = "setup: the robot vacuum's card is listed only where the host hands it, with the house's lines, off until ticked";
   const listOpen = async () => { if (S().show.menu.open) { click(more()); await settle(); } click(more()); await settle(); };
   const groupOf = (k) => { const r = row(k), g = r && r.closest(".la3d-sgrp"); return g && g.getAttribute("aria-label"); };
   H.roomLines = ["room_shades"]; poll(); await settle(); await listOpen();
@@ -639,12 +639,34 @@ await tryCase("setup: the robot vacuum's card is listed only where the host hand
   H.roomLines = ["room_shades", "robot_vacuum"]; poll(); await settle(); await listOpen();
   const said = [groupOf("robot_vacuum"), row("robot_vacuum") && row("robot_vacuum").querySelector(".la3d-sname").textContent, ticked("robot_vacuum")];
   await toggle("robot_vacuum");
-  const kept = JSON.parse(store.get("show_show-a") || "{}").robot_vacuum === false;
+  const kept = JSON.parse(store.get("show_show-a") || "{}").robot_vacuum === true;
   if (S().show.menu.open) { click(more()); await settle(); }
   store.delete("show_show-a"); H.roomLines = []; poll(); await settle();
   const item = SHOW.SHOW_ITEMS.find(it => it.key === "robot_vacuum");
-  const flat = !!item && item.flat === true && item.dflt === undefined && SHOW.FLAT_KEYS.includes("robot_vacuum") && SHOW.SHOW_KEYS.includes("robot_vacuum");
-  check(name, none && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum", true]) && kept && flat, { none, said, kept, flat });
+  const flat = !!item && item.flat === true && item.dflt === false && SHOW.FLAT_KEYS.includes("robot_vacuum") && SHOW.SHOW_KEYS.includes("robot_vacuum");
+  check(name, none && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum", false]) && kept && flat, { none, said, kept, flat });
+});
+
+// ── The robot's round button (the owner, 2026-11-30: "it's the robovac button i wanted to be able to turn off in the
+// pull down"): its own line, listed only where the host hands it, right after the card's, ticked until unticked, flat too ──
+await tryCase("setup: the robot's round button has its own line, listed where the host hands it, after the card's, ticked until unticked", async () => {
+  const name = "setup: the robot's round button has its own line, listed where the host hands it, after the card's, ticked until unticked";
+  const listOpen = async () => { if (S().show.menu.open) { click(more()); await settle(); } click(more()); await settle(); };
+  const groupOf = (k) => { const r = row(k), g = r && r.closest(".la3d-sgrp"); return g && g.getAttribute("aria-label"); };
+  H.roomLines = ["room_shades", "robot_vacuum"]; poll(); await settle(); await listOpen();
+  const none = !row("robot_button");
+  H.roomLines = ["room_shades", "robot_vacuum", "robot_button"]; poll(); await settle(); await listOpen();
+  const keys = qa(".la3d-srow").map(r => r.getAttribute("data-show"));
+  const after = keys.indexOf("robot_button") === keys.indexOf("robot_vacuum") + 1;
+  const said = [groupOf("robot_button"), row("robot_button") && row("robot_button").querySelector(".la3d-sname").textContent, ticked("robot_button")];
+  await toggle("robot_button");
+  const kept = JSON.parse(store.get("show_show-a") || "{}").robot_button === false;
+  if (S().show.menu.open) { click(more()); await settle(); }
+  store.delete("show_show-a"); H.roomLines = []; poll(); await settle();
+  const item = SHOW.SHOW_ITEMS.find(it => it.key === "robot_button");
+  const flat = !!item && item.flat === true && item.dflt === undefined && SHOW.FLAT_KEYS.includes("robot_button") && SHOW.SHOW_KEYS.includes("robot_button");
+  check(name, none && after && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum button", true]) && kept && flat,
+    { none, after, keys, said, kept, flat });
 });
 
 // ── Audio's speakers in 3D (the owner, 2026-11-25: "Yes, add them in 3D") ──────────────────────────────────────────

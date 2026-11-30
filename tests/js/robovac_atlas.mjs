@@ -348,7 +348,7 @@ await tryCase("open-card", async () => {
   m.card.node(m.opts()); await settle();
   let el = m.card.node(m.opts());
   const open = () => buttons(el).find(b => b.getAttribute("data-robot-atlas") === "open-card");
-  check("open-card", open() && open().getAttribute("aria-label") === "Robot vacuum: settings and results"
+  check("open-card", open() && open().getAttribute("aria-label") === "Robot vacuum: controls, map and settings"
     && buttons(el).indexOf(open()) === buttons(el).length - 1 && el.lastChild === open(), words(el));
   open().dispatchEvent(new Event("click"));
   check("open-card", opened === 1 && m.log.acts.length === 0, [opened, m.log.acts]);
@@ -359,11 +359,14 @@ await tryCase("open-card", async () => {
   // The next refresh keeps the same button (never rebuilt under a finger; review 2026-11-30).
   const fab1 = open(); el = m.card.node(m.opts({ on: false, button: true }));
   check("open-card", open() === fab1, "rebuilt");
+  // ...and keeps its holder a column (2026-11-30: an empty display dropped the flex and the button to the left).
+  check("open-card", el.style.display === "flex", el.style.display);
   el = m.card.node(m.opts({ on: false, button: false }));
   check("open-card", el === null, el);
+  // On a wall too (the owner, 2026-11-30: like the emergency button, which a wall shows).
   m.card.node(m.opts({ wall: true })); await settle();
   el = m.card.node(m.opts({ wall: true }));
-  check("open-card", !!el && !open(), words(el));
+  check("open-card", !!el && !!open(), words(el));
   admin = false;
   el = m.card.node(m.opts({ wall: false, foot: 1 }));
   check("open-card", !open(), words(el));

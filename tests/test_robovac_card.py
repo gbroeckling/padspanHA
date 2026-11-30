@@ -46,6 +46,8 @@ def run():
                                   "ha-map-unknown", "silent", "wall-new", "not-admin-new", "german-ha",
                                   # its cleaning presets, for the Atlas's robot card (WP11, 2026-11-27)
                                   "presets-edit", "presets-no-rooms", "presets-stale", "presets-zones", "presets-german",
+                                  # its full card, in the order of use, walls included (2026-11-30)
+                                  "full-order", "presets-start", "wall-full",
                                   # its map moved since it was linked: re-fit it (robovac_link.js, 2026-11-27)
                                   "refit",
                                   # the Beacon improvement program's hooks (2026-11-27; tests/test_robovac_beacon.py has the rest)
@@ -144,7 +146,8 @@ def test_the_card_calls_only_the_backend_never_the_robot():
     assert calls == {"vacuum_robot_status", "vacuum_robot_control", "vacuum_robot_set", "vacuum_link_set",
                      "vacuum_run_start", "vacuum_run_stop", "vacuum_run_undo",
                      "vacuum_robot_use_set", "vacuum_robot_use_apply",           # the owner's choice (2026-11-24)
-                     "vacuum_run_confirm"}                                       # "Is the tag still on the robot?" (2026-11-27)
+                     "vacuum_run_confirm",                                       # "Is the tag still on the robot?" (2026-11-27)
+                     "robot_vacuum_atlas", "robot_vacuum_clean"}                 # its presets to start, as the Atlas card's (2026-11-30)
 
 
 def test_the_robot_is_drawn_whenever_its_link_is_on():

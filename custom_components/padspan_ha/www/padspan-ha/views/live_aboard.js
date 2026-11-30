@@ -6588,6 +6588,8 @@ function createSlot(slotKey){
       || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // The robot vacuum's card only where the host offers it (roomLines: the Atlas tab, with the add-on), as on the flat Map.
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_vacuum" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
+    // Its round button's line the same way (roomLines: the house has the robot, for an administrator).
+    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_button" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // The Test emergency lighting button's line only where the host offers it (roomLines: the Atlas tab, where it shows).
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "emergency_button" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // Edgecut on a display screen only (the Atlas tab and its walls), as on the flat Map: the builder edits the whole house.

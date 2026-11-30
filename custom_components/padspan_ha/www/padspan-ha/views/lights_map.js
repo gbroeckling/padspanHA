@@ -4375,13 +4375,14 @@ export function buildLightsMapCard(hostIn){
   const la3dOn = () => la3dWant() && !la3dWhyNot();
   // The robot vacuum's card (robovac_atlas.js through host.robotCard, handed only where the house has Robot Vacuum
   // Import on and the Robot vacuum add-on): at the map's lower right, flat and in 3D, on a display screen (the Atlas
-  // tab, the sidebar, a wall) whose ⋯ list has "Robot vacuum" ticked; per screen, ticked until unticked there (the
-  // owner, 2026-11-30: a house that set a robot up shows its card). The classic
+  // tab, the sidebar, a wall) whose ⋯ list has "Robot vacuum" ticked; per screen, off unless ticked there (the owner,
+  // 2026-11-30: "Too cluttery to have that full card showing all the time"). The classic
   // layout has no ⋯ list, and Mapping's builder is not a display screen: neither shows it.
-  const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") !== false;
-  // Its round button to the robot's own card (the owner, 2026-11-30), on every display screen of a house with the robot,
-  // ticked or not; the card says whose it is (an administrator's, never on a wall).
-  const robotButtonOn = () => !!host.robotCard && DISPLAY;
+  const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;
+  // Its round button to the robot's full card (the owner, 2026-11-30), on every display screen of a house with the robot,
+  // walls included, whether "Robot vacuum" is ticked or not, until the screen's own ⋯ line "Robot vacuum button" is
+  // unticked; the card says whose it is (an administrator's).
+  const robotButtonOn = () => !!host.robotCard && DISPLAY && flatShow("robot_button") !== false;
   // Where it sits, so it is on the map that shows: in 3D, in the 3D view's own element (laid over the whole panel
   // when the bars are aside, the card with it); on the flat map, at the stage's foot in the anchor ⛶ sits in (laid over
   // the panel with the stage when the map is alone, atlas_screen.js); else in this card.
@@ -5954,7 +5955,7 @@ export function buildLightsMapCard(hostIn){
               // "Furniture from scans" ticked: its reader is fetched now, and the map drawn again when it arrives.
               if (key === "scan_furniture" && scanOn()) { _abRedraw.set(abSlot, () => rebuildISO()); _abLoad(); }
               // The robot's card comes or goes at once.
-              if (key === "robot_vacuum" || key === null) robotMount();
+              if (key === "robot_vacuum" || key === "robot_button" || key === null) robotMount();
               if (sceneRow) sceneRow.update(scenesFlat()); rebuildISO(); } }) });
       };
       // ⋯'s dot from the saved pref as the card is built (review 2026-11-11: no mark() was ever called): wired at once

@@ -342,9 +342,10 @@ def test_room_controls_through_the_panel(result) -> None:
 
 def test_robot_card_through_the_panel(result) -> None:
     """The robot vacuum's card (views/robovac_atlas.js, the Robot vacuum add-on; the owner, 2026-11-27): OFF BY DEFAULT
-    means nothing at all, robot_vacuum_atlas never asked, ticked or not; with Robot Vacuum Import on, the card at the map's
-    lower right with Full house first, ticked or never touched on this screen (the owner, 2026-11-30: a house that set a
-    robot up shows its card); unticked on this screen, nothing; the add-on on sale and not bought, or the classic layout, nothing; and once the page is gone the card reads nothing more."""
+    means nothing at all, robot_vacuum_atlas never asked, ticked or not; with Robot Vacuum Import on, the round button alone
+    at the map's lower right, the robot not read, until "Robot vacuum" is ticked on this screen (the owner, 2026-11-30:
+    "Too cluttery to have that full card showing all the time"); ticked, the card above it with Full house first; the
+    add-on on sale and not bought, or the classic layout, nothing; and once the page is gone the card reads nothing more."""
     r = result["robot"]
     nothing = {"card": False, "asked": False, "words": [], "corner": None}
     assert r["off"] == {"house": False, **nothing}, r["off"]
@@ -353,10 +354,11 @@ def test_robot_card_through_the_panel(result) -> None:
     # Its last button is the round one to the robot's own card (2026-11-30): an icon, no words.
     shown = {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall", ""],
              "corner": ["12px", "4"]}
-    assert r["houseOnly"] == shown, r["houseOnly"]
     assert r["ticked"] == shown, r["ticked"]
-    # Unticked on this screen: the round button alone, in the same corner, and the robot not read.
-    assert r["unticked"] == {"house": True, "card": True, "asked": False, "words": [""], "corner": ["12px", "4"]}, r["unticked"]
+    # Never ticked, or unticked, on this screen: the round button alone, in the same corner, and the robot not read.
+    alone = {"house": True, "card": True, "asked": False, "words": [""], "corner": ["12px", "4"]}
+    assert r["houseOnly"] == alone, r["houseOnly"]
+    assert r["unticked"] == alone, r["unticked"]
     assert r["stopped"] == {"reads": 0}, r["stopped"]
     assert r["onSaleUnlicensed"] == {"house": False, **nothing}, r["onSaleUnlicensed"]
     assert r["classic"] == {"house": True, **nothing}, r["classic"]

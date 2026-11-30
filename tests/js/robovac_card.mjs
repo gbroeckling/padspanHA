@@ -66,6 +66,7 @@ const READY = {
   state: { status: "docked", battery: 87, charging: true },
   run: null, runs: [], rooms: ["Kitchen", "Hall"],
 };
+let ATLAS_ANSWER = null;
 function fakeHass(status, admin = true, refuse = null) {
   const sent = [];
   return {
@@ -78,6 +79,8 @@ function fakeHass(status, admin = true, refuse = null) {
       if (msg.type === "padspan_ha/vacuum_run_start") return { ok: true, run: { spots: 9 } };
       if (msg.type === "padspan_ha/vacuum_run_undo") return { ok: true, removed: 4 };
       if (msg.type === "padspan_ha/vacuum_findings") return FINDINGS;
+      // The Atlas card's answer, where a case sets one (the presets to start on the full card).
+      if (msg.type === "padspan_ha/robot_vacuum_atlas" && ATLAS_ANSWER) return ATLAS_ANSWER;
       return { ok: true };
     },
   };
@@ -204,13 +207,15 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   RC.closeRobovacCard();
 }
 
-// A wall (?kiosk=1): the robot's state only; nothing that leads away or changes the house.
+// A wall (?kiosk=1): the robot's full controls (the owner, 2026-11-30: "More like the emergency lights button and card"),
+// larger; nothing of Setup and results, which lead away or change calibration.
 {
   await open({ ...READY, link: { ...READY.link, vacuum_entity: "vacuum.robot" }, runs: [{ id: "rr_7", state: "finished", added: 2, points_kept: 2, undone: false }] }, true, [], true);
   const text = sheet().textContent;
-  check("wall", text.includes("Docked · battery 87 %"), text);
-  check("wall", !btn("Dock") && !btn("Start a run") && !btn("Find mistakes") && !btn("Undo this run")
-    && !btn("Open in Home Assistant") && !text.includes("Room location") && all(sheet(), "input").length === 0, text);
+  check("wall", text.includes("Docked · battery 87 %") && btn("Start") && btn("Pause") && btn("Dock") && sheet().style.zoom === "1.35", [text, sheet().style.zoom]);
+  check("wall", !btn("Start a run") && !btn("Find mistakes") && !btn("Undo this run") && !text.includes("Setup and results")
+    && !btn("Open in Home Assistant") && !text.includes("Room location") && all(sheet(), "input").length === 0
+    && !text.includes("The robot's map"), text);
   RC.closeRobovacCard();
   // Its findings card, opened on a wall, has no link away.
   const FI = await import(pathToFileURL(join(WWW, "views", "robovac_findings.js")).href);
@@ -453,7 +458,8 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   check("rest-unchanged", sel && sel.children.map(o => o.textContent).join("|") === "All rooms|Kitchen|Hall|Office", sel && sel.children.map(o => o.textContent));
   check("rest-unchanged", !text.includes("How PadSpan reaches the robot") && !text.includes("What works with this robot")
     && !text.includes("Through Home Assistant") && !btn("Open in Home Assistant") && all(sheet(), "a").length === 0, text);
-  check("rest-unchanged", hass.sent.every(m => m.type === "padspan_ha/vacuum_robot_status"), hass.sent);
+  // Read with the Atlas card's answer (the presets to start), nothing else.
+  check("rest-unchanged", hass.sent.every(m => m.type === "padspan_ha/vacuum_robot_status" || m.type === "padspan_ha/robot_vacuum_atlas"), hass.sent);
   RC.closeRobovacCard();
   // Today's "ready" status as the tests above have it: the same, line for line.
   await open(READY);
@@ -676,12 +682,12 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   RC.closeRobovacCard();
 }
 
-// A wall: the robot's state only, through Home Assistant too; not an administrator: nothing read.
+// A wall: the robot's controls, through Home Assistant too, and none of its setup; not an administrator: nothing read.
 {
   await open(FIX("status_dreame"), true, [], true);
   const text = sheet().textContent;
   check("wall-new", text.includes("Docked · battery 96 %") && !text.includes("What works") && !text.includes("Through Home Assistant")
-    && all(sheet(), "a").length === 0 && all(sheet(), "select").length === 0 && !btn("Dock") && !btn("Change"), text);
+    && all(sheet(), "a").length === 0 && all(sheet(), "select").length === 0 && btn("Dock") && !btn("Change"), text);
   RC.closeRobovacCard();
   await open(FIX("status_unset"), true, [], true);
   check("wall-new", !sheet().textContent.includes("How PadSpan reaches") && all(sheet(), "input").length === 0 && all(sheet(), "select").length === 0, sheet().textContent);
@@ -945,8 +951,77 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const { hass: hw } = await open({ ...D, state: paused, beacon: BK("beacon_reading") }, true, [], true);
   const wt = sheet().textContent;
   check("beacon-wall", wt.includes("Pausing for a beacon reading (2 of 3)") && wt.includes("45 s left · Kitchen") && !btn("Skip this reading")
-    && !wt.includes("Beacon improvement program") && !hw.sent.some(m => m.type !== "padspan_ha/vacuum_robot_status"), wt);
+    && !wt.includes("Beacon improvement program") && !hw.sent.some(m => m.type !== "padspan_ha/vacuum_robot_status" && m.type !== "padspan_ha/robot_vacuum_atlas"), wt);
   RC.closeRobovacCard();
+}
+
+// The full card, in the order of use (the owner, 2026-11-30: "open up the complete card ... More like the emergency
+// lights button and card"): the robot's state and buttons, its presets to start, its map, all its own settings open,
+// then Setup and results. Its presets come from the Atlas card's answer and start through it, asked first.
+{
+  ATLAS_ANSWER = { shown: true, state: { status: "docked" }, presets: [{ id: "full" }, { id: "p_1", name: "Kitchen + hall", rooms: 2 }],
+    can: { start: true, rooms: true, pause: false, home: false } };
+  const withSettings = (kiosk, ask) => {
+    const hass = fakeHass({ ...READY, link: { ...READY.link, vacuum_entity: "vacuum.robot" } });
+    hass.entities = { "vacuum.robot": { device_id: "d1" }, "switch.robot_carpet_boost": { device_id: "d1" } };
+    hass.devices = { d1: { name: "Robot" } };
+    hass.states = { "vacuum.robot": { state: "docked", attributes: { friendly_name: "Robot" } },
+      "switch.robot_carpet_boost": { state: "on", attributes: { friendly_name: "Robot Carpet boost" } } };
+    RC.openRobovacCard({ hass, kiosk, toast: () => {}, ask }, { lines: ["Where its own map says it is", "Hold it for its card"] });
+    return hass;
+  };
+  const asks = [];
+  const hass = withSettings(false, async (q, yes) => { asks.push([q, yes]); return asks.length > 1; });
+  await tick(); await tick();
+  const text = sheet().textContent, at = (x) => text.indexOf(x);
+  check("full-order", at("Docked") > 0 && at("Docked") < at("Clean") && at("Clean") < at("The robot's map")
+    && at("The robot's map") < at("The robot's own settings (1)") && at("The robot's own settings (1)") < at("Carpet boost")
+    && at("Carpet boost") < at("Setup and results") && at("Setup and results") < at("Room location"), text);
+  // Its settings open without a tap; not the small card's "hold it" hint, but its other lines.
+  check("full-order", !text.includes("Hold it for its card") && text.includes("Where its own map says it is")
+    && text.includes("▾ The robot's own settings (1)"), text);
+  check("full-order", !!btn("Full house") && !!btn("Kitchen + hall") && !btn("Full house").disabled && !btn("Kitchen + hall").disabled,
+    all(sheet(), "button").map(b => b.textContent));
+  // A preset: asked first in the host's box; No sends nothing, Yes starts it with the screen's confirm.
+  await press(btn("Kitchen + hall"));
+  check("presets-start", asks.length === 1 && asks[0][0] === "Start cleaning Kitchen + hall?" && asks[0][1] === "Start"
+    && !hass.sent.some(m => m.type === "padspan_ha/robot_vacuum_clean"), [asks, hass.sent]);
+  await press(btn("Full house"));
+  const go = hass.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
+  check("presets-start", asks.length === 2 && asks[1][0] === "Start cleaning the whole house?" && go.length === 1 && go[0].action === "preset"
+    && go[0].preset_id === "full" && go[0].confirm === true, [asks, go]);
+  RC.closeRobovacCard();
+  // While the robot cannot start one: there, greyed.
+  ATLAS_ANSWER = { ...ATLAS_ANSWER, can: { start: false, rooms: false } };
+  await open(READY);
+  check("presets-start", !!btn("Full house") && btn("Full house").disabled && btn("Kitchen + hall").disabled, sheet().textContent);
+  RC.closeRobovacCard();
+  // A refusal in the Atlas card's own words.
+  ATLAS_ANSWER = { ...ATLAS_ANSWER, can: { start: true, rooms: true } };
+  const r = await open(READY, true, [], false, (m) => (m.type === "padspan_ha/robot_vacuum_clean" ? Object.assign(new Error("x"), { code: "not_charging" }) : null),
+    { ask: async () => true });
+  await press(btn("Full house"));
+  check("presets-start", r.toasts.some(([m, bad]) => bad && m.startsWith("A clean starts only with the robot charging on its dock")), r.toasts);
+  RC.closeRobovacCard();
+  // No presets the robot can start from here: no Clean section.
+  ATLAS_ANSWER = { shown: true, presets: [], can: {} };
+  await open(READY);
+  check("presets-start", !sheet().textContent.includes("Clean") || !btn("Full house"), sheet().textContent);
+  RC.closeRobovacCard();
+  // On a wall: its presets and its settings too, larger; nothing of Setup and results.
+  ATLAS_ANSWER = { shown: true, presets: [{ id: "full" }], can: { start: true } };
+  const wallAsks = [];
+  const wh = withSettings(true, async (q, yes) => { wallAsks.push([q, yes]); return false; });
+  await tick(); await tick();
+  const wt = sheet().textContent;
+  check("wall-full", !!btn("Full house") && wt.includes("Carpet boost") && btn("Dock") && !wt.includes("Setup and results")
+    && !wt.includes("Room location") && sheet().style.zoom === "1.35", wt);
+  // Start on a wall asks first, in the host's box (review 2026-11-30); No sends nothing.
+  await press(btn("Start"));
+  check("wall-full", wallAsks.length === 1 && wallAsks[0][0] === "Start the robot vacuum?" && wallAsks[0][1] === "Start"
+    && !wh.sent.some(m => m.type === "padspan_ha/vacuum_robot_control"), [wallAsks, wh.sent]);
+  RC.closeRobovacCard();
+  ATLAS_ANSWER = null;
 }
 
 console.log(JSON.stringify({ cases, failures }));

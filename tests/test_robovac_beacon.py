@@ -97,8 +97,9 @@ def test_the_card_has_exactly_the_three_hooks():
     line = '      if (B && s.beacon && !s.derived) { const bl = B.statusLine(kit, s.beacon, { wall }); if (bl) sheet.appendChild(bl); }'
     state = 'sheet.appendChild(mk("div", "font-size:14px;font-weight:700;margin-top:8px", said + bat));\n'
     assert state + line in card
-    # The line comes before the wall's return; the block after it, right above Room location.
-    assert card.index(line) < card.index("if (wall) {")
+    # The line comes with the robot's state, before its buttons and the wall's return; the block after it, right above
+    # Room location.
+    assert card.index(line) < card.index('if (has("start")) row.append(') < card.index("    if (wall) return;")
     part = "    if (B && s.beacon) { const bp = B.beaconPart(kit, s, st); if (bp) sheet.appendChild(bp); }\n" \
            "    if (drv && !drv.can_run && !(s.runs || []).length) return;"
     assert part in card and card.index("    if (wall) return;") < card.index(part)

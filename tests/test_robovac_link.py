@@ -82,7 +82,7 @@ def test_the_card_offers_the_refit_only_for_a_moved_map_and_never_on_a_wall():
     card = _src("robovac_card.js")
     assert card.count("W.refitLine(kit)") == 1
     assert 'if (W && (moved === "map_changed" || moved === "map_unknown")) need.appendChild(W.refitLine(kit));' in card
-    assert card.index("W.refitLine(kit)") > card.index("    if (wall) return;\n    const url = s.robot && s.robot.url;")
+    assert card.index("W.refitLine(kit)") > card.index("    if (wall) return;\n    sheet.appendChild(mk(\"div\", `${C.h};font-size:15px;color:#5eead4;margin-top:20px`, t(\"Setup and results\")));\n    const url = s.robot && s.robot.url;")
     works = _src("robovac_works.js")
     line = works[works.index("export function refitLine(kit) {"):works.index("/** Home Assistant's own router")]
     assert 'a.href = IMPORT_PATH + "&robot=refit";' in line and "kit.api.openImport({ refit: true })" in line

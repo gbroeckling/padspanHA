@@ -339,8 +339,10 @@ const text = () => sheet().textContent;
 {
   const { hass } = await open(status(BK("beacon_reading"), { state: paused }), { kiosk: true });
   const tx = text();
+  // A wall has the robot's own buttons (its full card, 2026-11-30), never the program's.
   check("wall", tx.includes("Pausing for a beacon reading (2 of 3)") && tx.includes("45 s left · Kitchen") && !btn("Skip this reading")
-    && !tx.includes("Beacon improvement program") && !tx.includes("The robot's tag at rest") && all(sheet(), "button").length === 1, tx);
+    && !tx.includes("Beacon improvement program") && !tx.includes("The robot's tag at rest")
+    && all(sheet(), "button").map(b => b.textContent).join("|") === "✕|Start|Pause|Dock", tx);
   check("wall", !types(hass).includes("robot_beacon_results"), types(hass));
   await open(status(BK("beacon_stuck"), { state: paused }), { kiosk: true });
   check("wall", text().includes("The beacon reading ended but the robot did not resume") && !btn("Resume"), text());

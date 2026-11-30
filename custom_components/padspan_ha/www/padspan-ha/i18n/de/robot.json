@@ -270,7 +270,6 @@
 "Add the picture only, without linking the robot, on {floor}": "Nur das Bild hinzufügen, ohne den Roboter zu verknüpfen, auf {floor}",
 "Add as a new map on {floor}": "Als neue Karte auf {floor} hinzufügen",
 "Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.": "Hake dies an, um den Roboter auf dem Atlas zu sehen. Das Beacon-Verbesserungsprogramm in seiner Karte braucht es auch.",
-"Robot vacuum: settings and results": "Saugroboter: Einstellungen und Ergebnisse",
 "Cleaning settings": "Reinigung",
 "Set": "Setzen",
 "{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?": "{name}: Eine andere Karte trennt PadSpans Verknüpfung mit diesem Stockwerk und seine Presets, bis sie neu verknüpft wird. Fortfahren?",
@@ -403,5 +402,7 @@
 "From its own Home Assistant integration: a change here goes straight to the robot.": "Aus seiner eigenen Home-Assistant-Integration: Eine Änderung hier geht direkt an den Roboter.",
 "Other": "Sonstiges",
 "Press": "Drücken",
-"{name}: this resets or deletes something on the robot. Go ahead?": "{name}: Das setzt etwas am Roboter zurück oder löscht es. Fortfahren?"
+"{name}: this resets or deletes something on the robot. Go ahead?": "{name}: Das setzt etwas am Roboter zurück oder löscht es. Fortfahren?",
+"Robot vacuum: controls, map and settings": "Saugroboter: Steuerung, Karte und Einstellungen",
+"Go ahead": "Fortfahren"
 }

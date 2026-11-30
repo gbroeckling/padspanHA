@@ -8,8 +8,8 @@
 // control card, with a preset clean list for either start full house clean, or
 // quick section of house clean"). In the map's lower right corner, flat and in
 // 3D, wall screens included, on a screen whose ⋯ list has "Robot vacuum"
-// ticked (per screen, ticked until a screen unticks it: the owner, 2026-11-30), and only while the backend says the
-// robot can be read (ws_robot_atlas.py robot_vacuum_atlas, "shown").
+// ticked (per screen, off unless ticked: the owner, 2026-11-30, "Too cluttery to have that full card showing all the
+// time"), and only while the backend says the robot can be read (ws_robot_atlas.py robot_vacuum_atlas, "shown").
 //
 //   the state    the robot's status in words and its battery; while it cleans (or holds a clean paused), how far
 //                the clean has got ("Cleaning Kitchen · 42 %"), the same number as the badge on its icon
@@ -23,17 +23,21 @@
 //                time left and Skip; a reading the robot did not resume from,
 //                with Resume; else Bypass (or Turn back on) after Dock
 //                (robovac_beacon_line.js; contracts §21.9.4)
-//   Settings and results  an administrator's, never on a wall: the robot's
-//                own card (robovac_card.js, through the host's openCard), the
-//                one home of every other choice (the program on or off, cleans
-//                started outside PadSpan, the readings waiting for an answer,
-//                presets set up, the results). The owner, 2026-11-29: the
-//                choices belong on the card that comes up from the Atlas, and
-//                a press and hold on the robot was the only way to it.
-//                The owner, 2026-11-30: a round button in the corner, as the
-//                emergency button is: below the card, and there on a screen
-//                whose ⋯ line is unticked too, and while the robot does not
-//                answer (the card is where that is fixed).
+//   the round button  an administrator's: the robot's full card
+//                (robovac_card.js, through the host's openCard), the one home
+//                of every other choice (its controls and presets, its map, all
+//                its own settings, then the program on or off, cleans started
+//                outside PadSpan, the readings waiting for an answer, presets
+//                set up, the results). The owner, 2026-11-29: the choices
+//                belong on the card that comes up from the Atlas, and a press
+//                and hold on the robot was the only way to it. The owner,
+//                2026-11-30: a round button in the corner, as the emergency
+//                button is ("More like the emergency lights button and
+//                card"): a dial of the same size and make, below the card, on
+//                walls too, there on a screen whose "Robot vacuum" line is
+//                unticked and while the robot does not answer (the card is
+//                where that is fixed); gone only where the screen's own ⋯ line
+//                "Robot vacuum button" is unticked.
 //
 // It reads and acts only through its host (read, act: the host's WebSocket
 // calls), never navigates anywhere (a wall stays where it is), and imports
@@ -113,9 +117,14 @@ const C = {
   list: "display:flex;flex-direction:column;gap:6px",
   btn: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
-  fab: "box-sizing:border-box;width:56px;height:56px;flex:none;padding:0;border-radius:50%;cursor:pointer;display:flex;"
-    + "align-items:center;justify-content:center;color:#fff;background:radial-gradient(circle at 40% 35%,#40916c,#2d6a4f 60%,#1b4332);"
-    + "border:2px solid #95d5b2;box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 2px rgba(27,67,50,.7);pointer-events:auto",
+  // The round button: the emergency button's dial (styles.css .lv-emerg-dial), in the robot's green: a 72 px ring of
+  // 16 px band, and the 40 px centre with the robot. One button: ring and centre both open the card.
+  fab: "appearance:none;margin:0;padding:0;font:inherit;color:inherit;box-sizing:border-box;position:relative;display:block;width:72px;height:72px;flex:none;align-self:flex-end;"
+    + "border-radius:50%;cursor:pointer;background:repeating-conic-gradient(rgba(183,228,199,.18) 0 12deg,rgba(8,26,17,.94) 12deg 30deg);"
+    + "border:2px solid rgba(183,228,199,.65);box-shadow:0 4px 14px rgba(0,0,0,.5);pointer-events:auto",
+  fabMid: "position:absolute;inset:14px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;"
+    + "background:radial-gradient(circle at 40% 35%,#40916c,#2d6a4f 60%,#1b4332);border:2px solid #b7e4c7;"
+    + "box-shadow:0 0 0 2px rgba(27,67,50,.7);pointer-events:none",
   primary: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:700 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:#2d6a4f;border:1px solid #52b788",
 };
@@ -128,8 +137,8 @@ const C = {
  *   toast(m, bad), and redraw(): the host draws its map again (the card turned shown or hidden)
  *   errorText(e) the host's words for an error outside ATLAS_REFUSED (ui_error.js errorText; it cannot happen while
  *               atlas_errors.json holds); without it, the server's own sentence
- *   openCard()  optional: opens the robot's own card (robovac_card.js); admin() says whether this user may use it.
- *               Without both, or on a wall, no round button for it
+ *   openCard()  optional: opens the robot's full card (robovac_card.js); admin() says whether this user may use it.
+ *               Without both, no round button for it
  * Returns { node, stop }.
  */
 export function createRobotCard(o = {}){
@@ -155,8 +164,8 @@ export function createRobotCard(o = {}){
   for (const ev of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "touchstart"]) el.addEventListener(ev, (e) => { if (e && e.stopPropagation) e.stopPropagation(); });
   const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
   const shown = () => !!(on && answer && answer.shown === true);
-  // The round button to the robot's own card: an administrator's, off a wall, wherever the host wants it (button).
-  const fabShown = () => btn && !wall && typeof o.openCard === "function" && now(o.admin) === true;
+  // The round button to the robot's full card: an administrator's, walls included, wherever the host wants it (button).
+  const fabShown = () => btn && typeof o.openCard === "function" && now(o.admin) === true;
   const visible = () => shown() || fabShown();
   const pollMs = () => 1000 * (Number(answer && answer.poll_s) > 0 ? Number(answer.poll_s) : POLL_S);
   const hidden = () => typeof document !== "undefined" && document.hidden === true;
@@ -203,7 +212,8 @@ export function createRobotCard(o = {}){
     const card = shown(), fab = fabShown();
     if (!card && !fab) { el.style.display = "none"; drawn = ""; return; }
     const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab]);
-    el.style.display = "";
+    // Shown again as the column it is (wrap): an empty display would drop its flex, and the button to the left.
+    el.style.display = "flex";
     if (sig === drawn) { place(); return; }
     drawn = sig;
     el.style.cssText = C.wrap;
@@ -213,17 +223,19 @@ export function createRobotCard(o = {}){
     if (card) el.appendChild(cardBox());
     if (fab) el.appendChild(fabButton());
   }
-  // The round button: the robot's own card, as a press and hold on the robot opens it.
+  // The round button: the robot's full card, as a press and hold on the robot opens it.
   function fabButton(){
     const b = mk("button", C.fab);
     b.type = "button";
     b.setAttribute("data-robot-atlas", "open-card");
-    const words = t("Robot vacuum: settings and results");
+    const words = t("Robot vacuum: controls, map and settings");
     b.title = words;
     b.setAttribute("aria-label", words);
-    b.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" '
+    const mid = mk("span", C.fabMid);
+    mid.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" '
       + 'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6.6 8.2a7 7 0 0 1 10.8 0"/>'
       + '<circle cx="12" cy="13.6" r="2.3"/></svg>';
+    b.appendChild(mid);
     b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); say(o.openCard); });
     return b;
   }
@@ -304,7 +316,7 @@ export function createRobotCard(o = {}){
   }
 
   /**
-   * The card for this render, or null. h: {on (this screen's ⋯ tick), button (the round button to the robot's own
+   * The card for this render, or null. h: {on (this screen's ⋯ tick), button (the round button to the robot's full
    * card wanted here, ticked or not; unsaid: as on), wall, look ("flat" | "3d"), ask (the host's
    * confirm), foot (the px the host keeps clear across the map's bottom now), pin (true while the map's foot is below
    * the screen: the card goes to the panel's bottom right)}; foot and pin may be functions, read each time the card is

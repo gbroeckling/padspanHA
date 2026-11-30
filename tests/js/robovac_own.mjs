@@ -229,14 +229,22 @@ async function open(status, ha) {
     && !names.some(n => n.startsWith("MOVA") || n.startsWith("P10")), names);
 }
 
-// The robot's own settings: its device's settings, folded until opened, grouped, its name without the robot's.
+// The robot's own settings: its device's settings, open (the owner never found them folded, 2026-11-30), grouped, its
+// name without the robot's; folded by hand, folded until opened again.
 {
   localStorage.clear();
   const hass = await open(DREAME(), home());
   const head = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
-  check("settings-list", head && head.textContent === "▸ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "false", head && head.textContent);
-  check("settings-list", !all(sheet(), "div").some(d => d.getAttribute("data-entity")), "folded");
+  check("settings-list", head && head.textContent === "▾ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "true", head && head.textContent);
+  check("settings-list", all(sheet(), "div").some(d => d.getAttribute("data-entity")), "open");
   await press(head);
+  check("settings-list", head.textContent === "▸ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "false"
+    && !all(sheet(), "div").some(d => d.getAttribute("data-entity")), "folded by hand");
+  await press(btn("Dock"));
+  const head2 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
+  check("settings-list", head2 && head2.getAttribute("aria-expanded") === "false" && !all(sheet(), "div").some(d => d.getAttribute("data-entity")),
+    "stays folded as the card is drawn again");
+  await press(head2);
   const rows = all(sheet(), "div").filter(d => d.getAttribute("data-entity"));
   const ids = rows.map(r => r.getAttribute("data-entity"));
   check("settings-list", ids.join() === ["select.mova_p10_cleaning_mode", "select.mova_p10_suction_level", "number.mova_p10_volume",
@@ -281,7 +289,6 @@ async function open(status, ha) {
 // Each control calls its service with its data; a resetting button asks first.
 {
   const hass = await open(DREAME(), home());
-  await press(all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings"));
   const row = (eid) => all(sheet(), "div").find(d => d.getAttribute("data-entity") === eid);
   const suction = all(row("select.mova_p10_suction_level"), "select")[0];
   suction.value = "strong"; await fire(suction, "change");
@@ -324,7 +331,6 @@ async function open(status, ha) {
   localStorage.clear();
   const lang = await I.useLanguage({ language: "de", locale: { language: "de" } }, ["aboard2", "robot"]);
   await open(DREAME({ floor_map: FLOOR_MAP }), home());
-  await press(all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings"));
   const text = sheet().textContent;
   check("german", lang === "de" && text.includes("Die Karte des Roboters") && btn("Roboter") && btn("Haus") && btn("Beides")
     && text.includes("Die eigenen Einstellungen des Roboters (7)") && text.includes("Nicht stören") && text.includes("Wartung"), text);

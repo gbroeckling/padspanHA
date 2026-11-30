@@ -543,7 +543,8 @@ muss an sechs Stellen oder mehr gehört worden sein, über 3 m verteilt und rund
 Fahrt durch einen Raum sagt nichts über einen Empfänger im nächsten; die anderen stehen unter zu
 wenigen Messwerten. Sie verschiebt nie etwas.
 
-Auf einem Wandbildschirm zeigt die Karte nur, was der Roboter gerade tut, und seinen Akku.
+Auf einem Wandbildschirm zeigt die Karte die Bedienung des Roboters, seine Reinigungs-Presets, seine
+Karte und seine eigenen Einstellungen, größer; nichts von seiner Einrichtung oder seinen Ergebnissen.
 
 An jeder Stelle meldet der Roboter auch sein eigenes WLAN-Signal. PadSpan behält die letzten 2.000
 davon für die WLAN-Abdeckungskarte, und andere Integrationen können sie lesen.
@@ -606,7 +607,8 @@ Assistant sagt, dass er fährt, wird als nicht antwortend gezeigt (er ist vielle
 oder hat keinen Akku mehr), und eine laufende Fahrt endet dann. Ein Zeitplan in der App des
 Herstellers kann den Roboter während einer Fahrt trotzdem starten; die Fahrt endet dann. Alles andere
 an einer Fahrt (der Beacon, die Sicherung, **Diese Fahrt rückgängig machen**, **Fehler finden**) ist
-wie oben. Auf einem Wandbildschirm zeigt die Karte nur, was der Roboter gerade tut, und seinen Akku.
+wie oben. Auf einem Wandbildschirm zeigt die Karte die Bedienung des Roboters, seine Reinigungs-Presets, seine
+Karte und seine eigenen Einstellungen, größer; nichts von seiner Einrichtung oder seinen Ergebnissen.
 
 **Einrichten ohne die App des Herstellers.** Ein Roboter der Dreame-Familie braucht die App seines
 Herstellers einmal, zum Anmelden und für dein WLAN. Der Rest geht unter **Einrichten** auf seiner
@@ -652,11 +654,20 @@ Karte, durch einen Administrator:
 
 ### Der Roboter im Atlas, und seine Reinigungs-Presets
 
-Hat ein Haus einen Roboter eingerichtet (Saugroboter-Import an, mit dem Add-on Saugroboter), zeigt
-jeder Bildschirm die Karte des Roboters unten rechts auf der Karte, flach und in 3D, auch auf
-Wandbildschirmen. Sie zeigt, was der Roboter gerade tut, und seinen Akku, und nur, solange PadSpan
-den Roboter lesen kann. Nimm den Haken bei **Saugroboter** in der Liste **⋯** eines Bildschirms raus
-(**Auf diesem Bildschirm zeigen**), um sie auf diesem Bildschirm auszublenden.
+Hat ein Haus einen Roboter eingerichtet (Saugroboter-Import an, mit dem Add-on Saugroboter), hat
+jeder Bildschirm unten rechts auf der Karte einen runden Roboter-Knopf, gemacht wie der Notfall-Knopf
+oben rechts, flach und in 3D, auch auf Wandbildschirmen (**Saugroboter: Steuerung, Karte und
+Einstellungen**). Er öffnet die vollständige Karte des Roboters, wie es Gedrückthalten des Roboters
+tut: was er gerade tut, **Starten**, **Pausieren** und **Zur Station**, seine Reinigungs-Presets
+unter **Reinigen**, seine Karte und alle seine eigenen Einstellungen, dann **Einrichtung und
+Ergebnisse**. Der Knopf ist für einen Administrator, und er ist auch da, während der Roboter nicht
+antwortet, denn auf seiner Karte wird das behoben. Nimm den Haken bei **Schaltfläche Saugroboter** in
+der Liste **⋯** eines Bildschirms raus (**Auf diesem Bildschirm zeigen**), um ihn auf diesem
+Bildschirm auszublenden.
+
+Über dem Knopf kann eine kleinere Karte sitzen, aus, bis ein Bildschirm **Saugroboter** in seiner
+Liste **⋯** anhakt: was der Roboter gerade tut, sein Akku und seine Presets, nur solange PadSpan den
+Roboter lesen kann.
 
 Während der Roboter saugt oder eine Reinigung angehalten hält, sagt die Statuszeile der Karte, wie
 weit die Reinigung ist („Saugt Küche · 42 %“), ein kleines Abzeichen neben dem Symbol des Roboters
@@ -669,14 +680,7 @@ Fläche, die der Roboter erreicht hat). Ohne beides steht keine Zahl da; ein Rob
 unter seiner eigenen Adresse zeigt keine. Vor dem Ende der Reinigung zeigt sie nie 100 %, und sie
 verschwindet, sobald der Roboter andockt, untätig wird oder heimfährt.
 
-Für einen Administrator (nie an einer Wand) sitzt ein runder grüner Knopf mit einem Roboter-Symbol
-unten rechts auf der Karte, unter der Karte des Roboters (**Saugroboter: Einstellungen und
-Ergebnisse**). Er öffnet die eigene Karte des Roboters, wie es Gedrückthalten des Roboters tut. Er
-ist da, sobald das Haus einen Roboter eingerichtet hat: auch auf einem Bildschirm, auf dem die Karte
-des Roboters abgehakt ist, und während der Roboter nicht antwortet, denn auf seiner Karte wird das
-behoben.
-
-Solange der Roboter starten kann, listet die Karte seine Reinigungs-Presets: zuerst **Ganzes Haus**,
+Solange der Roboter starten kann, listet die kleine Karte seine Reinigungs-Presets: zuerst **Ganzes Haus**,
 dann jedes Preset, das für ihn eingerichtet ist. Jeder am Bildschirm kann eines starten und wird
 immer zuerst gefragt („Küche + Essen reinigen?“), damit ein versehentlicher Tipp an der Wand den
 Roboter nie losschickt. Während er saugt, bietet die Karte **Pausieren** und **Zur Station**, die
@@ -694,8 +698,9 @@ des Roboters nicht mehr hat, wird durchgestrichen, bis das Preset neu eingericht
 
 ### Die Karte des Roboters und seine eigenen Einstellungen, auf seiner Karte
 
-Die eigene Karte des Roboters (der runde Knopf im Atlas oder Gedrückthalten des Roboters) zeigt
-außerdem, für einen Administrator und nie an einer Wand:
+Die vollständige Karte des Roboters (der runde Knopf im Atlas oder Gedrückthalten des Roboters)
+zeigt diese direkt unter seiner Bedienung und seinen Presets, für einen Administrator, auch auf
+Wandbildschirmen:
 
 - **Die Karte des Roboters**: die Karte, die er gemacht hat, aus seiner Kartenkamera in Home
   Assistant, alle 10 Sekunden neu gelesen, solange die Karte offen ist. Sobald seine Karte mit einer
@@ -704,7 +709,7 @@ außerdem, für einen Administrator und nie an einer Wand:
   unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt). Jeder Browser merkt sich die
   letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, also
   bietet seine Karte **Haus**, sobald seine Karte verknüpft ist.
-- **Die eigenen Einstellungen des Roboters**, zugeklappt, bis du sie öffnest: jede Einstellung, die
+- **Die eigenen Einstellungen des Roboters**, aufgeklappt (ihre Überschrift klappt sie zu): jede Einstellung, die
   seine Home-Assistant-Integration für den Roboter hat (Reinigungsmodus, Saugstärke, Wischen,
   Lautstärke, Stimme, Nicht stören, Wartungszähler zurücksetzen und der Rest), gruppiert unter
   **Reinigung**, **Ton**, **Nicht stören**, **Wartung** und **Sonstiges**. Jede hat ein

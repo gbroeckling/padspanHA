@@ -46,13 +46,19 @@ def _src(name: str) -> str:
     return (_WWW / "views" / name).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-def test_the_parts_are_optional_on_the_card_after_the_wall_returns():
+def test_the_parts_are_optional_and_come_right_after_the_robot_s_controls():
     card = _src("robovac_card.js")
     assert "const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);" in card
     hook = "if (O) for (const part of [O.mapPart(kit, s, st), O.settingsPart(kit, s, st)]) if (part) sheet.appendChild(part);"
     assert card.count(hook) == 1
-    # An administrator's, never on a wall: drawn after the card's last "if (wall) return;".
-    assert card.rindex("if (wall) return;") < card.index(hook)
+    # The full card's order (the owner, 2026-11-30): the robot's buttons, its presets to start, its map and settings,
+    # walls included; then the wall's return, and Setup and results after it.
+    i = card.index('if (has("home")) row.append(button(t("Dock")')
+    j = card.index("const pr = presetsToStart();")
+    k = card.index(hook)
+    w = card.index("if (wall) return;\n    sheet.appendChild(mk(\"div\", `${C.h};font-size:15px;color:#5eead4;margin-top:20px`, t(\"Setup and results\")));")
+    assert i < j < k < w
+    assert card.count("if (wall) return;") == 1
     assert "if (rooms) st.floorMap = (s && s.floor_map) || null;" in card
 
 

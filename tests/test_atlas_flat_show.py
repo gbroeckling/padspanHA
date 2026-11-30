@@ -88,9 +88,10 @@ def test_the_flat_lines_are_exactly_what_the_flat_map_reads() -> None:
     # hands it (host.roomLines).
     sheet = {"room_shades", "room_climate", "emergency_button"}
     # Energy (2026-11-26) is read by both: the flat map draws its chips (energyOn), the panel the sheet's part (_energyOn).
-    # The robot vacuum's card (2026-11-27): the map draws it at its lower right, flat and in 3D (robotOn).
+    # The robot vacuum's card (2026-11-27): the map draws it at its lower right, flat and in 3D (robotOn); and its round
+    # button (2026-11-30, robotButtonOn), on its own line.
     assert read | sheet == flat == {"scenes", "light_taps", "other_floors", "scan_furniture", "edgecut", "room_controls", "energy",
-                                    "robot_vacuum", *sheet}, (read, flat)
+                                    "robot_vacuum", "robot_button", *sheet}, (read, flat)
     lp = _code(_VIEWS.parent / "lights_panel.js")
     assert 'return { audio: this._roomControlsOn(), shades: on("room_shades", this.state._shadesOn),' in lp
     assert 'climate: this._addon("climate") && on("room_climate", this.state._thermostatsOn) };' in lp

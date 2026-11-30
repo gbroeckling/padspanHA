@@ -6,8 +6,8 @@
 // The robot's own map and settings on the robovac card (the owner, 2026-11-30:
 // "any and all options", "and also the ability to see the map the robovac
 // made"; and "Can you make a map that shows either the house map, robo map, or
-// overlayed?"). Two parts of the card, an administrator's, never on a wall (the
-// card returns before them). Its words are group robot.
+// overlayed?"). Two parts of the card, an administrator's, on a wall too (the
+// card's full controls there, 2026-11-30). Its words are group robot.
 //
 //   mapPart(kit, s, st)       The robot's map: Robot (its map camera's picture,
 //                             the status's driver.camera, robot_ha._companions'
@@ -23,7 +23,8 @@
 //   settingsPart(kit, s, st)  The robot's own settings: every select, switch,
 //                             number, button and time entity its Home Assistant
 //                             integration has on the robot's device, grouped,
-//                             each with its control. Folded until opened.
+//                             each with its control. Open, until folded by
+//                             hand (the owner never saw them folded).
 //
 // Calls only Home Assistant's own services from the browser (hass.callService),
 // and only when a control is used: nothing is set on its own (the owner keeps
@@ -92,6 +93,8 @@ export function mapPart(kit, s, st) {
   const { mk, C } = kit;
   const M = st.robotMap || (st.robotMap = { node: mk("div", "margin:6px 0"), img: null, cam: "", want: "", url: "", w: 0, h: 0, err: false, html: "" });
   const g = mapViews(s, st, liveHass(kit.api));
+  // A wall with nothing to draw: no section (the note below is setup guidance, and setup stays off a wall).
+  if (!g.views.length && kit.api && kit.api.kiosk) return null;
   const box = mk("div");
   box.appendChild(mk("div", C.h, t("The robot's map")));
   if (!g.views.length) {
@@ -107,14 +110,14 @@ export function mapPart(kit, s, st) {
     if (M.view === "robot" || (M.view === "both" && !M.url)) {
       n.style.cssText = "margin:6px 0";
       if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robot's map could not be read just now.") : t("Reading the robot's map…"))); M.html = ""; return; }
-      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;border-radius:8px;background:#0a140e"); M.img.alt = t("The robot's map"); }
+      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;max-height:46vh;object-fit:contain;border-radius:8px;background:#0a140e"); M.img.alt = t("The robot's map"); }
       if (M.imgUrl !== M.url) { M.imgUrl = M.url; M.img.src = M.url; }
       if (n.firstChild !== M.img || n.children.length !== 1) { n.innerHTML = ""; n.appendChild(M.img); }
       M.html = "";
       return;
     }
     const d = drawing(M, g, s && s.live);
-    n.style.cssText = `margin:6px 0;width:100%;aspect-ratio:${L.q(d.ratio)};max-height:60vh;border-radius:8px;background:#0a140e`;
+    n.style.cssText = `margin:6px 0;width:100%;aspect-ratio:${L.q(d.ratio)};max-height:46vh;border-radius:8px;background:#0a140e`;
     if (d.html !== M.html) { M.html = d.html; n.innerHTML = d.html; }
   };
 
@@ -194,24 +197,28 @@ export function ownSettings(h, vacuum) {
 }
 
 /** The robot's own settings section, or null where its integration has none (or it is not through Home Assistant).
- *  Folded until opened (st.ownOpen): there can be 50 or more. */
+ *  Open until folded by hand (st.ownOpen false): there can be 50 or more, and folded the owner never found them. */
 export function settingsPart(kit, s, st) {
   const { mk } = kit;
   const vacuum = (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || "";
-  const h = liveHass(kit.api), list = ownSettings(h, vacuum);
+  // On a wall, not the robot's selected map: another map breaks its link to the floor, a setup change (the card keeps
+  // setup off a wall).
+  const wallNow = !!(kit.api && kit.api.kiosk);
+  const h = liveHass(kit.api), list = ownSettings(h, vacuum).filter(x => !(wallNow && x.dom === "select" && /map/.test(x.eid)));
   if (!list.length) return null;
   const box = mk("div");
   const head = mk("button", "all:unset;box-sizing:border-box;display:block;cursor:pointer;width:100%;font-weight:700;font-size:14px;"
     + "margin:14px 0 4px;padding-top:10px;border-top:1px solid rgba(120,190,155,.15)");
   head.type = "button";
   head.setAttribute("data-robovac", "own-settings");
-  head.addEventListener("click", (e) => { e.stopPropagation(); st.ownOpen = !st.ownOpen; fill(); });
+  const open = () => st.ownOpen !== false;
+  head.addEventListener("click", (e) => { e.stopPropagation(); st.ownOpen = !open(); fill(); });
   const fill = () => {
     while (box.firstChild) box.removeChild(box.firstChild);
-    head.textContent = `${st.ownOpen ? "▾" : "▸"} ${t("The robot's own settings ({n})", { n: list.length })}`;
-    head.setAttribute("aria-expanded", st.ownOpen ? "true" : "false");
+    head.textContent = `${open() ? "▾" : "▸"} ${t("The robot's own settings ({n})", { n: list.length })}`;
+    head.setAttribute("aria-expanded", open() ? "true" : "false");
     box.appendChild(head);
-    if (st.ownOpen) controls(kit, box, list);
+    if (open()) controls(kit, box, list);
   };
   fill();
   return box;
@@ -223,6 +230,10 @@ function controls(kit, box, list) {
   box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robot.")));
   // A service call, then the card read again (its redraw shows the state Home Assistant has then).
   const svc = (dom, service, data) => kit.doing(() => liveHass(kit.api).callService(dom, service, data))();
+  // A yes or no in the card's own box (kit.ask: the host's, which never freezes a wall), else the browser's confirm.
+  const ask = async (q) => {
+    try { return typeof kit.ask === "function" ? (await kit.ask(q, t("Go ahead"))) === true : confirm(q); } catch (_) { return false; }
+  };
   const keep = (i) => { i.addEventListener("keydown", (e) => e.stopPropagation()); return i; };
   let group = "";
   for (const x of list) {
@@ -239,11 +250,12 @@ function controls(kit, box, list) {
       const sel = keep(mk("select", C.input));
       for (const o of Array.isArray(a.options) ? a.options : []) { const op = mk("option", null, String(o)); op.value = String(o); sel.appendChild(op); }
       sel.value = x.st.state;
-      sel.addEventListener("change", () => {
+      sel.addEventListener("change", async () => {
         if (sel.blur) sel.blur();
+        const want = sel.value;
         // The robot's selected map: another map breaks PadSpan's link to this floor and its presets, so it asks first.
-        if (/map/.test(x.eid) && !confirm(t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name }))) { sel.value = x.st.state; return; }
-        svc("select", "select_option", { ...id, option: sel.value });
+        if (/map/.test(x.eid) && !(await ask(t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name })))) { sel.value = x.st.state; return; }
+        svc("select", "select_option", { ...id, option: want });
       });
       row.appendChild(sel);
     } else if (x.dom === "switch") {
@@ -275,7 +287,7 @@ function controls(kit, box, list) {
       row.appendChild(i);
     } else {
       row.appendChild(kit.button(t("Press"), async () => {
-        if (x.resets && !confirm(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: x.name }))) return;
+        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: x.name })))) return;
         await svc("button", "press", id);
       }));
     }

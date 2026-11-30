@@ -112,24 +112,25 @@ footer p{margin:4px 0}
 </figure>
 
 <h2>4. The robot on the Atlas</h2>
-<p>Once the robot is set up, every Atlas screen shows its card in the map's lower right corner, on the flat map and in 3D, wall screens included. It says what the robot is doing and its battery, and shows only while PadSpan can read the robot. To hide it on one screen, untick <b>Robot vacuum</b> in that screen's <b>⋯</b> list.</p>
+<p>Once the robot is set up, every Atlas screen has a round robot button in the map's lower right corner, made like the emergency button at the top right, on the flat map and in 3D, wall screens included. It opens the robot's full card (section 5), as pressing and holding the robot on the map does. It's an administrator's, and it's there even while the robot doesn't answer, since its card is where that gets fixed. To hide it on one screen, untick <b>Robot vacuum button</b> in that screen's <b>⋯</b> list.</p>
+<p>A smaller card can sit above the button: tick <b>Robot vacuum</b> in a screen's <b>⋯</b> list to show it there. It's off until you do. It says what the robot is doing and its battery, and shows only while PadSpan can read the robot.</p>
 <ul>
-  <li><b>Start a clean.</b> While the robot can start, the card lists <b>Full house</b> and your presets. Anyone at the screen can start one, and is always asked first ("Start cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. A clean starts only with the robot charging on its dock.</li>
+  <li><b>Start a clean.</b> While the robot can start, the small card and the full card's <b>Clean</b> row list <b>Full house</b> and your presets. Anyone at the screen can start one, and is always asked first ("Start cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. A clean starts only with the robot charging on its dock.</li>
   <li><b>Pause</b> and <b>Dock</b> show while it cleans, and ask nothing.</li>
   <li><b>How far it has got.</b> While it cleans, a small badge beside the robot's icon says how much of the clean is done, the card's status line says the same ("Cleaning Kitchen · 42 %"), and in 3D its name carries it. The number is the robot's own where its integration reports one, or PadSpan's estimate for a clean started from the Atlas; with neither, no number shows. It goes once the robot docks.</li>
 </ul>
-<p>For an administrator, a round green button with a robot icon sits in the map's lower right corner, under the robot's card. It opens the robot's own card, as pressing and holding the robot on the map does. It's never on a wall, and it's there even on a screen where the card is unticked, or while the robot doesn't answer, since its card is where that gets fixed.</p>
 <figure>
-  <img src="/demo/media/robot-vacuum-atlas-robot-card.jpg" alt="The Atlas with the robot vacuum's card at the lower right: cleaning a preset, the battery, Pause and Dock, the round robot button under it, and the robot on the map with its percentage badge" loading="lazy">
-  <figcaption>The robot's card on the Atlas, the round button to its own card, and the robot on the map mid-clean.</figcaption>
+  <img src="/demo/media/robot-vacuum-atlas-button.jpg" alt="A wall screen's Atlas in 3D: the round robot button at the lower right, the emergency button at the top right, and the robot vacuum on the map" loading="lazy">
+  <figcaption>The round robot button at the lower right of a wall screen, across from the emergency button.</figcaption>
 </figure>
 
-<h2>5. The robot's own card</h2>
-<p>The round button, or a press and hold on the robot, opens its card. It's an administrator's, and never shows on a wall. Besides <b>Set up</b>, <b>Cleaning presets</b> and <b>What works with this robot</b>, it has:</p>
+<h2>5. The robot's full card</h2>
+<p>The round button, or a press and hold on the robot, opens its full card: centred on a computer, from the bottom on a phone, larger on a wall. It's an administrator's. From the top: what the robot is doing and its battery, <b>Start</b>, <b>Pause</b> and <b>Dock</b>, your presets under <b>Clean</b>, then:</p>
 <ul>
   <li><b>The robot's map.</b> <b>Robot</b> is the map it made, from its map camera in Home Assistant. Once its map is linked onto a floor, <b>House</b> shows your rooms with where the robot is now, and <b>Both</b> shows its map under your rooms, lined up the way the link fits them. It updates every 10 seconds while the card is open, and each browser remembers your choice. A robot running Valetudo at its own address sends no map picture, so it gets <b>House</b> once its map is linked.</li>
-  <li><b>The robot's own settings.</b> Folded until you open it: every setting its Home Assistant integration has for it, grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not disturb</b>, <b>Maintenance</b> and <b>Other</b>. Cleaning mode, suction, volume, do not disturb, maintenance resets: each with a control that works, showing its state in Home Assistant now. Nothing changes until you use a control. A button that resets or deletes something asks first, and so does switching the robot to another of its maps, since that breaks the link to your floor until it's linked again.</li>
+  <li><b>The robot's own settings.</b> Open, so you see them all (its heading folds them away): every setting its Home Assistant integration has for it, grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not disturb</b>, <b>Maintenance</b> and <b>Other</b>. Cleaning mode, suction, volume, do not disturb, maintenance resets: each with a control that works, showing its state in Home Assistant now. Nothing changes until you use a control. A button that resets or deletes something asks first, and so does switching the robot to another of its maps, since that breaks the link to your floor until it's linked again.</li>
 </ul>
+<p>Below them, under <b>Setup and results</b>: <b>What works with this robot</b>, <b>Set up</b>, <b>Cleaning presets</b> and the rest of this guide's sections. A wall screen shows the card down to the robot's settings, never its setup or results.</p>
 <figure>
   <img src="/demo/media/robot-vacuum-robot-card-map-both.jpg" alt="The robot's card with The robot's map set to Both: the robot's own map under the floor plan's rooms, and the robot's spot" loading="lazy">
   <figcaption>The robot's map on its card, set to <b>Both</b>.</figcaption>
