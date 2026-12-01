@@ -613,10 +613,32 @@ const SUGGESTION = { floor_id: "main", score: 0.42, inside: 0.8, why: "weak", ma
   await press(btn("Undo"));
   check("setup-lineup", controls(au.hass).length === 1 && controls(au.hass)[0].action === "undo" && au.toasts.some(([m]) => m === "Line-up undone."), au.toasts);
   RC.closeRobovacCard();
-  // No rooms drawn: the floor made from its map (asked); a plan already there: the way to draw rooms.
-  const mf = await open(lineupOf({ state: "make_floor" }));
+  // No rooms drawn: the floor made from its map (asked), on Home Assistant's one floor; a plan already there: the way
+  // to draw rooms.
+  const mf = await open(lineupOf({ state: "make_floor", floors: [{ id: "ground", name: "Ground floor" }] }));
+  check("setup-lineup", !all(part(), "select").some(s => s.getAttribute("data-robovac") === "setup-floor"), part().textContent);
   await press(btn("Make this floor from the robot's map"));
-  check("setup-lineup", controls(mf.hass).length === 1 && controls(mf.hass)[0].action === "make_floor", controls(mf.hass));
+  check("setup-lineup", controls(mf.hass).length === 1 && JSON.stringify(controls(mf.hass)[0]) === JSON.stringify(
+    { type: "padspan_ha/robot_setup", action: "make_floor", floor_id: "ground" }), controls(mf.hass));
+  RC.closeRobovacCard();
+  // Several floors with no plan: which one is asked first; nothing goes until one is picked.
+  const mf2 = await open(lineupOf({ state: "make_floor", floors: [{ id: "ground", name: "Ground floor" }, { id: "upstairs", name: "Upstairs" }] }));
+  const fsel = all(part(), "select").find(s => s.getAttribute("data-robovac") === "setup-floor");
+  check("setup-lineup", fsel && fsel.children.map(o => o.textContent).join("|") === "Which floor is it?|Ground floor|Upstairs"
+    && btn("Make this floor from the robot's map").disabled === true, fsel && fsel.children.map(o => o.textContent));
+  await press(btn("Make this floor from the robot's map"));
+  check("setup-lineup", controls(mf2.hass).length === 0, controls(mf2.hass));
+  pick(fsel, "upstairs");
+  await press(btn("Make this floor from the robot's map"));
+  check("setup-lineup", controls(mf2.hass).length === 1 && controls(mf2.hass)[0].floor_id === "upstairs", controls(mf2.hass));
+  RC.closeRobovacCard();
+  // Refused while the robot cleans: in the line-up's words.
+  const bz = await open(lineupOf({ state: "needed" }), { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal("robot_busy", "x") : null) });
+  await press(btn("Line it up with your floor"));
+  check("setup-lineup", bz.toasts.some(([m, bad]) => bad && m === "The robot is mapping, cleaning or finishing a clean: line it up once it is back on its dock."), bz.toasts);
+  RC.closeRobovacCard();
+  await open(lineupOf({ state: "suggested", suggestion: { ...SUGGESTION, why: "floor_empty" } }));
+  check("setup-lineup", part().textContent.includes("Some of your floors have no rooms drawn yet"), part().textContent);
   RC.closeRobovacCard();
   await open(lineupOf({ state: "no_rooms" }));
   const d = all(part(), "a").find(x => x.textContent.startsWith("Draw your rooms first"));

@@ -346,7 +346,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/robot_beacon_export` | `month` (optional), `offset` (optional), `limit` (optional) | always | `ws_robot_beacon.py` | The readings, a month at a time, within capture_store's page cap. |
 | `padspan_ha/robot_beacon_results` | `floor_id` (optional) | always | `ws_robot_beacon.py` | The scoreboard "The robot's tag at rest" and the results map (robot_beacon_score.results). |
 | `padspan_ha/robot_beacon_set` | `on` (optional), `outside` (optional), `mop` (optional) | always | `ws_robot_beacon.py` | The program's switches. |
-| `padspan_ha/robot_setup` | `action`, `names` (optional), `splits` (optional), `merges` (optional), `index` (optional) | always | `ws_robot_setup.py` | One setup step on the robot picked in Home Assistant: map this floor, line its saved map up with the floor (or link, undo, make the floor f… |
+| `padspan_ha/robot_setup` | `action`, `names` (optional), `splits` (optional), `merges` (optional), `index` (optional), `floor_id` (optional) | always | `ws_robot_setup.py` | One setup step on the robot picked in Home Assistant: map this floor, line its saved map up with the floor (or link, undo, make the floor f… |
 | `padspan_ha/robot_tighten_rollback` | – | always | `ws_robot_tighten.py` | The corrections before the active ones back in use. |
 | `padspan_ha/robot_tighten_set` | `tighten` (optional), `room_floor` (optional) | always | `ws_robot_tighten.py` | The two switches. |
 | `padspan_ha/robot_tighten_status` | – | always | `ws_robot_tighten.py` | What the corrections are and do: read only. |

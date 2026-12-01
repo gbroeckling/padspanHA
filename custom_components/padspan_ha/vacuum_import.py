@@ -1164,9 +1164,9 @@ class VacuumStore:
         Beacon program's readings stay in the house's frame while it maps, the program on or off (the owner,
         2026-11-30). Asked every tick until then, and only on a dock that reads the same on two ticks running: the
         camera may show no dock, or the old map's, for its first seconds, and a line-up is made once. Back on its
-        dock with the mapping over, a link lined up this run takes the map the robot saved, and the mark goes
-        (MAPPING_DOCKED_S); its saved map is then lined up with the floor as the card's line-up step does
-        (robot_lineup.async_after_mapping). Someone else's mapping run, or a clean, has no mark and is never lined
+        dock with the mapping over, a link lined up this run takes the map the robot saved, its saved map is lined up
+        with the floor as the card's line-up step does (robot_lineup.async_after_mapping), and once that is worked out
+        the mark goes (MAPPING_DOCKED_S). Someone else's mapping run, or a clean, has no mark and is never lined
         up. The link to use."""
         mark = getattr(self, "_mapping_run", None)
         if not isinstance(mark, dict):
@@ -1195,7 +1195,9 @@ class VacuumStore:
             # linked where that is sure and agrees with the line-up from its dock (robot_lineup.py).
             from .robot_lineup import async_after_mapping  # noqa: PLC0415 — it imports this module
             await async_after_mapping(self.hass, self, drv, mark)
-            if time.time() - mark["docked_at"] >= MAPPING_DOCKED_S:
+            # The mark stays until its line-up has been worked out (a saved map can show late): then for
+            # MAPPING_DOCKED_S, or MAPPING_MARK_S from the press at most.
+            if mark.get("lined") and time.time() - mark["docked_at"] >= MAPPING_DOCKED_S:
                 self._mapping_run = None
             return self.data.get("link") if isinstance(self.data.get("link"), dict) else lk
         mark["docked_at"] = None

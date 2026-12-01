@@ -98,7 +98,7 @@ def test_its_refusals_are_codes_the_backend_sends():
     mapw, namew = codes.js_keys(src, "MAP_REFUSED"), codes.js_keys(src, "NAME_REFUSED")
     linew = codes.js_keys(src, "LINEUP_REFUSED")
     assert mapw == {"busy", "not_charging", "battery_low_run", "not_supported"} and namew == {"not_supported"}
-    assert linew == {"map_not_saved", "no_fit"}
+    assert linew == {"map_not_saved", "no_fit", "robot_busy"}
     assert mapw <= known and namew <= known and linew <= known
     # The codes driver.setup.can_map gives (the leave-dock rule's, and unavailable) and those of "names" all have a
     # mapping's words, or the robot's (robovac_works.js REFUSED_MORE).

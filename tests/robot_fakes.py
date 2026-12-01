@@ -533,6 +533,10 @@ class FakeDreame:
         self.frame_every, self.idle_frame_every, self.features = frame_every, idle_frame_every, features
         self.freeze = False                  # no new map frames (a robot that stopped answering)
         self.dies_mapping = False            # its battery runs out in a mapping run, away from its dock (plan §14)
+        # A mapping run's map saved this many ticks after it docks (0: as it docks); meanwhile its camera still shows
+        # the saved map from before the run, as a robot's saved map can show a little after it docks.
+        self.save_after_dock = 0
+        self._save_due: int | None = None
         self.translated = True               # refusals carry their translation key (else the English words only)
         self.key_on_cause = False            # the key only on the error's __cause__
         self.goto_block_s = 0.0              # how long a vacuum_goto call blocks
@@ -571,6 +575,7 @@ class FakeDreame:
         if saved_camera:
             reg.add(self.saved_cam, "dreame_vacuum", f"{mac}_map_1", device_id, translation_key="saved_map")
         if saved:
+            self.saved = False                   # its saved map from before, under saved_id
             self._save_map()
         s = hass.services
         for key, fn in ((("dreame_vacuum", "vacuum_goto"), self._goto), (("dreame_vacuum", "vacuum_clean_zone"), self._zone),
@@ -672,6 +677,8 @@ class FakeDreame:
         return out
 
     def _save_map(self) -> None:
+        if self.saved:
+            self.saved_id += 1                   # a map saved again over its saved map is saved under a new id
         self.saved = True
         self.layout = {k: list(v) for k, v in self.layout_asked.items()} if self.layout_asked else {
             k: [n] for k, n in enumerate(sorted(self.floor()), 1)}
@@ -779,6 +786,11 @@ class FakeDreame:
             self.t += self.TICK_S
             self.ticks += 1
             self._step()
+            if self._save_due is not None and self.job is None:
+                self._save_due -= 1
+                if self._save_due <= 0:
+                    self._save_due = None
+                    self._save_map()
             active = self.running or self.status == "standby"     # device.py:9628-9630: standby counts as active
             every = self.frame_every if active else self.idle_frame_every
             if not self.freeze and self.ticks % max(1, every) == 0:
@@ -825,11 +837,14 @@ class FakeDreame:
             self.job, self.zones = None, []
             self.charging_status = "charging" if self.on_power else "not_charging"
             self.status, self.ha = ("charging", "docked") if self.on_power else ("idle", "idle")
-            if not self.saved:
+            if not self.saved and self._save_due is None:
                 self.map_id += 1                              # an unsaved map is made again on every run (plan §16)
         else:                                                 # a clean or a mapping run done: home
             if self.job == "map" and self.battery > MIN_BATTERY:
-                self._save_map()
+                if self.save_after_dock:
+                    self._save_due = self.save_after_dock
+                else:
+                    self._save_map()
             self.job, self.status, self.ha = "return", "returning", "returning"
             self.tour = [self.dock]
 

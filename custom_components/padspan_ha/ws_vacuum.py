@@ -297,7 +297,7 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "no_preview", "Preview a vacuum map first")
         return
     try:
-        out = await commit_candidate(hass, vs, vs.preview, floor_id=msg.get("floor_id"), keep=msg.get("keep_rooms") is True,
+        out, _old = await commit_candidate(hass, vs, vs.preview, floor_id=msg.get("floor_id"), keep=msg.get("keep_rooms") is True,
                                      placed=msg.get("fit"), name=msg.get("name"),
                                      include_rooms=msg.get("include_rooms", True),
                                      vacuum_entity=(msg.get("vacuum_entity") or "").strip())
@@ -313,13 +313,14 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
 
 async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, *, floor_id: str | None, keep: bool,
                            placed: dict | None = None, name: str | None = None, include_rooms: bool = True,
-                           vacuum_entity: str = "", turn_on: bool = False) -> dict:
+                           vacuum_entity: str = "", turn_on: bool = False) -> tuple[dict, dict | None]:
     """The commit's one path (vacuum_import_commit, and the robot card's line-up, robot_lineup.py): a candidate
     written as a new map, placed, its rooms added on an empty floor, or (keep) placed where its fit puts it on a floor
     that has rooms and the robot linked through it. turn_on: a link made where there was none is made on (the card's
     guided setup: the robot's place and the Beacon program read only while it is on); Mapping's import leaves it off.
-    A robot showing its saved map has the Beacon program's reached floor seeded from it (robot_beacon). Its answer, or
-    RunRefused with the code the import words, before anything is written."""
+    A robot showing its saved map has the Beacon program's reached floor seeded from it (robot_beacon). (Its answer,
+    the link it replaced, taken as the link was written, or None), or RunRefused with the code the import words, before
+    anything is written."""
     dom = hass.data.get(DOMAIN, {})
     ms, mdl, fab = dom.get(DATA_MAPS), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     if not ms or not mdl:
@@ -406,7 +407,7 @@ async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, 
            "linkable": bool(read.get("read")) and (empty or keep)}
     if keep:
         out.update(kept_rooms=True, relinked=old is not None, old_map_id=old.get("map_id") if old else None)
-    return out
+    return out, old
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/vacuum_status"})

@@ -256,13 +256,15 @@ const when = (d) => String(d).replace("T", " ").slice(0, 16);
 export const LINEUP_REFUSED = {
   map_not_saved: () => t("The robot has no saved map yet: let a mapping run end on its dock, then line it up."),
   no_fit: () => t("Line the robot's map up again: the fit shown has gone."),
+  robot_busy: () => t("The robot is mapping, cleaning or finishing a clean: line it up once it is back on its dock."),
 };
 
 /** Why a line-up was shown for a press rather than linked (robot_lineup.verdict's words). */
 const NOT_SURE = {
   weak: () => t("PadSpan isn't sure enough of this fit to link it by itself: check it against your rooms."),
   unclear: () => t("Another floor fits nearly as well, so PadSpan didn't link it by itself: check that it is the right floor."),
-  far: () => t("It doesn't agree with the line-up PadSpan made from the robot's dock while it mapped, so PadSpan didn't link it by itself: check it."),
+  far: () => t("It doesn't agree with where the robot's link put its dock before, so PadSpan didn't link it by itself: check it."),
+  floor_empty: () => t("Some of your floors have no rooms drawn yet, so PadSpan can't be sure this is the robot's floor: check it."),
 };
 
 /**
@@ -280,9 +282,9 @@ function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
     const n = Math.round(Math.abs(Number(su.anchored.turn_deg) || 0));
     lineUp(t("PadSpan lined the robot's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.", { n }));
   }
-  const send = (action, ok) => doing(async () => {
+  const send = (action, ok, more) => doing(async () => {
     let r;
-    try { r = await call("robot_setup", { action }); } catch (e) { throw worded(e, LINEUP_REFUSED); }
+    try { r = await call("robot_setup", { action, ...(more ? more() : {}) }); } catch (e) { throw worded(e, LINEUP_REFUSED); }
     st.rooms = null;   // its rooms and the card's map check are read again, through the new link
     return r || true;
   }, ok);
@@ -312,11 +314,29 @@ function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
   } else if (lu.state === "suggested") {
     suggestionPart(kit, box, line, lineUp, lu.suggestion || {}, send);
   } else if (lu.state === "make_floor") {
+    // Its floor: the one Home Assistant floor with no plan and no room, else the one picked here (kept while the card
+    // is drawn again).
+    const floors = Array.isArray(lu.floors) ? lu.floors : [];
+    const mem = st.setupMem || {};
+    if (floors.length === 1) mem.floor = floors[0].id;
+    else if (!floors.some(f => f.id === mem.floor)) mem.floor = "";
     line(t("Your house has no rooms drawn yet. PadSpan can make this floor from the robot's saved map, its rooms with it."), C.muted);
-    const make = send("make_floor", (r) => (r ? t("This floor is made from the robot's map, and the robot is linked to it.") : null));
-    const ask = async () => (confirm(t("Make this floor from the robot's saved map? Its picture becomes the floor's plan and its rooms become your rooms (rectangles, to adjust in Mapping), and the robot is linked to it.")) ? make() : null);
+    const make = send("make_floor", (r) => (r ? t("This floor is made from the robot's map, and the robot is linked to it.") : null),
+      () => ({ floor_id: mem.floor }));
+    const ask = async () => (mem.floor && confirm(t("Make this floor from the robot's saved map? Its picture becomes the floor's plan and its rooms become your rooms (rectangles, to adjust in Mapping), and the robot is linked to it.")) ? make() : null);
     const row = mk("div", C.row);
-    row.appendChild(button(t("Make this floor from the robot's map"), ask, true));
+    const go = button(t("Make this floor from the robot's map"), ask, true, !mem.floor);
+    if (floors.length > 1) {
+      const sel = mk("select", C.input);
+      sel.setAttribute("data-robovac", "setup-floor");
+      for (const [v, label] of [["", t("Which floor is it?")], ...floors.map(f => [f.id, f.name || f.id])]) {
+        const o = mk("option", null, label); o.value = v; sel.appendChild(o);
+      }
+      sel.value = mem.floor;
+      sel.addEventListener("change", () => { mem.floor = sel.value; go.disabled = !sel.value; go.style.opacity = sel.value ? "" : "0.45"; });
+      row.appendChild(sel);
+    }
+    row.appendChild(go);
     box.appendChild(row);
   } else if (lu.state === "no_rooms") {
     lineUp(t("Draw your rooms first, then line the robot's map up here: Mapping → Layout"));

@@ -52,7 +52,6 @@
 "Line the robot's map up again: the fit shown has gone.": "Richte die Karte des Roboters erneut aus: Die gezeigte Anpassung ist nicht mehr da.",
 "PadSpan isn't sure enough of this fit to link it by itself: check it against your rooms.": "PadSpan ist sich bei dieser Anpassung nicht sicher genug, um sie selbst zu verknüpfen: Prüfe sie anhand deiner Räume.",
 "Another floor fits nearly as well, so PadSpan didn't link it by itself: check that it is the right floor.": "Ein anderes Stockwerk passt fast genauso gut, darum hat PadSpan sie nicht selbst verknüpft: Prüfe, ob es das richtige Stockwerk ist.",
-"It doesn't agree with the line-up PadSpan made from the robot's dock while it mapped, so PadSpan didn't link it by itself: check it.": "Sie stimmt nicht mit der Ausrichtung überein, die PadSpan beim Kartieren an der Station des Roboters gemacht hat, darum hat PadSpan sie nicht selbst verknüpft: Prüfe sie.",
 "PadSpan lined the robot's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.": "PadSpan hat die neue Karte des Roboters beim Kartieren an seiner Station ausgerichtet (um {n}° gedreht). Prüfe sie unter Karten → Karte des Roboters neu anpassen, damit sie genauer passt.",
 "The robot's saved map is lined up with this floor.": "Die gespeicherte Karte des Roboters ist an diesem Stockwerk ausgerichtet.",
 "It is lined up with your floor once its map is saved on its dock.": "Sie wird an deinem Stockwerk ausgerichtet, sobald seine Karte in seiner Station gespeichert ist.",
@@ -113,5 +112,9 @@
 "Its rooms already have these names.": "Seine Räume haben diese Namen schon.",
 "{n} minutes so far": {"one": "1 Minute bisher", "other": "{n} Minuten bisher"},
 "Then name {n} rooms on the robot.": {"one": "Dann 1 Raum auf dem Roboter benennen.", "other": "Dann {n} Räume auf dem Roboter benennen."},
-"Named {n} rooms on the robot": {"one": "1 Raum auf dem Roboter benannt", "other": "{n} Räume auf dem Roboter benannt"}
+"Named {n} rooms on the robot": {"one": "1 Raum auf dem Roboter benannt", "other": "{n} Räume auf dem Roboter benannt"},
+"The robot is mapping, cleaning or finishing a clean: line it up once it is back on its dock.": "Der Roboter kartiert, reinigt oder beendet gerade eine Reinigung: Richte die Karte aus, sobald er wieder in seiner Station ist.",
+"It doesn't agree with where the robot's link put its dock before, so PadSpan didn't link it by itself: check it.": "Sie stimmt nicht damit überein, wo die bisherige Verknüpfung die Station des Roboters hatte, darum hat PadSpan sie nicht selbst verknüpft: Prüfe sie.",
+"Some of your floors have no rooms drawn yet, so PadSpan can't be sure this is the robot's floor: check it.": "Auf einigen deiner Stockwerke sind noch keine Räume gezeichnet, darum kann PadSpan nicht sicher sein, dass dies das Stockwerk des Roboters ist: Prüfe es.",
+"Which floor is it?": "Welches Stockwerk ist es?"
 }

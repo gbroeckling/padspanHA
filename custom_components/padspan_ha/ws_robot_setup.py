@@ -31,8 +31,9 @@ most of this to work without the mova app").
         shown on the card for a press. Only a saved map: a map made again every run waits for Map this floor.
     padspan_ha/robot_setup {action: "link"}
         Link the line-up the card shows (robot_lineup.async_link).
-    padspan_ha/robot_setup {action: "make_floor"}
-        No floor has rooms yet: make the floor from the robot's saved map, its rooms with it (robot_lineup.async_make_floor).
+    padspan_ha/robot_setup {action: "make_floor", floor_id?}
+        No floor has rooms yet: make a floor from the robot's saved map, its rooms with it (robot_lineup.
+        async_make_floor); floor_id, one of Home Assistant's floors with no plan and no room, where there are several.
     padspan_ha/robot_setup {action: "undo"}
         Undo an automatic line-up: the link it replaced back, or none (robot_lineup.async_undo).
 
@@ -60,7 +61,7 @@ from . import robot_beacon as rb
 from . import robot_lineup as rl
 from . import vacuum_run as vr
 from . import ws_vacuum as wsv
-from .ws_common import _text_up_to
+from .ws_common import _text_up_to, id_text
 
 ACTIONS = ("map", "names", "backup", "restore", "lineup", "link", "make_floor", "undo")
 _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min=1))
@@ -76,6 +77,7 @@ _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min
     vol.Optional("splits"): vol.All([_SEGMENT], vol.Length(max=30)),
     vol.Optional("merges"): vol.All([vol.All([_SEGMENT], vol.Length(min=2, max=30))], vol.Length(max=30)),
     vol.Optional("index"): vol.All(vol.Coerce(int), vol.Range(min=1, max=99)),
+    vol.Optional("floor_id"): id_text,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -95,6 +97,9 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
         if eng.running or eng._starting:
             raise vr.RunRefused("busy", "Stop the run first")
         if msg["action"] == "map":
+            # What it shows before its run: the saved map and the dock's pose, so its new saved map, and whether its
+            # run made a new frame, can be told after it (robot_lineup.async_after_mapping).
+            before = {"saved_before": drv.saved_map_id(), "pose_before": drv.charger_pose()}
             rb.note_mapping(hass, vs)
             try:
                 await drv.start_mapping(context=connection.context(msg))
@@ -102,15 +107,15 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
                 vs._beacon_mark = None
                 vs._mapping_run = None
                 raise
-            vs._mapping_run = {"at": time.time(), "saved_before": drv.saved_map_id()}
+            vs._mapping_run = {"at": time.time(), **before}
         elif msg["action"] == "lineup":
             done = await rl.async_lineup(hass, vs, drv)
         elif msg["action"] == "link":
             done = await rl.async_link(hass, vs, drv)
         elif msg["action"] == "make_floor":
-            done = await rl.async_make_floor(hass, vs, drv)
+            done = await rl.async_make_floor(hass, vs, drv, msg.get("floor_id"))
         elif msg["action"] == "undo":
-            done = await rl.async_undo(hass, vs)
+            done = await rl.async_undo(hass, vs, drv)
         elif msg["action"] == "backup":
             await drv.backup_map(context=connection.context(msg))
         elif msg["action"] == "restore":

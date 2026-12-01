@@ -1007,8 +1007,14 @@ class BeaconEngine:
         stairs = self._stairs(fl)
         if o["frame"] == "ok":
             reached = {(int(c[0]), int(c[1])) for c in (man.setdefault("reached", {}).get(fl) or [])}
-            reached = P.raster_add(reached, [(t[1], t[2]) for t in o["track"]])
+            track = [(t[1], t[2]) for t in o["track"]]
+            reached = P.raster_add(reached, track)
             man["reached"][fl] = sorted([list(c) for c in reached])
+            seed = (man.get("seeded") or {}).get(fl)
+            if isinstance(seed, dict) and seed.get("cells"):
+                # Cells this clean's own track reached are no longer only the seeding's (async_unseed keeps them).
+                drove = P.raster_add(set(), track)
+                seed["cells"] = [c for c in seed["cells"] if (int(c[0]), int(c[1])) not in drove]
             cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs)
             others = [(r["x"], r["y"]) for r in o["recs"] if r["stream"] != "survey"] + list(o.get("others_xy") or [])
             man.setdefault("survey", {})[fl] = P.extend_survey(
@@ -1174,11 +1180,13 @@ class BeaconEngine:
             if self._skip_once(o, "frame"):
                 vi.count_event(hass, "robot_dwell:skip_frame")
             return
-        if not o["seed_tried"] and o.get("how") != MAPPING:
+        if not o["seed_tried"] and o["frame2"] is True and o.get("how") != MAPPING:
             # A link whose saved map has not seeded the floor reached yet (one made before 2026-12-01: the owner's):
-            # seeded once its frame is found ok, before this clean's plan is worked out, so it plans from it.
+            # seeded once both its frame checks have passed (the track check against the floor reached as it was,
+            # never one it seeded itself), and this clean's plan worked out again from it.
             o["seed_tried"] = True
-            await async_seed_reached(hass, self.vs, lk)
+            if await async_seed_reached(hass, self.vs, lk):
+                o["plan"] = None
         if now - self._pose["fresh_t"] > FRESH_POSE_S:                              # 12
             return
         if o["stats0"] is None:                                                     # 13
@@ -2185,20 +2193,32 @@ def note_mapping(hass, vs) -> None:
         _quiet_error("robot_beacon:note_mapping")
 
 
+def _seed_cells(reached: list, seeded: list, tracks: list, to_m: list) -> tuple[set, set]:
+    """async_seed_reached's arithmetic, for the executor: the floor reached with the floor's earlier seeding taken off
+    (one frame's floor at a time, never two stacked), then where the robot's centre can be on its saved map through
+    to_m added as a clean's track is (robot_beacon_plan.raster_add_tracks). (the floor reached now, the cells this
+    seeding added)."""
+    base = {(int(c[0]), int(c[1])) for c in reached or []} - {(int(c[0]), int(c[1])) for c in seeded or []}
+    now = P.raster_add_tracks(base, [[vi._apply(to_m, x, y) for x, y in t] for t in tracks])
+    return now, now - base
+
+
 async def async_seed_reached(hass, vs, lk: dict | None = None) -> bool:
     """The floor reached seeded from the robot's saved map (the owner, 2026-11-30: the first clean after setting the
     robot up made about one reading, its reached floor still empty): where its centre can be on that map's picture
-    (vacuum_import.centre_floor), through the link's to_m into PadSpan's metres, rasterised as a clean's track is
-    (robot_beacon_plan.raster_add_tracks) and added to what the floor has. Only a link of a robot's map camera that
-    shows the saved map the link was made from, once per saved map (lk["seeded"]); the cells it added are kept
-    (manifest "seeded") so an automatic line-up undone takes them back (async_unseed). The rest of the rules stand:
-    a cell is still eligible only with the floor reached all round it, off the dock and the stairs, and the survey
-    grows from the cleans' own tracks only. Callers: a link made (ws_vacuum.commit_candidate) and, for a link made
-    before, a clean's first frame check found ok (BeaconEngine._gates). Whether it seeded; never raises."""
+    (vacuum_import.centre_floor), through the link's to_m into PadSpan's metres, rasterised as a clean's track is and
+    added to what the floor has, the floor's earlier seeding taken off first (_seed_cells). Only a link of a robot's
+    map camera that shows the saved map the link was made from, never one only lined up from its dock while it mapped
+    (lk "anchored": its line-up waits), once per saved map (lk["seeded"]); the cells it added are kept per floor
+    (manifest "seeded", less any a clean's own track reached since) so a later seeding or an automatic line-up
+    undone takes them back (async_unseed). The rest of the rules stand: a cell is still eligible only with the floor
+    reached all round it, off the dock and the stairs, and the survey grows from the cleans' own tracks only. Callers:
+    a link made (ws_vacuum.commit_candidate) and, for a link made before, a clean once both its frame checks have
+    passed (BeaconEngine._gates). Whether it seeded; never raises."""
     try:
         vs = _vs(hass, vs)
         lk = lk if lk is not None else (vs.data.get("link") if vs is not None else None)
-        if vs is None or not isinstance(lk, dict) or lk.get("read") != "camera_attrs" or not lk.get("ref"):
+        if vs is None or not isinstance(lk, dict) or lk.get("read") != "camera_attrs" or not lk.get("ref")                 or isinstance(lk.get("anchored"), dict):
             return False
         mid, fl, to_m = str(lk.get("robot_map_id") or ""), str(lk.get("floor_id") or ""), lk.get("to_m")
         if not mid or not fl or lk.get("seeded") == mid or not (isinstance(to_m, list) and len(to_m) == 6):
@@ -2213,10 +2233,11 @@ async def async_seed_reached(hass, vs, lk: dict | None = None) -> bool:
             return False
         store = await BS.store_for(hass)
         man = store.data
-        was = {(int(c[0]), int(c[1])) for c in (man.setdefault("reached", {}).get(fl) or [])}
-        now = P.raster_add_tracks(was, [[vi._apply(to_m, x, y) for x, y in t] for t in tracks])
-        man["reached"][fl] = sorted([list(c) for c in now])
-        man.setdefault("seeded", {})[fl] = {"map": mid, "cells": sorted([list(c) for c in now - was])}
+        old = ((man.get("seeded") or {}).get(fl) or {}).get("cells") or []
+        now, added = await hass.async_add_executor_job(_seed_cells, (man.get("reached") or {}).get(fl) or [], old,
+                                                       tracks, to_m)
+        man.setdefault("reached", {})[fl] = sorted([list(c) for c in now])
+        man.setdefault("seeded", {})[fl] = {"map": mid, "cells": sorted([list(c) for c in added])}
         await store.async_save_manifest()
         lk["seeded"] = mid
         await vs.async_save()
@@ -2227,20 +2248,18 @@ async def async_seed_reached(hass, vs, lk: dict | None = None) -> bool:
         return False
 
 
-async def async_unseed(hass, lk: dict | None) -> None:
-    """An automatic line-up undone (robot_lineup.async_undo): the cells its seeding added to the floor reached taken
-    back, where the floor's last seeding was that link's saved map. Never raises."""
+async def async_unseed(hass, floor_id: str | None) -> None:
+    """An automatic line-up undone (robot_lineup.async_undo): the cells the floor's seeding added to its floor reached
+    taken back (those a clean's own track reached stay). Never raises."""
     try:
-        if not isinstance(lk, dict) or not lk.get("seeded"):
-            return
         store = await BS.store_for(hass)
-        man, fl = store.data, str(lk.get("floor_id") or "")
-        seed = (man.get("seeded") or {}).get(fl)
-        if not isinstance(seed, dict) or seed.get("map") != lk["seeded"]:
+        man, fl = store.data, str(floor_id or "")
+        seed = (man.get("seeded") or {}).pop(fl, None)
+        if not isinstance(seed, dict):
             return
         gone = {(int(c[0]), int(c[1])) for c in seed.get("cells") or []}
-        man["reached"][fl] = [c for c in (man.get("reached") or {}).get(fl) or [] if (int(c[0]), int(c[1])) not in gone]
-        man["seeded"].pop(fl, None)
+        man.setdefault("reached", {})[fl] = [c for c in (man.get("reached") or {}).get(fl) or []
+                                             if (int(c[0]), int(c[1])) not in gone]
         await store.async_save_manifest()
     except Exception:  # noqa: BLE001 — the undo stands; the floor reached keeps what it had
         _quiet_error("robot_beacon:unseed")
