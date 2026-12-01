@@ -1255,6 +1255,37 @@ def test_named_rooms_are_backed_up_and_a_backup_that_fails_leaves_the_names(monk
     assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="backup")).error[0] == "ha_refused"
 
 
+def test_a_backups_new_copy_is_waited_for_and_never_an_older_one_recorded(monkeypatch):
+    """The owner's P10, 2026-11-30: its backup at 21:32 showed in its camera about 20 s after the call, and the copy
+    listed first then (his 18:07 edit) was recorded as the backup. The new copy is waited for; not shown in time, the
+    record waits, and the status reports the copy once it shows."""
+    h, vs, dre, rob = _saved_p10(monkeypatch)
+    monkeypatch.setattr(rd, "BACKUP_POLL_S", 0.0)
+    shown = {"n": 0}
+    real = rd.recovery_copies
+    old = [{"index": 2, "date": "2026-11-30 18:07", "type": "Edited Map"}, {"index": 1, "date": "2026-11-30 17:44", "type": "Original Map"}]
+    new = [{"index": 3, "date": "2026-11-30 21:32", "type": "Backup Map"}] + old
+
+    def copies(attrs):                       # the camera shows the new copy only on its third read after the call
+        shown["n"] += 1
+        return old if shown["n"] <= 3 else new
+    monkeypatch.setattr(rd, "recovery_copies", copies)
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="backup"))
+    assert conn.error is None, conn.error
+    assert vs.data["link"]["backup"] == {"at": "2026-11-30 21:32", "map_id": vs.data["link"]["backup"]["map_id"], "index": 3,
+                                         "type": "Backup Map"}
+    # Never shown in time: kept as pending, and the status reports the copy once it shows.
+    monkeypatch.setattr(rd, "BACKUP_WAIT_S", 0.0)
+    monkeypatch.setattr(rd, "recovery_copies", lambda attrs: old)
+    asyncio.run(_wsc(wrs.ws_robot_setup, h, action="backup"))
+    rec = vs.data["link"]["backup"]
+    assert rec["pending"] is True and rec["index"] is None
+    assert rd.backup_now(rec, new)["index"] == 3 and rd.backup_now(rec, old) == rec
+    # An older record (the owner's house tonight: the 18:07 edit) is reported as the newer backup copy.
+    assert rd.backup_now({"at": "2026-11-30 18:07", "map_id": "10", "index": 2, "type": "Edited Map"}, new)["at"] == "2026-11-30 21:32"
+    monkeypatch.setattr(rd, "recovery_copies", real)
+
+
 def test_its_map_is_restored_from_a_copy_on_an_administrators_press_only_docked(monkeypatch):
     h, vs, dre, rob = _saved_p10(monkeypatch)
     got = _bumps(monkeypatch)

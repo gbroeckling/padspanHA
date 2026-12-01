@@ -80,6 +80,8 @@ NAME_MAX = 24               # a room name sent at most this long: PadSpan's own 
                             # own is not known; the maker's app keeps names short)
 EDIT_WAIT_S = 90.0          # a split or merge shows on its map within this, or is said not to have (the cloud's map
 EDIT_POLL_S = 1.0           # comes every 10 to 30 s, plan §14), read this often
+BACKUP_WAIT_S = 60.0        # a backup's new copy shows in its saved map's camera within this (the owner's P10, 2026-11-30:
+BACKUP_POLL_S = 2.0         # about 20 s after the call), read this often; not by then, the record waits for it
 DATA_NAMES = "robot_dreame_names"   # hass.data[DOMAIN]: the last rooms matched (name_plan), by what they were made of
 NO_ERROR = ("", "no error", "no_error", "none")
 ANCHOR_TURN_DEG = 5.0       # its dock turned more than this (or moved more than vacuum_run.DOCK_MOVED_M): a new frame
@@ -625,7 +627,8 @@ class DreameDriver(rh.HaVacuumDriver):
                 "working": working, "has_rooms": bool(self._segments()),
                 "linked_map": {"id": linked_id, "name": str(name)[:60] if name else None}
                 if linked_id and kind == "saved" else None,
-                "backup": lk.get("backup") if mine and isinstance(lk.get("backup"), dict) else None,
+                "backup": backup_now(lk.get("backup"), recovery_copies(lcam)) if mine and isinstance(lk.get("backup"), dict)
+                else None,
                 "recovery": recovery_copies(lcam), "anchored": lk.get("anchored") if mine else None,
                 "map_differs": differs}
 
@@ -689,15 +692,27 @@ class DreameDriver(rh.HaVacuumDriver):
         if lk.get("robot_map_id") and str(lk["robot_map_id"]) != mid:
             raise vr.RunRefused("invalid", "The robot shows another map than the one lined up with your floor: restore "
                                            "that one first")
+        before = {(c.get("index"), c.get("date")) for c in recovery_copies(self._saved_cam(mid))}
         try:
             await self._command(DREAME, "vacuum_backup_map", {"map_id": _int(mid)}, context)
         except vr.RobotError:
             self.count("backup_failed")
             raise
-        copies = recovery_copies(self._saved_cam(mid))
-        new = copies[0] if copies else {}
-        lk["backup"] = {"at": new.get("date") or datetime.now(timezone.utc).isoformat(timespec="seconds"), "map_id": mid,
-                        "index": new.get("index"), "type": new.get("type")}
+        # The new copy shows in its saved map's camera a little after the call (the owner's P10: about 20 s), so its
+        # copies are read until one not there before shows; the copy listed first before then is an older one (the
+        # owner's backup of 2026-11-30 21:32 was recorded as his 18:07 edit). Not shown by BACKUP_WAIT_S: kept as
+        # pending, and the status reports the copy once it shows (map_state, backup_now).
+        new, waited = None, 0.0
+        while True:
+            fresh = [c for c in recovery_copies(self._saved_cam(mid)) if (c.get("index"), c.get("date")) not in before]
+            if fresh or waited >= BACKUP_WAIT_S:
+                new = fresh[0] if fresh else None
+                break
+            await asyncio.sleep(BACKUP_POLL_S)
+            waited += BACKUP_POLL_S
+        lk["backup"] = ({"at": new.get("date"), "map_id": mid, "index": new.get("index"), "type": new.get("type")} if new
+                        else {"at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "map_id": mid, "index": None,
+                              "type": None, "pending": True})
         await self.vs.async_save()
         self.count("map_backed_up")
         return lk["backup"]
@@ -1031,6 +1046,19 @@ def _copy_date(text: str) -> str | None:
         except ValueError:
             continue
     return text.strip()[:20] or None
+
+
+def backup_now(rec: dict, copies: list[dict]) -> dict:
+    """The backup as the card says it: the link's record, or the robot's newest copy made by a backup (its kind says
+    Backup) where that is newer than the record or the record still waits for its copy (backup_map's pending). Dates
+    are the copies' own "YYYY-MM-DD HH:MM", so they compare as text."""
+    made = [c for c in copies or [] if "backup" in str(c.get("type") or "").lower() and c.get("date")]
+    if not made:
+        return rec
+    top = max(made, key=lambda c: str(c["date"]))
+    if rec.get("pending") or str(top["date"]) > str(rec.get("at") or ""):
+        return {"at": top["date"], "map_id": rec.get("map_id"), "index": top.get("index"), "type": top.get("type")}
+    return rec
 
 
 def recovery_copies(attrs: Any) -> list[dict]:
