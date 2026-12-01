@@ -380,12 +380,15 @@ of the robot's own rooms lands in. A robot whose map has no rooms of its own yet
 the floor it covers. If it isn't quite right, drag the robot's map, or nudge it and turn it a
 quarter with the buttons beside it; with no fit to suggest, <b>Place it by hand</b> starts it in the
 middle of the floor. <b>Link the robot to this floor (keeps your rooms)</b> then links it, so it can
-show live on that floor and run in your rooms. Nothing is saved until you press it.</p>
+show live on that floor and run in your rooms. Nothing is saved until you press it. Where the
+robot's integration serves its map data, the preview draws the robot's floor and walls under your
+rooms, as its card does (below).</p>
 <p>A robot can lose its map and make a new one. Its card then says its map has changed, with <b>Re-fit
 its map to its floor</b>: on Mapping → Layout that reads the robot's map again (<b>Re-fit the robot's
 map</b>, under its link), says whether it has moved since it was linked, and <b>Link it again (keeps
 your rooms)</b> links it again. The robot's earlier map stays on the floor's plans until you remove
-it.</p>
+it. A Dreame-family robot set up from its card offers to restore its saved map from its copy first
+(step 1 of <a href="#a-robot-through-home-assistant">Setting it up without its maker's app</a>).</p>
 <h3 id="room-location-runs-with-the-robot">Room location runs with the robot</h3>
 <p>A robot that runs Valetudo, with its map imported that way, can also help PadSpan learn your rooms.
 It is optional, and nothing happens until you start a run. Stick a fixed-address Bluetooth beacon
@@ -550,7 +553,21 @@ when it gets back to its dock by itself, and the card then says whether it did. 
 from its dock (its battery may have run out), no map was saved: put it back on its dock, let it
 charge, and press <b>Map again</b>. Once a map is saved, <b>Map again</b> asks first: the new map can
 take the place of the saved one, with its rooms' names and anything set on it in the maker's app
-(such as no-go zones), and the new map has to be lined up with your floor again.</p></li>
+(such as no-go zones), and the new map has to be lined up with your floor again. With the Beacon
+improvement program on, the robot can also stop for 90 s at a spot or two while it maps, for its
+beacon readings (at most 30 % added to the run).</p>
+<p><b>Mapping again over a map that is lined up.</b> Once the robot's saved map is lined up with this
+floor, <b>Map again</b> also says whether that map is backed up on the robot. While the robot maps,
+PadSpan lines the new map up from its dock: where the dock is now and which way it faces, against
+where the link had it. So the robot stays in the right place on your maps while it maps, and your
+rooms stay as they are. The card then says PadSpan lined the new map up from its dock (and how
+far it turned it); <b>Mapping → Re-fit</b> gives a closer fit. Once the new map is saved, step 2
+checks it again.</p>
+<p><b>When the robot shows another map.</b> If the robot shows a different saved map from the one lined
+up with this floor, or its map has moved, step 1 says so and offers to restore first: <b>Restore …
+from its copy of …</b>, naming the map and the copy's date, puts the copy backed up on the robot
+back (asked first; leave the robot on its dock while it does). Lining the new map up again, in step 2 or by hand in
+Mapping, is the second choice, for when the robot holds no copy.</p></li>
 <li><p><b>Line it up with your floor.</b> PadSpan lines the robot's saved map up with your rooms right on
 the card. This step waits until the robot has saved a map: a map it hasn't saved is made again on
 every run, often turned or moved, so PadSpan never lines one up. Once the map is saved, press
@@ -561,8 +578,10 @@ map over your rooms, lists where each of the robot's rooms lands, and waits for 
 <b>Link it</b>; to place it by hand, use <b>Mapping → Layout → 🤖 Import from a robot vacuum</b> as
 before. If your house has no rooms drawn yet, <b>Make this floor from the robot's map</b> makes the
 floor from the saved map, with its rooms. After <b>Map this floor</b>, PadSpan does this step by
-itself once the robot is back on its dock with its map saved. Your rooms are never changed, and
-nothing goes into calibration.</p></li>
+itself once the robot is back on its dock with its map saved: if its dock didn't move, the link
+simply takes the new saved map; otherwise the new line-up is checked against the one made from the
+dock while it mapped, and linked by itself only where the two agree, else shown for you to check.
+Your rooms are never changed, and nothing goes into calibration.</p></li>
 <li><p><b>Name the rooms from your floor plan.</b> Its map has to be lined up with your floor first
 (step 2). Each of the robot's own rooms is then matched to your rooms by the floor they share:</p>
 <ul>
@@ -586,7 +605,8 @@ Naming needs the robot's own rooms, and it gets them when it saves its map: a ro
 not saved says so, and meanwhile its rooms come from your floor plan, and presets clean each of
 them as a zone.</p></li>
 <li><p><b>Back up its map.</b> Once its rooms are named, PadSpan backs the saved map up on the robot, so it
-can be restored from the card if the robot ever shows another map. <b>Back up now</b> does it any time.</p></li>
+can be restored from the card if the robot ever shows another map (step 1). <b>Back up now</b> does
+it any time, and the card shows the date of the copy the robot made.</p></li>
 <li><p><b>Beacon readings</b>, where the robot can take them: the Beacon improvement program's On/Off. On
 each clean PadSpan starts, the robot can stop for 90 s at a new spot so PadSpan can check where it
 places the beacon riding on it, adding at most 30 % to a clean. Because PadSpan learns the floor
@@ -595,7 +615,7 @@ readings.</p></li>
 <li><p><b>Cleaning presets</b>, further down the card, made of those rooms.</p></li>
 </ol>
 <h3 id="the-robot-on-the-atlas-and-its-cleaning-presets">The robot on the Atlas, and its cleaning presets</h3>
-<p>Once a house has a robot set up (Robot Vacuum Import on, with the Robot vacuum add-on), every
+<p>Once a house has Robot Vacuum Import on (with the Robot vacuum add-on), every
 screen has a round robot button in the map's lower right corner, made like the emergency button at
 the top right, on the flat map and in 3D, wall screens included (<b>Robot vacuum: controls, map and
 settings</b>). It opens the robot's full card, as a press and hold on the robot does: what it is
@@ -632,12 +652,16 @@ until the preset is set up again.</p>
 <p>The robot's full card (the round button on the Atlas, or a press and hold on the robot) shows
 these right under its controls and presets, for an administrator, wall screens included:</p>
 <ul>
-<li><b>The robot's map</b>: the map it made, from its map camera in Home Assistant, read again every 10
-seconds while the card is open. Once its map is linked onto one of your floors, switch between
-<b>Robot</b> (its own map), <b>House</b> (your floor plan's rooms, with where the robot is now) and
-<b>Both</b> (its map under your rooms, lined up the way the link fits them). Each browser remembers
-the last choice. A robot running Valetudo at its own address sends no map picture, so its card
-offers <b>House</b> once its map is linked.</li>
+<li><b>The robot's map</b>: the map it made, read again every 10 seconds while the card is open. Where
+its Home Assistant integration serves the map's data (Home Assistant's Dreame integration does),
+PadSpan draws the map itself: the robot's floor and walls, without the room bubbles, icons,
+numbers and furniture of the integration's map picture. <b>Robot</b> shows its rooms in soft colours
+with their names small, its dock and where it is now. Once its map is linked onto one of your
+floors, <b>House</b> shows your floor plan's rooms with where the robot is now, and <b>Both</b> shows the
+robot's floor and walls under your rooms, lined up the way the link fits them, with your room
+names only. A robot whose integration serves no map data shows its map camera's picture instead.
+Each browser remembers the last choice. A robot running Valetudo at its own address sends no map
+picture, so its card offers <b>House</b> once its map is linked.</li>
 <li><b>The robot's own settings</b>, open (its heading folds them away): every setting its Home Assistant
 integration has for the robot (cleaning mode, suction, mopping, volume, voice, do not disturb,
 maintenance resets and the rest), grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not
@@ -651,8 +675,9 @@ maps: that breaks PadSpan's link to the floor and its presets until it is linked
 <p>The Beacon improvement program lets a robot vacuum check, during its ordinary cleans, where PadSpan
 places the tag riding on it. It is in the Robot vacuum add-on and off on every house until an
 administrator turns it on, on the robot's card (<b>Beacon improvement program</b>, On). It needs the
-robot's live position (<b>Mapping → Layout → 🤖 Import from a robot vacuum</b>), the tag on the robot
-named on the card, and the robot's dock on its map; the card says which one is missing.</p>
+robot's live position (turned on when the robot's map is lined up on its card, or with <b>Mapping →
+Layout → 🤖 Import from a robot vacuum</b>), the tag on the robot named on the card, and the robot's
+dock on its map; the card says which one is missing.</p>
 <p>On a clean PadSpan starts, the robot stops for 90 seconds at a spot it has already cleaned, away
 from its dock, the stairs and the walls, with the robot's own Pause, and PadSpan listens to the tag
 on it. Then the same clean carries on: PadSpan never sends the robot anywhere. Each clean stops at a
@@ -660,7 +685,8 @@ new spot. The stops add at most 30 % to a clean, counted from the time it has sp
 far, and a clean too short for that makes none.</p>
 <ul>
 <li><b>Which cleans:</b> only cleans PadSpan starts, which are <b>Full house</b> and the presets on an Atlas
-screen, and <b>Start</b> on the robot's card. A clean started in the robot's own app, or by its
+screen, and <b>Start</b> on the robot's card; and PadSpan's own mapping run (<b>Map this floor</b>),
+which can stop at a spot or two. A clean started in the robot's own app, or by its
 schedules, runs as it is, unless <b>Also pause cleans started outside PadSpan</b> is on (it is off
 until you turn it on). Never during a room location run.</li>
 <li><b>Sweeping only:</b> a clean that mops, or sweeps and mops, makes no stops, and neither does a clean

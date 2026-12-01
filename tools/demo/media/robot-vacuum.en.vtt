@@ -6,41 +6,46 @@ Your robot vacuum knows your house
 PadSpan puts it to work
 
 2
-00:00:04.150 --> 00:00:14.350
+00:00:04.150 --> 00:00:12.250
 Your robot on your floor plan
-Its card in the corner: start a preset, see how far the clean has got
+Where it is and how far the clean has got; the round button in the corner opens its card
 
 3
-00:00:14.650 --> 00:00:21.950
-One round button opens the robot's own card
-Everything about the robot, in one place
+00:00:12.550 --> 00:00:21.550
+One round button opens the robot's card
+Start, Pause, Dock and your cleaning presets; a preset is asked first
 
 4
-00:00:22.250 --> 00:00:30.950
-Its map and your rooms, together
-Robot, House or Both: your room names over the robot's own map
+00:00:21.850 --> 00:00:29.150
+Its map, drawn clean
+PadSpan draws the robot's map without its clutter: on its own, or under your rooms
 
 5
-00:00:31.250 --> 00:00:39.350
+00:00:29.450 --> 00:00:37.850
+Set up on its card, one step at a time
+Map the floor, line it up with yours, name its rooms, back up its map: the next step is marked
+
+6
+00:00:38.150 --> 00:00:46.250
 Every setting of the robot
 Suction, cleaning mode, volume, do not disturb: changed right here
 
-6
-00:00:39.650 --> 00:00:47.750
+7
+00:00:46.550 --> 00:00:54.650
 The robot as a moving reference point
 Beacon improvement program: short pauses as it cleans make room tracking better
 
-7
-00:00:48.050 --> 00:00:56.350
+8
+00:00:54.950 --> 00:01:03.250
 What the robot found
 Radios placed wrong, missing rooms, doors and open spaces: you decide
 
-8
-00:00:56.650 --> 00:01:03.850
+9
+00:01:03.550 --> 00:01:10.750
 Furniture from the robot's map
 Beds, sofas, counters, an island: pick what each one is, and place it
 
-9
-00:01:04.150 --> 00:01:09.850
+10
+00:01:11.050 --> 00:01:16.750
 PadSpan HA for Home Assistant
 Robot vacuum add-on, or included in PadSpan Pro · padspan.traks.ca

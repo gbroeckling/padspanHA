@@ -75,7 +75,7 @@ footer p{margin:4px 0}
     <track kind="subtitles" src="/demo/media/robot-vacuum.en.vtt" srclang="en" label="English" default>
     <track kind="subtitles" src="/demo/media/robot-vacuum.de.vtt" srclang="de" label="Deutsch">
   </video>
-  <figcaption>The robot vacuum in PadSpan: the Atlas, the robot's own card, what it found, and furniture from its map. Subtitles in English and German.</figcaption>
+  <figcaption>The robot vacuum in PadSpan: the Atlas and its round robot button, the robot's own card, its map, setting it up, what it found, and furniture from its map. Subtitles in English and German.</figcaption>
 </figure>
 
 <h2>What you need</h2>
@@ -87,53 +87,69 @@ footer p{margin:4px 0}
   <li><b>For furniture from the robot's map:</b> PadSpan Pro, with Live Aboard on (Furnish is part of it).</li>
 </ul>
 
-<h2>1. Pick the robot</h2>
-<p>Open <b>Mapping → Layout</b>, pick the floor the robot cleans, and select <b>🤖 Import from a robot vacuum</b>. A robot that runs Valetudo: type its address and select <b>Read</b>. Any other robot: under <b>Your robot vacuum</b>, select <b>Pick it from Home Assistant</b>, choose the robot and select <b>Use this one</b>. Nothing is read from a robot until you pick it, and picking it sends it nothing.</p>
+<h2>1. Open the robot's card</h2>
+<p>With Robot Vacuum Import on, every Atlas screen has a round robot button in the map's lower right corner (section 4). It's an administrator's. Select it to open the robot's card. Under <b>Setup and results</b>, <b>How PadSpan reaches the robot</b> asks which robot it is. A robot that runs Valetudo: type its address and select <b>Save</b>. Any other robot: pick it in the list under <b>Any other robot: through Home Assistant</b> and select <b>Use this one</b>. The same choice is on <b>Mapping → Layout → 🤖 Import from a robot vacuum</b>, under <b>Your robot vacuum</b> (<b>Pick it from Home Assistant</b>). Nothing is read from a robot until you pick it, and picking it sends it nothing.</p>
 
-<h2>2. Put its map on your floor</h2>
-<p>Select <b>Read camera</b> (or <b>Read</b> for a Valetudo address) to see the robot's map. What happens next depends on whether the floor is drawn yet.</p>
-<h3>A floor you already drew</h3>
-<p>Your rooms stay as they are. Under the preview, <b>Line it up with this floor's rooms</b> lays the robot's map over your rooms where it fits best, with your room names and the room each of the robot's own rooms lands in. If it's not quite right, drag it, or nudge it and turn it a quarter with the buttons beside it; with no fit to suggest, <b>Place it by hand</b> starts it in the middle of the floor. Then select <b>Link the robot to this floor (keeps your rooms)</b>. Nothing is saved before that.</p>
-<h3>A new house, with nothing on the floor yet</h3>
-<p>The robot's map can be your floor plan: check the preview, name it, and select <b>Add as a new map</b>. It comes in to scale, with the robot's rooms. <a href="/guides/robot-vacuum-floor-plan/">Your robot vacuum already drew your floor plan</a> has that part step by step.</p>
-<h3>Then: the robot live on the maps</h3>
-<p>After the link, tick <b>Show the robot live on the maps</b> on the same screen. The Atlas needs it to draw the robot, and so does the Beacon improvement program. If the robot ever makes a new map (a moved dock, a lost map), its card says so, with <b>Re-fit its map to its floor</b>, which takes you back here to link it again. Your rooms stay.</p>
-
-<h2>3. Set the robot up from its card</h2>
-<p>A Dreame-family robot through Home Assistant needs its maker's app once, to sign in and join your Wi-Fi. The rest is under <b>Set up</b> on its card:</p>
+<h2>2. Set the robot up from its card</h2>
+<p>A Dreame-family robot (Dreame, MOVA, Mijia or Trouver) through Home Assistant needs its maker's app once, to sign in and join your Wi-Fi. The rest is under <b>Set up</b> on its card, in this order. Each step shows ✓ once it's done and → when it's next, and the card names the next step at the top.</p>
 <ol>
   <li><b>Map this floor.</b> The robot drives through every room it can reach, then goes back to its dock and saves its map there. It goes only while it charges on its dock with enough battery, and the card says why when it can't. Open the doors and clear the floor first. Leave it be until it's back on the dock: if it stops away from it, no map is saved, and the card offers <b>Map again</b>.</li>
+  <li><b>Line it up with your floor.</b> This waits for the robot's saved map: a map it hasn't saved is made again on every run, often turned or moved. Then select <b>Line it up with your floor</b>. PadSpan tries every floor that has rooms. When it's sure, it links the robot at once, says so, and offers <b>Undo</b>. When it isn't, it draws the robot's map over your rooms, lists where each of the robot's rooms lands, and waits for you to select <b>Link it</b>. After <b>Map this floor</b>, PadSpan does this step by itself once the robot is back on its dock with its map saved. Your rooms never change.</li>
   <li><b>Name the rooms from your floor plan.</b> Each of the robot's own rooms is matched to yours by the floor they share. One inside your kitchen is named Kitchen. One that covers your kitchen and pantry can be split along your wall between them. Two inside one of yours are named "Kitchen" and "Kitchen 2", or merged into one if you choose. Check the list and select <b>Name them on the robot</b>: one question says everything that will happen before anything is sent.</li>
-  <li><b>Cleaning presets.</b> Further down the card, under <b>Cleaning presets</b>: a name (such as "Kitchen + dining") and its rooms, then <b>Save presets</b>. <b>Full house</b> is always there. A robot whose map has no rooms of its own yet still cleans room by room: its presets are made of your rooms and cleaned as zones.</li>
+  <li><b>Back up its map.</b> Once its rooms are named, PadSpan backs the robot's saved map up on the robot, and the card shows the date of that copy. <b>Back up now</b> does it again any time.</li>
+  <li><b>Beacon readings.</b> The Beacon improvement program's switch (section 6). PadSpan learns the floor the robot reaches from its saved map, so its first clean already takes readings.</li>
+  <li><b>Cleaning presets.</b> Further down the card, under <b>Cleaning presets</b>: a name (such as "Kitchen + dining") and its rooms, then <b>Save presets</b>. <b>Full house</b> is always there.</li>
 </ol>
 <figure>
-  <img src="/demo/media/robot-vacuum-robot-card-setup.jpg" alt="The robot's card, Set up, before the robot has saved a map of its own: 1. Map this floor, 2. naming waits for step 1, 3. Cleaning presets" loading="lazy">
-  <figcaption>Set up on the robot's card, before the robot has saved a map of its own: step 1 comes first.</figcaption>
+  <img src="/demo/media/robot-vacuum-robot-card-setup.jpg" alt="Set up on the robot's card: Next: Name the rooms from your floor plan; 1. Map this floor and 2. Line it up with your floor ticked; 3. Name the rooms from your floor plan, with each of the robot's rooms matched to a room of the floor plan, a split along a wall and three rooms in one; 4. Back up its map, not backed up yet" loading="lazy">
+  <figcaption>Set up on the robot's card: the map is saved and lined up, and naming its rooms is next.</figcaption>
 </figure>
+<h3>Its map, kept</h3>
+<p>The robot keeps one saved map for the floor. If it ever shows another map (a lost map, a reset), step 1 says so and first offers <b>Restore … from its copy of …</b>, naming the map and the copy's date, which puts the backed-up map back. Lining a new map up again comes second, for when the robot holds no copy.</p>
+<p><b>Map again</b> over a map that's lined up says whether it's backed up. While the robot maps, PadSpan lines the new map up from its dock, so the robot stays in the right place on your maps, and step 2 checks it again once the new map is saved.</p>
+<h3>A new house, with nothing on the floor yet</h3>
+<p>If no floor has rooms drawn yet, step 2 offers <b>Make this floor from the robot's map</b>: the robot's saved map becomes the floor's plan, its rooms become your rooms (rectangles, to adjust in Mapping), and the robot is linked to it. With more than one floor, choose which one first. <a href="/guides/robot-vacuum-floor-plan/">Your robot vacuum already drew your floor plan</a> has more on using its map as your plan.</p>
+
+<h2>3. Its map by hand, in Mapping</h2>
+<p>For any other robot (one running Valetudo, a Xiaomi, a Roborock), or to place the map yourself: open <b>Mapping → Layout</b>, pick the floor the robot cleans, select <b>🤖 Import from a robot vacuum</b>, then <b>Read camera</b> (or <b>Read</b> for a Valetudo address) to see the robot's map.</p>
+<ul>
+  <li><b>A floor you already drew.</b> Your rooms stay as they are. Under the preview, <b>Line it up with this floor's rooms</b> lays the robot's map over your rooms where it fits best, with your room names and the room each of the robot's own rooms lands in. If it's not quite right, drag it, or nudge it and turn it a quarter with the buttons beside it; with no fit to suggest, <b>Place it by hand</b> starts it in the middle of the floor. Then select <b>Link the robot to this floor (keeps your rooms)</b>. Nothing is saved before that.</li>
+  <li><b>A new house.</b> The robot's map can be your floor plan: check the preview, name it, and select <b>Add as a new map</b>. It comes in to scale, with the robot's rooms.</li>
+  <li><b>Then: the robot live on the maps.</b> After the link, tick <b>Show the robot live on the maps</b> on the same screen. The Atlas needs it to draw the robot, and so does the Beacon improvement program. The card's line-up (section 2) turns it on by itself for a robot's first link.</li>
+</ul>
+<p>Any robot gets cleaning presets on its card, under <b>Cleaning presets</b>. A robot whose map has no rooms of its own yet still cleans room by room: its presets are made of your rooms and cleaned as zones.</p>
 
 <h2>4. The robot on the Atlas</h2>
-<p>Once the robot is set up, every Atlas screen has a round robot button in the map's lower right corner, made like the emergency button at the top right, on the flat map and in 3D, wall screens included. It opens the robot's full card (section 5), as pressing and holding the robot on the map does. It's an administrator's, and it's there even while the robot doesn't answer, since its card is where that gets fixed. To hide it on one screen, untick <b>Robot vacuum button</b> in that screen's <b>⋯</b> list.</p>
+<p>With Robot Vacuum Import on, every Atlas screen has a round robot button in the map's lower right corner, made like the emergency button at the top right, on the flat map and in 3D, wall screens included. It opens the robot's full card (section 5), as pressing and holding the robot on the map does. It's an administrator's, and it's there even while the robot doesn't answer, since its card is where that gets fixed. To hide it on one screen, untick <b>Robot vacuum button</b> in that screen's <b>⋯</b> list.</p>
 <p>A smaller card can sit above the button: tick <b>Robot vacuum</b> in a screen's <b>⋯</b> list to show it there. It's off until you do. It says what the robot is doing and its battery, and shows only while PadSpan can read the robot.</p>
 <ul>
   <li><b>Start a clean.</b> While the robot can start, the small card and the full card's <b>Clean</b> row list <b>Full house</b> and your presets. Anyone at the screen can start one, and is always asked first ("Start cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. A clean starts only with the robot charging on its dock.</li>
   <li><b>Pause</b> and <b>Dock</b> show while it cleans, and ask nothing.</li>
-  <li><b>How far it has got.</b> While it cleans, a small badge beside the robot's icon says how much of the clean is done, the card's status line says the same ("Cleaning Kitchen · 42 %"), and in 3D its name carries it. The number is the robot's own where its integration reports one, or PadSpan's estimate for a clean started from the Atlas; with neither, no number shows. It goes once the robot docks.</li>
+  <li><b>How far it has got.</b> While it cleans, a small badge beside the robot's icon says how much of the clean is done, the small card's status line says the same ("Cleaning Kitchen · 42 %"), and in 3D its name carries it. The number is the robot's own where its integration reports one, or PadSpan's estimate for a clean started from the Atlas; with neither, no number shows. It goes once the robot docks.</li>
 </ul>
 <figure>
-  <img src="/demo/media/robot-vacuum-atlas-button.jpg" alt="A wall screen's Atlas in 3D: the round robot button at the lower right, the emergency button at the top right, and the robot vacuum on the map" loading="lazy">
-  <figcaption>The round robot button at the lower right of a wall screen, across from the emergency button.</figcaption>
+  <img src="/demo/media/robot-vacuum-atlas-button.jpg" alt="The Atlas in 3D on a computer: the robot vacuum cleaning in the living room with a 42 % badge beside it, the round robot button at the lower right and the emergency button at the top right" loading="lazy">
+  <figcaption>The Atlas while the robot cleans: how far it has got beside the robot, and the round robot button at the lower right, across from the emergency button. The small card is off, as it is until a screen ticks it.</figcaption>
 </figure>
 
 <h2>5. The robot's full card</h2>
-<p>The round button, or a press and hold on the robot, opens its full card: centred on a computer, from the bottom on a phone, larger on a wall. It's an administrator's. From the top: what the robot is doing and its battery, <b>Start</b>, <b>Pause</b> and <b>Dock</b>, your presets under <b>Clean</b>, then:</p>
+<p>The round button, or a press and hold on the robot, opens its full card: centred on a computer, from the bottom on a phone, larger on a wall. It's an administrator's. From the top: what the robot is doing and its battery, <b>Start</b>, <b>Pause</b> and <b>Dock</b> (<b>Start</b> asks first on a wall), your presets under <b>Clean</b> (each asked first), then:</p>
 <ul>
-  <li><b>The robot's map.</b> <b>Robot</b> is the map it made, from its map camera in Home Assistant. Once its map is linked onto a floor, <b>House</b> shows your rooms with where the robot is now, and <b>Both</b> shows its map under your rooms, lined up the way the link fits them. It updates every 10 seconds while the card is open, and each browser remembers your choice. A robot running Valetudo at its own address sends no map picture, so it gets <b>House</b> once its map is linked.</li>
+  <li><b>The robot's map.</b> PadSpan draws the map the robot made from the map data its Home Assistant integration serves (the Dreame integration does): its floor and walls, without the room bubbles, icons, numbers and furniture of the integration's map picture. <b>Robot</b> shows its rooms in soft colours with small names, its dock and where it is now. Once its map is linked onto a floor, <b>House</b> shows your rooms with where the robot is now, and <b>Both</b> shows the robot's floor and walls under your rooms, lined up the way the link fits them, with your room names only. It updates every 10 seconds while the card is open, and each browser remembers your choice. A robot whose integration serves no map data shows its map camera's picture instead; a robot running Valetudo at its own address sends no map picture, so it gets <b>House</b> once its map is linked.</li>
   <li><b>The robot's own settings.</b> Open, so you see them all (its heading folds them away): every setting its Home Assistant integration has for it, grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not disturb</b>, <b>Maintenance</b> and <b>Other</b>. Cleaning mode, suction, volume, do not disturb, maintenance resets: each with a control that works, showing its state in Home Assistant now. Nothing changes until you use a control. A button that resets or deletes something asks first, and so does switching the robot to another of its maps, since that breaks the link to your floor until it's linked again.</li>
 </ul>
 <p>Below them, under <b>Setup and results</b>: <b>What works with this robot</b>, <b>Set up</b>, <b>Cleaning presets</b> and the rest of this guide's sections. A wall screen shows the card down to the robot's settings, never its setup or results.</p>
 <figure>
-  <img src="/demo/media/robot-vacuum-robot-card-map-both.jpg" alt="The robot's card with The robot's map set to Both: the robot's own map under the floor plan's rooms, and the robot's spot" loading="lazy">
-  <figcaption>The robot's map on its card, set to <b>Both</b>.</figcaption>
+  <img src="/demo/media/robot-vacuum-robot-card-top.jpg" alt="The top of the robot's full card: Docked, battery 100 %, the Start, Pause and Dock buttons, and under Clean the presets Full house, Kitchen + dining and Entry" loading="lazy">
+  <figcaption>The top of the robot's full card: its state, its controls and your presets.</figcaption>
+</figure>
+<figure>
+  <img src="/demo/media/robot-vacuum-robot-card-map-robot.jpg" alt="The robot's map on its card, set to Robot: the robot's rooms in soft colours with their names small, its walls, its dock and where it is now" loading="lazy">
+  <figcaption>The robot's map, set to <b>Robot</b>: drawn by PadSpan from its map data, without the clutter.</figcaption>
+</figure>
+<figure>
+  <img src="/demo/media/robot-vacuum-robot-card-map-both.jpg" alt="The robot's map on its card, set to Both: the robot's floor and walls under the floor plan's rooms and their names, and where the robot is now" loading="lazy">
+  <figcaption>Set to <b>Both</b>: the robot's floor and walls under your rooms.</figcaption>
 </figure>
 <figure>
   <img src="/demo/media/robot-vacuum-robot-card-settings.jpg" alt="The robot's own settings opened on its card: Cleaning settings, Sound, Do not disturb and Maintenance, each setting with its control" loading="lazy">
@@ -141,10 +157,10 @@ footer p{margin:4px 0}
 </figure>
 
 <h2>6. The Beacon improvement program</h2>
-<p>With a tag riding on the robot, its ordinary cleans can check where PadSpan places that tag, against where the robot really is. It's off until an administrator turns it on, on the robot's card (<b>Beacon improvement program</b>). It needs the robot live on the maps (step 2), the tag's address under <b>The tag on the robot</b> on the card, and the robot's dock on its map; the card says which is missing.</p>
+<p>With a tag riding on the robot, its ordinary cleans can check where PadSpan places that tag, against where the robot really is. It's off until an administrator turns it on, on the robot's card (<b>Beacon improvement program</b>). It needs the robot live on the maps (section 2 or 3), the tag's address under <b>The tag on the robot</b> on the card, and the robot's dock on its map; the card says which is missing.</p>
 <ul>
-  <li><b>What it does.</b> On a clean PadSpan starts, the robot pauses for 90 seconds at a spot it has already cleaned, away from its dock, the stairs and the walls, while PadSpan listens to the tag. Then the same clean carries on. PadSpan never sends the robot anywhere, and the pauses add at most 30 % to a clean. Its first clean on a floor makes no pause: PadSpan learns where it cleans first.</li>
-  <li><b>Which cleans.</b> Only cleans PadSpan starts: <b>Full house</b> and the presets on the Atlas, and <b>Start</b> on the robot's card. A clean from the robot's own app or its schedules runs as it is, unless you turn on <b>Also pause cleans started outside PadSpan</b>. Never while it mops.</li>
+  <li><b>What it does.</b> On a clean PadSpan starts, the robot pauses for 90 seconds at a spot it has already cleaned, away from its dock, the stairs and the walls, while PadSpan listens to the tag. Then the same clean carries on. PadSpan never sends the robot anywhere, and the pauses add at most 30 % to a clean. Where the robot's saved map was lined up from its map camera, PadSpan knows the floor it reaches from that map, so its first clean already pauses; otherwise its first clean on a floor makes no pause, while PadSpan learns where it cleans.</li>
+  <li><b>Which cleans.</b> Only cleans PadSpan starts: <b>Full house</b> and the presets on the Atlas, <b>Start</b> on the robot's card, and <b>Map this floor</b>, which can stop at a spot or two. A clean from the robot's own app or its schedules runs as it is, unless you turn on <b>Also pause cleans started outside PadSpan</b>. Never while it mops.</li>
   <li><b>Not now.</b> While it pauses, the status says <b>Pausing for a beacon reading (2 of 3)</b>, with <b>Skip</b>. <b>Bypass beacon improvement program</b> makes the next clean (or the one going) pause nowhere; the program comes back by itself after it, or sooner with <b>Turn back on</b>. Anyone at the screen can use these.</li>
   <li><b>Never left paused.</b> If the robot doesn't carry on after a reading, the card and the Atlas say so, with <b>Resume</b>.</li>
   <li><b>Results.</b> <b>The robot's tag at rest</b> on the card scores the readings room by room, and <b>Show the results map</b> puts them on the floor. These scores are for the tag riding on the robot, not for a phone someone carries. Where PadSpan can't prove the tag was still on the robot, the readings wait for your answer, with <b>Yes</b> and <b>No</b>.</li>
@@ -203,7 +219,7 @@ footer p{margin:4px 0}
 
 <h2>More</h2>
 <p>Every switch and message is in the manual: <a href="/manual/setup-the-map/">Setup: your house on a map</a> has the robot's sections, and <a href="/manual/furnish/">Furnish</a> the furniture. The robot's map as a floor plan on a new house is in <a href="/guides/robot-vacuum-floor-plan/">Your robot vacuum already drew your floor plan</a>.</p>
-<p style="font-size:13px;color:var(--mut)">Written for PadSpan's beta releases from 0.38.307 on; the robot's map and settings on its card, the round robot button and furniture from the robot's map come in the beta after 0.38.308. What changed is in the <a href="https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md">changelog</a>. Something here out of date? <a href="https://github.com/gbroeckling/padspanHA/issues">Open an issue</a> and it gets fixed.</p>
+<p style="font-size:13px;color:var(--mut)">Written for PadSpan's beta releases 0.38.310 to 0.38.314: the round robot button and the full card come in 0.38.310, the robot's saved map kept, backed up and restored in 0.38.311 and 0.38.312, and the guided setup on its card and its map drawn by PadSpan in 0.38.313. What changed is in the <a href="https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md">changelog</a>. Something here out of date? <a href="https://github.com/gbroeckling/padspanHA/issues">Open an issue</a> and it gets fixed.</p>
 
 <div class="cta">
   <a class="btn primary" href="/demo/">Try the demo in your browser</a>

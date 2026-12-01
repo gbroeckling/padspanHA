@@ -403,14 +403,17 @@ Passt es nicht ganz, zieh die Karte des Roboters, oder schieb sie und dreh sie m
 daneben um eine Vierteldrehung; gibt es keine Anpassung vorzuschlagen, legt **Von Hand platzieren**
 sie in die Mitte der Etage. **Roboter mit dieser Etage verknüpfen (deine Räume bleiben)** verknüpft
 ihn dann, damit er live auf dieser Etage erscheinen und in deinen Räumen fahren kann. Vorher wird
-nichts gespeichert.
+nichts gespeichert. Wo die Integration des Roboters seine Kartendaten liefert, zeichnet die Vorschau
+Boden und Wände des Roboters unter deine Räume, wie seine Karte es tut (unten).
 
 Ein Roboter kann seine Karte verlieren und eine neue anlegen. Seine Karte (die zum Gedrückthalten)
 sagt dann, dass sich seine Karte geändert hat, mit **Seine Karte neu an seine Etage anpassen**:
 unter Karten → Aufteilung liest das die Karte des Roboters noch einmal (**Karte des Roboters neu
 anpassen**, unter seiner Verknüpfung), sagt, ob sie sich seit dem Verknüpfen verschoben hat, und
 **Neu verknüpfen (deine Räume bleiben)** verknüpft ihn wieder. Die frühere Karte des Roboters bleibt
-bei den Grundrissen der Etage, bis du sie entfernst.
+bei den Grundrissen der Etage, bis du sie entfernst. Ein Roboter der Dreame-Familie, der auf seiner
+Karte eingerichtet ist, bietet zuerst an, seine gespeicherte Karte aus ihrer Kopie wiederherzustellen
+(Schritt 1 unter [Ein Roboter über Home Assistant](#ein-roboter-über-home-assistant)).
 
 ### Raumortung mit dem Roboter
 
@@ -626,7 +629,25 @@ immer weißt, was zu tun ist:
    Station, lass ihn laden und drücke **Erneut kartieren**. Ist eine Karte gespeichert, fragt
    **Erneut kartieren** zuerst: die neue Karte kann an die Stelle der gespeicherten treten, mit den
    Namen ihrer Räume und allem, was in der App des Herstellers darauf eingestellt ist (etwa
-   Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden.
+   Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden. Ist das
+   Beacon-Verbesserungsprogramm an, kann der Roboter auch beim Kartieren an ein oder zwei Stellen für
+   90 s anhalten, für seine Beacon-Messungen (höchstens 30 % mehr Fahrzeit).
+
+   **Erneut kartieren über einer ausgerichteten Karte.** Ist die gespeicherte Karte des Roboters an
+   diesem Stockwerk ausgerichtet, sagt **Erneut kartieren** auch, ob diese Karte auf dem Roboter
+   gesichert ist. Während der Roboter kartiert, richtet PadSpan die neue Karte an seiner Station aus:
+   wo die Station jetzt steht und wohin sie zeigt, gegenüber dem, was die Verknüpfung von ihr wusste.
+   So bleibt der Roboter beim Kartieren an der richtigen Stelle auf deinen Karten, und deine Räume
+   bleiben, wie sie sind. Die Karte sagt dann, dass PadSpan die neue Karte an seiner Station
+   ausgerichtet hat (und wie weit es sie gedreht hat); unter **Karten → Karte des Roboters neu
+   anpassen** passt sie genauer. Ist die neue Karte gespeichert, prüft Schritt 2 sie noch einmal.
+
+   **Wenn der Roboter eine andere Karte zeigt.** Zeigt der Roboter eine andere gespeicherte Karte als
+   die, die an diesem Stockwerk ausgerichtet ist, oder hat sich seine Karte verschoben, sagt Schritt 1
+   das und bietet zuerst die Wiederherstellung an: **… aus der Kopie vom … wiederherstellen**, mit
+   dem Namen der Karte und dem Datum der Kopie, legt die auf dem Roboter gesicherte Kopie zurück
+   (mit Rückfrage; lass den Roboter dabei in seiner Station). Die neue Karte erneut auszurichten, in
+   Schritt 2 oder von Hand unter Karten, ist die zweite Wahl, wenn der Roboter keine Kopie hat.
 2. **An deinem Stockwerk ausrichten.** PadSpan richtet die gespeicherte Karte des Roboters direkt auf
    der Karte an deinen Räumen aus. Dieser Schritt wartet, bis der Roboter eine Karte gespeichert hat:
    eine Karte, die er nicht gespeichert hat, entsteht bei jeder Fahrt neu, oft gedreht oder
@@ -639,7 +660,10 @@ immer weißt, was zu tun ist:
    **Karten → Aufteilung → 🤖 Import from a robot vacuum**. Sind in deinem Haus noch keine Räume
    gezeichnet, legt **Dieses Stockwerk aus der Karte des Roboters anlegen** das Stockwerk aus der
    gespeicherten Karte an, mit ihren Räumen. Nach **Dieses Stockwerk kartieren** macht PadSpan diesen
-   Schritt von selbst, sobald der Roboter mit gespeicherter Karte in seiner Station steht. Deine Räume
+   Schritt von selbst, sobald der Roboter mit gespeicherter Karte in seiner Station steht: Hat sich
+   seine Station nicht bewegt, übernimmt die Verknüpfung einfach die neue gespeicherte Karte; sonst
+   wird die neue Ausrichtung mit der verglichen, die beim Kartieren an der Station entstand, und nur
+   dort von selbst verknüpft, wo beide übereinstimmen, sonst dir zum Prüfen gezeigt. Deine Räume
    werden nie geändert, und nichts geht in die Kalibrierung.
 3. **Die Räume nach deinem Grundriss benennen.** Seine Karte muss dafür zuerst an deinem Stockwerk
    ausgerichtet sein (Schritt 2). Dann wird jeder eigene Raum des Roboters deinen Räumen nach der
@@ -668,7 +692,8 @@ immer weißt, was zu tun ist:
    reinigen jeden davon als Zone.
 4. **Seine Karte sichern.** Sind seine Räume benannt, sichert PadSpan die gespeicherte Karte auf dem
    Roboter, damit sie sich über die Karte wiederherstellen lässt, falls der Roboter einmal eine andere
-   Karte zeigt. **Jetzt sichern** geht jederzeit.
+   Karte zeigt (Schritt 1). **Jetzt sichern** geht jederzeit, und die Karte zeigt das Datum der
+   Kopie, die der Roboter gemacht hat.
 5. **Beacon-Messungen**, wo der Roboter sie machen kann: Ein und Aus für das
    Beacon-Verbesserungsprogramm. Bei jeder Reinigung, die PadSpan startet, kann der Roboter an einer
    neuen Stelle für 90 s anhalten, damit PadSpan prüfen kann, wo es den mitfahrenden Beacon verortet;
@@ -679,7 +704,7 @@ immer weißt, was zu tun ist:
 
 ### Der Roboter im Atlas, und seine Reinigungs-Presets
 
-Hat ein Haus einen Roboter eingerichtet (Saugroboter-Import an, mit dem Add-on Saugroboter), hat
+Hat ein Haus den Saugroboter-Import an (mit dem Add-on Saugroboter), hat
 jeder Bildschirm unten rechts auf der Karte einen runden Roboter-Knopf, gemacht wie der Notfall-Knopf
 oben rechts, flach und in 3D, auch auf Wandbildschirmen (**Saugroboter: Steuerung, Karte und
 Einstellungen**). Er öffnet die vollständige Karte des Roboters, wie es Gedrückthalten des Roboters
@@ -727,12 +752,16 @@ Die vollständige Karte des Roboters (der runde Knopf im Atlas oder Gedrückthal
 zeigt diese direkt unter seiner Bedienung und seinen Presets, für einen Administrator, auch auf
 Wandbildschirmen:
 
-- **Die Karte des Roboters**: die Karte, die er gemacht hat, aus seiner Kartenkamera in Home
-  Assistant, alle 10 Sekunden neu gelesen, solange die Karte offen ist. Sobald seine Karte mit einer
-  deiner Etagen verknüpft ist, wechselst du zwischen **Roboter** (seine eigene Karte), **Haus** (die
-  Räume deines Grundrisses, mit der Stelle, an der der Roboter gerade ist) und **Beides** (seine Karte
-  unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt). Jeder Browser merkt sich die
-  letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, also
+- **Die Karte des Roboters**: die Karte, die er gemacht hat, alle 10 Sekunden neu gelesen, solange
+  die Karte offen ist. Wo seine Home-Assistant-Integration die Daten der Karte liefert (die
+  Dreame-Integration von Home Assistant tut das), zeichnet PadSpan die Karte selbst: Boden und Wände
+  des Roboters, ohne die Raumblasen, Symbole, Nummern und Möbel des Kartenbilds der Integration.
+  **Roboter** zeigt seine Räume in sanften Farben mit kleinen Namen, seine Station und wo er gerade
+  ist. Sobald seine Karte mit einer deiner Etagen verknüpft ist, zeigt **Haus** die Räume deines
+  Grundrisses mit der Stelle, an der der Roboter gerade ist, und **Beides** Boden und Wände des
+  Roboters unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt, nur mit deinen
+  Raumnamen. Ein Roboter, dessen Integration keine Kartendaten liefert, zeigt stattdessen das Bild
+  seiner Kartenkamera. Jeder Browser merkt sich die letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, also
   bietet seine Karte **Haus**, sobald seine Karte verknüpft ist.
 - **Die eigenen Einstellungen des Roboters**, aufgeklappt (ihre Überschrift klappt sie zu): jede Einstellung, die
   seine Home-Assistant-Integration für den Roboter hat (Reinigungsmodus, Saugstärke, Wischen,
@@ -750,9 +779,10 @@ Wandbildschirmen:
 Mit dem Beacon-Verbesserungsprogramm prüft ein Saugroboter bei seinen gewöhnlichen Reinigungen, wo
 PadSpan den Tag verortet, der auf ihm mitfährt. Es gehört zum Add-on Saugroboter und ist in jedem
 Haus aus, bis ein Administrator es auf der Karte des Roboters einschaltet (**Beacon-Verbesserungsprogramm**,
-An). Es braucht die Live-Position des Roboters (**Karten → Aufteilung → 🤖 Import from a robot
-vacuum**), den Tag auf dem Roboter, auf der Karte angegeben, und die Station auf seiner Karte; die
-Karte sagt, was davon fehlt.
+An). Es braucht die Live-Position des Roboters (eingeschaltet, wenn die Karte des Roboters auf
+seiner Karte ausgerichtet wird, oder mit **Karten → Aufteilung → 🤖 Import from a robot vacuum**),
+den Tag auf dem Roboter, auf der Karte angegeben, und die Station auf seiner Karte; die Karte sagt,
+was davon fehlt.
 
 Bei einer Reinigung, die PadSpan startet, hält der Roboter mit seiner eigenen Pause für 90 Sekunden
 an einer Stelle an, die er schon gereinigt hat, weg von seiner Station, der Treppe und den Wänden,
@@ -762,9 +792,10 @@ Reinigung um höchstens 30 %, gerechnet von der Zeit, die sie bisher gereinigt h
 Reinigung, die dafür zu kurz ist, hält nicht an.
 
 - **Welche Reinigungen:** nur Reinigungen, die PadSpan startet, also **Ganzes Haus** und die Presets
-  auf einem Atlas-Bildschirm sowie **Starten** auf der Karte des Roboters. Eine Reinigung aus der App
-  des Roboters oder aus ihren Zeitplänen läuft unverändert, außer **Auch Reinigungen anhalten, die
-  außerhalb von PadSpan gestartet wurden** ist an (bis du es einschaltest, ist es aus). Nie während
+  auf einem Atlas-Bildschirm sowie **Starten** auf der Karte des Roboters; dazu PadSpans eigene
+  Kartierungsfahrt (**Dieses Stockwerk kartieren**), die an ein oder zwei Stellen halten kann. Eine
+  Reinigung aus der App des Roboters oder aus ihren Zeitplänen läuft unverändert, außer **Auch
+  Reinigungen anhalten, die außerhalb von PadSpan gestartet wurden** ist an (bis du es einschaltest, ist es aus). Nie während
   einer Raumortungsfahrt.
 - **Nur beim Saugen:** eine Reinigung mit Wischen, oder mit Saugen und Wischen, hält nicht an, und
   ebenso wenig eine Reinigung mit angebautem Wischmopp bei einem Roboter, der immer wischt, wenn er

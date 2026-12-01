@@ -7,7 +7,7 @@ THE ARC is make_marketing_video.py's: the question, one beat per capability, how
 to get it. Its look and its parts are that script's too (imported, not copied):
 the forest-green ground, the accent, the caption type over a scrim, the mark.
 
-THE PICTURES are real. Six beats are recordings of the real panel (the Atlas,
+THE PICTURES are real. Seven beats are recordings of the real panel (the Atlas,
 the robot's card) over a fake Home Assistant fed from a real house, taken frame
 by frame at twice the pixels on a 30 fps clock (Chrome's own screencast drops to
 a few frames a second at that size), so a beat can move in on the part that
@@ -66,21 +66,26 @@ BEATS = [
     ("title", [(0, 0, 4.0)], [], [],
      ("Your robot vacuum knows your house", "PadSpan puts it to work"),
      ("Dein Saugroboter kennt dein Haus", "PadSpan lässt ihn für dich arbeiten")),
-    ("atlas", [(0.7, 11.2, 10.5)],
-     [(0, 1.0, .5, .5), (3.9, 1.0, .5, .5), (6.0, 1.6, .70, .70), (10.5, 1.62, .70, .70)],
-     [(0, 1.0, .72, .5), (0.6, 1.0, .72, .5), (1.2, 1.0, .53, .5), (3.3, 1.0, .53, .5), (4.0, 1.0, .72, .6),
-      (6.2, 1.28, .775, .72), (10.5, 1.3, .775, .72)],
-     ("Your robot on your floor plan", "Its card in the corner: start a preset, see how far the clean has got"),
-     ("Dein Roboter auf deinem Grundriss", "Seine Karte in der Ecke: ein Preset starten und sehen, wie weit er ist")),
-    ("card", [(0.6, 8.2, 7.6)],
-     [(0, 1.0, .5, .5), (1.9, 1.0, .5, .5), (3.3, 1.3, .5, .6), (7.6, 1.32, .5, .6)],
-     [(0, 1.0, .74, .6), (1.9, 1.0, .74, .6), (3.1, 1.12, .5, .58), (7.6, 1.14, .5, .58)],
-     ("One round button opens the robot's own card", "Everything about the robot, in one place"),
-     ("Ein runder Knopf öffnet die Karte des Roboters", "Alles rund um den Roboter an einem Ort")),
-    ("map", [(0.4, 9.4, 9.0)],
-     [(0, 1.3, .5, .6), (9.0, 1.36, .5, .6)], [(0, 1.12, .5, .58), (9.0, 1.16, .5, .58)],
-     ("Its map and your rooms, together", "Robot, House or Both: your room names over the robot's own map"),
-     ("Seine Karte und deine Räume, zusammen", "Roboter, Haus oder Beides: deine Raumnamen über seiner eigenen Karte")),
+    ("atlas", [(0, 8.4, 8.4)],
+     [(0, 1.0, .5, .5), (1.6, 1.0, .5, .5), (3.6, 1.6, .55, .75), (4.6, 1.6, .55, .75), (6.2, 1.6, .70, .75),
+      (8.4, 1.62, .70, .75)],
+     [(0, 1.0, .5, .5), (1.6, 1.0, .5, .5), (3.6, 1.1, .55, .7), (4.6, 1.1, .55, .7), (6.2, 1.0, .71, .7),
+      (8.4, 1.01, .71, .7)],
+     ("Your robot on your floor plan", "Where it is and how far the clean has got; the round button in the corner opens its card"),
+     ("Dein Roboter auf deinem Grundriss", "Wo er ist und wie weit er ist; der runde Knopf in der Ecke öffnet seine Karte")),
+    ("card", [(0, 9.3, 9.3)],
+     [(0, 1.0, .5, .5), (1.7, 1.0, .5, .5), (3.2, 1.4, .5, .44), (9.3, 1.42, .5, .44)],
+     [(0, 1.0, .74, .6), (1.7, 1.0, .74, .6), (3.2, 1.3, .5, .44), (9.3, 1.32, .5, .44)],
+     ("One round button opens the robot's card", "Start, Pause, Dock and your cleaning presets; a preset is asked first"),
+     ("Ein runder Knopf öffnet die Karte des Roboters", "Starten, Pausieren, Zur Station und deine Reinigungs-Presets; ein Preset fragt erst nach")),
+    ("map", [(0, 7.6, 7.6)],
+     [(0, 1.3, .5, .42), (7.6, 1.36, .5, .42)], [(0, 1.12, .5, .42), (7.6, 1.16, .5, .42)],
+     ("Its map, drawn clean", "PadSpan draws the robot's map without its clutter: on its own, or under your rooms"),
+     ("Seine Karte, sauber gezeichnet", "PadSpan zeichnet die Karte des Roboters ohne Beiwerk: allein oder unter deinen Räumen")),
+    ("setup", [(0, 8.7, 8.7)],
+     [(0, 1.3, .5, .5), (8.7, 1.36, .5, .5)], [(0, 1.12, .5, .5), (8.7, 1.16, .5, .5)],
+     ("Set up on its card, one step at a time", "Map the floor, line it up with yours, name its rooms, back up its map: the next step is marked"),
+     ("Einrichten auf seiner Karte, Schritt für Schritt", "Stockwerk kartieren, ausrichten, Räume benennen, Karte sichern: der nächste Schritt ist markiert")),
     ("settings", [(0.1, 8.5, 8.4)],
      [(0, 1.3, .5, .6), (8.4, 1.36, .5, .6)], [(0, 1.12, .5, .58), (8.4, 1.16, .5, .58)],
      ("Every setting of the robot", "Suction, cleaning mode, volume, do not disturb: changed right here"),
@@ -109,13 +114,13 @@ END_LINES = [  # the end card, in make_marketing_video.render_end's words and or
     (F_END_SUB, "padspan.traks.ca", INK),
 ]
 # The guide's pictures: stills/<name>.png -> tools/demo/media/robot-vacuum-<name>.jpg (the Atlas at 1920 wide).
-STILLS = ["atlas-robot-card", "robot-card-setup", "robot-card-map-both", "robot-card-settings", "robot-card-beacon",
-          "robot-card-found"]
-POSTER_AT = (1, 9.6)
+STILLS = ["atlas-button", "robot-card-top", "robot-card-setup", "robot-card-map-robot", "robot-card-map-both",
+          "robot-card-settings", "robot-card-beacon", "robot-card-found"]
+POSTER_AT = (1, 7.6)
 # The robot sits at the foot of the Atlas, so that beat's caption goes at the top; over the card's own text a
 # caption gets the scrim twice, so the words on screen don't fight the words of the caption.
 CAPTION_TOP = {"atlas"}
-DARKER = {"card", "map", "settings", "beacon", "found"}  # the Atlas beat, the robot cleaning with its percentage
+DARKER = {"card", "map", "setup", "settings", "beacon", "found"}  # the Atlas beat, the robot cleaning with its percentage
 
 
 def _dur(beat) -> float:
@@ -351,7 +356,7 @@ def vtt(lang: int) -> str:
 def stills(captures: pathlib.Path) -> None:
     for name in STILLS:
         im = Image.open(captures / "stills" / f"{name}.png").convert("RGB")
-        if name == "atlas-robot-card":
+        if name == "atlas-button":
             im = im.resize((W, H), Image.LANCZOS)
         im.save(MEDIA / f"robot-vacuum-{name}.jpg", quality=86, optimize=True, progressive=True)
     Image.open(captures / "furnish_full.png").convert("RGB").resize((W, H), Image.LANCZOS).save(

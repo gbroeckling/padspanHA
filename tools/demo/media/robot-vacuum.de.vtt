@@ -6,41 +6,46 @@ Dein Saugroboter kennt dein Haus
 PadSpan lässt ihn für dich arbeiten
 
 2
-00:00:04.150 --> 00:00:14.350
+00:00:04.150 --> 00:00:12.250
 Dein Roboter auf deinem Grundriss
-Seine Karte in der Ecke: ein Preset starten und sehen, wie weit er ist
+Wo er ist und wie weit er ist; der runde Knopf in der Ecke öffnet seine Karte
 
 3
-00:00:14.650 --> 00:00:21.950
+00:00:12.550 --> 00:00:21.550
 Ein runder Knopf öffnet die Karte des Roboters
-Alles rund um den Roboter an einem Ort
+Starten, Pausieren, Zur Station und deine Reinigungs-Presets; ein Preset fragt erst nach
 
 4
-00:00:22.250 --> 00:00:30.950
-Seine Karte und deine Räume, zusammen
-Roboter, Haus oder Beides: deine Raumnamen über seiner eigenen Karte
+00:00:21.850 --> 00:00:29.150
+Seine Karte, sauber gezeichnet
+PadSpan zeichnet die Karte des Roboters ohne Beiwerk: allein oder unter deinen Räumen
 
 5
-00:00:31.250 --> 00:00:39.350
+00:00:29.450 --> 00:00:37.850
+Einrichten auf seiner Karte, Schritt für Schritt
+Stockwerk kartieren, ausrichten, Räume benennen, Karte sichern: der nächste Schritt ist markiert
+
+6
+00:00:38.150 --> 00:00:46.250
 Jede Einstellung des Roboters
 Saugstärke, Reinigungsmodus, Lautstärke, Nicht stören: direkt hier
 
-6
-00:00:39.650 --> 00:00:47.750
+7
+00:00:46.550 --> 00:00:54.650
 Der Roboter als wandernder Bezugspunkt
 Beacon-Verbesserungsprogramm: kurze Pausen beim Saugen machen die Raumerkennung besser
 
-7
-00:00:48.050 --> 00:00:56.350
+8
+00:00:54.950 --> 00:01:03.250
 Was der Roboter gefunden hat
 Falsch platzierte Empfänger, fehlende Räume, Türen und offene Bereiche: du entscheidest
 
-8
-00:00:56.650 --> 00:01:03.850
+9
+00:01:03.550 --> 00:01:10.750
 Möbel aus der Karte des Roboters
 Betten, Sofas, Arbeitsflächen, eine Kochinsel: auswählen und platzieren
 
-9
-00:01:04.150 --> 00:01:09.850
+10
+00:01:11.050 --> 00:01:16.750
 PadSpan HA für Home Assistant
 Add-on Saugroboter, oder in PadSpan Pro enthalten · padspan.traks.ca
