@@ -1689,8 +1689,11 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # segment_merged one of its rooms split along PadSpan's wall, two merged into one; map_edit_unseen a split or merge
 # its map did not show in time; names_map_data / names_boxes once a day, its rooms matched to PadSpan's by its "Map
 # data" camera's room pixels or by its live map's room boxes; progress_robot / progress_estimate once a day, the
-# Atlas showing how far a clean has got by the robot's own number or PadSpan's estimate (robot_progress.py). Every
-# word has a literal call site. Counts only, never an entity, a name, a room, a zone, a
+# Atlas showing how far a clean has got by the robot's own number or PadSpan's estimate (robot_progress.py);
+# dock_pose_kept its dock's place and heading kept in a link made before PadSpan kept them; map_anchored its new map
+# lined up from its dock during PadSpan's own mapping run; map_backed_up / backup_failed its saved map backed up on
+# the robot, or Home Assistant refusing it; map_restored / restore_failed the map lined up put back from its copy, or
+# refused (2026-11-30). Every word has a literal call site. Counts only, never an entity, a name, a room, a zone, a
 # position, a heading or an address.
 ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "untested_ok", "start_busy", "goto_sent", "goto_there", "goto_unreachable",
@@ -1707,7 +1710,8 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "mapping_started", "map_saved", "map_unsaved", "segment_renamed",
                                        "map_working", "progress_robot", "progress_estimate",
                                        "segment_split", "segment_merged", "map_edit_unseen", "names_map_data",
-                                       "names_boxes")
+                                       "names_boxes", "dock_pose_kept", "map_anchored", "map_backed_up",
+                                       "backup_failed", "map_restored", "restore_failed")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;

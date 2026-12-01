@@ -172,8 +172,14 @@ def tag_ok(rec: dict, outings: dict, answers: dict) -> bool:
 
 
 def scorable(rec: dict, outings: dict, answers: dict) -> bool:
-    """Every gate holds (the record's own "gates" when written, else worked out) and the tag is proven."""
+    """Every gate holds (the record's own "gates" when written, else worked out) and the tag is proven. A reading
+    whose outing ended with its frame other than ok is never scored, whatever the reading itself says: a still can
+    be logged before a mapping run's frame was settled (the owner, 2026-11-30: readings count only with the map
+    check passed)."""
     g = rec.get("gates") if isinstance(rec.get("gates"), dict) else gates(rec)
+    o = (outings or {}).get(rec.get("outing") or "")
+    if isinstance(o, dict) and o.get("frame") != "ok":
+        return False
     return all(bool(g.get(k)) for k in GATES) and tag_ok(rec, outings, answers)
 
 

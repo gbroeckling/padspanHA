@@ -14,7 +14,20 @@ most of this to work without the mova app").
     padspan_ha/robot_setup {action: "names", names: [{segment_id, name}], splits: [segment_id], merges: [[segment_id]]}
         Name the robot's saved rooms from driver.setup.names (each of its rooms matched to PadSpan's by the floor they
         share, robot_names.py), reviewed: first splitting each room in splits along PadSpan's wall and merging each
-        group in merges, as the owner chose, then naming them (robot_dreame.DreameDriver.rename_segments).
+        group in merges, as the owner chose, then naming them (robot_dreame.DreameDriver.rename_segments). Named, its
+        map is backed up on the robot (backup_map; the owner approved it, 2026-11-30): a backup that fails is
+        counted, and the names stand.
+    padspan_ha/robot_setup {action: "backup"}
+        Back the robot's saved map up on the robot now (robot_dreame.DreameDriver.backup_map): the map lined up with
+        the floor only.
+    padspan_ha/robot_setup {action: "restore", index: n}
+        Put the map lined up with the floor back from the copy the card offered (its recovery index;
+        robot_dreame.DreameDriver.restore_map), with the robot on its dock or idle: the first thing offered when the
+        robot shows another map, before lining a new one up again (the owner, 2026-11-30).
+
+Map this floor, pressed, also marks the run as PadSpan's own mapping run on the vacuum store (vs._mapping_run): while
+it maps, the store's tick lines the robot's new map up from its dock (vacuum_import.VacuumStore.async_tick), so its
+place, the walker and the Beacon program's readings stay in the house's frame. A press refused leaves no mark.
 
 An administrator's, behind the Robot vacuum add-on (gate first), and never while a room location run goes. A robot
 whose driver has no such step (one running Valetudo at its address, any other vacuum) answers not_supported. The
@@ -23,6 +36,8 @@ commands (tests/test_vacuum_import.py counts them).
 """
 
 from __future__ import annotations
+
+import time
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -33,7 +48,7 @@ from . import vacuum_run as vr
 from . import ws_vacuum as wsv
 from .ws_common import _text_up_to
 
-ACTIONS = ("map", "names")
+ACTIONS = ("map", "names", "backup", "restore")
 _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min=1))
 
 
@@ -46,11 +61,13 @@ _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min
     })], vol.Length(max=60)),
     vol.Optional("splits"): vol.All([_SEGMENT], vol.Length(max=30)),
     vol.Optional("merges"): vol.All([vol.All([_SEGMENT], vol.Length(min=2, max=30))], vol.Length(max=30)),
+    vol.Optional("index"): vol.All(vol.Coerce(int), vol.Range(min=1, max=99)),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
-    """One setup step on the robot picked in Home Assistant: map this floor, or name its rooms."""
+    """One setup step on the robot picked in Home Assistant: map this floor, name its rooms, back its map up or restore
+    it."""
     if wsv._refused(hass, connection, msg):
         return
     vs = await wsv._store(hass)
@@ -68,10 +85,22 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
                 await drv.start_mapping(context=connection.context(msg))
             except (vr.RunRefused, vr.RobotError):
                 vs._beacon_mark = None
+                vs._mapping_run = None
                 raise
+            vs._mapping_run = {"at": time.time()}
+        elif msg["action"] == "backup":
+            await drv.backup_map(context=connection.context(msg))
+        elif msg["action"] == "restore":
+            if msg.get("index") is None:
+                raise vr.RunRefused("invalid", "Pick the copy of the map to restore")
+            await drv.restore_map(msg.get("index"), context=connection.context(msg))
         else:
             await drv.rename_segments(msg.get("names") or [], splits=msg.get("splits") or [],
                                       merges=msg.get("merges") or [], context=connection.context(msg))
+            try:
+                await drv.backup_map(context=connection.context(msg))
+            except (vr.RunRefused, vr.RobotError):
+                pass                     # counted by the driver (backup_failed) where it was sent; the names stand
     except (vr.RunRefused, vr.RobotError) as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return

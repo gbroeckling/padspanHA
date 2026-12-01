@@ -405,5 +405,22 @@
 "{name}: this resets or deletes something on the robot. Go ahead?": "{name}: Das setzt etwas am Roboter zurück oder löscht es. Fortfahren?",
 "Robot vacuum: controls, map and settings": "Saugroboter: Steuerung, Karte und Einstellungen",
 "Go ahead": "Fortfahren",
-"The Beacon improvement program is on, so the robot can also stop for 90 s at a spot or two while it maps, for its beacon readings: at most 30 % added to the run.": "Das Beacon-Verbesserungsprogramm ist an, also kann der Roboter beim Kartieren auch an ein oder zwei Stellen für 90 s anhalten, für seine Beacon-Messungen: höchstens 30 % mehr Zeit für die Fahrt."
+"The Beacon improvement program is on, so the robot can also stop for 90 s at a spot or two while it maps, for its beacon readings: at most 30 % added to the run.": "Das Beacon-Verbesserungsprogramm ist an, also kann der Roboter beim Kartieren auch an ein oder zwei Stellen für 90 s anhalten, für seine Beacon-Messungen: höchstens 30 % mehr Zeit für die Fahrt.",
+"Its saved map is backed up on the robot ({date}) and can be restored from this card.": "Seine gespeicherte Karte ist auf dem Roboter gesichert ({date}) und lässt sich über diese Karte wiederherstellen.",
+"Its saved map is not backed up yet: back it up first, so it can be restored from this card.": "Seine gespeicherte Karte ist noch nicht gesichert: Sichere sie zuerst, damit sie sich über diese Karte wiederherstellen lässt.",
+"While it maps, PadSpan lines the new map up from its dock and keeps your rooms.": "Während er kartiert, richtet PadSpan die neue Karte an seiner Station aus und behält deine Räume.",
+"PadSpan lined the robot's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.": "PadSpan hat die neue Karte des Roboters beim Kartieren an seiner Station ausgerichtet (um {n}° gedreht). Prüfe sie unter Karten → Karte des Roboters neu anpassen, damit sie genauer passt.",
+"its saved map": "seine gespeicherte Karte",
+"The robot shows a different map from the one lined up with this floor, or its map has moved. Restore the lined-up map from its copy first; line the new map up again only if that can't be done.": "Der Roboter zeigt eine andere Karte als die, die an diesem Stockwerk ausgerichtet ist, oder seine Karte hat sich verschoben. Stelle zuerst die ausgerichtete Karte aus ihrer Kopie wieder her; richte die neue Karte nur dann neu aus, wenn das nicht geht.",
+"Restore {name} on the robot from its copy of {date}? The map it shows now is replaced by that copy. Leave the robot on its dock until it has done so.": "{name} auf dem Roboter aus der Kopie vom {date} wiederherstellen? Die Karte, die er jetzt zeigt, wird durch diese Kopie ersetzt. Lass den Roboter in seiner Station, bis er das getan hat.",
+"Restore {name} from its copy of {date}": "{name} aus der Kopie vom {date} wiederherstellen",
+"Restoring the map on the robot: the card shows it once the robot has.": "Die Karte wird auf dem Roboter wiederhergestellt: Diese Karte zeigt es, sobald der Roboter fertig ist.",
+"The robot holds no copy of the map lined up with this floor, so it can't be restored from here.": "Der Roboter hat keine Kopie der Karte, die an diesem Stockwerk ausgerichtet ist, darum lässt sie sich hier nicht wiederherstellen.",
+"Or line the robot's map up with your floor again: Mapping → Layout → Import from a robot vacuum": "Oder richte die Karte des Roboters erneut an deinem Stockwerk aus: Karten → Aufteilung → Import from a robot vacuum",
+"{name} is the robot's saved map, lined up with this floor.": "{name} ist die gespeicherte Karte des Roboters, an diesem Stockwerk ausgerichtet.",
+"The robot's saved map is lined up with this floor.": "Die gespeicherte Karte des Roboters ist an diesem Stockwerk ausgerichtet.",
+"Backed up on the robot: {date}": "Auf dem Roboter gesichert: {date}",
+"Not backed up yet": "Noch nicht gesichert",
+"Back up now": "Jetzt sichern",
+"Backed up on the robot.": "Auf dem Roboter gesichert."
 }

@@ -25,7 +25,13 @@
 //
 // Drawn only where the status's driver block has a "setup" block (robot_dreame.DreameDriver.map_state; the WP5
 // note of robot_contracts.md, §25), on the card an administrator opens, never on a wall (the card draws only the
-// robot's state there). Calls only the robot_setup command (ws_robot_setup.py: map, names). Its words are group robot.
+// robot's state there). Calls only the robot_setup command (ws_robot_setup.py: map, names, backup, restore). Its words
+// are group robot.
+//
+// Step 1 also keeps the saved map (the owner, 2026-11-30: one saved map per floor, made once): the map lined up with
+// the floor and its backup on the robot (Back up now; the server backs it up after its rooms are named too); the
+// robot showing another map: its saved map restored from its copy first, lining a new one up again second; Map again
+// over it asked with its backup and that PadSpan lines the new map up from its dock while it maps.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
@@ -109,12 +115,18 @@ export function setupPart(kit, s, st) {
       : "✗ " + t("The robot has not saved a map yet: it saves one when a mapping run ends back on its dock by itself."));
     // Stopped away from its dock and not charging, its map not saved: said, with what to do (§15 step 3).
     if (su.stopped_away && !saved) line(t("The robot has stopped away from its dock and is not charging (its battery may have run out), so no map was saved. Put it back on its dock, let it charge, then map again."), C.warn);
+    const linked = mapKept(kit, box, line, lineUp, s, su, st, saved);
     if (su.can_map === "not_supported") line(MAP_REFUSED.not_supported(), C.muted);
     else {
       // Over a saved map, mapping again can replace it (Tasshack's start_fast_mapping resets the map it shows): its
-      // rooms' names and what was set on it in the maker's app, and its line-up with the floor.
+      // rooms' names and what was set on it in the maker's app, and its line-up with the floor. Over the saved map
+      // lined up with this floor: its backup, and that PadSpan lines the new one up from its dock while it maps.
+      const bk = su.backup && su.backup.at ? when(su.backup.at) : null;
       const ask = saved
         ? t("Map this floor again? The robot makes a new map, which can take the place of the one it has saved: its rooms' names and anything set on that map in its app (such as no-go zones) can be lost, and the new map must be lined up with your floor again before rooms are cleaned from PadSpan. It drives through every room it can reach, then goes back to its dock and saves its map there.")
+          + (linked ? "\n\n" + (bk ? t("Its saved map is backed up on the robot ({date}) and can be restored from this card.", { date: bk })
+            : t("Its saved map is not backed up yet: back it up first, so it can be restored from this card."))
+            + " " + t("While it maps, PadSpan lines the new map up from its dock and keeps your rooms.") : "")
         : t("Send the robot to map this floor? It drives through every room it can reach, then goes back to its dock and saves its map there. Open the doors of the rooms it should map.");
       const map = async () => {
         if (!confirm(ask)) return null;
@@ -172,6 +184,63 @@ export function setupPart(kit, s, st) {
   step(t("3. Cleaning presets"));
   line(t("Full house is always there; named groups of rooms are set up under Cleaning presets, below."), C.muted);
   return box;
+}
+
+/** A date as the server keeps it ("2026-11-30 17:55", or ISO), to the minute. */
+const when = (d) => String(d).replace("T", " ").slice(0, 16);
+
+/**
+ * Step 1's saved map as the link keeps it (robot_dreame.DreameDriver.map_state; the owner, 2026-11-30: one saved map
+ * per floor, backed up on the robot, restored first). A line-up PadSpan made from its dock while it mapped
+ * (setup.anchored), with the way to a closer fit. The robot showing another map (setup.map_differs, or the card's map
+ * check saying it moved): said, then its saved map restored from its newest copy (asked first, robot_setup restore),
+ * and only then lining a new map up again. Else its saved map lined up, its backup on the robot and Back up now
+ * (robot_setup backup). Returns whether a saved map is lined up with this floor.
+ */
+function mapKept(kit, box, line, lineUp, s, su, st, saved) {
+  const { mk, button, doing, call, C } = kit;
+  const map = !!(s.link && s.link.map);
+  if (su.anchored && map) {
+    const n = Math.round(Math.abs(Number(su.anchored.turn_deg) || 0));
+    lineUp(t("PadSpan lined the robot's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.", { n }));
+  }
+  const lm = saved && map ? su.linked_map : null;
+  if (!lm) return false;
+  const name = lm.name || t("its saved map");
+  const differs = su.map_differs === true || st.mapCheck === "map_changed";
+  if (differs) {
+    line(t("The robot shows a different map from the one lined up with this floor, or its map has moved. Restore the lined-up map from its copy first; line the new map up again only if that can't be done."), C.warn);
+    const copy = Array.isArray(su.recovery) && su.recovery.length ? su.recovery[0] : null;
+    if (copy) {
+      const date = copy.date ? when(copy.date) : "…";
+      const restore = async () => {
+        if (!confirm(t("Restore {name} on the robot from its copy of {date}? The map it shows now is replaced by that copy. Leave the robot on its dock until it has done so.", { name, date }))) return null;
+        try { await call("robot_setup", { action: "restore", index: copy.index }); } catch (e) { throw worded(e, MAP_REFUSED); }
+        st.rooms = null;   // its map and the card's map check are read again
+        return true;
+      };
+      const row = mk("div", C.row);
+      row.appendChild(button(t("Restore {name} from its copy of {date}", { name, date }),
+        doing(restore, (r) => (r ? t("Restoring the map on the robot: the card shows it once the robot has.") : null)), true));
+      box.appendChild(row);
+    } else {
+      line(t("The robot holds no copy of the map lined up with this floor, so it can't be restored from here."), C.muted);
+    }
+    lineUp(t("Or line the robot's map up with your floor again: Mapping → Layout → Import from a robot vacuum"));
+    return true;
+  }
+  line("✓ " + (lm.name ? t("{name} is the robot's saved map, lined up with this floor.", { name: lm.name })
+    : t("The robot's saved map is lined up with this floor.")));
+  const bk = su.backup && su.backup.at ? when(su.backup.at) : null;
+  line(bk ? t("Backed up on the robot: {date}", { date: bk }) : t("Not backed up yet"), C.muted);
+  const backup = async () => {
+    try { await call("robot_setup", { action: "backup" }); } catch (e) { throw worded(e, MAP_REFUSED); }
+    return true;
+  };
+  const row = mk("div", C.row);
+  row.appendChild(button(t("Back up now"), doing(backup, (r) => (r ? t("Backed up on the robot.") : null)), false));
+  box.appendChild(row);
+  return true;
 }
 
 /** "Kitchen", "Kitchen 2", …: a PadSpan room's name for each of the robot's rooms in it, largest first. */

@@ -252,8 +252,8 @@ def _kept_link(cand: dict, fit: dict, map_id: str, floor_id: str, old: dict | No
             "fit": {k: fit[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad", "score", "adjusted") if k in fit},
             "room_match": list(fit.get("matches") or [])}
     # WP5 (contracts §20.8): the floor the robot had reached at this preview goes with the new link, so its frame check
-    # compares against this link's frame, never an earlier link's.
-    for k in ("robot_rooms", "robot_map_id", "footprint"):
+    # compares against this link's frame, never an earlier link's; its dock's place and heading too (dock_pose).
+    for k in ("robot_rooms", "robot_map_id", "footprint", "dock_pose"):
         if cand.get(k) is not None:
             link[k] = cand[k]
     return link
@@ -361,7 +361,7 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
             "dock": cand.get("dock"),
             # From a map camera of a robot through Home Assistant only, each where it says something (contracts §2.3):
             # its rooms' centres, its map's id and the floor it had reached. A Valetudo import's link is as it was.
-            **{k: cand[k] for k in ("robot_rooms", "robot_map_id", "footprint") if cand.get(k) is not None},
+            **{k: cand[k] for k in ("robot_rooms", "robot_map_id", "footprint", "dock_pose") if cand.get(k) is not None},
         } if read.get("read") and empty else vs.data.get("link")
     vs.preview = None
     await vs.async_save()
@@ -632,6 +632,10 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
             out["rooms"] = (await _kept(hass, lk, vmap, await drv.plan(lk, vmap, None), out))["rooms"]
         except (vr.RobotError, vi.VacuumImportError) as exc:
             out["rooms_error"] = failed(exc)
+    # Its map no longer where it was lined up: the card offers its saved map's copy first (robot_dreame.map_state).
+    if isinstance(setup, dict) and "map_differs" in setup and out.get("map_check") == "map_changed" \
+            and not setup.get("mapping"):
+        setup["map_differs"] = True
     return out
 
 

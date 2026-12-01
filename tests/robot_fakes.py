@@ -513,13 +513,23 @@ class FakeDreame:
                  saved: bool = False, mapped: bool = True, located: bool = True, battery: int = 96,
                  on_power: bool = True, turn_deg: float = 0.0, dock: tuple[float, float] = (-137.0, 4.0),
                  frame_every: int = 1, idle_frame_every: int = 10, button: bool = True, json_camera: bool = True,
-                 features: int = 31676, layout: dict[int, list[str]] | None = None) -> None:
+                 features: int = 31676, layout: dict[int, list[str]] | None = None, dock_a: float = 0.0,
+                 saved_id: int = 1, saved_camera: bool = False) -> None:
         self.hass, self.reg = hass, reg
         self.eid, self.cam = f"vacuum.{name}", f"camera.{name}_map"
         self.json_cam, self.saved_cam = f"camera.{name}_map_data", f"camera.{name}_map_1"
         self.battery_id, self.button = f"sensor.{name}_battery_level", f"button.{name}_start_fast_mapping"
         self.mode, self.cruise_end, self.mapped, self.located = mode, cruise_end, mapped, located
         self.battery, self.on_power, self.turn_deg, self.dock = battery, on_power, turn_deg, dock
+        # Its charger's heading (charger_position `a`), the id its saved map gets, and that map's own camera
+        # (camera.<name>_map_1, unique id "<mac>_map_1": map_id, map_name, its recovery copies), as the owner's P10
+        # showed them on 2026-11-30 (saved_map_id 10, "Map 1", two copies). shows_dock False: no charger_position yet
+        # (the first seconds of a fast mapping run).
+        self.dock_a, self.saved_id, self.saved_camera, self.shows_dock = dock_a, saved_id, saved_camera, True
+        # Its recovery copies of the saved map: (index, picture key's date, kind), oldest first.
+        self.copies: list[tuple[int, str, str]] = [(1, "11/30/26 17:44:32", "Original Map"),
+                                                   (2, "11/30/26 17:55:34", "Edited Map")] if saved_camera else []
+        self.restored: list[int] = []
         self.frame_every, self.idle_frame_every, self.features = frame_every, idle_frame_every, features
         self.freeze = False                  # no new map frames (a robot that stopped answering)
         self.dies_mapping = False            # its battery runs out in a mapping run, away from its dock (plan §14)
@@ -558,6 +568,8 @@ class FakeDreame:
         if button:
             reg.add(self.button, "dreame_vacuum", f"{mac}_start_fast_mapping", device_id,
                     translation_key="start_fast_mapping")
+        if saved_camera:
+            reg.add(self.saved_cam, "dreame_vacuum", f"{mac}_map_1", device_id, translation_key="saved_map")
         if saved:
             self._save_map()
         s = hass.services
@@ -566,6 +578,8 @@ class FakeDreame:
                         (("dreame_vacuum", "vacuum_rename_segment"), self._rename),
                         (("dreame_vacuum", "vacuum_split_segments"), self._split),
                         (("dreame_vacuum", "vacuum_merge_segments"), self._merge),
+                        (("dreame_vacuum", "vacuum_backup_map"), self._backup),
+                        (("dreame_vacuum", "vacuum_restore_map"), self._restore),
                         (("vacuum", "start"), self._start), (("vacuum", "pause"), self._pause),
                         (("vacuum", "stop"), self._stop), (("vacuum", "return_to_base"), self._home),
                         (("button", "press"), self._press)):
@@ -697,12 +711,14 @@ class FakeDreame:
 
     def camera_attributes(self) -> dict[str, Any]:
         cam = P10_HOUSE["camera"]
-        out: dict[str, Any] = {"charger_position": DreamePoint(round(self.dock[0]), round(self.dock[1]), 0)}
+        out: dict[str, Any] = {"charger_position": DreamePoint(round(self.dock[0]), round(self.dock[1]), round(self.dock_a))}
+        if not self.shows_dock:
+            out.pop("charger_position")
         if self.located and self.frame_pos is not None:
             out["vacuum_position"] = DreamePoint(*self.frame_pos)
         out["map_id"] = self.map_id
         if self.saved:
-            out["saved_map_id"] = 1
+            out["saved_map_id"] = self.saved_id
             out["rooms"] = {k: {**dreame_room(k, s["x0"], s["y0"], s["x1"], s["y1"], self.names[k]), "x": s["x"],
                                 "y": s["y"]} for k, s in self.segments().items()}
         out.update({"rotation": 0, "updated_at": datetime.fromtimestamp(1796040000.0 + self.frame_t),
@@ -730,6 +746,20 @@ class FakeDreame:
         st.set(self.cam, datetime.fromtimestamp(1796040000.0 + self.frame_t).isoformat(), self.camera_attributes())
         st.set(self.battery_id, str(self.battery), {"unit_of_measurement": "%", "device_class": "battery"})
         st.set(self.button, "unknown", {})
+        if self.saved_camera:
+            st.set(self.saved_cam, "idle", self.saved_camera_attributes())
+
+    def saved_camera_attributes(self) -> dict[str, Any]:
+        """Its saved map's own camera (camera.py's saved map camera): map_id, map_name, recovery_map_list (newest
+        first, as the owner's) and recovery_map_picture ("<date>: Map<n> (<kind>)" to its proxy address with
+        index=<n>)."""
+        def iso(d: str) -> str:
+            return datetime.strptime(d, "%m/%d/%y %H:%M:%S").strftime("%Y-%m-%d %H:%M")
+        return {"map_id": self.saved_id, "map_name": "Map 1",
+                "recovery_map_list": [{"date": iso(d), "map_type": k, "object_name": f"ali_dreame/x/{99 + i}"}
+                                      for i, d, k in reversed(self.copies)],
+                "recovery_map_picture": {f"{d}: Map{i} ({k})": f"/api/camera_recovery_map_proxy/{self.saved_cam}?token=t"
+                                                                f"&index={i}&v=1" for i, d, k in self.copies}}
 
     def set(self, **kw: Any) -> None:
         """Change it from the test (status, ha, charging_status, battery, error, paused, ...), then publish."""
@@ -888,6 +918,20 @@ class FakeDreame:
             return
         self.layout[a] += self.layout.pop(b)
         self.names.pop(b, None)
+        self.publish()
+
+    def _backup(self, data: dict) -> None:
+        """dreame_vacuum.vacuum_backup_map: a new recovery copy of the saved map (illustrative: up to four kept)."""
+        if not self.saved:
+            self._refuse("invalid_action", action="backup_map")
+        n = max((c[0] for c in self.copies), default=0) + 1
+        self.copies = (self.copies + [(n, "12/01/26 09:00:00", "Edited Map")])[-4:]
+        self.publish()
+
+    def _restore(self, data: dict) -> None:
+        """dreame_vacuum.vacuum_restore_map: the saved map put back from a copy (illustrative: its first frame)."""
+        self.restored.append(int(data["recovery_map_index"]))
+        self.turn_deg = 0.0
         self.publish()
 
     def _rename(self, data: dict) -> None:

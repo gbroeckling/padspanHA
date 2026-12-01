@@ -865,7 +865,8 @@ class BeaconEngine:
             "docks": [], "skips": [], "tag": {}, "watch": vu.TagWatch(), "came_off": False, "track": [],
             "published": [], "recs": [], "key": f"{how}:{preset or ''}" if by == "padspan" else "outside",
             "stats0": None, "plan": None, "idle_since": None, "budget_blocked": False, "versions": None,
-            "map_id": str(lk.get("map_id") or ""), "bypassed": isinstance(bp, dict) and bp.get("outing") == oid}
+            "map_id": str(lk.get("map_id") or ""), "bypassed": isinstance(bp, dict) and bp.get("outing") == oid,
+            "frame_anchor": (lk.get("anchored") or {}).get("at") if isinstance(lk.get("anchored"), dict) else None}
         if how == MAPPING:
             vi.count_event(self.hass, "robot_dwell:mapping_outing")
         cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
@@ -1105,6 +1106,13 @@ class BeaconEngine:
 
     async def _gates(self, now: float, job: dict, lk: dict, spot: dict, o: dict) -> None:
         hass, cfg = self.hass, self.cfg()
+        anc = lk.get("anchored") if isinstance(lk.get("anchored"), dict) else {}
+        if o.get("how") == MAPPING and anc.get("at") and anc.get("at") != o.get("frame_anchor"):
+            # The link was lined up from the dock during this mapping run (vacuum_import.VacuumStore._anchor_mapping):
+            # its frame is checked again from the start, with its tries back, and the track so far (in the frame
+            # before) is dropped, so neither the track check nor the floor reached learns from it.
+            o["frame_anchor"] = anc["at"]
+            o["frame"], o["frame2"], o["frame_tries"], o["frame_at"], o["track"] = None, None, 0, 0.0, []
         if not (self.on and self._allowed()):                                       # 1
             return
         if self._run_busy():                                                        # 2
@@ -1152,9 +1160,12 @@ class BeaconEngine:
             o["frame2"] = True
             if not self._frame_track_ok(o, lk):
                 o["frame"] = "moved"
-        if o["frame"] != "ok" and o.get("how") == MAPPING and int(o.get("frame_tries") or 0) < FRAME_TRIES:
-            # A mapping run's map is still growing from its dock: its frame is checked again a minute later.
-            o["frame_tries"] = int(o.get("frame_tries") or 0) + 1
+        # A mapping run's map still growing, or its dock not shown yet (the camera may show none for its first
+        # seconds, and its map is lined up from the dock once it does): checked again a minute later. A try is used
+        # up only once its dock shows.
+        no_dock = callable(getattr(drv, "charger_pose", None)) and drv.charger_pose() is None
+        if o["frame"] != "ok" and o.get("how") == MAPPING and (no_dock or int(o.get("frame_tries") or 0) < FRAME_TRIES):
+            o["frame_tries"] = int(o.get("frame_tries") or 0) + (0 if no_dock else 1)
             o["frame"], o["frame2"], o["frame_at"] = None, None, now + FRAME_RETRY_S
             return
         if o["frame"] != "ok":

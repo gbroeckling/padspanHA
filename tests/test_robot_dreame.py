@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -826,7 +827,10 @@ def test_its_rooms_named_from_padspans_floor_plan(monkeypatch):
                        ).error[0] == "segment_gone"
     assert len(h.services.calls) == n                          # checked before anything was sent
     long = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=[{"segment_id": "1", "name": "A" * 30}]))
-    assert long.error is None and h.services.calls[-1]["data"]["segment_name"] == "A" * rd.NAME_MAX
+    renamed = [c for c in h.services.calls if c["service"] == "vacuum_rename_segment"]
+    assert long.error is None and renamed[-1]["data"]["segment_name"] == "A" * rd.NAME_MAX
+    # Named, its map is backed up on the robot, as the one who named them (the owner approved it, 2026-11-30).
+    assert h.services.calls[-1]["service"] == "vacuum_backup_map" and h.services.calls[-1]["context"] is CTX
     h2, vs2, dre2, _ = _p10(monkeypatch)
     assert asyncio.run(_wsc(wrs.ws_robot_setup, h2, action="names", names=ask)).error[0] == "map_not_saved"
     assert _names(h2, vs2) == ({}, None) and h2.services.calls == []
@@ -967,7 +971,8 @@ def test_its_status_is_the_one_the_card_reads(monkeypatch):
     _same_tree(r["state"], want["state"])
     assert r["state"]["status"] == "docked" and r["state"]["raw"] == "charging" and r["state"]["battery"] == 96
     assert set(r["driver"]["setup"]) == {"map", "map_count", "mapping", "stopped_away", "can_map", "names",
-                                         "names_from", "working", "has_rooms"}
+                                         "names_from", "working", "has_rooms", "linked_map", "backup", "recovery",
+                                         "anchored", "map_differs"}
     # The card's Set up reads this block (contracts §25.1): its key tree is the UI lane's fixture's.
     _same_tree(r["driver"]["setup"], json.loads((FIX / "status_dreame_setup.json").read_text(encoding="utf-8"))["driver"]["setup"])
     assert rob.log == [] and h.services.calls == []
@@ -1006,3 +1011,275 @@ def test_the_dreame_words_are_counts_only():
               "segment_split", "segment_merged", "map_edit_unseen", "names_map_data", "names_boxes"):
         assert w in T.ROBOT_DRIVER_WORDS and T.event_allowed(f"robot_drv:{w}"), w
     assert not T.event_allowed("robot_drv:zone_cleaning") and not T.event_allowed("robot_drv:Kitchen")
+
+
+# ── one saved map per floor, kept (the owner, 2026-11-30: "Build it all, one beta") ──
+
+# The owner's link on 2026-11-30, and its robot's dock before and after "Map this floor" made it save Map 1.
+OWNER_TO_M = [-0.0009999816119076624, -6.064309239574092e-06, 7.083452851056956, -6.064309239574092e-06,
+              0.0009999816119076624, -6.2855298446777805]
+
+
+def test_a_new_maps_frame_is_lined_up_from_its_dock_on_the_owners_numbers():
+    """Its dock went from (-139, -18) heading 0 to (-3, 473) heading 271: turn = 0 - 271 = 89 deg (checked against a
+    careful fit: 8 room centres within 0.29 m median, 0.42 m at most; the other sign was 19.5 m off)."""
+    lk = {"enabled": True, "map_id": "m_p10", "floor_id": "main", "to_m": list(OWNER_TO_M), "read": "camera_attrs",
+          "ref": "camera.p10_pro_ultra_map", "format": "attrs", "vacuum_entity": "vacuum.p10_pro_ultra",
+          "kept_rooms": True, "dock": {"x_m": 7.22, "y_m": -6.30}, "dock_pose": {"x": -139, "y": -18, "a": 0},
+          "robot_map_id": "10", "footprint": {"cells": []}, "robot_rooms": {"1": [0, 0]}, "fit": {"score": 0.9},
+          "room_match": [{"segment_id": "1", "room": "Kitchen"}], "backup": {"at": "2026-11-30 17:55"}}
+    new = rd.anchor_link(lk, {"x": -3, "y": 473, "a": 271}, "11", "2026-11-30T18:00:00+00:00")
+    assert new is not None
+    old_dock = vi._apply(OWNER_TO_M, -139, -18)
+    assert math.dist(vi._apply(new["to_m"], -3, 473), old_dock) < 0.001
+    # A rotation of about 89 deg relative to the old to_m: L_old^-1 L_new.
+    a, b, _c, d, e, _f = OWNER_TO_M
+    det = a * e - b * d
+    na, _nb, _, nd, _ne, _ = new["to_m"]
+    r00, r10 = (e * na - b * nd) / det, (-d * na + a * nd) / det
+    assert abs(math.degrees(math.atan2(r10, r00)) - 89.0) < 0.01 and abs(math.hypot(r00, r10) - 1.0) < 1e-9
+    assert new["anchored"] == {"at": "2026-11-30T18:00:00+00:00", "turn_deg": 89.0, "from_robot_map_id": "10"}
+    assert new["before_anchor"] == {k: lk[k] for k in rd.BEFORE_ANCHOR}
+    assert (new["dock_pose"], new["footprint"], new["robot_rooms"], new["robot_map_id"]) == (
+        {"x": -3.0, "y": 473.0, "a": 271.0}, None, None, "11")
+    for k in ("enabled", "map_id", "floor_id", "read", "ref", "format", "vacuum_entity", "kept_rooms", "dock"):
+        assert new[k] == lk[k], k
+    assert not {"fit", "room_match", "backup"} & set(new)
+    # The same dock (within 0.3 m and 5 deg), or a pose with no heading: nothing to line up.
+    assert rd.anchor_link(lk, {"x": -139 + 200, "y": -18, "a": 4}, "11", "t") is None
+    assert rd.anchor_link(lk, {"x": -3, "y": 473, "a": None}, "11", "t") is None
+    assert rd.anchor_link({**lk, "dock_pose": None}, {"x": -3, "y": 473, "a": 271}, "11", "t") is None
+    assert rd.anchor_link(lk, {"x": -139, "y": -18, "a": 20}, "11", "t")["anchored"]["turn_deg"] == -20.0
+
+
+def test_its_dock_pose_is_kept_at_import_and_backfilled_on_a_link_without_one(monkeypatch):
+    from tests.test_vacuum_import import _Fabric, _Maps, _Model
+    h, vs, dre, rob = _p10(monkeypatch, link=False, dock_a=271)
+    h.data[DOMAIN].update({DATA_MAPS: _Maps(), DATA_MODEL: _Model(), DATA_FABRIC: _Fabric()})
+    assert "dock_pose" not in asyncio.run(_ws(wsv.ws_vacuum_import_preview, h, entity_id=dre.cam)).result
+    assert vs.preview["dock_pose"] == {"x": -137.0, "y": 4.0, "a": 271.0}            # it stays on the server
+    asyncio.run(_ws(wsv.ws_vacuum_import_commit, h, floor_id="main"))
+    assert vs.data["link"]["dock_pose"] == {"x": -137.0, "y": 4.0, "a": 271.0}
+    # A link kept on a floor's rooms (RL) takes it with the rest of the robot's fingerprint.
+    kept = wsv._kept_link({"read": {"read": "camera_attrs", "ref": dre.cam, "format": "attrs"}, "to_m": [1, 0, 0, 0, 1, 0],
+                           "dock_pose": {"x": 1.0, "y": 2.0, "a": 90.0}},
+                          {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0}, "m2", "main", None, dre.eid)
+    assert kept["dock_pose"] == {"x": 1.0, "y": 2.0, "a": 90.0}
+    # A link made before PadSpan kept its dock's pose takes it at the next check that finds the same frame.
+    h, vs, dre, rob = _p10(monkeypatch, dock_a=12)
+    got = _bumps(monkeypatch)
+    lk = vs.data["link"]
+    assert "dock_pose" not in lk and asyncio.run(_drv(h, vs).frame_check(lk)) is None
+    assert lk["dock_pose"] == {"x": -137.0, "y": 4.0, "a": 12.0} and got.count("robot_drv:dock_pose_kept") == 1
+    asyncio.run(_drv(h, vs).frame_check(lk))
+    assert got.count("robot_drv:dock_pose_kept") == 1                  # kept once
+    # Kept, its heading is checked before anything lands on its map: turned past 5 deg about the same dock, another frame.
+    dre.set(dock_a=40.0)
+    assert asyncio.run(_drv(h, vs).frame_check(lk)) == "map_changed" and "robot_drv:map_changed" in got
+    dre.set(dock_a=15.0)
+    assert asyncio.run(_drv(h, vs).frame_check(lk)) is None
+    # A frame that moved keeps nothing.
+    h, vs, dre, rob = _p10(monkeypatch, turn_deg=90.0)
+    assert asyncio.run(_drv(h, vs).frame_check(vs.data["link"])) == "map_changed" and "dock_pose" not in vs.data["link"]
+
+
+def _ticking(monkeypatch, h, vs):
+    """The vacuum store's tick over the fake robot, its walker, Wi-Fi and Beacon program parts quiet."""
+    import custom_components.padspan_ha.robot_beacon as rb
+    import custom_components.padspan_ha.vacuum_moving as vm
+
+    async def nothing(*a, **kw):
+        return None
+    monkeypatch.setattr(vi.VacuumStore, "async_walk", nothing)
+    monkeypatch.setattr(vm, "moving_for", lambda v: SimpleNamespace(after_tick=lambda *a: None))
+    monkeypatch.setattr(rb, "beacon_for", lambda v: SimpleNamespace(async_after_tick=nothing, start=lambda: None))
+    h.data[DOMAIN][vi.DATA_VACUUM] = vs
+    return lambda: asyncio.run(vs.async_tick())
+
+
+def _turned(deg: float = 90.0) -> dict:
+    """Its map made again in a frame turned deg about (0, 0), as the fake draws it, its dock and heading with it."""
+    t = math.radians(deg)
+    return {"turn_deg": deg, "dock": (math.cos(t) * -137 - math.sin(t) * 4, math.sin(t) * -137 + math.cos(t) * 4),
+            "dock_a": deg}
+
+
+def test_padspans_own_mapping_run_is_lined_up_from_its_dock_once_and_takes_the_map_it_saved(monkeypatch):
+    """Map this floor marks its run; while it maps in a new frame, the tick lines the link up from the dock, once, so
+    its place stays in the house's frame. Back on its dock, the link takes the map it saved."""
+    h, vs, dre, rob = _p10(monkeypatch, battery=80)
+    got = _bumps(monkeypatch)
+    tick = _ticking(monkeypatch, h, vs)
+    lk0 = vs.data["link"]
+    lk0["dock_pose"] = {"x": -137.0, "y": 4.0, "a": 0.0}
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map")).error is None
+    assert isinstance(vs._mapping_run, dict)
+    dre.tick(2)
+    tick()
+    tick()
+    assert vs.data["link"] is lk0                                     # its dock as before: nothing to line up
+    # A dock read once (the first seconds of a fast mapping run can show a passing one): not lined up on it.
+    dre.set(dock=(4000.0, 4000.0), dock_a=45.0)
+    tick()
+    assert vs.data["link"] is lk0
+    dre.set(**_turned())
+    tick()
+    assert vs.data["link"] is lk0
+    tick()                                                            # the same dock on two ticks running
+    lk = vs.data["link"]
+    assert lk is not lk0 and lk["anchored"]["turn_deg"] == -90.0 and lk["before_anchor"]["to_m"] == list(P10_TO_M)
+    assert got.count("robot_drv:map_anchored") == 1 and vs.store.async_save.await_count >= 1
+    # Every point of its new frame lands where the old frame had it.
+    t = math.radians(90)
+    for x, y in ((-137, 4), (2500, -3000), (6000, 1000)):
+        nx, ny = math.cos(t) * x - math.sin(t) * y, math.sin(t) * x + math.cos(t) * y
+        assert math.dist(vi._apply(lk["to_m"], nx, ny), vi._apply(P10_TO_M, x, y)) < 0.01
+    px, py = dre.frame_pos[:2]
+    assert math.dist((vs.live["x_m"], vs.live["y_m"]), vi._apply(lk["to_m"], px, py)) < 0.01
+    # Its map still growing: the floor's rooms say the same frame, and no footprint is kept yet.
+    assert asyncio.run(_drv(h, vs).frame_check(lk)) is None and lk["footprint"] is None
+    # Once a run: another move of its dock while it maps lines nothing up again.
+    dre.set(dock=(0.0, 0.0), dock_a=200.0)
+    tick()
+    tick()
+    assert vs.data["link"] is lk and got.count("robot_drv:map_anchored") == 1
+    dre.set(**_turned())
+    dre.tick(60)                                                       # round the floor and home: its map saved
+    assert dre.saved and dre.status == "charging"
+    monkeypatch.setattr(vi, "MAPPING_DOCKED_S", 0.0)
+    tick()
+    assert vs.data["link"]["robot_map_id"] == "1" and vs._mapping_run is None
+    assert asyncio.run(_drv(h, vs).frame_check(lk)) is None and isinstance(lk["footprint"], dict)
+
+
+def test_no_line_up_for_someone_elses_mapping_run_a_clean_or_a_refused_press(monkeypatch):
+    # Someone else's mapping run (its app, or the button in Home Assistant): no mark, never lined up.
+    h, vs, dre, rob = _p10(monkeypatch, battery=80)
+    got = _bumps(monkeypatch)
+    tick = _ticking(monkeypatch, h, vs)
+    vs.data["link"]["dock_pose"] = {"x": -137.0, "y": 4.0, "a": 0.0}
+    asyncio.run(h.services.async_call("button", "press", {"entity_id": dre.button}, blocking=True))
+    dre.tick(2)
+    dre.set(**_turned())
+    tick()
+    tick()
+    assert "anchored" not in vs.data["link"] and "robot_drv:map_anchored" not in got
+    # A clean with a mark left (Map this floor pressed, then a clean started in its app): not a mapping run.
+    h, vs, dre, rob = _p10(monkeypatch, battery=80)
+    got = _bumps(monkeypatch)
+    tick = _ticking(monkeypatch, h, vs)
+    vs.data["link"]["dock_pose"] = {"x": -137.0, "y": 4.0, "a": 0.0}
+    vs._mapping_run = {"at": time.time()}
+    asyncio.run(h.services.async_call("vacuum", "start", {"entity_id": dre.eid}, blocking=True))
+    dre.tick(2)
+    dre.set(**_turned())
+    tick()
+    tick()
+    assert "anchored" not in vs.data["link"] and "robot_drv:map_anchored" not in got
+    # Refused: no mark at all; and a stale mark (over three hours) goes.
+    h, vs, dre, rob = _p10(monkeypatch, on_power=False)
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map")).error[0] == "not_charging"
+    assert getattr(vs, "_mapping_run", None) is None
+    tick = _ticking(monkeypatch, h, vs)
+    vs._mapping_run = {"at": time.time() - vi.MAPPING_MARK_S - 1}
+    tick()
+    assert vs._mapping_run is None
+
+
+def _saved_p10(monkeypatch, **kw):
+    """The owner's P10 with its saved map (id 1, "Map 1") lined up and its own camera showing two copies of it."""
+    h, vs, dre, rob = _p10(monkeypatch, saved=True, saved_camera=True, **kw)
+    vs.data["link"]["robot_map_id"] = "1"
+    return h, vs, dre, rob
+
+
+def test_the_copies_it_holds_go_by_their_restore_index_never_their_place_in_its_list():
+    attrs = {"recovery_map_list": [{"date": "2026-11-30 17:55", "map_type": "Edited Map", "object_name": "x/101"},
+                                   {"date": "2026-11-30 17:44", "map_type": "Original Map", "object_name": "x/100"}],
+             "recovery_map_picture": {
+                 "11/30/26 17:55:34: Map2 (Edited Map)": "/api/camera_recovery_map_proxy/camera.p10_map_1?t=a&index=2&v=9",
+                 "11/30/26 17:44:32: Map1 (Original Map)": "/api/camera_recovery_map_proxy/camera.p10_map_1?t=a&index=1&v=9"}}
+    assert rd.recovery_copies(attrs) == [{"index": 2, "date": "2026-11-30 17:55", "type": "Edited Map"},
+                                         {"index": 1, "date": "2026-11-30 17:44", "type": "Original Map"}]
+    # The address's index wins over the key's number; nothing without a picture list.
+    attrs["recovery_map_picture"] = {"11/30/26 17:55:34: Map2 (Edited Map)": "/x?index=4"}
+    assert rd.recovery_copies(attrs)[0]["index"] == 4
+    assert rd.recovery_copies({"recovery_map_list": attrs["recovery_map_list"]}) == [] == rd.recovery_copies(None)
+
+
+def test_its_saved_map_lined_up_backed_up_and_its_copies_in_the_cards_setup(monkeypatch):
+    h, vs, dre, rob = _saved_p10(monkeypatch)
+    got = _bumps(monkeypatch)
+    s = _drv(h, vs).describe(vs.data["link"])["setup"]
+    assert (s["linked_map"], s["backup"], s["anchored"], s["map_differs"]) == ({"id": "1", "name": "Map 1"}, None, None,
+                                                                                False)
+    assert s["recovery"] == [{"index": 2, "date": "2026-11-30 17:55", "type": "Edited Map"},
+                             {"index": 1, "date": "2026-11-30 17:44", "type": "Original Map"}]
+    # Backed up now, as an administrator pressed it: the saved map's id, then the newest copy kept in the link.
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="backup"))
+    assert conn.error is None, conn.error
+    (c,) = [c for c in h.services.calls if c["service"] == "vacuum_backup_map"]
+    assert (c["domain"], c["data"], c["context"]) == ("dreame_vacuum", {"map_id": 1, "entity_id": dre.eid}, CTX)
+    assert vs.data["link"]["backup"] == {"at": "2026-12-01 09:00", "map_id": "1", "index": 3, "type": "Edited Map"}
+    assert conn.result["driver"]["setup"]["backup"]["index"] == 3 and "robot_drv:map_backed_up" in got
+    # Another saved map shown now: said, its copies not offered as the linked map's, and no backup of it.
+    vs.data["link"]["robot_map_id"] = "7"
+    s = _drv(h, vs).describe(vs.data["link"])["setup"]
+    assert s["map_differs"] is True and s["linked_map"] == {"id": "7", "name": None} and s["recovery"] == []
+    n = len(h.services.calls)
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="backup")).error[0] == "invalid"
+    assert len(h.services.calls) == n
+    # The same id, its map check saying its map moved: map_differs too (ws_vacuum adds it on a read with the rooms).
+    vs.data["link"]["robot_map_id"] = "1"
+    vs.data["link"]["robot_rooms"] = {k: [x + 2000, y] for k, (x, y) in
+                                      vi.room_centres(vi.plain_attrs(h.states.get(dre.cam).attributes)[0]).items()}
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
+    assert r["map_check"] == "map_changed" and r["driver"]["setup"]["map_differs"] is True
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result["driver"]["setup"]["map_differs"] is False
+
+
+def test_named_rooms_are_backed_up_and_a_backup_that_fails_leaves_the_names(monkeypatch):
+    h, vs, dre, rob = _saved_p10(monkeypatch)
+    got = _bumps(monkeypatch)
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=[{"segment_id": "1", "name": "Kitchen"}]))
+    assert conn.error is None and [c["service"] for c in h.services.calls] == ["vacuum_rename_segment", "vacuum_backup_map"]
+    assert vs.data["link"]["backup"]["index"] == 3
+
+    def refuse(data):
+        raise h.services.error("the cloud did not answer")
+    h.services.handlers[("dreame_vacuum", "vacuum_backup_map")] = refuse
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="names", names=[{"segment_id": "1", "name": "Pantry"}]))
+    assert conn.error is None and _robot_names(h, dre)[1] == "Pantry" and "robot_drv:backup_failed" in got
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="backup")).error[0] == "ha_refused"
+
+
+def test_its_map_is_restored_from_a_copy_on_an_administrators_press_only_docked(monkeypatch):
+    h, vs, dre, rob = _saved_p10(monkeypatch)
+    got = _bumps(monkeypatch)
+    for msg in ({}, {"index": 9}):                                     # no copy picked, a copy it no longer has
+        assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="restore", **msg)).error[0] == "invalid"
+    dre.set(status="sweeping", ha="cleaning", charging_status="not_charging", job="clean")
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="restore", index=2)).error[0] == "robot_busy"
+    assert h.services.calls == []
+    dre.set(status="charging", ha="docked", charging_status="charging", job=None)
+    conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="restore", index=2))
+    assert conn.error is None, conn.error
+    (c,) = h.services.calls
+    assert (c["service"], c["data"], c["context"]) == ("vacuum_restore_map",
+                                                       {"map_id": 1, "recovery_map_index": 2, "entity_id": dre.eid}, CTX)
+    assert dre.restored == [2] and "robot_drv:map_restored" in got
+    # No saved map lined up: nothing to restore.
+    vs.data["link"].pop("robot_map_id")
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="restore", index=2)).error[0] == "invalid"
+
+    def refuse(data):
+        raise h.services.error("no")
+    h.services.handlers[("dreame_vacuum", "vacuum_restore_map")] = refuse
+    vs.data["link"]["robot_map_id"] = "1"
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="restore", index=1)).error[0] == "ha_refused"
+    assert "robot_drv:restore_failed" in got
+
+
+def test_the_map_system_words_are_counts_only():
+    for w in ("dock_pose_kept", "map_anchored", "map_backed_up", "backup_failed", "map_restored", "restore_failed"):
+        assert w in T.ROBOT_DRIVER_WORDS and T.event_allowed(f"robot_drv:{w}"), w

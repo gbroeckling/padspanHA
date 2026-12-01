@@ -298,9 +298,10 @@ def test_the_preview_shows_the_fit_and_the_commit_writes_it_keeping_the_rooms(mo
     # The robot's spot reads through the new link, in world metres.
     assert math.dist(vi._apply(lk["to_m"], 0, 0), DOCK_W) < 0.1
     # The Mapping block reads the link whole (vacuum_status): RL's keys, as the UI lane's fixture has them; the
-    # robot's map id comes with the Dreame driver (WP5).
+    # robot's map id comes with the Dreame driver (WP5), its dock's pose with the link's fingerprint (2026-11-30).
+    assert lk["dock_pose"] == {"x": 0.0, "y": 0.0, "a": None}          # this camera's charger: no heading
     want = _fixture("vacuum_status_linked.json")["link"]
-    _same_tree({k: v for k, v in json.loads(json.dumps(lk)).items() if k != "footprint"},
+    _same_tree({k: v for k, v in json.loads(json.dumps(lk)).items() if k not in ("footprint", "dock_pose")},
                {k: v for k, v in want.items() if k != "robot_map_id"}, "link")
 
     # Linked again: the earlier map stays, the link keeps being on and its vacuum entity.

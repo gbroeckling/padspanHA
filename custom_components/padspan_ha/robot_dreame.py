@@ -26,7 +26,9 @@ integration hands Home Assistant, and what PadSpan makes of it:
                           vacuum_clean_segment (segments [int]), vacuum_rename_segment (segment_id, segment_name),
                           vacuum_split_segments (segment int, line [x1, y1, x2, y2] mm), vacuum_merge_segments
                           (segments [int, int]: two rooms, any more are dropped, vacuum.py:631-656 and
-                          dreame/device.py:7093-7140), and the button "Start fast mapping" (plan §15). Home
+                          dreame/device.py:7093-7140), vacuum_backup_map (map_id) and vacuum_restore_map (map_id,
+                          recovery_map_index 1-4: its saved map's camera's recovery_map_picture), and the button
+                          "Start fast mapping" (plan §15). Home
                           Assistant's own vacuum.start, pause, stop and return_to_base. A split or a merge the robot
                           refuses raises nothing (device.py sends it and never reads the answer), and a rename on a
                           map it cannot name is dropped unsent (dreame/map.py:3839), so each is checked on its map.
@@ -47,6 +49,8 @@ import asyncio
 import hashlib
 import json
 import math
+import re
+from datetime import datetime, timezone
 from typing import Any
 
 from homeassistant.exceptions import HomeAssistantError
@@ -78,6 +82,9 @@ EDIT_WAIT_S = 90.0          # a split or merge shows on its map within this, or 
 EDIT_POLL_S = 1.0           # comes every 10 to 30 s, plan §14), read this often
 DATA_NAMES = "robot_dreame_names"   # hass.data[DOMAIN]: the last rooms matched (name_plan), by what they were made of
 NO_ERROR = ("", "no error", "no_error", "none")
+ANCHOR_TURN_DEG = 5.0       # its dock turned more than this (or moved more than vacuum_run.DOCK_MOVED_M): a new frame
+# What an anchored link keeps of the link it replaced (lk["before_anchor"]), so the line-up can be undone.
+BEFORE_ANCHOR = ("to_m", "dock_pose", "footprint", "robot_rooms", "robot_map_id", "fit", "room_match", "backup")
 
 # The robot's own status word (dreame/const.py:193-220, the vacuum's `status` attribute, device.py:11027-11045) as
 # PadSpan's status (plan §3.6). A go-to reads cruising_point both ways it is done (plan §2.1), so raw zone_cleaning is
@@ -304,7 +311,8 @@ class DreameDriver(rh.HaVacuumDriver):
     async def frame_check(self, lk: dict) -> str | None:
         """Is its live map still in the frame the link was made in (plan §16)? Its picture is asked for first, so the
         camera's calibration follows the map now (plan §15). Then, in order: no map yet (map_not_ready); its dock, at
-        most vacuum_run.DOCK_MOVED_M from the link's, where the link has one; its saved rooms' centres (rooms_check),
+        most vacuum_run.DOCK_MOVED_M from the link's, where the link has one, and turned at most ANCHOR_TURN_DEG from
+        the link's dock pose, where it keeps one with a heading; its saved rooms' centres (rooms_check),
         where it has a saved map and the link kept them; the floor it reaches now, FRAME_KEEP of it on the floor it
         reached when linked (the link's footprint; a 10° turn about the dock leaves about 0.82 of the owner's P10
         floor on it, a metre's move about 0.85). A link with no footprint yet has it taken here, once FRAME_ROOMS_MIN
@@ -327,6 +335,15 @@ class DreameDriver(rh.HaVacuumDriver):
             if vr.dock_check(lk, {"x": dock[0], "y": dock[1]}) == "map_changed":
                 self.count("map_changed")
                 return "map_changed"
+        # Its dock's heading, where the link keeps one (dock_pose): a map made again turned about an unchanged dock
+        # shows there first (the owner's P10, 2026-11-30: from 0 to 271).
+        now, was_pose = self.charger_pose(cam), lk.get("dock_pose")
+        if now is not None and now["a"] is not None and isinstance(was_pose, dict) \
+                and isinstance(was_pose.get("a"), (int, float)) \
+                and abs((float(was_pose["a"]) - now["a"] + 180.0) % 360.0 - 180.0) > ANCHOR_TURN_DEG:
+            self.count("map_dock")
+            self.count("map_changed")
+            return "map_changed"
         now_rooms = vi.room_centres(cam)
         if now_rooms and isinstance(lk.get("robot_rooms"), dict):
             self.count("map_rooms")
@@ -335,6 +352,7 @@ class DreameDriver(rh.HaVacuumDriver):
                 self.count("map_changed")
                 return res
             if res is None:
+                await self._keep_dock_pose(lk, cam)
                 return None
         fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
         rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
@@ -351,11 +369,61 @@ class DreameDriver(rh.HaVacuumDriver):
             self.count("map_unknown")
             return "map_unknown"
         self.count("frame_ok")
-        if base is not None:
+        # The floor it reached is kept only once it has stopped mapping: a map still growing would leave a footprint
+        # the whole floor fails later (a link lined up from its dock while it maps has none, anchor_on_dock).
+        if base is not None and not _mapping(self._vac()):
             lk["footprint"] = base                       # the frame it was linked in, kept for the next checks
             self.count("frame_baseline")
             await self.vs.async_save()
+        await self._keep_dock_pose(lk, cam)
         return None
+
+    async def _keep_dock_pose(self, lk: dict, cam: dict) -> None:
+        """The same frame (frame_check): a link with no dock pose yet (made before PadSpan kept one, 2026-11-30), or one
+        without its heading, takes its charger's as the camera shows it now, so a map made again later can be lined up
+        from its dock (anchor_on_dock). Saved, counted."""
+        was, now = lk.get("dock_pose"), self.charger_pose(cam)
+        if now is None or lk.get("format") == "valetudo" or (isinstance(was, dict) and (was.get("a") is not None
+                                                                                       or now["a"] is None)):
+            return
+        lk["dock_pose"] = now
+        self.count("dock_pose_kept")
+        await self.vs.async_save()
+
+    def charger_pose(self, cam: dict | None = None) -> dict | None:
+        """Its dock as its live camera shows it now: {x, y, a} in its millimetres, `a` the charger's heading in degrees
+        (None where it gives none); None while the camera shows no charger (the first seconds of a fast mapping run).
+        No I/O."""
+        cam = self._cam() if cam is None else cam
+        xy = vi._xy(cam.get("charger_position"))
+        return {"x": xy[0], "y": xy[1], "a": vi.dock_heading(cam)} if xy else None
+
+    def mapping_now(self) -> str | None:
+        """Its mapping run as the vacuum store's tick reads it (no I/O): "mapping" while one goes (its status
+        fast_mapping, or its own `mapping` attribute, held or not), "docked" on its dock with none going (its own
+        `docked` attribute, never Home Assistant's state: plan §13), else None."""
+        a = self._vac()
+        if _mapping(a):
+            return "mapping"
+        return "docked" if a.get("docked") is True else None
+
+    def anchor_on_dock(self, lk: dict) -> dict | None:
+        """PadSpan's own mapping run (Map this floor; the owner, 2026-11-30, "Build it all"): a robot that maps again
+        makes its map in a new frame (the owner's P10 on 2026-11-30: its dock from (-139, -18) heading 0 to (-3, 473)
+        heading 271). Where its dock now differs from the link's dock pose, by more than vacuum_run.DOCK_MOVED_M or
+        ANCHOR_TURN_DEG, the link lined up from the dock (anchor_link): a new link, never calibration, so its place on
+        the maps, the walker and the Beacon program's readings stay in the house's frame while it maps. None when its
+        dock is the same, not shown, or there is nothing to line up from. Only a link of its own live camera. No I/O."""
+        cam = self._cam()
+        if not isinstance(lk, dict) or lk.get("format") != "attrs" or self.check_link(lk) is not None \
+                or not cam or vi.calibration_empty(cam):
+            return None
+        return anchor_link(lk, self.charger_pose(cam), _map_id(cam),
+                           datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    def map_id_now(self) -> str | None:
+        """The map its live camera shows now: its saved map's id, else its map's (as an import keeps it)."""
+        return _map_id(self._cam())
 
     def _plan_rooms(self, lk: dict, rooms_flat: dict) -> dict:
         """The floor's rooms the robot has reached (ROOM_REACHED of them, by the link's footprint), so a run sends it
@@ -529,6 +597,15 @@ class DreameDriver(rh.HaVacuumDriver):
         except vr.RobotError as exc:
             can_map = exc.code
         names, names_from = self._names_kept(lk) if kind == "saved" else ([], None)
+        # Its saved map as the link knows it (the owner, 2026-11-30: one saved map per floor, backed up, restored
+        # first): the map lined up, its backup and the copies the robot holds of it, a line-up made from its dock
+        # while it mapped, and whether the robot shows another saved map now (ws_vacuum adds its map check's).
+        mine = isinstance(lk, dict) and self.check_link(lk) is None
+        linked_id = str(lk["robot_map_id"]) if mine and lk.get("robot_map_id") else None
+        saved_id = self._saved_id() if kind == "saved" else None
+        differs = bool(kind == "saved" and not mapping and linked_id and saved_id and saved_id != linked_id)
+        lcam = self._saved_cam(linked_id or saved_id) if kind == "saved" else {}
+        name = lcam.get("map_name") or (a.get("selected_map") if not differs else None)
         return {"map": kind, "map_count": int(_num(a.get("map_count")) or 0),
                 "mapping": {"area_m2": _num(a.get("cleaned_area")), "minutes": _num(a.get("cleaning_time")),
                             "battery": self._battery(a), "at_dock": self._at_dock(cam)} if mapping else None,
@@ -536,7 +613,12 @@ class DreameDriver(rh.HaVacuumDriver):
                                      and a.get("docked") is not True and vi._xy(cam.get("vacuum_position"))
                                      and not self._at_dock(cam)),
                 "can_map": can_map, "names": names, "names_from": names_from,
-                "working": working, "has_rooms": bool(self._segments())}
+                "working": working, "has_rooms": bool(self._segments()),
+                "linked_map": {"id": linked_id, "name": str(name)[:60] if name else None}
+                if linked_id and kind == "saved" else None,
+                "backup": lk.get("backup") if mine and isinstance(lk.get("backup"), dict) else None,
+                "recovery": recovery_copies(lcam), "anchored": lk.get("anchored") if mine else None,
+                "map_differs": differs}
 
     async def start_mapping(self, *, context=None) -> None:
         """Map this floor (plan §15 step 1): its "Start fast mapping" button, from its dock only, charging there, with
@@ -563,6 +645,76 @@ class DreameDriver(rh.HaVacuumDriver):
             raise vr.RobotError("not_supported", "That is not one of the robot's own buttons")
         await asyncio.wait_for(self.hass.services.async_call("button", "press", {"entity_id": button}, blocking=True,
                                                              context=context), rh.SERVICE_TIMEOUT_S)
+
+    # ── its saved map backed up on the robot, and restored from that copy (the owner, 2026-11-30) ──
+
+    def _saved_id(self) -> str | None:
+        """The id of the map it has saved now (its live camera's saved_map_id), as text."""
+        mid = self._cam().get("saved_map_id")
+        return str(mid)[:40] if isinstance(mid, (int, str)) and not isinstance(mid, bool) and str(mid) else None
+
+    def _saved_cam(self, map_id: str | None) -> dict[str, Any]:
+        """The saved map's own camera (Tasshack's camera.<name>_map_<n>, robot_ha's saved_cameras): the one whose
+        map_id is map_id, with its map_name, recovery_map_list and recovery_map_picture; {} where none shows it."""
+        if map_id is None:
+            return {}
+        for eid in self.prof["companions"].get("saved_cameras") or []:
+            c = self._plain(eid)
+            if c and str(c.get("map_id")) == str(map_id):
+                return c
+        return {}
+
+    async def backup_map(self, context=None) -> dict:
+        """Its saved map backed up on the robot (dreame_vacuum.vacuum_backup_map, map_id: the map it has saved), the
+        one lined up with the floor only: a robot showing another map is refused (invalid), so a copy of the wrong map
+        never pushes the right one's out. Then the copy kept in the link (lk["backup"]: when, which map, its recovery
+        index and kind, from the saved map's camera; its date the newest copy's, else now) beside what PadSpan keeps
+        of its own (the link's fingerprint, the plan picture). After its rooms are named (ws_robot_setup) and on an
+        administrator's press. Counted: map_backed_up, backup_failed."""
+        lk = self._link()
+        mid = self._saved_id()
+        if not lk or self.check_link(lk) is not None:
+            raise vr.RunRefused("invalid", "Line the robot's map up with your floor first")
+        if mid is None or self._vac().get("has_saved_map") is not True:
+            raise vr.RunRefused("invalid", "The robot has no saved map to back up: let it finish a mapping run on its dock")
+        if lk.get("robot_map_id") and str(lk["robot_map_id"]) != mid:
+            raise vr.RunRefused("invalid", "The robot shows another map than the one lined up with your floor: restore "
+                                           "that one first")
+        try:
+            await self._command(DREAME, "vacuum_backup_map", {"map_id": _int(mid)}, context)
+        except vr.RobotError:
+            self.count("backup_failed")
+            raise
+        copies = recovery_copies(self._saved_cam(mid))
+        new = copies[0] if copies else {}
+        lk["backup"] = {"at": new.get("date") or datetime.now(timezone.utc).isoformat(timespec="seconds"), "map_id": mid,
+                        "index": new.get("index"), "type": new.get("type")}
+        await self.vs.async_save()
+        self.count("map_backed_up")
+        return lk["backup"]
+
+    async def restore_map(self, index: int, context=None) -> None:
+        """The map lined up with the floor put back from one of the copies the robot holds of it
+        (dreame_vacuum.vacuum_restore_map, map_id the link's, recovery_map_index one the card offered: the copies its
+        saved map's camera shows now). An administrator's press only, with the robot on its dock or idle
+        (robot_busy). Never silent, never PadSpan's own choice: the first thing offered when the robot shows another
+        map (map_differs), before lining a new one up again. Counted: map_restored, restore_failed."""
+        lk = self._link()
+        mid = str(lk["robot_map_id"]) if lk and self.check_link(lk) is None and lk.get("robot_map_id") else None
+        if mid is None or _int(mid) is None:
+            raise vr.RunRefused("invalid", "No saved map of the robot is lined up with your floor, so there is none to "
+                                           "restore")
+        if self._derive()["status"] not in ("docked", "idle"):
+            raise vr.RunRefused("robot_busy", "The robot is busy: let it finish or dock it first")
+        if int(index) not in {c["index"] for c in recovery_copies(self._saved_cam(mid))}:
+            raise vr.RunRefused("invalid", "That copy of the map is no longer on the robot: open its card again")
+        try:
+            await self._command(DREAME, "vacuum_restore_map", {"map_id": _int(mid), "recovery_map_index": int(index)},
+                                context)
+        except vr.RobotError:
+            self.count("restore_failed")
+            raise
+        self.count("map_restored")
 
     # ── its rooms named from PadSpan's (plan §15 step 4; the owner, 2026-11-29) ──
 
@@ -808,6 +960,87 @@ MAPPING_REFUSED = {
                     "the dock has power and the robot sits on it",
     "battery_low_run": f"Mapping needs the robot at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
 }
+
+
+def _mapping(a: dict) -> bool:
+    """A mapping run going, by the vacuum's attributes: its status fast_mapping, or its own `mapping` attribute."""
+    return str(a.get("status") or "").strip().lower() == "fast_mapping" or a.get("mapping") is True
+
+
+def _map_id(cam: dict) -> str | None:
+    """The map its live camera shows: its saved map's id, else its map's (vacuum_import.parse_calibrated_camera's)."""
+    mid = cam.get("saved_map_id") or cam.get("map_id")
+    return str(mid)[:40] if isinstance(mid, (int, str)) and not isinstance(mid, bool) and str(mid) else None
+
+
+def _int(v: Any) -> int | None:
+    s = str(v).strip()
+    return int(s) if s.isdigit() else None
+
+
+def anchor_link(lk: dict, now: dict | None, map_id: str | None, at: str) -> dict | None:
+    """The link lined up from the robot's dock (anchor_on_dock), pure: a new map's frame turned and moved so its dock
+    lands on the link's. With the link's dock pose (x_o, y_o, a_o) and the dock now (x_n, y_n, a_n), both in the
+    robot's units, turn = a_o - a_n (degrees, counter-clockwise for positive) and A(p) = R(turn)(p - d_n) + d_o; the
+    new to_m is the old one after A. The sign was checked on the owner's data (2026-11-30): with a_o - a_n = 89 deg all
+    8 of the robot's room centres came within 0.29 m (median; 0.42 m at most) of a careful fit, the other sign 19.5 m
+    off. None when the dock is the same (within vacuum_run.DOCK_MOVED_M through to_m and ANCHOR_TURN_DEG), or either
+    pose has no heading. The new link keeps the link's world dock, floor, PadSpan map, read, vacuum, kept rooms and
+    switch; its footprint and robot rooms are taken again (frame_check), its robot map the one shown now; what it
+    replaced is kept (before_anchor) so it can be undone."""
+    was, to_m = lk.get("dock_pose"), lk.get("to_m")
+    if not (isinstance(now, dict) and isinstance(was, dict) and isinstance(to_m, list) and len(to_m) == 6):
+        return None
+    try:
+        xo, yo, xn, yn = float(was["x"]), float(was["y"]), float(now["x"]), float(now["y"])
+        ao, an = float(was["a"]), float(now["a"])
+        a, b, c0, d, e, f = (float(v) for v in to_m)
+    except (KeyError, TypeError, ValueError):
+        return None
+    turn = (ao - an + 180.0) % 360.0 - 180.0
+    if math.dist((xo, yo), (xn, yn)) * math.sqrt(abs(a * e - b * d)) <= vr.DOCK_MOVED_M and abs(turn) <= ANCHOR_TURN_DEG:
+        return None
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    tx, ty = xo - (c * xn - s * yn), yo - (s * xn + c * yn)
+    out = {k: lk[k] for k in ("enabled", "map_id", "floor_id", "read", "ref", "format", "vacuum_entity", "kept_rooms",
+                              "dock") if k in lk}
+    out.update({"to_m": [a * c + b * s, b * c - a * s, a * tx + b * ty + c0, d * c + e * s, e * c - d * s, d * tx + e * ty + f],
+                "dock_pose": {"x": xn, "y": yn, "a": an}, "footprint": None, "robot_rooms": None, "robot_map_id": map_id,
+                "anchored": {"at": at, "turn_deg": round(turn, 1), "from_robot_map_id": lk.get("robot_map_id")},
+                "before_anchor": {k: lk.get(k) for k in BEFORE_ANCHOR}})
+    return out
+
+
+_COPY = re.compile(r"^\s*(.+?):\s*Map\s*(\d+)\s*\((.*)\)\s*$")
+
+
+def _copy_date(text: str) -> str | None:
+    """A recovery copy's date as "YYYY-MM-DD HH:MM" (Tasshack's picture keys say "11/30/26 17:55:34")."""
+    for fmt in ("%m/%d/%y %H:%M:%S", "%m/%d/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(text.strip(), fmt).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+    return text.strip()[:20] or None
+
+
+def recovery_copies(attrs: Any) -> list[dict]:
+    """The copies the robot holds of a saved map, from its camera's recovery_map_picture (Tasshack's camera.py:
+    "<date>: Map<n> (<kind>)" to its proxy address, whose index=<n> is what vacuum_restore_map takes): [{index, date,
+    type}], newest first. The index is the address's (else the key's n), never a place in recovery_map_list, which
+    lists them newest first (the owner's: Map2, the edited map of 17:55, then Map1, the original of 17:44)."""
+    pics = attrs.get("recovery_map_picture") if isinstance(attrs, dict) else None
+    out = []
+    for key, url in (pics.items() if isinstance(pics, dict) else []):
+        m = _COPY.match(str(key))
+        n = re.search(r"[?&]index=(\d+)", str(url or ""))
+        idx = int(n.group(1)) if n else int(m.group(2)) if m else None
+        if idx is None:
+            continue
+        out.append({"index": idx, "date": _copy_date(m.group(1)) if m else None,
+                    "type": (m.group(3).strip()[:40] or None) if m else None})
+    out.sort(key=lambda c: (c["date"] or "", c["index"]), reverse=True)
+    return out
 
 
 def floor_verdict(lk: dict, png: bytes | None, attrs: dict, rooms_flat: dict) -> tuple[str, dict | None]:

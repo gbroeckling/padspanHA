@@ -457,4 +457,90 @@ const MATCH = setup({ map: "saved", map_count: 1, names: MATCHED, names_from: "b
   await I.useLanguage({ language: "en" }, ["robot", "aboard2"]);
 }
 
+// One saved map per floor (the owner, 2026-11-30): its saved map lined up and its backup on the robot, Back up now;
+// Map again over it asked with its backup and the line-up from its dock.
+const COPIES = [{ index: 2, date: "2026-11-30 17:55", type: "Edited Map" }, { index: 1, date: "2026-11-30 17:44", type: "Original Map" }];
+const KEPT = setup({ map: "saved", map_count: 1, names: NAMES, linked_map: { id: "10", name: "Map 1" },
+  backup: { at: "2026-11-30 17:55", map_id: "10", index: 2, type: "Edited Map" }, recovery: COPIES });
+{
+  const { hass, toasts } = await open(KEPT);
+  const text = part().textContent;
+  check("setup-kept", text.includes("✓ The robot has saved its map.") && text.includes("✓ Map 1 is the robot's saved map, lined up with this floor.")
+    && text.includes("Backed up on the robot: 2026-11-30 17:55") && !text.includes("Restore") && btn("Back up now") && btn("Map again"), text);
+  await press(btn("Back up now"));
+  const c = controls(hass);
+  check("setup-kept", c.length === 1 && c[0].action === "backup" && Object.keys(c[0]).join() === "type,action", c);
+  check("setup-kept", toasts.some(([m, bad]) => !bad && m === "Backed up on the robot."), toasts);
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(btn("Map again"));
+  check("setup-kept", asked && asked.startsWith("Map this floor again?") && asked.includes("Its saved map is backed up on the robot (2026-11-30 17:55) and can be restored from this card.")
+    && asked.includes("While it maps, PadSpan lines the new map up from its dock and keeps your rooms.") && controls(hass).length === 1, asked);
+  globalThis.confirm = () => true;
+  RC.closeRobovacCard();
+  // Not backed up yet: said, and Map again says so too.
+  await open(setup({ backup: null }, KEPT));
+  check("setup-kept", part().textContent.includes("Not backed up yet") && btn("Back up now"), part().textContent);
+  asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(btn("Map again"));
+  check("setup-kept", asked && asked.includes("Its saved map is not backed up yet: back it up first"), asked);
+  globalThis.confirm = () => true;
+  RC.closeRobovacCard();
+  // A saved map that is not the link's (none lined up): none of this.
+  await open(SAVED);
+  check("setup-kept", !btn("Back up now") && !part().textContent.includes("Backed up") && !part().textContent.includes("Not backed up"), part().textContent);
+  RC.closeRobovacCard();
+  // Its words in German.
+  await I.useLanguage({ language: "de" }, ["robot", "aboard2"]);
+  await open(KEPT);
+  check("setup-kept", btn("Jetzt sichern") && part().textContent.includes("Auf dem Roboter gesichert: 2026-11-30 17:55")
+    && part().textContent.includes("Map 1 ist die gespeicherte Karte des Roboters"), part().textContent);
+  RC.closeRobovacCard();
+  await I.useLanguage({ language: "en" }, ["robot", "aboard2"]);
+}
+
+// The robot showing another map: said, its saved map restored from its newest copy first (asked), lining a new one up
+// again second; no copy: said, the line-up alone. Its map check saying it moved does the same.
+{
+  const DIFF = setup({ map_differs: true }, KEPT);
+  const { hass, toasts } = await open(DIFF);
+  const text = part().textContent;
+  const b = btn("Restore Map 1 from its copy of 2026-11-30 17:55");
+  check("setup-differs", b && text.includes("The robot shows a different map from the one lined up with this floor") && !btn("Back up now")
+    && text.indexOf("Restore Map 1") < text.indexOf("Or line the robot's map up with your floor again"), text);
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(b);
+  check("setup-differs", asked && asked.startsWith("Restore Map 1 on the robot from its copy of 2026-11-30 17:55?") && controls(hass).length === 0, asked);
+  globalThis.confirm = () => true;
+  await press(btn("Restore Map 1 from its copy of 2026-11-30 17:55"));
+  const c = controls(hass);
+  check("setup-differs", c.length === 1 && c[0].action === "restore" && c[0].index === 2 && Object.keys(c[0]).join() === "type,action,index", c);
+  check("setup-differs", toasts.some(([m, bad]) => !bad && m.startsWith("Restoring the map on the robot")), toasts);
+  RC.closeRobovacCard();
+  // Refused (the robot left its dock meanwhile): the robot's words.
+  const r = await open(DIFF, { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal("robot_busy", "x") : null) });
+  await press(btn("Restore Map 1 from its copy of 2026-11-30 17:55"));
+  check("setup-differs", r.toasts.some(([m, bad]) => bad && m.startsWith("The robot is busy")), r.toasts);
+  RC.closeRobovacCard();
+  await open(setup({ map_differs: true, recovery: [] }, KEPT));
+  check("setup-differs", !all(sheet(), "button").some(x => x.textContent.startsWith("Restore"))
+    && part().textContent.includes("The robot holds no copy of the map lined up with this floor"), part().textContent);
+  RC.closeRobovacCard();
+  await open((msg) => (msg.rooms ? { ...KEPT, map_check: "map_changed" } : noRooms(KEPT)));
+  check("setup-differs", btn("Restore Map 1 from its copy of 2026-11-30 17:55") && !btn("Back up now"), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// A line-up PadSpan made from its dock while it mapped: said, with the way to a closer fit.
+{
+  await open(setup({ anchored: { at: "2026-11-30T18:00:00+00:00", turn_deg: 89.0, from_robot_map_id: "10" } }, KEPT));
+  check("setup-anchored", part().textContent.includes("PadSpan lined the robot's new map up from its dock while it mapped (turned 89°). Check it in Mapping → Re-fit for a closer fit."), part().textContent);
+  RC.closeRobovacCard();
+  await open(KEPT);
+  check("setup-anchored", !part().textContent.includes("lined the robot's new map up"), part().textContent);
+  RC.closeRobovacCard();
+}
+
 console.log(JSON.stringify({ cases, failures }));

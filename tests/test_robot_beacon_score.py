@@ -219,6 +219,20 @@ def test_scorable_is_every_gate_and_the_tag():
     assert not S.scorable(bad, outs, {}), "the record's own gates, as written"
 
 
+def test_a_reading_of_an_outing_whose_frame_was_not_ok_is_never_scored():
+    """The owner, 2026-11-30: readings count only with the map check passed. A still logged before a mapping run's
+    frame was settled says frame ok itself; its outing, written at the end, says moved: not scored."""
+    for kind in ("pause", "still"):
+        rec = pause("bp_1", 2.25, 1.25, "Kitchen", outing="bo_1")
+        rec["kind"] = kind
+        rec["gates"] = S.gates(rec)
+        assert rec["gates"]["frame"] is True
+        assert S.scorable(rec, {"bo_1": outing("bo_1", {"bp_1": "proven"})}, {}), kind
+        for frame in ("moved", None):
+            outs = {"bo_1": outing("bo_1", {"bp_1": "proven"}, frame=frame)}
+            assert not S.scorable(rec, outs, {}), (kind, frame)
+
+
 def test_split_sorts_readings_outings_and_the_latest_answer():
     recs = [pause("bp_1", 2.25, 1.25, "Kitchen"), outing("bo_1", {}), answer("bo_1", True, 10.0),
             answer("bo_1", False, 20.0), {"kind": "other"}]

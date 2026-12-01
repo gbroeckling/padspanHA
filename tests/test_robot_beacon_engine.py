@@ -511,6 +511,47 @@ async def test_a_mapping_runs_track_check_runs_again_after_every_retry(rig, monk
     assert _pauses(rig) == 0 and o["stopped"] == "frame" and o["frame_tries"] == rb.FRAME_TRIES
 
 
+async def test_a_mapping_run_lined_up_from_its_dock_has_its_frame_checked_again_with_its_tries_back(rig):
+    """The owner, 2026-11-30: PadSpan's mapping run lined up from its dock (vacuum_import's tick sets the link's
+    anchored): the frame is checked again from the start, its tries back and the track so far (the frame before)
+    dropped, then its readings go on as any mapping run's."""
+    rig.robot.map_bad = "map_changed"
+    await _mapping(rig)
+    for _ in range(14):
+        await rig.tick()
+        await rig.drain()
+    o = rig.eng.o
+    assert o["stopped"] is None and int(o.get("frame_tries") or 0) >= 1 and len(o["track"]) > 3
+    rig.lk = {**rig.lk, "anchored": {"at": "2026-11-30T18:00:00+00:00", "turn_deg": 89.0, "from_robot_map_id": "10"}}
+    rig.vs.data["link"] = rig.lk
+    rig.robot.map_bad = None
+    await rig.tick()
+    await rig.drain()
+    assert o["frame_anchor"] == "2026-11-30T18:00:00+00:00" and o["frame_tries"] == 0 and len(o["track"]) <= 1
+    await rig.until_reading()
+    await rig.drain()
+    assert _pauses(rig) == 1 and rig.eng.o["frame"] == "ok"
+
+
+async def test_a_mapping_runs_frame_tries_wait_for_its_dock_to_show(rig):
+    """The camera may show no dock for the first seconds of a fast mapping run (its map is lined up from the dock
+    once it does): a retry then is not one of its tries."""
+    shown = {"pose": None}
+    rig.drv.charger_pose = lambda: shown["pose"]
+    rig.robot.map_bad = "map_changed"
+    await _mapping(rig)
+    for _ in range(60):
+        await rig.tick()
+        await rig.drain()
+    o = rig.eng.o
+    assert o["stopped"] is None and int(o.get("frame_tries") or 0) == 0 and _pauses(rig) == 0
+    shown["pose"] = {"x": 0.0, "y": 0.0, "a": 0.0}
+    for _ in range(60):
+        await rig.tick()
+        await rig.drain()
+    assert o["stopped"] == "frame" and o["frame_tries"] == rb.FRAME_TRIES and _pauses(rig) == 0
+
+
 async def test_a_room_location_run_opens_no_outing_and_ends_one(rig):
     rig.run._task = asyncio.get_running_loop().create_future()          # a run going
     await _clean(rig, 20)
@@ -1205,8 +1246,9 @@ def test_one_path_per_job_every_command_through_the_driver():
                      "fetch_url_json"):
             assert word not in src, (p.name, word)
     src = (CC / "robot_beacon.py").read_text(encoding="utf-8")
+    # charger_pose: whether its dock shows yet, read in-process (a mapping run's frame tries wait for it, 2026-11-30).
     assert set(re.findall(r"drv\.(\w+)\(", src)) <= {"pause_job", "resume_job", "beacon_job", "can_pause_resume",
-                                                    "check_link", "plan_map", "map_changed", "ready"}
+                                                    "check_link", "plan_map", "map_changed", "ready", "charger_pose"}
 
 
 async def test_every_hook_is_safe_and_quiet_with_no_store():

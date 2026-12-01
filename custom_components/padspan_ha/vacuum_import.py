@@ -109,6 +109,8 @@ WALK_APART_M = 1.0                      # a new pending point at least this far 
 WALK_MIN_SOURCES = 2                    # scanners that must hear the tag at a spot
 PENDING_MAX = 200
 SAVE_DELAY_S = 60                       # many small changes (Wi-Fi while it cleans): one write a minute at most
+MAPPING_MARK_S = 3 * 3600.0             # PadSpan's own mapping run (Map this floor) is lined up from its dock this long
+MAPPING_DOCKED_S = 600.0                # ...and, back on its dock, takes the map it saved for this long after
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
@@ -608,7 +610,17 @@ def parse_calibrated_camera(attrs: dict, png: bytes) -> dict[str, Any]:
     mid = attrs.get("saved_map_id") or attrs.get("map_id")
     cand["robot_rooms"] = room_centres(attrs)
     cand["robot_map_id"] = str(mid)[:40] if isinstance(mid, (int, str)) and not isinstance(mid, bool) and str(mid) else None
+    # Its dock as the robot has it, in its own units with its heading (the charger's `a`): a map made again turned
+    # about the dock shows there first, and PadSpan's own mapping run is lined up from it (robot_dreame.anchor_link).
+    cand["dock_pose"] = {"x": dock[0], "y": dock[1], "a": dock_heading(attrs)} if dock else None
     return cand
+
+
+def dock_heading(attrs: Any) -> float | None:
+    """The heading of a camera's charger (its charger_position's `a`, degrees), or None where it gives none."""
+    p = attrs.get("charger_position") or attrs.get("charger") if isinstance(attrs, dict) else None
+    a = p.get("a") if isinstance(p, dict) else None
+    return float(a) if isinstance(a, (int, float)) and not isinstance(a, bool) and math.isfinite(a) else None
 
 
 # ── the floor a robot has mapped, from its map camera's picture (plan §16: a map remade each run) ──
@@ -901,7 +913,8 @@ def fit_matches(cand: dict[str, Any], fit: dict, rooms_flat: dict, floor_id: str
 
 
 def candidate_for_client(c: dict[str, Any]) -> dict[str, Any]:
-    out = {k: v for k, v in c.items() if k not in ("png", "footprint")}     # the reached floor stays server-side
+    out = {k: v for k, v in c.items() if k not in ("png", "footprint", "dock_pose")}   # the reached floor and the
+    # dock's pose stay server-side (the link keeps them; the panel draws neither)
     out["png_base64"] = base64.b64encode(c["png"]).decode("ascii")
     return out
 
@@ -1078,6 +1091,58 @@ class VacuumStore:
             from .robot_furnish import async_read  # noqa: PLC0415 — it imports this module
             self.hass.async_create_task(async_read(self.hass, self, force=True))
 
+    async def _anchor_mapping(self, lk: dict) -> dict:
+        """PadSpan's own mapping run (Map this floor marks it, ws_robot_setup: self._mapping_run), while its mark is
+        fresh (MAPPING_MARK_S): once the robot is seen mapping, its new map is lined up from its dock
+        (robot_dreame.DreameDriver.anchor_on_dock), at most once a run, so its place on the maps, the walker and the
+        Beacon program's readings stay in the house's frame while it maps, the program on or off (the owner,
+        2026-11-30). Asked every tick until then, and only on a dock that reads the same on two ticks running: the
+        camera may show no dock, or the old map's, for its first seconds, and a line-up is made once. Back on its
+        dock with the mapping over, a link lined up this run takes the map the robot saved, and the mark goes
+        (MAPPING_DOCKED_S). Someone else's mapping run, or a clean, has no mark and is never lined up. The link to
+        use."""
+        mark = getattr(self, "_mapping_run", None)
+        if not isinstance(mark, dict):
+            return lk
+        if time.time() - float(mark.get("at") or 0) > MAPPING_MARK_S:
+            self._mapping_run = None
+            return lk
+        from .vacuum_run import driver_for  # noqa: PLC0415 — it imports this module
+        drv = driver_for(self.hass, self)
+        if not hasattr(drv, "anchor_on_dock"):
+            return lk
+        phase = drv.mapping_now()
+        if phase == "mapping":
+            mark["seen"] = True
+        if not mark.get("seen"):
+            return lk                                 # pressed, not mapping yet
+        if phase == "docked":
+            # The map it saves on its dock can show a little after it docks: a link lined up this run takes it until
+            # MAPPING_DOCKED_S after, then the mark goes.
+            mark["docked_at"] = mark.get("docked_at") or time.time()
+            mid = drv.map_id_now()
+            if mark.get("anchored") and mid and lk.get("robot_map_id") != mid:
+                lk["robot_map_id"] = mid
+                await self.async_save()
+            if time.time() - mark["docked_at"] >= MAPPING_DOCKED_S:
+                self._mapping_run = None
+            return lk
+        mark["docked_at"] = None
+        if mark.get("anchored"):
+            return lk
+        pose = drv.charger_pose()
+        steady, mark["pose"] = pose is not None and pose == mark.get("pose"), pose
+        if not steady:
+            return lk                                 # its dock as it reads now, to be read the same next tick
+        new = drv.anchor_on_dock(lk)
+        if new is None:
+            return lk
+        self.data["link"] = new
+        mark["anchored"] = True
+        await self.async_save()
+        drv.count("map_anchored")
+        return new
+
     async def async_tick(self) -> None:
         lk = self.data.get("link")
         # Without the Robot vacuum add-on (licensed): no spot, no walker, no Wi-Fi while it cleans. The link and what
@@ -1086,6 +1151,10 @@ class VacuumStore:
             self.live = None
             return
         self._furnish_after_clean(lk)
+        try:
+            lk = await self._anchor_mapping(lk)
+        except Exception:  # noqa: BLE001 — a line-up that could not be worked out leaves the link as it was
+            _quiet_error("vacuum_import:anchor")
         t_read = time.time()
         payload = await self.async_read_payload(lk)
         spot = robot_spot(lk.get("format") or "", payload)

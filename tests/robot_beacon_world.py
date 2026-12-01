@@ -105,9 +105,10 @@ def pause(rid: str, x: float, y: float, room: str, *, cell: str | None = None, s
     return rec
 
 
-def outing(oid: str, tags: dict, *, ts: float = 1_796_000_500.0, came_off: bool = False) -> dict:
+def outing(oid: str, tags: dict, *, ts: float = 1_796_000_500.0, came_off: bool = False, frame: str | None = "ok") -> dict:
+    """An outing record as robot_beacon writes it: its frame check's word with it (ok, or moved)."""
     return {"v": 1, "kind": "outing", "id": oid, "ts": ts, "tag": tags, "came_off": came_off,
-            "pauses": list(tags)}
+            "pauses": list(tags), "frame": frame}
 
 
 def answer(oid: str, on: bool, ts: float = 1_796_001_000.0) -> dict:

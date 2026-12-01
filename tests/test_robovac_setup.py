@@ -42,7 +42,8 @@ def run():
 
 @pytest.mark.parametrize("case", ["setup-map", "setup-refused", "setup-progress", "setup-again", "setup-saved",
                                   "setup-name", "setup-moved", "setup-zones", "setup-absent", "setup-german",
-                                  "setup-working", "setup-split", "setup-merge", "setup-unsaved"])
+                                  "setup-working", "setup-split", "setup-merge", "setup-unsaved", "setup-kept",
+                                  "setup-differs", "setup-anchored"])
 def test_the_set_up_step(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -52,12 +53,12 @@ def _src(name: str) -> str:
 
 
 def test_it_calls_only_the_setup_command_and_never_the_robot():
-    """padspan_ha/robot_setup (ws_robot_setup.ACTIONS: map, names), never the card's vacuum_robot_control, whose
+    """padspan_ha/robot_setup (ws_robot_setup.ACTIONS: map, names, backup, restore), never the card's vacuum_robot_control, whose
     actions stay start, pause and home (plan §2.13)."""
     src = _src("robovac_setup.js")
     assert "fetch(" not in src and "XMLHttpRequest" not in src and "/api/v2" not in src and "padspan_ha/" not in src
     assert set(re.findall(r'call\("([a-z_]+)"', src)) == {"robot_setup"}
-    assert set(re.findall(r'action: "([a-z_]+)"', src)) == {"map", "names"}
+    assert set(re.findall(r'action: "([a-z_]+)"', src)) == {"map", "names", "backup", "restore"}
     assert "segment_id: id(g), name: want" in src and 'msg.splits = splits' in src and 'msg.merges = merges' in src
     # Its only imports: its words and the robot's other parts (for the step link), both optional.
     assert re.findall(r"import\(`\./([a-z0-9_]+)\.js", src) == ["i18n", "robovac_works"]
@@ -102,7 +103,8 @@ def test_the_fixtures_hold_the_setup_block():
     """WP5's driver.setup (robot_dreame.DreameDriver.map_state; tests/test_robot_dreame.py holds the handler to the
     same keys), key for key, in both fixtures, inside the driver block and nowhere else; the rest is §20's P10
     status (status_dreame_zones.json: no rooms of its own, presets as zones, zone_rooms)."""
-    keys = {"map", "map_count", "mapping", "stopped_away", "can_map", "names", "names_from", "working", "has_rooms"}
+    keys = {"map", "map_count", "mapping", "stopped_away", "can_map", "names", "names_from", "working", "has_rooms",
+            "linked_map", "backup", "recovery", "anchored", "map_differs"}
     ready = json.loads((_FIX / "status_dreame_setup.json").read_text(encoding="utf-8"))
     mapping = json.loads((_FIX / "status_dreame_mapping.json").read_text(encoding="utf-8"))
     rs, ms = ready["driver"]["setup"], mapping["driver"]["setup"]
