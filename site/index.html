@@ -997,6 +997,25 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.313</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">30 November 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Line the robot's map up with your floor from its card.</b> The Set up section on the robot's card now has its own line-up step, between Map this floor and Name the rooms, so you no longer need Mapping → Layout for it. Press <b>Line it up with your floor</b> and PadSpan tries every floor that has rooms. When it's sure of the fit, it links the robot right away and offers <b>Undo</b>. When it isn't, it draws the robot's map over your rooms, shows where each of the robot's rooms lands, and waits for <b>Link it</b>. If one of your floors has no rooms drawn yet, it always asks first. A house with no rooms drawn yet can make a floor from the robot's map instead (with more than one Home Assistant floor, you pick which). Mapping's own import is still there for lining it up by hand.</li>
+          <li><b>After Map this floor, the line-up happens by itself.</b> Once the robot is back on its dock and its new saved map shows, PadSpan lines it up with your floor without a press, if it's sure and it agrees with where the robot's link had its dock. A run that didn't move the map keeps the link as it was. Otherwise the card shows the fit for you to check. Lining up waits while the robot is cleaning.</li>
+          <li><b>The first clean after setup takes several beacon readings.</b> PadSpan now learns the floor the robot can reach from its saved map as soon as the map is lined up, instead of waiting for a clean to drive it. A robot that was already linked gets this once, on its next clean. The usual rules stay: no reading next to walls, the dock or the stairs, and at most 30 % added to a clean.</li>
+          <li><b>Beacon readings as a setup step.</b> Where the robot can take them, Set up ends with the Beacon improvement program's On/Off and what it costs.</li>
+          <li><b>Set up shows its steps in order, with the next one named.</b> Each step is marked done (✓) or next (→), and the card says what to do next at the top: map the floor, line it up, name the rooms, back up the map, beacon readings, presets.</li>
+          <li><b>A map the robot hasn't saved is no longer lined up from the card.</b> A robot that hasn't saved its map makes a new one on every run, often turned, so the line-up step waits for the saved map.</li>
+          <li><b>The robot's map on its card is drawn by PadSpan.</b> Robot shows its rooms in quiet colours, its walls, small room names, its dock and where it is now. The large room bubbles, icons, numbers and furniture the robot's own picture puts over the map are gone. Both shows the robot's floor and walls under your rooms, with your room names only. Lining the robot's map up in Mapping uses the same clean drawing. This works for robots whose Home Assistant integration serves its map data (Dreame and MOVA through the Dreame integration); other robots keep their picture.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.312</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">30 November 2026</span>
