@@ -63,7 +63,7 @@ export function composeFit(m, fit) {
 }
 
 /** a after b, both six-number affines (x' = m0 x + m1 y + m2, y' = m3 x + m4 y + m5). */
-const compose = (a, b) => [a[0] * b[0] + a[1] * b[3], a[0] * b[1] + a[1] * b[4], a[0] * b[2] + a[1] * b[5] + a[2],
+export const compose = (a, b) => [a[0] * b[0] + a[1] * b[3], a[0] * b[1] + a[1] * b[4], a[0] * b[2] + a[1] * b[5] + a[2],
   a[3] * b[0] + a[4] * b[3], a[3] * b[1] + a[4] * b[4], a[3] * b[2] + a[4] * b[5] + a[5]];
 
 /** The affine taking three robot points to three picture points (vacuum_import._solve_affine), or null. */
@@ -215,11 +215,80 @@ export function houseSvg(rooms, vb, middle) {
   return out.join("");
 }
 
-/** The drawing: the floor's rooms, the robot's map picture with its own rooms and dock where `place` puts it, and
- *  PadSpan's room names on top. */
-const svg = (rooms, cand, place, vb) => houseSvg(rooms, vb, (u) => {
+// ── the robot's map from its own data (the owner, 2026-11-30: "why on earth would you cover over so much of the map
+// with this junk") ──
+// Tasshack's dreame_vacuum serves the map behind its picture as data (camera.py CameraDataView,
+// /api/camera_map_data_proxy/<camera>): each room's pixels and the walls' as runs on its grid. Drawn here, the map
+// has its floor and walls only: none of the picture's room bubbles, icons, numbers or furniture. A camera that serves
+// no such data keeps its picture.
+
+/** The robot's map data for its camera, or null where the camera serves none (another integration, an older one). */
+export async function readMapData(hass, cam) {
+  if (!hass || typeof hass.fetchWithAuth !== "function" || !cam) return null;
+  try {
+    const r = await hass.fetchWithAuth(`/api/camera_map_data_proxy/${encodeURIComponent(cam)}`);
+    return r && r.ok ? parseMapData(await r.json()) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+const b64 = (s) => { try { return decodeURIComponent(escape(atob(String(s || "")))); } catch (_) { return ""; } };
+const pair = (p) => (Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])) ? [Number(p[0]), Number(p[1])] : null);
+export const WALLS = "255";
+export const CARPET = "512";
+
+/** Its answer as {left, top, grid, w, h, layers: {id: [x, y, n, ...]}, names: [{x, y, name}], dock, robot} (robot
+ *  units), or null when it is not map data (dreame_map.py get_data: size is [left, top, ., ., width, height, grid]). */
+export function parseMapData(d) {
+  const sz = d && Array.isArray(d.size) ? d.size.slice(0, 7).map(Number) : null;
+  if (!sz || !d.data || typeof d.data !== "object") return null;
+  const [left, top, , , w, h, grid] = sz;
+  if (![left, top, w, h, grid].every(Number.isFinite) || grid <= 0 || w <= 0 || h <= 0) return null;
+  const layers = {};
+  for (const [k, v] of Object.entries(d.data)) if (Array.isArray(v) && v.length && v.length % 3 === 0) layers[k] = v;
+  if (!Object.keys(layers).some(k => k !== WALLS && k !== CARPET)) return null;
+  const names = (Array.isArray(d.segments) ? d.segments : [])
+    .map(s => ({ x: Number(s[1]), y: Number(s[2]), name: b64(s[4]) }))
+    .filter(n => Number.isFinite(n.x) && Number.isFinite(n.y) && n.name);
+  return { left, top, grid, w, h, layers, names, dock: pair(d.charger_position), robot: pair(d.robot_position) };
+}
+
+/** A grid pixel (x, y) in robot units, x right and y up (checked on the owner's robot, 2026-11-30: 92 % of its rooms'
+ *  pixels land on its own picture this way, 75 % with y down). */
+export const gridToRobot = (md) => [md.grid, 0, md.left + md.grid / 2, 0, md.grid, md.top + md.grid / 2];
+/** An affine as SVG's matrix(), at full precision (a metre a pixel is small: 3 decimals would move a far corner). */
+export const svgMatrix = (m) => `matrix(${[m[0], m[3], m[1], m[4], m[2], m[5]].map(v => String(Number(v.toPrecision(9)))).join(" ")})`;
+/** Runs as one path in grid pixels, each a one-pixel-high strip. */
+export function runsPath(runs) {
+  const out = [];
+  for (let i = 0; i + 2 < runs.length; i += 3) out.push(`M${runs[i]} ${runs[i + 1]}h${runs[i + 2]}v1h${-runs[i + 2]}z`);
+  return out.join("");
+}
+// Its rooms' soft fills (the card's dark green ground), and the walls over them.
+const ROOM_FILLS = ["rgba(94,234,212,0.28)", "rgba(147,197,253,0.28)", "rgba(252,211,77,0.24)", "rgba(196,181,253,0.28)",
+  "rgba(134,239,172,0.26)", "rgba(253,164,175,0.24)", "rgba(125,211,252,0.26)", "rgba(253,186,116,0.24)"];
+
+/** Its floor and walls as SVG in grid pixels: each room in a soft colour (one colour where `plain`: under the house's
+ *  own rooms), the walls on top; never a name, icon or number. */
+export function mapDataSvg(md, plain) {
+  const out = [];
+  let i = 0;
+  for (const [k, runs] of Object.entries(md.layers)) {
+    if (k === WALLS || k === CARPET) continue;
+    const fill = plain ? "rgba(147,197,253,0.30)" : ROOM_FILLS[i++ % ROOM_FILLS.length];
+    out.push(`<path data-room="${xml(k)}" d="${runsPath(runs)}" fill="${fill}" shape-rendering="crispEdges"/>`);
+  }
+  if (md.layers[WALLS]) out.push(`<path data-walls="1" d="${runsPath(md.layers[WALLS])}" fill="#94a3b8" shape-rendering="crispEdges"/>`);
+  return out.join("");
+}
+
+/** The drawing: the floor's rooms, the robot's map (its own data where its camera serves it, else its picture) with
+ *  its own rooms and dock where `place` puts it, and PadSpan's room names on top. */
+const svg = (rooms, cand, place, vb, md) => houseSvg(rooms, vb, (u) => {
   const out = [`<g data-robot-map="1" transform="${placeAttr(place)}">`];
-  if (cand.png_base64) out.push(`<image href="data:image/png;base64,${xml(cand.png_base64)}" x="0" y="0" width="${q(Number(cand.scale_x_m) || 0)}" height="${q(Number(cand.scale_y_m) || 0)}" opacity="0.6" preserveAspectRatio="none"/>`);
+  if (md && Array.isArray(cand.to_m) && cand.to_m.length === 6) out.push(`<g data-robot-map-data="1" transform="${svgMatrix(compose(cand.to_m, gridToRobot(md)))}">${mapDataSvg(md, true)}</g>`);
+  else if (cand.png_base64) out.push(`<image href="data:image/png;base64,${xml(cand.png_base64)}" x="0" y="0" width="${q(Number(cand.scale_x_m) || 0)}" height="${q(Number(cand.scale_y_m) || 0)}" opacity="0.6" preserveAspectRatio="none"/>`);
   for (const r of cand.rooms || []) {
     if (Array.isArray(r.points_m) && r.points_m.length >= 3) out.push(shape({ poly: r.points_m }, `fill="none" stroke="#5eead4" stroke-width="${q(u * 0.3)}" stroke-dasharray="${q(u)} ${q(u * 0.7)}"`));
   }
@@ -287,8 +356,17 @@ function draw(ctx, F) {
   const wrap = el("div", { "data-robovac": "fit-map", role: "img", "aria-label": t("The robot's map over this floor's rooms"),
     style: "width:100%;max-width:520px;height:280px;border-radius:6px;background:#0a140e;border:1px solid rgba(120,190,155,.18)" });
   box.appendChild(wrap);
+  // The robot's map from its own data where its camera serves it (its live camera's link, in its millimetres): read
+  // once for this preview, then drawn again; until then, or without it, its picture.
+  if (F.md === undefined) {
+    F.md = null;
+    const rd = p.read || {};
+    if (rd.ref && rd.format === "attrs" && String(rd.read || "").startsWith("camera")) {
+      readMapData(ctx.hass, rd.ref).then((md) => { if (md && ctx.state._robotLink === F) { F.md = md; draw(ctx, F); } });
+    }
+  }
   if (!F.drag) F.vb = viewBox(rooms, p, place);
-  wrap.innerHTML = svg(rooms, p, place, F.vb);
+  wrap.innerHTML = svg(rooms, p, place, F.vb, F.md);
 
   // ── how sure, and where each of the robot's rooms lands ──
   if (F.adj) box.appendChild(muted(t("Placed by hand: check the robot's map against your rooms, then link it.")));
@@ -338,7 +416,7 @@ function draw(ctx, F) {
     // Only the robot's map moves while dragging (the drawing keeps its frame, so it follows the pointer).
     const g = wrap.querySelector("[data-robot-map]");
     if (g) g.setAttribute("transform", placeAttr(F.adj));
-    else wrap.innerHTML = svg(rooms, p, F.adj, F.vb);
+    else wrap.innerHTML = svg(rooms, p, F.adj, F.vb, F.md);
   });
   const end = () => { if (!F.drag) return; F.drag = null; draw(ctx, F); };
   wrap.addEventListener("pointerup", end);

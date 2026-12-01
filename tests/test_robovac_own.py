@@ -37,7 +37,7 @@ def run():
 
 
 @pytest.mark.parametrize("case", ["map-robot", "map-none", "map-views", "map-both-fit", "settings-list", "settings-names", "settings-calls",
-                                  "german"])
+                                  "german", "map-data"])
 def test_robovac_own(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -74,7 +74,10 @@ def test_it_reaches_only_home_assistants_own_services_and_draws_with_the_links_c
         assert use in src, use
     link = _src("robovac_link.js")
     assert "const floorRooms = (ctx, floorId) => roomShapes(" in link
-    assert "const svg = (rooms, cand, place, vb) => houseSvg(rooms, vb, (u) => {" in link
+    assert "const svg = (rooms, cand, place, vb, md) => houseSvg(rooms, vb, (u) => {" in link
+    # The robot's map from its own data, read and drawn by the link's code (one path), never the picture's labels.
+    for use in ("L.readMapData(", "L.mapDataSvg(", "L.gridToRobot(", "L.svgMatrix("):
+        assert use in src, use
     # The map camera is the one the backend picked for the robot (robot_ha._companions), never a guess here.
     assert "cam = d && d.kind !== \"valetudo_mqtt\" ? d.camera : null" in src
 

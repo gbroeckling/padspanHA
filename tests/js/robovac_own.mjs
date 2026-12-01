@@ -42,6 +42,7 @@ globalThis.fetch = async (url) => {
 const I = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href);
 const RC = await import(pathToFileURL(join(WWW, "views", "robovac_card.js")).href);
 const O = await import(pathToFileURL(join(WWW, "views", "robovac_own.js")).href);
+const L2 = await import(pathToFileURL(join(WWW, "views", "robovac_link.js")).href);
 const FIX = (name) => JSON.parse(readFileSync(new URL(`../fixtures/robot/${name}.json`, import.meta.url), "utf-8"));
 const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
 const all = (n, tag, out = []) => { for (const c of n.children || []) { if (c.localName === tag) out.push(c); all(c, tag, out); } return out; };
@@ -336,6 +337,34 @@ async function open(status, ha) {
     && text.includes("Die eigenen Einstellungen des Roboters (7)") && text.includes("Nicht stören") && text.includes("Wartung"), text);
   RC.closeRobovacCard();
   await I.useLanguage({ language: "en", locale: { language: "en" } }, ["aboard2", "robot"]);
+}
+
+// The robot's map drawn from its own map data where its camera serves it (the owner, 2026-11-30: "why on earth would
+// you cover over so much of the map with this junk"): Robot has its rooms, walls, dock and small names, never the
+// picture; Both has its floor and walls under the house's rooms, with the house's names only.
+{
+  localStorage.clear(); images.length = 0;
+  const runs = (y0, y1, x, n) => { const o = []; for (let y = y0; y <= y1; y++) o.push(x, y, n); return o; };
+  const DATA = { size: [-1000, -1000, 0, 0, 40, 30, 50, 0, [0, 0, 0, 0], null],
+    data: { 1: runs(5, 20, 5, 25), 255: [...runs(4, 4, 4, 27), ...runs(21, 21, 4, 27)] },
+    segments: [[1, 100, 0, 0, btoa("Robot den")]], charger_position: [0, 0, 90], robot_position: [200, 100, 0] };
+  const asked = [];
+  const ha = { ...home(), fetchWithAuth: async (path) => { asked.push(path); return { ok: true, json: async () => DATA }; } };
+  localStorage.setItem(O.VIEW_KEY, "robot");
+  await open(DREAME({ floor_map: FLOOR_MAP }), ha);
+  await tick(); await tick();
+  const robot = svgNode() ? svgNode().innerHTML : "";
+  check("map-data", asked[0] === "/api/camera_map_data_proxy/camera.mova_p10_map" && robot.includes('data-room="1"')
+    && robot.includes('data-walls="1"') && robot.includes(">Robot den<") && robot.includes("data-dock") && robot.includes("data-robot-now")
+    && all(sheet(), "img").length === 0, { asked, robot: robot.slice(0, 300) });
+  await press(btn("Both"));
+  await tick(); await tick();
+  const both = svgNode() ? svgNode().innerHTML : "";
+  check("map-data", both.includes("data-robot-map-data") && !both.includes("data-robot-picture") && both.includes(">Kitchen<")
+    && !both.includes(">Robot den<"), both.slice(0, 400));
+  RC.closeRobovacCard();
+  // Not map data (another integration's answer): the picture, as ever.
+  check("map-data", L2.parseMapData({ size: [1, 2], data: {} }) === null && L2.parseMapData({ nope: 1 }) === null, "not map data");
 }
 
 console.log(JSON.stringify({ cases, failures }));

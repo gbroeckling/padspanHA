@@ -20,6 +20,14 @@
 //                             can be drawn; the pick kept per browser. The
 //                             picture is read again every MAP_EVERY_MS, only
 //                             while the card is open (the card's own redraws).
+//                             Where its camera serves its map data (Tasshack's
+//                             dreame_vacuum, robovac_link.js readMapData), Robot
+//                             and Both are drawn by PadSpan from that data: its
+//                             floor and walls, small names in Robot and none in
+//                             Both, never the picture's room bubbles, icons,
+//                             numbers or furniture (the owner, 2026-11-30: "why
+//                             on earth would you cover over so much of the map
+//                             with this junk").
 //   settingsPart(kit, s, st)  The robot's own settings: every select, switch,
 //                             number, button and time entity its Home Assistant
 //                             integration has on the robot's device, grouped,
@@ -71,20 +79,42 @@ export function mapViews(s, st, h) {
   return { cam, rooms, toWorld, fm, views };
 }
 
-/** The drawing for House or Both (robovac_link.js houseSvg, in world metres): the rooms, the robot's picture under
- *  them for Both, and where the robot is now. */
+/** The drawing for House or Both (robovac_link.js houseSvg, in world metres): the rooms, the robot's map under them
+ *  for Both (its own data where its camera serves it, without a name of its own: the house's names are there; else
+ *  its picture), and where the robot is now. */
 function drawing(M, g, live) {
   const spot = live && Number.isFinite(live.x_m) && Number.isFinite(live.y_m) && (!live.floor_id || live.floor_id === g.fm.floor_id)
     ? [live.x_m, live.y_m] : null;
-  const m = M.view === "both" && M.url ? g.toWorld : null;
-  const corners = m ? [[0, 0], [M.w, 0], [0, M.h], [M.w, M.h]].map(([x, y]) => L.apply(m, x, y)) : [];
+  const both = M.view === "both";
+  const md = both && M.md && Array.isArray(g.fm.to_m) && g.fm.to_m.length === 6 ? M.md : null;
+  const m = md ? L.compose(g.fm.to_m, L.gridToRobot(md)) : both && M.url ? g.toWorld : null;
+  const [w, h] = md ? [md.w, md.h] : [M.w, M.h];
+  const corners = m ? [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => L.apply(m, x, y)) : [];
   const vb = L.viewBox(g.rooms, null, null, spot ? [...corners, spot] : corners);
-  const html = L.houseSvg(g.rooms, vb, (u) => (m
-    ? `<image data-robot-picture="1" href="${L.xml(M.url)}" x="0" y="0" width="${M.w}" height="${M.h}" preserveAspectRatio="none" opacity="0.8"`
+  const under = !m ? "" : md
+    ? `<g data-robot-map-data="1" transform="${L.svgMatrix(m)}">${L.mapDataSvg(md, true)}</g>`
+    : `<image data-robot-picture="1" href="${L.xml(M.url)}" x="0" y="0" width="${M.w}" height="${M.h}" preserveAspectRatio="none" opacity="0.8"`
       // At full precision: a metre per pixel is about 0.016, and 3 decimals would move a far corner by half a metre.
-      + ` transform="matrix(${[m[0], m[3], m[1], m[4], m[2], m[5]].map(v => String(Number(v.toPrecision(9)))).join(" ")})"/>` : "")
+      + ` transform="${L.svgMatrix(m)}"/>`;
+  const html = L.houseSvg(g.rooms, vb, (u) => under
     + (spot ? `<circle data-robot-now="1" cx="${L.q(spot[0])}" cy="${L.q(spot[1])}" r="${L.q(u * 1.6)}" fill="#5eead4" stroke="#0a140e" stroke-width="${L.q(u * 0.4)}"/>` : ""));
   return { html, ratio: vb[2] / vb[3] };
+}
+
+/** Robot, from its map data: its rooms in soft colours, its walls, its rooms' names small, its dock and where it is,
+ *  in its own frame (y up: turned as its picture is). */
+function robotDrawing(md) {
+  const sx = (X) => (X - md.left) / md.grid, sy = (Y) => md.h - (Y - md.top) / md.grid;
+  const fs = Math.max(md.w, md.h) / 48, n = (v) => L.q(v);
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${md.w} ${md.h}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block">`,
+    `<g transform="matrix(1 0 0 -1 0 ${md.h})">${L.mapDataSvg(md, false)}</g>`];
+  for (const r of md.names) {
+    out.push(`<text data-robot-room="1" x="${n(sx(r.x))}" y="${n(sy(r.y))}" font-size="${n(fs)}" text-anchor="middle" dominant-baseline="middle" fill="#e2e8f0" stroke="#0a140e" stroke-width="${n(fs * 0.3)}" paint-order="stroke" font-family="Inter,system-ui,sans-serif">${L.xml(r.name)}</text>`);
+  }
+  if (md.dock) out.push(`<circle data-dock="1" cx="${n(sx(md.dock[0]))}" cy="${n(sy(md.dock[1]))}" r="${n(fs * 0.45)}" fill="#fbbf24" stroke="#0a140e" stroke-width="${n(fs * 0.12)}"/>`);
+  if (md.robot) out.push(`<circle data-robot-now="1" cx="${n(sx(md.robot[0]))}" cy="${n(sy(md.robot[1]))}" r="${n(fs * 0.55)}" fill="#5eead4" stroke="#0a140e" stroke-width="${n(fs * 0.15)}"/>`);
+  out.push("</svg>");
+  return { html: out.join(""), ratio: md.w / md.h };
 }
 
 /** The robot's map section (see the top). st.robotMap keeps its picture and drawing between the card's redraws, so
@@ -103,11 +133,17 @@ export function mapPart(kit, s, st) {
       : t("The robot's map shows here for a robot through Home Assistant with a map camera, or once its map is linked onto a floor.")));
     return box;
   }
-  if (g.cam && g.cam.id !== M.cam) Object.assign(M, { cam: g.cam.id, want: "", url: "", err: false });
+  if (g.cam && g.cam.id !== M.cam) Object.assign(M, { cam: g.cam.id, want: "", url: "", err: false, md: null, mdKey: "" });
 
   const paint = () => {
     const n = M.node;
-    if (M.view === "robot" || (M.view === "both" && !M.url)) {
+    if (M.view === "robot" && M.md) {
+      const d = robotDrawing(M.md);
+      n.style.cssText = `margin:6px 0;width:100%;aspect-ratio:${L.q(d.ratio)};max-height:46vh;border-radius:8px;background:#0a140e`;
+      if (d.html !== M.html) { M.html = d.html; n.innerHTML = d.html; }
+      return;
+    }
+    if (M.view === "robot" || (M.view === "both" && !M.url && !M.md)) {
       n.style.cssText = "margin:6px 0";
       if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robot's map could not be read just now.") : t("Reading the robot's map…"))); M.html = ""; return; }
       if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;max-height:46vh;object-fit:contain;border-radius:8px;background:#0a140e"); M.img.alt = t("The robot's map"); }
@@ -135,7 +171,16 @@ export function mapPart(kit, s, st) {
       }
       box.appendChild(row);
     }
-    // The picture, read again once each MAP_EVERY_MS: loaded aside, then swapped in with its size (Both needs it).
+    // Its map data, read again once each MAP_EVERY_MS where its camera serves it: drawn by PadSpan (see the top).
+    if (M.view !== "house" && g.cam) {
+      const tick = Math.floor(Date.now() / MAP_EVERY_MS), cam = g.cam.id;
+      if (M.mdKey !== `${cam}:${tick}`) {
+        M.mdKey = `${cam}:${tick}`;
+        L.readMapData(liveHass(kit.api), cam).then((md) => { if (md && M.cam === cam) { M.md = md; paint(); } });
+      }
+    }
+    // The picture, read again once each MAP_EVERY_MS: loaded aside, then swapped in with its size (Both needs it);
+    // drawn only where its camera serves no map data.
     if (M.view !== "house" && g.cam) {
       const want = g.cam.pic + (g.cam.pic.includes("?") ? "&" : "?") + "ps=" + Math.floor(Date.now() / MAP_EVERY_MS);
       if (want !== M.want) {
