@@ -25,14 +25,27 @@ most of this to work without the mova app").
         robot_dreame.DreameDriver.restore_map), with the robot on its dock or idle: the first thing offered when the
         robot shows another map, before lining a new one up again (the owner, 2026-11-30).
 
-Map this floor, pressed, also marks the run as PadSpan's own mapping run on the vacuum store (vs._mapping_run): while
-it maps, the store's tick lines the robot's new map up from its dock (vacuum_import.VacuumStore.async_tick), so its
-place, the walker and the Beacon program's readings stay in the house's frame. A press refused leaves no mark.
+    padspan_ha/robot_setup {action: "lineup"}
+        Line the robot's saved map up with the floor (robot_lineup.async_lineup; the owner, 2026-11-30): the import
+        preview's fit tried on every floor that has rooms, linked when sure (recorded, so it can be undone), else
+        shown on the card for a press. Only a saved map: a map made again every run waits for Map this floor.
+    padspan_ha/robot_setup {action: "link"}
+        Link the line-up the card shows (robot_lineup.async_link).
+    padspan_ha/robot_setup {action: "make_floor"}
+        No floor has rooms yet: make the floor from the robot's saved map, its rooms with it (robot_lineup.async_make_floor).
+    padspan_ha/robot_setup {action: "undo"}
+        Undo an automatic line-up: the link it replaced back, or none (robot_lineup.async_undo).
+
+Map this floor, pressed, also marks the run as PadSpan's own mapping run on the vacuum store (vs._mapping_run, with
+the saved map the robot showed then): while it maps, the store's tick lines the robot's new map up from its dock
+(vacuum_import.VacuumStore.async_tick), so its place, the walker and the Beacon program's readings stay in the house's
+frame, and once its map is saved on its dock the line-up runs with no press (robot_lineup.async_after_mapping). A
+press refused leaves no mark.
 
 An administrator's, behind the Robot vacuum add-on (gate first), and never while a room location run goes. A robot
 whose driver has no such step (one running Valetudo at its address, any other vacuum) answers not_supported. The
-answer is vacuum_robot_status's, as vacuum_robot_set's is. It lives here, not in ws_vacuum, so that module keeps its
-commands (tests/test_vacuum_import.py counts them).
+answer is vacuum_robot_status's, as vacuum_robot_set's is (a line-up's with what it did, "done"). It lives here, not
+in ws_vacuum, so that module keeps its commands (tests/test_vacuum_import.py counts them).
 """
 
 from __future__ import annotations
@@ -44,11 +57,12 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from . import robot_beacon as rb
+from . import robot_lineup as rl
 from . import vacuum_run as vr
 from . import ws_vacuum as wsv
 from .ws_common import _text_up_to
 
-ACTIONS = ("map", "names", "backup", "restore")
+ACTIONS = ("map", "names", "backup", "restore", "lineup", "link", "make_floor", "undo")
 _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min=1))
 
 
@@ -66,12 +80,13 @@ _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
-    """One setup step on the robot picked in Home Assistant: map this floor, name its rooms, back its map up or restore
-    it."""
+    """One setup step on the robot picked in Home Assistant: map this floor, line its saved map up with the floor (or
+    link, undo, make the floor from it), name its rooms, back its map up or restore it."""
     if wsv._refused(hass, connection, msg):
         return
     vs = await wsv._store(hass)
     drv = vr.driver_for(hass, vs)
+    done = None
     try:
         if not hasattr(drv, "start_mapping"):
             raise vr.RobotError("not_supported", "This robot has no setup steps through PadSpan")
@@ -87,7 +102,15 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
                 vs._beacon_mark = None
                 vs._mapping_run = None
                 raise
-            vs._mapping_run = {"at": time.time()}
+            vs._mapping_run = {"at": time.time(), "saved_before": drv.saved_map_id()}
+        elif msg["action"] == "lineup":
+            done = await rl.async_lineup(hass, vs, drv)
+        elif msg["action"] == "link":
+            done = await rl.async_link(hass, vs, drv)
+        elif msg["action"] == "make_floor":
+            done = await rl.async_make_floor(hass, vs, drv)
+        elif msg["action"] == "undo":
+            done = await rl.async_undo(hass, vs)
         elif msg["action"] == "backup":
             await drv.backup_map(context=connection.context(msg))
         elif msg["action"] == "restore":
@@ -104,7 +127,10 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
     except (vr.RunRefused, vr.RobotError) as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
-    connection.send_result(msg["id"], await wsv._robot_status(hass, vs, False))
+    out = await wsv._robot_status(hass, vs, False)
+    if done is not None:
+        out["done"] = done                   # what the line-up did (linked, suggested and why), for the card's words
+    connection.send_result(msg["id"], out)
 
 
 WS_COMMANDS = (ws_robot_setup,)

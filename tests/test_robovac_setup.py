@@ -43,7 +43,7 @@ def run():
 @pytest.mark.parametrize("case", ["setup-map", "setup-refused", "setup-progress", "setup-again", "setup-saved",
                                   "setup-name", "setup-moved", "setup-zones", "setup-absent", "setup-german",
                                   "setup-working", "setup-split", "setup-merge", "setup-unsaved", "setup-kept",
-                                  "setup-differs", "setup-anchored"])
+                                  "setup-differs", "setup-anchored", "setup-lineup", "setup-beacon", "setup-steps"])
 def test_the_set_up_step(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -53,15 +53,20 @@ def _src(name: str) -> str:
 
 
 def test_it_calls_only_the_setup_command_and_never_the_robot():
-    """padspan_ha/robot_setup (ws_robot_setup.ACTIONS: map, names, backup, restore), never the card's vacuum_robot_control, whose
+    """padspan_ha/robot_setup (ws_robot_setup.ACTIONS: map, the line-up's lineup, link, make_floor and undo, names,
+    backup, restore) and the Beacon program's switch (robot_beacon_set), never the card's vacuum_robot_control, whose
     actions stay start, pause and home (plan §2.13)."""
     src = _src("robovac_setup.js")
     assert "fetch(" not in src and "XMLHttpRequest" not in src and "/api/v2" not in src and "padspan_ha/" not in src
-    assert set(re.findall(r'call\("([a-z_]+)"', src)) == {"robot_setup"}
+    assert set(re.findall(r'call\("([a-z_]+)"', src)) == {"robot_setup", "robot_beacon_set"}
     assert set(re.findall(r'action: "([a-z_]+)"', src)) == {"map", "names", "backup", "restore"}
+    # The line-up's actions go through one sender (lineupPart's send), each named once.
+    assert set(re.findall(r'send\("([a-z_]+)"', src)) == {"lineup", "link", "make_floor", "undo"}
+    from custom_components.padspan_ha import ws_robot_setup as wrs
+    assert set(wrs.ACTIONS) == {"map", "names", "backup", "restore", "lineup", "link", "make_floor", "undo"}
     assert "segment_id: id(g), name: want" in src and 'msg.splits = splits' in src and 'msg.merges = merges' in src
-    # Its only imports: its words and the robot's other parts (for the step link), both optional.
-    assert re.findall(r"import\(`\./([a-z0-9_]+)\.js", src) == ["i18n", "robovac_works"]
+    # Its only imports: its words, the robot's other parts (for the step link) and the line-up's drawing, all optional.
+    assert re.findall(r"import\(`\./([a-z0-9_]+)\.js", src) == ["i18n", "robovac_works", "robovac_link"]
     assert "\nimport " not in src
 
 
@@ -91,8 +96,10 @@ def test_its_refusals_are_codes_the_backend_sends():
     codes = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(codes)
     mapw, namew = codes.js_keys(src, "MAP_REFUSED"), codes.js_keys(src, "NAME_REFUSED")
+    linew = codes.js_keys(src, "LINEUP_REFUSED")
     assert mapw == {"busy", "not_charging", "battery_low_run", "not_supported"} and namew == {"not_supported"}
-    assert mapw <= known and namew <= known
+    assert linew == {"map_not_saved", "no_fit"}
+    assert mapw <= known and namew <= known and linew <= known
     # The codes driver.setup.can_map gives (the leave-dock rule's, and unavailable) and those of "names" all have a
     # mapping's words, or the robot's (robovac_works.js REFUSED_MORE).
     more = codes.js_keys(_src("robovac_works.js"), "REFUSED_MORE")
@@ -104,7 +111,7 @@ def test_the_fixtures_hold_the_setup_block():
     same keys), key for key, in both fixtures, inside the driver block and nowhere else; the rest is §20's P10
     status (status_dreame_zones.json: no rooms of its own, presets as zones, zone_rooms)."""
     keys = {"map", "map_count", "mapping", "stopped_away", "can_map", "names", "names_from", "working", "has_rooms",
-            "linked_map", "backup", "recovery", "anchored", "map_differs"}
+            "linked_map", "backup", "recovery", "anchored", "map_differs", "lineup"}
     ready = json.loads((_FIX / "status_dreame_setup.json").read_text(encoding="utf-8"))
     mapping = json.loads((_FIX / "status_dreame_mapping.json").read_text(encoding="utf-8"))
     rs, ms = ready["driver"]["setup"], mapping["driver"]["setup"]
@@ -124,13 +131,14 @@ def test_the_fixtures_hold_the_setup_block():
         assert {**ready, "driver": base["driver"]} == z
 
 
-def test_its_words_are_group_robot():
+def test_its_words_are_group_robot2():
     spec = importlib.util.spec_from_file_location("i18n_coverage", _ROOT / "scripts" / "i18n_coverage.py")
     cov = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cov)
-    assert "views/robovac_setup.js" in cov.GROUPS["robot"]
+    # Its own group since the guided line-up (2026-12-01): robot had reached its size budget.
+    assert cov.GROUPS["robot2"] == ("views/robovac_setup.js",) and "views/robovac_setup.js" not in cov.GROUPS["robot"]
     keys = cov.keys_in([_WWW / "views" / "robovac_setup.js"])
-    de = json.loads((_WWW / "i18n" / "de" / "robot.json").read_text(encoding="utf-8"))
+    de = json.loads((_WWW / "i18n" / "de" / "robot2.json").read_text(encoding="utf-8"))
     assert keys and not [k for k in keys if k not in de]
     import custom_components.padspan_ha.telemetry as T
     assert "robovac_setup" in T.UI_ERROR_HELPERS and T.event_allowed("ui_error:robovac_setup")

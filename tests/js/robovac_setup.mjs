@@ -48,8 +48,11 @@ const part = () => all(sheet(), "div").find(d => d.getAttribute && d.getAttribut
 const btn = (label) => all(sheet(), "button").find(b => b.textContent === label);
 const press = async (b) => { if (!b) return; for (const f of (b._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: b }); await tick(); };
 const pick = (sel, value) => { sel.value = value; for (const f of sel._listeners.change || []) f({}); };
-// A status like the fixture's, with its driver block's setup block changed (and any top-level key).
-const setup = (over, base = READY, top = {}) => ({ ...base, ...top, driver: { ...base.driver, setup: { ...base.driver.setup, ...over } } });
+// A status like the fixture's, with its driver block's setup block changed (and any top-level key). A saved map is
+// lined up with the floor unless the case says otherwise (robot_lineup.status_of: the fixture's link is on).
+const LINKED = { state: "linked", relink: true, suggestion: null, auto: null };
+const setup = (over, base = READY, top = {}) => ({ ...base, ...top, driver: { ...base.driver, setup: { ...base.driver.setup,
+  ...(over.map === "saved" && !("lineup" in over) ? { lineup: LINKED } : {}), ...over } } });
 // A read without the rooms has none of their keys (ws_vacuum._robot_status).
 const noRooms = (s) => { const o = { ...s }; delete o.rooms; delete o.zone_rooms; delete o.map_check; return o; };
 const NAMES = [{ segment_id: "1", robot_name: "Room 1", room: "Kitchen" }, { segment_id: "2", robot_name: "Room 2", room: "" },
@@ -57,7 +60,7 @@ const NAMES = [{ segment_id: "1", robot_name: "Room 1", room: "Kitchen" }, { seg
 const SAVED = setup({ map: "saved", map_count: 1, names: NAMES });
 
 /** A fake connection: status() answers each vacuum_robot_status; refuse(msg) may throw for any other. */
-function fakeHass(status, admin = true, refuse = null) {
+function fakeHass(status, admin = true, refuse = null, answer = null) {
   const sent = [];
   return {
     sent,
@@ -66,12 +69,12 @@ function fakeHass(status, admin = true, refuse = null) {
       sent.push(msg);
       if (refuse) { const e = refuse(msg); if (e) throw e; }
       if (msg.type === "padspan_ha/vacuum_robot_status") return typeof status === "function" ? status(msg) : status;
-      return { ok: true };
+      return (answer && answer(msg)) || { ok: true };
     },
   };
 }
-async function open(status, { admin = true, kiosk = false, refuse = null } = {}) {
-  const hass = fakeHass(status, admin, refuse), toasts = [];
+async function open(status, { admin = true, kiosk = false, refuse = null, answer = null } = {}) {
+  const hass = fakeHass(status, admin, refuse, answer), toasts = [];
   RC.openRobovacCard({ hass, kiosk, toast: (m, bad) => toasts.push([m, !!bad]) }, { lines: [] });
   await tick(); await tick();
   return { hass, toasts };
@@ -84,8 +87,9 @@ const refusal = (code, message) => Object.assign(new Error(message), { code });
 {
   const { hass, toasts } = await open(READY);
   const text = part() ? part().textContent : "";
-  check("setup-map", text.includes("Set up") && text.includes("1. Map this floor") && text.includes("2. Name the rooms from your floor plan")
-    && text.includes("3. Cleaning presets") && text.includes("✗ The robot has not saved a map yet"), text);
+  check("setup-map", text.includes("Set up") && text.includes("1. Map this floor") && text.includes("2. Line it up with your floor")
+    && text.includes("3. Name the rooms from your floor plan") && text.includes("4. Back up its map")
+    && text.includes("5. Cleaning presets") && text.includes("✗ The robot has not saved a map yet"), text);
   // After What works with this robot, as one section of the card.
   const all_ = sheet().textContent;
   check("setup-map", all_.indexOf("What works with this robot") < all_.indexOf("1. Map this floor"), all_);
@@ -281,7 +285,13 @@ const refusal = (code, message) => Object.assign(new Error(message), { code });
   await open({ ...READY, presets: { ...READY.presets, can_zones: false } });
   check("setup-zones", part().textContent.includes("so only Full house can be offered."), part().textContent);
   RC.closeRobovacCard();
-  await open({ ...SAVED, link: { ...READY.link, map: false, on: false, kept_rooms: false } });
+  // Saved, not lined up yet: its rooms wait for step 2 (the card's own line-up); a status with no line-up block keeps
+  // the way to Mapping's import.
+  await open(setup({ lineup: { state: "needed", relink: false, suggestion: null, auto: null } }, SAVED, { link: { ...READY.link, map: false, on: false, kept_rooms: false } }));
+  check("setup-zones", part().textContent.includes("Its rooms are named once its saved map is lined up with your floor (step 2).")
+    && !part().textContent.includes("as a zone") && !all(part(), "select").length, part().textContent);
+  RC.closeRobovacCard();
+  await open(setup({ lineup: null }, SAVED, { link: { ...READY.link, map: false, on: false, kept_rooms: false } }));
   const a = all(part(), "a").find(x => x.textContent.startsWith("First line the robot's map up with your floor"));
   check("setup-zones", a && a.href === "/padspan-ha?view=maps&tab=rooms" && !part().textContent.includes("as a zone") && !all(part(), "select").length, part().textContent);
   RC.closeRobovacCard();
@@ -315,7 +325,7 @@ const refusal = (code, message) => Object.assign(new Error(message), { code });
   const primary = (b) => !!b && /2d6a4f/i.test(b.style.cssText || "");
   await open(setup({ working: true, has_rooms: false }));
   let text = part().textContent;
-  check("setup-working", text.includes("✗ The robot has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 2 gives them your room names.")
+  check("setup-working", text.includes("✗ The robot has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 3 gives them your room names.")
     && !text.includes("The robot has not saved a map yet") && primary(btn("Map this floor")) && !btn("Map again"), text);
   check("setup-working", text.includes("Naming isn't available yet: the robot has no rooms of its own until it has saved its map (step 1)."), text);
   RC.closeRobovacCard();
@@ -428,7 +438,7 @@ const MATCH = setup({ map: "saved", map_count: 1, names: MATCHED, names_from: "b
 
 // In German.
 {
-  const lang = await I.useLanguage({ language: "de" }, ["robot", "aboard2"]);
+  const lang = await I.useLanguage({ language: "de" }, ["robot", "robot2", "aboard2"]);
   await open(setup({ can_map: "not_charging" }));
   const text = part().textContent;
   check("setup-german", lang === "de" && text.includes("Einrichten") && text.includes("1. Dieses Stockwerk kartieren") && btn("Dieses Stockwerk kartieren")
@@ -454,7 +464,7 @@ const MATCH = setup({ map: "saved", map_count: 1, names: MATCHED, names_from: "b
   check("setup-german", asked && asked.startsWith("Dieses Stockwerk erneut kartieren?") && part().textContent.includes("Die Karte des Roboters hat sich verschoben"), [asked, part().textContent]);
   globalThis.confirm = () => true;
   RC.closeRobovacCard();
-  await I.useLanguage({ language: "en" }, ["robot", "aboard2"]);
+  await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
 }
 
 // One saved map per floor (the owner, 2026-11-30): its saved map lined up and its backup on the robot, Back up now;
@@ -492,18 +502,18 @@ const KEPT = setup({ map: "saved", map_count: 1, names: NAMES, linked_map: { id:
   check("setup-kept", !btn("Back up now") && !part().textContent.includes("Backed up") && !part().textContent.includes("Not backed up"), part().textContent);
   RC.closeRobovacCard();
   // Its words in German.
-  await I.useLanguage({ language: "de" }, ["robot", "aboard2"]);
+  await I.useLanguage({ language: "de" }, ["robot", "robot2", "aboard2"]);
   await open(KEPT);
   check("setup-kept", btn("Jetzt sichern") && part().textContent.includes("Auf dem Roboter gesichert: 2026-11-30 17:55")
     && part().textContent.includes("Map 1 ist die gespeicherte Karte des Roboters"), part().textContent);
   RC.closeRobovacCard();
-  await I.useLanguage({ language: "en" }, ["robot", "aboard2"]);
+  await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
 }
 
 // The robot showing another map: said, its saved map restored from its newest copy first (asked), lining a new one up
 // again second; no copy: said, the line-up alone. Its map check saying it moved does the same.
 {
-  const DIFF = setup({ map_differs: true }, KEPT);
+  const DIFF = setup({ map_differs: true, lineup: { state: "needed", relink: true, suggestion: null, auto: null } }, KEPT);
   const { hass, toasts } = await open(DIFF);
   const text = part().textContent;
   const b = btn("Restore Map 1 from its copy of 2026-11-30 17:55");
@@ -541,6 +551,125 @@ const KEPT = setup({ map: "saved", map_count: 1, names: NAMES, linked_map: { id:
   await open(KEPT);
   check("setup-anchored", !part().textContent.includes("lined the robot's new map up"), part().textContent);
   RC.closeRobovacCard();
+}
+
+// The guided line-up (driver.setup.lineup, robot_lineup.py; the owner, 2026-11-30): it waits for the saved map;
+// Line it up, linked at once when sure, said; a fit PadSpan isn't sure of drawn over your rooms with Link it; an
+// automatic one undone; no rooms drawn yet: the floor made from the robot's map; and the refusals in its words.
+const lineupOf = (lu, over = {}, top = {}) => setup({ map: "saved", map_count: 1, names: NAMES, lineup: { relink: false, suggestion: null, auto: null, ...lu }, ...over },
+  READY, { link: { ...READY.link, map: false, on: false, kept_rooms: false }, ...top });
+const SUGGESTION = { floor_id: "main", score: 0.42, inside: 0.8, why: "weak", matches: [{ segment_id: "1", robot_name: "Room 1", room: "Kitchen" },
+  { segment_id: "2", robot_name: "Room 2", room: "" }], outline_m: [[0, 0], [4, 0], [4, 3], [0, 3]], dock_m: [0.5, 0.5],
+  rooms: { Kitchen: { type: "poly", floor_id: "main", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] } } };
+{
+  // Not saved yet: the step waits for the saved map, no button; Map this floor is the next thing.
+  await open(READY);
+  let text = part().textContent;
+  check("setup-lineup", text.includes("This waits for the robot's saved map (step 1). A map it hasn't saved is made again on every run")
+    && !btn("Line it up with your floor") && text.includes("Next: Map this floor") && text.includes("→ 1. Map this floor"), text);
+  RC.closeRobovacCard();
+  await open(setup({ can_map: "not_supported" }));
+  check("setup-lineup", part().textContent.includes("This waits for the robot's saved map: map the floor in its own app, then line it up here."), part().textContent);
+  RC.closeRobovacCard();
+  // Saved, no link from it: Line it up is the next thing; pressed, it says what PadSpan did.
+  const { hass, toasts } = await open(lineupOf({ state: "needed" }), { answer: (m) => (m.action === "lineup" ? { done: { done: "linked", why: null } } : null) });
+  text = part().textContent;
+  check("setup-lineup", text.includes("Next: Line it up with your floor") && text.includes("✓ 1. Map this floor") && text.includes("→ 2. Line it up with your floor")
+    && btn("Line it up with your floor") && all(part(), "a").some(x => x.textContent.startsWith("Or line it up by hand")), text);
+  await press(btn("Line it up with your floor"));
+  const c = controls(hass);
+  check("setup-lineup", c.length === 1 && Object.keys(c[0]).join() === "type,action" && c[0].action === "lineup", c);
+  check("setup-lineup", toasts.some(([m, bad]) => !bad && m === "Lined up with your floor and linked. Undo it here if it isn't right."), toasts);
+  RC.closeRobovacCard();
+  const nf = await open(lineupOf({ state: "needed" }), { answer: (m) => (m.action === "lineup" ? { done: { done: "suggested", why: "no_fit" } } : null) });
+  await press(btn("Line it up with your floor"));
+  check("setup-lineup", nf.toasts.some(([m]) => m.startsWith("PadSpan found no clear place for the robot's map on your floors")), nf.toasts);
+  RC.closeRobovacCard();
+  const rf = await open(lineupOf({ state: "needed" }), { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal("map_not_saved", "x") : null) });
+  await press(btn("Line it up with your floor"));
+  check("setup-lineup", rf.toasts.some(([m, bad]) => bad && m === "The robot has no saved map yet: let a mapping run end on its dock, then line it up."), rf.toasts);
+  RC.closeRobovacCard();
+  // Not sure: why, how well, the drawing, where its rooms land, Link it.
+  const sg = await open(lineupOf({ state: "suggested", suggestion: SUGGESTION }));
+  text = part().textContent;
+  const pic = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-robovac") === "lineup-map");
+  check("setup-lineup", text.includes("PadSpan isn't sure enough of this fit to link it by itself") && text.includes("Suggested fit: score 42 %, with 80 % of the floor it reached inside your rooms.")
+    && text.includes("Room 1 → Kitchen") && text.includes("Room 2 → (between rooms)") && pic && String(pic.innerHTML).includes("<polygon") && String(pic.innerHTML).includes("Kitchen"), text);
+  await press(btn("Link it"));
+  check("setup-lineup", controls(sg.hass).length === 1 && controls(sg.hass)[0].action === "link", controls(sg.hass));
+  RC.closeRobovacCard();
+  await open(lineupOf({ state: "suggested", suggestion: { ...SUGGESTION, why: "unclear" } }));
+  check("setup-lineup", part().textContent.includes("Another floor fits nearly as well"), part().textContent);
+  RC.closeRobovacCard();
+  // Linked by itself: said, with Undo (asked first).
+  const au = await open(lineupOf({ state: "linked", auto: { at: "2026-12-01T09:00:00+00:00", floor_id: "main", score: 0.94, inside: 0.98 } }, {}, { link: READY.link }));
+  text = part().textContent;
+  check("setup-lineup", text.includes("PadSpan lined it up by itself (score 94 %).") && text.includes("✓ 2. Line it up with your floor") && btn("Undo"), text);
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(btn("Undo"));
+  check("setup-lineup", asked && asked.startsWith("Undo the line-up PadSpan made by itself?") && controls(au.hass).length === 0, asked);
+  globalThis.confirm = () => true;
+  await press(btn("Undo"));
+  check("setup-lineup", controls(au.hass).length === 1 && controls(au.hass)[0].action === "undo" && au.toasts.some(([m]) => m === "Line-up undone."), au.toasts);
+  RC.closeRobovacCard();
+  // No rooms drawn: the floor made from its map (asked); a plan already there: the way to draw rooms.
+  const mf = await open(lineupOf({ state: "make_floor" }));
+  await press(btn("Make this floor from the robot's map"));
+  check("setup-lineup", controls(mf.hass).length === 1 && controls(mf.hass)[0].action === "make_floor", controls(mf.hass));
+  RC.closeRobovacCard();
+  await open(lineupOf({ state: "no_rooms" }));
+  const d = all(part(), "a").find(x => x.textContent.startsWith("Draw your rooms first"));
+  check("setup-lineup", d && d.href === "/padspan-ha?view=maps&tab=rooms" && !btn("Line it up with your floor"), part().textContent);
+  RC.closeRobovacCard();
+  // While it maps: the step waits.
+  await open(setup({ mapping: MAPPING.driver.setup.mapping, can_map: "robot_busy", map: "saved", map_count: 1, lineup: { state: "wait_saved", relink: true, suggestion: null, auto: null } }));
+  check("setup-lineup", part().textContent.includes("It is lined up with your floor once its map is saved on its dock."), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// The Beacon readings step, only where the program can run on the robot: its switch and what it costs. The program's
+// block as vacuum_robot_status sends it (robot_beacon.status_block), off.
+const BEACON_OFF = { on: false, can: true, why: null, outside: false, mop: false, bypass: { on: false, next: false }, off_why: null,
+  f1: null, reading: null, stuck: null, outing: null, last: null, held: [], counts: { pauses: 0, survey_visited: 0, survey_total: 0,
+    docks: 0, stills: 0 }, rev: 0, since: null };
+{
+  const BEACON = BEACON_OFF;
+  const { hass } = await open(setup({}, READY, { beacon: BEACON }));
+  const text = part().textContent;
+  check("setup-beacon", text.includes("5. Beacon readings") && text.includes("6. Cleaning presets") && text.includes("at most 30 % added to a clean") && btn("Turn on"), text);
+  await press(btn("Turn on"));
+  const b = hass.sent.filter(m => m.type === "padspan_ha/robot_beacon_set");
+  check("setup-beacon", b.length === 1 && JSON.stringify(b[0]) === JSON.stringify({ type: "padspan_ha/robot_beacon_set", on: true }), b);
+  RC.closeRobovacCard();
+  await open(setup({}, READY, { beacon: { ...BEACON, can: false } }));
+  check("setup-beacon", !part().textContent.includes("Beacon readings") && part().textContent.includes("5. Cleaning presets"), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// Every step done: said, each with its ✓ (its rooms named as matched, backed up, the program on).
+{
+  const DONE = setup({ map: "saved", map_count: 1, names: NAMES.map(g => ({ ...g, robot_name: g.room || g.robot_name })),
+    linked_map: { id: "10", name: "Map 1" }, backup: { at: "2026-11-30 17:55", map_id: "10", index: 2, type: "Edited Map" } },
+  READY, { beacon: { ...BEACON_OFF, on: true } });
+  await open((msg) => (msg.rooms ? { ...DONE, map_check: null } : noRooms(DONE)));
+  await flush(1);
+  const text = part().textContent;
+  check("setup-steps", text.includes("✓ Set up is done.") && text.includes("✓ 2. Line it up with your floor") && text.includes("✓ 3. Name the rooms from your floor plan")
+    && text.includes("✓ 4. Back up its map") && text.includes("✓ 5. Beacon readings") && !text.includes("Next:"), text);
+  RC.closeRobovacCard();
+  // Not backed up yet: that is the next thing.
+  const NB = setup({ backup: null }, DONE);
+  await open((msg) => (msg.rooms ? { ...NB, map_check: null } : noRooms(NB)));
+  check("setup-steps", part().textContent.includes("Next: Back up its map") && part().textContent.includes("→ 4. Back up its map"), part().textContent);
+  RC.closeRobovacCard();
+  // In German.
+  await I.useLanguage({ language: "de" }, ["robot", "robot2", "aboard2"]);
+  await open(lineupOf({ state: "needed" }));
+  check("setup-steps", part().textContent.includes("Als Nächstes: An deinem Stockwerk ausrichten") && btn("An deinem Stockwerk ausrichten")
+    && part().textContent.includes("3. Die Räume nach deinem Grundriss benennen"), part().textContent);
+  RC.closeRobovacCard();
+  await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
 }
 
 console.log(JSON.stringify({ cases, failures }));

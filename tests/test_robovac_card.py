@@ -99,7 +99,7 @@ def test_the_robot_words_are_their_own_group():
     assert cov.GROUPS["robot"][0] == "views/robovac_works.js"
     assert any(str(p).replace("\\", "/").endswith("views/robovac_works.js") for p in cov.group_files()["robot"])
     assert '"robot"' in (_WWW / "lights_panel.js").read_text(encoding="utf-8").split("const I18N_GROUPS = ", 1)[1].split("\n", 1)[0]
-    assert '"tips", "robot", "server"]' in (_WWW / "panel.js").read_text(encoding="utf-8")
+    assert '"tips", "robot", "robot2", "server"]' in (_WWW / "panel.js").read_text(encoding="utf-8")
     # The card's own words stay where they were: nothing new is asked for in aboard2 from robovac_card.js.
     keys = cov.keys_in([cov._part("views/robovac_card.js")])
     assert not [k for k in keys if "Home Assistant:" in k or "What works" in k]

@@ -14,30 +14,41 @@
 //                         saved (setup.working: the owner's P10, whose first mapping ran flat on an unpowered dock)
 //                         is said as such: it has no rooms until it is saved, so Map this floor stays the step. Only
 //                         a saved map, or rooms of its own (setup.has_rooms), makes Map this floor a second choice.
-//   2. Name the rooms     with its map lined up on the floor, and still lined up (the card's map check), each of the
+//   2. Line it up with   its SAVED map lined up with the floor from here (the owner, 2026-11-30: a new owner never
+//      your floor        found Mapping, and a map linked before it was saved went wrong once it was saved in a new
+//                         frame): waiting for its saved map; Line it up, linked at once when PadSpan is sure (Undo
+//                         offered), else the fit drawn over your rooms with Link it; no rooms drawn yet: the floor
+//                         made from its map. PadSpan's own mapping run is lined up with no press once its map is
+//                         saved (driver.setup.lineup, robot_lineup.py). Mapping's import stays for doing it by hand.
+//   3. Name the rooms     with its map lined up on the floor, and still lined up (the card's map check), each of the
 //      from your plan     robot's own rooms is matched to the floor plan's by the floor they share (robot_names.py;
 //                         the owner, 2026-11-29): the room it lies in; two rooms it covers, split along the plan's wall
 //                         between them; two of its rooms in one of yours, merged or numbered; in none, its own name.
 //                         Checked in a list, asked once, then done on the robot. A robot whose map is not saved is
 //                         told naming needs its rooms, which come with its saved map; meanwhile its rooms come
 //                         from the plan, cleaned as zones (§16).
-//   3. Presets            the cleaning presets on this card, made of those rooms
+//   4. Back up its map    its saved map backed up on the robot (after its rooms are named, and Back up now)
+//   5. Beacon readings    where the Beacon improvement program can run on it (status beacon.can): its switch and
+//                         what it costs
+//   6. Presets            the cleaning presets on this card, made of those rooms
 //
+// Each step is shown done (✓), next (→) or waiting, and the next one is named first, so the one next thing is plain.
 // Drawn only where the status's driver block has a "setup" block (robot_dreame.DreameDriver.map_state; the WP5
 // note of robot_contracts.md, §25), on the card an administrator opens, never on a wall (the card draws only the
-// robot's state there). Calls only the robot_setup command (ws_robot_setup.py: map, names, backup, restore). Its words
-// are group robot.
+// robot's state there). Calls only the robot_setup command (ws_robot_setup.py: map, lineup, link, make_floor, undo,
+// names, backup, restore) and the program's switch (robot_beacon_set). Its words are group robot.
 //
-// Step 1 also keeps the saved map (the owner, 2026-11-30: one saved map per floor, made once): the map lined up with
-// the floor and its backup on the robot (Back up now; the server backs it up after its rooms are named too); the
-// robot showing another map: its saved map restored from its copy first, lining a new one up again second; Map again
-// over it asked with its backup and that PadSpan lines the new map up from its dock while it maps.
+// Step 1 also keeps the saved map (the owner, 2026-11-30: one saved map per floor, made once): the robot showing
+// another map: its saved map restored from its copy first, lining a new one up again second; Map again over it asked
+// with its backup and that PadSpan lines the new map up from its dock while it maps.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 // The step link to Mapping → Layout → Import from a robot vacuum, and the robot's other words.
 const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).catch(() => null);
+// The line-up's drawing (the robot's floor over your rooms), as Mapping's fit and the card's map draw it.
+const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);
 
 // vacuum_run.RUN_MIN_BATTERY: the battery a robot leaves its dock with, to map as for a run (robovac_works.js says
 // the same 40 for a run).
@@ -88,16 +99,38 @@ export function setupPart(kit, s, st) {
   const box = mk("div", null);
   box.setAttribute("data-robovac", "setup");
   box.appendChild(mk("div", C.h, t("Set up")));
-  box.appendChild(mk("div", C.muted, t("After it is paired in its maker's app once, the rest is done here: map the floor, name its rooms from your floor plan, then set up cleaning presets.")));
-  const step = (text) => box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", text));
+  box.appendChild(mk("div", C.muted, t("After it is paired in its maker's app once, the rest is done here: map the floor, line its map up with your floor, name its rooms from your floor plan, then set up cleaning presets.")));
   const line = (text, style) => box.appendChild(mk("div", style || "font-size:12px;margin-top:4px", text));
   const lineUp = (text) => box.appendChild(W && W.linked ? W.linked(kit, W.IMPORT_LINK, text) : mk("div", C.muted, text));
 
-  // ── 1. Map this floor ──
-  step(t("1. Map this floor"));
+  // The steps in order, each done (✓), the next one (→) or waiting, so the one next thing is always plain.
   const saved = su.map === "saved";
   // Done with this step: a saved map, or rooms of its own. A working map it hasn't saved is not (no rooms on it yet).
   const complete = saved || su.has_rooms === true;
+  const lu = su.lineup && typeof su.lineup === "object" ? su.lineup : null;
+  const names = Array.isArray(su.names) ? su.names : [];
+  const lined = lu ? lu.state === "linked" : !!(s.link && s.link.map);
+  const differs = su.map_differs === true || st.mapCheck === "map_changed";
+  const bk = s.beacon && s.beacon.can === true ? s.beacon : null;
+  const steps = [["map", complete], ["lineup", saved && lined && !differs], ["names", saved && lined && named(names)],
+    ["backup", !!(su.backup && su.backup.at) && !differs], ...(bk ? [["beacon", bk.on === true]] : [])];
+  const nextKey = (steps.find(([, done]) => !done) || [null])[0];
+  const titles = { map: t("Map this floor"), lineup: t("Line it up with your floor"), names: t("Name the rooms from your floor plan"),
+    backup: t("Back up its map"), beacon: t("Beacon readings") };
+  line(nextKey ? t("Next: {step}", { step: titles[nextKey] }) : "✓ " + t("Set up is done."), "font-size:12px;font-weight:600;margin-top:6px");
+  let n = 0;
+  const step = (key) => {
+    n += 1;
+    const done = (steps.find(([k]) => k === key) || [])[1];
+    const text = key === "map" ? t("1. Map this floor") : key === "presets" ? t("{n}. Cleaning presets", { n }) : `${n}. ${titles[key]}`;
+    const head = mk("div", `font-size:13px;font-weight:700;margin-top:10px${done || key === nextKey || key === "presets" ? "" : ";opacity:0.6"}`,
+      (done ? "✓ " : key === nextKey ? "→ " : "") + text);
+    head.setAttribute("data-step", key);
+    box.appendChild(head);
+  };
+
+  // ── 1. Map this floor ──
+  step("map");
   if (su.mapping) {
     // While it maps: what it has covered so far, its battery and how long it has been at it.
     const m = su.mapping;
@@ -111,7 +144,7 @@ export function setupPart(kit, s, st) {
     line(t("It saves its map once it is back on its dock by itself: leave it be until then."), C.muted);
   } else {
     line(saved ? "✓ " + t("The robot has saved its map.")
-      : su.working && !complete ? "✗ " + t("The robot has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 2 gives them your room names.")
+      : su.working && !complete ? "✗ " + t("The robot has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 3 gives them your room names.")
       : "✗ " + t("The robot has not saved a map yet: it saves one when a mapping run ends back on its dock by itself."));
     // Stopped away from its dock and not charging, its map not saved: said, with what to do (§15 step 3).
     if (su.stopped_away && !saved) line(t("The robot has stopped away from its dock and is not charging (its battery may have run out), so no map was saved. Put it back on its dock, let it charge, then map again."), C.warn);
@@ -121,10 +154,10 @@ export function setupPart(kit, s, st) {
       // Over a saved map, mapping again can replace it (Tasshack's start_fast_mapping resets the map it shows): its
       // rooms' names and what was set on it in the maker's app, and its line-up with the floor. Over the saved map
       // lined up with this floor: its backup, and that PadSpan lines the new one up from its dock while it maps.
-      const bk = su.backup && su.backup.at ? when(su.backup.at) : null;
+      const bkAt = su.backup && su.backup.at ? when(su.backup.at) : null;
       const ask = saved
         ? t("Map this floor again? The robot makes a new map, which can take the place of the one it has saved: its rooms' names and anything set on that map in its app (such as no-go zones) can be lost, and the new map must be lined up with your floor again before rooms are cleaned from PadSpan. It drives through every room it can reach, then goes back to its dock and saves its map there.")
-          + (linked ? "\n\n" + (bk ? t("Its saved map is backed up on the robot ({date}) and can be restored from this card.", { date: bk })
+          + (linked ? "\n\n" + (bkAt ? t("Its saved map is backed up on the robot ({date}) and can be restored from this card.", { date: bkAt })
             : t("Its saved map is not backed up yet: back it up first, so it can be restored from this card."))
             + " " + t("While it maps, PadSpan lines the new map up from its dock and keeps your rooms.") : "")
         : t("Send the robot to map this floor? It drives through every room it can reach, then goes back to its dock and saves its map there. Open the doors of the rooms it should map.");
@@ -144,15 +177,19 @@ export function setupPart(kit, s, st) {
     }
   }
 
-  // ── 2. Name the rooms from your floor plan ──
-  step(t("2. Name the rooms from your floor plan"));
-  const names = Array.isArray(su.names) ? su.names : [];
+  // ── 2. Line it up with your floor ──
+  step("lineup");
+  lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs);
+
+  // ── 3. Name the rooms from your floor plan ──
+  step("names");
   // Why naming can't be done yet: the robot's own rooms come only with a saved map (step 1).
   const waits = su.has_rooms === false && !saved && !names.length && !su.mapping;
   if (waits) line(t("Naming isn't available yet: the robot has no rooms of its own until it has saved its map (step 1)."), C.muted);
-  if (!(s.link && s.link.map)) {
+  if (lu ? saved && !lined : !(s.link && s.link.map)) {
     // The room each of its rooms lies in comes from its map lined up on the floor: that comes first.
-    lineUp(t("First line the robot's map up with your floor: Mapping → Layout → Import from a robot vacuum"));
+    if (lu) line(t("Its rooms are named once its saved map is lined up with your floor (step 2)."), C.muted);
+    else lineUp(t("First line the robot's map up with your floor: Mapping → Layout → Import from a robot vacuum"));
   } else if (saved && st.mapCheck) {
     // Its map no longer sits where it was lined up (or that can't be told): the rooms suggested through the old
     // line-up could be the wrong ones, and a name sent stays on the robot, so it is lined up again first.
@@ -180,30 +217,183 @@ export function setupPart(kit, s, st) {
     }
   }
 
-  // ── 3. Presets ──
-  step(t("3. Cleaning presets"));
+  // ── 4. Back up its map ──
+  step("backup");
+  backupPart(kit, box, line, su, saved && lined && !differs ? su.linked_map : null);
+
+  // ── 5. Beacon readings, where the program can run on this robot ──
+  if (bk) {
+    step("beacon");
+    line(t("On each clean PadSpan starts, the robot can stop for 90 s at a new spot so PadSpan can check where it places the tag riding on it: at most 30 % added to a clean."), C.muted);
+    const row = mk("div", C.row);
+    const sw = button(bk.on ? t("Turn off") : t("Turn on"), doing(() => call("robot_beacon_set", { on: !bk.on })), !bk.on);
+    sw.setAttribute("data-robovac", "setup-beacon");
+    row.append(sw, mk("span", "font-size:12px;font-weight:600", bk.on ? t("On") : t("Off")));
+    box.appendChild(row);
+  }
+
+  // ── Presets ──
+  step("presets");
   line(t("Full house is always there; named groups of rooms are set up under Cleaning presets, below."), C.muted);
   return box;
+}
+
+/** Its rooms already have the names step 3 would give them (namesPart's own rule, nothing split or merged). */
+function named(names) {
+  if (!names.length) return false;
+  return names.every((g) => {
+    if (g.case === "split" && g.wall) return false;
+    const grp = g.case === "several" && Array.isArray(g.group) && g.group.length > 1 ? g.group : null;
+    if (grp) return numbered(g.room, grp.length)[grp.indexOf(String(g.segment_id))] === g.robot_name;
+    return !g.room || g.room === g.robot_name;
+  });
 }
 
 /** A date as the server keeps it ("2026-11-30 17:55", or ISO), to the minute. */
 const when = (d) => String(d).replace("T", " ").slice(0, 16);
 
+/** The line-up's refusals in its own words (robot_lineup.py); the rest are the robot's (robovac_works.js). */
+export const LINEUP_REFUSED = {
+  map_not_saved: () => t("The robot has no saved map yet: let a mapping run end on its dock, then line it up."),
+  no_fit: () => t("Line the robot's map up again: the fit shown has gone."),
+};
+
+/** Why a line-up was shown for a press rather than linked (robot_lineup.verdict's words). */
+const NOT_SURE = {
+  weak: () => t("PadSpan isn't sure enough of this fit to link it by itself: check it against your rooms."),
+  unclear: () => t("Another floor fits nearly as well, so PadSpan didn't link it by itself: check that it is the right floor."),
+  far: () => t("It doesn't agree with the line-up PadSpan made from the robot's dock while it mapped, so PadSpan didn't link it by itself: check it."),
+};
+
 /**
- * Step 1's saved map as the link keeps it (robot_dreame.DreameDriver.map_state; the owner, 2026-11-30: one saved map
- * per floor, backed up on the robot, restored first). A line-up PadSpan made from its dock while it mapped
- * (setup.anchored), with the way to a closer fit. The robot showing another map (setup.map_differs, or the card's map
- * check saying it moved): said, then its saved map restored from its newest copy (asked first, robot_setup restore),
- * and only then lining a new map up again. Else its saved map lined up, its backup on the robot and Back up now
- * (robot_setup backup). Returns whether a saved map is lined up with this floor.
+ * Step 2 (driver.setup.lineup, robot_lineup.status_of; the owner, 2026-11-30): the robot's saved map lined up with
+ * the floor from here. Waiting for its saved map (a map made again every run is never lined up); "Line it up", which
+ * links at once when PadSpan is sure (robot_setup lineup) and says so with Undo (robot_setup undo); a fit it is not
+ * sure of, drawn over your rooms with where each of its rooms lands, and Link it (robot_setup link); no rooms drawn
+ * yet: the floor made from its map (robot_setup make_floor). Mapping's import stays for lining it up by hand. A
+ * line-up PadSpan made from its dock while it mapped (setup.anchored) is said with the way to a closer fit.
  */
-function mapKept(kit, box, line, lineUp, s, su, st, saved) {
+function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
   const { mk, button, doing, call, C } = kit;
   const map = !!(s.link && s.link.map);
   if (su.anchored && map) {
     const n = Math.round(Math.abs(Number(su.anchored.turn_deg) || 0));
     lineUp(t("PadSpan lined the robot's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.", { n }));
   }
+  const send = (action, ok) => doing(async () => {
+    let r;
+    try { r = await call("robot_setup", { action }); } catch (e) { throw worded(e, LINEUP_REFUSED); }
+    st.rooms = null;   // its rooms and the card's map check are read again, through the new link
+    return r || true;
+  }, ok);
+  if (!lu) {
+    if (map) line("✓ " + t("The robot's saved map is lined up with this floor."), C.muted);
+    return;
+  }
+  if (su.mapping) { line(t("It is lined up with your floor once its map is saved on its dock."), C.muted); return; }
+  if (lu.state === "wait_saved") {
+    line(su.can_map === "not_supported"
+      ? t("This waits for the robot's saved map: map the floor in its own app, then line it up here.")
+      : t("This waits for the robot's saved map (step 1). A map it hasn't saved is made again on every run, in a new place, so PadSpan never lines one up."), C.muted);
+  } else if (lu.state === "needed") {
+    line(t("PadSpan lines the robot's saved map up with your floor's rooms. When it is sure, it links it at once and you can undo it here; otherwise it shows you the fit to check."), C.muted);
+    const said = (r) => {
+      const d = r && r.done;
+      if (!d) return null;
+      if (d.done === "linked") return t("Lined up with your floor and linked. Undo it here if it isn't right.");
+      if (d.done === "suggested" && d.why === "no_fit") return t("PadSpan found no clear place for the robot's map on your floors: line it up by hand in Mapping → Layout.");
+      if (d.done === "suggested") return t("Check the line-up PadSpan suggests, then link it.");
+      return null;
+    };
+    const row = mk("div", C.row);
+    row.appendChild(button(lu.relink ? t("Line it up again") : t("Line it up with your floor"), send("lineup", said), !differs));
+    box.appendChild(row);
+    lineUp(t("Or line it up by hand: Mapping → Layout → Import from a robot vacuum"));
+  } else if (lu.state === "suggested") {
+    suggestionPart(kit, box, line, lineUp, lu.suggestion || {}, send);
+  } else if (lu.state === "make_floor") {
+    line(t("Your house has no rooms drawn yet. PadSpan can make this floor from the robot's saved map, its rooms with it."), C.muted);
+    const make = send("make_floor", (r) => (r ? t("This floor is made from the robot's map, and the robot is linked to it.") : null));
+    const ask = async () => (confirm(t("Make this floor from the robot's saved map? Its picture becomes the floor's plan and its rooms become your rooms (rectangles, to adjust in Mapping), and the robot is linked to it.")) ? make() : null);
+    const row = mk("div", C.row);
+    row.appendChild(button(t("Make this floor from the robot's map"), ask, true));
+    box.appendChild(row);
+  } else if (lu.state === "no_rooms") {
+    lineUp(t("Draw your rooms first, then line the robot's map up here: Mapping → Layout"));
+  } else if (lu.state === "linked") {
+    const lm = saved && map ? su.linked_map : null;
+    line("✓ " + (lm && lm.name ? t("{name} is the robot's saved map, lined up with this floor.", { name: lm.name })
+      : t("The robot's saved map is lined up with this floor.")));
+    if (lu.auto) {
+      line(t("PadSpan lined it up by itself (score {score} %).", { score: Math.round((Number(lu.auto.score) || 0) * 100) }), C.muted);
+      const undo = send("undo", (r) => (r ? t("Line-up undone.") : null));
+      const ask = async () => (confirm(t("Undo the line-up PadSpan made by itself? The robot's link goes back to what it was before (none, if this was its first). Your rooms stay as they are.")) ? undo() : null);
+      const row = mk("div", C.row);
+      row.appendChild(button(t("Undo"), ask, false));
+      box.appendChild(row);
+    }
+  }
+}
+
+/** A line-up PadSpan isn't sure of: why, how well it fits, the robot's floor drawn over your rooms (robovac_link.js's
+ *  drawing, where it loads), where each of its rooms lands, then Link it, or Mapping's import to adjust it by hand. */
+function suggestionPart(kit, box, line, lineUp, g, send) {
+  const { mk, button, C } = kit;
+  const pct = (v) => Math.round((Number(v) || 0) * 100);
+  line((NOT_SURE[g.why] || NOT_SURE.weak)(), C.warn);
+  line(t("Suggested fit: score {score} %, with {inside} % of the floor it reached inside your rooms.", { score: pct(g.score), inside: pct(g.inside) }), C.muted);
+  if (L) {
+    const rooms = L.roomShapes(g.rooms, g.floor_id);
+    const outline = (Array.isArray(g.outline_m) ? g.outline_m : []).filter(p => Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite));
+    const dock = Array.isArray(g.dock_m) && g.dock_m.every(Number.isFinite) ? g.dock_m : null;
+    const vb = L.viewBox(rooms, null, null, dock ? [...outline, dock] : outline);
+    const wrap = mk("div", "width:100%;height:220px;margin-top:6px;border-radius:6px;background:#0a140e");
+    wrap.setAttribute("data-robovac", "lineup-map");
+    wrap.setAttribute("role", "img");
+    wrap.setAttribute("aria-label", t("The robot's map over this floor's rooms"));
+    wrap.innerHTML = L.houseSvg(rooms, vb, (u) => (outline.length >= 3
+      ? `<polygon points="${outline.map(p => `${L.q(p[0])},${L.q(p[1])}`).join(" ")}" fill="rgba(94,234,212,0.18)" stroke="#5eead4" stroke-width="${L.q(u * 0.3)}"/>` : "")
+      + (dock ? `<circle cx="${L.q(dock[0])}" cy="${L.q(dock[1])}" r="${L.q(u * 1.2)}" fill="#fbbf24" stroke="#0a140e" stroke-width="${L.q(u * 0.3)}"/>` : ""));
+    box.appendChild(wrap);
+  }
+  for (const m of Array.isArray(g.matches) ? g.matches : []) {
+    line(t("{robot} → {room}", { robot: m.robot_name || "?", room: m.room || t("(between rooms)") }));
+  }
+  const row = mk("div", C.row);
+  row.appendChild(button(t("Link it"), send("link", (r) => (r ? t("Linked: the robot's map is lined up with this floor. Your rooms were kept.") : null)), true));
+  box.appendChild(row);
+  lineUp(t("Or adjust it by hand: Mapping → Layout → Import from a robot vacuum"));
+}
+
+/** Step 4: its saved map backed up on the robot (robot_dreame.DreameDriver.backup_map; the server backs it up after
+ *  its rooms are named), when, and Back up now (robot_setup backup). lm: the saved map lined up, else null. */
+function backupPart(kit, box, line, su, lm) {
+  const { mk, button, doing, call, C } = kit;
+  if (!lm) {
+    line(t("Once its rooms are named, PadSpan backs its saved map up on the robot, so it can be restored from this card."), C.muted);
+    return;
+  }
+  const bk = su.backup && su.backup.at ? when(su.backup.at) : null;
+  line(bk ? t("Backed up on the robot: {date}", { date: bk }) : t("Not backed up yet"), C.muted);
+  const backup = async () => {
+    try { await call("robot_setup", { action: "backup" }); } catch (e) { throw worded(e, MAP_REFUSED); }
+    return true;
+  };
+  const row = mk("div", C.row);
+  row.appendChild(button(t("Back up now"), doing(backup, (r) => (r ? t("Backed up on the robot.") : null)), false));
+  box.appendChild(row);
+}
+
+/**
+ * Step 1's saved map as the link keeps it (robot_dreame.DreameDriver.map_state; the owner, 2026-11-30: one saved map
+ * per floor, backed up on the robot, restored first). The robot showing another map (setup.map_differs, or the card's
+ * map check saying it moved): said, then its saved map restored from its newest copy (asked first, robot_setup
+ * restore), and only then lining a new map up again. Its line-up is step 2's, its backup step 4's. Returns whether a
+ * saved map is lined up with this floor.
+ */
+function mapKept(kit, box, line, lineUp, s, su, st, saved) {
+  const { mk, button, doing, call, C } = kit;
+  const map = !!(s.link && s.link.map);
   const lm = saved && map ? su.linked_map : null;
   if (!lm) return false;
   const name = lm.name || t("its saved map");
@@ -227,19 +417,7 @@ function mapKept(kit, box, line, lineUp, s, su, st, saved) {
       line(t("The robot holds no copy of the map lined up with this floor, so it can't be restored from here."), C.muted);
     }
     lineUp(t("Or line the robot's map up with your floor again: Mapping → Layout → Import from a robot vacuum"));
-    return true;
   }
-  line("✓ " + (lm.name ? t("{name} is the robot's saved map, lined up with this floor.", { name: lm.name })
-    : t("The robot's saved map is lined up with this floor.")));
-  const bk = su.backup && su.backup.at ? when(su.backup.at) : null;
-  line(bk ? t("Backed up on the robot: {date}", { date: bk }) : t("Not backed up yet"), C.muted);
-  const backup = async () => {
-    try { await call("robot_setup", { action: "backup" }); } catch (e) { throw worded(e, MAP_REFUSED); }
-    return true;
-  };
-  const row = mk("div", C.row);
-  row.appendChild(button(t("Back up now"), doing(backup, (r) => (r ? t("Backed up on the robot.") : null)), false));
-  box.appendChild(row);
   return true;
 }
 

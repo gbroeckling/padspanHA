@@ -664,6 +664,48 @@ def reached_floor(png: bytes, attrs: Any) -> tuple[list[tuple[float, float]], fl
     return (pts, per_m) if pts else None
 
 
+def centre_floor(png: bytes, attrs: Any, radius_m: float) -> list[list[tuple[float, float]]] | None:
+    """Where a robot's centre can be on its map picture (the Beacon program's reached floor seeded from a saved map,
+    robot_beacon.async_seed_reached): its floor as map_masks reads it, the walls it saw taken off, read about every
+    FOOT_SAMPLE_M and narrowed by radius_m (half the robot's width) all round, so the floor kept stays as far from a
+    wall as a track's would. Rows of points in the robot's own units, each a run along the picture's row (a track
+    each, never joined across a wall). None when the picture or its calibration cannot say. Pure, for the executor."""
+    from PIL import Image, ImageChops, ImageFilter  # noqa: PLC0415 — Home Assistant ships Pillow
+    pairs = _cal_pairs(attrs)
+    if len(pairs) < 3 or calibration_empty(attrs):
+        return None
+    to_px = _solve_affine(pairs)
+    back = invert(to_px) if to_px else None
+    if back is None:
+        return None
+    per_m = 1.0 if math.dist(pairs[0][0], pairs[1][0]) < 50 else 1000.0     # Viomi's unit is the metre (as above)
+    m_per_px = 1.0 / (per_m * math.sqrt(abs(to_px[0] * to_px[4] - to_px[1] * to_px[3])))
+    got = map_masks(png, m_per_px)
+    if got is None:
+        return None
+    w, h, foot, walls, _n = got
+    s = max(1, round(FOOT_SAMPLE_M / m_per_px))
+    gw, gh = w // s, h // s
+    if gw < 3 or gh < 3:
+        return None
+    grid = ImageChops.subtract(foot, walls).crop((0, 0, gw * s, gh * s)).resize((gw, gh), Image.BOX)
+    grid = grid.point(lambda v: 255 if v >= 128 else 0)
+    k = math.ceil(radius_m / (s * m_per_px))
+    if k > 0:
+        grid = grid.filter(ImageFilter.MinFilter(2 * k + 1))
+    px = grid.load()
+    out: list[list[tuple[float, float]]] = []
+    for j in range(gh):
+        run: list[tuple[float, float]] = []
+        for i in range(gw + 1):
+            if i < gw and px[i, j]:
+                run.append(_apply(back, (i + 0.5) * s, (j + 0.5) * s))
+            elif run:
+                out.append(run)
+                run = []
+    return out or None
+
+
 def footprint_of(points: list[tuple[float, float]], per_m: float) -> dict[str, Any] | None:
     """The reached floor as a link keeps it: its FOOT_CELL_M cells in the robot's units, a bitmap row by row, packed
     ({cell, x0, y0, w, h, bits}). None for no points."""
@@ -863,7 +905,33 @@ def compose_fit(to_m: list[float], fit: dict) -> list[float]:
             s * a + c * d, s * b + c * e, s * c0 + c * f + float(fit["origin_y_m"])]
 
 
-def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str) -> dict[str, Any]:
+def _floor_fits(cand: dict[str, Any], rooms_flat: dict, floor_id: str | None) -> tuple[dict, dict | None, dict]:
+    """fit_robot_map's work, done once: the robot map's own rooms, the floor it reached (reached_of) and
+    roomplan_import.fit_to_floor's answer for every floor with rooms (and floor_id): (fits by floor, reached, mine)."""
+    from . import roomplan_import as RP  # noqa: PLC0415
+    mine = {r["name"]: r["points_m"] for r in cand.get("rooms") or [] if len(r.get("points_m") or []) >= 3}
+    reached = reached_of(cand["png"], cand["m_per_px"])
+    floors = {str(g.get("floor_id") or DEFAULT_FLOOR_ID) for g in (rooms_flat or {}).values() if isinstance(g, dict)}
+    fits = {fid: RP.fit_to_floor(mine, RP.floor_rooms_m(rooms_flat, fid), reached)
+            for fid in floors | ({floor_id} if floor_id else set())}
+    return fits, reached, mine
+
+
+def lineup_fit(cand: dict[str, Any], rooms_flat: dict) -> dict[str, Any]:
+    """Pure (an executor job): the robot card's line-up (robot_lineup.py), the import preview's fit tried on every
+    floor that has rooms at once, the best kept. {floor_id: the floor that fits best (None: none fits), fit and
+    fit_needs: fit_robot_map's for that floor, second: the best score of any other floor (None: no other fits),
+    floors: how many floors have rooms}."""
+    fits, reached, mine = _floor_fits(cand, rooms_flat, None)
+    scored = sorted(((f["score"], fid) for fid, f in fits.items() if f and not f.get("mirrored")), reverse=True)
+    if not scored:
+        return {"floor_id": None, "fit": None, "fit_needs": None, "second": None, "floors": len(fits)}
+    best = scored[0][1]
+    got = fit_robot_map(cand, rooms_flat, best, _done=(fits, reached, mine))
+    return {"floor_id": best, **got, "second": scored[1][0] if len(scored) > 1 else None, "floors": len(fits)}
+
+
+def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str, _done: tuple | None = None) -> dict[str, Any]:
     """Pure (an executor job): where a robot's map belongs on a floor that already has rooms, for the import preview
     to show and an administrator to confirm. Placed by roomplan_import.fit_to_floor on the floor it reached and the
     walls it saw (reached_of), so a map with no rooms of its own (an unsaved map) fits too. Every floor with rooms is
@@ -871,12 +939,10 @@ def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str) -> dict
     origin_y_m, rotation_rad, score, inside, walls, matches: [{segment_id, robot_name, room}] each robot room's
     PadSpan room ("" between rooms), outline_m: its reached floor's outline in world metres, dock_m: its dock there or
     None} or None; fit_needs: None, or {robot_rooms, floor_rooms, why: "no_place" | "other_floor" | "mirrored",
-    floor_best: the floor that fits clearly better, or None}}."""
+    floor_best: the floor that fits clearly better, or None}}. _done: _floor_fits's answer already worked out
+    (lineup_fit), so every floor is fitted once."""
     from . import roomplan_import as RP  # noqa: PLC0415
-    mine = {r["name"]: r["points_m"] for r in cand.get("rooms") or [] if len(r.get("points_m") or []) >= 3}
-    reached = reached_of(cand["png"], cand["m_per_px"])
-    floors = {str(g.get("floor_id") or DEFAULT_FLOOR_ID) for g in (rooms_flat or {}).values() if isinstance(g, dict)}
-    fits = {fid: RP.fit_to_floor(mine, RP.floor_rooms_m(rooms_flat, fid), reached) for fid in floors | {floor_id}}
+    fits, reached, mine = _done if _done is not None and floor_id in _done[0] else _floor_fits(cand, rooms_flat, floor_id)
     fit = fits.get(floor_id)
     other = max(((f["score"], fid) for fid, f in fits.items() if fid != floor_id and f and not f.get("mirrored")),
                 default=None)
@@ -1099,8 +1165,9 @@ class VacuumStore:
         2026-11-30). Asked every tick until then, and only on a dock that reads the same on two ticks running: the
         camera may show no dock, or the old map's, for its first seconds, and a line-up is made once. Back on its
         dock with the mapping over, a link lined up this run takes the map the robot saved, and the mark goes
-        (MAPPING_DOCKED_S). Someone else's mapping run, or a clean, has no mark and is never lined up. The link to
-        use."""
+        (MAPPING_DOCKED_S); its saved map is then lined up with the floor as the card's line-up step does
+        (robot_lineup.async_after_mapping). Someone else's mapping run, or a clean, has no mark and is never lined
+        up. The link to use."""
         mark = getattr(self, "_mapping_run", None)
         if not isinstance(mark, dict):
             return lk
@@ -1124,9 +1191,13 @@ class VacuumStore:
             if mark.get("anchored") and mid and lk.get("robot_map_id") != mid:
                 lk["robot_map_id"] = mid
                 await self.async_save()
+            # Its map saved: lined up with the floor itself, as the card's line-up step does, with no press, and
+            # linked where that is sure and agrees with the line-up from its dock (robot_lineup.py).
+            from .robot_lineup import async_after_mapping  # noqa: PLC0415 — it imports this module
+            await async_after_mapping(self.hass, self, drv, mark)
             if time.time() - mark["docked_at"] >= MAPPING_DOCKED_S:
                 self._mapping_run = None
-            return lk
+            return self.data.get("link") if isinstance(self.data.get("link"), dict) else lk
         mark["docked_at"] = None
         if mark.get("anchored"):
             return lk

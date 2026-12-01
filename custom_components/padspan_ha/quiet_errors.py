@@ -409,6 +409,7 @@ robot_beacon:pause
 robot_beacon:recover
 robot_beacon:resume
 robot_beacon:resume_cancelled
+robot_beacon:seed
 robot_beacon:shutdown
 robot_beacon:start
 robot_beacon:status
@@ -416,6 +417,7 @@ robot_beacon:still
 robot_beacon:still_sampler
 robot_beacon:still_sampler_stop
 robot_beacon:tick
+robot_beacon:unseed
 robot_beacon:versions
 robot_beacon_store:prune
 robot_beacon_store:read
@@ -427,6 +429,8 @@ robot_dreame:names_json
 robot_dreame:names_live
 robot_furnish:read
 robot_ha:registry
+robot_lineup:after_mapping
+robot_lineup:read
 robot_progress:read
 robot_tighten:build
 robot_tighten:load

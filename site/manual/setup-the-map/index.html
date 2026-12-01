@@ -538,7 +538,9 @@ the maker's app can still start the robot during a run, which then ends. Everyth
 run (the beacon, the backup, <b>Undo this run</b>, <b>Find mistakes</b>) is as above. On a wall screen the
 card shows the robot's controls, presets, map and settings, never its setup or results.</p>
 <p><b>Setting it up without its maker's app.</b> A Dreame-family robot needs its maker's app once, to sign
-in and join your Wi-Fi. The rest is done under <b>Set up</b> on its card, by an administrator:</p>
+in and join your Wi-Fi. The rest is done under <b>Set up</b> on its card, by an administrator, in this
+order. Each step shows ✓ once it is done and → when it is the next one, and the card names the next
+step at the top, so you always know what to do next:</p>
 <ol>
 <li><p><b>Map this floor</b> sends the robot to map the floor it sits on. It goes only while it charges on
 its dock with at least 40 % battery; when it can't, the card says why before you press anything
@@ -549,9 +551,20 @@ from its dock (its battery may have run out), no map was saved: put it back on i
 charge, and press <b>Map again</b>. Once a map is saved, <b>Map again</b> asks first: the new map can
 take the place of the saved one, with its rooms' names and anything set on it in the maker's app
 (such as no-go zones), and the new map has to be lined up with your floor again.</p></li>
+<li><p><b>Line it up with your floor.</b> PadSpan lines the robot's saved map up with your rooms right on
+the card. This step waits until the robot has saved a map: a map it hasn't saved is made again on
+every run, often turned or moved, so PadSpan never lines one up. Once the map is saved, press
+<b>Line it up with your floor</b>. PadSpan tries every floor that has rooms. When it is sure (a good
+fit, nearly all of the robot's floor inside your rooms, and no other floor fitting nearly as well),
+it links the robot at once, says so, and offers <b>Undo</b>. When it isn't sure, it draws the robot's
+map over your rooms, lists where each of the robot's rooms lands, and waits for you to press
+<b>Link it</b>; to place it by hand, use <b>Mapping → Layout → 🤖 Import from a robot vacuum</b> as
+before. If your house has no rooms drawn yet, <b>Make this floor from the robot's map</b> makes the
+floor from the saved map, with its rooms. After <b>Map this floor</b>, PadSpan does this step by
+itself once the robot is back on its dock with its map saved. Your rooms are never changed, and
+nothing goes into calibration.</p></li>
 <li><p><b>Name the rooms from your floor plan.</b> Its map has to be lined up with your floor first
-(<b>Mapping → Layout → 🤖 Import from a robot vacuum</b>). Each of the robot's own rooms is then
-matched to your rooms by the floor they share:</p>
+(step 2). Each of the robot's own rooms is then matched to your rooms by the floor they share:</p>
 <ul>
 <li>one that lies in one of your rooms gets that room's name;</li>
 <li>one that covers two of your rooms (a kitchen and a pantry) can be split along your wall between
@@ -572,6 +585,13 @@ made a new map), the card asks you to line it up again first, so no room gets th
 Naming needs the robot's own rooms, and it gets them when it saves its map: a robot whose map is
 not saved says so, and meanwhile its rooms come from your floor plan, and presets clean each of
 them as a zone.</p></li>
+<li><p><b>Back up its map.</b> Once its rooms are named, PadSpan backs the saved map up on the robot, so it
+can be restored from the card if the robot ever shows another map. <b>Back up now</b> does it any time.</p></li>
+<li><p><b>Beacon readings</b>, where the robot can take them: the Beacon improvement program's On/Off. On
+each clean PadSpan starts, the robot can stop for 90 s at a new spot so PadSpan can check where it
+places the beacon riding on it, adding at most 30 % to a clean. Because PadSpan learns the floor
+the robot reaches from its saved map when it is lined up, the first clean already takes several
+readings.</p></li>
 <li><p><b>Cleaning presets</b>, further down the card, made of those rooms.</p></li>
 </ol>
 <h3 id="the-robot-on-the-atlas-and-its-cleaning-presets">The robot on the Atlas, and its cleaning presets</h3>

@@ -80,6 +80,10 @@ async def _store(hass: HomeAssistant) -> vi.VacuumStore:
     return vs
 
 
+FLOOR_NOT_EMPTY = ("This floor already has maps or rooms, and the robot's rooms would not line up with them. "
+                   "Untick \"Add its rooms\" to import the map picture only, then line it up in 3D Stack.")
+
+
 def _floor_is_empty(ms, fab, floor_id: str) -> bool:
     """No map and no room on this floor yet. The import places the robot's
     map at the world origin, unrotated, in the robot's own frame: on an empty
@@ -142,17 +146,8 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
             if not eid.startswith("camera."):
                 connection.send_error(msg["id"], "invalid", "Pick the vacuum's map camera")
                 return
-            png = await vi.camera_image(hass, eid)
-            vmap = await hass.async_add_executor_job(vi.extract_valetudo_json, png)
-            if vmap is not None:
-                cand = await hass.async_add_executor_job(vi.parse_valetudo, vmap)
-                read = {"read": "camera_png", "ref": eid, "format": "valetudo"}
-            else:
-                st = hass.states.get(eid)
-                attrs, _ = vi.plain_attrs(st.attributes) if st else ({}, False)
-                cand = await hass.async_add_executor_job(vi.parse_calibrated_camera, attrs, png)
-                read = {"read": "camera_attrs", "ref": eid, "format": "attrs"}
-                cand["footprint"] = await _footprint(hass, png, attrs)
+            cand = await read_camera(hass, eid)
+            read = cand.pop("read")
         else:
             connection.send_error(msg["id"], "invalid", "Give a map file, the robot's address, or its camera")
             return
@@ -176,6 +171,24 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
         await _fit_preview(hass, cand, msg["floor_id"].strip())
     vs.preview = cand
     connection.send_result(msg["id"], vi.candidate_for_client(cand))
+
+
+async def read_camera(hass: HomeAssistant, eid: str) -> dict:
+    """A robot's map camera read into a candidate, its read with it (cand["read"]): its PNG's ValetudoMap chunk first,
+    then its calibration_points attributes with the floor it reached (the preview's entity_id; the robot card's
+    line-up, robot_lineup.py, reads the robot's live camera the same way). Raises what the preview words."""
+    png = await vi.camera_image(hass, eid)
+    vmap = await hass.async_add_executor_job(vi.extract_valetudo_json, png)
+    if vmap is not None:
+        cand = await hass.async_add_executor_job(vi.parse_valetudo, vmap)
+        cand["read"] = {"read": "camera_png", "ref": eid, "format": "valetudo"}
+        return cand
+    st = hass.states.get(eid)
+    attrs, _ = vi.plain_attrs(st.attributes) if st else ({}, False)
+    cand = await hass.async_add_executor_job(vi.parse_calibrated_camera, attrs, png)
+    cand["read"] = {"read": "camera_attrs", "ref": eid, "format": "attrs"}
+    cand["footprint"] = await _footprint(hass, png, attrs)
+    return cand
 
 
 async def _footprint(hass: HomeAssistant, png: bytes, attrs: dict) -> dict | None:
@@ -280,43 +293,55 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass)
-    cand = vs.preview
-    dom = hass.data.get(DOMAIN, {})
-    ms, mdl, fab = dom.get(DATA_MAPS), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
-    if not cand:
+    if not vs.preview:
         connection.send_error(msg["id"], "no_preview", "Preview a vacuum map first")
         return
-    if not ms or not mdl:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+    try:
+        out = await commit_candidate(hass, vs, vs.preview, floor_id=msg.get("floor_id"), keep=msg.get("keep_rooms") is True,
+                                     placed=msg.get("fit"), name=msg.get("name"),
+                                     include_rooms=msg.get("include_rooms", True),
+                                     vacuum_entity=(msg.get("vacuum_entity") or "").strip())
+    except vr.RunRefused as exc:
+        if exc.code == "floor_not_empty":
+            connection.send_error(msg["id"], exc.code, FLOOR_NOT_EMPTY)    # one whole sentence: the panel words it
+        else:
+            connection.send_error(msg["id"], exc.code, str(exc))
         return
-    floor_id = (msg.get("floor_id") or DEFAULT_FLOOR_ID).strip() or DEFAULT_FLOOR_ID
-    keep = msg.get("keep_rooms") is True
+    vs.preview = None
+    connection.send_result(msg["id"], out)
+
+
+async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, *, floor_id: str | None, keep: bool,
+                           placed: dict | None = None, name: str | None = None, include_rooms: bool = True,
+                           vacuum_entity: str = "", turn_on: bool = False) -> dict:
+    """The commit's one path (vacuum_import_commit, and the robot card's line-up, robot_lineup.py): a candidate
+    written as a new map, placed, its rooms added on an empty floor, or (keep) placed where its fit puts it on a floor
+    that has rooms and the robot linked through it. turn_on: a link made where there was none is made on (the card's
+    guided setup: the robot's place and the Beacon program read only while it is on); Mapping's import leaves it off.
+    A robot showing its saved map has the Beacon program's reached floor seeded from it (robot_beacon). Its answer, or
+    RunRefused with the code the import words, before anything is written."""
+    dom = hass.data.get(DOMAIN, {})
+    ms, mdl, fab = dom.get(DATA_MAPS), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
+    if not ms or not mdl:
+        raise vr.RunRefused("not_ready", NOT_LOADED_MESSAGE)
+    floor_id = (floor_id or DEFAULT_FLOOR_ID).strip() or DEFAULT_FLOOR_ID
     fit = None
     if keep:
-        try:
-            fit = _kept_fit(cand, floor_id, msg.get("fit"), fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {})
-        except vr.RunRefused as exc:
-            connection.send_error(msg["id"], exc.code, str(exc))
-            return
+        fit = _kept_fit(cand, floor_id, placed, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {})
     # Rooms and the robot link (its live spot, the walker's points) only on
     # a floor with nothing on it yet; elsewhere the picture alone, to line up,
     # or (keep_rooms) placed and linked where the preview showed it fits.
     empty = _floor_is_empty(ms, fab, floor_id)
-    if not keep and not empty and msg.get("include_rooms", True):
-        connection.send_error(
-            msg["id"], "floor_not_empty",
-            "This floor already has maps or rooms, and the robot's rooms would not line up with them. "
-            "Untick \"Add its rooms\" to import the map picture only, then line it up in 3D Stack.")
-        return
+    if not keep and not empty and include_rooms:
+        raise vr.RunRefused("floor_not_empty", FLOOR_NOT_EMPTY)
     try:
         info = await ms.async_add_map(
-            (msg.get("name") or "Robot vacuum map").strip()[:120] or "Robot vacuum map",
+            (name or "Robot vacuum map").strip()[:120] or "Robot vacuum map",
             "vacuum_map.png", "image/png", cand["width"], cand["height"],
             base64.b64encode(cand["png"]).decode("ascii"), floor_id,
         )
     except ValueError as exc:
-        connection.send_error(msg["id"], "invalid_image", str(exc))
-        return
+        raise vr.RunRefused("invalid_image", str(exc)) from exc
     map_id = info["id"]
     # The new map's placement: the vacuum's own metre scale, square, at the
     # world origin — the writer every measurement comes through. A brand-new
@@ -331,7 +356,7 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # a gauge that could not be seeded is refusal, not failure
         _LOGGER.exception("Could not seed the world gauge after a vacuum import")
     added, skipped = [], []
-    if msg.get("include_rooms", True) and fab and not keep:
+    if include_rooms and fab and not keep:
         for r in cand["rooms"]:
             # The vacuum's own metres, on the frame the map was just placed
             # at (origin 0, square) — not a photo coordinate converted.
@@ -346,7 +371,7 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
     old = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else None
     if keep:
         # RL: the earlier robot map stays on the floor's plans, never deleted or edited (data safety).
-        vs.data["link"] = _kept_link(cand, fit, map_id, floor_id, old, (msg.get("vacuum_entity") or "").strip())
+        vs.data["link"] = _kept_link(cand, fit, map_id, floor_id, old, vacuum_entity)
         if old:
             vi.count_event(hass, "robot_link:relinked")
         else:
@@ -357,23 +382,31 @@ async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
         vs.data["link"] = {
             "enabled": False, "map_id": map_id, "floor_id": floor_id, "to_m": cand["to_m"],
             "read": read.get("read"), "ref": read.get("ref"), "format": read.get("format"),
-            "vacuum_entity": (msg.get("vacuum_entity") or "").strip(),
+            "vacuum_entity": vacuum_entity,
             "dock": cand.get("dock"),
             # From a map camera of a robot through Home Assistant only, each where it says something (contracts §2.3):
             # its rooms' centres, its map's id and the floor it had reached. A Valetudo import's link is as it was.
             **{k: cand[k] for k in ("robot_rooms", "robot_map_id", "footprint", "dock_pose") if cand.get(k) is not None},
         } if read.get("read") and empty else vs.data.get("link")
-    vs.preview = None
+    lk = vs.data.get("link")
+    linked = isinstance(lk, dict) and lk is not old
+    if turn_on and linked and old is None:
+        lk["enabled"] = True
     await vs.async_save()
+    if turn_on and linked and old is None:
+        vs.start()
     _LOGGER.info("Vacuum map imported as map %s on %s: %d rooms added, %d skipped (already there)",
                  map_id, floor_id, len(added), len(skipped))
     from .telemetry import bump as _bump  # noqa: PLC0415
     _bump(hass, "vacuum_imported")
+    if linked:
+        from .robot_beacon import async_seed_reached  # noqa: PLC0415 — it imports this module's neighbours
+        await async_seed_reached(hass, vs, lk)
     out = {"ok": True, "map": info, "rooms_added": added, "rooms_skipped": skipped,
            "linkable": bool(read.get("read")) and (empty or keep)}
     if keep:
         out.update(kept_rooms=True, relinked=old is not None, old_map_id=old.get("map_id") if old else None)
-    connection.send_result(msg["id"], out)
+    return out
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/vacuum_status"})
@@ -534,6 +567,7 @@ def _use_change(hass: HomeAssistant, vs: vi.VacuumStore) -> dict | None:
 
 async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) -> dict:
     from .robot_beacon import status_block as _beacon_status  # noqa: PLC0415
+    await _after_mapping(hass, vs)
     runs = await _runs(hass, vs)
     lk = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else None
     base = vr.robot_base(vs)
@@ -636,7 +670,29 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
     if isinstance(setup, dict) and "map_differs" in setup and out.get("map_check") == "map_changed" \
             and not setup.get("mapping"):
         setup["map_differs"] = True
+    if isinstance(setup, dict):
+        # Where the card's line-up step stands (robot_lineup.py), with what it shows.
+        from . import robot_lineup as rl  # noqa: PLC0415 — it imports this module
+        setup["lineup"] = rl.status_of(hass, vs, drv, setup, lk)
     return out
+
+
+async def _after_mapping(hass: HomeAssistant, vs: vi.VacuumStore) -> None:
+    """PadSpan's own mapping run with no link on (a new owner's: no tick reads the robot, VacuumStore.start): the card's
+    read sees it mapping, and lines its saved map up once it is back on its dock, as the tick does with a link on
+    (robot_lineup.async_after_mapping)."""
+    mark = getattr(vs, "_mapping_run", None)
+    if not isinstance(mark, dict) or vs.link_on():
+        return
+    drv = vr.driver_for(hass, vs)
+    if not hasattr(drv, "mapping_now"):
+        return
+    phase = drv.mapping_now()
+    if phase == "mapping":
+        mark["seen"] = True
+    elif phase == "docked":
+        from . import robot_lineup as rl  # noqa: PLC0415 — it imports this module
+        await rl.async_after_mapping(hass, vs, drv, mark)
 
 
 async def _kept(hass: HomeAssistant, lk: dict | None, vmap, plan: dict, out: dict) -> dict:

@@ -130,7 +130,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         shown, none found, or one found on another floor instead; the robot
         linked onto such a floor or linked again, placed by hand or moved
         from the fit shown, and a run refused because
-        the robot's map was no longer where its link put it
+        the robot's map was no longer where its link put it; the robot
+        card's line-up linking it with no press, showing a fit for a press,
+        that fit linked, a floor made from the robot's map, and an automatic
+        line-up undone
         (ROBOT_LINK_EVENTS); counts only, never a floor, a room, a name, a
         place or a network name or address
     the robot vacuum's Beacon improvement program (off by default): once a
@@ -139,7 +142,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         that did not take, a robot resumed or asked about after a restart; the
         first-run check and the program turning itself off; why a clean made
         no pause; readings held for the owner's answer; the tag come off; dock
-        readings and natural stills; each clean's added time in buckets
+        readings and natural stills; the floor reached seeded from the
+        robot's saved map; each clean's added time in buckets
         (ROBOT_DWELL_EVENTS); counts only, never a room, a place, a heading,
         an entity, a network name or address
     its tightening (off by default): a day the robot's room corrections were
@@ -1717,10 +1721,14 @@ ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;
 # linked / relinked the robot linked onto such a floor, first or again; adjusted linked where an administrator moved
 # the fit shown, or placed the map by hand; frame_moved a run refused because the robot's map was no longer where its
-# link put it (an unsaved map made again in another frame). Each with one literal
+# link put it (an unsaved map made again in another frame); the robot card's guided line-up (robot_lineup.py,
+# 2026-11-30): auto_linked its saved map linked with no press, sure of the fit, lineup_suggested a fit shown for a
+# press instead, lineup_pressed that fit linked by the press, floor_made a floor made from the robot's map, auto_undone
+# an automatic line-up undone. Each with one literal
 # vacuum_import.count_event site. Counts only, never a floor, a room, a name, a place or a network name or address.
 ROBOT_LINK_WORDS: tuple[str, ...] = ("fit_shown", "fit_none", "fit_other_floor", "linked", "relinked", "adjusted",
-                                     "frame_moved")
+                                     "frame_moved", "auto_linked", "lineup_suggested", "lineup_pressed", "floor_made",
+                                     "auto_undone")
 ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_LINK_WORDS)
 # The Beacon improvement program (robot_beacon.py, 2026-11-27, off by default): on once a day while it is on with the
 # link on; outing_padspan / outing_outside each clean by who started it; pause_made a reading made, pause_resumed one
@@ -1740,6 +1748,8 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "held_for_owner", "tag_off", "dock_reading", "natural_still",
     # A mapping run PadSpan started (Map this floor, 2026-11-30): its outing opened, and a resume it did not carry on.
     "mapping_outing", "mapping_resume_failed",
+    # A floor's reached floor seeded from the robot's saved map (2026-12-01), once a map.
+    "seeded",
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections

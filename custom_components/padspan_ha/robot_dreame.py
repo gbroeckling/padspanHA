@@ -425,6 +425,15 @@ class DreameDriver(rh.HaVacuumDriver):
         """The map its live camera shows now: its saved map's id, else its map's (as an import keeps it)."""
         return _map_id(self._cam())
 
+    def saved_map_id(self) -> str | None:
+        """The saved map it shows now (its own has_saved_map, its live camera's saved_map_id), or None while it has
+        none (a map made again every run): the guided line-up (robot_lineup.py) links a saved map only. No I/O."""
+        return self._saved_id() if self._vac().get("has_saved_map") is True else None
+
+    def map_camera(self) -> str | None:
+        """Its live map camera's entity, which an import and the guided line-up read."""
+        return self._cam_id()
+
     def _plan_rooms(self, lk: dict, rooms_flat: dict) -> dict:
         """The floor's rooms the robot has reached (ROOM_REACHED of them, by the link's footprint), so a run sends it
         nowhere it never mapped (the owner's garage and deck); all of them while no footprint is kept."""

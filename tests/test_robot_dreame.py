@@ -728,9 +728,11 @@ def test_mapping_a_floor_from_its_dock_and_its_progress(monkeypatch):
     assert asyncio.run(drv.state())["status"] == "cleaning"
     m = drv.describe(vs.data["link"])["setup"]["mapping"]
     assert m["area_m2"] == 4 and m["battery"] == 76 and m["at_dock"] is False
-    # While it maps, the block the card reads is the UI lane's mapping fixture's, key for key (contracts §25.1).
-    _same_tree(drv.describe(vs.data["link"])["setup"],
-               json.loads((FIX / "status_dreame_mapping.json").read_text(encoding="utf-8"))["driver"]["setup"])
+    # While it maps, the block the card reads is the UI lane's mapping fixture's, key for key (contracts §25.1), but
+    # its line-up, which the status adds (ws_vacuum._robot_status, robot_lineup.status_of).
+    want = json.loads((FIX / "status_dreame_mapping.json").read_text(encoding="utf-8"))["driver"]["setup"]
+    want.pop("lineup")
+    _same_tree(drv.describe(vs.data["link"])["setup"], want)
     assert conn.result["driver"]["setup"]["can_map"] == "robot_busy"
     dre.tick(40)                                               # round the house and home: its map saved
     s = drv.describe(vs.data["link"])["setup"]
@@ -972,7 +974,7 @@ def test_its_status_is_the_one_the_card_reads(monkeypatch):
     assert r["state"]["status"] == "docked" and r["state"]["raw"] == "charging" and r["state"]["battery"] == 96
     assert set(r["driver"]["setup"]) == {"map", "map_count", "mapping", "stopped_away", "can_map", "names",
                                          "names_from", "working", "has_rooms", "linked_map", "backup", "recovery",
-                                         "anchored", "map_differs"}
+                                         "anchored", "map_differs", "lineup"}
     # The card's Set up reads this block (contracts §25.1): its key tree is the UI lane's fixture's.
     _same_tree(r["driver"]["setup"], json.loads((FIX / "status_dreame_setup.json").read_text(encoding="utf-8"))["driver"]["setup"])
     assert rob.log == [] and h.services.calls == []

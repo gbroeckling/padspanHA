@@ -118,15 +118,22 @@ def _mark(out: set[Cell], ax: float, ay: float, bx: float, by: float) -> None:
 def raster_add(cells: set[Cell], track: list[tuple[float, float]]) -> set[Cell]:
     """A new set: `cells` plus every RASTER_M cell within ROBOT_R_M of a track
     sample, or of the segment between two samples at most SEG_MAX_M apart."""
+    return raster_add_tracks(cells, [track])
+
+
+def raster_add_tracks(cells: set[Cell], tracks: list[list[tuple[float, float]]]) -> set[Cell]:
+    """raster_add for several tracks at once, never joined to each other (the
+    reached floor seeded from a robot's saved map: a run of its floor each)."""
     out = {(int(c[0]), int(c[1])) for c in cells}
-    prev: tuple[float, float] | None = None
-    for p in track or ():
-        x, y = float(p[0]), float(p[1])
-        if prev is not None and math.hypot(x - prev[0], y - prev[1]) <= SEG_MAX_M:
-            _mark(out, prev[0], prev[1], x, y)
-        else:
-            _mark(out, x, y, x, y)
-        prev = (x, y)
+    for track in tracks or ():
+        prev: tuple[float, float] | None = None
+        for p in track or ():
+            x, y = float(p[0]), float(p[1])
+            if prev is not None and math.hypot(x - prev[0], y - prev[1]) <= SEG_MAX_M:
+                _mark(out, prev[0], prev[1], x, y)
+            else:
+                _mark(out, x, y, x, y)
+            prev = (x, y)
     return out
 
 

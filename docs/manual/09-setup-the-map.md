@@ -535,7 +535,9 @@ run (the beacon, the backup, **Undo this run**, **Find mistakes**) is as above. 
 card shows the robot's controls, presets, map and settings, never its setup or results.
 
 **Setting it up without its maker's app.** A Dreame-family robot needs its maker's app once, to sign
-in and join your Wi-Fi. The rest is done under **Set up** on its card, by an administrator:
+in and join your Wi-Fi. The rest is done under **Set up** on its card, by an administrator, in this
+order. Each step shows ✓ once it is done and → when it is the next one, and the card names the next
+step at the top, so you always know what to do next:
 
 1. **Map this floor** sends the robot to map the floor it sits on. It goes only while it charges on
    its dock with at least 40 % battery; when it can't, the card says why before you press anything
@@ -546,9 +548,20 @@ in and join your Wi-Fi. The rest is done under **Set up** on its card, by an adm
    charge, and press **Map again**. Once a map is saved, **Map again** asks first: the new map can
    take the place of the saved one, with its rooms' names and anything set on it in the maker's app
    (such as no-go zones), and the new map has to be lined up with your floor again.
-2. **Name the rooms from your floor plan.** Its map has to be lined up with your floor first
-   (**Mapping → Layout → 🤖 Import from a robot vacuum**). Each of the robot's own rooms is then
-   matched to your rooms by the floor they share:
+2. **Line it up with your floor.** PadSpan lines the robot's saved map up with your rooms right on
+   the card. This step waits until the robot has saved a map: a map it hasn't saved is made again on
+   every run, often turned or moved, so PadSpan never lines one up. Once the map is saved, press
+   **Line it up with your floor**. PadSpan tries every floor that has rooms. When it is sure (a good
+   fit, nearly all of the robot's floor inside your rooms, and no other floor fitting nearly as well),
+   it links the robot at once, says so, and offers **Undo**. When it isn't sure, it draws the robot's
+   map over your rooms, lists where each of the robot's rooms lands, and waits for you to press
+   **Link it**; to place it by hand, use **Mapping → Layout → 🤖 Import from a robot vacuum** as
+   before. If your house has no rooms drawn yet, **Make this floor from the robot's map** makes the
+   floor from the saved map, with its rooms. After **Map this floor**, PadSpan does this step by
+   itself once the robot is back on its dock with its map saved. Your rooms are never changed, and
+   nothing goes into calibration.
+3. **Name the rooms from your floor plan.** Its map has to be lined up with your floor first
+   (step 2). Each of the robot's own rooms is then matched to your rooms by the floor they share:
    - one that lies in one of your rooms gets that room's name;
    - one that covers two of your rooms (a kitchen and a pantry) can be split along your wall between
      them, then each part is named; with no wall between them in your plan, it gets the larger
@@ -568,7 +581,14 @@ in and join your Wi-Fi. The rest is done under **Set up** on its card, by an adm
    Naming needs the robot's own rooms, and it gets them when it saves its map: a robot whose map is
    not saved says so, and meanwhile its rooms come from your floor plan, and presets clean each of
    them as a zone.
-3. **Cleaning presets**, further down the card, made of those rooms.
+4. **Back up its map.** Once its rooms are named, PadSpan backs the saved map up on the robot, so it
+   can be restored from the card if the robot ever shows another map. **Back up now** does it any time.
+5. **Beacon readings**, where the robot can take them: the Beacon improvement program's On/Off. On
+   each clean PadSpan starts, the robot can stop for 90 s at a new spot so PadSpan can check where it
+   places the beacon riding on it, adding at most 30 % to a clean. Because PadSpan learns the floor
+   the robot reaches from its saved map when it is lined up, the first clean already takes several
+   readings.
+6. **Cleaning presets**, further down the card, made of those rooms.
 
 ### The robot on the Atlas, and its cleaning presets
 

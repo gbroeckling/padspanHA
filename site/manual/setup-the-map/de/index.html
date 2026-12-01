@@ -616,7 +616,9 @@ wie oben. Auf einem Wandbildschirm zeigt die Karte die Bedienung des Roboters, s
 Karte und seine eigenen Einstellungen, größer; nichts von seiner Einrichtung oder seinen Ergebnissen.</p>
 <p><b>Einrichten ohne die App des Herstellers.</b> Ein Roboter der Dreame-Familie braucht die App seines
 Herstellers einmal, zum Anmelden und für dein WLAN. Der Rest geht unter <b>Einrichten</b> auf seiner
-Karte, durch einen Administrator:</p>
+Karte, durch einen Administrator, in dieser Reihenfolge. Jeder Schritt zeigt ✓, wenn er erledigt
+ist, und →, wenn er als Nächstes dran ist, und die Karte nennt oben den nächsten Schritt, damit du
+immer weißt, was zu tun ist:</p>
 <ol>
 <li><p><b>Dieses Stockwerk kartieren</b> schickt den Roboter los, das Stockwerk zu kartieren, auf dem er
 steht. Er fährt nur, wenn er in seiner Station lädt und mindestens 40 % Akku hat; wenn nicht, sagt
@@ -629,9 +631,23 @@ Station, lass ihn laden und drücke <b>Erneut kartieren</b>. Ist eine Karte gesp
 <b>Erneut kartieren</b> zuerst: die neue Karte kann an die Stelle der gespeicherten treten, mit den
 Namen ihrer Räume und allem, was in der App des Herstellers darauf eingestellt ist (etwa
 Sperrzonen), und die neue Karte muss erneut an deinem Stockwerk ausgerichtet werden.</p></li>
+<li><p><b>An deinem Stockwerk ausrichten.</b> PadSpan richtet die gespeicherte Karte des Roboters direkt auf
+der Karte an deinen Räumen aus. Dieser Schritt wartet, bis der Roboter eine Karte gespeichert hat:
+eine Karte, die er nicht gespeichert hat, entsteht bei jeder Fahrt neu, oft gedreht oder
+verschoben, darum richtet PadSpan sie nie aus. Ist die Karte gespeichert, drücke <b>An deinem
+Stockwerk ausrichten</b>. PadSpan probiert jedes Stockwerk mit Räumen. Ist es sich sicher (eine gute
+Anpassung, fast die ganze Fläche des Roboters in deinen Räumen, und kein anderes Stockwerk passt
+fast genauso gut), verknüpft es den Roboter sofort, sagt das und bietet <b>Rückgängig</b> an. Ist es
+sich nicht sicher, zeichnet es die Karte des Roboters über deine Räume, listet, wo jeder Raum des
+Roboters landet, und wartet, bis du <b>Verknüpfen</b> drückst; von Hand geht es wie bisher unter
+<b>Karten → Aufteilung → 🤖 Import from a robot vacuum</b>. Sind in deinem Haus noch keine Räume
+gezeichnet, legt <b>Dieses Stockwerk aus der Karte des Roboters anlegen</b> das Stockwerk aus der
+gespeicherten Karte an, mit ihren Räumen. Nach <b>Dieses Stockwerk kartieren</b> macht PadSpan diesen
+Schritt von selbst, sobald der Roboter mit gespeicherter Karte in seiner Station steht. Deine Räume
+werden nie geändert, und nichts geht in die Kalibrierung.</p></li>
 <li><p><b>Die Räume nach deinem Grundriss benennen.</b> Seine Karte muss dafür zuerst an deinem Stockwerk
-ausgerichtet sein (<b>Karten → Aufteilung → 🤖 Import from a robot vacuum</b>). Dann wird jeder eigene
-Raum des Roboters deinen Räumen nach der Fläche zugeordnet, die sie teilen:</p>
+ausgerichtet sein (Schritt 2). Dann wird jeder eigene Raum des Roboters deinen Räumen nach der
+Fläche zugeordnet, die sie teilen:</p>
 <ul>
 <li>einer, der in einem deiner Räume liegt, bekommt dessen Namen;</li>
 <li>einer, der zwei deiner Räume umfasst (eine Küche und eine Speisekammer), kann an deiner Wand
@@ -655,6 +671,15 @@ damit kein Raum einen falschen Namen bekommt. Zum Benennen braucht es die eigene
 Roboters, und er bekommt sie, wenn er seine Karte speichert: ein Roboter, dessen Karte nicht
 gespeichert ist, sagt das, und bis dahin kommen seine Räume aus deinem Grundriss, und Presets
 reinigen jeden davon als Zone.</p></li>
+<li><p><b>Seine Karte sichern.</b> Sind seine Räume benannt, sichert PadSpan die gespeicherte Karte auf dem
+Roboter, damit sie sich über die Karte wiederherstellen lässt, falls der Roboter einmal eine andere
+Karte zeigt. <b>Jetzt sichern</b> geht jederzeit.</p></li>
+<li><p><b>Beacon-Messungen</b>, wo der Roboter sie machen kann: Ein und Aus für das
+Beacon-Verbesserungsprogramm. Bei jeder Reinigung, die PadSpan startet, kann der Roboter an einer
+neuen Stelle für 90 s anhalten, damit PadSpan prüfen kann, wo es den mitfahrenden Beacon verortet;
+das macht eine Reinigung höchstens 30 % länger. Weil PadSpan die Fläche, die der Roboter erreicht,
+beim Ausrichten aus seiner gespeicherten Karte lernt, macht schon die erste Reinigung mehrere
+Messungen.</p></li>
 <li><p><b>Reinigungs-Presets</b>, weiter unten auf der Karte, aus diesen Räumen.</p></li>
 </ol>
 <h3 id="der-roboter-im-atlas-und-seine-reinigungs-presets">Der Roboter im Atlas, und seine Reinigungs-Presets</h3>
