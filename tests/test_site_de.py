@@ -84,13 +84,12 @@ def test_both_pages_name_each_other(b, pages) -> None:
 
 
 def test_it_sells_exactly_what_the_english_page_sells(b, pages) -> None:
-    """The same forms, action, method and every field, and the same price-switching
-    script: only the button text is German."""
+    """The same forms, action, method and every field: only the button text is German.
+    Pro for life is $168 in the form itself since the Dec 1 tidy, with no switch."""
     en, de, _ = pages
     assert len(b._forms(en)) >= 4
     assert b._forms(de) == b._forms(en)
-    assert 'id="pl-amount"' in de and 'data-launch-until="2026-12-01T08:00:00Z"' in de
-    assert 'getElementById("pl-amount").value="168.00"' in de
+    assert 'name="amount" value="168.00" id="pl-amount"' in de and "data-launch-until" not in de
 
 
 def test_no_language_claim_that_is_untrue_in_german(pages) -> None:

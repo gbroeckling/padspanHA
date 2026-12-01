@@ -151,22 +151,11 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 .door p b{color:var(--fg)}
 .door p.more{margin-top:12px;font-weight:700}
 .pill.pro{color:#04160c;background:var(--acc2);border-color:var(--acc2)}
-/* The Black Friday bar above the nav (#bf-top): one or two lines, in the page's own colours. */
-.bfbar{background:rgba(52,211,153,.10);border-bottom:1px solid var(--line);color:var(--fg);font-size:13.5px;line-height:1.5;text-align:center;padding:7px 22px}
-.bfbar p{max-width:1100px;margin:0 auto}
-.bfbar b{color:var(--acc2)}
-@media(max-width:640px){.bfbar{font-size:12.5px;padding:6px 14px}}
 @media(max-width:640px){.hero{padding:46px 0 30px}section{padding:40px 0}section[id]{scroll-margin-top:88px}nav.top .inner{gap:12px}nav.top a{font-size:12.5px}}
 </style>
 </head>
 <body>
 
-<!-- Black Friday to Cyber Monday (the owner, 2026-11-27): the lifetime launch price's last days, in a bar above
-     everything, so a laptop or a phone sees it without scrolling. It goes by itself at the lifetime price's switch
-     (editions.js PRO_LIFETIME_LAUNCH_UNTIL, #pro-lifetime's data-launch-until); visitors without JavaScript keep it
-     until the Dec 1 tidy takes it out. -->
-<div class="bfbar" id="bf-top" data-launch-until="2026-12-01T08:00:00Z"><p><b>Black Friday to Cyber Monday:</b> <a href="#pro">PadSpan Pro for life</a> is $89 CAD until Monday, November 30. Then it's $168 until December 15, and after that there's no lifetime. <a href="#addons">Every add-on</a> is at its Black Friday price until January 1.</p></div>
-<script>(function(){var e=document.getElementById("bf-top");if(e&&Date.now()>=Date.parse(e.getAttribute("data-launch-until")))e.remove();})();</script>
 
 <nav class="top">
   <div class="inner">
@@ -220,8 +209,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <p><b>You see</b> every floor and room of your house, with the lights, locks, motion sensors and leak, smoke, gas and CO alarms in their rooms, and each door or window you draw on a wall shown open or shut. A leak or smoke alarm turns its room red on every screen, and it stays red for up to two days or until someone presses Reset.</p>
       <p><b>You tap</b> a light to switch it, a room's name for its devices with All on and All off, or a lock to lock or unlock it. Unlocking asks first.</p>
       <p><b>Needs</b> Home Assistant 2024.8 or newer and your rooms on a plan. No Bluetooth scanner.</p>
-      <p data-until-basics><span class="pill pro">Pro</span> Wall mode fits the whole house to a wall screen and dims it at night, and the Atlas can open as your Overview.</p>
-      <p data-from-basics style="display:none"><span class="pill free">Free</span> Wall mode fits the whole house to a wall screen. <span class="pill pro">Pro</span> It dims at night and shifts against burn-in, and the Atlas can open as your Overview.</p>
+      <p><span class="pill free">Free</span> Wall mode fits the whole house to a wall screen. <span class="pill pro">Pro</span> It dims at night and shifts against burn-in, and the Atlas can open as your Overview.</p>
       <p class="more"><a href="demo/?page=atlas">The Atlas in the demo</a></p>
     </div>
     <div class="feat door">
@@ -237,13 +225,12 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <div class="feat door">
       <img src="/demo/media/setup-overview-rooms.jpg" width="1400" height="1242" alt="The demo house's rooms on PadSpan's Overview: three floors stacked one above the other, each room outlined in its own colour with its name" loading="lazy">
       <p class="caption">The free Overview: the sample house's three floors, stacked.</p>
-      <h3>Your floor plan, and the house in 3D <span class="pill free">Free</span> <span class="pill pro" data-until-basics>3D is Pro</span></h3>
+      <h3>Your floor plan, and the house in 3D <span class="pill free">Free</span></h3>
       <p><b>You see</b> your floors stacked one above the other, each room drawn to scale in its own colour.</p>
       <p><b>You start</b> from a picture or PDF of a plan, a photo of your own sketch, an iPhone or iPad LiDAR room scan, an Easy Floorplan, DXF or Floorplanner file, a robot vacuum's map (experimental) or a blank floor.</p>
       <p><b>You tap</b> Show what it will make, then Make the rough house, and you have a first map with one box per Home Assistant area, without drawing anything.</p>
       <p><b>Needs</b> Home Assistant. A LiDAR scan needs an iPhone 12 Pro or newer Pro, or an iPad Pro from 2020 or newer, and a RoomPlan app that shares USDZ.</p>
-      <p data-until-basics><span class="pill pro">Pro</span> Live Aboard builds the house in 3D from the same map, like looking into a house in The Sims, and Furnish fills the rooms.</p>
-      <p data-from-basics style="display:none"><span class="pill free">Free</span> Live Aboard builds the house in 3D from the same map, like looking into a house in The Sims. <span class="pill pro">Pro</span> Furnish fills the rooms. A LiDAR scan's plan takes Pro or the Advanced map creation add-on, and a robot vacuum's map Pro or the Robot vacuum add-on.</p>
+      <p><span class="pill free">Free</span> Live Aboard builds the house in 3D from the same map, like looking into a house in The Sims. <span class="pill pro">Pro</span> Furnish fills the rooms. A LiDAR scan's plan takes Pro or the Advanced map creation add-on, and a robot vacuum's map Pro or the Robot vacuum add-on.</p>
       <p class="more"><a href="demo/?page=atlas3d">The 3D house in the demo</a></p>
     </div>
     <div class="feat door">
@@ -253,8 +240,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <p><b>You see</b> every light and fan on the map in its room, lit in its own colour if you like. A wall dimmer and the smart bulbs it feeds can work as one light, a power team.</p>
       <p><b>You tap</b> a light to switch it, or a room's name and All off. Lights follow people switches a room on when someone carrying a named phone, watch or tag walks in, and off once it has been empty for 2 minutes, or the time you set.</p>
       <p><b>Needs</b> Home Assistant. Lights follow people also needs a Bluetooth scanner.</p>
-      <p data-until-basics><span class="pill pro">Pro</span> Each light sits exactly where it hangs, in its real shape and size, with WLED effects and Automorph. A power team follows the day, with a wake-up, a bedtime and a night light. <a href="#lights">More on the lights</a></p>
-      <p data-from-basics style="display:none"><span class="pill free">Free</span> Each light sits exactly where it hangs. <span class="pill pro">Pro</span> Its real shape and size, WLED effects and Automorph, and a power team that follows the day, with a wake-up, a bedtime and a night light. <a href="#lights">More on the lights</a></p>
+      <p><span class="pill free">Free</span> Each light sits exactly where it hangs. <span class="pill pro">Pro</span> Its real shape and size, WLED effects and Automorph, and a power team that follows the day, with a wake-up, a bedtime and a night light. <a href="#lights">More on the lights</a></p>
       <p class="more"><a href="demo/?page=atlas">The lights in the demo</a></p>
     </div>
   </div>
@@ -305,9 +291,9 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <ul>
         <li>Your rooms and floors, drawn from your own plan</li>
         <li>One marker per light and fan, in the room it belongs to</li>
-        <li data-from-basics style="display:none"><b>Each light and device placed exactly</b> where it is, in metres: lights, fans, locks, motion and temperature sensors</li>
-        <li data-from-basics style="display:none"><b>Wall mode</b>: the Atlas on a wall screen, sized for the room</li>
-        <li data-from-basics style="display:none"><b>Live Aboard</b>: the house in 3D, built from the map you already drew. Turn, pan and zoom around your floors, rooms, walls and lights</li>
+        <li><b>Each light and device placed exactly</b> where it is, in metres: lights, fans, locks, motion and temperature sensors</li>
+        <li><b>Wall mode</b>: the Atlas on a wall screen, sized for the room</li>
+        <li><b>Live Aboard</b>: the house in 3D, built from the map you already drew. Turn, pan and zoom around your floors, rooms, walls and lights</li>
         <li>Tap a light to switch it, or a room's name for All on and All off</li>
         <li>Locks, motion, leak and smoke sensors in their rooms, and doors and windows on their walls, open or shut</li>
         <li>Lights follow people, room by room, once you have a Bluetooth scanner</li>
@@ -318,17 +304,15 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <div class="feat">
       <h3>With PadSpan Pro</h3>
       <ul>
-        <li data-until-basics><b>Place each light exactly</b> where it hangs, in metres</li>
         <li>Its real shape, size and angle, so a strip draws as a strip</li>
         <li>WLED strips with brightness, colour and effects, and Exact look, so a strip comes on the same way every time</li>
-        <li data-until-basics>Fans, locks and sensors placed the same way, with temperature and humidity shown where the sensor is</li>
         <li>A wall dimmer and its smart bulbs as one light (a power team) that follows the day, with a wake-up, a bedtime and a night light</li>
         <li><b>Automorph</b> draws a soft glow from each light into its room, in 16 styles</li>
         <li><b>Showcase</b>, with 20 themes <a href="/showcase-themes.html" style="color:var(--acc)">(see them all)</a>, also in the Looks pack add-on</li>
         <li>Animated rain and snow outside the house</li>
       </ul>
       <p style="font-size:13.5px;color:var(--mut);margin-top:6px">Power teams, the full WLED controls, Automorph, Fit room and fixture shapes also come in the <a href="#addons">Advanced smart lighting add-on</a>.</p>
-      <p data-until-pass style="font-size:13.5px;color:var(--mut);margin-top:6px"><span data-until-basics>Placement comes with <a href="#pro">PadSpan Pro</a> at $45 a year, or with <a href="#editions">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends. Enter a key and every placement comes back as it was, and a lapsed key still reads and exports everything you built.</span><span data-from-basics style="display:none">Placing each light is free. Shapes, WLED and Automorph come with <a href="#pro">PadSpan Pro</a> at $45 a year, or with <a href="#editions">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</span></p>
+      <p data-until-pass style="font-size:13.5px;color:var(--mut);margin-top:6px">Placing each light is free. Shapes, WLED and Automorph come with <a href="#pro">PadSpan Pro</a> at $45 a year, or with <a href="#editions">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</p>
       <p data-from-pass style="display:none;font-size:13.5px;color:var(--mut);margin-top:6px">Placing each light is free. Shapes, WLED and Automorph come with a <a href="#pro">PadSpan Pro</a> key, $49 a year or $85 for two years, in either download. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</p>
     </div>
   </div>
@@ -358,8 +342,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <li>PadSpan has 23 dedicated views. <b>Advanced</b> puts 14 of them in the menu and keeps the rest under More tools.</li>
         <li>Pick the panel's look. Night, Light (inverted) and High contrast for everyone; Day, Graphite, Ocean and Dusk with Pro or the Looks pack add-on.</li>
         <li>Your automations get a room for each named device, events when someone arrives, leaves or changes room, and three blueprints for lights. Assist answers "Which room is Alex in?" once you add PadSpan's sentences.</li>
-        <li data-until-basics>PadSpan Pro for exact placement, the 3D house and wall mode, or one add-on for a single feature.</li>
-        <li data-from-basics style="display:none">PadSpan Pro for Furnish, fixture shapes and the wall screen's extras, or one add-on for a single feature.</li>
+        <li>PadSpan Pro for Furnish, fixture shapes and the wall screen's extras, or one add-on for a single feature.</li>
       </ul>
     </div>
   </div>
@@ -382,9 +365,9 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <tr><td>An iPhone or Apple Watch</td><td style="text-align:left">Its IRK, from Private BLE Device or a spare ESP32 running irk-capture (<a href="/guides/phone-room-presence/">how</a>)</td></tr>
     <tr><td>A key tag or beacon</td><td style="text-align:left">One with a fixed ID or address, named once (<a href="/guides/bluetooth-tags/">which tags work</a>)</td></tr>
     <tr><td>AirTags and Samsung SmartTags</td><td style="text-align:left">AirTags are experimental (MAC Rotation Bridging, off until you turn it on). SmartTags don't work reliably.</td></tr>
-    <tr><td>A wall screen</td><td style="text-align:left">Any tablet or screen with a browser. <span data-until-basics>Wall mode on the Atlas page is PadSpan Pro.</span><span data-from-basics style="display:none">Wall mode on the Atlas page is free; its night dimming and burn-in shift are PadSpan Pro.</span> The free kiosk link <code>/padspan-ha?kiosk=1</code> hides PadSpan's menu (<a href="/guides/wall-screens/">which screen</a>)</td></tr>
-    <tr><td>A LiDAR room scan</td><td style="text-align:left">An iPhone 12 Pro or newer Pro, or an iPad Pro from 2020 or newer, and a RoomPlan app that shares USDZ<span data-from-basics style="display:none">, and PadSpan Pro or the Advanced map creation add-on</span></td></tr>
-    <tr><td>The 3D house<span data-until-basics> (Pro)</span></td><td style="text-align:left">A browser with WebGL</td></tr>
+    <tr><td>A wall screen</td><td style="text-align:left">Any tablet or screen with a browser. Wall mode on the Atlas page is free; its night dimming and burn-in shift are PadSpan Pro. The free kiosk link <code>/padspan-ha?kiosk=1</code> hides PadSpan's menu (<a href="/guides/wall-screens/">which screen</a>)</td></tr>
+    <tr><td>A LiDAR room scan</td><td style="text-align:left">An iPhone 12 Pro or newer Pro, or an iPad Pro from 2020 or newer, and a RoomPlan app that shares USDZ, and PadSpan Pro or the Advanced map creation add-on</td></tr>
+    <tr><td>The 3D house</td><td style="text-align:left">A browser with WebGL</td></tr>
     <tr><td>A small Home Assistant machine</td><td style="text-align:left">More than 2 GB of memory is best. Low-memory mode runs on 2 GB.</td></tr>
   </table>
   </div>
@@ -421,7 +404,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
   <h2>Try it in your browser</h2>
   <p class="lede">The demo is the real PadSpan panel on a sample house with made-up people, and there's nothing to install. It runs as PadSpan Pro, so it shows the paid parts too.</p>
   <img class="heroimg" src="/demo/media/estate-3d-three-floors.jpg" width="1920" height="1080" alt="PadSpan's demo house in 3D: three floors pulled apart, furnished, with people, keys and a guest's tag in their rooms" loading="lazy">
-  <p class="caption"><span data-until-basics>The sample house in Live Aboard, PadSpan Pro's 3D house.</span><span data-from-basics style="display:none">The sample house in Live Aboard, furnished with PadSpan Pro.</span></p>
+  <p class="caption">The sample house in Live Aboard, furnished with PadSpan Pro.</p>
   <div class="docgrid" style="margin-top:18px">
     <a class="doc" href="demo/?page=panel"><b>Panel</b><span>Who's where, the Overview and the rest of the panel</span></a>
     <a class="doc" href="demo/?page=atlas"><b>Atlas</b><span>The lights, locks and sensors on the map. Tap one.</span></a>
@@ -436,7 +419,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 <section class="wrap" id="pro">
   <div class="kick">PadSpan Pro</div>
   <h2>PadSpan Pro adds people in the 3D house, Furnish, the wall screen's extras and every add-on</h2>
-  <p class="lede">Pro is a key you enter in the same integration. It adds everything below, it includes every add-on, and every new PadSpan feature is included while the key runs. PadSpan gets new releases every week, and buying Pro is what keeps them coming. <a href="/pro/">The PadSpan Pro page</a> goes through each feature in detail.</p>
+  <p class="lede">Placing each light, the plain wall screen and the 3D house are free for everyone. Pro is a key you enter in the same integration. It adds everything below, it includes every add-on, and every new PadSpan feature is included while the key runs. PadSpan gets new releases every week, and buying Pro is what keeps them coming. <a href="/pro/">The PadSpan Pro page</a> goes through each feature in detail.</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
     <div class="feat">
       <h3>Only with Pro</h3>
@@ -455,7 +438,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <div class="feat">
       <h3>Also in every Pro key</h3>
       <ul class="steps">
-        <li><b>Every add-on.</b> Audio, Alarm &amp; security, Climate &amp; air quality, Vacation Mode &amp; presets, Advanced smart lighting, Wi-Fi coverage, Looks pack, Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301) and Presence insights all come with Pro<span data-from-basics style="display:none">, and so do Advanced map creation and Robot vacuum</span>. <a href="/add-ons/">What each one does</a></li>
+        <li><b>Every add-on.</b> Audio, Alarm &amp; security, Climate &amp; air quality, Vacation Mode &amp; presets, Advanced smart lighting, Wi-Fi coverage, Looks pack, Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301) and Presence insights all come with Pro, and so do Advanced map creation and Robot vacuum. <a href="/add-ons/">What each one does</a></li>
         <li><b>Every new PadSpan feature</b>, for as long as the key runs.</li>
         <li><b>Up to 5 homes.</b> One key covers five Home Assistants. With more than two, every home on the key needs the anonymous usage report on.</li>
         <li><b>90 days free.</b> Try all of Pro for 90 days with no card. An admin starts it in the panel, there's one trial per home, and the usage report stays on until the trial ends.</li>
@@ -480,16 +463,16 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
         <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy PadSpan Pro with PayPal</button>
       </form>
-      <div id="pro-lifetime" data-until-pass data-launch-until="2026-12-01T08:00:00Z" style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
-        <div id="pl-kick" style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">Launch price · until November 30, 2026</div>
-        <div style="font-size:30px;font-weight:900;margin:4px 0"><span id="pl-price">$89</span> <small style="font-size:14px;font-weight:600">CAD, once</small></div>
-        <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro for life. No renewals, ever. <span id="pl-later">$89 until November 30, 2026, then $168 until December 15. After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.</p>
+      <div id="pro-lifetime" data-until-pass style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
+        <div id="pl-kick" style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro for life · until December 15</div>
+        <div style="font-size:30px;font-weight:900;margin:4px 0"><span id="pl-price">$168</span> <small style="font-size:14px;font-weight:600">CAD, once</small></div>
+        <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro for life. No renewals, ever. <span id="pl-later">After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.</p>
         <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
           <input type="hidden" name="cmd" value="_xclick">
           <input type="hidden" name="business" value="garry@bcmail.net">
           <input type="hidden" name="item_name" value="PadSpan Pro — lifetime">
           <input type="hidden" name="item_number" value="padspan-pro-lifetime">
-          <input type="hidden" name="amount" value="89.00" id="pl-amount">
+          <input type="hidden" name="amount" value="168.00" id="pl-amount">
           <input type="hidden" name="currency_code" value="CAD">
           <input type="hidden" name="no_shipping" value="1">
           <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
@@ -497,9 +480,6 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
           <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy PadSpan Pro for life with PayPal</button>
         </form>
       </div>
-      <script>(function(){var e=document.getElementById("pro-lifetime");if(!e||Date.now()<Date.parse(e.getAttribute("data-launch-until")))return;
-        document.getElementById("pl-kick").textContent="PadSpan Pro for life · until December 15";document.getElementById("pl-price").textContent="$168";
-        document.getElementById("pl-later").textContent="After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.";document.getElementById("pl-amount").value="168.00";})();</script>
       <div id="pro-pass" data-from-pass style="display:none;margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
         <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · two years</div>
         <div style="font-size:30px;font-weight:900;margin:4px 0">$85 <small style="font-size:14px;font-weight:600">CAD, two years</small></div>
@@ -565,12 +545,9 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <div class="price" data-from-pass style="display:none">$49 <small style="font-size:13px;font-weight:600">CAD / yr</small></div>
       <ul>
         <li>Everything in PadSpan HA</li>
-        <li data-until-basics><b>Live Aboard</b>, the house in 3D, and <b>Furnish</b></li>
-        <li data-from-basics style="display:none"><b>Furnish</b>, people and the editor in the 3D house</li>
-        <li data-until-basics><b>Light placement</b>, shapes, WLED, Showcase</li>
-        <li data-from-basics style="display:none"><b>Fixture shapes</b>, WLED, Showcase</li>
-        <li data-until-basics><b>Wall mode</b> and the Atlas as your Overview</li>
-        <li data-from-basics style="display:none"><b>The wall screen's extras</b> and the Atlas as your Overview</li>
+        <li><b>Furnish</b>, people and the editor in the 3D house</li>
+        <li><b>Fixture shapes</b>, WLED, Showcase</li>
+        <li><b>The wall screen's extras</b> and the Atlas as your Overview</li>
         <li><b>Every add-on</b>, and every new feature while the key runs</li>
         <li>Day and three more themes</li>
         <li>Up to 5 homes on one key</li>
@@ -583,13 +560,11 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <div class="price">Free</div>
       <ul>
         <li>Who's in which room, on every floor, with 7 days of replay</li>
-        <li>Your floor plan, from a picture, a PDF<span data-until-basics>, a LiDAR scan</span> or a blank floor</li>
+        <li>Your floor plan, from a picture, a PDF or a blank floor</li>
         <li>Every light in its room, a tap to switch</li>
         <li>Locks and shades, and alarms that stay red until someone resets them</li>
         <li>Guest tags, Follow alerts and Home Assistant sensors</li>
-        <li class="x" data-until-basics>Light placement</li>
-        <li class="x" data-until-basics>The 3D house</li>
-        <li data-from-basics style="display:none">Exact light and device placement, the wall screen and the 3D house</li>
+        <li>Exact light and device placement, the wall screen and the 3D house</li>
       </ul>
       <a class="btn ghost" href="#install" style="margin-top:auto">Install free</a>
     </div>
@@ -737,7 +712,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
             <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
           </form>
         </div>
-        <div data-from-basics style="display:none"><div id="maps" data-addon="maps" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:100%">
+        <div><div id="maps" data-addon="maps" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:100%">
           <div style="font-weight:800">Advanced map creation <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$8.65 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$4.32 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $8.65)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">AI plan reading, a LiDAR scan's doors, windows, furniture and stairs in the 3D house, Furniture from scans, and floor plans from a LiDAR scan</div>
@@ -772,7 +747,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
             <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
           </form>
         </div>
-        <div data-from-basics style="display:none"><div id="vacuum" data-addon="vacuum" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:100%">
+        <div><div id="vacuum" data-addon="vacuum" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:100%">
           <div style="font-weight:800">Robot vacuum <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$6.45 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$3.22 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $6.45)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D, room location runs, the mistake finder, and Wi-Fi while it cleans (with Wi-Fi coverage)</div>
@@ -830,9 +805,8 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <ul>
         <li>A lighting-only download for people who want the map without the presence tracking</li>
         <li>Draws the house and the lights, switching only</li>
-        <li class="x" data-until-basics data-until-pass>Light placement — that is Bright Pro</li>
-        <li data-from-basics style="display:none">Exact light and device placement</li>
-        <li class="x" data-from-basics style="display:none">Fixture shapes, WLED and Showcase — <span data-until-pass>that is Bright Pro</span><span data-from-pass style="display:none">that takes a Pro key</span></li>
+        <li>Exact light and device placement</li>
+        <li class="x">Fixture shapes, WLED and Showcase — <span data-until-pass>that is Bright Pro</span><span data-from-pass style="display:none">that takes a Pro key</span></li>
       </ul>
       <a class="btn ghost" href="https://github.com/gbroeckling/padspanBright" target="_blank" rel="noopener" style="margin-top:auto">Install free</a>
     </div>
@@ -841,8 +815,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <div class="sub">Lighting licence</div>
       <div class="price">$35 <small style="font-size:13px;font-weight:600">CAD / yr</small></div>
       <ul>
-        <li data-until-basics><b>Light placement</b>, fixture shapes and sizes</li>
-        <li data-from-basics style="display:none"><b>Fixture shapes and sizes</b></li>
+        <li><b>Fixture shapes and sizes</b></li>
         <li>WLED, Showcase, Fit room</li>
         <li>Works in PadSpan HA today</li>
         <li class="x">Forensics — that is PadSpan Pro</li>
@@ -883,7 +856,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 <section class="wrap" id="bright">
   <div class="kick">PadSpan Bright</div>
   <h2>The lighting half, on its own</h2>
-  <p class="lede">PadSpan Bright is the Atlas without the presence tracking, with every light, fan, sensor, lock, door and window on the same floor plan as the rooms. <span data-until-basics>It's free to run, and placement takes a key.</span><span data-from-basics style="display:none">It's free to run, placement included, and fixture shapes, WLED and Automorph take a key.</span> <a href="https://github.com/gbroeckling/padspanBright">PadSpan Bright on GitHub</a>.</p>
+  <p class="lede">PadSpan Bright is the Atlas without the presence tracking, with every light, fan, sensor, lock, door and window on the same floor plan as the rooms. It's free to run, placement included, and fixture shapes, WLED and Automorph take a key. <a href="https://github.com/gbroeckling/padspanBright">PadSpan Bright on GitHub</a>.</p>
   <div class="tablewrap">
   <table>
     <tr><th style="text-align:left">Feature</th><th>Bright (free)</th><th data-until-pass>Bright Pro</th><th data-from-pass style="display:none">Bright with a Pro key</th></tr>
@@ -891,11 +864,11 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <tr><td>One marker per light, tap (or its row) to toggle</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     <tr><td>Hide lights you don't want cluttering the map</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     <tr><td>Doors and windows drawn on a wall and linked to their sensors</td><td class="yes">✓</td><td class="yes">✓</td></tr>
-    <tr><td>Place each light at its real position on the floor plan</td><td class="no" data-until-basics>—</td><td class="yes" data-from-basics style="display:none">✓</td><td class="yes">✓</td></tr>
+    <tr><td>Place each light at its real position on the floor plan</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     <tr><td>Real shape, size (width × length) and rotation</td><td class="no">—</td><td class="yes">✓</td></tr>
     <tr><td>WLED strip/series placement, sized and angled to the strip</td><td class="no">—</td><td class="yes">✓</td></tr>
     <tr><td>The full WLED controls, with effects, presets and playlists, and Exact look</td><td class="no">—</td><td class="yes">✓</td></tr>
-    <tr><td>Fans, motion sensors, temperature sensors and locks placed on the map</td><td class="no" data-until-basics>—</td><td class="yes" data-from-basics style="display:none">✓</td><td class="yes">✓</td></tr>
+    <tr><td>Fans, motion sensors, temperature sensors and locks placed on the map</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     <tr><td>Automorph, a soft glow from each light into its room, in 16 styles</td><td class="no">—</td><td class="yes">✓</td></tr>
     <tr><td>Arm and disarm the house alarm, the emergency lights test, and the door, garage and gate card</td><td class="no">—</td><td class="yes">✓</td></tr>
     <tr><td>Import an existing house from PadSpan Bright into PadSpan HA</td><td class="yes">✓</td><td class="yes">✓</td></tr>
@@ -903,13 +876,6 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
   </div>
 </section>
 
-<!-- From the start of December 1, 2026 (editions.js FREE_BASICS_FROM, the backend's const.FREE_BASICS_FROM_TS):
-     exact placement of lights and devices, the plain wall screen and the 3D house's basics are free, and the
-     Advanced map creation and Robot vacuum add-ons are on sale. The data-until-basics blocks go and the
-     data-from-basics ones show. Visitors without JavaScript keep seeing the blocks before it. -->
-<script>(function(){var from="2026-12-01T08:00:00Z";if(Date.now()<Date.parse(from))return;
-  document.querySelectorAll("[data-until-basics]").forEach(function(e){e.remove();});
-  document.querySelectorAll("[data-from-basics]").forEach(function(e){e.style.display="";});})();</script>
 
 <!-- From the end of December 15, 2026 (editions.js PRO_PASS_FROM, the licence server's PSPAN_LIFETIME_ENDS):
      no lifetime, no Bright Pro, Pro $49 a year or $85 for two years, testers a year. Visitors without

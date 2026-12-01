@@ -63,10 +63,6 @@
    "de": "<b>Braucht</b> Home Assistant 2024.8 oder neuer und deine Räume auf einem Plan. Kein Bluetooth-Scanner nötig."
   },
   {
-   "en": "<span class=\"pill pro\">Pro</span> Wall mode fits the whole house to a wall screen and dims it at night, and the Atlas can open as your Overview.",
-   "de": "<span class=\"pill pro\">Pro</span> Der Wandmodus passt das ganze Haus auf ein Wanddisplay ein und dimmt es nachts, und der Atlas kann sich als deine Übersicht öffnen."
-  },
-  {
    "en": "<a href=\"demo/?page=atlas\">The Atlas in the demo</a>",
    "de": "<a href=\"/demo/?page=atlas&amp;hl=de\">Der Atlas in der Demo</a>"
   },
@@ -117,10 +113,6 @@
   {
    "en": "<b>Needs</b> Home Assistant. A LiDAR scan needs an iPhone 12 Pro or newer Pro, or an iPad Pro from 2020 or newer, and a RoomPlan app that shares USDZ.",
    "de": "<b>Braucht</b> Home Assistant. Ein LiDAR-Scan braucht ein iPhone 12 Pro oder ein neueres Pro-Modell oder ein iPad Pro ab 2020, dazu eine RoomPlan-App, die USDZ teilt."
-  },
-  {
-   "en": "<span class=\"pill pro\">Pro</span> Live Aboard builds the house in 3D from the same map, like looking into a house in The Sims, and Furnish fills the rooms.",
-   "de": "<span class=\"pill pro\">Pro</span> Live Aboard baut aus derselben Karte das Haus in 3D, als würdest du in ein Haus in „Die Sims“ schauen, und mit „Einrichten“ möblierst du die Räume."
   },
   {
    "en": "<a href=\"demo/?page=atlas3d\">The 3D house in the demo</a>",
@@ -303,20 +295,12 @@
    "de": "Mit PadSpan Pro"
   },
   {
-   "en": "<b>Place each light exactly</b> where it hangs, in metres",
-   "de": "<b>Jedes Licht genau dort platzieren</b>, wo es hängt, in Metern"
-  },
-  {
    "en": "Its real shape, size and angle, so a strip draws as a strip",
    "de": "Seine echte Form, Größe und sein Winkel, sodass ein Streifen als Streifen erscheint"
   },
   {
    "en": "WLED strips with brightness, colour and effects, and Exact look, so a strip comes on the same way every time",
    "de": "WLED-Streifen mit Helligkeit, Farbe und Effekten, dazu Exact look, damit ein Streifen jedes Mal gleich angeht"
-  },
-  {
-   "en": "Fans, locks and sensors placed the same way, with temperature and humidity shown where the sensor is",
-   "de": "Ventilatoren, Schlösser und Sensoren genauso platziert, mit Temperatur und Luftfeuchte dort, wo der Sensor ist"
   },
   {
    "en": "<b>Automorph</b> draws a soft glow from each light into its room, in 16 styles",
@@ -385,10 +369,6 @@
   {
    "en": "Your automations get a room for each named device, events when someone arrives, leaves or changes room, and three blueprints for lights. Assist answers \"Which room is Alex in?\" once you add PadSpan's sentences.",
    "de": "Deine Automationen bekommen einen Raum für jedes benannte Gerät, Ereignisse, wenn jemand ankommt, geht oder den Raum wechselt, und drei Blueprints für Licht. Assist beantwortet „Which room is Alex in?“, sobald du die Sätze von PadSpan hinzufügst. Frage und Antwort sind auf Englisch."
-  },
-  {
-   "en": "PadSpan Pro for exact placement, the 3D house and wall mode, or one add-on for a single feature.",
-   "de": "PadSpan Pro für genaues Platzieren, das 3D-Haus und den Wandmodus, oder ein Add-on für eine einzelne Funktion."
   },
   {
    "en": "Requirements",
@@ -547,10 +527,6 @@
    "de": "<a class=\"btn primary\" href=\"/demo/?hl=de\">Demo-Haus öffnen</a>"
   },
   {
-   "en": "<b>Black Friday to Cyber Monday:</b> <a href=\"#pro\">PadSpan Pro for life</a> is $89 CAD until Monday, November 30. Then it's $168 until December 15, and after that there's no lifetime. <a href=\"#addons\">Every add-on</a> is at its Black Friday price until January 1.",
-   "de": "<b>Black Friday bis Cyber Monday:</b> <a href=\"#pro\">PadSpan Pro auf Lebenszeit</a> kostet 89 CAD bis Montag, 30. November. Danach 168 CAD bis 15. Dezember, und danach gibt es keine Lebenszeit-Lizenz mehr. <a href=\"#addons\">Jedes Add-on</a> gibt es bis 1. Januar zum Black-Friday-Preis."
-  },
-  {
    "en": "PadSpan Pro",
    "de": "PadSpan Pro"
   },
@@ -559,8 +535,8 @@
    "de": "PadSpan Pro bringt Personen ins 3D-Haus, „Einrichten“, die Extras des Wanddisplays und jedes Add-on"
   },
   {
-   "en": "Pro is a key you enter in the same integration. It adds everything below, it includes every add-on, and every new PadSpan feature is included while the key runs. PadSpan gets new releases every week, and buying Pro is what keeps them coming. <a href=\"/pro/\">The PadSpan Pro page</a> goes through each feature in detail.",
-   "de": "Pro ist ein Schlüssel, den du in derselben Integration eingibst. Er bringt alles, was unten steht, er enthält jedes Add-on, und jede neue Funktion von PadSpan ist dabei, solange der Schlüssel läuft. PadSpan bekommt jede Woche neue Versionen, und wer Pro kauft, hält das am Laufen. <a href=\"/pro/de/\">Die Seite zu PadSpan Pro</a> geht jede Funktion im Detail durch."
+   "en": "Placing each light, the plain wall screen and the 3D house are free for everyone. Pro is a key you enter in the same integration. It adds everything below, it includes every add-on, and every new PadSpan feature is included while the key runs. PadSpan gets new releases every week, and buying Pro is what keeps them coming. <a href=\"/pro/\">The PadSpan Pro page</a> goes through each feature in detail.",
+   "de": "Das Platzieren jedes Lichts, das einfache Wanddisplay und das 3D-Haus sind für alle kostenlos. Pro ist ein Schlüssel, den du in derselben Integration eingibst. Er bringt alles, was unten steht, er enthält jedes Add-on, und jede neue Funktion von PadSpan ist dabei, solange der Schlüssel läuft. PadSpan bekommt jede Woche neue Versionen, und wer Pro kauft, hält das am Laufen. <a href=\"/pro/de/\">Die Seite zu PadSpan Pro</a> geht jede Funktion im Detail durch."
   },
   {
    "en": "Only with Pro",
@@ -671,16 +647,16 @@
    "de": "PadSpan Pro mit PayPal kaufen"
   },
   {
-   "en": "Launch price · until November 30, 2026",
-   "de": "Einführungspreis · bis 30. November 2026"
+   "en": "PadSpan Pro for life · until December 15",
+   "de": "PadSpan Pro auf Lebenszeit · bis 15. Dezember"
   },
   {
-   "en": "<span id=\"pl-price\">$89</span> <small style=\"font-size:14px;font-weight:600\">CAD, once</small>",
-   "de": "<span id=\"pl-price\">89</span> <small style=\"font-size:14px;font-weight:600\">CAD, einmalig</small>"
+   "en": "<span id=\"pl-price\">$168</span> <small style=\"font-size:14px;font-weight:600\">CAD, once</small>",
+   "de": "<span id=\"pl-price\">168</span> <small style=\"font-size:14px;font-weight:600\">CAD, einmalig</small>"
   },
   {
-   "en": "PadSpan Pro for life. No renewals, ever. <span id=\"pl-later\">$89 until November 30, 2026, then $168 until December 15. After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
-   "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">89 CAD (ca. 59 €) bis zum 30. November 2026, dann 168 CAD (ca. 112 €) bis zum 15. Dezember. Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
+   "en": "PadSpan Pro for life. No renewals, ever. <span id=\"pl-later\">After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
+   "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
    "en": "Buy PadSpan Pro for life with PayPal",
@@ -751,18 +727,6 @@
    "de": "Alles aus PadSpan HA"
   },
   {
-   "en": "<b>Live Aboard</b>, the house in 3D, and <b>Furnish</b>",
-   "de": "<b>Live Aboard</b>, das Haus in 3D, und <b>Einrichten</b>"
-  },
-  {
-   "en": "<b>Light placement</b>, shapes, WLED, Showcase",
-   "de": "<b>Lichter platzieren</b>, Formen, WLED, Showcase"
-  },
-  {
-   "en": "<b>Wall mode</b> and the Atlas as your Overview",
-   "de": "<b>Wandmodus</b> und der Atlas als deine Übersicht"
-  },
-  {
    "en": "<b>Every add-on</b>, and every new feature while the key runs",
    "de": "<b>Jedes Add-on</b> und jede neue Funktion, solange der Schlüssel läuft"
   },
@@ -801,10 +765,6 @@
   {
    "en": "Guest tags, Follow alerts and Home Assistant sensors",
    "de": "Gast-Tags, Meldungen von „Folgen“ und Sensoren für Home Assistant"
-  },
-  {
-   "en": "Light placement",
-   "de": "Lichter platzieren"
   },
   {
    "en": "The 3D house",
@@ -931,10 +891,6 @@
    "de": "Zeichnet das Haus und die Lichter, nur zum Schalten"
   },
   {
-   "en": "Light placement — that is Bright Pro",
-   "de": "Lichter platzieren: Das ist Bright Pro"
-  },
-  {
    "en": "PadSpan Bright Pro",
    "de": "PadSpan Bright Pro"
   },
@@ -945,10 +901,6 @@
   {
    "en": "$35 <small style=\"font-size:13px;font-weight:600\">CAD / yr</small>",
    "de": "35 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr · ca. 23 €</small>"
-  },
-  {
-   "en": "<b>Light placement</b>, fixture shapes and sizes",
-   "de": "<b>Lichter platzieren</b>, Leuchtenformen und -größen"
   },
   {
    "en": "WLED, Showcase, Fit room",
@@ -1159,8 +1111,8 @@
    "de": "<span class=\"pill free\">Kostenlos</span> Der Wandmodus passt das ganze Haus auf ein Wanddisplay ein. <span class=\"pill pro\">Pro</span> Er dimmt nachts und verschiebt das Bild gegen Einbrennen, und der Atlas kann sich als deine Übersicht öffnen."
   },
   {
-   "en": "Your floor plan, and the house in 3D <span class=\"pill free\">Free</span> <span class=\"pill pro\" data-until-basics>3D is Pro</span>",
-   "de": "Dein Grundriss und das Haus in 3D <span class=\"pill free\">Kostenlos</span> <span class=\"pill pro\" data-until-basics>3D mit Pro</span>"
+   "en": "Your floor plan, and the house in 3D <span class=\"pill free\">Free</span> ",
+   "de": "Dein Grundriss und das Haus in 3D <span class=\"pill free\">Kostenlos</span> "
   },
   {
    "en": "<span class=\"pill free\">Free</span> Live Aboard builds the house in 3D from the same map, like looking into a house in The Sims. <span class=\"pill pro\">Pro</span> Furnish fills the rooms. A LiDAR scan's plan takes Pro or the Advanced map creation add-on, and a robot vacuum's map Pro or the Robot vacuum add-on.",
@@ -1169,10 +1121,6 @@
   {
    "en": "<b>You see</b> every light and fan on the map in its room, lit in its own colour if you like. A wall dimmer and the smart bulbs it feeds can work as one light, a power team.",
    "de": "<b>Du siehst</b> jedes Licht und jeden Ventilator auf der Karte in seinem Raum, wenn du willst in seiner eigenen Farbe. Ein Wanddimmer und die smarten Lampen, die an ihm hängen, können als ein Licht zusammenarbeiten, als Power-Team."
-  },
-  {
-   "en": "<span class=\"pill pro\">Pro</span> Each light sits exactly where it hangs, in its real shape and size, with WLED effects and Automorph. A power team follows the day, with a wake-up, a bedtime and a night light. <a href=\"#lights\">More on the lights</a>",
-   "de": "<span class=\"pill pro\">Pro</span> Jedes Licht sitzt genau dort, wo es hängt, in seiner echten Form und Größe, mit WLED-Effekten und Automorph. Ein Power-Team folgt dem Tag, mit Wecklicht, Schlafenszeit und Nachtlicht. <a href=\"#lights\">Mehr zu den Lichtern</a>"
   },
   {
    "en": "<span class=\"pill free\">Free</span> Each light sits exactly where it hangs. <span class=\"pill pro\">Pro</span> Its real shape and size, WLED effects and Automorph, and a power team that follows the day, with a wake-up, a bedtime and a night light. <a href=\"#lights\">More on the lights</a>",
@@ -1203,24 +1151,24 @@
    "de": "PadSpan Pro für „Einrichten“, Leuchtenformen und die Extras des Wanddisplays, oder ein Add-on für eine einzelne Funktion."
   },
   {
-   "en": "Any tablet or screen with a browser. <span data-until-basics>Wall mode on the Atlas page is PadSpan Pro.</span><span data-from-basics style=\"display:none\">Wall mode on the Atlas page is free; its night dimming and burn-in shift are PadSpan Pro.</span> The free kiosk link <code>/padspan-ha?kiosk=1</code> hides PadSpan's menu (<a href=\"/guides/wall-screens/\">which screen</a>)",
-   "de": "Jedes Tablet oder jeder Bildschirm mit Browser. <span data-until-basics>Der Wandmodus auf der Atlas-Seite gehört zu PadSpan Pro.</span><span data-from-basics style=\"display:none\">Der Wandmodus auf der Atlas-Seite ist kostenlos; sein nächtliches Dimmen und die Verschiebung gegen Einbrennen gehören zu PadSpan Pro.</span> Der kostenlose Kiosk-Link <code>/padspan-ha?kiosk=1</code> blendet das Menü von PadSpan aus (<a href=\"/guides/wall-screens/de/\">welcher Bildschirm</a>)"
+   "en": "Any tablet or screen with a browser. Wall mode on the Atlas page is free; its night dimming and burn-in shift are PadSpan Pro. The free kiosk link <code>/padspan-ha?kiosk=1</code> hides PadSpan's menu (<a href=\"/guides/wall-screens/\">which screen</a>)",
+   "de": "Jedes Tablet oder jeder Bildschirm mit Browser. Der Wandmodus auf der Atlas-Seite ist kostenlos; sein nächtliches Dimmen und die Verschiebung gegen Einbrennen gehören zu PadSpan Pro. Der kostenlose Kiosk-Link <code>/padspan-ha?kiosk=1</code> blendet das Menü von PadSpan aus (<a href=\"/guides/wall-screens/de/\">welcher Bildschirm</a>)"
   },
   {
-   "en": "An iPhone 12 Pro or newer Pro, or an iPad Pro from 2020 or newer, and a RoomPlan app that shares USDZ<span data-from-basics style=\"display:none\">, and PadSpan Pro or the Advanced map creation add-on</span>",
-   "de": "Ein iPhone 12 Pro oder ein neueres Pro-Modell oder ein iPad Pro ab 2020, dazu eine RoomPlan-App, die USDZ teilt<span data-from-basics style=\"display:none\">, und PadSpan Pro oder das Add-on Erweiterte Kartenerstellung</span>"
+   "en": "An iPhone 12 Pro or newer Pro, or an iPad Pro from 2020 or newer, and a RoomPlan app that shares USDZ, and PadSpan Pro or the Advanced map creation add-on",
+   "de": "Ein iPhone 12 Pro oder ein neueres Pro-Modell oder ein iPad Pro ab 2020, dazu eine RoomPlan-App, die USDZ teilt, und PadSpan Pro oder das Add-on Erweiterte Kartenerstellung"
   },
   {
-   "en": "The 3D house<span data-until-basics> (Pro)</span>",
-   "de": "Das 3D-Haus<span data-until-basics> (Pro)</span>"
+   "en": "The 3D house",
+   "de": "Das 3D-Haus"
   },
   {
-   "en": "<span data-until-basics>The sample house in Live Aboard, PadSpan Pro's 3D house.</span><span data-from-basics style=\"display:none\">The sample house in Live Aboard, furnished with PadSpan Pro.</span>",
-   "de": "<span data-until-basics>Das Beispielhaus in Live Aboard, dem 3D-Haus von PadSpan Pro.</span><span data-from-basics style=\"display:none\">Das Beispielhaus in Live Aboard, eingerichtet mit PadSpan Pro.</span>"
+   "en": "The sample house in Live Aboard, furnished with PadSpan Pro.",
+   "de": "Das Beispielhaus in Live Aboard, eingerichtet mit PadSpan Pro."
   },
   {
-   "en": "<b>Every add-on.</b> Audio, Alarm &amp; security, Climate &amp; air quality, Vacation Mode &amp; presets, Advanced smart lighting, Wi-Fi coverage, Looks pack, Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301) and Presence insights all come with Pro<span data-from-basics style=\"display:none\">, and so do Advanced map creation and Robot vacuum</span>. <a href=\"/add-ons/\">What each one does</a>",
-   "de": "<b>Jedes Add-on.</b> Audio, Alarm &amp; Sicherheit, Klima &amp; Luftqualität, Urlaubsmodus &amp; Voreinstellungen, Erweiterte smarte Beleuchtung, WLAN-Abdeckung, Looks-Paket, Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als Zeitreise aufgeführt) und Präsenz-Auswertungen gehören alle zu Pro<span data-from-basics style=\"display:none\">, ebenso Erweiterte Kartenerstellung und Saugroboter</span>. <a href=\"/add-ons/de/\">Was jedes davon kann</a>"
+   "en": "<b>Every add-on.</b> Audio, Alarm &amp; security, Climate &amp; air quality, Vacation Mode &amp; presets, Advanced smart lighting, Wi-Fi coverage, Looks pack, Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301) and Presence insights all come with Pro, and so do Advanced map creation and Robot vacuum. <a href=\"/add-ons/\">What each one does</a>",
+   "de": "<b>Jedes Add-on.</b> Audio, Alarm &amp; Sicherheit, Klima &amp; Luftqualität, Urlaubsmodus &amp; Voreinstellungen, Erweiterte smarte Beleuchtung, WLAN-Abdeckung, Looks-Paket, Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als Zeitreise aufgeführt) und Präsenz-Auswertungen gehören alle zu Pro, ebenso Erweiterte Kartenerstellung und Saugroboter. <a href=\"/add-ons/de/\">Was jedes davon kann</a>"
   },
   {
    "en": "<b>Furnish</b>, people and the editor in the 3D house",
@@ -1235,8 +1183,8 @@
    "de": "<b>Die Extras des Wanddisplays</b> und der Atlas als deine Übersicht"
   },
   {
-   "en": "Your floor plan, from a picture, a PDF<span data-until-basics>, a LiDAR scan</span> or a blank floor",
-   "de": "Dein Grundriss, aus einem Bild, einem PDF<span data-until-basics>, einem LiDAR-Scan</span> oder einer leeren Etage"
+   "en": "Your floor plan, from a picture, a PDF or a blank floor",
+   "de": "Dein Grundriss, aus einem Bild, einem PDF oder einer leeren Etage"
   },
   {
    "en": "Exact light and device placement, the wall screen and the 3D house",
@@ -1331,12 +1279,12 @@
    "de": "<b>PadSpan Bright</b> ist ein eigener Download nur für Licht, für alle, die keine Anwesenheitserkennung wollen. Er liegt auf GitHub unter <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. Ein PadSpan-Pro-Schlüssel funktioniert dort auch, für Leuchtenformen und die anderen Licht-Funktionen."
   },
   {
-   "en": "PadSpan Bright is the Atlas without the presence tracking, with every light, fan, sensor, lock, door and window on the same floor plan as the rooms. <span data-until-basics>It's free to run, and placement takes a key.</span><span data-from-basics style=\"display:none\">It's free to run, placement included, and fixture shapes, WLED and Automorph take a key.</span> <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright on GitHub</a>.",
-   "de": "PadSpan Bright ist der Atlas ohne die Anwesenheitserkennung, mit jedem Licht, Ventilator, Sensor, Schloss, jeder Tür und jedem Fenster auf demselben Grundriss wie die Räume. <span data-until-basics>Es kostet nichts, und zum Platzieren brauchst du einen Schlüssel.</span><span data-from-basics style=\"display:none\">Es kostet nichts, auch das Platzieren, und für Leuchtenformen, WLED und Automorph brauchst du einen Schlüssel.</span> <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright auf GitHub</a>."
+   "en": "PadSpan Bright is the Atlas without the presence tracking, with every light, fan, sensor, lock, door and window on the same floor plan as the rooms. It's free to run, placement included, and fixture shapes, WLED and Automorph take a key. <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright on GitHub</a>.",
+   "de": "PadSpan Bright ist der Atlas ohne die Anwesenheitserkennung, mit jedem Licht, Ventilator, Sensor, Schloss, jeder Tür und jedem Fenster auf demselben Grundriss wie die Räume. Es kostet nichts, auch das Platzieren, und für Leuchtenformen, WLED und Automorph brauchst du einen Schlüssel. <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright auf GitHub</a>."
   },
   {
-   "en": "<span data-until-basics>Placement comes with <a href=\"#pro\">PadSpan Pro</a> at $45 a year, or with <a href=\"#editions\">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends. Enter a key and every placement comes back as it was, and a lapsed key still reads and exports everything you built.</span><span data-from-basics style=\"display:none\">Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year, or with <a href=\"#editions\">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</span>",
-   "de": "<span data-until-basics>Platzieren gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €) oder, nur für die Licht-Hälfte, mit <a href=\"#editions\">PadSpan Bright Pro</a> für 35 CAD im Jahr (ca. 23 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft. Gib einen Schlüssel ein, und jede Platzierung ist wieder da, wie sie war, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren.</span><span data-from-basics style=\"display:none\">Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €) oder, nur für die Licht-Hälfte, mit <a href=\"#editions\">PadSpan Bright Pro</a> für 35 CAD im Jahr (ca. 23 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren.</span>"
+   "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year, or with <a href=\"#editions\">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
+   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €) oder, nur für die Licht-Hälfte, mit <a href=\"#editions\">PadSpan Bright Pro</a> für 35 CAD im Jahr (ca. 23 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   }
  ],
  "attrs": {
@@ -1355,10 +1303,7 @@
  "raw": {
   "style=\"margin-top:auto\">Install free</a>": "style=\"margin-top:auto\">Kostenlos installieren</a>",
   "style=\"margin-top:auto\">Get Pro</a>": "style=\"margin-top:auto\">Pro kaufen</a>",
-  ">Donate with PayPal</a>": ">Mit PayPal spenden</a>",
-  "textContent=\"$168\"": "textContent=\"168\"",
-  "textContent=\"PadSpan Pro for life · until December 15\"": "textContent=\"PadSpan Pro auf Lebenszeit · bis 15. Dezember\"",
-  "textContent=\"After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.\"": "textContent=\"Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.\""
+  ">Donate with PayPal</a>": ">Mit PayPal spenden</a>"
  },
  "whatsnew": "  <div class=\"kick\">Neuigkeiten</div>\n  <h2>Was sich geändert hat</h2>\n  <p class=\"lede\">Die Versionshinweise gibt es nur auf Englisch: <a href=\"/?hl=en#whatsnew\">in einfachen Worten auf der englischen Seite</a>, mit allen Versionen seit v0.21, und jede einzelne Änderung im <a href=\"https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md\">Changelog</a>.</p>"
 }

@@ -124,10 +124,10 @@ _SKUS = {
     "padspan-bright-annual":        (35.00, ("bright",),               ("upgrade",)),
     "padspan-pro-annual":           (45.00, ("padspan",),              ("upgrade", "bright")),
     "padspan-bright-to-pro-upgrade": (12.00, ("upgrade", "padspan"),   ()),
-    # Pro for life: the form's own amount is the launch price ($89, until
-    # Nov 30, 2026; the page's script makes it $168 from Dec 1). The server
-    # decides a SKU with BOTH 'padspan' and 'lifetime' before every other tier.
-    "padspan-pro-lifetime":         (89.00, ("padspan", "lifetime"),   ("upgrade", "bright")),
+    # Pro for life: $168 from Dec 1 to Dec 15, 2026, in the form itself since
+    # the Dec 1 tidy (the $89 launch price ended Nov 30). The server decides a
+    # SKU with BOTH 'padspan' and 'lifetime' before every other tier.
+    "padspan-pro-lifetime":         (168.00, ("padspan", "lifetime"),  ("upgrade", "bright")),
     # Two years of Pro, from the end of December 15, 2026 (the page shows its
     # box from then). The server decides 'padspan' AND '2year' before the year,
     # so the SKU must never carry 'lifetime', 'upgrade' or 'bright'.
@@ -159,26 +159,24 @@ def test_the_add_ons_are_sold_as_the_panel_says(html: str) -> None:
     """editions.js's ADDONS (name, words, price, what it unlocks), its term and
     link, and the site's #addons box with one PayPal form per add-on, say the
     same thing; Audio, Advanced map creation and Robot vacuum are at their own
-    anchors; an add-on that goes on sale at a moment (on_sale_from) has its box
-    behind the free-basics switch, which is that moment; and the add-ons are
-    said to be in Pro."""
+    anchors; the two that went on sale on December 1 (on_sale_from) show for
+    every reader since the Dec 1 tidy; and the add-ons are said to be in Pro."""
     ed = _ED.read_text(encoding="utf-8")
     table = _ADDON_ROW.findall(ed)
     # Forensics is part of Presence insights since 2026-11-26 (editions.js part_of): never sold, no row of its own.
     assert [n for n, *_ in table] == ["audio", "alarm", "wifi", "climate", "timetravel", "vacation", "looks",
                                       "insights", "maps", "lighting", "vacuum"]
-    # The site has one switch for an add-on going on sale: December 1's (test_the_free_basics_switch_is_the_panels_moment).
+    # One moment an add-on went on sale: December 1's, now past (test_the_free_basics_need_no_script).
     assert {f for _, _, _, f, _ in table} == {"", "FREE_BASICS_FROM"}
     term = re.search(r'ADDON_TERM = "(\d+) years"', ed).group(1)
     assert re.search(r'ADDONS_URL = "https://padspan\.traks\.ca/#addons"', ed)
     box = _addon_box(html)
+    assert "-basics" not in box
     assert html.index('id="editions"') < html.index('id="addons"') < html.index('</section>', html.index('id="editions"'))
     assert f"covers {term} years" in box and "PadSpan Pro includes them all" in box
     for name, words, price, on_sale_from, desc in table:
         row = re.search(r'<div[^>]*data-addon="' + name + r'".*?</form>', box, re.S)
         assert row, name
-        behind = f'<div data-from-basics style="display:none"><div id="{name}" data-addon="{name}" '
-        assert (behind in box) == bool(on_sale_from), name
         row = row.group(0)
         assert "-basics" not in row, name
         # Every add-on at its own anchor (the review, 2026-11-26): its name, Full house activity's "activity".
@@ -189,10 +187,11 @@ def test_the_add_ons_are_sold_as_the_panel_says(html: str) -> None:
         assert float(price) == _SKUS[f"padspan-addon-{name}"][0], name
 
 
-# December 1, 2026, 00:00 Pacific (the owner, 2026-11-25): the free basics. One script, after every block it touches,
-# removes the data-until-basics blocks and shows the data-from-basics ones, as the December 16 switch does its pair.
-_BASICS_SWITCH = re.compile(
-    r'<script>\(function\(\)\{var from="([^"]+)";if\(Date\.now\(\)<Date\.parse\(from\)\)return;(.*?)</script>', re.S)
+# December 1, 2026, 00:00 Pacific (the owner, 2026-11-25): the free basics. The page switched itself at that moment
+# until the Dec 1 tidy (the owner, 2026-12-01: "Site says free, no post"), which wrote the December words into the page
+# for every reader, JavaScript or not, and took the switch out.
+_SITE_PAGES = [_ROOT / "site" / rel for rel in ("index.html", "pro/index.html", "pro/de/index.html",
+                                                "add-ons/index.html", "add-ons/de/index.html")]
 
 
 def _seen(page: str) -> str:
@@ -203,42 +202,28 @@ def _seen(page: str) -> str:
 
 
 def _periods(html: str) -> dict:
-    """What a visitor sees before December 1, from it to December 15, and from December 16: each switch's own
-    e.remove() (tests/test_pricing_dec16.py's _without), and the blocks a switch has not shown yet left out too."""
-    from functools import reduce
-
+    """What a visitor sees from December 1 to 15, and from December 16: the December 16 switch's own e.remove()
+    (tests/test_pricing_dec16.py's _without), and the blocks it has not shown yet left out too."""
     from tests.test_pricing_dec16 import _without
-    return {when: reduce(_without, cut, html) for when, cut in (
-        ("before", ("data-from-basics", "data-from-pass")),
-        ("december", ("data-until-basics", "data-from-pass")),
-        ("after", ("data-until-basics", "data-until-pass")))}
+    return {"december": _without(html, "data-from-pass"), "after": _without(html, "data-until-pass")}
 
 
-def test_the_free_basics_switch_is_the_panels_moment(html: str) -> None:
-    """The site switches at editions.js FREE_BASICS_FROM (the backend's const.FREE_BASICS_FROM_TS is the same moment,
-    tests/test_free_basics_dec1.py). Every block for December 1 on starts hidden; every block that goes then is a
-    visible part of the page before it."""
-    switches = _BASICS_SWITCH.findall(html)
-    assert len(switches) == 1, "one free-basics switch, not several"
-    moment, body = switches[0]
+def test_the_free_basics_need_no_script() -> None:
+    """FREE_BASICS_FROM (editions.js; the backend's const.FREE_BASICS_FROM_TS, tests/test_free_basics_dec1.py) has
+    passed, so every page that switched at it says the December words without JavaScript: no switch, no block
+    hidden until it, no block that goes at it."""
     ed = _ED.read_text(encoding="utf-8")
-    assert moment == re.search(r'export const FREE_BASICS_FROM = "([^"]+)"', ed).group(1) == "2026-12-01T08:00:00Z"
-    assert 'document.querySelectorAll("[data-until-basics]").forEach(function(e){e.remove();});' in body
-    assert 'document.querySelectorAll("[data-from-basics]").forEach(function(e){e.style.display="";});' in body
-    at = html.index(f'<script>(function(){{var from="{moment}";')
-    assert at > max(m.start() for m in re.finditer(r"\sdata-(?:until|from)-basics\b", html)), \
-        "the switch runs before a block it touches is on the page"
-    page = re.sub(r"<script\b.*?</script>|<!--.*?-->", "", html, flags=re.S)
-    later = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-from-basics\b[^<>]*>", page)
-    assert len(later) >= 20, later
-    for tag in later:
-        assert re.search(r'\bdata-from-basics style="display:none[;"]', tag), tag[:160]
-    gone = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-until-basics\b[^<>]*>", page)
-    assert len(gone) >= 15 and not any("display:none" in g for g in gone), gone
+    assert re.search(r'export const FREE_BASICS_FROM = "([^"]+)"', ed).group(1) == "2026-12-01T08:00:00Z"
+    for path in _SITE_PAGES:
+        page = path.read_text(encoding="utf-8")
+        assert "-basics" not in page, path
+        assert 'var from="2026-12-01T08:00:00Z"' not in page, path
+    catalog = (_ROOT / "site" / "i18n" / "de.json").read_text(encoding="utf-8")
+    assert "-basics" not in catalog
 
 
-# Words that are true only before December 1 (light placement, the 3D house and the wall screen paid), and the words
-# that replace them, true from it. Each set is on the page in its own blocks only.
+# Words that were true only before December 1 (light placement, the 3D house and the wall screen paid), and the
+# words that replaced them.
 _PAID_BASICS = ("Wall mode fits the whole house to a wall screen and dims it at night", "3D is Pro",
                 "like looking into a house in The Sims, and Furnish fills the rooms.",
                 "Each light sits exactly where it hangs, in its real shape and size",
@@ -268,17 +253,15 @@ _FREE_BASICS = ("It dims at night and shifts against burn-in",
                 "30% off ($4.51 CAD) if you already own Advanced map creation")
 
 
-def test_the_free_basics_read_right_before_december_1_until_december_15_and_after(html: str) -> None:
-    """Before the moment the page says what it said before it; from it, the free basics and the two new add-ons; and
-    the December 16 switch still retires Bright Pro on top of it."""
-    from tests.test_pricing_dec16 import _without
+def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> None:
+    """From December 1 the page says the free basics and sells the two new add-ons, and none of the words from
+    before; the December 16 switch still retires Bright Pro on top of it."""
     pages = _periods(html)
     seen = {when: _seen(page) for when, page in pages.items()}
-    no_until, no_from = _seen(_without(html, "data-until-basics")), _seen(_without(html, "data-from-basics"))
     for words in _PAID_BASICS:
-        assert words in seen["before"] and words not in no_until, words
+        assert words not in seen["december"] and words not in seen["after"], words
     for words in _FREE_BASICS:
-        assert words in seen["december"] and words in seen["after"] and words not in no_from, words
+        assert words in seen["december"] and words in seen["after"], words
     # Bright Pro is still sold from December 1 to 15 and named so; from December 16 a Pro key does it
     # (tests/test_pricing_dec16.py: no Bright Pro on the page then).
     assert "Fixture shapes, WLED and Showcase — that is Bright Pro" in seen["december"]
@@ -288,32 +271,37 @@ def test_the_free_basics_read_right_before_december_1_until_december_15_and_afte
     # The lights' price line: placement free, the rest at Pro's and Bright Pro's price, then at Pro's new one.
     assert "Placing each light is free. Shapes, WLED and Automorph come with PadSpan Pro at $45 a year" in seen["december"]
     assert "Placing each light is free. Shapes, WLED and Automorph come with a PadSpan Pro key, $49 a year" in seen["after"]
-    # The two new add-ons: not on the page before December 1, sold from it.
+    # The two new add-ons, sold.
     for name in ("maps", "vacuum"):
-        assert f'name="item_number" value="padspan-addon-{name}"' not in pages["before"], name
         for when in ("december", "after"):
             assert f'name="item_number" value="padspan-addon-{name}"' in pages[when], (name, when)
 
 
-# What stays Pro after December 1: all the #pro box sells, before December 1 and after it. The owner (2026-11-27):
-# no word yet that anything becomes free.
+# What stays Pro after December 1: all the #pro box sells, after its one sentence on the free basics.
 _PRO_KEEPS = ("PadSpan Pro adds people in the 3D house, Furnish, the wall screen's extras and every add-on",
               "People and tags on the Atlas and in the 3D house, where PadSpan places them.",
               "The 3D editor, to draw doors, windows and doorways in the 3D house", "Furnish fills a room in one tap",
               "The view flies to what happens.",
               "The wall screen's extras: night dimming, the burn-in shift, floors in turn and Fully Kiosk motion wake.",
               "The new Atlas layout away from a wall screen", "The Atlas as your Overview, the first thing PadSpan opens.")
+# The owner, 2026-12-01 ("Site says free, no post"): the site says what is free; Nov 27's "no free news" is over.
+_PRO_FREE_LINE = "Placing each light, the plain wall screen and the 3D house are free for everyone."
 
 
-def test_the_pro_box_sells_only_what_stays_pro_and_calls_nothing_free(html: str) -> None:
-    """The #pro heading, its lede and its Only with Pro list read the same before December 1, from it and from
-    December 16: what stays Pro, and no "free" (the trial and the free ways into Pro are in the boxes after it)."""
+def test_the_pro_box_says_the_free_basics_once_then_sells_only_what_stays_pro(html: str) -> None:
+    """The #pro heading, its lede and its Only with Pro list read the same from December 1 and from December 16: the
+    lede opens with what is free, once, and everything else is what stays Pro, with no other "free" (the trial and
+    the free ways into Pro are in the boxes after it)."""
     for when, page in _periods(html).items():
         box = page[page.index('<section class="wrap" id="pro">'):]
         words = _seen(box[:box.index("<h3>Also in every Pro key</h3>")])
+        lede = _seen(re.search(r'<p class="lede">.*?</p>', box, re.S).group(0)).strip()
+        assert lede.startswith(_PRO_FREE_LINE + " Pro is a key you enter in the same integration."), when
+        assert words.count(_PRO_FREE_LINE) == 1, when
         for said in _PRO_KEEPS:
             assert said in words, (when, said)
-        assert not re.search(r"\bfree\b", words, re.I), (when, re.search(r".{60}\bfree\b.{60}", words, re.I | re.S))
+        rest = words.replace(_PRO_FREE_LINE, "")
+        assert not re.search(r"\bfree\b", rest, re.I), (when, re.search(r".{60}\bfree\b.{60}", rest, re.I | re.S))
 
 
 def test_the_cross_discount_is_said_in_both_boxes_and_the_box_charges_the_public_price(html: str) -> None:
@@ -341,48 +329,32 @@ def test_the_cross_discount_is_said_in_both_boxes_and_the_box_charges_the_public
     assert got == {"maps": "6.05", "vacuum": "4.51"}
 
 
-def test_the_lifetime_price_matches_the_panel_and_switches_on_the_same_date(html: str) -> None:
-    import re
-    from pathlib import Path
-    ed = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www"
-          / "padspan-ha" / "views" / "editions.js").read_text(encoding="utf-8")
-    until = re.search(r'PRO_LIFETIME_LAUNCH_UNTIL = "([^"]+)"', ed).group(1)
-    launch = re.search(r'PRO_LIFETIME_LAUNCH_PRICE = "\$(\d+) CAD"', ed).group(1)
-    full = re.search(r'PRO_LIFETIME_FULL_PRICE = "\$(\d+) CAD"', ed).group(1)
-    assert f'data-launch-until="{until}"' in html, "the site switches the price at a different moment than the panel"
-    assert float(launch) == _SKUS["padspan-pro-lifetime"][0] == 89.0
-    assert full == "168" and 'value="168.00"' in html and "$168" in html, "the page's switch to $168"
-
-
-def test_the_black_friday_bar_tops_the_page_and_goes_when_the_launch_price_does(html: str) -> None:
-    """The owner's Black Friday bar (2026-11-27), the first thing in <body>, above the nav and the hero, so 1366x768,
-    1440x900 and a phone see it without scrolling: Pro for life at the launch price until November 30, the full price
-    until December 15, then no lifetime, and the add-ons' sale until January 1, at editions.js's prices. Without
-    JavaScript it shows; with it, it goes by itself at PRO_LIFETIME_LAUNCH_UNTIL, the moment the lifetime box switches
-    to the full price."""
+def test_the_lifetime_price_is_the_panels_december_price_for_every_reader(html: str) -> None:
+    """editions.js PRO_LIFETIME_FULL_PRICE, from PRO_LIFETIME_LAUNCH_UNTIL (now past) until PRO_PASS_FROM: the box's
+    words, price and PayPal amount, with no script and no trace of the launch price."""
     ed = _ED.read_text(encoding="utf-8")
     until = re.search(r'PRO_LIFETIME_LAUNCH_UNTIL = "([^"]+)"', ed).group(1)
     launch = re.search(r'PRO_LIFETIME_LAUNCH_PRICE = "\$(\d+) CAD"', ed).group(1)
     full = re.search(r'PRO_LIFETIME_FULL_PRICE = "\$(\d+) CAD"', ed).group(1)
-    body = re.sub(r"<!--.*?-->", "", html[html.index("<body>") + len("<body>"):], flags=re.S).lstrip()
-    bar = re.match(r'<div class="bfbar" id="bf-top" data-launch-until="([^"]+)"><p>(.*?)</p></div>\s*', body, re.S)
-    assert bar, "the bar is the first thing on the page"
-    assert bar.group(1) == until == "2026-12-01T08:00:00Z"
-    assert html.index('id="bf-top"') < html.index('<nav class="top">') < html.index('<header class="hero')
-    assert html.count('id="bf-top"') == 1 and "data-launch-until" not in html[html.index('<header class="hero'):
-                                                                            html.index("</header>")]
-    assert _seen(bar.group(2)).strip() == (
-        f"Black Friday to Cyber Monday: PadSpan Pro for life is ${launch} CAD until Monday, November 30. "
-        f"Then it's ${full} until December 15, and after that there's no lifetime. "
-        "Every add-on is at its Black Friday price until January 1.")
-    assert '<a href="#pro">PadSpan Pro for life</a>' in bar.group(2) and '<a href="#addons">Every add-on</a>' in bar.group(2)
-    assert body[bar.end():].startswith(
-        '<script>(function(){var e=document.getElementById("bf-top");'
-        'if(e&&Date.now()>=Date.parse(e.getAttribute("data-launch-until")))e.remove();})();</script>')
-    # Shown without JavaScript, never hidden or moving: no display:none, no animation.
-    css = html[:html.index("</style>")]
-    rules = " ".join(re.findall(r"\.bfbar[^{]*\{([^}]*)\}", css))
-    assert rules and "display:none" not in rules and "animation" not in rules and "position" not in rules
+    assert (until, launch, full) == ("2026-12-01T08:00:00Z", "89", "168")
+    assert float(full) == _SKUS["padspan-pro-lifetime"][0]
+    box = html[html.index('<div id="pro-lifetime"'):]
+    box = box[:box.index("</form>")]
+    assert "data-launch-until" not in html and 'getElementById("pro-lifetime")' not in html
+    assert '<div id="pl-kick"' in box and ">PadSpan Pro for life · until December 15</div>" in box
+    assert f'<span id="pl-price">${full}</span>' in box and f'name="amount" value="{full}.00" id="pl-amount"' in box
+    assert f"${launch}" not in box and f"{launch}.00" not in box and "November 30" not in box
+
+
+def test_the_black_friday_bar_is_gone() -> None:
+    """The owner's Black Friday bar (2026-11-27) said the launch price's last days; it went by itself at
+    PRO_LIFETIME_LAUNCH_UNTIL, and the Dec 1 tidy took it out of the page, its German and the README for good.
+    The add-ons' sale (until January 1) is said in their own box, not in a bar."""
+    page = (_ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    catalog = (_ROOT / "site" / "i18n" / "de.json").read_text(encoding="utf-8")
+    readme = (_ROOT / "README.md").read_text(encoding="utf-8")
+    for text in (page, catalog, readme):
+        assert "bf-top" not in text and "bfbar" not in text and "Cyber Monday" not in text
 
 
 
