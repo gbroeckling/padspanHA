@@ -16,7 +16,7 @@
  *
  * Uses a "draft" copy of the model so edits don't take effect until Save.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, proLifetimeWords, proLifetimeOpen, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
+const { BUY_URL, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
         addonBuyUrl, vacuumAllowed } =
@@ -3582,7 +3582,7 @@ function proOrAddon(name){
   return t("PadSpan Pro or the {addon} add-on ({price})", { addon: addonWords(a), price: addonPrice(a.name) });
 }
 // An add-on's price as the licence card offers it to this install, in the panel's language (editions.js
-// addonPriceFor): "$3.22 CAD — half off through January 1 (normally $6.45)" in the Black Friday sale, "$4.51 CAD — 30%
+// addonPriceFor): "$3.22 CAD — Black Friday price until January 1 (then $6.45)" in the Black Friday sale, "$4.51 CAD — 30%
 // off with Advanced map creation (normally $6.45)" where the other of the two map add-ons is held, the price otherwise.
 function addonPriceSaid(name, settings){
   const p = addonPriceFor(settings, name);
@@ -3591,7 +3591,7 @@ function addonPriceSaid(name, settings){
     const w = ADDONS.find(x => x.name === p.with);
     return t("{price} — 30% off with {addon} (normally {normal})", { price: p.price, addon: addonWords(w), normal: p.normal });
   }
-  return p.half ? t("{price} — half off through January 1 (normally {normal})", { price: p.price, normal: p.normal }) : p.price;
+  return p.half ? t("{price} — Black Friday price until January 1 (then {normal})", { price: p.price, normal: p.normal }) : p.price;
 }
 // Specialty (editions.js ADDONS category "specialty"): a part of its own under the add-ons, never in their list and
 // never in their sale. Without Pro: each one the key holds, its words and "for life", or, while it is on sale
@@ -3836,12 +3836,15 @@ function _settingsLicence(ctx, el){
   card.appendChild(row);
   if (hasKey) card.appendChild(_licenceHomes(ctx, el, s));
   // Pro for life, under the buy button (editions.js: $89 until November 30,
-  // then $168 until December 15); from then the two-year pass in its place.
+  // then $168 until December 15), in the panel's language; from then the
+  // two-year pass in its place.
   // A lifetime key never has the buy button, so never this either.
   if (canBuy) {
     card.appendChild(el("div", { style: "font-size:12px;margin-top:8px" },
       el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
-        proLifetimeOpen() ? t("Or PadSpan Pro for life — {price}.", { price: proLifetimeWords() })
+        proLifetimeOpen() ? (proLifetimeLaunch()
+          ? t("Or PadSpan Pro for life — {price}, once, until November 30 (then {full} until December 15).", { price: PRO_LIFETIME_LAUNCH_PRICE, full: PRO_LIFETIME_FULL_PRICE.replace(/ CAD$/, "") })
+          : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: PRO_LIFETIME_FULL_PRICE }))
                           : t("Or two years for {price}.", { price: PRO_PASS_PRICE }))));
   }
   // The add-ons, in one list beside Pro, to an install without Pro: the ones

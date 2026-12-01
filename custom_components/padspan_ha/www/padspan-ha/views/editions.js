@@ -202,12 +202,13 @@ export function addonPrice(name, now = Date.now()) {
   const p = addonPriceParts(name, now);
   return p ? p.price : "";
 }
-/** The price in full, in English: "$3.22 CAD — half off through January 1 (normally $6.45)" in the sale, the price
- *  otherwise. settings.js says the same in the panel's language (addonPriceSaid). */
+/** The price in full, in English: "$3.22 CAD — Black Friday price until January 1 (then $6.45)" in the sale (the
+ *  owner's words, 2026-11-27, as the site says it), the price otherwise. settings.js says the same in the panel's
+ *  language (addonPriceSaid). */
 export function addonPriceWords(name, now = Date.now()) {
   const p = addonPriceParts(name, now);
   if (!p) return "";
-  return p.half ? `${p.price} — half off through January 1 (normally ${p.normal})` : p.price;
+  return p.half ? `${p.price} — Black Friday price until January 1 (then ${p.normal})` : p.price;
 }
 // Cross discount (the owner, 2026-11-25): an install that holds Advanced map creation pays 30% off Robot vacuum,
 // and one that holds Robot vacuum pays 30% off Advanced map creation, rounded down to the cent ($8.65 -> $6.05,
