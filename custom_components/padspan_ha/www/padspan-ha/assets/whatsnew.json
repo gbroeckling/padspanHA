@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.314",
+  "title": "The robot's backup shows the right copy",
+  "date": "2026-12-01",
+  "body_markdown": "### Fixed\n- **The robot's card names the backup it just made.** Back up now, and the backup made after naming the rooms, now wait for the robot's new copy to show (it takes about 20 seconds) and record that one. Before, the card recorded the copy listed just before it, an older one. A backup made before this update shows its real date on the card now too."
+ },
+ {
   "version": "0.38.313",
   "title": "The robot's card sets it up from start to finish; The robot's map without its labels",
   "date": "2026-11-30",
@@ -76,11 +82,5 @@
   "title": "Audio: the volume counts as Control4 does; matches are kept as you pick them",
   "date": "2026-11-25",
   "body_markdown": "### Fixed\n- **− and + on an Audio player no longer count in tens.** A Control4 room moves 1 step in 100 a press, but the card showed a guessed level 10 higher or lower straight away, and drawing that guess again under your finger could lose the next quick press. A player that steps itself (Control4 and the other whole-house systems) now shows only the level it reports, so every press lands. A player Home Assistant steps for it (one that can only be set to a level) still shows its next level at once.\n- **The Audio matching card keeps every pick as you make it.** A room picked, ▲ or ▼, or Include Home Assistant speakers is saved at once, and the card's own guesses are kept as it opens, so nothing is lost by closing it. Save and Cancel are gone: **Done** closes the card, and a line beside it says Saved (or Not saved, with the reason, if Home Assistant refused)."
- },
- {
-  "version": "0.38.298",
-  "title": "Audio: its own name, and its setup in the ⋯ list",
-  "date": "2026-11-25",
-  "body_markdown": "### New\n- **Set up › on the Audio line.** The ⋯ list's **Audio** line has a **Set up ›** that opens the matching card (which player is in which room, **Match Control4 to HA** in a Control4 house) right there over the map, ticked or not, in the flat map's list and the 3D view's, on a wall screen too. It is an administrator's, as the matching always was.\n- **The speaker by a room's name, in 3D too.** With **Audio** ticked, the 3D view now shows the same small speaker the flat map does at a room's name while one of its players is on, struck through while the room's first player is muted, and nothing while they are all off. Where the names are hidden it stands where the name would be. A tap on it opens the room's panel, with its Audio; a tap on the map never switches anything.\n\n### Changed\n- **Room controls are called Audio.** The line in the Atlas map's ⋯ (Show on this screen) now says **Audio**, in the flat map's list and the 3D view's. What it does is the same, and a screen that had it ticked keeps its tick.\n\n### Fixed\n- **A player's buttons stay on one line.** In the 3D view's room panel on a wall screen, a player's **Mute**, **−**, level, **+** and ⏻ wrapped onto two lines. They now stay together on one line, under the player's name where the panel is narrow."
  }
 ]
