@@ -114,7 +114,9 @@ const __importHouse = () => { houseImports++; return failImport ? Promise.reject
 // eslint-disable-next-line no-new-func
 // panel.js's own t() and tn() (tests/js/panel_t.mjs): the English source.
 const { t: _t, tn: _tn } = panelT(src);
-const browser = (store) => new Function("SAMPLE_SNAPSHOT", "__importHouse", "localStorage", "t", "tn", `
+// panel.js's leak latch rule (views/light_codes.js), as panel.js loads it.
+const LATCH_MOD = await import(FILE("views/light_codes.js"));
+const browser = (store) => new Function("SAMPLE_SNAPSHOT", "__importHouse", "localStorage", "t", "tn", "LATCH", `
 const BUILD_ID = "t", APP_VERSION = "0.0.0";
 // panel.js's alarm module (views/alarm_panel.js), not loaded here: the emergency banner has the latches alone.
 let ALARM = null;
@@ -141,7 +143,7 @@ return class Panel {
   _updateBadges(){} _checkBuild(){} _scheduleRender(){} _applyTheme(){} _applySkin(){} _renderNav(){}
   _countViewLink(){} _startPolling(){} _stopPolling(){} _startDataPoll(){}
 ${bodies}
-}`)(SAMPLE_SNAPSHOT, __importHouse, store, _t, _tn);
+}`)(SAMPLE_SNAPSHOT, __importHouse, store, _t, _tn, LATCH_MOD);
 const Panel = browser(globalThis.localStorage);
 
 // ── a real Home Assistant (fake), and its own small house ────────────────────

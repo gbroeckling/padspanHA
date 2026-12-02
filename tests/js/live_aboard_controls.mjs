@@ -213,12 +213,12 @@ await tryCase("flood: quiet dry; wet or latched, the Atlas's alarm, moving only 
   await settle(6);
   wet.ph1 = markOf(slot, "binary_sensor.kitchen_leak").ripple.ph;
   // Dried, but its latch (flood_latch.py) is an hour old: still the alarm, one slower ripple.
-  const latches = { "binary_sensor.hall_leak": { triggered_at: (Date.now() - 3600e3) / 1000 } };
+  const latches = { "binary_sensor.hall_leak": { triggered_at: (Date.now() - 3600e3) / 1000, expires_at: (Date.now() - 3600e3) / 1000 + 172800 } };
   card(slot, { lightsByEid: records(QUIET), floodLatches: latches });
   await settle(4);
   const latched = { m: markOf(slot, "binary_sensor.hall_leak"), kitchen: markOf(slot, "binary_sensor.kitchen_leak"), live: S(slot).liveMs };
   // Three days old: over.
-  card(slot, { lightsByEid: records(QUIET), floodLatches: { "binary_sensor.hall_leak": { triggered_at: (Date.now() - 3 * 86400e3) / 1000 } } });
+  card(slot, { lightsByEid: records(QUIET), floodLatches: { "binary_sensor.hall_leak": { triggered_at: (Date.now() - 3 * 86400e3) / 1000, expires_at: (Date.now() - 3 * 86400e3) / 1000 + 172800 } } });
   await settle(4);
   const old = { m: markOf(slot, "binary_sensor.hall_leak"), live: S(slot).liveMs, f0: S(slot).frames };
   await settle(20);
@@ -241,7 +241,7 @@ await tryCase("flood: quiet dry; wet or latched, the Atlas's alarm, moving only 
 });
 await tryCase("flood: the Atlas's own rule — live wet or latched within two days", async () => {
   const now = Date.now(), l = { entity_id: "binary_sensor.x", state: "off", isFlood: true };
-  const at = (ago) => ({ "binary_sensor.x": { triggered_at: (now - ago) / 1000 } });
+  const at = (ago) => ({ "binary_sensor.x": { triggered_at: (now - ago) / 1000, expires_at: (now - ago) / 1000 + 172800 } });
   const a = MK.floodLook(l, at(3600e3), now), b = MK.floodLook(l, at(47.9 * 3600e3), now), c = MK.floodLook(l, at(48.1 * 3600e3), now);
   const d = MK.floodLook({ ...l, state: "on" }, {}, now), e = MK.floodLook({ ...l, state: "unavailable" }, at(3600e3), now);
   const words = [LM.stateWordOf({ ...l, state: "on" }, {}).text, LM.stateWordOf(l, at(3600e3)).text, LM.stateWordOf(l, {}).text];
@@ -249,6 +249,23 @@ await tryCase("flood: the Atlas's own rule — live wet or latched within two da
     a.alarm && a.latched && a.word === "ALARM" && b.alarm && !c.alarm && c.word === "DRY" && d.alarm && d.wet && d.word === "WET"
     && d.ripple.n === 3 && a.ripple.n === 1 && e.alarm && e.none && JSON.stringify(words) === JSON.stringify([d.word, a.word, c.word]),
     { a, b, c, d, e, words });
+  // Issue #112: held past its 2 days while still wet, it stays; a moisture sensor that is no leak sensor
+  // (settings_get's {not_counted}) reads WET, never alarms — the same rule on the Atlas, its index and the 3D house.
+  const held = { "binary_sensor.x": { ...at(72 * 3600e3)["binary_sensor.x"], held: true } };
+  const rain = { "binary_sensor.x": { not_counted: "weather_platform" } };
+  const oldRain = { "binary_sensor.x": { ...at(3600e3)["binary_sensor.x"], not_counted: "rain_entity" } };
+  const h = MK.floodLook(l, held, now), r = MK.floodLook({ ...l, state: "on" }, rain, now), o = MK.floodLook(l, oldRain, now);
+  const rw = LM.stateWordOf({ ...l, state: "on" }, rain);
+  check("flood: the Atlas's own rule — live wet or latched within two days",
+    h.alarm && h.latched && h.word === "ALARM" && !r.alarm && r.wet && !r.ripple && r.word === "WET" && !o.alarm && !o.latched
+    && rw.text === "WET" && !rw.lit && !rw.latched
+    && LM.floodIsAlarming({ ...l, state: "off" }, held) && !LM.floodIsAlarming({ ...l, state: "on" }, rain)
+    && LM.safetyAlerts([{ ...l, state: "on" }], { floodLatches: rain, nowMs: now }).length === 0
+    && LM.mayMarkNotLeak({ ...l, state: "on", device_class: "moisture" }, {}, () => {})
+    && !LM.mayMarkNotLeak({ ...l, state: "on", device_class: "smoke" }, {}, () => {})
+    && !LM.mayMarkNotLeak({ ...l, state: "on", device_class: "moisture" }, {}, null)
+    && !LM.mayMarkNotLeak({ ...l, state: "off", device_class: "moisture" }, {}, () => {}),
+    { h, r, o, rw });
 });
 
 // ── lock ────────────────────────────────────────────────────────────────────
@@ -894,7 +911,7 @@ function ser(n, skip) {
 const isSwitch = (n) => !!(n.attributes && "data-la3d-switch" in n.attributes);
 await tryCase("off: with a class picked, latches and codes hidden, off and below Pro are the flat card; on but Map adds only the switch", async () => {
   localStorage.setItem(PICK("ctl-off"), "0");
-  const more = { classFilter: "motion", floodLatches: { "binary_sensor.hall_leak": { triggered_at: Date.now() / 1000 } }, hideDeviceCodes: true };
+  const more = { classFilter: "motion", floodLatches: { "binary_sensor.hall_leak": { triggered_at: Date.now() / 1000, expires_at: Date.now() / 1000 + 172800 } }, hideDeviceCodes: true };
   const out = {};
   for (const [name, layout] of Object.entries({ classic: {}, v2: { layoutV2: true }, display: { layoutV2: true, display: true } })) {
     const absent = atlasCard("ctl-off", { ...more, ...layout, house3d: undefined });

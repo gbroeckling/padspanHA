@@ -139,6 +139,39 @@ export function emergencyWord(l, on, latched){
   return on ? (EMERGENCY_ON_WORD[k] ? EMERGENCY_ON_WORD[k]() : EMERGENCY_ON[k]) : latched ? t("ALARM") : k === "water" ? t("DRY") : t("CLEAR");
 }
 
+// ── The latch (flood_latch.py) — every view reads an Emergency device's alarm here ──
+// Kept beside EMERGENCY_CLASSES (issue #112) so the panel's banner (panel.js)
+// reads the same rule as the Atlas (iso_lights.js re-exports these for its
+// importers).
+// Python owns the write; this is read-only math against the same stored
+// expires_at. A sensor that re-triggers WHILE already latched does NOT push
+// it out further — flood_latch.py keeps the ORIGINAL trigger time (ISA-18.2
+// convention: a still-active alarm keeps its first occurrence time), so the
+// window is a fixed 2 days from that first trip, not a rolling one.
+/** flood_latch.py's is_active() mirror, the same shape — change one, change
+ *  both. `rec` is the sensor's flood_latches record: active until its
+ *  expires_at (its first trip + flood_latch.py's ACTIVE_WINDOW_S), or while "held" past
+ *  it because its sensor had not read dry (issue #112).
+ *  nowMs is required, not defaulted to Date.now() — buildIsoSVG's own nowMs
+ *  fallback is the only wall-clock read the renderer may ever make; a second
+ *  one here would break "the fabric alone reproduces a render"
+ *  (test_lights_renderer.py). */
+export function floodLatchActive(rec, nowMs){
+  if (!rec || typeof rec !== "object" || !Number.isFinite(nowMs)) return false;
+  if (rec.held === true) return true;
+  if (!Number.isFinite(rec.expires_at)) return false;
+  return nowMs / 1000 < rec.expires_at;
+}
+/** A moisture sensor that is no leak sensor (flood_latch.py not_counted;
+ *  settings_get's flood_latches carries {not_counted: why} for it): the
+ *  Atlas's rain sensor, a rain sensor by its integration, one outdoors, or
+ *  one an admin marked "Not a leak sensor". It still reads WET/DRY; it never alarms. */
+export function leakNotCounted(rec){ return !!(rec && typeof rec === "object" && rec.not_counted); }
+/** The one "alarming now" rule: live on, or latched — never a sensor that is no leak sensor. */
+export function floodAlarming(state, rec, nowMs){
+  return !leakNotCounted(rec) && (state === "on" || floodLatchActive(rec, nowMs));
+}
+
 // A sensor.* entity reporting device_class "temperature" — "same as WLED or
 // any other object... devices telling the temperature can also act like a
 // motion sensor" (the owner): a THIRD read-only status class riding the same

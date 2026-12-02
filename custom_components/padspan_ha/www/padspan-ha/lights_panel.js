@@ -559,6 +559,8 @@ class PadSpanLightsApp extends HTMLElement {
       // event listener writes this server-side; ungated, same reasoning as
       // the tier read above (a flood alarm isn't a paid convenience).
       this.state._floodLatches = (s.flood_latches && typeof s.flood_latches === "object") ? s.flood_latches : {};
+      // The moisture sensors marked "Not a leak sensor" (issue #112): the list "Not a leak sensor" adds to.
+      this.state._leakNotSensors = Array.isArray(s.leak_not_sensors) ? s.leak_not_sensors : [];
       // The same Zigbee device in ZHA and Zigbee2MQTT (zigbee_twins.py): which copy the map leaves out.
       this.state._zigbeeTwins = s.zigbee_twins || null;
       // The effective tier the backend computed (licence.py). Below `bright`
@@ -1045,6 +1047,14 @@ class PadSpanLightsApp extends HTMLElement {
   _kiosk(){ try { return new URLSearchParams(location.search).get("kiosk")==="1"; } catch (_) { return false; } }
 
   _isAdmin(){ return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
+  // "Not a leak sensor" on a leak alarm (issue #112; an administrator's, lights_map.js
+  // mayMarkNotLeak): the sensor joins leak_not_sensors and its alarm goes at once.
+  _markNotLeakSensor(eid){
+    const list=[...(this.state._leakNotSensors||[]).filter(x=>x!==eid), eid];
+    return this._ws({ type: "padspan_ha/settings_set", leak_not_sensors: list })
+      .then(()=>this._loadSettings(false)).then(()=>this._render())
+      .catch((e)=>this._toast(t("Could not save: {why}", { why: this._errorText(e) }), true));
+  }
   // Whether this install may use add-on `name` (views/editions.js addonAllowed): Pro includes every add-on.
   _addon(name){ return addonAllowed({ tier: this.state._tier, addons_licensed: this.state._addons }, name); }
   // Whether this install has Audio (views/room_controls.js: the ⋯ list's "Audio" line, its "Set up ›", a room sheet's
@@ -1282,6 +1292,7 @@ class PadSpanLightsApp extends HTMLElement {
           .then(()=>this._render())
           .catch((e)=>this._toast(t("Could not reset: {why}", { why: this._errorText(e) }), true));
       },
+      onNotLeakSensor: this._isAdmin() ? (eid)=>this._markNotLeakSensor(eid) : null,
     };
     // The room sheet stays live: _buildUI hands it each newer api and lights.
     api.openRoom=(room, onlyEids)=>{ this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };
@@ -1910,6 +1921,7 @@ class PadSpanLightsApp extends HTMLElement {
           .then(()=>this._render())
           .catch((e)=>this._toast(t("Could not reset: {why}", { why: this._errorText(e) }), true));
       },
+      onNotLeakSensor: this._isAdmin() ? (eid)=>this._markNotLeakSensor(eid) : null,
     };
 
     const mapCard=buildLightsMapCard(host);

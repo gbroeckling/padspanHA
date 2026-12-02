@@ -192,6 +192,15 @@ import(`./views/alarm_panel.js?b=${BUILD_ID}`)
   .then(m => { ALARM = m; })
   .catch(err => console.warn("PadSpan: alarm_panel module failed to load", err));
 
+// The leak latch's rule (views/light_codes.js floodLatchActive, leakNotCounted):
+// the banner shows an alarm by the Atlas's own rule (issue #112: never a
+// moisture sensor that is no leak sensor). Until it lands, the banner has the
+// house's alarms alone; the next poll's update adds the latches.
+let LATCH = null;
+import(`./views/light_codes.js?b=${BUILD_ID}`)
+  .then(m => { LATCH = m; })
+  .catch(err => console.warn("PadSpan: light_codes module failed to load", err));
+
 // One name per device, on the server's word (views/device_name.js). Used here by
 // the device window; until it lands, the window reads the fields itself.
 let DEVICE_NAME = null;
@@ -3781,13 +3790,14 @@ class PadSpanHaApp extends HTMLElement {
    *  active tab (2026-09-19: "Is there something like an emergency
    *  resets button off to the side?") — not buried in whichever room/table
    *  row the sensor happens to appear in. Hidden entirely when nothing is
-   *  latched; expires_at math mirrors flood_latch.py's is_active() and
-   *  views/iso_lights.js's floodLatchActive(), same window, same rule. */
+   *  latched; views/light_codes.js's floodLatchActive() (flood_latch.py's
+   *  is_active() mirror) decides, and leakNotCounted() leaves out a moisture
+   *  sensor that is no leak sensor (issue #112). */
   _updateEmergencyBanner(){
     const latches = this.state.settings?.flood_latches || {};
-    const nowS = Date.now() / 1000;
-    const active = Object.entries(latches).filter(([, rec]) =>
-      rec && typeof rec.expires_at === "number" && nowS < rec.expires_at);
+    const nowMs = Date.now();
+    const active = LATCH ? Object.entries(latches).filter(([, rec]) =>
+      !LATCH.leakNotCounted(rec) && LATCH.floodLatchActive(rec, nowMs)) : [];
 
     const banner = this.$("#emergencyBanner");
     const countEl = this.$("#emergencyBannerCount");
@@ -3873,6 +3883,36 @@ class PadSpanHaApp extends HTMLElement {
         wrap.appendChild(back);
       } else wrap.appendChild(makeResetBtn());
       row.appendChild(wrap);
+      // "Not a leak sensor" (issue #112): a leak's row, an administrator's, beside Reset and asking
+      // once more as it does. The sensor joins leak_not_sensors; its alarm goes at once.
+      if (!sample && this._hass?.user?.is_admin && realStates?.[eid]?.attributes?.device_class === "moisture") {
+        const notWrap = document.createElement("span");
+        const makeNotBtn = () => {
+          const b = document.createElement("button");
+          b.className = "btn tiny"; b.textContent = t("Not a leak sensor");
+          b.addEventListener("click", (e) => {
+            e.stopPropagation();
+            notWrap.innerHTML = "";
+            const yes = document.createElement("button");
+            yes.className = "btn tiny"; yes.textContent = t("Yes, not a leak sensor");
+            const no = document.createElement("button");
+            no.className = "btn tiny"; no.textContent = t("No");
+            yes.addEventListener("click", async (e2) => {
+              e2.stopPropagation();
+              notWrap.innerHTML = "";
+              this._emergencyListSig = "";
+              const list = [...(this.state.settings?.leak_not_sensors || []).filter(x => x !== eid), eid];
+              try { await this._callWS({ type: "padspan_ha/settings_set", leak_not_sensors: list }); await this._loadSettings(); }
+              catch(err){ console.warn("not a leak sensor failed", err); notWrap.appendChild(makeNotBtn()); }
+            });
+            no.addEventListener("click", (e2) => { e2.stopPropagation(); notWrap.innerHTML = ""; notWrap.appendChild(makeNotBtn()); });
+            notWrap.appendChild(yes); notWrap.appendChild(no);
+          });
+          return b;
+        };
+        notWrap.appendChild(makeNotBtn());
+        row.appendChild(notWrap);
+      }
       listEl.appendChild(row);
     }
   }

@@ -537,7 +537,7 @@ def test_alone_gives_way_to_an_alarm_on_another_floor(tmp_path) -> None:
     assert len(re.findall(r'data-role="floorslab"', out["up"])) == 1                  # the alarm's own floor chosen: alone
     quiet = _draw(tmp_path, {"main": [0, alone]}, model=model, lbe=dry)
     assert len(re.findall(r'data-role="floorslab"', quiet["main"])) == 1
-    latched = _draw(tmp_path, {"main": [0, {**alone, "floodLatches": {"binary_sensor.leak_up": {"triggered_at": _OPTS["nowMs"] / 1000 - 60}}}]}, model=model, lbe=dry)
+    latched = _draw(tmp_path, {"main": [0, {**alone, "floodLatches": {"binary_sensor.leak_up": {"triggered_at": _OPTS["nowMs"] / 1000 - 60, "expires_at": _OPTS["nowMs"] / 1000 + 172740}}}]}, model=model, lbe=dry)
     assert "floorghost" in latched["main"]
     flagged = _draw(tmp_path, {"main": [0, {**alone, "alertOpenings": {"binary_sensor.door_up": "left_open"}}],
                                "up": [1, {**alone, "alertOpenings": {"binary_sensor.door_up": "left_open"}}]})

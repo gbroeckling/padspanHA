@@ -125,7 +125,7 @@
 },
 "The rain sensor has said wet for over {hours} hours while the forecast says dry, so it is ignored until it dries. It may need cleaning.": "Der Regensensor meldet seit über {hours} Stunden nass, während die Vorhersage trocken sagt. Deshalb wird er ignoriert, bis er trocken ist. Vielleicht muss er gereinigt werden.",
 "Notify when a leak, smoke, gas or CO alarm goes off": "Benachrichtigen, wenn ein Wasser-, Rauch-, Gas- oder CO-Alarm auslöst",
-"One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days), never more while it stays on. It goes where your Follow alerts go. With none set, it goes to the first notification service Home Assistant has, a mail one first; with none in Home Assistant, nothing is sent.": "Eine Benachrichtigung, wenn der Alarm auslöst, und eine, wenn er endet (im Atlas zurückgesetzt oder nach 2 Tagen), nie mehr, solange er anhält. Sie geht dorthin, wohin deine Follow-Meldungen gehen. Ist keins festgelegt, geht sie an den ersten Benachrichtigungsdienst, den Home Assistant hat, einen für E-Mail zuerst; hat Home Assistant keinen, wird nichts gesendet.",
+"One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days once the sensor reads dry again), never more while it stays on, but one if it is still on after 2 days. It goes where your Follow alerts go. With none set, it goes to the first notification service Home Assistant has, a mail one first; with none in Home Assistant, nothing is sent.": "Eine Benachrichtigung, wenn der Alarm auslöst, und eine, wenn er endet (im Atlas zurückgesetzt oder nach 2 Tagen, sobald der Sensor wieder trocken meldet), nie mehr, solange er anhält, außer einer, wenn er nach 2 Tagen noch anhält. Sie geht dorthin, wohin deine Follow-Meldungen gehen. Ist keins festgelegt, geht sie an den ersten Benachrichtigungsdienst, den Home Assistant hat, einen für E-Mail zuerst; hat Home Assistant keinen, wird nichts gesendet.",
 "Saved: alarms send a notification from now on.": "Gespeichert: Alarme senden ab jetzt eine Benachrichtigung.",
 "Saved: alarms send no notification from now on.": "Gespeichert: Alarme senden ab jetzt keine Benachrichtigung.",
 "Audio": "Audio",
@@ -148,5 +148,8 @@
 "Open, Stop and Close for each of the room's blinds and shades.": "Öffnen, Stopp und Schließen für jedes Rollo und jede Jalousie des Raums.",
 "Each thermostat with − and + for its setpoint (or heat to and cool to), and the room's temperature and humidity.": "Jeder Thermostat mit − und + für seinen Sollwert (oder „Heizen auf“ und „Kühlen auf“) und Temperatur und Luftfeuchtigkeit des Raums.",
 "Energy": "Energie",
-"On the map, a room's watts beside its name and a device's by it; in the card, its metered devices: watts now, kWh and cost today.": "Auf der Karte die Watt eines Raums neben seinem Namen und die eines Geräts daneben; in der Karte des Raums seine gemessenen Geräte: Watt jetzt, kWh und Kosten heute."
+"On the map, a room's watts beside its name and a device's by it; in the card, its metered devices: watts now, kWh and cost today.": "Auf der Karte die Watt eines Raums neben seinem Namen und die eines Geräts daneben; in der Karte des Raums seine gemessenen Geräte: Watt jetzt, kWh und Kosten heute.",
+"Not counted as leak sensors": "Nicht als Lecksensoren gezählt",
+"Marked \"Not a leak sensor\" on a leak alarm: when one reads wet, the Atlas shows no alarm and no notification goes.": "Bei einem Leckalarm als „Kein Lecksensor“ markiert: Meldet einer Nässe, zeigt der Atlas keinen Alarm, und es geht keine Benachrichtigung raus.",
+"Count it again": "Wieder mitzählen"
 }

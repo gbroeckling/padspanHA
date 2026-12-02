@@ -485,5 +485,7 @@
 "{n} notices sent": {"one": "{n} avis envoyé", "other": "{n} avis envoyés"},
 "Delete {name}'s stay now, name and report?": "Supprimer maintenant le séjour de {name}, nom et rapport ?",
 "Stay deleted": "Séjour supprimé",
-"Forget": "Oublier"
+"Forget": "Oublier",
+"Not a leak sensor": "Pas un détecteur de fuite",
+"Yes, not a leak sensor": "Oui, pas un détecteur de fuite"
 }

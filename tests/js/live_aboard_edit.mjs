@@ -1313,7 +1313,7 @@ await tryCase("tool: the setup wizard's way in opens Edit at its tool, once", as
       poll(); await settle(30);
       check("plans: quiet: a leak on another floor is named too", pill() && pill().textContent.includes("WET · Rec leak") && pill().textContent.includes("SMOKE · Den smoke"), pill() && pill().textContent);
       LBE[SMOKE] = { ...LBE[SMOKE], state: "off" }; LBE[LEAK] = { ...LBE[LEAK], state: "off" };
-      latchesHook = { [LEAK]: { triggered_at: Date.now() / 1000 - 3600 } };
+      latchesHook = { [LEAK]: { triggered_at: Date.now() / 1000 - 3600, expires_at: Date.now() / 1000 - 3600 + 172800 } };
       poll(); await settle(30);
       check("plans: quiet: still latched, it is still an alarm", pill() && pill().textContent === "ALARM · Rec leak" && mark(LEAK) && mark(LEAK).look.latched && !mark(SMOKE), { pill: pill() && pill().textContent, marks: st().marks });
       latchesHook = null;
@@ -1334,13 +1334,13 @@ await tryCase("tool: the setup wizard's way in opens Edit at its tool, once", as
       const same = pill();
       tick({ ...offAll, [SMOKE]: { state: "on" } }, {}); await settle(30);
       check("plans: quiet: tick: nothing new: the word stays the same element, not said again", pill() === same);
-      tick(offAll, { [LEAK]: { triggered_at: Date.now() / 1000 - 3600 } }); await settle(30);
+      tick(offAll, { [LEAK]: { triggered_at: Date.now() / 1000 - 3600, expires_at: Date.now() / 1000 - 3600 + 172800 } }); await settle(30);
       check("plans: quiet: tick: dry, a latch from the server still says ALARM", pill() && pill().textContent === "ALARM · Rec leak" && mark(LEAK) && mark(LEAK).look.latched && !mark(SMOKE), { pill: pill() && pill().textContent, marks: st().marks });
       tick(offAll, {}); await settle(30);
       check("plans: quiet: tick: the latch gone on the server, the word and mark go", !pill() && !st().marks.length, { pill: pill() && pill().textContent, marks: st().marks });
-      tick(offAll, { [LEAK]: { triggered_at: Date.now() / 1000 - 3600 } }); await settle(30);
+      tick(offAll, { [LEAK]: { triggered_at: Date.now() / 1000 - 3600, expires_at: Date.now() / 1000 - 3600 + 172800 } }); await settle(30);
       check("plans: quiet: tick: latched again", !!pill());
-      tick(offAll, { [LEAK]: { triggered_at: Date.now() / 1000 - 49 * 3600 } }); await settle(30);
+      tick(offAll, { [LEAK]: { triggered_at: Date.now() / 1000 - 49 * 3600, expires_at: Date.now() / 1000 - 49 * 3600 + 172800 } }); await settle(30);
       check("plans: quiet: tick: a latch past its two days goes", !pill(), pill() && pill().textContent);
       tick({ ...offAll, [LEAK]: { state: "on" } }, {}); await settle(30);
       check("plans: quiet: tick: wet on another floor", pill() && pill().textContent === "WET · Rec leak", pill() && pill().textContent);

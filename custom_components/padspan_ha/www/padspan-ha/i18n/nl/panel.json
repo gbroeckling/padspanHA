@@ -485,5 +485,7 @@
 "{n} notices sent": {"one": "{n} melding verstuurd", "other": "{n} meldingen verstuurd"},
 "Delete {name}'s stay now, name and report?": "Het verblijf van {name} nu verwijderen, naam en rapport?",
 "Stay deleted": "Verblijf verwijderd",
-"Forget": "Vergeten"
+"Forget": "Vergeten",
+"Not a leak sensor": "Geen lekkagesensor",
+"Yes, not a leak sensor": "Ja, geen lekkagesensor"
 }

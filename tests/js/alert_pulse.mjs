@@ -82,7 +82,7 @@ tryCase("alerts: latched leak, inverted door, no reading", () => {
     "binary_sensor.hall_door": S("off", { device_class: "door" }, 10),
     "binary_sensor.kitchen_window": S("unavailable", { device_class: "window" }, 10),
   });
-  const latch = { "binary_sensor.laundry_leak": { triggered_at: NOW / 1000 - 600 } };
+  const latch = { "binary_sensor.laundry_leak": { triggered_at: NOW / 1000 - 600, expires_at: NOW / 1000 - 600 + 172800 } };
   const a = LM.safetyAlerts(Object.values(L), { wet: "rain", floodLatches: latch, nowMs: NOW,
     doorInvert: { "binary_sensor.hall_door": true, "binary_sensor.kitchen_window": true } });
   const quiet = LM.safetyAlerts(Object.values(L), { wet: "rain", nowMs: NOW });

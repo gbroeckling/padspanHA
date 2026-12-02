@@ -5413,7 +5413,7 @@ function _settingsAtlas(ctx, el){
   alarmRow.appendChild(el("span",{style:"color:#e2e8f0;font-size:14px"}, t("Notify when a leak, smoke, gas or CO alarm goes off")));
   lightsCard.appendChild(alarmRow);
   const alarmNote = el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 0 24px"},
-    t("One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days), never more while it stays on. It goes where your Follow alerts go. With none set, it goes to the first notification service Home Assistant has, a mail one first; with none in Home Assistant, nothing is sent."));
+    t("One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days once the sensor reads dry again), never more while it stays on, but one if it is still on after 2 days. It goes where your Follow alerts go. With none set, it goes to the first notification service Home Assistant has, a mail one first; with none in Home Assistant, nothing is sent."));
   lightsCard.appendChild(alarmNote);
   alarmCb.addEventListener("change", async ()=>{
     const want = alarmCb.checked;
@@ -5426,6 +5426,43 @@ function _settingsAtlas(ctx, el){
       ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
     }
   });
+  // Moisture sensors an administrator marked "Not a leak sensor" on a leak
+  // alarm (issue #112; flood_latch.py leak_not_sensors): they never make a
+  // leak alarm. Count it again (an administrator's) puts one back. Shown only
+  // while there is one.
+  const notLeak = Array.isArray(settings.leak_not_sensors) ? settings.leak_not_sensors : [];
+  if (notLeak.length) {
+    const box = el("div",{style:"margin-top:10px","data-settings":"leak-not-sensors"});
+    box.appendChild(el("div",{style:"color:#e2e8f0;font-size:14px"}, t("Not counted as leak sensors")));
+    box.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 4px 0"},
+      t("Marked \"Not a leak sensor\" on a leak alarm: when one reads wet, the Atlas shows no alarm and no notification goes.")));
+    const admin = !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin);
+    let left = notLeak.length;
+    for (const eid of notLeak) {
+      const name = (ctx.hass && ctx.hass.states && ctx.hass.states[eid] && ctx.hass.states[eid].attributes.friendly_name) || eid;
+      const row = el("div",{style:"display:flex;align-items:center;gap:8px;min-height:36px","data-leak-not-sensor":eid});
+      row.appendChild(el("span",{style:"color:#cbd5e1;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis"}, name));
+      if (admin) {
+        const again = el("button",{class:"btn inline"}, t("Count it again"));
+        again.addEventListener("click", async ()=>{
+          again.disabled = true;
+          const now = (ctx.state.settings && Array.isArray(ctx.state.settings.leak_not_sensors)) ? ctx.state.settings.leak_not_sensors : notLeak;
+          try {
+            const r = await ctx.actions.wsCall("padspan_ha/settings_set", { leak_not_sensors: now.filter(x => x !== eid) });
+            if (r && r.settings && ctx.state) ctx.state.settings = r.settings;
+            row.remove();
+            if (--left <= 0) box.remove();
+          } catch (e) {
+            again.disabled = false;
+            ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
+          }
+        });
+        row.appendChild(again);
+      }
+      box.appendChild(row);
+    }
+    lightsCard.appendChild(box);
+  }
   // The ♨ Heatmap chip, normally off: with it on, the Atlas's layer bar offers
   // temperature, humidity and CO2 drawn across each room from its own sensors.
   // PadSpan Pro's and the Climate map add-on's: without either, no row at all,

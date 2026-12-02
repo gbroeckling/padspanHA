@@ -12,13 +12,14 @@
 // what an interaction does (sidebar: control the light — tab: place it).
 
 const { buildIsoSVG, shapeSvg, fabricFrame, floorIdAtLevel, floorNameAtLevel, sampleSceneField, pointInPolygon, offsetPolygonInward,
-        lightClassOf, SHOWCASE_THEMES, AUTOMORPH_STYLE_LABELS, floodLatchActive, barrierNoReading,
+        lightClassOf, SHOWCASE_THEMES, AUTOMORPH_STYLE_LABELS, barrierNoReading,
         isOutdoorFloorId } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
 const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES, lightShapes, lightTypeOverrides,
         TEMP_BORDER, healthOf,
         AIR_QUALITY_CLASSES, AIR_BORDER, airQualityBadness, airQualityWord, isAirQualityEntity,
-        classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent } =
+        classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
+        floodLatchActive, floodAlarming, leakNotCounted } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -810,10 +811,36 @@ const _foldSave = (name, open) => { try { localStorage.setItem("padspan_lv_fold_
 // flood_latch.py latch window. The single place this "live OR latched"
 // check lives, so the aggregate counts, the row labels and the Reset
 // button's visibility can never quietly disagree with each other.
+// A moisture sensor that is no leak sensor (a rain sensor, issue #112) never
+// alarms: light_codes.js floodAlarming.
 export function floodIsAlarming(l, floodLatches){
-  if (l.state === "on") return true;
-  const latch = (floodLatches || {})[l.entity_id];
-  return floodLatchActive(latch && latch.triggered_at, Date.now());
+  return floodAlarming(l.state, (floodLatches || {})[l.entity_id], Date.now());
+}
+// "Not a leak sensor" (issue #112): on a leak alarm, where its host gives the
+// action (an administrator's, lights_panel.js / maps.js). Asks once more, as
+// Reset does: a stray tap must not silence a real leak sensor.
+export function mayMarkNotLeak(l, floodLatches, onNotLeakSensor){
+  return !!(onNotLeakSensor && l && l.isFlood && emergencyKind(l) === "water" && floodIsAlarming(l, floodLatches));
+}
+// The index row's (buildLightsTable, the el() idiom; the room sheet builds its own with mk()).
+function notLeakButton(el, eid, onNotLeakSensor){
+  const wrap = el("span", { style: "margin-left:6px;display:inline-block" });
+  const small = { class: "btn tiny", style: "font-size:10px;padding:2px 8px" };
+  const makeBtn = () => {
+    const b = el("button", small, t("Not a leak sensor"));
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      wrap.innerHTML = "";
+      const yes = el("button", small, t("Yes, not a leak sensor"));
+      const no = el("button", small, t("No"));
+      yes.addEventListener("click", (e2) => { e2.stopPropagation(); wrap.innerHTML = ""; onNotLeakSensor(eid); });
+      no.addEventListener("click", (e2) => { e2.stopPropagation(); wrap.innerHTML = ""; wrap.appendChild(makeBtn()); });
+      wrap.appendChild(yes); wrap.appendChild(no);
+    });
+    return b;
+  };
+  wrap.appendChild(makeBtn());
+  return wrap;
 }
 
 // ── Alert pulse (Settings → Atlas → Atlas — Mapped Light Control, off by default) ──
@@ -918,10 +945,13 @@ export function stateWordOf(l, floodLatches, doorInvert){
     // Latched (flood_latch.py) beats live state — a sensor that's dried
     // out but is still within its 2-day alarm window reads ALARM, not DRY;
     // the whole point of latching is not to look clear the moment it isn't.
+    // One that is no leak sensor (issue #112) still reads WET/DRY, never alarms.
     const on = l.state === "on";
     const latch = (floodLatches || {})[l.entity_id];
-    const latched = floodLatchActive(latch && latch.triggered_at, Date.now());
-    return { text: emergencyWord(l, on, latched), lit: on || latched, sortValue: (on || latched) ? 1 : 0, latched };
+    const counted = !leakNotCounted(latch);
+    const latched = counted && floodLatchActive(latch, Date.now());
+    const alarm = counted && (on || latched);
+    return { text: emergencyWord(l, on, latched), lit: alarm, sortValue: alarm ? 1 : 0, latched };
   }
   return null;
 }
@@ -1678,6 +1708,25 @@ export function openAggregateSheet(api, spec, o = {}){
             return b;
           };
           wrap.appendChild(makeResetBtn());
+          row.appendChild(wrap);
+        }
+        if (mayMarkNotLeak(l, api.floodLatches, api.onNotLeakSensor)) {
+          const wrap = mk("span");
+          const small = _S.act + ";padding:3px 10px;min-height:26px;font-size:10px";
+          const makeBtn = () => {
+            const b = mk("button", small, t("Not a leak sensor"));
+            b.addEventListener("click", (e) => {
+              e.stopPropagation();
+              wrap.innerHTML = "";
+              const yes = mk("button", small, t("Yes, not a leak sensor"));
+              const no = mk("button", small, t("No"));
+              yes.addEventListener("click", (e2) => { e2.stopPropagation(); wrap.innerHTML = ""; api.onNotLeakSensor(l.entity_id); });
+              no.addEventListener("click", (e2) => { e2.stopPropagation(); wrap.innerHTML = ""; wrap.appendChild(makeBtn()); });
+              wrap.appendChild(yes); wrap.appendChild(no);
+            });
+            return b;
+          };
+          wrap.appendChild(makeBtn());
           row.appendChild(wrap);
         }
       } else {
@@ -6121,7 +6170,7 @@ export function buildLightsMapCard(hostIn){
 export const TABLE_HOST_KEYS = ["afterAssign", "callWS", "classFilter", "doorCircleArmedEid", "doorCircleM",
   "doorInvertByEid", "doorLinkedIds", "doorLockByEid", "doorMaterialByEid", "doorOpenerByEid", "doorOpenerCandidates",
   "floodLatches", "focusRowEid", "hiddenEids", "keepFocused", "keepTable", "lightsLoading", "lockCandidates", "model",
-  "onBuildFromRelays", "onConfigureDoor", "onFloodReset", "onLinkDoorLock", "onLinkDoorOpener", "onPlaceRow",
+  "onBuildFromRelays", "onConfigureDoor", "onFloodReset", "onLinkDoorLock", "onLinkDoorOpener", "onNotLeakSensor", "onPlaceRow",
   "onRevertUntouched", "onRowClick", "onRowLongPress", "onRowMore", "onSelectForPlacement", "onTableClassFilter",
   "onTableHealthFilter", "onTableSort", "onToggleDoorInvert", "onToggleDoorSteel", "onToggleHidden", "onTypeOverride",
   "onUnlinkDoor", "onUseTwin", "placeQueue", "selectedEids", "tableClassFilter", "tableHealthFilter", "tableSort", "toast", "typeOverrides",
@@ -6424,6 +6473,7 @@ export function buildLightsTable(hostIn, lights){
         const sw = stateWordOf(l, host.floodLatches, host.doorInvertByEid);
         if (!sw) return el("span", { class: `lv-state ${on ? "on" : "off"}` }, on ? "ON" : "OFF");
         const stateSpan = el("span", { class: `lv-state ${sw.lit ? "on" : "off"}` }, sw.text);
+        const notLeak = mayMarkNotLeak(l, host.floodLatches, host.onNotLeakSensor) ? notLeakButton(el, l.entity_id, host.onNotLeakSensor) : null;
         if (l.isFlood && sw.latched && host.onFloodReset) {
           const wrap = el("span", { style: "margin-left:6px;display:inline-block" });
           const makeResetBtn = () => {
@@ -6440,9 +6490,9 @@ export function buildLightsTable(hostIn, lights){
             return b;
           };
           wrap.appendChild(makeResetBtn());
-          return el("span", {}, [stateSpan, wrap]);
+          return el("span", {}, [stateSpan, wrap, notLeak]);
         }
-        return stateSpan;
+        return notLeak ? el("span", {}, [stateSpan, notLeak]) : stateSpan;
       })()),
       // Its own column, next to State (2026-09-07: "we still need
       // another option next to state... a reassign to another device type

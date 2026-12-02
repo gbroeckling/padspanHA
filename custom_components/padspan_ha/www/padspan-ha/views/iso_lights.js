@@ -19,8 +19,11 @@
 // metres, and now that is the only thing it reads.
 
 const { WLED_BORDER, PARTITION_BORDER, MOTION_PULSE, DOOR_BORDER,
-        HUMIDITY_BORDER, FLOOD_BORDER, airQualityBadness, castsLight, classBorder, deviceClassOf, openingOpen, coverPercent } =
+        HUMIDITY_BORDER, FLOOD_BORDER, airQualityBadness, castsLight, classBorder, deviceClassOf, openingOpen, coverPercent,
+        floodLatchActive, floodAlarming, leakNotCounted } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
+// The latch rule lives in light_codes.js (issue #112: the banner reads it too); here for this file's importers.
+export { floodLatchActive, floodAlarming, leakNotCounted };
 
 // Doors, shared with Live Aboard (door_types.js): which way an open door
 // swings, its type and where its panels are, so the flat map draws an open
@@ -41,17 +44,6 @@ const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`
 
 function escSVG(s){ return String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;"); }
 
-// 2 days — mirrors flood_latch.py's ACTIVE_WINDOW_S (Python owns the write,
-// this is read-only math against the same stored timestamp). A sensor that
-// re-triggers WHILE already latched does NOT push this out further —
-// flood_latch.py keeps the ORIGINAL trigger time (ISA-18.2 convention: a
-// still-active alarm keeps its first occurrence time), so this window is a
-// fixed 2 days from that first trip, not a rolling one.
-export const FLOOD_ACTIVE_WINDOW_S = 2 * 24 * 60 * 60;
-// nowMs is required, not defaulted to Date.now() — buildIsoSVG's own
-// nowMs fallback (NOW_MS below) is the only wall-clock read the renderer
-// may ever make; a second one here would break "the fabric alone
-// reproduces a render" (test_lights_renderer.py).
 /** A linked door/window/lock with nothing to say: no state at all (a
  * dangling link, a replay whose history isn't in or failed) or HA's
  * unknown/unavailable. The ONE rule the Atlas, its barrier card and
@@ -65,11 +57,6 @@ export function barrierNoReading(st){
 // below the leak ring's red.
 const ALERT_AMBER = "#f59e0b";
 
-export function floodLatchActive(triggeredAtS, nowMs){
-  if(!Number.isFinite(triggeredAtS) || !Number.isFinite(nowMs)) return false;
-  const age=(nowMs/1000)-triggeredAtS;
-  return age>=0 && age<FLOOD_ACTIVE_WINDOW_S;
-}
 // A unit-radius (1.0) scalloped ring — water, not a circle. Built once at
 // module load (pure Math.sin/cos on fixed inputs, no Date.now()/
 // Math.random()) and reused for every flood ripple, scaled up per-draw via
@@ -3048,7 +3035,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   const alarmElsewhere=lights.some(pl=>{
     const li=lightsByEid[pl.eid];
     return !isFoc(pl.z) && li && li.isFlood && !hiddenEids.has(pl.eid)
-      && (li.state==="on" || floodLatchActive((FLOOD_LATCHES[pl.eid]||{}).triggered_at, NOW_MS));
+      && floodAlarming(li.state, FLOOD_LATCHES[pl.eid], NOW_MS);
   }) || (!!opts.alertOpenings && ((model && model.rf_barriers_m) || []).some(bar=>{
     const kind=bar && bar.linked_entity_id ? opts.alertOpenings[bar.linked_entity_id] : null;
     return (kind==="rain_open" || kind==="left_open") && !isFoc(frame.levelOf(String(bar.floor_id || "main")));
@@ -3281,8 +3268,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   for(const pl of lights){
     const li=lightsByEid[pl.eid];
     if(!li || !li.isFlood || hiddenEids.has(pl.eid)) continue;
-    const latched=floodLatchActive((FLOOD_LATCHES[pl.eid]||{}).triggered_at, NOW_MS);
-    if(li.state!=="on" && !latched) continue;
+    // A moisture sensor that is no leak sensor (a rain sensor, issue #112) never rings.
+    if(!floodAlarming(li.state, FLOOD_LATCHES[pl.eid], NOW_MS)) continue;
     const room=rooms.find(r=>r.z===pl.z && pointInPolygon(r.pts, pl.x, pl.y));
     if(!room) continue;
     floodFx.push({eid: pl.eid, room, x: pl.x, y: pl.y, z: pl.z, liveWet: li.state==="on"});

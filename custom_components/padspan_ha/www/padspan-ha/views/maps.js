@@ -94,6 +94,15 @@ const { trialOfferFromCtx } = await import(`./trial_offer.js${new URL(import.met
 // The panel's words in its language (views/i18n.js; English is the key). So far
 // the Setup Wizard's own frame: its steps, their words, Back / Skip / Next, Finish.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+
+// "Not a leak sensor" on a leak alarm (issue #112; an administrator's, lights_map.js
+// mayMarkNotLeak): the sensor joins leak_not_sensors, and its alarm goes at once.
+function markNotLeakSensor(ctx, eid){
+  const list = [...((ctx.state.settings && ctx.state.settings.leak_not_sensors) || []).filter(x => x !== eid), eid];
+  return ctx.actions.settingsSet({ leak_not_sensors: list })
+    .then(() => ctx.actions.renderRooms())
+    .catch((e) => ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true));
+}
 // Feature tips (views/tips.js): a tip's quiet line on the Atlas builder, where the Atlas is adjusted. Optional.
 const TIPS = await import(`./tips.js${new URL(import.meta.url).search}`).catch(() => null);
 
@@ -10616,6 +10625,7 @@ function _lightsTab(ctx, maps, active) {
         .then(() => ctx.actions.renderRooms())
         .catch((e) => ctx.toast("Could not reset: " + ctx.helpers.errorText(e), true));
     },
+    onNotLeakSensor: ctx.hass?.user?.is_admin ? (eid) => markNotLeakSensor(ctx, eid) : null,
   };
   // The room sheet stays live: each render hands it this render's api and lights.
   previewApi.openRoom = (room, onlyEids) => { mapState._roomSheet = openRoomSheet(previewApi, lights, room, onlyEids); };
@@ -11812,6 +11822,7 @@ function _lightsTab(ctx, maps, active) {
         .then(() => ctx.actions.renderRooms())
         .catch((e) => ctx.toast("Could not reset: " + ctx.helpers.errorText(e), true));
     },
+    onNotLeakSensor: ctx.hass?.user?.is_admin ? (eid) => markNotLeakSensor(ctx, eid) : null,
   };
   const mapCardEl = buildLightsMapCard(host);
   // Mapping → Furnish (P2): the same card, its 3D house in the Furnish tool;

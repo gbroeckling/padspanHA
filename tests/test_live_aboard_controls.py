@@ -107,7 +107,8 @@ def test_the_lock_and_the_fade_are_the_atlas_own(ctl) -> None:
 def test_the_marks_use_the_atlas_functions() -> None:
     src = (_VIEWS / "live_aboard_marks.js").read_text(encoding="utf-8")
     assert re.search(r"const \{ classMatches \} =\s*await import\(`\./lights_map\.js", src)
-    assert re.search(r"const \{ floodLatchActive \} =\s*await import\(`\./iso_lights\.js", src)
+    # The Atlas's latch rule, where the Atlas keeps it (light_codes.js since issue #112, the banner's too).
+    assert re.search(r"floodLatchActive, leakNotCounted \} =\s*await import\(`\./light_codes\.js", src)
     assert "deviceClassOf" in src and "function lightClassOf" not in src and "FLOOD_ACTIVE_WINDOW_S" not in src
     # No three.js of its own: the view hands it in.
     assert "vendor/three" not in src

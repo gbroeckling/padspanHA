@@ -384,5 +384,6 @@
 "Cool to": "Kühlen auf",
 "{name}: cool to, down": "{name}: Kühlen auf, weniger",
 "{name}: cool to, up": "{name}: Kühlen auf, mehr",
-"Thermostats": "Thermostate"
+"Thermostats": "Thermostate",
+"Could not save: {why}": "Nicht gespeichert: {why}"
 }

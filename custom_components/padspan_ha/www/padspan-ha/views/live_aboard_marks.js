@@ -8,7 +8,7 @@
 //
 //   leak sensors  (the Atlas's Emergency class) a small puck on the floor
 //                 where it is placed. Dry, it is quiet. Wet, or still inside
-//                 the Atlas's 2-day latch (iso_lights.js floodLatchActive and
+//                 the Atlas's 2-day latch (light_codes.js floodLatchActive and
 //                 the host's floodLatches), it shows the Atlas's alarm: wavy
 //                 rings rippling out across its room's floor in the flood
 //                 colour (three while wet, one slower while latched, as
@@ -37,8 +37,8 @@
 
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
 const { classMatches } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
-const { floodLatchActive } = await import(`./iso_lights.js${new URL(import.meta.url).search}`);
-const { deviceClassOf, LOCK_BORDER, FLOOD_BORDER, emergencyKind, emergencyWord } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
+const { deviceClassOf, LOCK_BORDER, FLOOD_BORDER, emergencyKind, emergencyWord, floodLatchActive, leakNotCounted } =
+  await import(`./light_codes.js${new URL(import.meta.url).search}`);
 
 /** Each kind's height above its floor (m) until Heights sets one. */
 export const MARK_Z = { flood: 0.02, lock: 1.0 };
@@ -113,9 +113,12 @@ export function floodLook(l, latches, nowMs){
   const s = l ? l.state : null;
   const wet = s === "on";
   const latch = latches && l ? latches[l.entity_id] : null;
-  const latched = !wet && floodLatchActive(latch ? num(latch.triggered_at) : NaN, nowMs);
+  // A moisture sensor that is no leak sensor (a rain sensor, issue #112) reads WET/DRY and never alarms.
+  const counted = !leakNotCounted(latch);
+  const latched = counted && !wet && floodLatchActive(latch, nowMs);
   const none = !l || s === "unavailable" || s === "unknown";
-  return { alarm: wet || latched, wet, latched, none, ripple: wet ? FLOOD_RIPPLE.wet : latched ? FLOOD_RIPPLE.latched : null,
+  const alarm = counted && (wet || latched);
+  return { alarm, wet, latched, none, ripple: !alarm ? null : wet ? FLOOD_RIPPLE.wet : FLOOD_RIPPLE.latched,
            word: emergencyWord(l, wet, latched) };
 }
 /** A lock now, as the Atlas's glyph reads it (markerSvg: lit only while

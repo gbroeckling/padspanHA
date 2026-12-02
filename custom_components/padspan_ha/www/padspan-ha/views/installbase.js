@@ -510,7 +510,7 @@ function renderUnlocked(ctx, root) {
     const ovSettings = Object.fromEntries(Object.entries(ovMap).filter(([k]) => !/^screens?(_listed)?:/.test(k)));
     const ovScreens = Object.fromEntries(Object.entries(ovMap).filter(([k]) => /^screens?(_listed)?:/.test(k)));
     // Things people did, things PadSpan did by itself, and what the panel saw of its screen.
-    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while)/;
+    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
     const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:)/;
     const usePeople = {}, useAuto = {}, useScreen = {};
     for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : _auto.test(k) ? useAuto : usePeople)[k] = v;
@@ -811,6 +811,9 @@ const W_EVENT = {
   receivers_page_edit: "Saved a height or signal adjustment on the Receivers page",
   preview_open: "Opened Preview a finished house (the sample house)", preview_back: "Went back to their own house from the preview",
   ai_backup_used: "AI read by the backup AI Task (the main one was away)", ai_backup_failed: "The backup AI Task failed too",
+  leak_skipped_rain_entity: "Leak alarm skipped: the Atlas's rain sensor got wet", leak_skipped_weather_platform: "Leak alarm skipped: a weather station's rain sensor got wet",
+  leak_skipped_outdoor: "Leak alarm skipped: a moisture sensor outdoors got wet", leak_not_sensor_set: "Marked a sensor \"Not a leak sensor\"",
+  leak_not_sensor_undo: "Counted a sensor as a leak sensor again", alarm_still_wet_kept: "An alarm kept past its 2 days: the sensor still read wet",
   backup_created: "Made a backup", beacon_tune_saved: "Saved a beacon position (Beacon Tune)",
   bermuda_history_purged: "Cleared Bermuda's old history", calibration_point_added: "Added a calibration point",
   merge_addresses_capped: "Kept a merged device to its freshest addresses (a crowd on one name)",

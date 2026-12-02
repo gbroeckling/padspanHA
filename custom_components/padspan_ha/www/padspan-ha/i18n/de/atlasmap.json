@@ -245,5 +245,7 @@
 "other": "Diese Woche in {n} Stunden ausgelöst."
 },
 "Code": "Code",
-"Place {n} around the room": "{n} im Raum verteilen"
+"Place {n} around the room": "{n} im Raum verteilen",
+"Not a leak sensor": "Kein Lecksensor",
+"Yes, not a leak sensor": "Ja, kein Lecksensor"
 }

@@ -38,6 +38,7 @@ globalThis.fetch = async (url) => {
 
 const I = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href);
 const A = await import(pathToFileURL(join(WWW, "views", "alarm_panel.js")).href);
+const LC = await import(pathToFileURL(join(WWW, "views", "light_codes.js")).href);
 const LM = await import(pathToFileURL(join(WWW, "views", "lights_map.js")).href);
 const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
 const all = (n, tag, out = []) => { for (const c of n.children || []) { if (!tag || c.localName === tag) out.push(c); all(c, tag, out); } return out; };
@@ -246,11 +247,11 @@ await tryCase("banner", async () => {
   let depth = 0, end = -1;
   for (let j = src.indexOf("{", a); j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}") { depth--; if (!depth) { end = j + 1; break; } } }
   const { t, tn } = panelT(src);
-  const Panel = new Function("ALARM", "t", "tn", `return class { ${src.slice(a, end)} };`)(A, t, tn);
-  const make = (st, latches = {}, tier = "free") => {
+  const Panel = new Function("ALARM", "LATCH", "t", "tn", `return class { ${src.slice(a, end)} };`)(A, LC, t, tn);
+  const make = (st, latches = {}, tier = "free", admin = false) => {
     const p = new Panel();
     p.state = { settings: { flood_latches: latches, tier }, dataMode: "live" };
-    p._hass = { states: st };
+    p._hass = { states: st, user: { is_admin: admin } };
     const els = {};
     for (const id of ["#emergencyBanner", "#emergencyBannerCount", "#emergencyBannerList", "#mobileEmergencyPill"]) els[id] = document.createElement("div");
     els["#emergencyBanner"].classList.add("hidden");
@@ -273,6 +274,22 @@ await tryCase("banner", async () => {
     { "binary_sensor.sink": { triggered_at: 1, expires_at: soon } });
   check("banner", both["#emergencyBannerCount"].textContent === "2 active" && /Sink leak/.test(both["#emergencyBannerList"].textContent)
     && /Back door/.test(both["#emergencyBannerList"].textContent), both["#emergencyBannerList"].textContent);
+  // Issue #112: still wet past its 2 days ("held") it stays; a moisture sensor that is no leak sensor never shows.
+  const past = Date.now() / 1000 - 3600;
+  const sink = { "binary_sensor.sink": ST("binary_sensor.sink", "on", { friendly_name: "Sink leak", device_class: "moisture" }),
+                 "binary_sensor.rain": ST("binary_sensor.rain", "on", { friendly_name: "Is Raining", device_class: "moisture" }),
+                 "binary_sensor.hall": ST("binary_sensor.hall", "on", { friendly_name: "Hall smoke", device_class: "smoke" }) };
+  const held = make(sink, { "binary_sensor.sink": { triggered_at: 1, expires_at: past, held: true },
+                            "binary_sensor.rain": { triggered_at: 1, expires_at: soon, not_counted: "weather_platform" },
+                            "binary_sensor.hall": { triggered_at: 1, expires_at: soon } }, "free", true);
+  check("banner", held["#emergencyBannerCount"].textContent === "2 active" && /Sink leak/.test(held["#emergencyBannerList"].textContent)
+    && !/Is Raining/.test(held["#emergencyBannerList"].textContent), held["#emergencyBannerList"].textContent);
+  // "Not a leak sensor": an administrator's, on a leak's row only (not the smoke alarm's).
+  const rowOf = (els, name) => [...els["#emergencyBannerList"].children].find(r => r.textContent.includes(name));
+  const notBtn = (row) => all(row, "button").some(b => b.textContent === "Not a leak sensor");
+  check("banner", notBtn(rowOf(held, "Sink leak")) && !notBtn(rowOf(held, "Hall smoke")), held["#emergencyBannerList"].textContent);
+  const user = make(sink, { "binary_sensor.sink": { triggered_at: 1, expires_at: soon } }, "free", false);
+  check("banner", !notBtn(rowOf(user, "Sink leak")), "not for someone who is not an administrator");
   // Armed but quiet, or no alarm at all: the banner stays hidden, as it was.
   for (const st of [states(ST("alarm_control_panel.alarmo", "armed_away")), {}]) {
     const els = make(st);
