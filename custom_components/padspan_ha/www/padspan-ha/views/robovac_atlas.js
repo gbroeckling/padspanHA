@@ -100,7 +100,30 @@ export const ATLAS_REFUSED = {
   battery_low_run: () => t("A clean starts only with the robot at 40 % or more: let it charge on its dock first."),
   too_many_zones: () => t("That preset has more rooms than the robot cleans at once: an administrator splits it into smaller presets on the robot's card."),
   no_zones: () => t("A room of that preset is too small to clean from here: an administrator changes the preset on the robot's card."),
+  // A group cleaned through Home Assistant's own room cleaning (ws_robot_atlas.py _clean_areas, 2026-12-01).
+  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press the preset again and confirm."),
+  area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robot's card."),
+  areas_not_mapped: () => t("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, its settings, and match each of its rooms to an area."),
+  areas_no_service: () => t("This Home Assistant has no room cleaning for vacuums yet: update Home Assistant."),
 };
+
+/** The one-time OK before the first group of rooms cleaned through Home Assistant on a kind of robot (areas_untested). */
+export function areasQuestion() {
+  return t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?");
+}
+
+/** Start a preset (robot_vacuum_clean, with the screen's confirm). Refused areas_untested: asks once (ask(question,
+ *  yes) → true) and sends it again with the OK (ok_areas). Answered No: null, and nothing more is sent. */
+export async function startPreset(act, presetId, ask) {
+  const data = { action: "preset", preset_id: presetId, confirm: true };
+  try { return await act(data); } catch (e) {
+    if (!(e && e.code === "areas_untested")) throw e;
+    let ok = false;
+    try { ok = await ask(areasQuestion(), t("Go ahead")); } catch (_) { ok = false; }
+    if (ok !== true) return null;
+    return act({ ...data, ok_areas: true });
+  }
+}
 
 // The overlay family's look (the 0.38.152 Atlas chrome): glass, the normal border, the popover shadow; touch targets
 // at least 44 px. Lifted over the map by z-index 4: below Live Aboard's menus (5), above a wall's scene row (3).
@@ -297,17 +320,20 @@ export function createRobotCard(o = {}){
     let ok = false;
     try { ok = typeof ask === "function" ? await ask(question, t("Start")) : confirm(question); } catch (_) { ok = false; }
     if (ok !== true) { count("cancelled"); return; }
-    // Said yes: the server starts a preset only with confirm (robot_vacuum_clean, contracts §24.4).
-    await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }));
+    // Said yes: the server starts a preset only with confirm (robot_vacuum_clean, contracts §24.4); the first group
+    // through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
+    const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
+    await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }),
+      (data) => startPreset(o.act, data.preset_id, yes));
   }
-  async function doAct(data, okText){
+  async function doAct(data, okText, send){
     if (busy) return;
     busy = true; draw();
     const was = visible();
     try {
-      const got = await o.act(data);
+      const got = await (send ? send(data) : o.act(data));
       if (got && typeof got === "object" && "shown" in got) answer = got;
-      if (okText) toast(okText);
+      if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
     } catch (e) {
       toast(refusal(e), true);
     }

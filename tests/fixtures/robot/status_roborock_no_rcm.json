@@ -24,7 +24,7 @@
     "camera": null},
   "run": null, "use_change": null, "runs": [], "live": null,
   "segments": [{"id": "1_16", "name": "Kitchen", "room": ""}, {"id": "1_17", "name": "Hall", "room": ""}],
-  "presets": {"can_start": true, "can_rooms": true, "can_zones": false, "list": []},
+  "presets": {"can_start": true, "can_rooms": true, "can_zones": false, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
   "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
 }

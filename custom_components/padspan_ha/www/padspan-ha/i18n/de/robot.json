@@ -12,7 +12,7 @@
 "Import its map from {camera}: Mapping → Layout → Import from a robot vacuum": "Importiere seine Karte von {camera}: Karten → Aufteilung → Import from a robot vacuum",
 "Its map is not in Home Assistant yet: pair it in its app and let it map the house once.": "Seine Karte ist noch nicht in Home Assistant: koppel ihn in seiner App und lass ihn das Haus einmal kartieren.",
 "Turn on its place on the maps: Mapping → Layout → Import from a robot vacuum": "Schalte seinen Ort auf den Karten ein: Karten → Aufteilung → Import from a robot vacuum",
-"For runs and Wi-Fi, use its own address:": "Für Fahrten und WLAN nimm seine eigene Adresse:",
+"For runs, Wi-Fi and Beacon readings, use its own address:": "Für Fahrten, WLAN und Beacon-Messungen nimm seine eigene Adresse:",
 "Its map needs Roborock Custom Map, from HACS": "Seine Karte braucht Roborock Custom Map, aus HACS",
 "After its first room location run": "Nach seiner ersten Raumortungsfahrt",
 "Its Home Assistant integration does not say where the robot is.": "Seine Integration in Home Assistant sagt nicht, wo der Roboter ist.",
@@ -350,5 +350,13 @@
 "Press": "Drücken",
 "{name}: this resets or deletes something on the robot. Go ahead?": "{name}: Das setzt etwas am Roboter zurück oder löscht es. Fortfahren?",
 "Robot vacuum: controls, map and settings": "Saugroboter: Steuerung, Karte und Einstellungen",
-"Go ahead": "Fortfahren"
+"Go ahead": "Fortfahren",
+"PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press the preset again and confirm.": "PadSpan hat mit einem Roboter dieser Art noch keine Räume über Home Assistant gereinigt: drück die Voreinstellung noch einmal und bestätige.",
+"A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robot's card.": "Ein Raum dieser Voreinstellung ist kein Bereich in Home Assistant: ein Administrator legt ihn in Home Assistant als Bereich an oder ändert die Voreinstellung auf der Karte des Roboters.",
+"In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, its settings, and match each of its rooms to an area.": "Ordne in Home Assistant zuerst die Räume des Roboters deinen Bereichen zu: öffne den Roboter in Home Assistant, seine Einstellungen, und weise jedem seiner Räume einen Bereich zu.",
+"This Home Assistant has no room cleaning for vacuums yet: update Home Assistant.": "Dieses Home Assistant kann Saugroboter noch nicht einzelne Räume reinigen lassen: aktualisiere Home Assistant.",
+"PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?": "PadSpan hat mit einem Roboter dieser Art noch keine Räume über Home Assistant gereinigt. Es bittet Home Assistant, die Bereiche der Räume dieser Voreinstellung zu reinigen, und Home Assistant schickt den Roboter in seine eigenen Räume, die diesen Bereichen zugeordnet sind. Fortfahren?",
+"Its rooms are your rooms that are also Home Assistant's areas: none of yours is one yet.": "Seine Räume sind deine Räume, die auch Bereiche in Home Assistant sind: noch keiner deiner Räume ist einer.",
+"A preset is cleaned through Home Assistant's own room cleaning: in Home Assistant, the robot's rooms must be tied to your areas (the robot's settings).": "Eine Voreinstellung wird über die eigene Raumreinigung von Home Assistant gereinigt: in Home Assistant müssen die Räume des Roboters deinen Bereichen zugeordnet sein (die Einstellungen des Roboters).",
+"(no longer one of Home Assistant's areas)": "(kein Bereich mehr in Home Assistant)"
 }

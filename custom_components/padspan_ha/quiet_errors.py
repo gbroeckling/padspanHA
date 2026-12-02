@@ -661,6 +661,7 @@ vacation_mode:tick_bump
 vacation_mode:tick_wled_power
 vacation_mode:who_from_connection
 vacuum_import:anchor
+vacuum_import:clean_status
 vacuum_import:plain
 vacuum_import:progress
 vacuum_import:tick

@@ -390,7 +390,8 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
         vs.data["link"] = lk
         for eid in ("vacuum.roomba", "vacuum.valetudo_robot", "vacuum.bare"):
             rows = _pick(h, vs, eid).describe(lk)["rows"]
-            assert [r["feature"] for r in rows] == list(FEATURES)
+            # Valetudo over MQTT also has the Beacon improvement program's row, at its own address (2026-12-01).
+            assert [r["feature"] for r in rows] == list(FEATURES) + (["beacon"] if eid == "vacuum.valetudo_robot" else [])
             for r in rows:
                 assert set(r) == {"feature", "state", "why", "link", "note"} and r["note"] is None
                 assert r["why"] in WHY[r["state"]], r
@@ -456,7 +457,7 @@ def test_valetudo_over_mqtt_given_its_own_address_is_counted_and_then_the_addres
     assert got.count("robot_drv:mqtt_address_used") == 1
     # From now on it is a Valetudo robot at its address: today's card, today's requests.
     assert "driver" not in conn.result and conn.result["robot"]["url"] == "http://valetudo-robot.local"
-    assert conn.result["state"]["status"] == "idle" and rob.log[-1] == ("GET", vr.ATTRS_PATH, None)
+    assert conn.result["state"]["status"] == "docked" and rob.log[-1] == ("GET", vr.ATTRS_PATH, None)
     asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, url=""))                 # clearing it counts nothing
     assert got.count("robot_drv:mqtt_address_used") == 1
 
@@ -561,10 +562,12 @@ def test_nothing_here_reaches_a_robot_or_writes_calibration_or_writes_to_home_as
                      "vacuum_use", "fetch_url_json"):
             assert word not in src, (p.name, word)
     src = (CC / "robot_ha.py").read_text(encoding="utf-8")
-    # control()'s buttons, and the program's pause and resume (never through control() or start()).
-    assert src.count("services.async_call(") == 1 and src.count("self._service(") == 2
+    # control()'s buttons, the program's pause and resume (never through control() or start()), and a group of rooms
+    # through Home Assistant's own room cleaning (clean_areas, 2026-12-01).
+    assert src.count("services.async_call(") == 1 and src.count("self._service(") == 3
     assert 'self._service("vacuum", svc, context=context)' in src
     assert 'self._service("vacuum", service, context=context)' in src
+    assert 'self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)' in src
     assert 'data = {**(data or {}), "entity_id": self.entity_id}' in src     # only ever the robot picked
 
 

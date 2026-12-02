@@ -305,7 +305,11 @@ export function openRobovacCard(api, info){
         const q = full ? t("Start cleaning the whole house?") : t("Start cleaning {name}?", { name });
         if ((await ask(q, t("Start"))) !== true) return;
         try {
-          const got = await call("robot_vacuum_clean", { action: "preset", preset_id: p.id, confirm: true });
+          // The first group through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
+          const send = (data) => call("robot_vacuum_clean", data);
+          const got = A && A.startPreset ? await A.startPreset(send, p.id, ask)
+            : await send({ action: "preset", preset_id: p.id, confirm: true });
+          if (got === null) { await refresh(false); return; }
           if (got && typeof got === "object" && got.shown === true) { st.atlas = got; st.atlasAt = Date.now(); } else st.atlasAt = 0;
           toast(t("Started: {name}", { name }));
         } catch (e) { st.atlasAt = 0; toast(A && A.ATLAS_REFUSED[e && e.code] ? A.ATLAS_REFUSED[e.code]() : sayErr(e), true); }

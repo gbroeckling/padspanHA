@@ -22,6 +22,12 @@ of its own, else the second:
     own (map_count 0).
 A zone clean depends on the robot's map frame, so ws_robot_atlas checks the robot's map first.
 
+A robot through Home Assistant that cleans neither its own rooms nor zones from PadSpan, but whose integration has
+Home Assistant's own room cleaning (RobotDriver.can_areas; the owner, 2026-12-01: "make sure my logic and feature set
+transfers to all supported robovacs"), cleans a "rooms" preset as Home Assistant's areas of those names (plan_areas):
+PadSpan's rooms are Home Assistant's areas by name, so no floor need be linked. Its choices are every PadSpan room
+that is an area (area_rooms).
+
 Pure: nothing here reads a robot, Home Assistant or the network.
 """
 
@@ -36,7 +42,8 @@ import voluptuous as vol
 
 from . import vacuum_import as vi
 from . import vacuum_run as vr
-from .robot_ha import _room_poly
+from .presence_rules import place_name
+from .robot_ha import AREA_NOT_MAPPED, _room_poly
 from .subzones import _in_poly, _seg_dist
 
 PRESETS_MAX = 12                 # presets kept (vacuum_robot_set's schema)
@@ -162,7 +169,7 @@ def status_block(drv: vr.RobotDriver | None, vs: vi.VacuumStore, lk: Any) -> dic
     here (can_rooms), zones from PadSpan's rooms (can_zones), and the presets saved. drv None: no robot, nothing
     offered. Reads nothing."""
     return {"can_start": bool(drv is not None and drv.can_start()), "can_rooms": bool(drv is not None and drv.can_rooms()),
-            "can_zones": can_zones(drv, lk), "list": stored(vs)}
+            "can_zones": can_zones(drv, lk), "can_areas": bool(drv is not None and drv.can_areas()), "list": stored(vs)}
 
 
 def zone_rooms(lk: Any, rooms_flat: dict) -> list[str]:
@@ -175,7 +182,7 @@ def listed(preset: dict, drv: vr.RobotDriver, lk: Any) -> bool:
     on a linked floor, where it cleans zones or its own rooms (matched when it starts). Reads nothing."""
     if "segments" in preset:
         return drv.can_rooms()
-    return bool(link_floor(lk) and (can_zones(drv, lk) or drv.can_rooms()))
+    return bool(drv.can_areas() or link_floor(lk) and (can_zones(drv, lk) or drv.can_rooms()))
 
 
 # ── zones from PadSpan's rooms ──────────────────────────────────────────────
@@ -323,3 +330,41 @@ def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | N
         raise vr.RunRefused("too_many_zones", f"That preset has more rooms than the robot cleans as zones at once "
                                               f"({most}): split it into smaller presets")
     return {"how": "zones", "rects": rects}
+
+
+# ── Home Assistant's areas (RobotDriver.can_areas) ──────────────────────────
+
+def _area_ids(areas: list[dict] | None) -> dict[str, str]:
+    """{an area's name as compared (presence_rules.place_name): its id}."""
+    return {place_name(a.get("name")): str(a.get("id")) for a in areas or [] if a.get("id") and a.get("name")}
+
+
+def area_rooms(rooms_flat: dict, areas: list[dict] | None) -> list[str]:
+    """The status's `zone_rooms` for a robot that cleans areas: PadSpan's rooms that are one of Home Assistant's
+    areas, by name, sorted."""
+    ids = _area_ids(areas)
+    return sorted((str(n) for n in rooms_flat or {} if place_name(n) in ids), key=str.lower)
+
+
+def plan_areas(preset: dict, rooms_flat: dict, areas: list[dict] | None, mapping: dict | None | bool) -> dict[str, Any]:
+    """A "rooms" preset as Home Assistant's areas: {"how": "areas", "ids": [area ids, in the preset's order]}. mapping:
+    the robot's rooms tied to areas in Home Assistant (robot_ha.Registry.area_mapping; False: not known, not checked,
+    and Home Assistant's own refusal says it). RunRefused, before anything is sent: not_supported (a preset of the
+    robot's own rooms), preset_stale (a room no longer PadSpan's), area_unknown (a room that is no area of Home
+    Assistant's), areas_not_mapped (the robot's rooms not tied to every one of those areas in Home Assistant: its
+    clean_area would clean the others and only then refuse). Pure."""
+    if "segments" in preset:
+        raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+    names = [str(r) for r in preset.get("rooms") or []]
+    if not names or any(n not in (rooms_flat or {}) for n in names):
+        raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer PadSpan's rooms: "
+                                            "set it up again on the robot's card")
+    by_name = _area_ids(areas)
+    missing = [n for n in names if place_name(n) not in by_name]
+    if missing:
+        raise vr.RunRefused("area_unknown", f"{missing[0]} is not one of Home Assistant's areas: add it as an area "
+                                            "in Home Assistant, or set the preset up again on the robot's card")
+    ids = list(dict.fromkeys(by_name[place_name(n)] for n in names))
+    if mapping is not False and (not isinstance(mapping, dict) or any(i not in mapping for i in ids)):
+        raise vr.RunRefused("areas_not_mapped", AREA_NOT_MAPPED)
+    return {"how": "areas", "ids": ids}

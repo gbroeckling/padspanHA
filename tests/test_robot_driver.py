@@ -114,8 +114,10 @@ CASES = {
     "reads_lost": ({"fail_reads": {2, 3}}, lambda h, vs: _run(h, vs, "Pantry"), None),
     "refused_map_changed": ({}, _map_changed, None),
     "refused_low_battery": ({"battery": 12}, _run, None),
-    # 30 %, idle off its dock: a Valetudo robot starts as it always has (contracts R5, §3.5: no charging check).
-    "starts_at_30_off_dock": ({"battery": 30}, lambda h, vs: _run(h, vs, "Pantry"), None),
+    # The field rule, as every kind keeps it (the owner, 2026-12-01: "Same rule everywhere"; contracts R5's "no
+    # charging check" for Valetudo is over): 30 % on its dock, and idle off its dock, are refused with one state read.
+    "refused_at_30_on_dock": ({"battery": 30}, lambda h, vs: _run(h, vs, "Pantry"), None),
+    "refused_off_dock": ({"status_after": (0, "idle")}, lambda h, vs: _run(h, vs, "Pantry"), None),
     "status_rooms": ({}, _status, None),
     "control": ({}, _control, None),
 }
@@ -159,7 +161,9 @@ def _dump(cases: dict) -> str:
 # What the robot's status answer gains later (contracts §5.8: today's answer plus exactly these keys): the Beacon
 # improvement program's block (§21.7.1), off here, and no request for it; and the robot card's map of the floor its map
 # is linked onto (floor_map, views/robovac_own.js, 2026-11-30), read from PadSpan's own rooms, no request either.
-ADDED = {"beacon", "floor_map"}
+# The robot card's parity with a robot through Home Assistant (2026-12-01): own_entity, and map_data from the map the
+# answer read already, no request either.
+ADDED = {"beacon", "floor_map", "own_entity", "map_data"}
 
 
 def _base_answer(name: str, ended):
@@ -198,8 +202,9 @@ def test_a_robot_with_an_address_is_valetudo_rest_whatever_else_is_saved():
     assert _record("full_run", entity="vacuum.robot") == _golden()["full_run"]
 
 
-def test_a_valetudo_robot_counts_no_driver_word_and_its_runs_say_no_via(monkeypatch):
-    # Plan §8: a house with a Valetudo robot gets no new report field; its run records are as they were.
+def test_a_valetudo_robot_counts_no_run_word_and_its_runs_say_no_via(monkeypatch):
+    # Plan §8: a house with a Valetudo robot gets no run word per go-to; its run records are as they were. Since
+    # 2026-12-01 its once-a-day words and the field rule's refusals count, as every kind's do.
     from custom_components.padspan_ha import telemetry as T
     got: list = []
     monkeypatch.setattr(T, "bump", lambda hass, ev, n=1: got.append(ev) or True)
@@ -210,8 +215,13 @@ def test_a_valetudo_robot_counts_no_driver_word_and_its_runs_say_no_via(monkeypa
     assert all("via" not in r for vs in stores for r in vs.data["runs"])
     drv = vr.ValetudoRestDriver(SimpleNamespace(data={}), None, BASE)
     drv.count("goto_sent")
-    drv.count_daily("robot_silent")
     assert not [e for e in got if e.startswith("robot_drv:")]
+    monkeypatch.setattr(vi, "_counted_on", {})
+    drv.count("start_not_charging")
+    drv.seen()
+    drv.seen()
+    assert [e for e in got if e.startswith("robot_drv:")] == ["robot_drv:start_not_charging",
+                                                              "robot_drv:kind_valetudo_rest"]
 
 
 def test_the_one_time_ok_changes_nothing_for_a_valetudo_robot():
@@ -302,7 +312,7 @@ def test_each_method_sends_the_one_request_it_holds(monkeypatch):
         ("PUT", vr.CONTROL_PATH, {"action": "start"}), ("PUT", vr.CONTROL_PATH, {"action": "pause"}),
         ("PUT", vr.CONTROL_PATH, {"action": "home"})]
     assert all(s[0] == BASE and s[4] == LOGIN for s in sent)
-    assert st["status"] == "idle" and st["battery"] == 87 and st["charging"] is False      # robot_state's reading
+    assert st["status"] == "docked" and st["battery"] == 87 and st["charging"] is False      # robot_state's reading
     assert pos == {"x": 750.0, "y": 350.0, "a": 90.0}                                     # robot_spot's, in cm
     assert moved is None and plan == vr.plan_spots(_house())                               # map_check; every room
     assert soon is None and went == "sent" and wifi["state"] == "connected" and ctl == [None, None, None]

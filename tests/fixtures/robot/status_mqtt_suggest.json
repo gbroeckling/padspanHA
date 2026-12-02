@@ -15,12 +15,13 @@
       {"feature": "runs", "state": "step", "why": "give_address", "link": null, "note": null},
       {"feature": "find", "state": "step", "why": "give_address", "link": null, "note": null},
       {"feature": "wifi_stop", "state": "step", "why": "give_address", "link": null, "note": null},
-      {"feature": "wifi_moving", "state": "step", "why": "give_address", "link": null, "note": null}],
+      {"feature": "wifi_moving", "state": "step", "why": "give_address", "link": null, "note": null},
+      {"feature": "beacon", "state": "step", "why": "give_address", "link": null, "note": null}],
     "notes": [],
     "device_url": "/config/devices/device/3c4d5e6f", "suggest_url": "http://valetudo-robot.local", "refresh_s": null,
     "camera": "camera.valetudo_robot_map_data"},
   "run": null, "use_change": null, "runs": [], "live": null,
-  "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "list": []},
+  "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
   "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
 }

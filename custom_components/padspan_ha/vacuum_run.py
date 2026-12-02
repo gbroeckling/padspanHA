@@ -143,10 +143,11 @@ DWELL_MORE_S = 15.0          # once more, when too few receivers heard it
 RUN_LIMIT_S = 2 * 3600.0     # a run ends after this, wherever it is
 TAG_Z_M = 0.1                # the tag rides on the robot's top, about this off the floor
 RUNS_KEPT = 20               # runs in the history; one whose points are still in calibration is never dropped
-LOW_BATTERY = 20             # %: below this a run does not start, and one going ends (the robot needs its dock)
-# The field rule (plan §13), for robots whose runs go through Home Assistant (RobotDriver.leave_dock_refusal,
-# .answering); a Valetudo robot at its address keeps LOW_BATTERY and no dock rule.
-RUN_MIN_BATTERY = 40         # %: such a robot leaves its dock, for a run or to map, only charging there with this much
+LOW_BATTERY = 20             # %: below this a run going ends (the robot needs its dock); a start is under the field rule
+# The field rule (plan §13; RobotDriver.leave_dock_refusal), for every kind: a Valetudo robot at its address too since
+# 2026-12-01 (the owner: "Same rule everywhere"; contracts R5's "no dock rule" for it is over).
+RUN_MIN_BATTERY = 40         # %: a robot leaves its dock, for a run or to map, only charging there with this much
+STATS_EVERY_S = 30.0         # a Valetudo robot's clean statistics read at most this often while it cleans (job_refresh)
 ROBOT_SILENT_S = 180.0       # one that should be on the move and sends no new map frame this long is not answering
 SILENT_WHILE = ("cleaning", "moving", "returning")
 HELD_DAYS = 7                # a run's held stops, unanswered this long, are left out (never committed unasked)
@@ -472,6 +473,97 @@ def segments_of(vmap: Any) -> list[dict]:
             out.append({"id": str(md["segmentId"])[:40], "name": vi.segment_name(lay, n)})
     return out
 
+MAP_DATA_WALLS, MAP_DATA_CARPET, MAP_DATA_FLOOR = "255", "512", "0"
+
+
+def _runs_of(lay: dict) -> list[int]:
+    """A layer's compressedPixels as they are ([x, y, count, ...], grid pixels), else its old plain pixels made into
+    runs; [] when neither is whole."""
+    cp = lay.get("compressedPixels")
+    if isinstance(cp, list) and cp and len(cp) % 3 == 0 and all(isinstance(v, int) for v in cp):
+        return cp
+    p = lay.get("pixels")
+    if not (isinstance(p, list) and p and len(p) % 2 == 0 and all(isinstance(v, int) for v in p)):
+        return []
+    out: list[int] = []
+    for x, y in sorted(zip(p[::2], p[1::2]), key=lambda q: (q[1], q[0])):
+        if out and out[-2] == y and out[-3] + out[-1] == x:
+            out[-1] += 1
+        else:
+            out += [x, y, 1]
+    return out
+
+
+def _poly_runs(pts: list[tuple[float, float]]) -> list[int]:
+    """The grid pixels whose centres are inside a polygon (grid units; even-odd, by scanline), as runs."""
+    out: list[int] = []
+    ys = [p[1] for p in pts]
+    for j in range(math.floor(min(ys)), math.ceil(max(ys)) + 1):
+        yc = j + 0.5
+        xs = sorted(x1 + (yc - y1) * (x2 - x1) / (y2 - y1)
+                    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]) if (y1 > yc) != (y2 > yc))
+        for a, b in zip(xs[::2], xs[1::2]):
+            i0, i1 = math.ceil(a - 0.5), math.floor(b - 0.5)
+            if i1 >= i0:
+                out += [i0, j, i1 - i0 + 1]
+    return out
+
+
+def map_data_of(vmap: Any) -> dict | None:
+    """A ValetudoMap as the robot card draws a robot's map data (views/robovac_link.js parseMapData's shape; the owner,
+    2026-12-01: a robot running Valetudo at its address gets the card a Dreame robot has): {left: 0, top: 0, grid: its
+    pixelSize, w, h (grid pixels), layers: {"255": its walls, "<segment id>": each room's floor, "512": its carpets,
+    where it has any; "0": its floor, only on a map with no rooms}, names: [{x, y, name}] each room's middle, dock and
+    robot [x, y] or None, y_down: true}. Layers are compressedPixels runs [x, y, count, ...] in grid pixels, as Valetudo
+    sends them (no work done on them); every place is in the map's centimetres, the link's units for format
+    "valetudo" (vacuum_import.parse_valetudo). None when it is not a map with a floor. Reads nothing."""
+    if not isinstance(vmap, dict) or not isinstance(vmap.get("layers"), list):
+        return None
+    ps = vmap.get("pixelSize")
+    if not isinstance(ps, (int, float)) or isinstance(ps, bool) or not 0.5 <= ps <= 50:
+        return None
+    layers: dict[str, list[int]] = {}
+    names, floor = [], []
+    for n, lay in enumerate(vmap["layers"]):
+        if not isinstance(lay, dict):
+            continue
+        runs = _runs_of(lay)
+        md = lay.get("metaData") if isinstance(lay.get("metaData"), dict) else {}
+        if not runs:
+            continue
+        if lay.get("type") == "wall":
+            layers[MAP_DATA_WALLS] = layers.get(MAP_DATA_WALLS, []) + runs
+        elif lay.get("type") == "floor":
+            floor += runs
+        elif lay.get("type") == "segment" and md.get("segmentId") not in (None, ""):
+            sid = str(md["segmentId"])[:40]
+            layers[sid] = layers.get(sid, []) + runs
+            dim = lay.get("dimensions") if isinstance(lay.get("dimensions"), dict) else {}
+            mx, my = (dim.get("x") or {}).get("mid"), (dim.get("y") or {}).get("mid")
+            if all(isinstance(v, (int, float)) and math.isfinite(v) for v in (mx, my)):
+                names.append({"x": round((mx + 0.5) * ps), "y": round((my + 0.5) * ps), "name": vi.segment_name(lay, n)})
+    if all(k == MAP_DATA_WALLS for k in layers):
+        if not floor:
+            return None
+        layers[MAP_DATA_FLOOR] = floor                      # no rooms of its own: its floor, so the card has one
+    carpet: list[int] = []
+    ents = vmap.get("entities") if isinstance(vmap.get("entities"), list) else []
+    for e in ents:
+        p = e.get("points") if isinstance(e, dict) and e.get("type") == "carpet" else None
+        if isinstance(p, list) and len(p) >= 6 and len(p) % 2 == 0 and all(isinstance(v, (int, float)) for v in p):
+            carpet += _poly_runs([(p[i] / ps, p[i + 1] / ps) for i in range(0, len(p), 2)])
+    if carpet:
+        layers[MAP_DATA_CARPET] = carpet
+    size = vmap.get("size") if isinstance(vmap.get("size"), dict) else {}
+    w = math.ceil(size["x"] / ps) if isinstance(size.get("x"), (int, float)) else \
+        max(v[i] + v[i + 2] for v in layers.values() for i in range(0, len(v), 3))
+    h = math.ceil(size["y"] / ps) if isinstance(size.get("y"), (int, float)) else \
+        max(v[i + 1] + 1 for v in layers.values() for i in range(0, len(v), 3))
+    pt = lambda kind: (lambda q: [round(q["x"]), round(q["y"])] if q else None)(vi._point_entity(ents, kind))  # noqa: E731
+    return {"left": 0, "top": 0, "grid": ps, "w": w, "h": h, "layers": layers, "names": names,
+            "dock": pt("charger_location"), "robot": pt("robot_position"), "y_down": True}
+
+
 # A start refused from the robot's state (RobotDriver.start_refusal; contracts §3.5): the code, and why in plain words.
 START_REFUSED = {
     "robot_busy": "The robot is busy (cleaning, paused or on its way home): let it finish or dock it first",
@@ -755,6 +847,9 @@ class RobotDriver:
     def can_zones(self) -> bool:                 # no I/O: it cleans rectangles in its map's frame (the link's units)
         return False
 
+    def can_areas(self) -> bool:                 # no I/O: it cleans PadSpan's rooms as Home Assistant's areas (robot_ha)
+        return False
+
     def on_power(self, st: dict) -> bool | None:   # no I/O: sitting on a dock that charges it (true on a full battery)
         return st.get("status") == "docked"
 
@@ -782,6 +877,9 @@ class RobotDriver:
     async def clean_zones(self, rects: list[list[int]], *, context=None) -> None:   # [x1, y1, x2, y2] in link units
         raise RobotError("not_supported", "This robot can't clean single rooms from here")
 
+    async def clean_areas(self, area_ids: list[str], *, context=None) -> None:   # Home Assistant's area ids
+        raise RobotError("not_supported", "This robot can't clean single rooms from here")
+
     # ── the field rule (plan §13: the owner's P10, 2026-11-27), for the kinds whose runs go through Home Assistant ──
 
     def leave_dock_refusal(self, st: dict, on_power: bool | None, *, counted: bool = True) -> str | None:
@@ -789,8 +887,8 @@ class RobotDriver:
         dock, charging there, with RUN_MIN_BATTERY % or more. The owner's P10 sat on a dock that gave it no power,
         mapped from 33 %, ended away from any charger at 15 % and shut down. on_power: the kind's own reading of
         "on a dock that charges it" (true on a full battery too). The code that says why not, or None; reads
-        nothing. A Valetudo robot at its address is never asked: its runs keep LOW_BATTERY (contracts R5).
-        counted False: only asked, for a card saying beforehand whether a button would be refused."""
+        nothing. A Valetudo robot at its address is asked too (2026-12-01: on power is its status docked; contracts R5
+        said it kept LOW_BATTERY alone until then). counted False: only asked, for a card saying beforehand whether a button would be refused."""
         if st.get("status") not in ("docked", "idle"):
             return "robot_busy"
         if on_power is not True:
@@ -835,11 +933,19 @@ class RobotDriver:
     async def resume_job(self, *, context=None) -> None:    # the robot's own Start, which resumes a paused clean
         raise RobotError("not_supported", "This robot can't be resumed from here")
 
+    async def job_refresh(self, st: dict) -> None:
+        """What job_progress needs that costs a request, read where the kind must (the Atlas's read, with the state it
+        just read). Nothing for a kind that reads it for free."""
+        return None
+
     def job_progress(self) -> dict | None:
-        """No I/O: how far the clean going has got, where the kind reads that for free (robot_progress.py, the Atlas's
-        percentage): {status, pct (the robot's own, 0-100, or None), area_m2 (cleaned so far, or None)} while it cleans
-        or holds a clean paused, else None. A robot running Valetudo gives none here: its area costs a request
-        (CurrentStatisticsCapability), and the Atlas's reads send none."""
+        """No I/O: how far the clean going has got (robot_progress.py, the Atlas's percentage): {status, pct (the
+        robot's own, 0-100, or None), area_m2 (cleaned so far, or None), from: {pct, area} where each came from} while
+        it cleans or holds a clean paused, else None. A robot running Valetudo answers from its statistics as
+        job_refresh last read them (CurrentStatisticsCapability, at most every STATS_EVERY_S)."""
+        return None
+
+    def seen(self) -> None:                      # once a day while its card reads it: kind_<its kind>
         return None
 
     async def beacon_job(self, *, stats: bool = False) -> dict:
@@ -860,15 +966,55 @@ class ValetudoRestDriver(RobotDriver):
         super().__init__(hass, vs)
         self.base = base
 
-    def count(self, word: str) -> None:          # a Valetudo robot's house reports no robot_drv words (plan §8)
-        return None
+    def count(self, word: str) -> None:
+        """A Valetudo robot's house reports no run words per go-to (plan §8); only the field rule's refusals (the owner,
+        2026-12-01: "Same rule everywhere"), so the report shows how often it keeps a robot on its dock. Its once-a-day
+        words (count_daily: kind_valetudo_rest) count as every kind's do."""
+        if word in ("start_not_charging", "start_battery_low"):
+            super().count(word)
 
-    def count_daily(self, word: str) -> None:
-        return None
+    def seen(self) -> None:
+        """Once a day while its card reads it: which kinds the houses have (robot_ha's seen)."""
+        self.count_daily("kind_valetudo_rest")
 
     def ready(self) -> None:
         if not self.base:
             raise RunRefused("no_address", "Give the robot's address first")
+
+    def start_refusal(self, st: dict) -> str | None:
+        """The field rule (plan §13; the owner, 2026-12-01: "Same rule everywhere"): a room location run leaves only
+        from its dock, charging there, with RUN_MIN_BATTERY % or more, as every other kind's does. On power is its
+        status docked (on_power), never its battery's charging flag: Valetudo reports "charged" on a full battery."""
+        return self.leave_dock_refusal(st, self.on_power(st))
+
+    # ── how far its clean has got (robot_progress.py): its area costs a request, so it is read at most every
+    # STATS_EVERY_S while it cleans, from the Atlas's read (job_refresh), and job_progress answers from that ──
+
+    async def job_refresh(self, st: dict) -> None:
+        memo = getattr(self.vs, "_valetudo_job", None)
+        memo = memo if isinstance(memo, dict) else {"at": None, "area_m2": None}
+        status = st.get("status")
+        memo["status"] = status
+        if status not in ("cleaning", "paused"):
+            memo.update(at=None, area_m2=None)
+        elif memo["at"] is None or time.monotonic() - memo["at"] >= STATS_EVERY_S:
+            memo["at"] = time.monotonic()
+            try:
+                pts = await robot_call(self.hass, self.base, "GET", STATS_PATH, auth=self.vs.basic_auth())
+            except RobotError:                  # no CurrentStatisticsCapability, or not answered: no area this time
+                pts = None
+            area = next((p["value"] for p in pts if isinstance(p, dict) and p.get("type") == "area"
+                         and isinstance(p.get("value"), (int, float)) and not isinstance(p.get("value"), bool))
+                        if isinstance(pts, list) else None, None)
+            memo["area_m2"] = round(area / 10000.0, 2) if area is not None and math.isfinite(area) and area >= 0 else None
+        self.vs._valetudo_job = memo
+
+    def job_progress(self) -> dict | None:
+        memo = getattr(self.vs, "_valetudo_job", None)
+        if not isinstance(memo, dict) or memo.get("status") not in ("cleaning", "paused"):
+            return None
+        return {"status": memo["status"], "pct": None, "area_m2": memo.get("area_m2"),
+                "from": {"pct": None, "area": "stats" if memo.get("area_m2") is not None else None}}
 
     async def state(self) -> dict[str, Any]:
         return robot_state(await robot_call(self.hass, self.base, "GET", ATTRS_PATH, auth=self.vs.basic_auth()))
@@ -1123,7 +1269,8 @@ class RunEngine:
         st = await drv.state()
         # The kind's own rule first (contracts §3.5: busy, then not charging, then under RUN_MIN_BATTERY): a robot
         # flat on a dock that gives it no power is told to check the dock, not to let it charge (plan §13, WP3
-        # review). LOW_BATTERY is the floor after it, for a kind with no rule of its own: Valetudo, as before.
+        # review). LOW_BATTERY is the floor after it, for a kind with no rule of its own (every kind has one since
+        # 2026-12-01, Valetudo at its address too).
         busy = drv.start_refusal(st)
         if busy:
             if busy == "robot_busy":

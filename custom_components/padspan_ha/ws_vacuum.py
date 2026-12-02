@@ -609,6 +609,12 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
         out["floor_map"] = {"floor_id": floor, "to_m": lk["to_m"],
                             "rooms": {n: {k: g[k] for k in keep if k in g} for n, g in rp.floor_rooms(house, floor).items()}}
     if base:
+        # Parity with a robot through Home Assistant (the owner, 2026-12-01): which kinds the houses have, once a day;
+        # its own Home Assistant vacuum where one is known (picked, or the link's), so the card can list its own
+        # settings. Never a "driver" key: the card reads that as a robot through Home Assistant.
+        vr.driver_for(hass, vs).seen()
+        own = str((vs.data.get("robot") or {}).get("entity") or "") or str((lk or {}).get("vacuum_entity") or "")
+        out["own_entity"] = own if own.startswith("vacuum.") else None
         # The state and the rooms apart: a map that cannot be read never hides the robot's state.
         try:
             out["state"] = vr.robot_state(await vr.robot_call(hass, base, "GET", vr.ATTRS_PATH, auth=vs.basic_auth()))
@@ -619,6 +625,8 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
                 vmap = await vr.robot_call(hass, base, "GET", vr.MAP_PATH, auth=vs.basic_auth())
                 # Its own rooms, from the map just read (no request more), each with the PadSpan room it is (WP11).
                 out["segments"] = rp.segment_rooms(vr.segments_of(vmap), lk, house)
+                # The card's drawing of its map (views/robovac_link.js parseMapData's shape), from the map just read.
+                out["map_data"] = vr.map_data_of(vmap)
                 # A map the robot has made again since the import (a wiped map): said on the card before Start.
                 out["map_check"] = vr.map_check(lk, vmap) if lk and lk.get("format") == "valetudo" else None
                 plan = await hass.async_add_executor_job(vr.plan_spots, vmap, None)
@@ -644,6 +652,9 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
     out["presets"] = rp.status_block(drv, vs, lk)
     if rooms and out["presets"]["can_zones"]:
         out["zone_rooms"] = rp.zone_rooms(lk, house)
+    elif rooms and out["presets"]["can_areas"]:
+        # Its groups clean as Home Assistant's areas (robot_presets.plan_areas): your rooms that are areas, any floor.
+        out["zone_rooms"] = rp.area_rooms(house, drv.areas())
     try:
         out["state"] = await drv.state()
     except vr.RobotError as exc:
