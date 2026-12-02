@@ -77,7 +77,10 @@ PadSpan watches every Home Assistant binary sensor of the kinds **moisture** (a 
 The moment one reports an alarm:
 
 - **The alarm latches.** It stays alarming in PadSpan for **2 days, or until someone resets it**,
-  even if the sensor itself goes quiet again. A short burst of wet is still a real leak.
+  even if the sensor itself goes quiet again. A short burst of wet is still a real leak. If the
+  sensor is **still wet** when the 2 days are up (or gives no reading: unavailable or unknown is not
+  dry), the alarm stays until the sensor reads dry, or until someone resets it. The same goes for
+  a smoke, gas or CO alarm that is still going off.
 - **A red banner** (🚨 and how many are active) shows on every PadSpan screen, not just the Atlas,
   with each alarm's name and a **Reset** button. On a phone it is a small 🚨 pill in the top bar.
 - **On the Atlas**, the sensor's room rings red. The sensor says what it found (**WET**, **SMOKE**,
@@ -91,6 +94,29 @@ alarm.
 While the sample house is showing, the banner still shows your own house's alarms, with **Back to my
 house** in place of Reset.
 
+### Rain sensors are not leaks
+
+Some weather stations and rain sensors report rain as a **moisture** sensor, the same kind a leak
+sensor is. PadSpan never makes a leak alarm of these:
+
+- **The Atlas's rain sensor**: the one chosen in the Atlas's outdoor weather settings.
+- **A rain sensor of an integration that reports rain this way**: WeatherFlow Forecast's "Is
+  Raining" (HACS), a Velux window's rain sensor, Ecowitt's piezo rain state, Homematic IP's rain
+  sensor, and the rain sensors of Rachio and Hydrawise. Ecowitt's and Homematic IP's own leak
+  sensors are still leak sensors.
+- **A moisture sensor outdoors**: one in a Home Assistant area on an outdoor floor (a floor
+  called Outside, Garden or Yard), or in an area called Outside.
+
+Smoke, gas and CO alarms are never left out this way.
+
+**Not a leak sensor.** Any other moisture sensor that is not a leak sensor (a plant's soil sensor,
+say) can be left out by hand: on its leak alarm, an administrator presses **Not a leak sensor**,
+then **Yes, not a leak sensor**. The button is in the red banner beside Reset, and on the sensor's
+row in the Atlas's room card and device list. Its alarm goes at once, with no "cleared"
+notification, and it never makes a leak alarm again. It still reads **WET** or **DRY** on the Atlas.
+To undo it: **Settings → Atlas → Atlas — Mapped Light Control → Not counted as leak sensors →
+Count it again**.
+
 ### The notification
 
 PadSpan sends a notification when an alarm latches. It is on by default; turn it off or on in
@@ -103,6 +129,9 @@ off**. It saves as soon as you tick or untick it.
 - **One when it clears**: **PadSpan: Leak alarm cleared** when someone presses Reset, or **PadSpan:
   Leak alarm ended** when the 2 days are over without a reset. If Home Assistant was off at that
   moment, it comes when Home Assistant starts again. Deleting the sensor sends nothing.
+- **One if it is still on after 2 days**: **PadSpan: Leak alarm still on**, when the sensor still
+  reads wet (or gives no reading) at the end of the 2 days. Then **PadSpan: Leak alarm ended** once
+  it reads dry, or **cleared** when someone resets it. Never twice, even across restarts.
 - **Where it goes**: to every phone and email address your Follow alerts are set to send to (see
   above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
   goes: a mail notify service first, else the first notify service Home Assistant has. With no

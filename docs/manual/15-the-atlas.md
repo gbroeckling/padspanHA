@@ -106,7 +106,8 @@ opener, and a cover with no kind named as a door, a gate or a garage are never i
 Leak, smoke, gas and carbon monoxide sensors are drawn as a puddle or a round detector, and say
 **WET**, **SMOKE**, **GAS** or **CO**, **ALARM** while latched, and **DRY** or **CLEAR** when quiet. When
 one goes off, a red ring sweeps through its room, and it stays alarming for 2 days or until someone
-resets it, even if the sensor goes quiet. A banner shows it on every PadSpan screen, with its own
+resets it, even if the sensor goes quiet, and past the 2 days while the sensor still reads wet. A rain
+sensor is never a leak alarm. A banner shows it on every PadSpan screen, with its own
 **Reset**. Resetting clears PadSpan's memory of the alarm, not the sensor. More in
 [chapter 13](13-alerts.md).
 

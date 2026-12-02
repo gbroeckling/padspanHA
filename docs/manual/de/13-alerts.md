@@ -82,7 +82,9 @@ Sobald einer einen Alarm meldet:
 
 - **Der Alarm bleibt stehen.** Er bleibt in PadSpan **2 Tage lang oder bis jemand ihn zurücksetzt**
   im Alarm, auch wenn der Sensor selbst wieder still wird. Ein kurzer Moment Nässe ist trotzdem ein
-  echtes Leck.
+  echtes Leck. Ist der Sensor nach den 2 Tagen **noch nass** (oder meldet nichts: nicht verfügbar
+  oder unbekannt ist nicht trocken), bleibt der Alarm, bis der Sensor trocken meldet oder jemand
+  ihn zurücksetzt. Dasselbe gilt für einen Rauch-, Gas- oder CO-Alarm, der noch auslöst.
 - **Ein rotes Banner** (🚨 und wie viele aktiv sind) erscheint auf jedem PadSpan-Bildschirm, nicht
   nur im Atlas, mit dem Namen jedes Alarms und einem Knopf **Zurücksetzen**. Auf einem Handy ist es
   eine kleine 🚨-Pille in der oberen Leiste.
@@ -97,8 +99,39 @@ Banner kommt wieder, wenn er das nächste Mal in Alarm geht.
 Solange das Beispielhaus zu sehen ist, zeigt das Banner trotzdem die Alarme deines eigenen Hauses,
 mit **Zu meinem Haus** statt Zurücksetzen.
 
-**PadSpan schickt einen Wasser- oder Rauchalarm nicht an dein Handy.** Nimm dafür eine
-Home-Assistant-Automation direkt auf dem Sensor: Sie hängt nicht von PadSpan ab.
+### Regensensoren sind keine Lecks
+
+Manche Wetterstationen und Regensensoren melden Regen als Sensor der Art **moisture**, wie ein
+Lecksensor. Daraus macht PadSpan nie einen Leckalarm:
+
+- **Der Regensensor des Atlas**: der in den Wettereinstellungen des Atlas gewählte.
+- **Ein Regensensor einer Integration, die Regen so meldet**: „Is Raining“ von WeatherFlow
+  Forecast (HACS), der Regensensor eines Velux-Fensters, der Piezo-Regenstatus von Ecowitt, der
+  Regensensor von Homematic IP und die Regensensoren von Rachio und Hydrawise. Die eigenen
+  Lecksensoren von Ecowitt und Homematic IP bleiben Lecksensoren.
+- **Ein Feuchtesensor draußen**: in einem Home-Assistant-Bereich auf einem Außen-Stockwerk (eines
+  namens Outside, Garden oder Yard) oder in einem Bereich namens Outside.
+
+Rauch-, Gas- und CO-Alarme werden so nie ausgelassen.
+
+**Kein Lecksensor.** Jeden anderen Feuchtesensor, der kein Lecksensor ist (etwa ein
+Bodenfeuchtesensor einer Pflanze), kann ein Administrator von Hand auslassen: an seinem Leckalarm
+**Kein Lecksensor**, dann **Ja, kein Lecksensor**. Der Knopf steht im roten Banner neben
+Zurücksetzen und in der Zeile des Sensors in der Raumkarte und der Geräteliste des Atlas. Sein
+Alarm geht sofort weg, ohne Benachrichtigung, und er macht nie wieder einen Leckalarm. Im Atlas
+meldet er weiter **WET** oder **DRY**. Rückgängig: **Einstellungen → Atlas → Atlas — Mapped Light
+Control → Nicht als Lecksensoren gezählt → Wieder mitzählen**.
+
+### Die Benachrichtigung
+
+PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, wenn er endet
+(zurückgesetzt, oder nach 2 Tagen). Ist der Sensor nach 2 Tagen noch nass, kommt einmal **PadSpan:
+Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Sie geht dorthin,
+wohin deine Follow-Meldungen gehen; ein- und ausschalten unter **Einstellungen → Atlas → Atlas —
+Mapped Light Control**. Die Benachrichtigung ist auf Englisch.
+
+Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
+nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.
 
 ## Deine Alarmanlage am Notfallknopf
 

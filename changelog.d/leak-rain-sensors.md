@@ -1,0 +1,8 @@
+# Rain sensors are not leaks; an alarm stays while the sensor is wet
+
+### New
+- **Not a leak sensor.** On a leak alarm, an administrator can press **Not a leak sensor** (in the red banner beside Reset, and on the sensor's row in the Atlas's room card and device list). Its alarm goes at once, with no "cleared" notification, and that sensor never makes a leak alarm again; it still reads WET or DRY. **Settings → Atlas → Atlas — Mapped Light Control → Not counted as leak sensors** lists them, with **Count it again** to undo. Smoke, gas and CO alarms never have it. Thanks @ptalkshow (#112).
+
+### Fixed
+- **A rain sensor no longer sets off a leak alarm.** Some weather stations report rain as a moisture sensor, the same kind a leak sensor is, so "Is Raining" raised a "Leak alarm" and its notification. PadSpan now leaves out the Atlas's own rain sensor, the rain sensors of integrations that report rain this way (WeatherFlow Forecast, Velux, Ecowitt's piezo rain state, Homematic IP, Rachio, Hydrawise; their real leak sensors still count), and any moisture sensor in an area on an outdoor floor. Smoke, gas and CO alarms are never left out. Thanks @ptalkshow (#112).
+- **An alarm whose sensor is still wet after 2 days stays on.** The 2 days used to end it even while the sensor still read wet, and no new alarm came because the sensor never went dry. Now a sensor still wet (or giving no reading) at the 2 days keeps its alarm on the Atlas, with one "PadSpan: Leak alarm still on" notification, until it reads dry ("Leak alarm ended") or someone resets it. The same for smoke, gas and CO. Thanks @ptalkshow (#112).

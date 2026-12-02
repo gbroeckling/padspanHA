@@ -119,7 +119,8 @@ ist, und eine Abdeckung ohne Art, deren Name nach Tür, Tor oder Garage klingt, 
 Wasser-, Rauch-, Gas- und Kohlenmonoxidmelder werden als Pfütze oder als runder Melder gezeichnet
 und zeigen **WET**, **SMOKE**, **GAS** oder **CO**, **ALARM**, solange der Alarm gehalten wird, und
 **DRY** oder **CLEAR**, wenn sie ruhig sind. Geht einer los, läuft ein roter Ring durch seinen Raum,
-und er bleibt 2 Tage lang im Alarm oder bis ihn jemand zurücksetzt, auch wenn der Sensor ruhig wird.
+und er bleibt 2 Tage lang im Alarm oder bis ihn jemand zurücksetzt, auch wenn der Sensor ruhig wird,
+und über die 2 Tage hinaus, solange der Sensor noch nass meldet. Ein Regensensor ist nie ein Leckalarm.
 Ein Banner zeigt ihn auf jedem Bildschirm von PadSpan, mit eigenem **Zurücksetzen**. Zurücksetzen
 löscht PadSpans Erinnerung an den Alarm, nicht den Sensor. Mehr in [Kapitel 13](13-alerts.md).
 
