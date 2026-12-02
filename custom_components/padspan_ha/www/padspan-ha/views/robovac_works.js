@@ -415,6 +415,7 @@ function pickCamera(ctx, s) {
   const v = ctx.state._vacuumImport, camera = s && s.driver && s.driver.camera;
   if (!v || !camera || v.cam) return;
   v.cam = camera;
+  v.camRobot = ctx._robot || "1";               // the block's robot's camera (vacuum_import.js keeps it only for it)
   ctx.actions.renderRooms();
 }
 

@@ -41,7 +41,10 @@ def run():
                                   "mapping", "atlas-removed", "atlas-midread",
                                   # review round 2: a tab tap redraws at once and an old button never acts on the new
                                   # robot; the full card's camera hand-off survives the block's change of robot
-                                  "atlas-tap", "camera-handoff"])
+                                  "atlas-tap", "camera-handoff",
+                                  # review round 3: a start confirmed after a tab switch goes to the robot it was pressed
+                                  # for; a camera picked for one robot is never another's
+                                  "atlas-confirm", "camera-robot"])
 def test_robovac_fleet(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

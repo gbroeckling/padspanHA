@@ -160,7 +160,8 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   if ((st.robot || "1") !== (ctx._robot || "1")) {
     // A map camera the robot's own card just handed here (robovac_works.js openImport, camRobot) is that robot's: kept.
     const cam = st.camRobot === (ctx._robot || "1") ? st.cam : null;
-    Object.assign(st, { robot: ctx._robot || "1", status: null, pending: null, preview: null, previewFloor: null, cam });
+    Object.assign(st, { robot: ctx._robot || "1", status: null, pending: null, preview: null, previewFloor: null, cam,
+      camRobot: cam ? st.camRobot : null });
     ctx.state._robotPick = null;
     if (st.open) refresh(ctx);
   }
@@ -230,7 +231,7 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   // The camera picked stays picked while the block is drawn again; the robot's own map camera once it is picked
   // (robovac_works.js pickPart, or its card's import link).
   const cams = cameras(ctx), picked = st.cam && cams.includes(st.cam) ? st.cam : "";
-  const cam = el("select", { style: "font-size:12px;max-width:240px", onchange: (e) => { st.cam = e.currentTarget.value; } });
+  const cam = el("select", { style: "font-size:12px;max-width:240px", onchange: (e) => { st.cam = e.currentTarget.value; st.camRobot = ctx._robot || "1"; } });
   cam.appendChild(el("option", { value: "" }, "…or its map camera"));
   for (const id of cams) cam.appendChild(el("option", { value: id, selected: id === picked ? "" : null }, id));
   if (picked) cam.value = picked;

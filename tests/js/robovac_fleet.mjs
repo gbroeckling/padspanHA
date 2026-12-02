@@ -469,4 +469,66 @@ await tryCase("camera-handoff", async () => {
   delete store[FL.LAST_KEY];
 });
 
+// ── review round 3 (2026-12-01) ───────────────────────────────────────────────────────────────────────────────────
+
+// Full house pressed on robot 2; robot 1 picked while its confirm is open; Yes: the start goes to robot 2, never robot 1.
+await tryCase("atlas-confirm", async () => {
+  timerQueue.length = 0;
+  const base = { shown: true, kind: "ha_vacuum", run: null, presets: [{ id: "full" }], poll_s: 5, beacon: null,
+    state: { status: "docked", battery: 90, charging: true }, can: { start: true } };
+  const robots = [{ id: "1", name: "MOVA P10", status: "docked" }, { id: "2", name: "Roborock S5 Max", status: "docked" }];
+  store[FL.LAST_KEY] = "2";
+  const acts = [];
+  let answerYes = null;
+  const ask = () => new Promise(r => { answerYes = r; });
+  const card = RA.createRobotCard({
+    read: async (robot) => ({ ...base, robot, robots }),
+    act: async (d) => { acts.push(d); return { ok: true, ...base, robot: d.robot || "1", robots }; },
+    openCard: () => {}, admin: () => true, toast: () => {}, redraw: () => {},
+  });
+  card.node({ on: true, ask }); await settle();
+  let el = card.node({ on: true, ask });
+  check("atlas-confirm", tab(el, "2").getAttribute("aria-selected") === "true", el.textContent);
+  await press(buttons(el).find(b => b.getAttribute("data-robot-atlas") === "preset-full"));   // its confirm opens
+  await press(tab(card.node({ on: true, ask }), "1"));                                       // robot 1 picked meanwhile
+  await settle();
+  check("atlas-confirm", tab(card.node({ on: true, ask }), "1").getAttribute("aria-selected") === "true", "robot 1 shown");
+  answerYes(true); await settle(); await settle();
+  check("atlas-confirm", acts.length === 1 && acts[0].robot === "2" && acts[0].preset_id === "full" && acts[0].confirm === true, acts);
+  el = card.node({ on: true, ask });
+  check("atlas-confirm", tab(el, "1").getAttribute("aria-selected") === "true", "the card stays on robot 1");
+  card.stop();
+  timerQueue.length = 0;
+  delete store[FL.LAST_KEY];
+});
+
+// A camera picked in the Mapping block for robot 2 is robot 2's: back on robot 1, it is not the camera there.
+await tryCase("camera-robot", async () => {
+  const statusOf = (who) => ({ link: null, walker: { enabled: false, tag: "" }, pending: 0, run: null, runs: [], who });
+  const ctx = {
+    hass: { states: { "camera.p10_map": {}, "camera.s5_map": {} }, user: { is_admin: true } },
+    state: { _vacuumImport: { open: true, robot: "1", status: statusOf("1"), cam: "camera.p10_map", camRobot: "1" },
+             model: { floors: [{ id: "main", name: "Main" }] }, kioskMode: false },
+    helpers: { el, errorText: (e) => String(e && e.message) }, toast: () => {},
+    actions: {
+      renderRooms: () => {}, mapsRefresh: async () => {}, modelRefresh: async () => {},
+      wsCall: async (type, data) => (type.endsWith("vacuum_status") ? statusOf((data && data.robot) || "1") : { ok: true }),
+    },
+  };
+  const st = ctx.state._vacuumImport;
+  store[FL.LAST_KEY] = "2";                                   // robot 2's card used: the block turns to robot 2
+  VI.vacuumImportBlock(ctx, "main"); await settle();
+  const box = VI.vacuumImportBlock(ctx, "main");
+  check("camera-robot", st.robot === "2" && !st.cam, { robot: st.robot, cam: st.cam });
+  const sel = all(box).find(n => n.localName === "select" && all(n).some(o => o.textContent === "camera.s5_map"));
+  check("camera-robot", !!sel, "the camera list");
+  sel.value = "camera.s5_map";
+  for (const f of (sel._listeners.change || []).slice()) f({ currentTarget: sel, target: sel });
+  check("camera-robot", st.cam === "camera.s5_map" && st.camRobot === "2", { cam: st.cam, camRobot: st.camRobot });
+  store[FL.LAST_KEY] = "1";                                   // back on robot 1
+  VI.vacuumImportBlock(ctx, "main"); await settle();
+  check("camera-robot", st.robot === "1" && st.cam !== "camera.s5_map", { robot: st.robot, cam: st.cam });
+  delete store[FL.LAST_KEY];
+});
+
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

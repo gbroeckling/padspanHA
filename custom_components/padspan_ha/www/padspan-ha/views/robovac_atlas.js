@@ -183,7 +183,9 @@ export function createRobotCard(o = {}){
   // one last used in this browser, until a tab picks another.
   let robot = "1", chosen = false, again = false;
   const several = () => !!(FL && answer && FL.several(answer.robots));
-  const act = (data) => o.act(FL ? FL.withRobot(robot, data) : data);
+  // For the robot a button was drawn for (review round 3: a tab tap or a fallback during a start's confirm sent
+  // Full house to the robot shown then); none named: the robot shown.
+  const act = (data, r = robot) => o.act(FL ? FL.withRobot(r, data) : data);
   const say = (fn, ...a) => { try { if (typeof fn === "function") fn(...a); } catch (_) { /* the host's */ } };
   const count = (w) => say(o.count, w);
   const toast = (m, bad) => say(o.toast, m, bad);
@@ -332,34 +334,34 @@ export function createRobotCard(o = {}){
       if (busy) b.style.opacity = "0.5";
       // The robot it was drawn for: a button left on screen after a tab was picked never acts on the other robot.
       const drawnFor = robot;
-      b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy && drawnFor === robot) fn(); });
+      b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy && drawnFor === robot) fn(drawnFor); });
       list.appendChild(b);
       return b;
     };
     if (answer.run) {
       // A room location run (an administrator's): only Dock, which ends it; the points so far stay.
       box.appendChild(mk("div", C.run, t("A room location run is going")));
-      if (can.home) button(t("Dock (ends the run)"), false, () => doAct({ action: "home" }), "home");
+      if (can.home) button(t("Dock (ends the run)"), false, (r) => doAct({ action: "home" }, undefined, undefined, r), "home");
     } else {
-      for (const b of bk ? bk.first : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
+      for (const b of bk ? bk.first : []) button(b.text, !!b.primary, (r) => doAct(b.act, b.ok, undefined, r), b.key);
       if (can.start) {
         for (const p of Array.isArray(answer.presets) ? answer.presets : []) {
           if (!p || !p.id) continue;
           const full = p.id === "full";
           if (!full && !can.rooms) continue;
-          button(full ? t("Full house") : String(p.name || ""), full, () => start(p), "preset-" + p.id);
+          button(full ? t("Full house") : String(p.name || ""), full, (r) => start(p, r), "preset-" + p.id);
         }
       }
-      if (can.pause) button(t("Pause"), false, () => doAct({ action: "pause" }), "pause");
-      if (can.home) button(t("Dock"), false, () => doAct({ action: "home" }), "home");
-      for (const b of bk ? bk.last : []) button(b.text, !!b.primary, () => doAct(b.act, b.ok), b.key);
+      if (can.pause) button(t("Pause"), false, (r) => doAct({ action: "pause" }, undefined, undefined, r), "pause");
+      if (can.home) button(t("Dock"), false, (r) => doAct({ action: "home" }, undefined, undefined, r), "home");
+      for (const b of bk ? bk.last : []) button(b.text, !!b.primary, (r) => doAct(b.act, b.ok, undefined, r), b.key);
     }
     if (list.firstChild) box.appendChild(list);
     return box;
   }
 
   // A preset: asked first, always (the in-page confirm, which does not freeze a wall). No: nothing is sent.
-  async function start(p){
+  async function start(p, forRobot = robot){
     const full = p.id === "full";
     const name = full ? t("Full house") : String(p.name || "");
     const question = full ? t("Start cleaning the whole house?") : t("Start cleaning {name}?", { name });
@@ -370,21 +372,21 @@ export function createRobotCard(o = {}){
     // through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
     const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
     await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }),
-      (data) => startPreset(act, data.preset_id, yes));
+      (data) => startPreset((d) => act(d, forRobot), data.preset_id, yes), forRobot);
   }
-  async function doAct(data, okText, send){
+  async function doAct(data, okText, send, forRobot = robot){
     if (busy) return;
     busy = true; draw();
     const was = visible();
     try {
-      const got = await (send ? send(data) : act(data));
+      const got = await (send ? send(data) : act(data, forRobot));
       // Kept only while it is the robot shown (a tab may have been picked meanwhile).
-      if (got && typeof got === "object" && "shown" in got && String(got.robot || "1") === robot) answer = got;
+      if (got && typeof got === "object" && "shown" in got && forRobot === robot && String(got.robot || "1") === robot) answer = got;
       if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
     } catch (e) {
       toast(refusal(e), true);
       // The robot shown was removed meanwhile: robot 1's card, read now.
-      if (e && e.code === "unknown_robot" && robot !== "1") { robot = "1"; chosen = false; drawn = ""; busy = false; readNow(); return; }
+      if (e && e.code === "unknown_robot" && forRobot === robot && robot !== "1") { robot = "1"; chosen = false; drawn = ""; busy = false; readNow(); return; }
     }
     busy = false;
     settle(was);

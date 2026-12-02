@@ -378,6 +378,9 @@ async def _add(hass, eid: str, url: str) -> dict:
     if kept is not None:
         await vs.async_load()                # its settings, and its login, as they were
     else:
+        # A new robot under this id: nothing of one before it (its files, its Beacon history, its kept Atlas read;
+        # review round 3).
+        await _forget_history(hass, rid)
         await _remove_files(vs)
         vs.data = vi._default_data()
         vs.data["robot"] = {"url": "", "entity": eid} if eid else {"url": url}
@@ -388,6 +391,22 @@ async def _add(hass, eid: str, url: str) -> dict:
     vs.start()
     vi.robot_count(hass, "robot_added")
     return {k: entry[k] for k in ("id", "entity_id", "url", "name")}
+
+
+async def _forget_history(hass, rid: str) -> None:
+    """What PadSpan kept of a robot under this id outside its store: its Beacon history (held questions, outings,
+    counts: robot_beacon.forget_robot, the manifest saved only where that changed something, so a house that never
+    used the program gets no file; review round 3) and its kept Atlas read."""
+    try:
+        from . import robot_beacon as rb  # noqa: PLC0415
+        from . import robot_beacon_store as BS  # noqa: PLC0415
+        bst = await BS.store_for(hass)
+        if rb.forget_robot(bst.data, rid):
+            await bst.async_save_manifest()
+    except Exception:  # noqa: BLE001 — the removal or the add stands
+        _quiet_error("robot_fleet:beacon_forget")
+    from .ws_robot_atlas import forget as _atlas_forget  # noqa: PLC0415 — it imports ws_vacuum, which imports this
+    _atlas_forget(hass, rid)
 
 
 async def _remove_files(vs: vi.VacuumStore) -> None:
@@ -435,17 +454,7 @@ async def async_remove(hass, rid: str) -> None:
         vs1.data["fleet"] = [e for e in (vs1.data.get("fleet") or [])
                              if not (isinstance(e, dict) and e.get("id") == rid)]
         await vs1.async_save()
-        # Its Beacon history (held questions, outings, counts): a robot added under its id later starts afresh.
-        try:
-            from . import robot_beacon as rb  # noqa: PLC0415
-            from . import robot_beacon_store as BS  # noqa: PLC0415
-            bst = await BS.store_for(hass)
-            rb.forget_robot(bst.data, rid)
-            await bst.async_save_manifest()
-        except Exception:  # noqa: BLE001 — the removal stands
-            _quiet_error("robot_fleet:beacon_forget")
-    from .ws_robot_atlas import forget as _atlas_forget  # noqa: PLC0415 — it imports ws_vacuum, which imports this
-    _atlas_forget(hass, rid)
+        await _forget_history(hass, rid)
     try:
         from . import robot_tighten as RT  # noqa: PLC0415
         RT.refresh(hass, None, await RT.store_for(hass))

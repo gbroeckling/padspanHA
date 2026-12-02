@@ -2220,20 +2220,29 @@ def last_outings(outs: list) -> list:
     return keep[::-1]
 
 
-def forget_robot(man: dict, rid: str) -> None:
-    """An added robot removed (robot_fleet.async_remove): its held questions, its outings and its counts go from the
-    manifest, so a robot added under its id later is never asked about its cleans. Its readings stay the house's."""
+def forget_robot(man: dict, rid: str) -> bool:
+    """An added robot removed, or its id taken over by another (robot_fleet): its held questions, its outings and its
+    counts go from the manifest, so a robot added under its id later is never asked about its cleans. Its readings
+    stay the house's. Whether anything went (review round 3: the manifest is saved only then)."""
     if not rid or rid == "1":
-        return
+        return False
+    changed = False
     held = man.get("held") or {}
     for k in [k for k, v in held.items() if isinstance(v, dict) and str(v.get("robot_id") or "1") == rid]:
         held.pop(k, None)
-    man["outings"] = [x for x in man.get("outings") or [] if not (isinstance(x, dict) and str(x.get("robot_id") or "1") == rid)]
+        changed = True
+    outs = man.get("outings") or []
+    kept = [x for x in outs if not (isinstance(x, dict) and str(x.get("robot_id") or "1") == rid)]
+    if len(kept) != len(outs):
+        man["outings"] = kept
+        changed = True
     mine = (man.get("counts_by") or {}).pop(rid, None)
     if isinstance(mine, dict):
+        changed = True
         counts = man.setdefault("counts", {})
         for k, v in mine.items():
             counts[k] = max(0, int(counts.get(k) or 0) - int(v or 0))
+    return changed
 
 
 def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | None = None) -> None:

@@ -757,3 +757,45 @@ def test_the_last_ten_outings_are_kept_per_robot():
     assert [x["id"] for x in kept if "robot_id" not in x] == [f"a{i}" for i in range(2, 12)]
     assert [x["id"] for x in kept if "robot_id" in x] == ["b0", "b1", "b2"]
     assert kept == [x for x in mixed if x in kept]         # in their order
+
+
+# ── review round 3 (2026-12-01) ───────────────────────────────────────────────────────────────────────────────────
+
+def _beacon_manifest(monkeypatch, **extra):
+    from custom_components.padspan_ha import robot_beacon_store as BS
+    man = BS.empty_manifest()
+    man.update(extra)
+    saved: list = []
+
+    async def _save():
+        saved.append(True)
+    bst = SimpleNamespace(data=man, async_save_manifest=_save)
+
+    async def _store_for(hass):
+        return bst
+    monkeypatch.setattr(BS, "store_for", _store_for)
+    return man, saved
+
+
+def test_a_robot_added_over_anothers_leftovers_starts_without_its_beacon_history(monkeypatch, files):
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    for i in "345":                                          # every free id holds an old robot's files
+        files.docs[f"padspan_ha.vacuum.{i}"] = {**vi._default_data(), "robot": {"url": f"http://old{i}.local"}}
+    man, saved = _beacon_manifest(monkeypatch, held={"bo_old": {"n": 1, "since": "x", "robot_id": "3"}},
+                                  outings=[{"id": "bo_old", "robot_id": "3"}], counts={"pauses": 4, "docks": 0, "stills": 0},
+                                  counts_by={"3": {"pauses": 4}})
+    h.data[DOMAIN][wra.DATA_ATLAS + ":3"] = {"ts": time.monotonic(), "answer": {"shown": True, "state": {"status": "cleaning"}}}
+    assert _add(h, url="http://robot9.local").result["robot"]["id"] == "3"
+    assert man["held"] == {} and man["outings"] == [] and man["counts_by"] == {} and man["counts"]["pauses"] == 0
+    assert saved and wra.DATA_ATLAS + ":3" not in h.data[DOMAIN]
+
+
+def test_removing_a_robot_with_no_beacon_history_writes_no_beacon_file(monkeypatch, files):
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    man, saved = _beacon_manifest(monkeypatch)
+    asyncio.run(rf.async_remove(h, "2"))
+    assert saved == [] and man["rev"] == 0                   # nothing of it there: nothing written
