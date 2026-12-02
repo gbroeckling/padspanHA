@@ -182,8 +182,9 @@ export function mapPart(kit, s, st) {
       }
       box.appendChild(row);
     }
-    // Its map data, read again once each MAP_EVERY_MS where its camera serves it: drawn by PadSpan (see the top).
-    if (M.view !== "house" && g.cam) {
+    // Its map data, read again once each MAP_EVERY_MS where its camera serves it: drawn by PadSpan (see the top). An
+    // image entity (Roborock's, Ecovacs's map picture: robot_ha._companions) serves none, so it is never asked.
+    if (M.view !== "house" && g.cam && g.cam.id.startsWith("camera.")) {
       const tick = Math.floor(Date.now() / MAP_EVERY_MS), cam = g.cam.id;
       if (M.mdKey !== `${cam}:${tick}`) {
         M.mdKey = `${cam}:${tick}`;

@@ -154,7 +154,8 @@ async function open(status, ha) {
   check("map-none", text.includes("Its Home Assistant integration has no map camera for it, and its map isn't linked onto a floor yet."), text);
   check("map-none", pictures().length === 0 && images.length === 0 && !svgNode(), "nothing drawn");
   RC.closeRobovacCard();
-  await open(FIX("status_rest"), home());
+  // (Its map data left out: with it, Robot and Both are drawn, map-rest below.)
+  await open({ ...FIX("status_rest"), map_data: undefined }, home());
   text = sheet().textContent;
   check("map-none", text.includes("The robot's map shows here for a robot through Home Assistant with a map camera, or once its map is linked onto a floor.")
     && images.length === 0, text);
