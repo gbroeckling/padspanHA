@@ -202,6 +202,10 @@ class BeaconStore:
             if key:
                 counts = self.data.setdefault("counts", {})
                 counts[key] = int(counts.get(key) or 0) + 1
+                if rec.get("robot_id"):
+                    # An added robot's own (robot_fleet.py): its card counts these; robot 1's are the rest.
+                    mine = self.data.setdefault("counts_by", {}).setdefault(str(rec["robot_id"]), {})
+                    mine[key] = int(mine.get(key) or 0) + 1
             self.data["rev"] = int(self.data.get("rev") or 0) + 1
             await self._prune()
             await self._save()

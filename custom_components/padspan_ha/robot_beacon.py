@@ -945,11 +945,11 @@ class BeaconEngine:
                "stills": list(o["stills"]), "docks": list(o["docks"]), "skips": list(o["skips"]), "tag": dict(o["tag"]),
                "came_off": o["came_off"], "track": o["track"], "published": o["published"],
                "versions": {"padspan": (o.get("versions") or {}).get("padspan")}}
-        await store.async_append(rec)
+        await store.async_append(self._robot_rec(rec))
         self._grow(store.data, o, lk, ended, pct)
         n_held = sum(1 for w in o["tag"].values() if w == "held")
         if n_held:
-            store.data.setdefault("held", {})[o["id"]] = {"n": n_held, "since": ended}
+            store.data.setdefault("held", {})[o["id"]] = {"n": n_held, "since": ended, **self._mark()}
             for _i in range(n_held):
                 vi.count_event(hass, "robot_dwell:held_for_owner")
         self._expire_held(store.data)
@@ -1037,7 +1037,7 @@ class BeaconEngine:
         outs.append({"id": o["id"], "ended": ended, "key": o["key"], "by": o["by"],
                      "cleaning_s": round(o["cleaning_s"], 1), "pauses_s": round(o["pauses_s"], 1), "pct": round(pct),
                      "quiet": o["quiet"], "pauses": [[r["x"], r["y"]] for r in o["recs"] if r["kind"] == "pause"
-                                                     and r["x"] is not None], "n": len(o["pauses"])})
+                                                     and r["x"] is not None], "n": len(o["pauses"]), **self._mark()})
         man["outings"] = outs[-10:]
 
     @staticmethod
@@ -1089,7 +1089,8 @@ class BeaconEngine:
                "visits": man.get("visits") or {}, "utc_offset_s": off}
         ref_cell = P.reference_cell(cands, stairs)
         was = (man.get("reference") or {}).get(fl) or {}
-        hist = [float(x["cleaning_s"]) for x in man.get("outings") or [] if x.get("key") == o["key"]]
+        # This robot's own cleans of this kind only (robot_fleet.py: the keys are the same for every robot).
+        hist = [float(x["cleaning_s"]) for x in man.get("outings") or [] if x.get("key") == o["key"] and self._ours(x)]
         areas = P.room_areas(reached, rooms_flat, fl)
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
@@ -1605,7 +1606,7 @@ class BeaconEngine:
                "versions": {**((o or {}).get("versions") or {}), "adv_ms": _adv_ms(timed)}, "tag": "pending"}
         rec["gates"] = S.gates(rec)
         store = await BS.store_for(hass)
-        await store.async_append(rec)
+        await store.async_append(self._robot_rec(rec))
         if o is not None:
             o["pauses"].append(r["id"])
             o["pause_xy"].append({"x_m": tr["x_m"], "y_m": tr["y_m"], "stream": r["stream"], "new": r["new"]})
@@ -1747,13 +1748,16 @@ class BeaconEngine:
         held = store.data.setdefault("held", {})
         self._expire_held(store.data)
         entry = held.get(outing_id)
+        if entry and not self._ours(entry):
+            # Another robot's clean (robot_fleet.py): only its own card answers for it.
+            raise vr.RunRefused("not_found", "That clean is no longer in the list")
         if not entry:
             outs = await store.async_records(("outing",))
             if any(x.get("id") == outing_id for x in outs):
                 raise vr.RunRefused("nothing_held", "Nothing from that clean waits for an answer")
             raise vr.RunRefused("not_found", "That clean is no longer in the list")
-        await store.async_append({"v": 1, "kind": "answer", "id": BS.new_id("ba"), "ts": _now(), "outing": outing_id,
-                                  "on": bool(on)})
+        await store.async_append(self._robot_rec({"v": 1, "kind": "answer", "id": BS.new_id("ba"), "ts": _now(),
+                                            "outing": outing_id, "on": bool(on)}))
         held.pop(outing_id, None)
         await store.async_save_manifest()
         if on:
@@ -1780,22 +1784,22 @@ class BeaconEngine:
             done = [p for p in pauses if p != op.get("rec")]     # the open one is written below, cut restart
             cl, ps = float(oo.get("cleaning_s") or 0.0), float(oo.get("pauses_s") or 0.0)
             pct = round(100.0 * ps / cl, 1) if cl > 0 else 0.0
-            await store.async_append({
+            await store.async_append(self._robot_rec({
                 "v": 1, "kind": "outing", "id": oo["id"], "ts": now, "started": oo.get("started"), "ended": _iso(now),
                 "ended_by": "restart", "by": oo.get("by"), "how": oo.get("how"), "preset": oo.get("preset"),
                 "scope": None, "rooms": [], "floor_id": oo.get("floor_id"), "robot_kind": None, "mode": None,
                 "frame": None, "bypassed": False, "quiet": None, "cleaning_s": cl, "pauses_s": ps, "pct": pct,
                 "forecast_s": None, "planned": None, "pauses": pauses, "stills": [], "docks": [], "skips": [],
                 "tag": {p: "held" for p in done}, "came_off": False, "track": [], "published": [],
-                "versions": {"padspan": None}})
+                "versions": {"padspan": None}}))
             man = store.data
             if done:
-                man.setdefault("held", {})[oo["id"]] = {"n": len(done), "since": _iso(now)}
+                man.setdefault("held", {})[oo["id"]] = {"n": len(done), "since": _iso(now), **self._mark()}
                 for _p in done:
                     vi.count_event(hass, "robot_dwell:held_for_owner")
             man.setdefault("outings", []).append({"id": oo["id"], "ended": _iso(now), "key": "", "by": oo.get("by"),
                                                   "cleaning_s": cl, "pauses_s": ps, "pct": round(pct), "quiet": None,
-                                                  "pauses": [], "n": len(pauses)})
+                                                  "pauses": [], "n": len(pauses), **self._mark()})
             man["outings"] = man["outings"][-10:]
             self._expire_held(man)
             await store.async_save_manifest()
@@ -1867,7 +1871,7 @@ class BeaconEngine:
                "readings": {"t0": None, "sampler": None, "rx": {}, "silent": []}, "polls": [], "psm": [],
                "context": None, "versions": None, "tag": "pending"}
         rec["gates"] = S.gates(rec)
-        await store.async_append(rec)
+        await store.async_append(self._robot_rec(rec))
 
     # ── natural stills and the dock readings (never a command) ───────────────
 
@@ -1963,7 +1967,7 @@ class BeaconEngine:
                    "polls": pub, "versions": o.get("versions"), "tag": "pending"}
             rec["gates"] = S.gates(rec)
             store = await BS.store_for(hass)
-            await store.async_append(rec)
+            await store.async_append(self._robot_rec(rec))
             o["stills"].append(rid)
             o["recs"].append({"id": rid, "kind": "still", "x": tr["x_m"], "y": tr["y_m"], "a": tr["a0"],
                               "stream": None, "ts": rec["ts"]})
@@ -2057,7 +2061,7 @@ class BeaconEngine:
                    "tag": "pending"}
             rec["gates"] = S.gates(rec)
             store = await BS.store_for(hass)
-            await store.async_append(rec)
+            await store.async_append(self._robot_rec(rec))
             if when == "night":
                 self._cfgw()["last_dock"] = _local(_now()).date().isoformat()
                 vi.count_event(hass, "robot_dwell:dock_reading")
@@ -2112,6 +2116,33 @@ class BeaconEngine:
         except (vr.RobotError, vr.RunRefused):
             return False
 
+    # Several robots in one house (robot_fleet.py; review 2026-12-01): the readings are the house's, but each record,
+    # outing and held answer an added robot makes names it ("robot_id"; none: robot 1, as every one did before), so its
+    # card asks about its own cleans, answers only those, forecasts from its own and counts its own.
+    def _rid(self) -> str:
+        return str(getattr(self.vs, "robot_id", "1") or "1")
+
+    def _mark(self) -> dict:
+        rid = self._rid()
+        return {} if rid == "1" else {"robot_id": rid}
+
+    def _robot_rec(self, rec: dict) -> dict:
+        rec.update(self._mark())
+        return rec
+
+    def _ours(self, x: dict) -> bool:
+        return str((x or {}).get("robot_id") or "1") == self._rid()
+
+    def _counts(self, man: dict) -> dict:
+        """This robot's pauses, docks and stills: an added robot's own (counts_by), robot 1's the house's less theirs."""
+        by = man.get("counts_by") if isinstance(man.get("counts_by"), dict) else {}
+        if self._rid() != "1":
+            return by.get(self._rid()) or {}
+        total = dict(man.get("counts") or {})
+        for k in list(total):
+            total[k] = int(total.get(k) or 0) - sum(int((v or {}).get(k) or 0) for v in by.values() if isinstance(v, dict))
+        return total
+
     def status_block(self) -> dict:
         b = self.cfg()
         on = b.get("on") is True
@@ -2128,7 +2159,7 @@ class BeaconEngine:
                       "of": max(len(o["pauses"]), o.get("planned") or 0), "added_s": round(ps),
                       "pct": round(100 * ps / o["cleaning_s"]) if o["cleaning_s"] > 0 else 0, "quiet": o["quiet"]}
         last = None
-        outs = man.get("outings") or []
+        outs = [x for x in man.get("outings") or [] if isinstance(x, dict) and self._ours(x)]
         if outs:
             x = outs[-1]
             last = {"ended": x.get("ended"), "by": x.get("by"), "pauses": int(x.get("n", len(x.get("pauses") or []))),
@@ -2138,9 +2169,9 @@ class BeaconEngine:
         fl = str(lk.get("floor_id") or "")
         survey = (man.get("survey") or {}).get(fl) or []
         visits = man.get("visits") or {}
-        counts = man.get("counts") or {}
+        counts = self._counts(man)
         held = sorted(({"outing": k, "n": int(v.get("n") or 0), "since": v.get("since")}
-                       for k, v in (man.get("held") or {}).items() if isinstance(v, dict)),
+                       for k, v in (man.get("held") or {}).items() if isinstance(v, dict) and self._ours(v)),
                       key=lambda h: str(h["since"] or ""))
         return {"on": on, "can": can, "why": self._why(can) if on else None, "outside": b.get("outside") is True,
                 "mop": b.get("mop") is True,

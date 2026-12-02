@@ -39,10 +39,15 @@ KH = {"id": "p_s5kh01", "name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
 
 
 class _Files:
-    """Home Assistant's .storage as the stores see it: one JSON document per key, in memory."""
+    """Home Assistant's .storage as the stores see it: one JSON document per key, in memory, and helpers/storage.Store
+    as it behaves (review 2026-12-01: the stub had hidden a restore bug): async_delay_save keeps the save waiting
+    (written by flush(), as its timer or Home Assistant's stop would), async_load hands back the data a save of that
+    Store has waiting before the file, async_save and async_remove drop it. Every call lets other tasks run, as a real
+    file write does."""
 
     def __init__(self) -> None:
         self.docs: dict[str, object] = {}
+        self.waiting: dict[int, tuple] = {}
         files = self
 
         class Store:
@@ -50,17 +55,29 @@ class _Files:
                 self.hass, self.key = hass, key
 
             async def async_load(self):
-                return files.docs.get(self.key)
+                await asyncio.sleep(0)
+                w = files.waiting.get(id(self))
+                return w[1]() if w else files.docs.get(self.key)
 
             async def async_save(self, data) -> None:
+                await asyncio.sleep(0)
+                files.waiting.pop(id(self), None)
                 files.docs[self.key] = data
 
             async def async_remove(self) -> None:
+                await asyncio.sleep(0)
+                files.waiting.pop(id(self), None)
                 files.docs.pop(self.key, None)
 
             def async_delay_save(self, fn, delay) -> None:
-                files.docs[self.key] = fn()
+                files.waiting[id(self)] = (self.key, fn)
         self.Store = Store
+
+    def flush(self) -> None:
+        """Every waiting save written."""
+        for key, fn in list(self.waiting.values()):
+            self.docs[key] = fn()
+        self.waiting.clear()
 
 
 @pytest.fixture
@@ -370,7 +387,7 @@ def test_the_starts_load_every_robot_and_the_unload_stops_them(monkeypatch, file
 def test_the_snapshot_lists_every_robot_with_a_spot(monkeypatch, files):
     got = _counted(monkeypatch)
     h = _plain(monkeypatch)
-    vs1 = asyncio.run(rf.first(h))
+    asyncio.run(rf.first(h))
     _add(h, url="http://robot2.local")
     _add(h, url="http://robot3.local")
     stores = {rf.rid_of(vs): vs for vs in rf.loaded(h)}
@@ -427,3 +444,179 @@ def test_progress_is_kept_per_robot(monkeypatch, files):
     vs1, vs2 = rf.loaded(h)
     rpg.note_start(vs2, "p_x")
     assert getattr(vs2, "_robot_job")["preset"] == "p_x" and getattr(vs1, "_robot_job", None) is None
+
+
+# ── after review (2026-12-01) ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_restore_is_never_overwritten_by_a_save_waiting_from_before(monkeypatch, files):
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    vs2 = rf.loaded(h)[1]
+    vs2.data["wifi"]["readings"] = [{"ts": 1}]
+    vs2.schedule_save()                                  # a save waiting (Wi-Fi while it cleans, Furnish's read)
+    restored = {**vi._default_data(), "robot": {"url": "http://robot2.local", "presets": [dict(KH)]}}
+    files.docs["padspan_ha.vacuum.2"] = restored         # the restore wrote the file
+    asyncio.run(rf.async_after_restore(h, {"padspan_ha.vacuum.2"}))
+    assert rf.loaded(h)[1] is vs2 and vs2.data["robot"]["presets"][0]["id"] == KH["id"]
+    files.flush()                                        # the waiting save lands
+    assert files.docs["padspan_ha.vacuum.2"]["robot"]["presets"][0]["id"] == KH["id"]
+    assert files.docs["padspan_ha.vacuum.2"]["wifi"]["readings"] == []
+
+
+def test_two_quick_adds_get_two_robots(monkeypatch, files):
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+
+    async def both():
+        return await asyncio.gather(rf.async_add(h, url="http://robot2.local"), rf.async_add(h, url="http://robot3.local"))
+    a, b = asyncio.run(both())
+    assert {a["id"], b["id"]} == {"2", "3"}
+    assert files.docs["padspan_ha.vacuum.2"]["robot"]["url"] != files.docs["padspan_ha.vacuum.3"]["robot"]["url"]
+    assert [rf.rid_of(v) for v in rf.loaded(h)] == ["1", "2", "3"]
+
+
+def test_a_card_cannot_pick_another_robots_vacuum(monkeypatch, files):
+    h, vs1, dre, reg, calls = _two(monkeypatch, files)
+    _add(h, entity_id=S5)
+    conn = asyncio.run(_wsc(wsv.ws_vacuum_robot_set, h, robot="2", entity=dre.eid))
+    assert conn.error[0] == "already_added" and h.data[DOMAIN][rf.DATA_FLEET]["2"].data["robot"]["entity"] == S5
+    conn = asyncio.run(_wsc(wsv.ws_vacuum_robot_set, h, entity=S5))
+    assert conn.error[0] == "already_added" and vs1.data["robot"]["entity"] == dre.eid
+    assert asyncio.run(_wsc(wsv.ws_vacuum_robot_set, h, robot="2", entity=S5)).error is None   # its own: fine
+
+
+def test_removing_ends_its_reading_first_and_nothing_of_it_is_saved_after(monkeypatch, files):
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    vs2 = rf.loaded(h)[1]
+    seen: list = []
+
+    class _Reading:
+        async def async_shutdown(self):
+            seen.append(("shutdown", "padspan_ha.vacuum.2" in files.docs))
+            await vs2.async_save()                       # its outing written, the robot resumed
+
+        def cancel(self):
+            seen.append(("cancel",))
+
+        def start(self):
+            pass
+    vs2._beacon = _Reading()
+    asyncio.run(rf.async_remove(h, "2"))
+    assert seen[0] == ("shutdown", True)                 # before its files went
+    assert "padspan_ha.vacuum.2" not in files.docs
+    asyncio.run(vs2.async_save())                        # a late save of it
+    vs2.schedule_save()
+    files.flush()
+    assert "padspan_ha.vacuum.2" not in files.docs and vs2.gone is True
+
+
+def test_removing_a_robot_with_the_corrections_on_takes_them_off(monkeypatch, files):
+    from custom_components.padspan_ha import robot_tighten as RT
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    vs2 = rf.loaded(h)[1]
+    vs2.data["robot"].setdefault("beacon", {})["tighten"] = True
+    monkeypatch.setattr(RT, "Store", files.Store, raising=False)      # its own store, read where it is
+    h.data[DOMAIN][RT.DATA_ACTIVE] = {"v": 1, "shifts": {"main|Kitchen": [0.5, 0.0]}}
+    asyncio.run(rf.async_remove(h, "2"))
+    assert RT.DATA_ACTIVE not in h.data[DOMAIN]           # robot 1's switch is off: nothing applies
+
+
+async def test_each_robot_asks_answers_and_counts_only_its_own_cleans(monkeypatch, tmp_path):
+    import copy
+    from custom_components.padspan_ha import robot_beacon as rb
+    from tests.robot_beacon_rig import Rig
+    rig = Rig(monkeypatch, tmp_path, beacon={})
+    vs2 = copy.copy(rig.vs)
+    vs2.__dict__.pop("_beacon", None)
+    vs2.data = copy.deepcopy(rig.vs.data)
+    vs2.robot_id = "2"
+    man = rig.store.data
+    now = rb._iso(rb._now())
+    man["held"] = {"bo_one": {"n": 2, "since": now}, "bo_two": {"n": 1, "since": now, "robot_id": "2"}}
+    man["outings"] = [{"id": "bo_one", "ended": now, "key": "full:", "by": "padspan", "cleaning_s": 600.0, "pauses_s": 30.0,
+                       "pct": 5, "quiet": None, "pauses": [], "n": 2},
+                      {"id": "bo_two", "ended": now, "key": "full:", "by": "padspan", "cleaning_s": 900.0, "pauses_s": 9.0,
+                       "pct": 1, "quiet": None, "pauses": [], "n": 1, "robot_id": "2"}]
+    man["counts"] = {"pauses": 5, "docks": 1, "stills": 0}
+    man["counts_by"] = {"2": {"pauses": 2}}
+    s1, s2 = rb.beacon_for(rig.vs).status_block(), rb.beacon_for(vs2).status_block()
+    assert [x["outing"] for x in s1["held"]] == ["bo_one"] and s1["last"]["pauses"] == 2 and s1["counts"]["pauses"] == 3
+    assert [x["outing"] for x in s2["held"]] == ["bo_two"] and s2["last"]["pauses"] == 1 and s2["counts"]["pauses"] == 2
+    assert s1["counts"]["docks"] == 1 and s2["counts"]["docks"] == 0
+    # Robot 2's card cannot answer for robot 1's clean.
+    with pytest.raises(vr.RunRefused) as refused:
+        await rb.beacon_for(vs2).async_answer("bo_one", False)
+    assert refused.value.code == "not_found" and "bo_one" in man["held"]
+    assert (await rb.beacon_for(vs2).async_answer("bo_two", False))["ok"] is True
+    (ans,) = await rig.records("answer")
+    assert ans["outing"] == "bo_two" and ans["robot_id"] == "2"
+    # Its records are counted as its own too; robot 1's records are as they always were (no robot_id).
+    await rig.store.async_append({"v": 1, "kind": "pause", "id": "bp_r2", "ts": rb._now(), "robot_id": "2"})
+    await rig.store.async_append({"v": 1, "kind": "pause", "id": "bp_r1", "ts": rb._now()})
+    assert man["counts_by"]["2"]["pauses"] == 3 and man["counts"]["pauses"] == 7
+    assert rb.beacon_for(rig.vs)._robot_rec({"a": 1}) == {"a": 1}
+
+
+def test_another_robot_is_never_read_for_the_asked_robots_answer(monkeypatch, files):
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    asked: list = []
+
+    async def _read(hass, rid=None):
+        asked.append(rid)
+        return {"shown": True, "state": {"status": "docked"}}
+    monkeypatch.setattr(wra, "_read", _read)
+    h.data[DOMAIN][wra.DATA_ATLAS + ":2"] = {"ts": 0, "answer": {"shown": True, "state": {"status": "cleaning"}}}
+    out = asyncio.run(wra.fleet_read(h))
+    assert asked == [None]                                # robot 1's alone, though robot 2's kept read is old
+    assert [(r["id"], r["status"]) for r in out["robots"]] == [("1", "docked"), ("2", "cleaning")]
+
+
+def test_two_robots_on_one_floor_offer_one_piece_per_furniture(monkeypatch):
+    from custom_components.padspan_ha import robot_furnish as RF
+    lk = {"map_id": "m", "floor_id": "main", "to_m": [1, 0, 0, 0, 1, 0]}
+
+    def shape(x, y):
+        return {"kinds": [{"kind": "table", "params": {}, "label": "Table"}], "confidence": "likely", "src": "floor",
+                "long": 1.6, "short": 0.9, "rot_long": 0.0, "rot_short": 90.0, "cx": x, "cy": y}
+
+    def store(*tracks):
+        hist = {"link": RF.link_sig(lk), "tracks": [{"id": i, "seen": [1, 2], "shape": shape(x, y)} for i, x, y in tracks]}
+        return SimpleNamespace(data={"link": dict(lk), "furnish": {"main": hist}})
+    one, two = store(("rb_a", 2.0, 3.0), ("rb_c", 6.0, 3.0)), store(("rb_b", 2.2, 3.1), ("rb_d", 9.0, 1.0))
+    monkeypatch.setattr(RF, "_stores", lambda hass: [one, two])
+    got = RF.robot_pieces(SimpleNamespace(data={}), lambda kind: {"kind": kind, "params": {}, "height_m": 0.75})
+    assert sorted(got) == ["rb_a", "rb_c", "rb_d"]        # rb_b is robot 2's view of robot 1's rb_a
+
+
+def test_restoring_a_backup_from_before_the_fleet_keeps_the_robots_and_a_robot_added_again_keeps_its_settings(
+        monkeypatch, files):
+    h = _plain(monkeypatch)
+    vs1 = asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    old = {k: v for k, v in vi._default_data().items() if k != "fleet"}       # robot 1's store before several robots
+    kept = rf.kept_fleet(h, old)
+    assert [e["id"] for e in kept["fleet"]] == ["2"] and "fleet" not in old
+    assert rf.kept_fleet(h, {**old, "fleet": []})["fleet"] == []               # a backup that has the list: as it is
+    # Dropped from the list some other way, its files left: added again, it takes its own store back.
+    vs2 = rf.loaded(h)[1]
+    vs2.data["robot"]["presets"] = [dict(KH)]
+    asyncio.run(vs2.async_save())
+    asyncio.run(vs2.async_save_auth("u", "p"))
+    vs1.data["fleet"] = []
+    asyncio.run(rf.async_after_restore(h, {"padspan_ha.vacuum"}))
+    assert [rf.rid_of(v) for v in rf.loaded(h)] == ["1"] and "padspan_ha.vacuum.2" in files.docs
+    conn = _add(h, url="http://robot2.local/")
+    assert conn.result["robot"]["id"] == "2"
+    back = rf.loaded(h)[1]
+    assert back.data["robot"]["presets"][0]["id"] == KH["id"] and back.auth == {"user": "u", "password": "p"}
+    # Another robot under a free id with someone else's leftovers: they go.
+    files.docs["padspan_ha.vacuum.3"] = {**vi._default_data(), "robot": {"url": "http://gone.local", "presets": [dict(KH)]}}
+    assert _add(h, url="http://robot4.local").result["robot"]["id"] == "3"
+    assert files.docs["padspan_ha.vacuum.3"]["robot"] == {"url": "http://robot4.local"}

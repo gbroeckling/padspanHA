@@ -427,12 +427,14 @@ robot_dreame:frame
 robot_dreame:json_map
 robot_dreame:names_json
 robot_dreame:names_live
+robot_fleet:beacon_shutdown
 robot_fleet:load
 robot_fleet:remove_file
 robot_fleet:reset
 robot_fleet:restore_load
 robot_fleet:restore_stop
 robot_fleet:stop
+robot_fleet:tighten
 robot_furnish:read
 robot_ha:registry
 robot_lineup:after_mapping

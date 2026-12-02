@@ -546,6 +546,11 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                     _wl = hass.data.get(DOMAIN, {}).get(DATA_WLED_LOOKS)
                     data = restore_keeps_switch_state(getattr(_wl, "data", None), data)
                     wled_touched = True
+                if store_key == "padspan_ha.vacuum":
+                    # A backup made before several robots (robot_fleet.py) has no "fleet": the robots added since stay
+                    # listed, rather than dropping out of the house (review 2026-12-01).
+                    from .robot_fleet import kept_fleet  # noqa: PLC0415
+                    data = kept_fleet(hass, data)
                 st = _St(hass, 1, store_key)
                 await st.async_save(data)
                 restored += 1

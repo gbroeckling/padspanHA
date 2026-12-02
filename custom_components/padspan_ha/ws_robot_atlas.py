@@ -169,11 +169,20 @@ async def fleet_read(hass: HomeAssistant, rid: str | None = None) -> dict:
     answer = await atlas_read(hass, rid)
     if not rf.several(hass):
         return answer
+    # The others never asked from here (review 2026-12-01: read one after another, an unreachable robot held the asked
+    # robot's answer up for its timeouts): what PadSpan knows of them already (robot_fleet.status_now: a screen's kept
+    # read of it, else its Home Assistant vacuum's state); "shown" only from a kept read.
+    me = rid or rf.FIRST
     out = []
-    for r in rf.robots(hass):
-        a = answer if r["id"] == (rid or rf.FIRST) else await atlas_read(hass, r["id"])
-        out.append({**r, "shown": a.get("shown") is True, "status": (a.get("state") or {}).get("status")})
-    return {**answer, "robot": rid or rf.FIRST, "robots": out}
+    for vs in rf.loaded(hass):
+        r = {"id": rf.rid_of(vs), "name": rf.name_of(hass, vs)}
+        if r["id"] == me:
+            out.append({**r, "shown": answer.get("shown") is True, "status": (answer.get("state") or {}).get("status")})
+            continue
+        kept = (hass.data.get(DOMAIN, {}).get(_key(r["id"])) or {}).get("answer")
+        out.append({**r, "shown": kept.get("shown") is True if isinstance(kept, dict) else None,
+                    "status": rf.status_now(hass, vs)})
+    return {**answer, "robot": me, "robots": out}
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/robot_vacuum_atlas", **ROBOT})

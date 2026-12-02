@@ -776,6 +776,10 @@ def _pick(hass: HomeAssistant, vs: vi.VacuumStore, eid: str) -> None:
         return
     if not eid.startswith("vacuum.") or hass.states.get(eid) is None:
         raise vr.RunRefused("not_vacuum", "Pick one of Home Assistant's vacuum entities")
+    # Another of the house's robots already is this vacuum (robot_fleet.py; review 2026-12-01): two cards would drive
+    # one robot.
+    if any(v is not vs and rf.entity_of(v) == eid for v in rf.loaded(hass)):
+        raise vr.RunRefused("already_added", "That robot is already set up in PadSpan")
     robot["entity"] = eid
     vi.robot_count(hass, "picked")
 

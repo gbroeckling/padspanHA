@@ -1051,6 +1051,7 @@ class VacuumStore:
     padspan_ha.vacuum.<id>, with its own login file."""
 
     robot_id = "1"          # a store made without one (before the fleet; the tests' stores) is robot 1's
+    gone = False            # a robot removed (robot_fleet._retire): nothing of it is saved any more
 
     def __init__(self, hass, robot_id: str = "1") -> None:
         from homeassistant.helpers.storage import Store  # noqa: PLC0415
@@ -1082,15 +1083,21 @@ class VacuumStore:
             self.auth = {"user": str(auth.get("user") or ""), "password": str(auth.get("password") or "")}
 
     async def async_save(self) -> None:
+        if self.gone:
+            return                  # its files were deleted: a late save would leave one behind (review 2026-12-01)
         await self.store.async_save(self.data)
 
     def schedule_save(self) -> None:
         """Saved once, SAVE_DELAY_S after the first of many small changes (Home Assistant
         writes a pending one when it stops)."""
+        if self.gone:
+            return
         self.store.async_delay_save(lambda: self.data, SAVE_DELAY_S)
 
     async def async_save_auth(self, user: str, password: str) -> None:
         self.auth = {"user": user, "password": password}
+        if self.gone:
+            return
         await self.auth_store.async_save(self.auth)
 
     def basic_auth(self) -> tuple[str, str] | None:

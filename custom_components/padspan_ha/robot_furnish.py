@@ -66,6 +66,7 @@ SEEN_MIN = 2              # renders a shape must be in to be offered (the owner'
 MATCH_M = 0.5             # a shape in two renders: centres this near...
 MATCH_SIZE = 0.35         # ...and long sides within this share of each other
 TRACKS_MAX = 80
+SAME_PIECE_M = 0.5        # two robots' pieces with centres this near (or inside each other) are one piece of furniture
 READ_EVERY_S = 3600       # the 3D view's read asks for a new render at most this often...
 RETRY_S = 600             # ...and after a read that failed (an offline robot, no map yet), at most this often
 L_CELLS_MAX = 3000        # an L is looked for on at most this many of a shape's cells (an even sample of a bigger one)
@@ -945,8 +946,24 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
         if defaults is None:
             from .house3d_builders import recipe_defaults as defaults  # noqa: PLC0415
         for t in offered(hist):
-            out.setdefault(t["id"], piece_of(t["id"], t["shape"], fid, t["seen"], defaults))
+            p = piece_of(t["id"], t["shape"], fid, t["seen"], defaults)
+            # Two robots on one floor see the same furniture (review 2026-12-01: Furnish offered it twice, and Place
+            # all placed two): the earlier robot's piece (robot 1 first) stands for both.
+            if t["id"] in out or any(_same_piece(p, q) for q in out.values()):
+                continue
+            out[t["id"]] = p
     return out
+
+
+def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Two guide pieces are one piece of furniture: the same floor, and either's centre inside the other's footprint
+    (its larger side as a radius, at least SAME_PIECE_M)."""
+    if a.get("floor_id") != b.get("floor_id"):
+        return False
+    ra = max(float(a["recipe"].get("width_m") or 0), float(a["recipe"].get("depth_m") or 0)) / 2.0
+    rb = max(float(b["recipe"].get("width_m") or 0), float(b["recipe"].get("depth_m") or 0)) / 2.0
+    d = ((a["x_m"] - b["x_m"]) ** 2 + (a["y_m"] - b["y_m"]) ** 2) ** 0.5
+    return d <= max(SAME_PIECE_M, min(ra, rb))
 
 
 def robot_map(hass) -> dict[str, Any] | None:
