@@ -740,6 +740,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
     "robovac_found",                                # What the robot found: the card's section of findings and questions
     "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
+    "robovac_fleet",                                # several robots in one house: their tabs, adding and removing one
     "robovac_atlas",                                # its card on the Atlas: status, battery and cleaning presets
     "robovac_link",                                 # the Mapping block's link onto a floor with rooms, and the re-fit
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line

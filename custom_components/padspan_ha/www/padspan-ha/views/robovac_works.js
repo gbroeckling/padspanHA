@@ -383,7 +383,7 @@ async function openCard(ctx, P) {
         if (v) { v.open = true; if (o && o.refit) v.refit = true; if (o && o.camera) v.cam = o.camera; }
         ctx.actions.renderRooms();
       },
-      onClose: () => { if (!P.s && !P.busy && P.box && P.box.isConnected !== false) readPick(ctx, P); },
+      onClose: () => { if (current(ctx, P) && !P.s && !P.busy && P.box && P.box.isConnected !== false) readPick(ctx, P); },
       // The block's robot (vacuum_import.js robotCtx, robot_fleet.py): its card; robot 1's names none.
     }, { lines: [], ...(ctx._robot ? { robot: ctx._robot } : {}) });
   } catch (err) { console.warn("PadSpan: robovac_card failed to load", err); }
@@ -395,10 +395,15 @@ async function openCard(ctx, P) {
  * redraw of the Rooms card (its state is ctx.state._robotPick, so nothing is read again).
  */
 export function pickPart(ctx, box) {
-  const P = ctx.state._robotPick || (ctx.state._robotPick = { s: null, busy: false, err: "" });
+  // One robot's (review 2026-12-01): the block's robot changed (vacuum_import.js robotCtx), a new one, read afresh.
+  let P = ctx.state._robotPick;
+  if (!P || P.robot !== (ctx._robot || "1")) P = ctx.state._robotPick = { s: null, busy: false, err: "", robot: ctx._robot || "1" };
   P.box = box;
   drawPick(ctx, P);
 }
+
+/** P is still the block's (its robot not changed since): only then is it drawn or its camera handed on. */
+const current = (ctx, P) => ctx.state._robotPick === P;
 
 const caller = (ctx) => (type, data) => ctx.actions.wsCall(`padspan_ha/${type}`, data || {});
 const pickWhy = (ctx, e) => (e && REFUSED_MORE[e.code] ? REFUSED_MORE[e.code]()
@@ -417,7 +422,9 @@ async function readPick(ctx, P) {
   const call = caller(ctx);
   P.busy = true; P.err = ""; drawPick(ctx, P);
   try { P.s = await call("vacuum_robot_status", { rooms: true }); } catch (e) { P.err = pickWhy(ctx, e); }
-  P.busy = false; drawPick(ctx, P);
+  P.busy = false;
+  if (!current(ctx, P)) return;              // another robot shown meanwhile: never drawn over it
+  drawPick(ctx, P);
   pickCamera(ctx, P.s);
 }
 
@@ -431,7 +438,9 @@ function drawPick(ctx, P) {
   const set = async (entity) => {
     P.busy = true; P.err = ""; drawPick(ctx, P);
     try { P.s = await call("vacuum_robot_set", { entity }); } catch (e) { P.err = pickWhy(ctx, e); }
-    P.busy = false; drawPick(ctx, P);
+    P.busy = false;
+    if (!current(ctx, P)) return;
+    drawPick(ctx, P);
     pickCamera(ctx, P.s);
   };
   const muted = (text) => el("span", { class: "muted", style: "font-size:11px" }, text);

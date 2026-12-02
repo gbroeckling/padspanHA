@@ -56,15 +56,20 @@ function S(ctx){
   return ctx.state._vacuumImport;
 }
 
+/** Whether the block still shows ctx's robot (review 2026-12-01): an answer for another robot is nobody's. */
+const ours = (ctx, st) => S(ctx) === st && (st.robot || "1") === (ctx._robot || "1");
+
 async function refresh(ctx){
   const st = S(ctx);
   try {
-    st.status = await ctx.actions.wsCall("padspan_ha/vacuum_status", {});
-    st.pending = st.status.pending ? (await ctx.actions.wsCall("padspan_ha/vacuum_cal_pending_list", {})).pending : [];
+    const status = await ctx.actions.wsCall("padspan_ha/vacuum_status", {});
+    const pending = status.pending ? (await ctx.actions.wsCall("padspan_ha/vacuum_cal_pending_list", {})).pending : [];
+    if (ours(ctx, st)) { st.status = status; st.pending = pending; }
   } catch (err) {
-    // The robot last used was removed meanwhile (another screen): robot 1's block instead.
-    if (err && err.code === "unknown_robot" && ctx._robot && FL) { FL.rememberRobot("1"); return refresh(robotCtx(ctx)); }
-    st.status = { error: String(err.message || err) };
+    // The robot last used was removed meanwhile (another screen): robot 1's block instead (drawn again below, it
+    // reads robot 1's).
+    if (err && err.code === "unknown_robot" && ctx._robot && FL) FL.rememberRobot("1");
+    else if (ours(ctx, st)) st.status = { error: String(err.message || err) };
   }
   ctx.actions.renderRooms();
 }
@@ -149,6 +154,14 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   ctx = robotCtx(ctx);
   const { el } = ctx.helpers;
   const st = S(ctx);
+  // The block holds one robot's data (review 2026-12-01): another robot picked since (its card's tabs, the Atlas's),
+  // what it held goes, the robot picker's too, and it is read again for that one, so nothing here ever acts on a robot
+  // other than the one it shows.
+  if ((st.robot || "1") !== (ctx._robot || "1")) {
+    Object.assign(st, { robot: ctx._robot || "1", status: null, pending: null, preview: null, previewFloor: null, cam: null });
+    ctx.state._robotPick = null;
+    if (st.open) refresh(ctx);
+  }
   const wrap = el("div", { class: "vacuum-import", style: "margin-bottom:4px" });
   const row = el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" });
   row.appendChild(el("button", { class: "btn inline" + (st.open ? " primary" : ""),
@@ -189,10 +202,10 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
     // Always for a floor (the Rooms card's, or the link's for a re-fit): one with rooms answers with a fit.
     const fl = args.floor_id || floorId;
     try {
-      st.preview = await ctx.actions.wsCall("padspan_ha/vacuum_import_preview", { ...args, floor_id: fl });
-      st.previewFloor = fl;
+      const got = await ctx.actions.wsCall("padspan_ha/vacuum_import_preview", { ...args, floor_id: fl });
+      if (ours(ctx, st)) { st.preview = got; st.previewFloor = fl; }
     } catch (err) {
-      st.preview = null;
+      if (ours(ctx, st)) st.preview = null;
       ctx.toast("Robot map: " + ctx.helpers.errorText(err), true);
     }
     st.busy = false; ctx.actions.renderRooms();
@@ -275,7 +288,7 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   const lk = s && s.link;
   if (lk) {
     const set = async (args) => {
-      try { st.status = await ctx.actions.wsCall("padspan_ha/vacuum_link_set", args); }
+      try { const got = await ctx.actions.wsCall("padspan_ha/vacuum_link_set", args); if (ours(ctx, st)) st.status = got; }
       catch (err) { ctx.toast(ctx.helpers.errorText(err), true); }
       refresh(ctx);
     };

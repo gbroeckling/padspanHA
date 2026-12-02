@@ -34,7 +34,11 @@ def run():
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.parametrize("case", ["helpers", "one-robot", "tabs", "remove", "wall", "pick", "atlas", "tracked", "german"])
+@pytest.mark.parametrize("case", ["helpers", "one-robot", "tabs", "remove", "wall", "pick", "atlas", "tracked", "german",
+                                  # after review (2026-12-01): the Mapping block acts only on the robot it shows; the
+                                  # Atlas card falls back to robot 1 when its robot is removed, and a tab picked while a
+                                  # read is out reads again
+                                  "mapping", "atlas-removed", "atlas-midread"])
 def test_robovac_fleet(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

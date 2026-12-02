@@ -181,7 +181,7 @@ export function createRobotCard(o = {}){
   let btn = false, wall = false, look = "flat", ask = null, foot = 0, pin = false, drawn = "";
   // The robot shown (robot_fleet.py): "1" until an answer names two robots or more, then the one cleaning, else the
   // one last used in this browser, until a tab picks another.
-  let robot = "1", chosen = false;
+  let robot = "1", chosen = false, again = false;
   const several = () => !!(FL && answer && FL.several(answer.robots));
   const act = (data) => o.act(FL ? FL.withRobot(robot, data) : data);
   const say = (fn, ...a) => { try { if (typeof fn === "function") fn(...a); } catch (_) { /* the host's */ } };
@@ -220,13 +220,17 @@ export function createRobotCard(o = {}){
     if (on && !timer) schedule(fails >= FAILS ? SLOW_MS : pollMs());
   }
   async function readNow(){
-    if (asking) return;
-    asking = true;
-    const was = visible();
+    if (asking) { again = true; return; }    // asked while a read is out (a tab): read once more when it lands
+    asking = true; again = false;
+    const was = visible(), asked = robot;
     let got = null, ok = true;
-    try { got = await o.read(robot); } catch (_) { ok = false; }
+    try { got = await o.read(asked); } catch (_) { ok = false; }
     asking = false;
     if (!on) return;                          // unticked or stopped meanwhile: the answer is nobody's
+    // Another robot picked while the read was out (review 2026-12-01): this answer is not the one shown; read again.
+    if (asked !== robot || again) { again = false; readNow(); return; }
+    // A robot that cannot be asked about (removed on another screen: unknown_robot): robot 1, chosen afresh.
+    if (!ok && asked !== "1") { robot = "1"; chosen = false; drawn = ""; readNow(); return; }
     // A failed read hides the card (it may say what is no longer so).
     answer = ok && got && typeof got === "object" ? got : { shown: false, why: "unreadable" };
     fails = ok ? 0 : fails + 1;
@@ -300,6 +304,11 @@ export function createRobotCard(o = {}){
       robot = id; FL.rememberRobot(id); drawn = ""; readNow();
     }) : null;
     if (tabs) { tabs.style.margin = "0 0 8px"; box.appendChild(tabs); }
+    // The answer is still the last robot's (a tab just picked, its read on the way): its name only, no buttons.
+    if (several() && String(answer.robot || "1") !== robot) {
+      box.appendChild(mk("div", C.state, "…"));
+      return box;
+    }
     const st = answer.state || {}, can = answer.can || {};
     const bk = BEACON ? BEACON.atlasBeacon(answer.beacon) : null;
     let said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
@@ -366,10 +375,13 @@ export function createRobotCard(o = {}){
     const was = visible();
     try {
       const got = await (send ? send(data) : act(data));
-      if (got && typeof got === "object" && "shown" in got) answer = got;
+      // Kept only while it is the robot shown (a tab may have been picked meanwhile).
+      if (got && typeof got === "object" && "shown" in got && String(got.robot || "1") === robot) answer = got;
       if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
     } catch (e) {
       toast(refusal(e), true);
+      // The robot shown was removed meanwhile: robot 1's card, read now.
+      if (e && e.code === "unknown_robot" && robot !== "1") { robot = "1"; chosen = false; drawn = ""; busy = false; readNow(); return; }
     }
     busy = false;
     settle(was);

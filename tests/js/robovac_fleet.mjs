@@ -13,7 +13,7 @@
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { install } from "./dom_shim.mjs";
+import { install, timerQueue } from "./dom_shim.mjs";
 import { installStubGL } from "./stub_gl.mjs";
 
 const WWW = process.argv[2];
@@ -250,6 +250,150 @@ await tryCase("german", async () => {
   check("german", !!btn("Weiteren Roboter hinzufügen") && !!btn("Diesen Roboter entfernen"), buttons(sheet()).map(b => b.textContent));
   RC.closeRobovacCard();
   await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
+});
+
+// ── after review (2026-12-01) ─────────────────────────────────────────────────────────────────────────────────────
+
+const VI = await import(pathToFileURL(join(WWW, "views", "vacuum_import.js")).href);
+const W = await import(pathToFileURL(join(WWW, "views", "robovac_works.js")).href);
+function el(tag, attrs = {}, children = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.setAttribute("style", v);
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) n.setAttribute(k, String(v));
+  }
+  for (const c of Array.isArray(children) ? children : [children]) {
+    if (c === null || c === undefined) continue;
+    n.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+  return n;
+}
+const deferred = () => { let res; const p = new Promise(r => { res = r; }); return { p, res }; };
+
+// The Mapping block (locked: Unlink acts on the link it shows) follows the robot last used; it never shows one robot's
+// data while acting on another, and an answer for a robot no longer shown is dropped.
+await tryCase("mapping", async () => {
+  const sent = [], gates = {};
+  const status = (who) => ({ link: { enabled: true, map_id: `m${who}` }, walker: { enabled: false, tag: "" }, pending: 0,
+    run: null, runs: [], who, fleet: FLEET });
+  const ctx = {
+    hass: { states: {}, user: { is_admin: true } }, state: { _vacuumImport: { open: false } },
+    helpers: { el, errorText: (e) => String(e && e.message) }, toast: () => {},
+    actions: {
+      renderRooms: () => {},
+      wsCall: async (type, data) => {
+        const who = (data && data.robot) || "1";
+        sent.push({ type, ...(data || {}) });
+        if (gates[who]) await gates[who].p;
+        return type === "padspan_ha/vacuum_status" ? status(who) : { ok: true };
+      },
+    },
+  };
+  const confirm0 = globalThis.confirm;
+  globalThis.confirm = () => true;
+  const st = () => ctx.state._vacuumImport;
+  delete store[FL.LAST_KEY];
+  const row = VI.vacuumImportBlock(ctx, "main", { needs: "" });
+  await press(all(row).find(n => n.localName === "button" && n.textContent.includes("Robot vacuum")));   // opened: read
+  check("mapping", st().status && st().status.who === "1" && sent.every(m => !("robot" in m)), sent);
+  // A card's tab picked robot 2: the block forgets robot 1's data and reads robot 2's before anything can be pressed.
+  ctx.state._robotPick = { s: { driver: { entity_id: "vacuum.mova_p10" } }, robot: "1" };
+  store[FL.LAST_KEY] = "2";
+  gates["2"] = deferred();
+  let box = VI.vacuumImportBlock(ctx, "main", { needs: "" });
+  check("mapping", st().robot === "2" && st().status === null && ctx.state._robotPick === null, { robot: st().robot, status: st().status, pick: !!ctx.state._robotPick });
+  check("mapping", !all(box).some(n => n.localName === "button" && n.textContent === "Unlink robot"), "nothing to press yet");
+  // Robot 1 picked again while robot 2's read is out: robot 2's answer, landing late, is dropped.
+  store[FL.LAST_KEY] = "1";
+  VI.vacuumImportBlock(ctx, "main", { needs: "" });
+  await settle();
+  gates["2"].res(); await settle();
+  check("mapping", st().robot === "1" && st().status && st().status.who === "1", st().status);
+  // Robot 2 again: its data, and Unlink sent to robot 2.
+  store[FL.LAST_KEY] = "2";
+  delete gates["2"];
+  VI.vacuumImportBlock(ctx, "main", { needs: "" });
+  await settle();
+  box = VI.vacuumImportBlock(ctx, "main", { needs: "" });
+  check("mapping", st().status && st().status.who === "2", st().status);
+  const unlink = all(box).find(n => n.localName === "button" && n.textContent === "Unlink robot");
+  await press(unlink);
+  const un = sent.filter(m => m.type === "padspan_ha/vacuum_link_set").pop();
+  check("mapping", un && un.unlink === true && un.robot === "2", un);
+  // The robot picker is one robot's too (robovac_works.js pickPart).
+  const pbox = el("div");
+  W.pickPart({ ...ctx, _robot: "2" }, pbox);
+  check("mapping", ctx.state._robotPick && ctx.state._robotPick.robot === "2", ctx.state._robotPick && ctx.state._robotPick.robot);
+  globalThis.confirm = confirm0;
+  delete store[FL.LAST_KEY];
+});
+
+const poll = () => { const t = timerQueue.filter(Boolean)[0]; timerQueue.length = 0; return t ? t.fn() : Promise.resolve(); };
+
+// The Atlas card: the robot shown removed on another screen (unknown_robot): robot 1's card, not a hidden one.
+await tryCase("atlas-removed", async () => {
+  timerQueue.length = 0;
+  const docked = { shown: true, kind: "ha_vacuum", state: { status: "docked", battery: 90 }, run: null,
+    presets: [{ id: "full" }], can: { start: true, rooms: false, pause: false, home: false }, poll_s: 5, beacon: null };
+  const robots = [{ id: "1", name: "MOVA P10", status: "docked" }, { id: "2", name: "Roborock S5 Max", status: "docked" }];
+  store[FL.LAST_KEY] = "2";
+  const reads = [];
+  let gone = false;
+  const card = RA.createRobotCard({
+    read: async (robot) => {
+      reads.push(robot);
+      if (robot === "2" && gone) { const e = new Error("gone"); e.code = "unknown_robot"; throw e; }
+      return gone ? { ...docked } : { ...docked, robot, robots };
+    },
+    act: async () => ({ ok: true }), openCard: () => {}, admin: () => true, toast: () => {}, redraw: () => {},
+  });
+  card.node({ on: true }); await settle();
+  check("atlas-removed", reads.join() === "1,2", reads);
+  gone = true;
+  await poll(); await settle();                       // its next read: robot 2 is no longer there
+  const el1 = card.node({ on: true });
+  check("atlas-removed", reads.slice(-2).join() === "2,1" && !!el1 && el1.textContent.includes("Docked"),
+    [reads, el1 && el1.textContent]);
+  card.stop();
+  timerQueue.length = 0;
+  delete store[FL.LAST_KEY];
+});
+
+// The Atlas card: a tab picked while a read is out reads the new robot; the old answer is never drawn under its tab.
+await tryCase("atlas-midread", async () => {
+  timerQueue.length = 0;
+  const base = { shown: true, kind: "ha_vacuum", run: null, presets: [{ id: "full" }], poll_s: 5, beacon: null };
+  const robots = [{ id: "1", name: "MOVA P10", status: "docked" }, { id: "2", name: "Roborock S5 Max", status: "docked" }];
+  delete store[FL.LAST_KEY];
+  const reads = [], acts = [];
+  let hold = null;
+  const card = RA.createRobotCard({
+    read: async (robot) => {
+      reads.push(robot);
+      if (hold && robot === "1") await hold.p;
+      return robot === "2" ? { ...base, robot: "2", robots, state: { status: "cleaning", battery: 50 }, can: { pause: true, home: true } }
+        : { ...base, robot: "1", robots, state: { status: "docked", battery: 90 }, can: { start: true } };
+    },
+    act: async (d) => { acts.push(d); return { ok: true }; }, openCard: () => {}, admin: () => true, toast: () => {}, redraw: () => {},
+  });
+  card.node({ on: true }); await settle();
+  hold = deferred();
+  const slow = poll();                                 // robot 1's poll goes out, and is slow...
+  await tick();
+  await press(tab(card.node({ on: true }), "2"));      // ...robot 2 picked meanwhile
+  let el2 = card.node({ on: true });
+  check("atlas-midread", !buttons(el2).some(b => b.getAttribute("data-robot-atlas") === "preset-full"),
+    ["robot 1's buttons under robot 2's tab", el2.textContent]);
+  hold.res(); await slow; await settle(); await settle();
+  el2 = card.node({ on: true });
+  check("atlas-midread", reads[reads.length - 1] === "2" && el2.textContent.includes("Cleaning")
+    && tab(el2, "2").getAttribute("aria-selected") === "true", [reads, el2.textContent]);
+  await press(buttons(el2).find(b => b.getAttribute("data-robot-atlas") === "pause"));
+  check("atlas-midread", acts.length === 1 && acts[0].robot === "2", acts);
+  card.stop();
+  timerQueue.length = 0;
 });
 
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));
