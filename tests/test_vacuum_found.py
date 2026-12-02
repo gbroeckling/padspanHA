@@ -473,7 +473,7 @@ def test_only_door_questions_take_answers_and_only_a_receivers_place_applies(mon
 
 def test_acting_never_reaches_calibration():
     src = (CC / "ws_vacuum.py").read_text(encoding="utf-8")
-    body = src[src.index("async def ws_vacuum_found_act"):src.index("@websocket_api.websocket_command({\"type\": \"padspan_ha/robot_wifi_readings\"})")]
+    body = src[src.index("async def ws_vacuum_found_act"):src.index("@websocket_api.websocket_command({\"type\": \"padspan_ha/robot_wifi_readings\"")]
     assert "CALIBRATION_STORE_KEY" not in body and "add_point" not in body and "delete_point" not in body
     assert "cal." not in body and body.count("_auto_backup(") == 3
 

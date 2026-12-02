@@ -1707,8 +1707,10 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # another reason; which source gave the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
 # robot's own number from its vacuum's attribute or a progress sensor on its device, area_from_attr / area_from_sensor
 # / area_from_stats the cleaned area behind PadSpan's estimate from the attribute, an area sensor, or a Valetudo robot's
-# clean statistics. Every word has a literal call site. Counts only, never an entity, a name, a room, an area, a zone,
-# a position, a heading or an address.
+# clean statistics. Several robots in one house (robot_fleet.py, 2026-12-01): fleet_2 / fleet_3 / fleet_4 / fleet_5
+# once a day, how many robots the house has (only with two or more); robot_added / robot_removed a robot added or
+# removed on the card; fleet_full one more refused at five. Every word has a literal call site. Counts only, never an
+# entity, a name, a room, an area, a zone, a position, a heading or an address.
 ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "untested_ok", "start_busy", "goto_sent", "goto_there", "goto_unreachable",
                                        "arrived_idle", "arrived_moving", "arrived_other",
@@ -1729,7 +1731,9 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "kind_valetudo_rest", "area_ok", "area_sent", "area_unknown", "area_not_mapped",
                                        "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
                                        "area_from_attr", "area_from_sensor", "area_from_stats",
-                                       "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other")
+                                       "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other",
+                                       "fleet_2", "fleet_3", "fleet_4", "fleet_5", "robot_added", "robot_removed",
+                                       "fleet_full")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;

@@ -61,6 +61,7 @@ from . import robot_beacon as rb
 from . import robot_lineup as rl
 from . import vacuum_run as vr
 from . import ws_vacuum as wsv
+from .robot_fleet import ROBOT, robot_known
 from .ws_common import _text_up_to, id_text
 
 ACTIONS = ("map", "names", "backup", "restore", "lineup", "link", "make_floor", "undo")
@@ -69,6 +70,7 @@ _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_setup",
+    **ROBOT,
     vol.Required("action"): vol.In(ACTIONS),
     vol.Optional("names"): vol.All([vol.Schema({
         vol.Required("segment_id"): _SEGMENT,
@@ -81,12 +83,13 @@ _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
     """One setup step on the robot picked in Home Assistant: map this floor, line its saved map up with the floor (or
     link, undo, make the floor from it), name its rooms, back its map up or restore it."""
     if wsv._refused(hass, connection, msg):
         return
-    vs = await wsv._store(hass)
+    vs = await wsv._store(hass, msg)
     drv = vr.driver_for(hass, vs)
     done = None
     try:

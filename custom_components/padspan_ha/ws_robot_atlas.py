@@ -40,14 +40,17 @@ from .const import DATA_FABRIC, DOMAIN
 from . import robot_presets as rp
 from . import vacuum_import as vi
 from . import vacuum_run as vr
+from . import robot_fleet as rf
 from .quiet_errors import note as _quiet_error
+from .robot_fleet import ROBOT, robot_known
 from .util import AddressRefused
 from .ws_common import id_text
 from .ws_vacuum import _refused, _store
 
 STATE_TTL_S = 2.0                # one robot read for every screen polling within this
 POLL_S = 5                       # the card reads this often
-DATA_ATLAS = "robot_atlas"       # hass.data[DOMAIN][DATA_ATLAS]: {"ts": monotonic, "answer": the last read}
+DATA_ATLAS = "robot_atlas"       # hass.data[DOMAIN][DATA_ATLAS]: {"ts": monotonic, "answer": the last read}; an added
+                                 # robot's under DATA_ATLAS + ":<id>" (robot_fleet.py)
 # Every code robot_vacuum_clean sends (tests/fixtures/robot/atlas_errors.json): the card words each.
 ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", "not_supported", "preset_stale",
                "auth", "refused", "unreachable", "bad_login", "address_refused", "ha_refused", "unavailable",
@@ -81,8 +84,17 @@ def _link(vs: vi.VacuumStore) -> dict | None:
     return vs.data.get("link") if isinstance(vs.data.get("link"), dict) else None
 
 
-async def _read(hass: HomeAssistant) -> dict:
-    vs = await _store(hass)
+def _key(rid: str | None) -> str:
+    return DATA_ATLAS if rid in (None, "", rf.FIRST) else f"{DATA_ATLAS}:{rid}"
+
+
+def forget(hass: HomeAssistant, rid: str | None = None) -> None:
+    """A robot's kept answer dropped (after a press, or the robot removed)."""
+    hass.data.get(DOMAIN, {}).pop(_key(rid), None)
+
+
+async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
+    vs = await rf.store_for(hass, rid)
     if not _has_robot(vs):
         return {"shown": False, "why": "no_robot"}
     drv = vr.driver_for(hass, vs)
@@ -129,31 +141,49 @@ async def _read(hass: HomeAssistant) -> dict:
     return resp
 
 
-async def atlas_read(hass: HomeAssistant) -> dict:
-    """The card's answer, kept STATE_TTL_S. A robot that cannot be read: {"shown": false, "why": "unreadable"}."""
+async def atlas_read(hass: HomeAssistant, rid: str | None = None) -> dict:
+    """The card's answer for one robot (none named: robot 1), kept STATE_TTL_S. A robot that cannot be read:
+    {"shown": false, "why": "unreadable"}."""
     dom = hass.data.setdefault(DOMAIN, {})
-    kept = dom.get(DATA_ATLAS)
+    kept = dom.get(_key(rid))
     now = time.monotonic()
     if kept and now - kept["ts"] < STATE_TTL_S:
         return kept["answer"]
     try:
-        answer = await _read(hass)
+        answer = await _read(hass, rid)
     except (vr.RunRefused, vr.RobotError, AddressRefused, vi.VacuumImportError):
         answer = {"shown": False, "why": "unreadable"}
+    except rf.UnknownRobot:
+        answer = {"shown": False, "why": "no_robot"}
     except Exception:  # noqa: BLE001 — the card hides; the error is counted
         _quiet_error("ws_robot_atlas:read")
         answer = {"shown": False, "why": "unreadable"}
-    dom[DATA_ATLAS] = {"ts": now, "answer": answer}
+    dom[_key(rid)] = {"ts": now, "answer": answer}
     return answer
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/robot_vacuum_atlas"})
+async def fleet_read(hass: HomeAssistant, rid: str | None = None) -> dict:
+    """atlas_read for the robot asked for; with two robots or more (robot_fleet.py), also which robot it is ("robot")
+    and every robot's name and status ("robots": [{id, name, shown, status}], each robot's own kept read), so the
+    Atlas can show the one that is cleaning and name them. One robot: atlas_read's answer as it always was."""
+    answer = await atlas_read(hass, rid)
+    if not rf.several(hass):
+        return answer
+    out = []
+    for r in rf.robots(hass):
+        a = answer if r["id"] == (rid or rf.FIRST) else await atlas_read(hass, r["id"])
+        out.append({**r, "shown": a.get("shown") is True, "status": (a.get("state") or {}).get("status")})
+    return {**answer, "robot": rid or rf.FIRST, "robots": out}
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/robot_vacuum_atlas", **ROBOT})
 @websocket_api.async_response
+@robot_known
 async def ws_robot_vacuum_atlas(hass: HomeAssistant, connection, msg) -> None:
     """The Atlas's robot card: any logged-in user, as Home Assistant's own vacuum state is."""
     if _refused(hass, connection, msg):
         return
-    connection.send_result(msg["id"], await atlas_read(hass))
+    connection.send_result(msg["id"], await fleet_read(hass, msg.get("robot")))
 
 
 async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) -> None:
@@ -282,6 +312,7 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_vacuum_clean",
+    **ROBOT,
     vol.Required("action"): vol.In(("preset", "pause", "home", "beacon_skip", "beacon_bypass", "beacon_unbypass")),
     vol.Optional("preset_id"): id_text,
     vol.Optional("confirm", default=False): bool,
@@ -289,12 +320,13 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
     vol.Optional("ok_areas", default=False): bool,
 })
 @websocket_api.async_response
+@robot_known
 async def ws_robot_vacuum_clean(hass: HomeAssistant, connection, msg) -> None:
     """Start a preset (with the screen's confirm), Pause or Dock: any logged-in user, as Home Assistant's own vacuum
     controls are. Answers {"ok": true} and a fresh robot_vacuum_atlas answer."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     try:
         await _clean(hass, vs, msg, connection.context(msg))
     except (vr.RunRefused, vr.RobotError) as exc:
@@ -312,8 +344,8 @@ async def ws_robot_vacuum_clean(hass: HomeAssistant, connection, msg) -> None:
         _refuse(hass, connection, msg, exc.code, str(exc))
         return
     finally:
-        hass.data.get(DOMAIN, {}).pop(DATA_ATLAS, None)
-    connection.send_result(msg["id"], {"ok": True, **await atlas_read(hass)})
+        forget(hass, msg.get("robot"))
+    connection.send_result(msg["id"], {"ok": True, **await fleet_read(hass, msg.get("robot"))})
 
 
 WS_COMMANDS = (ws_robot_vacuum_atlas, ws_robot_vacuum_clean)

@@ -1851,7 +1851,7 @@ class RunEngine:
         return removed
 
 
-def robot_wifi_snapshot(hass) -> dict[str, Any] | None:
+def robot_wifi_snapshot(hass, vs: vi.VacuumStore | None = None) -> dict[str, Any] | None:
     """The robot's Wi-Fi readings, the same version-1 shape as
     padspan_ha/robot_wifi_readings (the module docstring), for another
     integration in the same Home Assistant to call directly: UniFi Utopia's
@@ -1861,10 +1861,10 @@ def robot_wifi_snapshot(hass) -> dict[str, Any] | None:
     never waits, never loads the store; the readings are copies. The stops
     (each run's, "kind" "stop") and those taken while the robot cleans
     ("kind" "moving", vacuum_moving.py) together, oldest first, each with its
-    "weight"."""
+    "weight". vs: an added robot's store (robot_fleet.py); none given, robot 1's, as every caller had."""
     if not vi.licensed(hass):            # the Robot vacuum add-on's (vacuum_import.licensed): none without it
         return None
-    vs = hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
+    vs = vs if vs is not None else hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
     data = getattr(vs, "data", None)
     if not isinstance(data, dict):
         return None
@@ -1877,19 +1877,37 @@ def robot_wifi_snapshot(hass) -> dict[str, Any] | None:
     return {"version": WIFI_VERSION, "robot_ip": wifi.get("robot_ip") or None, "readings": readings}
 
 
+def _run_key(vs: vi.VacuumStore) -> str:
+    """Where a robot's engine is kept: robot 1's where it always was (DATA_RUN), an added robot's beside it
+    (robot_fleet.py), so two robots each run their own room location run."""
+    rid = getattr(vs, "robot_id", "1")
+    return DATA_RUN if rid == "1" else f"{DATA_RUN}:{rid}"
+
+
 def engine(hass, vs: vi.VacuumStore) -> RunEngine:
-    """The one engine: a run going is never left behind by a second one (it stays
+    """The robot's one engine: a run going is never left behind by a second one (it stays
     stoppable); a new store gets a new engine only once none is going."""
     dom = hass.data.setdefault(DOMAIN, {})
-    eng = dom.get(DATA_RUN)
+    key = _run_key(vs)
+    eng = dom.get(key)
     if eng is None or (eng.vs is not vs and not (eng.running or eng._starting)):
         eng = RunEngine(hass, vs)
-        dom[DATA_RUN] = eng
+        dom[key] = eng
     return eng
 
 
-async def async_shutdown_run(hass) -> None:
-    """End the run going, if any, and forget the engine (unload, restore, factory reset)."""
-    eng = hass.data.get(DOMAIN, {}).pop(DATA_RUN, None)
-    if eng is not None:
-        await eng.async_shutdown()
+def engine_now(hass, vs: vi.VacuumStore) -> RunEngine | None:
+    """The robot's engine if one was made, never making one (whether a run goes)."""
+    return hass.data.get(DOMAIN, {}).get(_run_key(vs))
+
+
+async def async_shutdown_run(hass, vs: vi.VacuumStore | None = None) -> None:
+    """End the run going, if any, and forget the engine (unload, restore, factory reset: every robot's; a robot
+    removed, robot_fleet.async_remove: that robot's)."""
+    dom = hass.data.get(DOMAIN, {})
+    keys = [_run_key(vs)] if vs is not None else [
+        k for k in list(dom) if k == DATA_RUN or (isinstance(k, str) and k.startswith(DATA_RUN + ":"))]
+    for key in keys:
+        eng = dom.pop(key, None)
+        if eng is not None:
+            await eng.async_shutdown()

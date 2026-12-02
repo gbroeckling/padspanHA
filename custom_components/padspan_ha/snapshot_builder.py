@@ -3956,6 +3956,12 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         _vac = live_position(hass)
         if _vac:
             snap["vacuum"] = _vac
+        # With two robots or more (robot_fleet.py), every robot's spot with its id and name; "vacuum" stays robot 1's
+        # for older panels. One robot: no such key.
+        from .robot_fleet import snapshot_vacuums
+        _vacs = snapshot_vacuums(hass)
+        if _vacs is not None:
+            snap["vacuums"] = _vacs
     except Exception:
         _quiet_error("snapshot:ws_vacuum")
         pass

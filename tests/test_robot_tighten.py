@@ -325,7 +325,7 @@ def _call(handler):
 def wsrig(rig, monkeypatch):
     import custom_components.padspan_ha.ws_vacuum as WV
 
-    async def _store(hass):
+    async def _store(hass, msg=None):        # msg: the request, naming its robot (robot_fleet.py)
         return rig.vs
     monkeypatch.setattr(WV, "_store", _store)
     return rig

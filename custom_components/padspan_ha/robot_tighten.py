@@ -141,11 +141,14 @@ def _back(store: TightenStore | None) -> set[tuple[str, str]]:
 
 def refresh(hass, vs, store: TightenStore | None) -> None:
     """What the coordinator applies: the active batch's applied rooms, less those held back, only while the switch
-    is on and the add-on licensed; else nothing (DATA_ACTIVE removed)."""
+    is on and the add-on licensed; else nothing (DATA_ACTIVE removed). The corrections are the house's, made from every
+    robot's readings (robot_fleet.py): with several robots, they apply while any robot's switch is on."""
+    from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
     dom = hass.data.setdefault(DOMAIN, {})
     b = store.active_batch() if store is not None else None
     shifts = T.shifts_of(b, _back(store)) if b else {}
-    if vs is not None and tighten_on(vs) and shifts and vi.licensed(hass):
+    on = (vs is not None and tighten_on(vs)) or any(tighten_on(v) for v in loaded(hass) if v is not vs)
+    if on and shifts and vi.licensed(hass):
         dom[DATA_ACTIVE] = {"v": b["v"], "shifts": shifts}
     else:
         dom.pop(DATA_ACTIVE, None)

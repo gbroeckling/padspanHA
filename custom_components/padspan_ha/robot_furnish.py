@@ -919,30 +919,48 @@ async def async_read(hass, vs=None, force: bool = False) -> bool:
         vs._furnish_busy = False
 
 
+def _stores(hass) -> list:
+    """Every robot's store where Furnish can show its furniture (allowed), robot 1 first (robot_fleet.py)."""
+    from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
+    stores = loaded(hass) or [s for s in (_store(hass),) if s is not None]
+    return [vs for vs in stores if allowed(hass, vs)]
+
+
+def any_allowed(hass) -> bool:
+    """allowed for any of the house's robots (one robot: robot 1's allowed, as before)."""
+    return bool(_stores(hass))
+
+
 def robot_pieces(hass, defaults=None) -> dict[str, Any]:
-    """The furniture the robot's map shows, offered (offered) as guide pieces {id: piece} on the link's floor, for
+    """The furniture the robots' maps show, offered (offered) as guide pieces {id: piece} on each link's floor, for
     house3d_get beside the file, never in it; {} wherever allowed() is not. defaults(kind) → that kind's recipe
-    (house3d_builders.recipe_defaults)."""
-    vs = _store(hass)
-    if vs is None or not allowed(hass, vs):
-        return {}
-    lk = vs.data["link"]
-    fid = str(lk.get("floor_id") or "")
-    hist = (vs.data.get("furnish") or {}).get(fid)
-    if not isinstance(hist, dict) or hist.get("link") != link_sig(lk):
-        return {}
-    if defaults is None:
-        from .house3d_builders import recipe_defaults as defaults  # noqa: PLC0415
-    return {t["id"]: piece_of(t["id"], t["shape"], fid, t["seen"], defaults) for t in offered(hist)}
+    (house3d_builders.recipe_defaults). With several robots, every robot's (robot 1's first where two name one id)."""
+    out: dict[str, Any] = {}
+    for vs in _stores(hass):
+        lk = vs.data["link"]
+        fid = str(lk.get("floor_id") or "")
+        hist = (vs.data.get("furnish") or {}).get(fid)
+        if not isinstance(hist, dict) or hist.get("link") != link_sig(lk):
+            continue
+        if defaults is None:
+            from .house3d_builders import recipe_defaults as defaults  # noqa: PLC0415
+        for t in offered(hist):
+            out.setdefault(t["id"], piece_of(t["id"], t["shape"], fid, t["seen"], defaults))
+    return out
 
 
 def robot_map(hass) -> dict[str, Any] | None:
-    """The latest render's underlay ({floor_id, png_base64, w, h, to_m}) where robot_pieces would offer anything."""
-    vs = _store(hass)
-    if vs is None or not allowed(hass, vs):
-        return None
-    lk = vs.data["link"]
-    hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
-    if not isinstance(hist, dict) or hist.get("link") != link_sig(lk) or not hist.get("underlay"):
-        return None
-    return {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
+    """The latest render's underlay ({floor_id, png_base64, w, h, to_m}) where robot_pieces would offer anything: the
+    first robot's that has one (robot 1 first)."""
+    for vs in _stores(hass):
+        lk = vs.data["link"]
+        hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
+        if isinstance(hist, dict) and hist.get("link") == link_sig(lk) and hist.get("underlay"):
+            return {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
+    return None
+
+
+async def async_read_all(hass) -> None:
+    """async_read for every robot Furnish can show (house3d_get's read, off its answer)."""
+    for vs in _stores(hass):
+        await async_read(hass, vs)

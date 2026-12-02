@@ -340,6 +340,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_robot_atlas import WS_COMMANDS as _robot_atlas_commands
     for _cmd in _robot_atlas_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # The house's robot vacuums, up to five (ws_robot_fleet.py, robot_fleet.py): the list for anyone, adding (behind
+    # the Robot vacuum add-on) and removing for administrators.
+    from .ws_robot_fleet import WS_COMMANDS as _robot_fleet_commands
+    for _cmd in _robot_fleet_commands:
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_model_get)
     websocket_api.async_register_command(hass, ws_model_update)
     websocket_api.async_register_command(hass, ws_room_height_set)

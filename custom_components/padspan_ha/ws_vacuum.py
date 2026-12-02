@@ -49,11 +49,13 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, NOT_LOADED_MESSAGE
+from . import robot_fleet as rf
 from . import robot_presets as rp
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from . import vacuum_use as vu
 from .quiet_errors import note as _quiet_error
+from .robot_fleet import ROBOT, robot_known
 from .util import AddressRefused
 from .vacuum_import import tag_address
 from .ws_common import _text_up_to, id_text
@@ -70,14 +72,10 @@ def _refused(hass: HomeAssistant, connection, msg) -> bool:
     return True
 
 
-async def _store(hass: HomeAssistant) -> vi.VacuumStore:
-    dom = hass.data.setdefault(DOMAIN, {})
-    vs = dom.get(vi.DATA_VACUUM)
-    if vs is None:
-        vs = vi.VacuumStore(hass)
-        await vs.async_load()
-        dom[vi.DATA_VACUUM] = vs
-    return vs
+async def _store(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore:
+    """The store of the robot the request names (its "robot"; none: robot 1, as every request was before the fleet,
+    robot_fleet.py). The handlers' robot_known has refused a robot not in the house already."""
+    return await rf.store_for(hass, (msg or {}).get("robot"))
 
 
 FLOOR_NOT_EMPTY = ("This floor already has maps or rooms, and the robot's rooms would not line up with them. "
@@ -101,12 +99,13 @@ def _status(vs: vi.VacuumStore) -> dict:
         "link": vs.data.get("link"),
         "walker": vs.data.get("walker"),
         "pending": len(vs.data.get("pending") or []),
-        "live": vi.live_position(vs.hass),
+        "live": vi.live_position(vs.hass, vs),
     }
 
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_import_preview",
+    **ROBOT,
     vol.Optional("json_text"): str,
     vol.Optional("url"): str,
     vol.Optional("entity_id"): str,
@@ -114,6 +113,7 @@ def _status(vs: vi.VacuumStore) -> dict:
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None:
     """Parse a robot vacuum's map into a candidate. Writes nothing.
 
@@ -122,7 +122,7 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
     chunk first, then its calibration_points attributes)."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     read: dict = {}
     try:
         if msg.get("json_text"):
@@ -274,6 +274,7 @@ def _kept_link(cand: dict, fit: dict, map_id: str, floor_id: str, old: dict | No
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_import_commit",
+    **ROBOT,
     vol.Optional("floor_id"): str,
     vol.Optional("name"): str,
     vol.Optional("include_rooms", default=True): bool,
@@ -288,11 +289,12 @@ def _kept_link(cand: dict, fit: dict, map_id: str, floor_id: str, old: dict | No
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_import_commit(hass: HomeAssistant, connection, msg) -> None:
     """Write the previewed candidate: a new map, its placement, new rooms only."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     if not vs.preview:
         connection.send_error(msg["id"], "no_preview", "Preview a vacuum map first")
         return
@@ -410,15 +412,16 @@ async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, 
     return out, old
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/vacuum_status"})
+@websocket_api.websocket_command({"type": "padspan_ha/vacuum_status", **ROBOT})
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_status(hass: HomeAssistant, connection, msg) -> None:
     """The import block's read, never refused (the robot vacuum's features' gate is not on it): the link, the walker,
     the pending count and the runs, so a house without the add-on can still turn the link off, reject the points and
     stop or undo a run (views/vacuum_import.js, its locked part)."""
-    vs = await _store(hass)
-    connection.send_result(msg["id"], {**_status(vs), **await _runs(hass, vs)})
+    vs = await _store(hass, msg)
+    connection.send_result(msg["id"], {**_status(vs), **await _runs(hass, vs), **rf.fleet_block(hass)})
 
 
 async def _runs(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
@@ -441,6 +444,7 @@ async def _runs(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_link_set",
+    **ROBOT,
     vol.Optional("enabled"): bool,
     vol.Optional("vacuum_entity"): id_text,
     vol.Optional("walker_enabled"): bool,
@@ -449,11 +453,12 @@ async def _runs(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_link_set(hass: HomeAssistant, connection, msg) -> None:
     """Turn the live position / the walker on or off. Writes no calibration."""
     if (msg.get("enabled") or msg.get("walker_enabled")) and not msg.get("unlink") and _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     tag = tag_address(msg["walker_tag"]) if "walker_tag" in msg else ""
     if tag is None:
         # A tag kept before 2026-11-29 that holds no address, sent back unchanged to turn the walker off: it stays.
@@ -484,25 +489,28 @@ async def ws_vacuum_link_set(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], _status(vs))
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/vacuum_cal_pending_list"})
+@websocket_api.websocket_command({"type": "padspan_ha/vacuum_cal_pending_list", **ROBOT})
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_cal_pending_list(hass: HomeAssistant, connection, msg) -> None:
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     connection.send_result(msg["id"], {"pending": vs.pending_list()})
 
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_cal_pending_accept",
+    **ROBOT,
     vol.Required("point_id"): str,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_cal_pending_accept(hass: HomeAssistant, connection, msg) -> None:
     """The user accepted one pending point: THE one road into calibration."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
     if not cal:
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
@@ -531,13 +539,15 @@ async def ws_vacuum_cal_pending_accept(hass: HomeAssistant, connection, msg) -> 
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_cal_pending_reject",
+    **ROBOT,
     vol.Optional("point_id"): str,
     vol.Optional("all", default=False): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_cal_pending_reject(hass: HomeAssistant, connection, msg) -> None:
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     if msg.get("all"):
         n = len(vs.pending_list())
         vs.data["pending"] = []
@@ -600,8 +610,10 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         "use_change": _use_change(hass, vs),
         # The last run and every run whose points can still be undone, newest first.
         "runs": runs["runs"],
-        "live": vi.live_position(hass),
+        "live": vi.live_position(hass, vs),
         "beacon": _beacon_status(hass, vs),
+        # With two robots or more (robot_fleet.py): the card's tabs. One robot: no such key, the answer as before.
+        **rf.fleet_block(hass),
     }
 
     def failed(exc: Exception) -> dict:
@@ -739,17 +751,19 @@ async def _kept(hass: HomeAssistant, lk: dict | None, vmap, plan: dict, out: dic
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_status",
+    **ROBOT,
     vol.Optional("rooms", default=False): bool,
     vol.Optional("map", default=False): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_robot_status(hass: HomeAssistant, connection, msg) -> None:
     """The robovac card: the robot as its Valetudo reports it, what a run needs, the last runs. map: a robot running
     Valetudo at its address also sends its map's drawing (map_data) without the rooms' read."""
     if _refused(hass, connection, msg):
         return
-    connection.send_result(msg["id"], await _robot_status(hass, await _store(hass), msg.get("rooms", False),
+    connection.send_result(msg["id"], await _robot_status(hass, await _store(hass, msg), msg.get("rooms", False),
                                                           msg.get("map", False)))
 
 
@@ -777,6 +791,7 @@ def _picked_kind(hass: HomeAssistant, vs: vi.VacuumStore) -> str | None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_set",
+    **ROBOT,
     vol.Optional("url"): id_text,
     vol.Optional("user"): id_text,
     vol.Optional("password"): id_text,
@@ -796,6 +811,7 @@ def _picked_kind(hass: HomeAssistant, vs: vi.VacuumStore) -> str | None:
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
     """The robot's Valetudo address, and its user and password when Valetudo asks for them;
     and the switch "Collect Wi-Fi while it cleans" (vacuum_moving.py), off until the owner turns it on.
@@ -804,7 +820,7 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
     them sends the robot nothing."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     if "entity" in msg:
         try:
             _pick(hass, vs, msg["entity"].strip())
@@ -846,17 +862,19 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_control",
+    **ROBOT,
     vol.Required("action"): vol.In(vr.CONTROL_ACTIONS),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
     """Start, Pause or Dock, through Valetudo's BasicControlCapability (not while a run goes); for a robot picked in
     Home Assistant, through its vacuum services, as the one who pressed it (robot_ha.HaVacuumDriver.control)."""
     if _refused(hass, connection, msg):
         return
     from .robot_beacon import note_sent as _beacon_note  # noqa: PLC0415
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     base = vr.robot_base(vs)
     drv = None if base else vr.driver_for(hass, vs)
     try:
@@ -885,17 +903,19 @@ async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_run_start",
+    **ROBOT,
     vol.Optional("room"): id_text,
     vol.Optional("ok_untested", default=False): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_run_start(hass: HomeAssistant, connection, msg) -> None:
     """Start a room location run (every room, or one): calibration is backed up first. ok_untested: the owner's
     one OK for a kind of robot PadSpan has not driven yet, sent after the card asked (refusal "untested")."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     try:
         run = await vr.engine(hass, vs).async_start((msg.get("room") or "").strip() or None,
                                                     ok_untested=msg.get("ok_untested") is True)
@@ -911,24 +931,27 @@ async def ws_vacuum_run_start(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"ok": True, "run": vr.run_for_client(run)})
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/vacuum_run_stop"})
+@websocket_api.websocket_command({"type": "padspan_ha/vacuum_run_stop", **ROBOT})
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_run_stop(hass: HomeAssistant, connection, msg) -> None:
     """Stop the run going: the robot is sent home, the points so far stay."""
-    connection.send_result(msg["id"], {"ok": True, "stopped": vr.engine(hass, await _store(hass)).stop()})
+    connection.send_result(msg["id"], {"ok": True, "stopped": vr.engine(hass, await _store(hass, msg)).stop()})
 
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_run_undo",
+    **ROBOT,
     vol.Required("run_id"): id_text,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_run_undo(hass: HomeAssistant, connection, msg) -> None:
     """Remove exactly one run's points from calibration."""
     try:
-        removed = await vr.engine(hass, await _store(hass)).async_undo(msg["run_id"])
+        removed = await vr.engine(hass, await _store(hass, msg)).async_undo(msg["run_id"])
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
@@ -937,18 +960,20 @@ async def ws_vacuum_run_undo(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_run_confirm",
+    **ROBOT,
     vol.Required("run_id"): id_text,
     vol.Required("on"): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_run_confirm(hass: HomeAssistant, connection, msg) -> None:
     """Answer "Is the tag still on the robot?" for a run's held stops: Yes puts them into calibration (refused
     without the Robot vacuum add-on, as a run's start is); No leaves them out for good, always."""
     if msg["on"] and _refused(hass, connection, msg):
         return
     try:
-        done = await vr.engine(hass, await _store(hass)).async_confirm(msg["run_id"], msg["on"])
+        done = await vr.engine(hass, await _store(hass, msg)).async_confirm(msg["run_id"], msg["on"])
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
@@ -957,16 +982,18 @@ async def ws_vacuum_run_confirm(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_use_set",
+    **ROBOT,
     vol.Required("use"): vol.In(vu.USES),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_robot_use_set(hass: HomeAssistant, connection, msg) -> None:
     """How the robot's points are used from now on. Earlier runs are not touched:
     the answer says what applying it to them would do (vacuum_robot_use_apply)."""
     if _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     robot = vs.data.setdefault("robot", {})
     if not robot.get("use"):
         robot["use_left"] = msg["use"]                # the first pick: nothing earlier to change
@@ -977,18 +1004,20 @@ async def ws_vacuum_robot_use_set(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_use_apply",
+    **ROBOT,
     vol.Optional("leave", default=False): bool,
     vol.Optional("undo", default=False): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> None:
     """Apply the choice to the earlier runs (their points out and back in by it, one
     step after a backup), or leave them as they are, or undo the last apply (the
     choice before it, applied the same way)."""
     if not msg.get("leave") and not msg.get("undo") and _refused(hass, connection, msg):
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     robot = vs.data.setdefault("robot", {})
     use = vu.use_of(vs)
     if msg.get("leave"):
@@ -1033,9 +1062,10 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
 _FINDINGS_KEPT = "vacuum_findings_kept"     # (what they were worked out from, the findings)
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/vacuum_findings", vol.Optional("card"): bool})
+@websocket_api.websocket_command({"type": "padspan_ha/vacuum_findings", vol.Optional("card"): bool, **ROBOT})
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
     """Receivers the robot runs' points say are placed wrongly, and What the robot found (_found_now). Reads only;
     changes nothing. card: asked by the robot card, which counts each group shown (once a day).
@@ -1048,7 +1078,7 @@ async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
     if not dom.get(DATA_CALIBRATION) or not dom.get(DATA_MODEL):
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     out = await _found_now(hass, vs)
     found = out.get("found") or []
     if found and msg.get("card"):
@@ -1160,12 +1190,14 @@ def _count_answer(hass: HomeAssistant, answer: str) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_found_act",
+    **ROBOT,
     vol.Required("finding_id"): id_text,        # never "id": that is the websocket message's own number
     vol.Required("action"): vol.In(_ACTIONS),
     vol.Optional("answer"): vol.In(("door_open", "door_closed", "open_space", "merge", "wall", "later")),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     """One finding of What the robot found: Ignore it, put it off (later), answer its door question, Apply its
     receiver's place, or Undo what an answer or Apply changed. Only walls (rf_barriers_m) and a receiver's place are
@@ -1177,7 +1209,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     from .ws_backup import _auto_backup  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     mdl, fab = dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
-    vs = await _store(hass)
+    vs = await _store(hass, msg)
     st = _found_state(vs)
     fid, action = msg["finding_id"], msg["action"]
     try:
@@ -1271,15 +1303,15 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], await _found_now(hass, vs))
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/robot_wifi_readings"})
+@websocket_api.websocket_command({"type": "padspan_ha/robot_wifi_readings", **ROBOT})
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_robot_wifi_readings(hass: HomeAssistant, connection, msg) -> None:
     """The robot's Wi-Fi at each room location run spot and while it cleans, for other integrations (version 1)."""
     if _refused(hass, connection, msg):
         return
-    await _store(hass)
-    connection.send_result(msg["id"], vr.robot_wifi_snapshot(hass))
+    connection.send_result(msg["id"], vr.robot_wifi_snapshot(hass, await _store(hass, msg)))
 
 
 HANDLERS = (

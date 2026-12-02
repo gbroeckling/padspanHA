@@ -171,6 +171,11 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         vs = VacuumStore(hass)
         await vs.async_load()
         vs.start()
+        # The robots added after it (robot_fleet.py), each its own store, loaded and reading too. Robot 1 must be in
+        # hass.data for that (it keeps the list): put there now, as the gather below would.
+        hass.data[DOMAIN][DATA_VACUUM] = vs
+        from .robot_fleet import async_start_all
+        await async_start_all(hass)
         return (DATA_VACUUM, vs, "VacuumStore ready")
 
     async def _init_forensics():
@@ -998,6 +1003,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Stop reading a linked robot vacuum
     try:
         from .vacuum_import import DATA_VACUUM
+        from .robot_fleet import stop_all as _stop_fleet
+        _stop_fleet(hass)                       # the robots added after robot 1 (robot_fleet.py)
         _vs = hass.data.get(DOMAIN, {}).pop(DATA_VACUUM, None)
         if _vs:
             _vs.stop()

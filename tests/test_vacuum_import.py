@@ -375,7 +375,8 @@ def test_defaults_are_off_and_read_nothing():
     h = _hass()
     vs = _vstore(h)
     assert vs.data == {"link": None, "walker": {"enabled": False, "tag": ""}, "pending": [],
-                       "robot": {"url": ""}, "runs": [], "wifi": {"readings": [], "robot_ip": ""}, "furnish": {}}
+                       "robot": {"url": ""}, "runs": [], "wifi": {"readings": [], "robot_ip": ""}, "furnish": {},
+                       "fleet": []}       # robot 1's list of the robots added after it (robot_fleet.py): none
     assert vs.link_on() is False
     vs.start()                                                 # no link on: no timer at all
     assert vs._unsub is None

@@ -1040,17 +1040,25 @@ def _default_data() -> dict[str, Any]:
         "wifi": {"readings": [], "robot_ip": ""},   # the robot's Wi-Fi at each run spot (vacuum_run.py); "moving"
                                                     # added once it reads while it cleans (vacuum_moving.py)
         "furnish": {},                          # the furniture its map shows, render by render (robot_furnish.py)
+        "fleet": [],                            # robot 1's only: the robots added after it (robot_fleet.py)
     }
 
 
 class VacuumStore:
-    """padspan_ha.vacuum — what the robot-vacuum import keeps. Not calibration."""
+    """padspan_ha.vacuum — what the robot-vacuum import keeps. Not calibration.
 
-    def __init__(self, hass) -> None:
+    One per robot (robot_fleet.py, 2026-12-01): robot 1's is padspan_ha.vacuum as it always was; an added robot's is
+    padspan_ha.vacuum.<id>, with its own login file."""
+
+    robot_id = "1"          # a store made without one (before the fleet; the tests' stores) is robot 1's
+
+    def __init__(self, hass, robot_id: str = "1") -> None:
         from homeassistant.helpers.storage import Store  # noqa: PLC0415
+        from .robot_fleet import auth_key, store_key  # noqa: PLC0415 — it imports this module
         self.hass = hass
-        self.store = Store(hass, 1, VACUUM_STORE_KEY)
-        self.auth_store = Store(hass, 1, AUTH_STORE_KEY)
+        self.robot_id = robot_id
+        self.store = Store(hass, 1, store_key(robot_id))
+        self.auth_store = Store(hass, 1, auth_key(robot_id))
         self.data: dict[str, Any] = _default_data()
         self.auth: dict[str, str] = {"user": "", "password": ""}
         self.live: dict[str, Any] | None = None
@@ -1437,9 +1445,10 @@ def room_of(hass, floor_id: str, x_m: float, y_m: float) -> str:
     return room_at(rooms, str(floor_id or ""), x_m, y_m) if rooms else ""
 
 
-def live_position(hass) -> dict | None:
-    """The linked robot's spot for the live snapshot, or None (no link, off, stale)."""
-    vs = hass.data.get(DOMAIN, {}).get(DATA_VACUUM)
+def live_position(hass, vs=None) -> dict | None:
+    """The linked robot's spot for the live snapshot, or None (no link, off, stale). vs: that robot's store; none
+    given, robot 1's (robot_fleet.py)."""
+    vs = vs if vs is not None else hass.data.get(DOMAIN, {}).get(DATA_VACUUM)
     live = getattr(vs, "live", None)
     if not live or not vs.link_on() or time.time() - float(live.get("ts") or 0) > LIVE_STALE_S:
         return None

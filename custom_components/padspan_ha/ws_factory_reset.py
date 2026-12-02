@@ -465,7 +465,15 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
     # ── 9a''. Robot vacuum (vacuum_import.py) — the link, the walker and its
     # review pile; only a file that exists, emptied, and its polling stopped.
     # A room location run going was ended at step 0; the robot's login is emptied
-    # (its own store, vacuum_import.AUTH_STORE_KEY: no backup carries it).
+    # (its own store, vacuum_import.AUTH_STORE_KEY: no backup carries it). The robots added after it
+    # (robot_fleet.py) go first, their files deleted, while robot 1's store still lists them; its own reset then
+    # empties that list.
+    try:
+        from .robot_fleet import async_reset_all  # noqa: PLC0415
+        cleared += await async_reset_all(hass)
+    except Exception as e:
+        _LOGGER.warning("Factory reset: robot fleet — %s", e)
+        errors.append("padspan_ha.vacuum.fleet")
     try:
         from .vacuum_import import AUTH_STORE_KEY, DATA_VACUUM, VACUUM_STORE_KEY, _default_data  # noqa: PLC0415
         from .ws_common import _store_file_written  # noqa: PLC0415

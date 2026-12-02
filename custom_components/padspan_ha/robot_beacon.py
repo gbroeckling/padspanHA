@@ -379,7 +379,7 @@ class BeaconEngine:
         return vr.driver_for(self.hass, self.vs)
 
     def _run_busy(self) -> bool:
-        eng = self.hass.data.get(DOMAIN, {}).get(vr.DATA_RUN)
+        eng = vr.engine_now(self.hass, self.vs)
         return bool(eng is not None and (eng.running or getattr(eng, "_starting", False)))
 
     def _ctx(self):
@@ -2311,11 +2311,12 @@ def atlas_block(hass, vs) -> dict | None:
 
 
 async def async_shutdown(hass) -> None:
-    """Unload: a reading going resumed (10 s at most), the outing written."""
-    try:
-        vs = hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
-        bk = getattr(vs, "_beacon", None) if vs is not None else None
-        if bk is not None:
-            await bk.async_shutdown()
-    except Exception:  # noqa: BLE001 — unloading goes on
-        _quiet_error("robot_beacon:shutdown")
+    """Unload: a reading going resumed (10 s at most), the outing written; every robot's (robot_fleet.py)."""
+    from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
+    for vs in loaded(hass):
+        try:
+            bk = getattr(vs, "_beacon", None)
+            if bk is not None:
+                await bk.async_shutdown()
+        except Exception:  # noqa: BLE001 — unloading goes on
+            _quiet_error("robot_beacon:shutdown")

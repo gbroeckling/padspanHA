@@ -28,6 +28,7 @@ from . import robot_beacon_store as BS
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from .quiet_errors import note as _quiet_error
+from .robot_fleet import ROBOT, robot_known
 from .ws_common import id_text
 
 RESULTS_CACHE = "robot_beacon_results"
@@ -44,26 +45,28 @@ def _ready(hass: HomeAssistant) -> None:
         raise vr.RunRefused("not_ready", NOT_READY)
 
 
-async def _vs(hass: HomeAssistant) -> vi.VacuumStore:
+async def _vs(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore:
     from .ws_vacuum import _store  # noqa: PLC0415 — ws_vacuum imports this module's neighbours
-    return await _store(hass)
+    return await _store(hass, msg)
 
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_beacon_set",
+    **ROBOT,
     vol.Optional("on"): bool,
     vol.Optional("outside"): bool,
     vol.Optional("mop"): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_robot_beacon_set(hass: HomeAssistant, connection, msg) -> None:
     """The program's switches. The add-on gate first, unless every key sent is false (turning off is never refused)."""
     try:
         changes = {k: msg[k] for k in ("on", "outside", "mop") if k in msg}
         if any(changes.values()):
             _gate(hass)
-        vs = await _vs(hass)
+        vs = await _vs(hass, msg)
         await rb.beacon_for(vs).async_set(changes)
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
@@ -73,10 +76,12 @@ async def ws_robot_beacon_set(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_beacon_results",
+    **ROBOT,
     vol.Optional("floor_id"): id_text,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
     """The scoreboard "The robot's tag at rest" and the results map (robot_beacon_score.results)."""
     try:
@@ -85,7 +90,7 @@ async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
-    vs = await _vs(hass)
+    vs = await _vs(hass, msg)
     lk = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else {}
     floor_id = str(msg.get("floor_id") or lk.get("floor_id") or "")
     store = await BS.store_for(hass)
@@ -93,7 +98,7 @@ async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
     floors = sorted({floor_id, *((man.get("survey") or {}).keys()), *((man.get("reached") or {}).keys())} - {""}) \
         or [floor_id]
     dom = hass.data.setdefault(DOMAIN, {})
-    key = (int(man.get("rev") or 0), floor_id)
+    key = (int(man.get("rev") or 0), floor_id, getattr(vs, "robot_id", "1"))     # its dock is the robot's
     kept = dom.get(RESULTS_CACHE)
     if isinstance(kept, dict) and kept.get("key") == key:
         connection.send_result(msg["id"], kept["answer"])
@@ -117,12 +122,14 @@ async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_beacon_export",
+    **ROBOT,
     vol.Optional("month"): vol.Match(r"^\d{4}-\d{2}$"),
     vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
     vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=2000)),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_robot_beacon_export(hass: HomeAssistant, connection, msg) -> None:
     """The readings, a month at a time, within capture_store's page cap. Local only; never add-on gated."""
     try:
@@ -143,11 +150,13 @@ async def ws_robot_beacon_export(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_beacon_answer",
+    **ROBOT,
     vol.Required("outing"): id_text,
     vol.Required("on"): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@robot_known
 async def ws_robot_beacon_answer(hass: HomeAssistant, connection, msg) -> None:
     """"Is the tag still on the robot?" answered for a clean's held readings: Yes lets them count in the scores, No
     leaves them out. No is never refused. Nothing goes into calibration either way."""
@@ -155,7 +164,7 @@ async def ws_robot_beacon_answer(hass: HomeAssistant, connection, msg) -> None:
         if msg["on"]:
             _gate(hass)
         _ready(hass)
-        vs = await _vs(hass)
+        vs = await _vs(hass, msg)
         done = await rb.beacon_for(vs).async_answer(msg["outing"], msg["on"])
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))

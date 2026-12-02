@@ -102,7 +102,7 @@ async def ws_house3d_get(hass: HomeAssistant, connection, msg) -> None:
     # answer (a new render for next time).
     try:
         from . import robot_furnish as RF  # noqa: PLC0415
-        if RF.allowed(hass):
+        if RF.any_allowed(hass):
             from .house3d_builders import async_data, recipe_defaults  # noqa: PLC0415
             await async_data(hass)
             rp = RF.robot_pieces(hass, recipe_defaults)
@@ -112,7 +112,7 @@ async def ws_house3d_get(hass: HomeAssistant, connection, msg) -> None:
             if rm:
                 out["robot_map"] = rm
             if hasattr(hass, "async_create_task"):
-                hass.async_create_task(RF.async_read(hass))
+                hass.async_create_task(RF.async_read_all(hass))
     except Exception:  # noqa: BLE001 — a guide to draw; the file is what the view came for
         _quiet_error("ws_house3d:get_robot")
         _LOGGER.debug("PadSpan: robot furniture not read", exc_info=True)

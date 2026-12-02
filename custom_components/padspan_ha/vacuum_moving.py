@@ -76,7 +76,7 @@ def wanted(vs: vi.VacuumStore) -> bool:
     to_m = lk.get("to_m")
     if not (isinstance(to_m, list) and len(to_m) == 6) or not vr.robot_base(vs):
         return False
-    eng = vs.hass.data.get(DOMAIN, {}).get(vr.DATA_RUN)
+    eng = vr.engine_now(vs.hass, vs)
     return not (eng is not None and (eng.running or eng._starting))
 
 

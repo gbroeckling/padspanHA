@@ -284,6 +284,13 @@ async def ws_store_backup_create(hass: HomeAssistant, connection, msg) -> None:
             except Exception as err:  # noqa: BLE001 — said below
                 _LOGGER.error("Backup: could not read %s: %s", store_key, err)
                 unread.append(store_key)
+    # The robots added after robot 1 (robot_fleet.py): each robot's own store, under its own key, as robot 1's is
+    # carried (their logins never are).
+    try:
+        from .robot_fleet import backup_stores  # noqa: PLC0415
+        stores_data.update(backup_stores(hass))
+    except Exception:  # noqa: BLE001 — robot 1's store and the rest are still carried
+        _quiet_error("ws_backup:robot_fleet")
     if unread:
         # Recorded as {}, a store that couldn't be read would be emptied by
         # restoring this backup: none is made.
@@ -657,6 +664,16 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             await store_obj.async_load()
             except Exception as e:
                 _LOGGER.warning("Failed to restore %s: %s", store_key, e)
+
+    # The robots (robot_fleet.py): robot 1's store restored names which robots the house has, and an added robot's
+    # store may have been written: every added robot read again from its file, one no longer listed stopped.
+    try:
+        from .robot_fleet import async_after_restore, is_robot_key  # noqa: PLC0415
+        if any((k == "padspan_ha.vacuum" or is_robot_key(k)) and (selected_keys is None or k in selected_keys)
+               for k in stores_data):
+            await async_after_restore(hass)
+    except Exception:  # noqa: BLE001 — the restore stands; the robots read again at the next start
+        _quiet_error("ws_backup:restore_robot_fleet")
 
     if wled_touched:
         # The hold / reconnect / team-follow listener tracks the restored
