@@ -36,8 +36,8 @@ export function placementLink(source){
   return `/padspan-ha?view=maps&tab=edit&receiver=${encodeURIComponent(String(source || ""))}`;
 }
 
-/** Open the findings card. api: the host's use api ({hass}). */
-export function openFindings(api){
+/** Open the findings card. api: the host's use api ({hass}); robot: the robot's id (none: robot 1). */
+export function openFindings(api, robot){
   closeFindings();
   const hass = api && api.hass;
   const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
@@ -110,7 +110,8 @@ export function openFindings(api){
   draw([mk("div", `${C.muted};margin-top:10px`, t("Looking…"))]);
   document.body.appendChild(overlay);
   if (hass && hass.callWS) {
-    Promise.resolve(hass.callWS({ type: "padspan_ha/vacuum_findings" }))
+    // A robot other than robot 1 named (robot_fleet.py); robot 1's request as it always was.
+    Promise.resolve(hass.callWS({ type: "padspan_ha/vacuum_findings", ...(robot && String(robot) !== "1" ? { robot: String(robot) } : {}) }))
       .then((r) => { if (_open === o) render(r || {}); })
       .catch((e) => { if (_open === o) draw([mk("div", C.warn, t("Could not read the findings: {why}", { why: String((e && e.message) || e) }))]); });
   }

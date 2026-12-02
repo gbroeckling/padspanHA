@@ -35,6 +35,19 @@ const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 
+// Several robots in one house (robovac_fleet.js, group robot2; 2026-12-01): this block is for the robot last used in
+// this browser (its card sets it), with the robots' tabs while there are two or more. Optional: robot 1's, as before.
+const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
+
+/** ctx with its requests naming the robot last used (robot_fleet.py); robot 1's ctx as it is (its requests name
+ *  none, as they always did). */
+function robotCtx(ctx){
+  const base = ctx._base || ctx, robot = FL ? FL.lastRobot() : "1";
+  if (robot === "1") return base;
+  return { ...base, _base: base, _robot: robot,
+    actions: { ...base.actions, wsCall: (type, data) => base.actions.wsCall(type, FL.withRobot(robot, data)) } };
+}
+
 /** A floor's name from the model (its id while the model has none). */
 const floorName = (ctx, id) => ((((ctx.state.model && ctx.state.model.floors) || []).find(f => f && f.id === id)) || {}).name || id;
 
@@ -48,7 +61,11 @@ async function refresh(ctx){
   try {
     st.status = await ctx.actions.wsCall("padspan_ha/vacuum_status", {});
     st.pending = st.status.pending ? (await ctx.actions.wsCall("padspan_ha/vacuum_cal_pending_list", {})).pending : [];
-  } catch (err) { st.status = { error: String(err.message || err) }; }
+  } catch (err) {
+    // The robot last used was removed meanwhile (another screen): robot 1's block instead.
+    if (err && err.code === "unknown_robot" && ctx._robot && FL) { FL.rememberRobot("1"); return refresh(robotCtx(ctx)); }
+    st.status = { error: String(err.message || err) };
+  }
   ctx.actions.renderRooms();
 }
 
@@ -129,6 +146,7 @@ function lockedPart(ctx, box, s, st){
 /** The row and, once opened, its panel. floorId: the Rooms card's floor. locked: without the Robot vacuum add-on,
  *  { needs } (what brings it back, said in the row): only what switches off, rejects and undoes. */
 export function vacuumImportBlock(ctx, floorId, locked = null){
+  ctx = robotCtx(ctx);
   const { el } = ctx.helpers;
   const st = S(ctx);
   const wrap = el("div", { class: "vacuum-import", style: "margin-bottom:4px" });
@@ -145,6 +163,18 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   if (!st.open) return wrap;
 
   const box = el("div", { style: "border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px;margin-top:6px;display:flex;flex-direction:column;gap:6px" });
+  // Two robots or more (the status's "fleet"): their tabs; everything below is the picked robot's.
+  const fleet = st.status && st.status.fleet;
+  const tabs = FL ? FL.tabsRow((tag, style, text) => el(tag, { style: style || "" }, text === undefined ? [] : text),
+    { row: "display:flex;gap:6px;flex-wrap:wrap", btn: "", primary: "" }, fleet, ctx._robot || "1", (id) => {
+      FL.rememberRobot(id);
+      Object.assign(st, { status: null, pending: null, preview: null, previewFloor: null });
+      refresh(robotCtx(ctx));
+    }) : null;
+  if (tabs) {
+    for (const b of Array.from(tabs.children)) b.className = "btn inline" + (b.getAttribute("aria-selected") === "true" ? " primary" : "");
+    box.appendChild(tabs);
+  }
   if (locked) {
     const s = st.status;
     if (s && s.error) box.appendChild(el("span", { class: "muted", style: "font-size:11px" }, s.error));

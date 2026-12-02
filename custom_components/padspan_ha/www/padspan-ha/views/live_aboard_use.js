@@ -38,6 +38,8 @@ const BTN_R = 15;                          // a light's button ("Lights as butto
 const STEM_MIN = 22;                       // a fixture this far from its button on screen gets its plumb line, px
 const TOUCH_SLOP_PX = 16;                  // a finger may roll this far and still be a press (a mouse: lights_map.js SLOP_PX)
 const HIDE_GRACE_MS = 450;                 // the hover box lingers this long over nothing (as on the Atlas)
+// A robot vacuum's target (the tracked layer's vacuumsOf): "vacuum" robot 1, "vacuum:<id>" another (robot_fleet.py).
+const isVacuum = (key) => key === "vacuum" || String(key || "").startsWith("vacuum:");
 /** A piece of furniture linked to a device the Atlas has no marker for (a TV,
  *  a washer, a robot; P5): a tap or a hold opens Home Assistant's own
  *  controls for it, never a blind switch (a washer on a plug must never go
@@ -402,9 +404,11 @@ export function createUseSurface(o){
     if (r !== "tap" && r !== "open") return;
     // The robot vacuum (2026-11-24, the owner: "press and hold on a map to surface [it]"): a hold opens its robovac
     // card (robovac_card.js, loaded then), a tap its small card as ever.
-    if (tgt.key === "vacuum" && r === "open") {
+    // Each robot its own (2026-12-01, robot_fleet.py): "vacuum" is robot 1, "vacuum:<id>" another, whose card opens.
+    if (isVacuum(tgt.key) && r === "open") {
+      const robot = String(tgt.key).startsWith("vacuum:") ? String(tgt.key).slice("vacuum:".length) : null;
       import(`./robovac_card.js${new URL(import.meta.url).search}`)
-        .then(m => m.openRobovacCard(api, { lines: (tgt.card && tgt.card.lines) || [] }))
+        .then(m => m.openRobovacCard(api, { lines: (tgt.card && tgt.card.lines) || [], ...(robot ? { robot } : {}) }))
         .catch(err => console.warn("PadSpan: robovac_card failed to load", err));
       return;
     }
@@ -476,7 +480,7 @@ export function createUseSurface(o){
         canDrag = !!l0.dimmable && String(t.eid).startsWith("light.");
       }
       if (t.kind === "door" && doorMover(t.bar)) holdable = true;   // a door that moves: hold for Home Assistant's own controls
-      if (t.key === "vacuum") holdable = true;                       // the robot vacuum: hold for its robovac card
+      if (isVacuum(t.key)) holdable = true;                          // a robot vacuum: hold for its robovac card
       // "Rooms as light switches": a hold is the room's sheet, a hold then a drag dims its dimmable lights.
       let dimEids = null;
       if (t.kind === "room" && t.sw) {

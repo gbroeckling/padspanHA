@@ -62,13 +62,16 @@ def _code(rel: str) -> str:
 
 def test_the_card_asks_and_acts_only_through_its_host_and_imports_only_its_words():
     """No message type of its own, no fetch, no navigation (a wall stays where it is): it reads and acts through the
-    host's read() and act(), and imports nothing but i18n.js and the Beacon program's line (contracts §21.9.4), which
-    itself holds no type: string (tests/test_robovac_beacon.py)."""
+    host's read() and act(), and imports nothing but i18n.js, the Beacon program's line (contracts §21.9.4), which
+    itself holds no type: string (tests/test_robovac_beacon.py), and the robots' shared helper (robot_fleet.py)."""
     src = _code("views/robovac_atlas.js")
     assert "type:" not in src and "fetch(" not in src and "callWS" not in src and "callService" not in src
     for bad in ("location.", "history.", "window.open", "href", "location-changed", "hass-more-info"):
         assert bad not in src, bad
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js"]
+    # ...and, since 2026-12-01, the robots' shared helper (robovac_fleet.js: tabs, which robot), with no request either.
+    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js"]
+    fleet = _code("views/robovac_fleet.js")
+    assert "type:" not in fleet and "fetch(" not in fleet and "callWS" not in fleet and "location." not in fleet
     assert 'count("cancelled")' in src
 
 

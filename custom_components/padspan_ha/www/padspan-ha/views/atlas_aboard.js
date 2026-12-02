@@ -272,7 +272,7 @@ function createLiveLayer(slot){
       n.append(it.parts.ring, it.parts.dot, it.parts.name);
       // The robot vacuum: how far its clean has got, a small pill to the right of its dot (hidden while it isn't
       // cleaning: wantedOf's badge is null then).
-      if (w.key === "vacuum") {
+      if (TRACKED.isVacuumKey(w.key)) {
         it.parts.badge = svgEl("g", { "data-live-badge": "", "pointer-events": "none" });
         it.parts.badgeBox = svgEl("rect", { x: 6, y: -6, width: 22, height: 12, rx: 6, fill: PILL, stroke: TAG, "stroke-opacity": 0.55, "stroke-width": 0.8 });
         it.parts.badgeText = svgEl("text", { x: 17, y: 3.2, "text-anchor": "middle", "font-family": "system-ui,sans-serif", "font-size": 9, "font-weight": 700, fill: PILL_INK });
@@ -301,7 +301,8 @@ function createLiveLayer(slot){
     // The robot vacuum (2026-11-24, the owner: "press and hold on a map to surface [it]"): a hold opens its robovac
     // card (robovac_card.js, loaded then) through the host's use api; the click that ends the hold is not a tap.
     // Timed from the press's own stamps, as 3D's is on release: nothing runs at rest, not even while pressed.
-    if (w.key === "vacuum") {
+    // Each robot its own (2026-12-01, robot_fleet.py: "vacuum" robot 1, "vacuum:<id>" another): ITS card.
+    if (TRACKED.isVacuumKey(w.key)) {
       let t0 = null, held = false, x0 = 0, y0 = 0;
       const stamp = (e) => (e && Number.isFinite(e.timeStamp) ? e.timeStamp : performance.now());
       n.addEventListener("pointerdown", (e) => { held = false; t0 = stamp(e); x0 = e.clientX; y0 = e.clientY; });
@@ -313,7 +314,7 @@ function createLiveLayer(slot){
         t0 = null; held = true;
         const api = d && typeof d.useApi === "function" ? d.useApi() : null, I = items.get(w.key);
         if (api) import(`./robovac_card.js${new URL(import.meta.url).search}`)
-          .then(m => m.openRobovacCard(api, { lines: (I && I.card && I.card.lines) || [] }))
+          .then(m => m.openRobovacCard(api, { lines: (I && I.card && I.card.lines) || [], ...(w.robot ? { robot: w.robot } : {}) }))
           .catch(err => console.warn("PadSpan: robovac_card failed to load", err));
       });
       n.addEventListener("click", (e) => { if (held) { held = false; e.stopPropagation(); e.stopImmediatePropagation(); } });

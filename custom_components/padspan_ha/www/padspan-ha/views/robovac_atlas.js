@@ -48,6 +48,8 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 // The Beacon improvement program's line and buttons (robovac_beacon_line.js, group robot). Optional.
 const BEACON = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`).catch(() => null);
+// Several robots in one house (robovac_fleet.js, group robot2; 2026-12-01). Optional: without it, robot 1's card.
+const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
 
 /** Seconds between reads when the answer names none (robot_vacuum_atlas poll_s). */
 export const POLL_S = 5;
@@ -150,23 +152,38 @@ const C = {
     + "box-shadow:0 0 0 2px rgba(27,67,50,.7);pointer-events:none",
   primary: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:700 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:#2d6a4f;border:1px solid #52b788",
+  // The robots' tabs, with two robots or more (robovac_fleet.js tabsRow): small, side by side, still finger-sized.
+  tabs: "display:flex;gap:6px;flex-wrap:wrap",
+  tab: "box-sizing:border-box;min-height:36px;padding:6px 10px;border-radius:9px;cursor:pointer;"
+    + "font:600 12px/1.2 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
+  tabOn: "box-sizing:border-box;min-height:36px;padding:6px 10px;border-radius:9px;cursor:pointer;"
+    + "font:700 12px/1.2 Inter,system-ui,sans-serif;color:#e2e8f0;background:#2d6a4f;border:1px solid #52b788",
 };
 
 /**
  * The robot's card for one screen. o:
- *   read()      resolves to robot_vacuum_atlas's answer (the host's WebSocket call)
- *   act(data)   resolves to robot_vacuum_clean's answer for {action, preset_id, confirm}
+ *   read(robot) resolves to robot_vacuum_atlas's answer for that robot (its id; "1": robot 1, whose request names
+ *               none). With two robots or more the answer names them all ("robots": their names and statuses)
+ *   act(data)   resolves to robot_vacuum_clean's answer for {action, preset_id, confirm} (and "robot" for a robot
+ *               other than robot 1)
  *   count(word) the opt-in report's robot_atlas:<word>
  *   toast(m, bad), and redraw(): the host draws its map again (the card turned shown or hidden)
  *   errorText(e) the host's words for an error outside ATLAS_REFUSED (ui_error.js errorText; it cannot happen while
  *               atlas_errors.json holds); without it, the server's own sentence
- *   openCard()  optional: opens the robot's full card (robovac_card.js); admin() says whether this user may use it.
+ *   openCard(robot)  optional: opens the robot's full card (robovac_card.js) on that robot: with two robots or more
+ *               the one cleaning, else the one last used (robovac_fleet.js chooseRobot); undefined while this card
+ *               has no answer naming them (the full card then picks). admin() says whether this user may use it.
  *               Without both, no round button for it
  * Returns { node, stop }.
  */
 export function createRobotCard(o = {}){
   let answer = null, on = false, timer = null, asking = false, fails = 0, busy = false;
   let btn = false, wall = false, look = "flat", ask = null, foot = 0, pin = false, drawn = "";
+  // The robot shown (robot_fleet.py): "1" until an answer names two robots or more, then the one cleaning, else the
+  // one last used in this browser, until a tab picks another.
+  let robot = "1", chosen = false;
+  const several = () => !!(FL && answer && FL.several(answer.robots));
+  const act = (data) => o.act(FL ? FL.withRobot(robot, data) : data);
   const say = (fn, ...a) => { try { if (typeof fn === "function") fn(...a); } catch (_) { /* the host's */ } };
   const count = (w) => say(o.count, w);
   const toast = (m, bad) => say(o.toast, m, bad);
@@ -207,12 +224,20 @@ export function createRobotCard(o = {}){
     asking = true;
     const was = visible();
     let got = null, ok = true;
-    try { got = await o.read(); } catch (_) { ok = false; }
+    try { got = await o.read(robot); } catch (_) { ok = false; }
     asking = false;
     if (!on) return;                          // unticked or stopped meanwhile: the answer is nobody's
     // A failed read hides the card (it may say what is no longer so).
     answer = ok && got && typeof got === "object" ? got : { shown: false, why: "unreadable" };
     fails = ok ? 0 : fails + 1;
+    // Two robots or more: the first answer picks the robot shown (the one cleaning, else the last used), read at once;
+    // a robot no longer in the house gives way to robot 1.
+    if (several()) {
+      const ids = answer.robots.map(r => String(r.id));
+      const want = !chosen ? FL.chooseRobot(answer.robots, FL.lastRobot()) : ids.includes(robot) ? robot : "1";
+      chosen = true;
+      if (want !== robot) { robot = want; drawn = ""; asking = false; readNow(); return; }
+    }
     settle(was);
   }
   // Drawn again from the newest answer; the host told when the card came or went.
@@ -259,13 +284,22 @@ export function createRobotCard(o = {}){
       + 'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6.6 8.2a7 7 0 0 1 10.8 0"/>'
       + '<circle cx="12" cy="13.6" r="2.3"/></svg>';
     b.appendChild(mid);
-    b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); say(o.openCard); });
+    // Two robots or more named by the last answer: the one cleaning, else the one last used; else the card picks.
+    b.addEventListener("click", (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      say(o.openCard, several() ? FL.chooseRobot(answer.robots, FL.lastRobot()) : undefined);
+    });
     return b;
   }
   // The card: the robot's status, the Beacon line and the buttons.
   function cardBox(){
     const box = mk("div", C.card);
     box.appendChild(mk("div", C.title, t("Robot vacuum")));
+    // Two robots or more: their names, the one shown picked; a tap shows another (kept as the last used).
+    const tabs = several() ? FL.tabsRow(mk, { row: C.tabs, btn: C.tab, primary: C.tabOn }, answer.robots, robot, (id) => {
+      robot = id; FL.rememberRobot(id); drawn = ""; readNow();
+    }) : null;
+    if (tabs) { tabs.style.margin = "0 0 8px"; box.appendChild(tabs); }
     const st = answer.state || {}, can = answer.can || {};
     const bk = BEACON ? BEACON.atlasBeacon(answer.beacon) : null;
     let said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
@@ -324,14 +358,14 @@ export function createRobotCard(o = {}){
     // through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
     const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
     await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }),
-      (data) => startPreset(o.act, data.preset_id, yes));
+      (data) => startPreset(act, data.preset_id, yes));
   }
   async function doAct(data, okText, send){
     if (busy) return;
     busy = true; draw();
     const was = visible();
     try {
-      const got = await (send ? send(data) : o.act(data));
+      const got = await (send ? send(data) : act(data));
       if (got && typeof got === "object" && "shown" in got) answer = got;
       if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
     } catch (e) {

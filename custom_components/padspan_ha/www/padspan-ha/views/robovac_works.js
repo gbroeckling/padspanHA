@@ -384,7 +384,8 @@ async function openCard(ctx, P) {
         ctx.actions.renderRooms();
       },
       onClose: () => { if (!P.s && !P.busy && P.box && P.box.isConnected !== false) readPick(ctx, P); },
-    }, { lines: [] });
+      // The block's robot (vacuum_import.js robotCtx, robot_fleet.py): its card; robot 1's names none.
+    }, { lines: [], ...(ctx._robot ? { robot: ctx._robot } : {}) });
   } catch (err) { console.warn("PadSpan: robovac_card failed to load", err); }
 }
 

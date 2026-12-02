@@ -70,6 +70,9 @@ const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).c
 const A = await import(`./robovac_atlas.js${new URL(import.meta.url).search}`).catch(() => null);
 // The robot's map and its own settings (robovac_own.js; group robot). Optional: without it the card is as before.
 const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);
+// Several robots in one house (robovac_fleet.js; group robot2, 2026-12-01): which robot, its tabs, adding and removing.
+// Optional: without it the card is robot 1's, as before.
+const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
 
 export const POLL_MS = 3000;
 // The Atlas card's answer (its presets to start) is read at most this often while the card is open, and again after a
@@ -169,17 +172,26 @@ export function robovacCardState(){
  * Open the robot's card.
  * api   the host's use api: {hass (callWS, user), toast(text, bad), kiosk (a wall), ask(question, yes) (the Atlas's own
  *       yes-or-no box; without it the browser's confirm)}
- * info  optional: {lines} the small card's lines (where its map says it is, when seen)
+ * info  optional: {lines} the small card's lines (where its map says it is, when seen); {robot} the robot (its id;
+ *       none: robot 1, a house with one robot sends what it always did); {pick: true} from the Atlas's round button
+ *       without its card's answer: the robot last used in this browser, then, with two robots or more, the one that
+ *       is cleaning (robovac_fleet.js chooseRobot)
  */
 export function openRobovacCard(api, info){
   closeRobovacCard();
   const hass = api && api.hass;
+  // Which robot (robot_fleet.py): everything on the card is this robot's; robot 1 names none in its requests.
+  const robot = String((info && info.robot) || (info && info.pick && FL ? FL.lastRobot() : "1"));
   const admin = !!(hass && hass.user && hass.user.is_admin);
   // A wall (?kiosk=1): the robot's controls, presets, map and settings, larger (the owner, 2026-11-30); nothing that
   // leads away from the wall or changes its setup or calibration (Setup and results stay off it).
   const wall = !!(api && api.kiosk);
   const toast = (m, bad) => { try { if (api && api.toast) api.toast(m, bad); } catch (_) { /* the host's */ } };
-  const call = (type, data) => hass.callWS({ type: `padspan_ha/${type}`, ...(data || {}) });
+  const call = (type, data) => hass.callWS({ type: `padspan_ha/${type}`, ...(data || {}), ...(robot !== "1" ? { robot } : {}) });
+  // A request about the house's robots, naming none (robot_fleet, robot_fleet_add, robot_fleet_remove).
+  const raw = (type, data) => hass.callWS({ type: `padspan_ha/${type}`, ...(data || {}) });
+  // The card again, on another robot (a tab, a robot added or removed): kept as the last used in this browser.
+  const reopen = (id) => { if (FL) FL.rememberRobot(id); closeRobovacCard(); openRobovacCard(api, { robot: String(id) }); };
   const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
   const overlay = mk("div", C.overlay), sheet = mk("div", C.sheet);
   // As the emergency card (lights_panel.js _openEmergencyCard): a centred card on a desktop, a bottom sheet on a phone.
@@ -259,7 +271,22 @@ export function openRobovacCard(api, info){
       // Kept between the polls that don't carry it (review 2026-12-01: it went at the next poll).
       if ((rooms || mapDue) && s && "map_data" in s) { st.mapData = s.map_data || null; st.mapAt = Date.now(); }
       st.status = s; st.err = null;
-    } catch (e) { if (_open !== o) return; st.err = sayErr(e); }
+    } catch (e) {
+      if (_open !== o) return;
+      // A robot removed meanwhile (another screen): the card goes to robot 1.
+      if (e && e.code === "unknown_robot" && robot !== "1") { reopen("1"); return; }
+      st.err = sayErr(e);
+    }
+    // With two robots or more (its "fleet"): kept as the last used; opened from the round button without the Atlas
+    // card's answer, on the robot that is cleaning instead, once.
+    if (FL && st.status && FL.several(st.status.fleet)) {
+      if (info && info.pick && !st.picked) {
+        st.picked = true;
+        const want = FL.chooseRobot(st.status.fleet, robot);
+        if (want !== robot) { reopen(want); return; }
+      }
+      FL.rememberRobot(robot);
+    }
     if (!typing()) render();
     // Nothing set up yet: Home Assistant's robots come with the rooms' read, so it stays that read.
     const unset = !!(st.status && !st.status.driver && !(st.status.robot && st.status.robot.url));
@@ -287,7 +314,8 @@ export function openRobovacCard(api, info){
     await refresh(false);
   };
   // What robovac_works.js draws with: the card's own pieces, and how a link away closes it.
-  const kit = { mk, button, doing, call, C, api, toast, close: closeRobovacCard, ask: (q, yes) => ask(q, yes) };
+  const kit = { mk, button, doing, call, C, api, toast, close: closeRobovacCard, ask: (q, yes) => ask(q, yes), raw, robot,
+    redraw: () => render() };
 
   // A yes or no in the host's own box (a wall never freezes on the browser's), else the browser's confirm.
   const ask = async (q, yes) => {
@@ -336,6 +364,9 @@ export function openRobovacCard(api, info){
     x.addEventListener("click", (e) => { e.stopPropagation(); closeRobovacCard(); });
     head.append(name, x);
     sheet.appendChild(head);
+    // Two robots or more: their tabs; everything below is the picked robot's (robovac_fleet.js).
+    const tabs = FL && st.status ? FL.tabsRow(mk, C, st.status.fleet, robot, reopen) : null;
+    if (tabs) sheet.appendChild(tabs);
     // The small card's lines (where its map says it is, when seen); not its "hold it" hint: this is that card.
     for (const l of (info && Array.isArray(info.lines) ? info.lines : [])) if (l !== t("Hold it for its card")) sheet.appendChild(mk("div", C.muted, l));
     if (!admin) {
@@ -383,6 +414,8 @@ export function openRobovacCard(api, info){
     if (wall) return;
     sheet.appendChild(mk("div", `${C.h};font-size:15px;color:#5eead4;margin-top:20px`, t("Setup and results")));
     const url = s.robot && s.robot.url;
+    // The house's robots: add another, remove this one (robovac_fleet.js; an administrator's, never on a wall).
+    if (FL) sheet.appendChild(FL.fleetPart(kit, s, robot, reopen, st));
     // The robot's address (and its login, when Valetudo asks for one): its boxes.
     const addressBoxes = () => {
       const u = input("url", url, "http://192.168.1.50"), user = input("user", "", t("Valetudo user (only if its login is on)"));
@@ -547,7 +580,7 @@ export function openRobovacCard(api, info){
     // Find mistakes (the owner, 2026-11-24): receivers the runs' points say are misplaced, on a card of its own.
     if ((s.runs || []).some(r => r.points_kept > 0 || r.stops_kept > 0)) {
       sheet.appendChild(button(t("Find mistakes"), async () => {
-        try { (await import(`./robovac_findings.js${new URL(import.meta.url).search}`)).openFindings(api); }
+        try { (await import(`./robovac_findings.js${new URL(import.meta.url).search}`)).openFindings(api, robot); }
         catch (err) { console.warn("PadSpan: robovac_findings failed to load", err); }
       }));
     }

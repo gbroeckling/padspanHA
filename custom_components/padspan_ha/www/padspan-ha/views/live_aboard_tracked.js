@@ -119,7 +119,24 @@ export function trackedOf(snapshot){
  *  small card; a hold opens its robovac card (robovac_card.js, 2026-11-24).
  *  Null when there is none. */
 export function vacuumOf(snapshot){
-  const v = snapshot && snapshot.vacuum;
+  return vacuumsOf(snapshot)[0] || null;
+}
+
+/** Every robot vacuum to draw (2026-12-01, robot_fleet.py: up to five in a house). With two robots or more the
+ *  snapshot lists each with its spot (snapshot.vacuums: its robot id and name): each drawn under its own name, robot
+ *  1's key "vacuum" as it always was, another's "vacuum:<id>", each with its robot (a hold opens ITS card). With one
+ *  robot there is no such list: snapshot.vacuum alone, "Robot vacuum", exactly as before. */
+export function vacuumsOf(snapshot){
+  const list = snapshot && Array.isArray(snapshot.vacuums) ? snapshot.vacuums : null;
+  if (!list) { const one = vacuumItem(snapshot && snapshot.vacuum, "1", null); return one ? [one] : []; }
+  return list.map(v => vacuumItem(v, v && v.robot ? String(v.robot) : "1", v && typeof v.name === "string" && v.name ? v.name : null))
+    .filter(Boolean);
+}
+
+/** A tracked item's key is a robot vacuum's ("vacuum", or "vacuum:<id>" for robot 2 to 5). */
+export const isVacuumKey = (key) => key === "vacuum" || (typeof key === "string" && key.startsWith("vacuum:"));
+
+function vacuumItem(v, robot, name){
   const x = fin(v && v.x_m), y = fin(v && v.y_m);
   if (x === null || y === null) return null;
   // How far its clean has got: a badge beside it (the flat Atlas) or in its name's pill (3D), and a line on its card.
@@ -127,9 +144,10 @@ export function vacuumOf(snapshot){
   const lines = [t("Where its own map says it is"), seenText(fin(v.ts) !== null ? Date.now() / 1000 - v.ts : null) || t("Seen just now"),
                  t("Hold it for its card")];
   if (pct !== null) lines.splice(1, 0, t("{n} % of this clean done", { n: pct }));
-  return { key: "vacuum", kind: "beacon", recipe: null, floor_id: v.floor_id || null, x, y, z: 0.05, centre: true,
-           name: t("Robot vacuum"), halo: haloOf(1), pct, badge: pct === null ? null : `${pct} %`,
-           card: { title: t("Robot vacuum"), lines } };
+  const label = name || t("Robot vacuum");
+  return { key: robot === "1" ? "vacuum" : `vacuum:${robot}`, kind: "beacon", recipe: null, floor_id: v.floor_id || null, x, y, z: 0.05, centre: true,
+           name: label, halo: haloOf(1), pct, badge: pct === null ? null : `${pct} %`,
+           ...(robot !== "1" ? { robot } : {}), card: { title: label, lines } };
 }
 
 /** How far the robot's clean has got (snapshot.vacuum.progress, robot_progress.py: there only while it cleans or
@@ -328,8 +346,7 @@ export function wantedOf(d){
   }
   // The robot vacuum: drawn while its link is on, whatever people and tags show (the owner, 2026-11-24: its card
   // must always be one hold away).
-  const v = vacuumOf(d.snapshot);
-  if (v) out.push(v);
+  for (const v of vacuumsOf(d.snapshot)) out.push(v);
   if (!d.people && !d.tags) return out;
   const tracked = trackedOf(d.snapshot);
   const people = d.people ? peopleOf(d.states, tracked, d.carries) : [];

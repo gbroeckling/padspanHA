@@ -255,5 +255,6 @@
 "Only an administrator can change what PadSpan is for": "Alleen een beheerder kan wijzigen waarvoor PadSpan is",
 "Only an administrator can see who was home at spikes": "Alleen een beheerder kan zien wie er thuis was bij pieken",
 "Only an administrator can change Energy's always-on list and spike timeline": "Alleen een beheerder kan de lijst met altijd-aan-apparaten en de pieken van Energie wijzigen",
-"Only an administrator can change Energy's settings": "Alleen een beheerder kan de instellingen van Energie wijzigen"
+"Only an administrator can change Energy's settings": "Alleen een beheerder kan de instellingen van Energie wijzigen",
+"That robot is no longer set up in PadSpan: close its card and open it again": "Deze robot is niet meer ingesteld in PadSpan: sluit zijn kaart en open hem opnieuw"
 }

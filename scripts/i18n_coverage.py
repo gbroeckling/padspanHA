@@ -105,7 +105,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/vacuum_import.js",
               "views/robovac_beacon.js", "views/robovac_beacon_line.js"),
     # The robot card's Set up (2026-12-01: the guided line-up took robot past its budget). German first, like robot.
-    "robot2": ("views/robovac_setup.js",),
+    "robot2": ("views/robovac_setup.js",
+               # Several robots in one house (2026-12-01): their tabs, adding and removing one.
+               "views/robovac_fleet.js"),
 }
 SERVER = "server"
 

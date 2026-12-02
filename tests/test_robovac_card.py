@@ -111,9 +111,11 @@ def _src(name: str) -> str:
 
 def test_a_hold_on_the_robot_in_3d_opens_its_card():
     use = _src("live_aboard_use.js")
-    assert 'if (t.key === "vacuum") holdable = true;' in use
+    assert 'if (isVacuum(t.key)) holdable = true;' in use
+    # Each robot its own (robot_fleet.py, 2026-12-01): robot 1's key "vacuum", another's "vacuum:<id>".
+    assert 'const isVacuum = (key) => key === "vacuum" || String(key || "").startsWith("vacuum:");' in use
     act = use[use.index("function act(p, r){"):use.index("function arm(p, t){")]
-    hold = act.index('if (tgt.key === "vacuum" && r === "open") {')
+    hold = act.index('if (isVacuum(tgt.key) && r === "open") {')
     assert hold < act.index('if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }')
     assert "import(`./robovac_card.js${new URL(import.meta.url).search}`)" in act
     # live_aboard.js itself is not touched for it: the target it picks already carries the key "vacuum".
@@ -123,7 +125,9 @@ def test_a_hold_on_the_robot_in_3d_opens_its_card():
 def test_a_hold_on_the_robot_on_the_flat_atlas_opens_its_card():
     ab = _src("atlas_aboard.js")
     make = ab[ab.index("  function make(w){"):ab.index("  function paint(){")]
-    assert 'if (w.key === "vacuum") {' in make and "stamp(e) - t0 < HOLD_MS" in make
+    # Each robot its own (robot_fleet.py, 2026-12-01): "vacuum" robot 1, "vacuum:<id>" another, whose card it opens.
+    assert 'if (TRACKED.isVacuumKey(w.key)) {' in make and "stamp(e) - t0 < HOLD_MS" in make
+    assert "...(w.robot ? { robot: w.robot } : {})" in make
     # The click that ends a hold is not also a tap (registered before the tap's own listener).
     assert make.index("e.stopImmediatePropagation()") < make.index('n.addEventListener("click", tap);')
     assert "d.useApi()" in make and "import(`./robovac_card.js${new URL(import.meta.url).search}`)" in make

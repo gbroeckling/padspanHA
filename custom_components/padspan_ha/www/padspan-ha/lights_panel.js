@@ -1116,7 +1116,8 @@ class PadSpanLightsApp extends HTMLElement {
   _robotCard(){
     if(!ROBOTCARD) return null;
     if(!this._rcard) this._rcard = ROBOTCARD.createRobotCard({
-      read: ()=>this._ws({ type:"padspan_ha/robot_vacuum_atlas" }),
+      // Robot 1's read names no robot, as it always was; another's names it (robot_fleet.py, 2026-12-01).
+      read: (robot)=>this._ws({ type:"padspan_ha/robot_vacuum_atlas", ...(robot && robot !== "1" ? { robot } : {}) }),
       act: (d)=>this._ws({ type:"padspan_ha/robot_vacuum_clean", ...d }),
       // The opt-in report's robot_atlas:<word> (telemetry.py ROBOT_ATLAS_JS_WORDS), only while it is on.
       count: (word)=>{
@@ -1129,8 +1130,11 @@ class PadSpanLightsApp extends HTMLElement {
       // The round button in the corner (2026-11-30): the robot's full card, as a press and hold on the robot opens it;
       // its presets ask in the Atlas's own box (ask), which never freezes a wall.
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
-      openCard: ()=>import(`./views/robovac_card.js${STAMP}`)
-        .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) }, { lines: [] }))
+      // With two robots or more, the robot the card chose (the one cleaning, else the last used); none known: the
+      // full card picks (robovac_card.js pick).
+      openCard: (robot)=>import(`./views/robovac_card.js${STAMP}`)
+        .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) },
+          robot ? { lines: [], robot } : { lines: [], pick: true }))
         .catch(err=>console.warn("PadSpan: robovac_card failed to load", err)),
     });
     return this._rcard;
