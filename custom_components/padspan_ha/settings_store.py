@@ -129,7 +129,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "path_loss_exp":   2.5,    # path-loss exponent n (distance formula)
     "hidden_map_ids":  [],     # map IDs hidden from 3D stack view
     "locate_self_key": "",     # which tracked object's position is "you", for the Locate tab's wayfinding
-    "flood_latches": {},       # {binary_sensor entity_id: {triggered_at, expires_at[, notified, end_said]}} — flood_latch.py owns writes
+    "flood_latches": {},       # {binary_sensor entity_id: {triggered_at, expires_at[, notified, end_said, held, still_said]}} — flood_latch.py owns writes
+    # Moisture sensors an admin said are not leak sensors (the Atlas's "Not a
+    # leak sensor"; Settings lists them with "Count it again"): flood_latch.py
+    # never makes a leak alarm of them (issue #112).
+    "leak_not_sensors": [],
     # A leak, smoke, gas or CO alarm that latches sends one notification, and
     # one when it clears, where Follow alerts go (flood_latch.py). On by
     # default (2026-11-22, owner). Settings → Atlas → Atlas — Mapped Light Control.

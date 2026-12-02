@@ -162,6 +162,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the alarm on the Atlas's emergency button: its controls shown, an arm,
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
+    leak alarms (issue #112): a moisture sensor going on that was not taken
+        for a leak, by why (rain sensor, rain by its integration, outdoors),
+        "Not a leak sensor" chosen and undone, an alarm kept past its 2 days
+        while still wet (leak_skipped_*, leak_not_sensor_*,
+        alarm_still_wet_kept); never a sensor or a room
     the robot's card on the Atlas: Full house or a group of rooms started
         (and of those, the groups sent as zones), a group refused because
         the robot's map had moved, a room location run ended with Dock, a
@@ -514,6 +519,13 @@ EVENTS: frozenset[str] = frozenset({
     # ESPHome coexistence bug left proxies hearing ~9%). Counted per drop and
     # reported only as a bucket (PROXY_DROP_EVENTS), never the number.
     "proxy_rate_drop",
+    # Issue #112 (flood_latch.py): a moisture sensor going on that PadSpan did
+    # not take for a leak, by why (the Atlas's rain sensor, a rain sensor by
+    # its integration, in an area on an outdoor floor); "Not a leak sensor"
+    # chosen and undone in Settings; and an alarm kept past its 2 days
+    # because its sensor still read wet. Counts only, never a sensor or a room.
+    "leak_skipped_rain_entity", "leak_skipped_weather_platform", "leak_skipped_outdoor",
+    "leak_not_sensor_set", "leak_not_sensor_undo", "alarm_still_wet_kept",
     # 0.38.171: Vacation Mode switched on (a new trip, or one resumed within
     # 3 weeks on the trip's own routine), and off from the panel or by a
     # factory reset; whether the turned-off notice reached an alert target

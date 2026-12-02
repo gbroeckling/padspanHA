@@ -394,10 +394,13 @@ def _live_store(on=True, latches=None):
     return st
 
 
-def _hass_live(st):
+def _hass_live(st, state="off", device_class="moisture"):
+    """The sensor reads `state` (dry unless a test says otherwise); .reading
+    changes it."""
     hass = _hass(st)
-    attrs = {"device_class": "moisture", "friendly_name": "Sink leak sensor"}
-    hass.states = SimpleNamespace(get=lambda eid: SimpleNamespace(attributes=attrs))
+    attrs = {"device_class": device_class, "friendly_name": "Sink leak sensor"}
+    hass.reading = SimpleNamespace(state=state, attributes=attrs)
+    hass.states = SimpleNamespace(get=lambda eid: hass.reading, async_all=lambda domain=None: [])
     return hass
 
 
@@ -439,7 +442,7 @@ async def test_a_latch_sends_one_notice_to_each_follow_target_and_never_repeats(
     assert title == "PadSpan: Leak alarm"
     assert message.startswith("Leak alarm: Sink leak sensor in the Kitchen, at ") and "You get this once" in message
     rec = st.data["flood_latches"][_EID]
-    assert rec["notified"] is True and "end_said" not in rec
+    assert rec["notified"] is True and rec["end_said"] is False
     delay = notices.later.call_args.args[1]
     assert abs(delay - ACTIVE_WINDOW_S) < 5, "the clear is scheduled for when the 2 days are up"
     # The sensor chatters on and off: still latched, nothing more is sent.
@@ -471,8 +474,10 @@ async def test_off_sends_nothing_and_marks_nothing(notices) -> None:
     hass = _hass_live(st)
     await FL._async_latch(hass, _EID)
     assert "notified" not in st.data["flood_latches"][_EID]
+    # Its 2-day check still comes (a sensor still wet keeps its alarm, issue #112), saying nothing.
+    assert notices.later.called
     await FL.async_reset_latch(hass, _EID)
-    assert notices.sent == [] and not notices.later.called
+    assert notices.sent == []
 
 
 async def test_a_reset_says_the_clear_once_and_a_deleted_sensor_says_nothing(notices) -> None:

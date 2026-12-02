@@ -217,6 +217,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # read and reply (round 6).
     out.pop("vacation_mode_pattern", None)
     out.pop("vacation_mode_pattern_prev", None)
+    # The moisture sensors that are no leak sensors marked in the latches the
+    # panel reads (flood_latch.panel_latches, issue #112).
+    from .flood_latch import panel_latches as _panel_latches  # noqa: PLC0415
+    out["flood_latches"] = _panel_latches(hass, out.get("flood_latches"))
     # Settings sent to someone who is not an administrator carry no phone keys.
     _user = getattr(connection, "user", None)
     if not (_user is not None and getattr(_user, "is_admin", False) is True):

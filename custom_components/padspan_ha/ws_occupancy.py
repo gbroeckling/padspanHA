@@ -88,27 +88,57 @@ PERSON_SENSOR_CLASSES = ("occupancy", "presence", "motion")
 
 # ── HA registry lookups (kept small so tests can replace them) ──────────────
 
+def _entity_area(hass: HomeAssistant, entity_id: str) -> Any:
+    """The HA area entry an entity sits in — its own, else its device's."""
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    ent = er.async_get(hass).async_get(entity_id)
+    if ent is None:
+        return None
+    area_id = ent.area_id
+    if not area_id and ent.device_id:
+        dev = dr.async_get(hass).async_get(ent.device_id)
+        area_id = dev.area_id if dev else None
+    if not area_id:
+        return None
+    return ar.async_get(hass).async_get_area(area_id)
+
+
 def _entity_area_name(hass: HomeAssistant, entity_id: str) -> str | None:
     """The HA area an entity sits in — its own, else its device's."""
     try:
-        from homeassistant.helpers import area_registry as ar
-        from homeassistant.helpers import device_registry as dr
-        from homeassistant.helpers import entity_registry as er
-        ent = er.async_get(hass).async_get(entity_id)
-        if ent is None:
-            return None
-        area_id = ent.area_id
-        if not area_id and ent.device_id:
-            dev = dr.async_get(hass).async_get(ent.device_id)
-            area_id = dev.area_id if dev else None
-        if not area_id:
-            return None
-        area = ar.async_get(hass).async_get_area(area_id)
+        area = _entity_area(hass, entity_id)
         return area.name if area else None
     except Exception as err:  # registries missing in tests / early boot
         _quiet_error("ws_occupancy:entity_area_name")
         _LOGGER.debug("area lookup for %s failed: %s", entity_id, err)
         return None
+
+
+def entity_outdoors(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether an entity's HA area is outdoors by is_outdoor_floor: the area's
+    floor (its id or its name), or the area's own name (an area called
+    "Outside", as _sensor_rooms keeps such a room out). No area: not outdoors.
+    flood_latch.py reads it (a moisture sensor outdoors is rain, not a leak)."""
+    try:
+        area = _entity_area(hass, entity_id)
+        if area is None:
+            return False
+        if is_outdoor_floor(getattr(area, "name", None)):
+            return True
+        floor_id = getattr(area, "floor_id", None)
+        if not floor_id:
+            return False
+        if is_outdoor_floor(floor_id):
+            return True
+        from homeassistant.helpers import floor_registry as fr
+        floor = fr.async_get(hass).async_get_floor(floor_id)
+        return bool(floor and is_outdoor_floor(getattr(floor, "name", None)))
+    except Exception as err:  # registries missing in tests / early boot
+        _quiet_error("ws_occupancy:entity_outdoors")
+        _LOGGER.debug("outdoor lookup for %s failed: %s", entity_id, err)
+        return False
 
 
 def _match_room(name: str | None, room_names: dict[str, str]) -> str | None:

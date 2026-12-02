@@ -232,7 +232,9 @@ entity_identity:pick_uid_key
 espresense_mqtt:on_device_message
 espresense_mqtt:on_room_message
 espresense_mqtt:stop
+flood_latch:not_counted
 flood_latch:notify
+flood_latch:panel_latches
 flood_latch:schedule_end
 flood_latch:stop_flood_latch
 forensics_store:stop_forensics
@@ -835,6 +837,7 @@ ws_objects:label_set_registry
 ws_objects:label_set_resolver
 ws_objects:object_label_list
 ws_occupancy:entity_area_name
+ws_occupancy:entity_outdoors
 ws_plan_ai:anthropic_set_up
 ws_plan_ai:candidates
 ws_plan_ai:helper_undo

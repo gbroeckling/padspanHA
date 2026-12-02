@@ -256,6 +256,7 @@
 "Only an administrator can see who was home at spikes": "Seul un administrateur peut voir qui était à la maison lors des pics",
 "Only an administrator can change Energy's always-on list and spike timeline": "Seul un administrateur peut modifier la liste des appareils toujours allumés et les pics d'Énergie",
 "Only an administrator can change Energy's settings": "Seul un administrateur peut modifier les réglages d'Énergie",
+"Only an administrator can choose which sensors are not leak sensors": "Seul un administrateur peut choisir quels capteurs ne sont pas des détecteurs de fuite",
 "That robot is no longer set up in PadSpan: close its card and open it again": "Ce robot n'est plus configuré dans PadSpan : fermez sa carte et rouvrez-la",
 "That robot is already set up in PadSpan": "Ce robot est déjà configuré dans PadSpan"
 }
