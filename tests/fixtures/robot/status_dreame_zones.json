@@ -25,7 +25,7 @@
   "map_check": null,
   "rooms": ["Kitchen", "Dining", "Entry", "Laundry"],
   "zone_rooms": ["Kitchen", "Dining", "Entry", "Laundry", "Powder room"],
-  "presets": {"can_start": true, "can_rooms": true, "can_zones": true,
+  "presets": {"can_start": true, "can_rooms": true, "can_zones": true, "can_areas": false,
               "list": [{"id": "p_0d1e2f", "name": "Kitchen + dining", "rooms": ["Kitchen", "Dining"]}]},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
   "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}

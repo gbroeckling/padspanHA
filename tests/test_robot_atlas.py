@@ -589,7 +589,7 @@ def test_a_started_preset_counts_as_using_the_add_on():
 def test_the_status_the_robots_card_reads_has_the_presets_block(monkeypatch):
     h, vs, rob = _rest(monkeypatch)
     r = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h, rooms=True)).result
-    assert r["presets"] == {"can_start": True, "can_rooms": True, "can_zones": True, "list": [KH]}
+    assert r["presets"] == {"can_start": True, "can_rooms": True, "can_zones": True, "can_areas": False, "list": [KH]}
     assert r["zone_rooms"] == ["Kitchen", "Hall", "Pantry"]
     assert r["segments"][:2] == [{"id": "1", "name": "Kitchen", "room": "Kitchen"},
                                  {"id": "2", "name": "Hall", "room": "Hall"}]

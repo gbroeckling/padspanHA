@@ -51,14 +51,14 @@ const LINK = "color:#52b788;font-size:12px;text-decoration:underline;cursor:poin
 const FEATURE = {
   controls: () => t("Start, Pause and Dock"), map: () => t("Its map as a floor plan"), live: () => t("The robot on the maps"),
   runs: () => t("Room location runs"), find: () => t("Find mistakes"), wifi_stop: () => t("Wi-Fi at each stop"),
-  wifi_moving: () => t("Wi-Fi while it cleans"),
+  wifi_moving: () => t("Wi-Fi while it cleans"), beacon: () => t("Beacon improvement program"),
 };
 // A row's step: one thing for the owner to do, with its link.
 const STEP = {
   import_map: (d) => t("Import its map from {camera}: Mapping → Layout → Import from a robot vacuum", { camera: d.camera || "…" }),
   map_not_ready: () => t("Its map is not in Home Assistant yet: pair it in its app and let it map the house once."),
   live_off: () => t("Turn on its place on the maps: Mapping → Layout → Import from a robot vacuum"),
-  give_address: () => t("For runs and Wi-Fi, use its own address:"),
+  give_address: () => t("For runs, Wi-Fi and Beacon readings, use its own address:"),
   needs_custom_map: () => t("Its map needs Roborock Custom Map, from HACS"),
   first_run: () => t("After its first room location run"),
 };
@@ -272,14 +272,16 @@ export function presetsPart(kit, s, got) {
   box.setAttribute("data-robovac", "presets");
   box.appendChild(mk("div", C.h, t("Cleaning presets")));
   box.appendChild(mk("div", C.muted, t("Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these, after a confirm. Full house is always there.")));
-  if (!p.can_rooms && !p.can_zones) {
+  // Through Home Assistant's own room cleaning (can_areas, 2026-12-01): your rooms that are Home Assistant's areas.
+  const areas = !!p.can_areas && !p.can_rooms && !p.can_zones;
+  if (!p.can_rooms && !p.can_zones && !areas) {
     box.appendChild(mk("div", `${C.muted};margin-top:4px`, t("This robot can't clean single rooms from here: only Full house is offered.")));
     return box;
   }
   const segs = Array.isArray(got.segments) ? got.segments : null;
   const zones = Array.isArray(got.zoneRooms) ? got.zoneRooms : null;
   // The robot's own rooms while its map has some; else your rooms, as zones (never the two in one preset).
-  const kind = p.can_rooms && segs && segs.length ? "segments" : p.can_zones && zones && zones.length ? "rooms" : null;
+  const kind = p.can_rooms && segs && segs.length ? "segments" : (p.can_zones || areas) && zones && zones.length ? "rooms" : null;
   const list = Array.isArray(p.list) ? p.list : [];
   const stored = (x) => (Array.isArray(x.rooms) && x.rooms.length ? { id: x.id, name: x.name, rooms: x.rooms }
     : { id: x.id, name: x.name, segments: x.segments || [] });
@@ -297,7 +299,7 @@ export function presetsPart(kit, s, got) {
       if (gone) parts.appendChild(mk("span", C.muted, " " + why));
     };
     if (Array.isArray(x.rooms) && x.rooms.length) {
-      for (const r of x.rooms) add(String(r), !!(zones && !zones.includes(r)), t("(no longer one of this floor's rooms)"));
+      for (const r of x.rooms) add(String(r), !!(zones && !zones.includes(r)), areas ? t("(no longer one of Home Assistant's areas)") : t("(no longer one of this floor's rooms)"));
     } else {
       for (const g of x.segments || []) {
         const seg = segs ? segs.find(q => String(q.id) === String(g.id)) : null;
@@ -310,7 +312,9 @@ export function presetsPart(kit, s, got) {
     box.appendChild(row);
   }
   if (!kind) {
-    box.appendChild(mk("div", `${C.muted};margin-top:4px`, p.can_zones
+    box.appendChild(mk("div", `${C.muted};margin-top:4px`, areas
+      ? t("Its rooms are your rooms that are also Home Assistant's areas: none of yours is one yet.")
+      : p.can_zones
       ? t("Its rooms come from the floor the robot is linked to: link the robot's map to a floor first.")
       : t("Its rooms come from the robot's map: open this card again once the robot's map is read.")));
     return box;
@@ -320,7 +324,8 @@ export function presetsPart(kit, s, got) {
   const draft = got.draft || {};
   const ticks = new Set(Array.isArray(draft.presetRooms) ? draft.presetRooms : []);
   box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:8px", t("New preset")));
-  if (kind === "rooms") box.appendChild(mk("div", C.muted, t("This robot's map has no rooms of its own, so a preset is cleaned as zones drawn from your rooms on the floor it is linked to.")));
+  if (kind === "rooms" && areas) box.appendChild(mk("div", C.muted, t("A preset is cleaned through Home Assistant's own room cleaning: in Home Assistant, the robot's rooms must be tied to your areas (the robot's settings).")));
+  else if (kind === "rooms") box.appendChild(mk("div", C.muted, t("This robot's map has no rooms of its own, so a preset is cleaned as zones drawn from your rooms on the floor it is linked to.")));
   const name = mk("input", C.input);
   name.type = "text"; name.placeholder = t("Preset name"); name.maxLength = 40; name.value = draft.presetName || "";
   name.setAttribute("data-robovac", "preset-name");
@@ -330,7 +335,7 @@ export function presetsPart(kit, s, got) {
   nameRow.appendChild(name);
   box.appendChild(nameRow);
   box.appendChild(mk("div", "font-size:12px;font-weight:600;margin-top:4px",
-    kind === "rooms" ? t("Its rooms (cleaned as zones drawn from your rooms)") : t("Its rooms")));
+    kind === "rooms" && !areas ? t("Its rooms (cleaned as zones drawn from your rooms)") : t("Its rooms")));
   const options = kind === "rooms" ? zones.map(r => ({ key: String(r), label: String(r), robot: "" }))
     : segs.map(g => ({ key: String(g.id), label: g.room || g.name || String(g.id), robot: g.room && g.name && g.name !== g.room ? g.name : "" }));
   for (const op of options) {

@@ -17,7 +17,9 @@ nothing here is read, so a house with a robot running Valetudo sees no change.
     driver_for_entity      the driver for the robot picked: HaVacuumDriver unless its integration has its own
     HaVacuumDriver         the universal tier, any Home Assistant vacuum: its status and battery, Start, Pause and
                            Dock through Home Assistant's own vacuum services, and "What works with this robot". It
-                           cannot be sent to a spot, so it does no room location runs (can_run False).
+                           cannot be sent to a spot, so it does no room location runs (can_run False). Where its
+                           integration has Home Assistant's own room cleaning (CLEAN_AREA), a group of PadSpan's rooms
+                           cleans as their areas (can_areas, clean_areas; 2026-12-01)
     rooms_vmap, plan_on_rooms, rooms_check
                            for the kinds that do runs (the Dreame family, robot_dreame.py): PadSpan's own rooms
                            drawn as a robot map for the one planner (vacuum_run.plan_spots) where the robot gives no
@@ -57,6 +59,23 @@ ROOMS_MOVED_M = 1.0               # the robot's rooms' centres moved this far (m
 ROOM_KEEP_M = 0.5                 # a PadSpan room is the robot's when its centre is this near one of the robot's boxes
 PIXEL_CM = 5                      # rooms_vmap's grid
 MARGIN_PX = 2
+# A clean's own progress and cleaned-area sensors on the robot's device (_companions), by translation key or unique-id
+# suffix: Roborock's clean_percent and cleaning_area (roborock/sensor.py, unique id "<key>_<duid>", so its translation
+# key), Ecovacs's stats_area (ecovacs/sensor.py, unique id "<did>_stats_area"; a mower's is stats_area_mower, in cm²,
+# not matched), Valetudo over MQTT's Current Statistics Area (CurrentStatisticsCapabilityMqttHandle.js, unique id
+# "<identifier>_sensor_CurrentStatisticsCapability_area", in cm²). Never a total: total_cleaning_area is not matched.
+PROGRESS_KEYS = ("clean_percent",)
+AREA_KEYS = ("cleaning_area", "stats_area", "CurrentStatisticsCapability_area")
+AREA_UNITS = {"m²": 1.0, "m2": 1.0, "cm²": 1e-4, "cm2": 1e-4, "ft²": 0.09290304, "ft2": 0.09290304}
+# Home Assistant's own room cleaning (core vacuum/const.py VacuumEntityFeature.CLEAN_AREA, SERVICE_CLEAN_AREA,
+# VacuumServiceArgument.CLEANING_AREA_ID; services.py _async_clean_area): a robot whose rooms are tied to the house's
+# areas in Home Assistant cleans the areas named. Roborock, Ecovacs and Valetudo over MQTT set it (roborock/vacuum.py,
+# ecovacs/vacuum.py, mqtt/vacuum.py).
+CLEAN_AREA = 16384
+AREA_SERVICE = "clean_area"
+AREA_ARG = "cleaning_area_id"
+AREA_NOT_MAPPED = ("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, "
+                   "its settings, and match each of its rooms to an area")
 
 
 # ── Home Assistant's registries ─────────────────────────────────────────────
@@ -74,10 +93,26 @@ def _entry(e: Any) -> dict[str, Any]:
 
 
 class Registry:
-    """Home Assistant's entity and device registries, read as plain dicts. Empty when they could not be read."""
+    """Home Assistant's entity, device and area registries, read as plain dicts. Empty when they could not be read."""
 
-    def __init__(self, er: Any = None, ents: Any = None, devs: Any = None) -> None:
-        self._er, self._ents, self._devs = er, ents, devs
+    def __init__(self, er: Any = None, ents: Any = None, devs: Any = None, areas: Any = None) -> None:
+        self._er, self._ents, self._devs, self._areas = er, ents, devs, areas
+
+    def areas(self) -> list[dict] | None:
+        """Home Assistant's areas [{id, name}]; None when the area registry could not be read."""
+        if self._areas is None:
+            return None
+        return [{"id": str(a.id), "name": str(a.name)} for a in self._areas.async_list_areas() if getattr(a, "name", None)]
+
+    def area_mapping(self, entity_id: str) -> dict[str, list[str]] | None | bool:
+        """The vacuum's rooms tied to Home Assistant's areas, as Home Assistant's clean_area reads them (its registry
+        entry's options["vacuum"]["area_mapping"], {area id: [its segment ids]}, core vacuum/services.py
+        _async_clean_area): None when none is set up; False when the registry could not be read (not known)."""
+        e = self._ents.async_get(entity_id) if self._ents is not None else None
+        if e is None:
+            return False
+        got = ((getattr(e, "options", None) or {}).get("vacuum") or {}).get("area_mapping")
+        return {str(k): [str(s) for s in v] for k, v in got.items() if isinstance(v, list)} if isinstance(got, dict) else None
 
     def entry(self, entity_id: str) -> dict | None:
         e = self._ents.async_get(entity_id) if self._ents is not None else None
@@ -101,8 +136,8 @@ def registry(hass) -> Registry:
     """The registries, read in-process (never over the network). A failure reads as empty registries: the card then
     knows only what the robot's own state says."""
     try:
-        from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
-        return Registry(er, er.async_get(hass), dr.async_get(hass))
+        from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er  # noqa: PLC0415
+        return Registry(er, er.async_get(hass), dr.async_get(hass), ar.async_get(hass))
     except Exception:  # noqa: BLE001 — no registry: the robot's state alone
         _quiet_error("robot_ha:registry")
         return Registry()
@@ -126,9 +161,17 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     maps of the floor. Tasshack's dreame_vacuum (camera.py:99-108, 632-652): the live map camera's unique id ends
     "_map_map", its "Map data" camera's "_map_map_data" (off by default), a saved map's "_map_<n>" (another frame).
     Any other integration: the first camera turned on with "map" in its id (a robot running Valetudo over MQTT:
-    unique id "<identifier>_camera_MapData", Valetudo's InLineHassComponent.js:18)."""
+    unique id "<identifier>_camera_MapData", Valetudo's InLineHassComponent.js:18).
+
+    For every kind (the owner, 2026-12-01: "make sure my logic and feature set transfers to all supported robovacs"):
+    its image entities turned on ("images"), the card's map picture where it has no map camera (Roborock's and
+    Ecovacs's maps, roborock/image.py, ecovacs/image.py; matched on the domain, never on "map": Roborock names its
+    image after the map), never a map to import; and the clean's own progress and cleaned-area sensors (job_progress),
+    matched by their translation key or unique-id suffix, never by the entity id's words, which Home Assistant forms in
+    the house's language: PROGRESS_KEYS and AREA_KEYS."""
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
-                           "fast_mapping": None, "entities": [e["entity_id"] for e in ents]}
+                           "fast_mapping": None, "images": [], "progress": None, "area": None,
+                           "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
         eid, uid, on = e["entity_id"], e["unique_id"], not e.get("disabled_by")
@@ -136,6 +179,14 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
         if dom == "sensor" and on and out["battery"] is None \
                 and "battery" in (e.get("original_device_class"), e.get("device_class")):
             out["battery"] = eid
+        if dom == "sensor" and on:
+            tk = str(e.get("translation_key") or "")
+            for key, words in (("progress", PROGRESS_KEYS), ("area", AREA_KEYS)):
+                if out[key] is None and any(tk == w or (uid.endswith("_" + w) and not uid.endswith("_total_" + w))
+                                             for w in words):
+                    out[key] = eid
+        if dom == "image" and on:
+            out["images"].append(eid)
         # Its "Start fast mapping" button (Tasshack's button.py key start_fast_mapping, unique id "<mac>_<key>",
         # entity.py:150): a robot maps a floor from PadSpan's setup without its maker's app (plan §15).
         if dom == "button" and on and uid.endswith("_start_fast_mapping"):
@@ -172,6 +223,11 @@ def profile(hass, entity_id: str, reg: Registry | None = None) -> dict[str, Any]
             "platform": platform, "device_id": dev_id, "manufacturer": manufacturer, "valetudo_mqtt": mqtt,
             "suggest_url": _address(dev.get("configuration_url")) if mqtt else None,
             "companions": _companions(reg.on_device(dev_id) if dev_id else [])}
+    # The card's map picture: its map camera, else the image entity updated last (Roborock has one a saved map, and
+    # updates the one it is on; an image's state is when its picture last changed, ISO, so the newest sorts last).
+    imgs = prof["companions"]["images"]
+    newest = max(imgs, key=lambda i: str(getattr(hass.states.get(i), "state", "") or ""), default=None)
+    prof["companions"]["picture"] = prof["companions"]["camera"] or newest
     cls = driver_class(platform)
     prof["kind"], prof["tier"] = cls.kind_of(prof), cls.tier_of(prof)
     return prof
@@ -270,8 +326,8 @@ class HaVacuumDriver(vr.RobotDriver):
         """On a dock that charges it (a cleaning preset's field rule, vr.RobotDriver.clean_refusal): the integration's own
         `docked` attribute where it gives one (Tasshack's dreame_vacuum: charging or charged, and not cleaning, mapping or
         cruising, device.py:9496-9513, 11086; its status reads idle on a full battery, device.py:8211), else Home
-        Assistant's activity docked. Its cleaning presets are Full house only (can_rooms and can_zones False): Home
-        Assistant's own room cleaning (CLEAN_AREA) is not yet checked in a real Home Assistant (contracts §14.3 R3)."""
+        Assistant's activity docked. Its groups of rooms clean through Home Assistant's own room cleaning where its
+        integration has it (can_areas, clean_areas), else it offers Full house only."""
         docked = (getattr(self._st(), "attributes", None) or {}).get("docked")
         return docked if isinstance(docked, bool) else st.get("status") == "docked"
 
@@ -385,6 +441,46 @@ class HaVacuumDriver(vr.RobotDriver):
     # Cleaning (Full house, its own rooms, zones) is vacuum_run.RobotDriver's (WP11): Full house by its START bit
     # (buttons), no rooms or zones. A kind that cleans them (robot_dreame) overrides those members.
 
+    # ── groups of rooms through Home Assistant's own room cleaning (the owner, 2026-12-01: "Build it, ask once") ──
+    # A "rooms" preset (robot_presets) is PadSpan's rooms, and PadSpan's rooms are Home Assistant's areas by name
+    # (area_rename.py): where its integration has CLEAN_AREA (Roborock, Ecovacs, Valetudo over MQTT), the preset is
+    # sent as vacuum.clean_area with those areas' ids, and Home Assistant cleans the robot's rooms the owner tied to
+    # them in Home Assistant (the vacuum's segment-to-area mapping). A kind that cleans its own rooms or zones from
+    # PadSpan (robot_dreame) does that instead. Not yet checked on a real robot, so the first such clean of a kind asks
+    # once (ws_robot_atlas: areas_untested), and every outcome is counted.
+
+    def can_areas(self) -> bool:
+        return bool(self.features & CLEAN_AREA) and not (self.can_rooms() or self.can_zones())
+
+    def areas(self) -> list[dict] | None:
+        """Home Assistant's areas [{id, name}], None when they could not be read."""
+        return registry(self.hass).areas()
+
+    def area_mapping(self) -> dict | None | bool:
+        """Its rooms tied to areas in Home Assistant (Registry.area_mapping): a dict, None (none) or False (not known)."""
+        return registry(self.hass).area_mapping(self.entity_id)
+
+    async def clean_areas(self, area_ids: list[str], *, context=None) -> None:
+        """vacuum.clean_area with the areas' ids, as the one who pressed it (context). Refused by Home Assistant:
+        areas_not_mapped (its rooms not tied to those areas: area_mapping_not_configured or areas_not_mapped,
+        vacuum/strings.json), areas_no_service (no such action in this Home Assistant), else ha_refused."""
+        if not self.can_areas():
+            raise vr.RobotError("not_supported", "This robot can't clean single rooms from here")
+        try:
+            await self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)
+        except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
+            key = goto_error_kind(exc)
+            if key in ("area_mapping_not_configured", "areas_not_mapped"):
+                self.count("area_not_mapped")
+                raise vr.RobotError("areas_not_mapped", AREA_NOT_MAPPED) from exc
+            if key == "service_not_found":
+                self.count("area_no_service")
+                raise vr.RobotError("areas_no_service", "This Home Assistant has no room cleaning for vacuums yet: "
+                                                        "update Home Assistant") from exc
+            self.count("area_refused")
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+        self.count("area_sent")
+
     def _mine(self, lk: dict | None) -> bool:
         """The link is this robot's: imported from a camera on its device, or naming it."""
         if not isinstance(lk, dict) or not lk.get("map_id"):
@@ -411,6 +507,10 @@ class HaVacuumDriver(vr.RobotDriver):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_goto_in_ha"))
         for f in ("wifi_stop", "wifi_moving"):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_wifi_in_ha"))
+        if mqtt:
+            # The Beacon improvement program pauses and resumes its clean at its own address (robot_beacon.py,
+            # ValetudoRestDriver.beacon_pause), as its runs and Wi-Fi go (the owner, 2026-12-01).
+            out.append(row("beacon", "step", "give_address"))
         return out
 
     def notes(self) -> list[dict[str, Any]]:     # {code, s}: a cloud robot's refresh, the maker's schedules
@@ -425,7 +525,9 @@ class HaVacuumDriver(vr.RobotDriver):
                 "buttons": self.buttons(), "rows": self.rows(lk), "notes": self.notes(),
                 "device_url": f"/config/devices/device/{dev}" if dev else None,
                 "suggest_url": self.prof.get("suggest_url"), "refresh_s": self.refresh_s,
-                "camera": self.prof["companions"].get("camera")}
+                # The card's map picture (views/robovac_own.js cameraOf reads its entity_picture): its map camera, else
+                # an image entity on its device (_companions), which only the card shows; the import takes cameras only.
+                "camera": self.prof["companions"].get("camera") or self.prof["companions"].get("picture")}
 
     # ── the Beacon improvement program (robot_beacon.py; contracts §21.4.3) ──
     beacon_pause = False             # the kinds whose resume is checked turn it on (DreameDriver: §21.12 hook 3)
@@ -458,9 +560,11 @@ class HaVacuumDriver(vr.RobotDriver):
         return None if st is None or st.state in GONE else str(st.state or "")[:40] or None
 
     def job_progress(self) -> dict | None:
-        """How far the clean going has got (vr.RobotDriver.job_progress), from the vacuum's attributes alone: its own
-        cleaning_progress (%) and cleaned_area (m²), Tasshack dreame_vacuum's names (both 0 while docked). Only while
-        it cleans or holds a clean paused, never while it maps (its status fast_mapping)."""
+        """How far the clean going has got (vr.RobotDriver.job_progress), from Home Assistant's states alone: the
+        vacuum's own cleaning_progress (%) and cleaned_area (m²), Tasshack dreame_vacuum's names (both 0 while docked);
+        else its device's progress and cleaned-area sensors (_companions: Roborock, Ecovacs, Valetudo over MQTT), the
+        area in m² by the sensor's unit. "from" says where each came from: attr or sensor (robot_progress counts it).
+        Only while it cleans or holds a clean paused, never while it maps (its status fast_mapping)."""
         a = getattr(self._st(), "attributes", None) or {}
         raw = a.get("status")
         if isinstance(raw, str) and raw.strip().lower().replace(" ", "_") == "fast_mapping":
@@ -471,7 +575,17 @@ class HaVacuumDriver(vr.RobotDriver):
             return None
         if status not in ("cleaning", "paused"):
             return None
-        return {"status": status, "pct": job_pct(a.get("cleaning_progress")), "area_m2": _area(a.get("cleaned_area"))}
+        comp = self.prof["companions"]
+        pct, area = job_pct(a.get("cleaning_progress")), _area(a.get("cleaned_area"))
+        src = {"pct": "attr" if pct is not None else None, "area": "attr" if area is not None else None}
+        if pct is None and comp.get("progress"):
+            ps = self.hass.states.get(comp["progress"])
+            pct = job_pct(getattr(ps, "state", None))
+            src["pct"] = "sensor" if pct is not None else None
+        if area is None and comp.get("area"):
+            area = sensor_m2(self.hass.states.get(comp["area"]))
+            src["area"] = "sensor" if area is not None else None
+        return {"status": status, "pct": pct, "area_m2": area, "from": src}
 
     async def beacon_job(self, *, stats: bool = False) -> dict:
         """The job's signals from the vacuum entity's attributes (Tasshack dreame_vacuum v2.0.3's names; another
@@ -521,6 +635,17 @@ def job_pct(v: Any) -> float | None:
 def _area(v: Any) -> float | None:
     """Cleaned area so far in m²: a finite number, 0 or more, else None."""
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
+
+
+def sensor_m2(st: Any) -> float | None:
+    """A cleaned-area sensor's reading in m², by its unit_of_measurement (AREA_UNITS: m², cm², ft²; Valetudo over MQTT
+    sends cm²); None when it is not a number now or its unit is another."""
+    unit = str((getattr(st, "attributes", None) or {}).get("unit_of_measurement") or "").strip()
+    try:
+        v = float(getattr(st, "state", None))
+    except (TypeError, ValueError):
+        return None
+    return _area(v * AREA_UNITS[unit]) if unit in AREA_UNITS else None
 
 
 # ── planning on PadSpan's rooms, and the rooms' witness (plan §3.7) ─────────

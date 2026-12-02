@@ -20,7 +20,7 @@
     "device_url": "/config/devices/device/9a8b7c6d", "suggest_url": null, "refresh_s": null,
     "camera": null},
   "run": null, "use_change": null, "runs": [], "live": null,
-  "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "list": []},
+  "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
   "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
 }

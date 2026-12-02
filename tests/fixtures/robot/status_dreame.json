@@ -26,7 +26,7 @@
   "rooms": ["Kitchen", "Hall"],
   "segments": [{"id": "3", "name": "Kitchen", "room": "Kitchen"}, {"id": "5", "name": "Hall", "room": "Hall"}],
   "zone_rooms": ["Kitchen", "Hall"],
-  "presets": {"can_start": true, "can_rooms": true, "can_zones": true, "list": []},
+  "presets": {"can_start": true, "can_rooms": true, "can_zones": true, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
   "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
 }

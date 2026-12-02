@@ -340,6 +340,18 @@ class FakeRegistry:
         self.entries: dict[str, dict] = {}
         self.devices: dict[str, dict] = {}
         self.reads = 0
+        # Home Assistant's areas [{id, name}] (area_registry), and each vacuum's rooms tied to them, as its registry
+        # entry's options["vacuum"]["area_mapping"] holds them ({area id: [segment ids]}; core vacuum/services.py).
+        self.area_list: list[dict] | None = []
+        self.mappings: dict[str, Any] = {}
+
+    def areas(self) -> list[dict] | None:
+        self.reads += 1
+        return None if self.area_list is None else [dict(a) for a in self.area_list]
+
+    def area_mapping(self, entity_id: str) -> Any:
+        self.reads += 1
+        return self.mappings.get(entity_id) if entity_id in self.entries else False
 
     def add_device(self, device_id: str, manufacturer: str | None = None, model: str | None = None,
                    configuration_url: str | None = None, name: str | None = None) -> None:

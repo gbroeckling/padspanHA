@@ -12,7 +12,7 @@
      "tier": "live", "suggest_url": "http://valetudo-robot.local"},
     {"entity_id": "vacuum.roomba", "name": "Roomba", "platform": "roomba", "kind": "ha_vacuum", "tier": "card",
      "suggest_url": null}],
-  "presets": {"can_start": false, "can_rooms": false, "can_zones": false, "list": []},
+  "presets": {"can_start": false, "can_rooms": false, "can_zones": false, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},
   "room_score": {"on": false, "since": null, "why": null, "rooms": [], "few": []}
 }

@@ -130,7 +130,7 @@ def test_one_room_only():
 # ── a fake Valetudo and a house to run in ───────────────────────────────────
 
 class _Valetudo:
-    """Answers robot_call as Valetudo does. After a go-to the robot is half way
+    """Answers robot_call as Valetudo does. Docked until its first go-to; after a go-to the robot is half way
     (moving) on the next read and there (idle) from the one after."""
 
     def __init__(self, vmap=None, *, unreachable=(), status_error_at=None, auth_needed=False, wifi=None,
@@ -160,9 +160,13 @@ class _Valetudo:
             self.target, self.reads = (body["coordinates"]["x"], body["coordinates"]["y"]), 0
             return None
         if path == vr.CONTROL_PATH:
+            if body == {"action": "home"}:            # back on its dock (the next run starts from there)
+                self.target = None
             return None
         if path == vr.TIMERS_PATH:
             return getattr(self, "timers", {})
+        if path == vr.STATS_PATH:                     # CurrentStatisticsCapability: [ValetudoDataPoint]
+            return list(getattr(self, "stats", []))
         if path == vr.WIFI_PATH:
             if self.wifi is None:
                 raise vr.RobotError("refused", "The robot answered HTTP 404")
@@ -172,7 +176,8 @@ class _Valetudo:
             if self.attr_reads in self.fail_reads:
                 raise vr.RobotError("unreachable", "The robot did not answer (TimeoutError)")
             err = self.status_error_at is not None and self.gotos >= self.status_error_at
-            status = "error" if err else "moving" if self.target and self.reads < 2 else "idle"
+            # On its dock until its first go-to (a run starts only from there: the field rule, 2026-12-01).
+            status = "error" if err else "moving" if self.target and self.reads < 2 else "idle" if self.target else "docked"
             if self.status_after and self.gotos >= self.status_after[0]:
                 status = self.status_after[1]
             bat = self.battery(self) if callable(self.battery) else self.battery
@@ -503,7 +508,7 @@ def test_status_reads_the_robot_from_valetudo_and_hides_the_login(monkeypatch, f
     vs.auth = {"user": "robotuser", "password": "s3cret"}
     conn = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True))
     r = conn.result
-    assert r["state"]["status"] == "idle" and r["state"]["battery"] == 87 and r["state"]["charging"] is False
+    assert r["state"]["status"] == "docked" and r["state"]["battery"] == 87 and r["state"]["charging"] is False
     assert r["robot"] == {"url": "http://192.168.1.50", "auth": True, "use": "full", "applied": None,   # the link's address, reused
                           "wifi_moving": False, "wifi_moving_n": 0}                                # Wi-Fi while it cleans: off by default
     assert r["rooms"] == ["Kitchen", "Hall", "Closet", "Pantry"]
@@ -521,7 +526,7 @@ def test_a_401_is_said_plainly(monkeypatch, fast):
     # With the login set, the same robot answers.
     asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, user="robotuser", password="s3cret"))
     assert vs.basic_auth() == ("robotuser", "s3cret")
-    assert asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result["state"]["status"] == "idle"
+    assert asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result["state"]["status"] == "docked"
 
 
 def test_the_address_is_asked_once_when_the_link_has_none(monkeypatch, fast):
@@ -532,7 +537,7 @@ def test_the_address_is_asked_once_when_the_link_has_none(monkeypatch, fast):
     bad = asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, url="ftp://robot"))
     assert bad.error[0] == "invalid" and vs.data["robot"]["url"] == ""
     conn = asyncio.run(_ws(wsv.ws_vacuum_robot_set, h, url="http://192.168.1.60/"))
-    assert conn.result["robot"]["url"] == "http://192.168.1.60" and conn.result["state"]["status"] == "idle"
+    assert conn.result["robot"]["url"] == "http://192.168.1.60" and conn.result["state"]["status"] == "docked"
 
 
 def test_start_pause_dock_go_to_valetudos_basic_control(monkeypatch, fast):
@@ -986,7 +991,7 @@ def test_a_map_that_cannot_be_read_never_hides_the_robots_state(monkeypatch, fas
     rob = _Valetudo(map_fails=True)
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
-    assert r["state"]["status"] == "idle" and r["state"]["battery"] == 87
+    assert r["state"]["status"] == "docked" and r["state"]["battery"] == 87
     assert r["rooms_error"]["error"] == "refused" and "rooms" not in r
 
 
@@ -1062,10 +1067,11 @@ def test_a_low_battery_ends_the_run_or_never_starts_it(monkeypatch, fast):
     run = vs.data["runs"][-1]
     assert run["state"] == "low_battery" and rob.sent(vr.CONTROL_PATH) == []
     assert run["added"] == 0 and _held(run) == 1
+    # Under the field rule's 40 % on its dock: refused as every kind is (2026-12-01, "Same rule everywhere").
     rob2 = _Valetudo(battery=12)
     h2, vs2, cal2, _ = _house_with(monkeypatch, rob2)
     conn, _ = asyncio.run(_start_and_wait(h2))
-    assert conn.error[0] == "low_battery" and rob2.sent(vr.GOTO_PATH) == [] and vs2.data["runs"] == []
+    assert conn.error[0] == "battery_low_run" and rob2.sent(vr.GOTO_PATH) == [] and vs2.data["runs"] == []
 
 
 def test_a_read_lost_now_and_then_is_no_reason_to_end_a_run(monkeypatch, fast):

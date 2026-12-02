@@ -1697,8 +1697,17 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # dock_pose_kept its dock's place and heading kept in a link made before PadSpan kept them; map_anchored its new map
 # lined up from its dock during PadSpan's own mapping run; map_backed_up / backup_failed its saved map backed up on
 # the robot, or Home Assistant refusing it; map_restored / restore_failed the map lined up put back from its copy, or
-# refused (2026-11-30). Every word has a literal call site. Counts only, never an entity, a name, a room, a zone, a
-# position, a heading or an address.
+# refused (2026-11-30). Every kind alike (2026-12-01, the owner: "make sure my logic and feature set transfers to all
+# supported robovacs"): kind_valetudo_rest once a day while its card reads a robot running Valetudo at its address
+# (whose start_not_charging / start_battery_low now count too, the field rule's refusals, and no other run word);
+# a group of rooms cleaned through Home Assistant's own room cleaning: area_ok the screen's one OK for its kind,
+# area_sent sent, area_unknown a room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
+# to those areas, area_no_service no such action in that Home Assistant, area_refused Home Assistant refused for
+# another reason; which source gave the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
+# robot's own number from its vacuum's attribute or a progress sensor on its device, area_from_attr / area_from_sensor
+# / area_from_stats the cleaned area behind PadSpan's estimate from the attribute, an area sensor, or a Valetudo robot's
+# clean statistics. Every word has a literal call site. Counts only, never an entity, a name, a room, an area, a zone,
+# a position, a heading or an address.
 ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "untested_ok", "start_busy", "goto_sent", "goto_there", "goto_unreachable",
                                        "arrived_idle", "arrived_moving", "arrived_other",
@@ -1715,7 +1724,10 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "map_working", "progress_robot", "progress_estimate",
                                        "segment_split", "segment_merged", "map_edit_unseen", "names_map_data",
                                        "names_boxes", "dock_pose_kept", "map_anchored", "map_backed_up",
-                                       "backup_failed", "map_restored", "restore_failed")
+                                       "backup_failed", "map_restored", "restore_failed",
+                                       "kind_valetudo_rest", "area_ok", "area_sent", "area_unknown", "area_not_mapped",
+                                       "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
+                                       "area_from_attr", "area_from_sensor", "area_from_stats")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;

@@ -620,7 +620,7 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   const text = sheet().textContent;
   const use = btn("Use http://valetudo-robot.local");
   check("mqtt-suggest", use && all(sheet(), "button").filter(b => b.textContent === "Use http://valetudo-robot.local").length === 1
-    && text.split("For runs and Wi-Fi, use its own address:").length === 2, text);
+    && text.split("For runs, Wi-Fi and Beacon readings, use its own address:").length === 2 && text.includes("→ Beacon improvement program"), text);
   check("mqtt-suggest", text.includes("→ Room location runs") && text.includes("→ Wi-Fi at each stop") && !text.includes("The robot drives to spots"), text);
   await press(use);
   const set = hass.sent.find(m => m.type === "padspan_ha/vacuum_robot_set");
@@ -805,6 +805,29 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const noSegs = JSON.parse(JSON.stringify(REST)); delete noSegs.segments;
   await open(noSegs);
   check("presets-stale", !row().textContent.includes("(gone") && row().textContent.includes("Kitchen, Room 17"), row().textContent);
+  RC.closeRobovacCard();
+}
+
+{
+  // A robot through Home Assistant with its own room cleaning (a Roborock; can_areas, 2026-12-01): a preset is your
+  // rooms that are Home Assistant's areas, any floor, and the card says the robot's rooms must be tied to them there.
+  const HA = FIX("status_ha_vacuum");
+  const AR = { ...HA, presets: { ...HA.presets, can_areas: true, list: [{ id: "p_0a0b0c", name: "Downstairs", rooms: ["Kitchen", "Den"] }] },
+    zone_rooms: ["Hall", "Kitchen"] };
+  const { hass } = await open(replay(AR, later(AR)));
+  const text = sheet().textContent;
+  check("presets-areas", text.includes("A preset is cleaned through Home Assistant's own room cleaning: in Home Assistant, the robot's rooms must be tied to your areas (the robot's settings).")
+    && text.includes("Its rooms") && !text.includes("cleaned as zones") && !text.includes("only Full house is offered")
+    && presetRow("p_0a0b0c").textContent.includes("(no longer one of Home Assistant's areas)"), text);
+  typeName("Front"); tickRoom("Hall");
+  await press(btn("Save presets"));
+  check("presets-areas", JSON.stringify(sets(hass)[0].presets) === JSON.stringify([
+    { id: "p_0a0b0c", name: "Downstairs", rooms: ["Kitchen", "Den"] }, { name: "Front", rooms: ["Hall"] }]), sets(hass)[0]);
+  RC.closeRobovacCard();
+  // None of your rooms is an area yet: said, and no new preset to make.
+  await open({ ...AR, zone_rooms: [] });
+  check("presets-areas", sheet().textContent.includes("Its rooms are your rooms that are also Home Assistant's areas: none of yours is one yet.")
+    && !btn("Save presets"), sheet().textContent);
   RC.closeRobovacCard();
 }
 
@@ -1003,6 +1026,20 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   await press(btn("Full house"));
   check("presets-start", r.toasts.some(([m, bad]) => bad && m.startsWith("A clean starts only with the robot charging on its dock")), r.toasts);
   RC.closeRobovacCard();
+  // The first group through Home Assistant's own room cleaning on a kind of robot (2026-12-01): refused
+  // areas_untested, asked once more in the host's box, and sent again with the OK; No sends nothing more.
+  for (const yes of [true, false]) {
+    const okAsks = [];
+    const r2 = await open(READY, true, [], false,
+      (m) => (m.type === "padspan_ha/robot_vacuum_clean" && !m.ok_areas ? Object.assign(new Error("x"), { code: "areas_untested" }) : null),
+      { ask: async (q) => { okAsks.push(q); return okAsks.length === 1 || yes; } });
+    await press(btn("Kitchen + hall"));
+    const sent2 = r2.hass.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
+    check("presets-areas", okAsks.length === 2 && sent2.length === (yes ? 2 : 1) && (!yes || sent2[1].ok_areas === true)
+      && r2.toasts.some(([m, bad]) => !bad && m === "Started: Kitchen + hall") === yes && !r2.toasts.some(([, bad]) => bad),
+      [yes, okAsks, sent2, r2.toasts]);
+    RC.closeRobovacCard();
+  }
   // No presets the robot can start from here: no Clean section.
   ATLAS_ANSWER = { shown: true, presets: [], can: {} };
   await open(READY);

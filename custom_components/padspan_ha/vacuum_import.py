@@ -1142,15 +1142,33 @@ class VacuumStore:
             return d or None
         return None
 
-    def _furnish_after_clean(self, lk: dict) -> None:
-        """A clean that has just ended (its vacuum cleaning or returning, now docked or idle): its map is read for the
-        furniture it shows (robot_furnish.async_read, which keeps to its own gate), once, off this tick."""
+    async def _clean_status(self, lk: dict) -> tuple[str | None, bool]:
+        """(its status, docked mid-clean to recharge) for _furnish_after_clean: its vacuum entity's state where the link
+        names one; else, for a robot running Valetudo at its address and only where Furnish can show its furniture
+        (robot_furnish.allowed), its driver's status (the owner, 2026-12-01: every kind gets the after-clean read).
+        A status that cannot be read: None."""
         eid = lk.get("vacuum_entity") or ""
-        st = self.hass.states.get(eid) if eid else None
-        state = getattr(st, "state", None)
-        # Docked to recharge in the middle of a clean, it goes on afterwards: Tasshack's Dreame says so with its
-        # cleaning_paused attribute. The clean is still going, so nothing is read yet.
-        paused = (getattr(st, "attributes", None) or {}).get("cleaning_paused") is True
+        if eid:
+            st = self.hass.states.get(eid)
+            # Docked to recharge in the middle of a clean, it goes on afterwards: Tasshack's Dreame says so with its
+            # cleaning_paused attribute. The clean is still going, so nothing is read yet.
+            return getattr(st, "state", None), (getattr(st, "attributes", None) or {}).get("cleaning_paused") is True
+        from .robot_furnish import allowed  # noqa: PLC0415 — it imports this module
+        from . import vacuum_run as vr  # noqa: PLC0415 — it imports this module
+        if not vr.robot_base(self) or not allowed(self.hass, self):
+            return None, False
+        try:
+            return (await vr.driver_for(self.hass, self).state()).get("status"), False
+        except Exception:  # noqa: BLE001 — not read this tick: nothing said about its clean
+            _quiet_error("vacuum_import:clean_status")
+            return None, False
+
+    async def _furnish_after_clean(self, lk: dict) -> None:
+        """A clean that has just ended (cleaning or returning, now docked or idle): its map is read for the furniture
+        it shows (robot_furnish.async_read, which keeps to its own gate), once, off this tick."""
+        state, paused = await self._clean_status(lk)
+        if state is None:
+            return                                    # not read this tick: what it was doing is kept
         was = getattr(self, "_was_cleaning", False)
         self._was_cleaning = state in ("cleaning", "returning") or (was and paused)
         if was and not paused and state in ("docked", "idle") and hasattr(self.hass, "async_create_task"):
@@ -1223,7 +1241,7 @@ class VacuumStore:
         if not self.link_on() or not licensed(self.hass):
             self.live = None
             return
-        self._furnish_after_clean(lk)
+        await self._furnish_after_clean(lk)
         try:
             lk = await self._anchor_mapping(lk)
         except Exception:  # noqa: BLE001 — a line-up that could not be worked out leaves the link as it was

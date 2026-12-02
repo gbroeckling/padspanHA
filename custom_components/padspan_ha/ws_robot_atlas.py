@@ -16,7 +16,9 @@ at the screen"), behind the Robot vacuum add-on:
                         engine's own stop, which sends the robot home.
 
 A preset is Full house or a group an administrator saved (robot_presets.py; vacuum_robot_set): the robot's own rooms,
-or PadSpan's rooms, cleaned as the robot's own where each has one, else as zones. Every preset
+or PadSpan's rooms, cleaned as the robot's own where each has one, else as zones; on a robot through Home Assistant
+that does neither but has Home Assistant's own room cleaning, as Home Assistant's areas of those names, the first time
+for its kind only with the screen's OK (2026-12-01, _clean_areas). Every preset
 starts only from the robot's dock, charging there, with RUN_MIN_BATTERY % or more (the field rule, plan §13: the owner's
 P10 once mapped from an unpowered dock and died away from it). A group cleaned as zones depends on the frame the robot's
 map was linked in, and the owner's P10 makes its map again on every run (plan §16), so its map is checked first: a
@@ -50,7 +52,9 @@ DATA_ATLAS = "robot_atlas"       # hass.data[DOMAIN][DATA_ATLAS]: {"ts": monoton
 ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", "not_supported", "preset_stale",
                "auth", "refused", "unreachable", "bad_login", "address_refused", "ha_refused", "unavailable",
                "robot_silent", "map_changed", "no_map",
-               "not_confirmed", "not_charging", "battery_low_run", "too_many_zones", "no_zones")
+               "not_confirmed", "not_charging", "battery_low_run", "too_many_zones", "no_zones",
+               # A group cleaned through Home Assistant's own room cleaning (robot_presets.plan_areas, 2026-12-01).
+               "areas_untested", "area_unknown", "areas_not_mapped", "areas_no_service")
 # A robot's map that no longer carries the link's frame, however its driver says it: one word on the Atlas; and one
 # with no map at all yet (a Dreame robot that has not mapped, plan §13) is the Atlas's no_map.
 FRAME_CODES = ("map_changed", "no_dock", "map_unknown", "map_other_robot", "map_saved_frame")
@@ -103,6 +107,11 @@ async def _read(hass: HomeAssistant) -> dict:
     start = not going and status in ("docked", "idle") and block["can_start"]
     # How far the clean has got (robot_progress.py): only while it cleans or holds a clean paused, and only with a
     # number PadSpan can stand by; else no such key (the fixtures' answers).
+    if not going:
+        try:
+            await drv.job_refresh(st)    # a Valetudo robot's clean statistics, at most every vr.STATS_EVERY_S
+        except (vr.RobotError, AddressRefused, vi.VacuumImportError):
+            pass
     prog = None if going else _progress(hass, vs, drv)
     resp = {"shown": True, "kind": drv.kind,
             "state": {"status": status, "battery": st.get("battery"), "charging": st.get("charging")},
@@ -188,6 +197,9 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
             return
         await drv.capabilities()
         lk, rooms_flat = _link(vs), _rooms_flat(hass)
+        if "rooms" in preset and drv.can_areas():
+            await _clean_areas(hass, vs, drv, preset, rooms_flat, msg, context)
+            return
         segs = await drv.segments() if drv.can_rooms() else None
         plan = await hass.async_add_executor_job(functools.partial(
             rp.plan_clean, preset, lk, rooms_flat,
@@ -223,6 +235,38 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
     _beacon_note(hass, vs, action)
 
 
+async def _clean_areas(hass: HomeAssistant, vs: vi.VacuumStore, drv, preset: dict, rooms_flat: dict, msg: dict,
+                       context) -> None:
+    """A group of PadSpan's rooms through Home Assistant's own room cleaning (robot_presets.plan_areas; the owner,
+    2026-12-01: "Build it, ask once"). Checked before anything is sent; then, the first time for this kind of robot,
+    refused areas_untested unless the press carries the screen's OK (ok_areas), which is kept for that kind
+    (robot.ok_area_kinds), as a room location run's one OK is (vacuum_run.RunEngine, ok_kinds)."""
+    from .robot_beacon import note_sent as _beacon_note  # noqa: PLC0415
+    from .robot_progress import note_start as _progress_start  # noqa: PLC0415
+    try:
+        plan = rp.plan_areas(preset, rooms_flat, drv.areas(), drv.area_mapping())
+    except vr.RunRefused as exc:
+        if exc.code == "area_unknown":
+            drv.count("area_unknown")
+        elif exc.code == "areas_not_mapped":
+            drv.count("area_not_mapped")
+        raise
+    robot = vs.data.setdefault("robot", {"url": ""})
+    kinds = robot.get("ok_area_kinds")
+    ok = [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
+    if drv.kind not in ok:
+        if msg.get("ok_areas") is not True:
+            raise vr.RunRefused("areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robot of "
+                                                  "this kind yet: confirm once to go ahead")
+        robot["ok_area_kinds"] = ok + [drv.kind]
+        await vs.async_save()
+        drv.count("area_ok")
+    await drv.clean_areas(plan["ids"], context=context)
+    _beacon_note(hass, vs, "preset", how="rooms", preset_id=preset["id"])
+    _progress_start(vs, preset["id"])
+    vi.count_event(hass, "robot_atlas:started_group")
+
+
 def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
     """One refusal: counted, and sent with one of ATLAS_CODES (a map problem as map_changed or no_map)."""
     vi.count_event(hass, "robot_atlas:refused")
@@ -240,6 +284,8 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
     vol.Required("action"): vol.In(("preset", "pause", "home", "beacon_skip", "beacon_bypass", "beacon_unbypass")),
     vol.Optional("preset_id"): id_text,
     vol.Optional("confirm", default=False): bool,
+    # The screen's one OK for the first group of rooms cleaned through Home Assistant on this kind of robot.
+    vol.Optional("ok_areas", default=False): bool,
 })
 @websocket_api.async_response
 async def ws_robot_vacuum_clean(hass: HomeAssistant, connection, msg) -> None:

@@ -47,7 +47,7 @@ def run():
                                   # its cleaning presets, for the Atlas's robot card (WP11, 2026-11-27)
                                   "presets-edit", "presets-no-rooms", "presets-stale", "presets-zones", "presets-german",
                                   # its full card, in the order of use, walls included (2026-11-30)
-                                  "full-order", "presets-start", "wall-full",
+                                  "full-order", "presets-start", "presets-areas", "wall-full",
                                   # its map moved since it was linked: re-fit it (robovac_link.js, 2026-11-27)
                                   "refit",
                                   # the Beacon improvement program's hooks (2026-11-27; tests/test_robovac_beacon.py has the rest)

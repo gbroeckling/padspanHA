@@ -252,13 +252,13 @@ def test_a_clean_that_ends_reads_the_map_once(monkeypatch) -> None:
     made = []
     h = SimpleNamespace(data={DOMAIN: {}}, states=SimpleNamespace(get=states.get), async_create_task=lambda c: (made.append(c), c.close()))
     vs = _vs(h)
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     assert made == []
     states["vacuum.robot"] = SimpleNamespace(state="returning")
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     states["vacuum.robot"] = SimpleNamespace(state="docked")
-    vs._furnish_after_clean(vs.data["link"])
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     assert len(made) == 1
 
 
@@ -268,15 +268,15 @@ def test_docked_to_recharge_mid_clean_is_not_the_end() -> None:
     made = []
     h = SimpleNamespace(data={DOMAIN: {}}, states=SimpleNamespace(get=states.get), async_create_task=lambda c: (made.append(c), c.close()))
     vs = _vs(h)
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     states["vacuum.robot"] = SimpleNamespace(state="docked", attributes={"cleaning_paused": True})
-    vs._furnish_after_clean(vs.data["link"])
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     assert made == []
     states["vacuum.robot"] = SimpleNamespace(state="cleaning", attributes={})
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     states["vacuum.robot"] = SimpleNamespace(state="docked", attributes={"cleaning_paused": False})
-    vs._furnish_after_clean(vs.data["link"])
+    asyncio.run(vs._furnish_after_clean(vs.data["link"]))
     assert len(made) == 1
 
 

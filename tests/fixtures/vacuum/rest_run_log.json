@@ -449,28 +449,19 @@
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true]]},
  "refused_low_battery": {
-  "ended": {"refused": "low_battery"},
+  "ended": {"refused": "battery_low_run"},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true]]},
- "starts_at_30_off_dock": {
-  "ended": {"run": {"state": "finished", "error": "", "spots": 1, "spot": 1, "added": 0, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
+ "refused_at_30_on_dock": {
+  "ended": {"refused": "battery_low_run"},
   "requests": [
-    ["GET", "/api/v2/robot/state/attributes", null, true],
-    ["GET", "/api/v2/robot/state/map", null, true],
-    ["GET", "/api/v2/timers", null, true],
-    ["PUT", "/api/v2/robot/capabilities/GoToLocationCapability", {"action": "goto", "coordinates": {"x": 158, "y": 458}}, true],
-    ["GET", "/api/v2/robot/state/attributes", null, true],
-    ["GET", "/api/v2/robot/state/map", null, true],
-    ["GET", "/api/v2/robot/state/attributes", null, true],
-    ["GET", "/api/v2/robot/state/map", null, true],
-    ["GET", "/api/v2/robot/state/attributes", null, true],
-    ["GET", "/api/v2/robot/state/map", null, true],
-    ["GET", "/api/v2/robot/capabilities/WifiConfigurationCapability", null, true],
-    ["GET", "/api/v2/robot/state/attributes", null, true],
-    ["GET", "/api/v2/robot/state/map", null, true],
-    ["PUT", "/api/v2/robot/capabilities/BasicControlCapability", {"action": "home"}, true]]},
+    ["GET", "/api/v2/robot/state/attributes", null, true]]},
+ "refused_off_dock": {
+  "ended": {"refused": "not_charging"},
+  "requests": [
+    ["GET", "/api/v2/robot/state/attributes", null, true]]},
  "status_rooms": {
-  "ended": {"robot": {"url": "http://192.168.1.50", "auth": true, "use": "full", "applied": null, "wifi_moving": false, "wifi_moving_n": 0}, "link": {"map": true, "valetudo": true, "on": false, "vacuum_entity": ""}, "tag": {"address": "AA:BB:CC:DD:EE:FF", "receivers": 4, "age_s": null}, "state": {"status": "idle", "flag": "none", "error": null, "error_kind": null, "error_subsystem": null, "battery": 87, "charging": false}, "run": null, "use_change": null, "runs": [], "live": null, "map_check": null, "rooms": ["Kitchen", "Hall", "Closet", "Pantry"]},
+  "ended": {"robot": {"url": "http://192.168.1.50", "auth": true, "use": "full", "applied": null, "wifi_moving": false, "wifi_moving_n": 0}, "link": {"map": true, "valetudo": true, "on": false, "vacuum_entity": ""}, "tag": {"address": "AA:BB:CC:DD:EE:FF", "receivers": 4, "age_s": null}, "state": {"status": "docked", "flag": "none", "error": null, "error_kind": null, "error_subsystem": null, "battery": 87, "charging": false}, "run": null, "use_change": null, "runs": [], "live": null, "map_check": null, "rooms": ["Kitchen", "Hall", "Closet", "Pantry"]},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true]]},

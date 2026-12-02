@@ -136,6 +136,28 @@ await tryCase("confirm-start", async () => {
   m.card.stop(); m2.card.stop();
 });
 
+// A group through Home Assistant's own room cleaning, the first on a kind of robot (2026-12-01): refused
+// areas_untested, asked once more, and sent again with the OK; answered No, nothing more is sent and no "Started".
+await tryCase("areas-ok-once", async () => {
+  for (const yes of [true, false]) {
+    reset();
+    const acts = [];
+    const m = make({ ask: (q) => (q.startsWith("Start cleaning") ? true : yes), more: {
+      act: async (d) => {
+        acts.push(d);
+        if (!d.ok_areas) throw Object.assign(new Error("server words"), { code: "areas_untested" });
+        return { ok: true, ...DOCKED };
+      } } });
+    m.card.node(m.opts()); await settle();
+    await press(buttons(m.card.node(m.opts())).find(b => b.textContent === "Kitchen + hall"));
+    const first = { action: "preset", preset_id: "p_1a2b3c", confirm: true };
+    check("areas-ok-once", m.log.asks.length === 2 && m.log.asks[1][0] === RA.areasQuestion()
+      && JSON.stringify(acts) === JSON.stringify(yes ? [first, { ...first, ok_areas: true }] : [first])
+      && JSON.stringify(m.log.toasts) === JSON.stringify(yes ? [["Started: Kitchen + hall", false]] : []), { yes, acts, log: m.log });
+    m.card.stop();
+  }
+});
+
 await tryCase("confirm-cancel", async () => {
   reset();
   const m = make({ ask: false });

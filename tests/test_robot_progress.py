@@ -57,7 +57,8 @@ def test_the_ha_driver_reads_the_job_while_it_cleans_or_holds_it_paused(monkeypa
     _set(h, "docked", cleaning_progress=0, cleaned_area=0)
     assert drv.job_progress() is None                                       # docked: 0s, no job
     _set(h, "cleaning", cleaning_progress=42, cleaned_area=12.5)
-    assert drv.job_progress() == {"status": "cleaning", "pct": 42.0, "area_m2": 12.5}
+    assert drv.job_progress() == {"status": "cleaning", "pct": 42.0, "area_m2": 12.5,
+                                  "from": {"pct": "attr", "area": "attr"}}
     _set(h, "paused")
     assert drv.job_progress()["status"] == "paused"
     for activity in ("returning", "idle", "error"):
@@ -88,7 +89,8 @@ def test_the_dreame_driver_goes_by_its_own_status_word(monkeypatch):
     dre.publish()
     st = h.states.get(dre.eid)
     h.states.set(dre.eid, st.state, {**st.attributes, "cleaning_progress": 30, "cleaned_area": 4})
-    assert drv.job_progress() == {"status": "cleaning", "pct": 30.0, "area_m2": 4.0}
+    assert drv.job_progress() == {"status": "cleaning", "pct": 30.0, "area_m2": 4.0,
+                                  "from": {"pct": "attr", "area": "attr"}}
     dre.status = "fast_mapping"                                             # a mapping run: no percentage
     dre.publish()
     assert drv.job_progress() is None
@@ -178,10 +180,11 @@ def test_the_atlas_answer_says_it_only_while_it_cleans(monkeypatch):
     assert _read(h)["progress"]["pct"] == 42
     _set(h, "returning")
     assert "progress" not in _read(h)
-    # A robot running Valetudo: no such key, and the card's requests as they were.
+    # A robot running Valetudo: its clean statistics read once (at most every vr.STATS_EVERY_S, 2026-12-01), and no
+    # such key for a clean PadSpan did not start (no estimate's target).
     h2, vs2, rob2 = _rest(monkeypatch, status="cleaning", flag="discharging")
     assert "progress" not in _read(h2)
-    assert [p for _m, p, _b in rob2.log] == [vr.ATTRS_PATH, vr.CAPS_PATH]
+    assert [p for _m, p, _b in rob2.log] == [vr.ATTRS_PATH, vr.CAPS_PATH, vr.STATS_PATH]
 
 
 def test_the_icon_gets_the_number_through_the_live_snapshot(monkeypatch):
