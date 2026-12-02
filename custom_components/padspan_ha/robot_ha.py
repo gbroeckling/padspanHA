@@ -37,6 +37,7 @@ import asyncio
 import math
 import re
 import statistics
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -111,8 +112,16 @@ class Registry:
         e = self._ents.async_get(entity_id) if self._ents is not None else None
         if e is None:
             return False
-        got = ((getattr(e, "options", None) or {}).get("vacuum") or {}).get("area_mapping")
-        return {str(k): [str(s) for s in v] for k, v in got.items() if isinstance(v, list)} if isinstance(got, dict) else None
+        # Read whatever shape the registry holds (review 2026-12-01): none set up is None; one of a shape this does
+        # not know is False, so Home Assistant decides and its own refusal says it.
+        opts = getattr(e, "options", None)
+        vac = opts.get("vacuum") if isinstance(opts, Mapping) else None
+        got = vac.get("area_mapping") if isinstance(vac, Mapping) else None
+        if got is None:
+            return None
+        if not isinstance(got, Mapping):
+            return False
+        return {str(k): [str(s) for s in v] for k, v in got.items() if isinstance(v, (list, tuple))}
 
     def entry(self, entity_id: str) -> dict | None:
         e = self._ents.async_get(entity_id) if self._ents is not None else None
@@ -226,7 +235,11 @@ def profile(hass, entity_id: str, reg: Registry | None = None) -> dict[str, Any]
     # The card's map picture: its map camera, else the image entity updated last (Roborock has one a saved map, and
     # updates the one it is on; an image's state is when its picture last changed, ISO, so the newest sorts last).
     imgs = prof["companions"]["images"]
-    newest = max(imgs, key=lambda i: str(getattr(hass.states.get(i), "state", "") or ""), default=None)
+    def _changed(i: str) -> str:
+        s = str(getattr(hass.states.get(i), "state", "") or "")
+        return s if s[:1].isdigit() else ""               # "unknown" / "unavailable" sort after every date
+    dated = [i for i in imgs if _changed(i)]
+    newest = max(dated, key=_changed, default=None)
     prof["companions"]["picture"] = prof["companions"]["camera"] or newest
     cls = driver_class(platform)
     prof["kind"], prof["tier"] = cls.kind_of(prof), cls.tier_of(prof)
@@ -480,6 +493,21 @@ class HaVacuumDriver(vr.RobotDriver):
             self.count("area_refused")
             raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
         self.count("area_sent")
+        # Which integration it went through (review 2026-12-01: "ha_vacuum" alone can't say which works in houses).
+        plat = str(self.prof.get("platform") or "")
+        if plat == "roborock":
+            self.count("area_sent_roborock")
+        elif plat == "ecovacs":
+            self.count("area_sent_ecovacs")
+        elif plat == "mqtt":
+            self.count("area_sent_mqtt")
+        else:
+            self.count("area_sent_other")
+
+    def area_kind(self) -> str:
+        """What a room clean's one OK is kept by (ws_robot_atlas, robot.ok_area_kinds): its kind, and for any other
+        Home Assistant vacuum its integration too, so an OK given on a Roborock never covers an Ecovacs."""
+        return self.kind if self.kind != "ha_vacuum" else f"ha_vacuum:{self.prof.get('platform') or ''}"
 
     def _mine(self, lk: dict | None) -> bool:
         """The link is this robot's: imported from a camera on its device, or naming it."""

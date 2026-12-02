@@ -502,6 +502,37 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   check("map-rest", both.includes("data-robot-map-data") && both.includes(">Kitchen<") && !both.includes(">Valetudo den<"), both.slice(0, 300));
   check("map-rest", all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "own-settings"), "its own settings, from own_entity");
   RC.closeRobovacCard();
+  // The polls without the rooms carry no map_data: the card keeps the one it has (review 2026-12-01: it went at the
+  // next poll), and asks again with map once each MAP_EVERY_MS while Robot or Both shows.
+  localStorage.setItem(O.VIEW_KEY, "robot");
+  const { map_data: _gone, ...plain } = FIX("status_rest");
+  const base = { ...plain, own_entity: "vacuum.mova_p10", floor_map: { ...FLOOR_MAP, to_m: [0.01, 0, 0, 0, 0.01, 0] } };
+  const realNow = Date.now;
+  let now = 2_000_000_000_000;
+  Date.now = () => now;
+  const asks = [];
+  const hz = fakeHass(base, ha);
+  hz.callWS = async (msg) => {
+    hz.sent.push(msg);
+    if (msg.type !== "padspan_ha/vacuum_robot_status") return { ok: true };
+    asks.push(msg.rooms ? "rooms" : msg.map ? "map" : "plain");
+    return msg.rooms || msg.map ? { ...base, map_data: MD } : base;
+  };
+  RC.openRobovacCard({ hass: hz, kiosk: false, toast: () => {} }, { lines: [] });
+  await tick(); await tick();
+  await press(btn("Dock"));
+  const kept = svgNode() ? svgNode().innerHTML : "";
+  check("map-rest", asks.includes("rooms") && asks.at(-1) === "plain" && kept.includes(">Valetudo den<") && btn("Robot"), { asks, kept: kept.slice(0, 200) });
+  now += O.MAP_EVERY_MS;
+  await press(btn("Dock"));
+  check("map-rest", asks.at(-1) === "map" && svgNode() && svgNode().innerHTML.includes(">Valetudo den<"), asks);
+  // House shown: no map asked for.
+  await press(btn("House"));
+  now += O.MAP_EVERY_MS;
+  await press(btn("Dock"));
+  check("map-rest", asks.at(-1) === "plain", asks);
+  Date.now = realNow;
+  RC.closeRobovacCard();
   localStorage.clear();
 }
 

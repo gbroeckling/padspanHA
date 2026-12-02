@@ -111,7 +111,9 @@ def test_the_first_group_asks_once_then_cleans_the_areas(monkeypatch):
     assert calls == [{"cleaning_area_id": ["kitchen", "hall"], "entity_id": ROBO}]
     svc = [c for c in h.services.calls if c["service"] == "clean_area"][-1]
     assert svc["domain"] == "vacuum" and svc["context"] is CTX and svc["blocking"] is True
-    assert vs.data["robot"]["ok_area_kinds"] == ["ha_vacuum"]
+    # Kept by its kind and integration (review 2026-12-01): an OK on a Roborock never covers an Ecovacs.
+    assert vs.data["robot"]["ok_area_kinds"] == ["ha_vacuum:roborock"]
+    assert "robot_drv:area_sent" in got and "robot_drv:area_sent_roborock" in got
     # Remembered for that kind: the next press asks nothing.
     assert _clean(h, preset_id=KH["id"]).error is None and len(calls) == 2
     assert got.count("robot_drv:area_ok") == 1 and got.count("robot_drv:area_sent") == 2
@@ -406,3 +408,101 @@ def test_furnish_reads_after_a_valetudo_robots_clean_by_its_status(monkeypatch):
     n = len(rob.log)
     asyncio.run(vs._furnish_after_clean(lk))
     assert len(rob.log) == n
+
+
+# ── the review's fixes (2026-12-01) ─────────────────────────────────────────
+
+def test_a_failed_statistics_read_never_hides_the_atlas_card(monkeypatch):
+    """A robot running Valetudo whose clean statistics can't be read (no CurrentStatisticsCapability, a Wi-Fi blip)
+    keeps its Atlas card, Pause and Dock included, and the next read waits STATS_EVERY_S as after a good one."""
+    h, vs, rob = _rest(monkeypatch, status="cleaning", flag="discharging")
+    now = [1000.0]
+    monkeypatch.setattr(vr, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(rpg, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    async def refuse(hass, base, method, path, **kw):
+        if path == vr.STATS_PATH:
+            raise vr.RobotError("refused", "The robot answered HTTP 404")
+        return await real(hass, base, method, path, **kw)
+    real = vr.robot_call
+    monkeypatch.setattr(vr, "robot_call", refuse)
+    for _ in range(3):
+        h.data[DOMAIN].pop(wra.DATA_ATLAS, None)
+        r = asyncio.run(wra.atlas_read(h))
+        assert r["shown"] is True, r
+    drv = vr.driver_for(h, vs)
+    assert drv.job_progress() == {"status": "cleaning", "pct": None, "area_m2": None, "from": {"pct": None, "area": None}}
+    assert vs._valetudo_job["at"] == 1000.0            # asked once, then held for STATS_EVERY_S
+
+
+def test_a_percentage_older_than_two_reads_says_nothing(monkeypatch):
+    """Only the Atlas's read refreshes a Valetudo robot's job: with no screen reading it, its last status goes stale
+    and Live Aboard's badge goes with it, never a percentage on a docked robot."""
+    h, vs, rob = _rest(monkeypatch, status="cleaning", flag="discharging")
+    now = [1000.0]
+    monkeypatch.setattr(vr, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    drv = vr.driver_for(h, vs)
+    asyncio.run(drv.job_refresh({"status": "cleaning"}))
+    assert drv.job_progress()["status"] == "cleaning"
+    now[0] += 2 * vr.STATS_EVERY_S + 1
+    assert drv.job_progress() is None
+
+
+def test_the_card_asks_for_a_valetudo_robots_map_again_without_the_rooms(monkeypatch):
+    """map: one map read for the card's drawing (Robot, Both), nothing planned from it; without it, none."""
+    h, vs, rob = _rest(monkeypatch, status="docked", flag="charging")
+    before = len(rob.log)
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, map=True)).result
+    paths = [p for m, p, b in rob.log[before:]]
+    assert isinstance(st.get("map_data"), dict) and st["map_data"]["y_down"] is True and "rooms" not in st
+    assert paths.count(vr.MAP_PATH) == 1
+    before = len(rob.log)
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert "map_data" not in st and vr.MAP_PATH not in [p for m, p, b in rob.log[before:]]
+
+
+def test_a_map_of_an_odd_shape_never_fails_the_status(monkeypatch):
+    h, vs, rob = _rest(monkeypatch, status="docked", flag="charging")
+    monkeypatch.setattr(vr, "map_data_of", lambda vmap: (_ for _ in ()).throw(AttributeError("x")))
+    st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
+    assert st["map_data"] is None and "state" in st and not (st["state"] or {}).get("error")
+
+
+def test_an_area_mapping_of_any_shape_is_read_without_an_exception():
+    class E:
+        def __init__(self, options):
+            self.options = options
+
+    class Ents:
+        def __init__(self, e):
+            self.e = e
+
+        def async_get(self, eid):
+            return self.e
+
+    def got(options):
+        return rh.Registry(ents=Ents(E(options))).area_mapping(ROBO)
+    assert got({"vacuum": {"area_mapping": {"kitchen": ["16"], "hall": ("17",)}}}) == {"kitchen": ["16"], "hall": ["17"]}
+    assert got({}) is None and got({"vacuum": {}}) is None and got(None) is None
+    assert got({"vacuum": "odd"}) is None
+    assert got({"vacuum": {"area_mapping": ["kitchen"]}}) is False     # a shape not known: Home Assistant decides
+    assert rh.Registry(ents=Ents(None)).area_mapping(ROBO) is False
+
+
+def test_an_area_named_exactly_as_the_room_wins():
+    rooms = {"Kids room": {}}
+    areas = [{"id": "a_exact", "name": "Kids room"}, {"id": "b_folded", "name": "Kids-Room"}]
+    for order in (areas, list(reversed(areas))):
+        plan = rp.plan_areas({"id": "p", "rooms": ["Kids room"]}, rooms, order, False)
+        assert plan["ids"] == ["a_exact"]
+
+
+def test_an_unknown_map_image_is_never_the_newest(monkeypatch):
+    h, vs, reg, rob = _ha(monkeypatch)
+    FakeHaVacuum(h, reg, ROBO, name="Roborock S7", platform="roborock", device_id="rr1")
+    for eid, uid, at in (("image.s7_up", "rr1_map_Up", "2026-12-01T10:00:00+00:00"), ("image.s7_old", "rr1_map_Old", "unknown"),
+                         ("image.s7_gone", "rr1_map_Gone", "unavailable")):
+        reg.add(eid, "roborock", uid, "rr1")
+        h.states.set(eid, at, {"entity_picture": f"/api/image_proxy/{eid}?token=x"})
+    assert rh.driver_for_entity(h, vs, ROBO).describe(None)["camera"] == "image.s7_up"
+

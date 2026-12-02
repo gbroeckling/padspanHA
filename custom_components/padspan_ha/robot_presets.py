@@ -360,11 +360,14 @@ def plan_areas(preset: dict, rooms_flat: dict, areas: list[dict] | None, mapping
         raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer PadSpan's rooms: "
                                             "set it up again on the robot's card")
     by_name = _area_ids(areas)
-    missing = [n for n in names if place_name(n) not in by_name]
+    # An area named exactly as the room first (review 2026-12-01: "Kids room" and "Kids-Room" fold together, and the
+    # folded match alone could send the other one's id), then the folded match.
+    exact = {str(a.get("name")): str(a.get("id")) for a in areas or [] if a.get("id") and a.get("name")}
+    missing = [n for n in names if n not in exact and place_name(n) not in by_name]
     if missing:
         raise vr.RunRefused("area_unknown", f"{missing[0]} is not one of Home Assistant's areas: add it as an area "
                                             "in Home Assistant, or set the preset up again on the robot's card")
-    ids = list(dict.fromkeys(by_name[place_name(n)] for n in names))
+    ids = list(dict.fromkeys(exact.get(n) or by_name[place_name(n)] for n in names))
     if mapping is not False and (not isinstance(mapping, dict) or any(i not in mapping for i in ids)):
         raise vr.RunRefused("areas_not_mapped", AREA_NOT_MAPPED)
     return {"how": "areas", "ids": ids}

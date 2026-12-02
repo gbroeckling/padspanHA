@@ -851,6 +851,7 @@ ws_settings:set_toggle_entities
 ws_vacuum:fit
 ws_vacuum:footprint
 ws_vacuum:import_preview
+ws_vacuum:map_data
 ws_wled:run
 ws_wled:run_ended
 zigbee_twins:notify

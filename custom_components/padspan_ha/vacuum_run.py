@@ -994,24 +994,29 @@ class ValetudoRestDriver(RobotDriver):
         memo = getattr(self.vs, "_valetudo_job", None)
         memo = memo if isinstance(memo, dict) else {"at": None, "area_m2": None}
         status = st.get("status")
-        memo["status"] = status
+        memo["status"], memo["seen"] = status, time.monotonic()
+        # Kept before the read (review 2026-12-01): a read that fails still waits STATS_EVERY_S for the next one.
+        self.vs._valetudo_job = memo
         if status not in ("cleaning", "paused"):
             memo.update(at=None, area_m2=None)
         elif memo["at"] is None or time.monotonic() - memo["at"] >= STATS_EVERY_S:
             memo["at"] = time.monotonic()
             try:
                 pts = await robot_call(self.hass, self.base, "GET", STATS_PATH, auth=self.vs.basic_auth())
-            except RobotError:                  # no CurrentStatisticsCapability, or not answered: no area this time
+            except (RobotError, ValueError):    # no CurrentStatisticsCapability, not answered, or its address refused
                 pts = None
-            area = next((p["value"] for p in pts if isinstance(p, dict) and p.get("type") == "area"
-                         and isinstance(p.get("value"), (int, float)) and not isinstance(p.get("value"), bool))
-                        if isinstance(pts, list) else None, None)
+            area = (next((p["value"] for p in pts if isinstance(p, dict) and p.get("type") == "area"
+                          and isinstance(p.get("value"), (int, float)) and not isinstance(p.get("value"), bool)), None)
+                    if isinstance(pts, list) else None)
             memo["area_m2"] = round(area / 10000.0, 2) if area is not None and math.isfinite(area) and area >= 0 else None
-        self.vs._valetudo_job = memo
 
     def job_progress(self) -> dict | None:
         memo = getattr(self.vs, "_valetudo_job", None)
         if not isinstance(memo, dict) or memo.get("status") not in ("cleaning", "paused"):
+            return None
+        # Only the Atlas's read refreshes it: a status older than two of its reads says nothing about now (review
+        # 2026-12-01: a docked robot kept its last percentage while no screen showed its card).
+        if not isinstance(memo.get("seen"), (int, float)) or time.monotonic() - memo["seen"] > 2 * STATS_EVERY_S:
             return None
         return {"status": memo["status"], "pct": None, "area_m2": memo.get("area_m2"),
                 "from": {"pct": None, "area": "stats" if memo.get("area_m2") is not None else None}}

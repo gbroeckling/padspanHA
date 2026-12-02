@@ -63,6 +63,7 @@ import re
 import struct
 import time
 import zlib
+import asyncio
 from collections import Counter
 from collections.abc import Mapping
 from datetime import date, datetime, time as dt_time, timedelta, timezone
@@ -87,6 +88,7 @@ MAX_IMAGE_PX = 2400                     # the rendered picture's longest side
 MAX_MASK_PX = 5_000_000                 # grid pixels a map's runs may expand to, all layers together
 PAD_GRID = 3                            # grid pixels of margin around the house
 TICK_S = 10                             # how often a linked robot is read
+FURNISH_STATUS_S = 5.0                  # a Valetudo robot's status read for Furnish's after-clean, at most
 LIVE_STALE_S = 120                      # a spot older than this is not shown
 
 # The Robot vacuum add-on (licence.ADDONS "vacuum"; the owner, 2026-11-25): every robot-vacuum feature, the map
@@ -1158,7 +1160,8 @@ class VacuumStore:
         if not vr.robot_base(self) or not allowed(self.hass, self):
             return None, False
         try:
-            return (await vr.driver_for(self.hass, self).state()).get("status"), False
+            # At most FURNISH_STATUS_S (review 2026-12-01): an unreachable robot never holds the tick up for long.
+            return (await asyncio.wait_for(vr.driver_for(self.hass, self).state(), FURNISH_STATUS_S)).get("status"), False
         except Exception:  # noqa: BLE001 — not read this tick: nothing said about its clean
             _quiet_error("vacuum_import:clean_status")
             return None, False

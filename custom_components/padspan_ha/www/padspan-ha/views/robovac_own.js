@@ -79,7 +79,9 @@ const store = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /*
  *  from it), so Robot and Both are drawn from that, as for a camera serving map data. */
 export function mapViews(s, st, h) {
   const fm = st && st.floorMap, cam = cameraOf(s, h);
-  const md = !cam && s && s.map_data && typeof s.map_data === "object" && Number(s.map_data.grid) > 0 ? s.map_data : null;
+  // The status carries it on the reads that ask for it; the card keeps it in between (st.mapData).
+  const sm = (s && s.map_data) || (st && st.mapData) || null;
+  const md = !cam && sm && typeof sm === "object" && Number(sm.grid) > 0 ? sm : null;
   const rooms = fm && L ? L.roomShapes(fm.rooms, fm.floor_id) : [];
   const toWorld = cam && rooms.length && L ? L.cameraToWorld(fm.to_m, cam.cal) : null;
   const linked = !!(md && rooms.length && Array.isArray(fm.to_m) && fm.to_m.length === 6);

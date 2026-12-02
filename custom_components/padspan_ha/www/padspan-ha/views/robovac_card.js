@@ -241,17 +241,23 @@ export function openRobovacCard(api, info){
     if (overlay.isConnected === false) { closeRobovacCard(); return; }
     if (typeof document !== "undefined" && document.hidden) { o.timer = setTimeout(() => refresh(rooms), POLL_MS); return; }
     readAtlas();
+    // A robot running Valetudo at its address brings its map's drawing with the rooms' read (map_data); while its
+    // Robot or Both shows, it is asked for again once each MAP_EVERY_MS, as a camera's map data is (robovac_own.js).
+    const view = (() => { try { return O ? localStorage.getItem(O.VIEW_KEY) || "" : ""; } catch (_) { return ""; } })();
+    const mapDue = !rooms && !!st.mapData && view !== "house" && O && Date.now() - (st.mapAt || 0) >= O.MAP_EVERY_MS;
     try {
-      const s = await call("vacuum_robot_status", rooms ? { rooms: true } : {});
+      const s = await call("vacuum_robot_status", rooms ? { rooms: true } : mapDue ? { map: true } : {});
       if (_open !== o) return;
       // Another robot picked through Home Assistant (or Change): its rooms are read afresh.
       const who = s && s.driver ? s.driver.entity_id : "";
-      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.floorMap = null; }
+      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.floorMap = null; st.mapData = null; }
       if (rooms) st.floorMap = (s && s.floor_map) || null;
       if (s && s.rooms) { st.rooms = s.rooms; st.mapCheck = s.map_check || null; }
       if (s && s.segments) st.segments = s.segments;
       if (s && s.zone_rooms) st.zoneRooms = s.zone_rooms;
       if (s && s.robots) st.robots = s.robots;
+      // Kept between the polls that don't carry it (review 2026-12-01: it went at the next poll).
+      if ((rooms || mapDue) && s && "map_data" in s) { st.mapData = s.map_data || null; st.mapAt = Date.now(); }
       st.status = s; st.err = null;
     } catch (e) { if (_open !== o) return; st.err = sayErr(e); }
     if (!typing()) render();

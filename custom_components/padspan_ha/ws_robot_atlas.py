@@ -254,11 +254,12 @@ async def _clean_areas(hass: HomeAssistant, vs: vi.VacuumStore, drv, preset: dic
     robot = vs.data.setdefault("robot", {"url": ""})
     kinds = robot.get("ok_area_kinds")
     ok = [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
-    if drv.kind not in ok:
+    kind = drv.area_kind() if hasattr(drv, "area_kind") else drv.kind
+    if kind not in ok:
         if msg.get("ok_areas") is not True:
             raise vr.RunRefused("areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robot of "
                                                   "this kind yet: confirm once to go ahead")
-        robot["ok_area_kinds"] = ok + [drv.kind]
+        robot["ok_area_kinds"] = ok + [kind]
         await vs.async_save()
         drv.count("area_ok")
     await drv.clean_areas(plan["ids"], context=context)

@@ -1701,7 +1701,8 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # supported robovacs"): kind_valetudo_rest once a day while its card reads a robot running Valetudo at its address
 # (whose start_not_charging / start_battery_low now count too, the field rule's refusals, and no other run word);
 # a group of rooms cleaned through Home Assistant's own room cleaning: area_ok the screen's one OK for its kind,
-# area_sent sent, area_unknown a room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
+# area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _other: through which integration), area_unknown a
+# room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
 # to those areas, area_no_service no such action in that Home Assistant, area_refused Home Assistant refused for
 # another reason; which source gave the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
 # robot's own number from its vacuum's attribute or a progress sensor on its device, area_from_attr / area_from_sensor
@@ -1727,7 +1728,8 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "backup_failed", "map_restored", "restore_failed",
                                        "kind_valetudo_rest", "area_ok", "area_sent", "area_unknown", "area_not_mapped",
                                        "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
-                                       "area_from_attr", "area_from_sensor", "area_from_stats")
+                                       "area_from_attr", "area_from_sensor", "area_from_stats",
+                                       "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;

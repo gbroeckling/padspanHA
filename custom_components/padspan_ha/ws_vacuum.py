@@ -566,7 +566,17 @@ def _use_change(hass: HomeAssistant, vs: vi.VacuumStore) -> dict | None:
     return plan if (plan["add"] or plan["remove"] or plan["reweight"]) else None
 
 
-async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) -> dict:
+def _map_data(vmap) -> dict | None:
+    """The card's drawing of a Valetudo robot's map (vacuum_run.map_data_of), or None: a map of an odd shape never
+    fails the status it rides in (review 2026-12-01)."""
+    try:
+        return vr.map_data_of(vmap)
+    except Exception:  # noqa: BLE001
+        _quiet_error("ws_vacuum:map_data")
+        return None
+
+
+async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, with_map: bool = False) -> dict:
     from .robot_beacon import status_block as _beacon_status  # noqa: PLC0415
     await _after_mapping(hass, vs)
     runs = await _runs(hass, vs)
@@ -626,13 +636,21 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool) ->
                 # Its own rooms, from the map just read (no request more), each with the PadSpan room it is (WP11).
                 out["segments"] = rp.segment_rooms(vr.segments_of(vmap), lk, house)
                 # The card's drawing of its map (views/robovac_link.js parseMapData's shape), from the map just read.
-                out["map_data"] = vr.map_data_of(vmap)
+                out["map_data"] = _map_data(vmap)
                 # A map the robot has made again since the import (a wiped map): said on the card before Start.
                 out["map_check"] = vr.map_check(lk, vmap) if lk and lk.get("format") == "valetudo" else None
                 plan = await hass.async_add_executor_job(vr.plan_spots, vmap, None)
                 out["rooms"] = (await _kept(hass, lk, vmap, plan, out))["rooms"]
             except (vr.RobotError, AddressRefused, vi.VacuumImportError) as exc:
                 out["rooms_error"] = failed(exc)
+        elif with_map and not (out["state"] or {}).get("error"):
+            # The card drawing its map (Robot or Both) asks for it again, at most every MAP_EVERY_MS
+            # (views/robovac_card.js): one map read, nothing planned from it (review 2026-12-01: drawn from the first
+            # read alone, the map went at the next poll, and the robot's dot would stand still).
+            try:
+                out["map_data"] = _map_data(await vr.robot_call(hass, base, "GET", vr.MAP_PATH, auth=vs.basic_auth()))
+            except (vr.RobotError, AddressRefused, vi.VacuumImportError):
+                out["map_data"] = None
         # The cleaning presets (robot_presets.py): what its capabilities were last read as, no request (contracts §5.8).
         out["presets"] = rp.status_block(vr.driver_for(hass, vs), vs, lk)
         if rooms and out["presets"]["can_zones"]:
@@ -722,14 +740,17 @@ async def _kept(hass: HomeAssistant, lk: dict | None, vmap, plan: dict, out: dic
 @websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_status",
     vol.Optional("rooms", default=False): bool,
+    vol.Optional("map", default=False): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_vacuum_robot_status(hass: HomeAssistant, connection, msg) -> None:
-    """The robovac card: the robot as its Valetudo reports it, what a run needs, the last runs."""
+    """The robovac card: the robot as its Valetudo reports it, what a run needs, the last runs. map: a robot running
+    Valetudo at its address also sends its map's drawing (map_data) without the rooms' read."""
     if _refused(hass, connection, msg):
         return
-    connection.send_result(msg["id"], await _robot_status(hass, await _store(hass), msg.get("rooms", False)))
+    connection.send_result(msg["id"], await _robot_status(hass, await _store(hass), msg.get("rooms", False),
+                                                          msg.get("map", False)))
 
 
 def _pick(hass: HomeAssistant, vs: vi.VacuumStore, eid: str) -> None:
