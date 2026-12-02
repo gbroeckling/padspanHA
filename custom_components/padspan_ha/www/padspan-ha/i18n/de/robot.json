@@ -350,5 +350,14 @@
 "Press": "Drücken",
 "{name}: this resets or deletes something on the robot. Go ahead?": "{name}: Das setzt etwas am Roboter zurück oder löscht es. Fortfahren?",
 "Robot vacuum: controls, map and settings": "Saugroboter: Steuerung, Karte und Einstellungen",
-"Go ahead": "Fortfahren"
+"Go ahead": "Fortfahren",
+"Mopping": "Wischen",
+"Dock & station": "Station",
+"Obstacles & camera": "Hindernisse & Kamera",
+"Map": "Karte",
+"Rooms": "Räume",
+"Room {n}": "Raum {n}",
+"{name}: the robot starts mapping now, without the checks Map this floor makes first (the robot charging on its dock, with enough battery). Go ahead?": "{name}: Der Roboter beginnt jetzt zu kartieren, ohne die Prüfungen, die „Dieses Stockwerk kartieren“ vorher macht (der Roboter lädt in seiner Station, mit genug Akku). Fortfahren?",
+"{name}: PadSpan's presets and room names go by the robot's rooms as they were named from your floor plan. Go ahead?": "{name}: PadSpans Reinigungs-Presets und Raumnamen richten sich nach den Räumen des Roboters, wie sie nach deinem Grundriss benannt wurden. Fortfahren?",
+"{name}: this changes the robot's map, which PadSpan's link to this floor and its presets go by. Go ahead?": "{name}: Das ändert die Karte des Roboters, nach der sich PadSpans Verknüpfung mit diesem Stockwerk und seine Reinigungs-Presets richten. Fortfahren?"
 }

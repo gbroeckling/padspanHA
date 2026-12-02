@@ -230,40 +230,139 @@ async function open(status, ha) {
     && !names.some(n => n.startsWith("MOVA") || n.startsWith("P10")), names);
 }
 
-// The robot's own settings: its device's settings, open (the owner never found them folded, 2026-11-30), grouped, its
-// name without the robot's; folded by hand, folded until opened again.
+// The robot's own settings: its device's settings, open (the owner never found them folded, 2026-11-30), its name
+// without the robot's; inside, a button per group with its count and nothing else until one is picked (2026-12-01: "the
+// list below the map is too long"); the pick kept per browser; folded by hand, folded until opened again.
+const rowsNow = () => all(sheet(), "div").filter(d => d.getAttribute("data-entity"));
+const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-group") === g);
 {
   localStorage.clear();
   const hass = await open(DREAME(), home());
   const head = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
   check("settings-list", head && head.textContent === "▾ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "true", head && head.textContent);
-  check("settings-list", all(sheet(), "div").some(d => d.getAttribute("data-entity")), "open");
+  const chips = all(sheet(), "button").filter(b => b.getAttribute("data-group"));
+  check("settings-list", chips.map(b => b.textContent).join() === ["Cleaning settings · 2", "Sound · 1", "Do not disturb · 2", "Maintenance · 1",
+    "Map · 1"].join() && chips.every(b => b.getAttribute("aria-pressed") === "false") && rowsNow().length === 0, chips.map(b => b.textContent));
+  await press(groupBtn("dnd"));
+  check("settings-list", rowsNow().map(r => r.getAttribute("data-entity")).join() === "switch.mova_p10_dnd,time.mova_p10_dnd_start"
+    && groupBtn("dnd").getAttribute("aria-pressed") === "true" && localStorage.getItem(O.GROUP_KEY) === "dnd", rowsNow().map(r => r.getAttribute("data-entity")));
+  // Picked again: closed, the pick forgotten.
+  await press(groupBtn("dnd"));
+  check("settings-list", rowsNow().length === 0 && !localStorage.getItem(O.GROUP_KEY), "closed");
+  await press(groupBtn("clean"));
+  // Folded by hand, folded as the card is drawn again; opened, the group picked before.
   await press(head);
   check("settings-list", head.textContent === "▸ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "false"
-    && !all(sheet(), "div").some(d => d.getAttribute("data-entity")), "folded by hand");
+    && rowsNow().length === 0 && !groupBtn("clean"), "folded by hand");
   await press(btn("Dock"));
   const head2 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
-  check("settings-list", head2 && head2.getAttribute("aria-expanded") === "false" && !all(sheet(), "div").some(d => d.getAttribute("data-entity")),
-    "stays folded as the card is drawn again");
+  check("settings-list", head2 && head2.getAttribute("aria-expanded") === "false" && rowsNow().length === 0, "stays folded as the card is drawn again");
   await press(head2);
-  const rows = all(sheet(), "div").filter(d => d.getAttribute("data-entity"));
-  const ids = rows.map(r => r.getAttribute("data-entity"));
-  check("settings-list", ids.join() === ["select.mova_p10_cleaning_mode", "select.mova_p10_suction_level", "number.mova_p10_volume",
-    "switch.mova_p10_dnd", "time.mova_p10_dnd_start", "button.mova_p10_reset_main_brush", "button.mova_p10_start_fast_mapping"].join(), ids);
+  check("settings-list", rowsNow().map(r => r.getAttribute("data-entity")).join() === "select.mova_p10_cleaning_mode,select.mova_p10_suction_level",
+    rowsNow().map(r => r.getAttribute("data-entity")));
   const text = sheet().textContent;
-  check("settings-list", ["Cleaning", "Sound", "Do not disturb", "Maintenance", "Other"].every(w => text.includes(w))
-    && text.includes("Cleaning mode") && text.includes("DND start") && !text.includes(P + " Volume") && !text.includes("Child lock")
+  check("settings-list", text.includes("Cleaning mode") && !text.includes(P + " Volume") && !text.includes("Child lock")
     && !text.includes("Hidden thing") && !text.includes("Battery") && !text.includes("Hall lamp"), text);
-  // The state as Home Assistant has it: the volume at 0, the mode as it is; nothing sent by drawing it.
-  const vol = all(rows[2], "input")[0], mode = all(rows[0], "select")[0];
-  check("settings-list", vol.type === "number" && vol.min === "0" && vol.max === "100" && vol.step === "1" && vol.value === "0"
-    && mode.value === "sweeping_and_mopping" && hass.services.length === 0, { vol: [vol.type, vol.min, vol.max, vol.value], mode: mode.value });
+  // The state as Home Assistant has it: the mode as it is; nothing sent by drawing it.
+  const mode = all(rowsNow()[0], "select")[0];
+  check("settings-list", mode.value === "sweeping_and_mopping" && hass.services.length === 0, mode.value);
+  await press(groupBtn("sound"));
+  const vol = all(rowsNow()[0], "input")[0];
+  check("settings-list", vol.type === "number" && vol.min === "0" && vol.max === "100" && vol.step === "1" && vol.value === "0", [vol.type, vol.min, vol.max, vol.value]);
   // Opened, it stays open as the card is drawn again; a state changed in Home Assistant shows.
+  await press(groupBtn("dnd"));
   hass.states["switch.mova_p10_dnd"] = state("off", { friendly_name: `${P} DND` });
   await press(btn("Dock"));
-  const sw = all(all(sheet(), "div").find(d => d.getAttribute("data-entity") === "switch.mova_p10_dnd"), "button")[0];
+  const sw = all(rowsNow().find(d => d.getAttribute("data-entity") === "switch.mova_p10_dnd"), "button")[0];
   check("settings-list", sw && sw.textContent === "Off" && sw.getAttribute("aria-checked") === "false", sw && sw.textContent);
   RC.closeRobovacCard();
+  localStorage.clear();
+}
+
+// Every integration's settings in the right group, by whole words in the translation key (English in every language),
+// the entity id without the robot's name and the name; a room's under the robot's name for the room; what changes the
+// robot's map or its rooms' names off a wall.
+{
+  const groupOf = (ha, vac) => Object.fromEntries(O.ownSettings(ha, vac).map(x => [x.eid, x.group]));
+  const mk = (dev, vac, rows) => {
+    const h = { devices: { d: dev }, entities: { [vac]: { device_id: "d" } }, states: { [vac]: state("docked", { friendly_name: dev.name }) } };
+    for (const [eid, tk, name, st, attrs] of rows) {
+      h.entities[eid] = { device_id: "d", ...(tk ? { translation_key: tk } : {}) };
+      h.states[eid] = state(st || "x", { friendly_name: `${dev.name} ${name}`, ...(attrs || {}) });
+    }
+    return h;
+  };
+  // The owner's P10 (Tasshack dreame_vacuum): water volume is mopping, the station's own in Dock & station, a room's
+  // settings under its name, Start fast mapping in Map.
+  const p10 = mk({ name: "P10 Pro Ultra" }, "vacuum.p10_pro_ultra", [
+    ["select.p10_pro_ultra_water_volume", "water_volume", "Water Volume"],
+    ["number.p10_pro_ultra_volume", "volume", "Volume", "0"],
+    ["switch.p10_pro_ultra_auto_drying", "auto_drying", "Auto Drying", "on"],
+    ["select.p10_pro_ultra_washing_mode", "washing_mode", "Mop Washing Mode"],
+    ["switch.p10_pro_ultra_self_clean", "self_clean", "Self-Clean", "on"],
+    ["select.p10_pro_ultra_suction_level", "suction_level", "Suction Level"],
+    ["switch.p10_pro_ultra_ai_pet_detection", "ai_pet_detection", "Pet Detection", "on"],
+    ["switch.p10_pro_ultra_mopping_under_furnitures", "mopping_under_furnitures", "Mopping Under Furnitures", "on"],
+    ["button.p10_pro_ultra_start_fast_mapping", "start_fast_mapping", "Start Fast Mapping", "unknown"],
+    ["button.p10_pro_ultra_reset_main_brush", "reset_main_brush", "Reset Main Brush", "unknown"],
+    ["select.p10_pro_ultra_room_1_name", "name", "Room 1 Name", "Laundry", { options: ["Laundry", "Kitchen"] }],
+    ["select.p10_pro_ultra_room_1_order", "order", "Order Laundry", "1", { options: ["1", "2"] }],
+    ["select.p10_pro_ultra_room_1_floor_material", "floor_material", "Floor Material Laundry", "tile", { options: ["tile"] }],
+    ["switch.p10_pro_ultra_child_lock", "child_lock", "Child Lock", "off"],
+  ]);
+  const g = groupOf(p10, "vacuum.p10_pro_ultra");
+  check("settings-groups", g["select.p10_pro_ultra_water_volume"] === "mop" && g["number.p10_pro_ultra_volume"] === "sound"
+    && g["switch.p10_pro_ultra_auto_drying"] === "dock" && g["select.p10_pro_ultra_washing_mode"] === "dock" && g["switch.p10_pro_ultra_self_clean"] === "dock"
+    && g["select.p10_pro_ultra_suction_level"] === "clean" && g["switch.p10_pro_ultra_ai_pet_detection"] === "obstacle"
+    && g["switch.p10_pro_ultra_mopping_under_furnitures"] === "mop" && g["button.p10_pro_ultra_start_fast_mapping"] === "map"
+    && g["button.p10_pro_ultra_reset_main_brush"] === "care" && g["select.p10_pro_ultra_room_1_order"] === "rooms"
+    && g["switch.p10_pro_ultra_child_lock"] === "other", g);
+  const rooms = O.ownSettings(p10, "vacuum.p10_pro_ultra").filter(x => x.group === "rooms");
+  check("settings-groups", rooms.every(x => x.room === 1 && x.roomName === "Laundry")
+    && rooms.filter(x => x.setup).map(x => x.eid).join() === "select.p10_pro_ultra_room_1_name", rooms.map(x => [x.eid, x.roomName, x.setup]));
+  // Valetudo over MQTT, its robot named at random ("ModernQuietHedgehog": "quiet" is no Do not disturb), no translation keys.
+  const val = mk({ name: "Valetudo ModernQuietHedgehog" }, "vacuum.valetudo_modernquiethedgehog", [
+    ["select.valetudo_modernquiethedgehog_fan", "", "Fan"], ["select.valetudo_modernquiethedgehog_water", "", "Water"],
+    ["select.valetudo_modernquiethedgehog_mode", "", "Mode"], ["number.valetudo_modernquiethedgehog_speaker_volume", "", "Speaker volume", "50"],
+    ["switch.valetudo_modernquiethedgehog_lock_keys", "", "Lock keys", "off"],
+    ["button.valetudo_modernquiethedgehog_reset_main_brush_consumable", "", "Reset Main Brush Consumable", "unknown"],
+  ]);
+  const v = groupOf(val, "vacuum.valetudo_modernquiethedgehog");
+  check("settings-groups", v["select.valetudo_modernquiethedgehog_fan"] === "clean" && v["select.valetudo_modernquiethedgehog_water"] === "mop"
+    && v["select.valetudo_modernquiethedgehog_mode"] === "clean" && v["number.valetudo_modernquiethedgehog_speaker_volume"] === "sound"
+    && v["switch.valetudo_modernquiethedgehog_lock_keys"] === "other" && v["button.valetudo_modernquiethedgehog_reset_main_brush_consumable"] === "care", v);
+  // Roborock in German: Home Assistant writes the entity ids and names in German; the translation keys stay English, so
+  // its selected map is still Map (off a wall, asked first).
+  const rr = mk({ name: "Roborock S7" }, "vacuum.roborock_s7", [
+    ["select.roborock_s7_wischintensitat", "mop_intensity", "Wischintensität"],
+    ["select.roborock_s7_ausgewahlte_karte", "selected_map", "Ausgewählte Karte"],
+    ["switch.roborock_s7_nicht_storen", "dnd_switch", "Nicht stören", "on"],
+    ["number.roborock_s7_lautstarke", "volume", "Lautstärke", "30"],
+  ]);
+  const r = groupOf(rr, "vacuum.roborock_s7");
+  const pick = O.ownSettings(rr, "vacuum.roborock_s7").find(x => x.eid === "select.roborock_s7_ausgewahlte_karte");
+  check("settings-groups", r["select.roborock_s7_wischintensitat"] === "mop" && r["select.roborock_s7_ausgewahlte_karte"] === "map"
+    && r["switch.roborock_s7_nicht_storen"] === "dnd" && r["number.roborock_s7_lautstarke"] === "sound" && pick.setup && pick.mapPick, r);
+  // A robot named "Robot Mop": its name puts nothing in Mopping.
+  const rm = mk({ name: "Robot Mop" }, "vacuum.robot_mop", [["number.robot_mop_volume", "volume", "Volume", "1"], ["switch.robot_mop_child_lock", "child_lock", "Child lock", "off"]]);
+  const m = groupOf(rm, "vacuum.robot_mop");
+  check("settings-groups", m["number.robot_mop_volume"] === "sound" && m["switch.robot_mop_child_lock"] === "other", m);
+  // Ecovacs: water amount is mopping, auto-empty the station, the active map Map.
+  const ec = mk({ name: "Deebot" }, "vacuum.deebot", [["select.deebot_water_amount", "water_amount", "Water flow level"],
+    ["switch.deebot_auto_empty", "auto_empty", "Auto-empty station", "on"], ["select.deebot_active_map", "active_map", "Active map"]]);
+  const e = groupOf(ec, "vacuum.deebot");
+  check("settings-groups", e["select.deebot_water_amount"] === "mop" && e["switch.deebot_auto_empty"] === "dock" && e["select.deebot_active_map"] === "map", e);
+  // On a wall: no Map, and a room's name and visibility gone from Rooms (setup stays off a wall).
+  localStorage.clear();
+  const hass = fakeHass(DREAME({ driver: { ...FIX("status_dreame").driver, entity_id: "vacuum.p10_pro_ultra" } }), p10);
+  RC.openRobovacCard({ hass, kiosk: true, toast: () => {} }, { lines: [] });
+  await tick(); await tick();
+  check("settings-groups", !groupBtn("map") && groupBtn("rooms") && groupBtn("rooms").textContent === "Rooms · 2", groupBtn("rooms") && groupBtn("rooms").textContent);
+  await press(groupBtn("rooms"));
+  const said = rowsNow().map(r => r.firstChild && r.firstChild.textContent);
+  check("settings-groups", sheet().textContent.includes("Laundry") && said.join() === "Floor Material,Order", said);
+  RC.closeRobovacCard();
+  localStorage.clear();
 }
 
 // Both at a real camera's scale (16.7 mm a pixel) and a link turned 0.2 rad: the picture's matrix is written at full
@@ -287,37 +386,48 @@ async function open(status, ha) {
   RC.closeRobovacCard();
 }
 
-// Each control calls its service with its data; a resetting button asks first.
+// Each control calls its service with its data; a resetting button asks first, and so does what changes the robot's map.
 {
+  localStorage.clear();
   const hass = await open(DREAME(), home());
   const row = (eid) => all(sheet(), "div").find(d => d.getAttribute("data-entity") === eid);
+  await press(groupBtn("clean"));
   const suction = all(row("select.mova_p10_suction_level"), "select")[0];
   suction.value = "strong"; await fire(suction, "change");
+  await press(groupBtn("dnd"));
   await press(all(row("switch.mova_p10_dnd"), "button")[0]);
+  const at = all(row("time.mova_p10_dnd_start"), "input")[0];
+  at.value = "23:30"; await fire(at, "change");
+  await press(groupBtn("sound"));
   const vol = all(row("number.mova_p10_volume"), "input")[0];
   // A number is sent by Set only: typing (or a stray tap) sends nothing.
   vol.value = "35"; await fire(vol, "change");
   const before = hass.services.length;
   await press(all(row("number.mova_p10_volume"), "button")[0]);
   check("settings-calls", hass.services.length === before + 1, hass.services.length - before);
-  const at = all(row("time.mova_p10_dnd_start"), "input")[0];
-  at.value = "23:30"; await fire(at, "change");
-  await press(all(row("button.mova_p10_start_fast_mapping"), "button")[0]);
   const want = [
     { domain: "select", service: "select_option", data: { entity_id: "select.mova_p10_suction_level", option: "strong" } },
     { domain: "switch", service: "turn_off", data: { entity_id: "switch.mova_p10_dnd" } },
-    { domain: "number", service: "set_value", data: { entity_id: "number.mova_p10_volume", value: 35 } },
     { domain: "time", service: "set_value", data: { entity_id: "time.mova_p10_dnd_start", time: "23:30:00" } },
-    { domain: "button", service: "press", data: { entity_id: "button.mova_p10_start_fast_mapping" } },
+    { domain: "number", service: "set_value", data: { entity_id: "number.mova_p10_volume", value: 35 } },
   ];
   check("settings-calls", JSON.stringify(hass.services) === JSON.stringify(want), hass.services);
   // A button that resets: asked first; No sends nothing, Yes presses it.
   const asked = [];
   globalThis.confirm = (q) => { asked.push(q); return false; };
+  await press(groupBtn("care"));
   await press(all(row("button.mova_p10_reset_main_brush"), "button")[0]);
   check("settings-calls", asked.length === 1 && asked[0] === "Reset main brush: this resets or deletes something on the robot. Go ahead?"
     && hass.services.length === want.length, { asked, n: hass.services.length });
+  // Start fast mapping skips what Map this floor checks first (the robot charging on its dock, its battery): asked too.
+  await press(groupBtn("map"));
+  await press(all(row("button.mova_p10_start_fast_mapping"), "button")[0]);
+  check("settings-calls", asked.length === 2 && asked[1] === "Start fast mapping: the robot starts mapping now, without the checks Map this floor makes first (the robot charging on its dock, with enough battery). Go ahead?"
+    && hass.services.length === want.length, { asked, n: hass.services.length });
   globalThis.confirm = () => true;
+  await press(all(row("button.mova_p10_start_fast_mapping"), "button")[0]);
+  check("settings-calls", JSON.stringify(hass.services.at(-1)) === JSON.stringify({ domain: "button", service: "press", data: { entity_id: "button.mova_p10_start_fast_mapping" } }), hass.services.at(-1));
+  await press(groupBtn("care"));
   await press(all(row("button.mova_p10_reset_main_brush"), "button")[0]);
   check("settings-calls", JSON.stringify(hass.services.at(-1)) === JSON.stringify({ domain: "button", service: "press", data: { entity_id: "button.mova_p10_reset_main_brush" } }), hass.services.at(-1));
   // A robot with no such entities (no registry on the page): no section at all.
@@ -325,6 +435,7 @@ async function open(status, ha) {
   await open(DREAME(), { states: home().states });
   check("settings-calls", !all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "own-settings"), "none");
   RC.closeRobovacCard();
+  localStorage.clear();
 }
 
 // Its words in German.
@@ -334,7 +445,8 @@ async function open(status, ha) {
   await open(DREAME({ floor_map: FLOOR_MAP }), home());
   const text = sheet().textContent;
   check("german", lang === "de" && text.includes("Die Karte des Roboters") && btn("Roboter") && btn("Haus") && btn("Beides")
-    && text.includes("Die eigenen Einstellungen des Roboters (7)") && text.includes("Nicht stören") && text.includes("Wartung"), text);
+    && text.includes("Die eigenen Einstellungen des Roboters (7)") && text.includes("Nicht stören · 2") && text.includes("Wartung · 1")
+    && text.includes("Reinigung · 2") && text.includes("Karte · 1"), text);
   RC.closeRobovacCard();
   await I.useLanguage({ language: "en", locale: { language: "en" } }, ["aboard2", "robot"]);
 }
@@ -365,6 +477,31 @@ async function open(status, ha) {
   RC.closeRobovacCard();
   // Not map data (another integration's answer): the picture, as ever.
   check("map-data", L2.parseMapData({ size: [1, 2], data: {} }) === null && L2.parseMapData({ nope: 1 }) === null, "not map data");
+}
+
+// A robot running Valetudo at its address: its map data comes with the status (map_data: Valetudo's own pixels, y
+// down, in its centimetres), so Robot and Both are drawn from it with no read of their own; its own settings from the
+// vacuum entity the status names (own_entity).
+{
+  localStorage.clear(); images.length = 0;
+  const runs = (y0, y1, x, n) => { const o = []; for (let y = y0; y <= y1; y++) o.push(x, y, n); return o; };
+  const MD = { left: 0, top: 0, grid: 5, w: 40, h: 30, y_down: true, layers: { 3: runs(5, 20, 5, 25), 255: [...runs(4, 4, 4, 27), ...runs(21, 21, 4, 27)] },
+    names: [{ x: 90, y: 60, name: "Valetudo den" }], dock: [10, 10], robot: [100, 50] };
+  const asked = [];
+  const ha = { ...home({ camera: false }), fetchWithAuth: async (path) => { asked.push(path); return { ok: false }; } };
+  localStorage.setItem(O.VIEW_KEY, "robot");
+  await open({ ...FIX("status_rest"), map_data: MD, own_entity: "vacuum.mova_p10", floor_map: { ...FLOOR_MAP, to_m: [0.01, 0, 0, 0, 0.01, 0] } }, ha);
+  await tick(); await tick();
+  const robot = svgNode() ? svgNode().innerHTML : "";
+  check("map-rest", btn("Robot") && btn("House") && btn("Both") && asked.length === 0 && robot.includes('data-walls="1"')
+    && robot.includes(">Valetudo den<") && !robot.includes("matrix(1 0 0 -1") && robot.includes('data-robot-now="1" cx="20" cy="10"'),
+    { asked, robot: robot.slice(0, 400) });
+  await press(btn("Both"));
+  const both = svgNode() ? svgNode().innerHTML : "";
+  check("map-rest", both.includes("data-robot-map-data") && both.includes(">Kitchen<") && !both.includes(">Valetudo den<"), both.slice(0, 300));
+  check("map-rest", all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "own-settings"), "its own settings, from own_entity");
+  RC.closeRobovacCard();
+  localStorage.clear();
 }
 
 console.log(JSON.stringify({ cases, failures }));

@@ -30,9 +30,13 @@
 //                             with this junk").
 //   settingsPart(kit, s, st)  The robot's own settings: every select, switch,
 //                             number, button and time entity its Home Assistant
-//                             integration has on the robot's device, grouped,
-//                             each with its control. Open, until folded by
-//                             hand (the owner never saw them folded).
+//                             integration has on the robot's device, each with
+//                             its control. Open, until folded by hand (the owner
+//                             never saw them folded); inside, a button per group
+//                             with its count, and the picked group's settings
+//                             (2026-12-01: "the list below the map is too
+//                             long"). What changes the robot's map or its rooms'
+//                             names is setup: off a wall, asked first elsewhere.
 //
 // Calls only Home Assistant's own services from the browser (hass.callService),
 // and only when a control is used: nothing is set on its own (the owner keeps
@@ -70,13 +74,17 @@ function cameraOf(s, h) {
 const stored = () => { try { return localStorage.getItem(VIEW_KEY) || ""; } catch (_) { return ""; } };
 const store = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* private browsing */ } };
 
-/** What the map can draw now: {cam, rooms, toWorld, views: ["robot" | "house" | "both", ...]}. */
+/** What the map can draw now: {cam, md, rooms, toWorld, views: ["robot" | "house" | "both", ...]}. A robot running
+ *  Valetudo at its address has no camera: its map data comes with the status (map_data, from the map PadSpan reads
+ *  from it), so Robot and Both are drawn from that, as for a camera serving map data. */
 export function mapViews(s, st, h) {
   const fm = st && st.floorMap, cam = cameraOf(s, h);
+  const md = !cam && s && s.map_data && typeof s.map_data === "object" && Number(s.map_data.grid) > 0 ? s.map_data : null;
   const rooms = fm && L ? L.roomShapes(fm.rooms, fm.floor_id) : [];
   const toWorld = cam && rooms.length && L ? L.cameraToWorld(fm.to_m, cam.cal) : null;
-  const views = VIEWS.map(v => v[0]).filter(k => (k === "robot" ? !!cam : k === "house" ? rooms.length > 0 : !!toWorld));
-  return { cam, rooms, toWorld, fm, views };
+  const linked = !!(md && rooms.length && Array.isArray(fm.to_m) && fm.to_m.length === 6);
+  const views = VIEWS.map(v => v[0]).filter(k => (k === "robot" ? !!(cam || md) : k === "house" ? rooms.length > 0 : !!toWorld || linked));
+  return { cam, md, rooms, toWorld, fm, views };
 }
 
 /** The drawing for House or Both (robovac_link.js houseSvg, in world metres): the rooms, the robot's map under them
@@ -102,12 +110,13 @@ function drawing(M, g, live) {
 }
 
 /** Robot, from its map data: its rooms in soft colours, its walls, its rooms' names small, its dock and where it is,
- *  in its own frame (y up: turned as its picture is). */
+ *  in its own frame (y up: turned as its picture is; Valetudo's y runs down, as its own app draws it: y_down). */
 function robotDrawing(md) {
-  const sx = (X) => (X - md.left) / md.grid, sy = (Y) => md.h - (Y - md.top) / md.grid;
+  const down = md.y_down === true;
+  const sx = (X) => (X - md.left) / md.grid, sy = (Y) => (down ? (Y - md.top) / md.grid : md.h - (Y - md.top) / md.grid);
   const fs = Math.max(md.w, md.h) / 48, n = (v) => L.q(v);
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${md.w} ${md.h}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block">`,
-    `<g transform="matrix(1 0 0 -1 0 ${md.h})">${L.mapDataSvg(md, false)}</g>`];
+    down ? `<g>${L.mapDataSvg(md, false)}</g>` : `<g transform="matrix(1 0 0 -1 0 ${md.h})">${L.mapDataSvg(md, false)}</g>`];
   for (const r of md.names) {
     out.push(`<text data-robot-room="1" x="${n(sx(r.x))}" y="${n(sy(r.y))}" font-size="${n(fs)}" text-anchor="middle" dominant-baseline="middle" fill="#e2e8f0" stroke="#0a140e" stroke-width="${n(fs * 0.3)}" paint-order="stroke" font-family="Inter,system-ui,sans-serif">${L.xml(r.name)}</text>`);
   }
@@ -159,6 +168,8 @@ export function mapPart(kit, s, st) {
 
   const fill = () => {
     while (box.children.length > 1) box.removeChild(box.lastChild);
+    // A robot running Valetudo at its address: its map data as the status brought it (no read of its own).
+    if (!g.cam && g.md) M.md = g.md;
     M.view = g.views.includes(stored()) ? stored() : g.views[0];
     if (g.views.length > 1) {
       const row = mk("div", C.row);
@@ -201,20 +212,40 @@ export function mapPart(kit, s, st) {
 // ── the robot's own settings ──
 
 const DOMAINS = ["select", "switch", "number", "button", "time"];
-// Each setting's group, by the words in its entity id and name: the first that matches; the rest are Other.
+// Each setting's group (the owner, 2026-12-01: "sort the robovac card options into groups, the list below the map is
+// too long": his P10 has 93), by whole words in its translation key (always English, whatever language Home Assistant
+// writes entity ids in), its entity id without the robot's own name in front, and its name: the first group that
+// matches; the rest are Other. Checked against the owner's P10 (Tasshack dreame_vacuum) and the sources of Roborock,
+// Ecovacs, Valetudo over MQTT and xiaomi_miio (2026-12-01): a mop setting never in Sound, the station's never in
+// Cleaning, a robot named "Robot Mop" or "ModernQuietHedgehog" sorted like any other.
 const GROUPS = [
-  ["dnd", /dnd|do_not_disturb|do not disturb|quiet/, () => t("Do not disturb")],
-  ["sound", /volume|voice|sound|audio|language/, () => t("Sound")],
-  ["care", /reset|filter|brush|consumable|detergent|dust_bag|maintenance|sensor_dirty|clean_sensor/, () => t("Maintenance")],
-  ["clean", /clean|suction|mop|water|carpet|route|wet|dry|mode|edge|corner|intensity|repeat|fan_speed/, () => t("Cleaning settings")],
+  ["rooms", /\broom \d+\b/, () => t("Rooms")],
+  ["map", /\b(maps?|mapping)\b/, () => t("Map")],
+  ["dnd", /\b(dnd|do not disturb)\b/, () => t("Do not disturb")],
+  ["care", /\b(reset|consumables?|lifespan|clear warning|resolve dock error|self repair)\b/, () => t("Maintenance")],
+  ["dock", /\b(dock|station|base|empty|emptying|dustbin|dust collection|dust collecting|self clean|drying|dry|wash|washing|rewashing|detergent|water tank|refilling|draining|sterilization|electrolysis|water temperature|mount mop|change mop|charging)\b/, () => t("Dock & station")],
+  ["mop", /\b(mop|mops|mopping|water|wetness|wet|humidity|swing|extend)\b/, () => t("Mopping")],
+  ["sound", /\b(volume|voice|sound|audio|language|speaker|locate|prompt)\b/, () => t("Sound")],
+  ["clean", /\b(clean|cleaning|recleaning|cleangenius|suction|fan|carpets?|route|mode|edge|corners?|coverage|intensity|repeats?|cycles|times|count|sequence|resume|continuous|customized|preference|boost|passes|particles|side reach|gap)\b/, () => t("Cleaning settings")],
+  ["obstacle", /\b(obstacles?|avoidance|detection|detect|ai|pet|camera|fill light|pictures?|human|collision|stain|recognition|furniture|crossing)\b/, () => t("Obstacles & camera")],
 ];
-const ORDER = ["clean", "sound", "dnd", "care", "other"];
+const ORDER = ["clean", "mop", "dock", "obstacle", "sound", "dnd", "care", "map", "rooms", "other"];
+/** The group whose settings show, kept per browser ("" or none: only the groups' buttons). */
+export const GROUP_KEY = "padspan_ha.robot_settings_group";
 // A button that resets or deletes something asks first.
-const RESETS = /reset|delete|clear|remove|erase|forget|factory|wipe/;
+const RESETS = /\b(reset|delete|clear|remove|erase|forget|factory|wipe)\b/;
+// What changes the robot's map or its rooms' names (setup: off a wall, asked first everywhere else). The robot's map
+// picked: another map breaks PadSpan's link to this floor. Its rooms' names and whether they show: what Name the rooms
+// set up from PadSpan's floor plan.
+const MAP_PICK = /\b(selected|active|current) map\b/;
+const ROOM_SETUP = /\b(name|visibility)\b/;
+const words = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 
 /** The robot's own settings, from Home Assistant's entity registry on the page (hass.entities): every select, switch,
  *  number, button and time entity on the device of `vacuum`, shown (not hidden or disabled) and available now, as
- *  [{eid, dom, name, group, st}] by group, then name. Its name without the device's name in front. */
+ *  [{eid, dom, name, group, room, st, resets, setup}] by group, then room, then name. Its name without the device's
+ *  name in front. */
 export function ownSettings(h, vacuum) {
   const ents = (h && h.entities) || {}, states = (h && h.states) || {};
   const dev = vacuum && ents[vacuum] ? ents[vacuum].device_id : null;
@@ -228,8 +259,7 @@ export function ownSettings(h, vacuum) {
     if (!st || st.state === "unavailable") continue;
     let name = String((st.attributes && st.attributes.friendly_name) || e.name || eid).trim();
     if (prefix && name.toLowerCase().startsWith(prefix + " ")) name = name.slice(prefix.length + 1).trim();
-    const words = `${eid} ${name}`.toLowerCase();
-    out.push({ eid, dom, name, group: (GROUPS.find(gr => gr[1].test(words)) || ["other"])[0], st, resets: dom === "button" && RESETS.test(words) });
+    out.push({ eid, dom, name, st, tk: String(e.translation_key || "") });
   }
   // A device name that is not the start of its settings' names (an integration naming its robot "P10  P10"): the
   // robot's own name once, where its friendly name is that name twice.
@@ -237,19 +267,49 @@ export function ownSettings(h, vacuum) {
   const half = fn.length % 2 === 0 && fn.slice(0, fn.length / 2).join(" ").toLowerCase() === fn.slice(fn.length / 2).join(" ").toLowerCase()
     ? fn.slice(0, fn.length / 2).join(" ").toLowerCase() : "";
   if (half && half !== prefix) for (const x of out) if (x.name.toLowerCase().startsWith(half + " ")) x.name = x.name.slice(half.length + 1).trim();
-  for (const x of out) x.name = x.name.charAt(0).toUpperCase() + x.name.slice(1);
-  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.name.localeCompare(b.name));
+  // The robot's own name off its entity ids too, so a robot named "Robot Mop" puts nothing in Mopping by its name.
+  const mine = [slug(prefix), slug(half), slug(vacuum.split(".")[1])].filter(Boolean);
+  for (const x of out) {
+    let id = x.eid.split(".")[1];
+    for (const p of mine) if (id.startsWith(p + "_")) { id = id.slice(p.length + 1); break; }
+    let said = x.name.toLowerCase();
+    for (const p of [prefix, half]) if (p && said.startsWith(p + " ")) said = said.slice(p.length + 1);
+    const w = ` ${words(x.tk)} ${words(id)} ${words(said)} `;
+    x.group = (GROUPS.find(gr => gr[1].test(w)) || ["other"])[0];
+    const rn = x.group === "rooms" ? /\broom (\d+)\b/.exec(words(id)) : null;
+    x.room = rn ? Number(rn[1]) : 0;
+    x.resets = x.dom === "button" && RESETS.test(w);
+    x.setup = x.group === "map" || (x.group === "rooms" && x.dom === "select" && ROOM_SETUP.test(` ${words(x.tk)} ${words(id)} `));
+    x.mapPick = x.group === "map" && x.dom === "select" && MAP_PICK.test(w);
+    x.mapping = x.group === "map" && x.dom === "button" && /\bmapping\b/.test(w);
+    x.name = x.name.charAt(0).toUpperCase() + x.name.slice(1);
+  }
+  // Each room's settings under the robot's name for the room: its name setting's state, else its number.
+  const label = {};
+  for (const x of out) {
+    if (!x.room || label[x.room]) continue;
+    const nm = out.find(y => y.room === x.room && y.dom === "select" && /\bname\b/.test(` ${words(y.tk)} ${words(y.eid)} `));
+    const s = nm && nm.st && typeof nm.st.state === "string" ? nm.st.state.trim() : "";
+    label[x.room] = s && !["unknown", "none", ""].includes(s.toLowerCase()) ? s : "";
+  }
+  for (const x of out) if (x.room) x.roomName = label[x.room] || t("Room {n}", { n: x.room });
+  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.room - b.room || a.name.localeCompare(b.name));
 }
 
+const storedGroup = () => { try { return localStorage.getItem(GROUP_KEY) || ""; } catch (_) { return ""; } };
+const storeGroup = (v) => { try { if (v) localStorage.setItem(GROUP_KEY, v); else localStorage.removeItem(GROUP_KEY); } catch (_) { /* private browsing */ } };
+
 /** The robot's own settings section, or null where its integration has none (or it is not through Home Assistant).
- *  Open until folded by hand (st.ownOpen false): there can be 50 or more, and folded the owner never found them. */
+ *  Open until folded by hand (st.ownOpen false): the owner never found them folded. Inside, one button per group with
+ *  its count, and the settings of the group picked (the owner, 2026-12-01: there can be 90 and more). */
 export function settingsPart(kit, s, st) {
   const { mk } = kit;
-  const vacuum = (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || "";
-  // On a wall, not the robot's selected map: another map breaks its link to the floor, a setup change (the card keeps
-  // setup off a wall).
+  // Through Home Assistant: its driver's entity; a robot running Valetudo at its address: its vacuum entity where one
+  // is known (the status's own_entity), else the link's.
+  const vacuum = (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || (s && s.own_entity) || "";
+  // On a wall, nothing that changes the robot's map or its rooms' names: that is setup (the card keeps setup off a wall).
   const wallNow = !!(kit.api && kit.api.kiosk);
-  const h = liveHass(kit.api), list = ownSettings(h, vacuum).filter(x => !(wallNow && x.dom === "select" && /map/.test(x.eid)));
+  const h = liveHass(kit.api), list = ownSettings(h, vacuum).filter(x => !(wallNow && x.setup));
   if (!list.length) return null;
   const box = mk("div");
   const head = mk("button", "all:unset;box-sizing:border-box;display:block;cursor:pointer;width:100%;font-weight:700;font-size:14px;"
@@ -263,33 +323,65 @@ export function settingsPart(kit, s, st) {
     head.textContent = `${open() ? "▾" : "▸"} ${t("The robot's own settings ({n})", { n: list.length })}`;
     head.setAttribute("aria-expanded", open() ? "true" : "false");
     box.appendChild(head);
-    if (open()) controls(kit, box, list);
+    if (open()) groups(kit, box, list, fill);
   };
   fill();
   return box;
 }
 
-/** Each setting's row under its group's name, with its control. */
-function controls(kit, box, list) {
+/** The groups' buttons, then the picked group's settings, each with its control. */
+function groups(kit, box, list, fill) {
   const { mk, C } = kit;
   box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robot.")));
+  const present = ORDER.filter(g => list.some(x => x.group === g));
+  const pick = present.includes(storedGroup()) ? storedGroup() : "";
+  const row = mk("div", C.row);
+  row.setAttribute("data-robovac", "own-groups");
+  for (const g of present) {
+    const gr = GROUPS.find(x => x[0] === g), n = list.filter(x => x.group === g).length;
+    const b = kit.button(`${gr ? gr[2]() : t("Other")} · ${n}`, async () => { storeGroup(g === pick ? "" : g); fill(); }, g === pick);
+    b.setAttribute("data-group", g);
+    b.setAttribute("aria-pressed", g === pick ? "true" : "false");
+    row.appendChild(b);
+  }
+  box.appendChild(row);
+  if (pick) controls(kit, box, list.filter(x => x.group === pick));
+}
+
+/** Each setting's row, with its control (a room's under the room's name). */
+function controls(kit, box, list) {
+  const { mk, C } = kit;
   // A service call, then the card read again (its redraw shows the state Home Assistant has then).
   const svc = (dom, service, data) => kit.doing(() => liveHass(kit.api).callService(dom, service, data))();
   // A yes or no in the card's own box (kit.ask: the host's, which never freezes a wall), else the browser's confirm.
   const ask = async (q) => {
     try { return typeof kit.ask === "function" ? (await kit.ask(q, t("Go ahead"))) === true : confirm(q); } catch (_) { return false; }
   };
+  // What changes the robot's map or its rooms' setup is asked first, in words that say what it touches.
+  const setupAsk = (x) => ask(x.mapPick
+    ? t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name })
+    : x.mapping
+      ? t("{name}: the robot starts mapping now, without the checks Map this floor makes first (the robot charging on its dock, with enough battery). Go ahead?", { name: x.name })
+      : x.group === "rooms"
+        ? t("{name}: PadSpan's presets and room names go by the robot's rooms as they were named from your floor plan. Go ahead?", { name: x.name })
+        : t("{name}: this changes the robot's map, which PadSpan's link to this floor and its presets go by. Go ahead?", { name: x.name }));
   const keep = (i) => { i.addEventListener("keydown", (e) => e.stopPropagation()); return i; };
-  let group = "";
+  let room = -1;
   for (const x of list) {
-    if (x.group !== group) {
-      group = x.group;
-      const gr = GROUPS.find(g => g[0] === group);
-      box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:8px", gr ? gr[2]() : t("Other")));
+    if (x.room && x.room !== room) {
+      room = x.room;
+      box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:8px", x.roomName));
+    }
+    // A room's setting by what it is: "Order Laundry" under Laundry reads "Order".
+    let said = x.name;
+    if (x.room) {
+      const esc = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      said = said.replace(new RegExp(`\\b${esc(x.roomName)}\\b`, "i"), " ").replace(/\broom \d+\b/i, " ").replace(/\s+/g, " ").trim() || x.name;
+      said = said.charAt(0).toUpperCase() + said.slice(1);
     }
     const row = mk("div", C.row), a = x.st.attributes || {};
     row.setAttribute("data-entity", x.eid);
-    row.appendChild(mk("span", "font-size:12px;flex:1 1 160px", x.name));
+    row.appendChild(mk("span", "font-size:12px;flex:1 1 160px", said));
     const id = { entity_id: x.eid };
     if (x.dom === "select") {
       const sel = keep(mk("select", C.input));
@@ -298,14 +390,16 @@ function controls(kit, box, list) {
       sel.addEventListener("change", async () => {
         if (sel.blur) sel.blur();
         const want = sel.value;
-        // The robot's selected map: another map breaks PadSpan's link to this floor and its presets, so it asks first.
-        if (/map/.test(x.eid) && !(await ask(t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name })))) { sel.value = x.st.state; return; }
+        if (x.setup && !(await setupAsk(x))) { sel.value = x.st.state; return; }
         svc("select", "select_option", { ...id, option: want });
       });
       row.appendChild(sel);
     } else if (x.dom === "switch") {
       const on = x.st.state === "on";
-      const b = kit.button(on ? t("On") : t("Off"), () => svc("switch", on ? "turn_off" : "turn_on", id), on);
+      const b = kit.button(on ? t("On") : t("Off"), async () => {
+        if (x.setup && !(await setupAsk(x))) return;
+        await svc("switch", on ? "turn_off" : "turn_on", id);
+      }, on);
       b.setAttribute("role", "switch");
       b.setAttribute("aria-checked", on ? "true" : "false");
       row.appendChild(b);
@@ -332,7 +426,8 @@ function controls(kit, box, list) {
       row.appendChild(i);
     } else {
       row.appendChild(kit.button(t("Press"), async () => {
-        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: x.name })))) return;
+        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: said })))) return;
+        if (!x.resets && x.setup && !(await setupAsk(x))) return;
         await svc("button", "press", id);
       }));
     }

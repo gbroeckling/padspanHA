@@ -975,8 +975,8 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   await tick(); await tick();
   const text = sheet().textContent, at = (x) => text.indexOf(x);
   check("full-order", at("Docked") > 0 && at("Docked") < at("Clean") && at("Clean") < at("The robot's map")
-    && at("The robot's map") < at("The robot's own settings (1)") && at("The robot's own settings (1)") < at("Carpet boost")
-    && at("Carpet boost") < at("Setup and results") && at("Setup and results") < at("Room location"), text);
+    && at("The robot's map") < at("The robot's own settings (1)") && at("The robot's own settings (1)") < at("Cleaning settings · 1")
+    && at("Cleaning settings · 1") < at("Setup and results") && at("Setup and results") < at("Room location"), text);
   // Its settings open without a tap; not the small card's "hold it" hint, but its other lines.
   check("full-order", !text.includes("Hold it for its card") && text.includes("Where its own map says it is")
     && text.includes("▾ The robot's own settings (1)"), text);
@@ -1014,7 +1014,8 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const wh = withSettings(true, async (q, yes) => { wallAsks.push([q, yes]); return false; });
   await tick(); await tick();
   const wt = sheet().textContent;
-  check("wall-full", !!btn("Full house") && wt.includes("Carpet boost") && btn("Dock") && !wt.includes("Setup and results")
+  // Its settings by group (2026-12-01), the group's button there on a wall too.
+  check("wall-full", !!btn("Full house") && wt.includes("Cleaning settings · 1") && btn("Dock") && !wt.includes("Setup and results")
     && !wt.includes("Room location") && sheet().style.zoom === "1.35", wt);
   // Start on a wall asks first, in the host's box (review 2026-11-30); No sends nothing.
   await press(btn("Start"));
