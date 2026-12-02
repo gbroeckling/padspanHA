@@ -559,7 +559,7 @@ step at the top, so you always know what to do next:
    PadSpan lines the new map up from its dock: where the dock is now and which way it faces, against
    where the link had it. So the robot stays in the right place on your maps while it maps, and your
    rooms stay as they are. The card then says PadSpan lined the new map up from its dock (and how
-   far it turned it); **Mapping → Re-fit** gives a closer fit. Once the new map is saved, step 2
+   far it turned it); **Re-fit the robot's map** on Mapping → Layout gives a closer fit. Once the new map is saved, step 2
    checks it again.
 
    **When the robot shows another map.** If the robot shows a different saved map from the one lined

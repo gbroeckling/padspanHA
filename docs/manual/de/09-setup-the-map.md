@@ -639,8 +639,8 @@ immer weißt, was zu tun ist:
    wo die Station jetzt steht und wohin sie zeigt, gegenüber dem, was die Verknüpfung von ihr wusste.
    So bleibt der Roboter beim Kartieren an der richtigen Stelle auf deinen Karten, und deine Räume
    bleiben, wie sie sind. Die Karte sagt dann, dass PadSpan die neue Karte an seiner Station
-   ausgerichtet hat (und wie weit es sie gedreht hat); unter **Karten → Karte des Roboters neu
-   anpassen** passt sie genauer. Ist die neue Karte gespeichert, prüft Schritt 2 sie noch einmal.
+   ausgerichtet hat (und wie weit es sie gedreht hat); **Karte des Roboters neu anpassen** unter
+   Karten → Aufteilung passt sie genauer an. Ist die neue Karte gespeichert, prüft Schritt 2 sie noch einmal.
 
    **Wenn der Roboter eine andere Karte zeigt.** Zeigt der Roboter eine andere gespeicherte Karte als
    die, die an diesem Stockwerk ausgerichtet ist, oder hat sich seine Karte verschoben, sagt Schritt 1
