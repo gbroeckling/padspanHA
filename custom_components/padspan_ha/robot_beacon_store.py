@@ -74,7 +74,9 @@ def _month_ix(month: str) -> int:
 
 def empty_manifest() -> dict[str, Any]:
     return {"v": SCHEMA, "rev": 0, "months": {}, "reached": {}, "survey": {}, "visits": {}, "reference": {},
-            "outings": [], "held": {}, "counts": {"pauses": 0, "docks": 0, "stills": 0}, "seeded": {}}
+            "outings": [], "held": {}, "counts": {"pauses": 0, "docks": 0, "stills": 0}, "seeded": {},
+            # An added robot's own counts, by its id (robot_fleet.py): its card's; robot 1's are "counts" less these.
+            "counts_by": {}}
 
 
 def _readable(d: Any) -> bool:

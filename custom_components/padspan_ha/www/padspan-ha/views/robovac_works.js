@@ -151,7 +151,7 @@ export function refitLine(kit) {
   a.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
     if (kit.close) kit.close();
-    if (kit.api && typeof kit.api.openImport === "function") kit.api.openImport({ refit: true });
+    if (kit.api && typeof kit.api.openImport === "function") kit.api.openImport({ refit: true, robot: kit.robot });
     else goTo(a.href);
   });
   const row = kit.mk("div", "margin-top:2px");
@@ -177,7 +177,7 @@ export function linked(kit, link, text, opts) {
   else a.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
     if (kit.close) kit.close();
-    if (link === IMPORT_LINK && kit.api && typeof kit.api.openImport === "function") kit.api.openImport(opts);
+    if (link === IMPORT_LINK && kit.api && typeof kit.api.openImport === "function") kit.api.openImport({ ...(opts || {}), robot: kit.robot });
     else goTo(a.href);
   });
   const row = kit.mk("div", "margin-top:2px");
@@ -380,7 +380,8 @@ async function openCard(ctx, P) {
       // {camera}: the robot's map camera, picked in the block's camera list for its read.
       openImport: (o) => {
         const v = ctx.state._vacuumImport;
-        if (v) { v.open = true; if (o && o.refit) v.refit = true; if (o && o.camera) v.cam = o.camera; }
+        // The camera kept for the robot whose card handed it (camRobot): the block's change to that robot keeps it.
+        if (v) { v.open = true; if (o && o.refit) v.refit = true; if (o && o.camera) { v.cam = o.camera; v.camRobot = String(o.robot || "1"); } }
         ctx.actions.renderRooms();
       },
       onClose: () => { if (current(ctx, P) && !P.s && !P.busy && P.box && P.box.isConnected !== false) readPick(ctx, P); },

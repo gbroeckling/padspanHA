@@ -850,6 +850,10 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
             # A login in the address would ride every request in the clear and in logs: it has its own boxes.
             connection.send_error(msg["id"], "bad_login", "Put the user and password in their own boxes, not in the address")
             return
+        if url and any(v is not vs and rf.same_url(vr.robot_base(v), url) for v in rf.loaded(hass)):
+            # Another of the house's robots already is at this address (robot_fleet.py; review round 2).
+            connection.send_error(msg["id"], "already_added", "That robot is already set up in PadSpan")
+            return
         if url and _picked_kind(hass, vs) == "valetudo_mqtt":
             vi.robot_count(hass, "mqtt_address_used")    # a robot running Valetudo over MQTT given its own address
         vs.data.setdefault("robot", {})["url"] = url

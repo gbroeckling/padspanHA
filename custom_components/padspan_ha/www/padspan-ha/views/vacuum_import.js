@@ -158,7 +158,9 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   // what it held goes, the robot picker's too, and it is read again for that one, so nothing here ever acts on a robot
   // other than the one it shows.
   if ((st.robot || "1") !== (ctx._robot || "1")) {
-    Object.assign(st, { robot: ctx._robot || "1", status: null, pending: null, preview: null, previewFloor: null, cam: null });
+    // A map camera the robot's own card just handed here (robovac_works.js openImport, camRobot) is that robot's: kept.
+    const cam = st.camRobot === (ctx._robot || "1") ? st.cam : null;
+    Object.assign(st, { robot: ctx._robot || "1", status: null, pending: null, preview: null, previewFloor: null, cam });
     ctx.state._robotPick = null;
     if (st.open) refresh(ctx);
   }

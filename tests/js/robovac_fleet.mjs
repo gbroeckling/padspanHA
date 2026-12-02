@@ -42,6 +42,7 @@ const RC = await import(pathToFileURL(join(WWW, "views", "robovac_card.js")).hre
 const RA = await import(pathToFileURL(join(WWW, "views", "robovac_atlas.js")).href);
 const TR = await import(pathToFileURL(join(WWW, "views", "live_aboard_tracked.js")).href);
 const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
+const FIX_MQTT = JSON.parse(readFileSync(new URL("../fixtures/robot/status_mqtt_suggest.json", import.meta.url), "utf-8"));
 const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
 const all = (n, out = []) => { for (const c of n.children || []) { out.push(c); all(c, out); } return out; };
 const sheet = () => all(document.body).find(d => d.localName === "div" && d.className === "ps-robovac-card");
@@ -394,6 +395,78 @@ await tryCase("atlas-midread", async () => {
   check("atlas-midread", acts.length === 1 && acts[0].robot === "2", acts);
   card.stop();
   timerQueue.length = 0;
+});
+
+// ── review round 2 (2026-12-01) ───────────────────────────────────────────────────────────────────────────────────
+
+// A tab tapped: drawn at once (the new tab picked, the last robot's buttons gone), and a button left from before never
+// acts on the robot just picked, even pressed before that robot's answer lands.
+await tryCase("atlas-tap", async () => {
+  timerQueue.length = 0;
+  const base = { shown: true, kind: "ha_vacuum", run: null, presets: [{ id: "full" }], poll_s: 5, beacon: null };
+  const robots = [{ id: "1", name: "MOVA P10", status: "cleaning" }, { id: "2", name: "Roborock S5 Max", status: "docked" }];
+  delete store[FL.LAST_KEY];
+  const reads = [], acts = [];
+  let hold = null;
+  const card = RA.createRobotCard({
+    read: async (robot) => {
+      reads.push(robot);
+      if (hold && robot === "2") await hold.p;
+      return robot === "2" ? { ...base, robot: "2", robots, state: { status: "docked", battery: 90 }, can: { start: true } }
+        : { ...base, robot: "1", robots, state: { status: "cleaning", battery: 50 }, can: { pause: true, home: true } };
+    },
+    act: async (d) => { acts.push(d); return { ok: true }; }, openCard: () => {}, admin: () => true, toast: () => {}, redraw: () => {},
+  });
+  card.node({ on: true }); await settle();
+  let el = card.node({ on: true });
+  const oldPause = buttons(el).find(b => b.getAttribute("data-robot-atlas") === "pause");
+  check("atlas-tap", !!oldPause && tab(el, "1").getAttribute("aria-selected") === "true", el.textContent);
+  hold = deferred();
+  await press(tab(el, "2"));                                   // robot 2's read is on its way
+  el = card.node({ on: true });
+  check("atlas-tap", tab(el, "2").getAttribute("aria-selected") === "true" && tab(el, "1").getAttribute("aria-selected") === "false"
+    && !buttons(el).some(b => ["pause", "home", "preset-full"].includes(b.getAttribute("data-robot-atlas"))), el.textContent);
+  await press(oldPause);                                       // robot 1's Pause, still under a finger
+  check("atlas-tap", acts.length === 0, acts);
+  hold.res(); await settle(); await settle();
+  el = card.node({ on: true });
+  check("atlas-tap", el.textContent.includes("Docked") && !!buttons(el).find(b => b.getAttribute("data-robot-atlas") === "preset-full"), el.textContent);
+  card.stop();
+  timerQueue.length = 0;
+  delete store[FL.LAST_KEY];
+});
+
+// The full card of robot 2 hands the Mapping block its map camera (its import step): kept as the block turns to robot 2.
+await tryCase("camera-handoff", async () => {
+  const sent = [];
+  const statusOf = (who) => ({ link: null, walker: { enabled: false, tag: "" }, pending: 0, run: null, runs: [], who });
+  const base = {
+    hass: { states: {}, user: { is_admin: true }, callWS: async (msg) => { sent.push(msg); return FIX_MQTT; } },
+    state: { _vacuumImport: { open: true, robot: "1", status: statusOf("1") }, kioskMode: false },
+    helpers: { el, errorText: (e) => String(e && e.message) }, toast: () => {},
+    actions: {
+      renderRooms: () => {},
+      wsCall: async (type, data) => { sent.push({ type, ...(data || {}) }); return type.endsWith("vacuum_status") ? statusOf((data && data.robot) || "1") : FIX_MQTT; },
+    },
+  };
+  // The Mapping block on robot 2 (its card's tab was picked): its picker opens robot 2's card.
+  store[FL.LAST_KEY] = "2";
+  const ctx2 = { ...base, _robot: "2", _base: base, actions: { ...base.actions, wsCall: (type, data) => base.actions.wsCall(type, FL.withRobot("2", data)) } };
+  const pbox = el("div");
+  W.pickPart(ctx2, pbox);
+  await press(all(pbox).find(n => n.localName === "button" && n.textContent === "Open its card")); await settle();
+  const cardEl = all(document.body).find(d => d.localName === "div" && d.className === "ps-robovac-card");
+  const a = cardEl && all(cardEl).find(x => x.localName === "a" && x.textContent.startsWith("Import its map from"));
+  check("camera-handoff", !!a && sent.some(m => m.type === "padspan_ha/vacuum_robot_status" && m.robot === "2"), sent.map(m => m.type + ":" + (m.robot || "1")));
+  for (const f of (a._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: a });
+  const st = base.state._vacuumImport;
+  check("camera-handoff", st.cam === "camera.valetudo_robot_map_data" && st.camRobot === "2", { cam: st.cam, camRobot: st.camRobot });
+  // The block drawn: it turns to robot 2 (its data afresh) and keeps the camera the card handed it.
+  VI.vacuumImportBlock(base, "main");
+  await settle();
+  check("camera-handoff", st.robot === "2" && st.cam === "camera.valetudo_robot_map_data", { robot: st.robot, cam: st.cam });
+  RC.closeRobovacCard();
+  delete store[FL.LAST_KEY];
 });
 
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

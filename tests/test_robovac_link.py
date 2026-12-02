@@ -85,7 +85,7 @@ def test_the_card_offers_the_refit_only_for_a_moved_map_and_never_on_a_wall():
     assert card.index("W.refitLine(kit)") > card.index("    if (wall) return;\n    sheet.appendChild(mk(\"div\", `${C.h};font-size:15px;color:#5eead4;margin-top:20px`, t(\"Setup and results\")));\n    const url = s.robot && s.robot.url;")
     works = _src("robovac_works.js")
     line = works[works.index("export function refitLine(kit) {"):works.index("/** Home Assistant's own router")]
-    assert 'a.href = IMPORT_PATH + "&robot=refit";' in line and "kit.api.openImport({ refit: true })" in line
+    assert 'a.href = IMPORT_PATH + "&robot=refit";' in line and "kit.api.openImport({ refit: true, robot: kit.robot })" in line   # the card's robot (robot_fleet.py)
     assert "if (o && o.refit) v.refit = true;" in works
     # panel.js reads ?robot=refit at a page load and on Home Assistant's location-changed while it is open (the Atlas
     # as Overview, Mapping's Atlas builder), one helper for both; the card harness runs that handler (case "refit").

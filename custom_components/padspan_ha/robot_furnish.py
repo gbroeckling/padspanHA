@@ -937,6 +937,7 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
     house3d_get beside the file, never in it; {} wherever allowed() is not. defaults(kind) → that kind's recipe
     (house3d_builders.recipe_defaults). With several robots, every robot's (robot 1's first where two name one id)."""
     out: dict[str, Any] = {}
+    earlier: list[dict[str, Any]] = []        # the pieces of the robots before this one
     for vs in _stores(hass):
         lk = vs.data["link"]
         fid = str(lk.get("floor_id") or "")
@@ -945,13 +946,18 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
             continue
         if defaults is None:
             from .house3d_builders import recipe_defaults as defaults  # noqa: PLC0415
-        for t in offered(hist):
-            p = piece_of(t["id"], t["shape"], fid, t["seen"], defaults)
-            # Two robots on one floor see the same furniture (review 2026-12-01: Furnish offered it twice, and Place
-            # all placed two): the earlier robot's piece (robot 1 first) stands for both.
-            if t["id"] in out or any(_same_piece(p, q) for q in out.values()):
+        # One robot's own pieces exactly as before the fleet, near each other or not (a chair under a small table,
+        # two stools: review round 2, 2026-12-01).
+        mine = {t["id"]: piece_of(t["id"], t["shape"], fid, t["seen"], defaults) for t in offered(hist)}
+        # Two robots on one floor see the same furniture (review 2026-12-01: Furnish offered it twice, and Place all
+        # placed two): an earlier robot's piece (robot 1 first) stands for a later one's. A piece already placed from
+        # either is matched by Furnish by where it stands (live_aboard_furnish.js robotLeft), not by its id, so the
+        # one kept is hidden all the same.
+        for tid, p in mine.items():
+            if tid in out or any(_same_piece(p, q) for q in earlier):
                 continue
-            out[t["id"]] = p
+            out[tid] = p
+        earlier.extend(mine.values())
     return out
 
 

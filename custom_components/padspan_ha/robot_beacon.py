@@ -1038,7 +1038,7 @@ class BeaconEngine:
                      "cleaning_s": round(o["cleaning_s"], 1), "pauses_s": round(o["pauses_s"], 1), "pct": round(pct),
                      "quiet": o["quiet"], "pauses": [[r["x"], r["y"]] for r in o["recs"] if r["kind"] == "pause"
                                                      and r["x"] is not None], "n": len(o["pauses"]), **self._mark()})
-        man["outings"] = outs[-10:]
+        man["outings"] = last_outings(outs)
 
     @staticmethod
     def _expire_held(man: dict) -> None:
@@ -1800,7 +1800,7 @@ class BeaconEngine:
             man.setdefault("outings", []).append({"id": oo["id"], "ended": _iso(now), "key": "", "by": oo.get("by"),
                                                   "cleaning_s": cl, "pauses_s": ps, "pct": round(pct), "quiet": None,
                                                   "pauses": [], "n": len(pauses), **self._mark()})
-            man["outings"] = man["outings"][-10:]
+            man["outings"] = last_outings(man["outings"])
             self._expire_held(man)
             await store.async_save_manifest()
             cfg["outing_open"] = None
@@ -2202,6 +2202,38 @@ class BeaconEngine:
 
 def _vs(hass, vs):
     return vs if vs is not None else hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
+
+
+OUTINGS_KEPT = 10
+
+
+def last_outings(outs: list) -> list:
+    """The manifest's last OUTINGS_KEPT outings of each robot (robot_fleet.py: "robot_id", none robot 1), in order.
+    One robot: its last OUTINGS_KEPT, as ever."""
+    per: dict[str, int] = {}
+    keep = []
+    for x in reversed(outs):
+        r = str((x or {}).get("robot_id") or "1") if isinstance(x, dict) else "1"
+        if per.get(r, 0) < OUTINGS_KEPT:
+            keep.append(x)
+            per[r] = per.get(r, 0) + 1
+    return keep[::-1]
+
+
+def forget_robot(man: dict, rid: str) -> None:
+    """An added robot removed (robot_fleet.async_remove): its held questions, its outings and its counts go from the
+    manifest, so a robot added under its id later is never asked about its cleans. Its readings stay the house's."""
+    if not rid or rid == "1":
+        return
+    held = man.get("held") or {}
+    for k in [k for k, v in held.items() if isinstance(v, dict) and str(v.get("robot_id") or "1") == rid]:
+        held.pop(k, None)
+    man["outings"] = [x for x in man.get("outings") or [] if not (isinstance(x, dict) and str(x.get("robot_id") or "1") == rid)]
+    mine = (man.get("counts_by") or {}).pop(rid, None)
+    if isinstance(mine, dict):
+        counts = man.setdefault("counts", {})
+        for k, v in mine.items():
+            counts[k] = max(0, int(counts.get(k) or 0) - int(v or 0))
 
 
 def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | None = None) -> None:

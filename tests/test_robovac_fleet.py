@@ -38,7 +38,10 @@ def run():
                                   # after review (2026-12-01): the Mapping block acts only on the robot it shows; the
                                   # Atlas card falls back to robot 1 when its robot is removed, and a tab picked while a
                                   # read is out reads again
-                                  "mapping", "atlas-removed", "atlas-midread"])
+                                  "mapping", "atlas-removed", "atlas-midread",
+                                  # review round 2: a tab tap redraws at once and an old button never acts on the new
+                                  # robot; the full card's camera hand-off survives the block's change of robot
+                                  "atlas-tap", "camera-handoff"])
 def test_robovac_fleet(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -68,3 +71,13 @@ def test_every_robot_screen_names_its_robot_and_robot_1_names_none():
     assert "ctx = robotCtx(ctx);" in vi and 'if (robot === "1") return base;' in vi
     assert "openFindings(api, robot)" in card
     assert '...(robot && String(robot) !== "1" ? { robot: String(robot) } : {})' in _src("robovac_findings.js")
+
+
+def test_furnish_hides_a_robot_piece_by_where_a_placed_piece_stands_not_by_its_id():
+    """Review round 2: with two robots, an earlier robot's piece stands for a later one's seeing the same furniture
+    (robot_furnish.robot_pieces), so the id offered can change from robot 2's to robot 1's. Furnish never offers it
+    again once a piece is placed there: it leaves out the robot shapes a placed piece stands on, by place."""
+    furnish = _src("live_aboard_furnish.js")
+    left = furnish[furnish.index("function robotLeft(fid){"):]
+    left = left[:left.index("\n  }\n")]
+    assert "!placed.some(b => standsOn(b, q))" in left and "PIECES.boxOf(q)" in left

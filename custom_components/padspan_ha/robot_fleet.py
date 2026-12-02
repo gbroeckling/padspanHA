@@ -48,6 +48,7 @@ ROBOT_IDS = tuple(str(i) for i in range(1, MAX_ROBOTS + 1))
 DATA_FLEET = "vacuum_fleet"            # hass.data[DOMAIN][DATA_FLEET]: {robot id: VacuumStore} for robots 2..5
 DATA_LOCK = "vacuum_fleet_lock"        # hass.data[DOMAIN][DATA_LOCK]: one add or remove at a time
 NAME_MAX = 40
+FRESH_POLLS = 3                        # a kept Atlas read says what a robot does for this many of its polls
 # Every robot command's own key (ws_vacuum, ws_robot_*): absent is robot 1.
 ROBOT = {vol.Optional("robot"): vol.In(ROBOT_IDS)}
 UNKNOWN_CODE = "unknown_robot"
@@ -225,11 +226,13 @@ def robots(hass) -> list[dict]:
 
 
 def status_now(hass, vs: Any) -> str | None:
-    """What a robot is doing as far as PadSpan knows without asking it: its Atlas card's last read (ws_robot_atlas,
-    kept a few seconds), else its Home Assistant vacuum's state, else None."""
-    from .ws_robot_atlas import _key  # noqa: PLC0415 — it imports ws_vacuum, which imports this module
+    """What a robot is doing as far as PadSpan knows without asking it: its Atlas card's last read while that is fresh
+    (ws_robot_atlas, within FRESH_POLLS of its polls: review round 2, an old one said "cleaning" for hours), else its
+    Home Assistant vacuum's state, else None."""
+    from .ws_robot_atlas import POLL_S, _key  # noqa: PLC0415 — it imports ws_vacuum, which imports this module
     kept = hass.data.get(DOMAIN, {}).get(_key(rid_of(vs)))
-    st = ((kept or {}).get("answer") or {}).get("state") if isinstance(kept, dict) else None
+    fresh = isinstance(kept, dict) and time.monotonic() - float(kept.get("ts") or 0) <= FRESH_POLLS * POLL_S
+    st = ((kept or {}).get("answer") or {}).get("state") if fresh else None
     if isinstance(st, dict) and st.get("status"):
         return str(st["status"])
     eid = entity_of(vs)
@@ -283,7 +286,7 @@ def _count_size(hass) -> None:
 
 # ── adding and removing ────────────────────────────────────────────────────────────────────────────────────────────
 
-def _same_url(a: str, b: str) -> bool:
+def same_url(a: str, b: str) -> bool:
     return bool(a) and a.rstrip("/").lower() == b.rstrip("/").lower()
 
 
@@ -309,7 +312,7 @@ def _matches(data: Any, eid: str, url: str) -> bool:
     lk = data.get("link") if isinstance(data.get("link"), dict) else {}
     if eid:
         return eid in (str(robot.get("entity") or ""), str(lk.get("vacuum_entity") or ""))
-    return _same_url(str(robot.get("url") or ""), url)
+    return same_url(str(robot.get("url") or ""), url)
 
 
 async def async_add(hass, *, entity_id: str = "", url: str = "") -> dict:
@@ -345,12 +348,12 @@ async def _add(hass, eid: str, url: str) -> dict:
             raise FleetRefused("invalid", str(exc)) from exc
         if "@" in urlsplit(url).netloc:
             raise FleetRefused("bad_login", "Put the user and password in their own boxes, not in the address")
-        if any(_same_url(vr.robot_base(vs), url) for vs in stores) or any(_same_url(e["url"], url) for e in have):
+        if any(same_url(vr.robot_base(vs), url) for vs in stores) or any(same_url(e["url"], url) for e in have):
             raise FleetRefused("already_added", "That robot is already set up in PadSpan")
     free = [i for i in ROBOT_IDS if i != FIRST and i not in {e["id"] for e in have}]
     fleet = hass.data.setdefault(DOMAIN, {}).setdefault(DATA_FLEET, {})
     # This robot's own store, left under a free id: taken back. Else the first free id, emptied.
-    rid, kept = free[0], None
+    rid, kept, empty = free[0], None, []
     for i in free:
         if fleet.get(i) is not None:
             continue                     # a store still in memory is never one left behind
@@ -358,6 +361,10 @@ async def _add(hass, eid: str, url: str) -> dict:
         if _matches(data, eid, url):
             rid, kept = i, data
             break
+        if data is None:
+            empty.append(i)
+    if kept is None and empty:
+        rid = empty[0]                   # an id with no files first: another robot's leftovers stay (review round 2)
     if eid:
         st = hass.states.get(eid)
         name = str(((getattr(st, "attributes", None) or {}).get("friendly_name")) or "").strip() or eid.split(".", 1)[1]
@@ -428,6 +435,15 @@ async def async_remove(hass, rid: str) -> None:
         vs1.data["fleet"] = [e for e in (vs1.data.get("fleet") or [])
                              if not (isinstance(e, dict) and e.get("id") == rid)]
         await vs1.async_save()
+        # Its Beacon history (held questions, outings, counts): a robot added under its id later starts afresh.
+        try:
+            from . import robot_beacon as rb  # noqa: PLC0415
+            from . import robot_beacon_store as BS  # noqa: PLC0415
+            bst = await BS.store_for(hass)
+            rb.forget_robot(bst.data, rid)
+            await bst.async_save_manifest()
+        except Exception:  # noqa: BLE001 — the removal stands
+            _quiet_error("robot_fleet:beacon_forget")
     from .ws_robot_atlas import forget as _atlas_forget  # noqa: PLC0415 — it imports ws_vacuum, which imports this
     _atlas_forget(hass, rid)
     try:
@@ -450,6 +466,28 @@ async def async_reset_all(hass) -> int:
             _quiet_error("robot_fleet:reset")
     hass.data.get(DOMAIN, {}).pop(DATA_FLEET, None)
     return gone
+
+
+async def _drop(hass, vs: vi.VacuumStore, restored: set[str] | None) -> None:
+    """A robot a restore no longer lists: its run and Beacon reading ended, its last state written once (the file as
+    the restore wrote it, where it did), then nothing of it ever written again (VacuumStore.gone; review round 2: a
+    waiting save or a finishing task wrote it over a robot added under its id later). Its files stay: a later restore
+    may bring it back."""
+    from . import vacuum_run as vr  # noqa: PLC0415 — it imports this module's neighbours
+    await vr.async_shutdown_run(hass, vs)
+    bk = getattr(vs, "_beacon", None)
+    if bk is not None:
+        try:
+            await bk.async_shutdown()
+        except Exception:  # noqa: BLE001
+            _quiet_error("robot_fleet:drop_beacon")
+    vs.stop()
+    if restored is None or store_key(rid_of(vs)) in restored:
+        raw = await _blank(hass, rid_of(vs)).store.async_load()
+        if isinstance(raw, dict):
+            vs.data = raw
+    await vs.async_save()            # written now: the save it had waiting goes with it
+    vs.gone = True
 
 
 # ── backups ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -486,7 +524,7 @@ async def async_after_restore(hass, restored: set[str] | None = None) -> None:
     for rid in [r for r in fleet if r not in wanted]:
         vs = fleet.pop(rid)
         try:
-            vs.stop()
+            await _drop(hass, vs, restored)
         except Exception:  # noqa: BLE001
             _quiet_error("robot_fleet:restore_stop")
     for rid in sorted(wanted):

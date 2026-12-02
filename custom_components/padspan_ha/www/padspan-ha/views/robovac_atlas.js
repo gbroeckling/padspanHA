@@ -301,7 +301,8 @@ export function createRobotCard(o = {}){
     box.appendChild(mk("div", C.title, t("Robot vacuum")));
     // Two robots or more: their names, the one shown picked; a tap shows another (kept as the last used).
     const tabs = several() ? FL.tabsRow(mk, { row: C.tabs, btn: C.tab, primary: C.tabOn }, answer.robots, robot, (id) => {
-      robot = id; FL.rememberRobot(id); drawn = ""; readNow();
+      // Drawn at once (review round 2): the new tab picked, the last robot's buttons gone until its answer lands.
+      robot = id; FL.rememberRobot(id); drawn = ""; draw(); readNow();
     }) : null;
     if (tabs) { tabs.style.margin = "0 0 8px"; box.appendChild(tabs); }
     // The answer is still the last robot's (a tab just picked, its read on the way): its name only, no buttons.
@@ -329,7 +330,9 @@ export function createRobotCard(o = {}){
       b.setAttribute("data-robot-atlas", key);
       b.disabled = busy;
       if (busy) b.style.opacity = "0.5";
-      b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy) fn(); });
+      // The robot it was drawn for: a button left on screen after a tab was picked never acts on the other robot.
+      const drawnFor = robot;
+      b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy && drawnFor === robot) fn(); });
       list.appendChild(b);
       return b;
     };
