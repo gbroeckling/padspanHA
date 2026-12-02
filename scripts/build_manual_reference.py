@@ -904,6 +904,9 @@ def ws_commands_in_code() -> list[dict]:
                 elif isinstance(k, ast.Call) and k.args and isinstance(k.args[0], ast.Constant):
                     kind = k.func.attr if isinstance(k.func, ast.Attribute) else getattr(k.func, "id", "")
                     fields.append(f"`{k.args[0].value}`" + ("" if kind == "Required" else " (optional)"))
+                elif k is None and isinstance(v, ast.Name) and v.id == "ROBOT":
+                    # **ROBOT (robot_fleet.ROBOT): every robot command's optional "robot"; none is robot 1.
+                    fields.append("`robot` (optional)")
             if not ctype:
                 raise ReferenceError_(f"{module}:{fn.lineno} {fn.name}: a command whose type is not a plain string")
             decs = _decorator_names(fn)

@@ -820,6 +820,33 @@ Each finding has **Show me** (to the place to fix it) and **Ignore**. What you a
 listed under **Changed from here**, each with **Undo**; two answers that changed the same wall are
 undone newest first.
 
+### More than one robot
+
+PadSpan takes up to five robot vacuums in one house, for example a Dreame through Home Assistant and a
+Roborock through Home Assistant's own Roborock integration. One Robot vacuum add-on (or PadSpan Pro)
+covers all of them.
+
+- **Add one**: open the robot's card, go to **Setup and results**, and press **Add another robot**.
+  Pick one of Home Assistant's vacuums, or give the address of a robot running Valetudo (its login,
+  if it has one, goes on its own card afterwards).
+- **Each robot is its own**: its card, its link and map, its cleaning presets, its settings, its tag,
+  its room location runs and its Beacon improvement program switch. Each robot needs its own tag.
+  The readings the program keeps and the corrections made from them are the house's, from every
+  robot.
+- **Tabs**: with two robots or more, the robot's card shows a row of their names at the top; everything
+  below belongs to the robot picked. The Atlas's robot card has the same row.
+- **On the Atlas**: each robot is drawn under its own name. A tap shows its small card, a press and
+  hold opens its full card. The round robot button opens the robot that is cleaning, or the one you
+  used last on that screen.
+- **Remove one**: on that robot's card, **Setup and results**, **Remove this robot**. PadSpan asks
+  first. Its link, presets, runs and settings in PadSpan are deleted; points it added to calibration
+  stay; the robot itself is not changed. The first robot is never removed this way: unlink it on its
+  card instead.
+- **Mapping → Layout → 🤖 Import from a robot vacuum** imports for the robot whose card you opened
+  last, and shows the same tabs.
+
+With one robot nothing changes: no tabs, and the robot is still called "Robot vacuum".
+
 ## More than one floor: lining them up
 
 Each plan keeps its own place in metres. With two floors or more, line them up so a stairwell on

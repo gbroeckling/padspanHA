@@ -940,6 +940,33 @@ Jeder Fund hat **Zeig es mir** (zur Stelle, an der du es behebst) und **Ignorier
 **Rückgängig**; zwei Antworten, die dieselbe Wand geändert haben, werden von der neuesten an
 rückgängig gemacht.
 
+### Mehr als ein Roboter
+
+PadSpan nimmt bis zu fünf Saugroboter in einem Haus, zum Beispiel einen Dreame über Home Assistant und
+einen Roborock über die Roborock-Integration von Home Assistant. Ein Saugroboter-Add-on (oder PadSpan
+Pro) deckt alle ab.
+
+- **Einen hinzufügen**: Öffne die Karte des Roboters, geh zu **Einrichtung und Ergebnisse** und drücke
+  **Weiteren Roboter hinzufügen**. Wähle einen der Sauger aus Home Assistant oder gib die Adresse eines
+  Roboters mit Valetudo an (seine Anmeldung, falls er eine hat, kommt danach auf seine eigene Karte).
+- **Jeder Roboter für sich**: seine Karte, seine Verknüpfung und Karte, seine Reinigungs-Presets, seine
+  Einstellungen, sein Tag, seine Raumortungsfahrten und sein Schalter für das
+  Beacon-Verbesserungsprogramm. Jeder Roboter braucht ein eigenes Tag. Die Messungen, die das Programm
+  sammelt, und die Korrekturen daraus gehören dem Haus, von allen Robotern.
+- **Reiter**: Ab zwei Robotern zeigt die Karte oben eine Reihe mit ihren Namen; alles darunter gehört
+  zum gewählten Roboter. Die Roboterkarte im Atlas hat dieselbe Reihe.
+- **Im Atlas**: Jeder Roboter wird unter seinem eigenen Namen gezeichnet. Ein Tippen zeigt seine kleine
+  Karte, langes Drücken öffnet seine volle Karte. Der runde Roboter-Knopf öffnet den Roboter, der gerade
+  saugt, sonst den, den du an diesem Bildschirm zuletzt benutzt hast.
+- **Einen entfernen**: auf der Karte dieses Roboters, **Einrichtung und Ergebnisse**, **Diesen Roboter
+  entfernen**. PadSpan fragt vorher. Seine Verknüpfung, Presets, Fahrten und Einstellungen in PadSpan
+  werden gelöscht; Punkte, die er zur Kalibrierung beigetragen hat, bleiben; am Roboter selbst ändert
+  sich nichts. Der erste Roboter wird so nie entfernt: Trenne ihn stattdessen auf seiner Karte.
+- **Karten → Aufteilung → 🤖 Import from a robot vacuum** importiert für den Roboter, dessen Karte du
+  zuletzt geöffnet hast, und zeigt dieselben Reiter.
+
+Mit einem Roboter ändert sich nichts: keine Reiter, und der Roboter heißt weiter „Saugroboter“.
+
 ## Mehr als eine Etage: sie ausrichten
 
 Jeder Grundriss behält seinen eigenen Platz in Metern. Mit zwei oder mehr Etagen richtest du sie so
