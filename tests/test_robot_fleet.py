@@ -398,10 +398,21 @@ def test_a_backup_carries_every_robot_and_a_restore_reads_them_again(monkeypatch
     files.docs["padspan_ha.vacuum.3"] = {**vi._default_data(), "robot": {"url": "http://robot3.local"}}
     vs1.data["fleet"] = [{"id": "2", "url": "http://robot2.local", "entity_id": "", "name": "robot2.local"},
                          {"id": "3", "url": "http://robot3.local", "entity_id": "", "name": "robot3.local"}]
-    asyncio.run(rf.async_after_restore(h))
+    before = stores["2"]
+    # Only robot 1's store restored: robot 2 keeps what it has in memory; robot 3, newly listed, is loaded.
+    asyncio.run(rf.async_after_restore(h, {"padspan_ha.vacuum"}))
     stores = {rf.rid_of(vs): vs for vs in rf.loaded(h)}
-    assert set(stores) == {"1", "2", "3"} and stores["2"].data["robot"]["presets"] == []
+    assert set(stores) == {"1", "2", "3"} and stores["2"].data["robot"]["presets"][0]["id"] == KH["id"]
     assert vr.robot_base(stores["3"]) == "http://robot3.local"
+    # Robot 2's store restored too: read again from its file, in place (the same object: a save it had waiting
+    # writes what was restored).
+    asyncio.run(rf.async_after_restore(h, {"padspan_ha.vacuum", "padspan_ha.vacuum.2"}))
+    stores = {rf.rid_of(vs): vs for vs in rf.loaded(h)}
+    assert stores["2"] is before and stores["2"].data["robot"]["presets"] == []
+    # A restore whose robot 1 lists robot 3 no more: robot 3 stops, its files stay.
+    vs1.data["fleet"] = vs1.data["fleet"][:1]
+    asyncio.run(rf.async_after_restore(h, {"padspan_ha.vacuum"}))
+    assert [rf.rid_of(v) for v in rf.loaded(h)] == ["1", "2"] and "padspan_ha.vacuum.3" in files.docs
 
 
 def test_the_fleet_words_are_declared():

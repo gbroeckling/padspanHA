@@ -325,6 +325,7 @@ async def async_add(hass, *, entity_id: str = "", url: str = "") -> dict:
     old = fleet.pop(rid, None)
     if old is not None:
         old.stop()
+        await _remove_files(old)            # its Store's own remove also drops a save it still had waiting
     vs = vi.VacuumStore(hass, rid)
     await _remove_files(vs)
     vs.data = vi._default_data()
@@ -404,13 +405,15 @@ def is_robot_key(key: str) -> bool:
     return any(key == store_key(rid) for rid in ROBOT_IDS if rid != FIRST)
 
 
-async def async_after_restore(hass) -> None:
+async def async_after_restore(hass, restored: set[str] | None = None) -> None:
     """After a restore wrote robot 1's store (its "fleet") and any added robot's: every added robot's store read again
-    from its file and reading, a robot no longer in "fleet" stopped (its files stay: a later restore may bring it
-    back)."""
+    from its file, in place (the same object, as the restore patches robot 1's: a save it had waiting then writes what
+    was restored), and reading again; one newly listed loaded; a robot no longer in "fleet" stopped (its files stay:
+    a later restore may bring it back). restored: the store keys the restore wrote (None: every one); a robot whose
+    store it did not write keeps what it has in memory."""
     fleet = hass.data.setdefault(DOMAIN, {}).setdefault(DATA_FLEET, {})
     wanted = {e["id"] for e in entries(hass)}
-    for rid in list(fleet):
+    for rid in [r for r in fleet if r not in wanted]:
         vs = fleet.pop(rid)
         try:
             vs.stop()
@@ -418,6 +421,12 @@ async def async_after_restore(hass) -> None:
             _quiet_error("robot_fleet:restore_stop")
     for rid in sorted(wanted):
         try:
-            await _load(hass, rid)
+            vs = fleet.get(rid)
+            if vs is None:
+                await _load(hass, rid)
+            elif restored is None or store_key(rid) in restored:
+                vs.data = vi._default_data()
+                await vs.async_load()
+                vs.start()
         except Exception:  # noqa: BLE001 — the others go on
             _quiet_error("robot_fleet:restore_load")

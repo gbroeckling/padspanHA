@@ -669,9 +669,9 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     # store may have been written: every added robot read again from its file, one no longer listed stopped.
     try:
         from .robot_fleet import async_after_restore, is_robot_key  # noqa: PLC0415
-        if any((k == "padspan_ha.vacuum" or is_robot_key(k)) and (selected_keys is None or k in selected_keys)
-               for k in stores_data):
-            await async_after_restore(hass)
+        written = {k for k in stores_data if stores_data[k] is not None and (selected_keys is None or k in selected_keys)}
+        if any(k == "padspan_ha.vacuum" or is_robot_key(k) for k in written):
+            await async_after_restore(hass, written)
     except Exception:  # noqa: BLE001 — the restore stands; the robots read again at the next start
         _quiet_error("ws_backup:restore_robot_fleet")
 
