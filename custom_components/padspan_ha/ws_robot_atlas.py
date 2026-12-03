@@ -15,7 +15,11 @@ at the screen"), behind the Robot vacuum add-on:
                         safe direction and ask nothing. Dock during a room location run ends the run, through the
                         engine's own stop, which sends the robot home.
 
-A preset is Full house or a group an administrator saved (robot_presets.py; vacuum_robot_set): the robot's own rooms,
+A preset is Full house, one room, or a group an administrator saved (robot_presets.py; vacuum_robot_set). The rooms
+(the owner, 2026-12-03: "Card lists every room itself") are every room the robot cleans from here, the choices the
+card's preset editor offers (robot_presets.room_presets), never stored: each starts as a saved group of that one room
+does, once it is still one of the robot's rooms (else room_gone), and a saved group of just that room is not listed
+again. A group holds the robot's own rooms,
 or PadSpan's rooms, cleaned as the robot's own where each has one, else as zones; on a robot through Home Assistant
 that does neither but has Home Assistant's own room cleaning, as Home Assistant's areas of those names, the first time
 for its kind only with the screen's OK (2026-12-01, _clean_areas). Every preset
@@ -49,6 +53,7 @@ from .ws_vacuum import _refused, _store
 
 STATE_TTL_S = 2.0                # one robot read for every screen polling within this
 POLL_S = 5                       # the card reads this often
+ROOMS_EVERY_S = 30.0             # a Valetudo robot's own rooms read for the card's room buttons at most this often
 DATA_ATLAS = "robot_atlas"       # hass.data[DOMAIN][DATA_ATLAS]: {"ts": monotonic, "answer": the last read}; an added
                                  # robot's under DATA_ATLAS + ":<id>" (robot_fleet.py)
 # Every code robot_vacuum_clean sends (tests/fixtures/robot/atlas_errors.json): the card words each.
@@ -57,7 +62,9 @@ ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", 
                "robot_silent", "map_changed", "no_map",
                "not_confirmed", "not_charging", "battery_low_run", "too_many_zones", "no_zones",
                # A group cleaned through Home Assistant's own room cleaning (robot_presets.plan_areas, 2026-12-01).
-               "areas_untested", "area_unknown", "areas_not_mapped", "areas_no_service")
+               "areas_untested", "area_unknown", "areas_not_mapped", "areas_no_service",
+               # A room button whose room the robot no longer has (2026-12-03).
+               "room_gone")
 # A robot's map that no longer carries the link's frame, however its driver says it: one word on the Atlas; and one
 # with no map at all yet (a Dreame robot that has not mapped, plan §13) is the Atlas's no_map.
 FRAME_CODES = ("map_changed", "no_dock", "map_unknown", "map_other_robot", "map_saved_frame")
@@ -93,6 +100,55 @@ def forget(hass: HomeAssistant, rid: str | None = None) -> None:
     hass.data.get(DOMAIN, {}).pop(_key(rid), None)
 
 
+async def _segments_kept(vs: vi.VacuumStore, drv, fresh: bool) -> list[dict] | None:
+    """The robot's own rooms. A Valetudo robot's cost a request, so the card's read asks for them at most every
+    ROOMS_EVERY_S, kept on its store in memory (a failed read too: no room buttons until the next); a start (fresh)
+    asks now, and keeps what it got for the card. Every other kind reads them with no I/O, each time. RobotError and
+    the like when the read failed."""
+    if not isinstance(drv, vr.ValetudoRestDriver):
+        return await drv.segments()
+    memo = getattr(vs, "_atlas_segments", None)
+    now = time.monotonic()
+    if fresh or not (isinstance(memo, dict) and now - memo["at"] < ROOMS_EVERY_S):
+        memo = vs._atlas_segments = {"at": now, "segs": None, "ok": False}   # kept before the read: a failed one waits too
+        memo["segs"], memo["ok"] = await drv.segments(), True
+    if not memo["ok"]:
+        raise vr.RobotError("refused", "The robot's rooms could not be read")
+    return memo["segs"]
+
+
+async def _rooms(hass: HomeAssistant, vs: vi.VacuumStore, drv, lk: dict | None, *,
+                 fresh: bool = False) -> tuple[list[dict], list[dict] | None]:
+    """The robot's room buttons (robot_presets.room_presets), and its own rooms they came from (segment_rooms' answer;
+    None: not read). fresh: read now (a start), else as the card reads (_segments_kept). Raises what the read raised."""
+    rooms_flat = _rooms_flat(hass)
+    segs = None
+    if drv.can_rooms():
+        got = await _segments_kept(vs, drv, fresh)
+        segs = None if got is None else rp.segment_rooms(got, lk, rooms_flat, drv.segment_key)
+    return rp.room_presets(segs, lk, rooms_flat, can_rooms=drv.can_rooms(), can_zones=rp.can_zones(drv, lk),
+                           areas=drv.areas() if drv.can_areas() else None), segs
+
+
+async def _room_now(hass: HomeAssistant, vs: vi.VacuumStore, drv, pid: str) -> dict:
+    """The room button pressed, as one of the robot's rooms now; refused room_gone once it is no longer one (never
+    another room in its place)."""
+    await drv.capabilities()
+    rooms, _segs = await _rooms(hass, vs, drv, _link(vs), fresh=True)
+    preset = next((r for r in rooms if r["id"] == pid), None)
+    if preset is None:
+        raise vr.RunRefused("room_gone", "That room is no longer one of the robot's rooms")
+    return preset
+
+
+def _count_started(hass: HomeAssistant, preset: dict) -> None:
+    """A room button started, or a group an administrator saved."""
+    if str(preset.get("id") or "").startswith(rp.ROOM_ID):
+        vi.count_event(hass, "robot_atlas:started_room")
+    else:
+        vi.count_event(hass, "robot_atlas:started_group")
+
+
 async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
     vs = await rf.store_for(hass, rid)
     if not _has_robot(vs):
@@ -112,7 +168,16 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
     cur = eng.current if eng.running and isinstance(eng.current, dict) else {}
     lk = _link(vs)
     block = rp.status_block(drv, vs, lk)
-    named = [p for p in block["list"] if rp.listed(p, drv, lk)]
+    # Every room it cleans from here, a button each (the owner, 2026-12-03); a failed read: none this time.
+    try:
+        rooms, segs = await _rooms(hass, vs, drv, lk)
+    except (vr.RunRefused, vr.RobotError, AddressRefused, vi.VacuumImportError):
+        rooms, segs = [], None
+    except Exception:  # noqa: BLE001 — the card still shows; the error is counted
+        _quiet_error("ws_robot_atlas:rooms")
+        rooms, segs = [], None
+    # A saved group of one room that is a button already is not listed twice (the editor keeps it).
+    named = [p for p in block["list"] if rp.listed(p, drv, lk) and not rp.same_as_room(p, rooms, segs)]
     from .robot_beacon import atlas_block as _beacon_block  # noqa: PLC0415
     from .robot_progress import progress as _progress  # noqa: PLC0415
     status, btn = st.get("status"), drv.buttons()
@@ -130,8 +195,9 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
             "run": {"spot": int(cur.get("spot") or 0), "spots": int(cur.get("spots") or 0),
                     "at_room": str(cur.get("at_room") or "")} if going else None,
             "presets": ([{"id": "full"}] if block["can_start"] else [])
+            + [{"id": r["id"], "name": r["name"], "rooms": 1, "room": True} for r in rooms]
             + [{"id": p["id"], "name": p["name"], "rooms": rp.size(p)} for p in named],
-            "can": {"start": start, "rooms": start and bool(named),
+            "can": {"start": start, "rooms": start and bool(rooms or named),
                     "pause": not going and status in ("cleaning", "moving") and btn["pause"],
                     "home": True if going else status in ("cleaning", "moving", "paused") and btn["home"]},
             "poll_s": POLL_S,
@@ -220,9 +286,13 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         if msg.get("confirm") is not True:
             raise vr.RunRefused("not_confirmed", "Starting a clean needs the screen's confirm first")
         pid = str(msg.get("preset_id") or "")
-        preset = None if pid == "full" else rp.find(vs, pid)
-        if preset is None and pid != "full":
-            raise vr.RunRefused("no_preset", "That preset is gone")
+        if pid.startswith(rp.ROOM_ID):
+            # A room button: one of the robot's rooms now, cleaned as a saved group of that one room is.
+            preset = await _room_now(hass, vs, drv, pid)
+        else:
+            preset = None if pid == "full" else rp.find(vs, pid)
+            if preset is None and pid != "full":
+                raise vr.RunRefused("no_preset", "That preset is gone")
         bad = drv.clean_refusal(await drv.state())
         if bad:
             raise vr.RunRefused(bad, CLEAN_REFUSED.get(bad, "The robot cannot start a clean now"))
@@ -234,6 +304,8 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
             _progress_start(vs, "full")
             vi.count_event(hass, "robot_atlas:started_full")
             return
+        if pid.startswith(rp.ROOM_ID):
+            vs._room_started = preset     # its name for the clean's progress (robot_presets.find)
         await drv.capabilities()
         lk, rooms_flat = _link(vs), _rooms_flat(hass)
         if "rooms" in preset and drv.can_areas():
@@ -265,7 +337,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
             _beacon_note(hass, vs, "preset", how="zones", preset_id=pid)
             _progress_start(vs, pid)
             vi.count_event(hass, "robot_atlas:started_zones")
-        vi.count_event(hass, "robot_atlas:started_group")
+        _count_started(hass, preset)
         return
     status = (await drv.state()).get("status")
     if status not in (("cleaning", "moving") if action == "pause" else ("cleaning", "moving", "paused")):
@@ -304,7 +376,7 @@ async def _clean_areas(hass: HomeAssistant, vs: vi.VacuumStore, drv, preset: dic
     await drv.clean_areas(plan["ids"], context=context)
     _beacon_note(hass, vs, "preset", how="rooms", preset_id=preset["id"])
     _progress_start(vs, preset["id"])
-    vi.count_event(hass, "robot_atlas:started_group")
+    _count_started(hass, preset)
 
 
 def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:

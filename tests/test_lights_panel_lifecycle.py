@@ -352,7 +352,9 @@ def test_robot_card_through_the_panel(result) -> None:
     assert r["offTicked"] == {"house": False, **nothing}, r["offTicked"]
     # An administrator's screen: Settings and results opens the robot's own card (2026-11-29).
     # Its last button is the round one to the robot's own card (2026-11-30): an icon, no words.
-    shown = {"house": True, "card": True, "asked": True, "words": ["Full house", "Kitchen + hall", ""],
+    # Its rooms between Full house and the group (2026-12-03: "Card lists every room itself").
+    shown = {"house": True, "card": True, "asked": True,
+             "words": ["Full house", "Closet", "Hall", "Kitchen", "Pantry", "Kitchen + hall", ""],
              "corner": ["12px", "4"]}
     assert r["ticked"] == shown, r["ticked"]
     # Never ticked, or unticked, on this screen: the round button alone, in the same corner, and the robot not read.

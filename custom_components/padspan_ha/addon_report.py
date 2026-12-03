@@ -192,7 +192,7 @@ def used_words(settings: dict[str, Any], usage: dict[str, Any], key_active: bool
     if _count(usage, "plan_ai_session:started", "rough_plan:scan"):
         got.add("maps")
     # Robot vacuum, too: a cleaning preset started from the Atlas's robot card (ws_robot_atlas.py).
-    if _count(usage, "robot_atlas:started_full", "robot_atlas:started_group"):
+    if _count(usage, "robot_atlas:started_full", "robot_atlas:started_group", "robot_atlas:started_room"):
         got.add("vacuum")
     # Robot vacuum: a map imported, a room location run, or a robot through Home Assistant driven from its card.
     if _count(usage, "vacuum_imported", "robot_run:started", "robot_drv:control_start", "robot_drv:control_pause",

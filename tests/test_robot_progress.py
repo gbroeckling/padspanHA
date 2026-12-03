@@ -181,10 +181,10 @@ def test_the_atlas_answer_says_it_only_while_it_cleans(monkeypatch):
     _set(h, "returning")
     assert "progress" not in _read(h)
     # A robot running Valetudo: its clean statistics read once (at most every vr.STATS_EVERY_S, 2026-12-01), and no
-    # such key for a clean PadSpan did not start (no estimate's target).
+    # such key for a clean PadSpan did not start (no estimate's target). Its rooms for the card's buttons, once too.
     h2, vs2, rob2 = _rest(monkeypatch, status="cleaning", flag="discharging")
     assert "progress" not in _read(h2)
-    assert [p for _m, p, _b in rob2.log] == [vr.ATTRS_PATH, vr.CAPS_PATH, vr.STATS_PATH]
+    assert [p for _m, p, _b in rob2.log] == [vr.ATTRS_PATH, vr.CAPS_PATH, vr.SEGMENT_PATH, vr.STATS_PATH]
 
 
 def test_the_icon_gets_the_number_through_the_live_snapshot(monkeypatch):

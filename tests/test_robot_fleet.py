@@ -269,6 +269,32 @@ def test_a_preset_cleans_the_areas_on_the_robot_named_only(monkeypatch, files):
     assert len(calls) == 1
 
 
+
+def test_each_robot_offers_its_own_rooms_and_a_room_acts_on_that_robot_only(monkeypatch, files):
+    got = _counted(monkeypatch)
+    h, vs1, dre, reg, calls = _two(monkeypatch, files)
+    h.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: REST_ROOMS)
+    _add(h, entity_id=S5)
+    rooms = lambda a: [p["id"] for p in a["presets"] if p.get("room")]  # noqa: E731
+    a2 = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h, robot="2")).result
+    a1 = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h)).result
+    # Robot 2 cleans Home Assistant's areas: PadSpan's rooms that are areas (Pantry is none). Robot 1's are its own.
+    assert a2["robot"] == "2" and rooms(a2) == ["room:Hall", "room:Kitchen"]
+    assert a1["robot"] == "1" and "room:Pantry" not in rooms(a2) and rooms(a1) != rooms(a2)
+    before = len(h.services.calls)
+    conn = asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, robot="2", action="preset", preset_id="room:Kitchen",
+                            confirm=True, ok_areas=True))
+    assert conn.error is None and conn.result["robot"] == "2"
+    assert calls == [{"cleaning_area_id": ["kitchen"], "entity_id": S5}]
+    assert {c["data"].get("entity_id") for c in h.services.calls[before:]} == {S5}      # nothing to the P10
+    assert got.count("robot_atlas:started_room") == 1
+    # A room of robot 1 only is no room of robot 2's: refused, nothing sent.
+    only1 = [r for r in rooms(a1) if r not in rooms(a2)]
+    assert only1, rooms(a1)
+    conn = asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, robot="2", action="preset", preset_id=only1[0], confirm=True,
+                            ok_areas=True))
+    assert conn.error[0] == "room_gone" and len(calls) == 1
+
 def test_the_atlas_names_every_robot_and_its_progress_is_its_own(monkeypatch, files):
     h, vs1, dre, reg, calls = _two(monkeypatch, files)
     one = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h)).result

@@ -46,7 +46,9 @@ def run():
                                   # how far the clean has got, on the status line (2026-11-29)
                                   "progress",
                                   # a group through Home Assistant's own room cleaning: the one OK (2026-12-01)
-                                  "areas-ok-once"])
+                                  "areas-ok-once",
+                                  # every room the robot cleans from here, a button each (2026-12-03)
+                                  "rooms"])
 def test_robot_card_on_the_atlas(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

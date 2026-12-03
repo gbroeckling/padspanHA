@@ -37,6 +37,7 @@ import math
 import os
 import re
 from typing import Any
+from urllib.parse import quote
 
 import voluptuous as vol
 
@@ -50,6 +51,8 @@ PRESETS_MAX = 12                 # presets kept (vacuum_robot_set's schema)
 PRESET_ROOMS_MAX = 40            # rooms in one preset
 PRESET_NAME_MAX = 40
 PRESET_ID = re.compile(r"^p_[0-9a-f]{6}$")
+ROOM_ID = "room:"                # a room button's id: ROOM_ID + its key, quoted (room_presets); never stored
+ROOM_ID_MAX = 200                # the id robot_vacuum_clean takes (ws_common.NAME_MAX)
 ZONE_MARGIN_M = 0.15             # a zone keeps this clear of a neighbouring room (plan §16: "pulled in 150 mm")
 ZONE_RECTS = 3                   # rectangles one room is covered by, at most
 ZONE_MIN_SIDE_M = 0.3            # a rectangle narrower than this is no room for the robot
@@ -115,7 +118,13 @@ def size(preset: dict) -> int:
 
 
 def find(vs: vi.VacuumStore, preset_id: str) -> dict | None:
-    return next((p for p in stored(vs) if p["id"] == preset_id), None)
+    """A stored preset by its id; a room button's id (ROOM_ID): the room the Atlas started last, while it is the one
+    asked for (in memory, for the clean's progress: robot_progress.py)."""
+    got = next((p for p in stored(vs) if p["id"] == preset_id), None)
+    if got is None and str(preset_id).startswith(ROOM_ID):
+        kept = getattr(vs, "_room_started", None)
+        return kept if isinstance(kept, dict) and kept.get("id") == preset_id else None
+    return got
 
 
 # ── the robot's floor and its rooms ─────────────────────────────────────────
@@ -183,6 +192,53 @@ def listed(preset: dict, drv: vr.RobotDriver, lk: Any) -> bool:
     if "segments" in preset:
         return drv.can_rooms()
     return bool(drv.can_areas() or link_floor(lk) and (can_zones(drv, lk) or drv.can_rooms()))
+
+
+# ── the Atlas's room buttons (the owner, 2026-12-03: "Card lists every room itself") ──
+
+def _room(key: str, name: str, holds: dict) -> dict | None:
+    rid = ROOM_ID + quote(str(key), safe="")
+    return {"id": rid, "name": name, **holds} if len(rid) <= ROOM_ID_MAX else None
+
+
+def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_rooms: bool, can_zones: bool,
+                 areas: list[dict] | None) -> list[dict]:
+    """One unstored one-room preset for each room the robot cleans from here: the same choices the robot card's preset
+    editor offers (views/robovac_works.js presetsPart), so one rule serves both. While the robot cleans its own rooms
+    (can_rooms) and its map has some (segments, as segment_rooms answers): each, by its own name, else the PadSpan room
+    it is, and left out with neither; its key its id. Else PadSpan's rooms on the linked floor where it cleans zones
+    (can_zones: robot_presets.can_zones), else, through Home Assistant's own room cleaning (areas: Home Assistant's
+    areas, None when not that way), PadSpan's rooms that are areas; their key the room. Each {"id": ROOM_ID + its key
+    quoted, "name"} with "segments" [{id, name}] or "rooms" [name], as a stored preset holds them, sorted by name
+    (case-insensitive). []: none. Pure."""
+    out: list[dict | None] = []
+    if can_rooms and segments:
+        for s in segments:
+            name = str(s.get("name") or "").strip() or str(s.get("room") or "")
+            if name:
+                out.append(_room(s["id"], name, {"segments": [{"id": str(s["id"]), "name": str(s.get("name") or "")}]}))
+    else:
+        names = zone_rooms(lk, rooms_flat) if can_zones else area_rooms(rooms_flat, areas) if areas is not None else []
+        out = [_room(n, n, {"rooms": [n]}) for n in names]
+    return sorted((r for r in out if r), key=lambda r: (r["name"].casefold(), r["id"]))
+
+
+def same_as_room(preset: dict, rooms: list[dict], segments: list[dict] | None) -> bool:
+    """A stored preset that cleans exactly what one room button does (room_presets' `rooms`): one of the robot's own
+    rooms that is a button; or one PadSpan room that is a button, or that is the one robot room of a button
+    (segments: segment_rooms' answer; plan_clean cleans such a preset as every robot room it is). The Atlas leaves it
+    out; the editor still lists it. Pure."""
+    if size(preset) != 1:
+        return False
+    own = {r["segments"][0]["id"] for r in rooms if r.get("segments")}
+    if isinstance(preset.get("segments"), list):
+        s = preset["segments"][0]
+        return isinstance(s, dict) and str(s.get("id")) in own
+    name = str(preset["rooms"][0])
+    if any(r.get("rooms") == [name] for r in rooms):
+        return True
+    mine = [s["id"] for s in segments or [] if s.get("room") == name]
+    return len(mine) == 1 and mine[0] in own
 
 
 # ── zones from PadSpan's rooms ──────────────────────────────────────────────

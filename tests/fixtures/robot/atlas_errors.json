@@ -2,4 +2,5 @@
            "auth", "refused", "unreachable", "bad_login", "address_refused", "ha_refused", "unavailable", "robot_silent",
            "map_changed", "no_map",
            "not_confirmed", "not_charging", "battery_low_run", "too_many_zones", "no_zones",
-           "areas_untested", "area_unknown", "areas_not_mapped", "areas_no_service"]}
+           "areas_untested", "area_unknown", "areas_not_mapped", "areas_no_service",
+           "room_gone"]}
