@@ -637,14 +637,21 @@ the Atlas, PadSpan estimates it from the area cleaned so far and the rooms the c
 robot running Valetudo at its own address shows none. It never shows 100 % before the clean ends,
 and it goes once the robot docks, goes idle or heads home.
 
-While the robot can start, the small card lists its cleaning presets: **Full house** first, then each
-preset set up for it. Anyone at the screen can start one, and is always asked first ("Start
-cleaning Kitchen + dining?"), so a stray tap on a wall never sends the robot off. While it cleans,
+While the robot can start, the small card lists what it can clean: **Full house** first, then every
+room the robot can clean from PadSpan, a button each, side by side and sorted by name, then each
+preset set up for it. The rooms need no setting up: they are the same rooms the robot's card offers
+for a preset (see below), so a robot whose map has eight rooms shows eight room buttons. A preset of
+just one room that already has its own button is not listed a second time; it stays on the robot's
+card. Anyone at the screen can start a room or a preset, and is always asked first ("Start
+cleaning Kitchen?"), so a stray tap on a wall never sends the robot off. A room the robot no longer
+has (its map made again since) is refused, never cleaned as another room, and the card then shows
+the rooms as they are now. The robot's full card lists the same under **Clean**. While it cleans,
 the card offers **Pause** and **Dock**, which ask nothing. During a room location run it offers only
 **Dock (ends the run)**: the run ends, the robot goes back to its dock, and the points made so far
 stay.
 
-An administrator sets the presets up on the robot's own card, under **Cleaning presets**: a name
+An administrator sets presets up for groups of rooms on the robot's own card, under **Cleaning
+presets**: a name
 (such as "Kitchen + dining") and its rooms, then **Save presets**; **Delete** takes one away. The
 rooms are the robot's own rooms from its map, named after your rooms where its map is lined up with
 your floor. A robot whose map has no rooms of its own (a map it has not saved) is cleaned room by
