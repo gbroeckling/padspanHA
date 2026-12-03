@@ -756,7 +756,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("emergency_entities"): _LIST,             # emergency_test.py — [] = find them
         vol.Optional("atlas_alert_pulse"): bool,
         vol.Optional("emergency_notify"): bool,                # flood_latch.py — a notification when an alarm latches
-        vol.Optional("leak_not_sensors"): _LIST,               # admin only; flood_latch.py — moisture sensors that are no leak sensors
+        vol.Optional("leak_sensor_choice"): _MAP,              # admin only; flood_latch.py — {entity_id, choice}: one sensor's leak choice
         vol.Optional("atlas_heatmap_enabled"): bool,
         vol.Optional("atlas_audio_enabled"): bool,
         vol.Optional("atlas_shades_enabled"): bool,
@@ -946,11 +946,11 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             if _user is not None and getattr(_user, "is_admin", True) is False:
                 connection.send_error(msg["id"], "unauthorized", "Only an administrator can change Enhanced security")
                 return
-        if "leak_not_sensors" in msg:
-            # Which sensors are no leak sensors silences alarms: an administrator's, always (issue #112).
+        if "leak_sensor_choice" in msg:
+            # Which sensors are leak sensors silences or raises alarms: an administrator's, always (issue #112).
             _user = getattr(connection, "user", None)
             if _user is not None and getattr(_user, "is_admin", True) is False:
-                connection.send_error(msg["id"], "unauthorized", "Only an administrator can choose which sensors are not leak sensors")
+                connection.send_error(msg["id"], "unauthorized", "Only an administrator can choose which sensors count as leak sensors")
                 return
         if (set(msg) - {"id", "type"} - _EVERYONE_KEYS) and not require_admin_if_enhanced(hass, connection, msg):
             return
@@ -1252,19 +1252,21 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["emergency_entities"] = list(dict.fromkeys(
                 x.strip() for x in ids if isinstance(x, str)
                 and x.strip().startswith(("light.", "switch.")))) if isinstance(ids, list) else []
-        # "Not a leak sensor" (flood_latch.py, issue #112): moisture sensors
-        # only, one listed already or one that reads as moisture now.
-        _leak_before = None
-        if "leak_not_sensors" in msg:
-            from .flood_latch import LEAK_CLASS, not_sensor_list  # noqa: PLC0415
-            _leak_before = not_sensor_list(st)
-            _leak: list[str] = []
-            for x in msg["leak_not_sensors"]:
-                eid = x.strip() if isinstance(x, str) else ""
-                dc = (getattr(hass.states.get(eid), "attributes", None) or {}).get("device_class") if eid else None
-                if eid.startswith("binary_sensor.") and eid not in _leak and (eid in _leak_before or dc == LEAK_CLASS):
-                    _leak.append(eid)
-            payload["leak_not_sensors"] = _leak
+        # One sensor's leak choice (flood_latch.py LEAK_CHOICES, issue #112):
+        # "not_leak", "count" (whatever the automatic rules say) or "auto".
+        # One change made to the lists as stored now, never a whole list from
+        # a panel's older copy. A moisture sensor only; any listed sensor can
+        # go back to "auto". Anything else changes nothing.
+        _leak_choice = None
+        if "leak_sensor_choice" in msg:
+            from .flood_latch import LEAK_CHOICES, LEAK_CLASS, choice_lists, choice_of, not_counted  # noqa: PLC0415
+            _ch = msg["leak_sensor_choice"]
+            _eid = str(_ch.get("entity_id") or "").strip()
+            _want = _ch.get("choice")
+            _dc = (getattr(hass.states.get(_eid), "attributes", None) or {}).get("device_class") if _eid else None
+            if _eid.startswith("binary_sensor.") and _want in LEAK_CHOICES and (_want == "auto" or _dc == LEAK_CLASS):
+                payload["leak_not_sensors"], payload["leak_count_anyway"] = choice_lists(st, _eid, _want)
+                _leak_choice = (_eid, not_counted(hass, _eid, _dc) is None, choice_of(st, _eid), _want)
         # Atlas outdoor weather: each entity setting holds an id of the one
         # domain(s) it can use, or "" (none / automatic). Anything else is
         # stored as "" — a bad value turns into the fallback, never an error.
@@ -1274,10 +1276,16 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         # Another rain sensor chosen: its wet time starts again, from now if it
         # reads wet (rain_wet.py: one wet for hours under a dry forecast is
         # stuck, and the old sensor's time says nothing about this one).
+        _old_rain = None
         if ("atlas_weather_rain_entity" in payload
                 and payload["atlas_weather_rain_entity"] != st.data.get("atlas_weather_rain_entity")):
             from .rain_wet import KEY as _RAIN_WET, wet_since_for  # noqa: PLC0415
             payload[_RAIN_WET] = wet_since_for(hass, payload["atlas_weather_rain_entity"])
+            # The old one is a leak sensor again (unless an admin chose for it already, when it was counted or not anyway).
+            from .flood_latch import choice_of as _choice_of  # noqa: PLC0415
+            _old_rain = st.data.get("atlas_weather_rain_entity") or None
+            if _old_rain and _choice_of(st, _old_rain) != "auto":
+                _old_rain = None
         if "atlas_weather_strength" in msg:
             payload["atlas_weather_strength"] = _weather_strength(msg["atlas_weather_strength"])
         # Wall screens (settings_store: wall_*): kept to what a real wall can be.
@@ -1900,10 +1908,15 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             from .house3d_heights import async_move_heights  # noqa: PLC0415
             hass.async_create_task(async_move_heights(hass))
 
-        # ── A sensor marked "Not a leak sensor" loses its alarm at once, quietly.
-        if _leak_before is not None:
-            from .flood_latch import async_not_sensors_changed  # noqa: PLC0415
-            await async_not_sensors_changed(hass, _leak_before, payload["leak_not_sensors"])
+        # ── A leak choice saved: "Not a leak sensor" ends its alarm at once,
+        # quietly; a sensor now counted while wet latches (flood_latch.py). The
+        # same for the Atlas's old rain sensor, a leak sensor again.
+        if _leak_choice is not None:
+            from .flood_latch import async_choice_saved  # noqa: PLC0415
+            await async_choice_saved(hass, *_leak_choice)
+        if _old_rain:
+            from .flood_latch import async_counted_now  # noqa: PLC0415
+            await async_counted_now(hass, _old_rain, False)
 
         # ── Vacation Mode switched → counted; switched off → the house is
         # told who did it (vacation_mode.async_notify_turned_off).

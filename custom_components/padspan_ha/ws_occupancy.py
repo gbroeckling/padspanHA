@@ -88,8 +88,9 @@ PERSON_SENSOR_CLASSES = ("occupancy", "presence", "motion")
 
 # ── HA registry lookups (kept small so tests can replace them) ──────────────
 
-def _entity_area(hass: HomeAssistant, entity_id: str) -> Any:
-    """The HA area entry an entity sits in — its own, else its device's."""
+def _entity_area(hass: HomeAssistant, entity_id: str, own_only: bool = False) -> Any:
+    """The HA area entry an entity sits in — its own, else its device's
+    (never the device's with `own_only`)."""
     from homeassistant.helpers import area_registry as ar
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
@@ -97,7 +98,7 @@ def _entity_area(hass: HomeAssistant, entity_id: str) -> Any:
     if ent is None:
         return None
     area_id = ent.area_id
-    if not area_id and ent.device_id:
+    if not area_id and ent.device_id and not own_only:
         dev = dr.async_get(hass).async_get(ent.device_id)
         area_id = dev.area_id if dev else None
     if not area_id:
@@ -116,13 +117,15 @@ def _entity_area_name(hass: HomeAssistant, entity_id: str) -> str | None:
         return None
 
 
-def entity_outdoors(hass: HomeAssistant, entity_id: str) -> bool:
+def entity_outdoors(hass: HomeAssistant, entity_id: str, own_area_only: bool = False) -> bool:
     """Whether an entity's HA area is outdoors by is_outdoor_floor: the area's
     floor (its id or its name), or the area's own name (an area called
     "Outside", as _sensor_rooms keeps such a room out). No area: not outdoors.
+    `own_area_only`: the entity's own area alone, never its device's (a
+    weather station's leak detector, flood_latch.STATION_LEAK_PLATFORMS).
     flood_latch.py reads it (a moisture sensor outdoors is rain, not a leak)."""
     try:
-        area = _entity_area(hass, entity_id)
+        area = _entity_area(hass, entity_id, own_only=own_area_only)
         if area is None:
             return False
         if is_outdoor_floor(getattr(area, "name", None)):

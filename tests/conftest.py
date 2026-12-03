@@ -38,6 +38,7 @@ _HA_MODULE_NAMES: list[str] = [
     "homeassistant.helpers.device_registry",
     "homeassistant.helpers.entity_platform",
     "homeassistant.helpers.entity_registry",
+    "homeassistant.helpers.start",
     "homeassistant.helpers.storage",
     "homeassistant.helpers.typing",
     "homeassistant.helpers.update_coordinator",
@@ -196,6 +197,15 @@ _ha_mods["homeassistant.helpers.entity_platform"].AddEntitiesCallback = MagicMoc
 for _reg in ("area_registry", "device_registry", "entity_registry"):
     # These are used as ``helpers.area_registry.async_get(hass)`` etc.
     pass  # MagicMock default __getattr__ handles them
+
+# homeassistant.helpers.start: Home Assistant has started already (a test
+# that wants it still starting replaces async_at_started).
+def _at_started(hass, at_start_cb):
+    at_start_cb(hass)
+    return lambda: None
+
+
+_ha_mods["homeassistant.helpers.start"].async_at_started = _at_started  # type: ignore[attr-defined]
 
 # homeassistant.helpers.aiohttp_client
 _ha_mods["homeassistant.helpers.aiohttp_client"].async_get_clientsession = MagicMock  # type: ignore[attr-defined]

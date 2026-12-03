@@ -119,7 +119,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "emergency_entities": one(["light.hall", " switch.siren ", "lock.front", "light.hall"]),
     "atlas_alert_pulse": BOOL,
     "emergency_notify": BOOL,
-    "leak_not_sensors": one(["binary_sensor.rain", " binary_sensor.rain ", "light.x"]),
+    "leak_sensor_choice": one({"entity_id": "binary_sensor.rain", "choice": "not_leak"}),
     "atlas_heatmap_enabled": BOOL,
     "atlas_audio_enabled": BOOL,
     "atlas_shades_enabled": BOOL,

@@ -50,6 +50,7 @@ class _House:
         self.states_by_id: dict[str, SimpleNamespace] = {}
         self.entities: dict[str, SimpleNamespace] = {}     # entity registry
         self.areas: dict[str, SimpleNamespace] = {}
+        self.devices: dict[str, SimpleNamespace] = {}
         self.floors: dict[str, SimpleNamespace] = {}
         self.tasks: list = []
         st = SimpleNamespace(data=self.data)
@@ -69,25 +70,26 @@ class _House:
         monkeypatch.setattr(HH, "entity_registry", SimpleNamespace(
             async_get=lambda h: SimpleNamespace(async_get=self.entities.get)), raising=False)
         monkeypatch.setattr(HH, "device_registry", SimpleNamespace(
-            async_get=lambda h: SimpleNamespace(async_get=lambda d: None)), raising=False)
+            async_get=lambda h: SimpleNamespace(async_get=self.devices.get)), raising=False)
         monkeypatch.setattr(HH, "area_registry", SimpleNamespace(
             async_get=lambda h: SimpleNamespace(async_get_area=self.areas.get)), raising=False)
         monkeypatch.setattr(HH, "floor_registry", SimpleNamespace(
             async_get=lambda h: SimpleNamespace(async_get_floor=self.floors.get)), raising=False)
 
     def sensor(self, eid, state="off", dc="moisture", platform="zha", area=None, translation_key=None,
-               unique_id="u", name="Sink leak sensor"):
+               unique_id="u", name="Sink leak sensor", device=None):
         self.states_by_id[eid] = SimpleNamespace(entity_id=eid, state=state,
                                                  attributes={"device_class": dc, "friendly_name": name})
-        self.entities[eid] = SimpleNamespace(platform=platform, area_id=area, device_id=None,
-                                             translation_key=translation_key, unique_id=unique_id)
+        self.entities[eid] = SimpleNamespace(platform=platform, area_id=area, device_id=device,
+                                             translation_key=translation_key, unique_id=unique_id, disabled_by=None)
 
     def area(self, area_id, name, floor_id=None):
         self.areas[area_id] = SimpleNamespace(id=area_id, name=name, floor_id=floor_id)
 
     def turn(self, eid, state):
+        old = SimpleNamespace(**vars(self.states_by_id[eid]))
         self.states_by_id[eid].state = state
-        FL._on_state_changed(self.hass, SimpleNamespace(data={"new_state": self.states_by_id[eid]}))
+        FL._on_state_changed(self.hass, SimpleNamespace(data={"old_state": old, "new_state": self.states_by_id[eid]}))
 
     async def run(self):
         while self.tasks:
@@ -230,49 +232,99 @@ async def test_not_a_leak_sensor_clears_its_alarm_quietly_and_count_it_again_und
     now = time.time()
     st.data["flood_latches"] = {LEAK: {"triggered_at": now - 60, "expires_at": now + 3600, "notified": True,
                                        "end_said": False}}
-    conn = await _settings_set(h, leak_not_sensors=[LEAK, LEAK, "binary_sensor.smoke", "light.x", 5])
+    conn = await _settings_set(h, leak_sensor_choice={"entity_id": LEAK, "choice": "not_leak"})
     assert not conn.send_error.called, conn.send_error.call_args
-    # Moisture only, once each; its alarm gone at once, and no "cleared" notice.
+    # Its alarm gone at once, and no "cleared" notice.
     assert st.data["leak_not_sensors"] == [LEAK]
     assert LEAK not in st.data["flood_latches"] and notices == []
     assert counted == ["leak_not_sensor_set"]
     assert FL.not_counted(h.hass, LEAK, "moisture") == "not_sensor"
+    # The same choice again changes nothing and counts nothing.
+    await _settings_set(h, leak_sensor_choice={"entity_id": LEAK, "choice": "not_leak"})
+    assert st.data["leak_not_sensors"] == [LEAK] and counted == ["leak_not_sensor_set"]
     # It going wet now makes no alarm, and is not counted as a skip (the person chose it).
     h.turn(LEAK, "on")
     await h.run()
     assert LEAK not in st.data["flood_latches"] and counted == ["leak_not_sensor_set"]
-    # Count it again (Settings): a leak sensor once more.
-    await _settings_set(h, leak_not_sensors=[])
+    # Count it again (Settings) while it reads wet: a leak sensor once more, and its alarm at once.
+    await _settings_set(h, leak_sensor_choice={"entity_id": LEAK, "choice": "auto"})
     assert st.data["leak_not_sensors"] == [] and counted[-1] == "leak_not_sensor_undo"
-    h.turn(LEAK, "off")
-    h.turn(LEAK, "on")
-    await h.run()
-    assert FL.is_active(st.data["flood_latches"][LEAK])
+    assert FL.is_active(st.data["flood_latches"][LEAK]) and [t for t, _ in notices] == ["PadSpan: Leak alarm"]
 
 
-async def test_a_sensor_once_listed_stays_listed_while_it_is_missing(monkeypatch, counted):
-    """Count it again in Settings sends the rest of the list: a sensor missing
-    from Home Assistant for now is not dropped from it."""
+async def test_a_choice_is_one_change_to_the_lists_as_stored(monkeypatch, counted):
+    """Review of #112: the panel sends one sensor's choice, never a whole list
+    from its own copy (up to 30 s old), so a stale write cannot re-silence a
+    sensor just counted again. Smoke, gas and CO never take a choice but auto."""
     h = _House(monkeypatch)
+    h.sensor(LEAK)
+    h.sensor(RAIN)
+    h.sensor("binary_sensor.smoke", dc="smoke")
     st = _real_store(h)
-    st.data["leak_not_sensors"] = [LEAK, RAIN]
-    await _settings_set(h, leak_not_sensors=[LEAK])
-    assert st.data["leak_not_sensors"] == [LEAK]
+    st.data["leak_not_sensors"] = [RAIN, "binary_sensor.gone"]
+    await _settings_set(h, leak_sensor_choice={"entity_id": LEAK, "choice": "not_leak"})
+    assert st.data["leak_not_sensors"] == [RAIN, "binary_sensor.gone", LEAK]
+    await _settings_set(h, leak_sensor_choice={"entity_id": "binary_sensor.gone", "choice": "auto"})
+    assert st.data["leak_not_sensors"] == [RAIN, LEAK], "a sensor missing for now can still be counted again"
+    await _settings_set(h, leak_sensor_choice={"entity_id": RAIN, "choice": "count"})
+    assert st.data["leak_not_sensors"] == [LEAK] and st.data["leak_count_anyway"] == [RAIN], "in one list at most"
+    for bad in ({"entity_id": "binary_sensor.smoke", "choice": "not_leak"}, {"entity_id": "binary_sensor.smoke", "choice": "count"},
+                {"entity_id": LEAK, "choice": "maybe"}, {"entity_id": "light.x", "choice": "auto"}, {"choice": "auto"}):
+        await _settings_set(h, leak_sensor_choice=bad)
+    assert st.data["leak_not_sensors"] == [LEAK] and st.data["leak_count_anyway"] == [RAIN]
+    assert counted == ["leak_not_sensor_set", "leak_not_sensor_undo", "leak_not_sensor_undo", "leak_count_anyway_set"]
+    assert "leak_not_sensors" not in {str(getattr(k, "schema", k)) for k in WS.ws_settings_set.ws_schema}
 
 
-async def test_only_an_administrator_says_a_sensor_is_no_leak_sensor(monkeypatch, counted):
+async def test_only_an_administrator_chooses(monkeypatch, counted):
     h = _House(monkeypatch)
     h.sensor(LEAK)
     st = _real_store(h)
-    conn = await _settings_set(h, admin=False, leak_not_sensors=[LEAK])
-    conn.send_error.assert_called_once_with(1, "unauthorized",
-                                            "Only an administrator can choose which sensors are not leak sensors")
-    assert st.data["leak_not_sensors"] == [] and counted == []
+    for choice in ("not_leak", "count", "auto"):
+        conn = await _settings_set(h, admin=False, leak_sensor_choice={"entity_id": LEAK, "choice": choice})
+        conn.send_error.assert_called_once_with(1, "unauthorized",
+                                                "Only an administrator can choose which sensors count as leak sensors")
+    assert st.data["leak_not_sensors"] == [] and st.data["leak_count_anyway"] == [] and counted == []
 
 
-def test_the_key_is_in_the_schema_and_the_store():
-    assert "leak_not_sensors" in {str(getattr(k, "schema", k)) for k in WS.ws_settings_set.ws_schema}
-    assert DEFAULT_SETTINGS["leak_not_sensors"] == []
+def test_the_keys_are_in_the_schema_and_the_store():
+    assert "leak_sensor_choice" in {str(getattr(k, "schema", k)) for k in WS.ws_settings_set.ws_schema}
+    assert DEFAULT_SETTINGS["leak_not_sensors"] == [] and DEFAULT_SETTINGS["leak_count_anyway"] == []
+
+
+async def test_count_it_as_a_leak_sensor_beats_every_automatic_rule(monkeypatch, counted, notices):
+    """Review of #112: the owner's choice overrides the Atlas's rain sensor, the platform and the outdoor rule."""
+    h = _House(monkeypatch, atlas_weather_rain_entity="binary_sensor.atlas_rain")
+    h.sensor("binary_sensor.atlas_rain")
+    h.sensor(RAIN, platform="weatherflow_forecast")
+    h.sensor("binary_sensor.deck", area="d")
+    h.area("d", "Deck", "outside")
+    st = _real_store(h)
+    for eid, why in (("binary_sensor.atlas_rain", "rain_entity"), (RAIN, "weather_platform"), ("binary_sensor.deck", "outdoor")):
+        assert FL.not_counted(h.hass, eid, "moisture") == why
+        await _settings_set(h, leak_sensor_choice={"entity_id": eid, "choice": "count"})
+        assert FL.not_counted(h.hass, eid, "moisture") is None, eid
+    from custom_components.padspan_ha.ws_common import _get_settings
+    assert not any("not_counted" in r for r in _get_settings(h.hass)["flood_latches"].values())
+    h.turn("binary_sensor.deck", "on")
+    await h.run()
+    assert FL.is_active(st.data["flood_latches"]["binary_sensor.deck"])
+    # Back to automatic: outdoors again (its alarm already on stays until it ends or is reset).
+    await _settings_set(h, leak_sensor_choice={"entity_id": "binary_sensor.deck", "choice": "auto"})
+    assert FL.not_counted(h.hass, "binary_sensor.deck", "moisture") == "outdoor"
+    assert FL.is_active(st.data["flood_latches"]["binary_sensor.deck"])
+    assert counted.count("leak_count_anyway_set") == 3 and counted.count("leak_count_anyway_undo") == 1
+
+
+async def test_another_rain_sensor_chosen_while_the_old_one_reads_wet_latches_it(monkeypatch, counted, notices):
+    """Review of #112: the Atlas's old rain sensor is a leak sensor again; reading wet, its alarm comes at once."""
+    h = _House(monkeypatch, atlas_weather_rain_entity="binary_sensor.atlas_rain")
+    h.sensor("binary_sensor.atlas_rain", state="on")
+    h.sensor("binary_sensor.other_rain", state="off")
+    st = _real_store(h)
+    await _settings_set(h, atlas_weather_rain_entity="binary_sensor.other_rain")
+    assert FL.is_active(st.data["flood_latches"]["binary_sensor.atlas_rain"])
+    assert [t for t, _ in notices] == ["PadSpan: Leak alarm"]
 
 
 # ── 3. The panel is told ─────────────────────────────────────────────────────
@@ -415,15 +467,26 @@ async def test_a_reset_clears_a_held_alarm_with_its_one_notice(monkeypatch, coun
     assert rec["triggered_at"]
 
 
-async def test_a_rain_sensor_latched_before_this_ends_without_a_word(monkeypatch, counted, notices):
-    """The reporter's: latched (and announced) before 0.38.317, still wet at its 2 days."""
+async def test_a_rain_sensor_latched_before_this_shows_until_it_ends_as_any_alarm(monkeypatch, counted, notices):
+    """The reporter's: latched (and announced) before 0.38.317. Review of #112: never silently dropped. It
+    stays on the Atlas (settings_get keeps the latch beside not_counted) until its 2 days, a new trigger
+    changes nothing, and it ends then with its ended notice, not held while it rains."""
     h = _House(monkeypatch)
     h.sensor(RAIN, state="on", platform="weatherflow_forecast")
-    rec = _due(h, RAIN)
-    del rec["end_said"]
+    now = time.time()
+    rec = {"triggered_at": now - 3600, "expires_at": now + 3600, "notified": True}
+    h.data["flood_latches"][RAIN] = rec
+    from custom_components.padspan_ha.ws_common import _get_settings
+    sent = _get_settings(h.hass)["flood_latches"][RAIN]
+    assert sent["not_counted"] == "weather_platform" and sent["expires_at"] == rec["expires_at"]
+    h.turn(RAIN, "off")
+    h.turn(RAIN, "on")
+    await h.run()
+    assert h.data["flood_latches"][RAIN] == rec
+    rec["expires_at"] = now - 1
     await FL._async_ended(h.hass, RAIN, rec["triggered_at"])
     assert h.data["flood_latches"][RAIN]["end_said"] is True and not FL.is_active(h.data["flood_latches"][RAIN])
-    assert notices == [] and counted == []
+    assert [t for t, _ in notices] == ["PadSpan: Leak alarm ended"]
 
 
 async def test_an_old_record_without_a_notice_is_left_to_its_two_days(monkeypatch, counted, notices):
@@ -449,16 +512,194 @@ async def test_at_a_start_the_two_day_check_waits_for_home_assistant_to_have_sta
     """Before Home Assistant has started, a sensor's state may not be in yet, and no reading is not dry: a 2-day
     mark passed while it was off must not hold a dry sensor's alarm and say "still on"."""
     h = _House(monkeypatch)
-    h.hass.is_running = False
-    listened = {}
-    h.hass.bus = SimpleNamespace(async_listen=lambda *a, **k: MagicMock(),
-                                 async_listen_once=lambda event, cb: listened.update({event: cb}) or MagicMock())
+    started = _not_started(monkeypatch)
     rec = _due(h)
     FL.async_setup_flood_latch(h.hass)
-    assert LEAK not in h.hass.data[DOMAIN].get(FL._DATA_TIMERS, {}) and "homeassistant_started" in listened
+    assert LEAK not in h.hass.data[DOMAIN].get(FL._DATA_TIMERS, {}) and started
     h.sensor(LEAK, state="off")          # its integration loaded: dry
-    listened["homeassistant_started"](None)
+    started[0](h.hass)
     assert LEAK in h.hass.data[DOMAIN][FL._DATA_TIMERS]
     await FL._async_ended(h.hass, LEAK, rec["triggered_at"])
     assert [t for t, _ in notices] == ["PadSpan: Leak alarm ended"]
     FL.async_stop_flood_latch(h.hass)
+
+
+# ── Review of issue #112 ─────────────────────────────────────────────────────
+
+
+def _not_started(monkeypatch):
+    """Home Assistant still starting: async_at_started keeps its callback in the list it returns."""
+    kept: list = []
+    monkeypatch.setattr(HH, "start", SimpleNamespace(
+        async_at_started=lambda hass, cb: kept.append(cb) or (lambda: None)), raising=False)
+    return kept
+
+
+@pytest.mark.parametrize("platform,uid", [("ecowitt", "GW1100A-leak_ch1"), ("ambient_station", "AA:BB_leak1")])
+async def test_a_weather_station_s_leak_detector_takes_its_own_area_not_the_station_s(monkeypatch, counted, notices,
+                                                                                      platform, uid):
+    """Ecowitt's WH55 and Ambient's leak detectors are entities of the station's device: a station in
+    "Outside" must not silence a leak detector under the sink (reproduced by the review)."""
+    leak = "binary_sensor.station_leak"
+    h = _House(monkeypatch)
+    h.devices["station"] = SimpleNamespace(area_id="out")
+    h.area("out", "Outside", None)
+    h.sensor(leak, platform=platform, unique_id=uid, device="station")
+    assert FL.not_counted(h.hass, leak, "moisture") is None
+    h.turn(leak, "on")
+    await h.run()
+    assert FL.is_active(h.data["flood_latches"][leak]) and [t for t, _ in notices] == ["PadSpan: Leak alarm"]
+    # Its own area outdoors still counts as outdoors.
+    h.entities[leak].area_id = "out"
+    assert FL.not_counted(h.hass, leak, "moisture") == "outdoor"
+
+
+async def test_other_sensors_still_take_their_device_s_area(monkeypatch, counted):
+    h = _House(monkeypatch)
+    h.devices["d1"] = SimpleNamespace(area_id="yard")
+    h.area("yard", "Yard", None)
+    h.sensor(LEAK, device="d1")
+    assert FL.not_counted(h.hass, LEAK, "moisture") == "outdoor"
+
+
+async def test_a_wet_sensor_seen_during_a_start_is_its_old_alarm_still_on_not_a_new_one(monkeypatch, counted, notices):
+    """Review of #112, reproduced: Home Assistant off over a wet sensor's 2-day mark; during the start the
+    sensor reports on. That is the old alarm still on ("still on"), never a second "Leak alarm"; and
+    homeassistant_started must not cancel a timer for a 0 s no-op."""
+    h = _House(monkeypatch)
+    started = _not_started(monkeypatch)
+    h.sensor(LEAK)
+    rec = _due(h)
+    FL.async_setup_flood_latch(h.hass)
+    h.turn(LEAK, "on")
+    await h.run()
+    now_rec = h.data["flood_latches"][LEAK]
+    assert now_rec["triggered_at"] == rec["triggered_at"] and now_rec["held"] is True
+    assert [t for t, _ in notices] == ["PadSpan: Leak alarm still on"]
+    started[0](h.hass)
+    timers = h.hass.data[DOMAIN][FL._DATA_TIMERS]
+    await FL._async_ended(h.hass, LEAK, rec["triggered_at"])
+    assert len(notices) == 1 and LEAK in timers
+    FL.async_stop_flood_latch(h.hass)
+
+
+async def test_a_new_alarm_during_a_start_keeps_its_own_two_days(monkeypatch, counted, notices):
+    h = _House(monkeypatch)
+    started = _not_started(monkeypatch)
+    FL.async_setup_flood_latch(h.hass)
+    h.sensor(LEAK)
+    h.turn(LEAK, "on")
+    await h.run()
+    first = h.hass.data[DOMAIN][FL._DATA_TIMERS][LEAK]
+    started[0](h.hass)
+    assert h.hass.data[DOMAIN][FL._DATA_TIMERS][LEAK] is first, "its 2-day timer is not replaced"
+    assert abs(notices_delay(notices) - FL.ACTIVE_WINDOW_S) < 5
+    FL.async_stop_flood_latch(h.hass)
+
+
+def notices_delay(notices):
+    return sys.modules["homeassistant.helpers.event"].async_call_later.call_args_list[0].args[1]
+
+
+async def test_the_first_check_after_a_start_gives_no_reading_a_moment(monkeypatch, counted, notices):
+    """Review of #112: ESPHome and MQTT say unavailable for a few seconds after a start. No false "still
+    on, no reading" then "ended": the first check waits NO_READING_GRACE_S once."""
+    h = _House(monkeypatch)
+    h.sensor(LEAK, state="unavailable")
+    rec = _due(h)
+    ev = sys.modules["homeassistant.helpers.event"]
+    await FL._async_ended(h.hass, LEAK, rec["triggered_at"], after_start=True)
+    assert "held" not in h.data["flood_latches"][LEAK] and notices == []
+    assert ev.async_call_later.call_args.args[1] == FL.NO_READING_GRACE_S
+    h.sensor(LEAK, state="off")                   # it has said: dry
+    await FL._async_ended(h.hass, LEAK, rec["triggered_at"])
+    assert [t for t, _ in notices] == ["PadSpan: Leak alarm ended"]
+    # Still no reading after the grace: not dry, held.
+    h2 = _House(monkeypatch)
+    h2.sensor(LEAK, state="unavailable")
+    rec2 = _due(h2)
+    await FL._async_ended(h2.hass, LEAK, rec2["triggered_at"], after_start=True)
+    await FL._async_ended(h2.hass, LEAK, rec2["triggered_at"])
+    assert h2.data["flood_latches"][LEAK]["held"] is True
+
+
+@pytest.mark.parametrize("event", [
+    {"action": "update", "entity_id": "binary_sensor.kitchen_leak", "old_entity_id": LEAK, "changes": {"entity_id": LEAK}},
+    {"action": "update", "entity_id": LEAK, "changes": {"disabled_by": None}},
+])
+async def test_a_held_alarm_on_a_renamed_or_disabled_sensor_ends_quietly(monkeypatch, counted, notices, event):
+    """Review of #112: with no state, a held alarm would read no reading forever and never end."""
+    h = _House(monkeypatch)
+    h.sensor(LEAK, state="on")
+    h.entities[LEAK].disabled_by = "user"
+    _due(h, held=True, still_said=True)
+    FL._on_entity_registry_updated(h.hass, SimpleNamespace(data=event))
+    await h.run()
+    assert LEAK not in h.data["flood_latches"] and notices == []
+
+
+async def test_a_name_or_area_change_leaves_the_alarm_alone(monkeypatch, counted, notices):
+    h = _House(monkeypatch)
+    h.sensor(LEAK, state="on")
+    _due(h, held=True)
+    FL._on_entity_registry_updated(h.hass, SimpleNamespace(data={"action": "update", "entity_id": LEAK,
+                                                                  "changes": {"area_id": "k", "disabled_by": "user"}}))
+    await h.run()
+    assert h.data["flood_latches"][LEAK]["held"] is True, "enabled again (disabled_by was user, now None): kept"
+
+
+async def test_a_skipped_sensor_is_counted_once_per_time_it_goes_on(monkeypatch, counted):
+    """Review of #112: not on attribute updates or a restart's replay while on."""
+    h = _House(monkeypatch)
+    h.sensor(RAIN, platform="weatherflow_forecast")
+    h.turn(RAIN, "on")
+    h.turn(RAIN, "on")          # an attribute update
+    h.turn(RAIN, "off")
+    h.turn(RAIN, "on")
+    assert counted == ["leak_skipped_weather_platform"] * 2
+
+
+async def test_an_old_record_still_inside_its_two_days_gets_its_check(monkeypatch, counted, notices):
+    """Review of #112: a record from before with no end_said and no notice, still inside its 2 days, is
+    scheduled like any other; long-expired ones stay as they were."""
+    h = _House(monkeypatch)
+    now = time.time()
+    h.data["flood_latches"] = {"binary_sensor.a": {"triggered_at": now - 60, "expires_at": now + 600},
+                               "binary_sensor.b": {"triggered_at": now - 3 * 86400, "expires_at": now - 86400}}
+    FL.async_setup_flood_latch(h.hass)
+    assert sorted(h.hass.data[DOMAIN][FL._DATA_TIMERS]) == ["binary_sensor.a"]
+    FL.async_stop_flood_latch(h.hass)
+
+
+def test_settings_lists_every_sensor_left_out_with_its_reason_and_one_choice_per_button():
+    """Review of #112: Settings shows the sensors kept out by themselves, each with the server's reason and
+    Count it as a leak sensor; the marked ones keep Count it again; the counted-by-choice ones Back to
+    automatic. Each press sends one choice, never a list; no buttons for someone who is not an admin."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    here = Path(__file__).resolve().parent
+    views = here.parent / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"
+    res = subprocess.run([node, str(here / "js" / "leak_settings.mjs"), str(views)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    assert lines, res.stdout[-2000:] + res.stderr[-2000:]
+    out = json.loads(lines[-1])
+    assert not out["failures"] and res.returncode == 0, out["failures"]
+    assert [(e, w) for e, w, _ in out["rows"]] == [
+        ("binary_sensor.wc", "not_sensor"), ("binary_sensor.atlas_rain", "rain_entity"),
+        ("binary_sensor.is_raining", "weather_platform"), ("binary_sensor.deck", "outdoor"),
+        ("binary_sensor.gone", "not_sensor"), ("binary_sensor.shed", "count")]
+    texts = {e: t for e, _, t in out["rows"]}
+    assert texts["binary_sensor.atlas_rain"] == "Roof rainThe Atlas's rain sensorCount it as a leak sensor"
+    assert texts["binary_sensor.is_raining"].endswith("A weather integration's rain sensorCount it as a leak sensor")
+    assert texts["binary_sensor.deck"].endswith("In an outdoor areaCount it as a leak sensor")
+    assert texts["binary_sensor.wc"].endswith("Count it again") and texts["binary_sensor.shed"].endswith("Back to automatic")
+    assert out["sent"] == [{"leak_sensor_choice": {"entity_id": e, "choice": c}} for e, c in (
+        ("binary_sensor.wc", "auto"), ("binary_sensor.atlas_rain", "count"), ("binary_sensor.is_raining", "count"),
+        ("binary_sensor.deck", "count"), ("binary_sensor.gone", "auto"), ("binary_sensor.shed", "auto"))]
+    assert out["userButtons"] == [0] * 6

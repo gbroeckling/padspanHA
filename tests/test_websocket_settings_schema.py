@@ -41,6 +41,8 @@ _BACKEND_ONLY = {
     "server_tips_rank",            # update_check._keep_tips, from the update check's answer — never settings_set
     "pro_invite",                  # the report's reply + padspan_ha/pro_invite_claim / _decline (pro_invite.py) — never settings_set
     "flood_latches",               # flood_latch.py's state-change listener + padspan_ha/flood_reset
+    "leak_not_sensors",            # written only through settings_set's leak_sensor_choice (one change, never a list)
+    "leak_count_anyway",           # ditto
     "atlas_weather_rain_wet_since",  # rain_wet.py's state-change listener; settings_set restarts it when the rain sensor changes
     "zigbee_twins_told",           # zigbee_twins.py's device-registry listener: each pair told once
     "vacation_mode_pattern",           # vacation_mode.py — built from HA's own recorder history

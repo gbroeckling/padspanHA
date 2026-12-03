@@ -134,6 +134,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # leak sensor"; Settings lists them with "Count it again"): flood_latch.py
     # never makes a leak alarm of them (issue #112).
     "leak_not_sensors": [],
+    # Moisture sensors an admin counts as leak sensors whatever the automatic
+    # rules say (Settings: "Count it as a leak sensor"; flood_latch.py).
+    "leak_count_anyway": [],
     # A leak, smoke, gas or CO alarm that latches sends one notification, and
     # one when it clears, where Follow alerts go (flood_latch.py). On by
     # default (2026-11-22, owner). Settings → Atlas → Atlas — Mapped Light Control.

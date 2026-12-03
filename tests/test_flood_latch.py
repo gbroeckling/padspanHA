@@ -474,10 +474,13 @@ async def test_off_sends_nothing_and_marks_nothing(notices) -> None:
     hass = _hass_live(st)
     await FL._async_latch(hass, _EID)
     assert "notified" not in st.data["flood_latches"][_EID]
-    # Its 2-day check still comes (a sensor still wet keeps its alarm, issue #112), saying nothing.
+    # Its 2-day check still comes (a sensor still wet keeps its alarm, issue #112), saying nothing;
+    # a Reset cancels it.
     assert notices.later.called
+    cancel = hass.data[DOMAIN][FL._DATA_TIMERS][_EID]
     await FL.async_reset_latch(hass, _EID)
-    assert notices.sent == []
+    cancel.assert_called_once()
+    assert _EID not in hass.data[DOMAIN][FL._DATA_TIMERS] and notices.sent == []
 
 
 async def test_a_reset_says_the_clear_once_and_a_deleted_sensor_says_nothing(notices) -> None:
@@ -516,15 +519,16 @@ async def test_a_restart_schedules_only_the_clears_still_to_say(notices) -> None
     now = time.time()
     st = _live_store(latches={
         "binary_sensor.a": {"triggered_at": now - 10, "expires_at": now + 100, "notified": True},
-        "binary_sensor.b": {"triggered_at": now - 10, "expires_at": now + 100},                     # from before
+        "binary_sensor.b": {"triggered_at": now - 10, "expires_at": now + 100},                     # from before, still on
         "binary_sensor.c": {"triggered_at": now - 10, "expires_at": now - 1, "notified": True},      # due while off
         "binary_sensor.d": {"triggered_at": now - 10, "expires_at": now - 1, "notified": True, "end_said": True},
     })
     hass = _hass_live(st)
     async_setup_flood_latch(hass)
-    assert sorted(hass.data[DOMAIN][FL._DATA_TIMERS]) == ["binary_sensor.a", "binary_sensor.c"]
+    # b: from before with no notice, still inside its 2 days, gets its check too (review of #112).
+    assert sorted(hass.data[DOMAIN][FL._DATA_TIMERS]) == ["binary_sensor.a", "binary_sensor.b", "binary_sensor.c"]
     delays = sorted(c.args[1] for c in notices.later.call_args_list)
-    assert delays[0] == 0.0 and 90 < delays[1] <= 100
+    assert delays[0] == 0.0 and 90 < delays[1] <= 100 and 90 < delays[2] <= 100
     async_stop_flood_latch(hass)
     assert FL._DATA_TIMERS not in hass.data[DOMAIN]
 

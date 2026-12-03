@@ -232,6 +232,7 @@ entity_identity:pick_uid_key
 espresense_mqtt:on_device_message
 espresense_mqtt:on_room_message
 espresense_mqtt:stop
+flood_latch:disabled
 flood_latch:not_counted
 flood_latch:notify
 flood_latch:panel_latches

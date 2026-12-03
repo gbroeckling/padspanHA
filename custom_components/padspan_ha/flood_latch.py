@@ -62,9 +62,13 @@ moisture sensor is no leak sensor here (not_counted below, the one rule; the
 panel reads its answer from settings_get, panel_latches) when it is the
 Atlas's rain sensor (atlas_weather_rain_entity, rain_wet.py), a rain sensor
 of an integration that exposes rain as moisture (RAIN_SENSORS), in an area on
-an outdoor floor (ws_occupancy.entity_outdoors), or one an admin marked "Not
-a leak sensor" (leak_not_sensors, undone in Settings with "Count it again").
-Smoke, gas and carbon monoxide are never skipped.
+an outdoor floor (ws_occupancy.entity_outdoors; a weather station's leak
+detector by its own area only, STATION_LEAK_PLATFORMS), or one an admin
+marked "Not a leak sensor" (leak_not_sensors). An admin's "Count it as a leak
+sensor" (leak_count_anyway) beats every automatic rule; each choice is one
+change (settings_set leak_sensor_choice), listed in Settings with its undo.
+Smoke, gas and carbon monoxide are never skipped. The rules apply to new
+triggers: an alarm already on stays until it ends (with its notice) or is reset.
 
 Kept while wet: the 2 days only end an alarm once its sensor has gone dry.
 At the 2-day mark a sensor that still reads on, or gives no reading
@@ -98,6 +102,18 @@ _DATA_UNSUB = "_flood_latch_unsub"
 _DATA_UNSUB_REGISTRY = "_flood_latch_unsub_registry"
 _DATA_UNSUB_STARTED = "_flood_latch_unsub_started"
 _DATA_LOCK = "_flood_latch_lock"
+# The first check after a start that finds no reading (unavailable/unknown)
+# waits this long once: ESPHome and MQTT sensors say unavailable for a few
+# seconds after Home Assistant has started (review of issue #112).
+NO_READING_GRACE_S = 120
+
+
+def _check_due(rec: Any) -> bool:
+    """Its 2-day check is still to come: not ended, and announced, made since
+    issue #112 (end_said written), held, or still inside its 2 days. A record
+    from before with no notice whose 2 days are over ended on time alone."""
+    return (isinstance(rec, dict) and rec.get("end_said") is not True
+            and bool(rec.get("notified") or "end_said" in rec or rec.get("held") is True or is_active(rec)))
 
 
 def is_active(rec: Any, now_ts: float | None = None) -> bool:
@@ -141,16 +157,23 @@ async def _async_latch(hass: HomeAssistant, entity_id: str) -> None:
         # would never expire.
         if is_active(existing):
             return
-        now = time.time()
-        # end_said False, written: the 2-day check is still to come, with or
-        # without a notice (a record from before issue #112 has no end_said
-        # and no notice: its 2 days ended it, as they always did).
-        rec: dict[str, Any] = {"triggered_at": now, "expires_at": now + ACTIVE_WINDOW_S, "end_said": False}
-        say = _notify_on(st)
-        if say:
-            rec["notified"] = True
-        latches[entity_id] = rec
-        await st.async_set(flood_latches=latches)
+        # Its 2 days are over but their check has not run (Home Assistant was
+        # off over the mark): the same alarm still on, not a new one.
+        pending = existing.get("triggered_at") if _check_due(existing) else None
+        if pending is None:
+            now = time.time()
+            # end_said False, written: the 2-day check is still to come, with or
+            # without a notice (a record from before issue #112 has no end_said
+            # and no notice: its 2 days ended it, as they always did).
+            rec: dict[str, Any] = {"triggered_at": now, "expires_at": now + ACTIVE_WINDOW_S, "end_said": False}
+            say = _notify_on(st)
+            if say:
+                rec["notified"] = True
+            latches[entity_id] = rec
+            await st.async_set(flood_latches=latches)
+    if pending is not None:
+        await _async_ended(hass, entity_id, pending)
+        return
     if say:
         await _async_say(hass, entity_id, "latched", now)
     _schedule_end(hass, entity_id, rec)
@@ -243,8 +266,11 @@ def _cancel_end(hass: HomeAssistant, entity_id: str) -> None:
         unsub()
 
 
-def _schedule_end(hass: HomeAssistant, entity_id: str, rec: dict[str, Any]) -> None:
-    """Say the end once its 2 days are up (now, if they already are)."""
+def _schedule_end(hass: HomeAssistant, entity_id: str, rec: dict[str, Any], *,
+                  after_start: bool = False, delay: float | None = None) -> None:
+    """The 2-day check once its 2 days are up (now, if they already are), or
+    after `delay`. `after_start`: the first check after a start, which gives
+    a sensor with no reading NO_READING_GRACE_S before that counts."""
     _cancel_end(hass, entity_id)
     try:
         from homeassistant.helpers.event import async_call_later  # noqa: PLC0415
@@ -255,8 +281,9 @@ def _schedule_end(hass: HomeAssistant, entity_id: str, rec: dict[str, Any]) -> N
         # go to a worker thread; tests/test_scheduled_callbacks.py).
         async def _due(_now: Any = None) -> None:
             timers.pop(entity_id, None)
-            await _async_ended(hass, entity_id, trig)
-        timers[entity_id] = async_call_later(hass, max(0.0, float(rec["expires_at"]) - time.time()), _due)
+            await _async_ended(hass, entity_id, trig, after_start=after_start)
+        wait = delay if delay is not None else max(0.0, float(rec["expires_at"]) - time.time())
+        timers[entity_id] = async_call_later(hass, wait, _due)
     except Exception:  # noqa: BLE001
         _quiet_error("flood_latch:schedule_end")
 
@@ -270,9 +297,11 @@ def _ended(rec: dict[str, Any]) -> dict[str, Any]:
     return {**{k: v for k, v in rec.items() if k != "held"}, "end_said": True}
 
 
-async def _async_ended(hass: HomeAssistant, entity_id: str, triggered_at: Any) -> None:
+async def _async_ended(hass: HomeAssistant, entity_id: str, triggered_at: Any, *, after_start: bool = False) -> None:
     """The 2-day mark, and a held alarm's sensor reading off: ends the alarm
-    once its sensor reads dry, else holds it (issue #112)."""
+    once its sensor reads dry, else holds it (issue #112). A sensor that is no
+    leak sensor now (a rain sensor latched before the rule, say) ends at its
+    mark as any alarm does, with its ended notice: never silently."""
     dom = hass.data.get(DOMAIN) or {}
     st = dom.get(DATA_SETTINGS)
     if not st:
@@ -288,11 +317,16 @@ async def _async_ended(hass: HomeAssistant, entity_id: str, triggered_at: Any) -
         if not held and is_active(rec):          # the timer came a moment early
             _schedule_end(hass, entity_id, rec)
             return
-        dc = (getattr(hass.states.get(entity_id), "attributes", None) or {}).get("device_class")
+        state = hass.states.get(entity_id)
+        dc = (getattr(state, "attributes", None) or {}).get("device_class")
         if not_counted(hass, entity_id, dc):
-            # No longer a leak sensor (a rain sensor latched before this
-            # rule, say): it ends without a word.
             latches[entity_id] = _ended(rec)
+            if rec.get("notified"):
+                say = "ended"
+        elif after_start and not held and _reading(state) is None:
+            # Just started: its integration may not have said yet. Once more, a little later.
+            _schedule_end(hass, entity_id, rec, delay=NO_READING_GRACE_S)
+            return
         elif _still_alarming(hass, entity_id):
             if held:
                 return
@@ -351,18 +385,57 @@ RAIN_SENSORS: dict[str, tuple[str, str] | None] = {
     "rachio": ("translation_key", "rain"),
     "hydrawise": ("translation_key", "rain_sensor"),
 }
+# Integrations that put real leak detectors on their weather station's device:
+# for the outdoor rule only the leak entity's OWN area counts, never the
+# station device's (a station on the roof, its WH55 under the sink). Checked
+# 2026-12-02: ecowitt/entity.py gives every sensor the station's DeviceInfo
+# (identifiers {(DOMAIN, station.key)}), leak_ch1-4 included;
+# ambient_station/entity.py gives every sensor the station's (identifiers
+# {(DOMAIN, mac_address)}), leak1-4 included.
+STATION_LEAK_PLATFORMS: frozenset[str] = frozenset({"ecowitt", "ambient_station"})
 LEAK_CLASS = "moisture"
+# An administrator's choice for one moisture sensor (settings_set
+# leak_sensor_choice): "not_leak" (leak_not_sensors), "count" (count it as a
+# leak sensor whatever the automatic rules say: leak_count_anyway) or "auto".
+LEAK_CHOICES = ("not_leak", "count", "auto")
+
+
+def _listed(st: Any, key: str) -> list[str]:
+    v = (getattr(st, "data", None) or {}).get(key)
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
 
 
 def not_sensor_list(st: Any) -> list[str]:
     """The entities an admin marked "Not a leak sensor" (leak_not_sensors)."""
-    v = (getattr(st, "data", None) or {}).get("leak_not_sensors")
-    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    return _listed(st, "leak_not_sensors")
 
 
-def _rain_platform(hass: HomeAssistant, entity_id: str) -> bool:
-    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-    ent = er.async_get(hass).async_get(entity_id)
+def count_anyway_list(st: Any) -> list[str]:
+    """The entities an admin counts as leak sensors whatever the automatic rules say (leak_count_anyway)."""
+    return _listed(st, "leak_count_anyway")
+
+
+def choice_of(st: Any, entity_id: str) -> str:
+    """The administrator's choice for this sensor (LEAK_CHOICES)."""
+    if entity_id in not_sensor_list(st):
+        return "not_leak"
+    return "count" if entity_id in count_anyway_list(st) else "auto"
+
+
+def choice_lists(st: Any, entity_id: str, choice: str) -> tuple[list[str], list[str]]:
+    """(leak_not_sensors, leak_count_anyway) with this sensor's choice made:
+    in at most one of them, the rest as stored now (one change, never a
+    whole list from a panel's older copy)."""
+    not_l = [x for x in not_sensor_list(st) if x != entity_id]
+    anyway = [x for x in count_anyway_list(st) if x != entity_id]
+    if choice == "not_leak":
+        not_l.append(entity_id)
+    elif choice == "count":
+        anyway.append(entity_id)
+    return not_l, anyway
+
+
+def _rain_platform(ent: Any) -> bool:
     platform = getattr(ent, "platform", None)
     if platform not in RAIN_SENSORS:
         return False
@@ -379,31 +452,38 @@ def not_counted(hass: HomeAssistant, entity_id: str, device_class: Any) -> str |
     """Why a sensor is no leak sensor, or None: "not_sensor" (an admin said
     so), "rain_entity" (the Atlas's rain sensor), "weather_platform" (a rain
     sensor by RAIN_SENSORS) or "outdoor" (in an area on an outdoor floor).
-    Moisture only: a smoke, gas or carbon monoxide alarm is always counted."""
+    Moisture only: a smoke, gas or carbon monoxide alarm is always counted.
+    One an admin counts as a leak sensor (leak_count_anyway) is counted
+    whatever the automatic rules say."""
     if device_class != LEAK_CLASS:
         return None
     st = (hass.data.get(DOMAIN) or {}).get(DATA_SETTINGS)
-    if entity_id in not_sensor_list(st):
-        return "not_sensor"
+    choice = choice_of(st, entity_id)
+    if choice != "auto":
+        return "not_sensor" if choice == "not_leak" else None
     rain = (getattr(st, "data", None) or {}).get(_RAIN_ENTITY_KEY)
     if isinstance(rain, str) and rain.strip() == entity_id:
         return "rain_entity"
+    ent = None
     try:
-        if _rain_platform(hass, entity_id):
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+        ent = er.async_get(hass).async_get(entity_id)
+        if _rain_platform(ent):
             return "weather_platform"
     except Exception:  # noqa: BLE001 — the registry missing early in a start
         _quiet_error("flood_latch:not_counted")
     from .ws_occupancy import entity_outdoors  # noqa: PLC0415
-    if entity_outdoors(hass, entity_id):
+    if entity_outdoors(hass, entity_id, own_area_only=getattr(ent, "platform", None) in STATION_LEAK_PLATFORMS):
         return "outdoor"
     return None
 
 
 def panel_latches(hass: HomeAssistant, latches: Any) -> dict[str, Any]:
     """flood_latches as settings_get sends it: each moisture sensor that is
-    no leak sensor carries {"not_counted": why} (beside a latch left from
-    before, if it has one), so the panel (iso_lights.js floodAlarming) never
-    shows it as an alarm. Never written to the store."""
+    no leak sensor carries {"not_counted": why}, so the panel
+    (light_codes.js floodAlarming) never makes an alarm of it going wet and
+    Settings lists it with its reason. A latch it had from before stays
+    beside it and shows until it ends or is reset. Never written to the store."""
     out = dict(latches) if isinstance(latches, dict) else {}
     try:
         for state in hass.states.async_all("binary_sensor"):
@@ -440,8 +520,11 @@ def _on_state_changed(hass: HomeAssistant, event: Event) -> None:
         return
     why = not_counted(hass, eid, dc)
     if why:
-        # Counted by why; one an admin marked is counted once, when marked
-        # (leak_not_sensor_set), not each time it goes wet.
+        # Counted by why, once each time it goes on (not an attribute update
+        # or a restart's replay while on); one an admin marked is counted
+        # once, when marked (leak_not_sensor_set).
+        if getattr(event.data.get("old_state"), "state", None) == "on":
+            return
         from .telemetry import bump  # noqa: PLC0415
         if why == "rain_entity":
             bump(hass, "leak_skipped_rain_entity")
@@ -458,16 +541,35 @@ def _on_entity_registry_updated(hass: HomeAssistant, event: Event) -> None:
     """A deleted entity's flood_latches entry (if it has one) is now about
     nothing — the emergency banner would otherwise keep showing it as an
     ACTIVE alarm, identified only by its dead entity_id, for up to the full
-    2-day window. Only "remove" is handled; a rename ("update" with a
-    changed entity_id) leaves the old key in place rather than migrating it
-    — out of scope here, see the module docstring."""
-    if event.data.get("action") != "remove":
-        return
+    2-day window. The same for a renamed one's old id ("update" with
+    old_entity_id: the key is not migrated, a bigger feature nobody has
+    asked for) and a disabled one: with no state they would read as no
+    reading, which is not dry, and a held alarm would never end (review of
+    issue #112). Each ends quietly: no notice."""
+    action = event.data.get("action")
     entity_id = event.data.get("entity_id")
-    if not entity_id:
+    if not entity_id or action not in ("remove", "update"):
         return
-    # A sensor deleted is not an alarm cleared: no notice.
-    hass.async_create_task(async_reset_latch(hass, entity_id, announce=False))
+    gone: list[str] = []
+    if action == "remove":
+        gone.append(entity_id)
+    else:
+        old = event.data.get("old_entity_id")
+        if old and old != entity_id:
+            gone.append(old)
+        if "disabled_by" in (event.data.get("changes") or {}) and _disabled(hass, entity_id):
+            gone.append(entity_id)
+    for eid in gone:
+        hass.async_create_task(async_reset_latch(hass, eid, announce=False))
+
+
+def _disabled(hass: HomeAssistant, entity_id: str) -> bool:
+    try:
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+        return bool(getattr(er.async_get(hass).async_get(entity_id), "disabled_by", None))
+    except Exception:  # noqa: BLE001
+        _quiet_error("flood_latch:disabled")
+        return False
 
 
 def async_setup_flood_latch(hass: HomeAssistant) -> None:
@@ -489,30 +591,23 @@ def async_setup_flood_latch(hass: HomeAssistant) -> None:
     dom[_DATA_UNSUB_REGISTRY] = hass.bus.async_listen(
         "entity_registry_updated", functools.partial(_on_entity_registry_updated, hass)
     )
-    # Each alarm's 2-day check still to come: one announced and not yet
-    # cleared, one made since issue #112 (end_said False, written), or one
-    # held while its sensor reads wet. A record from before with no notice
-    # ended on its 2 days alone, as it always did.
-    st = dom.get(DATA_SETTINGS)
-    due = [(eid, rec) for eid, rec in (((getattr(st, "data", None) or {}).get("flood_latches")) or {}).items()
-           if (isinstance(rec, dict) and rec.get("end_said") is not True
-               and (rec.get("notified") or "end_said" in rec or rec.get("held") is True))]
-    if getattr(hass, "is_running", True):
-        for eid, rec in due:
-            _schedule_end(hass, eid, rec)
-        return
-    # Home Assistant still starting: a sensor's integration may not have given
-    # its state yet, and no reading is not dry, so a 2-day mark passed while
-    # Home Assistant was off would hold a dry sensor's alarm and say "still
-    # on". Checked once Home Assistant has started.
+    # Each alarm's 2-day check still to come (_check_due), scheduled once Home
+    # Assistant has started: before that a sensor's integration may not have
+    # given its state, and no reading is not dry. The records are read then,
+    # not now, so one made or changed during the start keeps its own check.
+    from homeassistant.helpers import start as ha_start  # noqa: PLC0415
 
     @ha_callback
-    def _started(_event: Any = None) -> None:
+    def _started(_hass: Any = None) -> None:
         dom.pop(_DATA_UNSUB_STARTED, None)
-        if dom.get(_DATA_UNSUB):
-            for eid, rec in due:
-                _schedule_end(hass, eid, rec)
-    dom[_DATA_UNSUB_STARTED] = hass.bus.async_listen_once("homeassistant_started", _started)
+        if not dom.get(_DATA_UNSUB):
+            return
+        st = dom.get(DATA_SETTINGS)
+        timers = dom.get(_DATA_TIMERS) or {}
+        for eid, rec in list((((getattr(st, "data", None) or {}).get("flood_latches")) or {}).items()):
+            if _check_due(rec) and eid not in timers:
+                _schedule_end(hass, eid, rec, after_start=True)
+    dom[_DATA_UNSUB_STARTED] = ha_start.async_at_started(hass, _started)
 
 
 def async_stop_flood_latch(hass: HomeAssistant) -> None:
@@ -529,18 +624,36 @@ def async_stop_flood_latch(hass: HomeAssistant) -> None:
                 pass
 
 
-async def async_not_sensors_changed(hass: HomeAssistant, before: list[str], after: list[str]) -> None:
-    """leak_not_sensors saved (ws_settings.py settings_set): a sensor newly
-    marked "Not a leak sensor" loses its alarm at once, with no "cleared"
-    notice; one counted again is only counted."""
+async def async_counted_now(hass: HomeAssistant, entity_id: str, was_counted: bool) -> None:
+    """A sensor that has just become counted as a leak sensor (Count it
+    again, Count it as a leak sensor, no longer the Atlas's rain sensor)
+    while it reads on latches at once: the Atlas draws it wet, and an alarm
+    must be behind that (review of issue #112)."""
+    if was_counted:
+        return
+    state = hass.states.get(entity_id)
+    dc = (getattr(state, "attributes", None) or {}).get("device_class")
+    if dc in EMERGENCY_DEVICE_CLASSES and _reading(state) is True and not not_counted(hass, entity_id, dc):
+        await _async_latch(hass, entity_id)
+
+
+async def async_choice_saved(hass: HomeAssistant, entity_id: str, was_counted: bool, before: str, after: str) -> None:
+    """leak_sensor_choice saved (ws_settings.py settings_set): counted once
+    per real change; "Not a leak sensor" ends the sensor's alarm at once with
+    no "cleared" notice; one now counted while wet latches."""
+    if before == after:
+        return
     from .telemetry import bump  # noqa: PLC0415
-    for eid in after:
-        if eid not in before:
-            bump(hass, "leak_not_sensor_set")
-            await async_reset_latch(hass, eid, announce=False)
-    for eid in before:
-        if eid not in after:
-            bump(hass, "leak_not_sensor_undo")
+    if after == "not_leak":
+        bump(hass, "leak_not_sensor_set")
+        await async_reset_latch(hass, entity_id, announce=False)
+    if before == "not_leak":
+        bump(hass, "leak_not_sensor_undo")
+    if after == "count":
+        bump(hass, "leak_count_anyway_set")
+    if before == "count":
+        bump(hass, "leak_count_anyway_undo")
+    await async_counted_now(hass, entity_id, was_counted)
 
 
 async def async_reset_latch(hass: HomeAssistant, entity_id: str, announce: bool = True) -> bool:
