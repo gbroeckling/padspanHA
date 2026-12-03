@@ -963,6 +963,22 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.317</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">2 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Not a leak sensor.</b> On a leak alarm, an administrator can press <b>Not a leak sensor</b> (in the red banner beside Reset, and on the sensor's row in the Atlas's room card and device list). Its alarm goes at once, with no "cleared" notification, and that sensor never makes a leak alarm again; it still reads WET or DRY. <b>Count it again</b> in Settings undoes it. Smoke, gas and CO alarms never have it. Thanks @ptalkshow (#112).</li>
+          <li><b>See which moisture sensors are left out, and why.</b> <b>Settings → Atlas → Atlas — Mapped Light Control → Not counted as leak sensors</b> lists each one with its reason (the Atlas's rain sensor, a weather integration's rain sensor, or marked "Not a leak sensor"). <b>Count it as a leak sensor</b> counts one PadSpan left out by itself, whatever the rules say; <b>Back to automatic</b> undoes that. A sensor counted again while it reads wet raises its alarm at once. Thanks @ptalkshow (#112).</li>
+          <li><b>A rain sensor no longer sets off a leak alarm.</b> Some weather stations report rain as a moisture sensor, the same kind a leak sensor is, so "Is Raining" raised a "Leak alarm" and its notification. PadSpan now leaves out the Atlas's own rain sensor and the rain sensors of integrations that report rain this way (WeatherFlow Forecast, Velux, Ecowitt's piezo rain state, Homematic IP, Rachio, Hydrawise); their real leak sensors still count. Nothing else is left out by itself: a leak sensor in a shed or an outbuilding counts like any other. Smoke, gas and CO alarms are never left out, and an alarm already on stays until it ends or is reset. Thanks @ptalkshow (#112).</li>
+          <li><b>An alarm whose sensor is still wet after 2 days stays on.</b> The 2 days used to end it even while the sensor still read wet, and no new alarm came because the sensor never went dry. Now a sensor still wet (or giving no reading) at the 2 days keeps its alarm on the Atlas, with one "PadSpan: Leak alarm still on" notification, until it reads dry ("Leak alarm ended") or someone resets it. After a restart, a sensor that has not reported yet gets two minutes first. The same for smoke, gas and CO. Thanks @ptalkshow (#112).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.316</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">2 December 2026</span>
