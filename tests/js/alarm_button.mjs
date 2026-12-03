@@ -247,9 +247,11 @@ await tryCase("banner", async () => {
   let depth = 0, end = -1;
   for (let j = src.indexOf("{", a); j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}") { depth--; if (!depth) { end = j + 1; break; } } }
   const { t, tn } = panelT(src);
-  const Panel = new Function("ALARM", "LATCH", "t", "tn", `return class { ${src.slice(a, end)} };`)(A, LC, t, tn);
-  const make = (st, latches = {}, tier = "free", admin = false) => {
-    const p = new Panel();
+  const Panels = { loaded: new Function("ALARM", "LATCH", "t", "tn", `return class { ${src.slice(a, end)} };`)(A, LC, t, tn),
+                   // light_codes.js not in (yet, or it failed): the banner reads the stored record itself.
+                   none: new Function("ALARM", "LATCH", "t", "tn", `return class { ${src.slice(a, end)} };`)(A, null, t, tn) };
+  const make = (st, latches = {}, tier = "free", admin = false, which = "loaded") => {
+    const p = new Panels[which]();
     p.state = { settings: { flood_latches: latches, tier }, dataMode: "live" };
     p._hass = { states: st, user: { is_admin: admin } };
     const els = {};
@@ -274,16 +276,24 @@ await tryCase("banner", async () => {
     { "binary_sensor.sink": { triggered_at: 1, expires_at: soon } });
   check("banner", both["#emergencyBannerCount"].textContent === "2 active" && /Sink leak/.test(both["#emergencyBannerList"].textContent)
     && /Back door/.test(both["#emergencyBannerList"].textContent), both["#emergencyBannerList"].textContent);
-  // Issue #112: still wet past its 2 days ("held") it stays; a moisture sensor that is no leak sensor never shows.
+  // Issue #112: still wet past its 2 days ("held") it stays; a moisture sensor that is no leak sensor makes no
+  // row of its own, but a latch it had from before still shows until it ends or is reset (review of #112).
   const past = Date.now() / 1000 - 3600;
   const sink = { "binary_sensor.sink": ST("binary_sensor.sink", "on", { friendly_name: "Sink leak", device_class: "moisture" }),
                  "binary_sensor.rain": ST("binary_sensor.rain", "on", { friendly_name: "Is Raining", device_class: "moisture" }),
+                 "binary_sensor.old_rain": ST("binary_sensor.old_rain", "off", { friendly_name: "Old rain", device_class: "moisture" }),
                  "binary_sensor.hall": ST("binary_sensor.hall", "on", { friendly_name: "Hall smoke", device_class: "smoke" }) };
-  const held = make(sink, { "binary_sensor.sink": { triggered_at: 1, expires_at: past, held: true },
-                            "binary_sensor.rain": { triggered_at: 1, expires_at: soon, not_counted: "weather_platform" },
-                            "binary_sensor.hall": { triggered_at: 1, expires_at: soon } }, "free", true);
-  check("banner", held["#emergencyBannerCount"].textContent === "2 active" && /Sink leak/.test(held["#emergencyBannerList"].textContent)
-    && !/Is Raining/.test(held["#emergencyBannerList"].textContent), held["#emergencyBannerList"].textContent);
+  const recs = { "binary_sensor.sink": { triggered_at: 1, expires_at: past, held: true },
+                 "binary_sensor.rain": { not_counted: "weather_platform" },
+                 "binary_sensor.old_rain": { triggered_at: 1, expires_at: soon, not_counted: "weather_platform" },
+                 "binary_sensor.hall": { triggered_at: 1, expires_at: soon } };
+  const held = make(sink, recs, "free", true);
+  check("banner", held["#emergencyBannerCount"].textContent === "3 active" && /Sink leak/.test(held["#emergencyBannerList"].textContent)
+    && /Old rain/.test(held["#emergencyBannerList"].textContent) && !/Is Raining/.test(held["#emergencyBannerList"].textContent),
+    held["#emergencyBannerList"].textContent);
+  const fallback = make(sink, recs, "free", true, "none");
+  check("banner", fallback["#emergencyBannerCount"].textContent === "3 active" && /Sink leak/.test(fallback["#emergencyBannerList"].textContent),
+    "without light_codes.js: " + fallback["#emergencyBannerList"].textContent);
   // "Not a leak sensor": an administrator's, on a leak's row only (not the smoke alarm's).
   const rowOf = (els, name) => [...els["#emergencyBannerList"].children].find(r => r.textContent.includes(name));
   const notBtn = (row) => all(row, "button").some(b => b.textContent === "Not a leak sensor");

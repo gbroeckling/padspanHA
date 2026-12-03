@@ -5426,40 +5426,59 @@ function _settingsAtlas(ctx, el){
       ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
     }
   });
-  // Moisture sensors an administrator marked "Not a leak sensor" on a leak
-  // alarm (issue #112; flood_latch.py leak_not_sensors): they never make a
-  // leak alarm. Count it again (an administrator's) puts one back. Shown only
-  // while there is one.
-  const notLeak = Array.isArray(settings.leak_not_sensors) ? settings.leak_not_sensors : [];
-  if (notLeak.length) {
-    const box = el("div",{style:"margin-top:10px","data-settings":"leak-not-sensors"});
-    box.appendChild(el("div",{style:"color:#e2e8f0;font-size:14px"}, t("Not counted as leak sensors")));
-    box.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 4px 0"},
-      t("Marked \"Not a leak sensor\" on a leak alarm: when one reads wet, the Atlas shows no alarm and no notification goes.")));
+  // Which moisture sensors are leak sensors (issue #112; flood_latch.py
+  // not_counted). The ones left out, each with its reason as settings_get's
+  // flood_latches says it (the server's one rule, panel_latches): one an
+  // administrator marked "Not a leak sensor" with Count it again; one left out
+  // by itself (the Atlas's rain sensor, a weather integration's rain sensor,
+  // one in an outdoor area) with Count it as a leak sensor. Then the ones an
+  // administrator counts whatever the rules say, with Back to automatic. Each
+  // button sends one choice (leak_sensor_choice); the buttons are an
+  // administrator's. Shown only while there is one.
+  const leakSt = (ctx.hass && ctx.hass.states) || {};
+  const leakName = (eid) => (leakSt[eid] && leakSt[eid].attributes && leakSt[eid].attributes.friendly_name) || eid;
+  const leftOut = Object.entries(settings.flood_latches || {})
+    .filter(([, r]) => r && typeof r === "object" && r.not_counted).map(([eid, r]) => [eid, r.not_counted]);
+  // One marked while Home Assistant does not have it now can still be counted again.
+  for (const eid of (Array.isArray(settings.leak_not_sensors) ? settings.leak_not_sensors : []))
+    if (!leftOut.some(([e]) => e === eid)) leftOut.push([eid, "not_sensor"]);
+  const anyway = Array.isArray(settings.leak_count_anyway) ? settings.leak_count_anyway : [];
+  if (leftOut.length || anyway.length) {
+    const WHY = { not_sensor: () => t("Marked: not a leak sensor"), rain_entity: () => t("The Atlas's rain sensor"),
+                  weather_platform: () => t("A weather integration's rain sensor"), outdoor: () => t("In an outdoor area") };
     const admin = !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin);
-    let left = notLeak.length;
-    for (const eid of notLeak) {
-      const name = (ctx.hass && ctx.hass.states && ctx.hass.states[eid] && ctx.hass.states[eid].attributes.friendly_name) || eid;
-      const row = el("div",{style:"display:flex;align-items:center;gap:8px;min-height:36px","data-leak-not-sensor":eid});
-      row.appendChild(el("span",{style:"color:#cbd5e1;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis"}, name));
+    const box = el("div",{style:"margin-top:10px","data-settings":"leak-not-sensors"});
+    const row = (eid, why, label, choice) => {
+      const r = el("div",{style:"display:flex;align-items:center;gap:8px;min-height:36px","data-leak-sensor":eid,"data-leak-why":why});
+      r.appendChild(el("span",{style:"color:#cbd5e1;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis"}, leakName(eid)));
+      r.appendChild(el("span",{style:"color:#94a3b8;font-size:11px"}, (WHY[why] || (() => t("Counted as a leak sensor by choice")))()));
       if (admin) {
-        const again = el("button",{class:"btn inline"}, t("Count it again"));
-        again.addEventListener("click", async ()=>{
-          again.disabled = true;
-          const now = (ctx.state.settings && Array.isArray(ctx.state.settings.leak_not_sensors)) ? ctx.state.settings.leak_not_sensors : notLeak;
+        const b = el("button",{class:"btn inline"}, label);
+        b.addEventListener("click", async ()=>{
+          b.disabled = true;
           try {
-            const r = await ctx.actions.wsCall("padspan_ha/settings_set", { leak_not_sensors: now.filter(x => x !== eid) });
-            if (r && r.settings && ctx.state) ctx.state.settings = r.settings;
-            row.remove();
-            if (--left <= 0) box.remove();
+            const res = await ctx.actions.wsCall("padspan_ha/settings_set", { leak_sensor_choice: { entity_id: eid, choice } });
+            if (res && res.settings && ctx.state) ctx.state.settings = res.settings;
+            ctx.actions.renderRooms();
           } catch (e) {
-            again.disabled = false;
+            b.disabled = false;
             ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
           }
         });
-        row.appendChild(again);
+        r.appendChild(b);
       }
-      box.appendChild(row);
+      return r;
+    };
+    if (leftOut.length) {
+      box.appendChild(el("div",{style:"color:#e2e8f0;font-size:14px"}, t("Not counted as leak sensors")));
+      box.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 4px 0"},
+        t("When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.")));
+      for (const [eid, why] of leftOut)
+        box.appendChild(why === "not_sensor" ? row(eid, why, t("Count it again"), "auto") : row(eid, why, t("Count it as a leak sensor"), "count"));
+    }
+    if (anyway.length) {
+      box.appendChild(el("div",{style:"color:#e2e8f0;font-size:14px;margin-top:8px"}, t("Counted as leak sensors by choice")));
+      for (const eid of anyway) box.appendChild(row(eid, "count", t("Back to automatic"), "auto"));
     }
     lightsCard.appendChild(box);
   }

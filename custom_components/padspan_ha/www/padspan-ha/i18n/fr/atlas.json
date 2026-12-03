@@ -150,6 +150,14 @@
 "Energy": "Énergie",
 "On the map, a room's watts beside its name and a device's by it; in the card, its metered devices: watts now, kWh and cost today.": "Sur le plan, les watts d'une pièce à côté de son nom et ceux d'un appareil près de lui ; dans la fiche, ses appareils mesurés : watts maintenant, kWh et coût du jour.",
 "Not counted as leak sensors": "Non comptés comme détecteurs de fuite",
-"Marked \"Not a leak sensor\" on a leak alarm: when one reads wet, the Atlas shows no alarm and no notification goes.": "Marqués « Pas un détecteur de fuite » sur une alarme de fuite : quand l’un d’eux détecte de l’eau, l’Atlas n’affiche aucune alarme et aucune notification ne part.",
-"Count it again": "Le compter à nouveau"
+"Count it again": "Le compter à nouveau",
+"Marked: not a leak sensor": "Marqué : pas un détecteur de fuite",
+"The Atlas's rain sensor": "Le capteur de pluie de l’Atlas",
+"A weather integration's rain sensor": "Capteur de pluie d’une intégration météo",
+"In an outdoor area": "Dans une zone extérieure",
+"Counted as a leak sensor by choice": "Compté comme détecteur de fuite par choix",
+"Count it as a leak sensor": "Le compter comme détecteur de fuite",
+"When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.": "Quand l’un d’eux détecte de l’eau, l’Atlas n’affiche aucune alarme et aucune notification ne part. Une alarme déjà en cours reste jusqu’à ce qu’elle prenne fin ou soit réinitialisée.",
+"Counted as leak sensors by choice": "Comptés comme détecteurs de fuite par choix",
+"Back to automatic": "Revenir à l’automatique"
 }

@@ -559,8 +559,6 @@ class PadSpanLightsApp extends HTMLElement {
       // event listener writes this server-side; ungated, same reasoning as
       // the tier read above (a flood alarm isn't a paid convenience).
       this.state._floodLatches = (s.flood_latches && typeof s.flood_latches === "object") ? s.flood_latches : {};
-      // The moisture sensors marked "Not a leak sensor" (issue #112): the list "Not a leak sensor" adds to.
-      this.state._leakNotSensors = Array.isArray(s.leak_not_sensors) ? s.leak_not_sensors : [];
       // The same Zigbee device in ZHA and Zigbee2MQTT (zigbee_twins.py): which copy the map leaves out.
       this.state._zigbeeTwins = s.zigbee_twins || null;
       // The effective tier the backend computed (licence.py). Below `bright`
@@ -1048,10 +1046,9 @@ class PadSpanLightsApp extends HTMLElement {
 
   _isAdmin(){ return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
   // "Not a leak sensor" on a leak alarm (issue #112; an administrator's, lights_map.js
-  // mayMarkNotLeak): the sensor joins leak_not_sensors and its alarm goes at once.
+  // mayMarkNotLeak): one choice sent, the server makes it on its own lists, and the alarm goes at once.
   _markNotLeakSensor(eid){
-    const list=[...(this.state._leakNotSensors||[]).filter(x=>x!==eid), eid];
-    return this._ws({ type: "padspan_ha/settings_set", leak_not_sensors: list })
+    return this._ws({ type: "padspan_ha/settings_set", leak_sensor_choice: { entity_id: eid, choice: "not_leak" } })
       .then(()=>this._loadSettings(false)).then(()=>this._render())
       .catch((e)=>this._toast(t("Could not save: {why}", { why: this._errorText(e) }), true));
   }

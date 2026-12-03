@@ -96,10 +96,9 @@ const { trialOfferFromCtx } = await import(`./trial_offer.js${new URL(import.met
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 
 // "Not a leak sensor" on a leak alarm (issue #112; an administrator's, lights_map.js
-// mayMarkNotLeak): the sensor joins leak_not_sensors, and its alarm goes at once.
+// mayMarkNotLeak): one choice sent, the server makes it on its own lists, and the alarm goes at once.
 function markNotLeakSensor(ctx, eid){
-  const list = [...((ctx.state.settings && ctx.state.settings.leak_not_sensors) || []).filter(x => x !== eid), eid];
-  return ctx.actions.settingsSet({ leak_not_sensors: list })
+  return ctx.actions.settingsSet({ leak_sensor_choice: { entity_id: eid, choice: "not_leak" } })
     .then(() => ctx.actions.renderRooms())
     .catch((e) => ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true));
 }

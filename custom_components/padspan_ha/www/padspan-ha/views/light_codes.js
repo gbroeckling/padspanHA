@@ -165,11 +165,14 @@ export function floodLatchActive(rec, nowMs){
 /** A moisture sensor that is no leak sensor (flood_latch.py not_counted;
  *  settings_get's flood_latches carries {not_counted: why} for it): the
  *  Atlas's rain sensor, a rain sensor by its integration, one outdoors, or
- *  one an admin marked "Not a leak sensor". It still reads WET/DRY; it never alarms. */
+ *  one an admin marked "Not a leak sensor". Its going wet is no alarm; it
+ *  still reads WET/DRY. */
 export function leakNotCounted(rec){ return !!(rec && typeof rec === "object" && rec.not_counted); }
-/** The one "alarming now" rule: live on, or latched — never a sensor that is no leak sensor. */
+/** The one "alarming now" rule: latched (a latch made before a sensor was
+ *  left out shows until it ends or is reset), or live on — never live on for
+ *  a sensor that is no leak sensor. */
 export function floodAlarming(state, rec, nowMs){
-  return !leakNotCounted(rec) && (state === "on" || floodLatchActive(rec, nowMs));
+  return floodLatchActive(rec, nowMs) || (!leakNotCounted(rec) && state === "on");
 }
 
 // A sensor.* entity reporting device_class "temperature" — "same as WLED or

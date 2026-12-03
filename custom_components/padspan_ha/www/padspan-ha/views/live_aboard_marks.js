@@ -113,12 +113,13 @@ export function floodLook(l, latches, nowMs){
   const s = l ? l.state : null;
   const wet = s === "on";
   const latch = latches && l ? latches[l.entity_id] : null;
-  // A moisture sensor that is no leak sensor (a rain sensor, issue #112) reads WET/DRY and never alarms.
-  const counted = !leakNotCounted(latch);
-  const latched = counted && !wet && floodLatchActive(latch, nowMs);
+  // A moisture sensor that is no leak sensor (a rain sensor, issue #112) reads WET/DRY; its going wet
+  // is no alarm, but a latch from before it was left out shows until it ends (light_codes.js floodAlarming).
+  const live = wet && !leakNotCounted(latch);
+  const latched = !live && floodLatchActive(latch, nowMs);
   const none = !l || s === "unavailable" || s === "unknown";
-  const alarm = counted && (wet || latched);
-  return { alarm, wet, latched, none, ripple: !alarm ? null : wet ? FLOOD_RIPPLE.wet : FLOOD_RIPPLE.latched,
+  const alarm = live || latched;
+  return { alarm, wet, latched, none, ripple: live ? FLOOD_RIPPLE.wet : latched ? FLOOD_RIPPLE.latched : null,
            word: emergencyWord(l, wet, latched) };
 }
 /** A lock now, as the Atlas's glyph reads it (markerSvg: lit only while

@@ -150,6 +150,14 @@
 "Energy": "Energie",
 "On the map, a room's watts beside its name and a device's by it; in the card, its metered devices: watts now, kWh and cost today.": "Op de kaart de watt van een kamer naast de naam en die van een apparaat ernaast; in de kaart de gemeten apparaten: watt nu, kWh en kosten vandaag.",
 "Not counted as leak sensors": "Niet geteld als lekkagesensoren",
-"Marked \"Not a leak sensor\" on a leak alarm: when one reads wet, the Atlas shows no alarm and no notification goes.": "Gemarkeerd als „Geen lekkagesensor” bij een lekkagealarm: meldt er een nat, dan toont de Atlas geen alarm en gaat er geen melding uit.",
-"Count it again": "Weer meetellen"
+"Count it again": "Weer meetellen",
+"Marked: not a leak sensor": "Gemarkeerd: geen lekkagesensor",
+"The Atlas's rain sensor": "De regensensor van de Atlas",
+"A weather integration's rain sensor": "Regensensor van een weerintegratie",
+"In an outdoor area": "In een buitenruimte",
+"Counted as a leak sensor by choice": "Op eigen keuze als lekkagesensor geteld",
+"Count it as a leak sensor": "Als lekkagesensor tellen",
+"When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.": "Meldt een van deze nat, dan toont de Atlas geen alarm en gaat er geen melding uit. Een alarm dat al aan staat, blijft tot het afloopt of gereset wordt.",
+"Counted as leak sensors by choice": "Op eigen keuze als lekkagesensoren geteld",
+"Back to automatic": "Terug naar automatisch"
 }

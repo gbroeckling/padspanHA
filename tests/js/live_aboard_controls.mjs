@@ -250,14 +250,16 @@ await tryCase("flood: the Atlas's own rule — live wet or latched within two da
     && d.ripple.n === 3 && a.ripple.n === 1 && e.alarm && e.none && JSON.stringify(words) === JSON.stringify([d.word, a.word, c.word]),
     { a, b, c, d, e, words });
   // Issue #112: held past its 2 days while still wet, it stays; a moisture sensor that is no leak sensor
-  // (settings_get's {not_counted}) reads WET, never alarms — the same rule on the Atlas, its index and the 3D house.
+  // (settings_get's {not_counted}) reads WET and its going wet is no alarm, but a latch it had from before
+  // shows until it ends — the same rule on the Atlas, its index and the 3D house.
   const held = { "binary_sensor.x": { ...at(72 * 3600e3)["binary_sensor.x"], held: true } };
   const rain = { "binary_sensor.x": { not_counted: "weather_platform" } };
   const oldRain = { "binary_sensor.x": { ...at(3600e3)["binary_sensor.x"], not_counted: "rain_entity" } };
   const h = MK.floodLook(l, held, now), r = MK.floodLook({ ...l, state: "on" }, rain, now), o = MK.floodLook(l, oldRain, now);
   const rw = LM.stateWordOf({ ...l, state: "on" }, rain);
   check("flood: the Atlas's own rule — live wet or latched within two days",
-    h.alarm && h.latched && h.word === "ALARM" && !r.alarm && r.wet && !r.ripple && r.word === "WET" && !o.alarm && !o.latched
+    h.alarm && h.latched && h.word === "ALARM" && !r.alarm && r.wet && !r.ripple && r.word === "WET" && o.alarm && o.latched
+    && MK.floodLook({ ...l, state: "on" }, oldRain, now).ripple.n === 1
     && rw.text === "WET" && !rw.lit && !rw.latched
     && LM.floodIsAlarming({ ...l, state: "off" }, held) && !LM.floodIsAlarming({ ...l, state: "on" }, rain)
     && LM.safetyAlerts([{ ...l, state: "on" }], { floodLatches: rain, nowMs: now }).length === 0

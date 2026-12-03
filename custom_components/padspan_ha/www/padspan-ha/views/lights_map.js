@@ -19,7 +19,7 @@ const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES,
         TEMP_BORDER, healthOf,
         AIR_QUALITY_CLASSES, AIR_BORDER, airQualityBadness, airQualityWord, isAirQualityEntity,
         classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
-        floodLatchActive, floodAlarming, leakNotCounted } =
+        floodLatchActive, floodAlarming } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -945,12 +945,11 @@ export function stateWordOf(l, floodLatches, doorInvert){
     // Latched (flood_latch.py) beats live state — a sensor that's dried
     // out but is still within its 2-day alarm window reads ALARM, not DRY;
     // the whole point of latching is not to look clear the moment it isn't.
-    // One that is no leak sensor (issue #112) still reads WET/DRY, never alarms.
+    // One that is no leak sensor (issue #112) still reads WET/DRY; its going wet is no alarm (floodAlarming).
     const on = l.state === "on";
     const latch = (floodLatches || {})[l.entity_id];
-    const counted = !leakNotCounted(latch);
-    const latched = counted && floodLatchActive(latch, Date.now());
-    const alarm = counted && (on || latched);
+    const latched = floodLatchActive(latch, Date.now());
+    const alarm = floodAlarming(l.state, latch, Date.now());
     return { text: emergencyWord(l, on, latched), lit: alarm, sortValue: alarm ? 1 : 0, latched };
   }
   return null;
