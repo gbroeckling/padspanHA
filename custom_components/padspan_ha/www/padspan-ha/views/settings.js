@@ -5430,8 +5430,8 @@ function _settingsAtlas(ctx, el){
   // not_counted). The ones left out, each with its reason as settings_get's
   // flood_latches says it (the server's one rule, panel_latches): one an
   // administrator marked "Not a leak sensor" with Count it again; one left out
-  // by itself (the Atlas's rain sensor, a weather integration's rain sensor,
-  // one in an outdoor area) with Count it as a leak sensor. Then the ones an
+  // by itself (the Atlas's rain sensor, a weather integration's rain sensor)
+  // with Count it as a leak sensor. Then the ones an
   // administrator counts whatever the rules say, with Back to automatic. Each
   // button sends one choice (leak_sensor_choice); the buttons are an
   // administrator's. Shown only while there is one.
@@ -5445,7 +5445,7 @@ function _settingsAtlas(ctx, el){
   const anyway = Array.isArray(settings.leak_count_anyway) ? settings.leak_count_anyway : [];
   if (leftOut.length || anyway.length) {
     const WHY = { not_sensor: () => t("Marked: not a leak sensor"), rain_entity: () => t("The Atlas's rain sensor"),
-                  weather_platform: () => t("A weather integration's rain sensor"), outdoor: () => t("In an outdoor area") };
+                  weather_platform: () => t("A weather integration's rain sensor") };
     const admin = !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin);
     const box = el("div",{style:"margin-top:10px","data-settings":"leak-not-sensors"});
     const row = (eid, why, label, choice) => {

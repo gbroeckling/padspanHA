@@ -163,7 +163,7 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
     leak alarms (issue #112): a moisture sensor going on that was not taken
-        for a leak, by why (rain sensor, rain by its integration, outdoors),
+        for a leak, by why (rain sensor, rain by its integration),
         "Not a leak sensor" and "Count it as a leak sensor" chosen and
         undone, an alarm kept past its 2 days while still wet
         (leak_skipped_*, leak_not_sensor_*, leak_count_anyway_*,
@@ -522,11 +522,11 @@ EVENTS: frozenset[str] = frozenset({
     "proxy_rate_drop",
     # Issue #112 (flood_latch.py): a moisture sensor going on that PadSpan did
     # not take for a leak, by why (the Atlas's rain sensor, a rain sensor by
-    # its integration, in an area on an outdoor floor); "Not a leak sensor"
+    # its integration); "Not a leak sensor"
     # chosen and undone in Settings; "Count it as a leak sensor" chosen and
     # undone; and an alarm kept past its 2 days
     # because its sensor still read wet. Counts only, never a sensor or a room.
-    "leak_skipped_rain_entity", "leak_skipped_weather_platform", "leak_skipped_outdoor",
+    "leak_skipped_rain_entity", "leak_skipped_weather_platform",
     "leak_not_sensor_set", "leak_not_sensor_undo", "leak_count_anyway_set", "leak_count_anyway_undo",
     "alarm_still_wet_kept",
     # 0.38.171: Vacation Mode switched on (a new trip, or one resumed within

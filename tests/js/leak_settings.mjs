@@ -42,7 +42,7 @@ const failures = [];
 const sent = [];
 const S = await import(pathToFileURL(join(VIEWS, "settings.js")).href);
 const names = { "binary_sensor.wc": "WC soil", "binary_sensor.atlas_rain": "Roof rain", "binary_sensor.is_raining": "Is Raining",
-                "binary_sensor.deck": "Deck puddle", "binary_sensor.shed": "Shed leak" };
+                "binary_sensor.shed": "Shed leak" };
 const ctxFor = (admin) => ({
   hass: { user: { is_admin: admin },
           states: Object.fromEntries(Object.entries(names).map(([eid, n]) => [eid, { state: "off", attributes: { friendly_name: n } }])) },
@@ -51,7 +51,7 @@ const ctxFor = (admin) => ({
       leak_not_sensors: ["binary_sensor.wc", "binary_sensor.gone"], leak_count_anyway: ["binary_sensor.shed"],
       flood_latches: { "binary_sensor.wc": { not_counted: "not_sensor" }, "binary_sensor.atlas_rain": { not_counted: "rain_entity" },
                        "binary_sensor.is_raining": { triggered_at: 1, expires_at: 2, not_counted: "weather_platform" },
-                       "binary_sensor.deck": { not_counted: "outdoor" }, "binary_sensor.kitchen": { triggered_at: 1, expires_at: 2 } } } },
+                       "binary_sensor.kitchen": { triggered_at: 1, expires_at: 2 } } } },
   helpers: new Proxy({ el, esc: (s) => String(s), roomColor: () => "#52b788", helpBtn: noop, errorText: (e) => String(e) },
     { get: (t, k) => (k in t ? t[k] : noop) }),
   actions: new Proxy({ wsCall: async (type, data = {}) => { if (type === "padspan_ha/settings_set") sent.push(data); return {}; },

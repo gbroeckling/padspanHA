@@ -154,7 +154,6 @@
 "Marked: not a leak sensor": "Gemarkeerd: geen lekkagesensor",
 "The Atlas's rain sensor": "De regensensor van de Atlas",
 "A weather integration's rain sensor": "Regensensor van een weerintegratie",
-"In an outdoor area": "In een buitenruimte",
 "Counted as a leak sensor by choice": "Op eigen keuze als lekkagesensor geteld",
 "Count it as a leak sensor": "Als lekkagesensor tellen",
 "When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.": "Meldt een van deze nat, dan toont de Atlas geen alarm en gaat er geen melding uit. Een alarm dat al aan staat, blijft tot het afloopt of gereset wordt.",

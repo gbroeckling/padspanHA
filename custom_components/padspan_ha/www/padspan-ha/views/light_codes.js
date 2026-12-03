@@ -164,8 +164,8 @@ export function floodLatchActive(rec, nowMs){
 }
 /** A moisture sensor that is no leak sensor (flood_latch.py not_counted;
  *  settings_get's flood_latches carries {not_counted: why} for it): the
- *  Atlas's rain sensor, a rain sensor by its integration, one outdoors, or
- *  one an admin marked "Not a leak sensor". Its going wet is no alarm; it
+ *  Atlas's rain sensor, a rain sensor by its integration, or one an admin
+ *  marked "Not a leak sensor". Its going wet is no alarm; it
  *  still reads WET/DRY. */
 export function leakNotCounted(rec){ return !!(rec && typeof rec === "object" && rec.not_counted); }
 /** The one "alarming now" rule: latched (a latch made before a sensor was

@@ -154,7 +154,6 @@
 "Marked: not a leak sensor": "Markiert: kein Lecksensor",
 "The Atlas's rain sensor": "Der Regensensor des Atlas",
 "A weather integration's rain sensor": "Regensensor einer Wetter-Integration",
-"In an outdoor area": "In einem Außenbereich",
 "Counted as a leak sensor by choice": "Auf Wunsch als Lecksensor gezählt",
 "Count it as a leak sensor": "Als Lecksensor zählen",
 "When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.": "Meldet einer davon Nässe, zeigt der Atlas keinen Alarm, und es geht keine Benachrichtigung raus. Ein Alarm, der schon steht, bleibt, bis er endet oder zurückgesetzt wird.",
