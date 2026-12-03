@@ -6,7 +6,8 @@
 A WeatherFlow station's "Is Raining" (binary_sensor, device_class moisture,
 HACS weatherflow_forecast) set off a "Leak alarm" and its phone notice. The
 owner's decisions (2026-12-02): rain sensors are kept out by themselves (the
-Atlas's rain sensor, a rain sensor by its integration, a sensor outdoors) and
+Atlas's rain sensor, a rain sensor by its integration; never for where a sensor
+is) and
 an admin can mark any moisture sensor "Not a leak sensor" (undone in
 Settings); smoke, gas and CO are never skipped. And the 2 days only end an
 alarm once its sensor reads dry: still wet (or no reading) at the 2 days, it
@@ -663,6 +664,11 @@ async def test_a_held_alarm_whose_sensor_is_disabled_or_deleted_ends_with_its_no
         await h.run()
         assert h.data["flood_latches"][LEAK]["end_said"] is True
     elif how == "deleted":
+        # As Home Assistant does it: the registry entry and the state are gone first, and with them its area
+        # (no faked state or area left to name it: the record it was about does).
+        del h.entities[LEAK]
+        del h.states_by_id[LEAK]
+        monkeypatch.setattr(WO, "_entity_area_name", lambda hass, eid: "Kitchen" if eid in h.entities else None)
         FL._on_entity_registry_updated(h.hass, SimpleNamespace(data={"action": "remove", "entity_id": LEAK}))
         await h.run()
         assert LEAK not in h.data["flood_latches"]
@@ -724,6 +730,8 @@ async def test_a_skipped_sensor_is_counted_once_per_time_it_goes_on(monkeypatch,
     for gap in ("unavailable", "unknown"):
         h.states_by_id[RAIN].state = gap
         h.turn(RAIN, "on")
+    for _ in range(3):          # restarts while it rains: no old state (review of #112, round 3)
+        FL._on_state_changed(h.hass, SimpleNamespace(data={"old_state": None, "new_state": h.states_by_id[RAIN]}))
     assert counted == ["leak_skipped_weather_platform"] * 2
 
 
@@ -792,3 +800,64 @@ async def test_the_no_reading_wait_is_only_for_a_check_due_at_the_start(monkeypa
     assert "held" not in h.data["flood_latches"]["binary_sensor.due"]
     assert ev.async_call_later.call_args.args[1] == FL.NO_READING_GRACE_S
     FL.async_stop_flood_latch(h.hass)
+
+
+async def test_a_rename_onto_an_id_with_a_leftover_record_or_choice_moves_the_live_one(monkeypatch, counted, notices):
+    """Review of #112, round 3 (probes P2, P4): v0.38.316 left old keys behind on every rename. The live alarm
+    and the sensor's own choice move to the new id; what the new id had gives way, its timer too."""
+    new = "binary_sensor.kitchen_leak"
+    h = _House(monkeypatch, leak_not_sensors=[LEAK], leak_count_anyway=[new])
+    h.sensor(LEAK, state="off")
+    now = time.time()
+    live = {"triggered_at": now - 3600, "expires_at": now - 3600 + FL.ACTIVE_WINDOW_S, "end_said": False, "notified": True}
+    h.data["flood_latches"][LEAK] = live
+    h.data["flood_latches"][new] = {"triggered_at": now - 30 * 86400, "expires_at": now - 28 * 86400, "end_said": True}
+    stale_timer = MagicMock()
+    h.hass.data[DOMAIN][FL._DATA_TIMERS] = {new: stale_timer}
+    FL._on_entity_registry_updated(h.hass, SimpleNamespace(data={"action": "update", "entity_id": new,
+                                                                  "old_entity_id": LEAK, "changes": {"entity_id": LEAK}}))
+    await h.run()
+    assert h.data["flood_latches"] == {new: live} and FL.is_active(h.data["flood_latches"][new])
+    assert h.data["leak_not_sensors"] == [new] and h.data["leak_count_anyway"] == []
+    assert FL.choice_of(h.st, new) == "not_leak"
+    stale_timer.assert_called_once()
+    assert list(h.hass.data[DOMAIN][FL._DATA_TIMERS]) == [new] and notices == []
+
+
+async def test_the_atlas_s_rain_sensor_renamed_stays_the_rain_sensor(monkeypatch, counted, notices):
+    """Review of #112, round 3 (probe P3): a renamed MQTT or template rain sensor must not become a leak sensor
+    again. The setting moves with it, and its wet-since time is kept (rain_wet.py keys on the chosen id)."""
+    rain, new = "binary_sensor.garden_rain", "binary_sensor.rain"
+    since = time.time() - 3600
+    h = _House(monkeypatch, atlas_weather_rain_entity=rain, atlas_weather_rain_wet_since=since)
+    h.sensor(rain, state="on", platform="mqtt")
+    FL._on_entity_registry_updated(h.hass, SimpleNamespace(data={"action": "update", "entity_id": new,
+                                                                  "old_entity_id": rain, "changes": {"entity_id": rain}}))
+    await h.run()
+    assert h.data["atlas_weather_rain_entity"] == new and h.data["atlas_weather_rain_wet_since"] == since
+    h.entities[new] = h.entities.pop(rain)
+    h.states_by_id[new] = SimpleNamespace(**{**vars(h.states_by_id.pop(rain)), "entity_id": new, "state": "off"})
+    h.turn(new, "on")
+    await h.run()
+    assert new not in h.data["flood_latches"] and notices == [] and counted == ["leak_skipped_rain_entity"]
+
+
+async def test_an_on_seen_while_the_due_check_runs_from_its_timer_is_still_a_new_alarm(monkeypatch, counted, notices):
+    """Review of #112, round 3 (probe P7): the lock busy; an "on" queues its latch, then the old alarm's timer
+    queues its check, and the pulse is over by the time they run. The timer's check ends the old alarm; the
+    "on" is still a new alarm."""
+    import asyncio
+    h = _House(monkeypatch)
+    h.sensor(LEAK, state="off")
+    rec = _due(h)
+    lock = h.hass.data[DOMAIN].setdefault(FL._DATA_LOCK, asyncio.Lock())
+    await lock.acquire()
+    t1 = asyncio.ensure_future(FL._async_latch(h.hass, LEAK, h.states_by_id[LEAK]))
+    await asyncio.sleep(0)
+    t2 = asyncio.ensure_future(FL._async_ended(h.hass, LEAK, rec["triggered_at"]))
+    await asyncio.sleep(0)
+    lock.release()
+    await asyncio.gather(t1, t2)
+    now_rec = h.data["flood_latches"][LEAK]
+    assert now_rec["triggered_at"] > rec["triggered_at"] and FL.is_active(now_rec)
+    assert [t for t, _ in notices] == ["PadSpan: Leak alarm ended", "PadSpan: Leak alarm"]
