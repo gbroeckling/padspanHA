@@ -51,6 +51,14 @@ nicht ausschalten, bis der Testzeitraum endet oder du einen gekauften Schlüssel
 Wenn der Testzeitraum endet, wird nichts gelöscht, was du eingerichtet hast. Wenn du kaufst, kommt
 alles so zurück, wie du es verlassen hast.
 
+Der Schlüssel des Testzeitraums bekommt dieselben 14 Tage nach seinem Datum wie jeder Schlüssel; seine
+Pro-Funktionen hören also erst 14 Tage nach dem Datum auf, das die Lizenzkarte zeigt. In der letzten
+Woche davor und noch einmal am letzten Tag zeigt die Übersicht einem Administrator eine Karte mit
+diesem Tag, bis zu vier Dingen, die dieses Haus mit Pro eingerichtet oder benutzt hat und die dann
+aufhören, und dem Preis. **Nein danke** sorgt dafür, dass sie am letzten Tag nicht wiederkommt; ✕
+blendet sie nur jetzt aus. Auf einem Wandbildschirm oder einem Bildschirm mit `?kiosk=1` erscheint
+sie nie.
+
 ## Einen Schlüssel eintragen
 
 Wähle **Enter licence key** und füg ihn ein (`PSPAN-XXXX-XXXX-XXXX-XXXX`). Die Karte sagt

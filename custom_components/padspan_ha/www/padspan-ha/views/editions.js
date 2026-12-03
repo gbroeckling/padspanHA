@@ -377,6 +377,32 @@ export const WHATSNEW_URL = "https://padspan.traks.ca/?hl=en#whatsnew";
 // From the free basics (freeBasics: placement, the plain wall and the 3D house
 // free), each names only what a key adds on top of them.
 //
+// What stops when a Pro key lapses, from the free basics on (freeBasics: placing
+// lights, the plain wall screen and the 3D house stay free), in the order it is
+// said. The one list: proPitch's lapsed text below and the trial's end card
+// (views/trial_end.js, which says each in the panel's language by its id) read
+// it. `bright`: a Bright build shows it too (it has no Forensics, Locate, Busy
+// Times or people in 3D).
+export const PRO_LAPSE_LIST = Object.freeze([
+  { id: "fixture_shapes", words: "fixture shapes", bright: true },
+  { id: "showcase", words: "Showcase", bright: true },
+  { id: "editor_3d", words: "the 3D editor", bright: true },
+  { id: "furnish", words: "Furnish", bright: true },
+  { id: "people_3d", words: "people in 3D" },
+  { id: "wall_dim", words: "the wall's night dimming", bright: true },
+  { id: "locate", words: "Locate" },
+  { id: "busy_times", words: "Busy Times" },
+  { id: "forensics", words: "Forensics recording" },
+]);
+/** PRO_LAPSE_LIST as this build shows it. */
+export function proLapseList(settings) {
+  const bright = currentEdition(settings) === "bright";
+  return PRO_LAPSE_LIST.filter(i => !bright || i.bright);
+}
+// "a, b and c"
+function _andList(words) {
+  return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+}
 // Pure on purpose: it takes the settings payload and returns text, so the rule
 // can be tested without a browser (tests/js/pro_pitch.mjs).
 export function proPitch(settings) {
@@ -387,12 +413,15 @@ export function proPitch(settings) {
   const fb = freeBasics(st);
 
   if (hasKey && lapsed) {
-    // A Bright build shows no Forensics, Locate or Busy Times: name only what it shows.
+    // A Bright build shows no Forensics, Locate or Busy Times: name only what it shows (proLapseList).
+    const items = proLapseList(st);
+    const words = items.filter(i => i.id !== "forensics").map(i => i.words);
     const off = fb
       ? (currentEdition(st) === "bright"
-        ? "fixture shapes, Showcase, the 3D editor, Furnish and the wall's night dimming are off; lights stay where you placed them. "
-        : "fixture shapes, Showcase, the 3D editor, Furnish, people in 3D, the wall's night dimming, Locate and Busy Times are off, "
-          + "and Forensics has stopped recording (what it recorded stays searchable for its retention period). ")
+        ? _andList(words) + " are off; lights stay where you placed them. "
+        : _andList(words) + " are off"
+          + (items.some(i => i.id === "forensics")
+            ? ", and Forensics has stopped recording (what it recorded stays searchable for its retention period). " : ". "))
       : currentEdition(st) === "bright"
       ? "light placement is read-only and the 3D house and the wall screen are off. "
       : "light placement is read-only, Forensics has stopped recording (what it recorded stays searchable "

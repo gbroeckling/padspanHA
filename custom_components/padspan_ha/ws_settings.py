@@ -669,6 +669,7 @@ def _companion_url(value: Any) -> str | None:
 _EVERYONE_KEYS = frozenset({
     "whatsnew_seen_version", "telemetry_asked", "trial_nudge_done", "tester_nudge_done", "launch_card_done", "lifetime_card_done",
     "addon_sale_card_done", "house3d_free_card_done", "c4local_offer_done", "tips_state",
+    "trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks",
     "onboarding_completed", "setup_progress", "health_reminder_last_ts", "locate_self_key", "followed_addrs",
     "hidden_map_ids", "lights_hidden", "maps_iso_floor_gap", "maps_iso_horiz_gap", "maps_iso_focus",
     "overview_iso_floor_gap", "overview_iso_horiz_gap", "overview_iso_focus", "overview_iso_zoom",
@@ -715,6 +716,9 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("addon_sale_card_done"): bool,           # the Overview "Half off every add-on" card was shown; never again
         vol.Optional("house3d_free_card_done"): bool,         # the Overview "The 3D house is now free" card was shown; never again
         vol.Optional("c4local_offer_done"): bool,             # No thanks on the Overview's OS 2 Local for Control4 card
+        vol.Optional("trial_end_week_done"): bool,            # the trial's end card was shown in its last week; never again
+        vol.Optional("trial_end_day_done"): bool,             # the trial's end card was shown on its last day; never again
+        vol.Optional("trial_end_no_thanks"): bool,            # No thanks on the trial's end card: not on the last day either
         vol.Optional("tips_enabled"): bool,                   # admin only; feature tips (views/tips.js) for the whole house
         vol.Optional("tips_state"): _MAP,                     # feature tips shown, dismissed, in use (tips.clean_state)
         vol.Optional("whatsnew_seen_version"): str,           # version the what's-new card last reported
@@ -1107,6 +1111,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["house3d_free_card_done"] = bool(msg.get("house3d_free_card_done"))
         if "c4local_offer_done" in msg:
             payload["c4local_offer_done"] = bool(msg.get("c4local_offer_done"))
+        for _k in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"):
+            if _k in msg:
+                payload[_k] = bool(msg.get(_k))
         if "whatsnew_seen_version" in msg:
             # A version string and nothing else. It is written by the panel from
             # its own build constant, so anything that is not shaped like one is

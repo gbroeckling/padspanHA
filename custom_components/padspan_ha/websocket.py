@@ -190,6 +190,7 @@ from .ws_forensics import (  # noqa: F401  (re-exported: registration, tests, ca
     ws_trial_start,
 )
 from .pro_invite import ws_pro_invite_claim, ws_pro_invite_decline  # noqa: F401
+from .trial_end import ws_trial_end_used  # noqa: F401
 from .ws_capture import (  # noqa: F401  (re-exported: registration, tests, callers)
     _capture_store,
     ws_capture_delete,
@@ -581,6 +582,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_forensics_license_reveal)
     websocket_api.async_register_command(hass, ws_licence_homes)
     websocket_api.async_register_command(hass, ws_trial_start)
+    websocket_api.async_register_command(hass, ws_trial_end_used)
     websocket_api.async_register_command(hass, ws_pro_invite_claim)
     websocket_api.async_register_command(hass, ws_pro_invite_decline)
     # RSSI vector capture (opt-in session recorder; replay fixtures)

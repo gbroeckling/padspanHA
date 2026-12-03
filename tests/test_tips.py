@@ -341,7 +341,7 @@ def test_the_overview_card_is_in_the_slot_last_before_the_accuracy_tips() -> Non
     for gate in ("this.state.kioskMode", "wallScreen(false)", 'this.state.dataMode !== "live"', "this._overviewCardShown",
                  "TIPS.overviewCard(TIPS.hostFromCtx(this._ctx(), { kiosk: this.state.kioskMode || wallScreen(false) }))"):
         assert gate in card, gate
-    slot = pj[pj.index("const _ms = this._launchPriceCard()"):]
+    slot = pj[pj.index("const _ms = this._trialEndCard() || this._launchPriceCard()"):]
     slot = slot[:slot.index("catch(e)")]
     assert slot.index("|| this._c4localOverviewCard();") < slot.index("const _tip = _ms ? null : this._featureTipCard();") \
         < slot.index("this._accuracyTipsCard()"), "after every other card, before the accuracy tips"
@@ -383,8 +383,9 @@ def test_the_tips_words_are_their_own_group_german_first() -> None:
     import sys as _sys
     _sys.path.insert(0, str(_ROOT / "scripts"))
     import i18n_coverage as cov  # noqa: PLC0415
-    assert cov.GROUPS["tips"] == ("views/tips.js",)
-    keys = cov.keys_in([cov.WWW / "views" / "tips.js"])
+    # With the trial's end card (views/trial_end.js, tests/test_trial_end.py): an Overview card too, German first too.
+    assert cov.GROUPS["tips"] == ("views/tips.js", "views/trial_end.js")
+    keys = cov.keys_in([cov.WWW / "views" / "tips.js", cov.WWW / "views" / "trial_end.js"])
     de = json.loads(_src(_WWW / "i18n" / "de" / "tips.json"))
     assert set(de) == set(keys) and all(de[k] and de[k] != k for k in keys if len(k.split()) > 1)
     for lang in ("fr", "nl"):
@@ -434,7 +435,7 @@ def test_a_restore_or_a_reset_keeps_the_tips() -> None:
 
 def test_the_overview_tip_waits_for_the_cards_before_it() -> None:
     pj = _src(_WWW / "panel.js")
-    assert "Promise.allSettled([_editionsPromise, _trialPromise, _proInvitePromise, _aiwPromise, _c4lPromise])" in pj
+    assert "Promise.allSettled([_editionsPromise, _trialPromise, _proInvitePromise, _aiwPromise, _c4lPromise, _trialEndPromise])" in pj
     assert pj.index("Promise.allSettled([_editionsPromise") < pj.index(".then(() => import(`./views/tips.js?b=${BUILD_ID}`))")
     i = pj.index("\n  _featureTipCard(){")
     card = pj[i:pj.index("\n  }\n", i)]

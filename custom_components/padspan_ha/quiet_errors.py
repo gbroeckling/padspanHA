@@ -159,6 +159,10 @@ addon_report:states
 addon_report:entries
 addon_report:market_emergency
 addon_report:market_players
+trial_end:lights
+trial_end:house3d
+trial_end:forensics
+trial_end:stops_at
 screens:send
 presence:heldout_job_rooms
 adaptive_store:summary

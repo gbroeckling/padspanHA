@@ -107,6 +107,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "addon_sale_card_done": False,  # the Overview "Half off every add-on through January 1" card was shown; never again (panel.js _addonSaleCard)
     "house3d_free_card_done": False,  # the Overview "The 3D house is now free" card was shown; never again (panel.js _freeHouseCard)
     "c4local_offer_done": False,      # No thanks on the Overview's OS 2 Local for Control4 card: this install's (views/c4local.js)
+    # The trial's end card (views/trial_end.js): shown in the trial's last week, shown on its last day, and No thanks
+    # (which keeps the last day's away too). Each saved the moment it is so; never again.
+    "trial_end_week_done": False,
+    "trial_end_day_done": False,
+    "trial_end_no_thanks": False,
     # Feature tips (views/tips.js, tips.py): on unless "No more tips" or Settings → Appearance → Tips turns them off;
     # what was shown, dismissed or is in use (tips.clean_state); the update check's ranking (update_check._keep_tips).
     "tips_enabled": True,
@@ -569,7 +574,10 @@ def trial_state_kept(live: dict[str, Any] | None, other: dict[str, Any] | None =
                            "lifetime_card_done": bool(a.get("lifetime_card_done") or b.get("lifetime_card_done")),
                            "addon_sale_card_done": bool(a.get("addon_sale_card_done") or b.get("addon_sale_card_done")),
                            "house3d_free_card_done": bool(a.get("house3d_free_card_done") or b.get("house3d_free_card_done")),
-                           "c4local_offer_done": bool(a.get("c4local_offer_done") or b.get("c4local_offer_done"))}
+                           "c4local_offer_done": bool(a.get("c4local_offer_done") or b.get("c4local_offer_done")),
+                           "trial_end_week_done": bool(a.get("trial_end_week_done") or b.get("trial_end_week_done")),
+                           "trial_end_day_done": bool(a.get("trial_end_day_done") or b.get("trial_end_day_done")),
+                           "trial_end_no_thanks": bool(a.get("trial_end_no_thanks") or b.get("trial_end_no_thanks"))}
     # Feature tips (tips.py): what was shown, dismissed or used is this install's history, merged from both sides
     # (merge_state), so a restore or a reset never brings a seen tip back; and "No more tips" stays: the live switch
     # (this install's choice now) wins, the other side's only where the live settings never had one.

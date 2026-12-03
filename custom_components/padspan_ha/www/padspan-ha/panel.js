@@ -131,6 +131,12 @@ let C4L = null;
 const _c4lPromise = import(`./views/c4local.js?b=${BUILD_ID}`)
   .then(m => { C4L = m; })
   .catch(err => console.warn("PadSpan: c4local module failed to load", err));
+// The trial's end card (views/trial_end.js): in a PadSpan Pro trial's last week and on its last day. Optional like the
+// others.
+let TRIAL_END = null;
+const _trialEndPromise = import(`./views/trial_end.js?b=${BUILD_ID}`)
+  .then(m => { TRIAL_END = m; })
+  .catch(err => console.warn("PadSpan: trial_end module failed to load", err));
 // The first-run question, "What do you want PadSpan for?" (views/first_question.js): at the top of the Getting
 // started card on a new install, and its next steps once answered. Optional like the others.
 let FQ = null;
@@ -149,7 +155,7 @@ import(`./views/setup_status.js?b=${BUILD_ID}`)
   .then(m => { SETUP_STATUS = m; })
   .catch(err => console.warn("PadSpan: setup_status module failed to load", err));
 // The feature tips (views/tips.js), after the Overview's other cards' modules (TIPS above).
-Promise.allSettled([_editionsPromise, _trialPromise, _proInvitePromise, _aiwPromise, _c4lPromise])
+Promise.allSettled([_editionsPromise, _trialPromise, _proInvitePromise, _aiwPromise, _c4lPromise, _trialEndPromise])
   .then(() => import(`./views/tips.js?b=${BUILD_ID}`))
   .then(m => { TIPS = m; })
   .catch(err => console.warn("PadSpan: tips module failed to load", err));
@@ -1612,6 +1618,19 @@ class PadSpanHaApp extends HTMLElement {
     let card = null;
     try { card = C4L.overviewCard(this._ctx()); } catch(e) { card = null; }
     if (card) { this._c4lCardVisible = true; this._overviewCardShown = true; }
+    return card;
+  }
+
+  // The trial's end card (views/trial_end.js): in a PadSpan Pro trial's last week, and on its last day, what this house
+  // used that stops, the price, one button and No thanks. The module decides who, when and once (its flags); here: never
+  // on a kiosk or a wall screen, live data only, one card per page load like the others.
+  _trialEndCard(){
+    if (!TRIAL_END || !this.state.settings || this.state.kioskMode || wallScreen(false)) return null;
+    if (!this.state._dataModeKnown || this.state.dataMode !== "live") return null;
+    if (!this._trialEndVisible && this._overviewCardShown) return null;   // another card has this page load
+    let card = null;
+    try { card = TRIAL_END.overviewCard(this._ctx()); } catch(e) { card = null; }
+    if (card) { this._trialEndVisible = true; this._overviewCardShown = true; }
     return card;
   }
 
@@ -6034,11 +6053,13 @@ class PadSpanHaApp extends HTMLElement {
         // answer are in (no flash).
         if (!_new && !_ask && _setupKnown && _posKnown) {
           try {
-            // "Pro for life ends Dec 15" first (it ends with lifetime), then a Pro
+            // The trial's end first: due twice in a trial's life, days before something stops, and the pitches below
+            // (lifetime, the sale) are due to a trial too and would take its one day; each of them waits a page load.
+            // Then "Pro for life ends Dec 15" (it ends with lifetime), then a Pro
             // invite, the one-time tester card, "The 3D house is now free", the
             // add-on sale's, then the trial's, then OS 2 Local for Control4's: whichever is first to be due, one at a time.
             // With none of them, a feature tip (views/tips.js, _featureTipCard).
-            const _ms = this._launchPriceCard() || this._proInviteOverviewCard() || this._testerOverviewCard(_hasPositioned)
+            const _ms = this._trialEndCard() || this._launchPriceCard() || this._proInviteOverviewCard() || this._testerOverviewCard(_hasPositioned)
               || this._freeHouseCard() || this._addonSaleCard() || this._aiWizardOverviewCard() || this._trialMilestoneCard(_hasPositioned) || this._c4localOverviewCard();
             const _tip = _ms ? null : this._featureTipCard();
             if (_ms) frag.appendChild(_ms);

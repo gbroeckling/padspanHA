@@ -1,0 +1,291 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""The trial's end card (the owner's plan, 2026-11-24): "a card for 7 days before, and the day, a trial ends. It shows
+what that house used and the price, with one button, and 'No thanks' is respected."
+
+The panel's half runs in tests/js/trial_end.mjs (when it is due, what it says, what it saves and counts, panel.js's
+_trialEndCard). Here: the backend's half — the true day Pro stops (settings.pro_stops_at: the key's date plus the
+grace every key gets), what this house used (trial_end.py, from its own saved data), the three flags (defaults, the
+settings command's schema and handler, kept through a restore), the counters, and the lists both sides must hold equal.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from custom_components.padspan_ha import settings_store as ss
+from custom_components.padspan_ha import telemetry as T
+from custom_components.padspan_ha import trial_end as TE
+from custom_components.padspan_ha import ws_settings
+from custom_components.padspan_ha.const import DATA_FORENSICS, DATA_MODEL, DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.ws_common import PRO_GRACE_DAYS, _get_settings, _pro_expiry_state
+
+_ROOT = Path(__file__).resolve().parents[1]
+_CC = _ROOT / "custom_components" / "padspan_ha"
+_WWW = _CC / "www" / "padspan-ha"
+_NODE = shutil.which("node")
+_FLAGS = ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks")
+
+
+def _src(p: Path) -> str:
+    return p.read_text(encoding="utf-8")
+
+
+# ═══ The panel's half, run ═════════════════════════════════════════════════════
+
+@pytest.fixture(scope="module")
+def run() -> dict:
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    res = subprocess.run([_NODE, str(_ROOT / "tests" / "js" / "trial_end.mjs"), str(_WWW)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{res.stdout[-2000:]}\n{res.stderr[-2000:]}"
+    out = json.loads(lines[-1])
+    out["_rc"] = res.returncode
+    return out
+
+
+def test_the_card_behaves_in_every_case(run) -> None:
+    assert not run["failures"] and run["_rc"] == 0, json.dumps(run["failures"][:6], indent=2)
+    assert len(run["checks"]) >= 55, len(run["checks"])
+
+
+def test_every_sentence_of_the_card(run) -> None:
+    """The words the owner approved, as the card says them in English."""
+    o = run["out"]
+    assert o["texts_week_before"] == {
+        "title": "Your PadSpan Pro trial ends on Sunday, December 27",
+        "stops": "When it ends, these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.",
+        "kept": "Nothing is lost: everything you set up stays here and comes back as you left it when you buy. "
+                "Presence tracking stays free.",
+        "price": "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).",
+        "buy": "Keep PadSpan Pro", "no": "No thanks"}
+    assert o["texts_day_after"]["title"] == "Your PadSpan Pro trial ends today"
+    assert o["texts_day_after"]["price"] == "PadSpan Pro is $85 CAD for two years, or $49 CAD/year."
+    assert o["general"] == ("When it ends, these stop: fixture shapes, Showcase, the 3D editor, Furnish, people in the 3D house, "
+                            "the wall screen's night dimming, Locate, Busy Times and Forensics recording.")
+
+
+def test_the_lists_are_the_same_on_both_sides() -> None:
+    js = _src(_WWW / "views" / "trial_end.js")
+    used = re.search(r"export const USED_WORDS = Object\.freeze\(\[(.*?)\]\);", js, re.S).group(1)
+    assert tuple(re.findall(r'"(\w+)"', used)) == TE.USED_WORDS
+    events = re.search(r"export const TRIAL_END_EVENTS = Object\.freeze\(\[(.*?)\]\);", js, re.S).group(1)
+    assert tuple(re.findall(r'"(\w+)"', events)) == T.TRIAL_END_CARD_WORDS
+    assert set(TE.ADDON_OF) <= set(TE.USED_WORDS)
+    from custom_components.padspan_ha.licence import ADDONS
+    assert set(TE.ADDON_OF.values()) <= set(ADDONS)
+
+
+# ═══ The true day Pro stops ═══════════════════════════════════════════════════
+
+def _payload(stored: dict) -> dict:
+    st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, **stored})
+    return _get_settings(SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}}))
+
+
+def test_pro_stops_at_is_the_keys_date_plus_the_grace() -> None:
+    exp = (datetime.now(timezone.utc) + timedelta(days=3)).replace(microsecond=0)
+    got = _payload({"forensics_license_key": "PSPAN-TRIAL", "forensics_license_expires": exp.isoformat(), "license_is_trial": True})
+    assert datetime.fromisoformat(got["pro_stops_at"]) == exp + timedelta(days=PRO_GRACE_DAYS)
+    assert got["pro_active"] is True and got["license_is_trial"] is True
+    assert all(got[f] is False for f in _FLAGS)
+    # The licence server's own shape ("2026-12-13 21:32:10", no zone: UTC) and a date alone.
+    got = _payload({"forensics_license_key": "K", "forensics_license_expires": "2026-12-13 21:32:10"})
+    assert got["pro_stops_at"] == "2026-12-27T21:32:10+00:00"
+    assert _payload({"forensics_license_key": "K", "forensics_license_expires": "2026-12-13"})["pro_stops_at"] == "2026-12-27T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("stored", [{}, {"forensics_license_key": "K"}, {"forensics_license_key": "K", "forensics_license_expires": "soon"},
+                                    {"forensics_license_key": "", "forensics_license_expires": "2026-12-13"},
+                                    {"forensics_license_key": "K", "forensics_license_expires": "9999-12-31"}])
+def test_no_stop_moment_when_none_can_be_said(stored) -> None:
+    assert "pro_stops_at" not in _payload(stored)
+
+
+@pytest.mark.parametrize("before,active", [(timedelta(seconds=60), True), (timedelta(seconds=-60), False)])
+def test_pro_really_stops_at_that_moment(before, active) -> None:
+    """The gate itself (`active`, every Pro feature's) turns off where pro_stops_at says: not at the key's date."""
+    exp = datetime.now(timezone.utc) - timedelta(days=PRO_GRACE_DAYS) + before
+    st = SimpleNamespace(data={"forensics_license_key": "K", "forensics_license_expires": exp.isoformat()})
+    state = _pro_expiry_state(SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}}))
+    assert state["active"] is active and state["days_left"] < 0
+    assert datetime.fromisoformat(state["stops_at"]) == exp + timedelta(days=PRO_GRACE_DAYS)
+
+
+# ═══ What this house used ═════════════════════════════════════════════════════
+
+_HOUSE = {
+    "atlas_audio_enabled": True, "lights_showcase": True, "atlas_3d_people": True, "wall_night_dim": 0.4,
+    "power_teams": [{"name": "x", "adaptive": True}], "atlas_heatmap_enabled": True, "vacation_mode_enabled": False,
+    "whole_house_presets": [{"name": "Evening"}], "door_opener_ids": ["cover.garage"], "forensics_enabled": True,
+    "tips_state": {"used": ["locate", "busy_times", "wifi_coverage", "day_replay", "house_3d", "shades"]},
+    "ai_plans_enabled": True, "theme_palette": "ocean", "overview_atlas": True, "vacuum_import_enabled": True,
+}
+_LIGHTS = {
+    "light.kitchen": {"shape": "circle", "x_m": 1, "y_m": 1},
+    "light.hall": {"shape": "hex", "width_cm": 40},
+    "light.bed": {"shape": "hex", "rotation": 30.0},
+    "light.plain": {"shape": "hex"},                       # placed, nothing more: free
+    "fan.porch": {"shape": "circle"},                      # not a light
+}
+_PIECES = {
+    "fur_1": {"recipe": {"kind": "sofa"}}, "fur_2": {"recipe": {"kind": "table"}},
+    "fur_3": {"recipe": {"kind": "stairs"}},               # the house, not furniture
+    "fur_4": {"recipe": {"kind": "bed"}, "plan_ai_pending": True},   # a suggestion nobody kept yet
+}
+
+
+_STOP = datetime(2026, 12, 27, 21, 0, tzinfo=timezone.utc)
+
+
+def test_a_house_with_data_names_what_it_used_most_significant_first() -> None:
+    got = TE.used_counts(_HOUSE, lights=_LIGHTS, pieces=_PIECES, forensics_sessions=12, stops_at=_STOP)
+    assert got == {"furnish": 2, "fixture_shapes": 3, "audio": 1, "vacuum": 1, "people_3d": 1, "showcase": 1, "lighting": 1,
+                   "wall_dim": 1, "climate": 1, "vacation": 1, "alarm": 1, "forensics": 1, "locate": 1, "busy_times": 1,
+                   "wifi": 1, "timetravel": 1, "maps": 1, "looks": 1, "atlas_overview": 1}
+    assert list(got) == [w for w in TE.USED_WORDS if w in got]
+    json.dumps(got)
+    assert all(isinstance(k, str) and isinstance(v, int) for k, v in got.items())
+
+
+def test_a_house_without_data_names_nothing() -> None:
+    assert TE.used_counts({}) == {}
+    assert TE.used_counts(dict(ss.DEFAULT_SETTINGS), lights={"light.a": {"shape": "hex"}}, pieces={}) == {}
+    # Forensics switched on (a trial turns it on by itself) but nothing recorded: not used.
+    assert TE.used_counts({"forensics_enabled": True}, forensics_sessions=0) == {}
+    # Junk where a list or a number belongs is nothing, never an error.
+    assert TE.used_counts({"power_teams": "x", "wall_night_dim": "dim", "tips_state": {"used": "locate"}, "door_opener_ids": 3},
+                          lights=[1], pieces="x") == {}
+
+
+def test_the_free_basics_are_never_named() -> None:
+    """Placing lights, the plain wall screen and the 3D house's basics are free from December 1: a house that has only
+    those has nothing that stops, and no word is one of them."""
+    free = {"atlas_3d_enabled": True, "wall_screen_in": 43.0, "wall_distance_m": 3.0, "lights_panel_enabled": True,
+            "tips_state": {"used": ["house_3d", "edgecut", "room_switch", "shades", "alert_pulse"]}}
+    assert TE.used_counts(free, lights={"light.a": {"shape": "hex", "x_m": 2}}, pieces={"fur_s": {"recipe": {"kind": "stairs"}}}) == {}
+    for word in ("placement", "wall", "house_3d", "house3d", "live_aboard", "lights"):
+        assert word not in TE.USED_WORDS
+
+
+def test_an_add_on_key_kept_aside_keeps_what_it_holds() -> None:
+    """A trial over an add-on key: the key comes back when the trial stops, so what it holds doesn't stop."""
+    stop = datetime(2026, 12, 27, 21, 0, tzinfo=timezone.utc)
+    kept = {"forensics_license_key": "PSPAN-ADDON", "license_plan": "addons", "license_tier": "free",
+            "license_addons": ["lighting"], "license_addons_until": {"lighting": "2028-11-25 10:00:00"}}
+    got = TE.used_counts({**_HOUSE, "license_addons_kept": kept}, lights=_LIGHTS, stops_at=stop)
+    assert "fixture_shapes" not in got and "lighting" not in got and "showcase" in got and "audio" in got
+    # Held, but it ends before the trial stops (and its own 14 days): it doesn't keep them.
+    ended = {**kept, "license_addons_until": {"lighting": "2026-12-01 10:00:00"}}
+    got = TE.used_counts({**_HOUSE, "license_addons_kept": ended}, lights=_LIGHTS, stops_at=stop)
+    assert "fixture_shapes" in got and "lighting" in got
+
+
+def test_an_add_on_not_on_sale_then_is_not_named() -> None:
+    """Robot vacuum and Advanced map creation went on sale December 1; before, their features were everyone's."""
+    before = datetime(2026, 11, 20, tzinfo=timezone.utc)
+    got = TE.used_counts(_HOUSE, stops_at=before)
+    assert "vacuum" not in got and "maps" not in got and "audio" in got
+
+
+def test_the_command_answers_an_administrator_from_the_running_house(monkeypatch) -> None:
+    from custom_components.padspan_ha import house3d_store
+    st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, **_HOUSE})
+    mdl = SimpleNamespace(light_positions_m=lambda: _LIGHTS)
+    fs = SimpleNamespace(stats=lambda: {"session_count": 4})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: mdl, DATA_FORENSICS: fs}})
+
+    async def _store(h):
+        return SimpleNamespace(data={"pieces": _PIECES})
+    monkeypatch.setattr(house3d_store, "async_get_store", _store)
+    conn = MagicMock()
+    fn = TE.ws_trial_end_used
+    while hasattr(fn, "__wrapped__"):
+        fn = fn.__wrapped__
+    asyncio.run(fn(hass, conn, {"id": 7, "type": "padspan_ha/trial_end_used"}))
+    used = conn.send_result.call_args.args[1]["used"]
+    assert used["furnish"] == 2 and used["fixture_shapes"] == 3 and used["forensics"] == 1
+
+
+def test_a_part_that_cant_be_read_is_left_out(monkeypatch) -> None:
+    from custom_components.padspan_ha import house3d_store
+
+    async def _broken(h):
+        raise house3d_store.ReadFailed("no")
+    monkeypatch.setattr(house3d_store, "async_get_store", _broken)
+    st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, "lights_showcase": True})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: SimpleNamespace(light_positions_m=lambda: 1 / 0)}})
+    assert asyncio.run(TE.async_used(hass)) == {"showcase": 1}
+
+
+def test_the_command_is_registered_and_for_administrators_only() -> None:
+    ws = _src(_CC / "websocket.py")
+    assert "from .trial_end import ws_trial_end_used" in ws and "async_register_command(hass, ws_trial_end_used)" in ws
+    te = _src(_CC / "trial_end.py")
+    assert '@websocket_api.websocket_command({"type": "padspan_ha/trial_end_used"})\n@websocket_api.require_admin' in te
+
+
+# ═══ The flags ═════════════════════════════════════════════════════════════════
+
+def test_the_flags_default_off_and_the_settings_command_takes_them() -> None:
+    keys = {str(getattr(k, "schema", k)) for k in ws_settings.ws_settings_set._ws_schema.schema} \
+        if hasattr(ws_settings.ws_settings_set, "_ws_schema") else None
+    src = _src(_CC / "ws_settings.py")
+    for f in _FLAGS:
+        assert ss.DEFAULT_SETTINGS[f] is False
+        assert f'vol.Optional("{f}"): bool' in src, "settings_set's schema would refuse it"
+        assert f in ws_settings._EVERYONE_KEYS, "written as the panel is used, Enhanced security or not"
+        if keys is not None:
+            assert f in keys
+    assert 'for _k in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"):' in src
+    assert "payload[_k] = bool(msg.get(_k))" in src
+
+
+def test_the_flags_are_kept_through_a_restore_or_a_reset() -> None:
+    k = ss.trial_state_kept
+    for f in _FLAGS:
+        assert k({f: True}, {})[f] is True and k({}, {f: True})[f] is True and k({}, {})[f] is False
+
+
+# ═══ The counters ═══════════════════════════════════════════════════════════════
+
+def test_the_counters_are_allowed_counted_and_shareable() -> None:
+    assert T.TRIAL_END_CARD_EVENTS == frozenset({"trial_end_card:shown_week", "trial_end_card:shown_day",
+                                                 "trial_end_card:buy", "trial_end_card:no_thanks"})
+    h = MagicMock()
+    h.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"telemetry_enabled": True})}}
+    for e in sorted(T.TRIAL_END_CARD_EVENTS):
+        assert T.bump(h, e), e
+    usage = h.data[DOMAIN][T._DATA_COUNTERS]
+    assert set(usage) == set(T.TRIAL_END_CARD_EVENTS)
+    T.assert_shareable({"schema": 1, "install_id": "8f0d0f7e-2c8f-4c8a-9d1c-0f2c3d4e5f60", "usage": usage})
+    for bad in ("trial_end_card:", "trial_end_card:shown", "trial_end_card:clicked", "trial_end_card:buy:week"):
+        assert not T.event_allowed(bad), bad
+    off = MagicMock()
+    off.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"telemetry_enabled": False})}}
+    assert not T.bump(off, "trial_end_card:shown_week")
+
+
+def test_the_report_server_needs_no_change() -> None:
+    """server/telemetry.php takes any usage key (it checks shapes, not names) and stats.php counts every one in its
+    usage table: the four words reach the report without a server deploy."""
+    php = _ROOT / "server" / "telemetry.php"
+    if not php.exists():
+        pytest.skip("no server/ in this build")
+    src = _src(php)
+    assert "'usage'" in src and "trial_end" not in src and "addon_sale_card" not in src
+    stats = _src(_ROOT / "server" / "stats.php")
+    assert "$usage[" in stats or "$usage as" in stats

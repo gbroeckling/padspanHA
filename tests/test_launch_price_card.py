@@ -81,7 +81,8 @@ def test_one_launch_date_everywhere() -> None:
 
 def test_first_in_the_overview_line_and_nothing_counted() -> None:
     pj = _js(_WWW / "panel.js")
-    assert "const _ms = this._launchPriceCard() || this._proInviteOverviewCard() || this._testerOverviewCard(_hasPositioned)" in pj
+    # First of the pitches: only the trial's end card (due twice in a trial's life) goes before it (tests/test_trial_end.py).
+    assert "const _ms = this._trialEndCard() || this._launchPriceCard() || this._proInviteOverviewCard() || this._testerOverviewCard(_hasPositioned)" in pj
     card = _method(pj, "_launchPriceCard")
     assert "_telemetryEvent" not in card, "the card sends nothing to the usage report"
     for gate in ("this.state.kioskMode", 'this.state.dataMode !== "live"', "this._hass.user.is_admin", "this._overviewCardShown"):

@@ -45,6 +45,12 @@ be turned off until the trial ends or you enter a bought key.
 
 When the trial ends, nothing you set up is deleted. It all comes back as you left it when you buy.
 
+A trial's key gets the same 14 days past its date that any key does, so its Pro features really stop
+14 days after the date the licence card shows. In the last week before that day, and once more on
+the last day, the Overview shows an administrator a card that names the day, up to four things this
+house set up or used with Pro that stop then, and the price. **No thanks** keeps it from coming back
+on the last day; ✕ only hides it for now. It never shows on a wall screen or a `?kiosk=1` screen.
+
 ## Enter a key
 
 Choose **Enter licence key** and paste it (`PSPAN-XXXX-XXXX-XXXX-XXXX`). The card says

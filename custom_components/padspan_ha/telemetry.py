@@ -781,6 +781,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "status_dot",                                   # the top bar's status dot (what is wrong, from the live poll)
     "dialog_keys",                                  # Escape, Tab and the focus for the panel's cards, sheets and dialogs
     "tips",                                         # feature tips: the Overview's card, the Atlas's line, Settings' Tips
+    "trial_end",                                    # the trial's end card on the Overview (trial_end.py)
 })
 UI_ERROR_SHELLS: frozenset[str] = frozenset({"panel", "atlas_panel", "lib", "other"})
 # 0.38.177: beside each, the kind of error (views/ui_error.js UI_ERROR_KINDS)
@@ -872,6 +873,11 @@ ADDON_EVENTS: frozenset[str] = frozenset(
     | {f"addon_sale_card:{w}" for w in ADDON_SALE_CARD_WORDS}
     | {f"addon_used:{w}" for w in _addon_report.USED_WORDS}
 )
+# The trial's end card (views/trial_end.js; the owner's plan, 2026-11-24): shown in the trial's last week, shown on its
+# last day, its buy link opened (each time), No thanks. Counts only, like the sale card's; views/trial_end.js
+# TRIAL_END_EVENTS is the same list (tests/test_trial_end.py).
+TRIAL_END_CARD_WORDS: tuple[str, ...] = ("shown_week", "shown_day", "buy", "no_thanks")
+TRIAL_END_CARD_EVENTS: frozenset[str] = frozenset(f"trial_end_card:{w}" for w in TRIAL_END_CARD_WORDS)
 # Atlas outdoor weather (views/atlas_weather.js — the same four lists there,
 # held equal by tests/test_atlas_weather.py). Each counted once per page load
 # per name, so a count is "pages that saw it", not "renders":
@@ -2295,7 +2301,8 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
-            or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS)
+            or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
+            or name in TRIAL_END_CARD_EVENTS)
 
 
 def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:
