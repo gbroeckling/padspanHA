@@ -109,21 +109,17 @@ Lecksensor. Daraus macht PadSpan nie einen Leckalarm:
   Forecast (HACS), der Regensensor eines Velux-Fensters, der Piezo-Regenstatus von Ecowitt, der
   Regensensor von Homematic IP und die Regensensoren von Rachio und Hydrawise. Die eigenen
   Lecksensoren von Ecowitt und Homematic IP bleiben Lecksensoren.
-- **Ein Feuchtesensor draußen**: in einem Home-Assistant-Bereich, dessen Stockwerk oder eigener Name
-  **Outside**, **Outdoor**, **Outdoors**, **Exterior**, **Garden** oder **Yard** ist (Groß- und
-  Kleinschreibung egal). Ein Sensor ohne eigenen Bereich nimmt den Bereich seines Geräts, außer
-  den Lecksensoren von Ecowitt und Ambient Weather: Sie hängen am Gerät der Wetterstation, darum
-  zählt nur ihr eigener Bereich, und eine Station draußen lässt nie den Lecksensor unter der Spüle aus.
-
-Rauch-, Gas- und CO-Alarme werden so nie ausgelassen. Ein Alarm, der schon stand, als ein Sensor
+Sonst wird nichts von selbst ausgelassen: Wo ein Sensor ist, spielt keine Rolle, ein Lecksensor im
+Schuppen oder im Poolhaus zählt wie jeder andere. Rauch-, Gas- und CO-Alarme werden so nie
+ausgelassen. Ein Alarm, der schon stand, als ein Sensor
 ausgelassen wurde, bleibt, bis er endet oder jemand ihn zurücksetzt; erst sein nächstes Nasswerden
 macht keinen Alarm.
 
 **Sehen und ändern, was ausgelassen ist.** **Einstellungen → Atlas → Atlas — Mapped Light Control →
 Nicht als Lecksensoren gezählt** zeigt jeden Feuchtesensor, den PadSpan auslässt, mit seinem Grund:
-**Der Regensensor des Atlas**, **Regensensor einer Wetter-Integration**, **In einem Außenbereich**
-oder **Markiert: kein Lecksensor**. Ein Administrator kann bei einem von selbst ausgelassenen
-**Als Lecksensor zählen** drücken (etwa ein echter Lecksensor auf einem Stockwerk namens Garden):
+**Der Regensensor des Atlas**, **Regensensor einer Wetter-Integration** oder **Markiert: kein
+Lecksensor**. Ein Administrator kann bei einem von selbst ausgelassenen **Als Lecksensor zählen**
+drücken (etwa ein Sensor einer Wetterstation, der wirklich ein Lecksensor ist):
 Dann zählt er, was diese Regeln auch sagen, und steht unter **Auf Wunsch als Lecksensoren gezählt**
 mit **Zurück zu automatisch**. Meldet er in dem Moment Nässe, kommt sein Alarm sofort.
 

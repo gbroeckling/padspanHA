@@ -167,21 +167,18 @@ Lecksensor. Daraus macht PadSpan nie einen Leckalarm:</p>
 <li><b>Ein Regensensor einer Integration, die Regen so meldet</b>: „Is Raining“ von WeatherFlow
 Forecast (HACS), der Regensensor eines Velux-Fensters, der Piezo-Regenstatus von Ecowitt, der
 Regensensor von Homematic IP und die Regensensoren von Rachio und Hydrawise. Die eigenen
-Lecksensoren von Ecowitt und Homematic IP bleiben Lecksensoren.</li>
-<li><b>Ein Feuchtesensor draußen</b>: in einem Home-Assistant-Bereich, dessen Stockwerk oder eigener Name
-<b>Outside</b>, <b>Outdoor</b>, <b>Outdoors</b>, <b>Exterior</b>, <b>Garden</b> oder <b>Yard</b> ist (Groß- und
-Kleinschreibung egal). Ein Sensor ohne eigenen Bereich nimmt den Bereich seines Geräts, außer
-den Lecksensoren von Ecowitt und Ambient Weather: Sie hängen am Gerät der Wetterstation, darum
-zählt nur ihr eigener Bereich, und eine Station draußen lässt nie den Lecksensor unter der Spüle aus.</li>
-</ul>
-<p>Rauch-, Gas- und CO-Alarme werden so nie ausgelassen. Ein Alarm, der schon stand, als ein Sensor
+Lecksensoren von Ecowitt und Homematic IP bleiben Lecksensoren.
+Sonst wird nichts von selbst ausgelassen: Wo ein Sensor ist, spielt keine Rolle, ein Lecksensor im
+Schuppen oder im Poolhaus zählt wie jeder andere. Rauch-, Gas- und CO-Alarme werden so nie
+ausgelassen. Ein Alarm, der schon stand, als ein Sensor
 ausgelassen wurde, bleibt, bis er endet oder jemand ihn zurücksetzt; erst sein nächstes Nasswerden
-macht keinen Alarm.</p>
+macht keinen Alarm.</li>
+</ul>
 <p><b>Sehen und ändern, was ausgelassen ist.</b> <b>Einstellungen → Atlas → Atlas — Mapped Light Control →
 Nicht als Lecksensoren gezählt</b> zeigt jeden Feuchtesensor, den PadSpan auslässt, mit seinem Grund:
-<b>Der Regensensor des Atlas</b>, <b>Regensensor einer Wetter-Integration</b>, <b>In einem Außenbereich</b>
-oder <b>Markiert: kein Lecksensor</b>. Ein Administrator kann bei einem von selbst ausgelassenen
-<b>Als Lecksensor zählen</b> drücken (etwa ein echter Lecksensor auf einem Stockwerk namens Garden):
+<b>Der Regensensor des Atlas</b>, <b>Regensensor einer Wetter-Integration</b> oder <b>Markiert: kein
+Lecksensor</b>. Ein Administrator kann bei einem von selbst ausgelassenen <b>Als Lecksensor zählen</b>
+drücken (etwa ein Sensor einer Wetterstation, der wirklich ein Lecksensor ist):
 Dann zählt er, was diese Regeln auch sagen, und steht unter <b>Auf Wunsch als Lecksensoren gezählt</b>
 mit <b>Zurück zu automatisch</b>. Meldet er in dem Moment Nässe, kommt sein Alarm sofort.</p>
 <p><b>Kein Lecksensor.</b> Jeden anderen Feuchtesensor, der kein Lecksensor ist (etwa ein

@@ -104,22 +104,18 @@ sensor is. PadSpan never makes a leak alarm of these:
   Raining" (HACS), a Velux window's rain sensor, Ecowitt's piezo rain state, Homematic IP's rain
   sensor, and the rain sensors of Rachio and Hydrawise. Ecowitt's and Homematic IP's own leak
   sensors are still leak sensors.
-- **A moisture sensor outdoors**: one in a Home Assistant area whose floor or own name is
-  **Outside**, **Outdoor**, **Outdoors**, **Exterior**, **Garden** or **Yard** (capitals don't
-  matter). A sensor with no area of its own takes its device's area, except the leak sensors of
-  Ecowitt and Ambient Weather: those sit on the weather station's device, so only their own area
-  counts, and a station outside never leaves out the leak sensor under your sink.
 
-Smoke, gas and CO alarms are never left out this way. An alarm that was already on when a sensor
+Nothing else is left out by itself: where a sensor is does not matter, so a leak sensor in a shed
+or a pool house counts like any other. Smoke, gas and CO alarms are never left out this way. An alarm that was already on when a sensor
 was left out stays until it ends or someone resets it; only its next time going wet makes no alarm.
 
 **See and change what is left out.** **Settings → Atlas → Atlas — Mapped Light Control → Not counted
 as leak sensors** lists every moisture sensor PadSpan leaves out, each with its reason: **The
-Atlas's rain sensor**, **A weather integration's rain sensor**, **In an outdoor area** or **Marked:
-not a leak sensor**. An administrator can press **Count it as a leak sensor** on any one left out by
-itself (a real leak sensor on a floor called Garden, say): it is then counted whatever these rules
-say, and it is listed under **Counted as leak sensors by choice** with **Back to automatic**. If it
-reads wet at that moment, its alarm comes at once.
+Atlas's rain sensor**, **A weather integration's rain sensor** or **Marked: not a leak sensor**. An
+administrator can press **Count it as a leak sensor** on one left out by itself (a weather station's
+sensor that really is a leak sensor, say): it is then counted whatever these rules say, and it is
+listed under **Counted as leak sensors by choice** with **Back to automatic**. If it reads wet at
+that moment, its alarm comes at once.
 
 **Not a leak sensor.** Any other moisture sensor that is not a leak sensor (a plant's soil sensor,
 say) can be left out by hand: on its leak alarm, an administrator presses **Not a leak sensor**,
