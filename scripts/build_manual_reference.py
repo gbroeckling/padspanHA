@@ -1430,7 +1430,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "atlas_live_colours": ("Settings → Atlas", "Atlas — Mapped Light Control", "Draw lit lights in their own colour on the Atlas", "Lit lights in the colour they report. Off: amber."),
     "atlas_alert_pulse": ("Settings → Atlas", "Atlas — Mapped Light Control", "Alert pulse", "Rings an opening left open, or open in the rain, and names the worst alert."),
     "emergency_notify": ("Settings → Atlas", "Atlas — Mapped Light Control", "Notify when a leak, smoke, gas or CO alarm goes off", "Sends one notification when the alarm latches and one when it clears, where Follow alerts go."),
-    "leak_not_sensors": ("Settings → Atlas", "Atlas — Mapped Light Control", "Not counted as leak sensors", "Moisture sensors an administrator marked \"Not a leak sensor\" on a leak alarm: they never make a leak alarm. Count it again puts one back."),
+    "leak_not_sensors": ("Settings → Atlas", "Atlas — Mapped Light Control", "Not counted as leak sensors", "Moisture sensors an administrator marked \"Not a leak sensor\": they never make a leak alarm. Listed with the ones left out by themselves; Count it again puts one back."),
+    "leak_count_anyway": ("Settings → Atlas", "Atlas — Mapped Light Control", "Counted as leak sensors by choice", "Moisture sensors an administrator counts as leak sensors whatever the rain and outdoor rules say (Count it as a leak sensor). Back to automatic puts one back."),
     "atlas_heatmap_enabled": ("Settings → Atlas", "Atlas — Mapped Light Control", "Heatmap chip on the Atlas (temperature, humidity, CO₂)", "A Heatmap chip on the Atlas: rooms coloured by their own sensors. Pro or the Climate & air quality add-on."),
     "atlas_audio_enabled": ("Settings → Atlas", "In the room's card", "Audio", "On the classic layout, for the whole house: a speaker beside a room's name while one of its players plays, and its players in the room's card. Pro or the Audio add-on; on the new layout and on a wall screen each screen's ⋯ list has it instead."),
     "atlas_shades_enabled": ("Settings → Atlas", "In the room's card", "Shades", "On the classic layout, for the whole house: Open, Stop and Close for each of the room's blinds and shades in its card. Free; on the new layout and on a wall screen each screen's ⋯ list has it instead."),
@@ -1549,6 +1550,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "atlas_3d_carries": ("Live Aboard → Furnish", "People & devices", "", "Who carries which phone or tag. Kept in this home only."),
     # Not in the panel: changed by a service or command, or kept by PadSpan itself.
     "room_tag_map": (None, "service", "", "The objects that belong in each room: set by `padspan_ha.set_room_tag_map`."),
+    "leak_sensor_choice": (None, "command", "", "One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists."),
     "excluded_objects": (None, "command", "", "Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history."),
     "ingest_rules": (None, "command", "", "Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name."),
     "espresense_room_map": (None, "command", "", "ESPresense room names matched to Home Assistant areas."),

@@ -180,7 +180,8 @@ folding heading on that tab.
 | Atlas — Mapped Light Control: Draw lit lights in their own colour on the Atlas | off | on or off | Lit lights in the colour they report. Off: amber. | `atlas_live_colours` |
 | Atlas — Mapped Light Control: Alert pulse | off | on or off | Rings an opening left open, or open in the rain, and names the worst alert. | `atlas_alert_pulse` |
 | Atlas — Mapped Light Control: Notify when a leak, smoke, gas or CO alarm goes off | on | on or off | Sends one notification when the alarm latches and one when it clears, where Follow alerts go. | `emergency_notify` |
-| Atlas — Mapped Light Control: Not counted as leak sensors | empty |  | Moisture sensors an administrator marked "Not a leak sensor" on a leak alarm: they never make a leak alarm. Count it again puts one back. | `leak_not_sensors` |
+| Atlas — Mapped Light Control: Not counted as leak sensors | empty |  | Moisture sensors an administrator marked "Not a leak sensor": they never make a leak alarm. Listed with the ones left out by themselves; Count it again puts one back. | `leak_not_sensors` |
+| Atlas — Mapped Light Control: Counted as leak sensors by choice | empty |  | Moisture sensors an administrator counts as leak sensors whatever the rain and outdoor rules say (Count it as a leak sensor). Back to automatic puts one back. | `leak_count_anyway` |
 | Atlas — Mapped Light Control: Heatmap chip on the Atlas (temperature, humidity, CO₂) | off | on or off | A Heatmap chip on the Atlas: rooms coloured by their own sensors. Pro or the Climate & air quality add-on. | `atlas_heatmap_enabled` |
 | In the room's card: Audio | off | on or off | On the classic layout, for the whole house: a speaker beside a room's name while one of its players plays, and its players in the room's card. Pro or the Audio add-on; on the new layout and on a wall screen each screen's ⋯ list has it instead. | `atlas_audio_enabled` |
 | In the room's card: Shades | off | on or off | On the classic layout, for the whole house: Open, Stop and Close for each of the room's blinds and shades in its card. Free; on the new layout and on a wall screen each screen's ⋯ list has it instead. | `atlas_shades_enabled` |
@@ -327,6 +328,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 
 | Key | Default | Range or choices | What it is |
 |---|---|---|---|
+| `leak_sensor_choice` | not set |  | One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists. |
 | `excluded_objects` | empty |  | Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history. |
 | `ingest_rules` | empty |  | Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name. |
 | `espresense_room_map` | empty | a mapping | ESPresense room names matched to Home Assistant areas. |
