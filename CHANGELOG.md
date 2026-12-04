@@ -4,6 +4,17 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.318 — Every room on the robot vacuum's card; A heads-up before a trial ends (2026-12-03)
+
+### New
+- **The robot vacuum's card lists every room.** Under Full house, the Atlas's robot card and the robot's full card now show a button for each room the robot can clean from PadSpan, sorted by name: its own rooms where its map has them, otherwise your rooms on the floor it is linked to, or your rooms that are Home Assistant areas for a robot cleaned through Home Assistant's room cleaning. Nothing to set up. Each room asks first ("Start cleaning Kitchen?") and starts the way a saved preset does, with the same charging-on-its-dock rule. Your saved presets follow the rooms. A preset of just one room, named the same as that room's button, isn't listed twice on the card, but it stays in Cleaning presets; with many rooms, the buttons scroll inside the card. Two of the robot's rooms in one of your rooms show the robot's own names too, such as "Den (Den 2)".
+- **A card before your PadSpan Pro trial ends.** In the week before the trial's date, and once more on that date, the Overview shows an administrator when the trial ends, when Pro really stops (14 days later: the days every key gets), up to four things this house set up or used with Pro that stop then, and the price, with one button and No thanks. An install that missed the week gets the second card during those 14 days. With an add-on key kept aside for the trial, the card leaves out what that key brings back and says the rest stops by that day at the latest. No thanks means the second card doesn't come. Nothing you set up is lost when a trial ends, and the card says so. It never shows on a wall screen or a kiosk, and with the usage report on it counts only that it was shown, the button pressed or No thanks.
+
+### Changed
+- **A room the robot no longer has is refused.** If the robot's map changed since the card was drawn (a room gone, renamed or renumbered, or another of its maps picked), pressing that room says so and cleans nothing, never another room. The card then reads the robot's rooms again at once.
+
+---
+
 ## 0.38.317 — Rain sensors are not leaks; an alarm stays while the sensor is wet (2026-12-02)
 
 ### New
