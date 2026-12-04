@@ -731,7 +731,7 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const REST = FIX("status_rest");
   const { hass, toasts } = await open(replay(REST, later(REST)));
   const text = sheet().textContent;
-  check("presets-edit", text.includes("Cleaning presets") && text.includes("Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these, after a confirm. Full house is always there."), text);
+  check("presets-edit", text.includes("Cleaning presets") && text.includes("Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these with a tap. Full house is always there, and asks first."), text);
   check("presets-edit", presetRow("p_1a2b3c") && presetRow("p_1a2b3c").textContent === "Kitchen + hall— Kitchen, HallDelete" && btn("Delete"),
     presetRow("p_1a2b3c") && presetRow("p_1a2b3c").textContent);
   // One box per robot room, named by your room, the robot's own name beside it where it differs.
@@ -1044,6 +1044,39 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   withSettings(false, async () => true);
   await tick(); await tick();
   check("presets-start", !!btn("Hall") && !btn("✓ Hall") && !order().includes("go"), order());
+  RC.closeRobovacCard();
+  // Full house: an accent outline, never filled, so it never looks picked (review 2026-12-04); a picked room is filled.
+  withSettings(false, async () => true);
+  await tick(); await tick();
+  await press(btn("Den"));
+  check("presets-start", btn("Full house").style.getPropertyValue("border") === "2px solid #52b788"
+    && btn("Full house").style.getPropertyValue("background") !== "#2d6a4f" && btn("✓ Den").style.getPropertyValue("background") === "#2d6a4f",
+    [btn("Full house").style.cssText, btn("✓ Den").style.cssText]);
+  RC.closeRobovacCard();
+  // A start on its way: every start button greyed, so a draw meanwhile (a room tapped) never brings back a live Go or
+  // group, and a second tap sends nothing more (review 2026-12-04).
+  const dh = withSettings(false, async () => true);
+  await tick(); await tick();
+  let release = null;
+  const gate = new Promise((r) => { release = r; });
+  const plainWS = dh.callWS;
+  dh.callWS = async (msg) => {
+    if (msg.type !== "padspan_ha/robot_vacuum_clean") return plainWS(msg);
+    dh.sent.push(msg); await gate; return { ok: true, ...ATLAS_ANSWER };
+  };
+  const dcleans = () => dh.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
+  const goNow = () => all(sheet(), "button").find(b => b.getAttribute("data-preset-start") === "go");
+  await press(btn("Hall"));
+  const first = press(goNow());
+  await tick(); await tick();
+  await press(btn("Den"));
+  // Not awaited: a second start would wait on the gate too.
+  const again = [press(goNow()), press(btn("Kitchen + hall"))];
+  await tick(); await tick();
+  check("presets-start", dcleans().length === 1 && goNow() && goNow().disabled && btn("Kitchen + hall").disabled && !btn("✓ Den"),
+    [dcleans(), order()]);
+  release(); await first; await Promise.all(again); await tick(); await tick();
+  check("presets-start", dcleans().length === 1 && !goNow() && !btn("Kitchen + hall").disabled && !btn("Hall").disabled, order());
   RC.closeRobovacCard();
   ATLAS_ANSWER = { shown: true, state: { status: "docked" }, presets: [{ id: "full" }, { id: "p_1", name: "Kitchen + hall", rooms: 2 }],
     can: { start: true, rooms: true, pause: false, home: false } };

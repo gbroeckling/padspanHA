@@ -644,9 +644,13 @@ that room's button is, is not listed a second time; it stays on the robot's card
 with a name of its own (such as "Kids room" for the Bedroom) is still listed.</p>
 <p>A tap on a room picks it: it fills in green with a ✓, and a second tap lets it go. Once a room is
 picked, <b>Go · 1 room</b> (or <b>Go · 3 rooms</b>) appears right after the rooms, never scrolled away
-with them; it starts one clean of the picked rooms, in the order you picked them. The picked rooms
-are kept only on that screen: they clear when the clean starts, when the card closes or another
-robot's tab is picked, and a picked room the robot no longer offers drops out. Anyone at the screen
+with them; it starts one clean of the picked rooms. PadSpan sends them in the order you picked
+them: a robot running Valetudo follows it, other robots may choose their own order, especially when
+they clean zones or Home Assistant's areas. The picked rooms are kept only on that screen: they
+clear when the clean starts, when the card closes or another robot's tab is picked, after 5 minutes
+without a tap on the rooms, and when the robot is seen cleaning, whoever started it; a picked room
+the robot no longer offers drops out. Only picked rooms are filled: <b>Full house</b> has a green
+outline. Anyone at the screen
 can start a clean. <b>Full house</b> asks first ("Start cleaning the whole house?"), so a stray tap on
 a wall never sends the robot round the whole house; <b>Go</b> and a preset start on the tap. Rooms
 cleaned as zones go at most four at a time; more are refused with a word to pick fewer. A room the

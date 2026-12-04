@@ -743,9 +743,13 @@ Schlafzimmer) steht weiter da.
 Ein Tipp auf einen Raum wählt ihn aus: er füllt sich grün mit einem ✓, ein zweiter Tipp nimmt ihn
 wieder heraus. Sobald ein Raum ausgewählt ist, erscheint direkt nach den Räumen **Los · 1 Raum**
 (oder **Los · 3 Räume**), nie mit ihnen weggeblättert; es startet eine Reinigung der ausgewählten
-Räume, in der Reihenfolge, in der du sie gewählt hast. Die Auswahl gilt nur an diesem Bildschirm:
-sie verschwindet, wenn die Reinigung startet, wenn die Karte zugeht oder der Reiter eines anderen
-Roboters gewählt wird, und ein ausgewählter Raum, den der Roboter nicht mehr anbietet, fällt heraus.
+Räume. PadSpan schickt sie in der Reihenfolge, in der du sie gewählt hast: ein Roboter mit Valetudo
+hält sich daran, andere Roboter wählen vielleicht ihre eigene Reihenfolge, vor allem wenn sie Zonen
+oder Bereiche von Home Assistant reinigen. Die Auswahl gilt nur an diesem Bildschirm: sie
+verschwindet, wenn die Reinigung startet, wenn die Karte zugeht oder der Reiter eines anderen
+Roboters gewählt wird, nach 5 Minuten ohne Tipp auf die Räume und sobald der Roboter saugt, egal wer
+die Reinigung gestartet hat; ein ausgewählter Raum, den der Roboter nicht mehr anbietet, fällt
+heraus. Gefüllt sind nur ausgewählte Räume: **Ganzes Haus** hat einen grünen Rand.
 Jeder am Bildschirm kann eine Reinigung starten. **Ganzes Haus** fragt zuerst („Das ganze Haus
 reinigen?“), damit ein versehentlicher Tipp an der Wand den Roboter nie durchs ganze Haus schickt;
 **Los** und ein Preset starten beim Tipp. Räume, die als Zonen gereinigt werden, gehen höchstens zu

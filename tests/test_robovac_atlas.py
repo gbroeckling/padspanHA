@@ -50,7 +50,9 @@ def run():
                                   # every room the robot cleans from here, a button each (2026-12-03)
                                   "rooms",
                                   # rooms picked, then Go; Full house alone asks (2026-12-04)
-                                  "pick-go"])
+                                  "pick-go",
+                                  # review 2026-12-04: the row's scroll kept; the pick let go when idle or cleaning
+                                  "pick-keep"])
 def test_robot_card_on_the_atlas(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

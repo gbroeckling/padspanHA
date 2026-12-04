@@ -84,6 +84,29 @@ def test_the_progress_names_two_rooms_and_counts_more(monkeypatch):
     assert rpg.progress(h, vs, job) == {"pct": 42, "source": "robot", "name": "Bedroom Closet"}
 
 
+def test_no_estimate_unless_every_picked_room_is_one_of_padspans(monkeypatch):
+    # Review 2026-12-04: the Den is PadSpan's, the robot's "Utility" is none of PadSpan's rooms. Their clean's area is
+    # not known, so no estimate ("never a made-up number"); the Beacon program still has the Den.
+    h, vs, rob = _p10(monkeypatch, rooms={5: "Den", 7: "Utility"}, presets=[])
+    ids = _ids(h)
+    assert set(ids) == {"Den", "Utility"}
+    est = SimpleNamespace(job_progress=lambda: {"area_m2": 3.0})
+    assert _go(h, [ids["Den"], ids["Utility"]]).error is None
+    noted = vs._robot_job["preset"]
+    assert rp.find(vs, noted)["partial"] is True and rp.find(vs, noted)["padspan_rooms"] == ["Den"]
+    assert rpg.target_m2(h, vs, vr.driver_for(h, vs), noted) is None
+    assert rpg.progress(h, vs, est) is None
+    assert rb.beacon_for(vs)._preset_rooms(noted) == ["Den"]
+    # The robot's own number still shows: it is the robot's.
+    assert rpg.progress(h, vs, SimpleNamespace(job_progress=lambda: {"pct": 42}))["pct"] == 42
+    # Every room PadSpan's: an estimate, as before.
+    h, vs, rob = _p10(monkeypatch, rooms={5: "Den", 3: "Hall"}, presets=[])
+    ids = _ids(h)
+    assert _go(h, [ids["Den"], ids["Hall"]]).error is None
+    assert "partial" not in rp.find(vs, vs._robot_job["preset"])
+    assert rpg.progress(h, vs, est)["source"] == "estimate"
+
+
 def test_one_room_picked_is_that_rooms_button(monkeypatch):
     # Counted started_room, noted as that room's button (or the owner's saved preset of it), as a single press was.
     got = _counted(monkeypatch)

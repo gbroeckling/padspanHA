@@ -99,7 +99,7 @@
 "The robot is not answering: it may be off or out of battery.": "Der Roboter antwortet nicht: vielleicht ist er aus oder sein Akku leer.",
 "The robot's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here.": "Die Karte des Roboters hat sich verschoben, seit sie an dieser Etage ausgerichtet wurde: ein Administrator richtet sie neu aus, bevor von hier Räume gereinigt werden können.",
 "The robot's map isn't lined up with a floor yet: an administrator does that before rooms can be cleaned from here.": "Die Karte des Roboters ist noch an keiner Etage ausgerichtet: das macht ein Administrator, bevor von hier Räume gereinigt werden können.",
-"Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these, after a confirm. Full house is always there.": "Jeder an einem Bildschirm, in dessen Liste ⋯ Saugroboter angehakt ist, kann sie starten, nach einer Rückfrage. Ganzes Haus ist immer dabei.",
+"Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these with a tap. Full house is always there, and asks first.": "Jeder an einem Bildschirm, in dessen Liste ⋯ Saugroboter angehakt ist, kann sie mit einem Tipp starten. Ganzes Haus ist immer dabei und fragt zuerst.",
 "This robot can't clean single rooms from here: only Full house is offered.": "Dieser Roboter kann von hier keine einzelnen Räume reinigen: angeboten wird nur Ganzes Haus.",
 "(no longer one of this floor's rooms)": "(kein Raum dieser Etage mehr)",
 "(gone from the robot's map)": "(nicht mehr auf der Karte des Roboters)",
@@ -378,5 +378,9 @@
 "other": "{n} Räume"
 },
 "{list} and {last}": "{list} und {last}",
-"That is more rooms than the robot cleans at once: pick fewer, then Go.": "Das sind mehr Räume, als der Roboter auf einmal reinigt: wähle weniger aus, dann Los."
+"That is more rooms than the robot cleans at once: pick fewer, then Go.": "Das sind mehr Räume, als der Roboter auf einmal reinigt: wähle weniger aus, dann Los.",
+"One of the rooms picked is too small to clean from here: leave it out, then Go.": "Einer der ausgewählten Räume ist zu klein, um ihn von hier zu reinigen: lass ihn weg, dann Los.",
+"One of the rooms picked is no longer on the robot's map: pick the rooms again.": "Einer der ausgewählten Räume ist nicht mehr auf der Karte des Roboters: wähle die Räume noch einmal aus.",
+"PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press Go again and confirm.": "PadSpan hat mit einem Roboter dieser Art noch keine Räume über Home Assistant gereinigt: drück Los noch einmal und bestätige.",
+"PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of the rooms picked, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?": "PadSpan hat mit einem Roboter dieser Art noch keine Räume über Home Assistant gereinigt. Es bittet Home Assistant, die Bereiche der ausgewählten Räume zu reinigen, und Home Assistant schickt den Roboter in seine eigenen Räume, die diesen Bereichen zugeordnet sind. Fortfahren?"
 }

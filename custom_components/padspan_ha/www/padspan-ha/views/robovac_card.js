@@ -48,7 +48,7 @@
 // hold on the vac icon on the map could open up the complete card, not a
 // silly little card with so little on it. More like the emergency lights
 // button and card"): what the robot is doing, Start, Pause and Dock, its
-// cleaning presets to start (the Atlas card's, asked first), its map, and all
+// cleaning presets to start (the Atlas card's: Full house asked first), its map, and all
 // its own settings, open; then Setup and results, everything else. Centred on
 // a desktop and a bottom sheet on a phone, as the emergency card is. On a wall
 // the same card, larger, down to its settings: Setup and results lead away
@@ -212,9 +212,11 @@ export function openRobovacCard(api, info){
   // floorMap: the floor its map is linked onto, with its rooms (the status's floor_map, on the reads with the rooms).
   // atlas: the Atlas card's answer (robot_vacuum_atlas): which presets can be started now; atlasAt: when it was asked.
   // roomPick: the rooms picked to start together with Go, by id, in the order picked (2026-12-04): this card's only,
-  // gone when it closes or shows another robot (reopen), and once the clean has started.
+  // gone when it closes or shows another robot (reopen), once the clean has started, after A.PICK_IDLE_MS without a
+  // tap, or once the robot is seen cleaning (A.pickExpired); roomPickAt: the last tap. starting: a start on its way,
+  // every start button greyed until it is answered (a draw meanwhile never brings back a live Go or group).
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
-    segments: null, zoneRooms: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [] };
+    segments: null, zoneRooms: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
   const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
     esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
   _open = o;
@@ -333,8 +335,9 @@ export function openRobovacCard(api, info){
     const a = st.atlas, can = (a && a.can) || {};
     const list = (a && Array.isArray(a.presets) ? a.presets : []).filter(p => p && p.id);
     if (!list.length) return null;
-    // A room picked that the robot no longer offers drops out.
+    // A room picked that the robot no longer offers drops out; the pick goes when idle or the robot cleans.
     st.roomPick = A && A.keepPicked ? A.keepPicked(st.roomPick, list) : [];
+    if (st.roomPick.length && A.pickExpired && A.pickExpired(st.roomPickAt, ((a && a.state) || {}).status)) st.roomPick = [];
     const box = mk("div");
     box.setAttribute("data-robovac", "start-presets");
     box.appendChild(mk("div", C.h, t("Clean")));
@@ -343,30 +346,38 @@ export function openRobovacCard(api, info){
     let rooms = null;
     // A start: the answer kept, its toast, the card read again. ok(): the pick cleared, once it has started.
     const send = async (data, name, more, ok) => {
+      if (st.starting) return;
+      st.starting = true;
+      render();
       try {
         // The first group through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
         const go = (d) => call("robot_vacuum_clean", d);
         const got = A && A.startPreset ? await A.startPreset(go, data.preset_id, ask, more)
           : await go({ ...data, ...(more || {}) });
-        if (got === null) { await refresh(false); return; }
-        if (got && typeof got === "object" && got.shown === true) { st.atlas = got; st.atlasAt = Date.now(); } else st.atlasAt = 0;
-        if (ok) ok();
-        toast(t("Started: {name}", { name }));
+        if (got !== null) {                                   // null: its one OK answered No
+          if (got && typeof got === "object" && got.shown === true) { st.atlas = got; st.atlasAt = Date.now(); } else st.atlasAt = 0;
+          if (ok) ok();
+          toast(t("Started: {name}", { name }));
+        }
       } catch (e) {
         st.atlasAt = 0;
         const own = more && A && A.PICKED_REFUSED && A.PICKED_REFUSED[e && e.code];
         toast(own ? own() : A && A.ATLAS_REFUSED[e && e.code] ? A.ATLAS_REFUSED[e.code]() : sayErr(e), true);
+      } finally {
+        st.starting = false;
       }
       await refresh(false);
     };
     for (const p of list) {
       const full = p.id === "full", name = full ? t("Full house") : String(p.name || "");
-      const off = !can.start || (!full && !can.rooms);
+      const off = !can.start || (!full && !can.rooms) || st.starting;
       if (p.room === true && A && A.togglePicked) {
         // A room: its own row after Full house; a tap picks it (filled, ✓) or lets it go.
         if (!rooms) { rooms = mk("div", C.row); rooms.setAttribute("data-robovac", "start-rooms"); }
         const on = st.roomPick.includes(p.id);
-        const b = button((on ? "✓ " : "") + name, async () => { st.roomPick = A.togglePicked(st.roomPick, p.id); render(); }, on, off);
+        const b = button((on ? "✓ " : "") + name, async () => {
+          st.roomPick = A.togglePicked(st.roomPick, p.id); st.roomPickAt = Date.now(); render();
+        }, on, off);
         b.setAttribute("data-preset-start", String(p.id));
         b.setAttribute("aria-pressed", on ? "true" : "false");
         rooms.appendChild(b);
@@ -375,7 +386,9 @@ export function openRobovacCard(api, info){
       const b = button(name, async () => {
         if (full && (await ask(t("Start cleaning the whole house?"), t("Start"))) !== true) return;
         await send({ action: "preset", preset_id: p.id, confirm: true }, name);
-      }, full, off);
+      }, false, off);
+      // Full house: an accent outline, never filled, so only a picked room looks picked (review 2026-12-04).
+      if (full) { b.style.setProperty("border", "2px solid #52b788"); b.style.setProperty("color", "#e2e8f0"); }
       b.setAttribute("data-preset-start", String(p.id));
       (full ? row : groups).appendChild(b);
     }
@@ -390,7 +403,7 @@ export function openRobovacCard(api, info){
         const b = button(A.goText(ids.length), async () => {
           await send({ action: "preset", preset_id: A.PICKED, confirm: true }, A.pickedText(names), { room_ids: ids },
             () => { st.roomPick = []; });
-        }, true, !can.start || !can.rooms);
+        }, true, !can.start || !can.rooms || st.starting);
         b.setAttribute("data-preset-start", "go");
         go.appendChild(b);
         box.appendChild(go);

@@ -159,11 +159,27 @@ export function pickedText(names){
 /** Go's own words for a refusal, by code, where a preset's would send the screen to an administrator (the rest: ATLAS_REFUSED). */
 export const PICKED_REFUSED = {
   too_many_zones: () => t("That is more rooms than the robot cleans at once: pick fewer, then Go."),
+  no_zones: () => t("One of the rooms picked is too small to clean from here: leave it out, then Go."),
+  preset_stale: () => t("One of the rooms picked is no longer on the robot's map: pick the rooms again."),
+  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press Go again and confirm."),
 };
 
-/** The one-time OK before the first group of rooms cleaned through Home Assistant on a kind of robot (areas_untested). */
-export function areasQuestion() {
-  return t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?");
+/** A pick left this long without a tap on the rooms is let go (review 2026-12-04: a shared wall never keeps someone
+ *  else's rooms picked for the next person). */
+export const PICK_IDLE_MS = 5 * 60 * 1000;
+
+/** The pick is let go: no tap on the rooms for PICK_IDLE_MS since at (the last tap), or the robot seen cleaning or on its
+ *  way (status), from wherever that clean was started. */
+export function pickExpired(at, status, now = Date.now()){
+  return status === "cleaning" || status === "moving" || (Number(at) > 0 && now - Number(at) >= PICK_IDLE_MS);
+}
+
+/** The one-time OK before the first group of rooms cleaned through Home Assistant on a kind of robot (areas_untested);
+ *  picked: the rooms picked on the card (Go), not a preset. */
+export function areasQuestion(picked = false) {
+  return picked
+    ? t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of the rooms picked, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?")
+    : t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?");
 }
 
 /** Start a preset (robot_vacuum_clean, with the screen's confirm). Refused areas_untested: asks once (ask(question,
@@ -174,7 +190,7 @@ export async function startPreset(act, presetId, ask, more) {
   try { return await act(data); } catch (e) {
     if (!(e && e.code === "areas_untested")) throw e;
     let ok = false;
-    try { ok = await ask(areasQuestion(), t("Go ahead")); } catch (_) { ok = false; }
+    try { ok = await ask(areasQuestion(!!(more && more.room_ids)), t("Go ahead")); } catch (_) { ok = false; }
     if (ok !== true) return null;
     return act({ ...data, ok_areas: true });
   }
@@ -201,10 +217,14 @@ const C = {
   room: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
     + "text-align:left;overflow-wrap:anywhere;font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;"
     + "background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
-  // A room picked: filled with the accent, bold, a ✓ before its name (seen across a room on a wall too).
+  // A room picked: filled (the palette's deep green, its accent edge), bold, a ✓ before its name (seen across a room on
+  // a wall too). Only a picked room is filled: Full house is an outline (full).
   roomOn: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
     + "text-align:left;overflow-wrap:anywhere;font:700 13px/1.25 Inter,system-ui,sans-serif;color:#fff;"
-    + "background:#2d6a4f;border:2px solid #95d5b2",
+    + "background:#2d6a4f;border:2px solid #52b788",
+  // Full house: set apart by an accent outline, never filled, so it never looks picked (review 2026-12-04).
+  full: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
+    + "font:700 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:2px solid #52b788",
   btn: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
   // The round button: the emergency button's dial (styles.css .lv-emerg-dial), in the robot's green: a 72 px ring of
@@ -250,6 +270,9 @@ export function createRobotCard(o = {}){
   // The rooms picked on this screen, by id, in the order picked (2026-12-04): kept across reads and draws, in memory
   // only; gone when the clean starts, the card goes, or another robot is shown; a room no longer offered drops out.
   let picked = [];
+  // When the rooms were last tapped (pickExpired), and the rooms' row last drawn with the robot it was drawn for: its
+  // scroll is kept when the card is drawn again (a tap low in a long row never jumps back to the top).
+  let pickedAt = 0, rows = null, rowsFor = null;
   const several = () => !!(FL && answer && FL.several(answer.robots));
   // For the robot a button was drawn for (review round 3: a tab tap or a fallback during a start's confirm sent
   // Full house to the robot shown then); none named: the robot shown.
@@ -332,9 +355,13 @@ export function createRobotCard(o = {}){
 
   function draw(){
     const card = shown(), fab = fabShown();
-    if (!card && !fab) { el.style.display = "none"; drawn = ""; return; }
-    // A room picked that the robot's answer no longer offers drops out (the answer shown is the robot's own).
-    if (card && String(answer.robot || "1") === robot) picked = keepPicked(picked, answer.presets);
+    if (!card && !fab) { el.style.display = "none"; drawn = ""; rows = null; return; }
+    // A room picked that the robot's answer no longer offers drops out (the answer shown is the robot's own); the pick
+    // goes after PICK_IDLE_MS without a tap, or once the robot is seen cleaning (pickExpired).
+    if (card && String(answer.robot || "1") === robot) {
+      picked = keepPicked(picked, answer.presets);
+      if (picked.length && pickExpired(pickedAt, (answer.state || {}).status)) picked = [];
+    }
     const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab, picked]);
     // Shown again as the column it is (wrap): an empty display would drop its flex, and the button to the left.
     el.style.display = "flex";
@@ -344,7 +371,10 @@ export function createRobotCard(o = {}){
     el.setAttribute("data-look", look);
     place();
     while (el.firstChild) el.removeChild(el.firstChild);
+    const top = rows && rowsFor === robot ? Number(rows.scrollTop) || 0 : 0;
+    rows = null;
     if (card) el.appendChild(cardBox());
+    if (rows && top) rows.scrollTop = top;
     if (fab) el.appendChild(fabButton());
   }
   // The round button: the robot's full card, as a press and hold on the robot opens it.
@@ -424,6 +454,7 @@ export function createRobotCard(o = {}){
             // A room: in the rooms' own row, after Full house, then Go once one is picked. A tap picks it or lets it go.
             if (!rooms) {
               rooms = mk("div", C.rooms); rooms.setAttribute("data-robot-atlas", "rooms"); list.appendChild(rooms);
+              rows = rooms; rowsFor = robot;
               if (picked.length) button(goText(picked.length), true, (r) => go(r), "go");
             }
             const on = picked.includes(p.id);
@@ -431,7 +462,7 @@ export function createRobotCard(o = {}){
             b.setAttribute("aria-pressed", on ? "true" : "false");
             continue;
           }
-          button(full ? t("Full house") : String(p.name || ""), full, (r) => start(p, r), "preset-" + p.id);
+          button(full ? t("Full house") : String(p.name || ""), false, (r) => start(p, r), "preset-" + p.id, list, full ? C.full : null);
         }
       }
       if (can.pause) button(t("Pause"), false, (r) => doAct({ action: "pause" }, undefined, undefined, r), "pause");
@@ -463,6 +494,7 @@ export function createRobotCard(o = {}){
   function pick(id, forRobot = robot){
     if (forRobot !== robot) return;
     picked = togglePicked(picked, id);
+    pickedAt = Date.now();
     draw();
   }
   // Go: the rooms picked, started together in the order picked, at once (picking them was the deliberate act); the

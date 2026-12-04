@@ -275,7 +275,8 @@ def picked(rooms: list[dict]) -> dict:
     is ROOM_ID, the kind "m" (room_presets never makes it) and a hash of the picked ids in order, so robot_presets.find
     names it while it is the clean started last. Its rooms in that order: the robot's own rooms' ids (and the PadSpan
     rooms their buttons were labelled with, for the Beacon program's rooms and the clean's progress: padspan_rooms), or
-    PadSpan's rooms (a zone room's, an area's); each once. Its name the picked names, ", " between; picked: how many.
+    PadSpan's rooms (a zone room's, an area's); each once; partial: true where a robot room has no PadSpan room. Its
+    name the picked names, ", " between; picked: how many.
     RunRefused room_gone when they are not of one kind (they never are: room_presets offers one kind at a time). Pure."""
     digest = hashlib.sha256("\x00".join(str(r["id"]) for r in rooms).encode("utf-8")).hexdigest()
     out: dict[str, Any] = {"id": ROOM_ID + "m:#" + digest[:32], "name": ", ".join(str(r["name"]) for r in rooms),
@@ -283,6 +284,10 @@ def picked(rooms: list[dict]) -> dict:
     if all(isinstance(r.get("segments"), list) for r in rooms):
         out["segments"] = list({str(s["id"]): s for r in rooms for s in r["segments"]}.values())
         out["padspan_rooms"] = list(dict.fromkeys(str(n) for r in rooms for n in r.get("padspan_rooms") or []))
+        # A robot room no PadSpan room matches: padspan_rooms covers only part of the clean (the Beacon program keeps
+        # those rooms), so the clean's progress has no area to go by (robot_progress.target_m2, review 2026-12-04).
+        if any(not r.get("padspan_rooms") for r in rooms):
+            out["partial"] = True
     elif all(isinstance(r.get("rooms"), list) for r in rooms):
         out["rooms"] = list(dict.fromkeys(str(n) for r in rooms for n in r["rooms"]))
     else:
