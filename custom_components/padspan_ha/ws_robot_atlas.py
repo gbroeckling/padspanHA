@@ -138,7 +138,8 @@ async def _rooms(hass: HomeAssistant, vs: vi.VacuumStore, drv, lk: dict | None, 
     segs = None
     if drv.can_rooms():
         got = await _segments_kept(vs, drv, fresh, ask)
-        segs = None if got is None else rp.segment_rooms(got, lk, rooms_flat, drv.segment_key)
+        segs = None if got is None else rp.segment_rooms(got, lk, rooms_flat, drv.segment_key,
+                                                         same_map=drv.links_map_now(lk))
     return rp.room_presets(segs, lk, rooms_flat, can_rooms=drv.can_rooms(), can_zones=rp.can_zones(drv, lk),
                            areas=drv.areas() if drv.can_areas() else None, scope=drv.segments_map()), segs
 
@@ -333,7 +334,8 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         segs = await drv.segments() if drv.can_rooms() else None
         plan = await hass.async_add_executor_job(functools.partial(
             rp.plan_clean, preset, lk, rooms_flat,
-            None if segs is None else rp.segment_rooms(segs, lk, rooms_flat, drv.segment_key),
+            None if segs is None else rp.segment_rooms(segs, lk, rooms_flat, drv.segment_key,
+                                                       same_map=drv.links_map_now(lk)),
             can_rooms=drv.can_rooms(), can_zones=drv.can_zones(), frames=drv.frames, most=drv.max_zones))
         if plan["how"] == "rooms":
             await drv.clean_rooms(plan["ids"], context=context)

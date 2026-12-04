@@ -44,7 +44,7 @@ REST_ROOMS = {"Kitchen": {"type": "poly", "points_m": [[0, 0], [4, 0], [4, 4.05]
               "Pantry": {"type": "poly", "points_m": [[1, 4.1], [2.2, 4.1], [2.2, 5.1], [1, 5.1]], "floor_id": "main"}}
 KH = {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
 # The Valetudo house's own rooms as the card's room buttons (2026-12-03), sorted by name: its map's segments.
-REST_ROOM_BUTTONS = [{"id": f"room:s::{i}:{n}", "name": n, "rooms": 1, "room": True}
+REST_ROOM_BUTTONS = [{"id": f"room:s::{i}:{n}:{n}", "name": n, "rooms": 1, "room": True}
                      for i, n in (("3", "Closet"), ("2", "Hall"), ("1", "Kitchen"), ("4", "Pantry"))]
 
 
@@ -569,7 +569,7 @@ def _segments_renumbered(rob, ids):
     rob.vmap = {**rob.vmap, "layers": lays}
 
 
-KITCHEN, HALL = "room:s::1:Kitchen", "room:s::2:Hall"            # the Valetudo house's room buttons' ids
+KITCHEN, HALL = "room:s::1:Kitchen:Kitchen", "room:s::2:Hall:Hall"            # the Valetudo house's room buttons' ids
 
 
 def test_a_room_starts_as_a_saved_group_of_that_room_does(monkeypatch):
@@ -615,7 +615,7 @@ def test_a_room_no_longer_the_robots_is_refused_never_another(monkeypatch):
     _segments_renumbered(rob, {"1": "18", "2": "1"})
     assert _clean(h, action="preset", preset_id=KITCHEN, confirm=True).error == gone and _sent(rob) == []
     assert _clean(h, action="preset", preset_id=HALL, confirm=True).error == gone and _sent(rob) == []
-    assert "room:s::1:Hall" in [p["id"] for p in _read(h)["presets"]]
+    assert "room:s::1:Hall:Hall" in [p["id"] for p in _read(h)["presets"]]
     # A PadSpan room named as a robot room's id is never that robot room: the kinds have their own ids.
     h, vs, rob = _rest(monkeypatch, caps=["BasicControlCapability", "ZoneCleaningCapability"])
     assert _clean(h, action="preset", preset_id="room:s::1:Kitchen", confirm=True).error == gone
@@ -648,11 +648,12 @@ def test_the_p10s_rooms_are_its_floors_rooms_until_its_map_has_its_own(monkeypat
     # Its map saved with rooms of its own: each by the PadSpan room it is (the import's match, else the same name), as
     # the card's preset editor names it, else its own name; one with neither is left out.
     h, vs, rob = _p10(monkeypatch, rooms={3: "Hall", 5: "Room 5", 9: "", 7: "Utility"}, presets=[])
-    vs.data["link"]["room_match"] = [{"segment_id": "5", "room": "Den"}]
+    vs.data["link"]["room_match"] = [{"segment_id": "5", "robot_name": "Room 5", "room": "Den"}]
     r = _read(h)
     assert [(p["id"], p.get("name")) for p in r["presets"]] == [
-        ("full", None), ("room:s::5:Den", "Den"), ("room:s::3:Hall", "Hall"), ("room:s::7:Utility", "Utility")]
-    assert _clean(h, action="preset", preset_id="room:s::5:Den", confirm=True).error is None
+        ("full", None), ("room:s::5:Room%205:Den", "Den"), ("room:s::3:Hall:Hall", "Hall"),
+        ("room:s::7:Utility:Utility", "Utility")]
+    assert _clean(h, action="preset", preset_id="room:s::5:Room%205:Den", confirm=True).error is None
     (call,) = _ha_calls(h, "dreame_vacuum")
     assert call["service"] == "vacuum_clean_segment" and call["data"]["segments"] == [5]
 
@@ -673,7 +674,7 @@ def test_a_saved_group_of_one_room_is_listed_once_when_it_is_that_room_by_that_n
     assert _clean(h, action="preset", preset_id=one_room["id"], confirm=True).error is None
 
 
-def _owners_p10(monkeypatch, selected="Map 1"):
+def _owners_p10(monkeypatch, selected="Map 1", match=None):
     """The owner's P10 on its real driver (robot_dreame.DreameDriver), its vacuum's `rooms` as his Home Assistant
     shows them (2026-12-03), lined up with a floor of PadSpan's rooms of the same names, and his two presets."""
     from tests.test_robot_dreame import _p10 as dreame_p10
@@ -690,6 +691,11 @@ def _owners_p10(monkeypatch, selected="Map 1"):
     h.services.handlers[("dreame_vacuum", "vacuum_clean_segment")] = lambda data: sent.append(data)
     vs.data["robot"]["presets"] = [{"id": "p_02ef03", "name": "Kitchen", "rooms": ["Kitchen"]},
                                    {"id": "p_e3cf88", "name": "PowderRoom", "rooms": ["PowderRoom"]}]
+    if match is not None:
+        # The link's import matched each of its rooms (vacuum_import.fit_matches: segment_id, robot_name, room): by
+        # the names it has now, or as "Room <n>" from before its rooms were named.
+        vs.data["link"]["room_match"] = [{"segment_id": str(k), "robot_name": n if match == "named" else f"Room {k}",
+                                          "room": n} for k, n in names.items()]
     return h, vs, dre, sent
 
 
@@ -703,7 +709,7 @@ def test_the_owners_p10_offers_full_house_and_its_eight_rooms_and_kitchen_sends_
         "PowderRoom"]
     assert r["can"]["start"] is True and r["can"]["rooms"] is True
     kitchen = next(p["id"] for p in r["presets"] if p.get("name") == "Kitchen")
-    assert kitchen == "room:s:Map%201:9:Kitchen"
+    assert kitchen == "room:s:Map%201:9:Kitchen:Kitchen"
     assert _clean(h, action="preset", preset_id=kitchen, confirm=True).error is None
     assert [d["segments"] for d in sent] == [[9]] and vs.data["robot"]["presets"][0]["id"] == "p_02ef03"
     # Another of its maps picked since (its rooms numbered from 1 again): the button cleans nothing.
@@ -711,6 +717,69 @@ def test_the_owners_p10_offers_full_house_and_its_eight_rooms_and_kitchen_sends_
     st = h.states.get(dre.eid)
     h.states.set(dre.eid, st.state, {**st.attributes, "rooms": {"Map 2": st.attributes["rooms"]["Map 1"]}})
     assert _clean(h, action="preset", preset_id=kitchen, confirm=True).error[0] == "room_gone" and sent == []
+
+
+@pytest.mark.parametrize("match", ["named", "unnamed"])
+def test_the_owners_p10_with_its_imports_room_matches_is_the_same(monkeypatch, match):
+    h, vs, dre, sent = _owners_p10(monkeypatch, match=match)
+    r = _read(h)
+    assert [p.get("name", "Full house") for p in r["presets"]] == [
+        "Full house", "Bedroom", "Bedroom Bath", "Bedroom Closet", "Entry", "Kitchen", "Laundry", "Living Room",
+        "PowderRoom"]
+    kitchen = next(p["id"] for p in r["presets"] if p.get("name") == "Kitchen")
+    assert _clean(h, action="preset", preset_id=kitchen, confirm=True).error is None and sent[-1]["segments"] == [9]
+    assert _clean(h, action="preset", preset_id="p_02ef03", confirm=True).error is None and sent[-1]["segments"] == [9]
+
+
+def _swap_rest(monkeypatch, presets=(KH,)):
+    """The Valetudo house linked with its import's room matches (1 "Kitchen" the Kitchen, 2 "Hall" the Hall); then its
+    rooms renumbered, 1 and 2 swapped, names kept with the rooms (review 2026-12-03, scenario A)."""
+    h, vs, rob = _rest(monkeypatch, presets=presets)
+    vs.data["link"]["room_match"] = [{"segment_id": "1", "robot_name": "Kitchen", "room": "Kitchen"},
+                                     {"segment_id": "2", "robot_name": "Hall", "room": "Hall"}]
+    before = _read(h)
+    _segments_renumbered(rob, {"1": "2", "2": "1"})
+    return h, vs, rob, before
+
+
+def test_rooms_renumbered_under_the_links_matches_never_clean_another_room(monkeypatch):
+    h, vs, rob, before = _swap_rest(monkeypatch)
+    assert KITCHEN in [p["id"] for p in before["presets"]]
+    # The Kitchen's button drawn before: refused, nothing sent.
+    assert _clean(h, action="preset", preset_id=KITCHEN, confirm=True).error[0] == "room_gone" and _sent(rob) == []
+    # Read again: robot room 1 is the Hall now, by its name, not the Kitchen of the link's match for 1.
+    labels = {p["id"]: p["name"] for p in _read(h)["presets"] if p.get("room")}
+    assert labels["room:s::1:Hall:Hall"] == "Hall" and labels["room:s::2:Kitchen:Kitchen"] == "Kitchen"
+    assert _clean(h, action="preset", preset_id="room:s::2:Kitchen:Kitchen", confirm=True).error is None
+    assert [b["segment_ids"] for _m, _p, b in _sent(rob, vr.SEGMENT_PATH)] == [["2"]]
+
+
+def test_a_saved_preset_of_padspans_rooms_follows_the_rooms_names_not_a_stale_match(monkeypatch):
+    kitchen = {"id": "p_0000k1", "name": "Kitchen only", "rooms": ["Kitchen"]}
+    h, vs, rob, _before = _swap_rest(monkeypatch, presets=(KH, kitchen))
+    assert _clean(h, action="preset", preset_id=kitchen["id"], confirm=True).error is None
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error is None
+    assert [b["segment_ids"] for _m, _p, b in _sent(rob, vr.SEGMENT_PATH)] == [["2"], ["2", "1"]]
+
+
+def test_another_of_the_p10s_maps_takes_none_of_the_links_matches(monkeypatch):
+    # Scenario B: the link was lined up on saved map 10 ("Map 1"), its rooms' matches made there; the robot shows
+    # "Map 2" (saved map 11) now, its rooms numbered from 1 again and unnamed.
+    h, vs, dre, sent = _owners_p10(monkeypatch, match="unnamed")
+    vs.data["link"]["robot_map_id"] = "10"
+    cam = h.states.get(dre.cam)
+    h.states.set(dre.cam, cam.state, {**cam.attributes, "saved_map_id": 10})
+    assert "Laundry" in [p.get("name") for p in _read(h)["presets"]]
+    wra.forget(h)
+    st = h.states.get(dre.eid)
+    h.states.set(dre.eid, st.state, {**st.attributes, "selected_map": "Map 2", "rooms": {"Map 2": [
+        {"id": 1, "name": "", "icon": "mdi:home-outline", "type": 0, "index": 0},
+        {"id": 2, "name": "Study", "icon": "mdi:home-outline", "type": 0, "index": 0}]}})
+    h.states.set(dre.cam, cam.state, {**cam.attributes, "saved_map_id": 11})
+    r = _read(h)
+    assert [(p["id"], p["name"]) for p in r["presets"] if p.get("room")] == [("room:s:Map%202:2:Study:Study", "Study")]
+    assert _clean(h, action="preset", preset_id="room:s:Map%201:1:Laundry:Laundry", confirm=True).error[0] == "room_gone"
+    assert sent == []
 
 
 def test_a_room_with_a_saved_preset_of_it_is_noted_as_that_preset(monkeypatch):

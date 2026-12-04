@@ -368,5 +368,5 @@
 "Its rooms are your rooms that are also Home Assistant's areas: none of yours is one yet.": "Seine Räume sind deine Räume, die auch Bereiche in Home Assistant sind: noch keiner deiner Räume ist einer.",
 "A preset is cleaned through Home Assistant's own room cleaning: in Home Assistant, the robot's rooms must be tied to your areas (the robot's settings).": "Eine Voreinstellung wird über die eigene Raumreinigung von Home Assistant gereinigt: in Home Assistant müssen die Räume des Roboters deinen Bereichen zugeordnet sein (die Einstellungen des Roboters).",
 "(no longer one of Home Assistant's areas)": "(kein Bereich mehr in Home Assistant)",
-"That room is no longer one of the robot's rooms: the card shows its rooms as they are now.": "Diesen Raum hat der Roboter nicht mehr. Die Raum-Knöpfe zeigen jetzt seine Räume, wie sie gerade sind."
+"That room is no longer one of the robot's rooms: the card shows its rooms as they are now.": "Diesen Raum hat der Roboter nicht mehr. Die Tasten zeigen jetzt seine Räume, wie sie gerade sind."
 }

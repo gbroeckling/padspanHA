@@ -478,7 +478,7 @@ await tryCase("rooms", async () => {
   check("rooms", kids.indexOf(row) === 1 && kids[0].textContent === "Full house" && kids[2].textContent === "Kitchen + hall", kids.map(k => k.textContent));
   await press(buttons(row).find(b => b.textContent === "Kitchen"));
   check("rooms", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning Kitchen?", "Start"]])
-    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "room:s::1:Kitchen", confirm: true }])
+    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "room:s::1:Kitchen:Kitchen", confirm: true }])
     && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Kitchen", false]]), m.log);
   m.card.stop();
   // Cancel: nothing sent; a room gone since: its own words, nothing started.

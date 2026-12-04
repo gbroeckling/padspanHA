@@ -83,7 +83,8 @@ def target_m2(hass, vs: vi.VacuumStore, drv, preset_id: str) -> float | None:
         if p is None:
             return None
         if "segments" in p:
-            names = [s["room"] for s in rp.segment_rooms(p["segments"], lk, rooms_flat, drv.segment_key)]
+            names = [s["room"] for s in rp.segment_rooms(p["segments"], lk, rooms_flat, drv.segment_key,
+                                                          current=False)]
         else:
             names = [str(r) for r in p.get("rooms") or []]
         if not names or any(n not in here for n in names):

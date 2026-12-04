@@ -503,6 +503,13 @@ class DreameDriver(rh.HaVacuumDriver):
         sel = self._vac().get("selected_map")
         return sel if isinstance(sel, str) else ""
 
+    def links_map_now(self, lk: dict | None) -> bool:
+        """The link was lined up on the saved map it shows now (the link's robot_map_id, its live camera's
+        saved_map_id); either not known: taken as so. Another of its maps: the link's room matches are not its."""
+        mid = lk.get("robot_map_id") if isinstance(lk, dict) else None
+        now = self._saved_id()
+        return not (mid and now and str(mid) != now)
+
     def can_rooms(self) -> bool:
         return bool(self._segments())
 

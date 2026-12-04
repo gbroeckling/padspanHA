@@ -963,6 +963,23 @@ async def test_a_restart_within_3_minutes_resumes_the_robot_once(monkeypatch, tm
     assert rig.eng.o["by"] == "padspan" and rig.eng.o["how"] == "zones" and rig.eng.o["preset"] == "p_0d1e2f"
 
 
+async def test_a_room_buttons_clean_resumed_after_a_restart_keeps_its_rooms(monkeypatch, tmp_path):
+    # An Atlas room button's clean (its id names no saved preset; the room started is kept in memory only): its rooms
+    # are kept with the open outing, so after a restart its resumed clean plans on that room, never the whole floor.
+    rig = _restarted(monkeypatch, tmp_path, sent=T0 - 200)
+    rid = "room:s::3:Kitchen:Kitchen"
+    rig.cfg["outing_open"].update(how="rooms", preset=rid, rooms=["Kitchen"])
+    assert getattr(rig.vs, "_room_started", None) is None
+    rig.eng.start()
+    await rig.drain()
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o["by"] == "padspan" and rig.eng.o["preset"] == rid
+    assert rig.eng.o["rooms"] == ["Kitchen"] and rig.eng.o["scope"] == "rooms"
+    # ...and kept again with the outing that opened now, for a second restart.
+    assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"]
+
+
 async def test_recovery_runs_whatever_the_switch_and_the_addon_say(monkeypatch, tmp_path):
     rig = _restarted(monkeypatch, tmp_path, sent=T0 - 100, on=False, outing=False)
     rig.licensed = False
