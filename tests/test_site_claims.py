@@ -809,16 +809,31 @@ def _life_day_box(page: str) -> str:
     return _element(page, '<div id="pro-life-day"')
 
 
-@pytest.fixture(scope="module")
-def life_pages(html: str) -> dict:
+def _without_until_pass(page: str) -> str:
+    """The page with every data-until-pass block cut out (the $168 lifetime box, Bright Pro, the old prices), scripts
+    and all else kept: what the December 16 cleanup leaves. The Boxing Day pages must hold with and without them."""
+    while True:
+        m = re.search(r"<[a-zA-Z][a-zA-Z0-9]*\b[^<>]*\sdata-until-pass\b[^<>]*>", page)
+        if not m:
+            return page
+        page = page[:m.start()] + page[m.start():].replace(_element(page[m.start():], m.group(0)), "", 1)
+
+
+@pytest.fixture(scope="module", params=["as-is", "without-until-pass"])
+def life_pages(html: str, request) -> dict:
     """Every page that sells Pro: the home page, the German one built from it the way deploy_site.py builds it, and
-    /pro/ in both languages."""
+    /pro/ in both languages; as they are, and as the December 16 cleanup leaves them (no data-until-pass blocks)."""
     from importlib.util import module_from_spec, spec_from_file_location
     spec = spec_from_file_location("build_site_de", _ROOT / "scripts" / "build_site_de.py")
     b = module_from_spec(spec)
     spec.loader.exec_module(b)
     pro = {lang: (_ROOT / "site" / "pro" / sub / "index.html").read_text(encoding="utf-8") for lang, sub in (("en", ""), ("de", "de"))}
-    return {("home", "en"): html, ("home", "de"): b.build(html)[0], ("pro", "en"): pro["en"], ("pro", "de"): pro["de"]}
+    pages = {("home", "en"): html, ("home", "de"): b.build(html)[0], ("pro", "en"): pro["en"], ("pro", "de"): pro["de"]}
+    if request.param == "without-until-pass":
+        pages = {k: _without_until_pass(v) for k, v in pages.items()}
+        assert all('id="pro-lifetime"' not in v and "data-until-pass" not in re.sub(r"<script\b.*?</script>|<!--.*?-->", "", v, flags=re.S)
+                   for v in pages.values())
+    return pages
 
 
 def _addon_pages(life_pages: dict) -> dict:
@@ -857,12 +872,15 @@ def test_the_boxing_day_box_is_one_day_at_99_on_every_page_that_sells_pro(life_p
                           "item_number": "padspan-pro-lifetime", "amount": _LIFE_DAY_PRICE, "currency_code": "CAD",
                           "no_shipping": "1", "notify_url": "https://traks.ca/license/?action=ipn",
                           "return": "https://padspan.traks.ca/?bought=1"}, (where, lang)
-        # The SKU the licence server reads as lifetime (_SKUS), sold in the December box at $168.
-        december = re.search(r"<form[^>]*paypal\.com.*?</form>", _element(page, '<div id="pro-lifetime"'), re.S).group(0)
-        assert _flat(form.replace(f'value="{_LIFE_DAY_PRICE}"', 'value="168.00" id="pl-amount"')) == _flat(december)
-        assert _SKUS["padspan-pro-lifetime"][1] == ("padspan", "lifetime")
-        # It sits between the December box and the two-year box.
-        assert page.index('id="pro-lifetime"') < page.index('id="pro-life-day"') < page.index('id="pro-pass"')
+        # The SKU the licence server reads as lifetime (_SKUS: 'padspan' and 'lifetime', none of the markers it checks
+        # first), fixed here rather than read off the $168 box, which the December 16 cleanup takes out.
+        must_have, must_not = _SKUS[fields["item_number"]][1:]
+        assert all(m in fields["item_number"] for m in must_have) and not any(m in fields["item_number"] for m in must_not)
+        assert must_have == ("padspan", "lifetime")
+        # It sits before the two-year box (and after the December box while that is there).
+        assert page.index('id="pro-life-day"') < page.index('id="pro-pass"')
+        if 'id="pro-lifetime"' in page:
+            assert page.index('id="pro-lifetime"') < page.index('id="pro-life-day"')
         # No structured data for the day.
         for ld in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S):
             assert "99" not in ld and "2026-12-26" not in ld, (where, lang)
@@ -1020,8 +1038,13 @@ def _shown_at(page: str, times: dict) -> dict:
     scripts = [s for s in re.findall(r"<script>(.*?)</script>", page, re.S)
                if s.startswith(("(function(){if(Date.now()<Date.parse(", '(function(){var b=document.getElementById("pro-life-day")',
                                 '(function(){var b=document.getElementById("addons")'))]
-    # The December 16 switch and the Boxing Day one where Pro is sold, the #addons one where the add-ons are.
-    assert len(scripts) == ('id="pro-life-day"' in page) * 2 + ("data-half-from" in page), scripts
+    # The Boxing Day switch where Pro is sold, the #addons one where the add-ons are, and the December 16 one while
+    # it is there (the December 16 cleanup may take it out).
+    def count(start: str) -> int:
+        return sum(x.startswith(start) for x in scripts)
+    assert count('(function(){var b=document.getElementById("pro-life-day")') == ('id="pro-life-day"' in page), scripts
+    assert count('(function(){var b=document.getElementById("addons")') == ("data-half-from" in page), scripts
+    assert count("(function(){if(Date.now()<Date.parse(") <= 1, scripts
     payload = json.dumps({"nodes": tree.nodes, "scripts": scripts, "times": times})
     r = subprocess.run([node, "-e", _FAKE_DOM], input=payload, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
