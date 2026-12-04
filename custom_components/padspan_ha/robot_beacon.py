@@ -824,18 +824,20 @@ class BeaconEngine:
     # ── the outing ───────────────────────────────────────────────────────────
 
     def _preset_rooms(self, preset_id: str | None) -> list[str]:
-        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them through link.room_match."""
-        presets = (self.vs.data.get("robot") or {}).get("presets")
-        p = next((x for x in presets if isinstance(x, dict) and x.get("id") == preset_id), None) \
-            if isinstance(presets, list) and preset_id else None
+        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them as robot_presets.
+        segment_rooms does (link.room_match, else the room of the same name on the linked floor). A saved preset, or
+        an Atlas room button's (robot_presets.find: the room started last)."""
+        from . import robot_presets as rp  # noqa: PLC0415
+        p = rp.find(self.vs, preset_id) if preset_id else None
         if not p:
             return []
         if isinstance(p.get("rooms"), list):
             return [str(r) for r in p["rooms"]]
-        lk = self.vs.data.get("link") or {}
-        match = {str(m.get("segment_id")): str(m.get("room") or "") for m in lk.get("room_match") or []
-                 if isinstance(m, dict)}
-        return [match[str(s)] for s in p.get("segments") or [] if match.get(str(s))]
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else None
+        fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        rooms_flat = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+        segs = rp.segment_rooms(p.get("segments"), lk, rooms_flat, self._drv().segment_key)
+        return list(dict.fromkeys(s["room"] for s in segs if s["room"]))
 
     async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
         mark = getattr(self.vs, "_beacon_mark", None)

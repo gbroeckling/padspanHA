@@ -144,8 +144,10 @@ const C = {
   state: "font-size:14px;font-weight:700;margin-bottom:8px",
   run: "font-size:12px;color:#a7f3d0;margin-bottom:8px",
   list: "display:flex;flex-direction:column;gap:6px",
-  // The rooms (answer.presets' room entries): as many to a line as fit, two on the card's width, a long name wrapped.
-  rooms: "display:flex;flex-wrap:wrap;gap:6px",
+  // The rooms (answer.presets' room entries): as many to a line as fit, two on the card's width, a long name wrapped;
+  // four lines at most (4 × 44 px and the gaps), the rest scrolled inside the row, so a house of many rooms never
+  // takes the card past the top of the map. Scaled with the card on a wall (its zoom).
+  rooms: "display:flex;flex-wrap:wrap;gap:6px;max-height:194px;overflow-y:auto;overscroll-behavior:contain",
   room: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
     + "text-align:left;overflow-wrap:anywhere;font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;"
     + "background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
@@ -398,6 +400,8 @@ export function createRobotCard(o = {}){
       if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
     } catch (e) {
       toast(refusal(e), true);
+      // A room the robot no longer has: its rooms as they are now, read at once (not at the next poll).
+      if (e && e.code === "room_gone" && forRobot === robot) { busy = false; drawn = ""; readNow(); return; }
       // The robot shown was removed meanwhile: robot 1's card, read now.
       if (e && e.code === "unknown_robot" && forRobot === robot && robot !== "1") { robot = "1"; chosen = false; drawn = ""; busy = false; readNow(); return; }
     }

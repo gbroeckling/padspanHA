@@ -468,6 +468,8 @@ await tryCase("rooms", async () => {
   const inRow = row ? buttons(row).map(b => b.textContent) : null;
   check("rooms", JSON.stringify(inRow) === JSON.stringify(["Closet", "Hall", "Kitchen", "Pantry"])
     && row.style.getPropertyValue("flex-wrap") === "wrap"
+    // Four lines at most, the rest scrolled inside the row (a house of many rooms never takes the card off the map).
+    && row.style.getPropertyValue("max-height") === "194px" && row.style.getPropertyValue("overflow-y") === "auto"
     && buttons(row).every(b => b.style.getPropertyValue("min-height") === "44px" && b.style.getPropertyValue("flex") === "1 1 96px"
       && b.getAttribute("data-robot-atlas") === "preset-" + DOCKED.presets.find(p => p.name === b.textContent).id), { inRow, row: row && row.style.cssText });
   // The row sits after Full house and before the groups.
@@ -476,7 +478,7 @@ await tryCase("rooms", async () => {
   check("rooms", kids.indexOf(row) === 1 && kids[0].textContent === "Full house" && kids[2].textContent === "Kitchen + hall", kids.map(k => k.textContent));
   await press(buttons(row).find(b => b.textContent === "Kitchen"));
   check("rooms", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning Kitchen?", "Start"]])
-    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "room:1", confirm: true }])
+    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "room:s::1:Kitchen", confirm: true }])
     && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Kitchen", false]]), m.log);
   m.card.stop();
   // Cancel: nothing sent; a room gone since: its own words, nothing started.
@@ -487,12 +489,23 @@ await tryCase("rooms", async () => {
   check("rooms", c.log.acts.length === 0 && JSON.stringify(c.log.counts) === JSON.stringify(["cancelled"]), c.log);
   c.card.stop();
   reset();
-  const g = make({ acted: Object.assign(new Error("server words"), { code: "room_gone" }) });
+  // ...and the robot read again at once (its rooms as they are now), not at the next poll.
+  const g = make({ answers: [DOCKED, { ...DOCKED, presets: DOCKED.presets.filter(p => p.name !== "Pantry") }],
+    acted: Object.assign(new Error("server words"), { code: "room_gone" }) });
   g.card.node(g.opts()); await settle();
   await press(buttons(g.card.node(g.opts())).find(b => b.textContent === "Pantry"));
+  check("rooms", g.log.reads === 2 && !words(g.card.node(g.opts())).includes("Pantry")
+    && JSON.stringify(words(g.card.node(g.opts()))) === JSON.stringify(["Full house", "Closet", "Hall", "Kitchen", "Kitchen + hall"]),
+    { reads: g.log.reads, words: words(g.card.node(g.opts())) });
   check("rooms", JSON.stringify(g.log.toasts) === JSON.stringify([[RA.ATLAS_REFUSED.room_gone(), true]])
     && RA.ATLAS_REFUSED.room_gone() === "That room is no longer one of the robot's rooms: the card shows its rooms as they are now.", g.log.toasts);
   g.card.stop();
+  reset();
+  const o = make({ acted: Object.assign(new Error("server words"), { code: "not_charging" }) });
+  o.card.node(o.opts()); await settle();
+  await press(buttons(o.card.node(o.opts())).find(b => b.textContent === "Pantry"));
+  check("rooms", o.log.reads === 1, { reads: o.log.reads });
+  o.card.stop();
   // Not now (cleaning), or no room may be pressed: no room row; a wall: the same row, scaled with the card.
   for (const a of [CLEANING, { ...DOCKED, can: { ...DOCKED.can, rooms: false } }]) {
     reset();
@@ -506,7 +519,9 @@ await tryCase("rooms", async () => {
   const w = make();
   w.card.node(w.opts({ wall: true })); await settle();
   el = w.card.node(w.opts({ wall: true }));
-  check("rooms", all(el).some(x => x.getAttribute && x.getAttribute("data-robot-atlas") === "rooms") && el.style.getPropertyValue("zoom") !== "", el.style.cssText);
+  const wrow = all(el).find(x => x.getAttribute && x.getAttribute("data-robot-atlas") === "rooms");
+  check("rooms", !!wrow && wrow.style.getPropertyValue("max-height") === "194px"
+    && el.style.getPropertyValue("zoom") === "var(--wall-ctl,var(--wall-ui,1))", el.style.cssText);
   w.card.stop();
 });
 

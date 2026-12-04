@@ -196,49 +196,61 @@ def listed(preset: dict, drv: vr.RobotDriver, lk: Any) -> bool:
 
 # ── the Atlas's room buttons (the owner, 2026-12-03: "Card lists every room itself") ──
 
-def _room(key: str, name: str, holds: dict) -> dict | None:
-    rid = ROOM_ID + quote(str(key), safe="")
+def _room(kind: str, parts: tuple, name: str, holds: dict) -> dict | None:
+    """One room button: its id is ROOM_ID, its kind ("s" the robot's own room, "z" a zone room, "a" an area), then
+    every part that names it (each quoted, so the id is safe in a data- attribute), so a press is checked against all
+    of them; None when the id would not fit the command (ROOM_ID_MAX)."""
+    rid = ROOM_ID + kind + ":" + ":".join(quote(str(x), safe="") for x in parts)
     return {"id": rid, "name": name, **holds} if len(rid) <= ROOM_ID_MAX else None
 
 
 def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_rooms: bool, can_zones: bool,
-                 areas: list[dict] | None) -> list[dict]:
-    """One unstored one-room preset for each room the robot cleans from here: the same choices the robot card's preset
-    editor offers (views/robovac_works.js presetsPart), so one rule serves both. While the robot cleans its own rooms
-    (can_rooms) and its map has some (segments, as segment_rooms answers): each, by its own name, else the PadSpan room
-    it is, and left out with neither; its key its id. Else PadSpan's rooms on the linked floor where it cleans zones
-    (can_zones: robot_presets.can_zones), else, through Home Assistant's own room cleaning (areas: Home Assistant's
-    areas, None when not that way), PadSpan's rooms that are areas; their key the room. Each {"id": ROOM_ID + its key
-    quoted, "name"} with "segments" [{id, name}] or "rooms" [name], as a stored preset holds them, sorted by name
+                 areas: list[dict] | None, scope: str = "") -> list[dict]:
+    """One unstored one-room preset for each room the robot cleans from here: the same choices, by the same names, as
+    the robot card's preset editor offers (views/robovac_works.js presetsPart), so one rule serves both. While the
+    robot cleans its own rooms (can_rooms) and its map has some (segments, as segment_rooms answers): each, by the
+    PadSpan room it is, else its own name, and left out with neither; its id holds its map (scope: RobotDriver.
+    segments_map, where its ids are per map), its id and that name. Else PadSpan's rooms on the linked floor where it
+    cleans zones (can_zones: robot_presets.can_zones), else, through Home Assistant's own room cleaning (areas: Home
+    Assistant's areas, None when not that way), PadSpan's rooms that are areas; their id holds the kind and the room.
+    A press is refused unless its id is still one of these (ws_robot_atlas._room_now): a robot room renumbered or
+    renamed, another of its maps, or another kind never cleans a room other than the one the button named. Each
+    {"id", "name"} with "segments" [{id, name}] or "rooms" [name], as a stored preset holds them, sorted by name
     (case-insensitive). []: none. Pure."""
     out: list[dict | None] = []
     if can_rooms and segments:
         for s in segments:
-            name = str(s.get("name") or "").strip() or str(s.get("room") or "")
+            name = str(s.get("room") or "").strip() or str(s.get("name") or "").strip()
             if name:
-                out.append(_room(s["id"], name, {"segments": [{"id": str(s["id"]), "name": str(s.get("name") or "")}]}))
-    else:
-        names = zone_rooms(lk, rooms_flat) if can_zones else area_rooms(rooms_flat, areas) if areas is not None else []
-        out = [_room(n, n, {"rooms": [n]}) for n in names]
+                out.append(_room("s", (scope, s["id"], name), name,
+                                 {"segments": [{"id": str(s["id"]), "name": str(s.get("name") or "")}]}))
+    elif can_zones:
+        out = [_room("z", (n,), n, {"rooms": [n]}) for n in zone_rooms(lk, rooms_flat)]
+    elif areas is not None:
+        out = [_room("a", (n,), n, {"rooms": [n]}) for n in area_rooms(rooms_flat, areas)]
     return sorted((r for r in out if r), key=lambda r: (r["name"].casefold(), r["id"]))
 
 
-def same_as_room(preset: dict, rooms: list[dict], segments: list[dict] | None) -> bool:
-    """A stored preset that cleans exactly what one room button does (room_presets' `rooms`): one of the robot's own
-    rooms that is a button; or one PadSpan room that is a button, or that is the one robot room of a button
-    (segments: segment_rooms' answer; plan_clean cleans such a preset as every robot room it is). The Atlas leaves it
-    out; the editor still lists it. Pure."""
+def same_room(preset: dict, rooms: list[dict], segments: list[dict] | None) -> dict | None:
+    """The room button (of room_presets' `rooms`) a stored preset is the same as, or None: it cleans exactly that one
+    room (one of the robot's own rooms that is the button's; or one PadSpan room that is a button, or that is the one
+    robot room of a button: segments, segment_rooms' answer, as plan_clean cleans such a preset as every robot room it
+    is), and its name is the button's (trimmed, case-insensitive). The Atlas leaves it out (an administrator's "Kids
+    room" for the Bedroom stays); the editor still lists it. Pure."""
     if size(preset) != 1:
-        return False
-    own = {r["segments"][0]["id"] for r in rooms if r.get("segments")}
+        return None
+    own = {r["segments"][0]["id"]: r for r in rooms if r.get("segments")}
     if isinstance(preset.get("segments"), list):
         s = preset["segments"][0]
-        return isinstance(s, dict) and str(s.get("id")) in own
-    name = str(preset["rooms"][0])
-    if any(r.get("rooms") == [name] for r in rooms):
-        return True
-    mine = [s["id"] for s in segments or [] if s.get("room") == name]
-    return len(mine) == 1 and mine[0] in own
+        hit = own.get(str(s.get("id"))) if isinstance(s, dict) else None
+    else:
+        name = str(preset["rooms"][0])
+        hit = next((r for r in rooms if r.get("rooms") == [name]), None)
+        if hit is None:
+            mine = [s["id"] for s in segments or [] if s.get("room") == name]
+            hit = own.get(mine[0]) if len(mine) == 1 else None
+    label = str(preset.get("name") or "").strip().casefold()
+    return hit if hit is not None and hit["name"].strip().casefold() == label else None
 
 
 # ── zones from PadSpan's rooms ──────────────────────────────────────────────

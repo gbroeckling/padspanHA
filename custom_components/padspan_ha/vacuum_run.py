@@ -868,6 +868,9 @@ class RobotDriver:
     def segment_key(self, segment_id: str) -> str:   # the id a map import's rooms (link.room_match) give this segment
         return str(segment_id)
 
+    def segments_map(self) -> str:               # no I/O: which of its maps segments() are of, where ids are per map
+        return ""
+
     async def start(self, *, context=None) -> None:  # Full house: its own whole clean
         await self.control("start", context=context)
 

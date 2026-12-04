@@ -1,11 +1,6 @@
 {"shown": true, "kind": "valetudo_rest",
  "state": {"status": "moving", "battery": 74, "charging": false},
  "run": {"spot": 3, "spots": 9, "at_room": "Kitchen"},
- "presets": [{"id": "full"},
-             {"id": "room:3", "name": "Closet", "rooms": 1, "room": true},
-             {"id": "room:2", "name": "Hall", "rooms": 1, "room": true},
-             {"id": "room:1", "name": "Kitchen", "rooms": 1, "room": true},
-             {"id": "room:4", "name": "Pantry", "rooms": 1, "room": true},
-             {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": 2}],
+ "presets": [{"id": "full"}, {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": 2}],
  "can": {"start": false, "rooms": false, "pause": false, "home": true},
  "poll_s": 5}

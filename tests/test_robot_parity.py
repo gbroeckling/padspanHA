@@ -84,8 +84,8 @@ def test_a_robot_with_clean_area_offers_its_groups_without_a_link(monkeypatch):
     assert type(drv) is rh.HaVacuumDriver and drv.can_areas() and not drv.can_rooms() and not drv.can_zones()
     r = _read(h)
     # Its rooms (2026-12-03): PadSpan's that are Home Assistant's areas, the editor's choices below; then the group.
-    assert r["presets"] == [{"id": "full"}, {"id": "room:Hall", "name": "Hall", "rooms": 1, "room": True},
-                            {"id": "room:Kitchen", "name": "Kitchen", "rooms": 1, "room": True},
+    assert r["presets"] == [{"id": "full"}, {"id": "room:a:Hall", "name": "Hall", "rooms": 1, "room": True},
+                            {"id": "room:a:Kitchen", "name": "Kitchen", "rooms": 1, "room": True},
                             {"id": KH["id"], "name": KH["name"], "rooms": 2}]
     assert r["can"]["rooms"] is True
     st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
@@ -100,16 +100,16 @@ def test_a_room_through_home_assistants_areas_asks_once_and_cleans_that_area(mon
     # A room button (2026-12-03) goes the group's way: the one OK for the kind, then that one area's id.
     got = _counted(monkeypatch)
     h, vs, reg, calls = _roborock(monkeypatch, presets=())
-    assert _clean(h, preset_id="room:Kitchen").error[0] == "areas_untested" and calls == []
-    assert _clean(h, preset_id="room:Kitchen", ok_areas=True).error is None
+    assert _clean(h, preset_id="room:a:Kitchen").error[0] == "areas_untested" and calls == []
+    assert _clean(h, preset_id="room:a:Kitchen", ok_areas=True).error is None
     assert calls == [{"cleaning_area_id": ["kitchen"], "entity_id": ROBO}]
     assert got.count("robot_atlas:started_room") == 1 and "robot_atlas:started_group" not in got
     # Pantry is no area of Home Assistant's: no button, and refused if pressed; nothing sent.
-    assert "room:Pantry" not in [p["id"] for p in _read(h)["presets"]]
-    assert _clean(h, preset_id="room:Pantry").error[0] == "room_gone" and len(calls) == 1
+    assert "room:a:Pantry" not in [p["id"] for p in _read(h)["presets"]]
+    assert _clean(h, preset_id="room:a:Pantry").error[0] == "room_gone" and len(calls) == 1
     # Its rooms not tied to that area in Home Assistant: refused as a group is, before anything is sent.
     h, vs, reg, calls = _roborock(monkeypatch, presets=(), mapping={"kitchen": ["16"]})
-    assert _clean(h, preset_id="room:Hall", ok_areas=True).error[0] == "areas_not_mapped" and calls == []
+    assert _clean(h, preset_id="room:a:Hall", ok_areas=True).error[0] == "areas_not_mapped" and calls == []
 
 def test_without_clean_area_only_full_house_as_before(monkeypatch):
     h, vs, reg, calls = _roborock(monkeypatch, features=CARD_BUTTONS | VF.STATE)

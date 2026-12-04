@@ -498,6 +498,11 @@ class DreameDriver(rh.HaVacuumDriver):
     async def segments(self, vmap: Any = None) -> list[dict] | None:
         return self._segments()
 
+    def segments_map(self) -> str:
+        """The map its rooms are of (its `selected_map`): each of its maps numbers its rooms from 1 again."""
+        sel = self._vac().get("selected_map")
+        return sel if isinstance(sel, str) else ""
+
     def can_rooms(self) -> bool:
         return bool(self._segments())
 

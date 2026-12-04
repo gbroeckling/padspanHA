@@ -279,10 +279,10 @@ def test_each_robot_offers_its_own_rooms_and_a_room_acts_on_that_robot_only(monk
     a2 = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h, robot="2")).result
     a1 = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h)).result
     # Robot 2 cleans Home Assistant's areas: PadSpan's rooms that are areas (Pantry is none). Robot 1's are its own.
-    assert a2["robot"] == "2" and rooms(a2) == ["room:Hall", "room:Kitchen"]
-    assert a1["robot"] == "1" and "room:Pantry" not in rooms(a2) and rooms(a1) != rooms(a2)
+    assert a2["robot"] == "2" and rooms(a2) == ["room:a:Hall", "room:a:Kitchen"]
+    assert a1["robot"] == "1" and "room:a:Pantry" not in rooms(a2) and rooms(a1) != rooms(a2)
     before = len(h.services.calls)
-    conn = asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, robot="2", action="preset", preset_id="room:Kitchen",
+    conn = asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, robot="2", action="preset", preset_id="room:a:Kitchen",
                             confirm=True, ok_areas=True))
     assert conn.error is None and conn.result["robot"] == "2"
     assert calls == [{"cleaning_area_id": ["kitchen"], "entity_id": S5}]
