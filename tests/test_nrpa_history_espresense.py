@@ -10,14 +10,18 @@ The cause: ESPresense's MQTT message carries no address type, so the test for
 an NRPA fell back to the 0x02 bit of the first byte. An NRPA is "random, top
 two bits 00"; the other 46 bits are random, so the 0x02 bit is clear on half of
 them (first byte 0x1C, say) and those were taken for public addresses: listed
-for the whole 4-hour BLE timeout, saved in the history every build, kept a day.
+and saved in the history for as long as ESPresense held them, 4 hours. And
+ESPresense held every one of the others too: each build made all of them
+objects again (24,000 next to a street) only to drop all but the last 15
+minutes' (about 1,300), a second's work each build.
 
 ESPresense does say it, in the id it gives a device (BleFingerprint.cpp, the
 same since v3.0.0): a public address takes its own MAC as its id at priority 55
 (ID_TYPE_PUBLIC_MAC), and an id of lower priority never replaces it. So an id
-of the generic kinds below 55 (`sd:`, `md:`, `ad:`, `name:`, `msft:`) was given
-to an address that was not public. Here, driven through ESPresense's own
-MQTT messages and the real snapshot build.
+of the generic kinds only ever set below 55 (`sd:`, `md:`, `ad:`, `msft:`) was
+given to an address that was not public. (`name:` is not one: a GATT query
+sets it at 160.) Here, driven through ESPresense's own MQTT messages and the
+real snapshot build.
 """
 
 from __future__ import annotations
@@ -128,8 +132,7 @@ def test_an_nrpa_espresense_names_sd_is_one_whatever_its_0x02_bit() -> None:
     assert SB._non_resolvable_private({**clear, "address": "1E:4E:22:33:44:55"})
 
 
-@pytest.mark.parametrize("esp_id", [CROWD, "sd:0000fe9f-25", "md:004c:23", "ad:0000feaa", "name:pixel-buds",
-                                    "msft:cdp:0920"])
+@pytest.mark.parametrize("esp_id", [CROWD, "sd:0000fe9f-25", "md:004c:23", "ad:0000feaa", "msft:cdp:0920"])
 def test_every_espresense_id_below_a_public_mac_says_random(esp_id: str) -> None:
     assert SB._non_resolvable_private({"kind": "ble", "address": "1C:4E:22:33:44:55", "espresense_id": esp_id})
 
@@ -141,6 +144,8 @@ def test_every_espresense_id_below_a_public_mac_says_random(esp_id: str) -> None
     {"address": PUBLIC, "espresense_id": "miTherm:240ac4112233"},
     {"address": PUBLIC, "espresense_id": "iBeacon:e2c56db5-dffb-48d2-b060-d0f5a71096e0-1-2"},
     {"address": PUBLIC, "espresense_id": "irk:9f2c"},
+    # A GATT query names a public device "name:..." (priority 160).
+    {"address": PUBLIC, "espresense_id": "name:living-room-tv"},
     # A radio that said public wins over any id.
     {"address": PUBLIC, "espresense_id": CROWD, "address_type": "public"},
     # No word from anyone (a Shelly, Tasmota, HA's mgmt channel): as before.
@@ -148,7 +153,10 @@ def test_every_espresense_id_below_a_public_mac_says_random(esp_id: str) -> None
     # A resolvable address is not a throwaway, whatever ESPresense calls it.
     {"address": RESOLVABLE, "espresense_id": CROWD},
     {"address": RESOLVABLE, "address_type": "random"},
-], ids=["mac-id", "mitherm", "ibeacon", "irk", "radio-public", "untyped", "rpa-sd", "rpa-typed"])
+    {"address": RESOLVABLE, "espresense_id": "irk:9f2c"},
+    {"address": RESOLVABLE, "espresense_id": CROWD, "espresense_random": True},
+], ids=["mac-id", "mitherm", "ibeacon", "irk", "queried-name", "radio-public", "untyped", "rpa-sd", "rpa-typed",
+        "rpa-irk", "rpa-random-kind"])
 def test_public_and_resolvable_addresses_are_never_taken_for_one(obj: dict) -> None:
     assert not SB._non_resolvable_private({"kind": "ble", **obj})
 
@@ -217,6 +225,9 @@ def _backlog() -> tuple[dict, list[str], str, str]:
     for a in crowd:
         hist[f"ble:{a}"] = _row(a, 2 * 3600)
     hist[f"ble:{labelled}"]["user_label"] = "Gym tag"
+    # One an older version wrote without its times.
+    for f in ("_last_seen_ts", "_cache_age_s", "_first_seen"):
+        hist[f"ble:{crowd[-1]}"].pop(f)
     hist[f"ble:{PUBLIC}"] = {**_row(PUBLIC, 2 * 3600), "name": "esp32", "espresense_id": "240ac4112233"}
     return hist, crowd, labelled, followed
 
@@ -285,7 +296,7 @@ def test_a_row_saved_while_the_stores_loaded_is_evicted_and_counted(monkeypatch:
 # ── The opt-in report knows the names ────────────────────────────────────────
 
 def test_the_report_takes_the_new_counters() -> None:
-    for event in ("nrpa_history_purged", "nrpa_history_dropped"):
+    for event in ("nrpa_history_purged", "nrpa_history_dropped", "nrpa_espresense_pruned"):
         assert T.event_allowed(event), event
     assert T.PERF_METRICS["nrpa_history_n"] == ("nrpa_hist", ("max",))
 
@@ -294,3 +305,186 @@ def test_the_gauge_reaches_the_perf_sizes() -> None:
     from types import SimpleNamespace as NS
     hass = NS(data={DOMAIN: {"snapshot_cache": (0.0, {"raw_counts": {"nrpa_in_history": 12021}})}})
     assert ps.padspan_sizes(hass, {}, estimate=False)["nrpa_hist"] == 12021
+
+
+# ── A row that throws is kept, and the purge is still done once ──────────────
+
+def test_one_bad_row_is_kept_and_the_rest_evicted() -> None:
+    rows = {f"ble:{a}": _row(a, 3600) for a in _crowd(6)}
+    bad = next(iter(rows))
+
+    def stranger(row: dict) -> bool:
+        if row["key"] == bad:
+            raise ValueError("a row of an odd shape")
+        return True
+
+    assert SB.evict_nrpa_strangers(rows, stranger) == (5, 0, 1)
+    assert list(rows) == [bad]
+
+
+def test_a_row_that_throws_does_not_make_every_build_rescan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from custom_components.padspan_ha.merge_guard import MergeGuard
+    hist, crowd, labelled, followed = _backlog()
+    bad = crowd[3]          # 0x02 set: neither the labelled nor the followed one
+    real = MergeGuard.__call__
+
+    def guard(self, obj):
+        if obj.get("address") == bad:
+            raise ValueError("a row of an odd shape")
+        return real(self, obj)
+
+    monkeypatch.setattr(MergeGuard, "__call__", guard)
+    noted: list[str] = []
+    monkeypatch.setattr(SB, "_quiet_error", lambda site: noted.append(site))
+    with _house(monkeypatch, history=hist, followed=[followed], labels={labelled: "Gym tag"}) as h:
+        h.clock.t = 10.0
+        first = h.build()
+        assert _in_history(h) & set(crowd) == {labelled, followed, bad}
+        assert first["raw_counts"]["nrpa_history_purged"] == len(crowd) - 3
+        assert "snapshot:nrpa_history_row" in noted
+        assert h.hass.data[DOMAIN][SB._NRPA_PURGE_DONE] is True
+        h.clock.t = 20.0
+        h.build()
+        assert [e for e, _n in h.bumped].count("nrpa_history_purged") == 1
+
+
+# ── Ids that say nothing alone, and ids that change ──────────────────────────
+
+@pytest.mark.parametrize("esp_id", ["iBeacon:e2c56db5-dffb-48d2-b060-d0f5a71096e0-1-2", "exp:20", "apple:iphone13-2",
+                                    "apple:findmy", "smarttag:28"])
+def test_an_id_a_public_address_can_get_says_nothing_alone(esp_id: str) -> None:
+    # A 0x02-clear throwaway with one of these is untold: as before, not one.
+    assert not SB._non_resolvable_private({"kind": "ble", "address": "1C:4E:22:33:44:55", "espresense_id": esp_id})
+    # Once any node gave it a random-kind id, it is.
+    assert SB._non_resolvable_private({"kind": "ble", "address": "1C:4E:22:33:44:55", "espresense_id": esp_id,
+                                       "espresense_random": True})
+
+
+@pytest.mark.parametrize("order", [("sd", "exp"), ("exp", "sd")], ids=["sd-first", "exp-first"])
+def test_an_id_that_changes_kind_never_leaks_a_row(monkeypatch: pytest.MonkeyPatch, order: tuple) -> None:
+    """Two nodes disagree: one names it by its service data, the other by a
+    kind a public address can have. Once any node has said `sd:`, it stays
+    one whichever id is freshest. (Heard only as `exp:`, nothing says what it
+    is yet: it is kept as before until a node does.)"""
+    addr = "1C:4E:22:33:44:55"
+    ids = {"sd": CROWD, "exp": "exp:20"}
+    with _house(monkeypatch) as h:
+        t = 10.0
+        for n in range(4):
+            kind = order[n % 2]
+            h.clock.t = t
+            h.hear(addr, ids[kind], node="kitchen" if kind == "sd" else "lounge")
+            h.clock.t = t + 1
+            snap = h.build()
+            assert addr in _listed(snap)
+            if n or kind == "sd":
+                assert addr not in _in_history(h), f"build {n}: freshest id {ids[kind]}"
+            t += 30.0
+        h.clock.t = t + 16 * 60
+        later = h.build()
+        assert addr not in _listed(later) and addr not in _in_history(h)
+        assert addr not in h.esp._seen and addr not in h.esp._random_kind
+
+
+# ── ESPresense lets go of them at the source ─────────────────────────────────
+
+NODES = ("kitchen", "lounge", "office")
+SPAN = 4 * 3600.0
+
+
+def _fill(h: _House, n: int, now: float) -> list[tuple[str, float]]:
+    """n throwaway addresses heard by every node, evenly over ESPresense's
+    4 hours, the oldest first: the street outside the tester's house."""
+    rng = random.Random(7)
+    out = []
+    for i in range(n):
+        a = _nrpa(rng, bool(i % 2))
+        t = now - SPAN + SPAN * i / n
+        h.clock.t = t
+        for node in NODES:
+            h.hear(a, CROWD, node=node, rssi=-85)
+        out.append((a, t))
+    return out
+
+
+def test_espresense_keeps_only_the_last_15_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = SPAN + 10.0
+    at = now + 4.5          # the build: half a gap (9 s) off any address's 15-minute mark
+    calls = [0]
+    real_detail = SB._apply_detail
+
+    def _counting(o, *a, **kw):
+        calls[0] += 1
+        return real_detail(o, *a, **kw)
+
+    monkeypatch.setattr(SB, "_apply_detail", _counting)
+    with _house(monkeypatch) as h:
+        heard = _fill(h, 1600, now)
+        # Someone's, among the oldest: followed and labelled.
+        old_mine, old_labelled = heard[2][0], heard[3][0]
+        h.hass.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = [old_mine]
+        h.hass.data[DOMAIN][DATA_OBJECTS]._data[old_labelled] = {"label": "Gym tag"}
+        # Not throwaways, as long unheard: a public board (its MAC as its id)
+        # and a phone ESPresense knows by its key, on a resolvable address.
+        h.clock.t = now - 3600
+        h.hear(PUBLIC, "240ac4112233")
+        h.hear(RESOLVABLE, "irk:9f2c")
+        recent = {a for a, t in heard if at - t <= SB._NRPA_LISTED_S}
+        timed_out = {a for a, t in heard if at - t > SPAN}         # past the 4 hours: gone as before
+        assert len(timed_out) == 1
+        h.clock.t = at
+        calls[0] = 0
+        first = h.build()
+        first_calls = calls[0]
+        old = len(heard) - len(recent) - len(timed_out) - 2
+        assert first["raw_counts"]["nrpa_espresense_pruned"] == old
+        assert ("nrpa_espresense_pruned", old) in h.bumped
+        # The cache: the last 15 minutes, someone's, and the rest as before.
+        assert set(h.esp._seen) == recent | {old_mine, old_labelled, PUBLIC, RESOLVABLE}
+        assert h.esp._random_kind == (recent | {old_mine, old_labelled})
+        # The next build works on that alone.
+        h.clock.t = at + 4
+        calls[0] = 0
+        second = h.build()
+        esp_ads = [a for a in second["ble"]["advertisements"] if str(a.get("source")).startswith("espresense_")]
+        assert {a["address"] for a in esp_ads} == recent | {old_mine, old_labelled, PUBLIC, RESOLVABLE}
+        assert calls[0] < first_calls / 5, (calls[0], first_calls)
+        assert second["raw_counts"].get("nrpa_dropped", 0) <= 1
+        assert {old_mine, old_labelled, PUBLIC, RESOLVABLE} <= _listed(second)
+        assert recent <= _listed(second)
+
+
+def test_espresense_caps_its_adverts_by_address_the_newest_kept() -> None:
+    from unittest.mock import MagicMock
+    clock = sim.Clock()
+    esp = em.EspresenseMqtt(MagicMock())
+    real_now = em._now
+    em._now = clock.now
+    try:
+        for i in range(30):
+            clock.t = float(i)
+            for node in ("kitchen", "lounge"):
+                payload = json.dumps({"mac": f"c4000000{i:04x}", "id": f"c4000000{i:04x}", "rssi": "-70"})
+                esp._on_device_message(_Msg(f"espresense/devices/x/{node}", payload))
+        clock.t = 40.0
+        snap = esp.get_snapshot(max_age_s=14400, max_ads=10)
+    finally:
+        em._now = real_now
+    addrs = [a["address"] for a in snap["advertisements"]]
+    assert len(addrs) == 20 and len(set(addrs)) == 10           # both nodes' readings, ten addresses
+    assert set(addrs) == {em._normalize_mac(f"c4000000{i:04x}") for i in range(20, 30)}
+    assert snap["diag"]["capped"] == 20
+
+
+def test_the_build_caps_espresense_as_it_caps_home_assistants(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(SB._low_memory, "snapshot_ads", lambda _h: 25)
+    with _house(monkeypatch) as h:
+        rng = random.Random(3)
+        for i in range(60):
+            h.clock.t = 10.0 + i
+            h.hear(_nrpa(rng, True), CROWD)
+        h.clock.t = 80.0
+        snap = h.build()
+        esp_addrs = {a["address"] for a in snap["ble"]["advertisements"]
+                     if str(a.get("source")).startswith("espresense_")}
+        assert len(esp_addrs) == 25

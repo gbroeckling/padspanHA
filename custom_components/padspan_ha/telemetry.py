@@ -406,8 +406,10 @@ EVENTS: frozenset[str] = frozenset({
     # ESPresense heard with the 0x02 bit clear): the rows an earlier version
     # saved, purged once a run (by row; none once purged), and the rows
     # evicted per build (by row; near none: only ones saved while the stores
-    # loaded).
-    "nrpa_history_purged", "nrpa_history_dropped",
+    # loaded); and the addresses ESPresense's cache let go of after 15
+    # minutes, by address (it kept them 4 hours, each made an object every
+    # build).
+    "nrpa_history_purged", "nrpa_history_dropped", "nrpa_espresense_pruned",
     # A slow cycle (#91): a refresh skipped because the last was still
     # running, and once a run the per-object loop moved off the event loop
     # after taking over half a second on it.

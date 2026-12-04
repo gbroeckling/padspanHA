@@ -38,6 +38,21 @@ from .quiet_errors import note as _quiet_error
 _LOGGER = logging.getLogger(__name__)
 _PRUNE_AGE_S = 14400  # 4 hours — same as bluetooth_live
 
+# The ids ESPresense gives only an address that is not public (#91;
+# BleFingerprint.cpp, the same since v3.0.0): a public address takes its own
+# MAC as its id at priority 55 (ID_TYPE_PUBLIC_MAC), first, and an id of lower
+# priority never replaces it. These are the generic ones that are only ever
+# set below it: advertised services (10), service data (15), maker data (20),
+# Microsoft CDP (40). Not "name:": the advert's name is 35, but a GATT query
+# (NameModelHandler.cpp, ID_TYPE_QUERY_NAME) sets it at 160, on a public
+# address too. One list: snapshot_builder._non_resolvable_private reads it.
+RANDOM_KIND_IDS = ("ad:", "sd:", "md:", "msft:")
+
+
+def random_kind_id(esp_id: Any) -> bool:
+    """Whether an ESPresense id is one only a random address is given."""
+    return isinstance(esp_id, str) and esp_id.startswith(RANDOM_KIND_IDS)
+
 
 def _now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
@@ -104,6 +119,11 @@ class EspresenseMqtt:
         self.cache_age_s: float = _PRUNE_AGE_S
         # Scanners: {node_id: _EspScanner}
         self._scanners: Dict[str, _EspScanner] = {}
+        # Addresses any node gave a random-kind id while they are cached
+        # (#91): nodes can disagree, and the freshest id must not decide.
+        self._random_kind: set[str] = set()
+        # Addresses forget() took out, since the last get_snapshot.
+        self.forgotten = 0
 
     async def async_start(self, topic_prefix: str = "espresense") -> None:
         """Subscribe to ESPresense MQTT topics."""
@@ -138,8 +158,23 @@ class EspresenseMqtt:
                 pass
         self._unsubs.clear()
         self._seen.clear()
+        self._random_kind.clear()
         self._scanners.clear()
         _LOGGER.info("ESPresense MQTT: stopped")
+
+    def forget(self, addresses: Any) -> int:
+        """Drop these addresses from the cache (#91): the snapshot builder's
+        throwaway addresses nobody looks after, unheard for 15 minutes. Next
+        to a street they were thousands, each made into an object, described
+        and merged every build for the whole 4-hour timeout, only to be
+        dropped again. One heard again comes back as new. Returns how many."""
+        n = 0
+        for addr in addresses:
+            if self._seen.pop(addr, None) is not None:
+                n += 1
+            self._random_kind.discard(addr)
+        self.forgotten += n
+        return n
 
     # ── MQTT Callbacks (must be fast — just cache, no async work) ─────────
 
@@ -225,6 +260,8 @@ class EspresenseMqtt:
                 raw=data,
             )
             self._seen.setdefault(address, {})[source] = adv
+            if random_kind_id(esp_id):
+                self._random_kind.add(address)
 
         except Exception:
             _quiet_error("espresense_mqtt:on_device_message")
@@ -286,8 +323,10 @@ class EspresenseMqtt:
 
     # ── Snapshot (called from _live_snapshot) ─────────────────────────────
 
-    def get_snapshot(self, max_age_s: int = 900) -> Dict[str, Any]:
-        """Return BLE snapshot matching bluetooth_live.py format."""
+    def get_snapshot(self, max_age_s: int = 900, max_ads: int = 0) -> Dict[str, Any]:
+        """Return BLE snapshot matching bluetooth_live.py format. max_ads: at
+        most this many addresses (all their nodes' adverts), the most
+        recently heard, as bluetooth_live caps its own; 0, no cap."""
         now = _now()
 
         # Prune stale entries
@@ -300,6 +339,7 @@ class EspresenseMqtt:
                 prune_addrs.append(addr)
         for addr in prune_addrs:
             del self._seen[addr]
+            self._random_kind.discard(addr)
 
         # Build radios list
         radios: List[Dict[str, Any]] = []
@@ -329,9 +369,11 @@ class EspresenseMqtt:
                 "firmware": sc.firmware,
             })
 
-        # Build advertisements list
-        ads: List[Dict[str, Any]] = []
+        # Build advertisements list, by address (most recently heard first)
+        by_addr: Dict[str, List[Dict[str, Any]]] = {}
+        best_age: Dict[str, float] = {}
         for addr, src_map in self._seen.items():
+            random_kind = addr in self._random_kind
             for source, adv in src_map.items():
                 age_s = (now - adv.seen).total_seconds()
                 if max_age_s and age_s > max_age_s:
@@ -353,7 +395,17 @@ class EspresenseMqtt:
                     rec["espresense_distance"] = round(adv.distance, 2)
                 if adv.device_id:
                     rec["espresense_id"] = adv.device_id
-                ads.append(rec)
+                if random_kind:
+                    rec["espresense_random"] = True
+                by_addr.setdefault(addr, []).append(rec)
+                if addr not in best_age or age_s < best_age[addr]:
+                    best_age[addr] = age_s
+        # The cap is on addresses, as bluetooth_live's: one heard by three
+        # nodes keeps all three readings. Ties go by address.
+        kept = sorted(best_age, key=lambda a: (best_age[a], a))
+        if max_ads and len(kept) > max_ads:
+            kept = kept[:max_ads]
+        ads: List[Dict[str, Any]] = [rec for addr in kept for rec in by_addr[addr]]
 
         ads.sort(key=lambda x: x.get("age_s", 1e9))
 
@@ -367,6 +419,7 @@ class EspresenseMqtt:
                 "online": sum(1 for s in self._scanners.values() if s.online),
                 "cached_devices": len(self._seen),
                 "cached_readings": sum(len(v) for v in self._seen.values()),
+                "capped": len(best_age) - len(kept),
             },
         }
 
