@@ -550,6 +550,7 @@ snapshot:label_follow
 snapshot:label_links
 snapshot:lost_found_prune
 snapshot:mac_rotation_bridge
+snapshot:nrpa_history_purge
 snapshot:nrpa_linked
 snapshot:nrpa_listed
 snapshot:object_labels
