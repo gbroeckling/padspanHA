@@ -6,7 +6,8 @@
 also have a percentage current jobs done indicator?").
 
     progress(hass, vs, drv)   {"pct": 0-99, "source": "robot" | "estimate", "name": the preset's, or None} while the
-                              robot cleans or holds a clean paused, else None. Read in-process only: nothing is asked
+                              robot cleans or holds a clean paused, else None; rooms picked on the card and started
+                              together (Go) add "rooms": how many, their name only while two fit. Read in-process only: nothing is asked
                               of a robot for it.
     note_start(vs, preset_id) a clean PadSpan started from the Atlas ("full" or a preset's id), so its estimate knows
                               what the clean covers
@@ -115,10 +116,16 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
         return None
     if mark:
         mark["seen"] = True
-    name = None
+    name, picked = None, 0
     if mark and mark["preset"] != "full":
         p = rp.find(vs, mark["preset"])
         name = (str(p.get("name") or "")[:40] or None) if p else None
+        # Rooms picked on the card and started together (Go): two by their names while they fit, "Kitchen, Laundry";
+        # else none, and the card says how many ("Cleaning 3 rooms").
+        picked = int(p.get("picked") or 0) if p else 0
+        if picked > 1 and (picked > 2 or len(str(p.get("name") or "")) > 40):
+            name = None
+    many = {"rooms": picked} if picked > 1 else {}
     src = job.get("from") if isinstance(job.get("from"), dict) else {}
     if job.get("pct") is not None:
         vi.robot_count_daily(hass, "progress_robot")
@@ -126,7 +133,7 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
             vi.robot_count_daily(hass, "progress_from_sensor")
         else:
             vi.robot_count_daily(hass, "progress_from_attr")
-        return {"pct": clamp(job["pct"]), "source": "robot", "name": name}
+        return {"pct": clamp(job["pct"]), "source": "robot", "name": name, **many}
     area = job.get("area_m2")
     if mark is None or area is None:
         return None
@@ -140,4 +147,4 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
         vi.robot_count_daily(hass, "area_from_stats")
     else:
         vi.robot_count_daily(hass, "area_from_attr")
-    return {"pct": clamp(100.0 * area / tgt), "source": "estimate", "name": name}
+    return {"pct": clamp(100.0 * area / tgt), "source": "estimate", "name": name, **many}

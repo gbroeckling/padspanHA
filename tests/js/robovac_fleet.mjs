@@ -502,39 +502,50 @@ await tryCase("atlas-confirm", async () => {
   delete store[FL.LAST_KEY];
 });
 
-// Two robots, each with its own rooms (2026-12-03): a room button acts on the robot it was drawn for only.
+// Two robots, each with its own rooms (2026-12-03) and its own pick (2026-12-04): a room picked and Go act on the robot
+// they were drawn for only; another robot's tab clears the pick.
 await tryCase("atlas-rooms", async () => {
   timerQueue.length = 0;
   const room = (id, name) => ({ id, name, rooms: 1, room: true });
   const base = { shown: true, kind: "ha_vacuum", run: null, poll_s: 5, beacon: null,
     state: { status: "docked", battery: 90, charging: true }, can: { start: true, rooms: true, pause: false, home: false } };
   const mine = { "1": [{ id: "full" }, room("room:Den", "Den"), room("room:Hall", "Hall")],
-    "2": [{ id: "full" }, room("room:Kitchen", "Kitchen")] };
+    "2": [{ id: "full" }, room("room:Kitchen", "Kitchen"), room("room:Pantry", "Pantry")] };
   const robots = [{ id: "1", name: "MOVA P10", status: "docked" }, { id: "2", name: "Roborock S5 Max", status: "docked" }];
   store[FL.LAST_KEY] = "2";
   const acts = [];
-  let answerYes = null;
-  const ask = () => new Promise(r => { answerYes = r; });
   const card = RA.createRobotCard({
     read: async (robot) => ({ ...base, robot, robots, presets: mine[robot] }),
     act: async (d) => { acts.push(d); return { ok: true, ...base, robot: d.robot || "1", robots, presets: mine[d.robot || "1"] }; },
     openCard: () => {}, admin: () => true, toast: () => {}, redraw: () => {},
   });
-  card.node({ on: true, ask }); await settle();
-  let el = card.node({ on: true, ask });
+  const view = () => card.node({ on: true });
+  card.node({ on: true }); await settle();
   const names = (n) => buttons(n).filter(b => /^preset-room:/.test(b.getAttribute("data-robot-atlas") || "")).map(b => b.textContent);
-  check("atlas-rooms", JSON.stringify(names(el)) === JSON.stringify(["Kitchen"]), names(el));
-  await press(buttons(el).find(b => b.textContent === "Kitchen"));                         // its confirm opens
-  await press(tab(card.node({ on: true, ask }), "1"));                                      // robot 1 picked meanwhile
-  await settle();
-  el = card.node({ on: true, ask });
-  check("atlas-rooms", JSON.stringify(names(el)) === JSON.stringify(["Den", "Hall"]), names(el));
-  answerYes(true); await settle(); await settle();
-  check("atlas-rooms", acts.length === 1 && acts[0].robot === "2" && acts[0].preset_id === "room:Kitchen" && acts[0].confirm === true, acts);
-  // Robot 1's own room goes to robot 1 (robot 1's request names none).
-  const yes = card.node({ on: true, ask });
-  const p = press(buttons(yes).find(b => b.textContent === "Den")); await settle(); answerYes(true); await p; await settle();
-  check("atlas-rooms", acts.length === 2 && !("robot" in acts[1]) && acts[1].preset_id === "room:Den", acts);
+  const goOf = (n) => buttons(n).find(b => b.getAttribute("data-robot-atlas") === "go");
+  check("atlas-rooms", JSON.stringify(names(view())) === JSON.stringify(["Kitchen", "Pantry"]), names(view()));
+  // Robot 2: Pantry then Kitchen picked; its Go drawn.
+  await press(buttons(view()).find(b => b.textContent === "Pantry"));
+  await press(buttons(view()).find(b => b.textContent === "Kitchen"));
+  const staleGo = goOf(view());
+  check("atlas-rooms", staleGo && staleGo.textContent === "Go · 2 rooms", names(view()));
+  // Robot 1's tab: robot 1's rooms, none picked, no Go; robot 2's Go left on screen acts on nobody.
+  await press(tab(view(), "1")); await settle();
+  check("atlas-rooms", JSON.stringify(names(view())) === JSON.stringify(["Den", "Hall"]) && !goOf(view()), names(view()));
+  await press(staleGo);
+  check("atlas-rooms", acts.length === 0, acts);
+  // Robot 1's own pick and Go go to robot 1 (robot 1's request names none).
+  await press(buttons(view()).find(b => b.textContent === "Hall"));
+  await press(goOf(view()));
+  check("atlas-rooms", acts.length === 1 && !("robot" in acts[0]) && acts[0].preset_id === "rooms"
+    && JSON.stringify(acts[0].room_ids) === JSON.stringify(["room:Hall"]) && acts[0].confirm === true, acts);
+  // Back on robot 2: its pick was cleared when the tab changed; picked afresh, Go names robot 2.
+  await press(tab(view(), "2")); await settle();
+  check("atlas-rooms", !goOf(view()) && !names(view()).some(n => n.startsWith("✓")), names(view()));
+  await press(buttons(view()).find(b => b.textContent === "Kitchen"));
+  await press(buttons(view()).find(b => b.textContent === "Pantry"));
+  await press(goOf(view()));
+  check("atlas-rooms", acts.length === 2 && acts[1].robot === "2" && JSON.stringify(acts[1].room_ids) === JSON.stringify(["room:Kitchen", "room:Pantry"]), acts);
   card.stop();
   timerQueue.length = 0;
   delete store[FL.LAST_KEY];

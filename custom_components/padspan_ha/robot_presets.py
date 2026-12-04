@@ -266,6 +266,30 @@ def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_
     return sorted(out, key=lambda r: (r["name"].casefold(), r["id"]))
 
 
+PICKED = "rooms"                 # robot_vacuum_clean's preset_id for the rooms picked on the card, with room_ids
+
+
+def picked(rooms: list[dict]) -> dict:
+    """One clean of the room buttons picked on the card, Go (the owner, 2026-12-04: "choose multiple rooms and then hit
+    go"): rooms, room_presets' entries as the robot has them now, in the order they were picked. Never stored: its id
+    is ROOM_ID, the kind "m" (room_presets never makes it) and a hash of the picked ids in order, so robot_presets.find
+    names it while it is the clean started last. Its rooms in that order: the robot's own rooms' ids (and the PadSpan
+    rooms their buttons were labelled with, for the Beacon program's rooms and the clean's progress: padspan_rooms), or
+    PadSpan's rooms (a zone room's, an area's); each once. Its name the picked names, ", " between; picked: how many.
+    RunRefused room_gone when they are not of one kind (they never are: room_presets offers one kind at a time). Pure."""
+    digest = hashlib.sha256("\x00".join(str(r["id"]) for r in rooms).encode("utf-8")).hexdigest()
+    out: dict[str, Any] = {"id": ROOM_ID + "m:#" + digest[:32], "name": ", ".join(str(r["name"]) for r in rooms),
+                           "picked": len(rooms)}
+    if all(isinstance(r.get("segments"), list) for r in rooms):
+        out["segments"] = list({str(s["id"]): s for r in rooms for s in r["segments"]}.values())
+        out["padspan_rooms"] = list(dict.fromkeys(str(n) for r in rooms for n in r.get("padspan_rooms") or []))
+    elif all(isinstance(r.get("rooms"), list) for r in rooms):
+        out["rooms"] = list(dict.fromkeys(str(n) for r in rooms for n in r["rooms"]))
+    else:
+        raise vr.RunRefused("room_gone", "Those rooms are no longer the robot's rooms of one kind")
+    return out
+
+
 def same_room(preset: dict, rooms: list[dict], segments: list[dict] | None) -> dict | None:
     """The room button (of room_presets' `rooms`) a stored preset is the same as, or None: it cleans exactly that one
     room (one of the robot's own rooms that is the button's; or one PadSpan room that is a button, or that is the one

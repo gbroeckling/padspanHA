@@ -980,7 +980,8 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
 
 // The full card, in the order of use (the owner, 2026-11-30: "open up the complete card ... More like the emergency
 // lights button and card"): the robot's state and buttons, its presets to start, its map, all its own settings open,
-// then Setup and results. Its presets come from the Atlas card's answer and start through it, asked first.
+// then Setup and results. Its presets come from the Atlas card's answer and start through it; Full house asked first
+// (2026-12-04: "Keep it on Full house only"), a group at once, rooms picked and then Go.
 {
   ATLAS_ANSWER = { shown: true, state: { status: "docked" }, presets: [{ id: "full" }, { id: "p_1", name: "Kitchen + hall", rooms: 2 }],
     can: { start: true, rooms: true, pause: false, home: false } };
@@ -995,6 +996,7 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   };
   const asks = [];
   const hass = withSettings(false, async (q, yes) => { asks.push([q, yes]); return asks.length > 1; });
+  const cleans = () => hass.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
   await tick(); await tick();
   const text = sheet().textContent, at = (x) => text.indexOf(x);
   check("full-order", at("Docked") > 0 && at("Docked") < at("Clean") && at("Clean") < at("The robot's map")
@@ -1005,15 +1007,46 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
     && text.includes("▾ The robot's own settings (1)"), text);
   check("full-order", !!btn("Full house") && !!btn("Kitchen + hall") && !btn("Full house").disabled && !btn("Kitchen + hall").disabled,
     all(sheet(), "button").map(b => b.textContent));
-  // A preset: asked first in the host's box; No sends nothing, Yes starts it with the screen's confirm.
-  await press(btn("Kitchen + hall"));
-  check("presets-start", asks.length === 1 && asks[0][0] === "Start cleaning Kitchen + hall?" && asks[0][1] === "Start"
-    && !hass.sent.some(m => m.type === "padspan_ha/robot_vacuum_clean"), [asks, hass.sent]);
+  // Full house: asked first in the host's box; No sends nothing, Yes starts it with the screen's confirm.
   await press(btn("Full house"));
-  const go = hass.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
-  check("presets-start", asks.length === 2 && asks[1][0] === "Start cleaning the whole house?" && go.length === 1 && go[0].action === "preset"
-    && go[0].preset_id === "full" && go[0].confirm === true, [asks, go]);
+  check("presets-start", asks.length === 1 && asks[0][0] === "Start cleaning the whole house?" && asks[0][1] === "Start"
+    && cleans().length === 0, [asks, hass.sent]);
+  await press(btn("Full house"));
+  check("presets-start", asks.length === 2 && cleans().length === 1 && cleans()[0].action === "preset"
+    && cleans()[0].preset_id === "full" && cleans()[0].confirm === true, [asks, cleans()]);
+  // A group: at once, asking nothing, with the screen's confirm (its press).
+  await press(btn("Kitchen + hall"));
+  check("presets-start", asks.length === 2 && cleans().length === 2 && cleans()[1].preset_id === "p_1" && cleans()[1].confirm === true, [asks, cleans()]);
   RC.closeRobovacCard();
+  // Rooms: a tap picks (✓) or lets go; Go after them starts the rooms picked together, in the order picked, at once;
+  // the pick cleared once started; closing the card clears it too.
+  ATLAS_ANSWER = { shown: true, state: { status: "docked" }, presets: [{ id: "full" },
+    { id: "room:s::1:Den:Den", name: "Den", rooms: 1, room: true }, { id: "room:s::2:Hall:Hall", name: "Hall", rooms: 1, room: true },
+    { id: "p_1", name: "Kitchen + hall", rooms: 2 }], can: { start: true, rooms: true, pause: false, home: false } };
+  const rasks = [];
+  const rh = withSettings(false, async (q, yes) => { rasks.push([q, yes]); return true; });
+  await tick(); await tick();
+  const rcleans = () => rh.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
+  const order = () => all(sheet(), "button").map(b => b.getAttribute("data-preset-start")).filter(Boolean);
+  check("presets-start", JSON.stringify(order()) === JSON.stringify(["full", "room:s::1:Den:Den", "room:s::2:Hall:Hall", "p_1"]), order());
+  await press(btn("Hall")); await press(btn("Den"));
+  check("presets-start", !!btn("✓ Hall") && btn("✓ Hall").getAttribute("aria-pressed") === "true" && !!btn("Go · 2 rooms")
+    && JSON.stringify(order()) === JSON.stringify(["full", "room:s::1:Den:Den", "room:s::2:Hall:Hall", "go", "p_1"]) && rcleans().length === 0, order());
+  await press(btn("✓ Den"));
+  check("presets-start", !!btn("Den") && !!btn("Go · 1 room"), order());
+  await press(btn("Den"));
+  await press(btn("Go · 2 rooms"));
+  check("presets-start", rasks.length === 0 && rcleans().length === 1 && rcleans()[0].preset_id === "rooms" && rcleans()[0].confirm === true
+    && JSON.stringify(rcleans()[0].room_ids) === JSON.stringify(["room:s::2:Hall:Hall", "room:s::1:Den:Den"]) && !btn("✓ Hall") && !btn("Go · 1 room"),
+    [rasks, rcleans(), order()]);
+  await press(btn("Hall"));
+  RC.closeRobovacCard();
+  withSettings(false, async () => true);
+  await tick(); await tick();
+  check("presets-start", !!btn("Hall") && !btn("✓ Hall") && !order().includes("go"), order());
+  RC.closeRobovacCard();
+  ATLAS_ANSWER = { shown: true, state: { status: "docked" }, presets: [{ id: "full" }, { id: "p_1", name: "Kitchen + hall", rooms: 2 }],
+    can: { start: true, rooms: true, pause: false, home: false } };
   // While the robot cannot start one: there, greyed.
   ATLAS_ANSWER = { ...ATLAS_ANSWER, can: { start: false, rooms: false } };
   await open(READY);
@@ -1032,10 +1065,10 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
     const okAsks = [];
     const r2 = await open(READY, true, [], false,
       (m) => (m.type === "padspan_ha/robot_vacuum_clean" && !m.ok_areas ? Object.assign(new Error("x"), { code: "areas_untested" }) : null),
-      { ask: async (q) => { okAsks.push(q); return okAsks.length === 1 || yes; } });
+      { ask: async (q) => { okAsks.push(q); return yes; } });
     await press(btn("Kitchen + hall"));
     const sent2 = r2.hass.sent.filter(m => m.type === "padspan_ha/robot_vacuum_clean");
-    check("presets-areas", okAsks.length === 2 && sent2.length === (yes ? 2 : 1) && (!yes || sent2[1].ok_areas === true)
+    check("presets-areas", okAsks.length === 1 && sent2.length === (yes ? 2 : 1) && (!yes || sent2[1].ok_areas === true)
       && r2.toasts.some(([m, bad]) => !bad && m === "Started: Kitchen + hall") === yes && !r2.toasts.some(([, bad]) => bad),
       [yes, okAsks, sent2, r2.toasts]);
     RC.closeRobovacCard();

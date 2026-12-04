@@ -643,10 +643,21 @@ preset set up for it. The rooms need no setting up: they are the same rooms the 
 for a preset (see below), by the same names, so a robot whose map has eight rooms shows eight room
 buttons; with many rooms, their buttons scroll within the card. A preset of just one room, named as
 that room's button is, is not listed a second time; it stays on the robot's card. A one-room preset
-with a name of its own (such as "Kids room" for the Bedroom) is still listed. Anyone at the screen can start a room or a preset, and is always asked first ("Start
-cleaning Kitchen?"), so a stray tap on a wall never sends the robot off. A room the robot no longer
-has (its map made again since) is refused, never cleaned as another room, and the card then shows
-the rooms as they are now. The robot's full card lists the same under **Clean**. While it cleans,
+with a name of its own (such as "Kids room" for the Bedroom) is still listed.
+
+A tap on a room picks it: it fills in green with a ✓, and a second tap lets it go. Once a room is
+picked, **Go · 1 room** (or **Go · 3 rooms**) appears right after the rooms, never scrolled away
+with them; it starts one clean of the picked rooms, in the order you picked them. The picked rooms
+are kept only on that screen: they clear when the clean starts, when the card closes or another
+robot's tab is picked, and a picked room the robot no longer offers drops out. Anyone at the screen
+can start a clean. **Full house** asks first ("Start cleaning the whole house?"), so a stray tap on
+a wall never sends the robot round the whole house; **Go** and a preset start on the tap. Rooms
+cleaned as zones go at most four at a time; more are refused with a word to pick fewer. A room the
+robot no longer has (its map made again since) is refused, never cleaned as another room: if one of
+the picked rooms is gone, nothing is cleaned, and the card then shows the rooms as they are now.
+While several rooms are cleaned, the status line names two ("Cleaning Kitchen, Laundry · 42 %") or
+counts more ("Cleaning 3 rooms · 42 %"). The robot's full card lists the same under **Clean**,
+with the same picking and **Go**. While it cleans,
 the card offers **Pause** and **Dock**, which ask nothing. During a room location run it offers only
 **Dock (ends the run)**: the run ends, the robot goes back to its dock, and the points made so far
 stay.
