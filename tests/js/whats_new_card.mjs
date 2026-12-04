@@ -83,12 +83,14 @@ const freeHouseSrc = extract("_freeHouseCard", "method");
 const { t: panelTr, tn: panelTn } = panelT(readFileSync(PANEL, "utf-8"));
 const TRIAL_REAL = await import(pathToFileURL(join(dirname(PANEL), "views", "trial_offer.js")).href);
 
+// panel.js wallScreen (a full-screen window: a wall screen), as the harness sets it; false unless a case says so.
+let WALL = false;
 function buildAll(EDITIONS, TRIAL = null) {
   // eslint-disable-next-line no-new-func
-  return new Function("APP_VERSION", "EDITIONS", "TRIAL", "_trialPromise", "t", "tn", `
+  return new Function("APP_VERSION", "EDITIONS", "TRIAL", "_trialPromise", "t", "tn", "wallScreen", `
     ${elSrc}
     return { _el: el, ${cardSrc}, ${milestoneSrc}, ${sidebarSrc}, ${askSrc}, ${launchSrc}, ${saleSrc}, ${freeHouseSrc} };
-  `)(APP_VERSION, EDITIONS, TRIAL, Promise.resolve(), panelTr, panelTn);
+  `)(APP_VERSION, EDITIONS, TRIAL, Promise.resolve(), panelTr, panelTn, () => WALL);
 }
 function build(EDITIONS, TRIAL = null) { return buildAll(EDITIONS, TRIAL)._whatsNewCard; }
 
@@ -583,6 +585,14 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
     clock = END;
     assert(launch(year).card() === null, "shown to a year's key after lifetime ended");
   });
+  lt("lifetime card: never on a wall screen (a full-screen window, not only kiosk mode), and back in a window", () => {
+    WALL = true;
+    try {
+      const { c, card } = launch(LFREE);
+      assert(card() === null && !c._saved.length, "shown or saved on a wall screen");
+    } finally { WALL = false; }
+    assert(launch(LFREE).card(), "not shown in a window");
+  });
   lt("lifetime card: waits for another page load after another Overview card showed on this one", () => {
     const { c, card } = launch(LFREE);
     c._overviewCardShown = true;
@@ -729,6 +739,25 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
       assert(card() === null, "shown: " + JSON.stringify(o) + " " + JSON.stringify(s));
       assert(!c._saved.length, "saved when not shown");
     }
+  });
+  bt("Boxing Day card: never on a wall screen (a full-screen window, not only kiosk mode), for any kind or time of the day", () => {
+    WALL = true;
+    try {
+      for (const at of [AT.dec26_0000, AT.dec26_2359]) {
+        clock = at;
+        for (const kind of ["nokey", "trial", "lapsed"]) {
+          const { c, card } = box(KINDS[kind]);
+          assert(card() === null && !c._saved.length, `${kind}: shown or saved on a wall screen`);
+        }
+      }
+      // A card already up in a window goes when the window becomes the wall screen.
+      clock = AT.dec26_0000;
+      WALL = false;
+      const { card } = box(KINDS.nokey);
+      assert(card(), "not shown in a window");
+      WALL = true;
+      assert(card() === null, "still shown once the window filled the screen");
+    } finally { WALL = false; }
   });
   bt("Boxing Day card: gone by itself at the end of December 26, even on screen", () => {
     clock = AT.dec26_2359;

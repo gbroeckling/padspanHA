@@ -1669,7 +1669,8 @@ class PadSpanHaApp extends HTMLElement {
   // Pro for life is $89 until November 30, then $168 until December 15, then
   // no longer sold (editions.js: the dates and the words). One card says so,
   // with where to buy, the way the trial's milestone card works: to an
-  // administrator (the one who buys), in live data, never on a wall; once
+  // administrator (the one who buys), in live data, never on a kiosk or a
+  // wall screen (wallScreen, the trial's end card's own test); once
   // means once (lifetime_card_done is saved the moment it first shows, so a
   // reload never brings it back); No thanks only takes it away for this page.
   // It goes by itself when lifetime ends. On Boxing Day (editions.js
@@ -1678,7 +1679,7 @@ class PadSpanHaApp extends HTMLElement {
   // own page state, so the December 15 card never comes back that day.
   _launchPriceCard(){
     const st = this.state.settings;
-    if (!EDITIONS || typeof EDITIONS.lifetimeCardDue !== "function" || !st || this.state.kioskMode) return null;
+    if (!EDITIONS || typeof EDITIONS.lifetimeCardDue !== "function" || !st || this.state.kioskMode || wallScreen(false)) return null;
     if (!this.state._dataModeKnown || this.state.dataMode !== "live") return null;
     if (!(this._hass && this._hass.user && this._hass.user.is_admin)) return null;
     const boxing = typeof EDITIONS.boxingDayOpen === "function" && EDITIONS.boxingDayOpen();

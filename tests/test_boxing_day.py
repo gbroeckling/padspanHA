@@ -199,6 +199,7 @@ def test_the_card_is_the_lifetime_cards_slot_and_english_in_every_word() -> None
     card = _method(pj, "_launchPriceCard")
     for need in ("EDITIONS.boxingDayOpen()", "EDITIONS.boxingDayCardDue(st)", "boxing_day_card_done: true",
                  "EDITIONS.BOXING_DAY_CARD_TITLE", "EDITIONS.boxingDayCardText()", "EDITIONS.BUY_URL", "this.state.kioskMode",
+                 "wallScreen(false)",
                  'this.state.dataMode !== "live"', "this._hass.user.is_admin"):
         assert need in card, need
     assert not re.search(r"20\d\d|Date\.parse|new Date|November|December|\$\d|Boxing", card), "a date, a price or a name in the card"
@@ -216,4 +217,16 @@ def test_the_card_is_the_lifetime_cards_slot_and_english_in_every_word() -> None
 def test_the_card_is_run(run) -> None:
     """tests/js/whats_new_card.mjs section 12b runs the card itself (tests/test_whats_new_render.py runs that file)."""
     js = _src(_ROOT / "tests" / "js" / "whats_new_card.mjs")
-    assert js.count('bt("Boxing Day card:') >= 10
+    assert js.count('bt("Boxing Day card:') >= 11
+    assert 'bt("Boxing Day card: never on a wall screen' in js and 'lt("lifetime card: never on a wall screen' in js
+
+
+def test_both_cards_keep_the_trial_end_cards_wall_rule() -> None:
+    """Never on a wall screen (the owner's rule): the shared method's first guard is the trial's end card's own,
+    kiosk mode and wallScreen(false), so the December 15 card and the Boxing Day card follow one rule."""
+    pj = _src(_WWW / "panel.js")
+    guard = "this.state.kioskMode || wallScreen(false)) return null;"
+    first = next(ln for ln in _method(pj, "_launchPriceCard").split("\n") if 'typeof EDITIONS.lifetimeCardDue !== "function"' in ln)
+    assert guard in first, first
+    te = pj[pj.index("\n  _trialEndCard(besideSetup){"):]
+    assert guard in te[:te.index("\n  }\n")]
