@@ -76,6 +76,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "launch_card_done": BOOL,
     "lifetime_card_done": BOOL,
     "addon_sale_card_done": BOOL,
+    "boxing_day_card_done": BOOL,
     "house3d_free_card_done": BOOL,
     "trial_end_week_done": BOOL,
     "trial_end_day_done": BOOL,

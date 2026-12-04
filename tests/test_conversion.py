@@ -319,13 +319,13 @@ def test_trial_state_kept_takes_an_answer_from_either_side_and_the_earliest_sigh
     for f in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"):
         assert k({f: True}, {})[f] is True and k({}, {f: True})[f] is True, f
     assert k({}, {}) == {"trial_nudge_done": False, "tester_nudge_done": False, "launch_card_done": False, "lifetime_card_done": False,
-                         "addon_sale_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False,
+                         "addon_sale_card_done": False, "boxing_day_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False,
                          "trial_end_week_done": False, "trial_end_day_done": False, "trial_end_no_thanks": False}, "no sighting on either side: nothing invented"
     assert k({"first_seen_ts": 2_000.0}, {"first_seen_ts": 1_000.0})["first_seen_ts"] == 1_000.0
     assert k({"first_seen_ts": 0}, {"first_seen_ts": 1_000.0})["first_seen_ts"] == 1_000.0
     for bad in (0, -5, None, "yesterday", True):
         assert k({"first_seen_ts": bad}, None) == {"trial_nudge_done": False, "tester_nudge_done": False, "launch_card_done": False, "lifetime_card_done": False,
-                         "addon_sale_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False,
+                         "addon_sale_card_done": False, "boxing_day_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False,
                          "trial_end_week_done": False, "trial_end_day_done": False, "trial_end_no_thanks": False}, bad
 
 

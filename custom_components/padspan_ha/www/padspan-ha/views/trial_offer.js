@@ -30,7 +30,7 @@
  * card takes a small host object: trialOfferFromCtx builds one from a panel
  * ctx. tests/js/trial_offer.mjs drives it.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, tierAtLeast, currentTier, currentEdition, freeBasics } =
+const { BUY_URL, proPrice, PRO_PASS_PRICE, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, boxingDayOpen, tierAtLeast, currentTier, currentEdition, freeBasics } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 
 export const TRIAL_DAYS = 90;
@@ -69,9 +69,11 @@ export const TRIAL_SIDEBAR_LABEL = "✨ Pro · free trial";
 /** Said once the trial has started (editions.js; 2026-10-27): what Pro
  *  costs and until when, so a price can't read as lasting the whole trial.
  *  From December 1, $168 for life until December 15; from then the pass and
- *  the year (the owner, 2026-11-24). */
+ *  the year (the owner, 2026-11-24); on Boxing Day lifetime again, today only
+ *  (editions.js boxingDayOpen). */
 export function trialLaunchLine(now = Date.now()) {
   const price = proLifetimeLaunch(now) ? "PadSpan Pro for life is " + proLifetimeWords(now) + "."
+    : boxingDayOpen(now) ? "PadSpan Pro for life is " + proLifetimeWords(now) + "; after that it's $85 for two years or $49 a year."
     : proLifetimeOpen(now) ? "PadSpan Pro for life is $168 until December 15; after that it's $85 for two years or $49 a year."
     : "PadSpan Pro is $85 for two years or $49 a year.";
   return price + " Whenever you buy, everything you set up stays.";

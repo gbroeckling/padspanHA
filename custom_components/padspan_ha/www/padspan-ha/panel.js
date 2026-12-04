@@ -1672,31 +1672,37 @@ class PadSpanHaApp extends HTMLElement {
   // administrator (the one who buys), in live data, never on a wall; once
   // means once (lifetime_card_done is saved the moment it first shows, so a
   // reload never brings it back); No thanks only takes it away for this page.
-  // It goes by itself when lifetime ends.
+  // It goes by itself when lifetime ends. On Boxing Day (editions.js
+  // boxingDayOpen, the one day lifetime comes back) the same card is that
+  // day's, with its own flag (boxing_day_card_done), rule and words, and its
+  // own page state, so the December 15 card never comes back that day.
   _launchPriceCard(){
     const st = this.state.settings;
     if (!EDITIONS || typeof EDITIONS.lifetimeCardDue !== "function" || !st || this.state.kioskMode) return null;
     if (!this.state._dataModeKnown || this.state.dataMode !== "live") return null;
     if (!(this._hass && this._hass.user && this._hass.user.is_admin)) return null;
-    const v = this._launchCard || (this._launchCard = { visible: false, hidden: false, saved: false });
+    const boxing = typeof EDITIONS.boxingDayOpen === "function" && EDITIONS.boxingDayOpen();
+    const v = boxing ? (this._boxingCard || (this._boxingCard = { visible: false, hidden: false, saved: false }))
+      : (this._launchCard || (this._launchCard = { visible: false, hidden: false, saved: false }));
     if (v.hidden || !EDITIONS.proLifetimeOpen()) return null;
     if (!v.visible) {
-      if (this._overviewCardShown || !EDITIONS.lifetimeCardDue(st)) return null;
+      if (this._overviewCardShown || !(boxing ? EDITIONS.boxingDayCardDue(st) : EDITIONS.lifetimeCardDue(st))) return null;
       v.visible = true;
       this._overviewCardShown = true;   // one card per page load
     }
     if (!v.saved) {
       v.saved = true;
-      this._callWS({ type: "padspan_ha/settings_set", lifetime_card_done: true })
+      this._callWS({ type: "padspan_ha/settings_set", ...(boxing ? { boxing_day_card_done: true } : { lifetime_card_done: true }) })
         .then(res => { if (res && res.settings) this.state.settings = res.settings; })
         .catch(() => {});
     }
     const card = el("div", { "data-launch-card": "card",
       style: "background:#0a1f14;border:1px solid #1a4228;border-radius:8px;padding:10px 14px;margin-bottom:12px" });
-    card.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#52b788;margin-bottom:4px" }, EDITIONS.LIFETIME_CARD_TITLE));
-    const annual = typeof EDITIONS.launchCardAnnual === "function" && EDITIONS.launchCardAnnual(st);
+    card.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#52b788;margin-bottom:4px" },
+      boxing ? EDITIONS.BOXING_DAY_CARD_TITLE : EDITIONS.LIFETIME_CARD_TITLE));
+    const annual = !boxing && typeof EDITIONS.launchCardAnnual === "function" && EDITIONS.launchCardAnnual(st);
     card.appendChild(el("div", { style: "font-size:12px;color:#cbd5e1;line-height:1.55;margin-bottom:8px" },
-      EDITIONS.lifetimeCardText()
+      (boxing ? EDITIONS.boxingDayCardText() : EDITIONS.lifetimeCardText())
       + (annual ? " Pay with the email your key was sent to and this key becomes Pro for life." : "")));
     // A page that fills the screen can't close the tab a link opens: say where instead.
     let tabOk = true;
@@ -6063,7 +6069,7 @@ class PadSpanHaApp extends HTMLElement {
           try {
             // The trial's end first: due twice in a trial's life, days before something stops, and the pitches below
             // (lifetime, the sale) are due to a trial too and would take its one day; each of them waits a page load.
-            // Then "Pro for life ends Dec 15" (it ends with lifetime), then a Pro
+            // Then "Pro for life ends Dec 15" (it ends with lifetime; on Boxing Day the same slot is that day's card), then a Pro
             // invite, the one-time tester card, "The 3D house is now free", the
             // add-on sale's, then the trial's, then OS 2 Local for Control4's: whichever is first to be due, one at a time.
             // With none of them, a feature tip (views/tips.js, _featureTipCard).

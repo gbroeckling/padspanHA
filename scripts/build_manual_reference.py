@@ -1583,6 +1583,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "room_audio_matched": (None, "kept", "", "Audio's matching card kept its picks once: from then on it makes no guesses, so rooms cleared on purpose stay cleared."),
     "lifetime_card_done": (None, "kept", "", "The \"Pro for life ends Dec 15\" card was shown."),
     "addon_sale_card_done": (None, "kept", "", "The \"Half off every add-on until January 1\" card was shown."),
+    "boxing_day_card_done": (None, "kept", "", "The one-day Pro offer card was shown on its day."),
     "house3d_free_card_done": (None, "kept", "", "The \"The 3D house is now free\" card was shown."),
     "c4local_offer_done": (None, "kept", "", "No thanks was pressed on the Overview's OS 2 Local for Control4 card."),
     "trial_end_week_done": (None, "kept", "", "The trial's end card was shown in the trial's last week."),

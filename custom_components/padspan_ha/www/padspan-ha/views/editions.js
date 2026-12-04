@@ -73,15 +73,29 @@ export const PRO_LIFETIME_LAUNCH_PRICE = "$89 CAD";
 export const PRO_LIFETIME_FULL_PRICE = "$168 CAD";
 export const PRO_LIFETIME_LAUNCH_UNTIL = "2026-12-01T08:00:00Z";
 export function proLifetimeLaunch(now = Date.now()) { return now < Date.parse(PRO_LIFETIME_LAUNCH_UNTIL); }
+// Boxing Day (the owner, 2026-12-03): Pro for life comes back for one day, December 26, 2026 in Pacific time
+// (BOXING_DAY_FROM until BOXING_DAY_UNTIL), at PRO_LIFETIME_BOXING_PRICE, once, then never again. The same SKU as the
+// lifetime sold until December 15: a key paid for with the same email becomes lifetime, keys already sold stay
+// lifetime. The two-year pass, the year and the add-on sale don't change. The panel tells it ahead from PRO_PASS_FROM
+// until it opens (boxingDayAhead: the licence card, the trial's end card). The one source of the window.
+export const PRO_LIFETIME_BOXING_PRICE = "$99 CAD";
+export const BOXING_DAY_FROM = "2026-12-26T08:00:00Z";
+export const BOXING_DAY_UNTIL = "2026-12-27T08:00:00Z";
+export function boxingDayOpen(now = Date.now()) {
+  return now >= Date.parse(BOXING_DAY_FROM) && now < Date.parse(BOXING_DAY_UNTIL);
+}
+export function boxingDayAhead(now = Date.now()) { return proPassOpen(now) && now < Date.parse(BOXING_DAY_FROM); }
 /** What lifetime costs now, said one way everywhere: "$89 CAD, once, until
  *  November 30 (then $168 until December 15)", "$168 CAD, once, until
- *  December 15", or "" once it's no longer sold. */
+ *  December 15", "$99 CAD, once, today only" on Boxing Day, or "" while it's
+ *  not sold. */
 export function proLifetimeWords(now = Date.now()) {
   if (proLifetimeLaunch(now)) return PRO_LIFETIME_LAUNCH_PRICE + ", once, until November 30 (then $168 until December 15)";
+  if (boxingDayOpen(now)) return PRO_LIFETIME_BOXING_PRICE + ", once, today only";
   return proPassOpen(now) ? "" : PRO_LIFETIME_FULL_PRICE + ", once, until December 15";
 }
-// Lifetime is on sale until PRO_PASS_FROM, then never again.
-export function proLifetimeOpen(now = Date.now()) { return !proPassOpen(now); }
+// Lifetime is on sale until PRO_PASS_FROM, and again on Boxing Day, then never again.
+export function proLifetimeOpen(now = Date.now()) { return !proPassOpen(now) || boxingDayOpen(now); }
 // PadSpan add-ons (the owner, 2026-11-25): one feature each, for an install
 // without Pro: one payment
 // covers ADDON_TERM, no subscription, up to three homes, the key entered in the
@@ -331,11 +345,28 @@ export function launchCardAnnual(settings) {
   return s.pro_has_key === true && s.pro_active === true && !s.license_is_trial && !addonKey(s)
     && typeof s.pro_days_left === "number" && s.pro_days_left < 3650;
 }
+// Its own window, until PRO_PASS_FROM: proLifetimeOpen is true again on Boxing Day, which has its own card.
 export function lifetimeCardDue(settings, now = Date.now()) {
   const s = settings || {};
-  if (!proLifetimeOpen(now) || !("lifetime_card_done" in s) || s.lifetime_card_done) return false;
+  if (!proLifetimeOpen(now) || boxingDayOpen(now) || !("lifetime_card_done" in s) || s.lifetime_card_done) return false;
   if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
   return !s.pro_has_key || s.pro_active === false || !!s.license_is_trial || launchCardAnnual(s);
+}
+// The Boxing Day card (the owner, 2026-12-03), the same card on its own day (panel.js _launchPriceCard): once, to an
+// administrator, never on a wall, only while boxingDayOpen, with its own flag (boxing_day_card_done: an install that
+// saw the December 15 card sees this once too; a key an older backend does not send reads as "not known", never as
+// "due"). Only to a house without a running paid licence: no key, a trial or a lapsed key. English in every language,
+// as the December 15 card is.
+export const BOXING_DAY_CARD_TITLE = "Boxing Day: Pro for life " + PRO_LIFETIME_BOXING_PRICE.replace(/ CAD$/, "");
+export function boxingDayCardText() {
+  return "Today only: PadSpan Pro for life, " + PRO_LIFETIME_BOXING_PRICE + ", once. It ends at the end of December 26"
+    + " (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.";
+}
+export function boxingDayCardDue(settings, now = Date.now()) {
+  const s = settings || {};
+  if (!boxingDayOpen(now) || !("boxing_day_card_done" in s) || s.boxing_day_card_done) return false;
+  if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
+  return !s.pro_has_key || s.pro_active === false || !!s.license_is_trial;
 }
 // "The 3D house is now free", the one Overview card about the free basics
 // (panel.js _freeHouseCard; the owner, 2026-11-25): once, to an administrator,

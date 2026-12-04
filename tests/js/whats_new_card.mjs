@@ -606,6 +606,150 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
   });
 }
 
+// 12b. Boxing Day (the owner, 2026-12-03): the same card on December 26 (Pacific time), Pro for life for one day
+//      (panel.js _launchPriceCard, editions.js boxingDayOpen / boxingDayCardDue): to an administrator, once (its own
+//      flag), only to a house without a running paid licence, never on a wall or in sample mode, gone by itself at the
+//      end of the day; the December 15 card never comes back that day. English in every word, as the December 15
+//      card is. The clock is the harness's.
+{
+  const ED = await import(pathToFileURL(join(dirname(PANEL), "views", "editions.js")).href);
+  const AT = { dec15_2359: Date.parse("2026-12-16T07:59:00Z"), dec16: Date.parse("2026-12-16T08:00:00Z"),
+               dec25_2359: Date.parse("2026-12-26T07:59:00Z"), dec26_0000: Date.parse("2026-12-26T08:00:00Z"),
+               dec26_2359: Date.parse("2026-12-27T07:59:00Z"), dec27_0000: Date.parse("2026-12-27T08:00:00Z") };
+  let clock = AT.dec26_0000;
+  const edNow = { ...ED, proLifetimeOpen: () => ED.proLifetimeOpen(clock), lifetimeCardDue: (s) => ED.lifetimeCardDue(s, clock),
+                  lifetimeCardText: () => ED.lifetimeCardText(clock), boxingDayOpen: () => ED.boxingDayOpen(clock),
+                  boxingDayCardDue: (s) => ED.boxingDayCardDue(s, clock) };
+  // Most houses saw the December 15 card (lifetime_card_done); its flag is not this card's.
+  const BFREE = { ...FREE, lifetime_card_done: true, boxing_day_card_done: false };
+  const TITLE = "Boxing Day: Pro for life $99";
+  const TEXT = "Today only: PadSpan Pro for life, $99 CAD, once. It ends at the end of December 26 (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.";
+  const KINDS = {
+    nokey: BFREE,
+    trial: { ...BFREE, tier: "pro", pro_has_key: true, pro_active: true, license_is_trial: true, pro_days_left: 40 },
+    lapsed: { ...BFREE, tier: "free", pro_has_key: true, pro_active: false, pro_days_left: -30 },
+    annual: { ...BFREE, tier: "pro", pro_has_key: true, pro_active: true, pro_days_left: 200 },
+    pass: { ...BFREE, tier: "pro", pro_has_key: true, pro_active: true, pro_days_left: 700 },
+    lifetime: { ...BFREE, tier: "pro", pro_has_key: true, pro_active: true, pro_days_left: 26000 },
+    bright_year: { ...BFREE, tier: "bright", pro_has_key: true, pro_active: true, pro_days_left: 200 },
+  };
+  const box = (settings, { admin = true, trial = T, editions = edNow, state = {} } = {}) => {
+    const c = ctx(settings, { admin });
+    Object.assign(c.state, state);
+    const obj = buildAll(editions, trial);
+    c._el = obj._el;
+    return { c, card: () => obj._launchPriceCard.call(c) };
+  };
+  const bt = (label, fn) => { clock = AT.dec26_0000; t(label, fn); };
+  bt("Boxing Day card: on December 26 an administrator sees it once: the title, the words, where to buy, No thanks", () => {
+    for (const at of [AT.dec26_0000, AT.dec26_2359]) {
+      clock = at;
+      const { c, card } = box(KINDS.nokey);
+      const out = card();
+      assert(out, "not shown at " + new Date(at).toISOString());
+      const head = out.childNodes[0].textContent, body = out.childNodes[1].textContent;
+      assert(head === TITLE && body === TEXT, head + " | " + body);
+      const buy = q(out, '[data-launch-card="buy"]');
+      assert(buy && buy.getAttribute("href") === ED.BUY_URL && buy.getAttribute("target") === "_blank" && buy.getAttribute("rel") === "noopener"
+        && buy.textContent === "Get Pro for life", "buy link");
+      assert(q(out, '[data-launch-card="no"]').textContent === "No thanks", "No thanks");
+      assert(!out.textContent.includes("Pro for life ends Dec 15"), "the December 15 card's words");
+      assert(c._overviewCardShown === true, "it does not hold the one-card slot");
+      card();
+      const saves = c._saved.filter(m => m.boxing_day_card_done === true);
+      assert(saves.length === 1 && saves[0].type === "padspan_ha/settings_set" && c._saved.length === 1
+        && !c._saved.some(m => "lifetime_card_done" in m), "saved: " + JSON.stringify(c._saved));
+      assert(!c._events.length, "counted something: " + JSON.stringify(c._events));
+    }
+  });
+  bt("Boxing Day card: due to no key, a trial and a lapsed key; never to a running paid key", () => {
+    for (const [kind, s] of Object.entries(KINDS)) {
+      const { c, card } = box(s);
+      const shown = !!card();
+      const want = ["nokey", "trial", "lapsed"].includes(kind);
+      assert(shown === want, kind + (shown ? " shown" : " not shown"));
+      if (!want) assert(!c._saved.length, kind + ": saved when not shown");
+    }
+  });
+  bt("Boxing Day card: only on December 26 in Pacific time, not a minute either side, nor the days before", () => {
+    for (const [name, at] of Object.entries(AT)) {
+      clock = at;
+      for (const [kind, s] of Object.entries(KINDS)) {
+        const out = box(s).card();
+        const want = (name === "dec26_0000" || name === "dec26_2359") && ["nokey", "trial", "lapsed"].includes(kind);
+        assert(!!out === want, `${name} ${kind}: ${out ? out.textContent : "nothing"}`);
+        if (out) assert(out.textContent.includes(TITLE), `${name} ${kind}: the wrong card: ${out.textContent}`);
+      }
+    }
+  });
+  bt("Boxing Day card: the December 15 card never comes back on December 26, though its flag is not saved", () => {
+    for (const at of [AT.dec26_0000, AT.dec26_2359]) {
+      clock = at;
+      const neverSaw = box({ ...KINDS.nokey, lifetime_card_done: false, boxing_day_card_done: true }).card();
+      assert(neverSaw === null, "shown: " + (neverSaw && neverSaw.textContent));
+      const both = box({ ...KINDS.nokey, lifetime_card_done: false });
+      const out = both.card();
+      assert(out && out.textContent.includes(TITLE) && !out.textContent.includes("Pro for life ends Dec 15"), out && out.textContent);
+      assert(!both.c._saved.some(m => "lifetime_card_done" in m), "saved the December 15 card's flag");
+      assert(!ED.lifetimeCardDue({ ...KINDS.nokey, lifetime_card_done: false }, at), "lifetimeCardDue on December 26");
+      // A year's key, which the December 15 card told it becomes lifetime: nothing on December 26.
+      assert(box({ ...KINDS.annual, lifetime_card_done: false }).card() === null, "a year's key got a card");
+    }
+    // The day before the December 16 switch, a house that never saw it still gets the December 15 card, not this one.
+    clock = AT.dec15_2359;
+    const dec15 = box({ ...KINDS.nokey, lifetime_card_done: false }).card();
+    assert(dec15 && dec15.textContent.includes("Pro for life ends Dec 15") && !dec15.textContent.includes(TITLE), dec15 && dec15.textContent);
+  });
+  bt("Boxing Day card: a page that showed the December 15 card, left open until December 26, never shows it again", () => {
+    clock = AT.dec15_2359;
+    const { c, card } = box({ ...KINDS.nokey, lifetime_card_done: false });
+    assert(card() && c._saved.some(m => m.lifetime_card_done === true), "the December 15 card not shown first");
+    clock = AT.dec26_0000;
+    const out = card();
+    assert(out === null, "on December 26 the open page shows: " + (out && out.textContent));
+  });
+  bt("Boxing Day card: its own flag: once shown, never again; No thanks final for this page", () => {
+    assert(box({ ...KINDS.nokey, boxing_day_card_done: true }).card() === null, "shown with its flag saved");
+    const { c, card } = box(KINDS.nokey);
+    q(card(), '[data-launch-card="no"]').click();
+    assert(card() === null, "still shown after No thanks");
+    assert(c._saved.filter(m => m.boxing_day_card_done === true).length === 1, "not saved, or saved twice");
+    const older = { ...KINDS.nokey }; delete older.boxing_day_card_done;
+    assert(box(older).card() === null, "an older backend's settings (no flag) read as due");
+  });
+  bt("Boxing Day card: never to a non-admin, on a wall, in sample mode, before the mode or the licence is known, or without editions.js", () => {
+    const notLoaded = { ...KINDS.nokey }; delete notLoaded.pro_has_key;
+    const cases = [
+      [{ admin: false }, KINDS.nokey], [{ state: { kioskMode: true } }, KINDS.nokey], [{ state: { dataMode: "sample" } }, KINDS.nokey],
+      [{ state: { _dataModeKnown: false } }, KINDS.nokey], [{}, notLoaded], [{}, null], [{ editions: null }, KINDS.nokey],
+      [{ admin: false }, KINDS.trial], [{ state: { kioskMode: true } }, KINDS.lapsed],
+    ];
+    for (const [o, s] of cases) {
+      const { c, card } = box(s, o);
+      assert(card() === null, "shown: " + JSON.stringify(o) + " " + JSON.stringify(s));
+      assert(!c._saved.length, "saved when not shown");
+    }
+  });
+  bt("Boxing Day card: gone by itself at the end of December 26, even on screen", () => {
+    clock = AT.dec26_2359;
+    const { card } = box(KINDS.nokey);
+    assert(card(), "not shown in the last minute");
+    clock = AT.dec27_0000;
+    assert(card() === null, "still on screen on December 27");
+  });
+  bt("Boxing Day card: after another Overview card on this page load (the trial's end card on a trial house), it waits for the next", () => {
+    const first = box(KINDS.trial);
+    first.c._overviewCardShown = true;
+    assert(first.card() === null && !first.c._saved.length, "shown or saved beside another card");
+    const next = box(KINDS.trial);
+    assert(next.card(), "not shown on the next page load");
+  });
+  bt("Boxing Day card: a page that fills the screen names the site instead of opening a tab it can't close", () => {
+    const out = box(KINDS.nokey, { trial: { ...T, newTabOk: () => false } }).card();
+    assert(out && !q(out, "a") && q(out, '[data-launch-card="buy-text"]').textContent === "At padspan.traks.ca", out && out.textContent);
+  });
+}
+
 // 13. "Half off every add-on through January 1" (panel.js _addonSaleCard,
 //     editions.js addonSaleCardDue): to an administrator, once, while the sale
 //     runs; counted in the usage report (_telemetryEvent sends only when it is

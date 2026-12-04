@@ -105,6 +105,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "launch_card_done": False,      # the Overview "launch price ends November 30" card was shown (the card is gone; kept so old backups still read)
     "lifetime_card_done": False,    # the Overview "Pro for life ends Dec 15" card was shown; never again (panel.js _launchPriceCard)
     "addon_sale_card_done": False,  # the Overview "Half off every add-on through January 1" card was shown; never again (panel.js _addonSaleCard)
+    "boxing_day_card_done": False,  # the Overview's one-day Pro offer card was shown on its day; never again (panel.js _launchPriceCard)
     "house3d_free_card_done": False,  # the Overview "The 3D house is now free" card was shown; never again (panel.js _freeHouseCard)
     "c4local_offer_done": False,      # No thanks on the Overview's OS 2 Local for Control4 card: this install's (views/c4local.js)
     # The trial's end card (views/trial_end.js): shown in the week before the trial key's date, shown on that date (or in
@@ -573,6 +574,7 @@ def trial_state_kept(live: dict[str, Any] | None, other: dict[str, Any] | None =
                            "launch_card_done": bool(a.get("launch_card_done") or b.get("launch_card_done")),
                            "lifetime_card_done": bool(a.get("lifetime_card_done") or b.get("lifetime_card_done")),
                            "addon_sale_card_done": bool(a.get("addon_sale_card_done") or b.get("addon_sale_card_done")),
+                           "boxing_day_card_done": bool(a.get("boxing_day_card_done") or b.get("boxing_day_card_done")),
                            "house3d_free_card_done": bool(a.get("house3d_free_card_done") or b.get("house3d_free_card_done")),
                            "c4local_offer_done": bool(a.get("c4local_offer_done") or b.get("c4local_offer_done")),
                            "trial_end_week_done": bool(a.get("trial_end_week_done") or b.get("trial_end_week_done")),

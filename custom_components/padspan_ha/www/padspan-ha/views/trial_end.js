@@ -156,13 +156,17 @@ export function yearPrice(now) {
   return m ? t("{amount}/year", { amount: m[1] }) : p;
 }
 
-/** The price, from editions.js: until December 15 a year or Pro for life, from December 16 the two-year pass or a year. */
+/** The price, from editions.js: until December 15 a year or Pro for life, from December 16 the two-year pass or a year,
+ *  with Boxing Day's lifetime said ahead until it comes (boxingDayAhead), and on the day itself (boxingDayOpen). */
 export function priceText(now) {
+  const pass = ED.PRO_PASS_PRICE, year = yearPrice(now), boxing = ED.PRO_LIFETIME_BOXING_PRICE;
+  if (ED.boxingDayOpen(now)) return t("PadSpan Pro is {pass} for two years, or {year}. Pro for life: {life}, once, today only.", { pass, year, life: boxing });
   if (ED.proLifetimeOpen(now)) {
     const life = ED.proLifetimeLaunch(now) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE;
-    return t("PadSpan Pro is {year}, or {life} once for life (sold until December 15).", { year: yearPrice(now), life });
+    return t("PadSpan Pro is {year}, or {life} once for life (sold until December 15).", { year, life });
   }
-  return t("PadSpan Pro is {pass} for two years, or {year}.", { pass: ED.PRO_PASS_PRICE, year: yearPrice(now) });
+  const base = t("PadSpan Pro is {pass} for two years, or {year}.", { pass, year });
+  return ED.boxingDayAhead(now) ? base + " " + t("Pro for life comes back for one day: Boxing Day (December 26), {price}, once.", { price: boxing }) : base;
 }
 
 const _DATE = { weekday: "long", month: "long", day: "numeric" };
