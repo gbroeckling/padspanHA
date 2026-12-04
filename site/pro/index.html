@@ -119,10 +119,27 @@ footer p{margin:4px 0}
     <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy PadSpan Pro for life with PayPal</button>
   </form>
 </div>
+<div id="pro-life-day" data-life-from="2026-12-26T08:00:00Z" data-life-until="2026-12-27T08:00:00Z" style="display:none;margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
+  <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro for life · Boxing Day only</div>
+  <div style="font-size:30px;font-weight:900;margin:4px 0">$99 <small style="font-size:14px;font-weight:600">CAD, once</small></div>
+  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro for life, $99 CAD, once, Boxing Day only. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.</p>
+  <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
+    <input type="hidden" name="cmd" value="_xclick">
+    <input type="hidden" name="business" value="garry@bcmail.net">
+    <input type="hidden" name="item_name" value="PadSpan Pro — lifetime">
+    <input type="hidden" name="item_number" value="padspan-pro-lifetime">
+    <input type="hidden" name="amount" value="99.00">
+    <input type="hidden" name="currency_code" value="CAD">
+    <input type="hidden" name="no_shipping" value="1">
+    <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
+    <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
+    <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy PadSpan Pro for life with PayPal</button>
+  </form>
+</div>
 <div id="pro-pass" data-from-pass style="display:none;margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
   <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · two years</div>
   <div style="font-size:30px;font-weight:900;margin:4px 0">$85 <small style="font-size:14px;font-weight:600">CAD, two years</small></div>
-  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Two years of PadSpan Pro, paid once. There's no lifetime any more: PadSpan gets new releases every week, and a one-off price doesn't keep that going. Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.</p>
+  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Two years of PadSpan Pro, paid once. <span data-life-hide>There's no lifetime any more: PadSpan gets new releases every week, and a one-off price doesn't keep that going.</span> Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.</p>
   <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
     <input type="hidden" name="cmd" value="_xclick">
     <input type="hidden" name="business" value="garry@bcmail.net">
@@ -136,6 +153,7 @@ footer p{margin:4px 0}
     <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy two years of PadSpan Pro with PayPal</button>
   </form>
 </div>
+<p id="pro-life-ahead" data-ahead-from="2026-12-16T08:00:00Z" style="color:var(--acc2);font-weight:700">Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once.</p>
 <p>I built PadSpan for my own house, which has three floors, 5,000 sq ft and a 4K screen on the wall. This page goes through what Pro adds to the free version, one feature at a time.</p>
 
 <h2 id="you-can">What PadSpan Pro adds</h2>
@@ -305,5 +323,16 @@ footer p{margin:4px 0}
   document.querySelectorAll("[data-until-pass]").forEach(function(e){e.remove();});
   document.querySelectorAll("[data-from-pass]").forEach(function(e){e.style.display="";});
   var a=document.getElementById("pro-year-amount");if(a)a.value="49.00";})();</script>
+<!-- Pro for life for one day, December 26, 2026 Pacific (the owner, 2026-12-03). The box (#pro-life-day) shows from
+     its data-life-from until its data-life-until, by script only. The line telling it ahead (#pro-life-ahead) shows
+     from its data-ahead-from until the box's day; it is in the page without JavaScript, since this goes up after
+     December 15. On the day, the two-year box drops its no-lifetime sentence (data-life-hide). -->
+<script>(function(){var b=document.getElementById("pro-life-day");if(!b)return;var n=Date.now(),
+  f=Date.parse(b.getAttribute("data-life-from")),u=Date.parse(b.getAttribute("data-life-until")),
+  a=document.getElementById("pro-life-ahead");
+  if(a&&(n<Date.parse(a.getAttribute("data-ahead-from"))||n>=f))a.remove();
+  if(n<f||n>=u){b.remove();return;}
+  b.style.display="";
+  document.querySelectorAll("[data-life-hide]").forEach(function(e){e.remove();});})();</script>
 </body>
 </html>

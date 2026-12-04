@@ -142,13 +142,15 @@ def test_pro_sells_pro_for_life_exactly_as_the_home_page_does(homes: dict, lang:
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_pros_paypal_forms_are_the_home_pages(homes: dict, lang: str) -> None:
     """Field for field the home page's lifetime and two-year forms, at the amounts the licence server expects."""
-    from tests.test_site_claims import _SKUS
+    from tests.test_site_claims import _SKUS, _life_day_box
 
     def sku(form: str) -> str:
         return re.search(r'name="item_number" value="([^"]+)"', form).group(1)
 
-    forms = _FORM.findall(_read(_PRO[lang]))
-    home = {sku(f): f for f in _FORM.findall(homes[lang])}
+    # The Boxing Day box's own form (the lifetime SKU at the day's price): tests/test_site_claims.py.
+    pro, home_page = _read(_PRO[lang]), homes[lang]
+    forms = _FORM.findall(pro.replace(_life_day_box(pro), ""))
+    home = {sku(f): f for f in _FORM.findall(home_page.replace(_life_day_box(home_page), ""))}
     assert [sku(f) for f in forms] == ["padspan-pro-lifetime", "padspan-pro-2year"]
     for form in forms:
         assert _flat(form) == _flat(home[sku(form)]), sku(form)
@@ -171,7 +173,8 @@ def test_pro_shows_the_lifetime_box_until_december_15_and_the_two_years_after(la
     assert len(gone) == 1 and 'id="pro-lifetime"' in gone[0] and "display:none" not in gone[0]
     assert len(later) == 1 and 'id="pro-pass"' in later[0] and 'data-from-pass style="display:none;' in later[0]
     assert 'name="amount" value="168.00" id="pl-amount"' in pro
-    before, after = _without(pro, "data-from-pass"), _without(pro, "data-until-pass")
+    # The Boxing Day box shows on its one day only (tests/test_site_claims.py).
+    before, after = _without(pro, "data-from-pass"), _without(_without(pro, "data-until-pass"), "data-life-from")
     assert "padspan-pro-lifetime" in before and "padspan-pro-2year" not in before
     assert "padspan-pro-lifetime" not in after and "padspan-pro-2year" in after
 
@@ -279,7 +282,8 @@ def test_the_add_ons_page_shows_each_price_and_half_of_it_in_the_sale_as_the_hom
     page = _read(_ADDONS[lang])
     units = {u["en"]: u["de"] for u in json.loads(_read(_SITE / "i18n" / "de.json"))["units"]}
     assert re.search(r"<main\b[^>]*>", page).group(0) == (
-        f'<main id="addons" data-half-from="{_const("ADDON_HALF_FROM")}" data-half-until="{_const("ADDON_HALF_UNTIL")}">')
+        f'<main id="addons" data-half-from="{_const("ADDON_HALF_FROM")}" data-half-until="{_const("ADDON_HALF_UNTIL")}" '
+        'data-week-from="2026-12-26T08:00:00Z">')
     assert _flat(_addons_switch(page)) == _flat(_addons_switch(homes["en"])) == _flat(_addons_switch(homes[lang]))
     assert page.index(_addons_switch(page)) > max(m.start() for m in re.finditer(r"\sdata-addon-price=", page)), \
         "the switch runs before a price it touches is on the page"
@@ -292,22 +296,27 @@ def test_the_add_ons_page_shows_each_price_and_half_of_it_in_the_sale_as_the_hom
     for anchor, a in want.items():
         normal, half = _amount(a["price"]), _half(a["price"])
         words = f"Black Friday price until January 1 (then ${normal})"
-        assert words in homes["en"], "the home page's own words"
-        note = words if lang == "en" else units[words]
+        week = f"Boxing Week price until January 1 (then ${normal})"
+        assert words in homes["en"] and week in homes["en"], "the home page's own words"
+        note, note_week = (words, week) if lang == "en" else (units[words], units[week])
         heading = re.match(r"<h3>([^<]+) (<span.*?)</h3>\n", sections[anchor])
         assert heading, anchor
         assert heading.group(2) == (
             f'<span class="price" data-addon-price="normal">{shown(normal)}</span>'
             f'<span class="price" data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">'
             f'{shown(half)}</span>'), anchor
+        # The Black Friday line, and its Boxing Week twin for December 26 on (tests/test_site_claims.py).
         assert sections[anchor][heading.end():].startswith(
-            f'<p class="aka" data-addon-price="half" style="display:none;color:var(--acc2);font-weight:700">'
-            f'{htmllib.escape(note, quote=False)}</p>\n'), anchor
+            f'<p class="aka" data-addon-price="half" data-sale="bf" style="display:none;color:var(--acc2);font-weight:700">'
+            f'{htmllib.escape(note, quote=False)}</p>\n'
+            f'<p class="aka" data-addon-price="half" data-sale="week" style="display:none;color:var(--acc2);font-weight:700">'
+            f'{htmllib.escape(note_week, quote=False)}</p>\n'), anchor
     # Without JavaScript only the normal prices show.
     tags = re.findall(r'<[a-z]+\b[^>]*\bdata-addon-price="(?:normal|half)"[^>]*>', page)
-    assert len(tags) == 3 * 11
+    assert len(tags) == 4 * 11
     for tag in tags:
-        assert ('data-addon-price="half" style="display:none;' in tag) == ('data-addon-price="half"' in tag), tag
+        assert bool(re.search(r'data-addon-price="half"(?: data-sale="(?:bf|week)")? style="display:none;', tag)) == \
+            ('data-addon-price="half"' in tag), tag
         assert "display:none" not in tag or 'data-addon-price="half"' in tag, tag
 
 
