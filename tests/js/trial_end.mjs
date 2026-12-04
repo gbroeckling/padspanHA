@@ -52,7 +52,8 @@ const T = Object.freeze({ tier: "pro", edition: "full", free_basics: true, licen
   trial_end_week_done: false, trial_end_day_done: false, trial_end_no_thanks: false });
 const at = (d, h) => new Date(2026, 11, d, h, 0).getTime();
 const without = (k) => { const s = { ...T }; delete s[k]; return s; };
-const fmt = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+const fmt = (ms) => new Date(ms).toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" });
+const clock = (ms) => new Date(ms).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
 
 // ── When: by the trial key's own date ────────────────────────────────────────
 {
@@ -98,7 +99,7 @@ const fmt = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long"
   out.until_before = TE.untilText(T, at(10, 12), "X");
   check("until the day the Pro gate turns off", out.until_before === `Pro keeps working until ${fmt(STOP)}. Then these stop: X.`, out.until_before);
   check("the day before it: still its date", TE.untilText(T, at(26, 22), "X") === out.until_before);
-  const time = new Date(STOP).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = clock(STOP);
   out.until_today = TE.untilText(T, at(27, 9), "X");
   check("on that day: the time it turns off, today", out.until_today === `Pro keeps working until ${time} today. Then these stop: X.`, out.until_today);
   const M = new Date(2026, 11, 28, 0, 0).getTime();            // turns off at midnight: all of today still works
@@ -110,12 +111,12 @@ const fmt = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long"
 
 // ── What it names ───────────────────────────────────────────────────────────
 {
-  const used = { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1, locate: 1, forensics: 1 };
+  const used = { used: { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1, locate: 1 } };
   const mine = TE.namedItems(T, used);
   check("this house's own: at most four, most significant first", JSON.stringify(mine.map(i => i.id)) === JSON.stringify(["furnish", "fixture_shapes", "audio", "showcase"]), JSON.stringify(mine));
   out.mine = TE.cardTexts(T, used, at(10, 12)).stops;
   check("this house's own words, with their counts", out.mine === `Pro keeps working until ${fmt(STOP)}. Then these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.`, out.mine);
-  out.one = TE.cardTexts(T, { furnish: 1 }, at(10, 12)).stops;
+  out.one = TE.cardTexts(T, { used: { furnish: 1 } }, at(10, 12)).stops;
   check("one piece, said as one", out.one === `Pro keeps working until ${fmt(STOP)}. Then these stop: Furnish (1 piece of furniture).`, out.one);
   out.general = TE.cardTexts(T, {}, at(10, 12)).stops;
   check("nothing known: the general list, proPitch's own (PRO_LAPSE_LIST)",
@@ -125,7 +126,7 @@ const fmt = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long"
   check("every word has its words", [...TE.USED_WORDS, ...ED.PRO_LAPSE_LIST.map(i => i.id)].every(w => TE.phrase(w, 0) && TE.phrase(w, 3)));
   // The free basics (placing lights, the plain wall screen, the 3D house's basics) are never named: a word for them
   // (a newer or a wrong backend) is dropped, and neither list holds one.
-  const free = TE.cardTexts(T, { placement: 9, wall: 1, house_3d: 1, house3d: 1, lights: 4 }, at(10, 12)).stops;
+  const free = TE.cardTexts(T, { used: { placement: 9, wall: 1, house_3d: 1, house3d: 1, lights: 4 } }, at(10, 12)).stops;
   check("free basics: an unknown word names nothing, the general list instead", free === out.general, free);
   const FREE_IDS = ["placement", "placing", "wall", "wall_screen", "house_3d", "house3d", "live_aboard"];
   check("free basics: in neither list", !TE.USED_WORDS.some(w => FREE_IDS.includes(w)) && !ED.PRO_LAPSE_LIST.some(i => FREE_IDS.includes(i.id)));
@@ -150,7 +151,7 @@ const fmt = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long"
 }
 
 // ── The card, run ───────────────────────────────────────────────────────────
-function ctx(settings, { admin = true, state = {}, used = { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1 }, fail = false } = {}) {
+function ctx(settings, { admin = true, state = {}, used = { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1 }, general = undefined, fail = false } = {}) {
   const saved = [], events = [], asked = [];
   let renders = 0;
   const c = {
@@ -161,7 +162,7 @@ function ctx(settings, { admin = true, state = {}, used = { furnish: 23, fixture
       wsCall: (type, data) => {
         if (type === "padspan_ha/settings_set") { saved.push(data); return Promise.resolve({ settings: { ...c.state.settings, ...data } }); }
         asked.push(type);
-        return fail ? Promise.reject(new Error("no")) : Promise.resolve({ used });
+        return fail ? Promise.reject(new Error("no")) : Promise.resolve(general ? { used, general } : { used });
       },
       telemetryEvent: (n) => events.push(n),
       renderRooms: () => { renders++; },
@@ -306,6 +307,21 @@ check("the counters are the four words", JSON.stringify(TE.TRIAL_END_EVENTS) ===
   h = host(T); h.state.dataMode = "sample";
   check("panel: never in sample mode", make(FIXED)._trialEndCard.call(h) === null);
   check("panel: the module not loaded, nothing", make(null)._trialEndCard.call(host(T)) === null);
+  // Beside Getting started (setup not finished): Getting started claims the slot on every draw, which the trial's end
+  // card alone does not wait for; every other card still does.
+  TE._reset();
+  h = host(T, { _overviewCardShown: true });
+  const beside = make(FIXED)._trialEndCard.call(h, true);
+  check("panel: beside Getting started it shows although the slot is claimed", !!beside && h._k.saved.length === 1);
+  TE._reset();
+  h = host(T, { _overviewCardShown: true });
+  check("panel: in the line of cards it still waits for the slot", make(FIXED)._trialEndCard.call(h) === null);
+  const gsAt = src.indexOf('if (_setupKnown && !_onboardingDone && !_allDone && _posKnown && _ss && !this.state._onboardingDismissed');
+  const gs = gsAt < 0 ? "" : src.slice(gsAt, src.indexOf('const bar = el("div",{"data-getting-started":"card"', gsAt));
+  const callAt = gs.indexOf("const _trialEnd = this._trialEndCard(true);"), claimAt = gs.indexOf("this._overviewCardShown = true;");
+  check("panel: Getting started draws the trial's end card before it takes the slot, and only that card",
+    callAt > 0 && claimAt > callAt && gs.includes("if (_trialEnd) frag.appendChild(_trialEnd);")
+    && !/_launchPriceCard|_addonSaleCard|_freeHouseCard|_trialMilestoneCard|_proInviteOverviewCard|_testerOverviewCard/.test(gs), gs.slice(0, 300));
   const chain = /const _ms = this\._trialEndCard\(\) \|\| this\._launchPriceCard\(\)/.test(src);
   check("panel: first in the Overview's chain, before the generic pitches", chain);
 }
@@ -322,12 +338,61 @@ check("the counters are the four words", JSON.stringify(TE.TRIAL_END_EVENTS) ===
 }
 
 // Every sentence of the three cards, for the owner's approval (tests/test_trial_end.py holds them).
-const USED = { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1 };
+const USED = { used: { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1 } };
 out.texts_week = TE.cardTexts(T, USED, at(10, 12));
 out.texts_day = TE.cardTexts(T, USED, at(13, 12));
 out.texts_grace = TE.cardTexts(T, {}, at(20, 12));
 out.texts_last = TE.cardTexts(T, USED, at(27, 9));
-out.dates = { key: fmt(END), stop: fmt(STOP), stop_time: new Date(STOP).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) };
+out.dates = { key: fmt(END), stop: fmt(STOP), stop_time: clock(STOP) };
+
+// ── An add-on key kept aside for the trial (license_addons_kept) ────────────
+{
+  const K = { ...T, license_addons_kept: true };
+  // The backend's general list without what the kept key (Presence insights here) brings back.
+  const answer = { used: {}, general: ["fixture_shapes", "showcase", "editor_3d", "furnish", "people_3d", "wall_dim"] };
+  const ids = TE.namedItems(K, answer).map(i => i.id);
+  check("kept key: the general list is the backend's, nothing it brings back named",
+    JSON.stringify(ids) === JSON.stringify(answer.general) && !ids.includes("locate") && !ids.includes("forensics"), ids);
+  check("kept key, the answer failed: nothing named, no list line", TE.namedItems(K, {}).length === 0 && TE.cardTexts(K, {}, at(10, 12)).stops === "");
+  check("no kept key, the answer failed: the general list", TE.namedItems(T, {}).length === ED.PRO_LAPSE_LIST.length);
+  out.kept_before = TE.cardTexts(K, USED, at(10, 12)).stops;
+  out.kept_on = TE.cardTexts(K, USED, at(13, 9)).stops;
+  out.kept_after = TE.cardTexts(K, USED, at(20, 9)).stops;
+  const L = "Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase";
+  check("kept key: no switch-off day promised, before and on the key's date", out.kept_before === `When it ends, these stop: ${L}.` && out.kept_on === out.kept_before, out.kept_before);
+  check("kept key: after the key's date", out.kept_after === `These can stop at any time now: ${L}.`, out.kept_after);
+  check("without a kept key the switch-off day stays", TE.cardTexts(T, USED, at(20, 9)).stops === `Pro keeps working until ${fmt(STOP)}. Then these stop: ${L}.`);
+}
+
+// ── Forensics is never this house's own ─────────────────────────────────────
+check("Forensics is not a used word (a trial switches it on itself)", !TE.USED_WORDS.includes("forensics"));
+check("a 'forensics' word from the backend names nothing of its own", JSON.stringify(TE.namedItems(T, { used: { forensics: 3 } }).map(i => i.id)) === JSON.stringify(ED.PRO_LAPSE_LIST.map(i => i.id)));
+
+// ── A page left open from the week into the key's date ──────────────────────
+{
+  TE._reset();
+  const k = ctx(T);
+  const w = TE.overviewCard(k.c, at(12, 20));
+  await tick();
+  check("open in the week: the week card", text(find(w, "title")) === `Your PadSpan Pro trial ends on ${fmt(END)}` && k.c.state.settings.trial_end_week_done === true);
+  const d = TE.overviewCard(k.c, at(13, 9));                     // the same page, the next morning
+  await tick();
+  check("still open on the key's date: the day card, saved and counted", !!d && text(find(d, "title")) === "Your PadSpan Pro trial ends today"
+    && JSON.stringify(k.saved) === JSON.stringify([{ trial_end_week_done: true }, { trial_end_day_done: true }])
+    && JSON.stringify(k.events) === JSON.stringify(["trial_end_card:shown_week", "trial_end_card:shown_day"]), JSON.stringify([k.saved, k.events]));
+  const again = TE.overviewCard(k.c, at(13, 10));
+  check("…and only once", !!again && k.saved.length === 2 && k.events.length === 2);
+  TE._reset();
+  const n = ctx(T);
+  find(TE.overviewCard(n.c, at(12, 20)), "no").click();
+  await tick();
+  check("No thanks in the week, the page left open: no day card", TE.overviewCard(n.c, at(13, 9)) === null && !n.events.includes("trial_end_card:shown_day"));
+  TE._reset();
+  const x = ctx(T);
+  find(TE.overviewCard(x.c, at(12, 20)), "close").click();
+  await tick();
+  check("✕ in the week, the page left open: the day card still comes", !!TE.overviewCard(x.c, at(13, 9)) && x.events.includes("trial_end_card:shown_day"));
+}
 
 // ── German: the card's words from i18n/de, the price never in English ───────
 {
@@ -349,6 +414,15 @@ out.dates = { key: fmt(END), stop: fmt(STOP), stop_time: new Date(STOP).toLocale
   out.de = de;
   const all = de.map(x => Object.values(x).join(" ")).join(" ");
   check("German: no English in the card's sentences", !/\/year|\bthese stop\b|\bkeeps working\b|\btrial ends\b|\bNothing is lost\b|\bNo thanks\b/.test(all), all);
+  out.de_title = TE.titleText(T, at(10, 12));
+  check("German: the dates in German", out.de_title === "Deine PadSpan Pro-Testphase endet am Sonntag, 13. Dezember"
+    && TE.untilText(T, at(10, 12), "X").startsWith("Pro funktioniert noch bis Sonntag, 27. Dezember."), out.de_title);
+  check("German: the list joined in German", TE.andList(["A", "B", "C"]) === "A, B und C");
+  const fr = await I.useLanguage({ locale: { language: "fr" } }, ["tips"]);
+  out.fr = TE.cardTexts(T, USED, at(10, 12));
+  check("French (its card not translated yet): English throughout, list and dates too", fr === "fr"
+    && out.fr.title === "Your PadSpan Pro trial ends on Sunday, December 13"
+    && out.fr.stops === "Pro keeps working until Sunday, December 27. Then these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.", JSON.stringify(out.fr));
   await I.useLanguage({ locale: { language: "en" } }, ["tips"]);
   check("back in English: the price exactly editions.js's", TE.priceText(Date.parse("2026-12-10T20:00:00Z")) === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).");
   globalThis.fetch = realFetch;

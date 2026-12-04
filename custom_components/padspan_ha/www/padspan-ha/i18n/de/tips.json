@@ -109,5 +109,7 @@
 "Pro keeps working until {date}. Then these stop: {list}.": "Pro funktioniert noch bis {date}. Danach fällt Folgendes weg: {list}.",
 "Pro keeps working until the end of today. Then these stop: {list}.": "Pro funktioniert noch bis zum Ende des heutigen Tages. Danach fällt Folgendes weg: {list}.",
 "Pro keeps working until {time} today. Then these stop: {list}.": "Pro läuft heute bis {time} weiter. Danach fällt Folgendes weg: {list}.",
-"{amount}/year": "{amount} im Jahr"
+"{amount}/year": "{amount} im Jahr",
+"When it ends, these stop: {list}.": "Wenn sie endet, fällt Folgendes weg: {list}.",
+"These can stop at any time now: {list}.": "Das kann jetzt jederzeit wegfallen: {list}."
 }

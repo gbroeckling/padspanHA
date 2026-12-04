@@ -28,7 +28,7 @@ from custom_components.padspan_ha import settings_store as ss
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import trial_end as TE
 from custom_components.padspan_ha import ws_settings
-from custom_components.padspan_ha.const import DATA_FORENSICS, DATA_MODEL, DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.const import DATA_MODEL, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.ws_common import PRO_GRACE_DAYS, _get_settings, _pro_expiry_state
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -59,7 +59,7 @@ def run() -> dict:
 
 def test_the_card_behaves_in_every_case(run) -> None:
     assert not run["failures"] and run["_rc"] == 0, json.dumps(run["failures"][:6], indent=2)
-    assert len(run["checks"]) >= 70, len(run["checks"])
+    assert len(run["checks"]) >= 90, len(run["checks"])
 
 
 def test_every_sentence_of_the_three_cards(run) -> None:
@@ -100,9 +100,13 @@ def test_the_lists_are_the_same_on_both_sides() -> None:
     assert tuple(re.findall(r'"(\w+)"', used)) == TE.USED_WORDS
     events = re.search(r"export const TRIAL_END_EVENTS = Object\.freeze\(\[(.*?)\]\);", js, re.S).group(1)
     assert tuple(re.findall(r'"(\w+)"', events)) == T.TRIAL_END_CARD_WORDS
-    assert set(TE.ADDON_OF) <= set(TE.USED_WORDS)
+    assert set(TE.ADDON_OF) <= set(TE.USED_WORDS) | set(TE.GENERAL_WORDS)
     from custom_components.padspan_ha.licence import ADDONS
-    assert set(TE.ADDON_OF.values()) <= set(ADDONS)
+    assert all(set(v) <= set(ADDONS) for v in TE.ADDON_OF.values())
+    # The general list is editions.js PRO_LAPSE_LIST, the same ids in the same order.
+    ed = _src(_WWW / "views" / "editions.js")
+    lapse = re.search(r"export const PRO_LAPSE_LIST = Object\.freeze\(\[(.*?)\]\);", ed, re.S).group(1)
+    assert tuple(re.findall(r'id: "(\w+)"', lapse)) == TE.GENERAL_WORDS
 
 
 # ═══ The true day Pro stops ═══════════════════════════════════════════════════
@@ -150,15 +154,23 @@ _HOUSE = {
     "atlas_audio_enabled": True, "lights_showcase": True, "atlas_3d_people": True, "wall_night_dim": 0.4,
     "power_teams": [{"name": "x", "adaptive": True}], "atlas_heatmap_enabled": True, "vacation_mode_enabled": False,
     "whole_house_presets": [{"name": "Evening"}], "door_opener_ids": ["cover.garage"], "forensics_enabled": True,
-    "tips_state": {"used": ["locate", "busy_times", "wifi_coverage", "day_replay", "house_3d", "shades"]},
+    "tips_state": {"used": ["locate", "busy_times", "wifi_coverage", "day_replay", "house_3d", "shades", "forensics"]},
     "ai_plans_enabled": True, "theme_palette": "ocean", "overview_atlas": True, "vacuum_import_enabled": True,
+    # The Shape picker's one save (views/maps.js: settings.light_shapes, entity id -> kind; "auto" is never stored).
+    "light_shapes": {"light.kitchen": "circle", "fan.porch": "circle"},
 }
+# Placements as model.light_positions_m gives them (model_store.light_appearance's fields): the Shape picker never
+# writes "shape" here, so it is always the default "hex".
+_OLD = {"x_m": 1.0, "y_m": 2.0, "floor_id": "f1", "color": "#fbbf24", "shape": "hex", "rotation": 0.0,
+        "width_cm": 1.0, "height_cm": 1.0, "margin_cm": 0.0}    # placed before 2026-10-12 (528ddd2d6): 1 cm, nobody's choice
+_NEW = {"x_m": 1.0, "y_m": 2.0, "floor_id": "f1", "color": "#fbbf24", "shape": "hex", "rotation": 0.0}   # placed since
 _LIGHTS = {
-    "light.kitchen": {"shape": "circle", "x_m": 1, "y_m": 1},
-    "light.hall": {"shape": "hex", "width_cm": 40},
-    "light.bed": {"shape": "hex", "rotation": 30.0},
-    "light.plain": {"shape": "hex"},                       # placed, nothing more: free
-    "fan.porch": {"shape": "circle"},                      # not a light
+    "light.kitchen": dict(_NEW),                                        # its shape is in light_shapes
+    "light.strip": {**_NEW, "width_cm": 120.0, "height_cm": 4.0},       # a size somebody chose
+    "light.bed": {**_OLD, "rotation": 30.0},                            # an angle somebody chose
+    "light.hall": dict(_OLD), "light.plain": dict(_NEW),                # placed, nothing more
+    "light.dflt": {**_NEW, "width_cm": 15.0, "height_cm": 15.0},        # the default size
+    "fan.porch": {**_NEW, "width_cm": 90.0},                            # not a light
 }
 _PIECES = {
     "fur_1": {"recipe": {"kind": "sofa"}}, "fur_2": {"recipe": {"kind": "table"}},
@@ -168,26 +180,52 @@ _PIECES = {
 
 
 _STOP = datetime(2026, 12, 27, 21, 0, tzinfo=timezone.utc)
+_END = datetime(2026, 12, 13, 21, 0, tzinfo=timezone.utc)
 
 
 def test_a_house_with_data_names_what_it_used_most_significant_first() -> None:
-    got = TE.used_counts(_HOUSE, lights=_LIGHTS, pieces=_PIECES, forensics_sessions=12, stops_at=_STOP)
+    got = TE.used_counts(_HOUSE, lights=_LIGHTS, pieces=_PIECES, stops_at=_STOP, ends_at=_END)
     assert got == {"furnish": 2, "fixture_shapes": 3, "audio": 1, "vacuum": 1, "people_3d": 1, "showcase": 1, "lighting": 1,
-                   "wall_dim": 1, "climate": 1, "vacation": 1, "alarm": 1, "forensics": 1, "locate": 1, "busy_times": 1,
+                   "wall_dim": 1, "climate": 1, "vacation": 1, "alarm": 1, "locate": 1, "busy_times": 1,
                    "wifi": 1, "timetravel": 1, "maps": 1, "looks": 1, "atlas_overview": 1}
     assert list(got) == [w for w in TE.USED_WORDS if w in got]
     json.dumps(got)
     assert all(isinstance(k, str) and isinstance(v, int) for k, v in got.items())
 
 
+def test_lights_placed_before_october_12_are_not_fixture_shapes() -> None:
+    """A house of the first trial cohort that never chose a shape: 23 lights placed before 2026-10-12, each stored with
+    the 1 cm leftover, and a shape "hex" on the record the Shape picker never writes. Nothing to name."""
+    lights = {f"light.l{i}": dict(_OLD) for i in range(23)}
+    assert TE.fixture_lights({}, lights) == 0
+    assert "fixture_shapes" not in TE.used_counts({}, lights=lights, stops_at=_STOP)
+    # A shape on the record alone (not light_shapes) is not the picker's: not counted either.
+    assert TE.fixture_lights({}, {"light.x": {**_NEW, "shape": "circle"}}) == 0
+    # The picker's shapes: lights only, each once with its size or angle.
+    assert TE.fixture_lights({"light.a": "spot", "light.b": "strip", "switch.c": "circle"},
+                             {"light.a": {**_NEW, "rotation": 45.0}}) == 2
+
+
+def test_the_thermostats_switch_set_by_itself_is_not_climate() -> None:
+    """settings_store.room_parts_stamp turns atlas_thermostats_enabled on in a house that had Audio on: not a choice."""
+    assert "climate" not in TE.used_counts({"atlas_audio_enabled": True, "atlas_thermostats_enabled": True}, stops_at=_STOP)
+    assert "climate" in TE.used_counts({"atlas_thermostats_enabled": True}, stops_at=_STOP)
+    assert "climate" in TE.used_counts({"atlas_audio_enabled": True, "atlas_heatmap_enabled": True}, stops_at=_STOP)
+
+
+def test_forensics_is_never_this_houses_own() -> None:
+    """A trial switches Forensics on by itself (ws_forensics.ws_trial_start), and the feature tips mark it used from
+    that switch: nothing says anyone searched. It stays in the general list."""
+    got = TE.used_counts({"forensics_enabled": True, "tips_state": {"used": ["forensics"]}}, stops_at=_STOP)
+    assert got == {} and "forensics" not in TE.USED_WORDS and "forensics" in TE.general_words({}, stops_at=_STOP)
+
+
 def test_a_house_without_data_names_nothing() -> None:
     assert TE.used_counts({}) == {}
-    assert TE.used_counts(dict(ss.DEFAULT_SETTINGS), lights={"light.a": {"shape": "hex"}}, pieces={}) == {}
-    # Forensics switched on (a trial turns it on by itself) but nothing recorded: not used.
-    assert TE.used_counts({"forensics_enabled": True}, forensics_sessions=0) == {}
+    assert TE.used_counts(dict(ss.DEFAULT_SETTINGS), lights={"light.a": dict(_NEW), "light.b": dict(_OLD)}, pieces={}) == {}
     # Junk where a list or a number belongs is nothing, never an error.
-    assert TE.used_counts({"power_teams": "x", "wall_night_dim": "dim", "tips_state": {"used": "locate"}, "door_opener_ids": 3},
-                          lights=[1], pieces="x") == {}
+    assert TE.used_counts({"power_teams": "x", "wall_night_dim": "dim", "tips_state": {"used": "locate"}, "door_opener_ids": 3,
+                           "light_shapes": ["light.a"]}, lights=[1], pieces="x") == {}
 
 
 def test_the_free_basics_are_never_named() -> None:
@@ -195,22 +233,33 @@ def test_the_free_basics_are_never_named() -> None:
     those has nothing that stops, and no word is one of them."""
     free = {"atlas_3d_enabled": True, "wall_screen_in": 43.0, "wall_distance_m": 3.0, "lights_panel_enabled": True,
             "tips_state": {"used": ["house_3d", "edgecut", "room_switch", "shades", "alert_pulse"]}}
-    assert TE.used_counts(free, lights={"light.a": {"shape": "hex", "x_m": 2}}, pieces={"fur_s": {"recipe": {"kind": "stairs"}}}) == {}
+    assert TE.used_counts(free, lights={"light.a": dict(_NEW)}, pieces={"fur_s": {"recipe": {"kind": "stairs"}}}) == {}
     for word in ("placement", "wall", "house_3d", "house3d", "live_aboard", "lights"):
-        assert word not in TE.USED_WORDS
+        assert word not in TE.USED_WORDS and word not in TE.GENERAL_WORDS
+
+
+_KEPT_LIGHTING = {"forensics_license_key": "PSPAN-ADDON", "license_plan": "addons", "license_tier": "free",
+                  "license_addons": ["lighting"], "license_addons_until": {"lighting": "2028-11-25 10:00:00"}}
+_KEPT_INSIGHTS = {**_KEPT_LIGHTING, "license_addons": ["insights"], "license_addons_until": {"insights": "2028-11-25 10:00:00"}}
 
 
 def test_an_add_on_key_kept_aside_keeps_what_it_holds() -> None:
-    """A trial over an add-on key: the key comes back when the trial stops, so what it holds doesn't stop."""
-    stop = datetime(2026, 12, 27, 21, 0, tzinfo=timezone.utc)
-    kept = {"forensics_license_key": "PSPAN-ADDON", "license_plan": "addons", "license_tier": "free",
-            "license_addons": ["lighting"], "license_addons_until": {"lighting": "2028-11-25 10:00:00"}}
-    got = TE.used_counts({**_HOUSE, "license_addons_kept": kept}, lights=_LIGHTS, stops_at=stop)
-    assert "fixture_shapes" not in got and "lighting" not in got and "showcase" in got and "audio" in got
-    # Held, but it ends before the trial stops (and its own 14 days): it doesn't keep them.
-    ended = {**kept, "license_addons_until": {"lighting": "2026-12-01 10:00:00"}}
-    got = TE.used_counts({**_HOUSE, "license_addons_kept": ended}, lights=_LIGHTS, stops_at=stop)
-    assert "fixture_shapes" in got and "lighting" in got
+    """A trial over an add-on key: the key comes back when the trial stops, so what it holds doesn't stop. Showcase
+    comes with Advanced smart lighting too (views/lights_map.js lightsHostForTier: looks || design)."""
+    got = TE.used_counts({**_HOUSE, "license_addons_kept": _KEPT_LIGHTING}, lights=_LIGHTS, stops_at=_STOP, ends_at=_END)
+    assert "fixture_shapes" not in got and "lighting" not in got and "showcase" not in got and "audio" in got
+    # Held, but it ends before the key's date (and its own 14 days): it doesn't keep them.
+    ended = {**_KEPT_LIGHTING, "license_addons_until": {"lighting": "2026-11-20 10:00:00"}}
+    got = TE.used_counts({**_HOUSE, "license_addons_kept": ended}, lights=_LIGHTS, stops_at=_STOP, ends_at=_END)
+    assert "fixture_shapes" in got and "lighting" in got and "showcase" in got
+
+
+def test_the_general_list_leaves_out_what_a_kept_key_brings_back() -> None:
+    assert TE.general_words({}, stops_at=_STOP, ends_at=_END) == list(TE.GENERAL_WORDS)
+    assert TE.general_words({"license_addons_kept": _KEPT_INSIGHTS}, stops_at=_STOP, ends_at=_END) == [
+        "fixture_shapes", "showcase", "editor_3d", "furnish", "people_3d", "wall_dim"]
+    assert TE.general_words({"license_addons_kept": _KEPT_LIGHTING}, stops_at=_STOP, ends_at=_END) == [
+        "editor_3d", "furnish", "people_3d", "wall_dim", "locate", "busy_times", "forensics"]
 
 
 def test_an_add_on_not_on_sale_then_is_not_named() -> None:
@@ -222,10 +271,11 @@ def test_an_add_on_not_on_sale_then_is_not_named() -> None:
 
 def test_the_command_answers_an_administrator_from_the_running_house(monkeypatch) -> None:
     from custom_components.padspan_ha import house3d_store
-    st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, **_HOUSE})
+    exp = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, **_HOUSE, "forensics_license_key": "K", "forensics_license_expires": exp,
+                               "license_is_trial": True, "license_addons_kept": _KEPT_INSIGHTS})
     mdl = SimpleNamespace(light_positions_m=lambda: _LIGHTS)
-    fs = SimpleNamespace(stats=lambda: {"session_count": 4})
-    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: mdl, DATA_FORENSICS: fs}})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: mdl}})
 
     async def _store(h):
         return SimpleNamespace(data={"pieces": _PIECES})
@@ -235,8 +285,10 @@ def test_the_command_answers_an_administrator_from_the_running_house(monkeypatch
     while hasattr(fn, "__wrapped__"):
         fn = fn.__wrapped__
     asyncio.run(fn(hass, conn, {"id": 7, "type": "padspan_ha/trial_end_used"}))
-    used = conn.send_result.call_args.args[1]["used"]
-    assert used["furnish"] == 2 and used["fixture_shapes"] == 3 and used["forensics"] == 1
+    answer = conn.send_result.call_args.args[1]
+    assert set(answer) == {"used", "general"}
+    assert answer["used"]["furnish"] == 2 and answer["used"]["fixture_shapes"] == 3 and "locate" not in answer["used"]
+    assert answer["general"] == ["fixture_shapes", "showcase", "editor_3d", "furnish", "people_3d", "wall_dim"]
 
 
 def test_a_part_that_cant_be_read_is_left_out(monkeypatch) -> None:
@@ -247,7 +299,7 @@ def test_a_part_that_cant_be_read_is_left_out(monkeypatch) -> None:
     monkeypatch.setattr(house3d_store, "async_get_store", _broken)
     st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, "lights_showcase": True})
     hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: SimpleNamespace(light_positions_m=lambda: 1 / 0)}})
-    assert asyncio.run(TE.async_used(hass)) == {"showcase": 1}
+    assert asyncio.run(TE.async_used(hass))["used"] == {"showcase": 1}
 
 
 def test_the_command_is_registered_and_for_administrators_only() -> None:

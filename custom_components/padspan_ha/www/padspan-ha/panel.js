@@ -1623,11 +1623,12 @@ class PadSpanHaApp extends HTMLElement {
 
   // The trial's end card (views/trial_end.js): in a PadSpan Pro trial's last week, and on its last day, what this house
   // used that stops, the price, one button and No thanks. The module decides who, when and once (its flags); here: never
-  // on a kiosk or a wall screen, live data only, one card per page load like the others.
-  _trialEndCard(){
+  // on a kiosk or a wall screen, live data only, one card per page load like the others. `besideSetup`: drawn with
+  // the Getting started card, whose own claim on the slot (made on every draw) does not count against it.
+  _trialEndCard(besideSetup){
     if (!TRIAL_END || !this.state.settings || this.state.kioskMode || wallScreen(false)) return null;
     if (!this.state._dataModeKnown || this.state.dataMode !== "live") return null;
-    if (!this._trialEndVisible && this._overviewCardShown) return null;   // another card has this page load
+    if (!this._trialEndVisible && this._overviewCardShown && !besideSetup) return null;   // another card has this page load
     let card = null;
     try { card = TRIAL_END.overviewCard(this._ctx()); } catch(e) { card = null; }
     if (card) { this._trialEndVisible = true; this._overviewCardShown = true; }
@@ -5903,6 +5904,11 @@ class PadSpanHaApp extends HTMLElement {
       // an empty maps list is an answer; an unfetched one is not.
       const _setupKnown = this.state._mapsLoaded && this.state._modelLoaded;
       if (_setupKnown && !_onboardingDone && !_allDone && _posKnown && _ss && !this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue) {
+        // The trial's end card is the one card that also shows while setup is unfinished (a trial's admin who never
+        // finished setup is told too): above Getting started, before it takes the one-card slot, which every other
+        // one-time card keeps waiting for.
+        const _trialEnd = this._trialEndCard(true);
+        if (_trialEnd) frag.appendChild(_trialEnd);
         // Opt-in usage report: the card was seen, once per page.
         if (!this._gettingStartedCounted) { this._gettingStartedCounted = true; this._telemetryEvent("getting_started_shown"); }
         this._overviewCardShown = true;   // the trial milestone waits for another page load

@@ -393,7 +393,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/tester_withdraw` | – | always | `ws_tester.py` | Withdraws the tester sign-up. |
 | `padspan_ha/traceback_get` | `start_ts` (optional), `end_ts` (optional), `obj_key` (optional), `max_frames` (optional) | – | `websocket.py` | Return traceback position frames for playback. |
 | `padspan_ha/traceback_objects` | – | – | `websocket.py` | Return all object keys seen in traceback history. |
-| `padspan_ha/trial_end_used` | – | always | `trial_end.py` | What this house used that stops with its trial, for the trial's end card: {"used": {word: count}}. |
+| `padspan_ha/trial_end_used` | – | always | `trial_end.py` | What stops with this house's trial, for the trial's end card: {"used": {word: count}, "general": [word]}. |
 | `padspan_ha/trial_start` | `email` | always | `ws_forensics.py` | Starts the one-time PadSpan Pro trial. |
 | `padspan_ha/unsuspend_databases` | – | with Enhanced security | `websocket.py` | End database suspension early — resume full pipeline. |
 | `padspan_ha/vacation_lights` | – | – | `websocket.py` | The lights an evening (anchor) light can be — the ones Vacation Mode switches, by name (vacation_mode.eligible_lights). |

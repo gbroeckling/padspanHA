@@ -31,8 +31,8 @@ export const WEEK_MS = 7 * 24 * 3600 * 1000;
 export const MAX_NAMED = 4;
 // trial_end.py USED_WORDS, the same order: most significant first (tests/test_trial_end.py holds them equal).
 export const USED_WORDS = Object.freeze(["furnish", "fixture_shapes", "audio", "vacuum", "people_3d", "showcase",
-  "lighting", "wall_dim", "climate", "vacation", "alarm", "forensics", "locate", "busy_times", "wifi", "timetravel",
-  "maps", "looks", "atlas_overview"]);
+  "lighting", "wall_dim", "climate", "vacation", "alarm", "locate", "busy_times", "wifi", "timetravel", "maps", "looks",
+  "atlas_overview"]);
 // telemetry.TRIAL_END_CARD_WORDS: each sent as "trial_end_card:<word>".
 export const TRIAL_END_EVENTS = Object.freeze(["shown_week", "shown_day", "buy", "no_thanks"]);
 const FLAGS = ["trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"];
@@ -77,13 +77,20 @@ export function trialEndDue(settings, now) {
   return null;
 }
 
-/** What to name: [{id, n}] — this house's own (`used`, the backend's {word: count}), known words only, most
- *  significant first, at most MAX_NAMED; with none, PRO_LAPSE_LIST for this build (n 0: no count). */
-export function namedItems(settings, used) {
-  const u = used && typeof used === "object" ? used : {};
+/** What to name: [{id, n}] from padspan_ha/trial_end_used's answer ({used: {word: count}, general: [word]}). This
+ *  house's own (`used`), known words only, most significant first, at most MAX_NAMED; with none, the general list
+ *  (PRO_LAPSE_LIST for this build), as the backend left it: without what an add-on key kept aside for the trial brings
+ *  back (n 0: no count). No answer (it failed) and such a key here (settings.license_addons_kept): nothing named,
+ *  rather than something that comes back. */
+export function namedItems(settings, answer) {
+  const a = answer && typeof answer === "object" ? answer : {};
+  const u = a.used && typeof a.used === "object" ? a.used : {};
   const mine = USED_WORDS.filter(w => Number.isInteger(u[w]) && u[w] > 0).slice(0, MAX_NAMED).map(id => ({ id, n: u[id] }));
   if (mine.length) return mine;
-  return ED.proLapseList(settings).map(i => ({ id: i.id, n: 0 }));
+  const list = ED.proLapseList(settings);
+  if (Array.isArray(a.general)) return list.filter(i => a.general.includes(i.id)).map(i => ({ id: i.id, n: 0 }));
+  if (settings && settings.license_addons_kept === true) return [];
+  return list.map(i => ({ id: i.id, n: 0 }));
 }
 
 /** One thing that stops, in the panel's language. A count where it has one. */
@@ -113,11 +120,20 @@ export function phrase(id, n = 0) {
   }
 }
 
-/** "a, b and c" in the panel's language (English as PadSpan writes it, with no comma before "and"). */
+/** The language the card's words actually come out in: the panel's, once its translation of the card is loaded
+ *  (French and Dutch are not translated yet: their card is English); else English. The list's "and" and the dates go
+ *  by it, so a card never mixes two languages. */
+export function cardLanguage() {
+  let lang = "en";
+  try { lang = currentLanguage() || "en"; } catch (_) { lang = "en"; }
+  return lang !== "en" && t("Keep PadSpan Pro") !== "Keep PadSpan Pro" ? lang : "en";
+}
+
+/** "a, b and c" in the card's language (English as PadSpan writes it, with no comma before "and"). */
 export function andList(words) {
   const w = words.filter(Boolean);
   try {
-    const lang = currentLanguage();
+    const lang = cardLanguage();
     if (lang !== "en" && typeof Intl !== "undefined" && Intl.ListFormat) return new Intl.ListFormat(lang, { style: "long", type: "conjunction" }).format(w);
   } catch (_) { /* below */ }
   return w.length < 2 ? w.join("") : w.slice(0, -1).join(", ") + " and " + w[w.length - 1];
@@ -140,34 +156,45 @@ export function priceText(now) {
 }
 
 const _DATE = { weekday: "long", month: "long", day: "numeric" };
+/** A day ("Sunday, December 13", "Sonntag, 13. Dezember") and a time, in the card's language. */
+export function dayText(d) { return d.toLocaleDateString(cardLanguage(), _DATE); }
+export function timeText(d) { return d.toLocaleTimeString(cardLanguage(), { hour: "numeric", minute: "2-digit" }); }
 /** The title, by the key's date against today: before it, on it, after it (in the grace days). */
 export function titleText(settings, now) {
   const end = endsAt(settings);
   if (end === null) return "";
   const key = lastDay(end), today = _day(new Date(now));
   if (today === _day(key)) return t("Your PadSpan Pro trial ends today");
-  const date = key.toLocaleDateString(undefined, _DATE);
+  const date = dayText(key);
   return today < _day(key) ? t("Your PadSpan Pro trial ends on {date}", { date }) : t("Your PadSpan Pro trial ended on {date}", { date });
 }
 
-/** "Pro keeps working until …": the moment the Pro gate turns off (pro_stops_at). Its own day if that is a later day;
- *  today, the time it does, or the end of today when it turns off at midnight. */
+/** The list line. "Pro keeps working until …": the moment the Pro gate turns off (pro_stops_at); its own day if that is
+ *  a later day; today, the time it does, or the end of today when it turns off at midnight. With an add-on key kept
+ *  aside for the trial (settings.license_addons_kept) that moment is not certain: that key comes back when the trial
+ *  stops working or when the licence server refuses the trial's key (update_check._bring_back_kept_addons), which
+ *  may be at its date. So no day is promised: "When it ends, these stop", or after the key's date, "These can stop at
+ *  any time now". Nothing named: no line. */
 export function untilText(settings, now, list) {
-  const stop = stopsAt(settings);
-  if (stop === null) return "";
-  const last = lastDay(stop), today = new Date(now);
-  if (!_sameDay(last, today)) return t("Pro keeps working until {date}. Then these stop: {list}.", { date: last.toLocaleDateString(undefined, _DATE), list });
+  const stop = stopsAt(settings), end = endsAt(settings);
+  if (stop === null || end === null || !list) return "";
+  const today = new Date(now);
+  if (settings.license_addons_kept === true) {
+    return _day(today) > _day(lastDay(end)) ? t("These can stop at any time now: {list}.", { list })
+      : t("When it ends, these stop: {list}.", { list });
+  }
+  const last = lastDay(stop);
+  if (!_sameDay(last, today)) return t("Pro keeps working until {date}. Then these stop: {list}.", { date: dayText(last), list });
   if (!_sameDay(new Date(stop), today)) return t("Pro keeps working until the end of today. Then these stop: {list}.", { list });
-  const time = new Date(stop).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return t("Pro keeps working until {time} today. Then these stop: {list}.", { time, list });
+  return t("Pro keeps working until {time} today. Then these stop: {list}.", { time: timeText(new Date(stop)), list });
 }
 
-/** Every sentence of the card, pure: {title, stops, kept, price, buy, no}, by today (`now`). `used`: the backend's
- *  answer, or null while it is not in (no list line yet) — {} or a failed read names the general list. */
-export function cardTexts(settings, used, now) {
+/** Every sentence of the card, pure: {title, stops, kept, price, buy, no}, by today (`now`). `answer`:
+ *  padspan_ha/trial_end_used's ({used, general}), or null while it is not in (no list line yet); {} when it failed. */
+export function cardTexts(settings, answer, now) {
   return {
     title: titleText(settings, now),
-    stops: used === null ? "" : untilText(settings, now, andList(namedItems(settings, used).map(i => phrase(i.id, i.n)))),
+    stops: answer === null ? "" : untilText(settings, now, andList(namedItems(settings, answer).map(i => phrase(i.id, i.n)))),
     kept: t("Nothing is lost: everything you set up stays here and comes back as you left it when you buy. Presence tracking stays free."),
     price: priceText(now),
     buy: t("Keep PadSpan Pro"),
@@ -176,13 +203,13 @@ export function cardTexts(settings, used, now) {
 }
 
 // ── The card, once per page load ────────────────────────────────────────────
-let _shown = null;      // the phase shown on this page ("week" | "day"), so a redraw keeps it
-let _hidden = false;    // ✕ or No thanks on this page
-let _used = null;       // padspan_ha/trial_end_used's answer ({word: n}); {} when it failed
+let _shown = null;      // the card this page shows ("week" | "day"); the phase is worked out again on every draw
+let _hidden = null;     // what ✕ took away on this page (its phase), or "all" after No thanks
+let _answer = null;     // padspan_ha/trial_end_used's answer ({used, general}); {} when it failed
 let _asked = false;
 
 /** For the tests and a fresh page. */
-export function _reset() { _shown = null; _hidden = false; _used = null; _asked = false; }
+export function _reset() { _shown = null; _hidden = null; _answer = null; _asked = false; }
 
 const _admin = (ctx) => !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin);
 const _call = (ctx, type, data) => (ctx.actions.wsCall ? ctx.actions.wsCall(type, data || {}) : ctx.actions.callWS({ type, ...(data || {}) }));
@@ -198,31 +225,32 @@ const _save = (ctx, flags) => {
 export function overviewCard(ctx, now = Date.now(), opts = {}) {
   const st = ctx && ctx.state;
   const settings = st && st.settings;
-  if (!settings || _hidden || opts.kiosk || (st && st.kioskMode) || !_admin(ctx)) return null;
+  if (!settings || _hidden === "all" || opts.kiosk || (st && st.kioskMode) || !_admin(ctx)) return null;
   if (!st._dataModeKnown || st.dataMode !== "live") return null;
-  if (!_shown) {
-    const due = trialEndDue(settings, now);
-    if (!due) return null;
-    _shown = due;
-    _save(ctx, due === "week" ? { trial_end_week_done: true } : { trial_end_day_done: true });
-    _tell(ctx, "shown_" + due);
-  } else if (trialEndPhase(settings, now) === null) {
-    return null;     // bought, extended or ended while this page was open
+  // Worked out on every draw: a page left open from the week into the key's date switches to the day card, which is
+  // then saved and counted as shown, as on a new page.
+  const phase = trialEndPhase(settings, now);
+  if (!phase || _hidden === phase) return null;     // none (bought, extended or ended while open), or ✕ on it here
+  if (_shown !== phase) {
+    if (trialEndDue(settings, now) !== phase) return null;   // already shown (elsewhere), or No thanks
+    _shown = phase;
+    _save(ctx, phase === "week" ? { trial_end_week_done: true } : { trial_end_day_done: true });
+    _tell(ctx, "shown_" + phase);
   }
   if (!_asked) {
     _asked = true;
     Promise.resolve(_call(ctx, "padspan_ha/trial_end_used"))
-      .then(r => { _used = (r && r.used && typeof r.used === "object") ? r.used : {}; _rerender(ctx); })
-      .catch(() => { _used = {}; _rerender(ctx); });
+      .then(r => { _answer = (r && typeof r === "object") ? r : {}; _rerender(ctx); })
+      .catch(() => { _answer = {}; _rerender(ctx); });
   }
   const { el } = ctx.helpers;
-  const words = cardTexts(settings, _used, now);
-  const hide = () => { _hidden = true; _rerender(ctx); };
+  const words = cardTexts(settings, _answer, now);
+  const hide = (all) => { _hidden = all === true ? "all" : phase; _rerender(ctx); };
   const card = el("div", { "data-trial-end": "card",
     style: "background:#0a1f14;border:1px solid #1a4228;border-radius:8px;padding:10px 14px;margin-bottom:12px" });
   const close = el("button", { class: "btn inline", "data-trial-end": "close", title: t("Hide this"),
     style: "margin-left:auto;font-size:12px;padding:0 8px;color:#94a3b8" }, "✕");
-  close.addEventListener("click", hide);
+  close.addEventListener("click", () => hide(false));
   card.appendChild(el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:4px" }, [
     el("div", { "data-trial-end": "title", style: "font-weight:700;font-size:13px;color:#52b788" }, words.title), close]));
   if (words.stops) card.appendChild(el("div", { "data-trial-end": "stops", style: "font-size:12px;color:#cbd5e1;line-height:1.55" }, words.stops));
@@ -237,7 +265,7 @@ export function overviewCard(ctx, now = Date.now(), opts = {}) {
     : el("span", { "data-trial-end": "buy-text", style: "font-size:12px;color:#52b788;font-weight:600;align-self:center" }, t("At padspan.traks.ca"));
   if (tabOk) buy.addEventListener("click", () => _tell(ctx, "buy"));
   const no = el("button", { class: "btn inline", "data-trial-end": "no", style: "color:#94a3b8" }, words.no);
-  no.addEventListener("click", () => { _tell(ctx, "no_thanks"); _save(ctx, { trial_end_no_thanks: true }); hide(); });
+  no.addEventListener("click", () => { _tell(ctx, "no_thanks"); _save(ctx, { trial_end_no_thanks: true }); hide(true); });
   card.appendChild(el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [buy, no]));
   return card;
 }

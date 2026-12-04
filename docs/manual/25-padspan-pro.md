@@ -49,7 +49,9 @@ In the week before the trial's date, and once more on that date, the Overview sh
 a card: when the trial ends, when Pro really stops, up to four things this house set up or used with
 Pro that stop then, and the price. A trial's key gets the same 14 days past its date that any key
 does, so Pro keeps working until 14 days after the date the licence card shows. If the week was
-missed, the second card comes on the first day you open PadSpan in those 14 days. **No thanks**
+missed, the second card comes on the first day you open PadSpan in those 14 days. With an add-on
+key kept aside for the trial, the card leaves out what that key brings back, and names no day for
+Pro to stop: the add-on key can come back as soon as the trial's date has passed. **No thanks**
 keeps the second card from coming; ✕ only hides it for now. It never shows on a wall screen or a
 `?kiosk=1` screen.
 
