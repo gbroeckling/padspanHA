@@ -24,6 +24,7 @@ MAC addresses are lowercase 12-char hex without separators ("aabbccddeeff").
 from __future__ import annotations
 
 import datetime as dt
+import heapq
 import json
 import logging
 import re
@@ -122,8 +123,6 @@ class EspresenseMqtt:
         # Addresses any node gave a random-kind id while they are cached
         # (#91): nodes can disagree, and the freshest id must not decide.
         self._random_kind: set[str] = set()
-        # Addresses forget() took out, since the last get_snapshot.
-        self.forgotten = 0
 
     async def async_start(self, topic_prefix: str = "espresense") -> None:
         """Subscribe to ESPresense MQTT topics."""
@@ -162,18 +161,45 @@ class EspresenseMqtt:
         self._scanners.clear()
         _LOGGER.info("ESPresense MQTT: stopped")
 
-    def forget(self, addresses: Any) -> int:
+    def _quiet_for(self, addr: str, now: dt.datetime) -> float:
+        """Seconds since any node last heard addr (0 for one not cached)."""
+        src_map = self._seen.get(addr) or {}
+        if not src_map:
+            return 0.0
+        return min((now - a.seen).total_seconds() for a in src_map.values())
+
+    def quiet_random(self, quiet_s: float) -> List[str]:
+        """The cached addresses a node gave a random-kind id, with their top two
+        bits 00, that no node has heard for quiet_s (#91): the throwaway
+        addresses the snapshot builder may tell forget() about, whether or not
+        the snapshot's cap let them into this build."""
+        now = _now()
+        out = []
+        for addr in self._random_kind:
+            try:
+                if len(addr) != 17 or int(addr[:2], 16) >= 0x40:
+                    continue
+            except ValueError:
+                continue
+            if self._quiet_for(addr, now) > quiet_s:
+                out.append(addr)
+        return out
+
+    def forget(self, addresses: Any, quiet_s: float) -> int:
         """Drop these addresses from the cache (#91): the snapshot builder's
-        throwaway addresses nobody looks after, unheard for 15 minutes. Next
-        to a street they were thousands, each made into an object, described
-        and merged every build for the whole 4-hour timeout, only to be
-        dropped again. One heard again comes back as new. Returns how many."""
+        throwaway addresses nobody looks after, unheard for quiet_s. Next to a
+        street they were thousands, each made into an object, described and
+        merged every build for the whole 4-hour timeout, only to be dropped
+        again. One a node heard since (an advert that arrived while the build
+        ran) stays. One heard again later comes back as new. Returns how many."""
+        now = _now()
         n = 0
         for addr in addresses:
-            if self._seen.pop(addr, None) is not None:
-                n += 1
+            if addr not in self._seen or self._quiet_for(addr, now) <= quiet_s:
+                continue
+            del self._seen[addr]
             self._random_kind.discard(addr)
-        self.forgotten += n
+            n += 1
         return n
 
     # ── MQTT Callbacks (must be fast — just cache, no async work) ─────────
@@ -369,12 +395,27 @@ class EspresenseMqtt:
                 "firmware": sc.firmware,
             })
 
-        # Build advertisements list, by address (most recently heard first)
-        by_addr: Dict[str, List[Dict[str, Any]]] = {}
+        # Each address's newest reading first, then the addresses kept: the
+        # most recently heard, at most max_ads (the cap is on addresses, as
+        # bluetooth_live's: one heard by three nodes keeps all three readings;
+        # ties go by address). Records are built for those alone, so the cap
+        # bounds the work too.
         best_age: Dict[str, float] = {}
         for addr, src_map in self._seen.items():
+            for adv in src_map.values():
+                age_s = (now - adv.seen).total_seconds()
+                if max_age_s and age_s > max_age_s:
+                    continue
+                if addr not in best_age or age_s < best_age[addr]:
+                    best_age[addr] = age_s
+        if max_ads and len(best_age) > max_ads:
+            kept = heapq.nsmallest(max_ads, best_age, key=lambda a: (best_age[a], a))
+        else:
+            kept = sorted(best_age, key=lambda a: (best_age[a], a))
+        ads: List[Dict[str, Any]] = []
+        for addr in kept:
             random_kind = addr in self._random_kind
-            for source, adv in src_map.items():
+            for adv in self._seen[addr].values():
                 age_s = (now - adv.seen).total_seconds()
                 if max_age_s and age_s > max_age_s:
                     continue
@@ -397,15 +438,7 @@ class EspresenseMqtt:
                     rec["espresense_id"] = adv.device_id
                 if random_kind:
                     rec["espresense_random"] = True
-                by_addr.setdefault(addr, []).append(rec)
-                if addr not in best_age or age_s < best_age[addr]:
-                    best_age[addr] = age_s
-        # The cap is on addresses, as bluetooth_live's: one heard by three
-        # nodes keeps all three readings. Ties go by address.
-        kept = sorted(best_age, key=lambda a: (best_age[a], a))
-        if max_ads and len(kept) > max_ads:
-            kept = kept[:max_ads]
-        ads: List[Dict[str, Any]] = [rec for addr in kept for rec in by_addr[addr]]
+                ads.append(rec)
 
         ads.sort(key=lambda x: x.get("age_s", 1e9))
 

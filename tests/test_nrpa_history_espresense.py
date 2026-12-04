@@ -209,8 +209,8 @@ def test_looked_after_throwaways_stay(monkeypatch: pytest.MonkeyPatch) -> None:
 # ── The backlog an earlier version saved ─────────────────────────────────────
 
 def _row(addr: str, silent_s: float, **kw: Any) -> dict:
-    """A history row as 0.38.315 wrote it for an ESPresense device: its age
-    when last heard, and when that build ran."""
+    """A history row as versions since 0.38.307 wrote it for an ESPresense
+    device: its age when last heard, and when that build ran."""
     return {"key": f"ble:{addr}", "kind": "ble", "address": addr, "name": CROWD, "espresense_id": CROWD,
             "rssi": -85, "age_s": 30.0, "_cache_age_s": 30.0, "sources": [], "manufacturer_data": {},
             "service_data": {}, "service_uuids": [], "_first_seen": sim.Clock.EPOCH0 - 86400.0,
@@ -488,3 +488,108 @@ def test_the_build_caps_espresense_as_it_caps_home_assistants(monkeypatch: pytes
         esp_addrs = {a["address"] for a in snap["ble"]["advertisements"]
                      if str(a.get("source")).startswith("espresense_")}
         assert len(esp_addrs) == 25
+
+
+# ── forget() and the cap, round 2 ────────────────────────────────────────────
+
+def test_an_advert_that_arrives_while_the_build_runs_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    crowd = _crowd(8)
+    with _house(monkeypatch) as h:
+        h.clock.t = 10.0
+        for a in crowd:
+            h.hear(a, CROWD)
+        h.clock.t = 10.0 + 20 * 60
+        back = crowd[0]
+        real = h.esp.get_snapshot
+
+        def _fetch_then_heard(*a, **kw):
+            snap = real(*a, **kw)
+            h.hear(back, CROWD)          # lands after the fetch, before forget()
+            return snap
+
+        monkeypatch.setattr(h.esp, "get_snapshot", _fetch_then_heard)
+        snap = h.build()
+        assert back in h.esp._seen and back in h.esp._random_kind
+        assert set(h.esp._seen) & set(crowd) == {back}
+        assert snap["raw_counts"]["nrpa_espresense_pruned"] == len(crowd) - 1
+
+
+def test_forget_skips_an_address_heard_within_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _house(monkeypatch) as h:
+        old, fresh = "1C:00:00:00:00:01", "1C:00:00:00:00:02"
+        h.clock.t = 0.0
+        h.hear(old, CROWD)
+        h.hear(fresh, CROWD)
+        h.clock.t = 1000.0
+        h.hear(fresh, CROWD, node="lounge")           # one node heard it again
+        assert h.esp.forget([old, fresh, "1C:00:00:00:00:03"], SB._NRPA_LISTED_S) == 1
+        assert set(h.esp._seen) == {fresh}
+
+
+def _protect(h: _House, linked: str, calibrated: str) -> None:
+    dom = h.hass.data[DOMAIN]
+    dom[SB._LABEL_LINKS].links[linked] = {"path": []}
+    dom[DATA_CALIBRATION].data["points"].append({"id": "cp_91", "device_id": calibrated, "label": "",
+                                                 "room": "Lounge"})
+
+
+@pytest.mark.parametrize("cap", [0, 25], ids=["within-the-cap", "past-the-cap"])
+def test_a_name_link_and_a_calibration_point_survive_forget(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
+    if cap:
+        monkeypatch.setattr(SB._low_memory, "snapshot_ads", lambda _h: cap)
+    crowd = _crowd(60)
+    linked, calibrated = crowd[0], crowd[1]           # the oldest: past any cap
+    with _house(monkeypatch) as h:
+        for i, a in enumerate(crowd):
+            h.clock.t = 10.0 + i
+            h.hear(a, CROWD)
+        _protect(h, linked, calibrated)
+        h.clock.t = 10.0 + 60 * 60
+        h.build()
+        assert set(h.esp._seen) & set(crowd) == {linked, calibrated}
+
+
+def test_a_cache_bigger_than_the_cap_drains(monkeypatch: pytest.MonkeyPatch) -> None:
+    """More quiet throwaway addresses than one build carries: all of them go
+    anyway, judged by the same rule, so a street busier than the cap drains."""
+    monkeypatch.setattr(SB._low_memory, "snapshot_ads", lambda _h: 25)
+    rng = random.Random(5)
+    quiet = [_nrpa(rng, bool(i % 2)) for i in range(120)]
+    fresh = [_nrpa(rng, bool(i % 2)) for i in range(10)]
+    with _house(monkeypatch, followed=[quiet[0]]) as h:
+        for i, a in enumerate(quiet):
+            h.clock.t = 10.0 + i
+            h.hear(a, CROWD)
+        h.clock.t = 10.0 + 3600
+        for a in fresh:
+            h.hear(a, CROWD)
+        # Public and resolvable, as long unheard: never forgotten.
+        h.clock.t = 20.0
+        h.hear(PUBLIC, "240ac4112233")
+        h.hear(RESOLVABLE, CROWD)
+        h.clock.t = 10.0 + 3600 + 5
+        sizes = []
+        for n in range(3):
+            snap = h.build()
+            esp_addrs = {a["address"] for a in snap["ble"]["advertisements"]
+                         if str(a.get("source")).startswith("espresense_")}
+            assert len(esp_addrs) <= 25
+            sizes.append(len(h.esp._seen))
+            h.clock.t += 5
+        assert set(h.esp._seen) == set(fresh) | {quiet[0], PUBLIC, RESOLVABLE}
+        assert sizes[-1] == len(fresh) + 3
+
+
+def test_low_memory_mode_carries_2000_espresense_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(SB._low_memory, "enabled", lambda _h: True)
+    assert SB._low_memory.snapshot_ads(None) == 2000
+    rng = random.Random(9)
+    with _house(monkeypatch) as h:
+        for i in range(2100):
+            h.clock.t = 10.0 + i * 0.01
+            h.hear(_nrpa(rng, True), CROWD)
+        h.clock.t = 40.0
+        snap = h.build()
+        esp_addrs = {a["address"] for a in snap["ble"]["advertisements"]
+                     if str(a.get("source")).startswith("espresense_")}
+        assert len(esp_addrs) == 2000

@@ -2435,9 +2435,10 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         _merge_guard = MergeGuard(hass)
         _merge_counts = {"merge_same_name": 0, "merge_same_data": 0, "merge_held": 0,
                          "addresses_capped": 0, "nrpa_kept_apart": 0, "nrpa_dropped": 0,
-                         # Of nrpa_dropped, the history rows evicted; and the
-                         # history's rows on such an address after this build
-                         # (someone's only, once the strangers are gone).
+                         # History rows evicted (counted apart from the list's
+                         # nrpa_dropped); and the history's rows on such an
+                         # address after this build (someone's only, once the
+                         # strangers are gone).
                          "nrpa_history_dropped": 0, "nrpa_in_history": 0,
                          # Addresses ESPresense forgot for it (espresense_mqtt.forget).
                          "nrpa_espresense_pruned": 0}
@@ -2860,10 +2861,16 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # ESPresense forgets them too: it keeps an address the whole 4 hours,
         # and each build made every one an object again only to drop it here
         # (#91: 24,000 next to a street, a second's work a build for ~1,300).
+        # Only once it can be told whose they are (every store MergeGuard
+        # reads, and the name links, loaded); a store that never loads keeps
+        # them all the 4 hours, as before, the snapshot's cap bounding a
+        # build's share.
         try:
             _nrpa_gone: list[str] = []
             _nrpa_kept: list = []
+            _judged: set[str] = set()
             for o in objects:
+                _judged.add(str(o.get("address") or ""))
                 if (_non_resolvable_private(o) and isinstance(o.get("age_s"), (int, float))
                         and o["age_s"] > _NRPA_LISTED_S and _nrpa_stranger(o)):
                     _nrpa_gone.append(str(o.get("address") or ""))
@@ -2872,8 +2879,21 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             objects = _nrpa_kept
             _merge_counts["nrpa_dropped"] += len(_nrpa_gone)
             _esp_src = hass.data.get(DOMAIN, {}).get(DATA_ESPRESENSE_MQTT)
-            if _nrpa_gone and _esp_src is not None:
-                _merge_counts["nrpa_espresense_pruned"] += _esp_src.forget(_nrpa_gone)
+            if (_esp_src is not None and _merge_guard.ready
+                    and hass.data.get(DOMAIN, {}).get(_LABEL_LINKS) is not None):
+                # The ones the snapshot's cap kept out of this build, judged by
+                # the same rule, so a street busier than the cap still drains.
+                for _qa in _esp_src.quiet_random(_NRPA_LISTED_S):
+                    if _qa in _judged:
+                        continue
+                    if _nrpa_stranger({"kind": "ble", "key": f"ble:{_qa}", "address": _qa,
+                                       "espresense_random": True,
+                                       "identified": _qa in addr_to_device or _qa in addr_to_entities,
+                                       "device": addr_to_device.get(_qa),
+                                       "linked_entities": addr_to_entities.get(_qa) or []}):
+                        _nrpa_gone.append(_qa)
+                if _nrpa_gone:
+                    _merge_counts["nrpa_espresense_pruned"] += _esp_src.forget(_nrpa_gone, _NRPA_LISTED_S)
         except Exception:
             _quiet_error("snapshot:nrpa_listed")
 
@@ -3035,7 +3055,6 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                     from .telemetry import bump as _bump  # noqa: PLC0415
                     _bump(hass, "nrpa_history_purged", _nrpa_out)
             elif _nrpa_out:
-                _merge_counts["nrpa_dropped"] += _nrpa_out
                 _merge_counts["nrpa_history_dropped"] += _nrpa_out
         except Exception:
             _quiet_error("snapshot:nrpa_history_evict")
