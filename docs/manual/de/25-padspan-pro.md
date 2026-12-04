@@ -51,13 +51,14 @@ nicht ausschalten, bis der Testzeitraum endet oder du einen gekauften Schlüssel
 Wenn der Testzeitraum endet, wird nichts gelöscht, was du eingerichtet hast. Wenn du kaufst, kommt
 alles so zurück, wie du es verlassen hast.
 
-Der Schlüssel des Testzeitraums bekommt dieselben 14 Tage nach seinem Datum wie jeder Schlüssel; seine
-Pro-Funktionen hören also erst 14 Tage nach dem Datum auf, das die Lizenzkarte zeigt. In der letzten
-Woche davor und noch einmal am letzten Tag zeigt die Übersicht einem Administrator eine Karte mit
-diesem Tag, bis zu vier Dingen, die dieses Haus mit Pro eingerichtet oder benutzt hat und die dann
-aufhören, und dem Preis. **Nein danke** sorgt dafür, dass sie am letzten Tag nicht wiederkommt; ✕
-blendet sie nur jetzt aus. Auf einem Wandbildschirm oder einem Bildschirm mit `?kiosk=1` erscheint
-sie nie.
+In der Woche vor dem Datum des Testzeitraums und noch einmal an diesem Datum zeigt die Übersicht
+einem Administrator eine Karte: wann der Testzeitraum endet, wann Pro wirklich aufhört, bis zu vier
+Dinge, die dieses Haus mit Pro eingerichtet oder benutzt hat und die dann aufhören, und den Preis.
+Der Schlüssel des Testzeitraums bekommt dieselben 14 Tage nach seinem Datum wie jeder Schlüssel; Pro
+funktioniert also noch bis 14 Tage nach dem Datum, das die Lizenzkarte zeigt. Wurde die Woche
+verpasst, kommt die zweite Karte am ersten Tag dieser 14 Tage, an dem du PadSpan öffnest. **Nein
+danke** sorgt dafür, dass die zweite Karte nicht kommt; ✕ blendet sie nur jetzt aus. Auf einem
+Wandbildschirm oder einem Bildschirm mit `?kiosk=1` erscheint sie nie.
 
 ## Einen Schlüssel eintragen
 

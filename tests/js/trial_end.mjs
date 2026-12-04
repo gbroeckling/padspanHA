@@ -43,52 +43,81 @@ const TE = await import(pathToFileURL(join(WWW, "views", "trial_end.js")).href);
 const ED = await import(pathToFileURL(join(WWW, "views", "editions.js")).href);
 
 const H = 3600 * 1000, DAY = 24 * H;
-// The trial's Pro stops Sunday December 27, 2026 at 15:00 local time: its key's date was December 13.
-const STOP = new Date(2026, 11, 27, 15, 0).getTime();
+// The trial key's own date: Sunday December 13, 2026 at 15:00 local time. Pro keeps working through the 14 grace days
+// every key gets, until Sunday December 27 at 15:00 (the backend's pro_stops_at, the moment the Pro gate turns off).
+const END = new Date(2026, 11, 13, 15, 0).getTime();
+const STOP = END + 14 * DAY;
 const T = Object.freeze({ tier: "pro", edition: "full", free_basics: true, license_is_trial: true, pro_has_key: true,
-  pro_active: true, pro_days_left: -10, pro_stops_at: new Date(STOP).toISOString(),
+  pro_active: true, pro_days_left: 3, pro_ends_at: new Date(END).toISOString(), pro_stops_at: new Date(STOP).toISOString(),
   trial_end_week_done: false, trial_end_day_done: false, trial_end_no_thanks: false });
 const at = (d, h) => new Date(2026, 11, d, h, 0).getTime();
 const without = (k) => { const s = { ...T }; delete s[k]; return s; };
+const fmt = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
-// ── When ────────────────────────────────────────────────────────────────────
+// ── When: by the trial key's own date ────────────────────────────────────────
 {
   const due = (s, now) => TE.trialEndDue(s, now);
-  check("not a trial: a bought key, or none", due({ ...T, license_is_trial: false }, at(24, 12)) === null && due({ ...T, pro_has_key: false }, at(24, 12)) === null);
-  check("more than 7 days left: nothing", due(T, STOP - 8 * DAY) === null && due(T, STOP - WEEK_MS() - 1) === null);
-  check("the week: from exactly 7 days before", due(T, STOP - WEEK_MS()) === "week" && due(T, at(22, 9)) === "week");
-  check("the evening before the last day is still the week", due(T, at(26, 23)) === "week");
-  check("the last day, from its first minute", due(T, at(27, 0) + 60000) === "day" && due(T, at(27, 14)) === "day");
-  check("after it stopped: nothing (at the moment and after)", due(T, STOP) === null && due(T, STOP + H) === null && due({ ...T, pro_active: false }, at(27, 14)) === null);
-  // The grace days: the key's own date (Dec 13) is past (pro_days_left -10) and Pro still runs: the card counts to the
-  // backend's stop moment, never to the key's date.
-  check("inside the grace days it still counts to the true stop", due({ ...T, pro_days_left: -10 }, at(24, 12)) === "week"
-    && due(T, new Date(2026, 11, 13, 12).getTime()) === null);
-  const MID = new Date(2026, 11, 28, 0, 0).getTime();          // stops at local midnight: Dec 27 is the last day
-  const mid = { ...T, pro_stops_at: new Date(MID).toISOString() };
-  check("stopping at midnight: the day before is the last day", due(mid, at(27, 10)) === "day" && due(mid, MID) === null
-    && TE.lastDay(MID).getDate() === 27);
-  check("flags: the week's saved, the week shows nothing, the last day still shows",
-    due({ ...T, trial_end_week_done: true }, at(24, 12)) === null && due({ ...T, trial_end_week_done: true }, at(27, 9)) === "day");
-  check("flags: the last day's saved, it shows nothing", due({ ...T, trial_end_week_done: true, trial_end_day_done: true }, at(27, 9)) === null);
-  check("No thanks on the week keeps the last day away", due({ ...T, trial_end_week_done: true, trial_end_no_thanks: true }, at(27, 9)) === null);
-  check("an older backend: no stop moment, or a flag missing, is never due",
-    due(without("pro_stops_at"), at(24, 12)) === null && due(without("trial_end_week_done"), at(24, 12)) === null
-    && due(without("trial_end_no_thanks"), at(27, 9)) === null && due({ ...T, pro_stops_at: "soon" }, at(24, 12)) === null && due(null, at(24, 12)) === null);
-  check("an extended trial (its stop moved on) shows nothing", due({ ...T, pro_stops_at: new Date(STOP + 60 * DAY).toISOString() }, at(24, 12)) === null);
+  check("not a trial: a bought key, or none", due({ ...T, license_is_trial: false }, at(10, 12)) === null && due({ ...T, pro_has_key: false }, at(10, 12)) === null);
+  check("more than 7 days before the key's date: nothing", due(T, END - 8 * DAY) === null && due(T, END - TE.WEEK_MS - 1) === null);
+  check("the week: from exactly 7 days before the key's date", due(T, END - TE.WEEK_MS) === "week" && due(T, at(10, 12)) === "week");
+  check("the evening before the key's date is still the week", due(T, at(12, 23)) === "week");
+  check("the day card on the key's date, from its first minute, before and after the key's moment",
+    due(T, at(13, 0) + 60000) === "day" && due(T, at(13, 14)) === "day" && due(T, at(13, 16)) === "day");
+  check("the day card in the grace days after a missed week (an install that updated late)",
+    due(T, at(20, 12)) === "day" && due({ ...T, pro_days_left: -7 }, at(20, 12)) === "day" && due(T, at(27, 14)) === "day");
+  check("nothing after the switch-off (at the moment and after), nor once Pro is off",
+    due(T, STOP) === null && due(T, STOP + H) === null && due({ ...T, pro_active: false }, at(20, 12)) === null);
+  const MID = new Date(2026, 11, 14, 0, 0).getTime();          // a key ending at midnight: its date is the day before
+  const mid = { ...T, pro_ends_at: new Date(MID).toISOString(), pro_stops_at: new Date(MID + 14 * DAY).toISOString() };
+  check("a key ending at midnight: the day before is its date", due(mid, at(13, 10)) === "day" && due(mid, at(12, 10)) === "week"
+    && TE.lastDay(MID).getDate() === 13);
+  check("flags: the week's saved, the week shows nothing, the key's date still shows",
+    due({ ...T, trial_end_week_done: true }, at(10, 12)) === null && due({ ...T, trial_end_week_done: true }, at(13, 9)) === "day");
+  check("flags: the day's saved, nothing on the key's date or in the grace days",
+    due({ ...T, trial_end_week_done: true, trial_end_day_done: true }, at(13, 9)) === null && due({ ...T, trial_end_day_done: true }, at(20, 9)) === null);
+  check("No thanks on the week keeps the day card away, on the key's date and in the grace days",
+    due({ ...T, trial_end_week_done: true, trial_end_no_thanks: true }, at(13, 9)) === null
+    && due({ ...T, trial_end_week_done: true, trial_end_no_thanks: true }, at(20, 9)) === null);
+  check("an older backend: no key date, no stop moment, or a flag missing, is never due",
+    due(without("pro_ends_at"), at(10, 12)) === null && due(without("pro_stops_at"), at(10, 12)) === null
+    && due(without("trial_end_week_done"), at(10, 12)) === null && due(without("trial_end_no_thanks"), at(13, 9)) === null
+    && due({ ...T, pro_ends_at: "soon" }, at(10, 12)) === null && due(null, at(10, 12)) === null);
+  check("an extended trial (its dates moved on) shows nothing",
+    due({ ...T, pro_ends_at: new Date(END + 60 * DAY).toISOString(), pro_stops_at: new Date(STOP + 60 * DAY).toISOString() }, at(10, 12)) === null);
 }
-function WEEK_MS() { return TE.WEEK_MS; }
+
+// ── The three titles and the "keeps working until" line ─────────────────────
+{
+  out.title_before = TE.titleText(T, at(10, 12));
+  out.title_on = TE.titleText(T, at(13, 9));
+  out.title_after = TE.titleText(T, at(20, 12));
+  check("before the key's date: ends on it", out.title_before === `Your PadSpan Pro trial ends on ${fmt(END)}`, out.title_before);
+  check("on the key's date: ends today (before and after its moment)", out.title_on === "Your PadSpan Pro trial ends today"
+    && TE.titleText(T, at(13, 20)) === out.title_on, out.title_on);
+  check("after it, in the grace days: ended on it", out.title_after === `Your PadSpan Pro trial ended on ${fmt(END)}`, out.title_after);
+  out.until_before = TE.untilText(T, at(10, 12), "X");
+  check("until the day the Pro gate turns off", out.until_before === `Pro keeps working until ${fmt(STOP)}. Then these stop: X.`, out.until_before);
+  check("the day before it: still its date", TE.untilText(T, at(26, 22), "X") === out.until_before);
+  const time = new Date(STOP).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  out.until_today = TE.untilText(T, at(27, 9), "X");
+  check("on that day: the time it turns off, today", out.until_today === `Pro keeps working until ${time} today. Then these stop: X.`, out.until_today);
+  const M = new Date(2026, 11, 28, 0, 0).getTime();            // turns off at midnight: all of today still works
+  const m = { ...T, pro_stops_at: new Date(M).toISOString() };
+  out.until_midnight = TE.untilText(m, at(27, 9), "X");
+  check("turning off at midnight: until the end of today", out.until_midnight === "Pro keeps working until the end of today. Then these stop: X.", out.until_midnight);
+  check("turning off at midnight, the day before: until that last day", TE.untilText(m, at(26, 9), "X") === `Pro keeps working until ${fmt(M - 1)}. Then these stop: X.`);
+}
 
 // ── What it names ───────────────────────────────────────────────────────────
 {
   const used = { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1, locate: 1, forensics: 1 };
   const mine = TE.namedItems(T, used);
   check("this house's own: at most four, most significant first", JSON.stringify(mine.map(i => i.id)) === JSON.stringify(["furnish", "fixture_shapes", "audio", "showcase"]), JSON.stringify(mine));
-  out.mine = TE.cardTexts(T, "week", used, at(24, 12)).stops;
-  check("this house's own words, with their counts", out.mine === "When it ends, these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.", out.mine);
-  out.one = TE.cardTexts(T, "week", { furnish: 1 }, at(24, 12)).stops;
-  check("one piece, said as one", out.one === "When it ends, these stop: Furnish (1 piece of furniture).", out.one);
-  out.general = TE.cardTexts(T, "week", {}, at(24, 12)).stops;
+  out.mine = TE.cardTexts(T, used, at(10, 12)).stops;
+  check("this house's own words, with their counts", out.mine === `Pro keeps working until ${fmt(STOP)}. Then these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.`, out.mine);
+  out.one = TE.cardTexts(T, { furnish: 1 }, at(10, 12)).stops;
+  check("one piece, said as one", out.one === `Pro keeps working until ${fmt(STOP)}. Then these stop: Furnish (1 piece of furniture).`, out.one);
+  out.general = TE.cardTexts(T, {}, at(10, 12)).stops;
   check("nothing known: the general list, proPitch's own (PRO_LAPSE_LIST)",
     JSON.stringify(TE.namedItems(T, {}).map(i => i.id)) === JSON.stringify(ED.PRO_LAPSE_LIST.map(i => i.id)), out.general);
   const bright = TE.namedItems({ ...T, edition: "bright" }, {}).map(i => i.id);
@@ -96,13 +125,13 @@ function WEEK_MS() { return TE.WEEK_MS; }
   check("every word has its words", [...TE.USED_WORDS, ...ED.PRO_LAPSE_LIST.map(i => i.id)].every(w => TE.phrase(w, 0) && TE.phrase(w, 3)));
   // The free basics (placing lights, the plain wall screen, the 3D house's basics) are never named: a word for them
   // (a newer or a wrong backend) is dropped, and neither list holds one.
-  const free = TE.cardTexts(T, "week", { placement: 9, wall: 1, house_3d: 1, house3d: 1, lights: 4 }, at(24, 12)).stops;
+  const free = TE.cardTexts(T, { placement: 9, wall: 1, house_3d: 1, house3d: 1, lights: 4 }, at(10, 12)).stops;
   check("free basics: an unknown word names nothing, the general list instead", free === out.general, free);
   const FREE_IDS = ["placement", "placing", "wall", "wall_screen", "house_3d", "house3d", "live_aboard"];
   check("free basics: in neither list", !TE.USED_WORDS.some(w => FREE_IDS.includes(w)) && !ED.PRO_LAPSE_LIST.some(i => FREE_IDS.includes(i.id)));
   const all = TE.USED_WORDS.concat(ED.PRO_LAPSE_LIST.map(i => i.id)).map(w => TE.phrase(w, 2)).join(" | ");
   check("free basics: no words for them", !/placing|placement|plain wall|Live Aboard|wall screen,|\bthe 3D house\b(?! )/i.test(all.replace("people in the 3D house", "")), all);
-  check("the answer not in yet: no list line", TE.cardTexts(T, "week", null, at(24, 12)).stops === "");
+  check("the answer not in yet: no list line", TE.cardTexts(T, null, at(10, 12)).stops === "");
 }
 
 // ── The price, both sides of December 16 ────────────────────────────────────
@@ -145,13 +174,12 @@ const text = (n) => (n ? n.textContent : null);
 
 {
   TE._reset();
-  const now = at(24, 12);
+  const now = at(10, 12);
   const k = ctx(T);
   const card = TE.overviewCard(k.c, now);
   check("week: shown to an administrator in live data", !!card, "no card");
-  const date = TE.lastDay(STOP).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   out.week_title = text(find(card, "title"));
-  check("week: the title names the true last day in the reader's locale", out.week_title === `Your PadSpan Pro trial ends on ${date}`, out.week_title);
+  check("week: the title names the key's date in the reader's locale", out.week_title === `Your PadSpan Pro trial ends on ${fmt(END)}`, out.week_title);
   check("week: its flag saved at once, and counted once", JSON.stringify(k.saved) === JSON.stringify([{ trial_end_week_done: true }])
     && JSON.stringify(k.events) === JSON.stringify(["trial_end_card:shown_week"]), JSON.stringify([k.saved, k.events]));
   check("week: what this house used is asked once", JSON.stringify(k.asked) === JSON.stringify(["padspan_ha/trial_end_used"]));
@@ -176,23 +204,29 @@ const text = (n) => (n ? n.textContent : null);
     && k.events.at(-1) === "trial_end_card:no_thanks" && TE.overviewCard(k.c, now) === null);
   // The next page load on the last day: No thanks was saved.
   TE._reset();
-  check("after No thanks, the last day shows nothing", TE.overviewCard(ctx({ ...T, trial_end_week_done: true, trial_end_no_thanks: true }).c, at(27, 9)) === null);
+  check("after No thanks, the key's date and the grace days show nothing", TE.overviewCard(ctx({ ...T, trial_end_week_done: true, trial_end_no_thanks: true }).c, at(13, 9)) === null
+    && TE.overviewCard(ctx({ ...T, trial_end_week_done: true, trial_end_no_thanks: true }).c, at(20, 9)) === null);
 }
 {
   TE._reset();
   const k = ctx(T);
-  const card = TE.overviewCard(k.c, at(24, 12));
+  const card = TE.overviewCard(k.c, at(10, 12));
   find(card, "close").click();
-  check("✕: gone for this page, nothing more saved or counted", TE.overviewCard(k.c, at(24, 12)) === null
+  check("✕: gone for this page, nothing more saved or counted", TE.overviewCard(k.c, at(10, 12)) === null
     && k.saved.length === 1 && JSON.stringify(k.events) === JSON.stringify(["trial_end_card:shown_week"]));
   TE._reset();
   const d = ctx({ ...T, trial_end_week_done: true });
-  const day = TE.overviewCard(d.c, at(27, 9));
+  const day = TE.overviewCard(d.c, at(13, 9));
   out.day_title = text(find(day, "title"));
-  check("closed without an answer: the last day still shows, once", !!day && out.day_title === "Your PadSpan Pro trial ends today"
+  check("closed without an answer: the key's date still shows, once", !!day && out.day_title === "Your PadSpan Pro trial ends today"
     && JSON.stringify(d.saved) === JSON.stringify([{ trial_end_day_done: true }]) && JSON.stringify(d.events) === JSON.stringify(["trial_end_card:shown_day"]), out.day_title);
   TE._reset();
-  check("the last day's flag saved: never again", TE.overviewCard(ctx({ ...T, trial_end_week_done: true, trial_end_day_done: true }).c, at(27, 10)) === null);
+  check("the day's flag saved: never again", TE.overviewCard(ctx({ ...T, trial_end_week_done: true, trial_end_day_done: true }).c, at(13, 10)) === null);
+  TE._reset();
+  const late = ctx(T);                                           // updated after the week: one card, in the grace days
+  const g = TE.overviewCard(late.c, at(20, 12));
+  check("a missed week: one card in the grace days, said as ended", !!g && text(find(g, "title")) === `Your PadSpan Pro trial ended on ${fmt(END)}`
+    && JSON.stringify(late.saved) === JSON.stringify([{ trial_end_day_done: true }]) && JSON.stringify(late.events) === JSON.stringify(["trial_end_card:shown_day"]));
 }
 {
   const never = [
@@ -204,29 +238,29 @@ const text = (n) => (n ? n.textContent : null);
   ];
   for (const [name, k] of never) {
     TE._reset();
-    check(`never: ${name}, nothing saved or asked`, TE.overviewCard(k.c, at(24, 12)) === null && !k.saved.length && !k.asked.length && !k.events.length);
+    check(`never: ${name}, nothing saved or asked`, TE.overviewCard(k.c, at(10, 12)) === null && !k.saved.length && !k.asked.length && !k.events.length);
   }
   TE._reset();
   const w = ctx(T);
-  check("never: a wall screen (the panel's own test, passed in)", TE.overviewCard(w.c, at(24, 12), { kiosk: true }) === null && !w.saved.length);
+  check("never: a wall screen (the panel's own test, passed in)", TE.overviewCard(w.c, at(10, 12), { kiosk: true }) === null && !w.saved.length);
 }
 {
   // The answer failed: the general list.
   TE._reset();
   const k = ctx(T, { fail: true });
-  TE.overviewCard(k.c, at(24, 12));
+  TE.overviewCard(k.c, at(10, 12));
   await tick();
-  check("the answer failed: the general list", text(find(TE.overviewCard(k.c, at(24, 12)), "stops")) === out.general);
+  check("the answer failed: the general list", text(find(TE.overviewCard(k.c, at(10, 12)), "stops")) === out.general);
   // Bought while the page was open (no longer a trial): gone.
   k.c.state.settings = { ...T, license_is_trial: false };
-  check("bought while open: gone", TE.overviewCard(k.c, at(24, 13)) === null);
+  check("bought while open: gone", TE.overviewCard(k.c, at(10, 13)) === null);
 }
 {
   // A window that fills the screen can't close a new tab: the site is named instead (trial_offer.js newTabOk).
   TE._reset();
   const old = { screen: globalThis.screen, w: globalThis.innerWidth, h: globalThis.innerHeight };
   globalThis.screen = { width: 1000, height: 800 }; globalThis.innerWidth = 1000; globalThis.innerHeight = 800;
-  const card = TE.overviewCard(ctx(T).c, at(24, 12));
+  const card = TE.overviewCard(ctx(T).c, at(10, 12));
   check("a full-screen window: no new tab, the site named", !find(card, "buy") && text(find(card, "buy-text")) === "At padspan.traks.ca");
   globalThis.screen = old.screen; globalThis.innerWidth = old.w; globalThis.innerHeight = old.h;
 }
@@ -253,7 +287,7 @@ check("the counters are the four words", JSON.stringify(TE.TRIAL_END_EVENTS) ===
   };
   const realOverview = TE.overviewCard;
   // The module's own card at a fixed moment (the panel passes none: it is the real clock there).
-  const FIXED = { ...TE, overviewCard: (c) => realOverview(c, at(24, 12)) };
+  const FIXED = { ...TE, overviewCard: (c) => realOverview(c, at(10, 12)) };
   TE._reset();
   let h = host(T);
   const card = make(FIXED)._trialEndCard.call(h);
@@ -276,8 +310,48 @@ check("the counters are the four words", JSON.stringify(TE.TRIAL_END_EVENTS) ===
   check("panel: first in the Overview's chain, before the generic pitches", chain);
 }
 
-// Every sentence, for the owner's approval (tests/test_trial_end.py prints none; it reads them here).
-out.texts_week_before = TE.cardTexts(T, "week", { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1 }, Date.parse("2026-12-10T20:00:00Z"));
-out.texts_day_after = TE.cardTexts(T, "day", {}, Date.parse("2026-12-27T18:00:00Z"));
+// ── The price on both sides of December 16, on the day the card shows ───────
+{
+  const k = ctx(T);
+  TE._reset();
+  const week = TE.overviewCard(k.c, at(10, 12));      // Dec 10: lifetime still sold
+  check("a card shown December 10: a year or Pro for life", text(find(week, "price")) === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).");
+  TE._reset();
+  const day = TE.overviewCard(ctx({ ...T, trial_end_week_done: true }).c, at(20, 12));   // Dec 20, in the grace days
+  check("a card shown December 20: two years or a year", text(find(day, "price")) === "PadSpan Pro is $85 CAD for two years, or $49 CAD/year.");
+}
+
+// Every sentence of the three cards, for the owner's approval (tests/test_trial_end.py holds them).
+const USED = { furnish: 23, fixture_shapes: 12, audio: 1, showcase: 1 };
+out.texts_week = TE.cardTexts(T, USED, at(10, 12));
+out.texts_day = TE.cardTexts(T, USED, at(13, 12));
+out.texts_grace = TE.cardTexts(T, {}, at(20, 12));
+out.texts_last = TE.cardTexts(T, USED, at(27, 9));
+out.dates = { key: fmt(END), stop: fmt(STOP), stop_time: new Date(STOP).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) };
+
+// ── German: the card's words from i18n/de, the price never in English ───────
+{
+  const { readFileSync: rf } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const I = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    try { return { ok: true, json: async () => JSON.parse(rf(fileURLToPath(String(u).split("?")[0]), "utf8")) }; }
+    catch (_) { return { ok: false }; }
+  };
+  const lang = await I.useLanguage({ locale: { language: "de" } }, ["tips"]);
+  check("German loads", lang === "de", lang);
+  const before = TE.priceText(Date.parse("2026-12-10T20:00:00Z")), after = TE.priceText(Date.parse("2026-12-20T20:00:00Z"));
+  out.de_price_before = before; out.de_price_after = after;
+  check("German price until December 15: no English year", before === "PadSpan Pro kostet $45 CAD im Jahr oder einmalig $168 CAD für immer (erhältlich bis 15. Dezember).", before);
+  check("German price from December 16: no English year", after === "PadSpan Pro kostet $85 CAD für zwei Jahre oder $49 CAD im Jahr.", after);
+  const de = [TE.cardTexts(T, USED, at(10, 12)), TE.cardTexts(T, USED, at(13, 12)), TE.cardTexts(T, {}, at(20, 12)), TE.cardTexts(T, USED, at(27, 9))];
+  out.de = de;
+  const all = de.map(x => Object.values(x).join(" ")).join(" ");
+  check("German: no English in the card's sentences", !/\/year|\bthese stop\b|\bkeeps working\b|\btrial ends\b|\bNothing is lost\b|\bNo thanks\b/.test(all), all);
+  await I.useLanguage({ locale: { language: "en" } }, ["tips"]);
+  check("back in English: the price exactly editions.js's", TE.priceText(Date.parse("2026-12-10T20:00:00Z")) === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).");
+  globalThis.fetch = realFetch;
+}
 
 process.stdout.write(JSON.stringify({ checks, failures, out }) + "\n", () => process.exit(failures.length ? 1 : 0));

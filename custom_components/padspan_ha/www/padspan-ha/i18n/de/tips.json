@@ -100,10 +100,14 @@
 "PadSpan Pro is {pass} for two years, or {year}.": "PadSpan Pro kostet {pass} für zwei Jahre oder {year}.",
 "Your PadSpan Pro trial ends today": "Deine PadSpan Pro-Testphase endet heute",
 "Your PadSpan Pro trial ends on {date}": "Deine PadSpan Pro-Testphase endet am {date}",
-"When it ends, these stop: {list}.": "Wenn sie endet, fällt Folgendes weg: {list}.",
 "Nothing is lost: everything you set up stays here and comes back as you left it when you buy. Presence tracking stays free.": "Nichts geht verloren: Alles, was du eingerichtet hast, bleibt hier und kommt beim Kauf so zurück, wie du es verlassen hast. Die Anwesenheitserkennung bleibt kostenlos.",
 "Keep PadSpan Pro": "PadSpan Pro behalten",
 "No thanks": "Nein danke",
 "Hide this": "Ausblenden",
-"At padspan.traks.ca": "Auf padspan.traks.ca"
+"At padspan.traks.ca": "Auf padspan.traks.ca",
+"Your PadSpan Pro trial ended on {date}": "Deine PadSpan Pro-Testphase endete am {date}",
+"Pro keeps working until {date}. Then these stop: {list}.": "Pro funktioniert noch bis {date}. Danach fällt Folgendes weg: {list}.",
+"Pro keeps working until the end of today. Then these stop: {list}.": "Pro funktioniert noch bis zum Ende des heutigen Tages. Danach fällt Folgendes weg: {list}.",
+"Pro keeps working until {time} today. Then these stop: {list}.": "Pro läuft heute bis {time} weiter. Danach fällt Folgendes weg: {list}.",
+"{amount}/year": "{amount} im Jahr"
 }

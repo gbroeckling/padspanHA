@@ -716,9 +716,9 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("addon_sale_card_done"): bool,           # the Overview "Half off every add-on" card was shown; never again
         vol.Optional("house3d_free_card_done"): bool,         # the Overview "The 3D house is now free" card was shown; never again
         vol.Optional("c4local_offer_done"): bool,             # No thanks on the Overview's OS 2 Local for Control4 card
-        vol.Optional("trial_end_week_done"): bool,            # the trial's end card was shown in its last week; never again
-        vol.Optional("trial_end_day_done"): bool,             # the trial's end card was shown on its last day; never again
-        vol.Optional("trial_end_no_thanks"): bool,            # No thanks on the trial's end card: not on the last day either
+        vol.Optional("trial_end_week_done"): bool,            # the trial's end card was shown in the week before its date; never again
+        vol.Optional("trial_end_day_done"): bool,             # the trial's end card was shown on its date or after; never again
+        vol.Optional("trial_end_no_thanks"): bool,            # No thanks on the trial's end card: no second card
         vol.Optional("tips_enabled"): bool,                   # admin only; feature tips (views/tips.js) for the whole house
         vol.Optional("tips_state"): _MAP,                     # feature tips shown, dismissed, in use (tips.clean_state)
         vol.Optional("whatsnew_seen_version"): str,           # version the what's-new card last reported

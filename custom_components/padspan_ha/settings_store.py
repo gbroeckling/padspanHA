@@ -107,8 +107,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "addon_sale_card_done": False,  # the Overview "Half off every add-on through January 1" card was shown; never again (panel.js _addonSaleCard)
     "house3d_free_card_done": False,  # the Overview "The 3D house is now free" card was shown; never again (panel.js _freeHouseCard)
     "c4local_offer_done": False,      # No thanks on the Overview's OS 2 Local for Control4 card: this install's (views/c4local.js)
-    # The trial's end card (views/trial_end.js): shown in the trial's last week, shown on its last day, and No thanks
-    # (which keeps the last day's away too). Each saved the moment it is so; never again.
+    # The trial's end card (views/trial_end.js): shown in the week before the trial key's date, shown on that date (or in
+    # the grace days after it), and No thanks (which keeps the second away too). Each saved the moment it is so; never again.
     "trial_end_week_done": False,
     "trial_end_day_done": False,
     "trial_end_no_thanks": False,

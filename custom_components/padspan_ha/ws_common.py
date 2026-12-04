@@ -244,9 +244,11 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out["pro_has_key"] = state["has_key"]
     out["pro_active"] = state["active"]        # a valid key of any tier
     out["pro_days_left"] = state["days_left"]
-    # The moment the key's features really stop: its expiry plus the grace every key gets (PRO_GRACE_DAYS), a trial's
-    # too. Sent only when the expiry can be read; the trial's end card (views/trial_end.js) says this day.
+    # The key's own date (pro_ends_at, UTC ISO) and the moment its features really stop: that date plus the grace every
+    # key gets (PRO_GRACE_DAYS), a trial's too (pro_stops_at). Sent only when the expiry can be read; the trial's end
+    # card (views/trial_end.js) goes by the first and says the second.
     if state.get("stops_at"):
+        out["pro_ends_at"] = state["ends_at"]
         out["pro_stops_at"] = state["stops_at"]
     # The tier model (licence.py): the frontend reads these and never
     # re-implements the ladder.
@@ -345,18 +347,19 @@ def _pro_expiry_state(hass: HomeAssistant) -> dict[str, Any]:
     True through PRO_GRACE_DAYS past expiry. An unparseable or absent expiry
     is treated as NOT expiring: older activations pre-date the expiry field,
     and a date we cannot read is not evidence that someone stopped paying.
-    `stops_at` is that moment, the expiry plus PRO_GRACE_DAYS, in UTC ISO
-    ("" when there is no key or no readable expiry): `active` turns False there.
+    `ends_at` is the expiry read as UTC ISO, and `stops_at` the moment the
+    features stop, the expiry plus PRO_GRACE_DAYS ("" when there is no key or
+    no readable expiry): `active` turns False there.
     """
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        return {"has_key": False, "active": False, "expires": "", "days_left": None, "stops_at": ""}
+        return {"has_key": False, "active": False, "expires": "", "days_left": None, "ends_at": "", "stops_at": ""}
     from datetime import datetime as _dt, timezone as _tzinfo  # noqa: PLC0415
 
     has_key = bool(str(st.data.get("forensics_license_key") or "").strip())
     expires = str(st.data.get("forensics_license_expires") or "").strip()
     days_left: int | None = None
-    stops_at = ""
+    ends_at = stops_at = ""
     active = has_key
     if has_key and expires:
         # Parsed with the stdlib, not dt_util: the expiry is an ISO string
@@ -374,12 +377,14 @@ def _pro_expiry_state(hass: HomeAssistant) -> dict[str, Any]:
             active = left > -_td(days=PRO_GRACE_DAYS)
             try:
                 stops_at = (exp + _td(days=PRO_GRACE_DAYS)).astimezone(_tzinfo.utc).isoformat()
+                ends_at = exp.astimezone(_tzinfo.utc).isoformat()
             except OverflowError:
                 stops_at = ""     # a date at the end of the calendar: it never stops
         except Exception:
             _quiet_error("ws_common:pro_expiry_state")
             days_left = None      # unreadable date → treat as non-expiring
-    return {"has_key": has_key, "active": active, "expires": expires, "days_left": days_left, "stops_at": stops_at}
+    return {"has_key": has_key, "active": active, "expires": expires, "days_left": days_left, "ends_at": ends_at,
+            "stops_at": stops_at}
 
 
 def _padspan_pro_active(hass: HomeAssistant) -> bool:

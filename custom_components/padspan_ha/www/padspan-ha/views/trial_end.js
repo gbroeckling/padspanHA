@@ -5,18 +5,19 @@
 // The trial's end card (the owner's plan, 2026-11-24): "a card for 7 days before, and the day, a trial ends. It shows
 // what that house used and the price, with one button, and 'No thanks' is respected."
 //
-// When: to an install whose key is a PadSpan Pro trial that still runs (settings.license_is_trial, pro_active), at most
-// twice, on the Overview (panel.js _trialEndCard, one card per page load like the others):
-//   week  once in the last 7 days before the trial's Pro features stop;
-//   day   once on the last day (the reader's own calendar day).
-// The day they stop is the backend's (settings.pro_stops_at: the key's expiry plus the grace every key gets,
-// ws_common.PRO_GRACE_DAYS), so the card says the true day. Each flag (trial_end_week_done, trial_end_day_done) is
-// saved the moment that card first shows, so it really is once. "No thanks" (trial_end_no_thanks) keeps the last
-// day's away too; ✕ only takes the card away for this page. A key the backend doesn't send (an older one) reads as
-// "not known", never as "due". An administrator only, live data only, never on a kiosk or a wall screen. A trial
-// extended past the window, or bought (no longer a trial), shows nothing.
+// When: to an install whose key is a PadSpan Pro trial that still works (settings.license_is_trial, pro_active), at most
+// twice, on the Overview (panel.js _trialEndCard, one card per page load like the others), by the trial key's own date
+// (settings.pro_ends_at, the 90 days; the owner, 2026-12-03), in the reader's calendar:
+//   week  once in the 7 days before the key's date;
+//   day   once on the key's date, or on any later day while Pro still works (the grace every key gets,
+//         ws_common.PRO_GRACE_DAYS, until settings.pro_stops_at), so an install that missed the week still gets one.
+// Each flag (trial_end_week_done, trial_end_day_done) is saved the moment that card first shows, so it really is once.
+// "No thanks" (trial_end_no_thanks) keeps the day's away too; ✕ only takes the card away for this page. A key the
+// backend doesn't send (an older one) reads as "not known", never as "due". An administrator only, live data only,
+// never on a kiosk or a wall screen. A trial extended past the window, or bought (no longer a trial), shows nothing.
 //
-// What: the day, what this house used that stops then (padspan_ha/trial_end_used, trial_end.py: at most MAX_NAMED,
+// What: the key's date, when Pro really stops (pro_stops_at, the moment the Pro gate turns off), what this house used
+// that stops then (padspan_ha/trial_end_used, trial_end.py: at most MAX_NAMED,
 // most significant first; nothing known: editions.js PRO_LAPSE_LIST, proPitch's own list), that nothing is lost, the
 // price (editions.js, so it is right on both sides of the December 16 switch), one button to the site, No thanks.
 // Counted in the usage report when it is on: shown_week, shown_day, buy, no_thanks (telemetry.TRIAL_END_CARD_WORDS).
@@ -36,29 +37,32 @@ export const USED_WORDS = Object.freeze(["furnish", "fixture_shapes", "audio", "
 export const TRIAL_END_EVENTS = Object.freeze(["shown_week", "shown_day", "buy", "no_thanks"]);
 const FLAGS = ["trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"];
 
-/** When the trial's Pro features stop (ms), from settings.pro_stops_at; null when not said or not readable. */
-export function stopsAt(settings) {
-  const v = settings && settings.pro_stops_at;
+function _ms(v) {
   const ms = typeof v === "string" && v ? Date.parse(v) : NaN;
   return Number.isFinite(ms) ? ms : null;
 }
+/** When the trial's Pro features stop (ms), from settings.pro_stops_at; null when not said or not readable. */
+export function stopsAt(settings) { return _ms(settings && settings.pro_stops_at); }
+/** The trial key's own date (ms), from settings.pro_ends_at; null when not said or not readable. */
+export function endsAt(settings) { return _ms(settings && settings.pro_ends_at); }
 
-/** The last day the features work, in the reader's calendar: the day of the last moment before they stop. */
-export function lastDay(stopMs) {
-  return new Date(stopMs - 1);
+/** The calendar day a moment closes, in the reader's calendar: the day of the last moment before it (a key that ends
+ *  at midnight ends on the day before). */
+export function lastDay(ms) {
+  return new Date(ms - 1);
 }
 
-function _sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
+function _day(d) { return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); }
+function _sameDay(a, b) { return _day(a) === _day(b); }
 
-/** "week", "day" or null: where `now` falls against a running trial's end. Flags aside. */
+/** "week", "day" or null: where `now` falls against a trial still working, by its key's date. Flags aside. */
 export function trialEndPhase(settings, now) {
   const s = settings || {};
   if (s.license_is_trial !== true || s.pro_has_key !== true || s.pro_active !== true) return null;
-  const stop = stopsAt(s);
-  if (stop === null || now >= stop || now < stop - WEEK_MS) return null;
-  return _sameDay(new Date(now), lastDay(stop)) ? "day" : "week";
+  const end = endsAt(s), stop = stopsAt(s);
+  if (end === null || stop === null || now >= stop) return null;
+  if (_day(new Date(now)) >= _day(lastDay(end))) return "day";
+  return now >= end - WEEK_MS ? "week" : null;
 }
 
 /** "week" or "day" when that card is due now, else null: its phase, its flag not saved, No thanks not said, and every
@@ -119,23 +123,51 @@ export function andList(words) {
   return w.length < 2 ? w.join("") : w.slice(0, -1).join(", ") + " and " + w[w.length - 1];
 }
 
+/** A year of Pro in the panel's language: editions.js proPrice ("$45 CAD/year"), its amount said with the language's
+ *  own "a year" ("$45 CAD im Jahr"); in English exactly proPrice. */
+export function yearPrice(now) {
+  const p = ED.proPrice(now), m = /^(.*)\/year$/.exec(p);
+  return m ? t("{amount}/year", { amount: m[1] }) : p;
+}
+
 /** The price, from editions.js: until December 15 a year or Pro for life, from December 16 the two-year pass or a year. */
 export function priceText(now) {
   if (ED.proLifetimeOpen(now)) {
     const life = ED.proLifetimeLaunch(now) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE;
-    return t("PadSpan Pro is {year}, or {life} once for life (sold until December 15).", { year: ED.proPrice(now), life });
+    return t("PadSpan Pro is {year}, or {life} once for life (sold until December 15).", { year: yearPrice(now), life });
   }
-  return t("PadSpan Pro is {pass} for two years, or {year}.", { pass: ED.PRO_PASS_PRICE, year: ED.proPrice(now) });
+  return t("PadSpan Pro is {pass} for two years, or {year}.", { pass: ED.PRO_PASS_PRICE, year: yearPrice(now) });
 }
 
-/** Every sentence of the card, pure: {title, stops, kept, price, buy, no}. `used`: the backend's answer, or null while
- *  it is not in (no list yet) — {} or a failed read names the general list. */
-export function cardTexts(settings, phase, used, now) {
+const _DATE = { weekday: "long", month: "long", day: "numeric" };
+/** The title, by the key's date against today: before it, on it, after it (in the grace days). */
+export function titleText(settings, now) {
+  const end = endsAt(settings);
+  if (end === null) return "";
+  const key = lastDay(end), today = _day(new Date(now));
+  if (today === _day(key)) return t("Your PadSpan Pro trial ends today");
+  const date = key.toLocaleDateString(undefined, _DATE);
+  return today < _day(key) ? t("Your PadSpan Pro trial ends on {date}", { date }) : t("Your PadSpan Pro trial ended on {date}", { date });
+}
+
+/** "Pro keeps working until …": the moment the Pro gate turns off (pro_stops_at). Its own day if that is a later day;
+ *  today, the time it does, or the end of today when it turns off at midnight. */
+export function untilText(settings, now, list) {
   const stop = stopsAt(settings);
-  const date = stop === null ? "" : lastDay(stop).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  if (stop === null) return "";
+  const last = lastDay(stop), today = new Date(now);
+  if (!_sameDay(last, today)) return t("Pro keeps working until {date}. Then these stop: {list}.", { date: last.toLocaleDateString(undefined, _DATE), list });
+  if (!_sameDay(new Date(stop), today)) return t("Pro keeps working until the end of today. Then these stop: {list}.", { list });
+  const time = new Date(stop).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return t("Pro keeps working until {time} today. Then these stop: {list}.", { time, list });
+}
+
+/** Every sentence of the card, pure: {title, stops, kept, price, buy, no}, by today (`now`). `used`: the backend's
+ *  answer, or null while it is not in (no list line yet) — {} or a failed read names the general list. */
+export function cardTexts(settings, used, now) {
   return {
-    title: phase === "day" ? t("Your PadSpan Pro trial ends today") : t("Your PadSpan Pro trial ends on {date}", { date }),
-    stops: used === null ? "" : t("When it ends, these stop: {list}.", { list: andList(namedItems(settings, used).map(i => phrase(i.id, i.n))) }),
+    title: titleText(settings, now),
+    stops: used === null ? "" : untilText(settings, now, andList(namedItems(settings, used).map(i => phrase(i.id, i.n)))),
     kept: t("Nothing is lost: everything you set up stays here and comes back as you left it when you buy. Presence tracking stays free."),
     price: priceText(now),
     buy: t("Keep PadSpan Pro"),
@@ -184,7 +216,7 @@ export function overviewCard(ctx, now = Date.now(), opts = {}) {
       .catch(() => { _used = {}; _rerender(ctx); });
   }
   const { el } = ctx.helpers;
-  const words = cardTexts(settings, _shown, _used, now);
+  const words = cardTexts(settings, _used, now);
   const hide = () => { _hidden = true; _rerender(ctx); };
   const card = el("div", { "data-trial-end": "card",
     style: "background:#0a1f14;border:1px solid #1a4228;border-radius:8px;padding:10px 14px;margin-bottom:12px" });

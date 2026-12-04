@@ -45,11 +45,13 @@ be turned off until the trial ends or you enter a bought key.
 
 When the trial ends, nothing you set up is deleted. It all comes back as you left it when you buy.
 
-A trial's key gets the same 14 days past its date that any key does, so its Pro features really stop
-14 days after the date the licence card shows. In the last week before that day, and once more on
-the last day, the Overview shows an administrator a card that names the day, up to four things this
-house set up or used with Pro that stop then, and the price. **No thanks** keeps it from coming back
-on the last day; ✕ only hides it for now. It never shows on a wall screen or a `?kiosk=1` screen.
+In the week before the trial's date, and once more on that date, the Overview shows an administrator
+a card: when the trial ends, when Pro really stops, up to four things this house set up or used with
+Pro that stop then, and the price. A trial's key gets the same 14 days past its date that any key
+does, so Pro keeps working until 14 days after the date the licence card shows. If the week was
+missed, the second card comes on the first day you open PadSpan in those 14 days. **No thanks**
+keeps the second card from coming; ✕ only hides it for now. It never shows on a wall screen or a
+`?kiosk=1` screen.
 
 ## Enter a key
 

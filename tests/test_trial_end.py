@@ -59,23 +59,39 @@ def run() -> dict:
 
 def test_the_card_behaves_in_every_case(run) -> None:
     assert not run["failures"] and run["_rc"] == 0, json.dumps(run["failures"][:6], indent=2)
-    assert len(run["checks"]) >= 55, len(run["checks"])
+    assert len(run["checks"]) >= 70, len(run["checks"])
 
 
-def test_every_sentence_of_the_card(run) -> None:
-    """The words the owner approved, as the card says them in English."""
+def test_every_sentence_of_the_three_cards(run) -> None:
+    """The words the owner approved, as the card says them in English (the dates and the time in the reader's locale:
+    the harness's, read back from it). A key dated Sunday December 13 whose Pro turns off December 27 at 15:00."""
     o = run["out"]
-    assert o["texts_week_before"] == {
-        "title": "Your PadSpan Pro trial ends on Sunday, December 27",
-        "stops": "When it ends, these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.",
-        "kept": "Nothing is lost: everything you set up stays here and comes back as you left it when you buy. "
-                "Presence tracking stays free.",
-        "price": "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).",
-        "buy": "Keep PadSpan Pro", "no": "No thanks"}
-    assert o["texts_day_after"]["title"] == "Your PadSpan Pro trial ends today"
-    assert o["texts_day_after"]["price"] == "PadSpan Pro is $85 CAD for two years, or $49 CAD/year."
-    assert o["general"] == ("When it ends, these stop: fixture shapes, Showcase, the 3D editor, Furnish, people in the 3D house, "
-                            "the wall screen's night dimming, Locate, Busy Times and Forensics recording.")
+    key, stop, time = o["dates"]["key"], o["dates"]["stop"], o["dates"]["stop_time"]
+    mine = "Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase"
+    kept = "Nothing is lost: everything you set up stays here and comes back as you left it when you buy. Presence tracking stays free."
+    before = "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15)."
+    after = "PadSpan Pro is $85 CAD for two years, or $49 CAD/year."
+    assert o["texts_week"] == {"title": f"Your PadSpan Pro trial ends on {key}",
+                               "stops": f"Pro keeps working until {stop}. Then these stop: {mine}.",
+                               "kept": kept, "price": before, "buy": "Keep PadSpan Pro", "no": "No thanks"}
+    assert o["texts_day"] == {**o["texts_week"], "title": "Your PadSpan Pro trial ends today"}
+    assert o["texts_grace"] == {"title": f"Your PadSpan Pro trial ended on {key}",
+                                "stops": f"Pro keeps working until {stop}. Then these stop: fixture shapes, Showcase, the 3D editor, "
+                                         "Furnish, people in the 3D house, the wall screen's night dimming, Locate, Busy Times and "
+                                         "Forensics recording.",
+                                "kept": kept, "price": after, "buy": "Keep PadSpan Pro", "no": "No thanks"}
+    assert o["texts_last"]["stops"] == f"Pro keeps working until {time} today. Then these stop: {mine}."
+    assert o["until_midnight"] == "Pro keeps working until the end of today. Then these stop: X."
+    assert key.endswith("December 13") and stop.endswith("December 27")
+
+
+def test_the_german_price_is_said_in_german(run) -> None:
+    o = run["out"]
+    assert o["de_price_before"] == "PadSpan Pro kostet $45 CAD im Jahr oder einmalig $168 CAD für immer (erhältlich bis 15. Dezember)."
+    assert o["de_price_after"] == "PadSpan Pro kostet $85 CAD für zwei Jahre oder $49 CAD im Jahr."
+    assert not any("/year" in v for card in o["de"] for v in card.values())
+    de = json.loads(_src(_WWW / "i18n" / "de" / "tips.json"))
+    assert de["{amount}/year"] == "{amount} im Jahr"
 
 
 def test_the_lists_are_the_same_on_both_sides() -> None:
@@ -100,19 +116,22 @@ def test_pro_stops_at_is_the_keys_date_plus_the_grace() -> None:
     exp = (datetime.now(timezone.utc) + timedelta(days=3)).replace(microsecond=0)
     got = _payload({"forensics_license_key": "PSPAN-TRIAL", "forensics_license_expires": exp.isoformat(), "license_is_trial": True})
     assert datetime.fromisoformat(got["pro_stops_at"]) == exp + timedelta(days=PRO_GRACE_DAYS)
+    assert datetime.fromisoformat(got["pro_ends_at"]) == exp, "the key's own date, which the card goes by"
     assert got["pro_active"] is True and got["license_is_trial"] is True
     assert all(got[f] is False for f in _FLAGS)
     # The licence server's own shape ("2026-12-13 21:32:10", no zone: UTC) and a date alone.
     got = _payload({"forensics_license_key": "K", "forensics_license_expires": "2026-12-13 21:32:10"})
-    assert got["pro_stops_at"] == "2026-12-27T21:32:10+00:00"
-    assert _payload({"forensics_license_key": "K", "forensics_license_expires": "2026-12-13"})["pro_stops_at"] == "2026-12-27T00:00:00+00:00"
+    assert got["pro_stops_at"] == "2026-12-27T21:32:10+00:00" and got["pro_ends_at"] == "2026-12-13T21:32:10+00:00"
+    got = _payload({"forensics_license_key": "K", "forensics_license_expires": "2026-12-13"})
+    assert got["pro_stops_at"] == "2026-12-27T00:00:00+00:00" and got["pro_ends_at"] == "2026-12-13T00:00:00+00:00"
 
 
 @pytest.mark.parametrize("stored", [{}, {"forensics_license_key": "K"}, {"forensics_license_key": "K", "forensics_license_expires": "soon"},
                                     {"forensics_license_key": "", "forensics_license_expires": "2026-12-13"},
                                     {"forensics_license_key": "K", "forensics_license_expires": "9999-12-31"}])
 def test_no_stop_moment_when_none_can_be_said(stored) -> None:
-    assert "pro_stops_at" not in _payload(stored)
+    got = _payload(stored)
+    assert "pro_stops_at" not in got and "pro_ends_at" not in got
 
 
 @pytest.mark.parametrize("before,active", [(timedelta(seconds=60), True), (timedelta(seconds=-60), False)])

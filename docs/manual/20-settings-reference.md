@@ -369,8 +369,8 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `house3d_free_card_done` | off | on or off | The "The 3D house is now free" card was shown. |
 | `c4local_offer_done` | off | on or off | No thanks was pressed on the Overview's OS 2 Local for Control4 card. |
 | `trial_end_week_done` | off | on or off | The trial's end card was shown in the trial's last week. |
-| `trial_end_day_done` | off | on or off | The trial's end card was shown on the trial's last day. |
-| `trial_end_no_thanks` | off | on or off | No thanks was pressed on the trial's end card: it doesn't come back on the last day. |
+| `trial_end_day_done` | off | on or off | The trial's end card was shown on the trial's date, or in the 14 days after it. |
+| `trial_end_no_thanks` | off | on or off | No thanks was pressed on the trial's end card: its second card doesn't come. |
 | `tester_signup` | empty |  | Your tester sign-up, so you can update or withdraw it. |
 | `pro_invite` | empty |  | An invite to free Pro, and your answer. |
 | `server_offers` | empty |  | Which free-Pro offers the update check last said are on. |
