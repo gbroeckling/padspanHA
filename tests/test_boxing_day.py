@@ -139,11 +139,37 @@ def test_the_licence_card_at_each_moment(run) -> None:
         for t in _TIMES:
             for kind in ("nokey", "trial", "lapsed"):
                 got = lic[lang][t][kind]
-                want_life = dec15 if t == "dec15_2359" else today if t in _DAY else two_years
-                assert got["life"] == want_life, (lang, t, kind, got)
+                # From December 16 the pass's line stays, Boxing Day too: lifetime's line is added below it that day.
+                assert got["life"] == (dec15 if t == "dec15_2359" else two_years), (lang, t, kind, got)
+                assert got["today"] == (today if t in _DAY else None), (lang, t, kind, got)
                 assert got["ahead"] == (ahead if t in _AHEAD else None), (lang, t, kind, got)
+                year = "$45 CAD/year" if t == "dec15_2359" else "$49 CAD/year"
+                assert got["buy"] is not None and got["buy"].endswith(" — " + year), (lang, t, kind, got)
             for kind in ("annual", "lifetime"):
-                assert lic[lang][t][kind] == {"life": None, "href": None, "target": None, "ahead": None}, (lang, t, kind)
+                got = lic[lang][t][kind]
+                assert (got["life"], got["href"], got["ahead"], got["today"]) == (None, None, None, None), (lang, t, kind)
+    # On the day, all three prices on the card: $49 a year, $85 for two years, $99 for life today only.
+    for lang in ("en", "de"):
+        for t in _DAY:
+            got = lic[lang][t]["nokey"]
+            said = " ".join([got["buy"], got["life"], got["today"]])
+            assert all(p in said for p in ("$49 CAD", "$85 CAD", "$99 CAD")), (lang, t, said)
+
+
+def test_the_paywall_buy_line_at_each_moment(run) -> None:
+    """views/trial_offer.js: the pass while it is sold, lifetime while it is; on Boxing Day both, beside the year.
+    English in every language (that card is not translated), so German reads the same."""
+    pw = run["out"]["paywall"]
+    lead = "Or buy PadSpan Pro — $49 CAD/year, or $85 CAD for two years"
+    want = {"dec15_2359": "Or buy PadSpan Pro — $45 CAD/year, or for life $168 CAD, once, until December 15",
+            "dec27_0000": lead}
+    for t in _AHEAD:
+        want[t] = lead
+    for t in _DAY:
+        want[t] = lead + ", or for life $99 CAD, once, today only"
+    for lang in ("en", "de"):
+        for t in _TIMES:
+            assert pw[lang][t] == want[t], (lang, t, pw[lang][t])
 
 
 def test_the_trial_end_cards_price_line_at_each_moment(run) -> None:

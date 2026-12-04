@@ -3837,18 +3837,22 @@ function _settingsLicence(ctx, el){
   if (hasKey) card.appendChild(_licenceHomes(ctx, el, s));
   // Pro for life, under the buy button (editions.js: $89 until November 30,
   // then $168 until December 15), in the panel's language; from then the
-  // two-year pass in its place. On Boxing Day lifetime again, today only; in
-  // the days before it, one more line says it is coming (editions.js
-  // boxingDayOpen, boxingDayAhead).
+  // two-year pass in its place. On Boxing Day the pass stays and lifetime is
+  // there again below it, today only; in the days before it, one more line
+  // says it is coming (editions.js boxingDayOpen, boxingDayAhead).
   // A lifetime key never has the buy button, so never this either.
   if (canBuy) {
     card.appendChild(el("div", { style: "font-size:12px;margin-top:8px" },
       el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
-        boxingDayOpen() ? t("Or PadSpan Pro for life — {price}, once, today only.", { price: PRO_LIFETIME_BOXING_PRICE })
-        : proLifetimeOpen() ? (proLifetimeLaunch()
+        proLifetimeOpen() && !boxingDayOpen() ? (proLifetimeLaunch()
           ? t("Or PadSpan Pro for life — {price}, once, until November 30 (then {full} until December 15).", { price: PRO_LIFETIME_LAUNCH_PRICE, full: PRO_LIFETIME_FULL_PRICE.replace(/ CAD$/, "") })
           : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: PRO_LIFETIME_FULL_PRICE }))
                           : t("Or two years for {price}.", { price: PRO_PASS_PRICE }))));
+    if (boxingDayOpen()) {
+      card.appendChild(el("div", { "data-boxing-day": "today", style: "font-size:12px;margin-top:4px" },
+        el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
+          t("Or PadSpan Pro for life — {price}, once, today only.", { price: PRO_LIFETIME_BOXING_PRICE }))));
+    }
     if (boxingDayAhead()) {
       card.appendChild(el("div", { "data-boxing-day": "ahead", style: "font-size:12px;margin-top:4px;color:#cbd5e1" },
         t("Pro for life comes back for one day: Boxing Day (December 26), {price}, once.", { price: PRO_LIFETIME_BOXING_PRICE })));

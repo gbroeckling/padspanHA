@@ -125,8 +125,22 @@ function licenceCard(settings) {
   const all = card._all();
   const life = all.find(n => n.localName === "a" && /for life|two years for|auf Lebenszeit|zwei Jahre für|à vie|deux ans pour|voor het leven|twee jaar voor/.test(n.textContent));
   const ahead = all.find(n => n.getAttribute && n.getAttribute("data-boxing-day") === "ahead");
+  // On Boxing Day: lifetime's line of its own, below the pass's (a link to the site like it).
+  const today = all.find(n => n.getAttribute && n.getAttribute("data-boxing-day") === "today");
+  const todayA = today ? today._all().find(n => n.localName === "a") : null;
+  // The buy button: the year's price.
+  const buy = all.find(n => n.localName === "a" && /\$4[59] CAD/.test(n.textContent));
   return { life: life ? life.textContent : null, href: life ? life.getAttribute("href") : null, target: life ? life.getAttribute("target") : null,
-    ahead: ahead ? ahead.textContent : null };
+    ahead: ahead ? ahead.textContent : null, buy: buy ? buy.textContent : null,
+    today: today ? today.textContent : null, today_href: todayA ? todayA.getAttribute("href") : null,
+    today_target: todayA ? todayA.getAttribute("target") : null };
+}
+// The paywall's buy line (views/trial_offer.js trialOfferCard, a house with no key): English in every language.
+function paywallLine() {
+  const card = TO.trialOfferCard({ el, settings: { tier: "free", pro_has_key: false, telemetry_enabled: true }, isAdmin: true,
+    callWS: async () => null, telemetry() {}, toast() {}, rerender() {}, onStarted() {} }, "atlas");
+  const n = card && (card.querySelector("[data-trial=buy]") || card.querySelector("[data-trial=buy-text]"));
+  return n ? n.textContent : null;
 }
 
 const realFetch = globalThis.fetch;
@@ -138,11 +152,11 @@ const panelSrc = readFileSync(join(WWW, "panel.js"), "utf8");
 const GROUPS = JSON.parse(/_loadPanelLanguage\(\)\{[\s\S]*?useLanguage\(this\._hass, (\[[^\]]*\])\)/.exec(panelSrc)[1]);
 
 const realNow = Date.now;
-out.licence = {}; out.trial_end = {}; out.trial_line = {};
+out.licence = {}; out.trial_end = {}; out.trial_line = {}; out.paywall = {};
 for (const lang of ["en", "de", "fr", "nl"]) {
   const got = await I.useLanguage({ locale: { language: lang } }, GROUPS);
   check(`${lang} loads`, got === lang, got);
-  out.licence[lang] = {}; out.trial_end[lang] = {};
+  out.licence[lang] = {}; out.trial_end[lang] = {}; out.paywall[lang] = {};
   for (const [name, now] of Object.entries(TIMES)) {
     Date.now = () => now;
     try {
@@ -152,6 +166,7 @@ for (const lang of ["en", "de", "fr", "nl"]) {
         catch (e) { failures.push({ name: `licence ${lang} ${name} ${kind}`, detail: String(e && e.message || e) }); }
       }
       out.trial_end[lang][name] = TE.priceText(now);
+      out.paywall[lang][name] = paywallLine();
       if (lang === "en") out.trial_line[name] = TO.trialLaunchLine(now);
     } finally { Date.now = realNow; }
   }
@@ -162,6 +177,10 @@ globalThis.fetch = realFetch;
 check("the licence card's lifetime line links to the site in a new tab, every day it shows",
   Object.values(out.licence.en).every(day => ["nokey", "trial", "lapsed"].every(k => day[k].href === ED.BUY_URL && day[k].target === "_blank")));
 check("a running paid key's card has no lifetime line and no ahead line",
-  Object.values(out.licence).every(l => Object.values(l).every(day => ["annual", "lifetime"].every(k => day[k] && day[k].life === null && day[k].ahead === null))));
+  Object.values(out.licence).every(l => Object.values(l).every(day => ["annual", "lifetime"].every(k => day[k] && day[k].life === null
+    && day[k].ahead === null && day[k].today === null))));
+check("Boxing Day's lifetime line links to the site in a new tab",
+  ["dec26_0000", "dec26_2359"].every(t => ["nokey", "trial", "lapsed"].every(k => out.licence.en[t][k].today_href === ED.BUY_URL
+    && out.licence.en[t][k].today_target === "_blank")));
 
 process.stdout.write(JSON.stringify({ checks, failures, out }) + "\n", () => process.exit(failures.length ? 1 : 0));
