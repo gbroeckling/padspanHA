@@ -33,10 +33,13 @@ Pure: nothing here reads a robot, Home Assistant or the network.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
+from collections import Counter
 from typing import Any
+from urllib.parse import quote
 
 import voluptuous as vol
 
@@ -50,6 +53,8 @@ PRESETS_MAX = 12                 # presets kept (vacuum_robot_set's schema)
 PRESET_ROOMS_MAX = 40            # rooms in one preset
 PRESET_NAME_MAX = 40
 PRESET_ID = re.compile(r"^p_[0-9a-f]{6}$")
+ROOM_ID = "room:"                # a room button's id: ROOM_ID + its key, quoted (room_presets); never stored
+ROOM_ID_MAX = 200                # the id robot_vacuum_clean takes (ws_common.NAME_MAX)
 ZONE_MARGIN_M = 0.15             # a zone keeps this clear of a neighbouring room (plan §16: "pulled in 150 mm")
 ZONE_RECTS = 3                   # rectangles one room is covered by, at most
 ZONE_MIN_SIDE_M = 0.3            # a rectangle narrower than this is no room for the robot
@@ -115,7 +120,13 @@ def size(preset: dict) -> int:
 
 
 def find(vs: vi.VacuumStore, preset_id: str) -> dict | None:
-    return next((p for p in stored(vs) if p["id"] == preset_id), None)
+    """A stored preset by its id; a room button's id (ROOM_ID): the room the Atlas started last, while it is the one
+    asked for (in memory, for the clean's progress: robot_progress.py)."""
+    got = next((p for p in stored(vs) if p["id"] == preset_id), None)
+    if got is None and str(preset_id).startswith(ROOM_ID):
+        kept = getattr(vs, "_room_started", None)
+        return kept if isinstance(kept, dict) and kept.get("id") == preset_id else None
+    return got
 
 
 # ── the robot's floor and its rooms ─────────────────────────────────────────
@@ -143,20 +154,32 @@ def floor_rooms(rooms_flat: dict, floor_id: str | None) -> dict[str, dict]:
     return out
 
 
-def segment_rooms(segments: list[dict] | None, lk: Any, rooms_flat: dict, key=str) -> list[dict]:
+def segment_rooms(segments: list[dict] | None, lk: Any, rooms_flat: dict, key=str, *, same_map: bool = True,
+                  current: bool = True) -> list[dict]:
     """Each of the robot's own rooms with the PadSpan room it is (contracts §5.7 `segments`): the one the link's import
     matched it to (link.room_match, joined on key(id): RobotDriver.segment_key), else the PadSpan room of the same
-    name on the link's floor, else ""."""
+    name on the link's floor, else "". current (the robot's rooms as it has them now): a match counts only while it
+    still describes the same robot room, made on the map the robot shows now (same_map: RobotDriver.links_map_now)
+    and under the name the robot gives that room now (the match's robot_name; a room with no name is "Room <id>", as
+    the import names it): rooms renumbered or another of its maps never take another room's match (review
+    2026-12-03). Not current (a saved preset's rooms, as saved): the match as it is."""
     here = floor_rooms(rooms_flat, link_floor(lk))
     by_name = {n.strip().lower(): n for n in here}
-    matched: dict[str, str] = {}
-    for m in ((lk or {}).get("room_match") or []) if isinstance(lk, dict) else []:
+    matched: dict[str, tuple[str, str]] = {}
+    for m in ((lk or {}).get("room_match") or []) if isinstance(lk, dict) and same_map else []:
         room = str(m.get("room") or "") if isinstance(m, dict) else ""
         if room in here:
-            matched[str(m.get("segment_id"))] = room
-    return [{"id": str(s["id"]), "name": str(s.get("name") or ""),
-             "room": matched.get(key(str(s["id"]))) or by_name.get(str(s.get("name") or "").strip().lower(), "")}
-            for s in segments or [] if isinstance(s, dict) and s.get("id") not in (None, "")]
+            matched[str(m.get("segment_id"))] = (room, str(m.get("robot_name") or "").strip().casefold())
+    out = []
+    for s in segments or []:
+        if not isinstance(s, dict) or s.get("id") in (None, ""):
+            continue
+        sid, name = str(s["id"]), str(s.get("name") or "")
+        m = matched.get(key(sid))
+        if m and current and m[1] != (name.strip() or f"Room {key(sid)}").casefold():
+            m = None
+        out.append({"id": sid, "name": name, "room": (m[0] if m else "") or by_name.get(name.strip().lower(), "")})
+    return out
 
 
 def can_zones(drv: vr.RobotDriver | None, lk: Any) -> bool:
@@ -183,6 +206,86 @@ def listed(preset: dict, drv: vr.RobotDriver, lk: Any) -> bool:
     if "segments" in preset:
         return drv.can_rooms()
     return bool(drv.can_areas() or link_floor(lk) and (can_zones(drv, lk) or drv.can_rooms()))
+
+
+# ── the Atlas's room buttons (the owner, 2026-12-03: "Card lists every room itself") ──
+
+def _room(kind: str, parts: tuple, name: str, holds: dict) -> dict:
+    """One room button: its id is ROOM_ID, its kind ("s" the robot's own room, "z" a zone room, "a" an area), then
+    every part that names it, each quoted (safe in a data- attribute), so a press is checked against all of them. Too
+    long for the command (ROOM_ID_MAX: a long name in another script grows nine-fold quoted): "#" and a hash of the
+    same parts instead, checked as exactly."""
+    rid = ROOM_ID + kind + ":" + ":".join(quote(str(x), safe="") for x in parts)
+    if len(rid) > ROOM_ID_MAX:
+        digest = hashlib.sha256("\x00".join(str(x) for x in parts).encode("utf-8")).hexdigest()
+        rid = ROOM_ID + kind + ":#" + digest[:32]
+    return {"id": rid, "name": name, **holds}
+
+
+def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_rooms: bool, can_zones: bool,
+                 areas: list[dict] | None, scope: str = "") -> list[dict]:
+    """One unstored one-room preset for each room the robot cleans from here: the same choices, by the same names, as
+    the robot card's preset editor offers (views/robovac_works.js presetsPart), so one rule serves both. While the
+    robot cleans its own rooms (can_rooms) and its map has some (segments, as segment_rooms answers): each, by the
+    PadSpan room it is, else its own name, and left out with neither; two of one name each with its own name (or its
+    id) after it, "Den (Den 2)", as the editor shows them; its id holds its map (scope: RobotDriver.segments_map,
+    where its ids are per map), its id, its own name and that label. Else PadSpan's rooms on the linked floor where it
+    cleans zones (can_zones: robot_presets.can_zones), else, through Home Assistant's own room cleaning (areas: Home
+    Assistant's areas, None when not that way), PadSpan's rooms that are areas; their id holds the kind and the room.
+    A press is refused unless its id is still one of these (ws_robot_atlas._room_now): a robot room renumbered or
+    renamed, another of its maps, or another kind never cleans a room other than the one the button named. Each
+    {"id", "name"} with "segments" [{id, name}] or "rooms" [name], as a stored preset holds them, sorted by name
+    (case-insensitive). []: none. Pure."""
+    if can_rooms and segments:
+        named = [(s, str(s.get("room") or "").strip() or str(s.get("name") or "").strip()) for s in segments]
+        named = [(s, n) for s, n in named if n]
+        seen = Counter(n.casefold() for _s, n in named)
+        labels = []
+        for s, label in named:
+            own = str(s.get("name") or "").strip()
+            labels.append(f"{label} ({own if own and own.casefold() != label.casefold() else s['id']})"
+                          if seen[label.casefold()] > 1 else label)
+        # Two robot rooms of one name in one room ("Den (Den 2)" twice): their ids instead, "Den (5)" / "Den (6)".
+        again = Counter(x.casefold() for x in labels)
+        out = []
+        for (s, base), label in zip(named, labels):
+            if again[label.casefold()] > 1:
+                label = f"{base} ({s['id']})"
+            own = str(s.get("name") or "").strip()
+            # padspan_rooms: the PadSpan room the button was labelled with, by the same rule (segment_rooms, current),
+            # for the Beacon program's rooms and the clean's progress: one source with the button.
+            out.append(_room("s", (scope, s["id"], own, label), label,
+                             {"segments": [{"id": str(s["id"]), "name": str(s.get("name") or "")}],
+                              "padspan_rooms": [str(s["room"])] if s.get("room") else []}))
+    elif can_zones:
+        out = [_room("z", (n,), n, {"rooms": [n]}) for n in zone_rooms(lk, rooms_flat)]
+    elif areas is not None:
+        out = [_room("a", (n,), n, {"rooms": [n]}) for n in area_rooms(rooms_flat, areas)]
+    else:
+        out = []
+    return sorted(out, key=lambda r: (r["name"].casefold(), r["id"]))
+
+
+def same_room(preset: dict, rooms: list[dict], segments: list[dict] | None) -> dict | None:
+    """The room button (of room_presets' `rooms`) a stored preset is the same as, or None: it cleans exactly that one
+    room (one of the robot's own rooms that is the button's; or one PadSpan room that is a button, or that is the one
+    robot room of a button: segments, segment_rooms' answer, as plan_clean cleans such a preset as every robot room it
+    is), and its name is the button's (trimmed, case-insensitive). The Atlas leaves it out (an administrator's "Kids
+    room" for the Bedroom stays); the editor still lists it. Pure."""
+    if size(preset) != 1:
+        return None
+    own = {r["segments"][0]["id"]: r for r in rooms if r.get("segments")}
+    if isinstance(preset.get("segments"), list):
+        s = preset["segments"][0]
+        hit = own.get(str(s.get("id"))) if isinstance(s, dict) else None
+    else:
+        name = str(preset["rooms"][0])
+        hit = next((r for r in rooms if r.get("rooms") == [name]), None)
+        if hit is None:
+            mine = [s["id"] for s in segments or [] if s.get("room") == name]
+            hit = own.get(mine[0]) if len(mine) == 1 else None
+    label = str(preset.get("name") or "").strip().casefold()
+    return hit if hit is not None and hit["name"].strip().casefold() == label else None
 
 
 # ── zones from PadSpan's rooms ──────────────────────────────────────────────

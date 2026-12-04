@@ -44,7 +44,7 @@ def run():
                                   "atlas-tap", "camera-handoff",
                                   # review round 3: a start confirmed after a tab switch goes to the robot it was pressed
                                   # for; a camera picked for one robot is never another's
-                                  "atlas-confirm", "camera-robot"])
+                                  "atlas-confirm", "camera-robot", "atlas-rooms"])
 def test_robovac_fleet(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

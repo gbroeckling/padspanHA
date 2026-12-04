@@ -618,6 +618,18 @@ async def test_a_padspan_start_seen_before_its_note_is_still_padspans(rig):
     assert _pauses(rig) == 1
 
 
+async def test_an_adopted_outing_takes_its_presets_rooms_and_keeps_them(rig):
+    # A preset's start whose outing opened first as an outside one (ADOPT_S): its rooms, kept for a restart too.
+    rig.vs.data["robot"]["presets"] = [{"id": "p_00000b", "name": "Kitchen", "rooms": ["Kitchen"]}]
+    rig.eng.start()
+    rig.begin()
+    await rig.tick()
+    assert rig.eng.o["by"] == "outside" and rig.eng.o["rooms"] == []
+    rb.note_sent(rig.hass, rig.vs, "preset", how="zones", preset_id="p_00000b")
+    assert rig.eng.o["by"] == "padspan" and rig.eng.o["rooms"] == ["Kitchen"] and rig.eng.o["scope"] == "rooms"
+    assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"] and rig.cfg["outing_open"]["preset"] == "p_00000b"
+
+
 async def test_a_padspan_start_long_after_an_outside_clean_began_is_someone_elses(rig):
     rig.eng.start()
     rig.begin()
@@ -961,6 +973,23 @@ async def test_a_restart_within_3_minutes_resumes_the_robot_once(monkeypatch, tm
     await rig.tick()
     await rig.drain()
     assert rig.eng.o["by"] == "padspan" and rig.eng.o["how"] == "zones" and rig.eng.o["preset"] == "p_0d1e2f"
+
+
+async def test_a_room_buttons_clean_resumed_after_a_restart_keeps_its_rooms(monkeypatch, tmp_path):
+    # An Atlas room button's clean (its id names no saved preset; the room started is kept in memory only): its rooms
+    # are kept with the open outing, so after a restart its resumed clean plans on that room, never the whole floor.
+    rig = _restarted(monkeypatch, tmp_path, sent=T0 - 200)
+    rid = "room:s::3:Kitchen:Kitchen"
+    rig.cfg["outing_open"].update(how="rooms", preset=rid, rooms=["Kitchen"])
+    assert getattr(rig.vs, "_room_started", None) is None
+    rig.eng.start()
+    await rig.drain()
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o["by"] == "padspan" and rig.eng.o["preset"] == rid
+    assert rig.eng.o["rooms"] == ["Kitchen"] and rig.eng.o["scope"] == "rooms"
+    # ...and kept again with the outing that opened now, for a second restart.
+    assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"]
 
 
 async def test_recovery_runs_whatever_the_switch_and_the_addon_say(monkeypatch, tmp_path):

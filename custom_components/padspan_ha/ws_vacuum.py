@@ -693,7 +693,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         try:
             segs = await drv.segments()
             if segs is not None:
-                out["segments"] = rp.segment_rooms(segs, lk, house, drv.segment_key)
+                out["segments"] = rp.segment_rooms(segs, lk, house, drv.segment_key, same_map=drv.links_map_now(lk))
         except (vr.RobotError, vi.VacuumImportError) as exc:
             out["rooms_error"] = failed(exc)
     setup = out["driver"].get("setup")

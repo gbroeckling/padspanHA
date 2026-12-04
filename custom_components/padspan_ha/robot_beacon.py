@@ -631,7 +631,7 @@ class BeaconEngine:
             o["skips"].remove("outside")
         op = self._cfgw().get("outing_open")
         if isinstance(op, dict) and op.get("id") == o["id"]:
-            op.update({"by": "padspan", "how": how, "preset": preset})
+            op.update({"by": "padspan", "how": how, "preset": preset, "rooms": list(o["rooms"])})
             self._side_task(self.vs.async_save(), "padspan_ha beacon adopt")
 
     def _foreign(self) -> None:
@@ -824,18 +824,22 @@ class BeaconEngine:
     # ── the outing ───────────────────────────────────────────────────────────
 
     def _preset_rooms(self, preset_id: str | None) -> list[str]:
-        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them through link.room_match."""
-        presets = (self.vs.data.get("robot") or {}).get("presets")
-        p = next((x for x in presets if isinstance(x, dict) and x.get("id") == preset_id), None) \
-            if isinstance(presets, list) and preset_id else None
+        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them as robot_presets.
+        segment_rooms does (link.room_match, else the room of the same name on the linked floor). A saved preset, or
+        an Atlas room button's (robot_presets.find: the room started last)."""
+        from . import robot_presets as rp  # noqa: PLC0415
+        p = rp.find(self.vs, preset_id) if preset_id else None
         if not p:
             return []
         if isinstance(p.get("rooms"), list):
             return [str(r) for r in p["rooms"]]
-        lk = self.vs.data.get("link") or {}
-        match = {str(m.get("segment_id")): str(m.get("room") or "") for m in lk.get("room_match") or []
-                 if isinstance(m, dict)}
-        return [match[str(s)] for s in p.get("segments") or [] if match.get(str(s))]
+        if isinstance(p.get("padspan_rooms"), list):         # a room button's: the room it was labelled with
+            return [str(r) for r in p["padspan_rooms"]]
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else None
+        fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        rooms_flat = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+        segs = rp.segment_rooms(p.get("segments"), lk, rooms_flat, self._drv().segment_key, current=False)
+        return list(dict.fromkeys(s["room"] for s in segs if s["room"]))
 
     async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
         mark = getattr(self.vs, "_beacon_mark", None)
@@ -847,6 +851,9 @@ class BeaconEngine:
         by = "padspan" if fresh and job.get("scheduled") is not True else "outside"
         how = mark.get("how") if by == "padspan" else None
         preset = mark.get("preset") if by == "padspan" else None
+        # Its rooms: kept with the mark of a clean resumed after a restart (an Atlas room button's are in memory only,
+        # robot_presets.find), else the preset's.
+        kept = mark.get("rooms") if by == "padspan" and isinstance(mark.get("rooms"), list) else None
         task = str(job.get("task") or "")
         zoneish = task in ZONEISH or task.endswith(("/zone", "/segment"))
         scope = "rooms" if how in ("rooms", "zones") or (by == "outside" and zoneish) else "house"
@@ -858,7 +865,8 @@ class BeaconEngine:
         drv = self._drv()
         self.o = {
             "id": oid, "t_start": now, "started": _iso(now), "by": by, "how": how, "preset": preset, "scope": scope,
-            "rooms": self._preset_rooms(preset) if how in ("rooms", "zones") else [],
+            "rooms": ([str(r) for r in kept] if kept is not None else self._preset_rooms(preset))
+            if how in ("rooms", "zones") else [],
             "floor_id": str(lk.get("floor_id") or ""), "robot_kind": drv.kind or "valetudo_rest", "mode": job.get("mode"),
             "frame": None, "frame2": None, "quiet": None, "stopped": None, "cleaning_s": 0.0, "pauses_s": 0.0,
             "open_since": None, "forecast_s": None, "planned": 0, "pauses": [], "pause_xy": [], "stills": [],
@@ -871,6 +879,7 @@ class BeaconEngine:
         if how == MAPPING:
             vi.count_event(self.hass, "robot_dwell:mapping_outing")
         cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
+                              "rooms": list(self.o["rooms"]),
                               "pauses": [], "pauses_s": 0.0, "cleaning_s": 0.0, "floor_id": self.o["floor_id"]}
         await self.vs.async_save()
         self._prev_clean_t = None
@@ -1838,7 +1847,8 @@ class BeaconEngine:
                 vi.count_event(hass, "robot_dwell:resume_after_restart")
                 if isinstance(oo, dict) and oo.get("by") == "padspan":
                     # The rest of that clean is still PadSpan's: the outing that opens now binds to it (§21.5).
-                    self.vs._beacon_mark = {"how": oo.get("how") or "card", "preset": oo.get("preset"), "at": _now()}
+                    self.vs._beacon_mark = {"how": oo.get("how") or "card", "preset": oo.get("preset"), "at": _now(),
+                                            **({"rooms": oo["rooms"]} if isinstance(oo.get("rooms"), list) else {})}
                 await self._clear_open(cut="restart")
             else:
                 vi.count_event(hass, "robot_dwell:resume_failed")

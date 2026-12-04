@@ -48,7 +48,8 @@
    "areas_untested": "PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: confirm once to go ahead",
    "area_unknown": "Kitchen is not one of Home Assistant's areas",
    "areas_not_mapped": "In Home Assistant, tie the robot's rooms to your areas first",
-   "areas_no_service": "This Home Assistant has no room cleaning for vacuums yet: update Home Assistant"},
+   "areas_no_service": "This Home Assistant has no room cleaning for vacuums yet: update Home Assistant",
+   "room_gone": "That room is no longer one of the robot's rooms"},
  "server_text": {
    "refused": "The robot answered HTTP 500",
    "address_refused": "PadSpan does not fetch from that address",

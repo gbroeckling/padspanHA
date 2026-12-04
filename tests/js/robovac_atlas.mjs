@@ -99,10 +99,11 @@ await tryCase("docked-presets", async () => {
   m.card.node(m.opts()); await settle();
   const el = m.card.node(m.opts());
   const w = words(el);
-  check("docked-presets", JSON.stringify(w) === JSON.stringify(["Full house", "Kitchen + hall"]), w);
+  // Full house, then every room (2026-12-03), then the groups.
+  check("docked-presets", JSON.stringify(w) === JSON.stringify(["Full house", "Closet", "Hall", "Kitchen", "Pantry", "Kitchen + hall"]), w);
   check("docked-presets", el.textContent.includes("Robot vacuum") && el.textContent.includes("Docked · battery 100 % (charging)"), el.textContent);
   // Full house first and set apart; the named one plain; every button a finger's size.
-  const [full, named] = buttons(el);
+  const full = buttons(el)[0], named = buttons(el).find(b => b.textContent === "Kitchen + hall");
   check("docked-presets", full.style.getPropertyValue("background") === "#2d6a4f" && named.style.getPropertyValue("background") !== "#2d6a4f"
     && buttons(el).every(b => b.style.getPropertyValue("min-height") === "44px"), [full.style.cssText, named.style.cssText]);
   // Named presets only while the robot can clean rooms from here.
@@ -407,9 +408,9 @@ await tryCase("german", async () => {
   const m = make({ ask: false });
   m.card.node(m.opts()); await settle();
   const el = m.card.node(m.opts());
-  check("german", JSON.stringify(words(el)) === JSON.stringify(["Ganzes Haus", "Kitchen + hall"]) && el.textContent.includes("Saugroboter")
+  check("german", JSON.stringify(words(el)) === JSON.stringify(["Ganzes Haus", "Closet", "Hall", "Kitchen", "Pantry", "Kitchen + hall"]) && el.textContent.includes("Saugroboter")
     && el.textContent.includes("In der Station · Akku 100 % (lädt)"), [words(el), el.textContent]);
-  await press(buttons(el)[1]);
+  await press(buttons(el).find(b => b.textContent === "Kitchen + hall"));
   check("german", m.log.asks[0] && m.log.asks[0][0] === "Kitchen + hall reinigen?" && m.log.asks[0][1] === "Starten", m.log.asks);
   const r = make({ answers: [RUN] });
   r.card.node(r.opts()); await settle();
@@ -454,6 +455,74 @@ await tryCase("progress", async () => {
   const de = await state(P({ pct: 42, source: "estimate", name: "Kitchen" }));
   check("progress", de === "Saugt Kitchen · 42 % · Akku 81 %", de);
   await I.useLanguage({ language: "en" }, ["robot"]);
+});
+
+// Every room the robot cleans from here, a button each (the owner, 2026-12-03: "Card lists every room itself"):
+// after Full house, side by side in their own wrapping row, each started as a preset is, after the same confirm.
+await tryCase("rooms", async () => {
+  reset();
+  const m = make({ ask: true });
+  m.card.node(m.opts()); await settle();
+  let el = m.card.node(m.opts());
+  const row = all(el).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "rooms");
+  const inRow = row ? buttons(row).map(b => b.textContent) : null;
+  check("rooms", JSON.stringify(inRow) === JSON.stringify(["Closet", "Hall", "Kitchen", "Pantry"])
+    && row.style.getPropertyValue("flex-wrap") === "wrap"
+    // Four lines at most, the rest scrolled inside the row (a house of many rooms never takes the card off the map).
+    && row.style.getPropertyValue("max-height") === "194px" && row.style.getPropertyValue("overflow-y") === "auto"
+    && buttons(row).every(b => b.style.getPropertyValue("min-height") === "44px" && b.style.getPropertyValue("flex") === "1 1 96px"
+      && b.getAttribute("data-robot-atlas") === "preset-" + DOCKED.presets.find(p => p.name === b.textContent).id), { inRow, row: row && row.style.cssText });
+  // The row sits after Full house and before the groups.
+  const list = row && row.parentNode;
+  const kids = list ? [...list.children] : [];
+  check("rooms", kids.indexOf(row) === 1 && kids[0].textContent === "Full house" && kids[2].textContent === "Kitchen + hall", kids.map(k => k.textContent));
+  await press(buttons(row).find(b => b.textContent === "Kitchen"));
+  check("rooms", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning Kitchen?", "Start"]])
+    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "room:s::1:Kitchen:Kitchen", confirm: true }])
+    && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Kitchen", false]]), m.log);
+  m.card.stop();
+  // Cancel: nothing sent; a room gone since: its own words, nothing started.
+  reset();
+  const c = make({ ask: false });
+  c.card.node(c.opts()); await settle();
+  await press(buttons(c.card.node(c.opts())).find(b => b.textContent === "Hall"));
+  check("rooms", c.log.acts.length === 0 && JSON.stringify(c.log.counts) === JSON.stringify(["cancelled"]), c.log);
+  c.card.stop();
+  reset();
+  // ...and the robot read again at once (its rooms as they are now), not at the next poll.
+  const g = make({ answers: [DOCKED, { ...DOCKED, presets: DOCKED.presets.filter(p => p.name !== "Pantry") }],
+    acted: Object.assign(new Error("server words"), { code: "room_gone" }) });
+  g.card.node(g.opts()); await settle();
+  await press(buttons(g.card.node(g.opts())).find(b => b.textContent === "Pantry"));
+  check("rooms", g.log.reads === 2 && !words(g.card.node(g.opts())).includes("Pantry")
+    && JSON.stringify(words(g.card.node(g.opts()))) === JSON.stringify(["Full house", "Closet", "Hall", "Kitchen", "Kitchen + hall"]),
+    { reads: g.log.reads, words: words(g.card.node(g.opts())) });
+  check("rooms", JSON.stringify(g.log.toasts) === JSON.stringify([[RA.ATLAS_REFUSED.room_gone(), true]])
+    && RA.ATLAS_REFUSED.room_gone() === "That room is no longer one of the robot's rooms: the card shows its rooms as they are now.", g.log.toasts);
+  g.card.stop();
+  reset();
+  const o = make({ acted: Object.assign(new Error("server words"), { code: "not_charging" }) });
+  o.card.node(o.opts()); await settle();
+  await press(buttons(o.card.node(o.opts())).find(b => b.textContent === "Pantry"));
+  check("rooms", o.log.reads === 1, { reads: o.log.reads });
+  o.card.stop();
+  // Not now (cleaning), or no room may be pressed: no room row; a wall: the same row, scaled with the card.
+  for (const a of [CLEANING, { ...DOCKED, can: { ...DOCKED.can, rooms: false } }]) {
+    reset();
+    const n = make({ answers: [a] });
+    n.card.node(n.opts()); await settle();
+    const e = n.card.node(n.opts());
+    check("rooms", !all(e).some(x => x.getAttribute && x.getAttribute("data-robot-atlas") === "rooms"), words(e));
+    n.card.stop();
+  }
+  reset();
+  const w = make();
+  w.card.node(w.opts({ wall: true })); await settle();
+  el = w.card.node(w.opts({ wall: true }));
+  const wrow = all(el).find(x => x.getAttribute && x.getAttribute("data-robot-atlas") === "rooms");
+  check("rooms", !!wrow && wrow.style.getPropertyValue("max-height") === "194px"
+    && el.style.getPropertyValue("zoom") === "var(--wall-ctl,var(--wall-ui,1))", el.style.cssText);
+  w.card.stop();
 });
 
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

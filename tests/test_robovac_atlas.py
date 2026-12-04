@@ -46,7 +46,9 @@ def run():
                                   # how far the clean has got, on the status line (2026-11-29)
                                   "progress",
                                   # a group through Home Assistant's own room cleaning: the one OK (2026-12-01)
-                                  "areas-ok-once"])
+                                  "areas-ok-once",
+                                  # every room the robot cleans from here, a button each (2026-12-03)
+                                  "rooms"])
 def test_robot_card_on_the_atlas(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -133,3 +135,12 @@ def test_the_line_is_the_house_s_off_until_ticked_and_counted():
     lines = show.split("\n")
     i = next(n for n, ln in enumerate(lines) if ln.startswith('  { key: "room_controls",'))
     assert lines[i + 1].startswith("  // The robot vacuum's card") and lines[i + 5].startswith('  { key: "robot_vacuum",')
+
+
+def test_the_room_gone_words_in_german_use_the_robot_words_for_buttons():
+    """The refusal for a room the robot no longer has (2026-12-03): "Taste", as the robot's other German words say
+    a button, and no "Karte" (card or map: ambiguous)."""
+    de = json.loads((_WWW / "i18n" / "de" / "robot.json").read_text(encoding="utf-8"))
+    words = de["That room is no longer one of the robot's rooms: the card shows its rooms as they are now."]
+    assert "Tasten" in words and "Karte" not in words and "Knöpfe" not in words
+    assert any("Taste" in v for k, v in de.items() if "button" in k.lower())

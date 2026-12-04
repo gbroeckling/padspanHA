@@ -856,6 +856,7 @@ ws_radios:area_set_areas
 ws_radios:area_set_match
 ws_robot_atlas:act
 ws_robot_atlas:read
+ws_robot_atlas:rooms
 ws_robot_beacon:results
 ws_robot_tighten:status
 ws_settings:free_basics_3d_once

@@ -119,9 +119,9 @@ def test_the_schema_takes_the_three_words_and_every_send_is_noted():
     assert "await _beacon_act(hass, vs, action, context=context)" in body
     for send, note in (("await drv.start(context=context)", '_beacon_note(hass, vs, "preset", how="full")'),
                        ('await drv.clean_rooms(plan["ids"], context=context)',
-                        '_beacon_note(hass, vs, "preset", how="rooms", preset_id=pid)'),
+                        '_beacon_note(hass, vs, "preset", how="rooms", preset_id=note)'),
                        ('await drv.clean_zones(plan["rects"], context=context)',
-                        '_beacon_note(hass, vs, "preset", how="zones", preset_id=pid)'),
+                        '_beacon_note(hass, vs, "preset", how="zones", preset_id=note)'),
                        ("await drv.control(action, context=context)", "_beacon_note(hass, vs, action)")):
         i = body.index(send)
         assert body[i + len(send):].lstrip().startswith(note), send

@@ -146,9 +146,28 @@ def test_each_robot_room_is_the_padspan_room_the_link_matched_else_the_one_of_it
         {"id": "16", "name": "Room 16", "room": "Den"}, {"id": "17", "name": "kitchen ", "room": "Kitchen"},
         {"id": "18", "name": "Study", "room": ""}, {"id": "19", "name": "Hall", "room": "Hall"}]
     # The id a map import gave a robot room (Roborock's "{map}_{id}" drops its map, RobotDriver.segment_key).
-    got = rp.segment_rooms([{"id": "1_16", "name": "x"}], lk, ROOMS, key=lambda i: re.sub(r"^\d+_", "", i))
+    got = rp.segment_rooms([{"id": "1_16", "name": "Room 16"}], lk, ROOMS, key=lambda i: re.sub(r"^\d+_", "", i))
     assert got[0]["room"] == "Den"
     assert rp.segment_rooms(segs, None, ROOMS)[1]["room"] == "" and rp.segment_rooms(None, lk, ROOMS) == []
+
+
+def test_a_match_counts_only_while_it_still_describes_that_robot_room():
+    # The link's import matched 16 (the robot's "Kitchen") to the Kitchen and 17 ("Hall") to the Hall. The robot's
+    # rooms renumbered since, 16 and 17 swapped (review 2026-12-03): each takes the room of its name now, never the
+    # other's match.
+    lk = {**LINK, "room_match": [{"segment_id": "16", "robot_name": "Kitchen", "room": "Kitchen"},
+                                 {"segment_id": "17", "robot_name": "Hall", "room": "Hall"},
+                                 {"segment_id": "18", "robot_name": "Room 18", "room": "Den"}]}
+    now = [{"id": "16", "name": "Hall"}, {"id": "17", "name": "Kitchen"}, {"id": "18", "name": ""},
+           {"id": "19", "name": "Pantry"}]
+    assert [s["room"] for s in rp.segment_rooms(now, lk, ROOMS)] == ["Hall", "Kitchen", "Den", ""]
+    # Renamed to a name of no PadSpan room: none, rather than the match's.
+    assert rp.segment_rooms([{"id": "16", "name": "Laundry"}], lk, ROOMS)[0]["room"] == ""
+    # Another of its maps (RobotDriver.links_map_now false): no match at all, the names alone.
+    assert [s["room"] for s in rp.segment_rooms(now[:3], lk, ROOMS, same_map=False)] == ["Hall", "Kitchen", ""]
+    # A saved preset's rooms, as saved (not the robot's now): the match as it is.
+    saved = [{"id": "16", "name": ""}, {"id": "17", "name": ""}]
+    assert [s["room"] for s in rp.segment_rooms(saved, lk, ROOMS, current=False)] == ["Kitchen", "Hall"]
 
 
 # ── how a preset cleans ─────────────────────────────────────────────────────
@@ -275,3 +294,111 @@ def test_an_administrator_saves_the_whole_list_and_the_robot_is_sent_nothing(mon
 
 def test_no_preset_is_stored_until_one_is_saved():
     assert "presets" not in vi._default_data()["robot"]
+
+
+# ── the Atlas's room buttons (the owner, 2026-12-03: "Card lists every room itself") ──
+
+def _ids(rooms):
+    return [(r["id"], r["name"]) for r in rooms]
+
+
+def test_the_robots_own_rooms_each_by_the_room_it_is_else_its_own_name_sorted():
+    segs = [{"id": "7", "name": "living Room", "room": "Den"}, {"id": "3", "name": "", "room": "Hall"},
+            {"id": "9", "name": "", "room": ""}, {"id": "1", "name": "  ", "room": "Kitchen"},
+            {"id": "4", "name": "Bedroom Closet", "room": ""}]
+    got = rp.room_presets(segs, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None, scope="Map 1")
+    # The PadSpan room it is first, as the card's preset editor names it, else its own name; with neither (segment 9)
+    # left out; by name, whatever the case. Its id: the kind, its map, its id, its own name and that label.
+    assert _ids(got) == [("room:s:Map%201:4:Bedroom%20Closet:Bedroom%20Closet", "Bedroom Closet"),
+                         ("room:s:Map%201:7:living%20Room:Den", "Den"), ("room:s:Map%201:3::Hall", "Hall"),
+                         ("room:s:Map%201:1::Kitchen", "Kitchen")]
+    # Each holds that one robot room, as a saved preset of it does (the robot's own name kept, "" too).
+    assert got[2] == {"id": "room:s:Map%201:3::Hall", "name": "Hall", "segments": [{"id": "3", "name": ""}],
+                      "padspan_rooms": ["Hall"]}
+    assert got[0]["padspan_rooms"] == []                    # labelled with its own name: no PadSpan room
+    assert got[1]["segments"] == [{"id": "7", "name": "living Room"}]
+    # The same choice the editor offers: never the zones' rooms beside them.
+    assert all("rooms" not in r for r in got)
+    # Renumbered, renamed by the robot, matched to another room, or on another map: another id, so a button drawn
+    # before matches none of them.
+    before = {r["id"] for r in got}
+    for change in ({"id": "8"}, {"name": "Den"}, {"room": "Office"}):
+        moved = [{**segs[0], **change}]
+        assert {r["id"] for r in rp.room_presets(moved, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None,
+                                                  scope="Map 1")}.isdisjoint(before), change
+    assert {r["id"] for r in rp.room_presets(segs, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None,
+                                              scope="Map 2")}.isdisjoint(before)
+
+
+def test_two_robot_rooms_of_one_room_each_say_which():
+    segs = [{"id": "5", "name": "Den 1", "room": "Den"}, {"id": "6", "name": "Den 2", "room": "Den"},
+            {"id": "8", "name": "Den", "room": "Den"}, {"id": "3", "name": "Hall", "room": "Hall"}]
+    got = rp.room_presets(segs, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None)
+    assert [r["name"] for r in got] == ["Den (8)", "Den (Den 1)", "Den (Den 2)", "Hall"]
+    assert len({r["id"] for r in got}) == 4
+    # Two of one name in one room too: their ids, so no two buttons read the same.
+    same = [{"id": "5", "name": "Den 2", "room": "Den"}, {"id": "6", "name": "Den 2", "room": "Den"},
+            {"id": "7", "name": "Den 1", "room": "Den"}]
+    got = rp.room_presets(same, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None)
+    assert [r["name"] for r in got] == ["Den (5)", "Den (6)", "Den (Den 1)"] and len({r["id"] for r in got}) == 3
+
+
+def test_else_padspans_rooms_on_the_linked_floor_or_home_assistants_areas():
+    # A robot cleaning zones (or its own rooms, its map having none yet): the linked floor's rooms, by name.
+    for segs in (None, []):
+        got = rp.room_presets(segs, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None)
+        assert _ids(got) == [(f"room:z:{n}", n) for n in ("Closet", "Den", "Hall", "Kitchen", "Nook")]
+        assert got[0] == {"id": "room:z:Closet", "name": "Closet", "rooms": ["Closet"]}
+    # Through Home Assistant's own room cleaning: PadSpan's rooms that are areas, any floor.
+    areas = [{"id": "office", "name": "office"}, {"id": "hall", "name": "Hall"}]
+    assert _ids(rp.room_presets(None, None, ROOMS, can_rooms=False, can_zones=False, areas=areas)) == [
+        ("room:a:Hall", "Hall"), ("room:a:Office", "Office")]
+    # Nothing it cleans from here: no room at all.
+    assert rp.room_presets(None, LINK, ROOMS, can_rooms=False, can_zones=False, areas=None) == []
+    assert rp.room_presets(None, None, ROOMS, can_rooms=True, can_zones=False, areas=None) == []
+    # A PadSpan room named "16" is never the robot's room 16: each kind its own ids.
+    zone16 = rp.room_presets(None, LINK, {"16": _rect(0, 0, 3, 3)}, can_rooms=False, can_zones=True, areas=None)
+    own16 = rp.room_presets([{"id": "16", "name": "16", "room": ""}], LINK, ROOMS, can_rooms=True, can_zones=True,
+                            areas=None)
+    assert zone16[0]["id"] != own16[0]["id"] and zone16[0]["name"] == own16[0]["name"] == "16"
+
+
+def test_a_room_id_is_safe_in_a_data_attribute_and_fits_the_command():
+    rooms = {'Kid\'s "room" <b>&': _rect(0, 0, 3, 3), "Ä" * 30: _rect(3, 0, 6, 3), "x" * 300: _rect(6, 0, 9, 3),
+             "Гостиная комната на втором этаже, у окна": _rect(9, 0, 12, 3), "主卧室" * 10: _rect(12, 0, 15, 3)}
+    got = rp.room_presets(None, LINK, rooms, can_rooms=False, can_zones=True, areas=None)
+    # Every room keeps its button: one whose quoted id is too long gets a hash of it instead, as exact.
+    assert sorted(r["name"] for r in got) == sorted(rooms)
+    assert all(re.fullmatch(r"room:[sza]:([A-Za-z0-9%._~:-]+|#[0-9a-f]{32})", r["id"]) and len(r["id"]) <= 200
+               for r in got)
+    ids = {r["name"]: r["id"] for r in got}
+    assert ids["Ä" * 30].startswith("room:z:%C3%84") and ids["x" * 300].startswith("room:z:#")
+    assert ids["Гостиная комната на втором этаже, у окна"].startswith("room:z:#") and ids["主卧室" * 10].startswith("room:z:#")
+    assert len(set(ids.values())) == len(ids)
+    # The same room the same id each time; another name, another id.
+    again = rp.room_presets(None, LINK, rooms, can_rooms=False, can_zones=True, areas=None)
+    assert [r["id"] for r in again] == [r["id"] for r in got]
+    other = rp.room_presets(None, LINK, {"x" * 299 + "y": _rect(6, 0, 9, 3)}, can_rooms=False, can_zones=True,
+                            areas=None)
+    assert other[0]["id"] != ids["x" * 300]
+    assert ids['Kid\'s "room" <b>&'] == "room:z:Kid%27s%20%22room%22%20%3Cb%3E%26"
+
+
+def test_a_saved_preset_of_one_room_by_that_rooms_name_is_the_same():
+    segs = [{"id": "3", "name": "Hall", "room": "Hall"}, {"id": "5", "name": "Den", "room": "Den"},
+            {"id": "7", "name": "Den 2", "room": "Den"}, {"id": "8", "name": "Bedroom", "room": ""}]
+    own = rp.room_presets(segs, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None)
+    same = lambda p, rooms=own, s=segs: rp.same_room(p, rooms, s)  # noqa: E731
+    assert same({"id": "p_000001", "name": "Hall", "segments": [{"id": "3", "name": "Hall"}]})["id"] == "room:s::3:Hall:Hall"
+    assert same({"id": "p_000002", "name": " hall", "rooms": ["Hall"]})          # the one robot room that is the Hall
+    # The same room under another name stays an administrator's own: "Kids room" for the Bedroom, "Hallway".
+    assert same({"id": "p_000009", "name": "Kids room", "segments": [{"id": "8", "name": "Bedroom"}]}) is None
+    assert same({"id": "p_00000a", "name": "Hallway", "rooms": ["Hall"]}) is None
+    assert same({"id": "p_000003", "name": "Den", "rooms": ["Den"]}) is None       # two robot rooms: not one button
+    assert same({"id": "p_000004", "name": "Hall", "segments": [{"id": "3", "name": ""}, {"id": "5", "name": ""}]}) is None
+    assert same({"id": "p_000005", "name": "Gone", "segments": [{"id": "9", "name": ""}]}) is None
+    assert same({"id": "p_000006", "name": "Kitchen", "rooms": ["Kitchen"]}) is None   # no robot room for it: zones
+    zones = rp.room_presets(None, LINK, ROOMS, can_rooms=False, can_zones=True, areas=None)
+    assert same({"id": "p_000007", "name": "Kitchen", "rooms": ["Kitchen"]}, zones, None)
+    assert same({"id": "p_000008", "name": "K + H", "rooms": ["Kitchen", "Hall"]}, zones, None) is None
+    assert same({"id": "p_000007", "name": "Kitchen", "rooms": ["Kitchen"]}, [], None) is None

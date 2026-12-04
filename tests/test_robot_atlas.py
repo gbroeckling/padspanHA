@@ -22,6 +22,7 @@ import pytest
 
 from custom_components.padspan_ha import quiet_errors as Q
 from custom_components.padspan_ha import robot_ha as rh
+from custom_components.padspan_ha import robot_presets as rp
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_run as vr
@@ -42,6 +43,9 @@ REST_ROOMS = {"Kitchen": {"type": "poly", "points_m": [[0, 0], [4, 0], [4, 4.05]
               "Hall": {"type": "poly", "points_m": [[4, 0], [8, 0], [8, 4.05], [4, 4.05]], "floor_id": "main"},
               "Pantry": {"type": "poly", "points_m": [[1, 4.1], [2.2, 4.1], [2.2, 5.1], [1, 5.1]], "floor_id": "main"}}
 KH = {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
+# The Valetudo house's own rooms as the card's room buttons (2026-12-03), sorted by name: its map's segments.
+REST_ROOM_BUTTONS = [{"id": f"room:s::{i}:{n}:{n}", "name": n, "rooms": 1, "room": True}
+                     for i, n in (("3", "Closet"), ("2", "Hall"), ("1", "Kitchen"), ("4", "Pantry"))]
 
 
 class ValetudoAtlas(_Valetudo):
@@ -204,7 +208,7 @@ def test_a_docked_robot_offers_full_house_then_each_preset(monkeypatch):
     r = _read(h)
     assert r["shown"] and r["kind"] == "valetudo_rest" and r["poll_s"] == 5 and r["run"] is None
     assert r["state"] == {"status": "docked", "battery": 87, "charging": True}
-    assert r["presets"] == [{"id": "full"}, {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": 2}]
+    assert r["presets"] == [{"id": "full"}, *REST_ROOM_BUTTONS, {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": 2}]
     assert r["can"] == {"start": True, "rooms": True, "pause": False, "home": False}
     assert _sent(rob) == []                                     # reading sends nothing
 
@@ -221,14 +225,20 @@ def test_what_may_be_pressed_follows_the_robots_status(monkeypatch, status, can)
     assert _read(h)["can"] == can
 
 
-def test_a_robot_with_no_room_presets_offers_full_house_alone(monkeypatch):
-    # No preset saved; or no linked floor (a group is PadSpan's rooms on the robot's floor).
+def test_a_robot_with_no_room_presets_offers_full_house_and_its_rooms(monkeypatch):
+    # No preset saved: Full house and its rooms; no linked floor: no group (a group is PadSpan's rooms on the robot's
+    # floor), its own rooms still.
     h, vs, rob = _rest(monkeypatch, presets=())
-    assert _read(h)["presets"] == [{"id": "full"}] and _read(h)["can"]["rooms"] is False
+    assert _read(h)["presets"] == [{"id": "full"}, *REST_ROOM_BUTTONS] and _read(h)["can"]["rooms"] is True
     h, vs, rob = _rest(monkeypatch)
     vs.data["link"] = None
     vs.data["robot"]["url"] = "http://192.168.1.50"
-    assert _read(h)["presets"] == [{"id": "full"}]
+    assert _read(h)["presets"] == [{"id": "full"}, *REST_ROOM_BUTTONS]
+    # Neither its own rooms nor a link: Full house alone, and no room may be pressed.
+    h, vs, rob = _rest(monkeypatch, caps=["BasicControlCapability", "ZoneCleaningCapability"])
+    vs.data["link"] = None
+    vs.data["robot"]["url"] = "http://192.168.1.50"
+    assert _read(h)["presets"] == [{"id": "full"}] and _read(h)["can"]["rooms"] is False
     # A robot through Home Assistant with no room cleaning of its own (the card tier): Full house alone.
     h, vs, reg, _ = _ha(monkeypatch)
     FakeHaVacuum(h, reg)
@@ -362,17 +372,19 @@ def test_a_preset_of_the_robots_own_rooms_is_sent_as_it_is(monkeypatch):
     own = {"id": "p_00aa01", "name": "Kitchen + pantry", "segments": [{"id": "1", "name": "Kitchen"},
                                                                      {"id": "4", "name": "Pantry"}]}
     h, vs, rob = _rest(monkeypatch, presets=(own,))
-    assert _read(h)["presets"][1] == {"id": "p_00aa01", "name": "Kitchen + pantry", "rooms": 2}
+    assert _read(h)["presets"][-1] == {"id": "p_00aa01", "name": "Kitchen + pantry", "rooms": 2}
     assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error is None
     assert _sent(rob) == [("PUT", vr.SEGMENT_PATH, {"action": "start_segment_action", "segment_ids": ["1", "4"],
                                                     "iterations": 1, "customOrder": True})]
     # A room the robot no longer has (its map made again): nothing is sent.
     vs.data["robot"]["presets"] = [{**own, "segments": [{"id": "1", "name": "Kitchen"}, {"id": "9", "name": "Den"}]}]
     assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error[0] == "preset_stale"
-    # A robot that cleans none of its own rooms: the preset is not offered, and refused if pressed.
+    # A robot that cleans none of its own rooms: the preset is not offered, and refused if pressed (its rooms are
+    # PadSpan's on its floor, as zones).
     h, vs, rob = _rest(monkeypatch, presets=(own,), caps=["BasicControlCapability", "ZoneCleaningCapability"])
     assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error[0] == "not_supported"
-    assert _read(h)["presets"] == [{"id": "full"}] and _sent(rob) == []
+    assert [p["id"] for p in _read(h)["presets"]] == ["full", "room:z:Hall", "room:z:Kitchen", "room:z:Pantry"]
+    assert _sent(rob) == []
 
 
 def test_else_zones_from_padspans_rooms_on_the_frame_the_link_was_made_in(monkeypatch):
@@ -439,8 +451,8 @@ def test_the_p10_with_an_unsaved_map_cleans_a_group_as_zones_through_its_fit(mon
     got = _counted(monkeypatch)
     r = _read(h)
     assert r["kind"] == "dreame" and r["can"] == {"start": True, "rooms": True, "pause": False, "home": False}
-    assert r["presets"][1:] == [{"id": "p_000001", "name": "Hall + den", "rooms": 2},
-                                {"id": "p_000002", "name": "Hall", "rooms": 1}]
+    # Its rooms, PadSpan's on its floor (2026-12-03), then the groups: "Hall" alone is the Hall button already.
+    assert [p for p in r["presets"] if not p.get("room")][1:] == [{"id": "p_000001", "name": "Hall + den", "rooms": 2}]
     conn = _clean(h, action="preset", preset_id="p_000001", confirm=True)
     assert conn.error is None
     (call,) = _ha_calls(h, "dreame_vacuum")
@@ -537,6 +549,390 @@ def test_during_a_run_only_dock_which_ends_it(monkeypatch):
     # Dock ends the run through the engine's own stop; its end sends the robot home, not this command.
     assert out["home"].error is None and out["stopped"] is True and _sent(rob) == []
     assert got.count("robot_atlas:run_stopped") == 1
+
+
+# ── every room a button (the owner, 2026-12-03: "Card lists every room itself") ──
+
+def _segments_without(rob, sid):
+    """The fake Valetudo's map made again without its segment `sid`."""
+    rob.vmap = {**rob.vmap, "layers": [lay for lay in rob.vmap["layers"]
+                                       if str((lay.get("metaData") or {}).get("segmentId")) != sid]}
+
+
+def _segments_renumbered(rob, ids):
+    """The fake Valetudo's map made again with its segments renumbered ({old id: new id}): its names stay."""
+    lays = []
+    for lay in rob.vmap["layers"]:
+        md = lay.get("metaData") or {}
+        sid = str(md.get("segmentId"))
+        lays.append({**lay, "metaData": {**md, "segmentId": ids[sid]}} if sid in ids else lay)
+    rob.vmap = {**rob.vmap, "layers": lays}
+
+
+KITCHEN, HALL = "room:s::1:Kitchen:Kitchen", "room:s::2:Hall:Hall"            # the Valetudo house's room buttons' ids
+
+
+def test_a_room_starts_as_a_saved_group_of_that_room_does(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    got = _counted(monkeypatch)
+    # The screen's confirm first, always; nothing is sent without it.
+    for msg in ({}, {"confirm": False}):
+        assert _clean(h, action="preset", preset_id=KITCHEN, **msg).error[0] == "not_confirmed"
+    assert _sent(rob) == []
+    conn = _clean(h, action="preset", preset_id=KITCHEN, confirm=True)
+    assert conn.error is None and conn.result["ok"] is True and conn.result["shown"] is True
+    assert _sent(rob) == [("PUT", vr.SEGMENT_PATH, {"action": "start_segment_action", "segment_ids": ["1"],
+                                                    "iterations": 1, "customOrder": True})]
+    assert got.count("robot_atlas:started_room") == 1 and "robot_atlas:started_group" not in got
+    # Its name for the clean's progress ("Cleaning Kitchen · 42 %"), in memory only: nothing stored.
+    assert rp.find(vs, KITCHEN)["name"] == "Kitchen" and rp.find(vs, HALL) is None
+    assert vs.data["robot"]["presets"] == [KH]
+
+
+@pytest.mark.parametrize("robot, code", [({"battery": 39}, "battery_low_run"),
+                                         ({"status": "idle", "flag": "discharging"}, "not_charging"),
+                                         ({"status": "cleaning", "flag": "discharging"}, "robot_busy")])
+def test_a_room_keeps_the_field_rule(monkeypatch, robot, code):
+    h, vs, rob = _rest(monkeypatch, **robot)
+    assert _clean(h, action="preset", preset_id=HALL, confirm=True).error[0] == code and _sent(rob) == []
+
+
+def test_a_room_no_longer_the_robots_is_refused_never_another(monkeypatch):
+    gone = ("room_gone", "That room is no longer one of the robot's rooms")
+    h, vs, rob = _rest(monkeypatch)
+    got = _counted(monkeypatch)
+    assert KITCHEN in [p["id"] for p in _read(h)["presets"]]
+    _segments_without(rob, "1")                                   # its map made again since the card was drawn
+    for pid in (KITCHEN, "room:s::9:Kitchen", "room:", "room:z:Kitchen", "room:1"):
+        assert _clean(h, action="preset", preset_id=pid, confirm=True).error == gone, pid
+    assert _sent(rob) == [] and "robot_atlas:started_room" not in got
+    # The card now shows its rooms as they are.
+    assert KITCHEN not in [p["id"] for p in _read(h)["presets"]]
+    # Its rooms renumbered (a map made again, rooms split or merged): the Kitchen button's id is now the Hall's room,
+    # and pressing it cleans nothing; the Hall, now 1, is a button of its own.
+    h, vs, rob = _rest(monkeypatch)
+    assert KITCHEN in [p["id"] for p in _read(h)["presets"]]
+    _segments_renumbered(rob, {"1": "18", "2": "1"})
+    assert _clean(h, action="preset", preset_id=KITCHEN, confirm=True).error == gone and _sent(rob) == []
+    assert _clean(h, action="preset", preset_id=HALL, confirm=True).error == gone and _sent(rob) == []
+    assert "room:s::1:Hall:Hall" in [p["id"] for p in _read(h)["presets"]]
+    # A PadSpan room named as a robot room's id is never that robot room: the kinds have their own ids.
+    h, vs, rob = _rest(monkeypatch, caps=["BasicControlCapability", "ZoneCleaningCapability"])
+    assert _clean(h, action="preset", preset_id="room:s::1:Kitchen", confirm=True).error == gone
+    assert _sent(rob) == []
+
+
+def test_a_room_as_zones_on_the_frame_the_link_was_made_in(monkeypatch):
+    # A Valetudo robot cleaning zones only: its rooms are PadSpan's on its floor, each sent as the zones of that room.
+    h, vs, rob = _rest(monkeypatch, caps=["BasicControlCapability", "ZoneCleaningCapability"])
+    got = _counted(monkeypatch)
+    assert _clean(h, action="preset", preset_id="room:z:Kitchen", confirm=True).error is None
+    ((_m, _p, body),) = _sent(rob, vr.ZONE_PATH)
+    assert len(body["zones"]) == 1 and body["zones"][0]["points"]["pB"]["x"] <= 400 - 15
+    assert got.count("robot_atlas:started_zones") == 1 and got.count("robot_atlas:started_room") == 1
+    # The map moved since the link: refused as a group is.
+    vs.data["link"]["dock"] = {"x_m": 6.5, "y_m": 3.5}
+    assert _clean(h, action="preset", preset_id="room:z:Hall", confirm=True).error[0] == "map_changed"
+    assert len(_sent(rob, vr.ZONE_PATH)) == 1
+
+
+def test_the_p10s_rooms_are_its_floors_rooms_until_its_map_has_its_own(monkeypatch):
+    h, vs, rob = _p10(monkeypatch)
+    r = _read(h)
+    assert [(p["id"], p["name"]) for p in r["presets"] if p.get("room")] == [
+        ("room:z:Closet", "Closet"), ("room:z:Den", "Den"), ("room:z:Hall", "Hall"), ("room:z:Kitchen", "Kitchen"),
+        ("room:z:Nook", "Nook")]
+    assert _clean(h, action="preset", preset_id="room:z:Den", confirm=True).error is None
+    (call,) = _ha_calls(h, "dreame_vacuum")
+    assert call["service"] == "vacuum_clean_zone" and all(_inside(z, "Den") for z in call["data"]["zone"])
+    # Its map saved with rooms of its own: each by the PadSpan room it is (the import's match, else the same name), as
+    # the card's preset editor names it, else its own name; one with neither is left out.
+    h, vs, rob = _p10(monkeypatch, rooms={3: "Hall", 5: "Room 5", 9: "", 7: "Utility"}, presets=[])
+    vs.data["link"]["room_match"] = [{"segment_id": "5", "robot_name": "Room 5", "room": "Den"}]
+    r = _read(h)
+    assert [(p["id"], p.get("name")) for p in r["presets"]] == [
+        ("full", None), ("room:s::5:Room%205:Den", "Den"), ("room:s::3:Hall:Hall", "Hall"),
+        ("room:s::7:Utility:Utility", "Utility")]
+    assert _clean(h, action="preset", preset_id="room:s::5:Room%205:Den", confirm=True).error is None
+    (call,) = _ha_calls(h, "dreame_vacuum")
+    assert call["service"] == "vacuum_clean_segment" and call["data"]["segments"] == [5]
+
+
+def test_a_saved_group_of_one_room_is_listed_once_when_it_is_that_room_by_that_name(monkeypatch):
+    one_seg = {"id": "p_00aa02", "name": "kitchen ", "segments": [{"id": "1", "name": "Kitchen"}]}
+    one_room = {"id": "p_00aa03", "name": "Hall", "rooms": ["Hall"]}
+    renamed = {"id": "p_00aa04", "name": "Kids room", "segments": [{"id": "3", "name": "Closet"}]}
+    h, vs, rob = _rest(monkeypatch, presets=(KH, one_seg, one_room, renamed))
+    r = _read(h)
+    # The two of the same name as their room's button are not listed again; "Kids room" for the Closet still is.
+    assert r["presets"] == [{"id": "full"}, *REST_ROOM_BUTTONS, {"id": KH["id"], "name": KH["name"], "rooms": 2},
+                            {"id": "p_00aa04", "name": "Kids room", "rooms": 1}]
+    # Nothing deleted or written: the editor still has all four, and each still starts.
+    assert vs.data["robot"]["presets"] == [KH, one_seg, one_room, renamed]
+    st = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h, rooms=True)).result
+    assert [p["id"] for p in st["presets"]["list"]] == [KH["id"], "p_00aa02", "p_00aa03", "p_00aa04"]
+    assert _clean(h, action="preset", preset_id=one_room["id"], confirm=True).error is None
+
+
+def _owners_p10(monkeypatch, selected="Map 1", match=None):
+    """The owner's P10 on its real driver (robot_dreame.DreameDriver), its vacuum's `rooms` as his Home Assistant
+    shows them (2026-12-03), lined up with a floor of PadSpan's rooms of the same names, and his two presets."""
+    from tests.test_robot_dreame import _p10 as dreame_p10
+    names = {1: "Laundry", 2: "PowderRoom", 3: "Entry", 4: "Bedroom Bath", 7: "Living Room", 8: "Bedroom",
+             9: "Kitchen", 10: "Bedroom Closet"}
+    h, vs, dre, _rob = dreame_p10(monkeypatch)
+    house = {n: {"type": "poly", "points_m": [[k * 3.0, 0], [k * 3.0 + 3, 0], [k * 3.0 + 3, 3], [k * 3.0, 3]],
+                 "floor_id": "main"} for k, n in enumerate(names.values())}
+    h.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: house)
+    st = h.states.get(dre.eid)
+    h.states.set(dre.eid, st.state, {**st.attributes, "selected_map": selected, "rooms": {
+        "Map 1": [{"id": k, "name": n, "icon": "mdi:home-outline", "type": 0, "index": 0} for k, n in names.items()]}})
+    sent: list = []
+    h.services.handlers[("dreame_vacuum", "vacuum_clean_segment")] = lambda data: sent.append(data)
+    vs.data["robot"]["presets"] = [{"id": "p_02ef03", "name": "Kitchen", "rooms": ["Kitchen"]},
+                                   {"id": "p_e3cf88", "name": "PowderRoom", "rooms": ["PowderRoom"]}]
+    if match is not None:
+        # The link's import matched each of its rooms (vacuum_import.fit_matches: segment_id, robot_name, room): by
+        # the names it has now, or as "Room <n>" from before its rooms were named.
+        vs.data["link"]["room_match"] = [{"segment_id": str(k), "robot_name": n if match == "named" else f"Room {k}",
+                                          "room": n} for k, n in names.items()]
+    return h, vs, dre, sent
+
+
+def test_the_owners_p10_offers_full_house_and_its_eight_rooms_and_kitchen_sends_segment_9(monkeypatch):
+    from custom_components.padspan_ha import robot_dreame as rd
+    h, vs, dre, sent = _owners_p10(monkeypatch)
+    assert type(vr.driver_for(h, vs)) is rd.DreameDriver
+    r = _read(h)
+    assert [p.get("name", "Full house") for p in r["presets"]] == [
+        "Full house", "Bedroom", "Bedroom Bath", "Bedroom Closet", "Entry", "Kitchen", "Laundry", "Living Room",
+        "PowderRoom"]
+    assert r["can"]["start"] is True and r["can"]["rooms"] is True
+    kitchen = next(p["id"] for p in r["presets"] if p.get("name") == "Kitchen")
+    assert kitchen == "room:s:Map%201:9:Kitchen:Kitchen"
+    assert _clean(h, action="preset", preset_id=kitchen, confirm=True).error is None
+    assert [d["segments"] for d in sent] == [[9]] and vs.data["robot"]["presets"][0]["id"] == "p_02ef03"
+    # Another of its maps picked since (its rooms numbered from 1 again): the button cleans nothing.
+    h, vs, dre, sent = _owners_p10(monkeypatch, selected="Map 2")
+    st = h.states.get(dre.eid)
+    h.states.set(dre.eid, st.state, {**st.attributes, "rooms": {"Map 2": st.attributes["rooms"]["Map 1"]}})
+    assert _clean(h, action="preset", preset_id=kitchen, confirm=True).error[0] == "room_gone" and sent == []
+
+
+@pytest.mark.parametrize("match", ["named", "unnamed"])
+def test_the_owners_p10_with_its_imports_room_matches_is_the_same(monkeypatch, match):
+    h, vs, dre, sent = _owners_p10(monkeypatch, match=match)
+    r = _read(h)
+    assert [p.get("name", "Full house") for p in r["presets"]] == [
+        "Full house", "Bedroom", "Bedroom Bath", "Bedroom Closet", "Entry", "Kitchen", "Laundry", "Living Room",
+        "PowderRoom"]
+    kitchen = next(p["id"] for p in r["presets"] if p.get("name") == "Kitchen")
+    assert _clean(h, action="preset", preset_id=kitchen, confirm=True).error is None and sent[-1]["segments"] == [9]
+    assert _clean(h, action="preset", preset_id="p_02ef03", confirm=True).error is None and sent[-1]["segments"] == [9]
+
+
+def _swap_rest(monkeypatch, presets=(KH,)):
+    """The Valetudo house linked with its import's room matches (1 "Kitchen" the Kitchen, 2 "Hall" the Hall); then its
+    rooms renumbered, 1 and 2 swapped, names kept with the rooms (review 2026-12-03, scenario A)."""
+    h, vs, rob = _rest(monkeypatch, presets=presets)
+    vs.data["link"]["room_match"] = [{"segment_id": "1", "robot_name": "Kitchen", "room": "Kitchen"},
+                                     {"segment_id": "2", "robot_name": "Hall", "room": "Hall"}]
+    before = _read(h)
+    _segments_renumbered(rob, {"1": "2", "2": "1"})
+    return h, vs, rob, before
+
+
+def test_rooms_renumbered_under_the_links_matches_never_clean_another_room(monkeypatch):
+    h, vs, rob, before = _swap_rest(monkeypatch)
+    assert KITCHEN in [p["id"] for p in before["presets"]]
+    # The Kitchen's button drawn before: refused, nothing sent.
+    assert _clean(h, action="preset", preset_id=KITCHEN, confirm=True).error[0] == "room_gone" and _sent(rob) == []
+    # Read again: robot room 1 is the Hall now, by its name, not the Kitchen of the link's match for 1.
+    labels = {p["id"]: p["name"] for p in _read(h)["presets"] if p.get("room")}
+    assert labels["room:s::1:Hall:Hall"] == "Hall" and labels["room:s::2:Kitchen:Kitchen"] == "Kitchen"
+    assert _clean(h, action="preset", preset_id="room:s::2:Kitchen:Kitchen", confirm=True).error is None
+    assert [b["segment_ids"] for _m, _p, b in _sent(rob, vr.SEGMENT_PATH)] == [["2"]]
+
+
+def test_a_saved_preset_of_padspans_rooms_follows_the_rooms_names_not_a_stale_match(monkeypatch):
+    kitchen = {"id": "p_0000k1", "name": "Kitchen only", "rooms": ["Kitchen"]}
+    h, vs, rob, _before = _swap_rest(monkeypatch, presets=(KH, kitchen))
+    assert _clean(h, action="preset", preset_id=kitchen["id"], confirm=True).error is None
+    assert _clean(h, action="preset", preset_id=KH["id"], confirm=True).error is None
+    assert [b["segment_ids"] for _m, _p, b in _sent(rob, vr.SEGMENT_PATH)] == [["2"], ["2", "1"]]
+
+
+def test_another_of_the_p10s_maps_takes_none_of_the_links_matches(monkeypatch):
+    # Scenario B: the link was lined up on saved map 10 ("Map 1"), its rooms' matches made there; the robot shows
+    # "Map 2" (saved map 11) now, its rooms numbered from 1 again and unnamed.
+    h, vs, dre, sent = _owners_p10(monkeypatch, match="unnamed")
+    vs.data["link"]["robot_map_id"] = "10"
+    cam = h.states.get(dre.cam)
+    h.states.set(dre.cam, cam.state, {**cam.attributes, "saved_map_id": 10})
+    assert "Laundry" in [p.get("name") for p in _read(h)["presets"]]
+    wra.forget(h)
+    st = h.states.get(dre.eid)
+    h.states.set(dre.eid, st.state, {**st.attributes, "selected_map": "Map 2", "rooms": {"Map 2": [
+        {"id": 1, "name": "", "icon": "mdi:home-outline", "type": 0, "index": 0},
+        {"id": 2, "name": "Study", "icon": "mdi:home-outline", "type": 0, "index": 0}]}})
+    h.states.set(dre.cam, cam.state, {**cam.attributes, "saved_map_id": 11})
+    r = _read(h)
+    assert [(p["id"], p["name"]) for p in r["presets"] if p.get("room")] == [("room:s:Map%202:2:Study:Study", "Study")]
+    assert _clean(h, action="preset", preset_id="room:s:Map%201:1:Laundry:Laundry", confirm=True).error[0] == "room_gone"
+    assert sent == []
+    # Its Study, labelled by its own name (no PadSpan room of that name): no room from Map 1's matches either for the
+    # Beacon program or the clean's progress.
+    from custom_components.padspan_ha import robot_beacon as rb
+    from custom_components.padspan_ha import robot_progress as rpg
+    assert _clean(h, action="preset", preset_id="room:s:Map%202:2:Study:Study", confirm=True).error is None
+    assert sent[-1]["segments"] == [2]
+    assert rb.beacon_for(vs)._preset_rooms("room:s:Map%202:2:Study:Study") == []
+    assert rpg.target_m2(h, vs, vr.driver_for(h, vs), "room:s:Map%202:2:Study:Study") is None
+
+
+def test_a_rooms_beacon_rooms_and_progress_are_the_room_its_button_named(monkeypatch):
+    # The link's import matched robot room 5 ("Room 5" then) to the Closet; the robot has named it "Den" since
+    # (review round 3). The button says Den and cleans 5; the Beacon program's rooms and the clean's progress are the
+    # Den's too, never the Closet's of the stale match.
+    from custom_components.padspan_ha import robot_beacon as rb
+    from custom_components.padspan_ha import robot_progress as rpg
+    h, vs, rob = _p10(monkeypatch, rooms={5: "Den", 3: "Hall"}, presets=[])
+    vs.data["link"]["room_match"] = [{"segment_id": "5", "robot_name": "Room 5", "room": "Closet"}]
+    den = next(p["id"] for p in _read(h)["presets"] if p.get("name") == "Den")
+    assert _clean(h, action="preset", preset_id=den, confirm=True).error is None
+    assert _ha_calls(h, "dreame_vacuum")[-1]["data"]["segments"] == [5]
+    assert rb.beacon_for(vs)._preset_rooms(den) == ["Den"]
+    assert rpg.target_m2(h, vs, vr.driver_for(h, vs), den) == pytest.approx(18.0)       # the Den's L, not the Closet
+    # A saved preset of that robot room keeps reading its own stored rooms, as before.
+    vs.data["robot"]["presets"] = [{"id": "p_00000c", "name": "Five", "segments": [{"id": "5", "name": "Room 5"}]}]
+    assert rb.beacon_for(vs)._preset_rooms("p_00000c") == ["Closet"]
+
+
+def test_a_room_with_a_saved_preset_of_it_is_noted_as_that_preset(monkeypatch):
+    # The Beacon program's history and the clean's progress go on under the hidden preset's id; without one, the
+    # button's, which robot_presets.find still names.
+    noted: list = []
+    from custom_components.padspan_ha import robot_beacon as rb
+    from custom_components.padspan_ha import robot_progress as rpg
+    monkeypatch.setattr(rb, "note_sent", lambda hass, vs, action, how=None, preset_id=None: noted.append((how, preset_id)))
+    h, vs, dre, sent = _owners_p10(monkeypatch)
+    ids = {p.get("name"): p["id"] for p in _read(h)["presets"]}
+    assert _clean(h, action="preset", preset_id=ids["Kitchen"], confirm=True).error is None
+    assert noted[-1] == ("rooms", "p_02ef03") and vs._robot_job["preset"] == "p_02ef03"
+    assert _clean(h, action="preset", preset_id=ids["Entry"], confirm=True).error is None
+    assert noted[-1] == ("rooms", ids["Entry"]) and rp.find(vs, vs._robot_job["preset"])["name"] == "Entry"
+    assert rpg.target_m2(h, vs, vr.driver_for(h, vs), ids["Entry"]) == pytest.approx(9.0)
+
+
+def test_the_beacon_program_gets_the_rooms_of_every_kind_of_start(monkeypatch):
+    from custom_components.padspan_ha import robot_beacon as rb
+    # A room of the robot's own, and a saved preset of the robot's own rooms (its rooms by the link's floor).
+    h, vs, dre, sent = _owners_p10(monkeypatch)
+    ids = {p.get("name"): p["id"] for p in _read(h)["presets"]}
+    assert _clean(h, action="preset", preset_id=ids["Entry"], confirm=True).error is None
+    bk = rb.beacon_for(vs)
+    assert bk._preset_rooms(ids["Entry"]) == ["Entry"]
+    vs.data["robot"]["presets"].append({"id": "p_0000aa", "name": "Bed + bath", "segments": [
+        {"id": "8", "name": "Bedroom"}, {"id": "4", "name": "Bedroom Bath"}]})
+    assert bk._preset_rooms("p_0000aa") == ["Bedroom", "Bedroom Bath"]
+    assert bk._preset_rooms("p_02ef03") == ["Kitchen"] and bk._preset_rooms("p_ffffff") == []
+    # A zone room.
+    h, vs, rob = _p10(monkeypatch)
+    assert _clean(h, action="preset", preset_id="room:z:Den", confirm=True).error is None
+    assert rb.beacon_for(vs)._preset_rooms("room:z:Den") == ["Den"]
+
+
+def test_a_valetudo_robots_rooms_are_read_at_most_every_thirty_seconds(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    segs = lambda: sum(1 for m, p, _b in rob.log if p == vr.SEGMENT_PATH and m == "GET")  # noqa: E731
+    for _ in range(5):
+        _read(h)
+        clock[0] += wra.STATE_TTL_S
+    assert segs() == 1 and wra.ROOMS_EVERY_S == 30.0
+    clock[0] += wra.ROOMS_EVERY_S
+    _read(h)
+    assert segs() == 2
+    # A start reads them now: never a room from an old list.
+    assert _clean(h, action="preset", preset_id=HALL, confirm=True).error is None and segs() > 2
+
+
+def test_a_valetudo_robots_rooms_are_not_asked_while_it_cannot_start(monkeypatch):
+    # Cleaning, or a room location run going: no request for its rooms; the ones kept are shown (nothing to press).
+    h, vs, rob = _rest(monkeypatch, status="cleaning", flag="discharging")
+    r = _read(h)
+    assert not [p for p in r["presets"] if p.get("room")] and not [1 for _m, p, _b in rob.log if p == vr.SEGMENT_PATH]
+    h, vs, rob = _rest(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    assert [p["id"] for p in _read(h)["presets"] if p.get("room")] == [b["id"] for b in REST_ROOM_BUTTONS]
+    rob.status, rob.flag = "cleaning", "discharging"
+    clock[0] += 10 * wra.ROOMS_EVERY_S
+    r = _read(h)
+    assert [p["id"] for p in r["presets"] if p.get("room")] == [b["id"] for b in REST_ROOM_BUTTONS]
+    assert r["can"]["rooms"] is False and sum(1 for _m, p, _b in rob.log if p == vr.SEGMENT_PATH) == 1
+
+
+def test_a_second_read_while_the_rooms_are_asked_keeps_the_last_ones(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    plain = ValetudoAtlas.call
+    gate: dict = {}
+
+    async def slow(self, hass, base, method, path, body=None, auth=None):
+        if path == vr.SEGMENT_PATH and method == "GET" and "ev" in gate:
+            gate["waiting"] = True
+            await gate["ev"].wait()
+        return await plain(self, hass, base, method, path, body, auth)
+    monkeypatch.setattr(ValetudoAtlas, "call", slow)
+
+    async def go():
+        first = await wra.atlas_read(h)
+        clock[0] += wra.ROOMS_EVERY_S
+        gate["ev"] = asyncio.Event()
+        slow_read = asyncio.ensure_future(wra.atlas_read(h))
+        while not gate.get("waiting"):
+            await asyncio.sleep(0)
+        wra.forget(h)
+        other = await wra.atlas_read(h)                 # another screen, while the rooms are being asked
+        gate["ev"].set()
+        return first, other, await slow_read
+    first, other, late = asyncio.run(go())
+    rooms = lambda a: [p["id"] for p in a["presets"] if p.get("room")]  # noqa: E731
+    assert rooms(first) == rooms(other) == rooms(late) == [b["id"] for b in REST_ROOM_BUTTONS]
+    assert sum(1 for m, p, _b in rob.log if p == vr.SEGMENT_PATH and m == "GET") == 2
+
+
+def test_a_failed_room_read_shows_the_card_without_room_buttons(monkeypatch):
+    h, vs, rob = _rest(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(wra, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    plain = ValetudoAtlas.call
+
+    async def no_rooms(self, hass, base, method, path, body=None, auth=None):
+        if path == vr.SEGMENT_PATH and method == "GET":
+            self.log.append((method, path, body))
+            raise vr.RobotError("unreachable", "The robot did not answer")
+        return await plain(self, hass, base, method, path, body, auth)
+    monkeypatch.setattr(ValetudoAtlas, "call", no_rooms)
+    r = _read(h)
+    assert r["shown"] is True and r["presets"] == [{"id": "full"}, {"id": KH["id"], "name": KH["name"], "rooms": 2}]
+    assert r["can"]["start"] is True and r["can"]["rooms"] is True
+    # Not asked again before ROOMS_EVERY_S; a start asks, and says why it could not.
+    clock[0] += wra.STATE_TTL_S
+    _read(h)
+    assert sum(1 for m, p, _b in rob.log if p == vr.SEGMENT_PATH) == 1
+    assert _clean(h, action="preset", preset_id=KITCHEN, confirm=True).error[0] == "unreachable"
+    # Anything else that breaks it: the card still shows, the error counted.
+    h, vs, rob = _rest(monkeypatch)
+
+    async def broken(self, vmap=None):
+        raise KeyError("x")
+    monkeypatch.setattr(vr.ValetudoRestDriver, "segments", broken)
+    before = Q.COUNTS["ws_robot_atlas:rooms"]
+    assert _read(h)["presets"][0] == {"id": "full"} and Q.COUNTS["ws_robot_atlas:rooms"] == before + 1
 
 
 # ── the closed sets ─────────────────────────────────────────────────────────

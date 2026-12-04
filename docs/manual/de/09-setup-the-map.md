@@ -730,14 +730,23 @@ Fläche, die der Roboter erreicht hat). Ohne beides steht keine Zahl da; ein Rob
 unter seiner eigenen Adresse zeigt keine. Vor dem Ende der Reinigung zeigt sie nie 100 %, und sie
 verschwindet, sobald der Roboter andockt, untätig wird oder heimfährt.
 
-Solange der Roboter starten kann, listet die kleine Karte seine Reinigungs-Presets: zuerst **Ganzes Haus**,
-dann jedes Preset, das für ihn eingerichtet ist. Jeder am Bildschirm kann eines starten und wird
-immer zuerst gefragt („Küche + Essen reinigen?“), damit ein versehentlicher Tipp an der Wand den
-Roboter nie losschickt. Während er saugt, bietet die Karte **Pausieren** und **Zur Station**, die
+Solange der Roboter starten kann, listet die kleine Karte, was er reinigen kann: zuerst **Ganzes Haus**,
+dann jeden Raum, den der Roboter von PadSpan aus reinigen kann, je einen Knopf, nebeneinander und
+nach Namen sortiert, dann jedes Preset, das für ihn eingerichtet ist. Die Räume braucht niemand
+einzurichten: es sind dieselben Räume, die die Karte des Roboters für ein Preset anbietet (siehe
+unten), unter denselben Namen, ein Roboter mit acht Räumen auf seiner Karte zeigt also acht
+Raum-Knöpfe; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern. Ein Preset aus nur
+einem Raum, das so heißt wie der Knopf dieses Raums, steht nicht ein zweites Mal da; es bleibt auf
+der Karte des Roboters. Ein Preset aus einem Raum mit eigenem Namen (etwa „Kinderzimmer“ für das
+Schlafzimmer) steht weiter da. Jeder am Bildschirm kann einen Raum oder ein Preset starten und wird immer
+zuerst gefragt („Küche reinigen?“), damit ein versehentlicher Tipp an der Wand den Roboter nie
+losschickt. Einen Raum, den der Roboter nicht mehr hat (seine Karte ist seitdem neu entstanden),
+lehnt PadSpan ab, statt einen anderen Raum zu reinigen, und die Karte zeigt dann die Räume, wie sie
+jetzt sind. Die vollständige Karte des Roboters listet dasselbe unter **Reinigen**. Während er saugt, bietet die Karte **Pausieren** und **Zur Station**, die
 nichts fragen. Während einer Raumortungsfahrt bietet sie nur **Zur Station (beendet die Fahrt)**:
 die Fahrt endet, der Roboter fährt zur Station zurück, und die bisherigen Punkte bleiben.
 
-Ein Administrator richtet die Presets auf der eigenen Karte des Roboters ein, unter
+Ein Administrator richtet Presets für Gruppen von Räumen auf der eigenen Karte des Roboters ein, unter
 **Reinigungs-Presets**: ein Name (etwa „Küche + Essen“) und seine Räume, dann **Presets speichern**;
 **Löschen** nimmt eines weg. Die Räume sind die eigenen Räume des Roboters von seiner Karte, nach
 deinen Räumen benannt, wo seine Karte an deiner Etage ausgerichtet ist. Ein Roboter, dessen Karte

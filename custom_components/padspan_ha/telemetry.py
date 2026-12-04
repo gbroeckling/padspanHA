@@ -1674,13 +1674,13 @@ ROBOT_WIFI_WORDS: tuple[str, ...] = ("moving_on", "moving_read_1", "moving_read_
                                      "moving_skipped", "moving_failed")
 ROBOT_WIFI_EVENTS: frozenset[str] = frozenset(f"robot_wifi:{w}" for w in ROBOT_WIFI_WORDS)
 # The robot's card on the Atlas (ws_robot_atlas.py, WP11; vacuum_import.count_event, each word a literal at its site):
-# started_full Full house started; started_group a group of rooms started, started_zones such a group sent as zones
-# (its rooms not the robot's own); frame_moved a group refused, the robot's map no longer in the link's frame;
+# started_full Full house started; started_group a group of rooms started, started_room one of the card's room
+# buttons started (2026-12-03), started_zones either sent as zones (its rooms not the robot's own); frame_moved a group refused, the robot's map no longer in the link's frame;
 # run_stopped a room location run ended with Dock; refused a press refused, by PadSpan or the robot; cancelled a
 # start's confirm answered Cancel (sent by views/robovac_atlas.js through padspan_ha/telemetry_event). Counts only,
 # never a preset, a room, an entity or an address.
-ROBOT_ATLAS_WORDS: tuple[str, ...] = ("started_full", "started_group", "started_zones", "frame_moved", "run_stopped",
-                                      "refused", "cancelled")
+ROBOT_ATLAS_WORDS: tuple[str, ...] = ("started_full", "started_group", "started_room", "started_zones", "frame_moved",
+                                      "run_stopped", "refused", "cancelled")
 ROBOT_ATLAS_JS_WORDS: tuple[str, ...] = ("cancelled",)
 ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT_ATLAS_WORDS)
 # Robots read through Home Assistant (vacuum_import.robot_count, 2026-11-27): attrs_objects once a day when what

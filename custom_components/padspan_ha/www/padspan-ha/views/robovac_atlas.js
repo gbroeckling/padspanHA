@@ -13,7 +13,9 @@
 //
 //   the state    the robot's status in words and its battery; while it cleans (or holds a clean paused), how far
 //                the clean has got ("Cleaning Kitchen · 42 %"), the same number as the badge on its icon
-//   the presets  while it can start: "Full house" first, then each preset an
+//   the presets  while it can start: "Full house" first, then every room the
+//                robot cleans from here, side by side (the owner, 2026-12-03:
+//                "Card lists every room itself"), then each group an
 //                administrator set up on the robovac card (robovac_works.js
 //                presetsPart). Anyone at the screen starts one, always after
 //                a confirm: a stray tap on a wall never sends the robot off.
@@ -107,6 +109,8 @@ export const ATLAS_REFUSED = {
   area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robot's card."),
   areas_not_mapped: () => t("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, its settings, and match each of its rooms to an area."),
   areas_no_service: () => t("This Home Assistant has no room cleaning for vacuums yet: update Home Assistant."),
+  // A room button whose room the robot no longer has (ws_robot_atlas.py, 2026-12-03): nothing was sent.
+  room_gone: () => t("That room is no longer one of the robot's rooms: the card shows its rooms as they are now."),
 };
 
 /** The one-time OK before the first group of rooms cleaned through Home Assistant on a kind of robot (areas_untested). */
@@ -140,6 +144,13 @@ const C = {
   state: "font-size:14px;font-weight:700;margin-bottom:8px",
   run: "font-size:12px;color:#a7f3d0;margin-bottom:8px",
   list: "display:flex;flex-direction:column;gap:6px",
+  // The rooms (answer.presets' room entries): as many to a line as fit, two on the card's width, a long name wrapped;
+  // four lines at most (4 × 44 px and the gaps), the rest scrolled inside the row, so a house of many rooms never
+  // takes the card past the top of the map. Scaled with the card on a wall (its zoom).
+  rooms: "display:flex;flex-wrap:wrap;gap:6px;max-height:194px;overflow-y:auto;overscroll-behavior:contain",
+  room: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:left;overflow-wrap:anywhere;font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;"
+    + "background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
   btn: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
   // The round button: the emergency button's dial (styles.css .lv-emerg-dial), in the robot's green: a 72 px ring of
@@ -326,8 +337,8 @@ export function createRobotCard(o = {}){
     const list = mk("div", C.list);
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", t("Cleaning presets"));
-    const button = (text, primary, fn, key) => {
-      const b = mk("button", primary ? C.primary : C.btn, text);
+    const button = (text, primary, fn, key, into = list, look = null) => {
+      const b = mk("button", look || (primary ? C.primary : C.btn), text);
       b.type = "button";
       b.setAttribute("data-robot-atlas", key);
       b.disabled = busy;
@@ -335,7 +346,7 @@ export function createRobotCard(o = {}){
       // The robot it was drawn for: a button left on screen after a tab was picked never acts on the other robot.
       const drawnFor = robot;
       b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy && drawnFor === robot) fn(drawnFor); });
-      list.appendChild(b);
+      into.appendChild(b);
       return b;
     };
     if (answer.run) {
@@ -345,11 +356,15 @@ export function createRobotCard(o = {}){
     } else {
       for (const b of bk ? bk.first : []) button(b.text, !!b.primary, (r) => doAct(b.act, b.ok, undefined, r), b.key);
       if (can.start) {
+        let rooms = null;
         for (const p of Array.isArray(answer.presets) ? answer.presets : []) {
           if (!p || !p.id) continue;
           const full = p.id === "full";
           if (!full && !can.rooms) continue;
-          button(full ? t("Full house") : String(p.name || ""), full, (r) => start(p, r), "preset-" + p.id);
+          // A room: in the rooms' own row, after Full house; the same start and the same confirm.
+          if (p.room === true && !rooms) { rooms = mk("div", C.rooms); rooms.setAttribute("data-robot-atlas", "rooms"); list.appendChild(rooms); }
+          button(full ? t("Full house") : String(p.name || ""), full, (r) => start(p, r), "preset-" + p.id,
+            p.room === true ? rooms : list, p.room === true ? C.room : null);
         }
       }
       if (can.pause) button(t("Pause"), false, (r) => doAct({ action: "pause" }, undefined, undefined, r), "pause");
@@ -385,6 +400,8 @@ export function createRobotCard(o = {}){
       if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
     } catch (e) {
       toast(refusal(e), true);
+      // A room the robot no longer has: its rooms as they are now, read at once (not at the next poll).
+      if (e && e.code === "room_gone" && forRobot === robot) { busy = false; drawn = ""; readNow(); return; }
       // The robot shown was removed meanwhile: robot 1's card, read now.
       if (e && e.code === "unknown_robot" && forRobot === robot && robot !== "1") { robot = "1"; chosen = false; drawn = ""; busy = false; readNow(); return; }
     }
