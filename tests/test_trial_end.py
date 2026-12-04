@@ -59,7 +59,7 @@ def run() -> dict:
 
 def test_the_card_behaves_in_every_case(run) -> None:
     assert not run["failures"] and run["_rc"] == 0, json.dumps(run["failures"][:6], indent=2)
-    assert len(run["checks"]) >= 90, len(run["checks"])
+    assert len(run["checks"]) >= 105, len(run["checks"])
 
 
 def test_every_sentence_of_the_three_cards(run) -> None:
@@ -204,6 +204,34 @@ def test_lights_placed_before_october_12_are_not_fixture_shapes() -> None:
     # The picker's shapes: lights only, each once with its size or angle.
     assert TE.fixture_lights({"light.a": "spot", "light.b": "strip", "switch.c": "circle"},
                              {"light.a": {**_NEW, "rotation": 45.0}}) == 2
+
+
+def test_a_removed_lights_shape_is_not_counted() -> None:
+    """settings.light_shapes keeps a deleted light's shape, and a re-paired Zigbee light's on its old id: only lights in
+    Home Assistant now count."""
+    shapes = {"light.kitchen": "circle", "light.gone": "spot", "light.old_zigbee_id": "strip"}
+    lights = {"light.strip": {**_NEW, "width_cm": 120.0}, "light.gone2": {**_NEW, "rotation": 30.0}}
+    here = {"light.kitchen", "light.strip"}
+    assert TE.fixture_lights(shapes, lights) == 5
+    assert TE.fixture_lights(shapes, lights, lambda e: e in here) == 2
+    st = SimpleNamespace(data={**ss.DEFAULT_SETTINGS, "light_shapes": shapes})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: SimpleNamespace(light_positions_m=lambda: lights)}},
+                           states=SimpleNamespace(get=lambda e: object() if e in here else None))
+    assert asyncio.run(TE.async_used(hass))["used"]["fixture_shapes"] == 2
+
+
+def test_furniture_from_a_scan_or_a_photo_stays_with_a_kept_maps_key() -> None:
+    """Pieces from a scan import or a photo read (ws_house3d.MAPS_ORIGINS) are Advanced map creation's: with an add-on
+    key kept aside for the trial that holds it, they don't stop, and the Furnish count leaves them out."""
+    pieces = {"fur_1": {"recipe": {"kind": "sofa"}, "origin": "build"}, "fur_2": {"recipe": {"kind": "table"}, "origin": "library"},
+              "fur_3": {"recipe": {"kind": "bed"}, "origin": "import"}, "fur_4": {"recipe": {"kind": "desk"}, "origin": "photo"}}
+    assert TE.used_counts({}, pieces=pieces, stops_at=_STOP, ends_at=_END)["furnish"] == 4
+    maps = {**_KEPT_LIGHTING, "license_addons": ["maps"], "license_addons_until": {"maps": "2028-11-25 10:00:00"}}
+    assert TE.used_counts({"license_addons_kept": maps}, pieces=pieces, stops_at=_STOP, ends_at=_END)["furnish"] == 2
+    only = {k: v for k, v in pieces.items() if v["origin"] in ("import", "photo")}
+    assert "furnish" not in TE.used_counts({"license_addons_kept": maps}, pieces=only, stops_at=_STOP, ends_at=_END)
+    # A kept key without maps changes nothing.
+    assert TE.used_counts({"license_addons_kept": _KEPT_LIGHTING}, pieces=pieces, stops_at=_STOP, ends_at=_END)["furnish"] == 4
 
 
 def test_the_thermostats_switch_set_by_itself_is_not_climate() -> None:

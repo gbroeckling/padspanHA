@@ -93,10 +93,11 @@ def _num(v: Any) -> float:
         return 0.0
 
 
-def fixture_lights(shapes: Any, lights: Any) -> int:
+def fixture_lights(shapes: Any, lights: Any, exists: Any = None) -> int:
     """Lights (light.*) given a fixture shape (settings.light_shapes, the one place the panel's Shape picker saves; "auto"
     is never stored), or whose placement has a size or an angle somebody chose (width_cm, height_cm, rotation: not the
-    1 cm an older placement saved for the default marker, not the 15 cm default, not 0)."""
+    1 cm an older placement saved for the default marker, not the 15 cm default, not 0). `exists(entity_id)`: whether
+    the light is in Home Assistant now; light_shapes keeps a deleted light's shape, and a re-paired light's on its old id."""
     eids = {k for k in (shapes if isinstance(shapes, dict) else {}) if isinstance(k, str) and k.startswith("light.")}
     for eid, r in (lights.items() if isinstance(lights, dict) else ()):
         if not (isinstance(eid, str) and eid.startswith("light.") and isinstance(r, dict)):
@@ -104,15 +105,17 @@ def fixture_lights(shapes: Any, lights: Any) -> int:
         sized = any(_num(r.get(k)) > 0 and _num(r.get(k)) not in _SIZE_NOT_CHOSEN for k in ("width_cm", "height_cm"))
         if sized or _num(r.get("rotation")) % 360 != 0:
             eids.add(eid)
-    return len(eids)
+    return len([e for e in eids if exists is None or exists(e)])
 
 
-def furniture(pieces: Any) -> int:
+def furniture(pieces: Any, keep_maps: bool = False) -> int:
     """Pieces of furniture in the 3D house: stairs are the house, not furniture; a plan's suggestion not yet kept is
-    nobody's yet."""
+    nobody's yet. `keep_maps`: Advanced map creation stays (an add-on key kept aside for the trial holds it), and so do
+    the pieces it made (ws_house3d.MAPS_ORIGINS: from a scan import or a photo read): not counted as stopping."""
+    from .ws_house3d import MAPS_ORIGINS  # noqa: PLC0415
     n = 0
     for p in (pieces.values() if isinstance(pieces, dict) else ()):
-        if not isinstance(p, dict) or "plan_ai_pending" in p:
+        if not isinstance(p, dict) or "plan_ai_pending" in p or (keep_maps and p.get("origin") in MAPS_ORIGINS):
             continue
         recipe = p.get("recipe") if isinstance(p.get("recipe"), dict) else {}
         if recipe.get("kind") != "stairs":
@@ -121,10 +124,11 @@ def furniture(pieces: Any) -> int:
 
 
 def used_counts(settings: dict[str, Any], *, lights: Any = None, pieces: Any = None, stops_at: datetime | None = None,
-                ends_at: datetime | None = None) -> dict[str, int]:
+                ends_at: datetime | None = None, exists: Any = None) -> dict[str, int]:
     """{word: count} of what this house has set up or used with Pro that stops with the trial, in USED_WORDS order.
     `lights`: the placements (model.light_positions_m); `pieces`: the 3D house's furniture; `stops_at`: when the trial's
-    features stop; `ends_at`: the key's own date (an add-on key kept aside may come back then: _stops)."""
+    features stop; `ends_at`: the key's own date (an add-on key kept aside may come back then: _stops); `exists`:
+    whether an entity is in Home Assistant now (None: every one)."""
     s = settings or {}
     tips_used = s.get("tips_state", {}).get("used") if isinstance(s.get("tips_state"), dict) else None
     tips_used = {_TIP_USED[i] for i in _items(tips_used) if i in _TIP_USED}
@@ -136,8 +140,8 @@ def used_counts(settings: dict[str, Any], *, lights: Any = None, pieces: Any = N
         if isinstance(n, int) and n > 0:
             got[word] = min(got.get(word, 0) + n, CAP)
 
-    put("furnish", furniture(pieces))
-    put("fixture_shapes", fixture_lights(s.get("light_shapes"), lights))
+    put("furnish", furniture(pieces, keep_maps=_kept_holds(s, "maps", ends_at or stops_at)))
+    put("fixture_shapes", fixture_lights(s.get("light_shapes"), lights, exists))
     put("audio", _yes(s.get("atlas_audio_enabled")))
     put("vacuum", _yes(s.get("vacuum_import_enabled")))
     put("people_3d", _yes(s.get("atlas_3d_people")))
@@ -177,13 +181,19 @@ def _stops(settings: dict[str, Any], word: str, when: datetime | None, ends: dat
     addons = ADDON_OF.get(word)
     if addons is None:
         return True
-    from .licence import addon_allowed, addon_on_sale  # noqa: PLC0415
+    from .licence import addon_on_sale  # noqa: PLC0415
     if not all(addon_on_sale(a, when.timestamp() if when else None) for a in addons):
         return False
+    return not any(_kept_holds(settings, a, ends or when) for a in addons)
+
+
+def _kept_holds(settings: dict[str, Any], addon: str, when: datetime | None) -> bool:
+    """Whether the add-on key kept aside for the trial (license_addons_kept) holds `addon` at `when`."""
     kept = settings.get("license_addons_kept")
-    if isinstance(kept, dict) and str(kept.get("forensics_license_key") or "").strip():
-        return not any(addon_allowed(kept, True, a, now=ends or when) for a in addons)
-    return True
+    if not (isinstance(kept, dict) and str(kept.get("forensics_license_key") or "").strip()):
+        return False
+    from .licence import addon_allowed  # noqa: PLC0415
+    return addon_allowed(kept, True, addon, now=when)
 
 
 async def async_used(hass: HomeAssistant) -> dict[str, Any]:
@@ -215,7 +225,16 @@ async def async_used(hass: HomeAssistant) -> dict[str, Any]:
         stops_at, ends_at = _at(state.get("stops_at")), _at(state.get("ends_at"))
     except Exception:
         _quiet_error("trial_end:stops_at")
-    return {"used": used_counts(settings, lights=lights, pieces=pieces, stops_at=stops_at, ends_at=ends_at),
+    states = getattr(hass, "states", None)
+
+    def exists(eid: str) -> bool:
+        try:
+            return states.get(eid) is not None
+        except Exception:
+            _quiet_error("trial_end:exists")
+            return True                      # can't tell: counted, as it was before this check
+    return {"used": used_counts(settings, lights=lights, pieces=pieces, stops_at=stops_at, ends_at=ends_at,
+                                exists=exists if states is not None else None),
             "general": general_words(settings, stops_at=stops_at, ends_at=ends_at)}
 
 

@@ -6057,7 +6057,9 @@ class PadSpanHaApp extends HTMLElement {
         // nor right after them on the same page load (_overviewCardShown, read
         // in _trialMilestoneCard), and never before the stores and the live
         // answer are in (no flash).
-        if (!_new && !_ask && _setupKnown && _posKnown) {
+        // The trial's end card once up (beside Getting started, before Skip setup) stays up beside these two; every
+        // other card waits for the slot they hold.
+        if ((!_new && !_ask || this._trialEndVisible) && _setupKnown && _posKnown) {
           try {
             // The trial's end first: due twice in a trial's life, days before something stops, and the pitches below
             // (lifetime, the sale) are due to a trial too and would take its one day; each of them waits a page load.

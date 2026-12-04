@@ -23,7 +23,7 @@
 // Counted in the usage report when it is on: shown_week, shown_day, buy, no_thanks (telemetry.TRIAL_END_CARD_WORDS).
 //
 // Pure rules take `now` (ms); nothing here reads the clock but overviewCard's default (tests/js/trial_end.mjs).
-const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const I18N = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const ED = await import(`./editions.js${new URL(import.meta.url).search}`);
 const TRIAL = await import(`./trial_offer.js${new URL(import.meta.url).search}`).catch(() => null);
 
@@ -120,13 +120,23 @@ export function phrase(id, n = 0) {
   }
 }
 
-/** The language the card's words actually come out in: the panel's, once its translation of the card is loaded
- *  (French and Dutch are not translated yet: their card is English); else English. The list's "and" and the dates go
- *  by it, so a card never mixes two languages. */
+/** The language the card's words come out in: the panel's, once its translation of the card (the tips group) is
+ *  loaded; else English (French and Dutch are not translated yet). Every word on the card goes by it, the list's
+ *  "and" and the dates too, so a card never mixes two languages: the panel's other groups translate some of the same
+ *  words ("No thanks", "Robot vacuum", "Locate"), and those stay English on an English card. */
 export function cardLanguage() {
   let lang = "en";
-  try { lang = currentLanguage() || "en"; } catch (_) { lang = "en"; }
-  return lang !== "en" && t("Keep PadSpan Pro") !== "Keep PadSpan Pro" ? lang : "en";
+  try { lang = I18N.currentLanguage() || "en"; } catch (_) { lang = "en"; }
+  return lang !== "en" && I18N.t("Keep PadSpan Pro") !== "Keep PadSpan Pro" ? lang : "en";
+}
+
+// The card's own t() and tn(): the panel's (views/i18n.js) on a translated card, the English with its {placeholders}
+// filled on an English one (cardLanguage).
+const _fill = (s, vars) => String(s).replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g,
+  (m, k) => (vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m));
+function t(text, vars) { return cardLanguage() === "en" ? _fill(text, vars) : I18N.t(text, vars); }
+function tn(n, one, other, vars) {
+  return cardLanguage() === "en" ? _fill(n === 1 ? one : other, { n, ...(vars || {}) }) : I18N.tn(n, one, other, vars);
 }
 
 /** "a, b and c" in the card's language (English as PadSpan writes it, with no comma before "and"). */
@@ -171,19 +181,23 @@ export function titleText(settings, now) {
 
 /** The list line. "Pro keeps working until …": the moment the Pro gate turns off (pro_stops_at); its own day if that is
  *  a later day; today, the time it does, or the end of today when it turns off at midnight. With an add-on key kept
- *  aside for the trial (settings.license_addons_kept) that moment is not certain: that key comes back when the trial
- *  stops working or when the licence server refuses the trial's key (update_check._bring_back_kept_addons), which
- *  may be at its date. So no day is promised: "When it ends, these stop", or after the key's date, "These can stop at
- *  any time now". Nothing named: no line. */
+ *  aside for the trial (settings.license_addons_kept) only that moment is certain as the latest: that key comes back
+ *  when the trial stops working or when the licence server refuses the trial's key (update_check.
+ *  _bring_back_kept_addons), which may be at its date. So (the owner, 2026-12-03): "When it ends, these stop by
+ *  <that moment> at the latest", and after the key's date "These can stop at any time now, and by <it> at the latest".
+ *  Nothing named: no line. */
 export function untilText(settings, now, list) {
   const stop = stopsAt(settings), end = endsAt(settings);
   if (stop === null || end === null || !list) return "";
   const today = new Date(now);
-  if (settings.license_addons_kept === true) {
-    return _day(today) > _day(lastDay(end)) ? t("These can stop at any time now: {list}.", { list })
-      : t("When it ends, these stop: {list}.", { list });
-  }
   const last = lastDay(stop);
+  if (settings.license_addons_kept === true) {
+    // On the switch-off day itself the key's date is long past (the grace days), so only the second line has a today.
+    if (_day(today) <= _day(lastDay(end))) return t("When it ends, these stop by {date} at the latest: {list}.", { date: dayText(last), list });
+    if (!_sameDay(last, today)) return t("These can stop at any time now, and by {date} at the latest: {list}.", { date: dayText(last), list });
+    if (!_sameDay(new Date(stop), today)) return t("These can stop at any time now, and by the end of today at the latest: {list}.", { list });
+    return t("These can stop at any time now, and by {time} today at the latest: {list}.", { time: timeText(new Date(stop)), list });
+  }
   if (!_sameDay(last, today)) return t("Pro keeps working until {date}. Then these stop: {list}.", { date: dayText(last), list });
   if (!_sameDay(new Date(stop), today)) return t("Pro keeps working until the end of today. Then these stop: {list}.", { list });
   return t("Pro keeps working until {time} today. Then these stop: {list}.", { time: timeText(new Date(stop)), list });

@@ -322,6 +322,10 @@ check("the counters are the four words", JSON.stringify(TE.TRIAL_END_EVENTS) ===
   check("panel: Getting started draws the trial's end card before it takes the slot, and only that card",
     callAt > 0 && claimAt > callAt && gs.includes("if (_trialEnd) frag.appendChild(_trialEnd);")
     && !/_launchPriceCard|_addonSaleCard|_freeHouseCard|_trialMilestoneCard|_proInviteOverviewCard|_testerOverviewCard/.test(gs), gs.slice(0, 300));
+  // After Skip setup the update banner or the usage report's ask may hold the slot: the trial's end card, once up on
+  // this page, stays up beside them; nothing else in the line does.
+  check("panel: a trial's end card already up stays up beside the update banner and the report's ask",
+    src.includes("if ((!_new && !_ask || this._trialEndVisible) && _setupKnown && _posKnown) {"));
   const chain = /const _ms = this\._trialEndCard\(\) \|\| this\._launchPriceCard\(\)/.test(src);
   check("panel: first in the Overview's chain, before the generic pitches", chain);
 }
@@ -359,8 +363,21 @@ out.dates = { key: fmt(END), stop: fmt(STOP), stop_time: clock(STOP) };
   out.kept_on = TE.cardTexts(K, USED, at(13, 9)).stops;
   out.kept_after = TE.cardTexts(K, USED, at(20, 9)).stops;
   const L = "Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase";
-  check("kept key: no switch-off day promised, before and on the key's date", out.kept_before === `When it ends, these stop: ${L}.` && out.kept_on === out.kept_before, out.kept_before);
-  check("kept key: after the key's date", out.kept_after === `These can stop at any time now: ${L}.`, out.kept_after);
+  // The owner's words (2026-12-03): the switch-off moment as the latest, never as a promise of the grace days.
+  check("kept key, on or before the key's date: by the switch-off day at the latest",
+    out.kept_before === `When it ends, these stop by ${fmt(STOP)} at the latest: ${L}.` && out.kept_on === out.kept_before, out.kept_before);
+  check("kept key, after the key's date: at any time now, by the switch-off day at the latest",
+    out.kept_after === `These can stop at any time now, and by ${fmt(STOP)} at the latest: ${L}.`, out.kept_after);
+  out.kept_last = TE.cardTexts(K, USED, at(27, 9)).stops;
+  check("kept key, on the switch-off day: by its time today at the latest",
+    out.kept_last === `These can stop at any time now, and by ${clock(STOP)} today at the latest: ${L}.`, out.kept_last);
+  const KM = { ...K, pro_stops_at: new Date(new Date(2026, 11, 28, 0, 0).getTime()).toISOString() };
+  out.kept_midnight = TE.cardTexts(KM, USED, at(27, 9)).stops;
+  check("kept key, switching off at midnight: by the end of today at the latest",
+    out.kept_midnight === `These can stop at any time now, and by the end of today at the latest: ${L}.`, out.kept_midnight);
+  const G = TE.cardTexts(K, answer, at(20, 9)).stops;
+  check("kept key, the general (filtered) list: the same words",
+    G === `These can stop at any time now, and by ${fmt(STOP)} at the latest: fixture shapes, Showcase, the 3D editor, Furnish, people in the 3D house and the wall screen's night dimming.`, G);
   check("without a kept key the switch-off day stays", TE.cardTexts(T, USED, at(20, 9)).stops === `Pro keeps working until ${fmt(STOP)}. Then these stop: ${L}.`);
 }
 
@@ -404,7 +421,11 @@ check("a 'forensics' word from the backend names nothing of its own", JSON.strin
     try { return { ok: true, json: async () => JSON.parse(rf(fileURLToPath(String(u).split("?")[0]), "utf8")) }; }
     catch (_) { return { ok: false }; }
   };
-  const lang = await I.useLanguage({ locale: { language: "de" } }, ["tips"]);
+  // The groups the panel itself asks for (panel.js _loadPanelLanguage), so the words other screens translate are in too.
+  const panelSrc = rf(join(WWW, "panel.js"), "utf8");
+  const GROUPS = JSON.parse(/_loadPanelLanguage\(\)\{[\s\S]*?useLanguage\(this\._hass, (\[[^\]]*\])\)/.exec(panelSrc)[1]);
+  check("the panel's own group list, tips among them", GROUPS.length > 30 && GROUPS.includes("tips") && GROUPS.includes("features"), GROUPS);
+  const lang = await I.useLanguage({ locale: { language: "de" } }, GROUPS);
   check("German loads", lang === "de", lang);
   const before = TE.priceText(Date.parse("2026-12-10T20:00:00Z")), after = TE.priceText(Date.parse("2026-12-20T20:00:00Z"));
   out.de_price_before = before; out.de_price_after = after;
@@ -418,12 +439,40 @@ check("a 'forensics' word from the backend names nothing of its own", JSON.strin
   check("German: the dates in German", out.de_title === "Deine PadSpan Pro-Testphase endet am Sonntag, 13. Dezember"
     && TE.untilText(T, at(10, 12), "X").startsWith("Pro funktioniert noch bis Sonntag, 27. Dezember."), out.de_title);
   check("German: the list joined in German", TE.andList(["A", "B", "C"]) === "A, B und C");
-  const fr = await I.useLanguage({ locale: { language: "fr" } }, ["tips"]);
-  out.fr = TE.cardTexts(T, USED, at(10, 12));
-  check("French (its card not translated yet): English throughout, list and dates too", fr === "fr"
-    && out.fr.title === "Your PadSpan Pro trial ends on Sunday, December 13"
-    && out.fr.stops === "Pro keeps working until Sunday, December 27. Then these stop: Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase.", JSON.stringify(out.fr));
-  await I.useLanguage({ locale: { language: "en" } }, ["tips"]);
+  const K = { ...T, license_addons_kept: true };
+  out.de_kept = [TE.untilText(K, at(10, 12), "X"), TE.untilText(K, at(20, 12), "X"), TE.untilText(K, at(27, 9), "X"),
+    TE.untilText({ ...K, pro_stops_at: new Date(new Date(2026, 11, 28, 0, 0).getTime()).toISOString() }, at(27, 9), "X")];
+  check("German: the kept-key lines", JSON.stringify(out.de_kept) === JSON.stringify([
+    "Wenn sie endet, fällt Folgendes spätestens am Sonntag, 27. Dezember weg: X.",
+    "Das kann jetzt jederzeit wegfallen, spätestens am Sonntag, 27. Dezember: X.",
+    `Das kann jetzt jederzeit wegfallen, spätestens heute um ${new Date(STOP).toLocaleTimeString("de", { hour: "numeric", minute: "2-digit" })}: X.`,
+    "Das kann jetzt jederzeit wegfallen, spätestens zum Ende des heutigen Tages: X."]), JSON.stringify(out.de_kept));
+  // French and Dutch: their card is not translated yet, so every word on it is English, although the panel's other
+  // groups translate some of the same words (they are loaded here as the panel loads them).
+  const MIX = { used: { vacuum: 1, climate: 1, alarm: 1, locate: 1 } };
+  const MIX_EN = `Pro keeps working until ${fmt(STOP)}. Then these stop: Robot vacuum, Climate & air quality, Alarm & security and Locate.`;
+  for (const code of ["fr", "nl"]) {
+    const got = await I.useLanguage({ locale: { language: code } }, GROUPS);
+    const bites = ["Robot vacuum", "Climate & air quality", "Locate", "No thanks"].filter(w => I.t(w) !== w);
+    check(`${code}: the panel's groups translate words the card has (the test bites)`, got === code && bites.length >= 3, bites);
+    out[code] = TE.cardTexts(T, MIX, at(10, 12));
+    check(`${code}: English throughout, the list, its "and" and the dates too`, out[code].stops === MIX_EN
+      && out[code].title === `Your PadSpan Pro trial ends on ${fmt(END)}` && out[code].no === "No thanks" && out[code].buy === "Keep PadSpan Pro"
+      && out[code].kept.startsWith("Nothing is lost") && out[code].price === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).", JSON.stringify(out[code]));
+    TE._reset();
+    const k = ctx(T, { used: MIX.used });
+    TE.overviewCard(k.c, at(10, 12));
+    await tick();
+    const card = TE.overviewCard(k.c, at(10, 12));
+    check(`${code}: the card drawn: its buttons and ✕ in English`, text(find(card, "no")) === "No thanks" && text(find(card, "buy")) === "Keep PadSpan Pro"
+      && find(card, "close").getAttribute("title") === "Hide this" && text(find(card, "stops")) === MIX_EN, text(card));
+    const old = { screen: globalThis.screen, w: globalThis.innerWidth, h: globalThis.innerHeight };
+    globalThis.screen = { width: 1000, height: 800 }; globalThis.innerWidth = 1000; globalThis.innerHeight = 800;
+    TE._reset();
+    check(`${code}: on a full-screen window the site named in English`, text(find(TE.overviewCard(ctx(T).c, at(10, 12)), "buy-text")) === "At padspan.traks.ca");
+    globalThis.screen = old.screen; globalThis.innerWidth = old.w; globalThis.innerHeight = old.h;
+  }
+  await I.useLanguage({ locale: { language: "en" } }, GROUPS);
   check("back in English: the price exactly editions.js's", TE.priceText(Date.parse("2026-12-10T20:00:00Z")) === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).");
   globalThis.fetch = realFetch;
 }

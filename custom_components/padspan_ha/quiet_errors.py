@@ -161,6 +161,7 @@ addon_report:market_emergency
 addon_report:market_players
 trial_end:lights
 trial_end:house3d
+trial_end:exists
 trial_end:stops_at
 screens:send
 presence:heldout_job_rooms

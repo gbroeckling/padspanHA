@@ -58,8 +58,8 @@ Der Schlüssel des Testzeitraums bekommt dieselben 14 Tage nach seinem Datum wie
 funktioniert also noch bis 14 Tage nach dem Datum, das die Lizenzkarte zeigt. Wurde die Woche
 verpasst, kommt die zweite Karte am ersten Tag dieser 14 Tage, an dem du PadSpan öffnest. Mit einem
 Add-on-Schlüssel, der für den Testzeitraum beiseitegelegt wurde, lässt die Karte weg, was dieser
-Schlüssel zurückbringt, und nennt keinen Tag, an dem Pro aufhört: Der Add-on-Schlüssel kann
-zurückkommen, sobald das Datum des Testzeitraums vorbei ist. **Nein danke** sorgt dafür, dass die
+Schlüssel zurückbringt, und sagt, dass der Rest spätestens an diesem Tag wegfällt: Der
+Add-on-Schlüssel kann zurückkommen und Pro aufhören, sobald das Datum des Testzeitraums vorbei ist. **Nein danke** sorgt dafür, dass die
 zweite Karte nicht kommt; ✕ blendet sie nur jetzt aus. Auf einem
 Wandbildschirm oder einem Bildschirm mit `?kiosk=1` erscheint sie nie.
 

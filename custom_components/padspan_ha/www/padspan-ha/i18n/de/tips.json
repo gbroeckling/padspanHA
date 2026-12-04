@@ -110,6 +110,8 @@
 "Pro keeps working until the end of today. Then these stop: {list}.": "Pro funktioniert noch bis zum Ende des heutigen Tages. Danach fällt Folgendes weg: {list}.",
 "Pro keeps working until {time} today. Then these stop: {list}.": "Pro läuft heute bis {time} weiter. Danach fällt Folgendes weg: {list}.",
 "{amount}/year": "{amount} im Jahr",
-"When it ends, these stop: {list}.": "Wenn sie endet, fällt Folgendes weg: {list}.",
-"These can stop at any time now: {list}.": "Das kann jetzt jederzeit wegfallen: {list}."
+"When it ends, these stop by {date} at the latest: {list}.": "Wenn sie endet, fällt Folgendes spätestens am {date} weg: {list}.",
+"These can stop at any time now, and by {date} at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens am {date}: {list}.",
+"These can stop at any time now, and by the end of today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens zum Ende des heutigen Tages: {list}.",
+"These can stop at any time now, and by {time} today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens heute um {time}: {list}."
 }
