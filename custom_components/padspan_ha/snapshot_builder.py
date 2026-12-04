@@ -115,6 +115,18 @@ _LABEL_LINKS_STORE = "label_links_store"
 # normally kept by the device that made it up.
 _NRPA_LISTED_S = 900.0
 
+# The ids ESPresense gives only an address that is not public (BleFingerprint.cpp,
+# the same since v3.0.0): a public address takes its own MAC as its id at
+# priority 55 (ID_TYPE_PUBLIC_MAC), first, and an id of lower priority never
+# replaces it. These are the generic ones below it: advertised services (10),
+# service data (15), maker data (20), name (35), Microsoft CDP (40).
+_ESPRESENSE_RANDOM_IDS = ("ad:", "sd:", "md:", "name:", "msft:")
+
+# hass.data[DOMAIN]: the history's throwaway backlog was purged this run, and
+# how many rows went (the live snapshot's raw_counts shows it for the run).
+_NRPA_PURGE_DONE = "_obj_hist_nrpa_purge_done"
+_NRPA_PURGED = "_obj_hist_nrpa_purged"
+
 
 def _non_resolvable_private(obj: dict[str, Any]) -> bool:
     """A Bluetooth object on a non-resolvable private address (#91): a random
@@ -124,10 +136,12 @@ def _non_resolvable_private(obj: dict[str, Any]) -> bool:
     7,957 into one device). The guessing merges never group them and the
     history keeps none (unless someone looks after it: MergeGuard).
 
-    Random when a radio said so or, with no word from one (ESPresense,
-    Tasmota, Shelly), when the address is locally administered (0x02), the
-    test the merges already go by; a confirmed public address never is. An
-    Eddystone-UID beacon names its own identity (D2) and is left alone."""
+    Random when a radio said so, when ESPresense gave it an id only a random
+    address gets (_ESPRESENSE_RANDOM_IDS: its messages carry no address type,
+    and half of all NRPAs have 0x02 clear), or, with no word from anyone
+    (Tasmota, Shelly), when the address is locally administered (0x02); a
+    confirmed public address never is. An Eddystone-UID beacon names its own
+    identity (D2) and is left alone."""
     if obj.get("kind") != "ble" or obj.get("address_type") == "public" or obj.get("eddystone_uid"):
         return False
     addr = obj.get("address")
@@ -137,7 +151,30 @@ def _non_resolvable_private(obj: dict[str, Any]) -> bool:
         first = int(addr[:2], 16)
     except ValueError:
         return False
-    return first < 0x40 and (obj.get("address_type") == "random" or bool(first & 0x02))
+    if first >= 0x40:
+        return False
+    esp_id = obj.get("espresense_id")
+    return (obj.get("address_type") == "random" or bool(first & 0x02)
+            or (isinstance(esp_id, str) and esp_id.startswith(_ESPRESENSE_RANDOM_IDS)))
+
+
+def _history_silent_s(row: dict[str, Any], now_ts: float) -> float:
+    """How long a history row's device has not been heard: its age when last
+    stored, and the time since."""
+    return float(row.get("_cache_age_s") or 0) + max(0.0, now_ts - float(row.get("_last_seen_ts") or now_ts))
+
+
+def purge_nrpa_history(cache: dict[str, dict[str, Any]], stranger: Any, now_ts: float) -> int:
+    """Remove the rows an earlier version kept of non-resolvable private
+    addresses nobody looks after (`stranger(row)`), unheard for over
+    _NRPA_LISTED_S (#91: one install held 12,021 after 19 hours, ESPresense's
+    half of them never recognised). Returns how many went."""
+    gone = [k for k, row in cache.items()
+            if isinstance(row, dict) and _non_resolvable_private(row)
+            and _history_silent_s(row, now_ts) > _NRPA_LISTED_S and stranger(row)]
+    for k in gone:
+        del cache[k]
+    return len(gone)
 
 
 async def _label_links(hass: HomeAssistant):
@@ -2393,7 +2430,11 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # what they did, for the opt-in report (raw_counts).
         _merge_guard = MergeGuard(hass)
         _merge_counts = {"merge_same_name": 0, "merge_same_data": 0, "merge_held": 0,
-                         "addresses_capped": 0, "nrpa_kept_apart": 0, "nrpa_dropped": 0}
+                         "addresses_capped": 0, "nrpa_kept_apart": 0, "nrpa_dropped": 0,
+                         # Of nrpa_dropped, the history rows evicted; and the
+                         # history's rows on such an address after this build
+                         # (someone's only, once the strangers are gone).
+                         "nrpa_history_dropped": 0, "nrpa_in_history": 0}
         # Objects on a non-resolvable private address the merges below left
         # alone, by key, both passes (counted once each).
         _nrpa_apart: set[str] = set()
@@ -2868,6 +2909,21 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             _dom["_obj_hist_last_save"] = _now_ts
             _LOGGER.debug("Object history loaded from disk: %d entries", len(_cache))
 
+        # Once a run, the backlog an earlier version saved of throwaway
+        # addresses (#91), as soon as it can be told whose they are: every
+        # store MergeGuard reads, and the name links, loaded. Saved this build.
+        if not _dom.get(_NRPA_PURGE_DONE) and _merge_guard.ready and _dom.get(_LABEL_LINKS) is not None:
+            try:
+                _purged = purge_nrpa_history(_cache, _nrpa_stranger, _now_ts)
+                _dom[_NRPA_PURGE_DONE] = True
+                if _purged:
+                    _dom[_NRPA_PURGED] = _purged
+                    _dom["_obj_hist_last_save"] = 0
+                    from .telemetry import bump as _bump  # noqa: PLC0415
+                    _bump(hass, "nrpa_history_purged", _purged)
+            except Exception:
+                _quiet_error("snapshot:nrpa_history_purge")
+
         # Fields to merge (never overwrite good data with empty values)
         _MERGE_FIELDS = (
             "company_name", "maker_source", "service_owner", "address_type", "espresense_id",
@@ -2888,7 +2944,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # Not a non-resolvable private address nobody looks after (#91):
             # kept, it would come back as a device for a whole day.
             if _nrpa_stranger(obj):
-                _cache.pop(key, None)
+                if _cache.pop(key, None) is not None:
+                    _merge_counts["nrpa_history_dropped"] += 1
                 continue
 
             # The name it broadcast outlives the advert that carried it, so a
@@ -2933,6 +2990,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             obj["_last_seen_ts"] = _now_ts
             obj["_cache_age_s"] = obj.get("age_s") or 0
             _cache[key] = dict(obj)  # snapshot copy
+            if _non_resolvable_private(obj):
+                _merge_counts["nrpa_in_history"] += 1
 
         # Whether a row of the history has a label, looked for where the list
         # looks: the object store under every id the list tries, then the
@@ -2973,10 +3032,15 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 del _cache[key]  # purge absorbed ghost from cache
                 continue
             # One an older version kept (the crowd's one device among them).
-            if _nrpa_stranger(cached_obj):
+            _nrpa_row = _non_resolvable_private(cached_obj)
+            if _nrpa_row and _nrpa_stranger(cached_obj):
                 del _cache[key]
                 _merge_counts["nrpa_dropped"] += 1
+                _merge_counts["nrpa_history_dropped"] += 1
                 continue
+            if _nrpa_row:
+                # Someone's (a later rule may still let it expire this build).
+                _merge_counts["nrpa_in_history"] += 1
             # When bermuda_ignore is on, purge cached entity objects from Bermuda
             # so they don't keep resurrecting after being filtered out
             if _bermuda_ignore and _all_bermuda_entry_ids and cached_obj.get("kind") == "entity":
@@ -3236,6 +3300,14 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # the air; merge_addresses_capped should stop where this starts.
             from .telemetry import bump as _bump  # noqa: PLC0415
             _bump(hass, "merge_nrpa_kept_apart")
+        if _merge_counts["nrpa_history_dropped"]:
+            # The opt-in report (#91): history rows of throwaway addresses
+            # evicted, by row. Near none once the backlog is purged: only
+            # rows saved while the stores loaded.
+            from .telemetry import bump as _bump  # noqa: PLC0415
+            _bump(hass, "nrpa_history_dropped", _merge_counts["nrpa_history_dropped"])
+        if _dom.get(_NRPA_PURGED):
+            (snapshot.get("raw_counts") or {})["nrpa_history_purged"] = _dom[_NRPA_PURGED]
 
         snapshot["objects"] = {
             "list": objects,

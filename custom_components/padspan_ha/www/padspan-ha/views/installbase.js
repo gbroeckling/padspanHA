@@ -510,7 +510,7 @@ function renderUnlocked(ctx, root) {
     const ovSettings = Object.fromEntries(Object.entries(ovMap).filter(([k]) => !/^screens?(_listed)?:/.test(k)));
     const ovScreens = Object.fromEntries(Object.entries(ovMap).filter(([k]) => /^screens?(_listed)?:/.test(k)));
     // Things people did, things PadSpan did by itself, and what the panel saw of its screen.
-    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
+    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|nrpa_history_(purged|dropped)|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
     const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:)/;
     const usePeople = {}, useAuto = {}, useScreen = {};
     for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : _auto.test(k) ? useAuto : usePeople)[k] = v;
@@ -820,6 +820,8 @@ const W_EVENT = {
   bermuda_history_purged: "Cleared Bermuda's old history", calibration_point_added: "Added a calibration point",
   merge_addresses_capped: "Kept a merged device to its freshest addresses (a crowd on one name)",
   merge_nrpa_kept_apart: "Kept throwaway (non-resolvable) addresses out of a merge",
+  nrpa_history_purged: "Cleared throwaway (non-resolvable) addresses an earlier version kept in the history",
+  nrpa_history_dropped: "Removed throwaway (non-resolvable) addresses from the history",
   poll_skipped_busy: "Skipped an update: the last one was still running",
   poll_loop_moved_off: "Moved the per-device work off Home Assistant's loop after a slow update",
   client_screen_seen: "Screens seen", companion_tx_sent: "Phone app set to broadcast (setup wizard)",
