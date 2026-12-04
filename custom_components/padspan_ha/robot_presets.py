@@ -240,13 +240,23 @@ def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_
         named = [(s, str(s.get("room") or "").strip() or str(s.get("name") or "").strip()) for s in segments]
         named = [(s, n) for s, n in named if n]
         seen = Counter(n.casefold() for _s, n in named)
-        out = []
+        labels = []
         for s, label in named:
             own = str(s.get("name") or "").strip()
-            if seen[label.casefold()] > 1:
-                label = f"{label} ({own if own and own.casefold() != label.casefold() else s['id']})"
+            labels.append(f"{label} ({own if own and own.casefold() != label.casefold() else s['id']})"
+                          if seen[label.casefold()] > 1 else label)
+        # Two robot rooms of one name in one room ("Den (Den 2)" twice): their ids instead, "Den (5)" / "Den (6)".
+        again = Counter(x.casefold() for x in labels)
+        out = []
+        for (s, base), label in zip(named, labels):
+            if again[label.casefold()] > 1:
+                label = f"{base} ({s['id']})"
+            own = str(s.get("name") or "").strip()
+            # padspan_rooms: the PadSpan room the button was labelled with, by the same rule (segment_rooms, current),
+            # for the Beacon program's rooms and the clean's progress: one source with the button.
             out.append(_room("s", (scope, s["id"], own, label), label,
-                             {"segments": [{"id": str(s["id"]), "name": str(s.get("name") or "")}]}))
+                             {"segments": [{"id": str(s["id"]), "name": str(s.get("name") or "")}],
+                              "padspan_rooms": [str(s["room"])] if s.get("room") else []}))
     elif can_zones:
         out = [_room("z", (n,), n, {"rooms": [n]}) for n in zone_rooms(lk, rooms_flat)]
     elif areas is not None:

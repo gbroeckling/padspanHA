@@ -618,6 +618,18 @@ async def test_a_padspan_start_seen_before_its_note_is_still_padspans(rig):
     assert _pauses(rig) == 1
 
 
+async def test_an_adopted_outing_takes_its_presets_rooms_and_keeps_them(rig):
+    # A preset's start whose outing opened first as an outside one (ADOPT_S): its rooms, kept for a restart too.
+    rig.vs.data["robot"]["presets"] = [{"id": "p_00000b", "name": "Kitchen", "rooms": ["Kitchen"]}]
+    rig.eng.start()
+    rig.begin()
+    await rig.tick()
+    assert rig.eng.o["by"] == "outside" and rig.eng.o["rooms"] == []
+    rb.note_sent(rig.hass, rig.vs, "preset", how="zones", preset_id="p_00000b")
+    assert rig.eng.o["by"] == "padspan" and rig.eng.o["rooms"] == ["Kitchen"] and rig.eng.o["scope"] == "rooms"
+    assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"] and rig.cfg["outing_open"]["preset"] == "p_00000b"
+
+
 async def test_a_padspan_start_long_after_an_outside_clean_began_is_someone_elses(rig):
     rig.eng.start()
     rig.begin()

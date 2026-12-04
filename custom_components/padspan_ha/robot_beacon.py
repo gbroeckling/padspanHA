@@ -833,6 +833,8 @@ class BeaconEngine:
             return []
         if isinstance(p.get("rooms"), list):
             return [str(r) for r in p["rooms"]]
+        if isinstance(p.get("padspan_rooms"), list):         # a room button's: the room it was labelled with
+            return [str(r) for r in p["padspan_rooms"]]
         lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else None
         fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
         rooms_flat = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}

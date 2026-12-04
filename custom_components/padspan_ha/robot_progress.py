@@ -82,7 +82,9 @@ def target_m2(hass, vs: vi.VacuumStore, drv, preset_id: str) -> float | None:
         p = rp.find(vs, preset_id)
         if p is None:
             return None
-        if "segments" in p:
+        if isinstance(p.get("padspan_rooms"), list):         # a room button's: the room it was labelled with
+            names = [str(r) for r in p["padspan_rooms"]]
+        elif "segments" in p:
             names = [s["room"] for s in rp.segment_rooms(p["segments"], lk, rooms_flat, drv.segment_key,
                                                           current=False)]
         else:

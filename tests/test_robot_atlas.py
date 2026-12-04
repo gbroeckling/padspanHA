@@ -780,6 +780,32 @@ def test_another_of_the_p10s_maps_takes_none_of_the_links_matches(monkeypatch):
     assert [(p["id"], p["name"]) for p in r["presets"] if p.get("room")] == [("room:s:Map%202:2:Study:Study", "Study")]
     assert _clean(h, action="preset", preset_id="room:s:Map%201:1:Laundry:Laundry", confirm=True).error[0] == "room_gone"
     assert sent == []
+    # Its Study, labelled by its own name (no PadSpan room of that name): no room from Map 1's matches either for the
+    # Beacon program or the clean's progress.
+    from custom_components.padspan_ha import robot_beacon as rb
+    from custom_components.padspan_ha import robot_progress as rpg
+    assert _clean(h, action="preset", preset_id="room:s:Map%202:2:Study:Study", confirm=True).error is None
+    assert sent[-1]["segments"] == [2]
+    assert rb.beacon_for(vs)._preset_rooms("room:s:Map%202:2:Study:Study") == []
+    assert rpg.target_m2(h, vs, vr.driver_for(h, vs), "room:s:Map%202:2:Study:Study") is None
+
+
+def test_a_rooms_beacon_rooms_and_progress_are_the_room_its_button_named(monkeypatch):
+    # The link's import matched robot room 5 ("Room 5" then) to the Closet; the robot has named it "Den" since
+    # (review round 3). The button says Den and cleans 5; the Beacon program's rooms and the clean's progress are the
+    # Den's too, never the Closet's of the stale match.
+    from custom_components.padspan_ha import robot_beacon as rb
+    from custom_components.padspan_ha import robot_progress as rpg
+    h, vs, rob = _p10(monkeypatch, rooms={5: "Den", 3: "Hall"}, presets=[])
+    vs.data["link"]["room_match"] = [{"segment_id": "5", "robot_name": "Room 5", "room": "Closet"}]
+    den = next(p["id"] for p in _read(h)["presets"] if p.get("name") == "Den")
+    assert _clean(h, action="preset", preset_id=den, confirm=True).error is None
+    assert _ha_calls(h, "dreame_vacuum")[-1]["data"]["segments"] == [5]
+    assert rb.beacon_for(vs)._preset_rooms(den) == ["Den"]
+    assert rpg.target_m2(h, vs, vr.driver_for(h, vs), den) == pytest.approx(18.0)       # the Den's L, not the Closet
+    # A saved preset of that robot room keeps reading its own stored rooms, as before.
+    vs.data["robot"]["presets"] = [{"id": "p_00000c", "name": "Five", "segments": [{"id": "5", "name": "Room 5"}]}]
+    assert rb.beacon_for(vs)._preset_rooms("p_00000c") == ["Closet"]
 
 
 def test_a_room_with_a_saved_preset_of_it_is_noted_as_that_preset(monkeypatch):

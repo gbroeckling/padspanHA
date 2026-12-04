@@ -313,7 +313,9 @@ def test_the_robots_own_rooms_each_by_the_room_it_is_else_its_own_name_sorted():
                          ("room:s:Map%201:7:living%20Room:Den", "Den"), ("room:s:Map%201:3::Hall", "Hall"),
                          ("room:s:Map%201:1::Kitchen", "Kitchen")]
     # Each holds that one robot room, as a saved preset of it does (the robot's own name kept, "" too).
-    assert got[2] == {"id": "room:s:Map%201:3::Hall", "name": "Hall", "segments": [{"id": "3", "name": ""}]}
+    assert got[2] == {"id": "room:s:Map%201:3::Hall", "name": "Hall", "segments": [{"id": "3", "name": ""}],
+                      "padspan_rooms": ["Hall"]}
+    assert got[0]["padspan_rooms"] == []                    # labelled with its own name: no PadSpan room
     assert got[1]["segments"] == [{"id": "7", "name": "living Room"}]
     # The same choice the editor offers: never the zones' rooms beside them.
     assert all("rooms" not in r for r in got)
@@ -334,6 +336,11 @@ def test_two_robot_rooms_of_one_room_each_say_which():
     got = rp.room_presets(segs, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None)
     assert [r["name"] for r in got] == ["Den (8)", "Den (Den 1)", "Den (Den 2)", "Hall"]
     assert len({r["id"] for r in got}) == 4
+    # Two of one name in one room too: their ids, so no two buttons read the same.
+    same = [{"id": "5", "name": "Den 2", "room": "Den"}, {"id": "6", "name": "Den 2", "room": "Den"},
+            {"id": "7", "name": "Den 1", "room": "Den"}]
+    got = rp.room_presets(same, LINK, ROOMS, can_rooms=True, can_zones=True, areas=None)
+    assert [r["name"] for r in got] == ["Den (5)", "Den (6)", "Den (Den 1)"] and len({r["id"] for r in got}) == 3
 
 
 def test_else_padspans_rooms_on_the_linked_floor_or_home_assistants_areas():
