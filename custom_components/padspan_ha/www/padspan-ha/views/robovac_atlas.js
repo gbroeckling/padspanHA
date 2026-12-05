@@ -370,8 +370,9 @@ export function createRobotCard(o = {}){
     el.style.cssText = C.wrap;
     el.setAttribute("data-look", look);
     place();
-    while (el.firstChild) el.removeChild(el.firstChild);
+    // Read before the old row leaves the page: a browser answers 0 for an element no longer on it.
     const top = rows && rowsFor === robot ? Number(rows.scrollTop) || 0 : 0;
+    while (el.firstChild) el.removeChild(el.firstChild);
     rows = null;
     if (card) el.appendChild(cardBox());
     if (rows && top) rows.scrollTop = top;

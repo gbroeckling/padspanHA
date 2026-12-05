@@ -700,13 +700,17 @@ await tryCase("pick-keep", async () => {
   const el = () => m.card.node(m.opts({ wall: true }));
   const row = () => all(el()).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "rooms");
   const room = (n) => buttons(row()).find(b => b.textContent.replace(/^✓ /, "") === n);
+  // As a browser does: an element no longer on the page answers 0 for its scroll (the shim's removeChild keeps parentNode).
+  const onPage = (n) => { for (; n.parentNode; n = n.parentNode) if (!n.parentNode.children.includes(n)) return false; return true; };
+  const real = (n) => { let v = 0; Object.defineProperty(n, "scrollTop", { configurable: true,
+    get() { return onPage(this) ? v : 0; }, set(x) { v = Number(x) || 0; } }); return n; };
   // Scrolled down to the last line, PowderRoom picked: the new row is at the same place, the ✓ in view.
-  row().scrollTop = 40;
+  real(row()).scrollTop = 40;
   const was = row();
   await press(room("PowderRoom"));
   check("pick-keep", row() !== was && row().scrollTop === 40 && room("PowderRoom").textContent === "✓ PowderRoom", { top: row().scrollTop });
   // Let go again, scrolled elsewhere: that place kept too.
-  row().scrollTop = 12;
+  real(row()).scrollTop = 12;
   await press(room("PowderRoom"));
   check("pick-keep", row().scrollTop === 12 && room("PowderRoom").textContent === "PowderRoom", row().scrollTop);
   m.card.stop();
