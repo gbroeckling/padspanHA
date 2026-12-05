@@ -402,6 +402,14 @@ EVENTS: frozenset[str] = frozenset({
     # A build that kept non-resolvable private addresses out of the guessing
     # merges (#91): one per build while any is on the air.
     "merge_nrpa_kept_apart",
+    # Throwaway addresses in the object history (#91; since 0.38.307 the half
+    # ESPresense heard with the 0x02 bit clear were kept): the rows an earlier
+    # version saved, purged once a run (by row; none once purged), and the
+    # rows evicted per build (by row; near none: only ones saved while the
+    # stores loaded); and the addresses PadSpan let go of from ESPresense's
+    # cache after 15 minutes, by address (it kept them 4 hours, each made an
+    # object every build).
+    "nrpa_history_purged", "nrpa_history_dropped", "nrpa_espresense_pruned",
     # A slow cycle (#91): a refresh skipped because the last was still
     # running, and once a run the per-object loop moved off the event loop
     # after taking over half a second on it.
@@ -2206,6 +2214,10 @@ PERF_METRICS: dict[str, tuple[str, tuple[str, ...]]] = {
     "merge_same_data_n": ("merge_data", ("max",)),
     "merge_held_n": ("merge_held", ("max",)),
     "type_known_pc": ("type_known_pc", ("p50",)),
+    # Object history rows on a non-resolvable private address (#91): someone's
+    # only, a handful at most, once the strangers are gone (12,021 on one
+    # install before).
+    "nrpa_history_n": ("nrpa_hist", ("max",)),
     "smoothed_n": ("smoothed", ("p50", "max")),
     "background_n": ("background", ("max",)),
     "lostfound_n": ("lostfound", ("max",)),
