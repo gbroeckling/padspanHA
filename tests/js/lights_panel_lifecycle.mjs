@@ -1119,4 +1119,22 @@ if (Cls) {
   } catch (e) { fail("robot card", "lifecycle", e); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The 90-day trial's card under the free map (_trialCard, views/trial_offer.js): the panel hands it the settings it
+// reads, so a home that had its trial (trial_had, an add-on key's home after it too) is not offered another.
+const trial = {};
+if (Cls) {
+  try {
+    for (const [name, more] of [["none", { pro_has_key: false }], ["noneHad", { pro_has_key: false, trial_had: true }],
+                                ["addon", { pro_has_key: true, addon_key: true }],
+                                ["addonHad", { pro_has_key: true, addon_key: true, trial_had: true }]]) {
+      const el = new Cls();
+      el.connectedCallback();
+      el.hass = makeHass({ settings: { ...BASE, tier: "free", telemetry_enabled: true, ...more } });
+      await el._boot(); await flush(); await flush();
+      trial[name] = !!el._trialCard();
+      el.disconnectedCallback();
+    }
+  } catch (e) { fail("trial card", "lifecycle", e); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, trial }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

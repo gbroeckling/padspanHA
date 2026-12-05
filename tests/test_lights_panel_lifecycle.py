@@ -388,3 +388,10 @@ def test_energy_through_the_panel(result) -> None:
     panel = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
     assert '_energyHouse(){ return !!ENERGY && this._addon("energy") && this.state._energyHouse === true; }' in panel
     assert "energy: this._energyOn() ? this._energy() : null," in panel
+
+
+def test_the_trial_card_under_the_free_map_is_offered_once_per_home(result) -> None:
+    """The 90-day trial's card on the Atlas (lights_panel.js _trialCard): no key, or only an add-on key, is offered the
+    trial; a home that had its trial (the backend's trial_had) is not, an add-on key's home after its trial too (review of
+    the licence fixes, 2026-12-05: the panel left trial_had out of the settings it hands the card)."""
+    assert result["trial"] == {"none": True, "noneHad": False, "addon": True, "addonHad": False}, result["trial"]

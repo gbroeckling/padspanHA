@@ -580,6 +580,8 @@ class PadSpanLightsApp extends HTMLElement {
       // browser when it is (panel.js _telemetryEvent's rule).
       if (s.pro_has_key !== undefined) {
         this.state._trialSettings = { pro_has_key: s.pro_has_key, addon_key: s.addon_key, tier: s.tier,
+          // A home that had its trial is offered none (one per home, settings_store.trial_had).
+          trial_had: s.trial_had,
           edition: s.edition, bright_reveal_presence: s.bright_reveal_presence,
           // The pitch names what Pro adds on top of the free basics (trial_offer.js trialPitch).
           free_basics: s.free_basics,

@@ -847,12 +847,15 @@ def licence_key_hash(key: str) -> str:
 
 def trial_had(data: dict | None) -> bool:
     """Whether a PadSpan Pro trial ran on this install: noted when one starts or a trial key is seen
-    (license_trial_had, True once, backend-only and with no default, as license_plan), or a trial key is here now. The
-    trial is one per home, so none is offered or started again (ws_forensics.ws_trial_start; the settings payload's
-    trial_had, views/trial_offer.js trialOfferable). Kept through a reset and a restore (trial_state_kept)."""
+    (license_trial_had, True once, backend-only and with no default, as license_plan), or a trial key is here now, or
+    the trial's end card was shown or answered No thanks (views/trial_end.js shows it only to a trial key: the record
+    of a trial that ended before license_trial_had was noted). The trial is one per home, so none is offered or started
+    again (ws_forensics.ws_trial_start; the settings payload's trial_had, views/trial_offer.js trialOfferable). Kept
+    through a reset and a restore (trial_state_kept)."""
     d = data or {}
     return (d.get("license_trial_had") is True or d.get("license_is_trial") is True
-            or str(d.get("license_plan") or "") == "trial")
+            or str(d.get("license_plan") or "") == "trial"
+            or any(d.get(k) is True for k in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks")))
 
 
 _REFUSED_KEYS_MAX = 8

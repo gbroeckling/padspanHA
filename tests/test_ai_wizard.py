@@ -520,7 +520,9 @@ _STARTER_BATTERY = [
     {"maps": {"list": [_ROUGH]}, "model": {"room_geometry_m": {"Kitchen": {"floor_id": "upper", "points_m": _BOX},
                                                                "Hall": {"floor_id": "main", "type": "circle", "cx_m": 1, "cy_m": 1, "r_m": 1}}}, "calibration": {}},
 ]
-_TRIAL_BATTERY = [{"pro_has_key": k, "tier": t} for k in (False, True, None) for t in ("free", "bright", "pro", "", "gold")]
+# With a home that had its trial (the settings payload's trial_had, settings_store.trial_had) or not, or not said.
+_TRIAL_BATTERY = [{"pro_has_key": k, "tier": t, **had} for k in (False, True, None) for t in ("free", "bright", "pro", "", "gold")
+                  for had in ({}, {"trial_had": False}, {"trial_had": True})]
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")
@@ -548,7 +550,8 @@ def test_the_python_copies_answer_as_setup_status_and_trial_offer_do(tmp_path):
     assert js["setup"][-1]["planRooms"] == ["Hall", "Kitchen"], "a box on another floor, or a circle, is not the box"
     for settings, want in zip(_TRIAL_BATTERY, js["trial"]):
         # The panel's pro_has_key: false only when the server said there is no key.
-        assert W.trial_offerable(settings["pro_has_key"] is not False, settings["tier"]) == want, settings
+        assert W.trial_offerable(settings["pro_has_key"] is not False, settings["tier"],
+                                 had=settings.get("trial_had") is True) == want, settings
     assert len(js["setup"]) == len(_SETUP_BATTERY) + len(_STARTER_BATTERY) and len(js["trial"]) == len(_TRIAL_BATTERY)
 
 

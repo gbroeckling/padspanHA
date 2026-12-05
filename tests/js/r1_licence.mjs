@@ -6,7 +6,7 @@
 // for a home the key doesn't count, the busy line on key entry, the buy links (the licence server's Buy link with this
 // key's reference, never PayPal), and the trial offered once per home. The pytest wrapper is tests/test_r1_licence.py.
 //
-// usage: r1_licence.mjs <views-dir>
+// usage: r1_licence.mjs <views-dir> [moments: a JSON list of ISO moments for the licence server's side]
 // prints one JSON line: { out: {...}, failures: [...] }
 
 import { pathToFileURL } from "node:url";
@@ -112,6 +112,44 @@ run("trial", () => {
   const addon = { tier: "free", pro_has_key: true, addon_key: true };
   out.trial = { none: TO.trialOfferable(none), noneHad: TO.trialOfferable({ ...none, trial_had: true }),
                 addon: TO.trialOfferable(addon), addonHad: TO.trialOfferable({ ...addon, trial_had: true }) };
+});
+
+// The tiers wizard's first step ("What does each tier unlock?") names the trial "below" only where one is offered.
+run("wizard", () => {
+  const said = (s) => {
+    const ctx = ctxFor(s);
+    ctx.state._tiersWizard = { step: 1 };
+    return /one-time 90-day free trial is available below/.test(S.render(ctx).textContent || "");
+  };
+  out.wizard = { none: said({ tier: "free", pro_has_key: false }), had: said({ tier: "free", pro_has_key: false, trial_had: true }),
+                 addon: said({ tier: "free", pro_has_key: true, addon_key: true }),
+                 addonHad: said({ tier: "free", pro_has_key: true, addon_key: true, trial_had: true }),
+                 pro: said({ tier: "pro", pro_has_key: true, addon_key: false }) };
+});
+
+// The licence server's side (tests/fixtures/licence_server_13g.json): at each moment the test names (argv[3], ISO
+// strings), the Buy links the licence card of a home without a key shows, and the prices the panel says then.
+run("contract", () => {
+  const moments = process.argv[3] ? JSON.parse(process.argv[3]) : [];
+  const realNow = Date.now;
+  out.contract = {};
+  try {
+    for (const iso of moments) {
+      const t = Date.parse(iso);
+      Date.now = () => t;
+      const hrefs = licenceCard(ctxFor({ tier: "free", pro_has_key: false }))._all().filter(n => n.localName === "a")
+        .map(a => a.getAttribute("href")).filter(h => String(h).startsWith(ED.BUY_LINK_URL));
+      const addons = {};
+      for (const a of ED.ADDONS) {
+        const other = ED.ADDON_CROSS[a.name];
+        addons[a.name] = { on_sale: ED.addonOnSale(a.name, t), specialty: a.category === "specialty",
+          price: (ED.addonPriceParts(a.name, t) || {}).price || "",
+          pair: other ? (ED.addonPriceFor({ tier: "free", addons_running: [other] }, a.name, t) || {}).price || "" : "" };
+      }
+      out.contract[iso] = { hrefs, year: ED.proPrice(t), lifetimeOpen: ED.proLifetimeOpen(t), pass: ED.PRO_PASS_PRICE,
+        lifetime: ED.proLifetimeLaunch(t) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE, addons };
+    }
+  } finally { Date.now = realNow; }
 });
 
 await flush();

@@ -23,6 +23,7 @@ The panel's half runs under node: tests/js/r1_licence.mjs.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import re
@@ -232,6 +233,35 @@ def test_a_home_that_had_its_trial_is_neither_offered_nor_given_another(monkeypa
     assert "license_trial_had" not in trial_state_kept({}, {})
 
 
+def test_the_rooms_helper_offers_no_second_trial(monkeypatch) -> None:
+    """The rooms helper's copy of trialOfferable (ai_wizard.trial_offerable) read no trial_had: an add-on key's home after
+    its trial was offered the helper for a trial its card then didn't show, an intro with nothing in it (review of R1)."""
+    from custom_components.padspan_ha import ai_wizard as W
+    from tests.test_ai_wizard import _NOW, _stuck_house
+    monkeypatch.setattr(licence, "edition", lambda: "full")
+    h = _stuck_house()
+    s = h.data[DOMAIN][DATA_SETTINGS].data
+    s.update({**KEY, "forensics_license_expires": LATER, "license_plan": "addons"})
+    f = W.facts(h, now=_NOW)
+    assert f["tier"] == "free" and f["trial_offerable"] is True and W.offer_reason(f, "push") == "offer"
+    s["license_trial_had"] = True
+    f = W.facts(h, now=_NOW)
+    assert f["trial_offerable"] is False and W.offer_reason(f, "push") == "no_pro_path"
+
+
+def test_a_trial_that_ended_before_this_update_still_counts(monkeypatch) -> None:
+    """An install whose trial ended before it noted license_trial_had: the trial's end card it was shown, or its No
+    thanks (views/trial_end.js, only ever to a trial key), is the record of that trial (review of R1)."""
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS, trial_had
+    from custom_components.padspan_ha.ws_forensics import TRIAL_USED
+    assert trial_had(dict(DEFAULT_SETTINGS)) is False
+    for flag in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"):
+        assert trial_had({**DEFAULT_SETTINGS, flag: True}) is True, flag
+        data, result, session = _start(monkeypatch, {**KEY, "forensics_license_expires": LATER, flag: True})
+        assert result == {"ok": False, "status": "trial_exhausted", "message": TRIAL_USED} and not session.post.called
+        assert data["forensics_license_key"] == KEY["forensics_license_key"]
+
+
 def test_a_trial_start_never_drops_a_kept_add_on_key(monkeypatch) -> None:
     """A second start while a key that kept an add-on key aside runs (a Pro invite's year) dropped the kept key."""
     kept = {k: v for k, v in {**KEY, "forensics_license_expires": LATER}.items() if k in licence.ADDON_KEY_FIELDS}
@@ -290,6 +320,19 @@ def test_restoring_an_older_backup_never_brings_a_refused_key_back(monkeypatch, 
     # A key never refused here still comes back from a backup over a lapsed one, as before.
     after = _restore(monkeypatch, {**live2, "license_refused_keys": []}, old)
     assert after["forensics_license_key"] == key
+
+
+def test_a_restore_keeps_the_live_report_lock_for_the_same_key(monkeypatch) -> None:
+    """The same key in both: the usage report's lock is the live one's (review of R1). A lock freed since the backup (the
+    licence server's report_free) stays freed, and one held now stays held."""
+    base = {"forensics_license_key": TRIAL_KEY, "forensics_license_expires": _days(60), "license_tier": "pro",
+            "license_plan": "pro"}
+    after = _restore(monkeypatch, {**base, "report_locked_key": "", "telemetry_enabled": True},
+                     {**base, "report_locked_key": H(TRIAL_KEY), "telemetry_enabled": False})
+    assert after["report_locked_key"] == "", "the backup's lock came back"
+    after = _restore(monkeypatch, {**base, "report_locked_key": H(TRIAL_KEY), "telemetry_enabled": True},
+                     {**base, "report_locked_key": "", "telemetry_enabled": False})
+    assert after["report_locked_key"] == H(TRIAL_KEY) and after["telemetry_enabled"] is True
 
 
 # ── The refusals (A4.10) and a copy of a home (A4.2, A2.7) ─────────────────────
@@ -386,11 +429,30 @@ def test_the_panel_builds_no_paypal_link() -> None:
     assert not re.search(r"href:\s*EDITIONS\.BUY_URL\b", (_WWW / "panel.js").read_text(encoding="utf-8"))
 
 
+# The licence server's side, copied from its 13g and 13r files (the Buy link, validate's refusals, report_free, the key
+# reference and the public price list): tests/fixtures/licence_server_13g.json says where from.
+_SERVER = json.loads((_ROOT / "tests" / "fixtures" / "licence_server_13g.json").read_text(encoding="utf-8"))
+
+
+def _ts(iso: str) -> float:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def _moments() -> list[str]:
+    """Each edge of the price list's windows, a second before it and at it, a day of the beta and one in March."""
+    edges = {w[k] for it in _SERVER["catalogue"]["items"].values() for w in it["windows"] for k in ("from", "until") if w[k]}
+    out = {"2026-12-10T12:00:00Z", "2027-03-01T12:00:00Z"}
+    for e in edges:
+        out |= {e, datetime.fromtimestamp(_ts(e) - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return sorted(out)
+
+
+@functools.cache
 def _node() -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    res = subprocess.run([node, str(Path(__file__).parent / "js" / "r1_licence.mjs"), str(_WWW / "views")],
+    res = subprocess.run([node, str(Path(__file__).parent / "js" / "r1_licence.mjs"), str(_WWW / "views"), json.dumps(_moments())],
                          capture_output=True, text=True, encoding="utf-8", timeout=120)
     lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
     assert lines, res.stdout[-2000:] + res.stderr[-2000:]
@@ -418,6 +480,79 @@ def test_the_panels_side() -> None:
     assert L["buyLink"] == f"https://traks.ca/license/?action=buy&item=padspan-pro-2year&{ref}&lang=de&from=app"
     assert L["refLinks"] == [True, True, False, False, False]
     assert out["trial"] == {"none": True, "noneHad": False, "addon": True, "addonHad": False}
+
+
+def test_the_tiers_wizard_names_the_trial_only_where_it_is_offered() -> None:
+    """"What does each tier unlock?" said a one-time trial is available below to every install, a home that had its
+    trial and a Pro home included, where nothing is shown below (review of R1)."""
+    assert _node()["wizard"] == {"none": True, "had": False, "addon": True, "addonHad": False, "pro": False}
+
+
+def _price(item: str, t: float, pair: bool = False) -> float | None:
+    """What the licence server charges for `item` at moment t (its Buy link's 302), or None: not on sale then (its 410).
+    The lowest window holding t, each [from, until); a pair's window only for a key holding the other add-on running."""
+    return min((w["cad"] for w in _SERVER["catalogue"]["items"][item]["windows"]
+                if (pair or w["tag"] != "pair") and (w["from"] is None or _ts(w["from"]) <= t)
+                and (w["until"] is None or t < _ts(w["until"]))), default=None)
+
+
+def _cad(words: str) -> float:
+    return float(re.search(r"\$(\d+(?:\.\d+)?)", words).group(1))
+
+
+def test_every_buy_link_is_one_the_licence_server_sells_then() -> None:
+    """Review of R1: the licence card's Buy links against the licence server's 13g, at each edge of its price list. Each
+    reaches its 302 to PayPal, never its 404 (an item not in the list) or 410 (not on sale then by the server's clock),
+    with only parameters it takes; the price the panel says is the one it charges (the pair's too); what the panel
+    offers as on sale is exactly what the list sells; and 13r's stub sends each link to its product page."""
+    from urllib.parse import parse_qs, urlsplit
+    buy, cat = _SERVER["buy"], _SERVER["catalogue"]["items"]
+    ref = re.compile(buy["r"].replace("\\z", "\\Z"))
+    pro = ("padspan-pro-annual", "padspan-pro-2year", "padspan-pro-lifetime")
+    out = _node()["contract"]
+    assert sorted(out) == _moments()
+    for iso, got in out.items():
+        t = _ts(iso)
+        items = []
+        for h in got["hrefs"]:
+            u = urlsplit(h)
+            q = parse_qs(u.query, keep_blank_values=True)
+            assert f"{u.scheme}://{u.netloc}{u.path}" == buy["url"] and not u.fragment, h
+            assert set(q) <= {"action", "item", "r", "lang", "from"} and all(len(v) == 1 for v in q.values()), h
+            assert q["action"] == [buy["action"]] and q["from"][0] in buy["from"], h
+            assert all(ref.search(v) for v in q.get("r", [])) and all(v in buy["lang"] for v in q.get("lang", [])), h
+            item = q["item"][0]
+            assert item in cat, f"{iso}: {item} is not in the licence server's list (404)"
+            assert _price(item, t) is not None, f"{iso}: {item} is not on sale then by the licence server's clock (410)"
+            # 13r's stub: a padspan-addon- item to the site's #addons, any other PadSpan item to #pro.
+            assert item in pro or item.startswith("padspan-addon-"), item
+            items.append(item)
+        second = "padspan-pro-lifetime" if got["lifetimeOpen"] else "padspan-pro-2year"
+        assert items[:2] == ["padspan-pro-annual", second] and len(items) == len(set(items)), (iso, items)
+        assert _cad(got["year"]) == _price("padspan-pro-annual", t), (iso, got["year"])
+        assert _cad(got["lifetime" if got["lifetimeOpen"] else "pass"]) == _price(second, t), iso
+        assert _price(({*pro} - {"padspan-pro-annual", second}).pop(), t) is None, f"{iso}: sold, and the card doesn't offer it"
+        for name, a in got["addons"].items():
+            item = f"padspan-addon-{name}"
+            sold = _price(item, t) if item in cat else None          # forensics: sold as Presence insights
+            assert a["on_sale"] is (sold is not None), (iso, name, sold)
+            if sold is not None:
+                assert _cad(a["price"]) == sold, (iso, name, a["price"], sold)
+                assert not a["pair"] or _cad(a["pair"]) == _price(item, t, pair=True), (iso, name, a["pair"])
+                assert (item in items) is not a["specialty"], (iso, name)
+
+
+def test_the_licence_servers_answers_are_ones_the_app_knows() -> None:
+    """Review of R1: every refusal 13g's validate gives is one the app acts on (licence.REFUSALS) or knows is none
+    (NOT_A_REFUSAL), so a status it would silently ignore can't come from this server; report_free is only ever the JSON
+    true; and the key reference is the server's lic_ref."""
+    v = _SERVER["validate"]
+    server = set(v["refusals"])
+    # "missing" (no key) is never asked: the daily check and key entry ask only with a key.
+    assert server - {"missing"} <= set(licence.REFUSALS) | set(licence.NOT_A_REFUSAL), server - set(licence.REFUSALS)
+    assert set(licence.REFUSALS) | set(licence.KEY_REFUSALS) | set(licence.COPY_REFUSALS) <= server
+    assert v["report_free"] is True
+    assert licence.pay_ref(_SERVER["ref"]["key"]) == _SERVER["ref"]["r"]
 
 
 # ── The field signals and the comments (A2.1, A4.7) ─────────────────────────────

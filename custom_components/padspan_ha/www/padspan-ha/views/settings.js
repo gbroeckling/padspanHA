@@ -40,8 +40,8 @@ const { copyText } = await import(`./device_name.js${new URL(import.meta.url).se
 const { testerSection } = await import(`./tester_signup.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: tester_signup failed to load", err); return { testerSection: () => null }; });
 // Optional: a card that fails to load must not take the Settings tab with it.
-const { trialOfferFromCtx, newTabOk } = await import(`./trial_offer.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: trial_offer failed to load", err); return { trialOfferFromCtx: () => null, newTabOk: () => true }; });
+const { trialOfferFromCtx, trialOfferable, newTabOk } = await import(`./trial_offer.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: trial_offer failed to load", err); return { trialOfferFromCtx: () => null, trialOfferable: () => false, newTabOk: () => true }; });
 // Optional: free Pro by invite or by testing (pro_invite.js).
 const PRO = await import(`./pro_invite.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: pro_invite failed to load", err);
@@ -3377,7 +3377,9 @@ function _tiersWizardFree(ctx, w, isBright){
             : t("A PadSpan Pro key adds the paid features: light placement (fixture shapes and sizes, WLED, Showcase, Fit room), the 3D house (Live Aboard), the wall screen and more."))
       : (fb ? t("A PadSpan Pro key adds the paid features: the lights' looks (fixture shapes and sizes, WLED, Showcase, Fit room), Forensics (which Bluetooth devices were near a scanner in any time window, with dwell time and CSV export), the 3D editor, Furnish and people in 3D, the wall screen's night dimming and burn-in protection, Locate, Busy Times and more.")
             : t("A PadSpan Pro key adds the paid features: light placement (fixture shapes and sizes, WLED, Showcase, Fit room), Forensics (which Bluetooth devices were near a scanner in any time window, with dwell time and CSV export), the 3D house (Live Aboard), the wall screen, Locate, Busy Times and more.")))
-    + " " + FREE_LINE() + " " + t("To try PadSpan Pro on your own house first, a one-time 90-day free trial is available below, no card. When it ends, nothing you set up is deleted, and it all comes back as you left it when you buy.")));
+    + " " + FREE_LINE()
+    // The trial is named only where it is offered (once per home, not to a Pro key: trial_offer.js trialOfferable).
+    + (trialOfferable(ctx.state.settings) ? " " + t("To try PadSpan Pro on your own house first, a one-time 90-day free trial is available below, no card. When it ends, nothing you set up is deleted, and it all comes back as you left it when you buy.") : "")));
   wrap.appendChild(_tiersWizardFooter(ctx, w));
   return wrap;
 }
