@@ -387,10 +387,11 @@ def test_every_sku_routes_to_the_tier_it_claims(html: str) -> None:
                 "routed to the wrong tier")
 
 
-def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
-    """PadSpan Bright Pro (padspan-bright-annual) and the $12 Bright -> Pro upgrade (padspan-bright-to-pro-upgrade)
-    are off sale (the owner, 2026-12-05: there are no Bright customers, remove it). No page under site/, nor the
-    German page built from the English one at deploy time, has a PayPal form or link for any padspan-bright-* item."""
+_BRIGHT_OFF_SALE = ("padspan-bright-annual", "padspan-bright-to-pro-upgrade")
+
+
+def _site_pages() -> dict[str, str]:
+    """Every page under site/, and the German page built from site/index.html at deploy time."""
     from importlib.util import module_from_spec, spec_from_file_location
 
     spec = spec_from_file_location("build_site_de", _ROOT / "scripts" / "build_site_de.py")
@@ -398,6 +399,15 @@ def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
     spec.loader.exec_module(build_site_de)
     pages = {p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8") for p in (_ROOT / "site").rglob("*.html")}
     pages["/de/ (built from site/index.html)"] = build_site_de.build(pages["site/index.html"])[0]
+    return pages
+
+
+def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
+    """PadSpan Bright Pro (padspan-bright-annual) and the $12 Bright -> Pro upgrade (padspan-bright-to-pro-upgrade)
+    are off sale (the owner, 2026-12-05: there are no Bright customers, remove it). No page under site/, nor the
+    German page built from the English one at deploy time, has a PayPal form or link for any padspan-bright-* item,
+    and neither item's name is anywhere in site/ or that German page, so no other buy path can carry it either."""
+    pages = _site_pages()
     forms = 0
     for name, page in pages.items():
         for form in re.findall(r"<form\b[^>]*paypal\.com.*?</form>", page, re.S | re.I):
@@ -405,7 +415,38 @@ def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
             assert "padspan-bright" not in form.lower(), (name, form[:400])
         for url in re.findall(r"""https?://(?:www\.)?paypal\.com/[^"'\s<>]*""", page, re.I):
             assert "padspan-bright" not in url.lower(), (name, url)
+        for item in _BRIGHT_OFF_SALE:
+            assert item not in page, (name, item)
     assert forms >= 2 * len(_SKUS), "the pages' PayPal forms were not found: this test would pass on nothing"
+    for path in (_ROOT / "site").rglob("*"):
+        if path.is_file():
+            data = path.read_bytes()
+            for item in _BRIGHT_OFF_SALE:
+                assert item.encode() not in data, (path.relative_to(_ROOT).as_posix(), item)
+
+
+def test_no_page_says_bright_pro_is_still_sold() -> None:
+    """The manual's editions table said PadSpan Bright Pro was "Sold until December 15, 2026" ("Verkauft bis zum
+    15. Dezember 2026") after it went off sale on 2026-12-05. No line of a site page, the German landing page or
+    docs/manual (which the manual's pages are built from) that names Bright Pro says it is sold until a date."""
+    texts = _site_pages()
+    texts.update({p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8")
+                  for p in (_ROOT / "docs" / "manual").rglob("*.md")})
+    for name, text in texts.items():
+        for line in text.splitlines():
+            if re.search(r"Bright[ -]Pro", line):
+                assert not re.search(r"sold until|verkauft bis", line, re.I), (name, line[:300])
+
+
+def test_bright_pro_is_named_only_where_a_key_holder_reads_it() -> None:
+    """Bright Pro is off sale (2026-12-05), so a page that offers a feature names only what can be bought:
+    showcase-themes.html said Showcase came "with PadSpan Pro or Bright Pro". The manual and the add-ons pages
+    still say what a Bright Pro key keeps, for whoever holds one, and the landing page's release notes stay."""
+    for name, page in _site_pages().items():
+        if name.startswith(("site/manual/", "site/add-ons/")):
+            continue
+        cut = page.find('<section class="wrap" id="whatsnew">')
+        assert not re.search(r"Bright[ -]Pro", page if cut < 0 else page[:cut]), name
 
 
 def test_retired_features_do_not_come_back(html: str) -> None:
