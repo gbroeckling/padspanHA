@@ -120,10 +120,10 @@ def test_bright_is_not_claimed_unreleased(html: str) -> None:
 # quietly issues the WRONG TIER or no key at all while PayPal still takes the
 # money. Checked here because the two live in different places and must agree.
 #   marker order in the server: upgrade -> bright -> padspan (most specific first)
+# Bright Pro (padspan-bright-annual) and the $12 upgrade (padspan-bright-to-pro-upgrade) are off sale: no page
+# sells them (test_no_site_page_sells_bright_pro_or_the_upgrade).
 _SKUS = {
-    "padspan-bright-annual":        (35.00, ("bright",),               ("upgrade",)),
     "padspan-pro-annual":           (45.00, ("padspan",),              ("upgrade", "bright")),
-    "padspan-bright-to-pro-upgrade": (12.00, ("upgrade", "padspan"),   ()),
     # Pro for life: $168 from Dec 1 to Dec 15, 2026, in the form itself since
     # the Dec 1 tidy (the $89 launch price ended Nov 30). The server decides a
     # SKU with BOTH 'padspan' and 'lifetime' before every other tier.
@@ -255,20 +255,21 @@ _FREE_BASICS = ("It dims at night and shifts against burn-in",
 
 def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> None:
     """From December 1 the page says the free basics and sells the two new add-ons, and none of the words from
-    before; the December 16 switch still retires Bright Pro on top of it."""
+    before; Bright Pro is not sold in either."""
     pages = _periods(html)
     seen = {when: _seen(page) for when, page in pages.items()}
     for words in _PAID_BASICS:
         assert words not in seen["december"] and words not in seen["after"], words
     for words in _FREE_BASICS:
         assert words in seen["december"] and words in seen["after"], words
-    # Bright Pro is still sold from December 1 to 15 and named so; from December 16 a Pro key does it
-    # (tests/test_pricing_dec16.py: no Bright Pro on the page then).
-    assert "Fixture shapes, WLED and Showcase — that is Bright Pro" in seen["december"]
-    assert 'name="item_number" value="padspan-bright-annual"' in pages["december"]
-    assert "Fixture shapes, WLED and Showcase — that takes a Pro key" in seen["after"]
-    assert "A PadSpan Pro key works there too, for fixture shapes and the other lighting features." in seen["after"]
-    # The lights' price line: placement free, the rest at Pro's and Bright Pro's price, then at Pro's new one.
+    # Bright Pro and the $12 upgrade are off sale (the owner, 2026-12-05): a Pro key does what Bright Pro did, before
+    # December 16 and after.
+    for when, page in pages.items():
+        assert "Fixture shapes, WLED and Showcase — that takes a Pro key" in seen[when], when
+        assert "A PadSpan Pro key works there too, for fixture shapes and the other lighting features." in seen[when], when
+        sales = _seen(page[page.index('id="lights"'):page.index('id="donate"')])
+        assert "Bright Pro" not in sales and "$12" not in sales and "$35" not in sales, when
+    # The lights' price line: placement free, the rest at Pro's price, then at Pro's new one.
     assert "Placing each light is free. Shapes, WLED and Automorph come with PadSpan Pro at $45 a year" in seen["december"]
     assert "Placing each light is free. Shapes, WLED and Automorph come with a PadSpan Pro key, $49 a year" in seen["after"]
     # The two new add-ons, sold.
@@ -384,6 +385,68 @@ def test_every_sku_routes_to_the_tier_it_claims(html: str) -> None:
             assert marker not in sku, (
                 f"{sku} contains {marker!r}, which the server checks FIRST — it would be "
                 "routed to the wrong tier")
+
+
+_BRIGHT_OFF_SALE = ("padspan-bright-annual", "padspan-bright-to-pro-upgrade")
+
+
+def _site_pages() -> dict[str, str]:
+    """Every page under site/, and the German page built from site/index.html at deploy time."""
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    spec = spec_from_file_location("build_site_de", _ROOT / "scripts" / "build_site_de.py")
+    build_site_de = module_from_spec(spec)
+    spec.loader.exec_module(build_site_de)
+    pages = {p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8") for p in (_ROOT / "site").rglob("*.html")}
+    pages["/de/ (built from site/index.html)"] = build_site_de.build(pages["site/index.html"])[0]
+    return pages
+
+
+def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
+    """PadSpan Bright Pro (padspan-bright-annual) and the $12 Bright -> Pro upgrade (padspan-bright-to-pro-upgrade)
+    are off sale (the owner, 2026-12-05: there are no Bright customers, remove it). No page under site/, nor the
+    German page built from the English one at deploy time, has a PayPal form or link for any padspan-bright-* item,
+    and neither item's name is anywhere in site/ or that German page, so no other buy path can carry it either."""
+    pages = _site_pages()
+    forms = 0
+    for name, page in pages.items():
+        for form in re.findall(r"<form\b[^>]*paypal\.com.*?</form>", page, re.S | re.I):
+            forms += 1
+            assert "padspan-bright" not in form.lower(), (name, form[:400])
+        for url in re.findall(r"""https?://(?:www\.)?paypal\.com/[^"'\s<>]*""", page, re.I):
+            assert "padspan-bright" not in url.lower(), (name, url)
+        for item in _BRIGHT_OFF_SALE:
+            assert item not in page, (name, item)
+    assert forms >= 2 * len(_SKUS), "the pages' PayPal forms were not found: this test would pass on nothing"
+    for path in (_ROOT / "site").rglob("*"):
+        if path.is_file():
+            data = path.read_bytes()
+            for item in _BRIGHT_OFF_SALE:
+                assert item.encode() not in data, (path.relative_to(_ROOT).as_posix(), item)
+
+
+def test_no_page_says_bright_pro_is_still_sold() -> None:
+    """The manual's editions table said PadSpan Bright Pro was "Sold until December 15, 2026" ("Verkauft bis zum
+    15. Dezember 2026") after it went off sale on 2026-12-05. No line of a site page, the German landing page or
+    docs/manual (which the manual's pages are built from) that names Bright Pro says it is sold until a date."""
+    texts = _site_pages()
+    texts.update({p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8")
+                  for p in (_ROOT / "docs" / "manual").rglob("*.md")})
+    for name, text in texts.items():
+        for line in text.splitlines():
+            if re.search(r"Bright[ -]Pro", line):
+                assert not re.search(r"sold until|verkauft bis", line, re.I), (name, line[:300])
+
+
+def test_bright_pro_is_named_only_where_a_key_holder_reads_it() -> None:
+    """Bright Pro is off sale (2026-12-05), so a page that offers a feature names only what can be bought:
+    showcase-themes.html said Showcase came "with PadSpan Pro or Bright Pro". The manual and the add-ons pages
+    still say what a Bright Pro key keeps, for whoever holds one, and the landing page's release notes stay."""
+    for name, page in _site_pages().items():
+        if name.startswith(("site/manual/", "site/add-ons/")):
+            continue
+        cut = page.find('<section class="wrap" id="whatsnew">')
+        assert not re.search(r"Bright[ -]Pro", page if cut < 0 else page[:cut]), name
 
 
 def test_retired_features_do_not_come_back(html: str) -> None:

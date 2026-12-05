@@ -312,7 +312,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <li>Animated rain and snow outside the house</li>
       </ul>
       <p style="font-size:13.5px;color:var(--mut);margin-top:6px">Power teams, the full WLED controls, Automorph, Fit room and fixture shapes also come in the <a href="#addons">Advanced smart lighting add-on</a>.</p>
-      <p data-until-pass style="font-size:13.5px;color:var(--mut);margin-top:6px">Placing each light is free. Shapes, WLED and Automorph come with <a href="#pro">PadSpan Pro</a> at $45 a year, or with <a href="#editions">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</p>
+      <p data-until-pass style="font-size:13.5px;color:var(--mut);margin-top:6px">Placing each light is free. Shapes, WLED and Automorph come with <a href="#pro">PadSpan Pro</a> at $45 a year. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</p>
       <p data-from-pass style="display:none;font-size:13.5px;color:var(--mut);margin-top:6px">Placing each light is free. Shapes, WLED and Automorph come with a <a href="#pro">PadSpan Pro</a> key, $49 a year or $85 for two years, in either download. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.</p>
     </div>
   </div>
@@ -443,7 +443,6 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <li><b>Up to 5 homes.</b> One key covers five Home Assistants. With more than two, every home on the key needs the anonymous usage report on.</li>
         <li><b>90 days free.</b> Try all of Pro for 90 days with no card. An admin starts it in the panel, there's one trial per home, and the usage report stays on until the trial ends.</li>
         <li><b>Nothing is lost.</b> A key keeps working for 14 days after its end date. Then the paid features switch off, but nothing you made is deleted, and it stays readable and exportable.</li>
-        <li data-until-pass><b>Everything in PadSpan Bright Pro is included.</b> Pro is the whole product; Bright Pro is its lighting half sold separately. Never buy both.</li>
       </ul>
     </div>
     <div class="feat" style="text-align:center">
@@ -498,22 +497,6 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         </form>
       </div>
       <p style="font-size:12px;color:var(--mut,#94a3b8);margin-top:12px">Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version>v0.38.274</span>. Enter your key under Settings → Features → PadSpan licence.</p>
-      <div data-until-pass style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-        <div style="font-size:13px;color:var(--acc2);font-weight:700;margin-bottom:2px">Already have PadSpan Bright Pro?</div>
-        <p style="font-size:12px;color:var(--mut,#94a3b8);margin:0 0 10px">Change your existing key over to full PadSpan Pro for the rest of its term — you keep the same key and the same expiry date, and Forensics unlocks.</p>
-        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-        <input type="hidden" name="cmd" value="_xclick">
-        <input type="hidden" name="business" value="garry@bcmail.net">
-        <input type="hidden" name="item_name" value="Upgrade to PadSpan Pro — $12">
-        <input type="hidden" name="item_number" value="padspan-bright-to-pro-upgrade">
-        <input type="hidden" name="amount" value="12.00">
-        <input type="hidden" name="currency_code" value="CAD">
-        <input type="hidden" name="no_shipping" value="1">
-        <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-        <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-        <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Upgrade to PadSpan Pro — $12</button>
-      </form>
-      </div>
     </div>
     <div class="feat" id="pro-free">
       <h3>Or get Pro free</h3>
@@ -534,7 +517,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
 <section class="wrap" id="editions">
   <div class="kick">Editions</div>
-  <h2 data-until-pass>Free, Pro, add-ons and Bright Pro</h2><h2 data-from-pass style="display:none">Free, Pro and add-ons</h2>
+  <h2>Free, Pro and add-ons</h2>
   <p class="lede">PadSpan HA is the free download. The free version needs no key and doesn't run out. Some features need PadSpan Pro or an add-on, and this page marks each one. Pro includes every add-on. Keys go in <b>Settings → Features → PadSpan licence</b>, in the same integration, so there's nothing else to install.</p>
 
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr))">
@@ -806,48 +789,16 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <li>A lighting-only download for people who want the map without the presence tracking</li>
         <li>Draws the house and the lights, switching only</li>
         <li>Exact light and device placement</li>
-        <li class="x">Fixture shapes, WLED and Showcase — <span data-until-pass>that is Bright Pro</span><span data-from-pass style="display:none">that takes a Pro key</span></li>
+        <li class="x">Fixture shapes, WLED and Showcase — that takes a Pro key</li>
       </ul>
       <a class="btn ghost" href="https://github.com/gbroeckling/padspanBright" target="_blank" rel="noopener" style="margin-top:auto">Install free</a>
     </div>
-    <div class="ed" data-until-pass>
-      <h3>PadSpan Bright Pro</h3>
-      <div class="sub">Lighting licence</div>
-      <div class="price">$35 <small style="font-size:13px;font-weight:600">CAD / yr</small></div>
-      <ul>
-        <li><b>Fixture shapes and sizes</b></li>
-        <li>WLED, Showcase, Fit room</li>
-        <li>Works in PadSpan HA today</li>
-        <li class="x">Forensics — that is PadSpan Pro</li>
-      </ul>
-      <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-        <input type="hidden" name="cmd" value="_xclick">
-        <input type="hidden" name="business" value="garry@bcmail.net">
-        <input type="hidden" name="item_name" value="Buy PadSpan Bright Pro">
-        <input type="hidden" name="item_number" value="padspan-bright-annual">
-        <input type="hidden" name="amount" value="35.00">
-        <input type="hidden" name="currency_code" value="CAD">
-        <input type="hidden" name="no_shipping" value="1">
-        <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-        <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-        <button class="btn ghost" type="submit" style="cursor:pointer;width:100%;text-align:left">Buy PadSpan Bright Pro</button>
-      </form>
-    </div>
   </div>
 
-  <div class="note" data-from-pass style="display:none">
+  <div class="note">
     <b>PadSpan Bright</b> is a separate, lighting-only download for people who don't want presence tracking. It's on GitHub at
     <a href="https://github.com/gbroeckling/padspanBright" target="_blank" rel="noopener">gbroeckling/padspanBright</a>.
     A PadSpan Pro key works there too, for fixture shapes and the other lighting features.
-  </div>
-  <div class="note" data-until-pass>
-    <b>PadSpan Pro includes everything PadSpan Bright Pro does.</b> Bright Pro is the lighting half of Pro at a lower
-    price, so there's never a reason to buy both. If you start with Bright Pro and want the rest later, the upgrade is
-    <a href="#pro">$12</a> and keeps your key and its end date.
-    <br><br>
-    <b>PadSpan Bright</b> is a separate, lighting-only download for people who don't want presence tracking. It's on GitHub at
-    <a href="https://github.com/gbroeckling/padspanBright" target="_blank" rel="noopener">gbroeckling/padspanBright</a>.
-    A Bright Pro licence works in either download, PadSpan HA or Bright.
   </div>
 </section>
 
@@ -859,7 +810,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
   <p class="lede">PadSpan Bright is the Atlas without the presence tracking, with every light, fan, sensor, lock, door and window on the same floor plan as the rooms. It's free to run, placement included, and fixture shapes, WLED and Automorph take a key. <a href="https://github.com/gbroeckling/padspanBright">PadSpan Bright on GitHub</a>.</p>
   <div class="tablewrap">
   <table>
-    <tr><th style="text-align:left">Feature</th><th>Bright (free)</th><th data-until-pass>Bright Pro</th><th data-from-pass style="display:none">Bright with a Pro key</th></tr>
+    <tr><th style="text-align:left">Feature</th><th>Bright (free)</th><th>Bright with a Pro key</th></tr>
     <tr><td>Floors &amp; rooms drawn as an isometric plan</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     <tr><td>One marker per light, tap (or its row) to toggle</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     <tr><td>Hide lights you don't want cluttering the map</td><td class="yes">✓</td><td class="yes">✓</td></tr>
@@ -878,7 +829,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
 
 <!-- From the end of December 15, 2026 (editions.js PRO_PASS_FROM, the licence server's PSPAN_LIFETIME_ENDS):
-     no lifetime, no Bright Pro, Pro $49 a year or $85 for two years, testers a year. Visitors without
+     no lifetime, Pro $49 a year or $85 for two years, testers a year. Visitors without
      JavaScript keep seeing the blocks before it until the Dec 16 edit. -->
 <script>(function(){if(Date.now()<Date.parse("2026-12-16T08:00:00Z"))return;
   document.querySelectorAll("[data-until-pass]").forEach(function(e){e.remove();});
