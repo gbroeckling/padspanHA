@@ -4,6 +4,19 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.319 — Throwaway addresses from ESPresense no longer slow Home Assistant; Pick several rooms on the robot vacuum's card, then Go (2026-12-04)
+
+### New
+- **Pick rooms, then Go.** On the robot vacuum's card, a tap on a room now picks it (it fills in green with a ✓) and a second tap lets it go. Once a room is picked, a **Go** button appears after the rooms ("Go · 3 rooms") and starts one clean of the picked rooms. PadSpan sends them in the order you picked them: a robot running Valetudo follows it, other robots may choose their own order, especially for zones or Home Assistant areas. The pick is kept only on that screen and clears when the clean starts, when the card closes or another robot's tab is picked, after 5 minutes without a tap on the rooms, or when the robot is seen cleaning. Only picked rooms are filled; Full house now has a green outline. If one of the picked rooms is no longer the robot's, nothing is cleaned and the card shows its rooms as they are now. While several rooms are cleaned, the card says "Cleaning Kitchen, Laundry · 42 %" or "Cleaning 3 rooms · 42 %". Works the same on the Atlas's card and the robot's full card, for every kind of robot that cleans rooms from PadSpan.
+
+### Changed
+- **Only Full house asks first.** Full house still asks "Start cleaning the whole house?". Go and your saved presets start on the tap: picking the rooms, or pressing a preset, is the deliberate act.
+
+### Fixed
+- **The slow updates next to a busy street are fixed for ESPresense too.** 0.38.307 dropped a passer-by's throwaway (non-resolvable) Bluetooth address from the list after 15 minutes and kept it out of the object history. With ESPresense receivers it didn't. ESPresense doesn't say what type an address is, so PadSpan guessed from the address itself, and that guess missed about half of them. Those stayed listed and in the object history for a day. And every update still worked through all the addresses ESPresense had reported in the last 4 hours, before hiding all but the last 15 minutes of them. Next to a street that's tens of thousands, and Home Assistant stalled while it ran. PadSpan now reads the type from the ID ESPresense gives a device: an ID starting with `sd:`, `md:`, `ad:` or `msft:` only ever goes to an address that isn't public. PadSpan also lets go of a throwaway address ESPresense reported once it's been quiet for 15 minutes, so each update only handles the last 15 minutes of them. An update now carries at most the 5,000 addresses ESPresense heard most recently (2,000 in low-memory mode), as it already did for Home Assistant's Bluetooth. And on the first start after updating, any throwaway addresses an earlier version saved are cleared out once. Anything you've labelled, followed, pinned, linked or calibrated stays, and public and resolvable addresses are handled as before. With Help improve PadSpan on, the report says how many were let go and cleared, and how many are left. Thanks @SouLLeSS313 (#91).
+
+---
+
 ## 0.38.318 — Every room on the robot vacuum's card; A heads-up before a trial ends (2026-12-03)
 
 ### New
