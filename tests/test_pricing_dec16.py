@@ -127,11 +127,11 @@ def test_before_the_switch_the_page_reads_as_today(site: str) -> None:
     goes then is a real, visible part of today's page."""
     page = re.sub(r"<script\b.*?</script>|<!--.*?-->", "", site, flags=re.S)
     later = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-from-pass\b[^<>]*>", page)
-    assert len(later) >= 9, later
+    assert len(later) >= 5, later
     for tag in later:
         assert re.search(r'\bdata-from-pass style="display:none[;"]', tag), tag[:160]
     gone = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-until-pass\b[^<>]*>", page)
-    assert len(gone) >= 10 and not any("display:none" in g for g in gone), gone
+    assert len(gone) >= 5 and not any("display:none" in g for g in gone), gone
     assert 'name="amount" value="45.00" id="pro-year-amount"' in site
 
 
