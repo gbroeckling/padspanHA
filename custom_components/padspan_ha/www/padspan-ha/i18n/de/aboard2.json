@@ -461,7 +461,7 @@
 "No": "Nein",
 "Added {n} points": {"one": "1 Punkt hinzugefügt", "other": "{n} Punkte hinzugefügt"},
 "Left out {n} spots": {"one": "1 Stelle weggelassen", "other": "{n} Stellen weggelassen"},
-"Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm": "Sein Zustand, Akku und seine Reinigungs-Presets unten rechts auf der Karte; jeder an diesem Bildschirm kann ein Preset starten, nach einer Rückfrage",
+"Its status, battery, rooms and cleaning presets in the map's lower right corner; anyone at this screen can start a clean (Full house asks first)": "Sein Zustand, Akku, seine Räume und Reinigungs-Presets unten rechts auf der Karte; jeder an diesem Bildschirm kann eine Reinigung starten (Ganzes Haus fragt zuerst)",
 "{n} % of this clean done": "{n} % dieser Reinigung erledigt",
 "Test emergency lighting button": "Schaltfläche Test der Notbeleuchtung",
 "The Test emergency lighting button at the map's top right. Off: hidden on this screen while no test runs; a running test always shows, so it can be ended": "Die Schaltfläche Test der Notbeleuchtung oben rechts auf der Karte. Aus: auf diesem Bildschirm verborgen, solange kein Test läuft; ein laufender Test wird immer gezeigt, damit er beendet werden kann",
@@ -470,7 +470,6 @@
 "Clean": "Reinigen",
 "Full house": "Ganzes Haus",
 "Start cleaning the whole house?": "Das ganze Haus reinigen?",
-"Start cleaning {name}?": "{name} reinigen?",
 "Started: {name}": "Gestartet: {name}",
 "Setup and results": "Einrichtung und Ergebnisse",
 "Start the robot vacuum?": "Den Saugroboter starten?"

@@ -271,7 +271,7 @@ export function presetsPart(kit, s, got) {
   const box = mk("div", null);
   box.setAttribute("data-robovac", "presets");
   box.appendChild(mk("div", C.h, t("Cleaning presets")));
-  box.appendChild(mk("div", C.muted, t("Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these, after a confirm. Full house is always there.")));
+  box.appendChild(mk("div", C.muted, t("Anyone at a screen with Robot vacuum ticked in its ⋯ list can start these with a tap. Full house is always there, and asks first.")));
   // Through Home Assistant's own room cleaning (can_areas, 2026-12-01): your rooms that are Home Assistant's areas.
   const areas = !!p.can_areas && !p.can_rooms && !p.can_zones;
   if (!p.can_rooms && !p.can_zones && !areas) {

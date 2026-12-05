@@ -102,9 +102,11 @@ await tryCase("docked-presets", async () => {
   // Full house, then every room (2026-12-03), then the groups.
   check("docked-presets", JSON.stringify(w) === JSON.stringify(["Full house", "Closet", "Hall", "Kitchen", "Pantry", "Kitchen + hall"]), w);
   check("docked-presets", el.textContent.includes("Robot vacuum") && el.textContent.includes("Docked · battery 100 % (charging)"), el.textContent);
-  // Full house first and set apart; the named one plain; every button a finger's size.
+  // Full house first and set apart by an accent outline, never filled (only a picked room is: review 2026-12-04); the
+  // named one plain; every button a finger's size.
   const full = buttons(el)[0], named = buttons(el).find(b => b.textContent === "Kitchen + hall");
-  check("docked-presets", full.style.getPropertyValue("background") === "#2d6a4f" && named.style.getPropertyValue("background") !== "#2d6a4f"
+  check("docked-presets", full.style.getPropertyValue("background") !== "#2d6a4f" && full.style.getPropertyValue("border") === "2px solid #52b788"
+    && named.style.getPropertyValue("background") !== "#2d6a4f"
     && buttons(el).every(b => b.style.getPropertyValue("min-height") === "44px"), [full.style.cssText, named.style.cssText]);
   // Named presets only while the robot can clean rooms from here.
   reset();
@@ -119,13 +121,16 @@ await tryCase("confirm-start", async () => {
   const m = make({ ask: true });
   m.card.node(m.opts()); await settle();
   let el = m.card.node(m.opts());
+  // A group starts on its press, asking nothing (the owner, 2026-12-04: "Keep it on Full house only"); its press is the
+  // screen's confirm.
   await press(buttons(el).find(b => b.textContent === "Kitchen + hall"));
-  check("confirm-start", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning Kitchen + hall?", "Start"]])
+  check("confirm-start", m.log.asks.length === 0
     && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "p_1a2b3c", confirm: true }])
     && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Kitchen + hall", false]]), m.log);
   el = m.card.node(m.opts());
+  // Full house asks first.
   await press(buttons(el).find(b => b.textContent === "Full house"));
-  check("confirm-start", m.log.asks[1][0] === "Start cleaning the whole house?" && m.log.acts[1].preset_id === "full"
+  check("confirm-start", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning the whole house?", "Start"]]) && m.log.acts[1].preset_id === "full"
     && m.log.acts[1].confirm === true
     && m.log.toasts[1][0] === "Started: Full house" && m.log.counts.length === 0, m.log);
   // The answer to the start is the card's next look (robot_vacuum_clean answers a fresh Atlas read).
@@ -143,7 +148,7 @@ await tryCase("areas-ok-once", async () => {
   for (const yes of [true, false]) {
     reset();
     const acts = [];
-    const m = make({ ask: (q) => (q.startsWith("Start cleaning") ? true : yes), more: {
+    const m = make({ ask: () => yes, more: {
       act: async (d) => {
         acts.push(d);
         if (!d.ok_areas) throw Object.assign(new Error("server words"), { code: "areas_untested" });
@@ -152,7 +157,7 @@ await tryCase("areas-ok-once", async () => {
     m.card.node(m.opts()); await settle();
     await press(buttons(m.card.node(m.opts())).find(b => b.textContent === "Kitchen + hall"));
     const first = { action: "preset", preset_id: "p_1a2b3c", confirm: true };
-    check("areas-ok-once", m.log.asks.length === 2 && m.log.asks[1][0] === RA.areasQuestion()
+    check("areas-ok-once", m.log.asks.length === 1 && m.log.asks[0][0] === RA.areasQuestion()
       && JSON.stringify(acts) === JSON.stringify(yes ? [first, { ...first, ok_areas: true }] : [first])
       && JSON.stringify(m.log.toasts) === JSON.stringify(yes ? [["Started: Kitchen + hall", false]] : []), { yes, acts, log: m.log });
     m.card.stop();
@@ -164,10 +169,13 @@ await tryCase("confirm-cancel", async () => {
   const m = make({ ask: false });
   m.card.node(m.opts()); await settle();
   const el = m.card.node(m.opts());
-  await press(buttons(el)[0]);
-  await press(buttons(el)[1]);
+  // No to Full house: nothing sent, nothing else changes (rooms picked stay picked).
+  await press(buttons(el).find(b => b.textContent === "Hall"));
+  await press(buttons(m.card.node(m.opts()))[0]);
+  await press(buttons(m.card.node(m.opts()))[0]);
+  const after = m.card.node(m.opts());
   check("confirm-cancel", m.log.asks.length === 2 && m.log.acts.length === 0 && JSON.stringify(m.log.counts) === JSON.stringify(["cancelled", "cancelled"])
-    && m.log.toasts.length === 0, m.log);
+    && m.log.toasts.length === 0 && buttons(after).some(b => b.textContent === "✓ Hall") && words(after).includes("Go · 1 room"), [m.log, words(after)]);
   // A confirm that fails to open is a Cancel, never a start.
   reset();
   const m2 = make({ ask: () => { throw new Error("no box"); } });
@@ -410,8 +418,16 @@ await tryCase("german", async () => {
   const el = m.card.node(m.opts());
   check("german", JSON.stringify(words(el)) === JSON.stringify(["Ganzes Haus", "Closet", "Hall", "Kitchen", "Pantry", "Kitchen + hall"]) && el.textContent.includes("Saugroboter")
     && el.textContent.includes("In der Station · Akku 100 % (lädt)"), [words(el), el.textContent]);
-  await press(buttons(el).find(b => b.textContent === "Kitchen + hall"));
-  check("german", m.log.asks[0] && m.log.asks[0][0] === "Kitchen + hall reinigen?" && m.log.asks[0][1] === "Starten", m.log.asks);
+  await press(buttons(el).find(b => b.textContent === "Ganzes Haus"));
+  check("german", m.log.asks[0] && m.log.asks[0][0] === "Das ganze Haus reinigen?" && m.log.asks[0][1] === "Starten", m.log.asks);
+  // Picked, then Go, in German; the rooms' count while it cleans.
+  await press(buttons(m.card.node(m.opts())).find(b => b.textContent === "Kitchen"));
+  await press(buttons(m.card.node(m.opts())).find(b => b.textContent === "Hall"));
+  const goDe = buttons(m.card.node(m.opts())).find(b => b.getAttribute("data-robot-atlas") === "go");
+  check("german", goDe && goDe.textContent === "Los · 2 Räume" && RA.goText(1) === "Los · 1 Raum"
+    && RA.pickedText(["Kitchen", "Laundry", "Entry"]) === "Kitchen, Laundry und Entry" && RA.pickedText(["a", "b", "c", "d", "e"]) === "5 Räume"
+    && RA.cleaningText({ rooms: 3 }) === "Saugt 3 Räume" && RA.PICKED_REFUSED.too_many_zones() !== "That is more rooms than the robot cleans at once: pick fewer, then Go.",
+    [goDe && goDe.textContent, RA.goText(1), RA.pickedText(["Kitchen", "Laundry", "Entry"]), RA.cleaningText({ rooms: 3 })]);
   const r = make({ answers: [RUN] });
   r.card.node(r.opts()); await settle();
   check("german", JSON.stringify(words(r.card.node(r.opts()))) === JSON.stringify(["Zur Station (beendet die Fahrt)"]), words(r.card.node(r.opts())));
@@ -476,26 +492,24 @@ await tryCase("rooms", async () => {
   const list = row && row.parentNode;
   const kids = list ? [...list.children] : [];
   check("rooms", kids.indexOf(row) === 1 && kids[0].textContent === "Full house" && kids[2].textContent === "Kitchen + hall", kids.map(k => k.textContent));
+  // A room is picked, not started (2026-12-04): a single room goes through Go, as the one id it is.
   await press(buttons(row).find(b => b.textContent === "Kitchen"));
-  check("rooms", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning Kitchen?", "Start"]])
-    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "room:s::1:Kitchen:Kitchen", confirm: true }])
+  await press(buttons(m.card.node(m.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
+  check("rooms", m.log.asks.length === 0
+    && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "rooms", room_ids: ["room:s::1:Kitchen:Kitchen"], confirm: true }])
     && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Kitchen", false]]), m.log);
   m.card.stop();
-  // Cancel: nothing sent; a room gone since: its own words, nothing started.
   reset();
-  const c = make({ ask: false });
-  c.card.node(c.opts()); await settle();
-  await press(buttons(c.card.node(c.opts())).find(b => b.textContent === "Hall"));
-  check("rooms", c.log.acts.length === 0 && JSON.stringify(c.log.counts) === JSON.stringify(["cancelled"]), c.log);
-  c.card.stop();
-  reset();
-  // ...and the robot read again at once (its rooms as they are now), not at the next poll.
+  // A room gone since: its own words, nothing started, the robot read again at once (its rooms as they are now), not
+  // at the next poll; the gone room drops out of the pick.
   const g = make({ answers: [DOCKED, { ...DOCKED, presets: DOCKED.presets.filter(p => p.name !== "Pantry") }],
     acted: Object.assign(new Error("server words"), { code: "room_gone" }) });
   g.card.node(g.opts()); await settle();
   await press(buttons(g.card.node(g.opts())).find(b => b.textContent === "Pantry"));
+  await press(buttons(g.card.node(g.opts())).find(b => b.textContent === "Hall"));
+  await press(buttons(g.card.node(g.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
   check("rooms", g.log.reads === 2 && !words(g.card.node(g.opts())).includes("Pantry")
-    && JSON.stringify(words(g.card.node(g.opts()))) === JSON.stringify(["Full house", "Closet", "Hall", "Kitchen", "Kitchen + hall"]),
+    && JSON.stringify(words(g.card.node(g.opts()))) === JSON.stringify(["Full house", "Closet", "✓ Hall", "Kitchen", "Go · 1 room", "Kitchen + hall"]),
     { reads: g.log.reads, words: words(g.card.node(g.opts())) });
   check("rooms", JSON.stringify(g.log.toasts) === JSON.stringify([[RA.ATLAS_REFUSED.room_gone(), true]])
     && RA.ATLAS_REFUSED.room_gone() === "That room is no longer one of the robot's rooms: the card shows its rooms as they are now.", g.log.toasts);
@@ -504,7 +518,9 @@ await tryCase("rooms", async () => {
   const o = make({ acted: Object.assign(new Error("server words"), { code: "not_charging" }) });
   o.card.node(o.opts()); await settle();
   await press(buttons(o.card.node(o.opts())).find(b => b.textContent === "Pantry"));
-  check("rooms", o.log.reads === 1, { reads: o.log.reads });
+  await press(buttons(o.card.node(o.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
+  // Refused: said, not read again, and the pick kept to try again.
+  check("rooms", o.log.reads === 1 && o.log.acts.length === 1 && words(o.card.node(o.opts())).includes("✓ Pantry"), { reads: o.log.reads });
   o.card.stop();
   // Not now (cleaning), or no room may be pressed: no room row; a wall: the same row, scaled with the card.
   for (const a of [CLEANING, { ...DOCKED, can: { ...DOCKED.can, rooms: false } }]) {
@@ -523,6 +539,216 @@ await tryCase("rooms", async () => {
   check("rooms", !!wrow && wrow.style.getPropertyValue("max-height") === "194px"
     && el.style.getPropertyValue("zoom") === "var(--wall-ctl,var(--wall-ui,1))", el.style.cssText);
   w.card.stop();
+});
+
+// Pick, then Go (the owner, 2026-12-04: "choose multiple rooms and then hit go"; "Keep it on Full house only"): a tap
+// picks a room or lets it go; Go, after the rooms' row, starts the rooms picked together, in the order picked, asking
+// nothing; the pick lives on this screen only, across reads, until the clean starts or the card goes.
+await tryCase("pick-go", async () => {
+  reset();
+  const SIX = { ...DOCKED, presets: [{ id: "full" }, ...["Bath", "Closet", "Entry", "Hall", "Kitchen", "Laundry"].map((n, i) =>
+    ({ id: `room:s::${i + 1}:${n}:${n}`, name: n, rooms: 1, room: true })), DOCKED.presets[DOCKED.presets.length - 1]] };
+  const id = (n) => SIX.presets.find(p => p.name === n).id;
+  const answers = [SIX];
+  const m = make({ answers });
+  m.card.node(m.opts()); await settle();
+  const el = () => m.card.node(m.opts());
+  const row = () => all(el()).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "rooms");
+  const room = (n) => buttons(row()).find(b => b.textContent.replace(/^✓ /, "") === n);
+  const goBtn = () => buttons(el()).find(b => b.getAttribute("data-robot-atlas") === "go");
+  // Nothing picked: no Go.
+  check("pick-go", !goBtn() && buttons(row()).every(b => b.getAttribute("aria-pressed") === "false"), words(el()));
+  // A tap picks: filled with the accent and a ✓; Go after the row (not inside its scrolled part), with the count.
+  await press(room("Kitchen"));
+  const k = room("Kitchen");
+  check("pick-go", k.textContent === "✓ Kitchen" && k.getAttribute("aria-pressed") === "true" && k.style.getPropertyValue("background") === "#2d6a4f"
+    && k.style.getPropertyValue("border") === "2px solid #52b788"
+    && room("Hall").style.getPropertyValue("background") !== "#2d6a4f" && m.log.acts.length === 0 && m.log.asks.length === 0, k.style.cssText);
+  check("pick-go", !!goBtn() && goBtn().textContent === "Go · 1 room" && goBtn().parentNode === row().parentNode
+    && [...row().parentNode.children].indexOf(goBtn()) === [...row().parentNode.children].indexOf(row()) + 1
+    && goBtn().style.getPropertyValue("min-height") === "44px", words(el()));
+  // A second tap lets it go; Go goes with the last.
+  await press(room("Kitchen"));
+  check("pick-go", room("Kitchen").textContent === "Kitchen" && !goBtn(), words(el()));
+  // Picked in this order: Laundry, Entry, Kitchen.
+  for (const n of ["Laundry", "Entry", "Kitchen"]) await press(room(n));
+  check("pick-go", goBtn().textContent === "Go · 3 rooms", goBtn() && goBtn().textContent);
+  // A read every 5 s whose answer changed (the battery) draws the card again, a new rooms' row: the pick stays.
+  const rowBefore = row();
+  answers.push({ ...SIX, state: { ...SIX.state, battery: 99 } });
+  let t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  check("pick-go", row() !== rowBefore && m.log.reads === 2 && el().textContent.includes("battery 99 %") && goBtn().textContent === "Go · 3 rooms"
+    && ["Laundry", "Entry", "Kitchen"].every(n => room(n).textContent === "✓ " + n), words(el()));
+  // Go: at once, no question, the ids in the order picked, one start; the pick cleared once it started.
+  await press(goBtn());
+  check("pick-go", m.log.asks.length === 0 && JSON.stringify(m.log.acts) === JSON.stringify([{ action: "preset", preset_id: "rooms",
+    room_ids: [id("Laundry"), id("Entry"), id("Kitchen")], confirm: true }])
+    && JSON.stringify(m.log.toasts) === JSON.stringify([["Started: Laundry, Entry and Kitchen", false]])
+    && !goBtn() && buttons(row()).every(b => !b.textContent.startsWith("✓")), [m.log, words(el())]);
+  // More than four: "5 rooms".
+  for (const n of ["Bath", "Closet", "Entry", "Hall", "Kitchen"]) await press(room(n));
+  await press(goBtn());
+  check("pick-go", m.log.toasts[1] && m.log.toasts[1][0] === "Started: 5 rooms" && m.log.acts[1].room_ids.length === 5, m.log.toasts);
+  // Full house: still one tap and its question.
+  await press(buttons(el()).find(b => b.textContent === "Full house"));
+  check("pick-go", JSON.stringify(m.log.asks) === JSON.stringify([["Start cleaning the whole house?", "Start"]]) && m.log.acts[2].preset_id === "full", m.log);
+  m.card.stop();
+
+  // A picked room the robot no longer offers drops out at the next read; Go's count follows.
+  reset();
+  const v = make({ answers: [SIX, { ...SIX, presets: SIX.presets.filter(p => p.name !== "Entry") }] });
+  v.card.node(v.opts()); await settle();
+  const vel = () => v.card.node(v.opts());
+  const vroom = (n) => buttons(vel()).find(b => b.textContent.replace(/^✓ /, "") === n);
+  await press(vroom("Entry")); await press(vroom("Hall"));
+  t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle();
+  const vgo = buttons(vel()).find(b => b.getAttribute("data-robot-atlas") === "go");
+  check("pick-go", !vroom("Entry") && vgo && vgo.textContent === "Go · 1 room" && vroom("Hall").textContent === "✓ Hall", words(vel()));
+  await press(vgo);
+  check("pick-go", JSON.stringify(v.log.acts[0].room_ids) === JSON.stringify([id("Hall")]), v.log.acts);
+  v.card.stop();
+
+  // The card closed (unticked, or the page left): the pick is gone.
+  for (const close of ["untick", "stop"]) {
+    reset();
+    const c = make({ answers: [SIX] });
+    c.card.node(c.opts()); await settle();
+    await press(buttons(c.card.node(c.opts())).find(b => b.textContent === "Hall"));
+    if (close === "untick") c.card.node(c.opts({ on: false })); else c.card.stop();
+    c.card.node(c.opts()); await settle();
+    const cel = c.card.node(c.opts());
+    check("pick-go", !buttons(cel).some(b => b.getAttribute("data-robot-atlas") === "go") && buttons(cel).some(b => b.textContent === "Hall"), [close, words(cel)]);
+    c.card.stop();
+  }
+
+  // Refused for too many zones at once: words that say pick fewer (not the preset's administrator words); the pick
+  // kept. The one-time OK for rooms through Home Assistant: asked, then sent again with the same rooms.
+  reset();
+  const z = make({ answers: [SIX], acted: Object.assign(new Error("server words"), { code: "too_many_zones" }) });
+  z.card.node(z.opts()); await settle();
+  await press(buttons(z.card.node(z.opts())).find(b => b.textContent === "Hall"));
+  await press(buttons(z.card.node(z.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
+  check("pick-go", JSON.stringify(z.log.toasts) === JSON.stringify([["That is more rooms than the robot cleans at once: pick fewer, then Go.", true]])
+    && words(z.card.node(z.opts())).includes("✓ Hall"), z.log.toasts);
+  z.card.stop();
+  // Go's own words for the refusals whose preset words send the screen to an administrator.
+  for (const [code, said] of [["no_zones", "One of the rooms picked is too small to clean from here: leave it out, then Go."],
+    ["preset_stale", "One of the rooms picked is no longer on the robot's map: pick the rooms again."],
+    ["areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press Go again and confirm."]]) {
+    reset();
+    const r = make({ answers: [SIX], acted: Object.assign(new Error("server words"), { code }) });
+    r.card.node(r.opts()); await settle();
+    await press(buttons(r.card.node(r.opts())).find(b => b.textContent === "Hall"));
+    await press(buttons(r.card.node(r.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
+    check("pick-go", JSON.stringify(r.log.toasts) === JSON.stringify([[said, true]]) && said !== RA.ATLAS_REFUSED[code](), [code, r.log.toasts]);
+    r.card.stop();
+  }
+  reset();
+  const acts = [];
+  const a = make({ answers: [SIX], ask: true, more: { act: async (d) => {
+    acts.push(d);
+    if (!d.ok_areas) throw Object.assign(new Error("server words"), { code: "areas_untested" });
+    return { ok: true, ...SIX };
+  } } });
+  a.card.node(a.opts()); await settle();
+  await press(buttons(a.card.node(a.opts())).find(b => b.textContent === "Hall"));
+  await press(buttons(a.card.node(a.opts())).find(b => b.textContent === "Bath"));
+  await press(buttons(a.card.node(a.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
+  const first = { action: "preset", preset_id: "rooms", room_ids: [id("Hall"), id("Bath")], confirm: true };
+  check("pick-go", a.log.asks.length === 1 && a.log.asks[0][0] === RA.areasQuestion(true)
+    && a.log.asks[0][0] !== RA.areasQuestion() && a.log.asks[0][0].includes("the rooms picked")
+    && JSON.stringify(acts) === JSON.stringify([first, { ...first, ok_areas: true }])
+    && !words(a.card.node(a.opts())).some(w => w.startsWith("✓")), [acts, a.log]);
+  a.card.stop();
+
+  // A wall: the rooms' row keeps its height and inner scroll, Go after it, all scaled with the card.
+  reset();
+  const w = make({ answers: [SIX] });
+  w.card.node(w.opts({ wall: true })); await settle();
+  await press(buttons(w.card.node(w.opts({ wall: true }))).find(b => b.textContent === "Hall"));
+  const wel = w.card.node(w.opts({ wall: true }));
+  const wrow = all(wel).find(x => x.getAttribute && x.getAttribute("data-robot-atlas") === "rooms");
+  const wgo = buttons(wel).find(b => b.getAttribute("data-robot-atlas") === "go");
+  check("pick-go", wrow.style.getPropertyValue("max-height") === "194px" && wrow.style.getPropertyValue("overflow-y") === "auto"
+    && wgo && !all(wrow).includes(wgo) && wel.style.getPropertyValue("zoom") === "var(--wall-ctl,var(--wall-ui,1))", wel.style.cssText);
+  w.card.stop();
+
+  // How far it has got, by the rooms started together.
+  check("pick-go", RA.cleaningText(RA.progressOf({ state: { status: "cleaning" }, progress: { pct: 42, name: "Kitchen, Laundry", rooms: 2 } })) === "Cleaning Kitchen, Laundry"
+    && RA.cleaningText(RA.progressOf({ state: { status: "cleaning" }, progress: { pct: 42, name: null, rooms: 3 } })) === "Cleaning 3 rooms"
+    && RA.cleaningText(RA.progressOf({ state: { status: "cleaning" }, progress: { pct: 42, name: null } })) === null);
+  reset();
+  const pg = make({ answers: [{ ...CLEANING, progress: { pct: 42, source: "estimate", name: null, rooms: 3 } }] });
+  pg.card.node(pg.opts()); await settle();
+  const line = all(pg.card.node(pg.opts())).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "state");
+  check("pick-go", line && line.textContent === "Cleaning 3 rooms · 42 % · battery 81 %", line && line.textContent);
+  pg.card.stop();
+  // At most PICKED_MAX, the server's limit.
+  let many = [];
+  for (let i = 0; i < 45; i++) many = RA.togglePicked(many, "r" + i);
+  check("pick-go", many.length === RA.PICKED_MAX && RA.PICKED_MAX === 40, many.length);
+});
+
+// Review 2026-12-04: a pick low in a long rooms' row keeps the row's scroll; a pick left alone for 5 minutes, or a robot
+// seen cleaning, lets the pick go (a shared wall).
+await tryCase("pick-keep", async () => {
+  reset();
+  const EIGHT = { ...DOCKED, presets: [{ id: "full" }, ...["Bedroom", "Bedroom Bath", "Bedroom Closet", "Entry", "Kitchen", "Laundry",
+    "Living Room", "PowderRoom"].map((n, i) => ({ id: `room:s:Map%201:${i + 1}:${n}:${n}`, name: n, rooms: 1, room: true }))] };
+  const m = make({ answers: [EIGHT] });
+  m.card.node(m.opts({ wall: true })); await settle();
+  const el = () => m.card.node(m.opts({ wall: true }));
+  const row = () => all(el()).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "rooms");
+  const room = (n) => buttons(row()).find(b => b.textContent.replace(/^✓ /, "") === n);
+  // Scrolled down to the last line, PowderRoom picked: the new row is at the same place, the ✓ in view.
+  row().scrollTop = 40;
+  const was = row();
+  await press(room("PowderRoom"));
+  check("pick-keep", row() !== was && row().scrollTop === 40 && room("PowderRoom").textContent === "✓ PowderRoom", { top: row().scrollTop });
+  // Let go again, scrolled elsewhere: that place kept too.
+  row().scrollTop = 12;
+  await press(room("PowderRoom"));
+  check("pick-keep", row().scrollTop === 12 && room("PowderRoom").textContent === "PowderRoom", row().scrollTop);
+  m.card.stop();
+
+  // Five minutes without a tap on the rooms: let go at the next read; a tap starts the five minutes again.
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    reset();
+    const i = make({ answers: [EIGHT] });
+    i.card.node(i.opts()); await settle();
+    const iel = () => i.card.node(i.opts());
+    const ir = (n) => buttons(iel()).find(b => b.textContent.replace(/^✓ /, "") === n);
+    const read = async () => { const t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle(); };
+    await press(ir("Kitchen"));
+    now += 4 * 60 * 1000; await read();
+    check("pick-keep", ir("Kitchen").textContent === "✓ Kitchen", "4 min: kept");
+    await press(ir("Entry"));                               // a tap: five minutes from now
+    now += 4 * 60 * 1000; await read();
+    check("pick-keep", ir("Kitchen").textContent === "✓ Kitchen" && ir("Entry").textContent === "✓ Entry", words(iel()));
+    now += RA.PICK_IDLE_MS - 4 * 60 * 1000; await read();
+    check("pick-keep", !words(iel()).some(w => w.startsWith("✓")) && !buttons(iel()).some(b => b.getAttribute("data-robot-atlas") === "go"), words(iel()));
+    i.card.stop();
+  } finally { Date.now = realNow; }
+  check("pick-keep", RA.pickExpired(0, "docked") === false && RA.pickExpired(1, "docked", 1 + RA.PICK_IDLE_MS) === true
+    && RA.pickExpired(1, "docked", RA.PICK_IDLE_MS) === false && RA.PICK_IDLE_MS === 300000);
+
+  // The robot seen cleaning (started from its app, another screen or a schedule) while a pick is held: let go, and not
+  // back once it docks again.
+  for (const status of ["cleaning", "moving"]) {
+    reset();
+    const busyAnswer = { ...EIGHT, state: { status, battery: 80, charging: false }, can: { start: false, rooms: false, pause: true, home: true } };
+    const c = make({ answers: [EIGHT, busyAnswer, EIGHT] });
+    c.card.node(c.opts()); await settle();
+    await press(buttons(c.card.node(c.opts())).find(b => b.textContent === "Laundry"));
+    for (let k = 0; k < 2; k++) { const t = pending()[0]; timerQueue.length = 0; await t.fn(); await settle(); }
+    const back = c.card.node(c.opts());
+    check("pick-keep", c.log.reads === 3 && buttons(back).some(b => b.textContent === "Laundry") && !words(back).some(w => w.startsWith("✓")), [status, words(back)]);
+    c.card.stop();
+  }
+  check("pick-keep", RA.pickExpired(Date.now(), "cleaning") && RA.pickExpired(Date.now(), "moving") && !RA.pickExpired(Date.now(), "paused"));
 });
 
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

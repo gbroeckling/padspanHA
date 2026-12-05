@@ -11,15 +11,19 @@ at the screen"), behind the Robot vacuum add-on:
                         pressed now. Kept STATE_TTL_S, so several screens polling cost one robot read. Never refused
                         for the robot: one that cannot be read hides the card ("shown": false).
     robot_vacuum_clean  start a preset, Pause, or Dock. A preset starts only with confirm: true, the screen's own
-                        confirm ("a stray tap on a wall screen must not send the robot off"); Pause and Dock are the
-                        safe direction and ask nothing. Dock during a room location run ends the run, through the
+                        confirm ("a stray tap on a wall screen must not send the robot off": Full house's question, a
+                        group's press, Go after rooms were picked, 2026-12-04); Pause and Dock are the safe direction
+                        and ask nothing. Dock during a room location run ends the run, through the
                         engine's own stop, which sends the robot home.
 
 A preset is Full house, one room, or a group an administrator saved (robot_presets.py; vacuum_robot_set). The rooms
 (the owner, 2026-12-03: "Card lists every room itself") are every room the robot cleans from here, the choices the
 card's preset editor offers (robot_presets.room_presets), never stored: each starts as a saved group of that one room
 does, once it is still one of the robot's rooms (else room_gone), and a saved group of just that room is not listed
-again. A group holds the robot's own rooms,
+again. Several rooms picked on the card start together (the owner, 2026-12-04: "choose multiple rooms and then hit
+go"): preset_id "rooms" with their room_ids, at most PRESET_ROOMS_MAX, each held to the same rule (one gone: room_gone,
+nothing cleaned), cleaned as one group of them in the order picked (robot_presets.picked). A group holds the robot's
+own rooms,
 or PadSpan's rooms, cleaned as the robot's own where each has one, else as zones; on a robot through Home Assistant
 that does neither but has Home Assistant's own room cleaning, as Home Assistant's areas of those names, the first time
 for its kind only with the screen's OK (2026-12-01, _clean_areas). Every preset
@@ -159,9 +163,24 @@ async def _room_now(hass: HomeAssistant, vs: vi.VacuumStore, drv, pid: str) -> t
     return preset, twin or pid
 
 
+async def _rooms_now(hass: HomeAssistant, vs: vi.VacuumStore, drv, ids: list[str]) -> dict:
+    """The rooms picked on the card (Go, 2026-12-04), as one clean (robot_presets.picked), in the order picked. The
+    robot read once, and every id held to _room_now's rule: refused room_gone, nothing cleaned, unless each is one of
+    the robot's rooms now."""
+    await drv.capabilities()
+    rooms, _segs = await _rooms(hass, vs, drv, _link(vs), fresh=True)
+    by_id = {r["id"]: r for r in rooms}
+    if any(i not in by_id for i in ids):
+        raise vr.RunRefused("room_gone", "That room is no longer one of the robot's rooms")
+    return rp.picked([by_id[i] for i in ids])
+
+
 def _count_started(hass: HomeAssistant, preset: dict) -> None:
-    """A room button started, or a group an administrator saved."""
-    if str(preset.get("id") or "").startswith(rp.ROOM_ID):
+    """Rooms picked on the card started together, a room button (or one room picked), or a group an administrator
+    saved."""
+    if int(preset.get("picked") or 1) > 1:
+        vi.count_event(hass, "robot_atlas:started_rooms")
+    elif str(preset.get("id") or "").startswith(rp.ROOM_ID):
         vi.count_event(hass, "robot_atlas:started_room")
     else:
         vi.count_event(hass, "robot_atlas:started_group")
@@ -305,8 +324,21 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         if msg.get("confirm") is not True:
             raise vr.RunRefused("not_confirmed", "Starting a clean needs the screen's confirm first")
         pid = str(msg.get("preset_id") or "")
+        # The rooms picked on the card, then Go (2026-12-04): room button ids only, each once, in the order picked;
+        # one alone is that room's button.
+        ids = list(dict.fromkeys(str(i) for i in msg.get("room_ids") or []))
+        if (pid == rp.PICKED) != bool(ids):
+            raise vr.RunRefused("no_preset", "That preset is gone")
+        if any(not i.startswith(rp.ROOM_ID) for i in ids):
+            raise vr.RunRefused("room_gone", "That room is no longer one of the robot's rooms")
+        if len(ids) == 1:
+            pid = ids[0]
         note = pid                        # the id the clean is noted under (Beacon program, progress)
-        if pid.startswith(rp.ROOM_ID):
+        if pid == rp.PICKED:
+            # Several: every one of the robot's rooms now, cleaned as one group of them, in the order picked.
+            preset = await _rooms_now(hass, vs, drv, ids)
+            note = preset["id"]
+        elif pid.startswith(rp.ROOM_ID):
             # A room button: one of the robot's rooms now, cleaned as a saved group of that one room is.
             preset, note = await _room_now(hass, vs, drv, pid)
         else:
@@ -324,7 +356,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
             _progress_start(vs, "full")
             vi.count_event(hass, "robot_atlas:started_full")
             return
-        if pid.startswith(rp.ROOM_ID):
+        if pid.startswith(rp.ROOM_ID) or pid == rp.PICKED:
             vs._room_started = preset     # its name for the clean's progress (robot_presets.find)
         await drv.capabilities()
         lk, rooms_flat = _link(vs), _rooms_flat(hass)
@@ -418,6 +450,8 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
     **ROBOT,
     vol.Required("action"): vol.In(("preset", "pause", "home", "beacon_skip", "beacon_bypass", "beacon_unbypass")),
     vol.Optional("preset_id"): id_text,
+    # preset_id "rooms": the room buttons picked on the card, in the order picked, started together (Go, 2026-12-04).
+    vol.Optional("room_ids"): vol.All([id_text], vol.Length(min=1, max=rp.PRESET_ROOMS_MAX)),
     vol.Optional("confirm", default=False): bool,
     # The screen's one OK for the first group of rooms cleaned through Home Assistant on this kind of robot.
     vol.Optional("ok_areas", default=False): bool,
