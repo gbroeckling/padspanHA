@@ -274,7 +274,7 @@ export function overviewCard(ctx, now = Date.now(), opts = {}) {
   let tabOk = true;
   try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(!!(st && st.kioskMode)); } catch (_) { tabOk = true; }
   const buy = tabOk
-    ? el("a", { class: "btn inline", "data-trial-end": "buy", href: ED.BUY_URL, target: "_blank", rel: "noopener",
+    ? el("a", { class: "btn inline", "data-trial-end": "buy", href: ED.buyUrl(settings), target: "_blank", rel: "noopener",
         style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700;text-decoration:none" }, words.buy)
     : el("span", { "data-trial-end": "buy-text", style: "font-size:12px;color:#52b788;font-weight:600;align-self:center" }, t("At padspan.traks.ca"));
   if (tabOk) buy.addEventListener("click", () => _tell(ctx, "buy"));

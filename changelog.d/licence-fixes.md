@@ -1,0 +1,14 @@
+# Licence fixes
+
+### Changed
+- **Buy links go through the licence server.** Each Buy link in Settings → Features → PadSpan licence opens the licence server, which sends you on to PayPal at today's price for your key, or says the item isn't on sale now. PadSpan no longer makes PayPal links itself.
+- **A home the key doesn't count stops using Pro after 14 days.** A home the licence server doesn't count (a copy of another home, or one past the key's new homes for the month) kept Pro for good. It now gets the same 14 days as any refused key, and the licence card says how many are left.
+- **The free trial is offered once per home.** A home that had its trial, an add-on key's home included, is not offered or given another.
+- **A trial key typed in by hand needs the usage report on**, as a tester key does, and keeps it on until the trial ends.
+- **The 30% pair price** for Advanced map creation and Robot vacuum is offered only while the other add-on is running, not in the 14 days after it ends.
+
+### Fixed
+- **A free licence bought in place lets the usage report go.** A trial or a free year turned into a paid key kept the report locked on for the whole paid term. It is released once the licence server says the key is paid for.
+- **A partial answer from the licence server changes nothing.** Entering a key while the server answered only in part could store an add-on key as Pro with no end date; the card now says the server didn't answer in full and stores nothing. The daily check no longer clears what the licence card says about this home on such an answer.
+- **Restoring an older backup never brings back a key the licence server refused.**
+- **An answer PadSpan can't read is treated as no answer**, and a refusal it doesn't recognise changes nothing.

@@ -16,7 +16,7 @@
  *
  * Uses a "draft" copy of the model so edits don't take effect until Save.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
+const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
         addonBuyUrl, vacuumAllowed } =
@@ -72,7 +72,7 @@ const TIPS = await import(`./tips.js${new URL(import.meta.url).search}`)
 
 // Its words in the panel's language (views/i18n.js; English is the key). So far the frame, Appearance, Scanner Map
 // and Tracking; the other tabs are still English.
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 
 export function render(ctx){
   const { el, esc, roomColor, helpBtn } = ctx.helpers;
@@ -3422,7 +3422,7 @@ function _tiersWizardUpgrade(ctx, w, isBright){
     t("A licence key is entered once, right on this install, at {path} — the same card shows this install's edition and tier, and how long a key has left.", { path: t("Settings → Features → PadSpan licence") })));
   const row = el("div",{style:"display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"});
   const brightPro = isBright && brightProOpen();
-  row.appendChild(el("a",{class:"btn inline", href: brightPro ? EDITIONS_URL : BUY_URL, target:"_blank", rel:"noopener",
+  row.appendChild(el("a",{class:"btn inline", href: brightPro ? EDITIONS_URL : buyUrl(ctx.state.settings), target:"_blank", rel:"noopener",
     style:"border-color:#52b788;color:#a7f3d0;text-decoration:none"},
     brightPro ? t("Buy PadSpan Bright Pro — {price}", { price: BRIGHT_PRICE }) : t("Buy PadSpan Pro — {price}", { price: proPrice() })));
   wrap.appendChild(row);
@@ -3511,8 +3511,21 @@ const HOME_REFUSED = {
 // server answers it "needs_update" (at activation, or the daily check:
 // license_home_status), and nothing about it is Pro here.
 const NEEDS_UPDATE = () => t("This add-on needs a newer PadSpan — update PadSpan.");
-// What a refused activation says: needs_update in the panel's words, else the server's own.
-const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : (r && r.message)) || t("That key was not accepted");
+// The licence card's lines from the buy-path plan's app step (the owner approved them, 2026-12-05), each said here
+// once, in the panel's language (i18n/<lang>/features.json):
+//   busy        a key entered while the licence server's answer is incomplete (the backend's status "busy": the
+//               backup server's bare answer, or no JSON object); nothing was stored
+//   notCounted  a home the key doesn't count (a copy of a home: licence.COPY_REFUSALS), in place of "expired" while its
+//               grace runs: the key itself didn't expire
+const LICENCE_LINES = {
+  busy: () => t("The licence server didn't answer in full. Nothing was changed; please try again in a few minutes."),
+  notCounted: (n) => tn(n, "This home isn't counted, so PadSpan Pro stops here in {n} day.",
+    "This home isn't counted, so PadSpan Pro stops here in {n} days."),
+};
+const COPY_REFUSED = ["needs_report", "activation_rate"];
+// What a refused activation says: needs_update and busy in the panel's words, else the server's own.
+const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : r && r.status === "busy" ? LICENCE_LINES.busy()
+  : (r && r.message)) || t("That key was not accepted");
 // A key on more than two homes needs every home's usage report on (0.38.163).
 // The licence server decides and names the homes; these only say it.
 function _homesDate(iso){
@@ -3755,6 +3768,11 @@ function _settingsLicence(ctx, el){
            " " + (isTrial ? t("Nothing you set up is deleted: it all comes back as you left it when you buy.")
                           : t("Nothing you set up is deleted: it all comes back as you left it when you renew."));
     colour = "#fbbf24";
+  } else if (typeof daysLeft === "number" && daysLeft < 0 && keyProd === "PadSpan Pro" && COPY_REFUSED.includes(s.license_home_status)) {
+    // A home the key doesn't count (a copy of a home): Pro stops here after the grace, though the key didn't expire.
+    // The Homes part below says why.
+    line = "\u26A0 " + LICENCE_LINES.notCounted(Math.max(1, 14 + daysLeft));
+    colour = "#fbbf24";
   } else if (typeof daysLeft === "number" && daysLeft < 0) {
     // Expired but inside the grace period: still working, not for long.
     const graceLeft = Math.max(1, 14 + daysLeft);   // days_left rounds down; the last day is still a day
@@ -3813,8 +3831,10 @@ function _settingsLicence(ctx, el){
 
   // An add-on key is not Pro: Pro is offered to it as to a free install.
   const canBuy = !hasKey || lapsed || isTrial || isAddons;
+  // Each line below buys one item: the licence server's Buy link, for this key (editions.js buyLink).
+  const lang = currentLanguage();
   if (canBuy) {
-    row.appendChild(el("a", { class: "btn inline", href: BUY_URL, target: "_blank", rel: "noopener",
+    row.appendChild(el("a", { class: "btn inline", href: buyLink(s, PRO_ITEMS.year, lang), target: "_blank", rel: "noopener",
       style: "font-size:12px;border-color:#52b788;color:#a7f3d0;text-decoration:none" },
       (lapsed && !isAddons ? t("Renew PadSpan Pro — {price}", { price: proPrice() }) : t("Buy PadSpan Pro — {price}", { price: proPrice() }))));
   }
@@ -3841,16 +3861,17 @@ function _settingsLicence(ctx, el){
   // A lifetime key never has the buy button, so never this either.
   if (canBuy) {
     card.appendChild(el("div", { style: "font-size:12px;margin-top:8px" },
-      el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
+      el("a", { href: buyLink(s, proLifetimeOpen() ? PRO_ITEMS.lifetime : PRO_ITEMS.pass, lang), target: "_blank", rel: "noopener",
+        style: "color:#a7f3d0;text-decoration:underline" },
         proLifetimeOpen() ? (proLifetimeLaunch()
           ? t("Or PadSpan Pro for life — {price}, once, until November 30 (then {full} until December 15).", { price: PRO_LIFETIME_LAUNCH_PRICE, full: PRO_LIFETIME_FULL_PRICE.replace(/ CAD$/, "") })
           : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: PRO_LIFETIME_FULL_PRICE }))
                           : t("Or two years for {price}.", { price: PRO_PASS_PRICE }))));
   }
   // The add-ons, in one list beside Pro, to an install without Pro: the ones
-  // it can't use yet, each linking to the site's #addons (editions.js ADDONS),
-  // or at the cross discount straight to its payment (addonBuyUrl). Never one
-  // that isn't on sale yet (addonOnSale), never a specialty (its own part below).
+  // it can't use yet (editions.js ADDONS), each linking to its Buy link
+  // (addonBuyUrl), which charges this key's price. Never one that isn't on
+  // sale yet (addonOnSale), never a specialty (its own part below).
   const addonOffer = currentTier(s) === "pro" ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
   if (addonOffer.length) {
     const offer = el("div", { class: "addon-offer", style: "font-size:12px;margin-top:8px;line-height:1.6" });
@@ -3858,7 +3879,7 @@ function _settingsLicence(ctx, el){
       t("Add-ons, each paid once and covering 2 years. PadSpan Pro includes them all:")));
     const list = el("div", { style: "display:flex;flex-wrap:wrap;gap:2px 14px" });
     for (const a of addonOffer) {
-      const link = el("a", { href: addonBuyUrl(s, a.name), target: "_blank", rel: "noopener", "data-addon": a.name,
+      const link = el("a", { href: addonBuyUrl(s, a.name, lang), target: "_blank", rel: "noopener", "data-addon": a.name,
         style: "color:#a7f3d0;text-decoration:underline" }, addonWords(a) + " " + addonPriceSaid(a.name, s));
       link.addEventListener("click", () => _addonTel(ctx)("addon_buy:licence_card:" + a.name));
       list.appendChild(link);

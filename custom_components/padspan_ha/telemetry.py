@@ -266,7 +266,7 @@ from .const import (
 from .onboarding import BUCKET_WORDS as _ONB_BUCKETS, STEPS as _ONB_STEPS
 from . import addon_report as _addon_report
 from . import tips as _tips
-from .licence import ADDONS as _ADDONS
+from .licence import ADDONS as _ADDONS, NOT_A_REFUSAL as _NOT_A_REFUSAL, REFUSALS as _REFUSALS
 from . import quiet_errors as _quiet_errors
 from .quiet_errors import note as _quiet_error
 
@@ -880,6 +880,18 @@ ADDON_EVENTS: frozenset[str] = frozenset(
     | {f"addon_gained_in:{w}" for w in _addon_report.SALE_WHEN}
     | {f"addon_sale_card:{w}" for w in ADDON_SALE_CARD_WORDS}
     | {f"addon_used:{w}" for w in _addon_report.USED_WORDS}
+)
+# The licence's field signals (the buy-path plan's app step, 2026-12-05): counts only, words from these lists.
+#   licence:report_lock_freed     the usage report held on by a free licence let go, because the licence server said
+#                                 the key's term is paid for (validate's report_free: a trial or free year bought in place)
+#   licence:refusal:<status>      the daily check's refusal of this home or key, by the server's status (licence.REFUSALS
+#                                 and needs_update); other: a status this PadSpan doesn't know, which changed nothing
+#   licence:bare_answer_kept      a valid answer without the key's plan and date (the backup server's) changed nothing,
+#                                 at the daily check or a key entered (which then says the busy line)
+#   addons:buy_ref_opens          a buy link carrying this key's reference opened (views/editions.js buyLink, buyUrl)
+LICENCE_EVENTS: frozenset[str] = frozenset(
+    {"licence:report_lock_freed", "licence:bare_answer_kept", "licence:refusal:other", "addons:buy_ref_opens"}
+    | {f"licence:refusal:{s}" for s in _REFUSALS + _NOT_A_REFUSAL}
 )
 # The trial's end card (views/trial_end.js; the owner's plan, 2026-11-24): shown in the trial's last week, shown on its
 # last day, its buy link opened (each time), No thanks. Counts only, like the sale card's; views/trial_end.js
@@ -2316,7 +2328,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
-            or name in TRIAL_END_CARD_EVENTS)
+            or name in TRIAL_END_CARD_EVENTS or name in LICENCE_EVENTS)
 
 
 def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:

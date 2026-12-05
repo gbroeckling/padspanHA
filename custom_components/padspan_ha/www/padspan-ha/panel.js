@@ -1702,7 +1702,7 @@ class PadSpanHaApp extends HTMLElement {
     let tabOk = true;
     try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
     const buy = tabOk
-      ? el("a", { class: "btn inline", "data-launch-card": "buy", href: EDITIONS.BUY_URL, target: "_blank", rel: "noopener",
+      ? el("a", { class: "btn inline", "data-launch-card": "buy", href: EDITIONS.buyUrl(st), target: "_blank", rel: "noopener",
           style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700;text-decoration:none" }, "Get Pro for life")
       : el("span", { "data-launch-card": "buy-text", style: "font-size:12px;color:#52b788;font-weight:600;align-self:center" }, "At padspan.traks.ca");
     const no = el("button", { class: "btn inline", "data-launch-card": "no", style: "color:#94a3b8" }, "No thanks");
@@ -2284,6 +2284,17 @@ class PadSpanHaApp extends HTMLElement {
         }
       };
       this.addEventListener("pointerdown", this._interactionHandler);
+    }
+    // A buy link carrying this key's reference opened, wherever the panel shows it (editions.js buyLink, buyUrl):
+    // the usage report's addons:buy_ref_opens, a count only (sent only while the report is on: _telemetryEvent).
+    if(!this._buyRefHandler){
+      this._buyRefHandler = (ev)=>{
+        try {
+          const a = (ev.composedPath ? ev.composedPath() : []).find(n => n && n.tagName === "A");
+          if (a && EDITIONS && EDITIONS.buyRefLink && EDITIONS.buyRefLink(a.getAttribute("href"))) this._telemetryEvent("addons:buy_ref_opens");
+        } catch (_) { /* the report is a courtesy */ }
+      };
+      this.addEventListener("click", this._buyRefHandler);
     }
   }
 

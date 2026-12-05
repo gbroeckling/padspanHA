@@ -28,6 +28,9 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, DATA_SETTINGS, PRO_PASS_FROM_TS, VERSION
+# The licence server's refusals, the ones about the key itself, and the one answer that refuses nothing (an add-on
+# key newer than this PadSpan): a valid:false status among none of them changes nothing (_keep_answer).
+from .licence import KEY_REFUSALS, NOT_A_REFUSAL as _NOT_A_REFUSAL, REFUSALS as _REFUSALS
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -202,13 +205,18 @@ async def _check(hass: HomeAssistant) -> None:
 async def _revalidate_license(hass: HomeAssistant) -> None:
     """Refresh the PadSpan Pro expiry from the licence server, once a day.
 
-    Activation validates the key exactly once; without this, a refund,
-    chargeback or revocation never takes effect, and a renewal never extends
-    the stored expiry. Only ever WRITES a new expiry date — it never clears
-    the key. A server that is unreachable, slow, or returns anything
-    unexpected leaves the stored state exactly as it was, so an offline house
-    keeps working: expiry is enforced locally against the last known date,
-    with the grace window in websocket._pro_expiry_state absorbing the gap.
+    Activation validates the key exactly once; without this, a renewal never
+    extends the stored expiry, and a key the licence server refuses keeps
+    working here. A refund or a chargeback changes nothing by itself: the
+    server leaves the key as it is until the owner revokes it, and revoking
+    puts the key's date in the past, which the server then answers as
+    "expired". Only ever WRITES a new expiry date — it never clears the key: a
+    refusal is recorded as the key's end now, and the grace window in
+    ws_common._pro_expiry_state runs from there. A server that is unreachable,
+    slow, or returns anything unexpected leaves the stored state exactly as it
+    was, so an offline house keeps working until its last known date plus that
+    grace: a revoked key stops only after a check that reaches the server, and
+    a lifetime key (stored as 2099) that never reaches it keeps working.
     """
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
@@ -227,7 +235,7 @@ async def _revalidate_license(hass: HomeAssistant) -> None:
         return
     from .licence import normalize_addons  # noqa: PLC0415
     _had = normalize_addons(st.data.get("license_addons"))
-    if not await _keep_answer(st, data, key):
+    if not await _keep_answer(st, data, key, hass):
         return                                          # another key is stored now: this answer was not about it
     # An add-on bought onto this key since (the usage report's addon_gained, only while it is on).
     from .addon_report import note_gained  # noqa: PLC0415
@@ -238,14 +246,26 @@ async def _revalidate_license(hass: HomeAssistant) -> None:
         await _revalidate_license(hass)
 
 
-async def _keep_answer(st: Any, data: dict, key: str) -> bool:
+async def _keep_answer(st: Any, data: dict, key: str, hass: HomeAssistant | None = None) -> bool:
     """Record the licence server's answer for `key`, the key it was asked about (_revalidate_license), and only while
     it is still the stored key: a second check running at the same time (the usage report switched, a trial's end)
     may have put another key in its place meanwhile (the kept add-on key back), and this answer is not that key's.
-    False, recording nothing, when the stored key is another one now."""
+    False, recording nothing, when the stored key is another one now. `hass`, when given, counts the field signals
+    (the usage report's licence:… words, telemetry.LICENCE_EVENTS)."""
     if str(st.data.get("forensics_license_key") or "").strip() != key:
         return False
+
+    def _signal(word: str) -> None:
+        if hass is not None:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(hass, "licence:" + word)
     expires = str(data.get("expires_at") or "").strip()
+    if data.get("valid") and not (data.get("plan") and expires):
+        # Valid, but without the key's plan and date: the backup server's answer to a home it knows ({"valid": true}).
+        # It says the key works and nothing more, so nothing stored changes: not the key's tier, add-ons or date, nor
+        # what this home was told.
+        _signal("bare_answer_kept")
+        return True
     if data.get("valid"):
         from .licence import answer_tier, normalize_addons, normalize_addons_until  # noqa: PLC0415
         from .licence_homes import keep_token, keep_warning  # noqa: PLC0415
@@ -282,30 +302,54 @@ async def _keep_answer(st: Any, data: dict, key: str) -> bool:
             is_trial = str(data.get("plan")) == "trial"
             if is_trial != bool(st.data.get("license_is_trial")):
                 updates["license_is_trial"] = is_trial
+            if is_trial and st.data.get("license_trial_had") is not True:
+                updates["license_trial_had"] = True        # one trial per home (settings_store.trial_had)
             plan = str(data.get("plan"))[:20]
             if plan != str(st.data.get("license_plan") or ""):
                 updates["license_plan"] = plan
+        # The usage report held on by a free licence lets go only when the server says this key's term is paid for
+        # (report_free: true, sent only then): a trial, a tester's or a free year's key bought in place keeps its key,
+        # so the lock (the key's hash) would otherwise hold on for the whole paid term.
+        from .settings_store import licence_key_hash  # noqa: PLC0415
+        _hash = licence_key_hash(key)
+        if data.get("report_free") is True and st.data.get("report_locked_key") and st.data.get("report_locked_key") == _hash:
+            updates["report_locked_key"] = ""
+            _signal("report_lock_freed")
+        # A key the server answers as working is not a refused one any more (a renewal).
+        if _hash in (st.data.get("license_refused_keys") or []):
+            updates["license_refused_keys"] = [h for h in st.data.get("license_refused_keys") or [] if h != _hash]
         if updates:
             await st.async_set(**updates)
             _LOGGER.info("PadSpan licence revalidated — %s", ", ".join(f"{k}={v}" for k, v in updates.items()))
     elif data.get("valid") is False:
-        # Over the key's homes (a copy of a home, or a sixth): said in Settings
-        # (licence_homes.py), and then the same grace as any refusal.
-        _hs = str(data.get("status") or "")
-        _hs = _hs if _hs in ("activation_limit", "activation_rate", "homes_frozen", "needs_report", "removed", "needs_all_reports",
-                             "needs_update") else ""
+        _status = str(data.get("status") or "")
+        # Only a refusal the licence server is known to give, or needs_update, is acted on (licence.REFUSALS). Any
+        # other status is one this PadSpan doesn't know, and changes nothing, as an answer that couldn't be read.
+        if _status not in _REFUSALS and _status not in _NOT_A_REFUSAL:
+            _signal("refusal:other")
+            return True
+        _signal("refusal:" + _status)
+        # Over the key's homes (a copy of a home, or a sixth), or the key
+        # refused: said in Settings (licence_homes.py), and then the grace any
+        # key gets. A refusal of the key itself (ended, or unknown) is noted,
+        # so a restore never brings that key back (ws_backup).
+        _hs = "" if _status in KEY_REFUSALS else _status
         if _hs != str(st.data.get("license_home_status") or ""):
             await st.async_set(license_home_status=_hs)
+        if _status in KEY_REFUSALS:
+            from .settings_store import licence_key_hash, refused_keys_merged  # noqa: PLC0415
+            _refused = refused_keys_merged(st.data.get("license_refused_keys"), [licence_key_hash(key)])
+            if _refused != (st.data.get("license_refused_keys") or []):
+                await st.async_set(license_refused_keys=_refused)
         # A home past the first two, after the 14 days the server gave once a
         # report on the key went off: Pro ends now (below), and Settings names
         # the homes whose report is off.
         if _hs == "needs_all_reports":
             from .licence_homes import keep_warning  # noqa: PLC0415
             await keep_warning(st, data)
-        # Not a refusal of the licence: a pause on new homes this month, a
-        # third-to-fifth home whose report is off, or an add-on key whose
-        # add-ons are all newer than this PadSpan (needs_update: update
-        # PadSpan). Settings says which; the licence stays as it is, never Pro.
+        # Not a refusal of the licence: an add-on key whose add-ons are all
+        # newer than this PadSpan (needs_update: update PadSpan). Settings says
+        # so; the licence stays as it is, never Pro.
         if _hs in _NOT_A_REFUSAL:
             # A renewal still moves the date on (never back).
             new_exp = _parse_utc(expires)
@@ -313,14 +357,15 @@ async def _keep_answer(st: Any, data: dict, key: str) -> bool:
             if new_exp is not None and (old_exp is None or new_exp > old_exp):
                 await st.async_set(forensics_license_expires=expires)
             return True
-        # Explicitly revoked. Record it as expired-now rather than deleting
-        # the key: the grace window still applies, the user keeps their data,
-        # and re-activating a reinstated licence restores everything.
+        # Refused (revoked, ended, or this home not counted: a copy of a home
+        # too, the owner's rule of 2026-12-04). Record it as expired-now rather
+        # than deleting the key: the grace window still applies, the user keeps
+        # their data, and re-activating a reinstated licence restores everything.
         _LOGGER.warning("PadSpan Pro licence reported invalid by the licence server")
         # Expired now unless it already has: a key with a date still ahead
         # (an annual one, or a lifetime one stored as 2099) kept working
-        # after a refund until that date. One already past stays as it is,
-        # so repeated answers never stretch the grace period.
+        # after it was revoked until that date. One already past stays as it
+        # is, so repeated answers never stretch the grace period.
         from datetime import datetime as _dt, timezone as _tz  # noqa: PLC0415
         now = _dt.now(_tz.utc)
         stored = str(st.data.get("forensics_license_expires") or "").strip()
@@ -343,11 +388,6 @@ async def _keep_answer(st: Any, data: dict, key: str) -> bool:
     return True
 
 
-# Answers that refuse nothing about the key itself (a pause on new homes, a home whose report is off, an add-on key
-# newer than this PadSpan): nothing is revoked, and no reason to give a trial key up.
-_NOT_A_REFUSAL = ("activation_rate", "needs_report", "needs_update")
-
-
 async def _bring_back_kept_addons(hass: HomeAssistant, st: Any, data: dict | None) -> bool:
     """An add-on key kept aside while a Pro trial ran here (license_addons_kept,
     ws_forensics.ws_trial_start) takes the key's place once that key has
@@ -363,13 +403,19 @@ async def _bring_back_kept_addons(hass: HomeAssistant, st: Any, data: dict | Non
     kept = st.data.get("license_addons_kept")
     if not (isinstance(kept, dict) and str(kept.get("forensics_license_key") or "").strip()):
         return False
-    refused = isinstance(data, dict) and data.get("valid") is False and str(data.get("status") or "") not in _NOT_A_REFUSAL
+    # Refused: one of the licence server's refusals (licence.REFUSALS), but not a home it doesn't count (a copy of a
+    # home), whose Pro, a trial's too, runs out only after the grace any key gets.
+    from .licence import ADDON_KEY_FIELDS, COPY_REFUSALS  # noqa: PLC0415
+    _status = str(data.get("status") or "") if isinstance(data, dict) else ""
+    refused = (isinstance(data, dict) and data.get("valid") is False and _status in _REFUSALS
+               and _status not in COPY_REFUSALS)
     from .ws_common import _pro_expiry_state  # noqa: PLC0415
     if not refused and _pro_expiry_state(hass)["active"]:
         return False                                    # the trial, or its grace, is still running
-    from .licence import ADDON_KEY_FIELDS  # noqa: PLC0415
     await st.async_set(**{k: kept.get(k) for k in ADDON_KEY_FIELDS}, license_is_trial=False, license_home_status="",
-                       license_homes_warning={}, license_addons_kept={})
+                       license_homes_warning={}, license_addons_kept={},
+                       # the key that ends here was this home's trial: one trial per home (settings_store.trial_had)
+                       **({"license_trial_had": True} if st.data.get("license_is_trial") is True else {}))
     _LOGGER.info("PadSpan: the key that took its place has ended, and the add-on key kept aside is back")
     return True
 

@@ -206,5 +206,7 @@
 "This key is on {count} PadSpan homes.": "Dieser Schlüssel ist in {count} PadSpan-Haushalten.",
 "This key is used on {count} PadSpan homes. With more than 2, every PadSpan home must keep the report on.": "Dieser Schlüssel wird in {count} PadSpan-Haushalten genutzt. Bei mehr als 2 muss jeder PadSpan-Haushalt den Bericht eingeschaltet lassen.",
 "To try PadSpan Pro on your own house first, a one-time 90-day free trial is available below, no card. When it ends, nothing you set up is deleted, and it all comes back as you left it when you buy.": "Um PadSpan Pro zuerst in deinem eigenen Haus auszuprobieren, gibt es unten eine einmalige 90-tägige kostenlose Testphase, ohne Karte. Wenn sie endet, wird nichts gelöscht, was du eingerichtet hast, und beim Kauf kommt alles so zurück, wie du es verlassen hast.",
-"Energy": "Energie"
+"Energy": "Energie",
+"The licence server didn't answer in full. Nothing was changed; please try again in a few minutes.": "Der Lizenzserver hat nicht vollständig geantwortet. Es wurde nichts geändert; bitte versuch es in ein paar Minuten noch einmal.",
+"This home isn't counted, so PadSpan Pro stops here in {n} days.": {"one": "Dieser Haushalt zählt nicht, daher endet PadSpan Pro hier in {n} Tag.", "other": "Dieser Haushalt zählt nicht, daher endet PadSpan Pro hier in {n} Tagen."}
 }

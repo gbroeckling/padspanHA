@@ -1,0 +1,454 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""The buy-path plan's app step, R1 (the owner's plan and decisions of 2026-12-04/05), against the money audit's
+findings (A<audit>.<item>):
+
+    the usage report's lock lets go only on the licence server's report_free: true; a trial or tester key typed in by
+    hand locks it, and asks for the opt-in first (A4.1, A4.9, A2.23)
+    a valid answer without the key's plan and date (the backup server's) changes nothing stored, and key entry with
+    one says the busy line (A4.3, A4.16)
+    one trial per home: none offered or started again, and a trial start never drops a kept add-on key (A4.4, A4.5)
+    a restore never brings back a key the licence server refused (A4.6)
+    an answer that is no JSON object is no answer (A4.14)
+    only the server's known refusals act, a copy of a home among them, after the grace any key gets, with its
+    Settings line (A4.10, A4.2, A2.7)
+    the pair price only while the pair runs (A4.13; tests/test_free_basics_dec1.py runs the panel's side)
+    the buy links: the licence server's Buy link with the key's reference, never a PayPal URL the panel builds
+    the field signals: licence:report_lock_freed, licence:refusal:<status>, licence:bare_answer_kept,
+    addons:buy_ref_opens (usage counters, which server/telemetry.php takes)
+
+The panel's half runs under node: tests/js/r1_licence.mjs.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from custom_components.padspan_ha import licence
+from custom_components.padspan_ha import telemetry as T
+from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.settings_store import licence_key_hash as H
+from tests.test_addons import ANSWER, KEY, LATER, _St, _wire
+
+_ROOT = Path(__file__).resolve().parents[1]
+_PKG = _ROOT / "custom_components" / "padspan_ha"
+_WWW = _PKG / "www" / "padspan-ha"
+TRIAL_KEY = "PSPAN-TRIA-LKEY-AAAA-BBBB"
+PRO = {"valid": True, "status": "active", "plan": "pro", "tier": "pro", "expires_at": "2027-12-05 00:00:00"}
+
+
+@pytest.fixture
+def signals(monkeypatch):
+    """The usage report's counts, as bumped (each word must be one the report takes)."""
+    got: list[str] = []
+
+    def _bump(hass, event, n=1):
+        assert T.event_allowed(event), event
+        got.append(event)
+        return True
+    monkeypatch.setattr(T, "bump", _bump)
+    return got
+
+
+def _hass(data):
+    st = _St(data)
+    return SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}}), st
+
+
+def _check(monkeypatch, stored, answer):
+    from custom_components.padspan_ha.update_check import _revalidate_license
+    hass, st = _hass(stored)
+    session = _wire(monkeypatch, answer)
+    asyncio.run(_revalidate_license(hass))
+    return st.data, session
+
+
+def _activate(monkeypatch, stored, answer, key=TRIAL_KEY, report_on=True):
+    from custom_components.padspan_ha import ws_forensics as F
+    session = _wire(monkeypatch, answer)
+    monkeypatch.setattr(F, "_invalidate_snapshot_cache", lambda hass: None)
+    monkeypatch.setattr(F, "_get_settings", lambda hass, connection=None: {})
+    monkeypatch.setattr(T, "enabled", lambda hass: report_on)
+    hass, st = _hass(stored)
+    conn = MagicMock()
+    asyncio.run(F.ws_forensics_license_activate(hass, conn, {"id": 1, "key": key}))
+    return st.data, conn.send_result.call_args.args[1], session
+
+
+def _days(n: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(days=n)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ── The usage report's lock (A4.1, A4.9, A2.23) ─────────────────────────────────
+
+def test_a_free_key_bought_in_place_frees_the_report_only_on_report_free(monkeypatch, signals) -> None:
+    """A trial (or a tester's, or a free year's) key bought in place keeps its key, so the lock (that key's hash) held
+    the report on for the whole paid term, to 2099 for lifetime. It lets go when the licence server says the term is
+    paid for, and only then: a Pro plan alone is not proof of payment."""
+    locked = {"forensics_license_key": TRIAL_KEY, "forensics_license_expires": _days(60), "license_tier": "pro",
+              "license_plan": "trial", "license_is_trial": True, "report_locked_key": H(TRIAL_KEY), "telemetry_enabled": True}
+    from custom_components.padspan_ha.settings_store import report_locked_until
+    data, _ = _check(monkeypatch, dict(locked), {**PRO, "expires_at": "2099-12-31 23:59:59", "plan": "lifetime"})
+    assert data["report_locked_key"] == H(TRIAL_KEY) and report_locked_until(data), "no report_free: still locked"
+    assert "licence:report_lock_freed" not in signals
+    for not_true in ("true", 1, None, False):
+        data, _ = _check(monkeypatch, dict(locked), {**PRO, "report_free": not_true})
+        assert data["report_locked_key"] == H(TRIAL_KEY), not_true
+    data, _ = _check(monkeypatch, dict(locked), {**PRO, "expires_at": "2099-12-31 23:59:59", "plan": "lifetime", "report_free": True})
+    assert data["report_locked_key"] == "" and report_locked_until(data) == "" and data["license_is_trial"] is False
+    assert signals.count("licence:report_lock_freed") == 1
+    # A lock held by another key (or none) is not this answer's to free.
+    data, _ = _check(monkeypatch, {**locked, "report_locked_key": H("PSPAN-OTHER")}, {**PRO, "report_free": True})
+    assert data["report_locked_key"] == H("PSPAN-OTHER")
+    # The same key entered again, now paid for, frees it too.
+    data, result, _ = _activate(monkeypatch, dict(locked), {**PRO, "report_free": True})
+    assert result["ok"] is True and data["report_locked_key"] == ""
+    data, result, _ = _activate(monkeypatch, dict(locked), PRO)
+    assert result["ok"] is True and data["report_locked_key"] == H(TRIAL_KEY)
+
+
+def test_a_trial_key_typed_in_asks_for_the_opt_in_and_locks_the_report(monkeypatch, signals) -> None:
+    """A trial key started elsewhere and typed in here skipped the opt-in (only a tester key needed it)."""
+    trial = {"valid": True, "status": "active", "plan": "trial", "tier": "pro", "expires_at": _days(80)}
+    data, result, _ = _activate(monkeypatch, {}, trial, report_on=False)
+    assert result.get("status") == "report_off", result
+    from custom_components.padspan_ha.ws_forensics import TRIAL_KEY_REPORT_OFF
+    assert result == {"ok": False, "valid": False, "status": "report_off", "message": TRIAL_KEY_REPORT_OFF}
+    assert "forensics_license_key" not in data, "nothing stored"
+    data, result, _ = _activate(monkeypatch, {}, trial, report_on=True)
+    assert result["ok"] is True and data["report_locked_key"] == H(TRIAL_KEY) and data["license_is_trial"] is True
+    assert data["license_trial_had"] is True, "one trial per home: this home has had its trial"
+    # A tester key as before; a Pro key locks nothing.
+    data, result, _ = _activate(monkeypatch, {}, {**trial, "plan": "tester"}, report_on=False)
+    assert result["status"] == "report_off" and "tester key" in result["message"]
+    data, _, _ = _activate(monkeypatch, {"report_locked_key": H("PSPAN-OLD")}, PRO, report_on=False)
+    assert data["report_locked_key"] == "" and "license_trial_had" not in data
+    # Both sentences of the trial's are already the panel's (no new words): trial_start's first, a tester key's last.
+    src = (_PKG / "ws_forensics.py").read_text(encoding="utf-8")
+    assert TRIAL_KEY_REPORT_OFF.split(". Turn")[0] + "." in src.replace(TRIAL_KEY_REPORT_OFF, "")
+    assert TRIAL_KEY_REPORT_OFF.endswith(" Turn it on, then enter the key again.")
+
+
+# ── A bare answer (A4.3, A4.16) and one that is no object (A4.14) ──────────────
+
+def test_a_bare_answer_at_the_daily_check_changes_nothing(monkeypatch, signals) -> None:
+    """The backup server answers a home it knows with {"valid": true} and nothing more: what this home was told (a
+    refusal, a homes warning) stays, as the key's tier, add-ons and date do."""
+    warn = {"warning": "reports_off", "grace_until": "2026-12-20T00:00:00Z", "off_labels": ["Cabin"]}
+    stored = {**KEY, "forensics_license_expires": LATER, "license_plan": "addons", "license_home_status": "activation_limit",
+              "license_homes_warning": warn, "license_home_token": "h" * 32}
+    for bare in ({"valid": True}, {"valid": True, "tier": "pro"}, {"valid": True, "expires_at": "2099-12-31"},
+                 {"valid": True, "plan": "pro"}):
+        data, _ = _check(monkeypatch, dict(stored), bare)
+        assert data == stored, bare
+    assert signals == ["licence:bare_answer_kept"] * 4
+
+
+def test_key_entry_with_an_incomplete_answer_says_busy_and_stores_nothing(monkeypatch, signals) -> None:
+    """Re-entering an add-on key while the backup answered {"valid": true} made it Pro with no end."""
+    stored = {**KEY, "forensics_license_expires": LATER, "license_plan": "addons", "license_home_token": "h" * 32}
+    for answer in ({"valid": True}, {"valid": True, "plan": "addons"}, {"valid": True, "expires_at": LATER}, [1, 2], "ok", 7):
+        data, result, _ = _activate(monkeypatch, dict(stored), answer, key=KEY["forensics_license_key"])
+        assert result == {"ok": False, "status": "busy"}, answer
+        assert data == stored and licence.key_tier(data) == "free", answer
+    assert [w for w in signals if w.startswith("licence:")] == ["licence:bare_answer_kept"] * 6
+    # The panel says it in its own words (the owner's, decision 1d) in four languages.
+    busy = "The licence server didn't answer in full. Nothing was changed; please try again in a few minutes."
+    assert f'busy: () => t("{busy}")' in (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
+    approved = {
+        "de": "Der Lizenzserver hat nicht vollständig geantwortet. Es wurde nichts geändert; bitte versuch es in ein paar Minuten noch einmal.",
+        "fr": "Le serveur de licences n’a pas répondu entièrement. Rien n’a été modifié ; réessayez dans quelques minutes.",
+        "nl": "De licentieserver gaf geen volledig antwoord. Er is niets veranderd; probeer het over een paar minuten opnieuw.",
+    }
+    for lang, words in approved.items():
+        assert json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))[busy] == words, lang
+
+
+def test_an_answer_that_is_no_object_is_no_answer(monkeypatch, signals) -> None:
+    from custom_components.padspan_ha import licence_homes as LH
+    hass, _ = _hass({})
+    _wire(monkeypatch, [{"valid": True}])
+    with pytest.raises(ValueError):                     # licence_homes.IncompleteAnswer
+        asyncio.run(LH.call(hass, "validate", "PSPAN-X"))
+    # The daily check: as when the server can't be reached, nothing changes and nothing raises.
+    for odd in ([], "valid", 3, None):
+        data, _ = _check(monkeypatch, {**KEY, "forensics_license_expires": LATER}, odd)
+        assert data == {**KEY, "forensics_license_expires": LATER}, odd
+
+
+# ── One trial per home (A4.4, A4.5) ───────────────────────────────────────────
+
+def _start(monkeypatch, stored):
+    from custom_components.padspan_ha import ws_forensics as F
+    session = _wire(monkeypatch, {"ok": True, "key": TRIAL_KEY, "tier": "pro", "expires_at": _days(90), "days_left": 90})
+    monkeypatch.setattr(T, "enabled", lambda hass: True)
+    monkeypatch.setattr(F, "_invalidate_snapshot_cache", lambda hass: None)
+    monkeypatch.setattr(F, "_get_settings", lambda hass, connection=None: {})
+    hass, st = _hass(stored)
+    conn = MagicMock()
+    asyncio.run(F.ws_trial_start(hass, conn, {"id": 1, "email": "a@b.ca"}))
+    return st.data, conn.send_result.call_args.args[1], session
+
+
+def test_a_home_that_had_its_trial_is_neither_offered_nor_given_another(monkeypatch) -> None:
+    from custom_components.padspan_ha.update_check import _revalidate_license
+    # An add-on key's home starts its trial: the trial is noted, and the add-on key kept aside.
+    addon = {**KEY, "forensics_license_expires": LATER, "license_plan": "addons"}
+    data, result, _ = _start(monkeypatch, dict(addon))
+    assert result["ok"] is True and data.get("license_trial_had") is True
+    from custom_components.padspan_ha.settings_store import trial_had
+    from custom_components.padspan_ha.ws_forensics import TRIAL_USED
+    # The trial ends and the add-on key comes back: the home still had its trial.
+    ended = {**data, "forensics_license_expires": _days(-20)}
+    hass, st = _hass(ended)
+    _wire(monkeypatch, lambda body: ANSWER if body["key"] == KEY["forensics_license_key"] else
+          {"valid": True, "status": "active", "plan": "trial", "tier": "pro", "expires_at": _days(-20)})
+    asyncio.run(_revalidate_license(hass))
+    assert st.data["forensics_license_key"] == KEY["forensics_license_key"] and st.data["license_addons_kept"] == {}
+    assert trial_had(st.data) is True
+    # A second start is refused here, without asking the licence server (its own words for it).
+    data, result, session = _start(monkeypatch, dict(st.data))
+    assert result == {"ok": False, "status": "trial_exhausted", "message": TRIAL_USED}
+    assert not session.post.called and data["forensics_license_key"] == KEY["forensics_license_key"]
+    # A trial from before this rule, seen at the daily check, is noted too.
+    data, _ = _check(monkeypatch, {"forensics_license_key": TRIAL_KEY, "forensics_license_expires": _days(30)},
+                     {"valid": True, "plan": "trial", "tier": "pro", "expires_at": _days(30)})
+    assert data["license_trial_had"] is True
+    # The panel is told, never offers it (tests/js/r1_licence.mjs), and a restore or a reset keeps it.
+    from custom_components.padspan_ha.settings_store import trial_state_kept
+    assert trial_state_kept({"license_trial_had": True}, {})["license_trial_had"] is True
+    assert trial_state_kept({}, {"license_is_trial": True})["license_trial_had"] is True
+    assert "license_trial_had" not in trial_state_kept({}, {})
+
+
+def test_a_trial_start_never_drops_a_kept_add_on_key(monkeypatch) -> None:
+    """A second start while a key that kept an add-on key aside runs (a Pro invite's year) dropped the kept key."""
+    kept = {k: v for k, v in {**KEY, "forensics_license_expires": LATER}.items() if k in licence.ADDON_KEY_FIELDS}
+    invite_year = {"forensics_license_key": "PSPAN-INVI-TEKE-Y000-0001", "forensics_license_expires": _days(200),
+                   "license_tier": "pro", "license_plan": "pro", "license_addons_kept": kept}
+    data, result, _ = _start(monkeypatch, invite_year)
+    assert result["ok"] is True and data["license_addons_kept"] == kept
+
+
+# ── A restore never brings a refused key back (A4.6) ───────────────────────────
+
+def _restore(monkeypatch, live, in_backup):
+    import homeassistant.helpers.storage as _hs
+    from custom_components.padspan_ha import ws_backup
+    from custom_components.padspan_ha.const import SETTINGS_STORE_KEY
+    from tests.test_conversion import _FakeStore, _run
+    from tests.test_telemetry import _hass as _thass
+    _FakeStore.saved = {}
+    monkeypatch.setattr(_hs, "Store", _FakeStore)
+    bk = {"backups": [{"id": "bk1", "created_at": "2026-11-01T00:00:00+00:00", "version": "0.38.300", "note": "",
+                       "map_images": {}, "stores": {SETTINGS_STORE_KEY: {"quiet_mode": True, **in_backup}}}]}
+
+    async def _load(_h):
+        return bk
+    monkeypatch.setattr(ws_backup, "_load_backups", _load)
+    h = _thass()
+    h.data[DOMAIN][DATA_SETTINGS].data.update(live)
+    _run(ws_backup.ws_store_backup_restore(h, MagicMock(), {"id": 1, "backup_id": "bk1", "store_keys": [SETTINGS_STORE_KEY]}))
+    after = h.data[DOMAIN][DATA_SETTINGS].data
+    assert after["quiet_mode"] is True, "the restore did not run"
+    return after
+
+
+def test_restoring_an_older_backup_never_brings_a_refused_key_back(monkeypatch, signals) -> None:
+    """Revoked = its date in the past, answered "expired": recorded here as ended now. An older backup holding the same
+    key with its old date put that date back (14 days more each time), and one holding a refused key brought it back
+    over another key."""
+    key = "PSPAN-LIFE-TIME-0000-0001"
+    revoked_now = datetime.now(timezone.utc).isoformat()
+    live = {"forensics_license_key": key, "forensics_license_expires": revoked_now, "license_tier": "pro", "license_plan": "lifetime"}
+    old = {"forensics_license_key": key, "forensics_license_expires": "2099-12-31 23:59:59", "license_tier": "pro",
+           "license_plan": "lifetime"}
+    after = _restore(monkeypatch, live, old)
+    assert after["forensics_license_expires"] == revoked_now, "the same key: the live state is the latest word on it"
+    # The daily check notes a key the server refuses as a key; a renewal forgets it.
+    data, _ = _check(monkeypatch, dict(old), {"valid": False, "status": "expired", "expires_at": "2026-12-01 00:00:00"})
+    assert data["license_refused_keys"] == [H(key)] and data.get("license_home_status", "") == ""
+    assert "licence:refusal:expired" in signals
+    again, _ = _check(monkeypatch, dict(data), {**PRO, "expires_at": "2099-12-31 23:59:59"})
+    assert again["license_refused_keys"] == []
+    # Another key since (here none working), and a backup with the refused one: it stays out.
+    live2 = {"forensics_license_key": "PSPAN-NEWK-0000-0000-0002", "forensics_license_expires": _days(-30),
+             "license_tier": "pro", "license_refused_keys": [H(key)]}
+    after = _restore(monkeypatch, live2, old)
+    assert after["forensics_license_key"] == "PSPAN-NEWK-0000-0000-0002" and after["license_refused_keys"] == [H(key)]
+    # A key never refused here still comes back from a backup over a lapsed one, as before.
+    after = _restore(monkeypatch, {**live2, "license_refused_keys": []}, old)
+    assert after["forensics_license_key"] == key
+
+
+# ── The refusals (A4.10) and a copy of a home (A4.2, A2.7) ─────────────────────
+
+def test_only_the_servers_known_refusals_act(monkeypatch, signals) -> None:
+    stored = {"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01 00:00:00",
+              "license_tier": "pro", "license_plan": "pro", "license_home_status": "removed"}
+    for odd in ("revoked", "maintenance", "", None):
+        data, _ = _check(monkeypatch, dict(stored), {"valid": False, "status": odd, "message": "?"})
+        assert data == stored, odd
+    assert signals == ["licence:refusal:other"] * 4
+    assert set(licence.REFUSALS) == {"expired", "invalid", "removed", "homes_frozen", "activation_limit",
+                                     "needs_all_reports", "needs_report", "activation_rate"}
+    assert licence.NOT_A_REFUSAL == ("needs_update",)
+
+
+@pytest.mark.parametrize("status", ["needs_report", "activation_rate"])
+def test_a_home_the_key_does_not_count_loses_pro_after_the_grace(monkeypatch, signals, status) -> None:
+    """The owner's rule (2026-12-04): a copy of a home is treated as a refusal. It kept Pro for good."""
+    from custom_components.padspan_ha.ws_common import PRO_GRACE_DAYS, _pro_expiry_state
+    stored = {"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01 00:00:00",
+              "license_tier": "pro", "license_plan": "pro"}
+    hass, st = _hass(dict(stored))
+    from custom_components.padspan_ha.update_check import _revalidate_license
+    _wire(monkeypatch, {"valid": False, "status": status, "expires_at": "2027-10-01 00:00:00"})
+    asyncio.run(_revalidate_license(hass))
+    ends = datetime.fromisoformat(st.data["forensics_license_expires"].replace(" ", "T"))
+    ends = ends if ends.tzinfo else ends.replace(tzinfo=timezone.utc)
+    assert abs((ends - datetime.now(timezone.utc)).total_seconds()) < 60, "ended now"
+    assert st.data["license_home_status"] == status and _pro_expiry_state(hass)["active"] is True, "the grace runs"
+    state = _pro_expiry_state(hass)
+    assert datetime.fromisoformat(state["stops_at"]) - ends == timedelta(days=PRO_GRACE_DAYS)
+    asyncio.run(_revalidate_license(hass))
+    assert datetime.fromisoformat(st.data["forensics_license_expires"]) == ends, "a repeat never stretches the grace"
+    assert signals == [f"licence:refusal:{status}"] * 2
+    # A trial on such a home keeps its add-on key aside until the grace is over, as for any key's end.
+    kept = {k: v for k, v in {**KEY, "forensics_license_expires": LATER}.items() if k in licence.ADDON_KEY_FIELDS}
+    hass, st = _hass({"forensics_license_key": TRIAL_KEY, "forensics_license_expires": _days(30), "license_tier": "pro",
+                      "license_is_trial": True, "license_addons_kept": kept})
+    _wire(monkeypatch, {"valid": False, "status": status})
+    asyncio.run(_revalidate_license(hass))
+    assert st.data["forensics_license_key"] == TRIAL_KEY and st.data["license_addons_kept"] == kept
+    # Settings says it in place of "expired" (tests/js/r1_licence.mjs), the owner's words in four languages.
+    words = "This home isn't counted, so PadSpan Pro stops here in {n} days."
+    approved = {"de": ("Dieser Haushalt zählt nicht, daher endet PadSpan Pro hier in {n} Tag.",
+                       "Dieser Haushalt zählt nicht, daher endet PadSpan Pro hier in {n} Tagen."),
+                "fr": ("Cette maison n’est pas comptée, donc PadSpan Pro s’y arrête dans {n} jour.",
+                       "Cette maison n’est pas comptée, donc PadSpan Pro s’y arrête dans {n} jours."),
+                "nl": ("Dit huis telt niet mee, dus PadSpan Pro stopt hier over {n} dag.",
+                       "Dit huis telt niet mee, dus PadSpan Pro stopt hier over {n} dagen.")}
+    for lang, (one, other) in approved.items():
+        got = json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))[words]
+        assert got == {"one": one, "other": other}, lang
+
+
+# ── The pair price, and the buy links ───────────────────────────────────────────
+
+def test_the_payload_says_which_add_ons_run_and_the_keys_reference_never_the_key() -> None:
+    from custom_components.padspan_ha.ws_common import _get_settings
+    now = datetime.now(timezone.utc)
+    data = {"forensics_license_key": "PSPAN-MAPS-0000-0000-0001", "license_tier": "free", "license_plan": "addons",
+            "license_addons": ["maps"], "license_addons_until": {"maps": (now - timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S"),
+                                                                "audio": _days(300)},
+            "forensics_license_expires": _days(300), "license_refused_keys": [H("PSPAN-X")], "license_trial_had": True}
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data=data)}}
+    out = _get_settings(hass)
+    assert "maps" in out["addons_licensed"] and out["addons_running"] == ["audio"], "ended 3 days ago: in its grace, not running"
+    ref = hashlib.sha256(b"padspan-pay|PSPAN-MAPS-0000-0000-0001").hexdigest()[:20]
+    assert out["license_pay_ref"] == ref == licence.pay_ref(" pspan-maps-0000-0000-0001 ")
+    assert out["trial_had"] is True and "license_trial_had" not in out and "license_refused_keys" not in out
+    assert "PSPAN-MAPS" not in json.dumps(out) and H("PSPAN-X") not in json.dumps(out)
+    hass.data[DOMAIN][DATA_SETTINGS].data = {}
+    assert "license_pay_ref" not in _get_settings(hass) and licence.pay_ref("") == ""
+
+
+def test_the_panel_builds_no_paypal_link() -> None:
+    """Every buy in the panel goes through the licence server's Buy link (single items) or the site (lines naming
+    several prices); no paypal.com URL anywhere in www/ (a Donate link would be the one exception, and there is none)."""
+    found = []
+    for p in _WWW.rglob("*"):
+        if p.is_file() and p.suffix in (".js", ".json", ".html", ".css", ".mjs"):
+            for m in re.finditer(r"paypal\.com[^\s\"'`)]*", p.read_text(encoding="utf-8", errors="replace"), re.I):
+                if not m.group(0).lower().startswith("paypal.com/donate"):
+                    found.append((str(p.relative_to(_WWW)), m.group(0)))
+    assert not found, found
+    ed = (_WWW / "views" / "editions.js").read_text(encoding="utf-8")
+    assert 'export const BUY_LINK_URL = "https://traks.ca/license/";' in ed
+    assert 'PRO_ITEMS = Object.freeze({ year: "padspan-pro-annual", pass: "padspan-pro-2year", lifetime: "padspan-pro-lifetime" })' in ed
+    # No view links the site's Pro section without this key's reference (editions.js buyUrl).
+    for p in (_WWW / "views").glob("*.js"):
+        src = p.read_text(encoding="utf-8")
+        assert not re.search(r"href:\s*(?:ED\.|EDITIONS\.)?BUY_URL\b", src), p.name
+    assert not re.search(r"href:\s*EDITIONS\.BUY_URL\b", (_WWW / "panel.js").read_text(encoding="utf-8"))
+
+
+def _node() -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    res = subprocess.run([node, str(Path(__file__).parent / "js" / "r1_licence.mjs"), str(_WWW / "views")],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    assert lines, res.stdout[-2000:] + res.stderr[-2000:]
+    got = json.loads(lines[-1])
+    assert not got["failures"] and res.returncode == 0, got["failures"]
+    return got["out"]
+
+
+def test_the_panels_side() -> None:
+    out = _node()
+    c = out["copy"]
+    assert c["needs_report"] == c["activation_rate"] == c["trial"] == "⚠ This home isn't counted, so PadSpan Pro stops here in 13 days."
+    assert c["last_day"] == "⚠ This home isn't counted, so PadSpan Pro stops here in 1 day."
+    assert c["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
+    assert "isn't counted" not in c["addons"] and "isn't counted" not in c["lapsed"]
+    assert out["busy"]["sent"][-1] == "padspan_ha/forensics_license_activate"
+    assert out["busy"]["toasts"] == [{"m": "The licence server didn't answer in full. Nothing was changed; please try again "
+                                           "in a few minutes.", "isErr": True}]
+    L = out["links"]
+    ref = "r=0123456789abcdef0123"
+    assert L["hrefs"][:2] == [f"https://traks.ca/license/?action=buy&item=padspan-pro-annual&{ref}&from=app",
+                              f"https://traks.ca/license/?action=buy&item=padspan-pro-lifetime&{ref}&from=app"]
+    assert all(h.startswith("https://traks.ca/license/?action=buy&item=padspan-") and ref in h for h in L["hrefs"]), L["hrefs"]
+    assert L["buyUrl"] == L["pitch"] == f"https://padspan.traks.ca/?{ref}#pro" and L["buyUrlNoKey"] == "https://padspan.traks.ca/#pro"
+    assert L["buyLink"] == f"https://traks.ca/license/?action=buy&item=padspan-pro-2year&{ref}&lang=de&from=app"
+    assert L["refLinks"] == [True, True, False, False, False]
+    assert out["trial"] == {"none": True, "noneHad": False, "addon": True, "addonHad": False}
+
+
+# ── The field signals and the comments (A2.1, A4.7) ─────────────────────────────
+
+def test_the_field_signals_are_words_the_report_and_its_receiver_take() -> None:
+    words = {"licence:report_lock_freed", "licence:bare_answer_kept", "addons:buy_ref_opens", "licence:refusal:other",
+             *(f"licence:refusal:{s}" for s in licence.REFUSALS), "licence:refusal:needs_update"}
+    assert words == set(T.LICENCE_EVENTS) and all(T.event_allowed(w) for w in words)
+    # They ride in the report's usage counts: server/telemetry.php takes any count there (it checks only the top-level
+    # keys and the identifier shapes), and would refuse a new top-level "licence" section.
+    php = (_ROOT / "server" / "telemetry.php").read_text(encoding="utf-8")
+    allowed = re.search(r"\$allowed = array\(([^)]*)\);", php).group(1)
+    assert "'usage'" in allowed and "'licence'" not in allowed
+    for rx in re.findall(r"^\s*'(/.*/i?)',$", php, re.M):
+        body, flags = rx.rsplit("/", 1)
+        assert not re.search(body[1:], json.dumps({"usage": {w: 1 for w in words}}), re.I if "i" in flags else 0), rx
+    T.assert_shareable({"schema": 1, "usage": {w: 1 for w in words}})
+    assert "addons:buy_ref_opens" in (_WWW / "panel.js").read_text(encoding="utf-8")
+    # The owner's summary adds them up beside the add-ons' funnel.
+    from tests.test_addon_dashboards import _A1, _rep, _summary
+    S = _summary()
+    r = _rep("z", {"licence": "pro_life"}, {"licence:report_lock_freed": 1, "licence:refusal:needs_report": 2,
+                                            "licence:bare_answer_kept": 3, "addons:buy_ref_opens": 4})
+    text = "\n".join(S.addons_section({"a": _A1, "z": r}, [_A1, r]))
+    assert ("the licence: report_lock_freed 1 (1 installs), bare_answer_kept 3 (1 installs), buy_ref_opens 4 (1 installs);"
+            " refused at the daily check: needs_report 2 (1 installs)") in text, text
+
+
+def test_the_comments_say_what_a_refund_and_a_revocation_do() -> None:
+    up = (_PKG / "update_check.py").read_text(encoding="utf-8")
+    assert "without this, a refund,\n    chargeback or revocation never takes effect" not in up.replace("\r\n", "\n")
+    assert "A refund or a chargeback changes nothing by itself" in up
+    assert "a lifetime key (stored as 2099) that never reaches it keeps working" in up
+    assert "after a refund until that date" not in up
