@@ -55,14 +55,16 @@ curl -s -o /dev/null -w '%{http_code}\n' https://pad.traks.ca/                  
 
 ## 4. Check signed in
 
-On bcmail, the page run as www-data with a throwaway session (counts only, so no poster's words reach the terminal):
+On bcmail, the page run as www-data with a throwaway session (counts only, so no poster's words reach the terminal).
+`$S` is www-data's own folder (mode 700), which your shell can't write or read: the page's output goes in through
+`sudo -u www-data tee`, never a `>` redirect, and is read back with `sudo grep`.
 
 ```sh
 S=$(sudo -u www-data mktemp -d)
 printf 'pad_ok|i:1;' | sudo -u www-data tee "$S/sess_padcheck0000000000000000000000" >/dev/null   # printf: a newline breaks the session
-sudo -u www-data php -d session.save_path="$S" -r 'session_id("padcheck0000000000000000000000"); include "/var/www/clients/client1/web10/web/pad/support.php";' > "$S/out.html"
-grep -c '<article class="post">' "$S/out.html"          # the held posts and unreadable lines; 0 with "none"
-grep -o '<p class="none">none</p>' "$S/out.html"        # only while nothing is held
+sudo -u www-data php -d session.save_path="$S" -r 'session_id("padcheck0000000000000000000000"); include "/var/www/clients/client1/web10/web/pad/support.php";' | sudo -u www-data tee "$S/out.html" >/dev/null
+sudo grep -c '<article class="post">' "$S/out.html"     # the held posts and unreadable lines; 0 with "none"
+sudo grep -o '<p class="none">none</p>' "$S/out.html"   # only while nothing is held
 sudo rm -rf "$S"
 ```
 

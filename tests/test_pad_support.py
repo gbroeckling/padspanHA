@@ -69,6 +69,21 @@ def test_every_value_goes_out_through_h_and_there_is_no_script():
     assert SRC.index("empty($_SESSION['pad_ok'])") < SRC.index("support-held.jsonl';")
 
 
+def test_the_deploy_docs_signed_in_check_writes_as_www_data():
+    """DEPLOY_support.md, step 4 (the review): $S is made by www-data with mode 0700, so a `> "$S/…"` redirect, which
+    the administrator's own shell does, can't write there ("Permission denied": php never runs, both greps fail). The
+    page's output goes through a pipe into `sudo -u www-data tee`, and is read back with sudo."""
+    step = (SRV / "DEPLOY_support.md").read_text(encoding="utf-8").split("## 4. Check signed in", 1)[1].split("\n## ", 1)[0]
+    lines = [ln.split("  #", 1)[0].rstrip() for ln in re.search(r"```sh\n(.*?)```", step, re.S).group(1).splitlines()]
+    assert "S=$(sudo -u www-data mktemp -d)" in lines
+    assert not [ln for ln in lines if re.search(r'>>?\s*"?\$S/', ln)], "nothing is redirected into $S by the shell itself"
+    (php,) = [ln for ln in lines if "php -d session.save_path=" in ln]
+    assert php.startswith("sudo -u www-data php ") and php.endswith('| sudo -u www-data tee "$S/out.html" >/dev/null')
+    reads = [ln for ln in lines if '"$S/out.html"' in ln and " tee " not in ln]
+    assert len(reads) == 2 and all(ln.startswith("sudo grep ") for ln in reads), reads
+    assert lines[-1] == 'sudo rm -rf "$S"'
+
+
 def test_the_main_page_links_it_in_both_views():
     page = (SRV / "index.php").read_text(encoding="utf-8")
     assert page.count('<a href="support.php">Held support posts</a>') == 2
