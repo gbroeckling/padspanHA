@@ -120,10 +120,10 @@ def test_bright_is_not_claimed_unreleased(html: str) -> None:
 # quietly issues the WRONG TIER or no key at all while PayPal still takes the
 # money. Checked here because the two live in different places and must agree.
 #   marker order in the server: upgrade -> bright -> padspan (most specific first)
+# Bright Pro (padspan-bright-annual) and the $12 upgrade (padspan-bright-to-pro-upgrade) are off sale: no page
+# sells them (test_no_site_page_sells_bright_pro_or_the_upgrade).
 _SKUS = {
-    "padspan-bright-annual":        (35.00, ("bright",),               ("upgrade",)),
     "padspan-pro-annual":           (45.00, ("padspan",),              ("upgrade", "bright")),
-    "padspan-bright-to-pro-upgrade": (12.00, ("upgrade", "padspan"),   ()),
     # Pro for life: $168 from Dec 1 to Dec 15, 2026, in the form itself since
     # the Dec 1 tidy (the $89 launch price ended Nov 30). The server decides a
     # SKU with BOTH 'padspan' and 'lifetime' before every other tier.
@@ -255,20 +255,21 @@ _FREE_BASICS = ("It dims at night and shifts against burn-in",
 
 def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> None:
     """From December 1 the page says the free basics and sells the two new add-ons, and none of the words from
-    before; the December 16 switch still retires Bright Pro on top of it."""
+    before; Bright Pro is not sold in either."""
     pages = _periods(html)
     seen = {when: _seen(page) for when, page in pages.items()}
     for words in _PAID_BASICS:
         assert words not in seen["december"] and words not in seen["after"], words
     for words in _FREE_BASICS:
         assert words in seen["december"] and words in seen["after"], words
-    # Bright Pro is still sold from December 1 to 15 and named so; from December 16 a Pro key does it
-    # (tests/test_pricing_dec16.py: no Bright Pro on the page then).
-    assert "Fixture shapes, WLED and Showcase — that is Bright Pro" in seen["december"]
-    assert 'name="item_number" value="padspan-bright-annual"' in pages["december"]
-    assert "Fixture shapes, WLED and Showcase — that takes a Pro key" in seen["after"]
-    assert "A PadSpan Pro key works there too, for fixture shapes and the other lighting features." in seen["after"]
-    # The lights' price line: placement free, the rest at Pro's and Bright Pro's price, then at Pro's new one.
+    # Bright Pro and the $12 upgrade are off sale (the owner, 2026-12-05): a Pro key does what Bright Pro did, before
+    # December 16 and after.
+    for when, page in pages.items():
+        assert "Fixture shapes, WLED and Showcase — that takes a Pro key" in seen[when], when
+        assert "A PadSpan Pro key works there too, for fixture shapes and the other lighting features." in seen[when], when
+        sales = _seen(page[page.index('id="lights"'):page.index('id="donate"')])
+        assert "Bright Pro" not in sales and "$12" not in sales and "$35" not in sales, when
+    # The lights' price line: placement free, the rest at Pro's price, then at Pro's new one.
     assert "Placing each light is free. Shapes, WLED and Automorph come with PadSpan Pro at $45 a year" in seen["december"]
     assert "Placing each light is free. Shapes, WLED and Automorph come with a PadSpan Pro key, $49 a year" in seen["after"]
     # The two new add-ons, sold.
@@ -384,6 +385,27 @@ def test_every_sku_routes_to_the_tier_it_claims(html: str) -> None:
             assert marker not in sku, (
                 f"{sku} contains {marker!r}, which the server checks FIRST — it would be "
                 "routed to the wrong tier")
+
+
+def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
+    """PadSpan Bright Pro (padspan-bright-annual) and the $12 Bright -> Pro upgrade (padspan-bright-to-pro-upgrade)
+    are off sale (the owner, 2026-12-05: there are no Bright customers, remove it). No page under site/, nor the
+    German page built from the English one at deploy time, has a PayPal form or link for any padspan-bright-* item."""
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    spec = spec_from_file_location("build_site_de", _ROOT / "scripts" / "build_site_de.py")
+    build_site_de = module_from_spec(spec)
+    spec.loader.exec_module(build_site_de)
+    pages = {p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8") for p in (_ROOT / "site").rglob("*.html")}
+    pages["/de/ (built from site/index.html)"] = build_site_de.build(pages["site/index.html"])[0]
+    forms = 0
+    for name, page in pages.items():
+        for form in re.findall(r"<form\b[^>]*paypal\.com.*?</form>", page, re.S | re.I):
+            forms += 1
+            assert "padspan-bright" not in form.lower(), (name, form[:400])
+        for url in re.findall(r"""https?://(?:www\.)?paypal\.com/[^"'\s<>]*""", page, re.I):
+            assert "padspan-bright" not in url.lower(), (name, url)
+    assert forms >= 2 * len(_SKUS), "the pages' PayPal forms were not found: this test would pass on nothing"
 
 
 def test_retired_features_do_not_come_back(html: str) -> None:

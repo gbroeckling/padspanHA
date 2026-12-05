@@ -595,10 +595,6 @@
    "de": "<b>Nichts geht verloren.</b> Ein Schlüssel funktioniert noch 14 Tage über sein Enddatum hinaus. Danach schalten sich die bezahlten Funktionen ab, aber nichts, was du gemacht hast, wird gelöscht, und du kannst alles weiter ansehen und exportieren."
   },
   {
-   "en": "<b>Everything in PadSpan Bright Pro is included.</b> Pro is the whole product; Bright Pro is its lighting half sold separately. Never buy both.",
-   "de": "<b>Alles aus PadSpan Bright Pro ist enthalten.</b> Pro ist das ganze Produkt; Bright Pro ist dessen Licht-Hälfte, einzeln verkauft. Kauf nie beides."
-  },
-  {
    "en": "Or get Pro free",
    "de": "Oder Pro kostenlos bekommen"
   },
@@ -683,24 +679,8 @@
    "de": "Benötigt PadSpan HA v0.22.0 oder neuer. Die aktuelle stabile Version ist <span data-latest-version>v0.38.274</span>. Gib deinen Schlüssel unter Einstellungen → Funktionen → PadSpan-Lizenz ein."
   },
   {
-   "en": "Already have PadSpan Bright Pro?",
-   "de": "Du hast schon PadSpan Bright Pro?"
-  },
-  {
-   "en": "Change your existing key over to full PadSpan Pro for the rest of its term — you keep the same key and the same expiry date, and Forensics unlocks.",
-   "de": "Stell deinen Schlüssel für den Rest seiner Laufzeit auf das volle PadSpan Pro um: Du behältst denselben Schlüssel und dasselbe Ablaufdatum, und Forensik wird freigeschaltet."
-  },
-  {
-   "en": "Upgrade to PadSpan Pro — $12",
-   "de": "Upgrade auf PadSpan Pro – 12 CAD"
-  },
-  {
    "en": "Editions",
    "de": "Editionen"
-  },
-  {
-   "en": "Free, Pro, add-ons and Bright Pro",
-   "de": "Kostenlos, Pro, Add-ons und Bright Pro"
   },
   {
    "en": "Free, Pro and add-ons",
@@ -891,38 +871,6 @@
    "de": "Zeichnet das Haus und die Lichter, nur zum Schalten"
   },
   {
-   "en": "PadSpan Bright Pro",
-   "de": "PadSpan Bright Pro"
-  },
-  {
-   "en": "Lighting licence",
-   "de": "Licht-Lizenz"
-  },
-  {
-   "en": "$35 <small style=\"font-size:13px;font-weight:600\">CAD / yr</small>",
-   "de": "35 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr · ca. 23 €</small>"
-  },
-  {
-   "en": "WLED, Showcase, Fit room",
-   "de": "WLED, Showcase, Fit room"
-  },
-  {
-   "en": "Works in PadSpan HA today",
-   "de": "Funktioniert schon heute in PadSpan HA"
-  },
-  {
-   "en": "Forensics — that is PadSpan Pro",
-   "de": "Forensik: Das ist PadSpan Pro"
-  },
-  {
-   "en": "Buy PadSpan Bright Pro",
-   "de": "PadSpan Bright Pro kaufen"
-  },
-  {
-   "en": "<b>PadSpan Pro includes everything PadSpan Bright Pro does.</b> Bright Pro is the lighting half of Pro at a lower price, so there's never a reason to buy both. If you start with Bright Pro and want the rest later, the upgrade is <a href=\"#pro\">$12</a> and keeps your key and its end date. <br><br> <b>PadSpan Bright</b> is a separate, lighting-only download for people who don't want presence tracking. It's on GitHub at <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. A Bright Pro licence works in either download, PadSpan HA or Bright.",
-   "de": "<b>PadSpan Pro enthält alles, was PadSpan Bright Pro kann.</b> Bright Pro ist die Licht-Hälfte von Pro zu einem niedrigeren Preis, es gibt also nie einen Grund, beide zu kaufen. Fängst du mit Bright Pro an und willst später den Rest, kostet das Upgrade <a href=\"#pro\">12 CAD</a> (ca. 8 €), und du behältst deinen Schlüssel und sein Ablaufdatum. <br><br> <b>PadSpan Bright</b> ist ein eigener Download nur für Licht, für alle, die keine Anwesenheitserkennung wollen. Er liegt auf GitHub unter <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. Eine Bright-Pro-Lizenz funktioniert in beiden Downloads, in PadSpan HA und in Bright."
-  },
-  {
    "en": "The lighting half, on its own",
    "de": "Die Licht-Hälfte, für sich allein"
   },
@@ -933,10 +881,6 @@
   {
    "en": "Bright (free)",
    "de": "Bright (kostenlos)"
-  },
-  {
-   "en": "Bright Pro",
-   "de": "Bright Pro"
   },
   {
    "en": "Bright with a Pro key",
@@ -1267,12 +1211,8 @@
    "de": "Lichter und Geräte genau platzieren"
   },
   {
-   "en": "Fixture shapes, WLED and Showcase — <span data-until-pass>that is Bright Pro</span><span data-from-pass style=\"display:none\">that takes a Pro key</span>",
-   "de": "Leuchtenformen, WLED und Showcase: <span data-until-pass>Das ist Bright Pro</span><span data-from-pass style=\"display:none\">Dafür brauchst du einen Pro-Schlüssel</span>"
-  },
-  {
-   "en": "<b>Fixture shapes and sizes</b>",
-   "de": "<b>Leuchtenformen und -größen</b>"
+   "en": "Fixture shapes, WLED and Showcase — that takes a Pro key",
+   "de": "Leuchtenformen, WLED und Showcase: Dafür brauchst du einen Pro-Schlüssel"
   },
   {
    "en": "<b>PadSpan Bright</b> is a separate, lighting-only download for people who don't want presence tracking. It's on GitHub at <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. A PadSpan Pro key works there too, for fixture shapes and the other lighting features.",
@@ -1283,8 +1223,8 @@
    "de": "PadSpan Bright ist der Atlas ohne die Anwesenheitserkennung, mit jedem Licht, Ventilator, Sensor, Schloss, jeder Tür und jedem Fenster auf demselben Grundriss wie die Räume. Es kostet nichts, auch das Platzieren, und für Leuchtenformen, WLED und Automorph brauchst du einen Schlüssel. <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright auf GitHub</a>."
   },
   {
-   "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year, or with <a href=\"#editions\">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
-   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €) oder, nur für die Licht-Hälfte, mit <a href=\"#editions\">PadSpan Bright Pro</a> für 35 CAD im Jahr (ca. 23 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
+   "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
+   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   }
  ],
  "attrs": {
