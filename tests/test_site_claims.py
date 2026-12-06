@@ -764,7 +764,9 @@ def test_the_specialty_is_sold_as_the_panel_says_and_shown_only_while_on_sale(ht
     assert ("display:none" in head) == (not on_sale), "hidden exactly while it is not on sale"
     assert "<h3>Specialty</h3>" in box and ' id="c4local"' in box
     assert f'OS 2 Local for Control4 <span style="color:var(--mut);font-weight:600">${price} CAD</span>' in box
-    assert "Once, good for life. PadSpan Pro includes it." in box
+    assert "Once. PadSpan Pro includes it." in box
+    # The owner, 2026-12-05: lifetime is named only in a lifetime sale, so this one-payment add-on never says "for life".
+    assert not re.search(r"for life|lebenslang", box, re.I)
     assert "Cloud services for Control4 OS 2 ended on November 1, 2026" in box
     assert "Home Assistant's built-in Control4 integration logs in through that cloud" in box
     assert "Control4 is a trademark of its owner; not affiliated with Control4, Snap One or Resideo." in box
