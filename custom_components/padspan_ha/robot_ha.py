@@ -14,6 +14,8 @@ nothing here is read, so a house with a robot running Valetudo sees no change.
                            running Valetudo over MQTT, the address its own discovery gives (configuration_url,
                            Valetudo's HassController.js getAutoconfDeviceBoilerplate)
     vacuum_entities(hass)  the picker: every vacuum entity, best supported first
+    ha_segments(hass, eid) the robot's own rooms for Home Assistant's room cleaning, as vacuum/get_segments answers
+                           them, read from its entity (what the owner ties to areas, ws_robot_areas.py)
     driver_for_entity      the driver for the robot picked: HaVacuumDriver unless its integration has its own
     HaVacuumDriver         the universal tier, any Home Assistant vacuum: its status and battery, Start, Pause and
                            Dock through Home Assistant's own vacuum services, and "What works with this robot". It
@@ -34,6 +36,7 @@ websocket's context), and nothing reaches a robot over the network (tests/test_r
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import math
 import re
 import statistics
@@ -79,8 +82,16 @@ AREA_UNITS = {"m²": 1.0, "m2": 1.0, "cm²": 1e-4, "cm2": 1e-4, "ft²": 0.092903
 CLEAN_AREA = 16384
 AREA_SERVICE = "clean_area"
 AREA_ARG = "cleaning_area_id"
-AREA_NOT_MAPPED = ("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, "
-                   "its settings, and match each of its rooms to an area")
+# Home Assistant ties each of the robot's rooms to one area (frontend ha-vacuum-segment-area-mapper.ts _areaChanged),
+# so "tie each of its rooms to an area" can't help a room the robot has no room of its own for (brief 2026-12-05 item
+# 3): what works is tying them where it can, or leaving that room out.
+AREA_NOT_MAPPED = ("One of those rooms has none of the robot's rooms tied to it in Home Assistant, so the robot can't "
+                   "clean it: tie them on the robot's card or in Home Assistant (open the robot, then Clean areas), "
+                   "or leave that room out")
+# The robot's own rooms for Home Assistant's room cleaning: its vacuum entities (core vacuum/const.py DATA_COMPONENT,
+# HassKey("vacuum")), each entity's async_get_segments as vacuum/get_segments answers it (vacuum/websocket.py).
+VACUUM_COMPONENT = "vacuum"
+SEGMENTS_TIMEOUT_S = 10.0
 
 
 # ── Home Assistant's registries ─────────────────────────────────────────────
@@ -154,6 +165,35 @@ def registry(hass) -> Registry:
     except Exception:  # noqa: BLE001 — no registry: the robot's state alone
         _quiet_error("robot_ha:registry")
         return Registry()
+
+
+async def ha_segments(hass, entity_id: str) -> list[dict] | None:
+    """The robot's own rooms as Home Assistant has them for its room cleaning, as its vacuum/get_segments command
+    answers them (core vacuum/websocket.py handle_get_segments: the entity's async_get_segments, CLEAN_AREA only):
+    each Segment as a plain dict of its fields ({id, name, group}), as Home Assistant's frontend gets them over its
+    websocket and saves them as last_seen_segments. Read in-process, from the entity, never over the network. None when
+    there are none to read: no such entity, no CLEAN_AREA, or the read failed or took SEGMENTS_TIMEOUT_S."""
+    comp = (getattr(hass, "data", None) or {}).get(VACUUM_COMPONENT)
+    get = getattr(comp, "get_entity", None)
+    ent = get(entity_id) if callable(get) else None
+    try:
+        if ent is None or not int(getattr(ent, "supported_features", 0) or 0) & CLEAN_AREA:
+            return None
+        got = await asyncio.wait_for(ent.async_get_segments(), SEGMENTS_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 — not given: nothing is proposed
+        _quiet_error("robot_ha:segments")
+        return None
+    out: list[dict] = []
+    for s in got or []:
+        if dataclasses.is_dataclass(s) and not isinstance(s, type):
+            d = dataclasses.asdict(s)
+        elif isinstance(s, Mapping):
+            d = dict(s)
+        else:
+            continue
+        if d.get("id") not in (None, ""):
+            out.append(d)
+    return out
 
 
 def _address(url: Any) -> str | None:
@@ -476,7 +516,10 @@ class HaVacuumDriver(vr.RobotDriver):
     # sent as vacuum.clean_area with those areas' ids, and Home Assistant cleans the robot's rooms the owner tied to
     # them in Home Assistant (the vacuum's segment-to-area mapping). A kind that cleans its own rooms or zones from
     # PadSpan (robot_dreame) does that instead. Not yet checked on a real robot, so the first such clean of a kind asks
-    # once (ws_robot_atlas: areas_untested), and every outcome is counted.
+    # once (ws_robot_atlas: areas_untested), and every outcome is counted. Its room buttons and the preset editor's
+    # choices are only the areas that mapping covers (robot_presets.area_rooms, brief 2026-12-05 item 3); where it
+    # leaves rooms of the robot's untied, the card proposes ties by name and writes them once the owner confirms
+    # (ws_robot_areas.py; the owner, 2026-12-06).
 
     def can_areas(self) -> bool:
         return bool(self.features & CLEAN_AREA) and not (self.can_rooms() or self.can_zones())
@@ -488,6 +531,11 @@ class HaVacuumDriver(vr.RobotDriver):
     def area_mapping(self) -> dict | None | bool:
         """Its rooms tied to areas in Home Assistant (Registry.area_mapping): a dict, None (none) or False (not known)."""
         return registry(self.hass).area_mapping(self.entity_id)
+
+    async def area_segments(self) -> list[dict] | None:
+        """Its own rooms as Home Assistant has them for its room cleaning (ha_segments): what the owner ties to areas,
+        and what Home Assistant's mapping dialog saves as last_seen_segments. None: none to read."""
+        return await ha_segments(self.hass, self.entity_id)
 
     async def clean_areas(self, area_ids: list[str], *, context=None) -> None:
         """vacuum.clean_area with the areas' ids, as the one who pressed it (context). Refused by Home Assistant:

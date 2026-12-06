@@ -688,8 +688,12 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
     if rooms and out["presets"]["can_zones"]:
         out["zone_rooms"] = rp.zone_rooms(lk, house)
     elif rooms and out["presets"]["can_areas"]:
-        # Its groups clean as Home Assistant's areas (robot_presets.plan_areas): your rooms that are areas, any floor.
-        out["zone_rooms"] = rp.area_rooms(house, drv.areas())
+        # Its groups clean as Home Assistant's areas (robot_presets.plan_areas): your rooms that are areas one of the
+        # robot's rooms is tied to there, any floor; and the ties PadSpan proposes for its rooms not tied yet
+        # (ws_robot_areas.py, written only once the owner confirms them).
+        out["zone_rooms"] = rp.area_rooms(house, drv.areas(), drv.area_mapping())
+        from .ws_robot_areas import status_block as _area_map  # noqa: PLC0415 — it imports this module
+        out["area_map"] = await _area_map(hass, drv, lk, house)
     try:
         out["state"] = await drv.state()
     except vr.RobotError as exc:

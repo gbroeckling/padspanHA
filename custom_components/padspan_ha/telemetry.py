@@ -1736,7 +1736,9 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _other: through which integration), area_unknown a
 # room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
 # to those areas, area_no_service no such action in that Home Assistant, area_refused Home Assistant refused for
-# another reason; which source gave the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
+# another reason; area_map_offered once a day, the robot's card proposing ties of its rooms to areas, area_map_written
+# those ties written into Home Assistant on the owner's confirm (ws_robot_areas.py, 2026-12-06); which source gave
+# the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
 # robot's own number from its vacuum's attribute or a progress sensor on its device, area_from_attr / area_from_sensor
 # / area_from_stats the cleaned area behind PadSpan's estimate from the attribute, an area sensor, or a Valetudo robot's
 # clean statistics. Several robots in one house (robot_fleet.py, 2026-12-01): fleet_2 / fleet_3 / fleet_4 / fleet_5
@@ -1764,6 +1766,7 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
                                        "area_from_attr", "area_from_sensor", "area_from_stats",
                                        "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other",
+                                       "area_map_offered", "area_map_written",
                                        "fleet_2", "fleet_3", "fleet_4", "fleet_5", "robot_added", "robot_removed",
                                        "fleet_full")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)

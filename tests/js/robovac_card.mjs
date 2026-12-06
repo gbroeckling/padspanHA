@@ -841,19 +841,83 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
     zone_rooms: ["Hall", "Kitchen"] };
   const { hass } = await open(replay(AR, later(AR)));
   const text = sheet().textContent;
-  check("presets-areas", text.includes("A preset is cleaned through Home Assistant's own room cleaning: in Home Assistant, the robot's rooms must be tied to your areas (the robot's settings).")
+  // Its rooms are your rooms tied to one of the robot's rooms in Home Assistant (brief 2026-12-05 item 3); a saved
+  // preset's room no longer tied is struck through, and nothing is proposed where nothing is (no area_map).
+  check("presets-areas", text.includes("A preset is cleaned through Home Assistant's own room cleaning, so its rooms are your rooms tied to one of the robot's rooms there.")
     && text.includes("Its rooms") && !text.includes("cleaned as zones") && !text.includes("only Full house is offered")
-    && presetRow("p_0a0b0c").textContent.includes("(no longer one of Home Assistant's areas)"), text);
+    && presetRow("p_0a0b0c").textContent.includes("(not tied to any of the robot's rooms in Home Assistant)")
+    && !text.includes("Its rooms in Home Assistant") && !btn("Tie them in Home Assistant"), text);
   typeName("Front"); tickRoom("Hall");
   await press(btn("Save presets"));
   check("presets-areas", JSON.stringify(sets(hass)[0].presets) === JSON.stringify([
     { id: "p_0a0b0c", name: "Downstairs", rooms: ["Kitchen", "Den"] }, { name: "Front", rooms: ["Hall"] }]), sets(hass)[0]);
   RC.closeRobovacCard();
-  // None of your rooms is an area yet: said, and no new preset to make.
+  // None of your rooms tied yet and nothing PadSpan can propose: said, with where to tie them; no new preset to make.
   await open({ ...AR, zone_rooms: [] });
-  check("presets-areas", sheet().textContent.includes("Its rooms are your rooms that are also Home Assistant's areas: none of yours is one yet.")
+  check("presets-areas", sheet().textContent.includes("None of your rooms is tied to one of the robot's rooms in Home Assistant yet: in Home Assistant, open the robot, then Clean areas, to tie them.")
     && !btn("Save presets"), sheet().textContent);
   RC.closeRobovacCard();
+}
+
+{
+  // The ties PadSpan proposes for the robot's rooms in Home Assistant not tied yet (ws_robot_areas.py; the owner,
+  // 2026-12-06: written only once the owner confirms): each ticked, untick one, then the press asks once more with
+  // every tie it writes, and only a yes sends robot_area_map with confirm and the ties still ticked.
+  const HA = FIX("status_ha_vacuum");
+  const TIES = [{ segment_id: "1_18", segment: "garage", group: "Main", area_id: "garage", area: "Garage", by: "name" },
+    { segment_id: "3", segment: "Room 3", group: null, area_id: "pantry", area: "Pantry", by: "map" }];
+  const AR = { ...HA, presets: { ...HA.presets, can_areas: true, list: [] }, zone_rooms: [], area_map: { ties: TIES } };
+  const AFTER = { ...AR, zone_rooms: ["Garage"], area_map: { ties: [TIES[1]] } };
+  const quiet = (x) => { const o = later(x); delete o.area_map; return o; };      // the reads without the rooms
+  let asked = [], answer = false;
+  const { hass, toasts } = await open(replay(AR, quiet(AR)), true, undefined, false, null,
+    { ask: async (q, yes) => { asked.push([q, yes]); return answer; } });
+  const orig = hass.callWS;
+  hass.callWS = async (msg) => (msg.type === "padspan_ha/robot_area_map" ? (hass.sent.push(msg), AFTER) : orig(msg));
+  const tieBoxes = () => all(sheet(), "input").filter(i => i.getAttribute("data-tie"));
+  const wrote = () => hass.sent.filter(m => m.type === "padspan_ha/robot_area_map");
+  let text = sheet().textContent;
+  check("presets-area-ties", text.includes("Its rooms in Home Assistant")
+    && text.includes("Home Assistant cleans one of your rooms only through the robot's rooms tied to it there. These aren't tied yet, and PadSpan matched them to your areas: untick any that's wrong, then tie them in Home Assistant.")
+    && text.includes("None of your rooms is tied to one of the robot's rooms in Home Assistant yet.") && !text.includes("then Clean areas, to tie them")
+    && !text.includes("Pantry is") && !text.includes("split"), text);
+  const labs = all(sheet(), "label").filter(l => all(l, "input").some(i => i.getAttribute("data-tie"))).map(l => l.textContent);
+  check("presets-area-ties", JSON.stringify(labs) === JSON.stringify(["garage → GarageMain", "Room 3 → Pantry(matched on its map)"])
+    && tieBoxes().every(b => b.checked), labs);
+  // A No sends nothing.
+  await press(btn("Tie them in Home Assistant"));
+  check("presets-area-ties", wrote().length === 0 && asked.length === 1 && asked[0][1] === "Tie them"
+    && asked[0][0] === "Tie these in Home Assistant?\n\ngarage → Garage\nRoom 3 → Pantry\n\nHome Assistant keeps them with the robot, and you can change them there: open the robot, then Clean areas.", asked);
+  // One unticked (kept while the card is drawn again), then a yes: only the other is sent, with the confirm.
+  const off = tieBoxes().find(b => b.getAttribute("data-tie") === "3\u0000pantry");
+  off.checked = false; for (const f of off._listeners.change || []) f({});
+  await tick(); await tick();
+  check("presets-area-ties", tieBoxes().length === 2 && !tieBoxes().find(b => b.getAttribute("data-tie") === "3\u0000pantry").checked, tieBoxes().map(b => b.checked));
+  answer = true;
+  await press(btn("Tie them in Home Assistant"));
+  await tick(); await tick();
+  check("presets-area-ties", wrote().length === 1 && JSON.stringify(wrote()[0]) === JSON.stringify(
+    { type: "padspan_ha/robot_area_map", ties: [{ segment_id: "1_18", area_id: "garage" }], confirm: true })
+    && asked[1][0].includes("garage → Garage") && !asked[1][0].includes("Pantry"), { sent: wrote(), asked });
+  // Its answer kept: Garage is one of its rooms now, and only the one left is offered, after the reads without rooms too.
+  await tick(); await tick(); await tick();
+  text = sheet().textContent;
+  check("presets-area-ties", toasts.some(x => x[0] === "Tied 1 room in Home Assistant" && !x[1])
+    && JSON.stringify(tieBoxes().map(b => b.getAttribute("data-tie"))) === JSON.stringify(["3\u0000pantry"]) && tieBoxes()[0].checked
+    && boxes().some(b => b.getAttribute("data-room") === "Garage"), { text, toasts });
+  // Nothing ticked: said, nothing sent.
+  const last = tieBoxes()[0]; last.checked = false; for (const f of last._listeners.change || []) f({});
+  await press(btn("Tie them in Home Assistant"));
+  check("presets-area-ties", wrote().length === 1 && toasts.some(x => x[0] === "Pick at least one room." && x[1]), toasts);
+  RC.closeRobovacCard();
+  // In German.
+  await I.useLanguage({ language: "de" }, ["aboard2", "robot"]);
+  await open(AR);
+  const de = sheet().textContent;
+  check("presets-area-ties", de.includes("Seine Räume in Home Assistant") && btn("In Home Assistant zuordnen") && de.includes("(über seine Karte zugeordnet)")
+    && !de.includes("Its rooms in Home Assistant"), de);
+  RC.closeRobovacCard();
+  await I.useLanguage({ language: "en" }, ["aboard2", "robot"]);
 }
 
 {

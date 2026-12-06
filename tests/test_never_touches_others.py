@@ -100,6 +100,14 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
         (OTHER, "_is_ble_transmitter(ent_entry) and ent_entry.disabled_by is not None",
          "Track a phone (any user): re-enables a disabled mobile_app BLE Transmitter sensor, "
          "nothing else (_is_ble_transmitter refuses other entities). Never disables."),
+    # The owner's go, 2026-12-06: "PadSpan writes HA's vacuum area mapping itself, but only after the owner confirms
+    # what PadSpan proposes" (brief 2026-12-05 item 3).
+    ("ws_robot_areas.py", "ws_robot_area_map", "registry.async_update_entity_options"):
+        (OTHER, 'msg.get("confirm") is not True',
+         "Robot vacuum card 'Tie them in Home Assistant' (admin, the Robot vacuum add-on, asked again with every tie "
+         "before it is sent): the area mapping of the one vacuum the owner picked, only the ties the card showed and "
+         "PadSpan proposes now added, every tie already there kept, saved as Home Assistant's own mapping dialog saves "
+         "it (area_mapping and last_seen_segments in its vacuum options)"),
     ("ws_follow.py", "ws_entity_delete", "registry.async_remove"):
         (OTHER, None,
          "Manage > HA Entities 'Delete' (admin; another integration's entity is confirmed twice, "

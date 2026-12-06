@@ -120,7 +120,9 @@ export const ATLAS_REFUSED = {
   // A group cleaned through Home Assistant's own room cleaning (ws_robot_atlas.py _clean_areas, 2026-12-01).
   areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press the preset again and confirm."),
   area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robot's card."),
-  areas_not_mapped: () => t("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, its settings, and match each of its rooms to an area."),
+  // Home Assistant ties each of the robot's rooms to one area, so what works is tying them where it can, or leaving the
+  // room out (brief 2026-12-05 item 3).
+  areas_not_mapped: () => t("A room of that preset has none of the robot's rooms tied to it in Home Assistant, so the robot can't clean it: an administrator ties them on the robot's card, or takes that room out of the preset."),
   areas_no_service: () => t("This Home Assistant has no room cleaning for vacuums yet: update Home Assistant."),
   // A room button whose room the robot no longer has (ws_robot_atlas.py, 2026-12-03): nothing was sent.
   room_gone: () => t("That room is no longer one of the robot's rooms: the card shows its rooms as they are now."),

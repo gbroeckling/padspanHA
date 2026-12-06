@@ -26,7 +26,8 @@ A robot through Home Assistant that cleans neither its own rooms nor zones from 
 Home Assistant's own room cleaning (RobotDriver.can_areas; the owner, 2026-12-01: "make sure my logic and feature set
 transfers to all supported robovacs"), cleans a "rooms" preset as Home Assistant's areas of those names (plan_areas):
 PadSpan's rooms are Home Assistant's areas by name, so no floor need be linked. Its choices are every PadSpan room
-that is an area (area_rooms).
+that is an area one of the robot's rooms is tied to in Home Assistant (area_rooms; brief 2026-12-05 item 3), and the
+ties the robot's card proposes for its rooms not tied yet are area_ties' (written by ws_robot_areas.py, add_ties).
 
 Pure: nothing here reads a robot, Home Assistant or the network.
 """
@@ -38,6 +39,7 @@ import math
 import os
 import re
 from collections import Counter
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import quote
 
@@ -223,7 +225,7 @@ def _room(kind: str, parts: tuple, name: str, holds: dict) -> dict:
 
 
 def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_rooms: bool, can_zones: bool,
-                 areas: list[dict] | None, scope: str = "") -> list[dict]:
+                 areas: list[dict] | None, scope: str = "", mapping: dict | None | bool = False) -> list[dict]:
     """One unstored one-room preset for each room the robot cleans from here: the same choices, by the same names, as
     the robot card's preset editor offers (views/robovac_works.js presetsPart), so one rule serves both. While the
     robot cleans its own rooms (can_rooms) and its map has some (segments, as segment_rooms answers): each, by the
@@ -231,7 +233,8 @@ def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_
     id) after it, "Den (Den 2)", as the editor shows them; its id holds its map (scope: RobotDriver.segments_map,
     where its ids are per map), its id, its own name and that label. Else PadSpan's rooms on the linked floor where it
     cleans zones (can_zones: robot_presets.can_zones), else, through Home Assistant's own room cleaning (areas: Home
-    Assistant's areas, None when not that way), PadSpan's rooms that are areas; their id holds the kind and the room.
+    Assistant's areas, None when not that way), PadSpan's rooms that are areas one of the robot's rooms is tied to
+    there (mapping: robot_ha.Registry.area_mapping, area_rooms); their id holds the kind and the room.
     A press is refused unless its id is still one of these (ws_robot_atlas._room_now): a robot room renumbered or
     renamed, another of its maps, or another kind never cleans a room other than the one the button named. Each
     {"id", "name"} with "segments" [{id, name}] or "rooms" [name], as a stored preset holds them, sorted by name
@@ -260,7 +263,7 @@ def room_presets(segments: list[dict] | None, lk: Any, rooms_flat: dict, *, can_
     elif can_zones:
         out = [_room("z", (n,), n, {"rooms": [n]}) for n in zone_rooms(lk, rooms_flat)]
     elif areas is not None:
-        out = [_room("a", (n,), n, {"rooms": [n]}) for n in area_rooms(rooms_flat, areas)]
+        out = [_room("a", (n,), n, {"rooms": [n]}) for n in area_rooms(rooms_flat, areas, mapping)]
     else:
         out = []
     return sorted(out, key=lambda r: (r["name"].casefold(), r["id"]))
@@ -471,11 +474,89 @@ def _area_ids(areas: list[dict] | None) -> dict[str, str]:
     return {place_name(a.get("name")): str(a.get("id")) for a in areas or [] if a.get("id") and a.get("name")}
 
 
-def area_rooms(rooms_flat: dict, areas: list[dict] | None) -> list[str]:
+def _covered(mapping: dict | None | bool) -> set[str] | None:
+    """The areas the robot's rooms are tied to in Home Assistant (each with one of its rooms or more): None when not
+    known (False), so nothing is left out."""
+    if mapping is False:
+        return None
+    return {str(a) for a, segs in (mapping or {}).items() if segs}
+
+
+def area_rooms(rooms_flat: dict, areas: list[dict] | None, mapping: dict | None | bool = False) -> list[str]:
     """The status's `zone_rooms` for a robot that cleans areas: PadSpan's rooms that are one of Home Assistant's
-    areas, by name, sorted."""
+    areas, by name, and that one of the robot's rooms is tied to there (mapping: robot_ha.Registry.area_mapping; brief
+    2026-12-05 item 3: a room the robot can't clean is never offered), sorted. mapping False (not known): every room
+    that is an area, and Home Assistant's own refusal says the rest."""
     ids = _area_ids(areas)
-    return sorted((str(n) for n in rooms_flat or {} if place_name(n) in ids), key=str.lower)
+    exact = {str(a.get("name")): str(a.get("id")) for a in areas or [] if a.get("id") and a.get("name")}
+    covered = _covered(mapping)
+    return sorted((str(n) for n in rooms_flat or {} if place_name(n) in ids
+                   and (covered is None or (exact.get(str(n)) or ids[place_name(n)]) in covered)), key=str.lower)
+
+
+def area_ties(segments: list[dict] | None, areas: list[dict] | None, mapping: dict | None | bool,
+              matched: dict[str, str] | None = None) -> list[dict]:
+    """The ties PadSpan proposes between the robot's rooms in Home Assistant (robot_ha.ha_segments) and Home
+    Assistant's areas, for the robot's card (the owner, 2026-12-06: written only once the owner confirms them,
+    ws_robot_areas.py). Each of its rooms no area has yet (mapping: robot_ha.Registry.area_mapping; False, a shape not
+    known: nothing is proposed), tied to the area named as it is (exactly, else the one area whose name compares the
+    same, presence_rules.place_name), else to the area of the PadSpan room its linked map matched it to (matched:
+    {segment id: PadSpan room}, segment_rooms' answer). A room of the robot's with neither gets none: Home Assistant
+    ties each of the robot's rooms to one area, and nothing is proposed for a room the robot has no room for.
+    [{segment_id, segment, group, area_id, area, by: "name" | "map"}], by area, then the robot's room. Pure."""
+    if mapping is False or not segments or not areas:
+        return []
+    taken = {str(s) for segs in (mapping or {}).values() for s in segs or []}
+    named = [a for a in areas if a.get("id") and a.get("name")]
+    exact = {str(a["name"]).strip(): a for a in named}
+    folded: dict[str, list[dict]] = {}
+    for a in named:
+        folded.setdefault(place_name(a["name"]), []).append(a)
+
+    def area_of(name: Any) -> dict | None:
+        n = str(name or "").strip()
+        if not n:
+            return None
+        one = folded.get(place_name(n)) or []
+        return exact.get(n) or (one[0] if len(one) == 1 else None)
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for s in segments:
+        sid = str(s.get("id") or "") if isinstance(s, dict) else ""
+        if not sid or sid in taken or sid in seen:
+            continue
+        seen.add(sid)
+        by, area = "name", area_of(s.get("name"))
+        if area is None and (matched or {}).get(sid):
+            by, area = "map", area_of(matched[sid])
+        if area is None:
+            continue
+        group = s.get("group")
+        out.append({"segment_id": sid, "segment": str(s.get("name") or ""),
+                    "group": str(group) if isinstance(group, str) and group else None,
+                    "area_id": str(area["id"]), "area": str(area["name"]), "by": by})
+    return sorted(out, key=lambda t: (t["area"].casefold(), t["segment"].casefold(), t["segment_id"]))
+
+
+def add_ties(mapping: Any, ties: list[tuple[str, str]]) -> dict[str, list]:
+    """The robot's area mapping with the ties [(segment id, area id)] added (ws_robot_areas.py): every tie already there
+    kept as it is, each segment added once to its area's list, at the end. mapping: the registry entry's
+    options["vacuum"]["area_mapping"] as it is (None: none yet). ValueError when it, or an area's list a tie goes to,
+    is of a shape this does not know: nothing is written over it. Pure."""
+    if mapping is None:
+        out: dict[str, list] = {}
+    elif isinstance(mapping, Mapping):
+        out = {str(k): (list(v) if isinstance(v, (list, tuple)) else v) for k, v in mapping.items()}
+    else:
+        raise ValueError("an area mapping of a shape not known")
+    for sid, aid in ties:
+        have = out.setdefault(str(aid), [])
+        if not isinstance(have, list):
+            raise ValueError("an area's rooms of a shape not known")
+        if str(sid) not in [str(x) for x in have]:
+            have.append(str(sid))
+    return out
 
 
 def plan_areas(preset: dict, rooms_flat: dict, areas: list[dict] | None, mapping: dict | None | bool) -> dict[str, Any]:

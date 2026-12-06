@@ -110,9 +110,11 @@ def test_a_room_through_home_assistants_areas_asks_once_and_cleans_that_area(mon
     # Pantry is no area of Home Assistant's: no button, and refused if pressed; nothing sent.
     assert "room:a:Pantry" not in [p["id"] for p in _read(h)["presets"]]
     assert _clean(h, preset_id="room:a:Pantry").error[0] == "room_gone" and len(calls) == 1
-    # Its rooms not tied to that area in Home Assistant: refused as a group is, before anything is sent.
+    # None of its rooms tied to Hall in Home Assistant (brief 2026-12-05 item 3): no Hall button, and refused if pressed
+    # all the same; nothing sent.
     h, vs, reg, calls = _roborock(monkeypatch, presets=(), mapping={"kitchen": ["16"]})
-    assert _clean(h, preset_id="room:a:Hall", ok_areas=True).error[0] == "areas_not_mapped" and calls == []
+    assert [p["id"] for p in _read(h)["presets"] if p.get("room")] == ["room:a:Kitchen"]
+    assert _clean(h, preset_id="room:a:Hall", ok_areas=True).error[0] == "room_gone" and calls == []
 
 def test_without_clean_area_only_full_house_as_before(monkeypatch):
     h, vs, reg, calls = _roborock(monkeypatch, features=CARD_BUTTONS | VF.STATE)
@@ -165,7 +167,10 @@ def test_what_home_assistant_lacks_is_said_before_anything_is_sent(monkeypatch, 
     assert conn.error[0] == code and calls == [] and "ok_area_kinds" not in vs.data["robot"]
     assert code in wra.ATLAS_CODES and (word is None or word in got)
     if code == "areas_not_mapped":
-        assert "tie the robot's rooms to your areas" in conn.error[1]
+        # Advice that can work (brief 2026-12-05 item 3): Home Assistant ties each of its rooms to one area, so the
+        # way is to tie them where it can, or leave the room out; never "match each of its rooms to an area".
+        assert "has none of the robot's rooms tied to it in Home Assistant" in conn.error[1]
+        assert "or leave that room out" in conn.error[1] and "settings" not in conn.error[1]
 
 
 def test_no_mapping_set_up_at_all_is_not_mapped(monkeypatch):

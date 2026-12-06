@@ -208,7 +208,8 @@ export function openRobovacCard(api, info){
   // draft: what was typed in the card's boxes, kept while the card is drawn again on each read.
   // robots: Home Assistant's vacuums (read with the rooms while nothing is set up); who: the robot the rooms are of.
   // segments, zoneRooms: the robot's own rooms and your rooms on its floor (for its presets), from the last answer that
-  // had them: only the reads with the rooms carry them.
+  // had them: only the reads with the rooms carry them. areaMap: likewise, the ties of its rooms to Home Assistant's
+  // areas PadSpan proposes (a robot cleaning Home Assistant's areas; robovac_works.js presetsPart).
   // floorMap: the floor its map is linked onto, with its rooms (the status's floor_map, on the reads with the rooms).
   // atlas: the Atlas card's answer (robot_vacuum_atlas): which presets can be started now; atlasAt: when it was asked.
   // roomPick: the rooms picked to start together with Go, by id, in the order picked (2026-12-04): this card's only,
@@ -216,7 +217,7 @@ export function openRobovacCard(api, info){
   // tap, or once the robot is seen cleaning (A.pickExpired); roomPickAt: the last tap. starting: a start on its way,
   // every start button greyed until it is answered (a draw meanwhile never brings back a live Go or group).
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
-    segments: null, zoneRooms: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
+    segments: null, zoneRooms: null, areaMap: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
   const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
     esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
   _open = o;
@@ -266,11 +267,12 @@ export function openRobovacCard(api, info){
       if (_open !== o) return;
       // Another robot picked through Home Assistant (or Change): its rooms are read afresh.
       const who = s && s.driver ? s.driver.entity_id : "";
-      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.floorMap = null; st.mapData = null; }
+      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.areaMap = null; st.floorMap = null; st.mapData = null; }
       if (rooms) st.floorMap = (s && s.floor_map) || null;
       if (s && s.rooms) { st.rooms = s.rooms; st.mapCheck = s.map_check || null; }
       if (s && s.segments) st.segments = s.segments;
       if (s && s.zone_rooms) st.zoneRooms = s.zone_rooms;
+      if (s && s.area_map) st.areaMap = s.area_map;
       if (s && s.robots) st.robots = s.robots;
       // Kept between the polls that don't carry it (review 2026-12-01: it went at the next poll).
       if ((rooms || mapDue) && s && "map_data" in s) { st.mapData = s.map_data || null; st.mapAt = Date.now(); }
@@ -525,7 +527,10 @@ export function openRobovacCard(api, info){
     }
 
     // Its cleaning presets, for anyone at an Atlas screen (robovac_atlas.js), wherever it can be started from here.
-    if (W && s.presets && s.presets.can_start) sheet.appendChild(W.presetsPart(kit, s, { segments: st.segments, zoneRooms: st.zoneRooms, draft: st.draft }));
+    if (W && s.presets && s.presets.can_start) sheet.appendChild(W.presetsPart(kit, s, { segments: st.segments, zoneRooms: st.zoneRooms,
+      areaMap: st.areaMap, draft: st.draft,
+      // A write's answer (robot_area_map: the status with the rooms) brings the rooms tied now and what is left to tie.
+      keep: (r) => { if (r && r.zone_rooms) st.zoneRooms = r.zone_rooms; if (r && r.area_map) st.areaMap = r.area_map; } }));
 
     // ── room location ──
     // Not for a robot its Home Assistant integration cannot send to a spot (robovac_works.js says why), unless

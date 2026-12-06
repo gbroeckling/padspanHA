@@ -455,6 +455,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_robot_setup import WS_COMMANDS as _robot_setup_commands
     for _cmd in _robot_setup_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # A robot cleaning Home Assistant's areas: the ties of its rooms to them PadSpan proposes, written into Home
+    # Assistant on the owner's confirm only (ws_robot_areas.py, the Robot vacuum add-on, an administrator's).
+    from .ws_robot_areas import WS_COMMANDS as _robot_area_commands
+    for _cmd in _robot_area_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # The robot vacuum's Beacon improvement program (ws_robot_beacon.py, off by default): its settings, results, the
     # download of its readings and the held answer; administrators only.
     from .ws_robot_beacon import WS_COMMANDS as _robot_beacon_commands

@@ -144,8 +144,11 @@ async def _rooms(hass: HomeAssistant, vs: vi.VacuumStore, drv, lk: dict | None, 
         got = await _segments_kept(vs, drv, fresh, ask)
         segs = None if got is None else rp.segment_rooms(got, lk, rooms_flat, drv.segment_key,
                                                          same_map=drv.links_map_now(lk))
+    # Through Home Assistant's areas: only those one of the robot's rooms is tied to there (brief 2026-12-05 item 3).
+    areas = drv.can_areas()
     return rp.room_presets(segs, lk, rooms_flat, can_rooms=drv.can_rooms(), can_zones=rp.can_zones(drv, lk),
-                           areas=drv.areas() if drv.can_areas() else None, scope=drv.segments_map()), segs
+                           areas=drv.areas() if areas else None, scope=drv.segments_map(),
+                           mapping=drv.area_mapping() if areas else False), segs
 
 
 async def _room_now(hass: HomeAssistant, vs: vi.VacuumStore, drv, pid: str) -> tuple[dict, str]:

@@ -1,0 +1,137 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""The robot's rooms tied to the house's areas in Home Assistant, from the robot's card (brief 2026-12-05 item 3; the
+owner, 2026-12-06: "PadSpan writes HA's vacuum area mapping itself, but only after the owner confirms what PadSpan
+proposes").
+
+A robot through Home Assistant that has its own room cleaning (CLEAN_AREA: roborock, ecovacs, matter with maps, mqtt
+(Valetudo 2026.05 on), electrolux, template; robot_ha.HaVacuumDriver.can_areas) cleans an area only through the rooms
+of its own the owner tied to it there: its registry entry's options["vacuum"]["area_mapping"], {area id: [segment
+ids]}, read by vacuum.clean_area (core vacuum/services.py _async_clean_area). PadSpan's room buttons and the preset
+editor offer only the areas that mapping covers (robot_presets.area_rooms).
+
+    status_block(hass, drv, lk, rooms_flat)
+        vacuum_robot_status's "area_map", on a read with the rooms: {"ties": robot_presets.area_ties}, the ties PadSpan
+        proposes for the robot's rooms in Home Assistant (robot_ha.ha_segments) that no area has yet, by name, else by
+        the room its linked map matched it to (robot_presets.segment_rooms). Reads only.
+    padspan_ha/robot_area_map {ties: [{segment_id, area_id}], confirm: true}
+        Writes the ties the card showed, as the owner ticked and confirmed them, the way Home Assistant's own mapping
+        dialog saves (frontend dialog-vacuum-segment-mapping.ts and ha-more-info-view-vacuum-segment-mapping.ts
+        _save: the entry's vacuum options kept, area_mapping and last_seen_segments set, sent as
+        config/entity_registry/update with options_domain "vacuum", which is entity_registry.
+        async_update_entity_options): every tie already there kept as it is (robot_presets.add_ties), and the
+        robot's rooms as Home Assistant has them now as last_seen_segments, so the integration's check of its rooms
+        against them (its segments_changed repair, core vacuum/entity.py) starts from what the owner saw, as after
+        Home Assistant's own dialog. Refused, nothing written: not_confirmed without the card's confirm;
+        rooms_changed when a tie is not one PadSpan proposes now (the robot's rooms, the areas or the mapping changed
+        since the card was drawn); not_supported for a robot that doesn't clean through Home Assistant's areas
+        (Dreame through Tasshack, Valetudo at its address, a robot without CLEAN_AREA: never touched); ha_refused when
+        Home Assistant gives no rooms or no registry entry for it.
+
+An administrator's, behind the Robot vacuum add-on, for the robot the request names (robot_fleet.py). The answer is
+vacuum_robot_status's with the rooms, as the card reads it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from . import robot_presets as rp
+from . import vacuum_run as vr
+from . import ws_robot_atlas as wra
+from . import ws_vacuum as wsv
+from .robot_fleet import ROBOT, robot_known
+from .ws_common import id_text
+
+OPTIONS_DOMAIN = "vacuum"        # the registry entry's options for Home Assistant's vacuum (core vacuum/const.py DOMAIN)
+TIES_MAX = 100                   # ties in one press
+
+
+def _matched(drv, lk: dict | None, segs: list[dict], rooms_flat: dict) -> dict[str, str]:
+    """{segment id: PadSpan room} where the robot's linked map says which room each of its rooms is (link.room_match,
+    under the name the robot gives it now; robot_presets.segment_rooms), on a link that is this robot's. {} else."""
+    mine = getattr(drv, "_mine", None)
+    if not (callable(mine) and mine(lk) and rp.link_floor(lk)):
+        return {}
+    got = rp.segment_rooms(segs, lk, rooms_flat, drv.segment_key, same_map=drv.links_map_now(lk))
+    return {s["id"]: s["room"] for s in got if s.get("room")}
+
+
+async def _proposed(drv, lk: dict | None, rooms_flat: dict) -> tuple[list[dict] | None, list[dict]]:
+    """The robot's rooms in Home Assistant (None: none given) and the ties PadSpan proposes for them now."""
+    segs = await drv.area_segments()
+    if not segs:
+        return segs, []
+    return segs, rp.area_ties(segs, drv.areas(), drv.area_mapping(), _matched(drv, lk, segs, rooms_flat))
+
+
+async def status_block(hass: HomeAssistant, drv, lk: dict | None, rooms_flat: dict) -> dict:
+    """vacuum_robot_status's "area_map" for a robot that cleans Home Assistant's areas: {"ties": [...]}. Reads only."""
+    _segs, ties = await _proposed(drv, lk, rooms_flat)
+    if ties:
+        drv.count_daily("area_map_offered")
+    return {"ties": ties}
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/robot_area_map",
+    **ROBOT,
+    vol.Required("ties"): vol.All([vol.Schema({
+        vol.Required("segment_id"): vol.All(id_text, vol.Length(min=1)),
+        vol.Required("area_id"): vol.All(id_text, vol.Length(min=1)),
+    })], vol.Length(min=1, max=TIES_MAX)),
+    vol.Optional("confirm", default=False): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+@robot_known
+async def ws_robot_area_map(hass: HomeAssistant, connection, msg) -> None:
+    """Tie the robot's rooms to the areas the card proposed, in Home Assistant, on the owner's confirm only."""
+    if wsv._refused(hass, connection, msg):
+        return
+    vs = await wsv._store(hass, msg)
+    drv = vr.driver_for(hass, vs)
+    try:
+        if not drv.can_areas():
+            raise vr.RobotError("not_supported", "This robot doesn't clean rooms through Home Assistant's areas")
+        # Never written without the owner's confirm on the card (the owner, 2026-12-06).
+        if msg.get("confirm") is not True:
+            raise vr.RunRefused("not_confirmed", "Tying the robot's rooms to your areas needs the card's confirm first")
+        segs, proposed = await _proposed(drv, wra._link(vs), wra._rooms_flat(hass))
+        if not segs:
+            raise vr.RobotError("ha_refused", "Home Assistant gives no rooms for this robot")
+        want = list(dict.fromkeys((str(t["segment_id"]), str(t["area_id"])) for t in msg["ties"]))
+        if not set(want) <= {(t["segment_id"], t["area_id"]) for t in proposed}:
+            raise vr.RunRefused("rooms_changed", "The robot's rooms or your areas have changed since the card showed "
+                                                 "them: check the list again")
+        # Nothing awaited from the read above to the write: the registry entry is the one just read.
+        ents = er.async_get(hass)
+        entry = ents.async_get(drv.entity_id)
+        if entry is None:
+            raise vr.RobotError("ha_refused", "Home Assistant has no registry entry for this robot")
+        opts = (getattr(entry, "options", None) or {}).get(OPTIONS_DOMAIN) or {}
+        try:
+            if not isinstance(opts, Mapping):
+                raise ValueError("vacuum options of a shape not known")
+            mapping = rp.add_ties(opts.get("area_mapping"), want)
+        except ValueError as exc:
+            raise vr.RunRefused("rooms_changed", "The robot's rooms in Home Assistant are kept in a way PadSpan "
+                                                 "doesn't know: tie them in Home Assistant") from exc
+        ents.async_update_entity_options(drv.entity_id, OPTIONS_DOMAIN,
+                                         {**opts, "area_mapping": mapping, "last_seen_segments": segs})
+        drv.count("area_map_written")
+    except (vr.RunRefused, vr.RobotError) as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    wra.forget(hass, msg.get("robot"))       # the Atlas's room buttons are the new ones at its next read
+    connection.send_result(msg["id"], await wsv._robot_status(hass, vs, True))
+
+
+WS_COMMANDS = (ws_robot_area_map,)

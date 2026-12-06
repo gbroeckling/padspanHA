@@ -48,6 +48,8 @@ def run():
                                   "presets-edit", "presets-no-rooms", "presets-stale", "presets-zones", "presets-german",
                                   # its full card, in the order of use, walls included (2026-11-30)
                                   "full-order", "presets-start", "presets-areas", "wall-full",
+                                  # the ties of its rooms to Home Assistant's areas, written on a confirm (2026-12-06)
+                                  "presets-area-ties",
                                   # its map moved since it was linked: re-fit it (robovac_link.js, 2026-11-27)
                                   "refit",
                                   # the Beacon improvement program's hooks (2026-11-27; tests/test_robovac_beacon.py has the rest)
@@ -84,7 +86,8 @@ def test_the_robot_parts_load_only_where_used_and_call_only_two_commands():
     assert "await import(`./robovac_card.js${new URL(import.meta.url).search}`)" in open_card
     assert "fetch(" not in works and "XMLHttpRequest" not in works and "/api/v2" not in works
     called = set(__import__("re").findall(r'call\("([a-z_]+)"', works))
-    assert called == {"vacuum_robot_status", "vacuum_robot_set", "vacuum_run_start"}, called   # the run: the OK's resend
+    # the run: the OK's resend; robot_area_map: the ties of its rooms to Home Assistant's areas, confirmed (2026-12-06)
+    assert called == {"vacuum_robot_status", "vacuum_robot_set", "vacuum_run_start", "robot_area_map"}, called
     assert works.count("padspan_ha/") == 1 and "ctx.actions.wsCall(`padspan_ha/${type}`, data || {})" in works
     card = _src("robovac_card.js")
     assert "const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).catch(() => null);" in card

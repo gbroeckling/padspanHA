@@ -447,6 +447,7 @@ robot_fleet:stop
 robot_fleet:tighten
 robot_furnish:read
 robot_ha:registry
+robot_ha:segments
 robot_lineup:after_mapping
 robot_lineup:read
 robot_progress:read

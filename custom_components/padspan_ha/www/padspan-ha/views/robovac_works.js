@@ -24,7 +24,11 @@
 //   presetsPart  on the card, an administrator's: the cleaning presets anyone
 //              at an Atlas screen starts (robovac_atlas.js), each a set of the
 //              robot's own rooms, or, on a robot whose map has none of its own,
-//              of your rooms on the floor it is linked to, cleaned as zones
+//              of your rooms on the floor it is linked to, cleaned as zones; on
+//              a robot cleaning Home Assistant's areas, your rooms tied to its
+//              rooms there, and the ties PadSpan proposes for its rooms not tied
+//              yet, written into Home Assistant only once the owner ticks and
+//              confirms them (robot_area_map; the owner, 2026-12-06)
 //   refitLine  the card's way to re-fit a robot's map that has moved since it
 //              was linked: Mapping → Layout, where robovac_link.js reads it
 //              again for its floor
@@ -33,13 +37,13 @@
 //   linked     a step's link (robovac_setup.js's Set up uses it too)
 //
 // Nothing here is drawn on a wall: the card draws only the robot's state
-// there. Calls only vacuum_robot_status, vacuum_robot_set and vacuum_run_start
-// (the OK's resend); robovac_card.js is imported only when "Open its card" is
-// pressed.
+// there. Calls only vacuum_robot_status, vacuum_robot_set, vacuum_run_start
+// (the OK's resend) and robot_area_map (the ties, confirmed); robovac_card.js
+// is imported only when "Open its card" is pressed.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
-  .catch(() => ({ t: _fill }));
+const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 
 // The step link that means "Mapping → Layout → Import from a robot vacuum" (robot_ha.py rows), and where it goes
 // from a screen that is not the Mapping tab.
@@ -262,8 +266,9 @@ export const PRESETS_MAX = 12;
  * The card's "Cleaning presets" (an administrator's; the card never draws it on a wall): the presets as stored, each
  * with Delete, and a new one from the robot's own rooms (its map's segments) or, where its map has none, from your
  * rooms on the floor it is linked to (zone_rooms), cleaned as zones (plan §16). Every save sends the whole list.
- * kit: the card's {mk, button, doing, call, C, toast}; s: the status; got: {segments, zoneRooms, draft}, the card's
- * own copies (kept from the last answer that had them, since its later reads leave them out).
+ * kit: the card's {mk, button, doing, call, C, toast, ask}; s: the status; got: {segments, zoneRooms, areaMap, draft,
+ * keep}, the card's own copies (kept from the last answer that had them, since its later reads leave them out), and
+ * keep(answer), which keeps them from an answer that has them.
  */
 export function presetsPart(kit, s, got) {
   const { mk, button, doing, call, C } = kit;
@@ -278,6 +283,8 @@ export function presetsPart(kit, s, got) {
     box.appendChild(mk("div", `${C.muted};margin-top:4px`, t("This robot can't clean single rooms from here: only Full house is offered.")));
     return box;
   }
+  // Its rooms in Home Assistant not tied to an area yet: the ties PadSpan proposes, to tick and confirm.
+  if (areas) { const ties = tiesPart(kit, got); if (ties) box.appendChild(ties); }
   const segs = Array.isArray(got.segments) ? got.segments : null;
   const zones = Array.isArray(got.zoneRooms) ? got.zoneRooms : null;
   // The robot's own rooms while its map has some; else your rooms, as zones (never the two in one preset).
@@ -299,7 +306,7 @@ export function presetsPart(kit, s, got) {
       if (gone) parts.appendChild(mk("span", C.muted, " " + why));
     };
     if (Array.isArray(x.rooms) && x.rooms.length) {
-      for (const r of x.rooms) add(String(r), !!(zones && !zones.includes(r)), areas ? t("(no longer one of Home Assistant's areas)") : t("(no longer one of this floor's rooms)"));
+      for (const r of x.rooms) add(String(r), !!(zones && !zones.includes(r)), areas ? t("(not tied to any of the robot's rooms in Home Assistant)") : t("(no longer one of this floor's rooms)"));
     } else {
       for (const g of x.segments || []) {
         const seg = segs ? segs.find(q => String(q.id) === String(g.id)) : null;
@@ -312,8 +319,10 @@ export function presetsPart(kit, s, got) {
     box.appendChild(row);
   }
   if (!kind) {
+    const tieable = !!(got.areaMap && Array.isArray(got.areaMap.ties) && got.areaMap.ties.length);
     box.appendChild(mk("div", `${C.muted};margin-top:4px`, areas
-      ? t("Its rooms are your rooms that are also Home Assistant's areas: none of yours is one yet.")
+      ? (tieable ? t("None of your rooms is tied to one of the robot's rooms in Home Assistant yet.")
+        : t("None of your rooms is tied to one of the robot's rooms in Home Assistant yet: in Home Assistant, open the robot, then Clean areas, to tie them."))
       : p.can_zones
       ? t("Its rooms come from the floor the robot is linked to: link the robot's map to a floor first.")
       : t("Its rooms come from the robot's map: open this card again once the robot's map is read.")));
@@ -324,7 +333,7 @@ export function presetsPart(kit, s, got) {
   const draft = got.draft || {};
   const ticks = new Set(Array.isArray(draft.presetRooms) ? draft.presetRooms : []);
   box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:8px", t("New preset")));
-  if (kind === "rooms" && areas) box.appendChild(mk("div", C.muted, t("A preset is cleaned through Home Assistant's own room cleaning: in Home Assistant, the robot's rooms must be tied to your areas (the robot's settings).")));
+  if (kind === "rooms" && areas) box.appendChild(mk("div", C.muted, t("A preset is cleaned through Home Assistant's own room cleaning, so its rooms are your rooms tied to one of the robot's rooms there.")));
   else if (kind === "rooms") box.appendChild(mk("div", C.muted, t("This robot's map has no rooms of its own, so a preset is cleaned as zones drawn from your rooms on the floor it is linked to.")));
   const name = mk("input", C.input);
   name.type = "text"; name.placeholder = t("Preset name"); name.maxLength = 40; name.value = draft.presetName || "";
@@ -364,6 +373,58 @@ export function presetsPart(kit, s, got) {
       delete draft.presetName; delete draft.presetRooms;
       return r;
     }, t("Presets saved"))();
+  }, true));
+  box.appendChild(row);
+  return box;
+}
+
+/**
+ * A robot cleaning Home Assistant's areas: its rooms in Home Assistant no area has yet, each tied to the area PadSpan
+ * matched it to (the status's area_map.ties, ws_robot_areas.py: by name, else by its linked map), each ticked, and
+ * "Tie them in Home Assistant", asked once more with every tie it writes (the owner, 2026-12-06: written only once the
+ * owner confirms). Nothing is written without that press and its yes. A room of yours the robot has no room for gets
+ * no tie and no word (the owner, 2026-12-06: no change for the pantry). null when nothing is proposed.
+ */
+function tiesPart(kit, got) {
+  const { mk, button, doing, call, C } = kit;
+  const ties = got.areaMap && Array.isArray(got.areaMap.ties) ? got.areaMap.ties : [];
+  if (!ties.length) return null;
+  const draft = got.draft || {};
+  const key = (x) => `${x.segment_id}\u0000${x.area_id}`;
+  const off = new Set(Array.isArray(draft.tiesOff) ? draft.tiesOff : []);
+  const box = mk("div", null);
+  box.setAttribute("data-robovac", "area-ties");
+  box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:8px", t("Its rooms in Home Assistant")));
+  box.appendChild(mk("div", C.muted, t("Home Assistant cleans one of your rooms only through the robot's rooms tied to it there. These aren't tied yet, and PadSpan matched them to your areas: untick any that's wrong, then tie them in Home Assistant.")));
+  const line = (x) => t("{robot} → {area}", { robot: x.segment || x.segment_id, area: x.area });
+  for (const x of ties) {
+    const lab = mk("label", "display:flex;align-items:center;gap:6px;font-size:12px;margin:4px 0;min-height:28px;cursor:pointer");
+    const cb = mk("input", null);
+    cb.type = "checkbox"; cb.checked = !off.has(key(x));
+    cb.setAttribute("data-tie", key(x));
+    cb.addEventListener("change", () => {
+      if (cb.checked) off.delete(key(x)); else off.add(key(x));
+      draft.tiesOff = [...off];
+    });
+    lab.append(cb, mk("span", null, line(x)));
+    if (x.group) lab.appendChild(mk("span", C.muted, String(x.group)));
+    if (x.by === "map") lab.appendChild(mk("span", C.muted, t("(matched on its map)")));
+    box.appendChild(lab);
+  }
+  const row = mk("div", C.row);
+  row.appendChild(button(t("Tie them in Home Assistant"), async () => {
+    const picked = ties.filter(x => !off.has(key(x)));
+    if (!picked.length) { kit.toast(t("Pick at least one room."), true); return; }
+    const q = t("Tie these in Home Assistant?\n\n{list}\n\nHome Assistant keeps them with the robot, and you can change them there: open the robot, then Clean areas.",
+      { list: picked.map(line).join("\n") });
+    const yes = kit.ask ? await kit.ask(q, t("Tie them")) : confirm(q);
+    if (yes !== true) return;
+    await doing(async () => {
+      const r = await call("robot_area_map", { ties: picked.map(x => ({ segment_id: x.segment_id, area_id: x.area_id })), confirm: true });
+      delete draft.tiesOff;
+      if (got.keep) got.keep(r);
+      return picked.length;
+    }, (n) => tn(n, "Tied {n} room in Home Assistant", "Tied {n} rooms in Home Assistant"))();
   }, true));
   box.appendChild(row);
   return box;
