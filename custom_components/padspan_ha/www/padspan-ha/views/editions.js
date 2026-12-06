@@ -286,6 +286,7 @@ export function addonKey(settings) {
 // known", never as "due"). Due to an install without paid Pro: no key, a
 // trial, a lapsed key, Bright, or an add-on key that lacks an add-on on sale.
 // A running Pro key (bought or given) includes every add-on, so never there.
+// Nor on a home the licence server refused though the key is valid (HOME_STOPS).
 export function addonSaleCardDue(settings, now = Date.now()) {
   const s = settings || {};
   if (!addonHalfOff(now) || !("addon_sale_card_done" in s) || s.addon_sale_card_done) return false;
@@ -357,6 +358,7 @@ export function lifetimeCardDue(settings, now = Date.now()) {
   const s = settings || {};
   if (!proLifetimeOpen(now) || !("lifetime_card_done" in s) || s.lifetime_card_done) return false;
   if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
+  if (s.pro_has_key && HOME_STOPS.includes(s.license_home_status)) return false;   // the key is valid; only this home was refused
   return !s.pro_has_key || s.pro_active === false || !!s.license_is_trial || launchCardAnnual(s);
 }
 // "The 3D house is now free", the one Overview card about the free basics

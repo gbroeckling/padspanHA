@@ -15,6 +15,7 @@
 // "No thanks" (trial_end_no_thanks) keeps the day's away too; ✕ only takes the card away for this page. A key the
 // backend doesn't send (an older one) reads as "not known", never as "due". An administrator only, live data only,
 // never on a kiosk or a wall screen. A trial extended past the window, or bought (no longer a trial), shows nothing.
+// Nor a home the licence server refused though the key is valid (editions.js HOME_STOPS): the trial didn't end.
 //
 // What: the key's date, when Pro really stops (pro_stops_at, the moment the Pro gate turns off), what this house used
 // that stops then (padspan_ha/trial_end_used, trial_end.py: at most MAX_NAMED,

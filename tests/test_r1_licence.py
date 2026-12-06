@@ -597,6 +597,13 @@ def test_the_panels_side() -> None:
     assert o["addonKeyGrace"] == c["addons"] and o["addonKey"] == "⚠ Your PadSpan add-ons have stopped on this home.", o["addonKey"]
     assert o["addonKeyHomes"] == ["⚠ " + COPY_RATE] and o["addonKeyOffer"] == [], (o["addonKeyHomes"], o["addonKeyOffer"])
     assert o["addonKeyExpired"].startswith("⚠ Your PadSpan add-ons ended on") and o["addonKeyExpiredOffer"], "a key that truly ended: as before"
+    # Pro is sold to an add-on key only where it helps (re-check of the final review): never on a refused home, but for
+    # a key on all its homes, where Pro raises its three homes to five; an add-on key that truly ended, as before.
+    sells = re.compile(r"PadSpan Pro (—|for life)|^Or two years")
+    for part in ("addonKeyButtons", "addonKeyGraceButtons"):
+        for status, buttons in o[part].items():
+            assert bool([b for b in buttons if sells.search(b)]) == (status == "activation_limit"), (part, status, buttons)
+    assert [b for b in o["addonKeyExpiredButtons"] if sells.search(b)], o["addonKeyExpiredButtons"]
     assert o["bright"].startswith("⚠ The PadSpan Bright Pro licence expired on"), "a Bright Pro key: as before"
     assert o["forensicsExpired"].startswith("⚠ The PadSpan Pro licence expired on") and COPY_STOPPED not in o["forensicsBright"]
     # Pro comes back at the daily check once every home's report is on (update_check._revalidate_license asks every day,
@@ -644,6 +651,7 @@ def test_the_panels_side() -> None:
     assert set(k["stops"]) == {"needs_report", "activation_rate", "needs_all_reports", "activation_limit", "homes_frozen", "removed"}
     assert k["trialEnd"].pop("counted") == "day" and k["sale"].pop("counted") is True, k
     assert set(k["trialEnd"]) == set(k["stops"]) and not any(k["trialEnd"].values()) and not any(k["sale"].values()), k
+    assert k["life"].pop("counted") == [True, True, True] and all(v == [False, False, False] for v in k["life"].values()), k["life"]
     # The button opens the place the report is turned on, and never turns it on itself.
     r = out["report"]
     assert r["advanced"] == {"tab": "presence", "view": "settings", "reveal": "privacy", "part": "usage_report", "focus": None,

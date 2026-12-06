@@ -3880,8 +3880,9 @@ function _settingsLicence(ctx, el){
   row.appendChild(enterBtn);
 
   // An add-on key is not Pro: Pro is offered to it as to a free install. A home where Pro stopped though the key is
-  // valid (copyHome) is offered nothing, a trial key's included: buying onto the key leaves this home uncounted.
-  const canBuy = !hasKey || ((lapsed || isTrial) && !copyHome) || isAddons;
+  // valid (copyHome) is offered nothing, a trial key's included: buying onto the key leaves this home uncounted. Nor
+  // an add-on key on a refused home (homeStop), but where it is on all its homes: Pro raises its three homes to five.
+  const canBuy = !hasKey || (isAddons ? !homeStop || s.license_home_status === "activation_limit" : (lapsed || isTrial) && !copyHome);
   // Each line below buys one item: the licence server's Buy link, for this key (editions.js buyLink).
   const lang = currentLanguage();
   if (canBuy) {

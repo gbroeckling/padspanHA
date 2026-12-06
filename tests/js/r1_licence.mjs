@@ -138,6 +138,11 @@ run("copy", () => {
     addonKey: statusOf(ADDON_OVER),
     addonKeyHomes: homesLines(ADDON_OVER),
     addonKeyOffer: addonsOf(ADDON_OVER),
+    // Pro is offered to an add-on key only where buying it helps: never on a refused home, but for a key on all its
+    // homes (Pro raises an add-on key's three homes to five).
+    addonKeyButtons: Object.fromEntries(ED.HOME_STOPS.map(st => [st, buttonsOf({ ...ADDON_OVER, license_home_status: st })])),
+    addonKeyGraceButtons: Object.fromEntries(ED.HOME_STOPS.map(st => [st, buttonsOf({ ...ADDON_KEY, license_home_status: st })])),
+    addonKeyExpiredButtons: buttonsOf({ ...ADDON_OVER, license_home_status: "" }),
     addonKeyExpired: statusOf({ ...ADDON_OVER, license_home_status: "" }),
     addonKeyExpiredOffer: addonsOf({ ...ADDON_OVER, license_home_status: "" }),
     bright: statusOf({ ...OVER, license_tier: "bright" }),
@@ -188,10 +193,14 @@ run("cards", () => {
   const trial = { license_is_trial: true, pro_has_key: true, pro_active: true, pro_ends_at: new Date(now - 3600e3).toISOString(),
                   pro_stops_at: new Date(now + 14 * 86400e3 - 3600e3).toISOString() };
   const sale = { tier: "free", pro_has_key: true, pro_active: false, addon_sale_card_done: false, addons_licensed: [] };
+  // The "Pro for life ends Dec 15" card: a year's key in the refusal's grace, a key past it, and a trial key.
+  const life = { pro_has_key: true, pro_active: true, pro_days_left: -1, lifetime_card_done: false };
   const each = (fn) => Object.fromEntries(["", ...ED.HOME_STOPS].map(st => [st || "counted", fn(st)]));
   out.cards = { stops: [...ED.HOME_STOPS],
                 trialEnd: each(st => TE.trialEndPhase({ ...trial, license_home_status: st }, now)),
-                sale: each(st => ED.addonSaleCardDue({ ...sale, license_home_status: st }, now)) };
+                sale: each(st => ED.addonSaleCardDue({ ...sale, license_home_status: st }, now)),
+                life: each(st => [life, { ...life, pro_active: false }, { ...life, license_is_trial: true }]
+                  .map(s => ED.lifetimeCardDue({ ...s, license_home_status: st }, now))) };
 });
 
 // "Turn on Help improve PadSpan" under the line: the place the report is turned on, never the report itself. Advanced:
