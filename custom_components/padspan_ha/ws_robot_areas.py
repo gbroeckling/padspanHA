@@ -23,9 +23,12 @@ editor offer only the areas that mapping covers (robot_presets.area_rooms).
         _save: the entry's vacuum options kept, area_mapping and last_seen_segments set, sent as
         config/entity_registry/update with options_domain "vacuum", which is entity_registry.
         async_update_entity_options): every tie already there kept as it is (robot_presets.add_ties), and the
-        robot's rooms as Home Assistant has them now as last_seen_segments, so the integration's check of its rooms
+        robot's rooms, read now, as last_seen_segments where none is kept yet, so the integration's check of its rooms
         against them (its segments_changed repair, core vacuum/entity.py) starts from what the owner saw, as after
-        Home Assistant's own dialog. Refused, nothing written: not_confirmed without the card's confirm;
+        Home Assistant's own dialog. One kept already is left as it is (review 2026-12-06): where the robot's rooms
+        have changed since, Home Assistant's repair says so, and only its own dialog shows the owner every tie it
+        holds; a new one would clear that repair unseen. Refused, nothing written: not_confirmed without the card's
+        confirm;
         rooms_changed when a tie is not one PadSpan proposes now (the robot's rooms, the areas or the mapping changed
         since the card was drawn); not_supported for a robot PadSpan proposes no ties for (proposes: Dreame through
         Tasshack, Valetudo at its address, a robot without CLEAN_AREA: never touched); ha_refused when Home Assistant
@@ -137,8 +140,12 @@ async def ws_robot_area_map(hass: HomeAssistant, connection, msg) -> None:
         except ValueError as exc:
             raise vr.RunRefused("rooms_changed", "The robot's rooms in Home Assistant are kept in a way PadSpan "
                                                  "doesn't know: tie them in Home Assistant") from exc
-        ents.async_update_entity_options(drv.entity_id, OPTIONS_DOMAIN,
-                                         {**opts, "area_mapping": mapping, "last_seen_segments": segs})
+        new = {**opts, "area_mapping": mapping}
+        # A robot whose rooms have changed since they were last tied keeps Home Assistant's repair (review 2026-12-06):
+        # the last_seen_segments there are left as they are, for its own dialog to show every tie.
+        if new.get("last_seen_segments") is None:
+            new["last_seen_segments"] = segs
+        ents.async_update_entity_options(drv.entity_id, OPTIONS_DOMAIN, new)
         drv.count("area_map_written")
     except (vr.RunRefused, vr.RobotError) as exc:
         connection.send_error(msg["id"], exc.code, str(exc))

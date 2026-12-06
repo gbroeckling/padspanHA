@@ -11,7 +11,8 @@
      card's reads ask Home Assistant for its rooms at most every robot_ha.SEGMENTS_EVERY_S; the write asks now.
   3. They're written into Home Assistant only on the owner's confirm (the owner, 2026-12-06), exactly as Home
      Assistant's own mapping dialog writes them: entity_registry.async_update_entity_options(entity, "vacuum", {its
-     vacuum options kept, area_mapping, last_seen_segments}) (frontend dialog-vacuum-segment-mapping.ts _save).
+     vacuum options kept, area_mapping, last_seen_segments}) (frontend dialog-vacuum-segment-mapping.ts _save). A
+     last_seen_segments already there is kept, so Home Assistant's repair for rooms changed since stays.
   4. The refusal's advice says what can work.
   5. Dreame through Tasshack, Valetudo at its address and robots without CLEAN_AREA are never touched.
 """
@@ -225,8 +226,7 @@ def test_a_room_matched_on_its_linked_map_is_proposed_by_the_map(monkeypatch):
 
 def test_ties_are_written_only_on_confirm_as_home_assistants_own_dialog_writes_them(monkeypatch):
     got = _counted(monkeypatch)
-    h, vs, reg, calls, vac, ents = _robot(monkeypatch, extra={"last_seen_segments": [{"id": "1_16", "name": "Kitchen",
-                                                                                        "group": "Main"}]})
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch)
     # No confirm: refused, nothing written.
     for msg in ({}, {"confirm": False}):
         conn = _tie(h, [("1_17", "hall")], **msg)
@@ -234,7 +234,8 @@ def test_ties_are_written_only_on_confirm_as_home_assistants_own_dialog_writes_t
     conn = _tie(h, [("1_17", "hall")], confirm=True)
     assert conn.error is None
     # The robot's vacuum options: the tie added to those there, its rooms as Home Assistant has them now as
-    # last_seen_segments (every field of each Segment, as the frontend saves what vacuum/get_segments sent it).
+    # last_seen_segments, none being kept yet (every field of each Segment, as the frontend saves what
+    # vacuum/get_segments sent it).
     assert ents.updates == [(ROBO, "vacuum", {"last_seen_segments": SEEN, "area_mapping": {"kitchen": ["1_16"],
                                                                                          "hall": ["1_17"]}})]
     assert "robot_drv:area_map_written" in got and calls == [] and h.services.calls == []
@@ -244,8 +245,26 @@ def test_ties_are_written_only_on_confirm_as_home_assistants_own_dialog_writes_t
     assert _rooms(_read(h)) == ["room:a:Hall", "room:a:Kitchen"]
     # The rest, all at once, the same tie twice taken once.
     assert _tie(h, [("1_18", "garage"), ("1_18", "garage")], confirm=True).error is None
-    assert ents.updates[-1][2]["area_mapping"] == {"kitchen": ["1_16"], "hall": ["1_17"], "garage": ["1_18"]}
+    assert ents.updates[-1][2] == {"area_mapping": {"kitchen": ["1_16"], "hall": ["1_17"], "garage": ["1_18"]},
+                                   "last_seen_segments": SEEN}
     assert _status(h)["area_map"] == {"ties": []}
+
+
+def test_rooms_changed_since_they_were_tied_keep_home_assistants_repair(monkeypatch):
+    # Kitchen and Hall were tied in Home Assistant. The robot's map was made again since, its rooms' ids reused the
+    # other way round, and a Pantry added: core roborock raises segments_changed while its rooms' ids differ from
+    # last_seen_segments, and core vacuum/entity.py drops it once last_seen_segments change. The Pantry tie confirmed
+    # is added; last_seen_segments stay as Home Assistant has them, so its repair stays for its own dialog, which shows
+    # every tie (review 2026-12-06).
+    old = [{"id": "1_16", "name": "Kitchen", "group": "Main"}, {"id": "1_17", "name": "Hall", "group": "Main"}]
+    h, vs, reg, calls, vac, ents = _robot(
+        monkeypatch, segments=[Segment("1_16", "Hall", "Main"), Segment("1_17", "Kitchen", "Main"),
+                               Segment("1_18", "Pantry", "Main")],
+        mapping={"kitchen": ["1_16"], "hall": ["1_17"]}, extra={"last_seen_segments": old})
+    assert [(t["segment_id"], t["area_id"]) for t in _status(h)["area_map"]["ties"]] == [("1_18", "pantry")]
+    assert _tie(h, [("1_18", "pantry")], confirm=True).error is None
+    assert ents.updates == [(ROBO, "vacuum", {"last_seen_segments": old, "area_mapping": {
+        "kitchen": ["1_16"], "hall": ["1_17"], "pantry": ["1_18"]}})]
 
 
 def test_a_mapping_never_set_up_is_made_with_the_ties_confirmed(monkeypatch):

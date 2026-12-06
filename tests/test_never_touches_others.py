@@ -107,7 +107,7 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "Robot vacuum card 'Tie them in Home Assistant' (admin, the Robot vacuum add-on, asked again with every tie "
          "before it is sent): the area mapping of the one vacuum the owner picked, only the ties the card showed and "
          "PadSpan proposes now added, every tie already there kept, saved as Home Assistant's own mapping dialog saves "
-         "it (area_mapping and last_seen_segments in its vacuum options)"),
+         "it (area_mapping, and last_seen_segments where none is kept yet, in its vacuum options)"),
     ("ws_follow.py", "ws_entity_delete", "registry.async_remove"):
         (OTHER, None,
          "Manage > HA Entities 'Delete' (admin; another integration's entity is confirmed twice, "
