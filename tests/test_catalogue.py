@@ -313,7 +313,7 @@ def test_nothing_under_site_posts_or_links_to_paypal_but_donate(pages: dict) -> 
     for name, text in texts.items():
         for form in re.findall(r"<form\b[^>]*>", text, re.I):
             assert "paypal" not in form.lower(), (name, form)
-        for m in re.finditer(r"paypal\.com[^\s\"'<>)]*", text, re.I):
+        for m in re.finditer(r"paypal\.(?:com|me)[^\s\"'<>)]*", text, re.I):
             assert m.group(0).lower().startswith(_DONATE), (name, text[max(0, m.start() - 80):m.end() + 40])
             donate += 1
         assert "cgi-bin/webscr" not in text and "_xclick" not in text, name
@@ -378,12 +378,13 @@ def test_a_page_opened_with_a_keys_reference_hands_it_to_its_buy_links_and_to_no
 
 # --------------------------------------------------------------------- the deploy's gates
 
-def _deploy(monkeypatch, live=None, health=None, on_main=0, fetch=0):
+def _deploy(monkeypatch, live=None, health=None, on_main=0, fetch=0, dirty=""):
     """scripts/deploy_site.py with a stand-in licence server (`live`: its ?action=catalogue answer, the list this
     repo was tested against plus another product's item unless given; `health`: its ?action=health answer, or an
     exception to raise for both) and a stand-in git (`fetch` and `on_main`: the exit codes of the fetch and of
-    merge-base --is-ancestor). Nothing reaches the network, the server or git. Returns the module, the addresses
-    asked and the commands run."""
+    merge-base --is-ancestor; `dirty`: what git status --porcelain says of the pages, the list and the deploy's
+    scripts). Nothing reaches the network, the server or git. Returns the module, the addresses asked and the commands
+    run."""
     mod = _load("deploy_site")
     cat = mod._pull_catalogue()
     asked: list[str] = []
@@ -403,7 +404,8 @@ def _deploy(monkeypatch, live=None, health=None, on_main=0, fetch=0):
     def run(cmd, shell=True, input=None, capture_output=False, check=False, text=False):
         calls.append(cmd)
         code = fetch if " fetch " in cmd else on_main if "merge-base --is-ancestor HEAD origin/main" in cmd else 0
-        return SimpleNamespace(returncode=code, stdout="" if text else b"", stderr="no route" if text else b"no route")
+        out = dirty if " status --porcelain " in cmd else ""
+        return SimpleNamespace(returncode=code, stdout=out if text else out.encode(), stderr="no route" if text else b"no route")
 
     monkeypatch.setattr(cat, "get", get)
     monkeypatch.setattr(mod.subprocess, "run", run)
@@ -423,14 +425,16 @@ def _dearer() -> dict:
 
 def test_the_gates_are_met_beside_the_tested_list_a_full_buy_link_and_a_commit_on_main(monkeypatch, capsys) -> None:
     """The live list's PadSpan items are the fixture's (what else the server sells is not this site's), its health
-    says buy "full", and HEAD is an ancestor of origin/main, fetched just before it is asked."""
+    says buy "full", HEAD is an ancestor of origin/main, fetched just before it is asked, and what the deploy reads
+    from the working tree is as committed."""
     mod, asked, calls = _deploy(monkeypatch)
     assert mod.buy_gates() == []
     assert asked == [mod._pull_catalogue().URL, mod.HEALTH_URL] == ["https://traks.ca/license/?action=catalogue",
                                                                   "https://traks.ca/license/?action=health"]
-    assert len(calls) == 2 and "fetch --quiet origin main" in calls[0] and "merge-base --is-ancestor HEAD origin/main" in calls[1]
+    assert len(calls) == 3 and "fetch --quiet origin main" in calls[0] and "merge-base --is-ancestor HEAD origin/main" in calls[1]
+    assert f"status --porcelain --untracked-files=no -- {mod.COMMITTED}" in calls[2]
     assert all(c.startswith(f'git -C "{mod.ROOT}" ') for c in calls)
-    assert capsys.readouterr().out.count("    OK   ") == 3
+    assert capsys.readouterr().out.count("    OK   ") == 4
 
 
 @pytest.mark.parametrize("trouble, said", [
@@ -442,6 +446,10 @@ def test_the_gates_are_met_beside_the_tested_list_a_full_buy_link_and_a_commit_o
                                                               'the licence server answers the full Buy link (health: buy "full"): its health could not be read']),
     (dict(on_main=1), ["HEAD is on origin/main, fetched now: merge this commit into main and push it first"]),
     (dict(fetch=128), ["HEAD is on origin/main, fetched now: origin/main could not be fetched (no route)"]),
+    # A list pulled a moment ago and never tested, or a page edited and not committed: what goes up is what main has.
+    (dict(dirty=" M tests/fixtures/catalogue.json\n M site/index.html\n"),
+     ["the pages, the price list and the deploy's scripts are as committed: uncommitted changes "
+      "(tests/fixtures/catalogue.json, site/index.html)"]),
 ])
 def test_each_gate_stops_a_deploy_and_nothing_is_uploaded(monkeypatch, trouble: dict, said: list) -> None:
     mod, _, calls = _deploy(monkeypatch, **trouble)
@@ -496,6 +504,43 @@ def test_out_without_a_dry_run_or_a_folder_stops_before_anything(monkeypatch, tm
     with pytest.raises(SystemExit, match="--out DIR goes with --dry-run"):
         mod.main()
     assert asked == [] and calls == [] and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("argv", [["--guides-only", "--dry-run"], ["--dry-run", "--guides-only", "--out", "x"]])
+def test_guides_only_has_no_dry_run(monkeypatch, tmp_path, argv: list) -> None:
+    """--guides-only uploads whatever else is said (it puts /pro/ and /pro/de/ up, two Buy links each): with
+    --dry-run it stops before anything, never a "dry run" that went live."""
+    mod, asked, calls = _deploy(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["deploy_site.py", *argv])
+    with pytest.raises(SystemExit, match="--guides-only has no dry run"):
+        mod.main()
+    assert asked == [] and calls == [] and not list(tmp_path.iterdir())
+
+
+def test_the_committed_check_asks_git_about_what_a_deploy_reads() -> None:
+    """The fourth gate's question to git: tracked changes only, under the pages, the list and the three scripts."""
+    src = (_ROOT / "scripts" / "deploy_site.py").read_text(encoding="utf-8")
+    m = re.search(r'status --porcelain --untracked-files=no -- \{(\w+)\}', src)
+    assert m and re.search(m.group(1) + r' = "site tests/fixtures/catalogue\.json scripts/deploy_site\.py scripts/build_site_de\.py '
+                           r'scripts/pull_catalogue\.py"', src), "the committed check's paths"
+    # The release stages what the deploy imports, so a stable never deploys with a script main lacks.
+    assert '"scripts/pull_catalogue.py"' in (_ROOT / "scripts" / "release.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("argv", [["--help"], ["--dunp", "x.json"], ["--dump"], ["--at", "2026-12-16T08:00:00Z"],
+                                  ["--dump", "x.json", "--at", "2026-12-16T08:00:00"], ["--dump", "x.json", "more"]])
+def test_the_pull_writes_nothing_on_a_word_it_does_not_know(monkeypatch, tmp_path, argv: list) -> None:
+    """scripts/pull_catalogue.py rewrites the list the deploy is held to: a typo, --help, --dump without its file, --at
+    without --dump or without its Z never reach the server or the file."""
+    cat = _load("pull_catalogue")
+    asked: list[str] = []
+    monkeypatch.setattr(cat, "get", lambda url: asked.append(url) or {"v": 1, "items": {}})
+    monkeypatch.setattr(cat, "FIXTURE", tmp_path / "catalogue.json")
+    monkeypatch.setattr(sys, "argv", ["pull_catalogue.py", *argv])
+    with pytest.raises(SystemExit, match="usage: "):
+        cat.main()
+    assert asked == [] and not list(tmp_path.iterdir())
 
 
 def test_the_deploys_own_look_at_the_live_page_asks_for_the_buy_link(pages: dict) -> None:

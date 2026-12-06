@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 import urllib.request
 from datetime import datetime, timezone
@@ -43,6 +44,11 @@ ABOUT = [
     "Pull it again from the live server on December 9, 2026 (the day the site's Buy links go live), on December 16, 2026",
     "after 08:00 UTC (the list then shows the Boxing Day window), and whenever the server's list changes.",
 ]
+
+
+USAGE = ("usage: pull_catalogue.py                                           the live list\n"
+         "       pull_catalogue.py --dump FILE [--at 2026-12-16T08:00:00Z]   a dump of php license/index.php --catalogue\n"
+         "nothing was written")
 
 
 def get(url: str) -> dict:
@@ -82,17 +88,22 @@ def fixture() -> dict:
 
 
 def main() -> None:
+    # This rewrites the list the deploy is held to, so a word it doesn't know (a typo, --help) writes nothing.
     args = sys.argv[1:]
-
-    def opt(name: str) -> str | None:
-        return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else None
+    found: dict[str, str] = {}
+    while args:
+        if args[0] not in ("--dump", "--at") or args[0] in found or len(args) < 2 or args[1].startswith("--"):
+            raise SystemExit(USAGE)
+        found[args[0]], args = args[1], args[2:]
+    if "--at" in found and ("--dump" not in found or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", found["--at"])):
+        raise SystemExit(USAGE)
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if opt("--dump"):
-        at = opt("--at") or now
-        dump = json.loads(pathlib.Path(opt("--dump")).read_text(encoding="utf-8-sig"))
+    if "--dump" in found:
+        at = found.get("--at") or now
+        dump = json.loads(pathlib.Path(found["--dump"]).read_text(encoding="utf-8-sig"))
         catalogue = padspan(public(dump, _ts(at)))
-        source = f"php license/index.php --catalogue ({pathlib.Path(opt('--dump')).name}), as ?action=catalogue shows it at {at}"
+        source = f"php license/index.php --catalogue ({pathlib.Path(found['--dump']).name}), as ?action=catalogue shows it at {at}"
     else:
         catalogue = live()
         source = f"{URL} at {now}"
