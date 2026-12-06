@@ -57,7 +57,8 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 // Audio used: the room card's words (room_controls:<word>), the same list as the usage report's addon_report.AUDIO_USED
 // (tests/test_tips.py holds the two equal).
 export const AUDIO_USED = Object.freeze(["up", "down", "mute", "off", "match_saved", "source", "sound_mode", "play", "pause", "next",
-  "previous", "scan", "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved"]);
+  "previous", "scan", "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved",
+  "play_open", "play_item", "move"]);
 /** A setting that is on: true, a non-empty list, map or text. */
 export function isOn(v) {
   if (v === true) return true;

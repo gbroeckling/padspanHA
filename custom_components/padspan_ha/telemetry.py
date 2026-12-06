@@ -1648,11 +1648,13 @@ ALARM_BUTTON_EVENTS: frozenset[str] = frozenset(f"alarm_button:{w}" for w in ALA
 # load while a screen has them on; the matching card opened and saved; a player's volume up or down, mute and off; a
 # thermostat's setpoint; the shades; a room's Room off. The full card (2026-11-26): a source or a sound mode picked,
 # play, pause (or stop), next, previous, a Control4 room's scan, a slider let go of, a Sound control, a room shared
-# or unshared, Any audio in house off, and the owner's sources and limit saved (once per card). Counts only, never a room, a
-# player, a system, a source or a level.
+# or unshared, Any audio in house off, and the owner's sources and limit saved (once per card). Play on a Music
+# Assistant player (2026-12-06): its card opened, an item started, the music of another room brought here. Counts only,
+# never a room, a player, a system, a source or a level, nor what was searched for or played.
 ROOM_CONTROLS_WORDS: tuple[str, ...] = ("on", "match_open", "match_saved", "up", "down", "mute", "off", "climate", "cover",
                                         "room_off", "source", "sound_mode", "play", "pause", "next", "previous", "scan",
-                                        "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved")
+                                        "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved",
+                                        "play_open", "play_item", "move")
 ROOM_CONTROLS_EVENTS: frozenset[str] = frozenset(f"room_controls:{w}" for w in ROOM_CONTROLS_WORDS)
 # Energy, the add-on (energy.py, views/energy.js and energy_map.js; 2026-11-26, off by default): on once per page load
 # while an Atlas screen shows it; the Energy view opened and a room's card with its Energy part, once per page load

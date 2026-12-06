@@ -189,6 +189,16 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
       Hak einen Raum an, und er spielt, was dieser Raum spielt, mit eigener Lautstärke; nimm den
       Haken weg, oder **Gruppe verlassen**. Die Zeile sagt „mit Küche, Arbeitszimmer“, solange sie
       gruppiert ist.
+    - **Abspielen**: nur bei einem Player von Music Assistant, auch solange er aus ist: Musik im
+      Raum starten. Die Karte hat, von oben nach unten, **Musik hierher holen** (eine Zeile für
+      jeden anderen Raum, dessen Music-Assistant-Player spielt oder pausiert ist: **Hierher holen**
+      bringt die Musik dieses Raums samt Warteschlange in diesen), ein Suchfeld (ab zwei
+      Buchstaben: Playlists, Alben, Titel und Künstler) und, solange das Feld leer ist, **Zuletzt
+      gehört** und **Favoriten** (Playlists, Alben und Titel). Ein Druck, und es läuft im Raum.
+      Das braucht die Integration Music Assistant in Home Assistant (Home Assistant 2025.1 oder
+      neuer) und zeigt, was Music Assistant aus den dort verbundenen Diensten hat, darunter Spotify
+      und SoundCloud; keine Radiosender, Podcasts oder Hörbücher. PadSpan speichert nichts davon
+      und spricht selbst mit keinem Musikdienst.
 
     Was ein Player nicht kann, fehlt oder ist grau. **Alle Audioquellen im Haus aus**, nach den
     Playern und nur, solange im Haus etwas spielt, schaltet nach einer Rückfrage jeden einem Raum

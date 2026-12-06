@@ -170,6 +170,15 @@ thermostats are lines of their own in the same list: **Shades** (free,
       Home Assistant: Sonos, Music Assistant, HEOS, MusicCast, WiiM, Bluesound...). Tick a room and
       it plays what this room plays, with its own volume; untick it, or **Leave group**. The row
       says "with Kitchen, Den" while it's grouped.
+    - **Play**: on a Music Assistant player only, and while it is off too: start music in the room.
+      Its card has, top to bottom, **Bring the music here** (a line for each other room whose Music
+      Assistant player is playing or paused: **Bring here** moves that room's music and its queue to
+      this one), a search box (from two letters on: playlists, albums, tracks and artists) and,
+      while the box is empty, **Recently played** and **Liked** (playlists, albums and tracks).
+      Press one and it plays in the room. It needs Home Assistant's Music Assistant integration
+      (Home Assistant 2025.1 or later) and shows what Music Assistant has from the services
+      connected there, Spotify and SoundCloud among them; no radio stations, podcasts or
+      audiobooks. PadSpan keeps none of it and contacts no music service itself.
 
     What a player can't do is left out or greyed. **Any audio in house off**, after the players and
     only while something in the house plays, turns off, after asking, every player matched to a room

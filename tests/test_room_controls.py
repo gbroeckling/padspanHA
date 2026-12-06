@@ -52,6 +52,9 @@ def run():
                                   # the whole-beta inspection: Room off quiets what it can't turn off, one shade rule, idle, a
                                   # thermostat's range, what the card's parts show, the sheet's repeats and a wall's size
                                   "room-off-quiet", "shade-rule", "idle", "range", "shown-in", "sheet-tidy",
+                                  # Play on a Music Assistant player (the owner, 2026-12-06): its button on those rows alone, its
+                                  # card's parts, the search's pause and late answers, Liked alone, an item, Bring here, no entry
+                                  "play-button", "play-card", "play-search", "play-recent", "play-item", "play-move", "play-no-entry",
                                   "german"])
 def test_room_controls(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
@@ -64,7 +67,8 @@ def _src(rel: str) -> str:
 def test_the_counts_are_a_closed_list_and_carry_no_name():
     want = {f"room_controls:{w}" for w in ("on", "match_open", "match_saved", "up", "down", "mute", "off", "climate", "cover", "room_off",
                                           "source", "sound_mode", "play", "pause", "next", "previous", "scan", "slider", "sound",
-                                          "share", "unshare", "all_off", "sources_saved", "limit_saved")}
+                                          "share", "unshare", "all_off", "sources_saved", "limit_saved",
+                                          "play_open", "play_item", "move")}
     assert want == T.ROOM_CONTROLS_EVENTS and all(T.event_allowed(e) for e in want)
     for bad in ("room_controls:media_player.c4_kitchen", "room_controls:Kitchen", "room_controls:control4", "room_controls:35"):
         assert not T.event_allowed(bad), bad
@@ -122,7 +126,10 @@ def test_the_systems_are_one_list_in_one_module():
 def test_the_module_asks_home_assistant_only_through_its_host_and_never_says_bright():
     rc = _src("views/room_controls.js")
     code = "\n".join(ln for ln in rc.splitlines() if not ln.lstrip().startswith("//"))
-    assert "callWS" not in code and "localStorage" not in code and "fetch(" not in code
+    # One callWS, Play's (2026-12-06): a Music Assistant action that answers, asked as a service call with its response
+    # data; never a command of PadSpan's own (those are the host's: save, count).
+    assert code.count("callWS(") == 1 and 'H().callWS({ type: "call_service", domain: MA, service, service_data: data, return_response: true })' in code
+    assert "padspan_ha/" not in code and "localStorage" not in code and "fetch(" not in code
     imports = re.findall(r"import\(`\./([a-z0-9_]+)\.js", code)
     assert imports == ["i18n", "dialog_keys"], imports
     for f in ("views/room_controls.js", "../../../../tests/js/room_controls.mjs"):

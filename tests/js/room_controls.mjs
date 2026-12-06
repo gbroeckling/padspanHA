@@ -1670,6 +1670,246 @@ await tryCase("sheet-tidy", async () => {
 });
 
 // ── German ──
+// ── Play: a Music Assistant player starts music from its room's card (the owner, 2026-12-06) ──
+// A house with Music Assistant: five of its players (one in no room), each on a device of its one config entry, a Sonos
+// beside them, the actions its integration has, and callWS answering search (h.found) and get_library (h.lib); h.asked:
+// every question, in order.
+const IT = (media_type, name, more = {}) => ({ media_type, uri: `library://${media_type}/${name.toLowerCase().replace(/\W+/g, "-")}`, name, version: "", image: null, ...more });
+function maHouse() {
+  const h = house(), P = F.SET | F.MUTE | F.PLAY | F.PAUSE;
+  h.hass.services = { music_assistant: { search: {}, get_library: {}, play_media: {}, transfer_queue: {} } };
+  for (const [id, state, more] of [["great", "idle", {}], ["kitchen", "playing", { media_title: "Blue Train", media_artist: "John Coltrane" }],
+    ["office", "paused", { media_title: "Naima" }], ["garage", "idle", {}], ["spare", "playing", { media_title: "In no room" }]]) {
+    addPlayer(h, `media_player.ma_${id}`, "music_assistant", state, { friendly_name: `MA ${id}`, volume_level: 0.3, supported_features: P, ...more }, `dev_ma_${id}`);
+    h.hass.devices[`dev_ma_${id}`] = { id: `dev_ma_${id}`, area_id: null, config_entries: ["ma_entry"], primary_config_entry: "ma_entry" };
+  }
+  addPlayer(h, "media_player.sonos_great", "sonos", "playing", { friendly_name: "Arc", volume_level: 0.3, supported_features: P, media_title: "Song" });
+  h.lib = { recent: { playlist: [IT("playlist", "Morning")], album: [], track: [IT("track", "So What", { artists: [IT("artist", "Miles Davis")], album: IT("album", "Kind of Blue") })] },
+    liked: { playlist: [], album: [], track: [] } };
+  h.found = { artists: [], albums: [], tracks: [], playlists: [], radio: [] };
+  h.asked = [];
+  h.hass.callWS = async (msg) => {
+    h.asked.push(msg);
+    const d = msg.service_data;
+    if (h.refuseRecent && d.order_by) throw { code: "home_assistant_error", message: "Unknown sort order" };
+    if (msg.service === "search") return { context: { id: "c" }, response: h.found };
+    return { context: { id: "c" }, response: { items: h.lib[d.favorite ? "liked" : "recent"][d.media_type], limit: d.limit, offset: 0, order_by: d.order_by || "name", media_type: d.media_type } };
+  };
+  const r = controls(h, { matches: { great_room: ["media_player.ma_great", "media_player.sonos_great", "media_player.c4_great_room"], kitchen: ["media_player.ma_kitchen"],
+    office: ["media_player.ma_office"], garage: ["media_player.ma_garage"] }, speakers: true });
+  return { h, r };
+}
+const playBtn = (sec, id) => q(sec, "data-audio-play-btn", `media_player.${id}`);
+const playCard = () => dlg("data-audio-play");
+const playList = () => q(playCard(), "data-audio-play-list");
+const openPlayCard = async (r) => { reset(); await press(playBtn(drawAudio(r), "ma_great")); return playCard(); };
+// The list's headings, its items (each one button, by its name) and the card's chips with which is picked.
+const heads = () => all(playList()).filter(x => /text-transform:uppercase/.test(x.style.cssText)).map(x => x._text).join();
+const items = () => all(playList()).filter(x => x.localName === "button").map(x => x.attributes["aria-label"].replace(/^Play /, "")).join();
+const chips = () => all(playCard()).filter(x => x.localName === "button" && x.attributes["aria-pressed"] !== undefined).map(x => `${x.textContent}:${x.attributes["aria-pressed"]}`).join();
+const wsCall = (service, service_data) => ({ type: "call_service", domain: "music_assistant", service, service_data, return_response: true });
+
+// ── Play › on a Music Assistant player's lines alone (on, idle and off); nothing changes for any other player ──
+await tryCase("play-button", async () => {
+  const { h, r } = maHouse();
+  const sec = drawAudio(r), b = playBtn(sec, "ma_great");
+  check("play-button", !!b && plain(b.textContent) === "Play ›" && b.attributes["aria-label"] === "Play in Great Room", b && [b.textContent, b.attributes]);
+  // No Play for the Sonos's row or the Control4 room's.
+  check("play-button", words(sec).filter(w => w === "Play ›").length === 1 && !playBtn(sec, "sonos_great") && !playBtn(sec, "c4_great_room"), words(sec));
+  // Playing, paused and off too (starting music is what it is for); never while unavailable.
+  for (const [state, want] of [["playing", true], ["paused", true], ["off", true], ["unavailable", false]]) {
+    h.hass.states["media_player.ma_great"].state = state;
+    check("play-button", !!playBtn(drawAudio(r), "ma_great") === want, state);
+  }
+  h.hass.states["media_player.ma_great"].state = "idle";
+  // A room with no Music Assistant player: its lines and its signature are the same with Music Assistant's actions in
+  // Home Assistant and without them, and its players' part of the signature is as long as it always was.
+  const o = controls(h, { matches: { great_room: ["media_player.sonos_great", "media_player.c4_great_room"] }, speakers: true });
+  const shot = () => [o.rc.sheet("Great Room", { parts: AUDIO_ONLY }).before.sig, JSON.stringify(tree(drawAudio(o)))];
+  const services = h.hass.services, callWS = h.hass.callWS, withMA = shot();
+  delete h.hass.services; delete h.hass.callWS;
+  const without = shot();
+  check("play-button", withMA[0] === without[0] && withMA[1] === without[1] && !withMA[1].includes("Play ›") && !withMA[1].includes("data-audio-play-btn")
+    && JSON.parse(withMA[0])[0].map(row => row.length).join() === "28,28", JSON.parse(withMA[0])[0].map(row => row.length));
+  // A Home Assistant whose Music Assistant has no search yet (2024.12): no Play ›; the signature says when it comes.
+  const sigOff = r.rc.sheet("Great Room", { parts: AUDIO_ONLY }).before.sig;
+  check("play-button", !playBtn(drawAudio(r), "ma_great") && !words(drawAudio(r)).includes("Play ›"), words(drawAudio(r)));
+  h.hass.services = { music_assistant: { play_media: {}, transfer_queue: {} } };
+  check("play-button", !playBtn(drawAudio(r), "ma_great") && r.rc.sheet("Great Room", { parts: AUDIO_ONLY }).before.sig === sigOff, "Play › without search");
+  h.hass.services = services; h.hass.callWS = callWS;
+  const sigOn = r.rc.sheet("Great Room", { parts: AUDIO_ONLY }).before.sig;
+  check("play-button", sigOn !== sigOff && !!playBtn(drawAudio(r), "ma_great") && JSON.parse(sigOn)[0].map(row => row.length).join() === "29,28,28", JSON.parse(sigOn)[0].map(row => row.length));
+  check("play-button", r.counts.join() === "" && h.asked.length === 0 && h.calls.length === 0, [r.counts, h.asked]);   // drawing asks and counts nothing
+});
+
+// ── the card's three parts, top to bottom: Bring the music here, the search, Recently played and Liked ──
+await tryCase("play-card", async () => {
+  const { h, r } = maHouse();
+  const card = await openPlayCard(r);
+  check("play-card", !!card && texts(card)[0] === "Play in Great Room" && r.counts.join() === "play_open", [texts(card), r.counts]);
+  // Bring the music here: the other matched Music Assistant players that are playing or paused, by their room; never
+  // an idle one, one in no room, this one or the Sonos.
+  const rows = all(card).filter(x => x.localName === "div" && x.attributes["data-eid"]).map(x => [x.attributes["data-eid"].split(".")[1], ...texts(x)]);
+  check("play-card", JSON.stringify(rows) === JSON.stringify([["ma_kitchen", "Kitchen", "Blue Train · John Coltrane", "Bring here"], ["ma_office", "Alex's Office", "Naima", "Bring here"]]), rows);
+  const flat = all(card), at = (pred) => flat.findIndex(pred);
+  const order = [at(x => x._text === "Bring the music here"), at(x => x.attributes["data-eid"] === "media_player.ma_office"), at(x => x.attributes["data-audio-search"] !== undefined),
+    at(x => x._text === "Recently played"), at(x => x.attributes["data-audio-play-list"] !== undefined)];
+  check("play-card", order[0] > 0 && order.every((v, i) => i === 0 || v > order[i - 1]), order);
+  const find = q(card, "data-audio-search");
+  check("play-card", find.localName === "input" && find.type === "search" && find.placeholder === "Search your music" && find.attributes["aria-label"] === "Search your music", find.attributes);
+  // Recently played first and picked: asked of the player's config entry, a kind at a time, six, last played first.
+  check("play-card", JSON.stringify(h.asked) === JSON.stringify(["playlist", "album", "track"].map(media_type =>
+    wsCall("get_library", { config_entry_id: "ma_entry", media_type, limit: 6, order_by: "last_played_desc" }))), h.asked);
+  // A kind with nothing is left out; an item says its artists and its album.
+  check("play-card", chips() === "Recently played:true,Liked:false" && heads() === "Playlists,Tracks" && items() === "Morning,So What"
+    && texts(playList()).includes("Miles Davis · Kind of Blue"), [chips(), heads(), texts(playList())]);
+  const n = h.asked.length;
+  await press(byText(card, "Liked"));
+  check("play-card", JSON.stringify(h.asked.slice(n)) === JSON.stringify(["playlist", "album", "track"].map(media_type =>
+    wsCall("get_library", { config_entry_id: "ma_entry", media_type, limit: 6, favorite: true }))), h.asked.slice(n));
+  // Nothing liked at all: one quiet line.
+  check("play-card", chips() === "Recently played:false,Liked:true" && texts(playList()).join() === "Nothing here yet.", [chips(), texts(playList())]);
+  check("play-card", h.calls.length === 0 && r.toasts.length === 0 && r.counts.join() === "play_open", [h.calls, r.counts]);
+  // Closed with the panel, as the other cards.
+  r.rc.close();
+  check("play-card", !playCard(), "still open");
+  // Nothing playing elsewhere: no heading, no row.
+  h.hass.states["media_player.ma_kitchen"].state = "idle"; h.hass.states["media_player.ma_office"].state = "off";
+  const alone = await openPlayCard(r);
+  check("play-card", !texts(alone).includes("Bring the music here") && !all(alone).some(x => x.attributes["data-eid"]) && !!q(alone, "data-audio-search"), texts(alone));
+  r.rc.close(); reset();
+});
+
+// ── the search: from two letters on, after a pause, the four kinds in order; an older answer never over a newer one ──
+await tryCase("play-search", async () => {
+  const { h, r } = maHouse();
+  const miles = IT("artist", "Miles Davis");
+  h.found = { artists: [miles], albums: [IT("album", "Kind of Blue", { artists: [miles], image: "https://i.scdn.co/image/kob" })],
+    tracks: [IT("track", "Milestones", { artists: [miles, IT("artist", "John Coltrane")], album: IT("album", "Milestones LP"), image: "http://ma.local:8095/imageproxy?id=1" })],
+    playlists: [IT("playlist", "Miles and more")], radio: [IT("radio", "Miles FM")], podcasts: [IT("podcast", "Miles Pod")], audiobooks: [IT("audiobook", "Miles, the book")] };
+  const card = await openPlayCard(r), find = q(card, "data-audio-search");
+  const type = async (text) => { find.value = text; await fire(find, "input"); };
+  const pause = async () => { await flush(4, 450); await tick(); await tick(); };          // the 400 ms after the last key
+  const searches = () => h.asked.filter(m => m.service === "search").map(m => m.service_data.name).join();
+  // One letter never asks; two ask only after the pause, and then what is typed by then.
+  await type("m"); await pause();
+  check("play-search", searches() === "" && chips() === "Recently played:true,Liked:false", searches());
+  await type("mi");
+  check("play-search", searches() === "", "asked before the pause");
+  await type(" mil "); await pause();
+  check("play-search", searches() === "mil" && JSON.stringify(h.asked[h.asked.length - 1]) === JSON.stringify(wsCall("search", { config_entry_id: "ma_entry", name: "mil", limit: 6 })), h.asked.slice(3));
+  // Playlists, Albums, Tracks, Artists, in that order and no other kind; the chips are away while a search shows.
+  check("play-search", heads() === "Playlists,Albums,Tracks,Artists" && items() === "Miles and more,Kind of Blue,Milestones,Miles Davis" && chips() === ""
+    && !texts(playList()).some(x => /FM|Pod|book/.test(x)), [heads(), items(), chips()]);
+  check("play-search", texts(playList()).includes("Miles Davis, John Coltrane · Milestones LP") && texts(playList()).filter(x => x === "Miles Davis").length === 2, texts(playList()));
+  // A picture only where it is safe to show (https or Home Assistant's own): never Music Assistant's plain http one.
+  const imgs = all(playList()).filter(x => x.localName === "img");
+  check("play-search", imgs.length === 1 && imgs[0].src === "https://i.scdn.co/image/kob" && imgs[0].referrerPolicy === "no-referrer", imgs.map(x => x.src));
+  // Music Assistant's own plain http picture: only on a plain http page of the same host (its app beside Home
+  // Assistant); never another host's, never on an https page.
+  const shown = async (loc) => { const n = h.asked.length; globalThis.location = loc; try { await type("mi"); await pause(); await type("mil"); await pause();
+    return all(playList()).filter(x => x.localName === "img").map(x => x.src).join(); } finally { delete globalThis.location; h.asked.length = n; } };
+  check("play-search", await shown({ origin: "http://ma.local:8123", protocol: "http:", hostname: "ma.local" }) === "https://i.scdn.co/image/kob,http://ma.local:8095/imageproxy?id=1", "its own host, plain http");
+  check("play-search", await shown({ origin: "http://other.local:8123", protocol: "http:", hostname: "other.local" }) === "https://i.scdn.co/image/kob", "another host");
+  check("play-search", await shown({ origin: "https://ma.local:8123", protocol: "https:", hostname: "ma.local" }) === "https://i.scdn.co/image/kob", "an https page");
+  // Two questions out, answered the wrong way round: the newer one's answer stays.
+  const answer = h.hass.callWS, waiting = [];
+  h.hass.callWS = (msg) => { h.asked.push(msg); return new Promise(done => waiting.push([msg.service_data.name, done])); };
+  const one = (name) => ({ context: { id: "c" }, response: { ...h.found, artists: [], albums: [], playlists: [], tracks: name ? [IT("track", name)] : [] } });
+  await type("miles"); await pause();
+  await type("coltrane"); await pause();
+  check("play-search", waiting.map(w => w[0]).join() === "miles,coltrane" && items() === "Miles and more,Kind of Blue,Milestones,Miles Davis", waiting.map(w => w[0]));
+  waiting[1][1](one("Giant Steps")); await tick(); await tick();
+  waiting[0][1](one("An older answer")); await tick(); await tick();
+  check("play-search", heads() === "Tracks" && items() === "Giant Steps", items());
+  // Nothing found: said.
+  await type("zzzz"); await pause();
+  waiting[2][1](one(null)); await tick(); await tick();
+  check("play-search", texts(playList()).join() === "Nothing matches.", texts(playList()));
+  // The box emptied: the chips and their lists again, and a search's late answer is not shown over them.
+  await type("blue"); await pause();
+  h.hass.callWS = answer;
+  await type(""); await pause();
+  check("play-search", chips() === "Recently played:true,Liked:false" && items() === "Morning,So What", [chips(), items()]);
+  waiting[3][1](one("Too late")); await tick(); await tick();
+  check("play-search", items() === "Morning,So What" && searches() === "mil,miles,coltrane,zzzz,blue", [items(), searches()]);
+  // A search Home Assistant refuses says why in the card, with no toast.
+  h.hass.callWS = async () => { throw { code: "service_validation_error", message: "Entry not loaded" }; };
+  await type("kind"); await pause();
+  check("play-search", texts(playList()).join() === "Entry not loaded" && r.toasts.length === 0, [texts(playList()), r.toasts]);
+  check("play-search", h.calls.length === 0 && r.counts.join() === "play_open", [h.calls, r.counts]);   // what was typed is counted nowhere
+  r.rc.close(); reset();
+});
+
+// ── Recently played refused (a Music Assistant that does not sort by it): Liked alone, nothing fails ──
+await tryCase("play-recent", async () => {
+  const { h, r } = maHouse();
+  h.refuseRecent = true;
+  h.lib.liked = { playlist: [IT("playlist", "Favourites")], album: [IT("album", "Blue")], track: [] };
+  const card = await openPlayCard(r);
+  await tick(); await tick();
+  check("play-recent", chips() === "Liked:true" && heads() === "Playlists,Albums" && items() === "Favourites,Blue" && r.toasts.length === 0
+    && !texts(card).includes("Unknown sort order"), [chips(), heads(), texts(card), r.toasts]);
+  check("play-recent", h.asked.map(m => (m.service_data.order_by ? "r" : m.service_data.favorite ? "l" : "?")).join("") === "rrrlll", h.asked);
+  r.rc.close();
+  // Liked refused as well: the card says why, where the lists would be.
+  h.hass.callWS = async () => { throw { code: "service_validation_error", message: "Entry not loaded" }; };
+  await openPlayCard(r);
+  await tick(); await tick();
+  check("play-recent", chips() === "Liked:true" && texts(playList()).join() === "Entry not loaded" && r.toasts.length === 0, [chips(), texts(playList())]);
+  r.rc.close(); reset();
+});
+
+// ── an item pressed: music_assistant.play_media with its uri and its kind; said and closed, or refused and kept open ──
+await tryCase("play-item", async () => {
+  const { h, r } = maHouse();
+  const card = await openPlayCard(r);
+  h.hass.refuse = "No such item";
+  await press(byAria(card, "Play So What"));
+  check("play-item", JSON.stringify(h.calls) === JSON.stringify([{ domain: "music_assistant", service: "play_media", entity_id: "media_player.ma_great",
+    media_id: "library://track/so-what", media_type: "track" }]), h.calls);
+  check("play-item", !!playCard() && JSON.stringify(r.toasts) === JSON.stringify([["MA great: No such item", true]]), r.toasts);
+  h.hass.refuse = null;
+  await press(byAria(playCard(), "Play Morning"));
+  check("play-item", JSON.stringify(h.calls[1]) === JSON.stringify({ domain: "music_assistant", service: "play_media", entity_id: "media_player.ma_great",
+    media_id: "library://playlist/morning", media_type: "playlist" }) && h.calls.length === 2, h.calls);
+  check("play-item", !playCard() && JSON.stringify(r.toasts[1]) === JSON.stringify(["Playing Morning in Great Room", false]) && r.toasts.length === 2, r.toasts);
+  check("play-item", r.counts.join() === "play_open,play_item,play_item", r.counts);
+  reset();
+});
+
+// ── Bring here: music_assistant.transfer_queue from the other player to this one ──
+await tryCase("play-move", async () => {
+  const { h, r } = maHouse();
+  const card = await openPlayCard(r);
+  h.hass.refuse = "Nothing to move";
+  await press(byAria(card, "Kitchen: Bring here"));
+  check("play-move", JSON.stringify(h.calls) === JSON.stringify([{ domain: "music_assistant", service: "transfer_queue", entity_id: "media_player.ma_great",
+    source_player: "media_player.ma_kitchen" }]), h.calls);
+  check("play-move", !!playCard() && JSON.stringify(r.toasts) === JSON.stringify([["MA great: Nothing to move", true]]), r.toasts);
+  h.hass.refuse = null;
+  await press(byAria(playCard(), "Alex's Office: Bring here"));
+  check("play-move", JSON.stringify(h.calls[1]) === JSON.stringify({ domain: "music_assistant", service: "transfer_queue", entity_id: "media_player.ma_great",
+    source_player: "media_player.ma_office" }) && !playCard() && r.toasts.length === 1, h.calls);
+  check("play-move", r.counts.join() === "play_open,move,move", r.counts);
+  reset();
+});
+
+// ── no Music Assistant config entry to ask: one line says so, and nothing is asked ──
+await tryCase("play-no-entry", async () => {
+  for (const lose of [(h) => { h.hass.devices.dev_ma_great.config_entries = []; }, (h) => { delete h.hass.devices.dev_ma_great; },
+    (h) => { h.hass.entities["media_player.ma_great"].device_id = null; }]) {
+    const { h, r } = maHouse();
+    lose(h);
+    const card = await openPlayCard(r);
+    check("play-no-entry", texts(card).includes("Music Assistant was not found for this speaker.") && h.asked.length === 0 && !q(card, "data-audio-search") && chips() === "", texts(card));
+    // The music in another room can still be brought here: that asks nothing of the entry.
+    await press(byAria(card, "Kitchen: Bring here"));
+    check("play-no-entry", h.calls.length === 1 && h.calls[0].service === "transfer_queue" && !playCard(), h.calls);
+    reset();
+  }
+});
+
 await tryCase("german", async () => {
   await I.useLanguage({ language: "de", locale: { language: "de" } }, ["atlas1", "aboard2"]);
   const h = house();

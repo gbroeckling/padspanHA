@@ -164,9 +164,10 @@ def held(settings: dict[str, Any], now: float) -> dict[str, str]:
 
 
 # The room card's presses that are the Audio add-on's (telemetry.ROOM_CONTROLS_WORDS): the volume, mute and off, the
-# matching card's save, and the full card's (2026-11-26).
+# matching card's save, the full card's (2026-11-26), and Play on a Music Assistant player (2026-12-06).
 AUDIO_USED = ("up", "down", "mute", "off", "match_saved", "source", "sound_mode", "play", "pause", "next", "previous",
-              "scan", "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved")
+              "scan", "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved",
+              "play_open", "play_item", "move")
 
 
 def _count(usage: dict[str, Any], *names: str) -> bool:
