@@ -672,3 +672,12 @@ def test_the_comments_say_what_a_refund_and_a_revocation_do() -> None:
     assert "A refund or a chargeback changes nothing by itself" in up
     assert "a lifetime key (stored as 2099) that never reaches it keeps working" in up
     assert "after a refund until that date" not in up
+
+
+def test_the_panel_and_the_backend_name_the_same_copy_refusals() -> None:
+    # editions.js COPY_REFUSED decides when the cards and the banner say "This home isn't counted";
+    # licence.COPY_REFUSALS decides when the backend treats a home as a copy. They must match.
+    ed = (_WWW / "views" / "editions.js").read_text(encoding="utf-8")
+    m = re.search(r"export const COPY_REFUSED = Object\.freeze\(\[([^\]]*)\]\)", ed)
+    assert m, "COPY_REFUSED not found in editions.js"
+    assert tuple(re.findall(r'"([^"]+)"', m.group(1))) == licence.COPY_REFUSALS
