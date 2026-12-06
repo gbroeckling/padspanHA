@@ -595,6 +595,11 @@ def test_the_panels_side() -> None:
     assert o["buttons"] == [COPY_TURN_ON] + [b for b in o["buttonsCounted"] if not buy.search(b)], o["buttons"]
     assert "Replace licence key" in o["buttons"] and any(buy.search(b) for b in o["buttonsCounted"]), o["buttonsCounted"]
     assert not [b for k in ("buttonsRate", "buttonsLifetime", "buttonsAll") for b in o[k] if buy.search(b)], o
+    # Nor the add-on list or a trial key's Renew there (review of round 4): the key already covers this home's add-ons,
+    # and buying onto it leaves the home uncounted. A key that truly expired still gets the add-on offer.
+    assert o["addonsCounted"], o["addonsCounted"]
+    assert not [a for k in ("addons", "addonsRate", "addonsAll", "addonsLifetime", "addonsTrial") for a in o[k]], o
+    assert not [b for b in o["buttonsTrial"] if buy.search(b)], o["buttonsTrial"]
     # Past two homes with a report off on another home (needs_all_reports): the key is valid there too, so the same
     # story (review of round 4), the homes whose report is off named, and the button only where this home's is off.
     off_on = "The report is off on: Cabin, Shop."

@@ -3872,8 +3872,8 @@ function _settingsLicence(ctx, el){
   row.appendChild(enterBtn);
 
   // An add-on key is not Pro: Pro is offered to it as to a free install. A home where Pro stopped though the key is
-  // valid (copyHome) is offered nothing: renewing brings nothing back here.
-  const canBuy = !hasKey || (lapsed && !copyHome) || isTrial || isAddons;
+  // valid (copyHome) is offered nothing, a trial key's included: buying onto the key leaves this home uncounted.
+  const canBuy = !hasKey || ((lapsed || isTrial) && !copyHome) || isAddons;
   // Each line below buys one item: the licence server's Buy link, for this key (editions.js buyLink).
   const lang = currentLanguage();
   if (canBuy) {
@@ -3915,7 +3915,7 @@ function _settingsLicence(ctx, el){
   // it can't use yet (editions.js ADDONS), each linking to its Buy link
   // (addonBuyUrl), which charges this key's price. Never one that isn't on
   // sale yet (addonOnSale), never a specialty (its own part below).
-  const addonOffer = currentTier(s) === "pro" ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
+  const addonOffer = currentTier(s) === "pro" || copyHome ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
   if (addonOffer.length) {
     const offer = el("div", { class: "addon-offer", style: "font-size:12px;margin-top:8px;line-height:1.6" });
     offer.appendChild(el("div", { style: "color:#cbd5e1" },

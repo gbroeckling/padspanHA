@@ -76,6 +76,11 @@ const COPY = { tier: "pro", pro_has_key: true, pro_active: true, license_tier: "
 const ALL = { license_home_status: "needs_all_reports", telemetry_enabled: true,
               license_homes_warning: { warning: "reports_off", off_labels: ["Cabin", "Shop"] } };
 const buttonsOf = (s) => licenceCard(ctxFor(s))._all().filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim());
+// The add-on offer's Buy links (settings.js addonOffer: data-addon), and the card's other buttons and links without them.
+const isAddonLink = (n) => !!(n.getAttribute && n.getAttribute("data-addon"));
+const addonsOf = (s) => licenceCard(ctxFor(s))._all().filter(isAddonLink).map(n => n.getAttribute("data-addon"));
+const plainButtonsOf = (s) => licenceCard(ctxFor(s))._all().filter(n => (n.localName === "button" || n.localName === "a") && !isAddonLink(n))
+  .map(n => n.textContent.trim());
 
 run("copy", () => {
   out.copy = {
@@ -95,7 +100,9 @@ run("copy", () => {
   };
   // After its 14 days (pro_active false): the owner's sentence in place of "expired" (2026-12-05), what to do under it,
   // and the buttons after it as they were; a home the key counts, another refusal, or a Bright Pro key: as before.
-  const OVER = { ...COPY, pro_active: false, pro_days_left: -20 };
+  // What the backend sends past the 14 days: the floor tier and no add-ons (ws_common effective_tier with the key
+  // inactive; review of round 4).
+  const OVER = { ...COPY, pro_active: false, pro_days_left: -20, tier: "free", addons_licensed: [] };
   const forensicsLine = (s) => {
     const card = S.render(ctxFor(s))._all().find(n => (n.className || "") === "card" && /Enable presence-session recording/.test(n.textContent || ""));
     const n = card && card._all().find(x => /font-size:11px;margin-bottom:6px/.test(x.getAttribute && x.getAttribute("style") || ""));
@@ -115,9 +122,16 @@ run("copy", () => {
       licenceCard(ctxFor({ ...OVER, license_home_status: st }))._all()
         .filter(n => /color:#fbbf24;line-height:1.5;margin-bottom:8px/.test(n.getAttribute && n.getAttribute("style") || ""))
         .map(n => n.textContent)])),
-    buttons: card._all().filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim()),
-    buttonsCounted: licenceCard(ctxFor({ ...OVER, license_home_status: "" }))._all()
-      .filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim()),
+    buttons: plainButtonsOf(OVER),
+    buttonsCounted: plainButtonsOf({ ...OVER, license_home_status: "" }),
+    buttonsTrial: buttonsOf({ ...OVER, license_is_trial: true }),
+    // The add-on offer: none where Pro stopped though the key is valid; a key that truly expired still gets it.
+    addons: addonsOf(OVER),
+    addonsRate: addonsOf({ ...OVER, license_home_status: "activation_rate" }),
+    addonsAll: addonsOf({ ...OVER, ...ALL }),
+    addonsLifetime: addonsOf({ ...OVER, forensics_license_expires: "2099-12-31" }),
+    addonsTrial: addonsOf({ ...OVER, license_is_trial: true }),
+    addonsCounted: addonsOf({ ...OVER, license_home_status: "" }),
     forensics: forensicsLine(OVER),
     forensicsExpired: forensicsLine({ ...OVER, license_home_status: "" }),
     forensicsBright: forensicsLine({ ...OVER, license_tier: "bright" }),

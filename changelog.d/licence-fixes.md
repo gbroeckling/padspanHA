@@ -2,7 +2,7 @@
 
 ### Changed
 - **Buy links go through the licence server.** Each Buy link in Settings → Features → PadSpan licence opens the licence server, which sends you on to PayPal at today's price for your key, or says the item isn't on sale now. PadSpan no longer makes PayPal links itself.
-- **A home the key doesn't count stops using Pro after 14 days.** A home the licence server doesn't count (a copy of another home, or one past the key's new homes for the month) kept Pro for good. It now gets the same 14 days as any refused key, and the licence card says how many are left.
+- **PadSpan Pro stops on a home the key doesn't cover, after 14 days.** A key used on more homes than it allows (a third home or more while Help improve PadSpan is off on one of them, or too many new homes in one month) kept Pro on the extra home for good. That home now gets 14 days, and the licence card says what happened and how to fix it.
 - **The free trial is offered once per home.** A home that had its trial, an add-on key's home included, is not offered or given another.
 - **A trial key typed in by hand needs the usage report on**, as a tester key does, and keeps it on until the trial ends.
 - **The 30% pair price** for Advanced map creation and Robot vacuum is offered only while the other add-on is running, not in the 14 days after it ends.
