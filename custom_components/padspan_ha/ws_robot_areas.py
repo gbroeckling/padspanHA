@@ -15,7 +15,8 @@ editor offer only the areas that mapping covers (robot_presets.area_rooms).
     status_block(hass, drv, lk, rooms_flat)
         vacuum_robot_status's "area_map", on a read with the rooms: {"ties": robot_presets.area_ties}, the ties PadSpan
         proposes for the robot's rooms in Home Assistant (robot_ha.ha_segments) that no area has yet, by name, else by
-        the room its linked map matched it to (robot_presets.segment_rooms). Reads only.
+        the room its linked map matched it to (robot_presets.segment_rooms). Reads only; the robot's rooms as last
+        read, asked again at most every robot_ha.SEGMENTS_EVERY_S (HaVacuumDriver.area_segments).
     padspan_ha/robot_area_map {ties: [{segment_id, area_id}], confirm: true}
         Writes the ties the card showed, as the owner ticked and confirmed them, the way Home Assistant's own mapping
         dialog saves (frontend dialog-vacuum-segment-mapping.ts and ha-more-info-view-vacuum-segment-mapping.ts
@@ -72,9 +73,10 @@ def _matched(drv, lk: dict | None, segs: list[dict], rooms_flat: dict) -> dict[s
     return {s["id"]: s["room"] for s in got if s.get("room")}
 
 
-async def _proposed(drv, lk: dict | None, rooms_flat: dict) -> tuple[list[dict] | None, list[dict]]:
-    """The robot's rooms in Home Assistant (None: none given) and the ties PadSpan proposes for them now."""
-    segs = await drv.area_segments()
+async def _proposed(drv, lk: dict | None, rooms_flat: dict, *, kept: bool) -> tuple[list[dict] | None, list[dict]]:
+    """The robot's rooms in Home Assistant (None: none given) and the ties PadSpan proposes for them now. kept: the
+    robot's rooms as last read, for the card's reads (HaVacuumDriver.area_segments); else read now."""
+    segs = await drv.area_segments(kept=kept)
     if not segs:
         return segs, []
     return segs, rp.area_ties(segs, drv.areas(), drv.area_mapping(), _matched(drv, lk, segs, rooms_flat))
@@ -85,7 +87,7 @@ async def status_block(hass: HomeAssistant, drv, lk: dict | None, rooms_flat: di
     PadSpan proposes no ties for (proposes). Reads only."""
     if not proposes(drv):
         return None
-    _segs, ties = await _proposed(drv, lk, rooms_flat)
+    _segs, ties = await _proposed(drv, lk, rooms_flat, kept=True)
     if ties:
         drv.count_daily("area_map_offered")
     return {"ties": ties}
@@ -115,7 +117,7 @@ async def ws_robot_area_map(hass: HomeAssistant, connection, msg) -> None:
         # Never written without the owner's confirm on the card (the owner, 2026-12-06).
         if msg.get("confirm") is not True:
             raise vr.RunRefused("not_confirmed", "Tying the robot's rooms to your areas needs the card's confirm first")
-        segs, proposed = await _proposed(drv, wra._link(vs), wra._rooms_flat(hass))
+        segs, proposed = await _proposed(drv, wra._link(vs), wra._rooms_flat(hass), kept=False)
         if not segs:
             raise vr.RobotError("ha_refused", "Home Assistant gives no rooms for this robot")
         want = list(dict.fromkeys((str(t["segment_id"]), str(t["area_id"])) for t in msg["ties"]))

@@ -40,6 +40,7 @@ import dataclasses
 import math
 import re
 import statistics
+import time
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -92,6 +93,11 @@ AREA_NOT_MAPPED = ("One of those rooms has none of the robot's rooms tied to it 
 # HassKey("vacuum")), each entity's async_get_segments as vacuum/get_segments answers it (vacuum/websocket.py).
 VACUUM_COMPONENT = "vacuum"
 SEGMENTS_TIMEOUT_S = 10.0
+# Its integration may ask the robot or its maker's cloud for them (electrolux/vacuum.py async_get_segments: the
+# Electrolux cloud; roborock/vacuum.py, a Q7: its map refreshed from the robot), so the card's reads, every few seconds,
+# ask for them at most this often (HaVacuumDriver.area_segments), as ws_robot_atlas.ROOMS_EVERY_S does a Valetudo
+# robot's.
+SEGMENTS_EVERY_S = 30.0
 
 
 # ── Home Assistant's registries ─────────────────────────────────────────────
@@ -171,8 +177,9 @@ async def ha_segments(hass, entity_id: str) -> list[dict] | None:
     """The robot's own rooms as Home Assistant has them for its room cleaning, as its vacuum/get_segments command
     answers them (core vacuum/websocket.py handle_get_segments: the entity's async_get_segments, CLEAN_AREA only):
     each Segment as a plain dict of its fields ({id, name, group}), as Home Assistant's frontend gets them over its
-    websocket and saves them as last_seen_segments. Read in-process, from the entity, never over the network. None when
-    there are none to read: no such entity, no CLEAN_AREA, or the read failed or took SEGMENTS_TIMEOUT_S."""
+    websocket and saves them as last_seen_segments. Read in-process, from the entity; its integration may ask the robot
+    or its maker's cloud for them (SEGMENTS_EVERY_S). None when there are none to read: no such entity, no CLEAN_AREA,
+    or the read failed or took SEGMENTS_TIMEOUT_S."""
     comp = (getattr(hass, "data", None) or {}).get(VACUUM_COMPONENT)
     get = getattr(comp, "get_entity", None)
     ent = get(entity_id) if callable(get) else None
@@ -532,10 +539,28 @@ class HaVacuumDriver(vr.RobotDriver):
         """Its rooms tied to areas in Home Assistant (Registry.area_mapping): a dict, None (none) or False (not known)."""
         return registry(self.hass).area_mapping(self.entity_id)
 
-    async def area_segments(self) -> list[dict] | None:
+    async def area_segments(self, *, kept: bool = False) -> list[dict] | None:
         """Its own rooms as Home Assistant has them for its room cleaning (ha_segments): what the owner ties to areas,
-        and what Home Assistant's mapping dialog saves as last_seen_segments. None: none to read."""
-        return await ha_segments(self.hass, self.entity_id)
+        and what Home Assistant's mapping dialog saves as last_seen_segments. None: none to read. Asked now, and kept
+        on its store in memory; the card's reads (kept) take the last answer and ask again at most every
+        SEGMENTS_EVERY_S (a failed read waits too), and a read in flight leaves the last answer to the reads meanwhile,
+        as ws_robot_atlas._segments_kept does. A write asks now (ws_robot_areas.ws_robot_area_map)."""
+        memo = getattr(self.vs, "_ha_segments", None)
+        if not isinstance(memo, dict) or memo.get("entity") != self.entity_id:
+            memo = self.vs._ha_segments = {"entity": self.entity_id, "at": None, "segs": None, "read": None}
+        now = time.monotonic()
+        if kept and (memo["read"] is not None or (memo["at"] is not None and now - memo["at"] < SEGMENTS_EVERY_S)):
+            return memo["segs"]
+        memo["at"], memo["read"] = now, (read := object())
+        try:
+            segs = await ha_segments(self.hass, self.entity_id)
+        finally:
+            mine = memo["read"] is read               # an older read ending after a newer one leaves it as it is
+            if mine:
+                memo["read"] = None
+        if mine:
+            memo["segs"] = segs
+        return segs
 
     async def clean_areas(self, area_ids: list[str], *, context=None) -> None:
         """vacuum.clean_area with the areas' ids, as the one who pressed it (context). Refused by Home Assistant:

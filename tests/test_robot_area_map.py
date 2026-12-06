@@ -7,7 +7,8 @@
      ties one of its rooms to (robot_presets.area_rooms): a room it can't clean gets no button. A room of PadSpan's
      the robot has no room for gets no button and no word (the owner, 2026-12-06: no change for the pantry).
   2. Where its rooms in Home Assistant (its vacuum's async_get_segments, as vacuum/get_segments answers) aren't tied
-     yet, the card is told the ties PadSpan proposes: by name, else by its linked map (robot_presets.area_ties).
+     yet, the card is told the ties PadSpan proposes: by name, else by its linked map (robot_presets.area_ties). The
+     card's reads ask Home Assistant for its rooms at most every robot_ha.SEGMENTS_EVERY_S; the write asks now.
   3. They're written into Home Assistant only on the owner's confirm (the owner, 2026-12-06), exactly as Home
      Assistant's own mapping dialog writes them: entity_registry.async_update_entity_options(entity, "vacuum", {its
      vacuum options kept, area_mapping, last_seen_segments}) (frontend dialog-vacuum-segment-mapping.ts _save).
@@ -307,6 +308,52 @@ def test_its_rooms_are_read_from_its_entity_only_with_clean_area(monkeypatch):
     assert asyncio.run(rh.ha_segments(h, ROBO)) is None
     h.data.pop("vacuum")
     assert asyncio.run(rh.ha_segments(h, ROBO)) is None
+
+
+def test_the_cards_reads_ask_for_its_rooms_at_most_every_segments_every_s_and_the_write_asks_now(monkeypatch):
+    # Its integration may ask the robot or its maker's cloud (Electrolux's cloud, a Roborock Q7's map), and the card
+    # reads every few seconds.
+    clock = [1000.0]
+    monkeypatch.setattr(rh, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch)
+    for _ in range(5):
+        assert [t["segment_id"] for t in _status(h)["area_map"]["ties"]] == ["1_18", "1_17"]
+    assert vac.asked == 1
+    clock[0] += rh.SEGMENTS_EVERY_S
+    _status(h)
+    assert vac.asked == 2
+    # A failed read waits too: no ties until the next.
+    vac.segments = RuntimeError("the maker's cloud didn't answer")
+    clock[0] += rh.SEGMENTS_EVERY_S
+    assert _status(h)["area_map"] == {"ties": []} and _status(h)["area_map"] == {"ties": []} and vac.asked == 3
+    # The robot's garage gone since the card's last read: the card still shows its tie, and the write asks now,
+    # refuses it and keeps what it read for the card's next read.
+    vac.segments = [s for s in SEGS if s.id != "1_17"]
+    clock[0] += rh.SEGMENTS_EVERY_S
+    _status(h)
+    vac.segments = [s for s in SEGS if s.id not in ("1_17", "1_18")]
+    assert [t["segment_id"] for t in _status(h)["area_map"]["ties"]] == ["1_18"] and vac.asked == 4
+    assert _tie(h, [("1_18", "garage")], confirm=True).error[0] == "rooms_changed" and ents.updates == []
+    assert vac.asked == 5 and _status(h)["area_map"] == {"ties": []} and vac.asked == 5
+
+    # A read in flight: another screen's read meanwhile is given the last answer, and asks nothing.
+    async def two_screens():
+        gate = asyncio.Event()
+
+        async def slow():
+            vac.asked += 1
+            await gate.wait()
+            return list(SEGS)
+        vac.async_get_segments = slow
+        drv = vr.driver_for(h, vs)
+        clock[0] += rh.SEGMENTS_EVERY_S
+        first = asyncio.ensure_future(drv.area_segments(kept=True))
+        await asyncio.sleep(0)
+        clock[0] += rh.SEGMENTS_EVERY_S                 # due again, but one is in flight
+        assert await drv.area_segments(kept=True) is not None and vac.asked == 6
+        gate.set()
+        assert len(await first) == 4 and vac.asked == 6
+    asyncio.run(two_screens())
 
 
 # ── 5. the other robots: never touched ───────────────────────────────────────
