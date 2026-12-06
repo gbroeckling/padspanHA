@@ -62,6 +62,10 @@ the only 404s in a check's console are real.) Then open `http://127.0.0.1:8765/t
 | `draw=fid,x0,y0,x1,y1` | Drag a line along a wall (plan metres) after picking a tool |
 | `probe=<js>` / `pd=ms` | Run `js` (gets `slot`) and print its JSON into `<pre id="out">` |
 
+For scripts, the page also has `window.__poll(changes)` (the sidebar's 5 s poll: states changed, lights gathered
+again, a fresh card), `window.__states` and `window.__model` (the fixture as it is now; add to the map, then
+poll) and `window.__people` (the live snapshot's tracked things while `people=1`).
+
 The house's fixture (rooms, lights, sensors, states) is `tools/demo/fixture.js`, shared with the public demo
 (`tools/demo/`), so both show the same fictional house.
 
@@ -99,3 +103,14 @@ the Playwright scripts for those (`pip install playwright`; they use the install
 
 Run them with `python -X utf8 <script> ...` (the page uses characters a Windows console can't
 print otherwise).
+
+## Graphics checks (graphics review, stage 0)
+
+`tests/test_gfx_*.py` drive the page (and the public demo, `tools/demo`) in a real browser through
+`gfx_harness.py`: Chrome on the machine's own GPU, since the shadows and the reference pictures need High,
+which SwiftShader can't draw. They skip where Playwright, a browser or such a GPU is missing (the suite's CI).
+
+| File | What it holds |
+|---|---|
+| `gfx_harness.py` | The browser, the pages, the view's renderer and scene, frame grabs, shadow pairs, the speed measures |
+| `gfx_shots.py [view ...]` | Makes this machine's reference pictures (`tests/golden/gfx/<renderer>/`), from the commit before a graphics change |

@@ -1,0 +1,41 @@
+{
+ "browser": "chrome",
+ "margin": {
+  "mean": 0.25,
+  "share": 0.0005,
+  "tol": 10
+ },
+ "renderer": "ANGLE (AMD, AMD Radeon RX 5700 (0x0000731F) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "version": "158.0.0.0",
+ "viewport": [
+  960,
+  640
+ ],
+ "views": {
+  "explode": {
+   "commit": "54265aa10",
+   "made": "2026-12-06",
+   "shows": "Explode: the floors pulled apart"
+  },
+  "floor": {
+   "commit": "54265aa10",
+   "made": "2026-12-06",
+   "shows": "the Main floor alone"
+  },
+  "house": {
+   "commit": "54265aa10",
+   "made": "2026-12-06",
+   "shows": "the whole house, every floor, by day"
+  },
+  "night": {
+   "commit": "54265aa10",
+   "made": "2026-12-06",
+   "shows": "the whole house at night"
+  },
+  "rain": {
+   "commit": "54265aa10",
+   "made": "2026-12-06",
+   "shows": "the whole house in rain (its still picture)"
+  }
+ }
+}

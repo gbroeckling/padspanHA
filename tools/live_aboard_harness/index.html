@@ -18,7 +18,7 @@ const { MODEL, STATES } = q.get("dump")
   : (await import("../demo/fixture.js")).harnessFixture(q);
 const tier = q.get("tier") || "pro";
 const LIGHTS = LM.gatherLights(STATES, {}, {}, tier, {}, {}, {}, {}, Date.now());
-const LBE = Object.fromEntries(LIGHTS.map(l => [l.entity_id, l]));
+let LBE = Object.fromEntries(LIGHTS.map(l => [l.entity_id, l]));
 function el(tag, attrs = {}, children = []) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -69,11 +69,23 @@ host = { el, view, floors: MODEL.floors, model: MODEL, byRoom: {}, hiddenEids: n
     edit: q.get("edit") ? (ch) => Promise.resolve({ data: PLANS ? JSON.parse(JSON.stringify(FILE)) : {} }) : undefined,
     // tool=heights|door|window|doorway|strip[&teid=light.x]: the setup wizard's way in (taken once).
     openTool: q.get("tool") ? { take: (() => { let t = { tool: q.get("tool"), eid: q.get("teid") || null }; return () => { const r = t; t = null; return r; }; })() } : undefined,
-    states: STATES, people: { read: () => Promise.resolve({ objects: { list: [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: FILE }) },
+    states: STATES, people: { read: () => Promise.resolve({ objects: { list: window.__people || [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: FILE }) },
   classFilter: q.get("cls") || "all", onClassFilter: (c) => { (window.__cls ||= []).push(c); },   // the chips' picks, recorded
   weather: { settings: { atlas_weather_enabled: true }, states: STATES, entities: {} },
   saveView: async () => {}, onHexesBuilt() {}, render, rerender: render, states: STATES };
 render();
+// The sidebar's 5 s poll, for the graphics checks (gfx_harness.py): each state given ({entity_id: state},
+// null removes it), the lights gathered again and a fresh card built, as the sidebar builds one. The live
+// snapshot's tracked things (Show people) are window.__people; the states and the map as they are now,
+// window.__states and window.__model (a check may add to the map before its poll).
+window.__poll = (changes = {}) => {
+  for (const [eid, st] of Object.entries(changes)) { if (st === null) delete STATES[eid]; else STATES[eid] = st; }
+  LBE = Object.fromEntries(LM.gatherLights(STATES, {}, {}, tier, {}, {}, {}, {}, Date.now()).map(l => [l.entity_id, l]));
+  host.lightsByEid = LBE;
+  render();
+};
+window.__states = STATES;
+window.__model = MODEL;
 const out = (v) => { const o = document.createElement("pre"); o.id = "out"; o.textContent = typeof v === "string" ? v : JSON.stringify(v); document.body.appendChild(o); };
 setTimeout(async () => {
   for (const b of document.querySelectorAll("button")) if (b.textContent === "Got it") b.click();
