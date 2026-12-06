@@ -4,13 +4,18 @@
 
 Makes (or makes again) this machine's reference pictures of Live Aboard on the fixture house, one per
 view in VIEWS (all, or those named), into tests/golden/gfx/<renderer>/ with meta.json saying what drew
-them (the WebGL renderer, the browser and its version, the commit). tests/test_gfx_reference_shots.py
-compares each view with them within a tight margin (compare()), and skips on a machine with none.
-Rendering differs between GPUs, drivers and browsers, so each renderer keeps its own set; make them on
-a machine before a graphics change, from the commit before it, never after it.
+them (the WebGL renderer, the browser and its version, the GPU driver's version, the commit).
+tests/test_gfx_reference_shots.py compares each view with them within a tight margin (compare()), and
+skips on a machine with none. Rendering differs between GPUs, drivers and browsers, so each renderer
+keeps its own set; make them on a machine before a graphics change, from the commit before it, never
+after it. The folder is named by the renderer alone (the browser's and the driver's versions are only in
+meta.json), so a browser or driver update that moves pixels fails the comparison rather than skipping
+it: then make them again here from a commit before the graphics change (the failure says which
+versions changed).
 
 Each picture is the canvas alone, as the view's own frame drew it (gfx_harness.grab), with the house at
-rest (gfx_harness.quiet: no fan, no motion, no alarm), so it repeats whenever it is taken. Rain is
+rest (gfx_harness.quiet: no motion, no alarm; the page's fans=0: no fan ever turned, so its blades stand
+where they were drawn rather than wherever the fan stopped), so it repeats whenever it is taken. Rain is
 drawn as its still picture (the page asks for reduced motion), the one way it holds still.
 """
 
@@ -35,11 +40,11 @@ _EXPLODE = """() => { const b = [...document.querySelectorAll('button')].find(b 
   if (b) b.click(); return !!b; }"""
 # name: (index.html query, reduced motion, a press in the page before the picture (returns true when done), what it shows)
 VIEWS = {
-    "house": ("quality=high&sky=sunny&smoke=0", "no-preference", None, "the whole house, every floor, by day"),
-    "floor": ("quality=high&sky=sunny&smoke=0", "no-preference", _FLOOR, "the Main floor alone"),
-    "explode": ("quality=high&sky=sunny&smoke=0", "no-preference", _EXPLODE, "Explode: the floors pulled apart"),
-    "night": ("quality=high&night=1&sky=clear-night&smoke=0", "no-preference", None, "the whole house at night"),
-    "rain": ("quality=high&sky=rainy&smoke=0", "reduce", None, "the whole house in rain (its still picture)"),
+    "house": ("quality=high&sky=sunny&smoke=0&fans=0", "no-preference", None, "the whole house, every floor, by day"),
+    "floor": ("quality=high&sky=sunny&smoke=0&fans=0", "no-preference", _FLOOR, "the Main floor alone"),
+    "explode": ("quality=high&sky=sunny&smoke=0&fans=0", "no-preference", _EXPLODE, "Explode: the floors pulled apart"),
+    "night": ("quality=high&night=1&sky=clear-night&smoke=0&fans=0", "no-preference", None, "the whole house at night"),
+    "rain": ("quality=high&sky=rainy&smoke=0&fans=0", "reduce", None, "the whole house in rain (its still picture)"),
 }
 # The margin: a pixel counts as changed when a channel moved by more than TOL of 255; a view matches
 # while at most SHARE of its pixels changed and the mean change stays under MEAN. On one machine the
@@ -71,11 +76,27 @@ def compare(want, got) -> dict:
     return out
 
 
-def renderer_key(pg) -> dict:
-    """What drew the view: {renderer (UNMASKED_RENDERER_WEBGL), browser (chrome | edge), version}."""
-    return G.state(pg, "const gl = s._state().gl, e = gl.getExtension('WEBGL_debug_renderer_info'), ua = navigator.userAgent;"
-                       " return { renderer: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),"
-                       " browser: ua.includes('Edg/') ? 'edge' : 'chrome', version: (ua.match(/(?:Chrome|Edg)[/]([0-9.]+)/) || [])[1] || '' };")
+def gpu_driver(browser) -> str:
+    """The GPU driver's version as the browser reports it (CDP SystemInfo; the first device is the one in
+    use), '' where it can't say."""
+    try:
+        cdp = browser.new_browser_cdp_session()
+        try:
+            devices = cdp.send("SystemInfo.getInfo")["gpu"]["devices"]
+        finally:
+            cdp.detach()
+    except Exception:  # noqa: BLE001 — not Chromium, or no such domain: the key just goes without it
+        return ""
+    return next((d["driverVersion"] for d in devices if d.get("driverVersion")), "")
+
+
+def renderer_key(pg, browser) -> dict:
+    """What drew the view: {renderer (UNMASKED_RENDERER_WEBGL), browser (chrome | edge), version (the
+    browser's, in full), driver (the GPU driver's)}."""
+    key = G.state(pg, "const gl = s._state().gl, e = gl.getExtension('WEBGL_debug_renderer_info'), ua = navigator.userAgent;"
+                      " return { renderer: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),"
+                      " browser: ua.includes('Edg/') ? 'edge' : 'chrome' };")
+    return {**key, "version": browser.version, "driver": gpu_driver(browser)}
 
 
 def shoot(browser, base: str, view: str) -> tuple[bytes, dict, list[str]]:
@@ -91,7 +112,7 @@ def shoot(browser, base: str, view: str) -> tuple[bytes, dict, list[str]]:
         if press:
             assert pg.evaluate(press), f"{view}: nothing to press"
             G.settle(pg)
-        return G.grab(pg), renderer_key(pg), errors
+        return G.grab(pg), renderer_key(pg, browser), errors
     finally:
         pg.context.close()
 

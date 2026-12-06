@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import time
 
-from tests.gfx_browser import gfx  # noqa: F401  (the shared browser fixture)
+from tests.gfx_browser import gfx, gfx_browser  # noqa: F401  (the shared browser fixtures)
 
 # Key: material, blending, texture, vertex colours, polygon offset, object, geometry (gfx_harness.TWO_PASS).
 # Count: distinct materials on the fixture house (3 floors, 7 lights, 5 rooms with a temperature).

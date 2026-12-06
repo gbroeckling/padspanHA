@@ -3,7 +3,8 @@
 # Licensed under the GNU General Public License v3.0
 """The real browser the graphics checks share (tests/test_gfx_*.py, graphics review stage 0).
 
-Fixtures:
+Fixtures (a test module imports the ones it uses, and ``gfx_browser`` with them):
+  * ``gfx_browser``: Playwright and the browser, one a module, shared by the two below;
   * ``gfx``: tools/live_aboard_harness/gfx_harness.py as ``gfx.G``, a browser on this machine's GPU
     (``gfx.browser``) and the repository served for the harness page (``gfx.base``);
   * ``gfx_demo``: the same browser, with the public demo built from this checkout and served
@@ -35,19 +36,27 @@ def harness():
     return gfx_harness
 
 
-def _browser(G):
+@pytest.fixture(scope="module")
+def gfx_browser():
+    """(gfx_harness, the browser): one Playwright a module, which gfx and gfx_demo share (Playwright's sync
+    API can't run twice at once in a process)."""
+    G = harness()
     p = G.start()
     try:
-        return p, G.launch(p)
+        browser = G.launch(p)
     except G.Unavailable as e:
         p.stop()
         pytest.skip(str(e))
+    try:
+        yield G, browser
+    finally:
+        browser.close()
+        p.stop()
 
 
 @pytest.fixture(scope="module")
-def gfx():
-    G = harness()
-    p, browser = _browser(G)
+def gfx(gfx_browser):
+    G, browser = gfx_browser
     base, stop = G.serve()
     ns = SimpleNamespace(G=G, browser=browser, base=base)
 
@@ -66,20 +75,15 @@ def gfx():
         yield ns
     finally:
         stop()
-        browser.close()
-        p.stop()
 
 
 @pytest.fixture(scope="module")
-def gfx_demo():
-    G = harness()
-    p, browser = _browser(G)
+def gfx_demo(gfx_browser):
+    G, browser = gfx_browser
     dist, remove = G.build_demo()
     base, stop = G.serve(dist)
     try:
         yield SimpleNamespace(G=G, browser=browser, base=base)
     finally:
         stop()
-        browser.close()
-        p.stop()
         remove()

@@ -50,6 +50,7 @@ the only 404s in a check's console are real.) Then open `http://127.0.0.1:8765/t
 | `dump=<dir>` | A real house's `model_get.json` and `states.json` from that URL path, instead of the fixture (dumps stay out of the repo) |
 | `cls=temp` | Pick a device-type chip (heat map with `temp`) |
 | `smoke=0`, `wopen=0` | The smoke alarm quiet; the living-room window shut |
+| `fans=0` | Every fan off from the start (its blades stand where they were drawn) |
 | `gym=1` | A hall 7.5 m to the roof with a mezzanine at 3.2 m (gallery, walkway, toilets); its open edges over the hall get railings |
 | `rails=glass\|none` | With `gym=1`: the two edges over the hall with that railing chosen on the barrier (`rail`); without it, railed by the rule as an edge from before |
 | `stairs=<rail>:<style>[:<shape>:<stair style>]` | A staircase in the Living Room with that rail (`auto\|none\|both\|inner\|outer`; `balustrade\|topless\|single_bar`), e.g. `stairs=both:topless:l:open` |
@@ -114,3 +115,7 @@ which SwiftShader can't draw. They skip where Playwright, a browser or such a GP
 |---|---|
 | `gfx_harness.py` | The browser, the pages, the view's renderer and scene, frame grabs, shadow pairs, the speed measures |
 | `gfx_shots.py [view ...]` | Makes this machine's reference pictures (`tests/golden/gfx/<renderer>/`), from the commit before a graphics change |
+
+The reference pictures' folder is named by the WebGL renderer alone; `meta.json` there keeps the browser's and the
+GPU driver's versions. A Chrome or driver update that moves pixels makes `test_gfx_reference_shots.py` fail (it
+names what changed): make the pictures again with `gfx_shots.py` from a commit before any graphics change.

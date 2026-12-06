@@ -12,8 +12,10 @@ In a real browser (tools/live_aboard_harness, the fixture house at rest, on High
 the Main floor alone, Explode, night and rain (rain's still picture), each the canvas as the view's
 own frame drew it, against tests/golden/gfx/<renderer>/ (tools/live_aboard_harness/gfx_shots.py makes
 them, and says the margin). Rendering differs between GPUs, drivers and browsers, so each renderer has
-its own set; a machine with none skips, naming its renderer and the script. The suite's CI has no
-browser, so this runs on a developer's machine.
+its own set; a machine with none skips, naming its renderer and the script. A browser or GPU driver update
+that moves pixels fails here (the failure names the versions that changed since meta.json): make the
+references again from a commit before the graphics change. The suite's CI has no browser, so this runs
+on a developer's machine.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.gfx_browser import gfx  # noqa: F401  (the shared browser fixture)
+from tests.gfx_browser import gfx, gfx_browser  # noqa: F401  (the shared browser fixtures)
 
 VIEWS = ["house", "floor", "explode", "night", "rain"]
 
@@ -60,8 +62,9 @@ def test_the_view_matches_its_reference(gfx, shots, view):
         out = Path(tempfile.gettempdir()) / f"padspan-gfx-{view}.png"
         out.write_bytes(png)
         meta = json.loads((ref_dir / "meta.json").read_text(encoding="utf-8")) if (ref_dir / "meta.json").is_file() else {}
-        note = ""
-        if meta.get("version") and meta["version"] != key["version"]:
-            note = (f" (the references were made with {meta.get('browser')} {meta['version']}, this is {key['version']}:"
-                    " if only the browser changed, make them again from the commit before the change)")
-        pytest.fail(f"{view}: {verdict}; this frame is in {out}{note}")
+        changed = [f"{what} {meta.get(k) or '?'} -> {key.get(k) or '?'}" for k, what in (("version", "browser"), ("driver", "GPU driver"))
+                   if meta.get(k) != key.get(k)]
+        note = (f" Since the references were made: {'; '.join(changed)}." if changed else
+                " The browser and the GPU driver are the versions that made the references, so the code changed the picture.")
+        pytest.fail(f"{view}: {verdict}; this frame is in {out}.{note} If only the browser or the driver changed, make the "
+                    "references again with python -X utf8 tools/live_aboard_harness/gfx_shots.py from a commit before the graphics change.")

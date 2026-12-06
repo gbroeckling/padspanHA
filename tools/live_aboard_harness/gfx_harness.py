@@ -19,8 +19,8 @@ estate (tools/demo, the real panel over a fake Home Assistant). Nothing here rea
   * poll() / quiet(): the sidebar's poll with states changed (index.html __poll); the house at rest
     (no fan, motion long ago, no alarm), so nothing moves and pictures repeat.
   * two_pass(), census(), lose_context() / restore_context(): what the scene holds.
-  * open_demo() / nav(), busy_ms_per_s(), endless_animations(), LISTENERS / listeners(),
-    trace_animations(): the speed check's pages and measures.
+  * open_demo() / nav(), busy_ms_per_s(), endless_animations(), RAF / raf_per_s(), LISTENERS /
+    listeners(), trace_animations(): the speed check's pages and measures.
 
 Playwright for Python is needed (pip install playwright). The suite's CI does not install it, so the
 browser checks skip there.
@@ -116,10 +116,13 @@ def launch(p):
 
 # ── the 3D view ───────────────────────────────────────────────────────────────
 
-def open_3d(browser, base: str, query: str, viewport=(960, 640), reduced_motion: str = "no-preference"):
-    """A new page on the harness with `query` (index.html's options). → (page, errors list)."""
+def open_3d(browser, base: str, query: str, viewport=(960, 640), reduced_motion: str = "no-preference", init: str | None = None):
+    """A new page on the harness with `query` (index.html's options), `init` run before the page's own
+    scripts (RAF, LISTENERS). → (page, errors list)."""
     ctx = browser.new_context(viewport={"width": viewport[0], "height": viewport[1]}, device_scale_factor=1,
                               locale="en-US", reduced_motion=reduced_motion)
+    if init:
+        ctx.add_init_script(script=init)
     pg = ctx.new_page()
     errors: list[str] = []
     pg.on("pageerror", lambda e: errors.append("pageerror " + str(e)[:300]))
@@ -420,15 +423,46 @@ def endless_animations(pg) -> dict:
     return pg.evaluate(ENDLESS)
 
 
+# Counts the requestAnimationFrame callbacks the page runs (an init script, so it sees them all): a loop
+# drawn by script (three.js's frames, a canvas) that ENDLESS can't see. window.__gfxRaf() → the count.
+RAF = """(() => { let n = 0; const raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = function (cb) { return raf.call(window, (t) => { n++; return cb(t); }); };
+  window.__gfxRaf = () => n; })();"""
+
+
+def raf_per_s(pg, seconds: float = 3.0, windows: int = 3) -> float:
+    """requestAnimationFrame callbacks a second (RAF must be the page's init script): the quietest of
+    `windows` windows. A page at rest runs about none; an endless loop runs one a frame (60 a second)."""
+    best = None
+    for _ in range(windows):
+        a = pg.evaluate("() => window.__gfxRaf()")
+        pg.wait_for_timeout(int(seconds * 1000))
+        v = (pg.evaluate("() => window.__gfxRaf()") - a) / seconds
+        best = v if best is None else min(best, v)
+    return round(best, 1)
+
+
 # Counts the listeners on window and document as the page adds and removes them (an init script, so it
-# sees them all from the start). window.__gfxListeners() → {total, by: {"window:mousemove": n, ...}}.
+# sees them all from the start). A listener leaves the count when it is removed, when its {signal} aborts
+# and, for {once}, after it has run (as the browser drops it). window.__gfxListeners() → {total, by:
+# {"window:mousemove": n, ...}}.
 LISTENERS = """(() => {
   const live = new Map(), add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener;
   const name = (t) => (t === window ? 'window' : t === document ? 'document' : null);
   const capOf = (o) => (typeof o === 'boolean' ? o : !!(o && o.capture));
   EventTarget.prototype.addEventListener = function (type, fn, o) {
-    const n = name(this); if (n && fn) live.set(n + ':' + type + ':' + capOf(o), (live.get(n + ':' + type + ':' + capOf(o)) || new Set()).add(fn));
-    return add.call(this, type, fn, o);
+    const n = name(this), sig = o && typeof o === 'object' ? o.signal : null, r = add.call(this, type, fn, o);
+    if (n && fn && !(sig && sig.aborted)) {
+      const k = n + ':' + type + ':' + capOf(o), s = live.get(k) || new Set();
+      if (!s.has(fn)) {
+        live.set(k, s.add(fn));
+        const drop = () => s.delete(fn);
+        if (sig) add.call(sig, 'abort', drop, { once: true });
+        // Runs after fn (added after it, same phase); the browser drops a {once} listener as it runs.
+        if (o && typeof o === 'object' && o.once) add.call(this, type, drop, { once: true, capture: capOf(o), signal: sig || undefined });
+      }
+    }
+    return r;
   };
   EventTarget.prototype.removeEventListener = function (type, fn, o) {
     const n = name(this); if (n && fn) { const s = live.get(n + ':' + type + ':' + capOf(o)); if (s) s.delete(fn); }

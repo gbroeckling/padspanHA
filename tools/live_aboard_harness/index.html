@@ -16,6 +16,8 @@ const q = new URLSearchParams(location.search);
 const { MODEL, STATES } = q.get("dump")
   ? { MODEL: await (await fetch(q.get("dump") + "/model_get.json")).json(), STATES: Object.fromEntries((await (await fetch(q.get("dump") + "/states.json")).json()).map(st => [st.entity_id, st])) }
   : (await import("../demo/fixture.js")).harnessFixture(q);
+// fans=0: every fan off from the start, so its blades stand where they were drawn (the reference pictures).
+if (q.get("fans") === "0") for (const eid of Object.keys(STATES)) if (eid.startsWith("fan.")) STATES[eid] = { ...STATES[eid], state: "off" };
 const tier = q.get("tier") || "pro";
 const LIGHTS = LM.gatherLights(STATES, {}, {}, tier, {}, {}, {}, {}, Date.now());
 let LBE = Object.fromEntries(LIGHTS.map(l => [l.entity_id, l]));

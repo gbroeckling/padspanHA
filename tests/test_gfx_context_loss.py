@@ -25,7 +25,7 @@ import time
 
 import pytest
 
-from tests.gfx_browser import gfx  # noqa: F401  (the shared browser fixture)
+from tests.gfx_browser import gfx, gfx_browser  # noqa: F401  (the shared browser fixtures)
 
 QUERY = "quality=high&sky=sunny&smoke=0"
 

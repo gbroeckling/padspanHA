@@ -11,10 +11,13 @@ it must still pass after G5.
 
 In a real browser (tools/live_aboard_harness, the fixture house's Main floor on High): each frame
 taken while the thing moves and after it stops is compared with the same frame drawn again with the
-shadow map redrawn (gfx_harness.shadow_pair); a stale shadow shows as pixels apart. First, each case
-proves it can see a stale shadow: with the shadow map held (gfx_harness.freeze), the same move must
-leave pixels apart, else the camera doesn't see that shadow and the check would prove nothing. The
-suite's CI has no browser, so this runs on a developer's machine.
+shadow map redrawn (gfx_harness.shadow_pair); a stale shadow shows as pixels apart. Each such pair redraws
+the shadow map, so a frame after it is not independent of it: each case then moves the thing once more,
+compares nothing on the way and takes one pair at rest, which catches a build that misses only the
+redraw at the end of a move. First, each case proves it can see a stale shadow: with the shadow map
+held (gfx_harness.freeze), the same move must leave pixels apart, else the camera doesn't see that
+shadow and the check would prove nothing. The suite's CI has no browser, so this runs on a developer's
+machine.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ import time
 
 import pytest
 
-from tests.gfx_browser import gfx  # noqa: F401  (the shared browser fixture)
+from tests.gfx_browser import gfx, gfx_browser  # noqa: F401  (the shared browser fixtures)
 
 QUERY = "quality=high&sky=sunny&smoke=0&one=1"
 SEES = 30       # pixels apart with the shadow map held: the camera sees this caster's shadow move
@@ -81,6 +84,9 @@ def test_no_stale_shadow_after_a_move(gfx, case):
             overs = _overs(G, pg, 1.5)
             G.settle(pg)
             overs.append(G.shadow_pair(pg)["over"])
+            _door(G, pg, "on")                                     # it swings open with no frame compared on the way
+            G.settle(pg)
+            rest = G.shadow_pair(pg)["over"]
         elif case == "fan":
             G.state(pg, "s._look(0.5, 0.5, [2.5, 0, 7.5], 7); return 1;")   # over the Den, its ceiling fan in view
             G.settle(pg)
@@ -91,6 +97,13 @@ def test_no_stale_shadow_after_a_move(gfx, case):
             G.hook(pg)
             G.settle(pg)
             overs.append(G.shadow_pair(pg)["over"])
+            G.poll(pg, {"fan.den_fan": on})                        # it turns and stops with no frame compared on the way
+            G.hook(pg)
+            time.sleep(1.5)
+            G.poll(pg, {"fan.den_fan": {**on, "state": "off"}})
+            G.hook(pg)
+            G.settle(pg)
+            rest = G.shadow_pair(pg)["over"]
         else:
             # Someone in the Living Room, read through the live snapshot as the sidebar reads it (every 5 s).
             _person_at(pg, 7, 1.5)
@@ -104,25 +117,50 @@ def test_no_stale_shadow_after_a_move(gfx, case):
             def at():
                 return [t["at"] for t in G.state(pg, "return s._state().tracked;") if t["key"] == "person.alex"]
 
-            def walk(x, y):
-                """Move them in the snapshot, then poll every 5 s (the shared read may answer from the last
-                one once) until they set off. A walk takes about a second, and only a walking figure casts
-                a shadow (one standing still as a marker doesn't), so the frames after this are the walk's."""
-                _person_at(pg, x, y)
-                start, deadline = at(), time.monotonic() + 16
+            def still():
+                """Wait until they stand (the same place for half a second): a walk of a few metres takes a few seconds."""
+                last, since, deadline = at(), time.monotonic(), time.monotonic() + 20
                 while time.monotonic() < deadline:
-                    time.sleep(5.2)
-                    G.poll(pg, {})
-                    for _ in range(20):
-                        if at() != start:
-                            return
-                        time.sleep(0.05)
+                    time.sleep(0.1)
+                    now = at()
+                    if now != last:
+                        last, since = now, time.monotonic()
+                    elif time.monotonic() - since >= 0.5:
+                        return
+                raise AssertionError(f"the person never stood still: {last}")
+
+            def walk(x, y):
+                """Once they stand, move them in the snapshot and return the moment they set off: the view
+                reads the snapshot on its own 5 s clock, so look every 50 ms (and poll every 5 s, as the
+                sidebar does) rather than wait a set time, which could let the walk pass unseen. Only a
+                walking figure casts a shadow (one standing still as a marker doesn't), so the frames right
+                after this are the walk's."""
+                still()
+                _person_at(pg, x, y)
+
+                def left(p):                                       # metres still to go
+                    return sum(((a[0] - x) ** 2 + (a[2] - y) ** 2) ** 0.5 for a in p)
+                start, polled = at(), time.monotonic()
+                deadline = polled + 16
+                while time.monotonic() < deadline:
+                    if left(at()) < left(start) - 0.05:              # 5 cm nearer: walking there, not a last settle
+                        return
+                    if time.monotonic() - polled >= 5:
+                        G.poll(pg, {})
+                        polled = time.monotonic()
+                    time.sleep(0.05)
                 raise AssertionError("the person never moved")
             seen = _sees(G, pg, lambda: walk(9.5, 4.5), 0)
             walk(7, 1.5)                                           # and back: every frame of the walk, then standing
             overs = _overs(G, pg, 3.0)
+            still()
+            overs.append(G.shadow_pair(pg)["over"])
+            walk(9.5, 4.5)                                         # and over again with no frame compared on the way
+            still()
+            rest = G.shadow_pair(pg)["over"]
         assert seen >= SEES, f"{case}: the camera doesn't see this shadow move ({seen} px with the shadow map held), so the check proves nothing"
         assert max(overs) <= STALE, f"{case}: a stale shadow, pixels apart per frame against the shadows redrawn: {overs}"
+        assert rest <= STALE, f"{case}: a stale shadow at rest after a move no compared frame redrew: {rest} pixels apart"
         assert not errors, errors
     finally:
         pg.context.close()
