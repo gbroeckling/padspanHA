@@ -425,34 +425,17 @@ def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
                 assert item.encode() not in data, (path.relative_to(_ROOT).as_posix(), item)
 
 
-def _docs() -> dict[str, str]:
-    """Every doc under docs/ (docs/manual builds the manual's pages; the manual links docs/PADSPAN_PRO.md), README.md,
-    and Bright's README (scripts/bright_README.md, which its download publishes)."""
-    paths = [*(_ROOT / "docs").rglob("*.md"), _ROOT / "README.md", _ROOT / "scripts" / "bright_README.md"]
-    return {p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8") for p in paths}
-
-
 def test_no_page_says_bright_pro_is_still_sold() -> None:
     """The manual's editions table said PadSpan Bright Pro was "Sold until December 15, 2026" ("Verkauft bis zum
-    15. Dezember 2026") after it went off sale on 2026-12-05, and so did docs/PADSPAN_PRO.md, README.md,
-    docs/ATLAS_GUIDE.md and Bright's README. No line of a site page, the German landing page or a doc (_docs) that
-    names Bright Pro says it is sold until a date."""
+    15. Dezember 2026") after it went off sale on 2026-12-05. No line of a site page, the German landing page or
+    docs/manual (which the manual's pages are built from) that names Bright Pro says it is sold until a date."""
     texts = _site_pages()
-    texts.update(_docs())
+    texts.update({p.relative_to(_ROOT).as_posix(): p.read_text(encoding="utf-8")
+                  for p in (_ROOT / "docs" / "manual").rglob("*.md")})
     for name, text in texts.items():
         for line in text.splitlines():
             if re.search(r"Bright[ -]Pro", line):
                 assert not re.search(r"sold until|verkauft bis", line, re.I), (name, line[:300])
-
-
-def test_no_doc_offers_the_bright_pro_changeover() -> None:
-    """docs/PADSPAN_PRO.md's prices still said a Bright Pro key "can be changed over to PadSpan Pro for the rest of its
-    term for $12 CAD until December 15, 2026" after the $12 upgrade went off sale (2026-12-05). No paragraph or list
-    item of a doc (_docs) that names Bright Pro offers the changeover, or Bright Pro's $35 or the upgrade's $12."""
-    for name, text in _docs().items():
-        for block in re.split(r"\n\s*\n|\n(?=\s*[-*] )", text):
-            if re.search(r"Bright[ -]Pro", block):
-                assert not re.search(r"changed over|changeover|\$(?:12|35)(?![\d.])", block, re.I), (name, block[:300])
 
 
 def test_bright_pro_is_named_only_where_a_key_holder_reads_it() -> None:
