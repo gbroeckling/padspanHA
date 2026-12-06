@@ -57,20 +57,19 @@ def test_the_update_checks_tester_line_says_the_term_of_the_day(monkeypatch, now
     assert ("two years" in line) == (term == "two years"), line
 
 
-def test_the_key_refusals_stop_naming_bright_pro_at_the_switch() -> None:
-    """What a refusal tells someone to get: Bright Pro is no longer sold from
-    the switch, so each gate picks its sentence by the clock where it sends it."""
+def test_the_key_refusals_name_pro_alone() -> None:
+    """What a refusal tells someone to get: Bright Pro was to leave the refusals at
+    the switch, and is no longer sold since 2026-12-05 (the owner), so each gate
+    names PadSpan Pro (WLED's, or its add-on) alone, whatever the day."""
     from custom_components.padspan_ha import ws_fabric, ws_wled
-    assert "Bright Pro" in ws_fabric._PRO_REQUIRED_MSG and "Bright Pro" not in ws_fabric._PRO_REQUIRED_MSG_FROM_PASS
-    assert ws_fabric._PRO_REQUIRED_MSG_FROM_PASS == ws_fabric._PRO_REQUIRED_MSG.replace("PadSpan Bright Pro or PadSpan Pro", "PadSpan Pro")
-    assert "Bright Pro" in ws_wled.TIER_MSG and ws_wled.TIER_MSG_FROM_PASS == "The WLED Advanced tab needs PadSpan Pro or the Advanced smart lighting add-on."
+    assert ws_fabric._PRO_REQUIRED_MSG.startswith("Light placement needs PadSpan Pro. ")
+    assert ws_wled.TIER_MSG == "The WLED Advanced tab needs PadSpan Pro or the Advanced smart lighting add-on."
     pkg = _ROOT / "custom_components" / "padspan_ha"
     fabric, wled, exact = ((pkg / f).read_text(encoding="utf-8") for f in ("ws_fabric.py", "ws_wled.py", "wled_exact.py"))
-    assert fabric.count("_PRO_REQUIRED_MSG if time.time() < PRO_PASS_FROM_TS else _PRO_REQUIRED_MSG_FROM_PASS") == 3
-    assert wled.count("TIER_MSG if time.time() < PRO_PASS_FROM_TS else TIER_MSG_FROM_PASS") == 3
-    assert exact.count("W.TIER_MSG if time.time() < W.PRO_PASS_FROM_TS else W.TIER_MSG_FROM_PASS") == 2
-    assert '"bright_required", TIER_MSG)' not in wled and '"bright_required", W.TIER_MSG)' not in exact
-    assert '"pro_required", _PRO_REQUIRED_MSG)' not in fabric
+    assert fabric.count('"pro_required", _PRO_REQUIRED_MSG)') == 3
+    assert wled.count('"bright_required", TIER_MSG)') == 3 and exact.count('"bright_required", W.TIER_MSG)') == 2
+    for src in (fabric, wled, exact):
+        assert "_FROM_PASS" not in src and "PRO_PASS_FROM_TS" not in src and "needs PadSpan Bright Pro" not in src
 
 
 @pytest.fixture(scope="module")

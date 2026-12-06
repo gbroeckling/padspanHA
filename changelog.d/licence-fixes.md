@@ -6,6 +6,7 @@
 - **The free trial is offered once per home.** A home that had its trial, an add-on key's home included, is not offered or given another.
 - **A trial key typed in by hand needs the usage report on**, as a tester key does, and keeps it on until the trial ends.
 - **The 30% pair price** for Advanced map creation and Robot vacuum is offered only while the other add-on is running, not in the 14 days after it ends.
+- **PadSpan Bright Pro and its changeover to Pro are no longer sold.** A PadSpan Bright install offers PadSpan Pro instead. A Bright Pro key you already have keeps working.
 
 ### Fixed
 - **A free licence bought in place lets the usage report go.** A trial or a free year turned into a paid key kept the report locked on for the whole paid term. It is released once the licence server says the key is paid for.

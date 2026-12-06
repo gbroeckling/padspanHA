@@ -16,7 +16,7 @@
  *
  * Uses a "draft" copy of the model so edits don't take effect until Save.
  */
-const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
+const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
         addonBuyUrl, vacuumAllowed } =
@@ -3398,8 +3398,8 @@ function _tiersWizardLadder(ctx, w, isBright){
   if (isBright) {
     wrap.appendChild(row(t("PadSpan Bright (free)"), null,
       t("Place lights on a map, control them. No key, no time limit.")));
-    // Bright Pro is retired from the end of December 15; Pro's key does the same here (editions.js).
-    wrap.appendChild(row(brightProOpen() ? "PadSpan Bright Pro" : "PadSpan Pro", brightProOpen() ? BRIGHT_PRICE : proPrice(),
+    // Bright Pro is no longer sold (the owner, 2026-12-05); Pro's key does the same here (editions.js).
+    wrap.appendChild(row("PadSpan Pro", proPrice(),
       fb ? t("Fixture shapes and sizes, WLED, Showcase, Fit room — how each light looks; placing it is free. Forensics needs presence tracking to report on, so it isn't part of this edition.")
          : t("Fixture shapes and sizes, WLED, Showcase, Fit room — light placement exactly where it hangs. Forensics needs presence tracking to report on, so it isn't part of this edition.")));
     wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:6px;line-height:1.5"},
@@ -3417,21 +3417,16 @@ function _tiersWizardLadder(ctx, w, isBright){
   return wrap;
 }
 
-function _tiersWizardUpgrade(ctx, w, isBright){
+function _tiersWizardUpgrade(ctx, w){
   const { el } = ctx.helpers;
   const wrap = el("div",{});
   wrap.appendChild(el("div",{class:"muted", style:"margin-bottom:10px;line-height:1.6"},
     t("A licence key is entered once, right on this install, at {path} — the same card shows this install's edition and tier, and how long a key has left.", { path: t("Settings → Features → PadSpan licence") })));
   const row = el("div",{style:"display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"});
-  const brightPro = isBright && brightProOpen();
-  row.appendChild(el("a",{class:"btn inline", href: brightPro ? EDITIONS_URL : buyUrl(ctx.state.settings), target:"_blank", rel:"noopener",
+  row.appendChild(el("a",{class:"btn inline", href: buyUrl(ctx.state.settings), target:"_blank", rel:"noopener",
     style:"border-color:#52b788;color:#a7f3d0;text-decoration:none"},
-    brightPro ? t("Buy PadSpan Bright Pro — {price}", { price: BRIGHT_PRICE }) : t("Buy PadSpan Pro — {price}", { price: proPrice() })));
+    t("Buy PadSpan Pro — {price}", { price: proPrice() })));
   wrap.appendChild(row);
-  if (brightPro) {
-    wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;line-height:1.5"},
-      t("Already have a Bright key and want the full app's Pro tier instead? The changeover is {price} — same key, same expiry, Forensics unlocks once you're on the full download.", { price: BRIGHT_UPGRADE_PRICE })));
-  }
   wrap.appendChild(_tiersWizardFooter(ctx, w, { nextLabel: t("Done"), onNext: () => {
     if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("wizard_tiers_completed");
     ctx.state._tiersWizard = null;
@@ -3489,7 +3484,7 @@ function _tiersWizard(ctx){
   const body = el("div",{class:"card"});
   if (w.step === 1) body.appendChild(_tiersWizardFree(ctx, w, isBright));
   else if (w.step === 2) body.appendChild(_tiersWizardLadder(ctx, w, isBright));
-  else body.appendChild(_tiersWizardUpgrade(ctx, w, isBright));
+  else body.appendChild(_tiersWizardUpgrade(ctx, w));
   root.appendChild(body);
   return root;
 }

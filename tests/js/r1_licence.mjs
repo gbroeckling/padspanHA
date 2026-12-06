@@ -127,6 +127,21 @@ run("wizard", () => {
                  pro: said({ tier: "pro", pro_has_key: true, addon_key: false }) };
 });
 
+// A Bright install's tiers wizard on a day of the beta: Bright Pro and the $12 changeover are no longer sold (the owner,
+// 2026-12-05), so its ladder and its buy step name PadSpan Pro.
+run("bright", () => {
+  const realNow = Date.now;
+  const t = Date.parse("2026-12-10T12:00:00Z");
+  Date.now = () => t;
+  try {
+    const s = { edition: "bright", tier: "free", pro_has_key: false, license_pay_ref: REF };
+    const step = (n) => { const ctx = ctxFor(s); ctx.state._tiersWizard = { step: n }; return S.render(ctx); };
+    const up = step(3);
+    out.bright = { ladder: step(2).textContent, upgrade: up.textContent, buyUrl: ED.buyUrl(s), year: ED.proPrice(t),
+      links: up._all().filter(n => n.localName === "a").map(a => ({ href: a.getAttribute("href"), text: a.textContent })) };
+  } finally { Date.now = realNow; }
+});
+
 // The licence server's side (tests/fixtures/licence_server_13g.json): at each moment the test names (argv[3], ISO
 // strings), the Buy links the licence card of a home without a key shows, and the prices the panel says then.
 run("contract", () => {

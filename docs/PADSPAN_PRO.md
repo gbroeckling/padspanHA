@@ -237,7 +237,7 @@ are also in the [Advanced map creation](#advanced-map-creation) add-on.
 - **PadSpan Bright:** a Pro key also works in [PadSpan Bright](https://github.com/gbroeckling/padspanBright),
   the lighting half on its own, and opens every lighting tool there.
 
-A PadSpan Bright Pro key (sold until December 15, 2026) gives placement, shapes and sizes, WLED's
+A PadSpan Bright Pro key gives placement, shapes and sizes, WLED's
 Advanced controls, Automorph, Showcase, moving weather, the alarm controls, Advanced smart lighting
 and, from December 1, 2026, the robot vacuum's features. It doesn't open Live Aboard (free for
 everyone from December 1, 2026), Furnish, wall mode (the plain wall screen is free from then), the Atlas as Overview, people on the map, **What is this?** or Heights,
@@ -259,8 +259,6 @@ are in Canadian dollars.
   a year. Every new PadSpan feature is included while it runs. Two years is one payment, and paying
   with the email of a key you already have adds the two years to it. Lifetime keys already sold stay
   lifetime.
-- **A PadSpan Bright Pro key** can be changed over to PadSpan Pro for the rest of its term for
-  $12 CAD until December 15, 2026, keeping the same key and the same end date.
 
 Add-on prices are in [their own sections](#just-want-one-thing-the-add-ons).
 

@@ -85,16 +85,10 @@ export const PRO_PASS_FROM = "2026-12-16T08:00:00Z";
 export function proPassOpen(now = Date.now()) { return now >= Date.parse(PRO_PASS_FROM); }
 /** What a year of Pro costs now: "$45 CAD/year", or "$49 CAD/year" from PRO_PASS_FROM. */
 export function proPrice(now = Date.now()) { return proPassOpen(now) ? PRO_PRICE_FROM_PASS : PRO_PRICE; }
-// The other two SKUs padspan.traks.ca#editions actually sells — pinned exactly
-// against the site's own PayPal forms by tests/test_site_claims.py. Added so
-// anything quoting the Bright ladder (the tiers help card, the onboarding
-// wizard) has one source too, the same discipline PRO_PRICE already gives Pro.
-export const BRIGHT_PRICE = "$35 CAD/year";
-export const BRIGHT_UPGRADE_PRICE = "$12 CAD";
-// Bright Pro is retired at PRO_PASS_FROM (the owner, 2026-11-24; nobody holds a
-// Bright key). From then a Bright build's buy button offers PadSpan Pro, whose
-// key unlocks light placement there too.
-export function brightProOpen(now = Date.now()) { return !proPassOpen(now); }
+// PadSpan Bright Pro and the $12 changeover to Pro are no longer sold (the
+// owner, 2026-12-05: there are no Bright customers, remove it). A Bright
+// build's buy button offers PadSpan Pro, whose key unlocks light placement
+// there too; a Bright Pro key already held keeps working (licence.py).
 // What a new tester gets (the licence server's plan 'tester'): two years of
 // Pro until PRO_PASS_FROM, one year from then (the owner, 2026-11-24).
 export function testerTerm(now = Date.now()) { return proPassOpen(now) ? "one year" : "two years"; }
@@ -376,7 +370,6 @@ export function freeHouseCardDue(settings) {
   if (!freeBasics(s) || !("house3d_free_card_done" in s) || s.house3d_free_card_done) return false;
   return currentTier(s) !== "pro";
 }
-export const EDITIONS_URL = "https://padspan.traks.ca/#editions";
 // Where "what changed" lives. The same page the update-check manifest
 // points at (release.py sets notes_url to it), so the notification and the
 // in-panel card cannot disagree about where the release notes are. ?hl=en

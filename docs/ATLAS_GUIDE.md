@@ -7,7 +7,7 @@ The Atlas is the map you run the house from: your floors and rooms drawn as an i
 Atlas works two ways depending on which PadSpan you installed:
 
 - **[PadSpan HA](https://github.com/gbroeckling/padspanHA)** — Atlas sits alongside BLE presence tracking. Free with no key; a **PadSpan Pro** key adds placement (free from December 1, 2026) and the rest of this guide.
-- **[PadSpan Bright](https://github.com/gbroeckling/padspanBright)** — the same Atlas map on its own, no BLE tracking. Free with no key; a PadSpan Pro key adds placement there too (free from December 1, 2026), and so does a **PadSpan Bright Pro** key (sold until December 15, 2026).
+- **[PadSpan Bright](https://github.com/gbroeckling/padspanBright)** — the same Atlas map on its own, no BLE tracking. Free with no key; a PadSpan Pro key adds placement there too (free from December 1, 2026), and so does a **PadSpan Bright Pro** key.
 
 Either free version gets floors, rooms and one marker per light — tap the marker (or its sidebar row) to toggle it — plus locks, the leak, smoke, gas and CO alarms and the emergency banner. From December 1, 2026, it also places every light and device where it really is, drawn as a plain marker; until then placing lights and sensors where they are needs a PadSpan Pro or a Bright Pro key. Shapes and sizes, Automorph, Showcase, WLED's Advanced controls and moving weather need a PadSpan Pro or a Bright Pro key. Other parts need PadSpan Pro or one add-on:
 

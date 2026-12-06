@@ -488,6 +488,53 @@ def test_the_tiers_wizard_names_the_trial_only_where_it_is_offered() -> None:
     assert _node()["wizard"] == {"none": True, "had": False, "addon": True, "addonHad": False, "pro": False}
 
 
+def test_a_bright_install_is_offered_pro_not_bright_pro() -> None:
+    """PadSpan Bright Pro ($35) and the $12 changeover to Pro are no longer sold (the owner, 2026-12-05: there are no
+    Bright customers, remove it). A Bright install's tiers wizard names PadSpan Pro at its price on its ladder, and its
+    one buy button is PadSpan Pro's, through this key's link to the site's Pro section, on a day of the beta too. A
+    Bright Pro key already held keeps working: nothing here reads a key."""
+    b = _node()["bright"]
+    assert b["year"] == "$45 CAD/year" and b["buyUrl"] == "https://padspan.traks.ca/?r=0123456789abcdef0123#pro"
+    buys = [a for a in b["links"] if a["text"].startswith("Buy ")]
+    assert buys == [{"href": b["buyUrl"], "text": f"Buy PadSpan Pro — {b['year']}"}], buys
+    assert re.search(r"PadSpan Pro\s*\$45 CAD/year", b["ladder"]), b["ladder"]
+    for words in (b["ladder"], b["upgrade"]):
+        assert not re.search(r"PadSpan Bright Pro|\$35|\$12|changeover", words), words
+
+
+def test_no_backend_sentence_names_bright_pro_to_get() -> None:
+    """The light-placement and WLED Advanced refusals named "PadSpan Bright Pro or PadSpan Pro" until December 16; Bright
+    Pro is off sale now (2026-12-05), so every sentence the backend sends (scripts/i18n_coverage.py's list) names only
+    what can be bought, and each gate sends it on a day of the beta."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("i18n_coverage", _ROOT / "scripts" / "i18n_coverage.py")
+    cov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cov)
+    said = cov.server_sentences()
+    assert len(said) >= 150 and not [s for s in said if "Bright Pro" in s], [s for s in said if "Bright Pro" in s]
+
+
+@pytest.mark.parametrize("gate", ["fabric", "wled"])
+def test_the_key_refusals_name_pro_on_a_day_of_the_beta(monkeypatch, gate) -> None:
+    import time
+    from custom_components.padspan_ha import ws_wled as W
+    from tests.test_fabric_lights import _hass as fabric_hass, _mdl
+    monkeypatch.setattr(time, "time", lambda: _ts("2026-12-10T12:00:00Z"))
+    conn = MagicMock()
+    if gate == "fabric":
+        from custom_components.padspan_ha.websocket import ws_fabric_light_position_set
+        asyncio.run(ws_fabric_light_position_set(fabric_hass(_mdl(), pro=False), conn, {
+            "id": 1, "entity_id": "light.kitchen", "x_m": 1.0, "y_m": 2.0, "floor_id": "main"}))
+        want = ("pro_required", "Light placement needs PadSpan Pro. Enter a key in Settings → Features → PadSpan "
+                                "licence, or get one at https://padspan.traks.ca/#pro")
+    else:
+        monkeypatch.setattr(W, "_licensed", lambda h: False)
+        asyncio.run(W.ws_wled_get(MagicMock(), conn, {"id": 1, "entity_id": "light.strip", "path": "json/info"}))
+        want = ("bright_required", "The WLED Advanced tab needs PadSpan Pro or the Advanced smart lighting add-on.")
+    conn.send_error.assert_called_once()
+    assert conn.send_error.call_args[0][1:] == want
+
+
 def _price(item: str, t: float, pair: bool = False) -> float | None:
     """What the licence server charges for `item` at moment t (its Buy link's 302), or None: not on sale then (its 410).
     The lowest window holding t, each [from, until); a pair's window only for a key holding the other add-on running."""

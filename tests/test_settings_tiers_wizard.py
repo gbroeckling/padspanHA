@@ -65,34 +65,38 @@ def test_the_licence_card_offers_a_way_to_launch_it():
 
 
 def test_wizard_content_branches_on_this_installs_own_edition():
-    """A Bright install must be told about Bright Pro's price/scope; a full
-    PadSpan HA install must be told about Pro's — never both at once, and
-    never the wrong one, since neither applies to what this install can
-    actually buy."""
+    """A Bright install must be told what a Pro key adds there; a full
+    PadSpan HA install what Pro adds to it — never the wrong one. Bright Pro
+    is no longer sold (the owner, 2026-12-05), so both name Pro's price."""
     s = _read(_VIEWS / "settings.js")
     ladder = s[s.index("function _tiersWizardLadder("):s.index("function _tiersWizardUpgrade(")]
     assert "isBright" in ladder
-    assert "BRIGHT_PRICE" in ladder and "proPrice()" in ladder and "brightProOpen()" in ladder, (
-        "the ladder step must show the correct price for whichever branch is taken, and Pro's in Bright once Bright Pro is retired")
+    assert "proPrice()" in ladder and "BRIGHT_PRICE" not in ladder and "brightProOpen" not in ladder, (
+        "the ladder step must show Pro's price whichever branch is taken")
 
 
 def test_wizard_prices_come_from_the_shared_editions_constants_not_literals():
-    """The exact numbers ($35/$45/$12) are pinned once, in editions.js
-    (tests/test_site_claims.py pins those against the real PayPal forms) —
-    the wizard must reference the constants, not repeat the literal figures,
-    so a price change can never drift between the site and this wizard."""
+    """The exact number ($45) is pinned once, in editions.js
+    (tests/test_site_claims.py pins it against the real PayPal forms) —
+    the wizard must reference the constant, not repeat the literal figure,
+    so a price change can never drift between the site and this wizard.
+    $35 and $12 were Bright Pro's and its changeover's, no longer sold."""
     s = _read(_VIEWS / "settings.js")
     wiz = s[s.index("const TIERS_WIZARD_STEPS"):s.index("// ── PadSpan licence")]
     for literal in ("$35", "$45", "$12"):
         assert literal not in wiz, f"the wizard hard-codes {literal!r} instead of using the shared constant"
-    for name in ("BRIGHT_PRICE", "proPrice()", "BRIGHT_UPGRADE_PRICE", "brightProOpen()"):
-        assert name in wiz, f"the wizard never references {name}"
+    assert "proPrice()" in wiz, "the wizard never references proPrice()"
 
 
-def test_editions_js_exports_the_bright_price_constants():
-    s = _read(_VIEWS / "editions.js")
-    assert 'export const BRIGHT_PRICE = "$35 CAD/year";' in s
-    assert 'export const BRIGHT_UPGRADE_PRICE = "$12 CAD";' in s
+def test_no_panel_file_sells_bright_pro():
+    """Bright Pro ($35) and the $12 changeover are no longer sold (the owner,
+    2026-12-05): their prices, their sale window and the link to the site's
+    #editions box are gone from the panel (tests/test_r1_licence.py runs the
+    wizard a Bright install sees)."""
+    for p in sorted(_VIEWS.parent.rglob("*.js")):
+        s = _read(p)
+        for name in ("BRIGHT_PRICE", "BRIGHT_UPGRADE_PRICE", "brightProOpen", "EDITIONS_URL", "#editions"):
+            assert name not in s, (p.name, name)
 
 
 def test_help_content_has_a_tiers_entry():
