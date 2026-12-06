@@ -10,9 +10,10 @@ anywhere in the integration.
 
 These tests pin the parts of that failure that a machine can check: the version
 claims stay stampable, the stated requirements agree with what HACS enforces,
-the payment plumbing is not edited by accident, and the three retired features
-do not come back. What no test can check is whether new prose is true — that is
-still a human reading it before deploying.
+and the three retired features do not come back. (The buy buttons are the
+licence server's Buy links; tests/test_catalogue.py holds each one, and every
+price the page shows, to the server's price list.) What no test can check is
+whether new prose is true — that is still a human reading it before deploying.
 """
 from __future__ import annotations
 
@@ -84,22 +85,6 @@ def test_stated_ha_requirement_matches_hacs(html: str) -> None:
         f"hacs.json requires {required}; the page does not state {major_minor}+")
 
 
-def test_payment_plumbing_is_exact(html: str) -> None:
-    """A typo here does not 404 — it takes the wrong amount, or takes money and
-    never notifies the licence server. Nothing about this may change silently."""
-    for field, value in [
-        ("cmd", "_xclick"),
-        ("business", "garry@bcmail.net"),
-        ("item_number", "padspan-pro-annual"),
-        ("amount", "45.00"),
-        ("currency_code", "CAD"),
-        ("notify_url", "https://traks.ca/license/?action=ipn"),
-    ]:
-        assert f'name="{field}" value="{value}"' in html, f"PayPal field {field} is not {value!r}"
-    # The price in the copy must agree with the price actually charged.
-    assert "$45" in html, "the displayed price does not mention $45 while the form charges 45.00"
-
-
 def test_bright_is_not_claimed_unreleased(html: str) -> None:
     """gbroeckling/padspanBright went public and live 2026-09-09 (BRIGHT_PUBLISH
     = True in scripts/release.py) — the page said "Not yet released" /
@@ -114,36 +99,6 @@ def test_bright_is_not_claimed_unreleased(html: str) -> None:
         "the live Bright repo should be linked now that it exists")
 
 
-# What the licence server (traks.ca/license, not in this repo) matches on. It
-# reads item_number, looks for these substrings, and requires at least the
-# matching price — so a renamed SKU or a lowered amount does not fail loudly, it
-# quietly issues the WRONG TIER or no key at all while PayPal still takes the
-# money. Checked here because the two live in different places and must agree.
-#   marker order in the server: upgrade -> bright -> padspan (most specific first)
-# Bright Pro (padspan-bright-annual) and the $12 upgrade (padspan-bright-to-pro-upgrade) are off sale: no page
-# sells them (test_no_site_page_sells_bright_pro_or_the_upgrade).
-_SKUS = {
-    "padspan-pro-annual":           (45.00, ("padspan",),              ("upgrade", "bright")),
-    # Pro for life: $168 from Dec 1 to Dec 15, 2026, in the form itself since
-    # the Dec 1 tidy (the $89 launch price ended Nov 30). The server decides a
-    # SKU with BOTH 'padspan' and 'lifetime' before every other tier.
-    "padspan-pro-lifetime":         (168.00, ("padspan", "lifetime"),  ("upgrade", "bright")),
-    # Two years of Pro, from the end of December 15, 2026 (the page shows its
-    # box from then). The server decides 'padspan' AND '2year' before the year,
-    # so the SKU must never carry 'lifetime', 'upgrade' or 'bright'.
-    "padspan-pro-2year":            (85.00, ("padspan", "2year"),      ("upgrade", "bright", "lifetime")),
-    # PadSpan add-ons (2026-11-25), one SKU each: the server decides any item with
-    # 'padspan' AND 'addon' as an add-on before every Pro tier, then matches it
-    # exactly, so an add-on SKU never carries another tier's marker. maps and
-    # vacuum are on the page from December 1 (the free-basics switch shows them).
-    **{f"padspan-addon-{name}": (price, ("padspan", "addon"), ("upgrade", "bright", "lifetime", "2year"))
-       for name, price in (("audio", 6.45), ("alarm", 6.45), ("wifi", 6.45), ("climate", 8.65), ("timetravel", 7.55),
-                           ("vacation", 4.25), ("looks", 4.25), ("insights", 5.56),
-                           ("maps", 8.65), ("lighting", 8.65), ("vacuum", 6.45))},
-    # The specialty OS 2 Local for Control4 (2026-11-25): an add-on SKU like the others, for life, never half price.
-    "padspan-addon-c4local":        (26.00, ("padspan", "addon"),      ("upgrade", "bright", "lifetime", "2year")),
-}
-
 _ED = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "editions.js"
 # editions.js ADDONS, one entry each: (name, words, price, on_sale_from or "", desc).
 _ADDON_ROW = re.compile(r'\{ name: "(\w+)", words: "([^"]+)", price: "\$(\d+\.\d\d) CAD",(?: on_sale_from: (\w+),)?\s+'
@@ -155,9 +110,17 @@ def _addon_box(html: str) -> str:
     return box[:box.index('<div class="ed">')]
 
 
+def _addon_row(box: str, name: str) -> str | None:
+    """An add-on's card in the #addons box, through its own Buy link (the licence server's, for that add-on's item);
+    None when it has no card there."""
+    row = re.search(r'<div[^>]*data-addon="' + name + r'".*?action=buy&amp;item=padspan-addon-' + name
+                    + r'&amp;from=site"[^>]*>[^<]*</a>', box, re.S)
+    return row.group(0) if row else None
+
+
 def test_the_add_ons_are_sold_as_the_panel_says(html: str) -> None:
     """editions.js's ADDONS (name, words, price, what it unlocks), its term and
-    link, and the site's #addons box with one PayPal form per add-on, say the
+    link, and the site's #addons box with one Buy link per add-on, say the
     same thing; Audio, Advanced map creation and Robot vacuum are at their own
     anchors; the two that went on sale on December 1 (on_sale_from) show for
     every reader since the Dec 1 tidy; and the add-ons are said to be in Pro."""
@@ -175,16 +138,13 @@ def test_the_add_ons_are_sold_as_the_panel_says(html: str) -> None:
     assert html.index('id="editions"') < html.index('id="addons"') < html.index('</section>', html.index('id="editions"'))
     assert f"covers {term} years" in box and "PadSpan Pro includes them all" in box
     for name, words, price, on_sale_from, desc in table:
-        row = re.search(r'<div[^>]*data-addon="' + name + r'".*?</form>', box, re.S)
+        row = _addon_row(box, name)
         assert row, name
-        row = row.group(0)
         assert "-basics" not in row, name
         # Every add-on at its own anchor (the review, 2026-11-26): its name, Full house activity's "activity".
         assert f' id="{"activity" if name == "timetravel" else name}"' in row, name
         assert f'{words.replace("&", "&amp;")} <span' in row and f"${price} CAD</span>" in row, name
         assert desc.replace("&", "&amp;") in row, name
-        assert f'name="item_number" value="padspan-addon-{name}"' in row and f'name="amount" value="{price}"' in row, name
-        assert float(price) == _SKUS[f"padspan-addon-{name}"][0], name
 
 
 # December 1, 2026, 00:00 Pacific (the owner, 2026-11-25): the free basics. The page switched itself at that moment
@@ -275,7 +235,7 @@ def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> No
     # The two new add-ons, sold.
     for name in ("maps", "vacuum"):
         for when in ("december", "after"):
-            assert f'name="item_number" value="padspan-addon-{name}"' in pages[when], (name, when)
+            assert f'action=buy&amp;item=padspan-addon-{name}&amp;from=site"' in pages[when], (name, when)
 
 
 # What stays Pro after December 1: all the #pro box sells, after its one sentence on the free basics.
@@ -308,8 +268,8 @@ def test_the_pro_box_says_the_free_basics_once_then_sells_only_what_stays_pro(ht
 def test_the_cross_discount_is_said_in_both_boxes_and_the_box_charges_the_public_price(html: str) -> None:
     """editions.js ADDON_CROSS: who holds one of maps and vacuum pays ADDON_CROSS_PERCENT off the other, rounded down
     to the cent ($8.65 -> $6.05, $6.45 -> $4.51), the better of that and a sale, never both. The site can't know who
-    holds what, so each box says the rule and where to buy at that price (the licence card), and its own form charges
-    the public price (half in the sale) only."""
+    holds what, so each box says the rule and where to buy at that price (the licence card), and its own Buy link
+    names no key and no price: the licence server charges it the public price (half in the sale)."""
     ed = _ED.read_text(encoding="utf-8")
     cross = dict(re.findall(r'(\w+): "(\w+)"', re.search(r"ADDON_CROSS = Object\.freeze\(\{([^}]*)\}\)", ed).group(1)))
     assert cross == {"maps": "vacuum", "vacuum": "maps"}
@@ -320,30 +280,30 @@ def test_the_cross_discount_is_said_in_both_boxes_and_the_box_charges_the_public
     for name, other in cross.items():
         words, price = table[name]
         got[name] = f"{round(float(price) * 100) * (100 - pct) // 100 / 100:.2f}"
-        row = re.search(r'<div[^>]*data-addon="' + name + r'".*?</form>', box, re.S).group(0)
+        row = _addon_row(box, name)
         assert (f"{pct}% off (${got[name]} CAD) if you already own {table[other][0]}: buy it from PadSpan's licence card "
                 "(Settings → Features → PadSpan licence), with the email your key was sent to. "
                 "The better of this and any sale applies, never both.") in row, name
-        form = row[row.index("<form"):]
-        assert re.findall(r'value="(\d+\.\d\d)"', form) == [price], name
-        assert f'data-half-amount="{int(round(float(price) * 100) // 2) / 100:.2f}"' in form, name
+        link = row[row.rindex("<a "):]
+        assert f'href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-{name}&amp;from=site"' in link, name
+        assert not re.search(r"\d\.\d\d|[?&;]r=", link), name
     assert got == {"maps": "6.05", "vacuum": "4.51"}
 
 
 def test_the_lifetime_price_is_the_panels_december_price_for_every_reader(html: str) -> None:
     """editions.js PRO_LIFETIME_FULL_PRICE, from PRO_LIFETIME_LAUNCH_UNTIL (now past) until PRO_PASS_FROM: the box's
-    words, price and PayPal amount, with no script and no trace of the launch price."""
+    words and price, with no script and no trace of the launch price; its Buy link is the licence server's for
+    Pro for life (tests/test_catalogue.py holds the price to the server's list)."""
     ed = _ED.read_text(encoding="utf-8")
     until = re.search(r'PRO_LIFETIME_LAUNCH_UNTIL = "([^"]+)"', ed).group(1)
     launch = re.search(r'PRO_LIFETIME_LAUNCH_PRICE = "\$(\d+) CAD"', ed).group(1)
     full = re.search(r'PRO_LIFETIME_FULL_PRICE = "\$(\d+) CAD"', ed).group(1)
     assert (until, launch, full) == ("2026-12-01T08:00:00Z", "89", "168")
-    assert float(full) == _SKUS["padspan-pro-lifetime"][0]
     box = html[html.index('<div id="pro-lifetime"'):]
-    box = box[:box.index("</form>")]
+    box = box[:box.index("</a>")]
     assert "data-launch-until" not in html and 'getElementById("pro-lifetime")' not in html
     assert '<div id="pl-kick"' in box and ">PadSpan Pro for life · until December 15</div>" in box
-    assert f'<span id="pl-price">${full}</span>' in box and f'name="amount" value="{full}.00" id="pl-amount"' in box
+    assert f'<span id="pl-price">${full}</span>' in box and 'action=buy&amp;item=padspan-pro-lifetime&amp;from=site"' in box
     assert f"${launch}" not in box and f"{launch}.00" not in box and "November 30" not in box
 
 
@@ -357,34 +317,6 @@ def test_the_black_friday_bar_is_gone() -> None:
     for text in (page, catalog, readme):
         assert "bf-top" not in text and "bfbar" not in text and "Cyber Monday" not in text
 
-
-
-def test_every_sku_routes_to_the_tier_it_claims(html: str) -> None:
-    import re
-
-    forms = re.findall(r"<form[^>]*paypal\.com/cgi-bin/webscr.*?</form>", html, re.S)
-    assert len(forms) == len(_SKUS), f"expected {len(_SKUS)} PayPal forms, found {len(forms)}"
-
-    seen = {}
-    for f in forms:
-        item = re.search(r'name="item_number" value="([^"]+)"', f)
-        amount = re.search(r'name="amount" value="([^"]+)"', f)
-        notify = re.search(r'name="notify_url" value="([^"]+)"', f)
-        assert item and amount and notify, "a PayPal form is missing item_number/amount/notify_url"
-        seen[item.group(1)] = float(amount.group(1))
-        assert notify.group(1) == "https://traks.ca/license/?action=ipn", (
-            f"{item.group(1)} does not notify the licence server — the money arrives and no key is issued")
-
-    assert set(seen) == set(_SKUS), f"SKUs on the page {sorted(seen)} != expected {sorted(_SKUS)}"
-
-    for sku, (price, must_have, must_not) in _SKUS.items():
-        assert seen[sku] == price, f"{sku} charges {seen[sku]}, the server expects at least {price}"
-        for marker in must_have:
-            assert marker in sku, f"{sku} lacks the {marker!r} marker the server matches on"
-        for marker in must_not:
-            assert marker not in sku, (
-                f"{sku} contains {marker!r}, which the server checks FIRST — it would be "
-                "routed to the wrong tier")
 
 
 _BRIGHT_OFF_SALE = ("padspan-bright-annual", "padspan-bright-to-pro-upgrade")
@@ -405,19 +337,19 @@ def _site_pages() -> dict[str, str]:
 def test_no_site_page_sells_bright_pro_or_the_upgrade() -> None:
     """PadSpan Bright Pro (padspan-bright-annual) and the $12 Bright -> Pro upgrade (padspan-bright-to-pro-upgrade)
     are off sale (the owner, 2026-12-05: there are no Bright customers, remove it). No page under site/, nor the
-    German page built from the English one at deploy time, has a PayPal form or link for any padspan-bright-* item,
-    and neither item's name is anywhere in site/ or that German page, so no other buy path can carry it either."""
+    German page built from the English one at deploy time, has a Buy link or a PayPal link for any padspan-bright-*
+    item, and neither item's name is anywhere in site/ or that German page, so no other buy path can carry it either."""
     pages = _site_pages()
-    forms = 0
+    links = 0
     for name, page in pages.items():
-        for form in re.findall(r"<form\b[^>]*paypal\.com.*?</form>", page, re.S | re.I):
-            forms += 1
-            assert "padspan-bright" not in form.lower(), (name, form[:400])
+        for url in re.findall(r"""https://traks\.ca/license/\?action=buy[^"'\s<>]*""", page):
+            links += "item=" in url
+            assert "padspan-bright" not in url.lower(), (name, url)
         for url in re.findall(r"""https?://(?:www\.)?paypal\.com/[^"'\s<>]*""", page, re.I):
             assert "padspan-bright" not in url.lower(), (name, url)
         for item in _BRIGHT_OFF_SALE:
             assert item not in page, (name, item)
-    assert forms >= 2 * len(_SKUS), "the pages' PayPal forms were not found: this test would pass on nothing"
+    assert links >= 30, "the pages' Buy links were not found: this test would pass on nothing"
     for path in (_ROOT / "site").rglob("*"):
         if path.is_file():
             data = path.read_bytes()
@@ -647,11 +579,11 @@ def test_anchors_land_below_the_sticky_nav(html: str) -> None:
 
 def test_the_black_friday_half_price_is_the_panels_before_during_and_after(html: str) -> None:
     """Every add-on on sale is HALF price, rounded down to the cent, from ADDON_HALF_FROM until ADDON_HALF_UNTIL
-    (editions.js; the owner, 2026-11-25). The site's #addons box switches its shown price and each PayPal form's amount
-    at the same two moments by itself (the visitor's clock; the licence server checks the payment's date), and says
+    (editions.js; the owner, 2026-11-25). The site's #addons box switches its shown price at the same two moments by
+    itself (the visitor's clock; each Buy link is charged by the licence server's own), and says
     "Black Friday prices on every add-on until January 1" while it runs (the owner, 2026-11-27: a later price, never
     a "normally"). The panel's addonPrice is run before, during and after the sale and the page's normal and half
-    amounts must be its answers. An add-on that goes on sale during it (on_sale_from, December 1)
+    prices must be its answers. An add-on that goes on sale during it (on_sale_from, December 1)
     is half off from that moment, which is when its box shows (the free-basics switch)."""
     import json
     import shutil
@@ -666,7 +598,7 @@ def test_the_black_friday_half_price_is_the_panels_before_during_and_after(html:
     box = box[:box.index('<div class="ed">')]
     assert f'data-half-from="{start}" data-half-until="{until}"' in box, "the site switches at other moments than the panel"
     assert "Black Friday prices on every add-on until January 1." in box
-    assert 'input[data-half-amount]' in box and 'e.value=e.getAttribute("data-half-amount")' in box
+    assert "data-half-amount" not in html, "no form amount is left to switch: a Buy link carries no price"
     assert 'n<Date.parse(b.getAttribute("data-half-from"))||n>=Date.parse(b.getAttribute("data-half-until"))' in box
     node = shutil.which("node")
     if node is None:
@@ -684,7 +616,7 @@ def test_the_black_friday_half_price_is_the_panels_before_during_and_after(html:
     assert start < got["basics"] < until, "maps and vacuum go on sale during the sale"
     assert got["before"] == got["after"] and got["sold"] == got["last"]
     for name, price in got["before"].items():
-        row = re.search(r'<div[^>]*data-addon="' + name + r'".*?</form>', box, re.S)
+        row = _addon_row(box, name)
         if name == "c4local":
             # A specialty, in its own box (#specialty), never half off.
             assert row is None and got["first"][name] == got["last"][name] == price, "no box among the add-ons, and never half off"
@@ -698,13 +630,12 @@ def test_the_black_friday_half_price_is_the_panels_before_during_and_after(html:
             # never half off while it isn't sold.
             assert row is None and got["first"][name] == got["last"][name] == price, "Energy has no box yet"
             continue
-        row = row.group(0)
+        assert row, name
         # Half off from the sale's start; one not sold yet is never half off until it is (its box shows then).
         assert got["from"][name] in ("", got["basics"]), name
         assert got["first"][name] == got["unsold"][name] == (got["last"][name] if not got["from"][name] else price), name
         normal, sale = price[1:-4], got["last"][name][1:-4]
         assert float(sale) == int(round(float(normal) * 100) // 2) / 100, (name, normal, sale)
-        assert f'name="amount" value="{normal}" data-half-amount="{sale}"' in row, name
         assert f'data-addon-price="normal" style="color:var(--mut);font-weight:600">${normal} CAD</span>' in row, name
         assert f'data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">${sale} CAD</span>' in row, name
         assert f"Black Friday price until January 1 (then ${normal})" in row, name
@@ -726,7 +657,7 @@ def test_the_add_ons_version_note_holds_on_stable_day_and_after(html: str) -> No
 def test_the_specialty_is_sold_as_the_panel_says_and_shown_only_while_on_sale(html: str) -> None:
     """OS 2 Local for Control4 (editions.js ADDONS c4local, the owner, 2026-11-25): its own Specialty box in #editions,
     apart from the add-ons; $26 CAD once, for life, PadSpan Pro includes it, never in the Black Friday sale; who it is
-    for, said as facts; the trademark line; a PayPal form like the add-ons'. The whole box is hidden exactly while
+    for, said as facts; the trademark line; a Buy link like the add-ons'. The whole box is hidden exactly while
     editions.js says it is not on sale (on_sale: false), and its on_sale_from date is the box's, so the page shows it at
     the same moment as the panel offers it."""
     from pathlib import Path
@@ -736,7 +667,7 @@ def test_the_specialty_is_sold_as_the_panel_says_and_shown_only_while_on_sale(ht
                   r'on_sale_from: "([^"]*)", category: "specialty",\s+lifetime: true, url: "https://padspan\.traks\.ca/#c4local"', ed)
     assert m, "editions.js's c4local entry"
     price, on_sale, sale_from = m.group(1), m.group(2) == "true", m.group(3)
-    assert price == "26" and _SKUS["padspan-addon-c4local"][0] == 26.0
+    assert price == "26"
     start = html.index('<div class="ed" id="specialty"')
     box = html[start:html.index('<div class="ed">', start)]
     ed_start = html.index('id="editions"')
@@ -753,11 +684,8 @@ def test_the_specialty_is_sold_as_the_panel_says_and_shown_only_while_on_sale(ht
     assert "Cloud services for Control4 OS 2 ended on November 1, 2026" in box
     assert "Home Assistant's built-in Control4 integration logs in through that cloud" in box
     assert "Control4 is a trademark of its owner; not affiliated with Control4, Snap One or Resideo." in box
-    form = re.search(r"<form[^>]*paypal\.com/cgi-bin/webscr.*?</form>", box, re.S).group(0)
-    for field, value in (("cmd", "_xclick"), ("item_number", "padspan-addon-c4local"), ("amount", f"{price}.00"),
-                         ("currency_code", "CAD"), ("notify_url", "https://traks.ca/license/?action=ipn")):
-        assert f'name="{field}" value="{value}"' in form, field
-    # Never halved: no sale amount, and the sale's script only touches the #addons box.
+    assert box.count('href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-c4local&amp;from=site"') == 1
+    # Never halved: no sale price, and the sale's script only touches the #addons box.
     assert "data-half" not in box and "data-addon-price" not in box
     assert 'var b=document.getElementById("addons")' in html
     # The date, when there is one, shows it by itself (the visitor's clock, as the sale does).
@@ -768,14 +696,14 @@ _SALES_PAGES = [_ROOT / "site" / f / lang / "index.html" for f in ("add-ons", "p
 
 
 def test_each_add_on_has_one_buy_place_and_the_pages_about_them_link_to_it(html: str) -> None:
-    """The home page sells each add-on in exactly one PayPal form (#addons, the specialty in #specialty); no other page
-    on the site carries one, so a price lives in one place (pinned above, before, during and after the sale and before
-    and after December 1). /add-ons/ and /pro/, in English and German, describe the add-ons and send every "Price and
-    buy" to an anchor that is on the home page (the German page is built from it, ids and all)."""
+    """The home page sells each add-on through exactly one Buy link (#addons, the specialty in #specialty); no other
+    page on the site carries one, so a price is shown in one place (pinned above, before, during and after the sale and
+    before and after December 1). /add-ons/ and /pro/, in English and German, describe the add-ons and send every
+    "Price and buy" to an anchor that is on the home page (the German page is built from it, ids and all)."""
     names = [row[0] for row in _ADDON_ROW.findall(_ED.read_text(encoding="utf-8"))] + ["c4local"]
     assert len(names) == len(set(names)) == 12, names
     for name in names:
-        assert len(re.findall(rf'name="item_number" value="padspan-addon-{name}"', html)) == 1, name
+        assert html.count(f'action=buy&amp;item=padspan-addon-{name}&amp;from=site"') == 1, name
     ids = set(re.findall(r'\sid="([^"]+)"', html))
     for page in sorted((_ROOT / "site").rglob("*.html")):
         if page == _SITE or "demo" in page.relative_to(_ROOT / "site").parts:

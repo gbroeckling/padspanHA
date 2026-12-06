@@ -71,16 +71,18 @@ def test_one_launch_date_everywhere() -> None:
     assert "EDITIONS.lifetimeCardDue(st)" in card and "EDITIONS.proLifetimeOpen()" in card and "EDITIONS.lifetimeCardText()" in card
     assert not re.search(r"20\d\d|Date\.parse|new Date|November|December|\$\d", card.replace("EDITIONS.LIFETIME_CARD_TITLE", "")), \
         "a date or a price written into the card itself"
-    # The site's buy box switches on the same moment (tests/test_site_claims.py pins the prices).
+    # The site's buy box switched on the same moment; the Dec 1 tidy (2026-12-01) wrote its December price into the
+    # page for every reader, so it holds no date of its own any more (tests/test_site_claims.py pins the prices).
     if not (_ROOT / "site" / "index.html").is_file():
         pytest.skip("no site/ in this tree (the Bright derivation carries none)")
     site = _js(_ROOT / "site" / "index.html")
-    assert 'data-launch-until="2026-12-01T08:00:00Z"' in site
+    assert "data-launch-until" not in site and '<span id="pl-price">$168</span>' in site
 
 
 def test_first_in_the_overview_line_and_nothing_counted() -> None:
     pj = _js(_WWW / "panel.js")
-    assert "const _ms = this._launchPriceCard() || this._proInviteOverviewCard() || this._testerOverviewCard(_hasPositioned)" in pj
+    # First of the pitches: only the trial's end card (due twice in a trial's life) goes before it (tests/test_trial_end.py).
+    assert "const _ms = this._trialEndCard() || this._launchPriceCard() || this._proInviteOverviewCard() || this._testerOverviewCard(_hasPositioned)" in pj
     card = _method(pj, "_launchPriceCard")
     assert "_telemetryEvent" not in card, "the card sends nothing to the usage report"
     for gate in ("this.state.kioskMode", 'this.state.dataMode !== "live"', "this._hass.user.is_admin", "this._overviewCardShown"):

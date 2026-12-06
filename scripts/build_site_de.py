@@ -23,6 +23,8 @@ site/i18n/de.json:
   * The release history (#whatsnew, ~30,000 words) is not translated. The
     German page keeps the section's place and says the notes are in English.
   * Links are made absolute, because the page is served from /de/.
+  * Each Buy link (the licence server's traks.ca/license/?action=buy) gets
+    lang=de, so its pages are German and PayPal returns the buyer to /de/.
   * <html lang>, the canonical URL and og:url point at /de/, both pages carry
     hreflang links to each other, and the nav's "Deutsch" link becomes "English".
 
@@ -361,9 +363,12 @@ def build(src: str, catalog: dict | None = None) -> tuple[str, dict]:
     page = page.replace(f'<link rel="canonical" href="{URL_EN}">', f'<link rel="canonical" href="{URL_DE}">')
     page = page.replace(f'<meta property="og:url" content="{URL_EN}">', f'<meta property="og:url" content="{URL_DE}">')
     page = _outside_scripts(page, _absolute_links)
+    page = _outside_scripts(page, lambda part: _BUY_LINK.sub(r'href="\1&amp;lang=de"', part))
 
-    # Loose text that a 'raw' entry has already turned German is not a gap.
-    visible = htmllib.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page)))
+    # Loose text that a 'raw' entry has already turned German is not a gap. (What a reader sees: a style sheet's or
+    # a script's own words don't count, or the "Buy" in a CSS comment would keep every Buy link's text a gap.)
+    visible = re.sub(r"<(script|style)\b.*?</\1>", " ", page, flags=re.S)
+    visible = htmllib.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", visible)))
     loose = [t for t in loose if t in visible]
     # Only what is still English on the German page: a translated block brings its own alt text.
     untranslated = [v for v in untranslated_attrs(src, cat)
@@ -376,10 +381,20 @@ def build(src: str, catalog: dict | None = None) -> tuple[str, dict]:
     return page, report
 
 
-def _forms(page: str) -> list[str]:
-    """Each form with its button text taken out: everything else must match."""
-    return [re.sub(r"(<button\b[^>]*>).*?(</button>)", r"\1\2", f, flags=re.S)
-            for f in re.findall(r"<form\b.*?</form>", page, re.S)]
+# A buy button is a Buy link: the licence server sends the buyer on to PayPal at that moment's price, so no page
+# carries a price in a form.
+_BUY_LINK = re.compile(r'href="(https://traks\.ca/license/\?action=buy&amp;[^"]*)"')
+
+
+def buy_links(page: str) -> list[str]:
+    """Each Buy link's address as the page writes it, in the page's order."""
+    return _BUY_LINK.findall(page)
+
+
+def paypal_forms(page: str) -> list[str]:
+    """Each form that posts to PayPal, a Donate form aside."""
+    return [f for f in re.findall(r"<form\b.*?</form>", page, re.S | re.I)
+            if "paypal.com" in f.lower() and "paypal.com/donate" not in f.lower() and "_donations" not in f]
 
 
 def _scripts(page: str) -> list[str]:
@@ -428,8 +443,13 @@ def check(en: str, de: str, report: dict, catalog: dict | None = None) -> list[s
         problems.append("the German page is not marked German (lang / canonical)")
     if f'hreflang="de" href="{URL_DE}"' not in de or f'hreflang="en" href="{URL_EN}"' not in de:
         problems.append("the hreflang links are missing")
-    if _forms(de) != _forms(en) or not _forms(en):
-        problems.append("the PayPal forms differ from the English page's")
+    buy = buy_links(en)
+    if not buy:
+        problems.append("the English page has no Buy link")
+    if buy_links(de) != [link + "&amp;lang=de" for link in buy]:
+        problems.append("the German page's Buy links are not the English page's with lang=de")
+    if paypal_forms(en) or paypal_forms(de):
+        problems.append("a page has a PayPal form: every buy button is a Buy link (only Donate may be a form)")
     raw = cat.get("raw", {})
 
     def german_script(s: str) -> str:

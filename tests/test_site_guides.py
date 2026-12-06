@@ -131,6 +131,7 @@ def test_guides_only_leaves_the_home_page_alone(monkeypatch) -> None:
         return SimpleNamespace(returncode=0, stdout="" if text else b"", stderr="" if text else b"")
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(mod, "buy_gates", lambda server=True: [])        # no network (tests/test_catalogue.py has them)
     monkeypatch.setattr(mod, "verify_guides", lambda: True)
     monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--guides-only"])
     sys.path.insert(0, str(_ROOT / "scripts"))

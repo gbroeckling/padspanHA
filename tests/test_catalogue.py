@@ -1,0 +1,509 @@
+"""The site's buy buttons and prices, held to the licence server's price list.
+
+Every buy button on padspan.traks.ca is a Buy link: https://traks.ca/license/?action=buy&item=<item>&from=site (and
+lang=de on a German page). The licence server sends the buyer on to PayPal at that moment's price, or says the item
+isn't on sale now, so a page left open, a wrong clock or no JavaScript can no longer pay a retired price. The prices
+live in one place, the server's price list; tests/fixtures/catalogue.json is the repo's copy of PadSpan's part of it
+(scripts/pull_catalogue.py says how it is made and when to pull it again).
+
+Held here, on /, /de/ (as scripts/build_site_de.py builds it), /pro/ and /pro/de/:
+
+* each Buy link is one the server takes, for an item in the list;
+* at each of the list's dates and each of the pages' own, a page shows a Buy link only for an item on sale then,
+  beside the price the server charges then; the home page sells everything the list sells then; and every amount a
+  page shows is a price the list still has;
+* nothing under site/ posts to PayPal or links to it, the Donate link aside;
+* a page opened with a key's reference (?r=) hands it to its Buy links, and to nothing else;
+* scripts/deploy_site.py puts a page up only beside the list it was tested against (the last part of this file).
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
+from importlib.util import module_from_spec, spec_from_file_location
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from tests.test_pricing_dec16 import _VOID, _without
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_SITE = _ROOT / "site"
+_FIXTURE = _ROOT / "tests" / "fixtures" / "catalogue.json"
+_SERVER = "https://traks.ca/license/"
+_DONATE = "paypal.com/donate/"
+
+pytestmark = pytest.mark.skipif(not (_SITE / "index.html").is_file(), reason="no site/ in this tree")
+
+_CAT = json.loads(_FIXTURE.read_text(encoding="utf-8"))["catalogue"]["items"]
+_GERMAN = ("/de/", "/pro/de/")
+_HOME = ("/", "/de/")
+# The pages hold from this moment on: the last date written into them for every reader (the Dec 1 tidy: Advanced map
+# creation and Robot vacuum on sale, Pro for life at its December price, with no script). Move it with each tidy that
+# writes a later date's words into the pages.
+_PAGES_FROM = "2026-12-01T08:00:00Z"
+
+
+def _load(name: str):
+    spec = spec_from_file_location(name, _ROOT / "scripts" / f"{name}.py")
+    mod = module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope="module")
+def pages() -> dict[str, str]:
+    """The four pages that sell, the German home page built the way scripts/deploy_site.py builds it."""
+    en = (_SITE / "index.html").read_text(encoding="utf-8")
+    return {"/": en, "/de/": _load("build_site_de").build(en)[0],
+            "/pro/": (_SITE / "pro" / "index.html").read_text(encoding="utf-8"),
+            "/pro/de/": (_SITE / "pro" / "de" / "index.html").read_text(encoding="utf-8")}
+
+
+def _ts(iso: str) -> float:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _price(item: str, t: float) -> float | None:
+    """What the licence server charges for a click on `item`'s Buy link at moment t, or None: not on sale then (its
+    "isn't on sale now" page). The lowest window holding t, each [from, until); a pair's window is only for a key the
+    server is told (r), which a page's own link never is."""
+    return min((w["cad"] for w in _CAT[item]["windows"]
+                if w["tag"] != "pair" and (w["from"] is None or _ts(w["from"]) <= t)
+                and (w["until"] is None or t < _ts(w["until"]))), default=None)
+
+
+def _still_priced(t: float) -> set[float]:
+    """Every price of a window that has not ended at moment t: what a page may still quote then."""
+    return {float(w["cad"]) for it in _CAT.values() for w in it["windows"] if w["until"] is None or t < _ts(w["until"])}
+
+
+# What switches a page by the visitor's clock: the December 16 switch's moment, the add-on sale's two, and the
+# specialty box's on-sale date (empty: not on sale, the box stays hidden).
+_PASS_SWITCH = re.compile(r'<script>\(function\(\)\{if\(Date\.now\(\)<Date\.parse\("([^"]+)"\)\)return;')
+_HALF = re.compile(r'data-half-from="([^"]+)" data-half-until="([^"]+)"')
+_SPECIALTY = re.compile(r'<div class="ed" id="specialty" data-on-sale-from="([^"]*)"')
+
+
+def _shown(page: str, t: float) -> str:
+    """The page as its own scripts leave it at moment t, scripts and comments out: the December 16 switch takes the
+    data-until-pass blocks away and shows the data-from-pass ones; the #addons box shows each half price during the
+    sale and each normal price outside it; the #specialty box shows from its date."""
+    switch, half, specialty = _PASS_SWITCH.search(page), _HALF.search(page), _SPECIALTY.search(page)
+    out = _without(page, "data-until-pass" if switch and t >= _ts(switch.group(1)) else "data-from-pass")
+    if half:
+        on = _ts(half.group(1)) <= t < _ts(half.group(2))
+        out = _without(out, 'data-addon-price="normal' if on else 'data-addon-price="half')
+    if specialty and not (specialty.group(1) and t >= _ts(specialty.group(1))):
+        out = _without(out, 'id="specialty')
+    return out
+
+
+def _moments(pages: dict[str, str]) -> list[float]:
+    """Each date of the list and of the pages from _PAGES_FROM on, a second before it and at it, and a day long after."""
+    edges = {w[k] for it in _CAT.values() for w in it["windows"] for k in ("from", "until") if w[k]}
+    for page in pages.values():
+        edges |= {m for found in (_PASS_SWITCH.findall(page), *_HALF.findall(page), _SPECIALTY.findall(page)) for m in found if m}
+    start = _ts(_PAGES_FROM)
+    times = {start, max(map(_ts, edges)) + 60 * 86400}
+    for e in edges:
+        times |= {t for t in (_ts(e) - 1, _ts(e)) if t >= start}
+    return sorted(times)
+
+
+class _Links(HTMLParser):
+    """Every link to the licence server on a page, each with the text of every element open around it up to the
+    link, innermost first: its price is read there (_shown_price)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.open: list[tuple[str, list[str]]] = []
+        self.found: list[dict] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a" and (a.get("href") or "").startswith(_SERVER):
+            self.found.append({"href": a["href"], "rel": (a.get("rel") or "").split(), "class": (a.get("class") or "").split(),
+                               "style": a.get("style") or "", "around": ["".join(text) for _, text in reversed(self.open)]})
+        if tag not in _VOID:
+            self.open.append((tag, []))
+
+    def handle_endtag(self, tag):
+        if any(name == tag for name, _ in self.open):
+            while self.open.pop()[0] != tag:
+                pass
+
+    def handle_data(self, data):
+        for _, text in self.open:
+            text.append(data)
+
+
+def _links(page: str) -> list[dict]:
+    p = _Links()
+    p.feed(page)
+    p.close()
+    for link in p.found:
+        link["query"] = parse_qs(urlsplit(link["href"]).query, keep_blank_values=True)
+        link["item"] = (link["query"].get("item") or [""])[0]
+    return p.found
+
+
+# An amount as a page writes it: "$6.45" in English, "6,45 CAD" in German (whose euros are rounded guesses, marked "ca.").
+_AMOUNT = {False: re.compile(r"\$(\d+(?:\.\d\d)?)"), True: re.compile(r"(\d+(?:,\d\d)?)\s?CAD")}
+
+
+def _amounts(text: str, german: bool) -> list[float]:
+    return [float(a.replace(",", ".")) for a in _AMOUNT[german].findall(text)]
+
+
+def _box(link: dict, german: bool) -> list[float]:
+    """The amounts of a Buy link's own box, in reading order up to the link: those of the nearest element around it
+    that names one. The first is the price it is sold at."""
+    return next((found for found in (_amounts(text, german) for text in link["around"]) if found), [])
+
+
+# --------------------------------------------------------------------- the list
+
+
+def test_the_list_is_padspans_part_of_the_public_one() -> None:
+    """The shape ?action=catalogue answers in ({"v":1,"items":{item:{product,name,list,windows:[{from,until,cad,tag}]}}}),
+    PadSpan's items only, each window with its four public fields and no other, and a start before its end."""
+    data = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+    assert data["catalogue"]["v"] == 1 and "Pull it again" in " ".join(data["about"]) and data["source"]
+    assert {"padspan-pro-annual", "padspan-pro-2year", "padspan-pro-lifetime"} <= set(_CAT)
+    for name, item in _CAT.items():
+        assert set(item) == {"product", "name", "list", "windows"}, name
+        assert item["product"] == "padspan" and name.startswith("padspan-") and item["name"] and item["list"] > 0, name
+        for w in item["windows"]:
+            assert set(w) == {"from", "until", "cad", "tag"} and w["cad"] > 0, (name, w)
+            assert not (w["from"] and w["until"]) or _ts(w["from"]) < _ts(w["until"]), (name, w)
+
+
+def test_a_dump_of_every_window_is_cut_to_what_the_public_list_shows_then() -> None:
+    """scripts/pull_catalogue.py --dump: a window is hidden until its public_from, each window keeps its four public
+    fields, and the server's other products are left out."""
+    cat = _load("pull_catalogue")
+    window = {"from": "2026-12-26T08:00:00Z", "until": "2026-12-27T08:00:00Z", "cad": 99, "tag": "boxing",
+              "notice_until": "2027-01-03T08:00:00Z", "public_from": "2026-12-16T08:00:00Z"}
+    plain = {"from": None, "until": None, "cad": 35, "tag": None}
+    dump = {"v": 1, "items": {"padspan-x": {"product": "padspan", "name": "X", "list": 168, "windows": [dict(plain, early_s=0), window]},
+                              "other-y": {"product": "other", "name": "Y", "list": 35, "windows": [plain]}}}
+    public = {k: window[k] for k in ("from", "until", "cad", "tag")}
+    before = cat.padspan(cat.public(dump, _ts("2026-12-16T07:59:59Z")))
+    assert before == {"v": 1, "items": {"padspan-x": {"product": "padspan", "name": "X", "list": 168, "windows": [plain]}}}
+    assert cat.padspan(cat.public(dump, _ts("2026-12-16T08:00:00Z")))["items"]["padspan-x"]["windows"] == [plain, public]
+    assert cat.fixture() == json.loads(_FIXTURE.read_text(encoding="utf-8"))["catalogue"] and cat.FIXTURE == _FIXTURE
+
+
+# --------------------------------------------------------------------- the Buy links
+
+
+@pytest.mark.parametrize("where", ["/", "/de/", "/pro/", "/pro/de/"])
+def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str) -> None:
+    """Its address and nothing but action, item and from (and lang on a German page), each once; an item in the list
+    (anything else is the server's "we don't sell this here" page); one link per item on a page, so a price has one
+    place; written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
+    visits the server would count as clicks from the site."""
+    page, german = pages[where], where in _GERMAN
+    links = _links(page)
+    for link in links:
+        u = urlsplit(link["href"])
+        assert f"{u.scheme}://{u.netloc}{u.path}" == _SERVER and not u.fragment, link["href"]
+        assert set(link["query"]) == {"action", "item", "from"} | ({"lang"} if german else set()), link["href"]
+        assert all(len(v) == 1 for v in link["query"].values()), link["href"]
+        assert link["query"]["action"] == ["buy"] and link["query"]["from"] == ["site"], link["href"]
+        assert link["query"].get("lang", ["de"]) == ["de"], link["href"]
+        assert link["item"] in _CAT, f"{where}: {link['item']} is not in the licence server's list"
+        assert "nofollow" in link["rel"], link["href"]
+    items = [link["item"] for link in links]
+    assert len(items) == len(set(items)), items
+    assert len(_load("build_site_de").buy_links(page)) == len(links) == page.count(_SERVER + "?action=buy&amp;"), where
+    if where in _HOME:
+        assert {name for name, it in _CAT.items() if it["windows"]} <= set(items), "the list sells an item the page has no button for"
+    else:
+        assert items and set(items) < {link["item"] for link in _links(pages["/"])}, items
+        assert all(item.startswith("padspan-pro-") for item in items), items
+
+
+def test_the_german_pages_buy_links_are_the_english_ones_with_lang_de(pages: dict) -> None:
+    assert [link["href"] for link in _links(pages["/de/"])] == [link["href"] + "&lang=de" for link in _links(pages["/"])]
+    assert [link["href"] for link in _links(pages["/pro/de/"])] == [link["href"] + "&lang=de" for link in _links(pages["/pro/"])]
+
+
+def test_a_buy_link_keeps_the_buttons_look(pages: dict) -> None:
+    """Each was a <button class="btn ..."> in a PayPal form. A link takes the page's line height and its box's text
+    alignment where a button took neither, so each carries the button's own (measured in a browser, 2026-12-06: the
+    same box, to the pixel, at desktop and phone widths), and an add-on's keeps its place at the foot of its card."""
+    for where, page in pages.items():
+        for link in _links(page):
+            assert "btn" in link["class"] and ("primary" in link["class"]) != ("ghost" in link["class"]), (where, link["href"])
+            look = link["style"].split(";")
+            assert "line-height:normal" in look and "text-align:center" in look, (where, link["href"])
+            assert ("margin-top:auto" in look) == link["item"].startswith("padspan-addon-"), (where, link["href"])
+
+
+# --------------------------------------------------------------------- the prices, by date
+
+
+def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(pages: dict) -> None:
+    """At each date of the list and of the pages, a second before it and at it: every Buy link a page shows is for an
+    item on sale then (never the server's "isn't on sale now" page), the first price in its box is what the server
+    charges for that click, and the home page, English and German, shows a Buy link for every item the list sells
+    then (an item put on sale in the list alone, or on the page alone, fails here). An add-on with a price for who
+    holds its pair says that price in its box. And every amount a page shows then, the release history aside, is the
+    price of a window that has not ended: a price that is over is never quoted."""
+    moments = _moments(pages)
+    assert {_ts("2026-12-16T07:59:59Z"), _ts("2026-12-16T08:00:00Z"), _ts("2027-01-02T08:00:00Z")} <= set(moments)
+    for t in moments:
+        listed = {item: float(_price(item, t)) for item in _CAT if _price(item, t) is not None}
+        for where, page in pages.items():
+            german, shown = where in _GERMAN, _shown(page, t)
+            links = _links(shown)
+            got = {link["item"]: (_box(link, german) or [None])[0] for link in links}
+            if where in _HOME:
+                assert got == listed, (_iso(t), where)
+            else:
+                assert got and got.items() <= listed.items(), (_iso(t), where, got)
+            for link in links:
+                pair = [w["cad"] for w in _CAT[link["item"]]["windows"] if w["tag"] == "pair"]
+                assert set(pair) <= set(_box(link, german)), (_iso(t), where, link["item"], pair)
+            words = re.sub(r"<[^>]+>", "", _without(shown[shown.index("<body"):], 'id="whatsnew'))
+            said = set(_amounts(words, german))
+            assert said and said <= _still_priced(t), (_iso(t), where, sorted(said - _still_priced(t)))
+            # No amount written the other language's way, which the line above would not have read.
+            other = re.search(r"\$\s?\d", words) if german else re.search(r"\d\s?CAD", _AMOUNT[False].sub("", words))
+            assert not other, (where, other)
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_pros_search_offer_is_a_price_of_the_list_for_its_days(lang: str) -> None:
+    """/pro/'s structured data quotes one price with its first and last day (Pacific days, as the site says dates):
+    the list's price for Pro for life from that day's start to that day's end."""
+    page = (_SITE / "pro" / ("de" if lang == "de" else "") / "index.html").read_text(encoding="utf-8")
+    [data] = [json.loads(b) for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)]
+    pacific = timezone(timedelta(hours=-8))
+    for offer in data["offers"]:
+        first = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=pacific).timestamp()
+        end = (datetime.fromisoformat(offer["priceValidUntil"]) + timedelta(days=1)).replace(tzinfo=pacific).timestamp()
+        assert _price("padspan-pro-lifetime", first) == _price("padspan-pro-lifetime", end - 1) == float(offer["price"]), offer
+        assert _price("padspan-pro-lifetime", end) != float(offer["price"]), "the offer's last day is the price's last"
+
+
+# --------------------------------------------------------------------- nothing pays PayPal from the page
+
+
+def test_nothing_under_site_posts_or_links_to_paypal_but_donate(pages: dict) -> None:
+    """A PayPal form or link carries its own price, whatever the list says that day. The Donate link is the one
+    address at PayPal on the site."""
+    texts = {p.relative_to(_ROOT).as_posix(): p.read_bytes().decode("utf-8", "replace") for p in _SITE.rglob("*") if p.is_file()}
+    texts["/de/ (built from site/index.html)"] = pages["/de/"]
+    donate = 0
+    for name, text in texts.items():
+        for form in re.findall(r"<form\b[^>]*>", text, re.I):
+            assert "paypal" not in form.lower(), (name, form)
+        for m in re.finditer(r"paypal\.com[^\s\"'<>)]*", text, re.I):
+            assert m.group(0).lower().startswith(_DONATE), (name, text[max(0, m.start() - 80):m.end() + 40])
+            donate += 1
+        assert "cgi-bin/webscr" not in text and "_xclick" not in text, name
+    assert donate == 2, "the Donate link, on the home page and its German twin: else this test passes on nothing"
+
+
+# --------------------------------------------------------------------- the key reference, ?r=
+
+_R_SCRIPT = re.compile(r'<script>\(function\(\)\{var r=new URLSearchParams\(location\.search\)\.get\("r"\);.*?</script>', re.S)
+_REF = "305c5398d6e66295a784"
+# Each page address's query, and whether its r is a key reference: 20 lowercase hex characters, the first r given.
+_SEARCHES = {f"?r={_REF}": True, f"?x=1&r={_REF}&bought=1": True, "": False, "?bought=1": False, "?r=": False,
+             f"?r={_REF.upper()}": False, f"?r={_REF[:19]}": False, f"?r={_REF}0": False, f"?r={_REF[:19]}g": False,
+             f"?r={_REF}%0A": False, f"?r=%20{_REF}": False, f"?rr={_REF}": False, f"?r=bad&r={_REF}": False,
+             f"?r={_REF}%26item%3Dpadspan-pro-lifetime": False}
+_RUN_R = """
+let text = "";
+process.stdin.on("data", (d) => { text += d; }).on("end", () => {
+  const { script, hrefs, searches } = JSON.parse(text), out = {};
+  for (const search of searches) {
+    const links = hrefs.map((href) => ({ href }));
+    const document = { querySelectorAll(sel) {
+      const m = /^a\\[href\\^="([^"]+)"\\]$/.exec(sel);
+      if (!m) throw new Error("a selector this stand-in doesn't know: " + sel);
+      return links.filter((a) => a.href.startsWith(m[1]));
+    } };
+    new Function("document", "location", script)(document, { search });
+    out[search] = links.map((a) => a.href);
+  }
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
+});
+"""
+
+
+def test_a_page_opened_with_a_keys_reference_hands_it_to_its_buy_links_and_to_nothing_else(pages: dict) -> None:
+    """PadSpan's links to the site, and a key mail's renew link, carry ?r=<the key's reference>, and the licence
+    server prices a Buy link's click for that key (the pair's price, "already yours"). One script, the same on each
+    page and after every Buy link on it, adds &r= to each Buy link when r is 20 lowercase hex characters, and
+    otherwise changes nothing; no other link ever gets it. Without JavaScript the links work as they are."""
+    scripts = {where: _R_SCRIPT.findall(page) for where, page in pages.items()}
+    assert all(len(found) == 1 for found in scripts.values()), {w: len(f) for w, f in scripts.items()}
+    script = scripts["/"][0]
+    for where, page in pages.items():
+        assert scripts[where] == [script], where
+        assert page.index(script) > page.rindex(_SERVER + "?action=buy&amp;"), where
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    hrefs = [link["href"] for link in _links(pages["/de/"])] + ["https://padspan.traks.ca/#pro", "/pro/", "#addons",
+                                                               "https://www.paypal.com/donate/?hosted_button_id=x",
+                                                               "https://traks.ca/license/?action=validate&key=x"]
+    code = re.fullmatch(r"<script>(.*)</script>", script, re.S).group(1)
+    res = subprocess.run([node, "-e", _RUN_R], input=json.dumps({"script": code, "hrefs": hrefs, "searches": list(_SEARCHES)}),
+                         capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert res.returncode == 0, res.stderr
+    got = json.loads(res.stdout)
+    for search, is_ref in _SEARCHES.items():
+        want = [h + f"&r={_REF}" if is_ref and h.startswith(_SERVER + "?action=buy&") else h for h in hrefs]
+        assert got[search] == want, search
+    assert sum(h.endswith(f"&lang=de&r={_REF}") for h in got[f"?r={_REF}"]) == len(hrefs) - 5
+
+
+# --------------------------------------------------------------------- the deploy's gates
+
+def _deploy(monkeypatch, live=None, health=None, on_main=0, fetch=0):
+    """scripts/deploy_site.py with a stand-in licence server (`live`: its ?action=catalogue answer, the list this
+    repo was tested against plus another product's item unless given; `health`: its ?action=health answer, or an
+    exception to raise for both) and a stand-in git (`fetch` and `on_main`: the exit codes of the fetch and of
+    merge-base --is-ancestor). Nothing reaches the network, the server or git. Returns the module, the addresses
+    asked and the commands run."""
+    mod = _load("deploy_site")
+    cat = mod._pull_catalogue()
+    asked: list[str] = []
+    calls: list[str] = []
+    if live is None:
+        live = {"v": 1, "items": {**json.loads(json.dumps(_CAT)),
+                                  "other-annual": {"product": "other", "name": "Other", "list": 35, "windows": []}}}
+    if health is None:
+        health = {"ok": True, "buy": "full", "catalogue": "0123456789ab"}
+
+    def get(url: str) -> dict:
+        asked.append(url)
+        if isinstance(health, Exception):
+            raise health
+        return live if url == cat.URL else health
+
+    def run(cmd, shell=True, input=None, capture_output=False, check=False, text=False):
+        calls.append(cmd)
+        code = fetch if " fetch " in cmd else on_main if "merge-base --is-ancestor HEAD origin/main" in cmd else 0
+        return SimpleNamespace(returncode=code, stdout="" if text else b"", stderr="no route" if text else b"no route")
+
+    monkeypatch.setattr(cat, "get", get)
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    monkeypatch.setattr(mod, "preflight_htaccess", lambda: [])
+    monkeypatch.setattr(mod, "verify_live", lambda version: True)
+    monkeypatch.setattr(mod, "verify_guides", lambda: True)
+    monkeypatch.setattr(mod, "tell_indexnow", lambda urls, what: None)
+    monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--version", "9.9.9"])
+    return mod, asked, calls
+
+
+def _dearer() -> dict:
+    live = {"v": 1, "items": json.loads(json.dumps(_CAT))}
+    live["items"]["padspan-pro-annual"]["windows"][0]["cad"] += 1
+    return live
+
+
+def test_the_gates_are_met_beside_the_tested_list_a_full_buy_link_and_a_commit_on_main(monkeypatch, capsys) -> None:
+    """The live list's PadSpan items are the fixture's (what else the server sells is not this site's), its health
+    says buy "full", and HEAD is an ancestor of origin/main, fetched just before it is asked."""
+    mod, asked, calls = _deploy(monkeypatch)
+    assert mod.buy_gates() == []
+    assert asked == [mod._pull_catalogue().URL, mod.HEALTH_URL] == ["https://traks.ca/license/?action=catalogue",
+                                                                  "https://traks.ca/license/?action=health"]
+    assert len(calls) == 2 and "fetch --quiet origin main" in calls[0] and "merge-base --is-ancestor HEAD origin/main" in calls[1]
+    assert all(c.startswith(f'git -C "{mod.ROOT}" ') for c in calls)
+    assert capsys.readouterr().out.count("    OK   ") == 3
+
+
+@pytest.mark.parametrize("trouble, said", [
+    (dict(live=_dearer()), ["the live price list is tests/fixtures/catalogue.json's: they differ"]),
+    (dict(live={"error": "unknown action"}), ["the live price list is tests/fixtures/catalogue.json's: the live list could not be read"]),
+    (dict(health={"ok": True, "buy": "stub"}), ['the licence server answers the full Buy link (health: buy "full"): its health says buy: "stub"']),
+    (dict(health={"ok": True}), ['the licence server answers the full Buy link (health: buy "full"): its health says buy: null']),
+    (dict(health=urllib.error.URLError("no route to host")), ["the live price list is tests/fixtures/catalogue.json's: the live list could not be read",
+                                                              'the licence server answers the full Buy link (health: buy "full"): its health could not be read']),
+    (dict(on_main=1), ["HEAD is on origin/main, fetched now: merge this commit into main and push it first"]),
+    (dict(fetch=128), ["HEAD is on origin/main, fetched now: origin/main could not be fetched (no route)"]),
+])
+def test_each_gate_stops_a_deploy_and_nothing_is_uploaded(monkeypatch, trouble: dict, said: list) -> None:
+    mod, _, calls = _deploy(monkeypatch, **trouble)
+    unmet = mod.buy_gates()
+    assert len(unmet) == len(said) and all(u.startswith(s) for u, s in zip(unmet, said)), unmet
+    calls.clear()
+    for argv in (["deploy_site.py", "--version", "9.9.9"], ["deploy_site.py", "--guides-only"]):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit, match="nothing was uploaded") as stop:
+            mod.main()
+        assert said[0] in str(stop.value)
+    assert not [c for c in calls if "ssh" in c or "tee " in c], "the server was reached"
+
+
+def test_an_emergency_rollback_leaves_the_licence_server_unasked_but_still_needs_main(monkeypatch, capsys) -> None:
+    """--no-catalogue-check: the pages going up are main's from before the Buy links, or the licence server is the
+    one being rolled back, so its list and health are not asked. The commit must still be on origin/main."""
+    mod, asked, calls = _deploy(monkeypatch, health=urllib.error.URLError("down"))
+    monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--version", "9.9.9", "--no-catalogue-check"])
+    mod.main()
+    assert asked == [] and any(f"tee {mod.REMOTE} " in c for c in calls)
+    assert "SKIP the licence server's price list and Buy link" in capsys.readouterr().out
+    mod, asked, calls = _deploy(monkeypatch, on_main=1)
+    monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--guides-only", "--no-catalogue-check"])
+    with pytest.raises(SystemExit, match="HEAD is on origin/main"):
+        mod.main()
+    assert asked == [] and not [c for c in calls if "ssh" in c]
+
+
+def test_a_dry_run_says_which_gates_are_unmet_and_writes_the_pages_where_it_is_told(monkeypatch, capsys, tmp_path) -> None:
+    """--dry-run --out DIR: the pages a deploy would put up, as the bytes that would go up, in DIR; the gates are
+    asked and said, and never stop it. Nothing is uploaded."""
+    mod, _, calls = _deploy(monkeypatch, health={"ok": True}, on_main=1)
+    monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--dry-run", "--version", "9.9.9", "--out", str(tmp_path / "out")])
+    mod.main()
+    out = capsys.readouterr().out
+    assert "a deploy would refuse: 2 of the Buy links' needs not met" in out and "dry run: nothing uploaded." in out
+    assert not [c for c in calls if "ssh" in c or "tee " in c]
+    html = mod.SRC.read_text(encoding="utf-8")
+    want = {"index.html": mod.stamp(html, "9.9.9")[0].encode("utf-8"), "de/index.html": mod.build_german(html, "9.9.9")[0].encode("utf-8"),
+            **{g: (mod.SRC.parent / g).read_bytes() for g in mod.GUIDES}}
+    got = {p.relative_to(tmp_path / "out").as_posix(): p.read_bytes() for p in (tmp_path / "out").rglob("*") if p.is_file()}
+    assert got == want and {"pro/index.html", "pro/de/index.html"} <= set(got)
+    assert f"wrote {len(want)} page(s) to" in out
+
+
+@pytest.mark.parametrize("argv", [["--out", "x"], ["--dry-run", "--out"], ["--out", "--dry-run"], ["--guides-only", "--out", "x"]])
+def test_out_without_a_dry_run_or_a_folder_stops_before_anything(monkeypatch, tmp_path, argv: list) -> None:
+    mod, asked, calls = _deploy(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--version", "9.9.9", *argv])
+    with pytest.raises(SystemExit, match="--out DIR goes with --dry-run"):
+        mod.main()
+    assert asked == [] and calls == [] and not list(tmp_path.iterdir())
+
+
+def test_the_deploys_own_look_at_the_live_page_asks_for_the_buy_link(pages: dict) -> None:
+    """verify_live's "buy link intact" lines look for the year's Buy link as each page writes it."""
+    mod = _load("deploy_site")
+    assert mod.BUY_LINK.format(item="padspan-pro-annual", lang="") in pages["/"]
+    assert mod.BUY_LINK.format(item="padspan-pro-annual", lang="&amp;lang=de") in pages["/de/"]
+    import inspect
+    live = inspect.getsource(mod.verify_live)
+    assert live.count('BUY_LINK.format(item="padspan-pro-annual"') == 2 and live.count('"paypal.com/cgi-bin/webscr" not in') == 2
+    assert 'name="amount"' not in live and "item_number" not in live

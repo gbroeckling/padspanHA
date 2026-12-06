@@ -402,15 +402,13 @@ def test_the_licence_cards_own_link_charges_the_discounted_amount(gates) -> None
     u = urlsplit(v["url"]["cross"])
     assert (u.scheme, u.netloc, u.path) == ("https", "www.paypal.com", "/cgi-bin/webscr")
     q = {k: vals[0] for k, vals in parse_qs(u.query).items()}
-    # Field for field the site's #addons forms (site/index.html), at the discounted amount.
+    # Field for field what the site's #addons forms sent PayPal, at the discounted amount. (The site's own buy buttons
+    # are the licence server's Buy links now, with no field of their own to compare: tests/test_catalogue.py.)
     assert q == {"cmd": "_xclick", "business": "garry@bcmail.net", "currency_code": "CAD", "no_shipping": "1",
                  "notify_url": "https://traks.ca/license/?action=ipn", "return": "https://padspan.traks.ca/?bought=1",
                  "item_name": "PadSpan add-on: Robot vacuum — 2 years", "item_number": "padspan-addon-vacuum", "amount": "4.51"}
     m = {k: vals[0] for k, vals in parse_qs(urlsplit(v["url"]["mapsCross"]).query).items()}
     assert (m["item_number"], m["amount"], m["item_name"]) == ("padspan-addon-maps", "6.05", "PadSpan add-on: Advanced map creation — 2 years")
-    site = (_ROOT / "site" / "index.html").read_text(encoding="utf-8")
-    for field in ("cmd", "business", "currency_code", "no_shipping", "notify_url", "return"):
-        assert f'name="{field}" value="{q[field]}"' in site, field
     # At the public price (or the sale's, which the site sells too), the site.
     assert v["url"]["sale"] == v["url"]["none"] == "https://padspan.traks.ca/#addons"
     # The card after the sale, holding Advanced map creation: Robot vacuum at 30% off through its own link, with the
