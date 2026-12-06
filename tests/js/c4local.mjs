@@ -126,6 +126,7 @@ if (PUB) {
   // Published is on sale: without Pro or its key, the offer (its price, its link), never Install.
   const offered = C.settingsCard(host({ settings: { tier: "free" } }).ctx, el);
   check("not allowed, published: the offer, no Install", !!find(offered, "offer") && !!find(offered, "buy") && !find(offered, "install"), text(offered));
+  out.buy = text(find(offered, "buy"));   // its words: "{price}, once" (the owner, 2026-12-05: never "for life")
   C._reset({ ...BASE, entries: [], failed: false, os2: [], discovered: true });
   check("a discovered controller counts as Control4 here", !!C.settingsCard(host({ settings: PRO }).ctx, el));
 }

@@ -76,7 +76,33 @@ run("copy", () => {
     trial: statusOf({ ...COPY, license_is_trial: true }),
     addons: statusOf({ ...COPY, tier: "free", license_tier: "free", addon_key: true, license_addons: ["audio"],
                        addons_licensed: ["audio"], license_home_status: "activation_rate" }),
-    lapsed: statusOf({ ...COPY, pro_active: false, pro_days_left: -20 }),
+    lapsed: statusOf({ ...COPY, pro_active: false, pro_days_left: -20, license_home_status: "" }),   // a key that truly expired
+  };
+  // After its 14 days (pro_active false): the owner's sentence in place of "expired" (2026-12-05), the reason line
+  // and the buttons after it as they were; a home the key counts, another refusal, or a Bright Pro key: as before.
+  const OVER = { ...COPY, pro_active: false, pro_days_left: -20 };
+  const forensicsLine = (s) => {
+    const card = S.render(ctxFor(s))._all().find(n => (n.className || "") === "card" && /Enable presence-session recording/.test(n.textContent || ""));
+    const n = card && card._all().find(x => /font-size:11px;margin-bottom:6px/.test(x.getAttribute && x.getAttribute("style") || ""));
+    return n ? n.textContent : "";
+  };
+  const card = licenceCard(ctxFor(OVER));
+  out.stopped = {
+    needs_report: statusOf(OVER),
+    activation_rate: statusOf({ ...OVER, license_home_status: "activation_rate" }),
+    trial: statusOf({ ...OVER, license_is_trial: true }),
+    removed: statusOf({ ...OVER, license_home_status: "removed" }),
+    bright: statusOf({ ...OVER, license_tier: "bright" }),
+    reason: card.textContent.includes("This home isn't counted: a licence's first two homes always count"),
+    buttons: card._all().filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim()),
+    buttonsCounted: licenceCard(ctxFor({ ...OVER, license_home_status: "" }))._all()
+      .filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim()),
+    forensics: forensicsLine(OVER),
+    forensicsExpired: forensicsLine({ ...OVER, license_home_status: "" }),
+    forensicsBright: forensicsLine({ ...OVER, license_tier: "bright" }),
+    pitch: ED.proPitch(OVER),
+    pitchExpired: ED.proPitch({ ...OVER, license_home_status: "" }),
+    pitchBright: ED.proPitch({ ...OVER, license_tier: "bright" }),
   };
 });
 

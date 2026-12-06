@@ -19,7 +19,7 @@
 const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
-        addonBuyUrl, vacuumAllowed } =
+        addonBuyUrl, vacuumAllowed, COPY_REFUSED } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // The usage report's add-on funnel (telemetry.py ADDON_EVENTS): sent only while the report is on (panel.js _telemetryEvent).
 const _addonTel = (ctx) => (n) => { if (ctx && ctx.actions && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(n); };
@@ -3514,12 +3514,13 @@ const NEEDS_UPDATE = () => t("This add-on needs a newer PadSpan — update PadSp
 //               backup server's bare answer, or no JSON object); nothing was stored
 //   notCounted  a home the key doesn't count (a copy of a home: licence.COPY_REFUSALS), in place of "expired" while its
 //               grace runs: the key itself didn't expire
+//   stopped     the same home once its 14 days are over (the owner, 2026-12-05), on this card and the Forensics card
 const LICENCE_LINES = {
   busy: () => t("The licence server didn't answer in full. Nothing was changed; please try again in a few minutes."),
   notCounted: (n) => tn(n, "This home isn't counted, so PadSpan Pro stops here in {n} day.",
     "This home isn't counted, so PadSpan Pro stops here in {n} days."),
+  stopped: () => t("This home isn't counted, so PadSpan Pro has stopped here."),
 };
-const COPY_REFUSED = ["needs_report", "activation_rate"];
 // What a refused activation says: needs_update and busy in the panel's words, else the server's own.
 const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : r && r.status === "busy" ? LICENCE_LINES.busy()
   : (r && r.message)) || t("That key was not accepted");
@@ -3604,7 +3605,7 @@ function addonPriceSaid(name, settings){
   return p.half ? t("{price} — Black Friday price until January 1 (then {normal})", { price: p.price, normal: p.normal }) : p.price;
 }
 // Specialty (editions.js ADDONS category "specialty"): a part of its own under the add-ons, never in their list and
-// never in their sale. Without Pro: each one the key holds, its words and "for life", or, while it is on sale
+// never in their sale. Without Pro: each one the key holds, its words (no longer "for life": the owner, 2026-12-05), or, while it is on sale
 // (addonOnSale), an offer at its full price linking to its box on the site, counted like the add-ons' (`send`, the
 // usage report's: seen once per page load, its link each time). Pro includes them: nothing shown.
 export function specialtyPart(el, s, now = Date.now(), send = null){
@@ -3612,10 +3613,10 @@ export function specialtyPart(el, s, now = Date.now(), send = null){
   const rows = [];
   for (const a of ADDONS.filter(x => x.category === "specialty")) {
     if (addonAllowed(s, a.name)) {
-      rows.push(el("div", { "data-specialty": a.name, style: "color:#a7f3d0" }, addonWords(a) + " \u00B7 " + t("for life")));
+      rows.push(el("div", { "data-specialty": a.name, style: "color:#a7f3d0" }, addonWords(a)));
     } else if (addonOnSale(a.name, now)) {
       const link = el("a", { href: a.url, target: "_blank", rel: "noopener", "data-specialty": a.name,
-        style: "color:#a7f3d0;text-decoration:underline" }, addonWords(a) + " " + t("{price}, once, for life", { price: a.price }));
+        style: "color:#a7f3d0;text-decoration:underline" }, addonWords(a) + " " + t("{price}, once", { price: a.price }));
       link.addEventListener("click", () => { if (send) send("addon_buy:licence_card:" + a.name); });
       addonOfferSeen(send, "licence_card", a.name);
       rows.push(link);
@@ -3753,6 +3754,10 @@ function _settingsLicence(ctx, el){
       // Add-ons this PadSpan doesn't know (the server said needs_update, or none it knows is on the key): never Pro.
       if (s.license_home_status === "needs_update" || (!held.length && !specialtyHeld)) { line = "\u26A0 " + NEEDS_UPDATE(); colour = "#fbbf24"; }
     }
+  } else if (lapsed && keyProd === "PadSpan Pro" && COPY_REFUSED.includes(s.license_home_status)) {
+    // A home the key doesn't count, its 14 days over: the key didn't expire. The Homes part below says why.
+    line = "\u26A0 " + LICENCE_LINES.stopped();
+    colour = "#fbbf24";
   } else if (lapsed) {
     const what = isTrial ? t("Your 90-day trial") : t("The {name} licence", { name: keyProd });
     line = "\u26A0 " + (exp ? t("{what} expired on {date}", { what, date: exp }) : t("{what} expired", { what })) + " \u2014 " +
@@ -4149,7 +4154,9 @@ function _settingsFeatures(ctx, el){
         // lighting product, and this card should not call it PadSpan Pro.
         const _prod = String(settings.license_tier || "").toLowerCase() === "bright" ? "PadSpan Bright Pro" : "PadSpan Pro";
         const what = t("The {name} licence", { name: _prod });
-        const line = lapsed
+        const line = lapsed && _prod === "PadSpan Pro" && COPY_REFUSED.includes(settings.license_home_status)
+          ? "⚠ " + LICENCE_LINES.stopped()   // a home the key doesn't count, its 14 days over: the key didn't expire
+          : lapsed
           ? "⚠ " + (licExp ? t("{what} expired on {date}", { what, date: licExp }) : t("{what} expired", { what })) + " — " +
             t("Forensics has stopped recording. What it recorded stays searchable for its retention period, and recording starts again when you renew.")
           : expiringSoon
@@ -4241,7 +4248,7 @@ function _atlasWeatherSection(ctx, el, settings){
   const box = el("div",{"data-focus-part":"atlas_weather",style:"margin-top:14px;padding-top:12px;border-top:1px solid #1e3a2a"});
   box.appendChild(el("div",{style:"font-weight:600;font-size:14px;color:#e2e8f0;margin-bottom:4px"},t("🌧️ Outdoor weather")));
   box.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5;margin-bottom:8px"},
-    t("Rain or snow drawn around the house on the Atlas, never over a room or between floors, only while it is actually raining or snowing. A rain sensor alone shows light rain, and none while the weather entity says the sky is clear (dew wets a rain sensor too); heavy rain needs a rainfall warning or the weather entity saying “pouring”, heavy snow a snowfall warning. PadSpan Pro or PadSpan Bright Pro animates it; the free map shows it still.")));
+    t("Rain or snow drawn around the house on the Atlas, never over a room or between floors, only while it is actually raining or snowing. A rain sensor alone shows light rain, and none while the weather entity says the sky is clear (dew wets a rain sensor too); heavy rain needs a rainfall warning or the weather entity saying “pouring”, heavy snow a snowfall warning. PadSpan Pro animates it; the free map shows it still.")));
   const note = el("div",{style:"font-size:11px;color:#94a3b8;margin:6px 0 0"}, t("Saves as soon as you change it. No restart needed."));
   const save = async (key, value, undo) => {
     try {

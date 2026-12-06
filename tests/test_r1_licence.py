@@ -467,7 +467,23 @@ def test_the_panels_side() -> None:
     assert c["needs_report"] == c["activation_rate"] == c["trial"] == "⚠ This home isn't counted, so PadSpan Pro stops here in 13 days."
     assert c["last_day"] == "⚠ This home isn't counted, so PadSpan Pro stops here in 1 day."
     assert c["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
-    assert "isn't counted" not in c["addons"] and "isn't counted" not in c["lapsed"]
+    assert "isn't counted" not in c["addons"] and c["lapsed"].startswith("⚠ The PadSpan Pro licence expired on")
+    # After its 14 days (the owner, 2026-12-05): one sentence in place of "expired", wherever that state is said.
+    stopped = "This home isn't counted, so PadSpan Pro has stopped here."
+    o = out["stopped"]
+    assert o["needs_report"] == o["activation_rate"] == o["trial"] == o["forensics"] == "⚠ " + stopped
+    assert o["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
+    assert o["bright"].startswith("⚠ The PadSpan Bright Pro licence expired on"), "a Bright Pro key: as before"
+    assert o["forensicsExpired"].startswith("⚠ The PadSpan Pro licence expired on") and "isn't counted" not in o["forensicsBright"]
+    assert o["reason"], "the Homes part still says why"
+    assert o["buttons"] == o["buttonsCounted"] and "Replace licence key" in o["buttons"], o["buttons"]
+    assert o["pitch"]["text"] == stopped + " " and o["pitch"]["cta"] == o["pitchExpired"]["cta"]
+    assert o["pitchExpired"]["text"].startswith("Your licence has lapsed") and o["pitchBright"]["text"].startswith("Your licence has lapsed")
+    approved = {"de": "Dieser Haushalt zählt nicht, daher ist PadSpan Pro hier beendet.",
+                "fr": "Cette maison n’est pas comptée, donc PadSpan Pro s’y est arrêté.",
+                "nl": "Dit huis telt niet mee, dus PadSpan Pro is hier gestopt."}
+    for lang, words in approved.items():
+        assert json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))[stopped] == words, lang
     assert out["busy"]["sent"][-1] == "padspan_ha/forensics_license_activate"
     assert out["busy"]["toasts"] == [{"m": "The licence server didn't answer in full. Nothing was changed; please try again "
                                            "in a few minutes.", "isErr": True}]
@@ -512,6 +528,28 @@ def test_no_backend_sentence_names_bright_pro_to_get() -> None:
     spec.loader.exec_module(cov)
     said = cov.server_sentences()
     assert len(said) >= 150 and not [s for s in said if "Bright Pro" in s], [s for s in said if "Bright Pro" in s]
+
+
+def test_no_help_or_training_line_names_bright_pro_to_get() -> None:
+    """Bright Pro is off sale (the owner, 2026-12-05: "Remove it"): the panel's help, training and settings no longer say
+    a feature needs "PadSpan Bright Pro or PadSpan Pro", in any language. What a held Bright Pro key keeps is still said."""
+    either = re.compile(r"PadSpan Bright Pro[“”»\s]*(?:or|oder|ou|of)\s|\s(?:or|oder|ou|of)\s[„“«\s]*PadSpan Bright Pro")
+    found = [(p.name, m.group(0)) for p in (_WWW / "help_content.js", _WWW / "views" / "training.js", _WWW / "views" / "settings.js")
+             for m in either.finditer(p.read_text(encoding="utf-8"))]
+    for lang in ("de", "fr", "nl"):
+        for p in (_WWW / "i18n" / lang).glob("*.json"):
+            for k, v in json.loads(p.read_text(encoding="utf-8")).items():
+                found += [(f"{lang}/{p.name}", m.group(0)) for s in (k, json.dumps(v, ensure_ascii=False)) for m in either.finditer(s)]
+    assert not found, found
+    help_src = (_WWW / "help_content.js").read_text(encoding="utf-8")
+    assert "a PadSpan Bright Pro key unlocks the lights' looks" in help_src, "what a held key keeps: still said"
+    # The tiers page no longer says a key upgrades a Bright install to Bright Pro; the rest of its paragraph stays.
+    bright = "every light shown on a map, switched on or off."
+    assert bright + '"' in help_src and "upgrades a Bright install" not in help_src
+    for lang in ("de", "fr", "nl"):
+        entries = json.loads((_WWW / "i18n" / lang / "help.json").read_text(encoding="utf-8"))
+        para = [(k, v) for k, v in entries.items() if k.startswith("PADSPAN BRIGHT —")]
+        assert len(para) == 1 and para[0][0].endswith(bright) and "Bright Pro" not in para[0][1], (lang, para)
 
 
 @pytest.mark.parametrize("gate", ["fabric", "wled"])

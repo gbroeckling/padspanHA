@@ -423,6 +423,10 @@ export function proLapseList(settings) {
 function _andList(words) {
   return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
 }
+// A home the key doesn't count (a copy of a home: licence.COPY_REFUSALS, the licence server's license_home_status).
+// After its 14 days a PadSpan Pro key's home there says the owner's sentence (2026-12-05) in place of "expired":
+// proPitch below and the licence and Forensics cards (settings.js LICENCE_LINES.stopped).
+export const COPY_REFUSED = Object.freeze(["needs_report", "activation_rate"]);
 // Pure on purpose: it takes the settings payload and returns text, so the rule
 // can be tested without a browser (tests/js/pro_pitch.mjs).
 export function proPitch(settings) {
@@ -432,6 +436,10 @@ export function proPitch(settings) {
   const lapsed = st.pro_active === false;
   const fb = freeBasics(st);
 
+  if (hasKey && lapsed && String(st.license_tier || "").toLowerCase() !== "bright" && COPY_REFUSED.includes(st.license_home_status)) {
+    return { kind: "lapsed", text: "This home isn't counted, so PadSpan Pro has stopped here. ",
+             cta: `Renew PadSpan Pro — ${proPrice()}`, url: buyUrl(st) };
+  }
   if (hasKey && lapsed) {
     // A Bright build shows no Forensics, Locate or Busy Times: name only what it shows (proLapseList).
     const items = proLapseList(st);
