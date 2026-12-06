@@ -95,7 +95,7 @@ Both need PadSpan Pro or the Vacation Mode & presets add-on. A Bright Pro key do
 
 ## Outdoor weather
 
-When it's raining or snowing, Atlas shows it: faint rain or snow falls everywhere around the house, never over a room or a floor, and never in the space between two stacked floors (that's inside the house). It's off while it's dry, so most of the time you won't see it. It's in both the Atlas sidebar and Mapping → Atlas builder. PadSpan Pro and Bright Pro animate it; the free map shows the same weather as a still texture. With the phone or tablet set to reduce motion, it's still there too.
+When it's raining or snowing, Atlas shows it: faint rain or snow falls everywhere around the house, never over a room or a floor, and never in the space between two stacked floors (that's inside the house). It's off while it's dry, so most of the time you won't see it. It's in both the Atlas sidebar and Mapping → Atlas builder. PadSpan Pro animates it; the free map shows the same weather as a still texture. With the phone or tablet set to reduce motion, it's still there too.
 
 What it shows:
 

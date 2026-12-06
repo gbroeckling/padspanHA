@@ -93,7 +93,7 @@ Testinstallation):
   wurde.
 
 **Show this key's homes** listet sie auf, lässt dich dieses Zuhause benennen und eines entfernen,
-das du nicht mehr nutzt. Wird ein Zuhause nicht gezählt, sagt die Lizenzkarte, warum.
+das du nicht mehr nutzt. Endet PadSpan Pro in einem Zuhause, sagt die Lizenzkarte, warum und was zu tun ist.
 
 ## Add-ons
 

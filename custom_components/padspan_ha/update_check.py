@@ -378,8 +378,11 @@ async def _keep_answer(st: Any, data: dict, key: str, hass: HomeAssistant | None
         # A home past the first two refused for a report off elsewhere already
         # had its 14 days from the server: it ends now, not after a second
         # grace (dated just past PRO_GRACE_DAYS ago; the next valid answer
-        # writes the real date back).
-        if _hs == "needs_all_reports":
+        # writes the real date back). Only that home's answer has
+        # homes_grace_until: a home the key doesn't count yet that turned its
+        # report on while another home's is off (the server's newcomer path)
+        # never had those 14 days, and keeps the grace any key gets.
+        if _hs == "needs_all_reports" and data.get("homes_grace_until"):
             from datetime import timedelta as _td  # noqa: PLC0415
             from .ws_common import PRO_GRACE_DAYS  # noqa: PLC0415
             now = now - _td(days=PRO_GRACE_DAYS, minutes=1)

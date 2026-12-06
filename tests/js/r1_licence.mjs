@@ -46,7 +46,7 @@ function ctxFor(settings, wsCall = async () => ({}), toasts = []) {
   return {
     hass: { user: { is_admin: true }, states: {} },
     state: { view: "settings", complexity: "advanced", _settingsTab: "features", model: { floors: [], areas: [] },
-      settings: { ...settings, telemetry_enabled: false } },
+      settings: { telemetry_enabled: false, ...settings } },
     helpers: new Proxy({ el, esc: (s) => String(s), roomColor: () => "#52b788", helpBtn: noop, errorText: (e) => String(e) },
       { get: (t, k) => (k in t ? t[k] : noop) }),
     actions: new Proxy({ wsCall, renderRooms() {}, renderNav() {} }, { get: (t, k) => (k in t ? t[k] : () => {}) }),
@@ -72,6 +72,10 @@ const REF = "0123456789abcdef0123";
 // A Pro key whose home the server doesn't count: refused at the daily check, so its date is now and the grace runs.
 const COPY = { tier: "pro", pro_has_key: true, pro_active: true, license_tier: "pro", pro_days_left: -1,
                forensics_license_expires: "2026-12-05", license_home_status: "needs_report", license_pay_ref: REF };
+// Past two homes with a report off on another home (needs_all_reports): this home's own report on, the key valid.
+const ALL = { license_home_status: "needs_all_reports", telemetry_enabled: true,
+              license_homes_warning: { warning: "reports_off", off_labels: ["Cabin", "Shop"] } };
+const buttonsOf = (s) => licenceCard(ctxFor(s))._all().filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim());
 
 run("copy", () => {
   out.copy = {
@@ -85,6 +89,9 @@ run("copy", () => {
     lapsed: statusOf({ ...COPY, pro_active: false, pro_days_left: -20, license_home_status: "" }),   // a key that truly expired
     reason: reasonOf(COPY),
     reasonRate: reasonOf({ ...COPY, license_home_status: "activation_rate" }),
+    allReports: statusOf({ ...COPY, ...ALL }),
+    reasonAll: reasonOf({ ...COPY, ...ALL }),
+    reasonAllOff: reasonOf({ ...COPY, ...ALL, telemetry_enabled: false }),
   };
   // After its 14 days (pro_active false): the owner's sentence in place of "expired" (2026-12-05), what to do under it,
   // and the buttons after it as they were; a home the key counts, another refusal, or a Bright Pro key: as before.
@@ -118,6 +125,18 @@ run("copy", () => {
     pitchRate: ED.proPitch({ ...OVER, license_home_status: "activation_rate" }),
     pitchExpired: ED.proPitch({ ...OVER, license_home_status: "" }),
     pitchBright: ED.proPitch({ ...OVER, license_tier: "bright" }),
+    allReports: statusOf({ ...OVER, ...ALL }),
+    reasonAll: reasonOf({ ...OVER, ...ALL }),
+    reasonAllOff: reasonOf({ ...OVER, ...ALL, telemetry_enabled: false }),
+    buttonsAll: buttonsOf({ ...OVER, ...ALL }),
+    buttonsRate: buttonsOf({ ...OVER, license_home_status: "activation_rate" }),
+    buttonsLifetime: buttonsOf({ ...OVER, forensics_license_expires: "2099-12-31" }),
+    homesAll: licenceCard(ctxFor({ ...OVER, ...ALL }))._all()
+      .filter(n => /color:#fbbf24;line-height:1.5;margin-bottom:8px/.test(n.getAttribute && n.getAttribute("style") || ""))
+      .map(n => n.textContent),
+    forensicsAll: forensicsLine({ ...OVER, ...ALL }),
+    pitchAll: ED.proPitch({ ...OVER, ...ALL }),
+    pitchAllOff: ED.proPitch({ ...OVER, ...ALL, telemetry_enabled: false }),
   };
 });
 

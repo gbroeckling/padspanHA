@@ -310,6 +310,16 @@ function _loadView(id) {
   return _viewLoading[id];
 }
 
+// Settings → Tracking, where the usage report's card is: the way there when views/focus.js didn't load
+// (panel _openTesterSignup and _openUsageReport).
+function _showTrackingTab(panel) {
+  panel.state.view = "settings";
+  panel.state._settingsTab = "presence";
+  panel._renderNav();
+  if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => panel._scheduleRender());
+  panel._scheduleRender();
+}
+
 // Phase 1: critical modules — just enough for the default view
 const _criticalPromise = Promise.allSettled([
   import(`./sample_data.js?b=${BUILD_ID}`).then(m => { SAMPLE_SNAPSHOT = m.SAMPLE_SNAPSHOT || null; }),
@@ -1598,11 +1608,7 @@ class PadSpanHaApp extends HTMLElement {
     this.state._testerFocus = true;
     _focusPromise.then(F => {
       if (F) { F.openFocus(this._ctx(), F.part("usageReport")); return; }
-      this.state.view = "settings";
-      this.state._settingsTab = "presence";
-      this._renderNav();
-      if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => this._scheduleRender());
-      this._scheduleRender();
+      _showTrackingTab(this);
     });
   }
 
@@ -1613,11 +1619,7 @@ class PadSpanHaApp extends HTMLElement {
   _openUsageReport(){
     _focusPromise.then(F => {
       if (F) { F.openUsageReport(this._ctx()); return; }
-      this.state.view = "settings";
-      this.state._settingsTab = "presence";
-      this._renderNav();
-      if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => this._scheduleRender());
-      this._scheduleRender();
+      _showTrackingTab(this);
     });
   }
 

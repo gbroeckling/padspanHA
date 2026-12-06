@@ -19,7 +19,7 @@
 const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
-        addonBuyUrl, vacuumAllowed, COPY_REFUSED } =
+        addonBuyUrl, vacuumAllowed, HOME_STOPS } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // The usage report's add-on funnel (telemetry.py ADDON_EVENTS): sent only while the report is on (panel.js _telemetryEvent).
 const _addonTel = (ctx) => (n) => { if (ctx && ctx.actions && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(n); };
@@ -3533,13 +3533,21 @@ const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() :
   : r && (r.status === "needs_report" || r.status === "needs_all_reports") ? HOME_REFUSED.needs_report()
   : r && r.status === "activation_rate" ? HOME_REFUSED.activation_rate()
   : (r && r.message)) || t("That key was not accepted");
-// A home the key doesn't count (COPY_REFUSED), under the licence card's first line: what to do. The reports rule's line
-// has the button to the report's card (it never turns the report on: the user does, there); the month's has none.
+// A home where Pro stops though the key is valid (editions.js HOME_STOPS), under the licence card's first line: what to
+// do. The reports rule's line (needs_all_reports too, naming the homes whose report is off) has the button to the
+// report's card where this home's report is off (it never turns the report on: the user does, there); the month's has
+// none.
 function _copyHomeFix(ctx, el, s, stopped){
-  const reports = s.license_home_status === "needs_report";
-  return el("div", { "data-copy-home": s.license_home_status, style: "font-size:12px;color:#cbd5e1;line-height:1.5;margin:-4px 0 10px" }, [
-    el("div", {}, reports ? HOME_REFUSED.needs_report() + (stopped ? " " + LICENCE_LINES.back() : "") : HOME_REFUSED.activation_rate()),
-    reports ? el("button", { class: "btn inline", type: "button", "data-licence": "usage_report", style: "font-size:12px;margin-top:6px",
+  const status = s.license_home_status;
+  const reports = status === "needs_report" || status === "needs_all_reports";
+  const labels = _offLabels(s);
+  const text = !reports ? HOME_REFUSED.activation_rate()
+    : HOME_REFUSED.needs_report() + (status === "needs_all_reports" && labels ? " " + _offOnText(labels) : "")
+      + (stopped ? " " + LICENCE_LINES.back() : "");
+  const button = status === "needs_report" || (status === "needs_all_reports" && s.telemetry_enabled === false);
+  return el("div", { "data-copy-home": status, style: "font-size:12px;color:#cbd5e1;line-height:1.5;margin:-4px 0 10px" }, [
+    el("div", {}, text),
+    button ? el("button", { class: "btn inline", type: "button", "data-licence": "usage_report", style: "font-size:12px;margin-top:6px",
       onclick: () => FOCUS.openUsageReport(ctx) }, LICENCE_LINES.turnOn()) : null,
   ]);
 }
@@ -3560,9 +3568,18 @@ export function ruleHomes(s){
 const _someNotPadSpan = (s) => typeof (s && s.license_homes_padspan) === "number" && s.license_homes_padspan < Number(s.license_homes_used || 0);
 // A home in the key's list that only OS 2 Local for Control4 uses (licence server step 11: client "c4local").
 const C4LOCAL_HOME = "OS 2 Local for Control4";
+// The homes the licence server named with their report off (license_homes_warning.off_labels), "Cabin, Shop".
+function _offLabels(s){
+  const w = (s && s.license_homes_warning) || {};
+  return Array.isArray(w.off_labels) ? w.off_labels.filter(x => typeof x === "string" && x).join(", ") : "";
+}
+// A home on PadSpan before 0.38.160 can't say its report is on: the server names it "(update PadSpan)".
+const _offOnText = (labels) => (/\(update PadSpan\)/.test(labels)
+  ? t("The report is off on, or PadSpan needs updating on: {homes}.", { homes: labels })
+  : t("The report is off on: {homes}.", { homes: labels || t("one of them") }));
 export function homesWarningText(s){
   const w = (s && s.license_homes_warning) || {};
-  const labels = Array.isArray(w.off_labels) ? w.off_labels.filter(x => typeof x === "string" && x).join(", ") : "";
+  const labels = _offLabels(s);
   if (s.license_home_status === "needs_all_reports") {
     if (s.telemetry_enabled === false) {
       return t("This home stopped using Pro because its own usage report is off, and every home on a key with more than 2 must keep it on. Turn it back on here (Settings → Tracking → Help improve PadSpan) and this home picks up again at its next check.");
@@ -3575,11 +3592,7 @@ export function homesWarningText(s){
   const n = ruleHomes(s);
   return (n > 2 ? (_someNotPadSpan(s) ? t("This key is on {count} PadSpan homes.", { count: n }) : t("This key is on {count} homes.", { count: n }))
     : t("This key is on more than 2 homes.")) + " " +
-    t("Every home on a key with more than 2 must keep the usage report on.") + " " +
-    // A home on PadSpan before 0.38.160 can't say its report is on: the server names it "(update PadSpan)".
-    (/\(update PadSpan\)/.test(labels)
-      ? t("The report is off on, or PadSpan needs updating on: {homes}.", { homes: labels })
-      : t("The report is off on: {homes}.", { homes: labels || t("one of them") })) + " " +
+    t("Every home on a key with more than 2 must keep the usage report on.") + " " + _offOnText(labels) + " " +
     t("Unless it's turned back on by {date}, the homes beyond your first two stop using Pro.", { date: _homesDate(w.grace_until) });
 }
 // Asked before the usage report goes off on a home whose key is on more than two homes; "" = no question.
@@ -3655,7 +3668,8 @@ function _licenceHomes(ctx, el, s, fixShown){
   if (HOME_REFUSED[s.license_home_status] && !fixShown) {
     box.appendChild(el("div", { style: "font-size:12px;color:#fbbf24;line-height:1.5;margin-bottom:8px" }, "\u26A0 " + HOME_REFUSED[s.license_home_status]()));
   }
-  const homesWarn = homesWarningText(s);
+  // A home past two homes with a report off elsewhere had it said under the card's first line (fixShown).
+  const homesWarn = fixShown && s.license_home_status === "needs_all_reports" ? "" : homesWarningText(s);
   const warnBox = homesWarn
     ? box.appendChild(el("div", { class: "homes-reports-warning", style: "font-size:12px;color:#fbbf24;line-height:1.5;margin-bottom:8px" }, "\u26A0 " + homesWarn))
     : null;
@@ -3774,8 +3788,9 @@ function _settingsLicence(ctx, el){
       // Add-ons this PadSpan doesn't know (the server said needs_update, or none it knows is on the key): never Pro.
       if (s.license_home_status === "needs_update" || (!held.length && !specialtyHeld)) { line = "\u26A0 " + NEEDS_UPDATE(); colour = "#fbbf24"; }
     }
-  } else if (lapsed && keyProd === "PadSpan Pro" && COPY_REFUSED.includes(s.license_home_status)) {
-    // A home the key doesn't count, its 14 days over: the key didn't expire. The Homes part below says why.
+  } else if (lapsed && keyProd === "PadSpan Pro" && HOME_STOPS.includes(s.license_home_status)) {
+    // A home where Pro stops though the key is valid (HOME_STOPS), its 14 days over: the key didn't expire. Why, and
+    // what to do, right under this line (_copyHomeFix).
     line = "\u26A0 " + LICENCE_LINES.stopped();
     colour = "#fbbf24";
   } else if (lapsed) {
@@ -3790,9 +3805,9 @@ function _settingsLicence(ctx, el){
            " " + (isTrial ? t("Nothing you set up is deleted: it all comes back as you left it when you buy.")
                           : t("Nothing you set up is deleted: it all comes back as you left it when you renew."));
     colour = "#fbbf24";
-  } else if (typeof daysLeft === "number" && daysLeft < 0 && keyProd === "PadSpan Pro" && COPY_REFUSED.includes(s.license_home_status)) {
-    // A home the key doesn't count (a copy of a home): Pro stops here after the grace, though the key didn't expire.
-    // The Homes part below says why.
+  } else if (typeof daysLeft === "number" && daysLeft < 0 && keyProd === "PadSpan Pro" && HOME_STOPS.includes(s.license_home_status)) {
+    // A home where Pro stops though the key is valid (HOME_STOPS): Pro stops here after the grace, though the key didn't
+    // expire. Why, and what to do, right under this line (_copyHomeFix).
     line = "\u26A0 " + LICENCE_LINES.notCounted(Math.max(1, 14 + daysLeft));
     colour = "#fbbf24";
   } else if (typeof daysLeft === "number" && daysLeft < 0) {
@@ -3826,8 +3841,9 @@ function _settingsLicence(ctx, el){
     colour = "#a7f3d0";
   }
   card.appendChild(el("div", { style: "font-size:12px;margin:8px 0 10px;line-height:1.5;color:" + colour }, line));
-  // A home the key doesn't count, said above (stops in n days, or has stopped): what to do, right under it.
-  const copyHome = hasKey && !isAddons && keyProd === "PadSpan Pro" && COPY_REFUSED.includes(s.license_home_status)
+  // A home where Pro stops though the key is valid, said above (stops in n days, or has stopped): what to do, right
+  // under it.
+  const copyHome = hasKey && !isAddons && keyProd === "PadSpan Pro" && HOME_STOPS.includes(s.license_home_status)
     && (lapsed || (typeof daysLeft === "number" && daysLeft < 0));
   if (copyHome) card.appendChild(_copyHomeFix(ctx, el, s, lapsed));
 
@@ -3855,8 +3871,9 @@ function _settingsLicence(ctx, el){
     } }, hasKey ? t("Replace licence key") : t("Enter licence key"));
   row.appendChild(enterBtn);
 
-  // An add-on key is not Pro: Pro is offered to it as to a free install.
-  const canBuy = !hasKey || lapsed || isTrial || isAddons;
+  // An add-on key is not Pro: Pro is offered to it as to a free install. A home where Pro stopped though the key is
+  // valid (copyHome) is offered nothing: renewing brings nothing back here.
+  const canBuy = !hasKey || (lapsed && !copyHome) || isTrial || isAddons;
   // Each line below buys one item: the licence server's Buy link, for this key (editions.js buyLink).
   const lang = currentLanguage();
   if (canBuy) {
@@ -4178,7 +4195,7 @@ function _settingsFeatures(ctx, el){
         // lighting product, and this card should not call it PadSpan Pro.
         const _prod = String(settings.license_tier || "").toLowerCase() === "bright" ? "PadSpan Bright Pro" : "PadSpan Pro";
         const what = t("The {name} licence", { name: _prod });
-        const line = lapsed && _prod === "PadSpan Pro" && COPY_REFUSED.includes(settings.license_home_status)
+        const line = lapsed && _prod === "PadSpan Pro" && HOME_STOPS.includes(settings.license_home_status)
           ? "⚠ " + LICENCE_LINES.stopped()   // a home the key doesn't count, its 14 days over: the key didn't expire
           : lapsed
           ? "⚠ " + (licExp ? t("{what} expired on {date}", { what, date: licExp }) : t("{what} expired", { what })) + " — " +

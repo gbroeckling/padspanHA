@@ -427,6 +427,9 @@ function _andList(words) {
 // After its 14 days a PadSpan Pro key's home there says the owner's sentence (2026-12-05) in place of "expired":
 // proPitch below (kind copy_home) and the licence and Forensics cards (settings.js LICENCE_LINES.stopped).
 export const COPY_REFUSED = Object.freeze(["needs_report", "activation_rate"]);
+// Every status where the key is still valid but Pro stops on this home: a copy of a home, or a home past the first two
+// with a usage report off on the key (needs_all_reports). The cards and the banner say each one the same way.
+export const HOME_STOPS = Object.freeze([...COPY_REFUSED, "needs_all_reports"]);
 // Pure on purpose: it takes the settings payload and returns text, so the rule
 // can be tested without a browser (tests/js/pro_pitch.mjs).
 export function proPitch(settings) {
@@ -437,10 +440,12 @@ export function proPitch(settings) {
   const fb = freeBasics(st);
 
   // The key is still valid, so no Renew: renewing brings nothing back here. Under the reports rule, the one thing to do
-  // (`open`: the usage report's card, focus.js openUsageReport); for the month, nothing. panel.js says it in the panel's
-  // language (the English here is its source: tests/js/whats_new_card.mjs holds the two equal).
-  if (hasKey && lapsed && String(st.license_tier || "").toLowerCase() !== "bright" && COPY_REFUSED.includes(st.license_home_status)) {
-    const reports = st.license_home_status === "needs_report";
+  // (`open`: the usage report's card, focus.js openUsageReport), where this home's report is what is off; for the
+  // month, or a report off on another home, nothing. panel.js says it in the panel's language (the English here is its
+  // source: tests/js/whats_new_card.mjs holds the two equal).
+  if (hasKey && lapsed && String(st.license_tier || "").toLowerCase() !== "bright" && HOME_STOPS.includes(st.license_home_status)) {
+    const reports = st.license_home_status === "needs_report"
+      || (st.license_home_status === "needs_all_reports" && st.telemetry_enabled === false);
     return { kind: "copy_home", text: "PadSpan Pro has stopped on this home. Your key is still valid. ",
              cta: reports ? "Turn on Help improve PadSpan" : null, open: reports ? "usage_report" : null };
   }

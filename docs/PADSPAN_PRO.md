@@ -305,7 +305,7 @@ One key covers up to five Home Assistants (a cabin, a parent's house, a test ins
 - A new or reinstalled Home Assistant can take the place of a home not seen for 14 days.
 
 **Show this key's homes** on the licence card lists them, lets you name this one and remove one you
-no longer use. If a home isn't counted, the licence card says why.
+no longer use. If PadSpan Pro stops on a home, the licence card says why and what to do.
 
 An add-on key covers up to three homes, with no usage-report rule.
 

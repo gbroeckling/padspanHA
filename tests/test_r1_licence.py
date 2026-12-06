@@ -381,6 +381,33 @@ def test_a_home_the_key_does_not_count_loses_pro_after_the_grace(monkeypatch, si
     assert got == {lang: {"one": w[0], "other": w[1]} for lang, w in COPY_WORDS[COPY_STOPS].items()}, got
 
 
+def test_turning_the_report_on_in_a_home_not_yet_counted_keeps_its_grace(monkeypatch, signals) -> None:
+    """The copy-home story's second step (review of round 4): a third home refused needs_report, its 14 days running,
+    turns its report on while the key's first two keep theirs off. The licence server's newcomer path answers
+    needs_all_reports without homes_grace_until (license/index.php: only a counted home past its reports grace gets
+    that). This home never had the server's 14 days, so its own grace keeps running; it is not ended at once."""
+    from custom_components.padspan_ha.ws_common import _pro_expiry_state
+    from custom_components.padspan_ha.update_check import _revalidate_license
+    hass, st = _hass({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01 00:00:00",
+                      "license_tier": "pro", "license_plan": "pro"})
+    _wire(monkeypatch, {"valid": False, "status": "needs_report", "expires_at": "2027-10-01 00:00:00"})
+    asyncio.run(_revalidate_license(hass))
+    ends = st.data["forensics_license_expires"]
+    stops = _pro_expiry_state(hass)["stops_at"]
+    newcomer = {"valid": False, "status": "needs_all_reports", "expires_at": "2027-10-01 00:00:00",
+                "homes_warning": "reports_off", "homes_off_labels": ["Cabin", "Shop"]}
+    for _ in range(2):                                  # and the next daily check's same answer
+        _wire(monkeypatch, newcomer)
+        asyncio.run(_revalidate_license(hass))
+        assert st.data["license_home_status"] == "needs_all_reports"
+        assert st.data["forensics_license_expires"] == ends, "the grace already running is kept"
+        assert _pro_expiry_state(hass)["active"] is True and _pro_expiry_state(hass)["stops_at"] == stops
+    # A counted home past the server's own 14 days (homes_grace_until in the answer) still ends now.
+    _wire(monkeypatch, {**newcomer, "homes_grace_until": "2026-11-06T19:05:43Z"})
+    asyncio.run(_revalidate_license(hass))
+    assert _pro_expiry_state(hass)["active"] is False
+
+
 # ── The pair price, and the buy links ───────────────────────────────────────────
 
 def test_the_payload_says_which_add_ons_run_and_the_keys_reference_never_the_key() -> None:
@@ -528,10 +555,14 @@ def test_the_copy_home_words_in_four_languages() -> None:
 
 def test_no_home_is_told_it_isnt_counted() -> None:
     """The owner (2026-12-05) on "This home isn't counted": "very poor, and no one will understand what you mean by it".
-    Nothing the panel shows says it any more, in English or a translation, and no entry for it is left."""
-    old = re.compile(r"isn['’]t counted|Dieser Haushalt zählt nicht|n’est pas comptée|Dit huis telt niet mee", re.I)
-    found = [(str(p.relative_to(_WWW)), m.group(0)) for p in _WWW.rglob("*") if p.is_file() and p.suffix in (".js", ".json")
-             for m in old.finditer(p.read_text(encoding="utf-8"))]
+    Nothing the panel shows says it any more, in English or a translation, and no entry for it is left; nor the public
+    manual (and its site pages), nor the Pro guide."""
+    old = re.compile(r"isn['’]t\s+counted|Dieser Haushalt zählt nicht|Zuhause nicht gezählt|n’est pas comptée|Dit huis telt niet mee",
+                     re.I)
+    files = [p for p in _WWW.rglob("*") if p.is_file() and p.suffix in (".js", ".json")]
+    files += [p for d in ("docs/manual", "site/manual") for p in (_ROOT / d).rglob("*") if p.suffix in (".md", ".html")]
+    files.append(_ROOT / "docs" / "PADSPAN_PRO.md")
+    found = [(str(p.relative_to(_ROOT)), m.group(0)) for p in files for m in old.finditer(p.read_text(encoding="utf-8"))]
     assert not found, found
 
 
@@ -558,7 +589,24 @@ def test_the_panels_side() -> None:
     # The other refusals, in the Homes part, start with the cause; the copy home's line is under the headline, not twice.
     assert o["homes"] == {"activation_limit": ["⚠ " + HOMES_LIMIT], "homes_frozen": ["⚠ " + HOMES_FROZEN],
                           "removed": ["⚠ " + HOMES_REMOVED], "needs_report": []}, o["homes"]
-    assert o["buttons"] == [COPY_TURN_ON] + o["buttonsCounted"] and "Replace licence key" in o["buttons"], o["buttons"]
+    # The key is still valid: no Renew, no lifetime or two-year offer (renewing brings nothing back here); the rest as
+    # for a home the key counts.
+    buy = re.compile(r"^(Renew|Buy) PadSpan Pro|^Or PadSpan Pro for life|^Or two years")
+    assert o["buttons"] == [COPY_TURN_ON] + [b for b in o["buttonsCounted"] if not buy.search(b)], o["buttons"]
+    assert "Replace licence key" in o["buttons"] and any(buy.search(b) for b in o["buttonsCounted"]), o["buttonsCounted"]
+    assert not [b for k in ("buttonsRate", "buttonsLifetime", "buttonsAll") for b in o[k] if buy.search(b)], o
+    # Past two homes with a report off on another home (needs_all_reports): the key is valid there too, so the same
+    # story (review of round 4), the homes whose report is off named, and the button only where this home's is off.
+    off_on = "The report is off on: Cabin, Shop."
+    assert c["allReports"] == "⚠ PadSpan Pro stops on this home in 13 days.", c["allReports"]
+    assert c["reasonAll"] == {"text": COPY_NEEDS_REPORT + " " + off_on, "buttons": []}, c["reasonAll"]
+    assert c["reasonAllOff"] == {"text": COPY_NEEDS_REPORT + " " + off_on, "buttons": [COPY_TURN_ON]}, c["reasonAllOff"]
+    assert o["allReports"] == o["forensicsAll"] == "⚠ " + COPY_STOPPED, (o["allReports"], o["forensicsAll"])
+    assert o["reasonAll"] == {"text": COPY_NEEDS_REPORT + " " + off_on + " " + COPY_BACK, "buttons": []}, o["reasonAll"]
+    assert o["reasonAllOff"]["buttons"] == [COPY_TURN_ON], o["reasonAllOff"]
+    assert o["homesAll"] == [], "said once, under the headline"
+    assert not [b for b in o["buttonsAll"] if "expired" in b], o["buttonsAll"]
+    assert o["pitchAll"] == {**o["pitchRate"]} and o["pitchAllOff"] == o["pitch"], (o["pitchAll"], o["pitchAllOff"])
     # The banner: what happened, that the key is fine, and the one thing to do; no Renew (renewing brings nothing back).
     assert o["pitch"] == {"kind": "copy_home", "text": COPY_STOPPED + " " + COPY_STILL_VALID + " ", "cta": COPY_TURN_ON,
                           "open": "usage_report"}, o["pitch"]
@@ -784,7 +832,8 @@ def test_the_manuals_weather_line_names_only_pro() -> None:
     pages = {"docs/manual/15-the-atlas.md": "PadSpan Pro animates it; the free map shows it still.",
              "site/manual/the-atlas/index.html": "PadSpan Pro animates it; the free map shows it still.",
              "docs/manual/de/15-the-atlas.md": "PadSpan Pro animiert das Wetter;",
-             "site/manual/the-atlas/de/index.html": "PadSpan Pro animiert das Wetter;"}
+             "site/manual/the-atlas/de/index.html": "PadSpan Pro animiert das Wetter;",
+             "docs/ATLAS_GUIDE.md": "PadSpan Pro animates it; the free map shows the same weather"}
     for rel, line in pages.items():
         text = re.sub(r"\s+", " ", (_ROOT / rel).read_text(encoding="utf-8"))
-        assert line in text and not re.search(r"(?:or|oder) PadSpan Bright Pro (?:animates|animiert)", text), rel
+        assert line in text and not re.search(r"(?:or|oder|and) (?:PadSpan )?Bright Pro (?:animates?|animiert)", text), rel
