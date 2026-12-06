@@ -161,6 +161,10 @@ def _pull_catalogue():
     return pull_catalogue
 
 
+# What a deploy reads from the working tree: the fourth gate asks git that none of it differs from the commit.
+COMMITTED = "site tests/fixtures/catalogue.json scripts/deploy_site.py scripts/build_site_de.py scripts/pull_catalogue.py"
+
+
 def buy_gates(server: bool = True) -> list[str]:
     """What must hold before a page with Buy links goes up, each said as it is checked. Returns the ones that
     don't hold; [] means go.
@@ -204,6 +208,17 @@ def buy_gates(server: bool = True) -> list[str]:
         on_main = subprocess.run(f'git -C "{ROOT}" merge-base --is-ancestor HEAD origin/main', shell=True, capture_output=True)
         problem = "" if on_main.returncode == 0 else "merge this commit into main and push it first"
     gate("HEAD is on origin/main, fetched now", problem)
+    # What goes up is read from the working tree, and the list from its fixture: a list pulled a moment ago and never
+    # tested, or a page edited and not committed, is not what origin/main has.
+    status = subprocess.run(f'git -C "{ROOT}" status --porcelain --untracked-files=no -- {COMMITTED}', shell=True,
+                            capture_output=True, text=True)
+    changed = [line[3:].strip() for line in (status.stdout or "").splitlines() if line.strip()]
+    if status.returncode != 0:
+        problem = "git status could not be read"
+    else:
+        problem = "" if not changed else (f"uncommitted changes ({', '.join(changed[:4])}{', ...' if len(changed) > 4 else ''}): "
+                                          "commit them, run the suite, and get them onto origin/main")
+    gate("the pages, the price list and the deploy's scripts are as committed", problem)
     return unmet
 
 
@@ -563,6 +578,9 @@ def main() -> None:
         if not (dry and out):
             raise SystemExit("--out DIR goes with --dry-run: it writes the pages there instead of uploading them")
     if "--guides-only" in sys.argv:
+        if dry:
+            raise SystemExit("--guides-only has no dry run: it uploads. Leave --dry-run (and --out) off, or run the dry "
+                             "run without --guides-only")
         guides_only()
         return
     version = read_version()

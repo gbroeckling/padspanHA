@@ -521,11 +521,10 @@ def test_the_paid_and_lighting_products_are_explained(html: str) -> None:
     assert "light placement" in low, "the page no longer says what unlocks light placement"
 
 
-def test_the_paypal_buttons_are_styled_like_the_links_beside_them(html: str) -> None:
-    """Design pass 2026-09-28: `.btn` was written for links. On a <button>
-    (every PayPal form) the browser's own grey fill and font showed through —
-    "Upgrade to PadSpan Pro — $12" in #pro was light text on light grey, and
-    "Buy PadSpan Bright Pro" a plain grey system button among styled links."""
+def test_a_button_styled_as_a_link_keeps_the_links_look(html: str) -> None:
+    """Design pass 2026-09-28: `.btn` was written for links. On a <button> the browser's own grey fill and font showed
+    through. The page's buy buttons are links now (tests/test_catalogue.py holds their look), so today the loop below
+    finds none: the two style rules stay, and it guards any <button class="btn"> a later change adds."""
     css = html[:html.index("</style>")]
     assert re.search(r"\.btn\{[^}]*font-family:inherit", css), "a <button class=btn> keeps the browser font"
     assert re.search(r"\.btn\.ghost\{[^}]*background:transparent", css), "a <button class='btn ghost'> is filled grey"
