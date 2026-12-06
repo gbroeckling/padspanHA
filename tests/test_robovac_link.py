@@ -44,7 +44,9 @@ def run():
 @pytest.mark.parametrize("case", ["fit-shown", "fit-not-linkable", "no-fit", "fit-floor", "adjust", "relink", "refused",
                                   "refit", "not-admin", "block", "german",
                                   # set up on a real house (2026-11-29)
-                                  "block-setup"])
+                                  "block-setup",
+                                  # Roborock Custom Map's image entity (2026-12-06)
+                                  "block-image"])
 def test_robovac_link(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

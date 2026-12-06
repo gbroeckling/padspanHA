@@ -357,11 +357,12 @@ function draw(ctx, F) {
     style: "width:100%;max-width:520px;height:280px;border-radius:6px;background:#0a140e;border:1px solid rgba(120,190,155,.18)" });
   box.appendChild(wrap);
   // The robot's map from its own data where its camera serves it (its live camera's link, in its millimetres): read
-  // once for this preview, then drawn again; until then, or without it, its picture.
+  // once for this preview, then drawn again; until then, or without it, its picture. An image entity (Roborock Custom
+  // Map's) serves none, so it is never asked (robovac_own.js does the same).
   if (F.md === undefined) {
     F.md = null;
     const rd = p.read || {};
-    if (rd.ref && rd.format === "attrs" && String(rd.read || "").startsWith("camera")) {
+    if (rd.ref && rd.format === "attrs" && String(rd.read || "").startsWith("camera") && String(rd.ref).startsWith("camera.")) {
       readMapData(ctx.hass, rd.ref).then((md) => { if (md && ctx.state._robotLink === F) { F.md = md; draw(ctx, F); } });
     }
   }

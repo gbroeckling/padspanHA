@@ -9,7 +9,8 @@ transfers to all supported robovacs").
   4. The Atlas's percentage for every kind: a progress or cleaned-area sensor on its device, a Valetudo robot's clean
      statistics at most every 30 s.
   5. Valetudo over MQTT: the Beacon improvement program's row says to give its address.
-  6. Roborock and Ecovacs: an image entity is the card's map picture, never a map to import.
+  6. Roborock and Ecovacs: their own image entity is the card's map picture, never a map to import; a Roborock without
+     one says Roborock Custom Map gives it one, and that integration's image is a map to import (never its place).
   7. kind_valetudo_rest once a day; Furnish's after-clean read for a Valetudo robot at its address.
 
 The robots are tests/robot_fakes.py's shapes of Home Assistant's states, services and registries, and test_vacuum_run's
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -39,6 +41,7 @@ from tests.test_robot_ha import CTX, _ha, _wsc
 from tests.test_vacuum_run import PS, _house, _start_and_wait, _ws
 
 ROBO = "vacuum.roborock_s7"
+FIX = Path(__file__).parent / "fixtures" / "robot"
 AREAS = [{"id": "kitchen", "name": "Kitchen"}, {"id": "hall", "name": "Hall"}, {"id": "garage", "name": "Garage"}]
 KH = {"id": "p_1a2b3c", "name": "Kitchen + hall", "rooms": ["Kitchen", "Hall"]}
 
@@ -378,24 +381,81 @@ def test_valetudo_over_mqtt_says_its_address_for_beacon_readings(monkeypatch):
     assert "beacon" not in {r["feature"] for r in rh.driver_for_entity(h, vs, "vacuum.roomba").rows(None)}
 
 
-# ── 6. Roborock / Ecovacs: an image entity is the card's picture only ───────
+# ── 6. Roborock / Ecovacs: their own image entity is the card's picture only ───────
+
+def _roborock_maps(h, reg, device="rr1", prefix="s7"):
+    """Core Roborock's map image entities for a V1 robot (roborock/image.py RoborockMap: unique id
+    "<duid>_map_<map name>", its state when its picture last changed)."""
+    for name, at in (("Erdgeschoss", "2026-12-01T10:00:00+00:00"), ("Keller", "2026-12-01T11:00:00+00:00")):
+        eid = f"image.{prefix}_{name.lower()}"
+        reg.add(eid, "roborock", f"{device}_map_{name}", device)
+        h.states.set(eid, at, {"entity_picture": f"/api/image_proxy/{eid}?token=x"})
+
 
 def test_an_image_entity_is_the_cards_picture_never_a_map_to_import(monkeypatch):
     h, vs, reg, rob = _ha(monkeypatch)
     FakeHaVacuum(h, reg, ROBO, name="Roborock S7", platform="roborock", device_id="rr1")
-    for eid, uid, at in (("image.s7_erdgeschoss", "rr1_map_Erdgeschoss", "2026-12-01T10:00:00+00:00"),
-                         ("image.s7_keller", "rr1_map_Keller", "2026-12-01T11:00:00+00:00")):
-        reg.add(eid, "roborock", uid, "rr1")
-        h.states.set(eid, at, {"entity_picture": f"/api/image_proxy/{eid}?token=x"})
+    _roborock_maps(h, reg)
     drv = rh.driver_for_entity(h, vs, ROBO)
     d = drv.describe(None)
     assert d["camera"] == "image.s7_keller"                 # the one updated last
     rows = {r["feature"]: r for r in d["rows"]}
-    assert rows["map"] == {"feature": "map", "state": "no", "why": "no_map_in_ha", "link": None, "note": None}
     assert drv.prof["companions"]["camera"] is None         # what the import and the rows read: no map camera
+    # Its map to import comes with Roborock Custom Map, from HACS: the card's hint and link, as the contract's fixture
+    # has them; its place never comes, with it or without.
+    want = next(r for r in json.loads((FIX / "status_roborock_no_rcm.json").read_text(encoding="utf-8"))["driver"]["rows"]
+                if r["feature"] == "map")
+    assert rows["map"] == want == {"feature": "map", "state": "step", "why": "needs_custom_map", "link": rh.CUSTOM_MAP_LINK,
+                                   "note": None}
+    assert rows["live"] == {"feature": "live", "state": "no", "why": "no_position_in_ha", "link": None, "note": None}
+    # A Q7 or Q10 (Roborock's B01 robots: its map image's unique id "map_<duid>"), which Roborock Custom Map doesn't
+    # read (rcm/__init__.py:44-45), and an Ecovacs: no map PadSpan can read, said as before.
+    FakeHaVacuum(h, reg, "vacuum.roborock_q7", name="Roborock Q7", platform="roborock", device_id="q71")
+    reg.add("image.roborock_q7_map", "roborock", "map_q71", "q71", translation_key="map")
+    FakeHaVacuum(h, reg, "vacuum.deebot", name="Deebot", platform="ecovacs", device_id="eco1")
+    reg.add("image.deebot_map", "ecovacs", "eco1_map", "eco1")
+    for eid in ("vacuum.roborock_q7", "vacuum.deebot"):
+        r = {x["feature"]: x for x in rh.driver_for_entity(h, vs, eid).rows(None)}
+        assert r["map"] == {"feature": "map", "state": "no", "why": "no_map_in_ha", "link": None, "note": None}, eid
     # A map camera, where it has one, stays the picture.
     reg.add("camera.s7_map", "roborock", "rr1_camera_map", "rr1")
     assert rh.driver_for_entity(h, vs, ROBO).describe(None)["camera"] == "camera.s7_map"
+
+
+def test_roborock_custom_maps_image_is_its_map_to_import_and_never_its_place(monkeypatch):
+    # Roborock Custom Map (HACS) adds an image per map on the robot's own device (rcm/image.py:114-141, unique id
+    # "<duid>_custom_map_<map name>", const.py map_unique_id), with calibration_points and rooms (rcm/image.py:478-482).
+    h, vs, reg, rob = _ha(monkeypatch)
+    FakeHaVacuum(h, reg, ROBO, name="Roborock S7", platform="roborock", device_id="rr1")
+    _roborock_maps(h, reg)
+    for name, at in (("Erdgeschoss", "2026-12-01T10:30:00+00:00"), ("Keller", "2026-12-01T09:00:00+00:00")):
+        eid = f"image.s7_{name.lower()}_custom"
+        reg.add(eid, "roborock_custom_map", f"rr1_custom_map_{name}", "rr1")
+        h.states.set(eid, at, {"entity_picture": f"/api/image_proxy/{eid}?token=x", "calibration_points": []})
+    drv = rh.driver_for_entity(h, vs, ROBO)
+    d = drv.describe(None)
+    # Its one updated last, though Roborock's own Keller image changed later: that one is never a map to import.
+    assert drv.prof["companions"]["camera"] == d["camera"] == "image.s7_erdgeschoss_custom"
+    rows = {r["feature"]: r for r in d["rows"]}
+    assert rows["map"] == {"feature": "map", "state": "step", "why": "import_map", "link": rh.IMPORT_LINK, "note": None}
+    assert rows["live"] == {"feature": "live", "state": "no", "why": "no_position_in_ha", "link": None, "note": None}
+    # Imported (its link read from its attributes), its map is there; its place still never is, the link on or off.
+    vs.data["link"] = {"enabled": True, "map_id": "m1", "floor_id": "main", "read": "camera_attrs",
+                       "ref": "image.s7_erdgeschoss_custom", "format": "attrs", "to_m": [0.001, 0, 0, 0, 0.001, 0]}
+    rows = {r["feature"]: r for r in rh.driver_for_entity(h, vs, ROBO).rows(vs.data["link"])}
+    assert rows["map"]["state"] == "yes" and rows["live"]["why"] == "no_position_in_ha"
+    # Turned off in Home Assistant, it is not offered: the hint again.
+    reg.entries["image.s7_erdgeschoss_custom"]["disabled_by"] = "user"
+    reg.entries["image.s7_keller_custom"]["disabled_by"] = "user"
+    vs.data["link"] = None
+    assert {r["feature"]: r for r in rh.driver_for_entity(h, vs, ROBO).rows(None)}["map"]["why"] == "needs_custom_map"
+    # A map camera on its device stays its map, exactly as before.
+    reg.entries["image.s7_erdgeschoss_custom"]["disabled_by"] = None
+    reg.add("camera.s7_map", "roborock", "rr1_camera_map", "rr1")
+    drv = rh.driver_for_entity(h, vs, ROBO)
+    assert drv.prof["companions"]["camera"] == drv.describe(None)["camera"] == "camera.s7_map"
+    assert {r["feature"]: r for r in drv.rows(None)}["live"]["why"] == "import_map"
+    assert rob.log == [] and h.services.calls == []
 
 
 # ── 7. small ────────────────────────────────────────────────────────────────

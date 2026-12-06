@@ -234,6 +234,7 @@
 "Add the picture only, without linking the robot, on {floor}": "Nur das Bild hinzufügen, ohne den Roboter zu verknüpfen, auf {floor}",
 "Add as a new map on {floor}": "Als neue Karte auf {floor} hinzufügen",
 "Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.": "Hake dies an, um den Roboter auf dem Atlas zu sehen. Das Beacon-Verbesserungsprogramm in seiner Karte braucht es auch.",
+"Its map picture doesn't say where the robot is, so it can't be shown live on the maps.": "Sein Kartenbild sagt nicht, wo der Roboter ist, deshalb kann er nicht live auf den Karten gezeigt werden.",
 "Cleaning settings": "Reinigung",
 "Set": "Setzen",
 "{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?": "{name}: Eine andere Karte trennt PadSpans Verknüpfung mit diesem Stockwerk und seine Presets, bis sie neu verknüpft wird. Fortfahren?",

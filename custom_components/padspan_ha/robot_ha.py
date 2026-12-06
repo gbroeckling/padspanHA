@@ -56,6 +56,10 @@ SERVICE_TIMEOUT_S = 30.0          # a vacuum service Home Assistant has not answ
 GONE = ("unavailable", "unknown")
 TIER_RANK = {"runs": 0, "live": 1, "card": 2}   # the picker's order: room location runs, map and live place, card only
 IMPORT_LINK = "padspan:import"    # a row's link to Mapping → Layout → Import from a robot vacuum (contracts §6.2)
+# Roborock Custom Map in HACS (github.com/Python-roborock/RoborockCustomMap, a custom repository there; its README's
+# own HACS link): a Roborock's map as an image entity with its calibration_points and rooms (rcm/image.py:478-482).
+CUSTOM_MAP_LINK = ("https://my.home-assistant.io/redirect/hacs_repository/?owner=Python-roborock"
+                   "&repository=RoborockCustomMap&category=integration")
 ROOMS_MOVED_M = 1.0               # the robot's rooms' centres moved this far (median): its map is not the one imported
 ROOM_KEEP_M = 0.5                 # a PadSpan room is the robot's when its centre is this near one of the robot's boxes
 PIXEL_CM = 5                      # rooms_vmap's grid
@@ -175,12 +179,16 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     For every kind (the owner, 2026-12-01: "make sure my logic and feature set transfers to all supported robovacs"):
     its image entities turned on ("images"), the card's map picture where it has no map camera (Roborock's and
     Ecovacs's maps, roborock/image.py, ecovacs/image.py; matched on the domain, never on "map": Roborock names its
-    image after the map), never a map to import; and the clean's own progress and cleaned-area sensors (job_progress),
+    image after the map), never a map to import. Roborock Custom Map's images turned on ("map_images", by their
+    integration, roborock_custom_map: on the robot's own device, rcm/image.py:114-141) are a map to import where it
+    has no map camera (profile). "roborock_b01": its Roborock's own map image is a Q7's or Q10's (roborock/image.py
+    RoborockMapQ7/Q10, unique id "map_<duid>"), a robot Roborock Custom Map doesn't read (it takes Roborock's V1
+    robots only, rcm/__init__.py:44-45). And the clean's own progress and cleaned-area sensors (job_progress),
     matched by their translation key or unique-id suffix, never by the entity id's words, which Home Assistant forms in
     the house's language: PROGRESS_KEYS and AREA_KEYS."""
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
-                           "fast_mapping": None, "images": [], "progress": None, "area": None,
-                           "entities": [e["entity_id"] for e in ents]}
+                           "fast_mapping": None, "images": [], "map_images": [], "roborock_b01": False,
+                           "progress": None, "area": None, "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
         eid, uid, on = e["entity_id"], e["unique_id"], not e.get("disabled_by")
@@ -196,6 +204,10 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
                     out[key] = eid
         if dom == "image" and on:
             out["images"].append(eid)
+            if e.get("platform") == "roborock_custom_map":
+                out["map_images"].append(eid)
+        if dom == "image" and e.get("platform") == "roborock" and uid.startswith("map_"):
+            out["roborock_b01"] = True
         # Its "Start fast mapping" button (Tasshack's button.py key start_fast_mapping, unique id "<mac>_<key>",
         # entity.py:150): a robot maps a floor from PadSpan's setup without its maker's app (plan §15).
         if dom == "button" and on and uid.endswith("_start_fast_mapping"):
@@ -232,15 +244,18 @@ def profile(hass, entity_id: str, reg: Registry | None = None) -> dict[str, Any]
             "platform": platform, "device_id": dev_id, "manufacturer": manufacturer, "valetudo_mqtt": mqtt,
             "suggest_url": _address(dev.get("configuration_url")) if mqtt else None,
             "companions": _companions(reg.on_device(dev_id) if dev_id else [])}
-    # The card's map picture: its map camera, else the image entity updated last (Roborock has one a saved map, and
-    # updates the one it is on; an image's state is when its picture last changed, ISO, so the newest sorts last).
-    imgs = prof["companions"]["images"]
+    # The image entity updated last (Roborock has one a saved map, and updates the one it is on; an image's state is
+    # when its picture last changed, ISO, so the newest sorts last).
     def _changed(i: str) -> str:
         s = str(getattr(hass.states.get(i), "state", "") or "")
         return s if s[:1].isdigit() else ""               # "unknown" / "unavailable" sort after every date
-    dated = [i for i in imgs if _changed(i)]
-    newest = max(dated, key=_changed, default=None)
-    prof["companions"]["picture"] = prof["companions"]["camera"] or newest
+    def _newest(imgs: list[str]) -> str | None:
+        return max((i for i in imgs if _changed(i)), key=_changed, default=None)
+    c = prof["companions"]
+    # Its map to import where it has no map camera: Roborock Custom Map's (its one updated last, else its first).
+    c["camera"] = c["camera"] or _newest(c["map_images"]) or next(iter(c["map_images"]), None)
+    # The card's map picture: its map camera, else the image entity updated last.
+    c["picture"] = c["camera"] or _newest(c["images"])
     cls = driver_class(platform)
     prof["kind"], prof["tier"] = cls.kind_of(prof), cls.tier_of(prof)
     return prof
@@ -522,15 +537,25 @@ class HaVacuumDriver(vr.RobotDriver):
         does the rest at its own address (give_address)."""
         def row(feature, state, why=None, link=None, note=None):
             return {"feature": feature, "state": state, "why": why, "link": link, "note": note}
-        cam, mine, mqtt = self.prof["companions"].get("camera"), self._mine(lk), self.kind == "valetudo_mqtt"
+        c = self.prof["companions"]
+        cam, mine, mqtt = c.get("camera"), self._mine(lk), self.kind == "valetudo_mqtt"
+        # A map that is only a picture (an image entity, Roborock Custom Map's: its calibration and rooms,
+        # rcm/image.py:478-482) never says where the robot is.
+        unplaced = row("live", "no", "no_position_in_ha")
+        picture_only = str((lk.get("ref") if mine else cam) or "").startswith("image.")
         out = [row("controls", "yes" if any(self.buttons().values()) else "no")]
         if mine:
             out.append(row("map", "yes"))
-            out.append(row("live", "yes") if self.vs.link_on() else row("live", "step", "live_off", IMPORT_LINK))
+            out.append(unplaced if picture_only else row("live", "yes") if self.vs.link_on()
+                       else row("live", "step", "live_off", IMPORT_LINK))
         elif cam:
-            out += [row("map", "step", "import_map", IMPORT_LINK), row("live", "step", "import_map", IMPORT_LINK)]
+            out += [row("map", "step", "import_map", IMPORT_LINK),
+                    unplaced if picture_only else row("live", "step", "import_map", IMPORT_LINK)]
+        elif self.prof.get("platform") == "roborock" and not c.get("roborock_b01"):
+            # A Roborock with no map to import: Roborock Custom Map gives it one (never its place).
+            out += [row("map", "step", "needs_custom_map", CUSTOM_MAP_LINK), unplaced]
         else:
-            out += [row("map", "no", "no_map_in_ha"), row("live", "no", "no_position_in_ha")]
+            out += [row("map", "no", "no_map_in_ha"), unplaced]
         for f in ("runs", "find"):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_goto_in_ha"))
         for f in ("wifi_stop", "wifi_moving"):
@@ -553,8 +578,9 @@ class HaVacuumDriver(vr.RobotDriver):
                 "buttons": self.buttons(), "rows": self.rows(lk), "notes": self.notes(),
                 "device_url": f"/config/devices/device/{dev}" if dev else None,
                 "suggest_url": self.prof.get("suggest_url"), "refresh_s": self.refresh_s,
-                # The card's map picture (views/robovac_own.js cameraOf reads its entity_picture): its map camera, else
-                # an image entity on its device (_companions), which only the card shows; the import takes cameras only.
+                # The card's map picture (views/robovac_own.js cameraOf reads its entity_picture): its map camera (or
+                # Roborock Custom Map's image, which the import reads too), else an image entity on its device
+                # (_companions), which only the card shows.
                 "camera": self.prof["companions"].get("camera") or self.prof["companions"].get("picture")}
 
     # ── the Beacon improvement program (robot_beacon.py; contracts §21.4.3) ──

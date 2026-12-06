@@ -74,9 +74,14 @@ async function refresh(ctx){
   ctx.actions.renderRooms();
 }
 
+/** The map entities it can read: every camera, and each image entity with calibration_points (Roborock Custom Map's
+ *  map, rcm/image.py:478-482; Roborock's own map images have none); maps first. */
 function cameras(ctx){
-  const ids = Object.keys((ctx.hass && ctx.hass.states) || {}).filter(e => e.startsWith("camera."));
-  return ids.sort((a, b) => (b.includes("map") - a.includes("map")) || a.localeCompare(b));
+  const states = (ctx.hass && ctx.hass.states) || {};
+  const ids = Object.keys(states).filter(e => e.startsWith("camera.")
+    || (e.startsWith("image.") && "calibration_points" in ((states[e] && states[e].attributes) || {})));
+  const map = (e) => e.includes("map") || e.startsWith("image.");
+  return ids.sort((a, b) => (map(b) - map(a)) || a.localeCompare(b));
 }
 
 /** The waiting points, each with Reject (and Accept, when `accept`), and Reject all. */
@@ -295,13 +300,18 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       catch (err) { ctx.toast(ctx.helpers.errorText(err), true); }
       refresh(ctx);
     };
-    const live = el("input", { type: "checkbox", onchange: (e) => set({ enabled: e.currentTarget.checked }) });
-    live.checked = !!lk.enabled;
-    box.appendChild(el("label", { style: "font-size:12px" }, [live, " Show the robot live on the maps (read every 10 s from ",
-      el("code", {}, lk.ref || "?"), ")"]));
-    // Off after a link: what it is for, so the step after the link is not missed.
-    if (!lk.enabled) box.appendChild(el("span", { class: "muted", "data-vacuum": "live-hint", style: "font-size:11px;color:#fbbf24" },
-      t("Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.")));
+    // A map that is only a picture (an image entity, Roborock Custom Map's) never says where the robot is.
+    if (String(lk.ref || "").startsWith("image.")) box.appendChild(el("span", { class: "muted", "data-vacuum": "no-live", style: "font-size:11px" },
+      t("Its map picture doesn't say where the robot is, so it can't be shown live on the maps.")));
+    else {
+      const live = el("input", { type: "checkbox", onchange: (e) => set({ enabled: e.currentTarget.checked }) });
+      live.checked = !!lk.enabled;
+      box.appendChild(el("label", { style: "font-size:12px" }, [live, " Show the robot live on the maps (read every 10 s from ",
+        el("code", {}, lk.ref || "?"), ")"]));
+      // Off after a link: what it is for, so the step after the link is not missed.
+      if (!lk.enabled) box.appendChild(el("span", { class: "muted", "data-vacuum": "live-hint", style: "font-size:11px;color:#fbbf24" },
+        t("Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.")));
+    }
     if (s.live) box.appendChild(el("span", { class: "muted", style: "font-size:11px" },
       `Robot now at ${s.live.x_m.toFixed(1)}, ${s.live.y_m.toFixed(1)} m on ${s.live.floor_id}`));
     // How its map was lined up, and reading it again to re-fit it (robovac_link.js refitPart).

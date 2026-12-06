@@ -681,8 +681,7 @@ def test_xcme_rooms_robot_and_dock_come_in_from_its_objects():
 
 
 def test_roborock_custom_map_rooms_named_unknown_get_their_number():
-    # The parse rule only. RoborockCustomMap's map is an image.* entity (rcm/__init__.py:12), and the picker and the
-    # import preview take camera.* only, so no user reaches this until they take image.* too.
+    # The parse rule. RoborockCustomMap's map is an image.* entity (rcm/image.py:114-141), read by the preview below.
     attrs = {"calibration_points": _xcme_attrs()["calibration_points"],
              "rooms": {16: rf.ParserRoom(25500, 25500, 29500, 28500, number=16, name="Unknown"),
                        17: rf.ParserRoom(29500, 25500, 32500, 28500, number=17, name="Unknown")},
@@ -691,6 +690,93 @@ def test_roborock_custom_map_rooms_named_unknown_get_their_number():
     assert vi.parse_calibrated_camera(dict(st.attributes), _blank_png(300, 500))["rooms"] == []
     c = vi.parse_calibrated_camera(vi.plain_attrs(st.attributes)[0], _blank_png(300, 500))
     assert [r["name"] for r in c["rooms"]] == ["Room 16", "Room 17"]  # two no longer collide as "Unknown"
+
+
+# ── Roborock Custom Map's map: an image.* entity, read through Home Assistant's image component ──
+# Its attributes (rcm/image.py:421-482): calibration_points (vacuum_map_parser_base MapData.calibration: three
+# vacuum↔picture pairs, millimetres), rooms ({number: Room}, named from the robot's room list or "Unknown") and zones.
+# No vacuum_position and no charger: a map picture only, never the robot's place.
+
+def _rcm_state(eid: str = "image.roborock_s7_downstairs_custom"):
+    return rf.FakeState(eid, "2026-12-06T09:40:00+00:00", {
+        "calibration_points": _xcme_attrs()["calibration_points"],
+        "rooms": {16: rf.ParserRoom(25500, 25500, 29500, 28500, number=16, name="Kitchen"),
+                  17: rf.ParserRoom(29500, 25500, 32500, 28500, number=17, name="Unknown")},
+        "zones": []})
+
+
+def _ha_module(monkeypatch, name: str, **attrs):
+    """A Home Assistant component module as the import finds it, holding only what is given (a name it lacks is an
+    ImportError, as on an older Home Assistant)."""
+    import sys
+    from types import ModuleType
+    mod = ModuleType(name)
+    for k, v in attrs.items():
+        setattr(mod, k, v)
+    monkeypatch.setitem(sys.modules, name, mod)
+    return mod
+
+
+def test_an_image_entity_is_read_through_the_image_component_and_a_camera_as_before(monkeypatch):
+    png = _blank_png(300, 500)
+    got = []
+
+    async def image_get(hass, entity_id, timeout=10):
+        got.append(("image", entity_id, timeout))
+        return SimpleNamespace(content_type="image/png", content=png)
+
+    async def camera_get(hass, entity_id, timeout=10):
+        got.append(("camera", entity_id, timeout))
+        return SimpleNamespace(content_type="image/png", content=b"camera")
+
+    _ha_module(monkeypatch, "homeassistant.components.image", async_get_image=image_get)
+    _ha_module(monkeypatch, "homeassistant.components.camera", async_get_image=camera_get)
+    h = _hass()
+    assert _run(vi.camera_image(h, "image.roborock_s7_downstairs_custom")) == png
+    assert _run(vi.camera_image(h, "camera.robot_map")) == b"camera"
+    assert got == [("image", "image.roborock_s7_downstairs_custom", 15), ("camera", "camera.robot_map", 15)]
+
+
+def test_an_image_entity_on_a_home_assistant_without_the_image_helper_is_read_from_the_entity(monkeypatch):
+    # Before Home Assistant 2025.10 the image component has no async_get_image: the entity's own async_image, as
+    # that helper calls it. PadSpan runs from 2024.8 (hacs.json).
+    _ha_module(monkeypatch, "homeassistant.components.image")
+    png = _blank_png(4, 4)
+    ent = SimpleNamespace(async_image=AsyncMock(return_value=png))
+    h = _hass()
+    h.data["image"] = SimpleNamespace(get_entity=lambda eid: ent if eid == "image.rr_custom" else None)
+    assert _run(vi.camera_image(h, "image.rr_custom")) == png
+    with pytest.raises(vi.VacuumImportError):
+        _run(vi.camera_image(h, "image.gone"))
+    ent.async_image = AsyncMock(return_value=None)
+    with pytest.raises(vi.VacuumImportError):
+        _run(vi.camera_image(h, "image.rr_custom"))
+
+
+def test_importing_roborock_custom_maps_image_gives_its_rooms_and_a_link_read_from_its_attributes(monkeypatch):
+    png, st = _blank_png(300, 500), _rcm_state()
+
+    async def image_get(hass, entity_id, timeout=10):
+        assert entity_id == st.entity_id
+        return SimpleNamespace(content_type="image/png", content=png)
+
+    _ha_module(monkeypatch, "homeassistant.components.image", async_get_image=image_get)
+    h = _hass()
+    h.states = SimpleNamespace(get=lambda eid: st if eid == st.entity_id else None)
+    vs = _vstore(h)
+    conn = _call(wsv.ws_vacuum_import_preview, h, entity_id=st.entity_id)
+    assert conn.error is None and conn.result["source"] == "calibration_points"
+    assert conn.result["m_per_px"] == pytest.approx(0.05)                 # millimetres, as XCME's Roborock
+    assert [r["name"] for r in conn.result["rooms"]] == ["Kitchen", "Room 17"]
+    assert conn.result["robot"] is None and conn.result["dock"] is None   # a picture only: no place, no dock
+    assert vs.preview["read"] == {"read": "camera_attrs", "ref": st.entity_id, "format": "attrs"}
+    assert vs.preview["robot_rooms"] == {"16": [27500.0, 27000.0], "17": [31000.0, 27000.0]}
+    # The link reads it again the same way (vacuum_run.frame_moved, Furnish).
+    cand, attrs = _run(vi.read_link_map(h, vs.preview["read"]))
+    assert [r["name"] for r in cand["rooms"]] == ["Kitchen", "Room 17"] and "calibration_points" in attrs
+    # Any other domain is still refused before anything is read.
+    conn = _call(wsv.ws_vacuum_import_preview, h, entity_id="sensor.roborock_map")
+    assert conn.error[0] == "invalid"
 
 
 class _Mode(IntEnum):

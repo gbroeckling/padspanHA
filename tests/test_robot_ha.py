@@ -384,18 +384,29 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
     FakeHaVacuum(h, reg)
     valetudo_mqtt_robot(h, reg)
     FakeHaVacuum(h, reg, "vacuum.bare", name="Bare", device_id="b1", features=VF.STATE, battery_sensor=False)
+    # Roborocks: one with Roborock Custom Map's image on its device (rcm/image.py), one without (the HACS hint).
+    FakeHaVacuum(h, reg, "vacuum.s7", name="S7", platform="roborock", device_id="rr1")
+    reg.add("image.s7_home_custom", "roborock_custom_map", "rr1_custom_map_Home", "rr1")
+    FakeHaVacuum(h, reg, "vacuum.s8", name="S8", platform="roborock", device_id="rr2")
     cam = {"map_id": "m1", "floor_id": "main", "read": "camera_png", "ref": "camera.valetudo_robot_map_data",
            "format": "valetudo", "to_m": [0.01, 0, 0, 0, 0.01, 0]}
-    for lk in (None, {**cam, "enabled": False}, {**cam, "enabled": True}, {**cam, "vacuum_entity": "vacuum.roomba"}):
+    img = {"map_id": "m1", "floor_id": "main", "read": "camera_attrs", "ref": "image.s7_home_custom", "format": "attrs",
+           "to_m": [0.001, 0, 0, 0, 0.001, 0]}
+    links = {"step": (rh.IMPORT_LINK, rh.CUSTOM_MAP_LINK)}
+    for lk in (None, {**cam, "enabled": False}, {**cam, "enabled": True}, {**cam, "vacuum_entity": "vacuum.roomba"},
+               {**img, "enabled": True}):
         vs.data["link"] = lk
-        for eid in ("vacuum.roomba", "vacuum.valetudo_robot", "vacuum.bare"):
+        for eid in ("vacuum.roomba", "vacuum.valetudo_robot", "vacuum.bare", "vacuum.s7", "vacuum.s8"):
             rows = _pick(h, vs, eid).describe(lk)["rows"]
             # Valetudo over MQTT also has the Beacon improvement program's row, at its own address (2026-12-01).
             assert [r["feature"] for r in rows] == list(FEATURES) + (["beacon"] if eid == "vacuum.valetudo_robot" else [])
             for r in rows:
                 assert set(r) == {"feature", "state", "why", "link", "note"} and r["note"] is None
                 assert r["why"] in WHY[r["state"]], r
-                assert r["link"] in (None, rh.IMPORT_LINK) and (r["link"] is None or r["state"] == "step"), r
+                assert r["link"] is None or r["link"] in links.get(r["state"], ()), r
+                # The HACS page only with its hint, and that hint only where its map is missing.
+                hint = (eid, r["feature"]) == ("vacuum.s8", "map")
+                assert (r["link"] == rh.CUSTOM_MAP_LINK) is hint and (r["why"] == "needs_custom_map") is hint, (eid, r)
 
 
 # ── the picker ──────────────────────────────────────────────────────────────

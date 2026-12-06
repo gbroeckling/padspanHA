@@ -644,6 +644,31 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   RC.closeRobovacCard();
 }
 
+// A Roborock through Home Assistant's own integration, as the backend words it (robot_ha.HaVacuumDriver.rows,
+// tests/test_robot_parity.py, 2026-12-06): without Roborock Custom Map, its map row the HACS hint and its place ✗; with
+// it, its map imported from that integration's image, its place still ✗ (that image never says where the robot is).
+{
+  const R = FIX("status_roborock_no_rcm");
+  const no = (r, why) => ({ ...r, state: "no", why, link: null });
+  const rows = R.driver.rows.map(r => (r.feature === "live" ? no(r, "no_position_in_ha")
+    : r.feature === "runs" || r.feature === "find" ? no(r, "no_goto_in_ha") : r));
+  const drv = { ...R.driver, kind: "ha_vacuum", tier: "card", can_run: false, notes: [], refresh_s: null, rows };
+  await open({ ...R, driver: { ...drv, camera: "image.roborock_s8_home" }, segments: [] });
+  let text = sheet().textContent;
+  const h = link("Its map needs Roborock Custom Map, from HACS");
+  check("roborock-map", h && h.href === R.driver.rows[1].link && h.target === "_blank" && text.includes("→ Its map as a floor plan")
+    && text.includes("✗ The robot on the mapsIts Home Assistant integration does not say where the robot is.")
+    && !text.includes("Its Home Assistant integration has no map PadSpan can read.") && !text.includes("→ The robot on the maps"), text);
+  RC.closeRobovacCard();
+  const map = { feature: "map", state: "step", why: "import_map", link: "padspan:import", note: null };
+  await open({ ...R, driver: { ...drv, camera: "image.roborock_s8_home_custom", rows: rows.map(r => (r.feature === "map" ? map : r)) }, segments: [] });
+  text = sheet().textContent;
+  const imp = link("Import its map from image.roborock_s8_home_custom: Mapping → Layout → Import from a robot vacuum");
+  check("roborock-map", imp && imp.href === "/padspan-ha?view=maps&tab=rooms" && !text.includes("Roborock Custom Map, from HACS")
+    && text.includes("✗ The robot on the maps"), text);
+  RC.closeRobovacCard();
+}
+
 // A robot through Home Assistant whose map is not the one imported any more: the start's refusal, worded.
 {
   const D = FIX("status_dreame");

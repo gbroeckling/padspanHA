@@ -17,8 +17,9 @@ Three things, every one of them off until the user asks for it:
          map-data-hass camera and Dreame's hidden map-data camera both carry
          it). Centimetres, top-left origin, Y down; room masks as runs.
        - A camera's `calibration_points` attribute (Xiaomi Cloud Map
-         Extractor, Dreame): three vacuum↔picture pairs, an affine. Rooms are
-         the `rooms` bounding boxes.
+         Extractor, Dreame), or an image entity's (Roborock Custom Map's,
+         2026-12-06): three vacuum↔picture pairs, an affine. Rooms are the
+         `rooms` bounding boxes.
      The commit (ws_vacuum.py) goes through the existing writers: a NEW map
      (maps_store.async_add_map), its placement (model.async_set_map_transform)
      and rooms through fabric.async_correct_room as external_import, which
@@ -1361,6 +1362,25 @@ def tag_samples(hass, tag: str, window_s: float) -> list[dict]:
 
 
 async def camera_image(hass, entity_id: str) -> bytes:
+    """A map entity's picture: a camera's through the camera component; an image entity's (Roborock Custom Map's map,
+    rcm/image.py:392-419) through the image component's async_get_image (Home Assistant 2025.10 on), else, on an older
+    Home Assistant, the entity's own async_image as that helper calls it (image/__init__.py:91-121)."""
+    if entity_id.startswith("image."):
+        try:
+            from homeassistant.components.image import async_get_image as image_get  # noqa: PLC0415
+        except ImportError:
+            image_get = None
+        if image_get is not None:
+            return (await image_get(hass, entity_id, timeout=15)).content
+        comp = hass.data.get("image")
+        ent = comp.get_entity(entity_id) if comp is not None else None
+        if ent is None:
+            raise VacuumImportError(f"{entity_id} is not in Home Assistant")
+        async with asyncio.timeout(15):
+            got = await ent.async_image()
+        if not got:
+            raise VacuumImportError(f"{entity_id} has no picture yet")
+        return got
     from homeassistant.components.camera import async_get_image  # noqa: PLC0415
     img = await async_get_image(hass, entity_id, timeout=15)
     return img.content

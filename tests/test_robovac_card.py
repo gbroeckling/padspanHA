@@ -43,7 +43,7 @@ def run():
                                   "beacon-off", "map-changed", "averaged", "held", "german",
                                   # a robot through Home Assistant (2026-11-27)
                                   "rest-unchanged", "reach", "ha-vacuum", "dreame-ready", "dreame-not-ready", "mqtt-suggest",
-                                  "ha-map-unknown", "silent", "wall-new", "not-admin-new", "german-ha",
+                                  "ha-map-unknown", "silent", "wall-new", "not-admin-new", "german-ha", "roborock-map",
                                   # its cleaning presets, for the Atlas's robot card (WP11, 2026-11-27)
                                   "presets-edit", "presets-no-rooms", "presets-stale", "presets-zones", "presets-german",
                                   # its full card, in the order of use, walls included (2026-11-30)

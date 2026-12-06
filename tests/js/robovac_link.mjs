@@ -422,6 +422,48 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
     hint() && hint().textContent);
 }
 
+// Roborock Custom Map's map (an image entity with calibration_points, 2026-12-06): offered with the maps, read like a
+// camera; Roborock's own map image (no calibration_points) is not offered. Linked from it, no live box: its picture
+// never says where the robot is. Its fit preview never asks the cameras' map-data proxy; a camera's still does.
+{
+  let wrap = null;
+  const S0 = FIX("vacuum_status_linked");
+  const lk = { ...S0.link, enabled: false, ref: "image.s7_home_custom", vacuum_entity: "vacuum.s7" };
+  const ctx = makeCtx({ answers: { vacuum_import_preview: null } });
+  ctx.hass.states = { "camera.front_door": { state: "idle", attributes: {} }, "camera.mova_p10_map": { state: "idle" },
+    "image.s7_home_custom": { state: "2026-12-06T09:40:00+00:00", attributes: { calibration_points: [] } },
+    "image.s7_home": { state: "2026-12-06T09:41:00+00:00", attributes: { entity_picture: "/api/image_proxy/image.s7_home" } } };
+  ctx.state._vacuumImport = { open: true, preview: null, status: { ...S0, link: lk, live: null }, pending: [], busy: false,
+    cam: "image.s7_home_custom" };
+  ctx.onRender = () => { wrap = VI.vacuumImportBlock(ctx, "main"); };
+  ctx.onRender();
+  await ticks(10);
+  const opts = all(all(wrap, "select")[0], "option").map(o => o.getAttribute("value"));
+  check("block-image", JSON.stringify(opts) === JSON.stringify(["", "camera.mova_p10_map", "image.s7_home_custom", "camera.front_door"])
+    && all(wrap, "select")[0].value === "image.s7_home_custom", opts);
+  await press(all(wrap, "button").find(b => b.textContent === "Read camera"));
+  const asked = ctx.sent.filter(m => m.type === "padspan_ha/vacuum_import_preview");
+  check("block-image", asked.length === 1 && asked[0].entity_id === "image.s7_home_custom" && asked[0].floor_id === "main", asked);
+  const span = (k) => all(wrap, "span").find(x => x.getAttribute("data-vacuum") === k);
+  const liveBox = all(wrap, "label").find(l => String(l.textContent).includes("Show the robot live"));
+  check("block-image", span("no-live") && span("no-live").textContent === "Its map picture doesn't say where the robot is, so it can't be shown live on the maps."
+    && !span("live-hint") && !liveBox, wrap.textContent);
+  // A camera's link keeps its live box, as before.
+  ctx.state._vacuumImport.status = { ...S0, link: { ...S0.link, enabled: false } };
+  ctx.onRender();
+  check("block-image", !span("no-live") && span("live-hint") && all(wrap, "label").some(l => String(l.textContent).includes("Show the robot live")), wrap.textContent);
+  // The fit preview: the map-data proxy for a camera read from its attributes, never for an image entity.
+  const urls = [];
+  const fctx = makeCtx();
+  fctx.hass.fetchWithAuth = async (u) => { urls.push(u); return { ok: false }; };
+  for (const ref of ["image.s7_home_custom", "camera.mova_p10_map"]) {
+    L.fitPart(fctx, el("div"), { ...FIX("preview_fit"), read: { read: "camera_attrs", ref, format: "attrs" } }, "main", async () => {}, () => "Robot vacuum map");
+    fctx.state._robotLink = null;
+  }
+  await ticks(4);
+  check("block-image", JSON.stringify(urls) === JSON.stringify(["/api/camera_map_data_proxy/camera.mova_p10_map"]), urls);
+}
+
 // In German.
 {
   const lang = await I.useLanguage({ language: "de" }, ["robot"]);

@@ -118,8 +118,9 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
     """Parse a robot vacuum's map into a candidate. Writes nothing.
 
     One of: json_text (a Valetudo map, pasted or from a file), url (the
-    robot's Valetudo address), entity_id (a camera — its PNG's ValetudoMap
-    chunk first, then its calibration_points attributes)."""
+    robot's Valetudo address), entity_id (a camera, or an image entity such as
+    Roborock Custom Map's map — its PNG's ValetudoMap chunk first, then its
+    calibration_points attributes)."""
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass, msg)
@@ -143,7 +144,7 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
             read = {"read": "url", "ref": url, "format": "valetudo"}
         elif msg.get("entity_id"):
             eid = msg["entity_id"].strip()
-            if not eid.startswith("camera."):
+            if not eid.startswith(("camera.", "image.")):
                 connection.send_error(msg["id"], "invalid", "Pick the vacuum's map camera")
                 return
             cand = await read_camera(hass, eid)
@@ -176,7 +177,9 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
 async def read_camera(hass: HomeAssistant, eid: str) -> dict:
     """A robot's map camera read into a candidate, its read with it (cand["read"]): its PNG's ValetudoMap chunk first,
     then its calibration_points attributes with the floor it reached (the preview's entity_id; the robot card's
-    line-up, robot_lineup.py, reads the robot's live camera the same way). Raises what the preview words."""
+    line-up, robot_lineup.py, reads the robot's live camera the same way). An image entity (Roborock Custom Map's map:
+    calibration_points and rooms, rcm/image.py:478-482) is read the same way, its link read "camera_attrs" too.
+    Raises what the preview words."""
     png = await vi.camera_image(hass, eid)
     vmap = await hass.async_add_executor_job(vi.extract_valetudo_json, png)
     if vmap is not None:
