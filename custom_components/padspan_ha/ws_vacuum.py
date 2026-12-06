@@ -255,13 +255,15 @@ def _kept_fit(cand: dict, floor_id: str, placed: dict | None, rooms_flat: dict) 
 def _kept_link(cand: dict, fit: dict, map_id: str, floor_id: str, old: dict | None, entity: str) -> dict:
     """The link a keep_rooms commit records (contracts §2.3): the robot's units to world metres through the fit, the
     dock where the fit puts it, the fit and each robot room's PadSpan room. On and the vacuum entity as the link
-    before had them."""
+    before had them; read from an image entity (Roborock Custom Map's map), which never says where the robot is, it is
+    off, so the 10 s read stops and the Mapping block, which has no box to turn it off there, shows it right."""
     read = cand.get("read") or {}
+    on = bool(old.get("enabled")) if old and not str(read.get("ref") or "").startswith("image.") else False
     dock = cand.get("dock")
     if dock:
         x, y = vi.fit_point(fit, dock["x_m"], dock["y_m"])
         dock = {**dock, "x_m": round(x, 3), "y_m": round(y, 3)}
-    link = {"enabled": bool(old.get("enabled")) if old else False, "map_id": map_id, "floor_id": floor_id,
+    link = {"enabled": on, "map_id": map_id, "floor_id": floor_id,
             "to_m": vi.compose_fit(cand["to_m"], fit), "read": read.get("read"), "ref": read.get("ref"),
             "format": read.get("format"), "vacuum_entity": str(old.get("vacuum_entity") or "") if old else entity,
             "dock": dock, "kept_rooms": True,

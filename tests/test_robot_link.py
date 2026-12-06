@@ -316,6 +316,29 @@ def test_the_preview_shows_the_fit_and_the_commit_writes_it_keeping_the_rooms(mo
     _same_tree(json.loads(json.dumps(conn.result)), _fixture("commit_relinked.json"))
 
 
+def test_a_link_made_again_from_a_map_picture_is_off(monkeypatch):
+    # Roborock Custom Map's image (calibration_points and rooms, never vacuum_position: rcm/image.py:478-482) never says
+    # where the robot is. Linked again from it, a link that was on goes off: no 10 s read looking for a place that never
+    # comes, and the Mapping block (no live box for an image) and its walker box show it as it is (review 2026-12-06).
+    png, cal = _picture(180.0)
+    h, vs, ms, mdl, fab, counted = _camera_house(monkeypatch, png, cal)
+    states = {"camera.robot_map": h.states.get("camera.robot_map"),
+              "image.robot_map_custom": SimpleNamespace(state="2026-12-06T10:00:00+00:00",
+                                                        attributes={"calibration_points": cal})}
+    h.states = SimpleNamespace(get=states.get)
+    assert _call(wsv.ws_vacuum_import_preview, h, entity_id="camera.robot_map", floor_id="main").error is None
+    conn = _call(wsv.ws_vacuum_import_commit, h, floor_id="main", keep_rooms=True, vacuum_entity="vacuum.robot")
+    assert conn.error is None, conn.error
+    vs.data["link"]["enabled"] = True                                   # its place shown live, from the camera
+    assert vs.link_on()
+    assert _call(wsv.ws_vacuum_import_preview, h, entity_id="image.robot_map_custom", floor_id="main").error is None
+    conn = _call(wsv.ws_vacuum_import_commit, h, floor_id="main", keep_rooms=True)
+    assert conn.error is None and conn.result["relinked"] is True, conn.error
+    lk = vs.data["link"]
+    assert (lk["read"], lk["ref"]) == ("camera_attrs", "image.robot_map_custom")
+    assert lk["enabled"] is False and not vs.link_on() and lk["vacuum_entity"] == "vacuum.robot"
+
+
 def test_a_floor_another_fits_better_is_not_offered_and_its_commit_writes_nothing(monkeypatch):
     png, cal = _picture(180.0)
     h, vs, ms, mdl, fab, counted = _camera_house(monkeypatch, png, cal)

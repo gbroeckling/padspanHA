@@ -387,6 +387,7 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
     # Roborocks: one with Roborock Custom Map's image on its device (rcm/image.py), one without (the HACS hint).
     FakeHaVacuum(h, reg, "vacuum.s7", name="S7", platform="roborock", device_id="rr1")
     reg.add("image.s7_home_custom", "roborock_custom_map", "rr1_custom_map_Home", "rr1")
+    h.states.set("image.s7_home_custom", "2026-12-01T10:00:00+00:00", {"calibration_points": []})
     FakeHaVacuum(h, reg, "vacuum.s8", name="S8", platform="roborock", device_id="rr2")
     cam = {"map_id": "m1", "floor_id": "main", "read": "camera_png", "ref": "camera.valetudo_robot_map_data",
            "format": "valetudo", "to_m": [0.01, 0, 0, 0, 0.01, 0]}

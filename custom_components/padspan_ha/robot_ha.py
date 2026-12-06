@@ -252,8 +252,9 @@ def profile(hass, entity_id: str, reg: Registry | None = None) -> dict[str, Any]
     def _newest(imgs: list[str]) -> str | None:
         return max((i for i in imgs if _changed(i)), key=_changed, default=None)
     c = prof["companions"]
-    # Its map to import where it has no map camera: Roborock Custom Map's (its one updated last, else its first).
-    c["camera"] = c["camera"] or _newest(c["map_images"]) or next(iter(c["map_images"]), None)
+    # Its map to import where it has no map camera: Roborock Custom Map's, the one updated last. One with no picture
+    # (unknown, or unavailable: left behind by an uninstall, or its integration still starting) never is.
+    c["camera"] = c["camera"] or _newest(c["map_images"])
     # The card's map picture: its map camera, else the image entity updated last.
     c["picture"] = c["camera"] or _newest(c["images"])
     cls = driver_class(platform)

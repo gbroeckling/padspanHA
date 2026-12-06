@@ -449,6 +449,16 @@ def test_roborock_custom_maps_image_is_its_map_to_import_and_never_its_place(mon
     reg.entries["image.s7_keller_custom"]["disabled_by"] = "user"
     vs.data["link"] = None
     assert {r["feature"]: r for r in rh.driver_for_entity(h, vs, ROBO).rows(None)}["map"]["why"] == "needs_custom_map"
+    # On but with no picture, unavailable (left behind when Roborock Custom Map is removed in HACS, its state restored)
+    # or unknown, it is no map to import and never the card's picture: the hint, and Roborock's own picture updated last.
+    for eid, state, attrs in (("image.s7_erdgeschoss_custom", "unavailable", {"restored": True}),
+                              ("image.s7_keller_custom", "unknown", {})):
+        reg.entries[eid]["disabled_by"] = None
+        h.states.set(eid, state, attrs)
+    drv = rh.driver_for_entity(h, vs, ROBO)
+    d = drv.describe(None)
+    assert drv.prof["companions"]["camera"] is None and d["camera"] == "image.s7_keller"
+    assert {r["feature"]: r for r in d["rows"]}["map"]["why"] == "needs_custom_map"
     # A map camera on its device stays its map, exactly as before.
     reg.entries["image.s7_erdgeschoss_custom"]["disabled_by"] = None
     reg.add("camera.s7_map", "roborock", "rr1_camera_map", "rr1")
