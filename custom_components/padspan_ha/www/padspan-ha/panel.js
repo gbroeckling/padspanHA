@@ -1347,16 +1347,28 @@ class PadSpanHaApp extends HTMLElement {
     try { if (!trialLine && EDITIONS && EDITIONS.proPitch) pitch = EDITIONS.proPitch(st); }
     catch (e) { console.warn("PadSpan: proPitch failed", e); }
     if (pitch) {
-      const line = el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.55;margin-bottom:8px" });
-      line.appendChild(document.createTextNode(pitch.text));
-      // A wall screen (kiosk / full screen) can't close the tab a link
-      // opens, so there it names the site instead of linking to it.
-      let tabOk = true;
-      try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
-      line.appendChild(tabOk
-        ? el("a", { href: pitch.url, target: "_blank", rel: "noopener",
-            style: "color:#52b788;font-weight:600;text-decoration:none" }, pitch.cta)
-        : el("span", { style: "color:#52b788;font-weight:600" }, `${pitch.cta} (padspan.traks.ca)`));
+      const line = el("div", { "data-pitch": pitch.kind, style: "font-size:12px;color:#94a3b8;line-height:1.55;margin-bottom:8px" });
+      if (pitch.kind === "copy_home") {
+        // A home the key doesn't count, past its 14 days (editions.js proPitch has the English): said in the panel's
+        // language, the licence card's words; no Renew, and under the reports rule a button to the report's card.
+        line.appendChild(document.createTextNode(t("PadSpan Pro has stopped on this home.") + " " + t("Your key is still valid.") + " "));
+        if (pitch.open === "usage_report") {
+          const go = el("button", { class: "btn inline", type: "button", "data-pitch-open": "usage_report",
+            style: "font-size:11px;padding:2px 8px;border-color:#52b788;color:#52b788" }, t("Turn on Help improve PadSpan"));
+          go.addEventListener("click", () => this._openUsageReport());
+          line.appendChild(go);
+        }
+      } else {
+        line.appendChild(document.createTextNode(pitch.text));
+        // A wall screen (kiosk / full screen) can't close the tab a link
+        // opens, so there it names the site instead of linking to it.
+        let tabOk = true;
+        try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
+        line.appendChild(tabOk
+          ? el("a", { href: pitch.url, target: "_blank", rel: "noopener",
+              style: "color:#52b788;font-weight:600;text-decoration:none" }, pitch.cta)
+          : el("span", { style: "color:#52b788;font-weight:600" }, `${pitch.cta} (padspan.traks.ca)`));
+      }
       card.appendChild(line);
     }
 
@@ -1586,6 +1598,21 @@ class PadSpanHaApp extends HTMLElement {
     this.state._testerFocus = true;
     _focusPromise.then(F => {
       if (F) { F.openFocus(this._ctx(), F.part("usageReport")); return; }
+      this.state.view = "settings";
+      this.state._settingsTab = "presence";
+      this._renderNav();
+      if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => this._scheduleRender());
+      this._scheduleRender();
+    });
+  }
+
+  // The usage report's card ("Help improve PadSpan"), where the user turns it
+  // on: in Basic just that card, with a way back; in Advanced Settings →
+  // Tracking, scrolled to it (views/focus.js openUsageReport). The update
+  // banner's button for a home the key doesn't count opens it.
+  _openUsageReport(){
+    _focusPromise.then(F => {
+      if (F) { F.openUsageReport(this._ctx()); return; }
       this.state.view = "settings";
       this.state._settingsTab = "presence";
       this._renderNav();

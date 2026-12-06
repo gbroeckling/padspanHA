@@ -62,6 +62,12 @@ const statusOf = (s) => {
   const n = licenceCard(ctxFor(s))._all().find(x => /margin:8px 0 10px/.test(x.getAttribute && x.getAttribute("style") || ""));
   return n ? n.textContent : "";
 };
+// What a home the key doesn't count is told to do, under the card's first line: the words and the buttons there.
+const reasonOf = (s) => {
+  const n = licenceCard(ctxFor(s))._all().find(x => x.getAttribute && x.getAttribute("data-copy-home"));
+  return n ? { text: n._all().filter(x => x.localName === "div").map(x => x.textContent).join(" | "),
+               buttons: n._all().filter(x => x.localName === "button" || x.localName === "a").map(x => x.textContent.trim()) } : null;
+};
 const REF = "0123456789abcdef0123";
 // A Pro key whose home the server doesn't count: refused at the daily check, so its date is now and the grace runs.
 const COPY = { tier: "pro", pro_has_key: true, pro_active: true, license_tier: "pro", pro_days_left: -1,
@@ -77,8 +83,10 @@ run("copy", () => {
     addons: statusOf({ ...COPY, tier: "free", license_tier: "free", addon_key: true, license_addons: ["audio"],
                        addons_licensed: ["audio"], license_home_status: "activation_rate" }),
     lapsed: statusOf({ ...COPY, pro_active: false, pro_days_left: -20, license_home_status: "" }),   // a key that truly expired
+    reason: reasonOf(COPY),
+    reasonRate: reasonOf({ ...COPY, license_home_status: "activation_rate" }),
   };
-  // After its 14 days (pro_active false): the owner's sentence in place of "expired" (2026-12-05), the reason line
+  // After its 14 days (pro_active false): the owner's sentence in place of "expired" (2026-12-05), what to do under it,
   // and the buttons after it as they were; a home the key counts, another refusal, or a Bright Pro key: as before.
   const OVER = { ...COPY, pro_active: false, pro_days_left: -20 };
   const forensicsLine = (s) => {
@@ -93,7 +101,13 @@ run("copy", () => {
     trial: statusOf({ ...OVER, license_is_trial: true }),
     removed: statusOf({ ...OVER, license_home_status: "removed" }),
     bright: statusOf({ ...OVER, license_tier: "bright" }),
-    reason: card.textContent.includes("This home isn't counted: a licence's first two homes always count"),
+    reason: reasonOf(OVER),
+    reasonRate: reasonOf({ ...OVER, license_home_status: "activation_rate" }),
+    // The other refusals' lines in the Homes part, each starting with its cause.
+    homes: Object.fromEntries(["activation_limit", "homes_frozen", "removed", "needs_report"].map(st => [st,
+      licenceCard(ctxFor({ ...OVER, license_home_status: st }))._all()
+        .filter(n => /color:#fbbf24;line-height:1.5;margin-bottom:8px/.test(n.getAttribute && n.getAttribute("style") || ""))
+        .map(n => n.textContent)])),
     buttons: card._all().filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim()),
     buttonsCounted: licenceCard(ctxFor({ ...OVER, license_home_status: "" }))._all()
       .filter(n => n.localName === "button" || n.localName === "a").map(n => n.textContent.trim()),
@@ -101,9 +115,51 @@ run("copy", () => {
     forensicsExpired: forensicsLine({ ...OVER, license_home_status: "" }),
     forensicsBright: forensicsLine({ ...OVER, license_tier: "bright" }),
     pitch: ED.proPitch(OVER),
+    pitchRate: ED.proPitch({ ...OVER, license_home_status: "activation_rate" }),
     pitchExpired: ED.proPitch({ ...OVER, license_home_status: "" }),
     pitchBright: ED.proPitch({ ...OVER, license_tier: "bright" }),
   };
+});
+
+// "Turn on Help improve PadSpan" under the line: the place the report is turned on, never the report itself. Advanced:
+// Settings → Tracking, the report's section open, scrolled to its card. Basic: just that card, with one way back.
+run("report", () => {
+  const sent = [];
+  const open = (complexity) => {
+    const ctx = ctxFor({ ...COPY, pro_active: false, pro_days_left: -20 }, async (type, data) => { sent.push([type, data]); return {}; });
+    const btn = licenceCard(ctx)._all().find(n => n.localName === "button" && n.textContent.trim() === "Turn on Help improve PadSpan");
+    if (!btn) throw new Error("no Turn on Help improve PadSpan button on the licence card");
+    // The licence card is drawn in Advanced (Basic's Settings has no Features); the button's way there in each mode.
+    ctx.state.complexity = complexity;
+    btn.click();
+    const st = ctx.state;
+    const asked = { tab: st._settingsTab, view: st.view, reveal: st._presenceReveal || null, part: st._settingsPart || null,
+                    focus: st._focus ? st._focus.part : null };
+    const page = S.render(ctx);
+    const card = page._all().find(n => n.getAttribute && n.getAttribute("data-focus-part") === "usage_report");
+    const section = page._all().find(n => n.getAttribute && n.getAttribute("data-presence-section") === "privacy");
+    return { ...asked, card: !!card, sectionOpen: section ? !!section.open : null,
+             focusBar: !!page._all().find(n => n.getAttribute && n.getAttribute("data-focus-bar")),
+             licence: !!page._all().find(n => (n.className || "") === "card" && /^PadSpan licence/.test((n.textContent || "").trim())) };
+  };
+  out.report = { advanced: open("advanced"), basic: open("basic"), sent };
+});
+
+// A refused activation: the panel's own line for a home the key doesn't count (the server's names "Settings → Presence"),
+// the server's message for any other refusal.
+run("refused", () => {
+  const realPrompt = globalThis.prompt;
+  globalThis.prompt = () => "PSPAN-AAAA-BBBB-CCCC-DDDD";
+  out.refused = {};
+  try {
+    for (const status of ["needs_report", "needs_all_reports", "activation_rate", "removed", "activation_limit"]) {
+      const toasts = [];
+      const card = licenceCard(ctxFor({ tier: "free", pro_has_key: false }, async () => ({ ok: false, status,
+        message: "Server words for " + status + " (Settings → Presence → Help improve PadSpan)." }), toasts));
+      card._all().find(n => n.localName === "button" && /Enter licence key/.test(n.textContent)).click();
+      out.refused[status] = toasts;
+    }
+  } finally { globalThis.prompt = realPrompt; }
 });
 
 run("busy", () => {

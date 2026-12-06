@@ -74,7 +74,7 @@ def test_the_token_never_leaves_the_backend_and_survives_a_reset():
 
 def test_settings_lists_the_homes_on_request():
     js = _src("www/padspan-ha/views/settings.js")
-    assert "if (hasKey) card.appendChild(_licenceHomes(ctx, el, s));" in js
+    assert "if (hasKey) card.appendChild(_licenceHomes(ctx, el, s, copyHome));" in js
     assert 'wsCall("padspan_ha/licence_homes", { op, ...(extra || {}) })' in js
     assert "Show this key's homes" in js, "opening Settings never calls the licence server"
     for status in ("activation_limit", "activation_rate", "homes_frozen", "removed"):

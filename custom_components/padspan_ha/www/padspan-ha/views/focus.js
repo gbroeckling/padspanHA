@@ -97,6 +97,14 @@ export function openFocus(ctx, f) {
   ctx.actions.renderRooms();
 }
 
+/** The usage report's card ("Help improve PadSpan"), where the user turns the report on: in Basic just that card;
+ *  in Advanced / Development Settings → Tracking with the card's section open, scrolled to it (settings.js
+ *  _settingsPart). It opens the card only: the user turns the report on there. */
+export function openUsageReport(ctx) {
+  if (expertLinks(ctx.state)) { ctx.state._presenceReveal = "privacy"; ctx.state._settingsPart = PARTS.usageReport.part; }
+  openFocus(ctx, PARTS.usageReport);
+}
+
 /** "← Back": the screen the link was on, or the focused view it came from. */
 export function focusBack(ctx) {
   const st = ctx.state;

@@ -3498,32 +3498,51 @@ function _tiersWizard(ctx){
 // One key, up to five homes (licence_homes.py; the licence server counts
 // them). Loaded on request: opening Settings never calls the server.
 const HOME_REFUSED = {
-  activation_limit: () => t("This home isn't counted: the key is already on all its homes. Remove one below (from any home) and this one joins at its next daily check."),
-  activation_rate: () => t("This home isn't counted: the key joined many new homes this month. It joins once the month is over."),
-  homes_frozen: () => t("This home isn't counted: the key is paused for new homes. Reply to your licence email to sort it out."),
-  removed: () => t("This home isn't counted: it was removed from the key. Remove another home below (from any home) or reply to your licence email to use it here."),
-  needs_report: () => t("This home isn't counted: a licence's first two homes always count, and to use it on more than two, every home needs its usage report on (Settings \u2192 Tracking \u2192 Help improve PadSpan)."),
+  activation_limit: () => t("Your key is already on all its homes. Remove one below (from any home) and this one joins at its next daily check."),
+  activation_rate: () => t("Your key was added to many new homes this month. This home can join once the month is over."),
+  homes_frozen: () => t("Your key is paused for new homes. Reply to your licence email to sort it out."),
+  removed: () => t("This home was removed from the key. Remove another home below (from any home) or reply to your licence email to use it here."),
+  needs_report: () => t("Your key is already on two homes. To use it on more, turn on Help improve PadSpan in every home that uses it."),
 };
 // An add-on key whose add-ons are all newer than this PadSpan: the licence
 // server answers it "needs_update" (at activation, or the daily check:
 // license_home_status), and nothing about it is Pro here.
 const NEEDS_UPDATE = () => t("This add-on needs a newer PadSpan — update PadSpan.");
-// The licence card's lines from the buy-path plan's app step (the owner approved them, 2026-12-05), each said here
-// once, in the panel's language (i18n/<lang>/features.json):
+// The licence card's lines from the buy-path plan's app step (the owner approved them, 2026-12-05: "Say what happened
+// + the fix"), each said here once, in the panel's language (i18n/<lang>/features.json):
 //   busy        a key entered while the licence server's answer is incomplete (the backend's status "busy": the
 //               backup server's bare answer, or no JSON object); nothing was stored
 //   notCounted  a home the key doesn't count (a copy of a home: licence.COPY_REFUSALS), in place of "expired" while its
 //               grace runs: the key itself didn't expire
-//   stopped     the same home once its 14 days are over (the owner, 2026-12-05), on this card and the Forensics card
+//   stopped     the same home once its 14 days are over, on this card and the Forensics card (the update banner says
+//               it in panel.js, i18n/<lang>/panel.json, the same translation)
+//   back        after the 14 days, under the reports rule's line: the daily check (update_check._revalidate_license)
+//               asks the licence server every day, lapsed or not, and its valid answer writes the key's date back
+//   turnOn      the button under the reports rule's line: it opens the report's card (focus.js openUsageReport)
 const LICENCE_LINES = {
   busy: () => t("The licence server didn't answer in full. Nothing was changed; please try again in a few minutes."),
-  notCounted: (n) => tn(n, "This home isn't counted, so PadSpan Pro stops here in {n} day.",
-    "This home isn't counted, so PadSpan Pro stops here in {n} days."),
-  stopped: () => t("This home isn't counted, so PadSpan Pro has stopped here."),
+  notCounted: (n) => tn(n, "PadSpan Pro stops on this home in {n} day.", "PadSpan Pro stops on this home in {n} days."),
+  stopped: () => t("PadSpan Pro has stopped on this home."),
+  back: () => t("Pro comes back here at the next daily check once every home has it on."),
+  turnOn: () => t("Turn on Help improve PadSpan"),
 };
-// What a refused activation says: needs_update and busy in the panel's words, else the server's own.
+// What a refused activation says: needs_update and busy in the panel's words; a home the key doesn't count, or one past
+// two homes with a report off somewhere, in the licence card's (the server's own names "Settings → Presence"); else the
+// server's own.
 const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : r && r.status === "busy" ? LICENCE_LINES.busy()
+  : r && (r.status === "needs_report" || r.status === "needs_all_reports") ? HOME_REFUSED.needs_report()
+  : r && r.status === "activation_rate" ? HOME_REFUSED.activation_rate()
   : (r && r.message)) || t("That key was not accepted");
+// A home the key doesn't count (COPY_REFUSED), under the licence card's first line: what to do. The reports rule's line
+// has the button to the report's card (it never turns the report on: the user does, there); the month's has none.
+function _copyHomeFix(ctx, el, s, stopped){
+  const reports = s.license_home_status === "needs_report";
+  return el("div", { "data-copy-home": s.license_home_status, style: "font-size:12px;color:#cbd5e1;line-height:1.5;margin:-4px 0 10px" }, [
+    el("div", {}, reports ? HOME_REFUSED.needs_report() + (stopped ? " " + LICENCE_LINES.back() : "") : HOME_REFUSED.activation_rate()),
+    reports ? el("button", { class: "btn inline", type: "button", "data-licence": "usage_report", style: "font-size:12px;margin-top:6px",
+      onclick: () => FOCUS.openUsageReport(ctx) }, LICENCE_LINES.turnOn()) : null,
+  ]);
+}
 // A key on more than two homes needs every home's usage report on (0.38.163).
 // The licence server decides and names the homes; these only say it.
 function _homesDate(iso){
@@ -3626,13 +3645,14 @@ export function specialtyPart(el, s, now = Date.now(), send = null){
   return el("div", { class: "addon-specialty", style: "font-size:12px;margin-top:8px;line-height:1.6" },
     [el("div", { style: "color:#cbd5e1;font-weight:700" }, t("Specialty")), ...rows]);
 }
-function _licenceHomes(ctx, el, s){
+// `fixShown`: a home the key doesn't count was told what to do under the card's first line (_copyHomeFix), not again here.
+function _licenceHomes(ctx, el, s, fixShown){
   const box = el("div", { style: "margin-top:12px;padding-top:10px;border-top:1px solid #1f3a2a" });
   box.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#cbd5e1;margin-bottom:4px" }, t("Homes")));
   box.appendChild(el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:8px" }, addonKey(s)
     ? t("Add-ons cover up to three homes (three Home Assistants). A reinstalled or replaced Home Assistant takes the place of a home that hasn't checked in for 14 days, and one silent for 45 days frees its place by itself.")
     : t("One licence covers up to five homes (five Home Assistants). The first two always count. With more than two, every home must keep its usage report on (Settings → Tracking → Help improve PadSpan), which is how one licence's homes are seen together; if one turns it off, the key drops back to its first two homes after 14 days. A reinstalled or replaced Home Assistant takes the place of a home that hasn't checked in for 14 days, and one silent for 45 days frees its place by itself.")));
-  if (HOME_REFUSED[s.license_home_status]) {
+  if (HOME_REFUSED[s.license_home_status] && !fixShown) {
     box.appendChild(el("div", { style: "font-size:12px;color:#fbbf24;line-height:1.5;margin-bottom:8px" }, "\u26A0 " + HOME_REFUSED[s.license_home_status]()));
   }
   const homesWarn = homesWarningText(s);
@@ -3806,6 +3826,10 @@ function _settingsLicence(ctx, el){
     colour = "#a7f3d0";
   }
   card.appendChild(el("div", { style: "font-size:12px;margin:8px 0 10px;line-height:1.5;color:" + colour }, line));
+  // A home the key doesn't count, said above (stops in n days, or has stopped): what to do, right under it.
+  const copyHome = hasKey && !isAddons && keyProd === "PadSpan Pro" && COPY_REFUSED.includes(s.license_home_status)
+    && (lapsed || (typeof daysLeft === "number" && daysLeft < 0));
+  if (copyHome) card.appendChild(_copyHomeFix(ctx, el, s, lapsed));
 
   const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" });
 
@@ -3856,7 +3880,7 @@ function _settingsLicence(ctx, el){
     t("What does each tier unlock?"));
   row.appendChild(tourBtn);
   card.appendChild(row);
-  if (hasKey) card.appendChild(_licenceHomes(ctx, el, s));
+  if (hasKey) card.appendChild(_licenceHomes(ctx, el, s, copyHome));
   // Pro for life, under the buy button (editions.js: $89 until November 30,
   // then $168 until December 15), in the panel's language; from then the
   // two-year pass in its place.

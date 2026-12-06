@@ -359,7 +359,7 @@ auszuschalten braucht einen Administrator.
 ## Wetter draußen
 
 Wenn es regnet oder schneit, fällt auf dem Atlas zarter Regen oder Schnee rund um das Haus, nie über
-einem Raum. PadSpan Pro oder PadSpan Bright Pro animiert das Wetter; die kostenlose Karte zeigt es
+einem Raum. PadSpan Pro animiert das Wetter; die kostenlose Karte zeigt es
 unbewegt. Richte es ein unter
 **Einstellungen → Atlas → Atlas — Mapped Light Control → Outdoor weather** (Modus Erweitert): der
 Schalter (ab Werk an), ein Regensensor (freiwillig), die Wetter-Entität, der Warnungssensor (wird

@@ -376,16 +376,9 @@ def test_a_home_the_key_does_not_count_loses_pro_after_the_grace(monkeypatch, si
     asyncio.run(_revalidate_license(hass))
     assert st.data["forensics_license_key"] == TRIAL_KEY and st.data["license_addons_kept"] == kept
     # Settings says it in place of "expired" (tests/js/r1_licence.mjs), the owner's words in four languages.
-    words = "This home isn't counted, so PadSpan Pro stops here in {n} days."
-    approved = {"de": ("Dieser Haushalt zählt nicht, daher endet PadSpan Pro hier in {n} Tag.",
-                       "Dieser Haushalt zählt nicht, daher endet PadSpan Pro hier in {n} Tagen."),
-                "fr": ("Cette maison n’est pas comptée, donc PadSpan Pro s’y arrête dans {n} jour.",
-                       "Cette maison n’est pas comptée, donc PadSpan Pro s’y arrête dans {n} jours."),
-                "nl": ("Dit huis telt niet mee, dus PadSpan Pro stopt hier over {n} dag.",
-                       "Dit huis telt niet mee, dus PadSpan Pro stopt hier over {n} dagen.")}
-    for lang, (one, other) in approved.items():
-        got = json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))[words]
-        assert got == {"one": one, "other": other}, lang
+    got = {lang: json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8")).get(COPY_STOPS)
+           for lang in ("de", "fr", "nl")}
+    assert got == {lang: {"one": w[0], "other": w[1]} for lang, w in COPY_WORDS[COPY_STOPS].items()}, got
 
 
 # ── The pair price, and the buy links ───────────────────────────────────────────
@@ -461,29 +454,131 @@ def _node() -> dict:
     return got["out"]
 
 
+# The copy-home words as the owner approved them (2026-12-05, "Say what happened + the fix"), and their translations.
+COPY_STOPS = "PadSpan Pro stops on this home in {n} days."
+COPY_STOPPED = "PadSpan Pro has stopped on this home."
+COPY_NEEDS_REPORT = ("Your key is already on two homes. To use it on more, turn on Help improve PadSpan in every home "
+                     "that uses it.")
+COPY_BACK = "Pro comes back here at the next daily check once every home has it on."
+COPY_TURN_ON = "Turn on Help improve PadSpan"
+COPY_RATE = "Your key was added to many new homes this month. This home can join once the month is over."
+COPY_STILL_VALID = "Your key is still valid."
+HOMES_LIMIT = ("Your key is already on all its homes. Remove one below (from any home) and this one joins at its next "
+               "daily check.")
+HOMES_FROZEN = "Your key is paused for new homes. Reply to your licence email to sort it out."
+HOMES_REMOVED = ("This home was removed from the key. Remove another home below (from any home) or reply to your licence "
+                 "email to use it here.")
+COPY_WORDS = {
+    COPY_STOPS: {"de": ("PadSpan Pro endet in diesem Haushalt in {n} Tag.", "PadSpan Pro endet in diesem Haushalt in {n} Tagen."),
+                 "fr": ("PadSpan Pro s’arrête dans cette maison dans {n} jour.", "PadSpan Pro s’arrête dans cette maison dans {n} jours."),
+                 "nl": ("PadSpan Pro stopt in dit huis over {n} dag.", "PadSpan Pro stopt in dit huis over {n} dagen.")},
+    COPY_STOPPED: {"de": "PadSpan Pro ist in diesem Haushalt beendet.", "fr": "PadSpan Pro s’est arrêté dans cette maison.",
+                   "nl": "PadSpan Pro is in dit huis gestopt."},
+    COPY_NEEDS_REPORT: {
+        "de": "Dein Schlüssel ist schon in zwei Haushalten. Um ihn in weiteren zu nutzen, schalte „Hilf, PadSpan besser zu "
+              "machen“ in jedem Haushalt ein, der ihn nutzt.",
+        "fr": "Votre clé est déjà sur deux maisons. Pour l’utiliser sur d’autres, activez « Aidez à améliorer PadSpan » dans "
+              "chaque maison qui l’utilise.",
+        "nl": "Je sleutel staat al op twee huizen. Om hem op meer te gebruiken, zet je “Help PadSpan beter te maken” aan in "
+              "elk huis dat hem gebruikt."},
+    COPY_BACK: {"de": "Pro kommt hier bei der nächsten täglichen Prüfung zurück, sobald es in jedem Haushalt eingeschaltet ist.",
+                "fr": "Pro revient ici à la prochaine vérification quotidienne dès que chaque maison l’a activé.",
+                "nl": "Pro komt hier terug bij de volgende dagelijkse controle zodra elk huis het aan heeft."},
+    COPY_TURN_ON: {"de": "„Hilf, PadSpan besser zu machen“ einschalten", "fr": "Activer « Aidez à améliorer PadSpan »",
+                   "nl": "“Help PadSpan beter te maken” aanzetten"},
+    COPY_RATE: {"de": "Dein Schlüssel kam diesen Monat zu vielen neuen Haushalten dazu. Dieser Haushalt kann dazukommen, sobald "
+                      "der Monat vorbei ist.",
+                "fr": "Votre clé a été ajoutée à beaucoup de nouvelles maisons ce mois-ci. Cette maison pourra la rejoindre une "
+                      "fois le mois terminé.",
+                "nl": "Je sleutel is deze maand bij veel nieuwe huizen gekomen. Dit huis kan erbij komen zodra de maand voorbij is."},
+    HOMES_LIMIT: {"de": "Dein Schlüssel ist schon in allen seinen Haushalten. Entferne unten einen (von jedem Haushalt aus), dann "
+                        "kommt dieser bei seiner nächsten täglichen Prüfung dazu.",
+                  "fr": "Votre clé est déjà sur toutes ses maisons. Retirez-en une ci-dessous (depuis n’importe quelle maison) et "
+                        "celle-ci la rejoint à sa prochaine vérification quotidienne.",
+                  "nl": "Je sleutel staat al op al zijn huizen. Verwijder er hieronder een (vanaf elk huis) en dit huis komt erbij "
+                        "bij zijn volgende dagelijkse controle."},
+    HOMES_FROZEN: {"de": "Dein Schlüssel ist für neue Haushalte pausiert. Antworte auf deine Lizenz-E-Mail, um das zu klären.",
+                   "fr": "Votre clé est en pause pour les nouvelles maisons. Répondez à votre e-mail de licence pour régler cela.",
+                   "nl": "Je sleutel is gepauzeerd voor nieuwe huizen. Beantwoord je licentie-e-mail om het op te lossen."},
+    HOMES_REMOVED: {"de": "Dieser Haushalt wurde vom Schlüssel entfernt. Entferne unten einen anderen Haushalt (von jedem Haushalt "
+                          "aus) oder antworte auf deine Lizenz-E-Mail, um ihn hier zu nutzen.",
+                    "fr": "Cette maison a été retirée de la clé. Retirez une autre maison ci-dessous (depuis n’importe quelle "
+                          "maison) ou répondez à votre e-mail de licence pour l’utiliser ici.",
+                    "nl": "Dit huis is van de sleutel verwijderd. Verwijder hieronder een ander huis (vanaf elk huis) of beantwoord "
+                          "je licentie-e-mail om hem hier te gebruiken."},
+}
+# The update banner's words (panel.js, i18n/<lang>/panel.json): the card's where they are the same sentence.
+BANNER_WORDS = {COPY_STOPPED: COPY_WORDS[COPY_STOPPED], COPY_TURN_ON: COPY_WORDS[COPY_TURN_ON],
+                COPY_STILL_VALID: {"de": "Dein Schlüssel ist weiterhin gültig.", "fr": "Votre clé est toujours valide.",
+                                   "nl": "Je sleutel is nog steeds geldig."}}
+
+
+def test_the_copy_home_words_in_four_languages() -> None:
+    """The licence card's words for a home the key doesn't count (i18n/<lang>/features.json) and the update banner's
+    (panel.json), each the same translation where the sentence is the same."""
+    for lang in ("de", "fr", "nl"):
+        features = json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))
+        panel = json.loads((_WWW / "i18n" / lang / "panel.json").read_text(encoding="utf-8"))
+        for english, words in COPY_WORDS.items():
+            want = {"one": words[lang][0], "other": words[lang][1]} if isinstance(words[lang], tuple) else words[lang]
+            assert features.get(english) == want, (lang, english, features.get(english))
+        for english, words in BANNER_WORDS.items():
+            assert panel.get(english) == words[lang], (lang, english, panel.get(english))
+
+
+def test_no_home_is_told_it_isnt_counted() -> None:
+    """The owner (2026-12-05) on "This home isn't counted": "very poor, and no one will understand what you mean by it".
+    Nothing the panel shows says it any more, in English or a translation, and no entry for it is left."""
+    old = re.compile(r"isn['’]t counted|Dieser Haushalt zählt nicht|n’est pas comptée|Dit huis telt niet mee", re.I)
+    found = [(str(p.relative_to(_WWW)), m.group(0)) for p in _WWW.rglob("*") if p.is_file() and p.suffix in (".js", ".json")
+             for m in old.finditer(p.read_text(encoding="utf-8"))]
+    assert not found, found
+
+
 def test_the_panels_side() -> None:
     out = _node()
     c = out["copy"]
-    assert c["needs_report"] == c["activation_rate"] == c["trial"] == "⚠ This home isn't counted, so PadSpan Pro stops here in 13 days."
-    assert c["last_day"] == "⚠ This home isn't counted, so PadSpan Pro stops here in 1 day."
+    assert c["needs_report"] == c["activation_rate"] == c["trial"] == "⚠ PadSpan Pro stops on this home in 13 days."
+    assert c["last_day"] == "⚠ PadSpan Pro stops on this home in 1 day."
     assert c["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
-    assert "isn't counted" not in c["addons"] and c["lapsed"].startswith("⚠ The PadSpan Pro licence expired on")
+    assert "stops on this home" not in c["addons"] and c["lapsed"].startswith("⚠ The PadSpan Pro licence expired on")
+    # Under it, what to do: the reports rule with its button, or the month (no button).
+    assert c["reason"] == {"text": COPY_NEEDS_REPORT, "buttons": [COPY_TURN_ON]}, c["reason"]
+    assert c["reasonRate"] == {"text": COPY_RATE, "buttons": []}, c["reasonRate"]
     # After its 14 days (the owner, 2026-12-05): one sentence in place of "expired", wherever that state is said.
-    stopped = "This home isn't counted, so PadSpan Pro has stopped here."
     o = out["stopped"]
-    assert o["needs_report"] == o["activation_rate"] == o["trial"] == o["forensics"] == "⚠ " + stopped
+    assert o["needs_report"] == o["activation_rate"] == o["trial"] == o["forensics"] == "⚠ " + COPY_STOPPED
     assert o["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
     assert o["bright"].startswith("⚠ The PadSpan Bright Pro licence expired on"), "a Bright Pro key: as before"
-    assert o["forensicsExpired"].startswith("⚠ The PadSpan Pro licence expired on") and "isn't counted" not in o["forensicsBright"]
-    assert o["reason"], "the Homes part still says why"
-    assert o["buttons"] == o["buttonsCounted"] and "Replace licence key" in o["buttons"], o["buttons"]
-    assert o["pitch"]["text"] == stopped + " " and o["pitch"]["cta"] == o["pitchExpired"]["cta"]
+    assert o["forensicsExpired"].startswith("⚠ The PadSpan Pro licence expired on") and COPY_STOPPED not in o["forensicsBright"]
+    # Pro comes back at the daily check once every home's report is on (update_check._revalidate_license asks every day,
+    # a key or not lapsed; a valid answer writes the key's date back and clears license_home_status).
+    assert o["reason"] == {"text": COPY_NEEDS_REPORT + " " + COPY_BACK, "buttons": [COPY_TURN_ON]}, o["reason"]
+    assert o["reasonRate"] == {"text": COPY_RATE, "buttons": []}, o["reasonRate"]
+    # The other refusals, in the Homes part, start with the cause; the copy home's line is under the headline, not twice.
+    assert o["homes"] == {"activation_limit": ["⚠ " + HOMES_LIMIT], "homes_frozen": ["⚠ " + HOMES_FROZEN],
+                          "removed": ["⚠ " + HOMES_REMOVED], "needs_report": []}, o["homes"]
+    assert o["buttons"] == [COPY_TURN_ON] + o["buttonsCounted"] and "Replace licence key" in o["buttons"], o["buttons"]
+    # The banner: what happened, that the key is fine, and the one thing to do; no Renew (renewing brings nothing back).
+    assert o["pitch"] == {"kind": "copy_home", "text": COPY_STOPPED + " " + COPY_STILL_VALID + " ", "cta": COPY_TURN_ON,
+                          "open": "usage_report"}, o["pitch"]
+    assert o["pitchRate"] == {"kind": "copy_home", "text": COPY_STOPPED + " " + COPY_STILL_VALID + " ", "cta": None,
+                              "open": None}, o["pitchRate"]
     assert o["pitchExpired"]["text"].startswith("Your licence has lapsed") and o["pitchBright"]["text"].startswith("Your licence has lapsed")
-    approved = {"de": "Dieser Haushalt zählt nicht, daher ist PadSpan Pro hier beendet.",
-                "fr": "Cette maison n’est pas comptée, donc PadSpan Pro s’y est arrêté.",
-                "nl": "Dit huis telt niet mee, dus PadSpan Pro is hier gestopt."}
-    for lang, words in approved.items():
-        assert json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))[stopped] == words, lang
+    assert o["pitchExpired"]["cta"].startswith("Renew PadSpan Pro")
+    # The button opens the place the report is turned on, and never turns it on itself.
+    r = out["report"]
+    assert r["advanced"] == {"tab": "presence", "view": "settings", "reveal": "privacy", "part": "usage_report", "focus": None,
+                             "card": True, "sectionOpen": True, "focusBar": False, "licence": False}, r["advanced"]
+    assert r["basic"] == {"tab": "presence", "view": "settings", "reveal": None, "part": None, "focus": "usage_report",
+                          "card": True, "sectionOpen": None, "focusBar": True, "licence": False}, r["basic"]
+    assert not [m for m in r["sent"] if m[0] == "padspan_ha/settings_set" or "telemetry_enabled" in (m[1] or {})], r["sent"]
+    # A refused activation: the panel's line for a home the key doesn't count, the server's message otherwise.
+    f = out["refused"]
+    assert f["needs_report"] == f["needs_all_reports"] == [{"m": COPY_NEEDS_REPORT, "isErr": True}], f
+    assert f["activation_rate"] == [{"m": COPY_RATE, "isErr": True}], f
+    for status in ("removed", "activation_limit"):
+        assert f[status] == [{"m": f"Server words for {status} (Settings → Presence → Help improve PadSpan).", "isErr": True}], f
     assert out["busy"]["sent"][-1] == "padspan_ha/forensics_license_activate"
     assert out["busy"]["toasts"] == [{"m": "The licence server didn't answer in full. Nothing was changed; please try again "
                                            "in a few minutes.", "isErr": True}]
@@ -675,9 +770,21 @@ def test_the_comments_say_what_a_refund_and_a_revocation_do() -> None:
 
 
 def test_the_panel_and_the_backend_name_the_same_copy_refusals() -> None:
-    # editions.js COPY_REFUSED decides when the cards and the banner say "This home isn't counted";
+    # editions.js COPY_REFUSED decides when the cards and the banner say "PadSpan Pro has stopped on this home";
     # licence.COPY_REFUSALS decides when the backend treats a home as a copy. They must match.
     ed = (_WWW / "views" / "editions.js").read_text(encoding="utf-8")
     m = re.search(r"export const COPY_REFUSED = Object\.freeze\(\[([^\]]*)\]\)", ed)
     assert m, "COPY_REFUSED not found in editions.js"
     assert tuple(re.findall(r'"([^"]+)"', m.group(1))) == licence.COPY_REFUSALS
+
+
+def test_the_manuals_weather_line_names_only_pro() -> None:
+    """The public manual's Outdoor weather line named PadSpan Bright Pro, which is off sale (the owner, 2026-12-05): a pure
+    deletion, in the manual, its German twin and the site pages scripts/build_site_manual.py makes from them."""
+    pages = {"docs/manual/15-the-atlas.md": "PadSpan Pro animates it; the free map shows it still.",
+             "site/manual/the-atlas/index.html": "PadSpan Pro animates it; the free map shows it still.",
+             "docs/manual/de/15-the-atlas.md": "PadSpan Pro animiert das Wetter;",
+             "site/manual/the-atlas/de/index.html": "PadSpan Pro animiert das Wetter;"}
+    for rel, line in pages.items():
+        text = re.sub(r"\s+", " ", (_ROOT / rel).read_text(encoding="utf-8"))
+        assert line in text and not re.search(r"(?:or|oder) PadSpan Bright Pro (?:animates|animiert)", text), rel
