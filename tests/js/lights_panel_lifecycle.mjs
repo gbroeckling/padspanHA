@@ -902,6 +902,11 @@ if (Cls) {
     p.done();
     p = await open({ ticked: true });
     roomCtl.pro = { allowed: p.el._audioAllowed() };
+    // The matching card's mark (room_audio_speakers) reaches the module as the settings say it.
+    roomCtl.speakersMark = [p.el.state._roomAudio.room_audio_speakers];
+    p.done();
+    p = await open({ ticked: true, more: { room_audio_speakers: true } });
+    roomCtl.speakersMark.push(p.el.state._roomAudio.room_audio_speakers);
     p.done();
     // The Audio add-on without Pro (the owner, 2026-11-25): no ⋯ list (Pro's display layout), so Settings → Atlas →
     // Audio (atlas_audio_enabled) is its way in, house-wide: off, nothing; on, the speaker and the sheet's Audio.

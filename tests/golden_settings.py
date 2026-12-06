@@ -281,6 +281,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
                                "den": ["media_player.c4_great_room", "media_player.den_speaker"], "": ["media_player.x"], "hall": "junk"}),
     "room_audio_ha_speakers": BOOL,
     "room_audio_matched": BOOL,
+    "room_audio_speakers": BOOL,
     "room_audio_sources": one({"media_player.denon_zone_2": {"names": {"TV": "Television", "CD": "CD", "Tuner": "  "}, "hidden": ["Phono", "Phono", 3],
                                                              "order": ["TV", "Bluetooth"]},
                                "media_player.c4_office": {"names": {}, "hidden": [], "order": []}, "light.kitchen": {"hidden": ["TV"]}, "media_player.x": "junk"}),

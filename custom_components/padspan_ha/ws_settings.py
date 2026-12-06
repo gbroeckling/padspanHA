@@ -906,6 +906,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("room_audio_matches"): _MAP,             # admin only; cleaned by clean_room_audio_matches
         vol.Optional("room_audio_ha_speakers"): bool,         # admin only
         vol.Optional("room_audio_matched"): bool,             # admin only; the matching card kept its picks once
+        vol.Optional("room_audio_speakers"): bool,            # admin only; the card was saved since speakers need no tick
         vol.Optional("room_audio_sources"): _MAP,             # admin only; cleaned by clean_room_audio_sources
         vol.Optional("room_audio_limits"): _MAP,              # admin only; cleaned by clean_room_audio_limits
         vol.Optional("enhanced_security"): bool,              # admin only; ws_common.require_admin_if_enhanced
@@ -1543,7 +1544,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload["lights_follow_people"] = _lf_people(msg["lights_follow_people"])
         # Room controls' matches (views/room_controls.js): an administrator's, as the frontend's Save is.
         if "room_audio_matches" in msg or "room_audio_ha_speakers" in msg or "room_audio_matched" in msg \
-                or "room_audio_sources" in msg or "room_audio_limits" in msg:
+                or "room_audio_speakers" in msg or "room_audio_sources" in msg or "room_audio_limits" in msg:
             _user = getattr(connection, "user", None)
             if _user is not None and getattr(_user, "is_admin", True) is False:
                 connection.send_error(msg["id"], "unauthorized", "Only an administrator can match players to rooms")
@@ -1559,6 +1560,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload["room_audio_ha_speakers"] = bool(msg["room_audio_ha_speakers"])
             if "room_audio_matched" in msg:
                 payload["room_audio_matched"] = bool(msg["room_audio_matched"])
+            if "room_audio_speakers" in msg:
+                payload["room_audio_speakers"] = bool(msg["room_audio_speakers"])
         # Energy (energy.py): an administrator's, every setting of it: its own switch (it starts the samples' store and
         # the report's section for the whole house), the classic layout's map switch, how long a room stays empty
         # before it counts (clamped to 1-240 minutes), the always-on list and who was home at spikes.

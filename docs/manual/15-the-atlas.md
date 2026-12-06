@@ -183,7 +183,8 @@ thermostats are lines of their own in the same list: **Shades** (free,
   system's zone is in, so an administrator matches them once. **Set up ›** on the **Audio** line in
   **⋯** (never on a wall screen) opens **Match rooms** (**Match Control4 to HA** where Control4 is the
   only system): a card with every player, by system, and a room for each, or **Not on the map**. The
-  first time, it guesses from the player's Home Assistant area, else from its name, and ticking
+  first time, it guesses from the player's Home Assistant area, else from its name (a speaker that
+  shows both natively and through Music Assistant is guessed once, as the Music Assistant one), and ticking
   **Audio** with nothing matched opens it at once. Several players can share a room (a Control4 zone and a Denon zone, say): ▲ and
   ▼ set their order, and the first is the one the map's speaker follows. Every pick is kept the
   moment it's made (the card's guesses too, the first time it opens), so there is no Save: **Done**
@@ -194,9 +195,12 @@ thermostats are lines of their own in the same list: **Shades** (free,
   (10 % to 100 %, or none), kept wherever its volume is set: the slider keeps its 0 to 100 with the
   part past the limit marked and stops there, **+** stops there, and **Share** keeps it.
 - **Which players**: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-  Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from. **Include Home
-  Assistant speakers** on the matching card (off unless ticked) adds every other player with a
-  volume: Music Assistant, ESPHome, Cast, TVs.
+  Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from, and Sonos,
+  HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang &
+  Olufsen speakers (one with a volume that isn't a TV). **Include other Home Assistant players** on
+  the matching card (off unless ticked) adds every other player with a volume: TVs, ESPHome, DLNA.
+  A house matched before the speakers were offered without that tick stays exactly as it is until
+  an administrator saves the matching card again.
 
 Audio needs PadSpan Pro or the Audio add-on. The **⋯** list is part of the new layout, PadSpan
 Pro's and a wall screen's; on the classic layout, **Settings → Atlas → Atlas — Mapped Light Control → In the room's card →

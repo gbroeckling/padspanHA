@@ -20,7 +20,7 @@ key and word to these lists). What it says, for the owner's add-ons (licence.ADD
               a Bright key keeps what was Bright's: BRIGHT_KEEPS); OS 2 Local for Control4 is used where its local
               override runs (market's c4.local)
     market    what the house has that an add-on is for: counts of alarm panels, garage and gate openers, emergency
-              lights, whole-house audio players by system, temperature / humidity / CO2 sensors, WLED devices, power
+              lights, audio players and speakers by system, temperature / humidity / CO2 sensors, WLED devices, power
               teams and colour bulbs, robot vacuums (and by the integration that runs them, VACUUM_SYSTEMS);
               Control4's controller OS (2 or 3), its config entry's state and
               whether the local-token override is installed; UniFi (Utopia or UniFi Network); the recorder's days of
@@ -51,8 +51,13 @@ MOVED_WORDS: tuple[str, ...] = ("emergency_test", "power_teams", "circadian", "l
 USED_WORDS: tuple[str, ...] = ADDONS
 # Whole-house audio by the integration that runs the player (an integration's name starts with one of these:
 # russound_rio, denonavr, yamaha_musiccast, anthemav, nuvo_serial, triad_ams ...).
-AUDIO_SYSTEMS: tuple[str, ...] = ("control4", "crestron", "savant", "russound", "nuvo", "monoprice", "xantech", "triad",
-                                  "denon", "yamaha", "anthem")
+WHOLE_HOUSE_AUDIO: tuple[str, ...] = ("control4", "crestron", "savant", "russound", "nuvo", "monoprice", "xantech", "triad",
+                                      "denon", "yamaha", "anthem")
+# The speakers Audio offers without its tick (room_controls.js ROOM_SPEAKER_SYSTEMS), by the integration's exact name
+# (never sonos_cloud): a player with a volume that is not a TV.
+SPEAKER_SYSTEMS: tuple[str, ...] = ("sonos", "heos", "music_assistant", "cast", "bluesound", "linkplay", "wiim", "squeezebox",
+                                    "snapcast", "bang_olufsen")
+AUDIO_SYSTEMS: tuple[str, ...] = WHOLE_HOUSE_AUDIO + SPEAKER_SYSTEMS
 # Robot vacuums by the integration that runs them (its exact name; robot_driver_plan §8): which robots houses would
 # bring to PadSpan through Home Assistant. Any other integration, or a vacuum with no registry entry: "other".
 VACUUM_SYSTEMS: tuple[str, ...] = ("dreame_vacuum", "roborock", "xiaomi_miio", "ecovacs", "roomba", "sharkiq", "tuya",
@@ -353,7 +358,11 @@ def market(hass: Any, settings: dict[str, Any], env: dict[str, Any]) -> dict[str
             audio: dict[str, int] = {}
             for s in players:
                 plat = str(getattr(ents.async_get(getattr(s, "entity_id", "")), "platform", "") or "").lower()
-                system = next((w for w in AUDIO_SYSTEMS if plat.startswith(w)), None)
+                system = next((w for w in WHOLE_HOUSE_AUDIO if plat.startswith(w)), None)
+                if not system and plat in SPEAKER_SYSTEMS and _state_class(s) != "tv":
+                    attrs = getattr(s, "attributes", None)
+                    feats = attrs.get("supported_features") if isinstance(attrs, Mapping) else None
+                    system = plat if isinstance(feats, int) and feats & (4 | 1024) else None   # VOLUME_SET | VOLUME_STEP
                 if system:
                     audio[system] = min(audio.get(system, 0) + 1, CAP)
             if audio:

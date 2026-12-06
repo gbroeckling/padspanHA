@@ -433,15 +433,16 @@ same card as its lights.
   player's Home Assistant area, else its name. Several players can share a room. On the same card,
   **Sources** renames, hides and orders each player's sources, and **Volume limit** caps a player's
   volume everywhere it can be set.
-- **Include Home Assistant speakers** on that card adds every other player with a volume: Music
-  Assistant, ESPHome, Cast, TVs.
+- **Include other Home Assistant players** on that card adds every other player with a volume:
+  TVs, ESPHome, DLNA.
 
 **Where:** on a wall screen, and with Pro's new layout, each screen ticks **Audio** in its **⋯**
 list, and the 3D house shows it too. Elsewhere, on the classic layout, **Settings → Atlas → Atlas —
 Mapped Light Control → Audio** (off by default) turns it on for the whole house.
 **Needs:** players from Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad,
-Denon, Yamaha or Anthem in Home Assistant (or any player with a volume, with Include Home Assistant
-speakers ticked); rooms on the map that are Home Assistant areas.
+Denon, Yamaha or Anthem in Home Assistant, or Sonos, HEOS, Music Assistant, Google Cast, Bluesound,
+LinkPlay, WiiM, Squeezebox, Snapcast or Bang & Olufsen speakers (or any player with a volume, with
+Include other Home Assistant players ticked); rooms on the map that are Home Assistant areas.
 **Free without it:** the rest of the room's card: lights and fans with All on and All off, the room's
 scenes and scripts, its locks, and **Shades** (every blind and shade in the room, how far open, and
 **Open**, **Stop** and **Close** for all at once; the ⋯ list's Shades line, in "Doors, windows and

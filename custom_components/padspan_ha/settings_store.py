@@ -63,6 +63,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "room_audio_matches": {},
     "room_audio_ha_speakers": False,
     "room_audio_matched": False,   # the matching card kept its picks once: no more guesses (rooms cleared on purpose stay so)
+    "room_audio_speakers": False,  # the matching card was saved since the common speakers are offered without the tick: a house set up before offers what it did until then
     # The owner's tidy-up in the same card: each player's sources renamed, hidden and ordered ({player: {names, hidden,
     # order}}, ws_settings.clean_room_audio_sources) and its volume limit ({player: 0.1..1}, clean_room_audio_limits).
     "room_audio_sources": {},

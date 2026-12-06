@@ -878,7 +878,8 @@ _ADDON_MARKET = (("alarm", (("alarm", "alarm panels"), ("garage", "garage opener
                  ("lighting", (("wled", "WLED devices"), ("teams", "power teams"), ("colour_bulbs", "colour bulbs"))),
                  ("maps", ()), ("vacuum", (("vacuum", "robot vacuums"),)))
 _ADDON_AUDIO = ("control4", "crestron", "savant", "russound", "nuvo", "monoprice", "xantech", "triad", "denon", "yamaha",
-                "anthem")
+                "anthem", "sonos", "heos", "music_assistant", "cast", "bluesound", "linkplay", "wiim", "squeezebox", "snapcast",
+                "bang_olufsen")
 _ADDON_C4_OS = ("2", "3", "other", "unknown")
 _ADDON_C4_ENTRY = ("loaded", "setup_error", "setup_retry", "not_loaded", "other")
 _ADDON_WIFI = (("utopia", "UniFi Utopia"), ("unifi", "UniFi Network"))

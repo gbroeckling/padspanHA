@@ -58,6 +58,7 @@ const roomAudioOf = (s, was = {}) => {
   return { room_audio_matches: has("room_audio_matches") ? (s.room_audio_matches || {}) : (was.room_audio_matches || {}),
     room_audio_ha_speakers: has("room_audio_ha_speakers") ? s.room_audio_ha_speakers === true : was.room_audio_ha_speakers === true,
     room_audio_matched: has("room_audio_matched") ? s.room_audio_matched === true : was.room_audio_matched === true,
+    room_audio_speakers: has("room_audio_speakers") ? s.room_audio_speakers === true : was.room_audio_speakers === true,
     room_audio_sources: has("room_audio_sources") ? (s.room_audio_sources || {}) : (was.room_audio_sources || {}),
     room_audio_limits: has("room_audio_limits") ? (s.room_audio_limits || {}) : (was.room_audio_limits || {}) };
 };

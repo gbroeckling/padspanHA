@@ -97,8 +97,8 @@ const MODEL = {
 };
 
 // The room controls as lights_panel.js makes them.
-function controls(h, { matches = {}, ha = false, admin = true, openers = null, sources = undefined, limits = undefined } = {}) {
-  const rec = { counts: [], toasts: [], saved: [], redraws: 0, settings: { room_audio_matches: matches, room_audio_ha_speakers: ha,
+function controls(h, { matches = {}, ha = false, admin = true, openers = null, sources = undefined, limits = undefined, speakers = false } = {}) {
+  const rec = { counts: [], toasts: [], saved: [], redraws: 0, settings: { room_audio_matches: matches, room_audio_ha_speakers: ha, ...(speakers ? { room_audio_speakers: true } : {}),
     ...(sources ? { room_audio_sources: sources } : {}), ...(limits ? { room_audio_limits: limits } : {}) } };
   h.hass.user.is_admin = admin;
   rec.rc = RC.createRoomControls({
@@ -499,8 +499,8 @@ await tryCase("match", async () => {
   check("match", !section(sheetNow(), "audio") && !all(sheetNow()).some(n => n.attributes && n.attributes["data-room-match"] !== undefined), "Match rooms in the card");
   const card = () => document.body.children.find(n => all(n).some(x => x.attributes && x.attributes["data-room-match-card"] !== undefined));
   {
-    // Control4 and Denon here: "Match rooms"; a house with Control4 alone says so.
-    const h4 = house(); delete h4.hass.states["media_player.denon_zone_2"];
+    // Control4 and Denon here: "Match rooms"; a house with Control4 alone says so (the Cast speaker is offered too now).
+    const h4 = house(); delete h4.hass.states["media_player.denon_zone_2"]; delete h4.hass.states["media_player.kitchen_speaker"];
     const r4 = controls(h4, { matches: {} });
     r4.rc.openMatch();
     check("match", all(card()).map(x => x._text).filter(Boolean)[0] === "Match Control4 to HA", all(card()).map(x => x._text).filter(Boolean).slice(0, 2));
@@ -521,7 +521,7 @@ await tryCase("match", async () => {
   // The office's player to the kitchen; the HA speakers option stays off.
   const so = sel("media_player.c4_office"); so.value = "kitchen"; so.dispatchEvent({ type: "change" }); await tick();
   // Every pick is kept as it is made (no Save to forget): its guesses as it opened, then ▼, then the office's room.
-  check("match", r.saved.length === 3 && JSON.stringify(r.saved[2]) === JSON.stringify({ room_audio_matches: { great_room: ["media_player.denon_zone_2", "media_player.c4_great_room"], kitchen: ["media_player.c4_office"] }, room_audio_ha_speakers: false, room_audio_matched: true }), r.saved);
+  check("match", r.saved.length === 3 && JSON.stringify(r.saved[2]) === JSON.stringify({ room_audio_matches: { great_room: ["media_player.denon_zone_2", "media_player.c4_great_room"], kitchen: ["media_player.c4_office"] }, room_audio_ha_speakers: false, room_audio_matched: true, room_audio_speakers: true }), r.saved);
   { const m0 = r.saved[0].room_audio_matches;
     check("match", Object.keys(m0).length === 2 && m0.great_room.join() === "media_player.c4_great_room,media_player.denon_zone_2" && m0.office.join() === "media_player.c4_office", r.saved[0]); }
   const stat = () => all(card()).find(n => n.attributes && n.attributes["data-room-match-status"] !== undefined).textContent;
@@ -536,10 +536,14 @@ await tryCase("match", async () => {
   k.close(); reset();
   r.rc.openMatch();
   check("match", sel("media_player.c4_office").value === "kitchen", sel("media_player.c4_office").value);
-  // Home Assistant's speakers: ticked, the Cast speaker is offered too, under their own heading.
+  // Home Assistant's other players: ticked, the TV (it has a volume here) is offered too, under their own heading; the
+  // Cast speaker is there without the tick, under its system's.
+  h.hass.states["media_player.kitchen_tv"].attributes.supported_features = F.SET;
+  r.rc.close(); r.rc.openMatch();
+  check("match", !!rowOf(card(), "media_player.kitchen_speaker") && !rowOf(card(), "media_player.kitchen_tv") && !all(card()).some(n => n._text === "Home Assistant speakers"), "the tick off");
   const cb = all(card()).find(n => n.attributes && n.attributes["data-ha-speakers"] !== undefined);
   cb.checked = true; cb.dispatchEvent({ type: "change" }); await tick();
-  check("match", !!rowOf(card(), "media_player.kitchen_speaker") && all(card()).some(n => n._text === "Home Assistant speakers"), "no HA speaker row");
+  check("match", !!rowOf(card(), "media_player.kitchen_tv") && all(card()).some(n => n._text === "Home Assistant speakers"), "no HA speaker row");
   r.rc.close();
   check("match", !card(), "the card stayed");
   reset();
@@ -573,7 +577,7 @@ await tryCase("cleared", async () => {
   check("cleared", r.saved.length === 1 && r.saved[0].room_audio_matched === true && Object.keys(r.saved[0].room_audio_matches).length === 2, r.saved);
   for (const sl of sels()) { sl.value = ""; sl.dispatchEvent({ type: "change" }); await tick(); }
   const last = r.saved[r.saved.length - 1];
-  check("cleared", JSON.stringify(last) === JSON.stringify({ room_audio_matches: {}, room_audio_ha_speakers: false, room_audio_matched: true }), last);
+  check("cleared", JSON.stringify(last) === JSON.stringify({ room_audio_matches: {}, room_audio_ha_speakers: false, room_audio_matched: true, room_audio_speakers: true }), last);
   r.rc.close();
   const n = r.saved.length;
   r.rc.openMatch(); await tick();
@@ -1240,6 +1244,118 @@ await tryCase("all-off-quiet", async () => {
   check("all-off-quiet", JSON.stringify(h.calls.slice(n)) === JSON.stringify([{ domain: "media_player", service: "volume_mute", entity_id: "media_player.esp_garage", is_volume_muted: true }]), h.calls.slice(n));
   h.hass.states["media_player.esp_garage"].state = "idle";
   check("all-off-quiet", !q(drawAudio(r), "data-audio-all-off"), "Any audio in house off with nothing sounding");
+});
+
+// ── the speakers offered without the tick (2026-12): by their integration, with a volume, never a TV ──
+await tryCase("speakers", async () => {
+  check("speakers", Object.keys(RC.ROOM_SPEAKER_SYSTEMS).join() === "sonos,heos,music_assistant,cast,bluesound,linkplay,wiim,squeezebox,snapcast,bang_olufsen"
+    && Object.isFrozen(RC.ROOM_SPEAKER_SYSTEMS) && RC.ROOM_SPEAKER_SYSTEMS.cast === "Google Cast" && RC.ROOM_SPEAKER_SYSTEMS.heos === "HEOS", Object.keys(RC.ROOM_SPEAKER_SYSTEMS));
+  const h = house();
+  addPlayer(h, "media_player.sonos_den", "sonos", "idle", { friendly_name: "Den", supported_features: F.PLAY | F.PAUSE | F.SET });
+  addPlayer(h, "media_player.ma_den", "music_assistant", "idle", { friendly_name: "Den MA", supported_features: F.PLAY | F.STEP });
+  addPlayer(h, "media_player.cast_tv", "cast", "off", { friendly_name: "Living TV", device_class: "tv", supported_features: F.SET | F.OFF });
+  addPlayer(h, "media_player.heos_link", "heos", "idle", { friendly_name: "Link", supported_features: F.PLAY | F.PAUSE });
+  addPlayer(h, "media_player.cloud_den", "sonos_cloud", "idle", { friendly_name: "Cloud", supported_features: F.SET });
+  const got = (...a) => RC.audioPlayers(h.hass, ...a).map(p => `${p.eid.split(".")[1]}:${p.system}:${p.ha}`).sort().join();
+  const WHOLE = "c4_great_room:Control4:false,c4_office:Control4:false,";
+  // The tick off: the Cast speaker, the Sonos and the Music Assistant player; never the Chromecast on a TV, the HEOS
+  // player with no volume, or an integration only named alike (sonos_cloud).
+  check("speakers", got(false, true) === WHOLE + "denon_zone_2:Denon:false,kitchen_speaker:Google Cast:false,ma_den:Music Assistant:false,sonos_den:Sonos:false", got(false, true));
+  // The tick adds the TV and the other player, as Home Assistant's; one with no volume never.
+  check("speakers", got(true, true) === WHOLE + "cast_tv:Cast:true,cloud_den:Sonos Cloud:true,denon_zone_2:Denon:false,kitchen_speaker:Google Cast:false,ma_den:Music Assistant:false,sonos_den:Sonos:false", got(true, true));
+  // Without the speakers (a house set up before): what it always was, the same names and all behind the tick.
+  check("speakers", got(false) === WHOLE + "denon_zone_2:Denon:false" && got(false, false) === got(false), got(false));
+  check("speakers", got(true) === WHOLE + "cast_tv:Cast:true,cloud_den:Sonos Cloud:true,denon_zone_2:Denon:false,kitchen_speaker:Cast:true,ma_den:Music Assistant:true,sonos_den:Sonos:true", got(true));
+  // A house whose card was saved since: its rooms offer them with the tick off.
+  const r = controls(h, { matches: { kitchen: ["media_player.sonos_den", "media_player.ma_den", "media_player.cast_tv", "media_player.heos_link"] }, speakers: true });
+  const rows = (rc) => all(drawAudio(rc, "Kitchen")).filter(n => n.localName === "div" && n.attributes["data-eid"]).map(n => n.attributes["data-eid"].split(".")[1]).join();
+  check("speakers", rows(r) === "sonos_den,ma_den" && texts(drawAudio(r, "Kitchen")).includes("Sonos · ") && texts(drawAudio(r, "Kitchen")).includes("Music Assistant · "), rows(r));
+  r.settings.room_audio_ha_speakers = true;
+  check("speakers", rows(r) === "sonos_den,ma_den,cast_tv" && texts(drawAudio(r, "Kitchen")).includes("Cast · "), rows(r));
+  // A house never set up: its card lists them under their own names, the tick off; the TV comes with the tick.
+  const f = controls(h, { matches: {} });
+  reset();
+  f.rc.openMatch(); await tick();
+  const card = () => dlg("data-room-match-card");
+  check("speakers", !!rowOf(card(), "media_player.sonos_den") && !!rowOf(card(), "media_player.ma_den") && !!rowOf(card(), "media_player.kitchen_speaker")
+    && !rowOf(card(), "media_player.cast_tv") && !rowOf(card(), "media_player.heos_link") && !rowOf(card(), "media_player.cloud_den"), texts(card()));
+  check("speakers", ["Sonos", "Music Assistant", "Google Cast"].every(g => texts(card()).includes(g)) && !texts(card()).includes("Home Assistant speakers")
+    && texts(card()).includes("Include other Home Assistant players (TVs, ESPHome, DLNA)"), texts(card()));
+  const cb = q(card(), "data-ha-speakers");
+  cb.checked = true; cb.dispatchEvent({ type: "change" }); await tick();
+  check("speakers", !!rowOf(card(), "media_player.cast_tv") && texts(card()).includes("Home Assistant speakers") && texts(card()).includes("Cast · Living TV"), texts(card()));
+  f.rc.close(); reset();
+  // No player at all: the note names what Audio offers.
+  const e = house();
+  for (const eid of Object.keys(e.hass.states)) if (eid.startsWith("media_player.")) delete e.hass.states[eid];
+  const n = controls(e, { matches: {} });
+  n.rc.openMatch(); await tick();
+  check("speakers", texts(card()).some(x => x.startsWith("No players found. Audio offers whole-house systems (Control4,") && x.includes("speakers (Sonos, HEOS, Music Assistant, Google Cast,")
+    && x.endsWith("Tick the box above for TVs and other players.")), texts(card()));
+  n.rc.close(); reset();
+});
+
+// ── the first guess: a speaker seen natively and through Music Assistant goes into its room once, as Music Assistant's ──
+await tryCase("speaker-prefill", async () => {
+  const h = house();
+  const add = (eid, platform, name, area) => { addPlayer(h, eid, platform, "idle", { friendly_name: name, supported_features: F.SET }); h.hass.entities[eid].area_id = area || null; };
+  add("media_player.kitchen", "sonos", "Kitchen");                       // by its name, twice: the Music Assistant one only
+  add("media_player.kitchen_2", "music_assistant", "Kitchen");
+  add("media_player.garage", "sonos", "Garage");                         // natively alone: kept
+  add("media_player.office_heos", "heos", "Desk", "office");             // one room, another name: both kept
+  add("media_player.office_ma", "music_assistant", "Desk MA", "office");
+  add("media_player.zone_2_ma", "music_assistant", "Zone 2", "great_room");   // a whole-house player of the same name: kept
+  const got = RC.prefill(RC.audioPlayers(h.hass, false, true), RC.mapRooms(MODEL), h.hass);
+  check("speaker-prefill", JSON.stringify(got) === JSON.stringify({ office: ["media_player.c4_office", "media_player.office_heos", "media_player.office_ma"],
+    great_room: ["media_player.c4_great_room", "media_player.denon_zone_2", "media_player.zone_2_ma"], kitchen: ["media_player.kitchen_2"], garage: ["media_player.garage"] }), got);
+  // The card of a house never set up keeps that guess as it opens, and says it was kept with the speakers offered.
+  const r = controls(h, { matches: {} });
+  reset();
+  r.rc.openMatch(); await tick();
+  check("speaker-prefill", r.saved.length === 1 && JSON.stringify(r.saved[0]) === JSON.stringify({ room_audio_matches: got, room_audio_ha_speakers: false, room_audio_matched: true, room_audio_speakers: true }), r.saved);
+  r.rc.close(); reset();
+});
+
+// ── a house set up before the speakers were offered without the tick stays as it was, until its card is saved again ──
+await tryCase("house-unchanged", async () => {
+  const card = () => dlg("data-room-match-card");
+  const systems = (r) => texts(drawAudio(r, "Kitchen")).filter(x => x.endsWith(" · ")).join("");
+  // The tick on, a Cast and a HEOS speaker matched: the names their rows always had, the same players, the same map.
+  const h = house();
+  addPlayer(h, "media_player.heos_kitchen", "heos", "playing", { friendly_name: "Marantz", volume_level: 0.3, supported_features: F.PLAY | F.PAUSE | F.SET });
+  const r = controls(h, { matches: { kitchen: ["media_player.kitchen_speaker", "media_player.heos_kitchen"] }, ha: true });
+  const sig0 = r.rc.sheet("Kitchen", { parts: AUDIO_ONLY }).before.sig;
+  check("house-unchanged", systems(r) === "Cast · Heos · " && !sig0.includes("Google Cast") && !sig0.includes("HEOS") && JSON.stringify(r.rc.looks()) === JSON.stringify({ Kitchen: "on" }), [systems(r), r.rc.looks()]);
+  // Its card opened and closed keeps nothing: still as it was.
+  reset();
+  r.rc.openMatch(); await tick();
+  check("house-unchanged", r.saved.length === 0 && systems(r) === "Cast · Heos · " && r.rc.sheet("Kitchen", { parts: AUDIO_ONLY }).before.sig === sig0, r.saved);
+  // One pick kept in the card: from then on the speakers are the card's, under their own names.
+  await press(byAria(rowOf(card(), "media_player.kitchen_speaker"), "Later in this room"));
+  check("house-unchanged", r.saved.length === 1 && r.saved[0].room_audio_speakers === true && r.saved[0].room_audio_ha_speakers === true && systems(r) === "HEOS · Google Cast · ", [r.saved, systems(r)]);
+  r.rc.close(); reset();
+  // The tick off again after a speaker was matched: its match is kept and it stays out of the room's card, Room off,
+  // the map and Any audio in house off.
+  const h2 = house();
+  const r2 = controls(h2, { matches: { great_room: ["media_player.c4_great_room"], kitchen: ["media_player.kitchen_speaker"] } });
+  r2.settings.room_audio_matched = true;
+  const k = r2.rc.sheet("Kitchen", { lightsOn: [], parts: AUDIO_ONLY });
+  check("house-unchanged", k.before === null && k.roomOff === null && JSON.stringify(r2.rc.looks()) === JSON.stringify({ "Great Room": "on" }), r2.rc.looks());
+  const wrap = q(drawAudio(r2), "data-audio-all-off");
+  await press(byText(wrap, "Any audio in house off"));
+  const n = h2.calls.length;
+  await press(byText(wrap, "Turn off"));
+  check("house-unchanged", h2.calls.slice(n).map(c => `${c.service}:${c.entity_id}`).join() === "turn_off:media_player.c4_great_room", h2.calls.slice(n));
+  h2.hass.states["media_player.c4_great_room"].state = "on";
+  // Its card shows the speaker where it was matched; a pick kept there brings it back.
+  reset();
+  r2.rc.openMatch(); await tick();
+  const sel = all(card()).find(x => x.localName === "select" && rowOf(card(), "media_player.kitchen_speaker").contains(x));
+  check("house-unchanged", sel.value === "kitchen" && r2.saved.length === 0 && r2.rc.sheet("Kitchen", { parts: AUDIO_ONLY }).before === null, sel.value);
+  sel.value = "kitchen"; sel.dispatchEvent({ type: "change" }); await tick();
+  check("house-unchanged", r2.saved.length === 1 && r2.saved[0].room_audio_speakers === true && r2.saved[0].room_audio_ha_speakers === false
+    && systems(r2) === "Google Cast · " && r2.rc.looks().Kitchen === "on", [r2.saved, r2.rc.looks()]);
+  r2.rc.close(); reset();
 });
 
 // ── Share from a player that follows a group: joined to its leader ──

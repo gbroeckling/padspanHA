@@ -46,6 +46,8 @@ def run():
                                   # the review's fixes: Home Assistant core's Control4 room, no level, a held slider, the limit's gaps,
                                   # only what sounds, the group's leader, odd source names, the picture, the selects, the Sources card, one read
                                   "c4-core", "no-level", "held", "limit-gaps", "all-off-quiet", "share-leader", "odd-sources", "picture", "selects",
+                                  # the speakers offered without the tick (2026-12), and a house set up before them unchanged
+                                  "speakers", "speaker-prefill", "house-unchanged",
                                   "sources-card", "memo", "drag-then-step", "doc-pointer",
                                   # the whole-beta inspection: Room off quiets what it can't turn off, one shade rule, idle, a
                                   # thermostat's range, what the card's parts show, the sheet's repeats and a wall's size
@@ -81,9 +83,10 @@ def test_the_counts_are_a_closed_list_and_carry_no_name():
 def test_the_settings_are_an_administrators_and_kept_clean():
     """Both the command's schema and its handler know the two keys; the matches keep players only, each in one room."""
     keys = {str(getattr(k, "schema", k)) for k in WS.ws_settings_set.ws_schema}
-    assert {"room_audio_matches", "room_audio_ha_speakers", "room_audio_matched", "room_audio_sources", "room_audio_limits"} <= keys
+    assert {"room_audio_matches", "room_audio_ha_speakers", "room_audio_matched", "room_audio_speakers", "room_audio_sources",
+            "room_audio_limits"} <= keys
     assert DEFAULT_SETTINGS["room_audio_matches"] == {} and DEFAULT_SETTINGS["room_audio_ha_speakers"] is False
-    assert DEFAULT_SETTINGS["room_audio_matched"] is False
+    assert DEFAULT_SETTINGS["room_audio_matched"] is False and DEFAULT_SETTINGS["room_audio_speakers"] is False
     assert DEFAULT_SETTINGS["room_audio_sources"] == {} and DEFAULT_SETTINGS["room_audio_limits"] == {}
     # The owner's tidy-up, cleaned as the card cleans it (room_controls.js cleanSources / cleanLimits).
     got_s = WS.clean_room_audio_sources({"media_player.denon": {"names": {"TV": " Television ", "CD": "CD", "x": 3}, "hidden": ["Phono", "Phono", 1],
@@ -101,11 +104,17 @@ def test_the_settings_are_an_administrators_and_kept_clean():
     assert 'or "room_audio_sources" in msg or "room_audio_limits" in msg:' in block
     assert '"Only an administrator can match players to rooms"' in block
     assert block.index('"Only an administrator') < block.index("clean_room_audio_sources(") < block.index("clean_room_audio_limits(")
+    assert 'or "room_audio_speakers" in msg' in block
+    assert src.index('"Only an administrator can match players to rooms"') < src.index('payload["room_audio_speakers"]')
 
 
 def test_the_systems_are_one_list_in_one_module():
     rc = _src("views/room_controls.js")
     assert rc.count("export const ROOM_AUDIO_SYSTEMS") == 1
+    # The speakers offered without the tick are one list too, and the report counts the same ones (addon_report.py).
+    from custom_components.padspan_ha import addon_report as A
+    block = rc[rc.index("export const ROOM_SPEAKER_SYSTEMS"):]
+    assert tuple(re.findall(r"(\w+): \"", block[:block.index("});")])) == A.SPEAKER_SYSTEMS
     for name in ('control4: "Control4"', "denonavr", "triad-audio-matrix"):
         assert all(name not in _src(f) for f in ("lights_panel.js", "views/lights_map.js", "views/iso_lights.js")), name
 

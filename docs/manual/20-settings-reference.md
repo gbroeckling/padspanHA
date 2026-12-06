@@ -294,7 +294,7 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Mapping → Atlas builder | Vacation Mode: Most lights on at once | 0 | 0 (off), or 1 to 50 | Lights on at once, at most. | `vacation_mode_max_lights` |
 | Mapping → Atlas builder | Vacation Mode: Evening lights | empty |  | Up to 10 lights held on through the evenings they were really on. | `vacation_mode_anchors` |
 | Atlas → a room's sheet | Audio: Match rooms | empty |  | Which media players are in which room, in each room's order (the first is the one the map's speaker follows). An administrator's. | `room_audio_matches` |
-| Atlas → a room's sheet | Audio: Include Home Assistant speakers (Music Assistant, ESPHome, Cast, TVs) | off | on or off | Offers every media player with a volume, not only the whole-house systems'. Off unless ticked. | `room_audio_ha_speakers` |
+| Atlas → a room's sheet | Audio: Include other Home Assistant players (TVs, ESPHome, DLNA) | off | on or off | Offers every other media player with a volume too, beside the whole-house systems' players and the speakers (Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast, Bang & Olufsen). Off unless ticked. | `room_audio_ha_speakers` |
 | Atlas → a room's sheet | Audio: Sources | empty |  | Each player's sources renamed, hidden and put in order, as the room's card offers them. Home Assistant keeps its own names. An administrator's. | `room_audio_sources` |
 | Atlas → a room's sheet | Audio: Volume limit | empty |  | The highest level each player can be set to from PadSpan, off or 10 to 100 %: the slider stops there and + is greyed. An administrator's. | `room_audio_limits` |
 | Mapping → Atlas builder | Atlas builder | empty |  | Each light's marker shape. | `light_shapes` |
@@ -364,6 +364,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `tester_nudge_done` | off | on or off | The tester card was shown. |
 | `launch_card_done` | off | on or off | The launch-price card was shown. |
 | `room_audio_matched` | off | on or off | Audio's matching card kept its picks once: from then on it makes no guesses, so rooms cleared on purpose stay cleared. |
+| `room_audio_speakers` | off | on or off | Audio's matching card was saved since the speakers are offered without the tick. A house set up before that offers what it did until its card is saved again. |
 | `lifetime_card_done` | off | on or off | The "Pro for life ends Dec 15" card was shown. |
 | `addon_sale_card_done` | off | on or off | The "Half off every add-on until January 1" card was shown. |
 | `house3d_free_card_done` | off | on or off | The "The 3D house is now free" card was shown. |

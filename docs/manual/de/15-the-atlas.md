@@ -204,7 +204,8 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
   der Zeile **Audio** im **⋯** (nie auf einem Wandbildschirm) öffnet **Räume zuordnen** (**Control4
   mit HA abgleichen**, wo Control4 das einzige System ist): eine Karte mit jedem Player, nach System,
   und einem Raum für jeden, oder **Nicht auf der Karte**. Beim ersten Mal rät sie nach dem Bereich des
-  Players in Home Assistant, sonst nach seinem Namen, und **Audio** anzuhaken, solange nichts
+  Players in Home Assistant, sonst nach seinem Namen (ein Lautsprecher, der sowohl direkt als auch
+  über Music Assistant erscheint, wird einmal vorgeschlagen, als der von Music Assistant), und **Audio** anzuhaken, solange nichts
   zugeordnet ist, öffnet sie sofort. Mehrere
   Player können sich einen Raum teilen (etwa eine Control4-Zone und eine Denon-Zone): ▲ und ▼ legen
   ihre Reihenfolge fest, und dem ersten folgt der Lautsprecher auf der Karte. Jede Wahl wird sofort
@@ -218,9 +219,13 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
   eingestellt wird: Der Schieberegler behält seine 0 bis 100, markiert den Teil über der Grenze und
   hält dort an, **+** hält dort an, und **Teilen** hält sie ein.
 - **Welche Player**: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-  Triad, Denon, Yamaha und Anthem, nach der Integration in Home Assistant, aus der sie kommen.
-  **Lautsprecher aus Home Assistant einbeziehen** auf der Zuordnungskarte (aus, bis angehakt) nimmt
-  jeden anderen Player mit Lautstärke dazu: Music Assistant, ESPHome, Cast, Fernseher.
+  Triad, Denon, Yamaha und Anthem, nach der Integration in Home Assistant, aus der sie kommen, und
+  Lautsprecher von Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox,
+  Snapcast und Bang & Olufsen (mit Lautstärke und kein Fernseher).
+  **Andere Player aus Home Assistant einbeziehen** auf der Zuordnungskarte (aus, bis angehakt) nimmt
+  jeden anderen Player mit Lautstärke dazu: Fernseher, ESPHome, DLNA. Ein Haus, das zugeordnet
+  wurde, bevor die Lautsprecher ohne diesen Haken angeboten wurden, bleibt genau so, bis ein
+  Administrator die Zuordnungskarte erneut speichert.
 
 Audio braucht PadSpan Pro oder das Add-on Audio. Die **⋯**-Liste gehört zum neuen Layout von
 PadSpan Pro und eines Wanddisplays; auf dem klassischen Layout macht **Einstellungen → Atlas → Atlas — Mapped Light Control

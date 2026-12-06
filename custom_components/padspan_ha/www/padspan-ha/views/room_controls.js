@@ -12,7 +12,11 @@
 // maps; then "In the pulldown where you have room controls, that should say
 // audio!!! And the setup card for audio should be accessible there"). Its words
 // say Audio; its keys stay room_controls (the ⋯ line, the report) and
-// room_audio_* (the settings), so the ticks kept and the report go on.
+// room_audio_* (the settings), so the ticks kept and the report go on. The
+// common speakers (Sonos, HEOS, Music Assistant, Google Cast...) are offered
+// without that tick since 2026-12 (approved by the owner: most houses have
+// them, and their card said "No players found"); TVs and every other player
+// stay behind it.
 //
 //   the switch  the ⋯ list's "Audio" line (live_aboard_show.js, per screen,
 //               off unless ticked). Off, nothing here is read or drawn. Its
@@ -37,7 +41,9 @@
 //               settings room_audio_matches {area id: [player, ...]} in the
 //               room's order, room_audio_ha_speakers, and room_audio_matched
 //               (the card kept a pick once: from then on no guess is made,
-//               so rooms cleared on purpose stay cleared).
+//               so rooms cleared on purpose stay cleared). room_audio_speakers:
+//               the card was saved since the speakers are offered without the
+//               tick; a house set up before that offers what it did until then.
 //   the card    (the owner, 2026-11-26: "full audio control in a room for fully working audio environments, and
 //               source and audio mode control, and surround and eq options") each player's row: its state, Mute,
 //               the level (− and + for a player that only steps, a slider for one that sets it: volumeSlider)
@@ -60,13 +66,19 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
 
 /** The whole-house audio systems, by the Home Assistant integration (the entity registry's platform) that brings
- *  their media players in, and the name people know them by. Nothing else is recognised unless "Include Home
- *  Assistant speakers" is on. */
+ *  their media players in, and the name people know them by. Beside them only the speakers below are recognised,
+ *  unless "Include other Home Assistant players" is on. */
 export const ROOM_AUDIO_SYSTEMS = Object.freeze({
   control4: "Control4", crestron: "Crestron", savant: "Savant", savantaudio: "Savant Audio",
   russound_rio: "Russound", russound_rnet: "Russound", nuvo_serial: "Nuvo", monoprice: "Monoprice",
   xantech: "Xantech", "triad-audio-matrix": "Triad", denonavr: "Denon", yamaha_musiccast: "Yamaha",
   yamaha: "Yamaha", anthemav: "Anthem",
+});
+/** The speakers offered without the tick too, by their integration: one with a volume that is not a TV
+ *  (audioPlayers). */
+export const ROOM_SPEAKER_SYSTEMS = Object.freeze({
+  sonos: "Sonos", heos: "HEOS", music_assistant: "Music Assistant", cast: "Google Cast", bluesound: "Bluesound",
+  linkplay: "LinkPlay", wiim: "WiiM", squeezebox: "Squeezebox", snapcast: "Snapcast", bang_olufsen: "Bang & Olufsen",
 });
 
 // Home Assistant's MediaPlayerEntityFeature, ClimateEntityFeature and CoverEntityFeature bits used here.
@@ -172,10 +184,11 @@ export function mapRooms(model){
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The players room controls offer: every media_player whose integration is one of ROOM_AUDIO_SYSTEMS, and with
- *  haSpeakers every other one with a volume (Music Assistant, ESPHome, Cast, a TV...). [{eid, platform, system, name,
- *  ha}] sorted by system, then name. Hidden entities are left out. */
-export function audioPlayers(hass, haSpeakers){
+/** The players room controls offer: every media_player whose integration is one of ROOM_AUDIO_SYSTEMS, with speakers
+ *  one of ROOM_SPEAKER_SYSTEMS' that has a volume and is not a TV (its device class: a Chromecast on a TV stays behind
+ *  the tick), and with haSpeakers every other one with a volume (ESPHome, DLNA, a TV...). [{eid, platform, system,
+ *  name, ha}] sorted by system, then name. Hidden entities are left out. */
+export function audioPlayers(hass, haSpeakers, speakers = false){
   const states = (hass && hass.states) || {}, ents = (hass && hass.entities) || {};
   const out = [];
   for (const [eid, st] of Object.entries(states)) {
@@ -183,22 +196,31 @@ export function audioPlayers(hass, haSpeakers){
     const reg = ents[eid] || null;
     if (reg && (reg.hidden || reg.hidden_by || reg.disabled_by)) continue;
     const platform = reg && reg.platform ? String(reg.platform) : "";
-    const known = Object.prototype.hasOwnProperty.call(ROOM_AUDIO_SYSTEMS, platform) ? ROOM_AUDIO_SYSTEMS[platform] : null;
+    const volume = features(st) & (VOLUME_SET | VOLUME_STEP);
+    const known = Object.prototype.hasOwnProperty.call(ROOM_AUDIO_SYSTEMS, platform) ? ROOM_AUDIO_SYSTEMS[platform]
+      : speakers === true && volume && Object.prototype.hasOwnProperty.call(ROOM_SPEAKER_SYSTEMS, platform)
+        && (st && st.attributes && st.attributes.device_class) !== "tv" ? ROOM_SPEAKER_SYSTEMS[platform] : null;
     if (known) out.push({ eid, platform, system: known, name: nameOf(st, eid), ha: false });
-    else if (haSpeakers === true && (features(st) & (VOLUME_SET | VOLUME_STEP))) out.push({ eid, platform, system: pretty(platform) || "Home Assistant", name: nameOf(st, eid), ha: true });
+    else if (haSpeakers === true && volume) out.push({ eid, platform, system: pretty(platform) || "Home Assistant", name: nameOf(st, eid), ha: true });
   }
   return out.sort((a, b) => (a.ha - b.ha) || a.system.localeCompare(b.system) || a.name.localeCompare(b.name));
 }
 
 /** A first guess at the matches, for a house with none saved: a player whose Home Assistant area is a room on the map
- *  goes there, else one whose name (or entity id) is a room's name once normalised. {area_id: [eid, ...]}. */
+ *  goes there, else one whose name (or entity id) is a room's name once normalised. A speaker seen twice, by its own
+ *  integration and through Music Assistant (one room, one name), goes there once: the Music Assistant one.
+ *  {area_id: [eid, ...]}. */
 export function prefill(players, rooms, hass){
   const ids = new Set(rooms.map(r => r.area_id)), byName = new Map(rooms.map(r => [norm(r.name), r.area_id]));
+  const roomFor = (p) => { const a = areaOf(hass, p.eid);
+    return (a && ids.has(a) ? a : null) || byName.get(norm(p.name)) || byName.get(norm(p.eid.split(".")[1])) || null; };
+  const viaMA = new Set(players.filter(p => p.platform === "music_assistant").map(p => `${roomFor(p)}|${norm(p.name)}`));
   const out = {};
   for (const p of players) {
-    const a = areaOf(hass, p.eid);
-    const id = (a && ids.has(a) ? a : null) || byName.get(norm(p.name)) || byName.get(norm(p.eid.split(".")[1])) || null;
-    if (id) (out[id] = out[id] || []).push(p.eid);
+    const id = roomFor(p);
+    if (!id || (p.platform !== "music_assistant" && Object.prototype.hasOwnProperty.call(ROOM_SPEAKER_SYSTEMS, p.platform)
+      && viaMA.has(`${id}|${norm(p.name)}`))) continue;
+    (out[id] = out[id] || []).push(p.eid);
   }
   return out;
 }
@@ -406,7 +428,8 @@ const mk = (tag, style, text) => { const n = document.createElement(tag); if (st
  * Room controls for one screen. o:
  *   hass()        Home Assistant now (states, entities, devices, areas, callService, user)
  *   model()       the map (room_geometry_m, areas)
- *   settings()    {room_audio_matches, room_audio_ha_speakers, room_audio_matched, room_audio_sources, room_audio_limits}
+ *   settings()    {room_audio_matches, room_audio_ha_speakers, room_audio_matched, room_audio_speakers,
+ *                 room_audio_sources, room_audio_limits}
  *   save(patch)   writes some of those (settings_set); resolves when Home Assistant kept them
  *   admin()       an administrator: may match rooms
  *   toast(m, err), errorText(e), count(word) (the report's room_controls:<word>), redraw() (the open sheet and the map)
@@ -439,7 +462,10 @@ export function createRoomControls(o){
   const settings = () => o.settings() || {};
   const haOn = () => settings().room_audio_ha_speakers === true;
   const matches = () => once("matches", () => cleanMatches(settings().room_audio_matches));
-  const offeredPlayers = () => once("players", () => audioPlayers(H(), haOn()));
+  // The speakers without the tick: in a house never set up, and in one whose matching card was saved since they are
+  // offered so (room_audio_speakers). A house set up before that offers what it did, until its card is saved again.
+  const speakersOn = () => settings().room_audio_speakers === true || !setUp();
+  const offeredPlayers = () => once("players", () => audioPlayers(H(), haOn(), speakersOn()));
   const offeredMap = () => once("playerMap", () => new Map(offeredPlayers().map(p => [p.eid, p])));
   const rooms = () => once("rooms", () => mapRooms(o.model()));
   // Is a player on, by its platform too (a Control4 room's idle is off): what every part of the card goes by.
@@ -1345,7 +1371,8 @@ export function createRoomControls(o){
     let ha = haOn();
     const rooms = mapRooms(o.model());
     // The draft: {area_id: [eid...]} in each room's order; the card's guesses only in a house never set up.
-    let draft = fresh ? prefill(audioPlayers(H(), ha), rooms, H()) : JSON.parse(JSON.stringify(saved));
+    // The card always offers the speakers (audioPlayers' third): what it keeps says so (room_audio_speakers).
+    let draft = fresh ? prefill(audioPlayers(H(), ha, true), rooms, H()) : JSON.parse(JSON.stringify(saved));
     // The owner's tidy-up, kept as each edit is made too: each player's sources and its volume limit.
     let srcDraft = cleanSources(settings().room_audio_sources);
     const limDraft = cleanLimits(settings().room_audio_limits);
@@ -1374,8 +1401,8 @@ export function createRoomControls(o){
     };
     // The draft as it is, cleaned only: a player the card can't show now (hidden, not loaded yet, a Home Assistant
     // speaker while those are not offered) or a room whose map name differs keeps its match (playersIn reads only
-    // what is there).
-    const persist = () => write({ room_audio_matches: cleanMatches(draft), room_audio_ha_speakers: ha, room_audio_matched: true }, "match_saved",
+    // what is there). room_audio_speakers: kept with the speakers offered, so from now on the rooms offer them too.
+    const persist = () => write({ room_audio_matches: cleanMatches(draft), room_audio_ha_speakers: ha, room_audio_matched: true, room_audio_speakers: true }, "match_saved",
       (why) => t("Could not save the matches: {why}", { why }));
     const tidied = (patch, word) => write(patch, word, (why) => t("Could not save the audio setup: {why}", { why }));
     /** Under a player's row: its volume limit (off, or 10 to 100 %) and, with a source list, Sources ›. Null with neither. */
@@ -1477,19 +1504,19 @@ export function createRoomControls(o){
     const paintStatus = () => { if (statusEl) statusEl.textContent = status; };
     const draw = () => {
       box.replaceChildren();
-      const players = audioPlayers(H(), ha);
+      const players = audioPlayers(H(), ha, true);
       const sys = [...new Set(players.map(p => p.platform))];
       box.appendChild(cardHead(d, sys.length === 1 && sys[0] === "control4" ? t("Match Control4 to HA") : t("Match rooms"),
         t("Pick the room each player is in. Several can share a room: the first in a room is the one the map's speaker follows.")));
-      // Home Assistant's own speakers: off unless ticked.
+      // Home Assistant's other players (a TV, ESPHome, DLNA): off unless ticked.
       const lab = mk("label", "display:flex;align-items:center;gap:8px;font-size:13px;padding:6px 0 8px;cursor:pointer");
       const cb = mk("input", "width:22px;height:22px;margin:0;flex:0 0 auto;accent-color:#52b788"); cb.type = "checkbox"; cb.checked = ha; cb.setAttribute("data-ha-speakers", "");
       cb.addEventListener("change", () => { ha = !!cb.checked; draw(); persist(); });
-      lab.appendChild(cb); lab.appendChild(mk("span", null, t("Include Home Assistant speakers (Music Assistant, ESPHome, Cast, TVs)")));
+      lab.appendChild(cb); lab.appendChild(mk("span", null, t("Include other Home Assistant players (TVs, ESPHome, DLNA)")));
       box.appendChild(lab);
       if (!players.length) {
         box.appendChild(mk("div", S.note + ";font-size:12px;padding:8px 0",
-          t("No players found. Audio knows Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad, Denon, Yamaha and Anthem players in Home Assistant.")));
+          t("No players found. Audio offers whole-house systems (Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad, Denon, Yamaha, Anthem) and speakers (Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast, Bang & Olufsen). Tick the box above for TVs and other players.")));
       }
       if (!rooms.length) box.appendChild(mk("div", S.note + ";font-size:12px;padding:4px 0", t("No room on the map is a Home Assistant area yet.")));
       let group = null;

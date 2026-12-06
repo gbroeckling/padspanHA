@@ -206,7 +206,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         the features that moved from free into an add-on which the house had
         in use, which add-ons' features were used, and what the house has
         that an add-on is for (counts and words: alarm panels, openers,
-        emergency lights, audio players by system, Control4's OS and state,
+        emergency lights, audio players and speakers by system, Control4's OS
+        and state,
         UniFi, sensors, history days, WLED, power teams, vacuums, plan
         sources); and the funnel in `usage` (ADDON_EVENTS): offers seen by
         place, the site opened, keys entered and how they went, add-ons
