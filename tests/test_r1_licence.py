@@ -490,6 +490,8 @@ COPY_BACK = "Pro comes back here at the next daily check once every home has it 
 COPY_TURN_ON = "Turn on Help improve PadSpan"
 COPY_RATE = "Your key was added to many new homes this month. This home can join once the month is over."
 COPY_STILL_VALID = "Your key is still valid."
+ADDONS_STOP = "Your PadSpan add-ons stop on this home in {n} days."
+ADDONS_STOPPED = "Your PadSpan add-ons have stopped on this home."
 HOMES_LIMIT = ("Your key is already on all its homes. Remove one below (from any home) and this one joins at its next "
                "daily check.")
 HOMES_FROZEN = "Your key is paused for new homes. Reply to your licence email to sort it out."
@@ -501,6 +503,11 @@ COPY_WORDS = {
                  "nl": ("PadSpan Pro stopt in dit huis over {n} dag.", "PadSpan Pro stopt in dit huis over {n} dagen.")},
     COPY_STOPPED: {"de": "PadSpan Pro ist in diesem Haushalt beendet.", "fr": "PadSpan Pro s’est arrêté dans cette maison.",
                    "nl": "PadSpan Pro is in dit huis gestopt."},
+    ADDONS_STOP: {"de": ("Deine PadSpan-Add-ons enden in diesem Haushalt in {n} Tag.", "Deine PadSpan-Add-ons enden in diesem Haushalt in {n} Tagen."),
+                  "fr": ("Vos modules PadSpan s’arrêtent dans cette maison dans {n} jour.", "Vos modules PadSpan s’arrêtent dans cette maison dans {n} jours."),
+                  "nl": ("Je PadSpan-add-ons stoppen in dit huis over {n} dag.", "Je PadSpan-add-ons stoppen in dit huis over {n} dagen.")},
+    ADDONS_STOPPED: {"de": "Deine PadSpan-Add-ons sind in diesem Haushalt beendet.", "fr": "Vos modules PadSpan se sont arrêtés dans cette maison.",
+                     "nl": "Je PadSpan-add-ons zijn in dit huis gestopt."},
     COPY_NEEDS_REPORT: {
         "de": "Dein Schlüssel ist schon in zwei Haushalten. Um ihn in weiteren zu nutzen, schalte „Hilf, PadSpan besser zu "
               "machen“ in jedem Haushalt ein, der ihn nutzt.",
@@ -571,30 +578,42 @@ def test_the_panels_side() -> None:
     c = out["copy"]
     assert c["needs_report"] == c["activation_rate"] == c["trial"] == "⚠ PadSpan Pro stops on this home in 13 days."
     assert c["last_day"] == "⚠ PadSpan Pro stops on this home in 1 day."
-    assert c["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
-    assert "stops on this home" not in c["addons"] and c["lapsed"].startswith("⚠ The PadSpan Pro licence expired on")
+    assert c["lapsed"].startswith("⚠ The PadSpan Pro licence expired on"), "a key that truly expired: as before"
+    # The other refusals of a home (final review, 2026-12-06): the key is valid there too, so never "expired ... renew".
+    assert c["removed"] == c["limit"] == c["frozen"] == c["needs_report"], (c["removed"], c["limit"], c["frozen"])
+    assert c["reasons"] == {"activation_limit": {"text": HOMES_LIMIT, "buttons": []}, "homes_frozen": {"text": HOMES_FROZEN, "buttons": []},
+                            "removed": {"text": HOMES_REMOVED, "buttons": []}}, c["reasons"]
+    # An add-on key is not Pro: its own words.
+    assert c["addons"] == "⚠ Your PadSpan add-ons stop on this home in 13 days.", c["addons"]
     # Under it, what to do: the reports rule with its button, or the month (no button).
     assert c["reason"] == {"text": COPY_NEEDS_REPORT, "buttons": [COPY_TURN_ON]}, c["reason"]
     assert c["reasonRate"] == {"text": COPY_RATE, "buttons": []}, c["reasonRate"]
     # After its 14 days (the owner, 2026-12-05): one sentence in place of "expired", wherever that state is said.
     o = out["stopped"]
     assert o["needs_report"] == o["activation_rate"] == o["trial"] == o["forensics"] == "⚠ " + COPY_STOPPED
-    assert o["removed"].startswith("⚠ The PadSpan Pro licence expired on"), "another refusal: as before"
+    assert o["removed"] == o["limit"] == o["frozen"] == "⚠ " + COPY_STOPPED, (o["removed"], o["limit"], o["frozen"])
+    assert o["reasons"] == c["reasons"], o["reasons"]
+    assert o["forensicsOther"] == ["⚠ " + COPY_STOPPED] * 3, o["forensicsOther"]
+    assert o["addonKeyGrace"] == c["addons"] and o["addonKey"] == "⚠ Your PadSpan add-ons have stopped on this home.", o["addonKey"]
+    assert o["addonKeyHomes"] == ["⚠ " + COPY_RATE] and o["addonKeyOffer"] == [], (o["addonKeyHomes"], o["addonKeyOffer"])
+    assert o["addonKeyExpired"].startswith("⚠ Your PadSpan add-ons ended on") and o["addonKeyExpiredOffer"], "a key that truly ended: as before"
     assert o["bright"].startswith("⚠ The PadSpan Bright Pro licence expired on"), "a Bright Pro key: as before"
     assert o["forensicsExpired"].startswith("⚠ The PadSpan Pro licence expired on") and COPY_STOPPED not in o["forensicsBright"]
     # Pro comes back at the daily check once every home's report is on (update_check._revalidate_license asks every day,
     # a key or not lapsed; a valid answer writes the key's date back and clears license_home_status).
     assert o["reason"] == {"text": COPY_NEEDS_REPORT + " " + COPY_BACK, "buttons": [COPY_TURN_ON]}, o["reason"]
     assert o["reasonRate"] == {"text": COPY_RATE, "buttons": []}, o["reasonRate"]
-    # The other refusals, in the Homes part, start with the cause; the copy home's line is under the headline, not twice.
-    assert o["homes"] == {"activation_limit": ["⚠ " + HOMES_LIMIT], "homes_frozen": ["⚠ " + HOMES_FROZEN],
-                          "removed": ["⚠ " + HOMES_REMOVED], "needs_report": []}, o["homes"]
+    # Each cause is said once, under the headline, not again in the Homes part.
+    assert o["homes"] == {"activation_limit": [], "homes_frozen": [], "removed": [], "needs_report": []}, o["homes"]
     # The key is still valid: no Renew, no lifetime or two-year offer (renewing brings nothing back here); the rest as
     # for a home the key counts.
     buy = re.compile(r"^(Renew|Buy) PadSpan Pro|^Or PadSpan Pro for life|^Or two years")
     assert o["buttons"] == [COPY_TURN_ON] + [b for b in o["buttonsCounted"] if not buy.search(b)], o["buttons"]
     assert "Replace licence key" in o["buttons"] and any(buy.search(b) for b in o["buttonsCounted"]), o["buttonsCounted"]
     assert not [b for k in ("buttonsRate", "buttonsLifetime", "buttonsAll") for b in o[k] if buy.search(b)], o
+    assert not [b for bs in o["buttonsOther"].values() for b in bs if buy.search(b)] and not o["addonsOther"], o["buttonsOther"]
+    for p in o["pitchOther"].values():
+        assert p == o["pitchRate"], p
     # Nor the add-on list or a trial key's Renew there (review of round 4): the key already covers this home's add-ons,
     # and buying onto it leaves the home uncounted. A key that truly expired still gets the add-on offer.
     assert o["addonsCounted"], o["addonsCounted"]
@@ -619,6 +638,12 @@ def test_the_panels_side() -> None:
                               "open": None}, o["pitchRate"]
     assert o["pitchExpired"]["text"].startswith("Your licence has lapsed") and o["pitchBright"]["text"].startswith("Your licence has lapsed")
     assert o["pitchExpired"]["cta"].startswith("Renew PadSpan Pro")
+    # The Overview's cards (final review, 2026-12-06): on such a home a trial key is not "at its last day" and the
+    # half-off add-on card is not due; a home the key counts gets both as before.
+    k = out["cards"]
+    assert set(k["stops"]) == {"needs_report", "activation_rate", "needs_all_reports", "activation_limit", "homes_frozen", "removed"}
+    assert k["trialEnd"].pop("counted") == "day" and k["sale"].pop("counted") is True, k
+    assert set(k["trialEnd"]) == set(k["stops"]) and not any(k["trialEnd"].values()) and not any(k["sale"].values()), k
     # The button opens the place the report is turned on, and never turns it on itself.
     r = out["report"]
     assert r["advanced"] == {"tab": "presence", "view": "settings", "reveal": "privacy", "part": "usage_report", "focus": None,

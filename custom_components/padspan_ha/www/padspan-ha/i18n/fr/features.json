@@ -208,5 +208,7 @@
 "Energy": "Énergie",
 "The licence server didn't answer in full. Nothing was changed; please try again in a few minutes.": "Le serveur de licences n’a pas répondu entièrement. Rien n’a été modifié ; réessayez dans quelques minutes.",
 "PadSpan Pro stops on this home in {n} days.": {"one": "PadSpan Pro s’arrête dans cette maison dans {n} jour.", "other": "PadSpan Pro s’arrête dans cette maison dans {n} jours."},
-"PadSpan Pro has stopped on this home.": "PadSpan Pro s’est arrêté dans cette maison."
+"PadSpan Pro has stopped on this home.": "PadSpan Pro s’est arrêté dans cette maison.",
+"Your PadSpan add-ons stop on this home in {n} days.": {"one": "Vos modules PadSpan s’arrêtent dans cette maison dans {n} jour.", "other": "Vos modules PadSpan s’arrêtent dans cette maison dans {n} jours."},
+"Your PadSpan add-ons have stopped on this home.": "Vos modules PadSpan se sont arrêtés dans cette maison."
 }

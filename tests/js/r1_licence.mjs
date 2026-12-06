@@ -40,6 +40,7 @@ const out = {};
 const S = await import(pathToFileURL(join(VIEWS, "settings.js")).href);
 const ED = await import(pathToFileURL(join(VIEWS, "editions.js")).href);
 const TO = await import(pathToFileURL(join(VIEWS, "trial_offer.js")).href);
+const TE = await import(pathToFileURL(join(VIEWS, "trial_end.js")).href);
 const run = (name, fn) => { try { fn(); } catch (e) { failures.push(`${name}: ${e && e.stack || e}`); } };
 
 function ctxFor(settings, wsCall = async () => ({}), toasts = []) {
@@ -87,7 +88,11 @@ run("copy", () => {
     needs_report: statusOf(COPY),
     activation_rate: statusOf({ ...COPY, license_home_status: "activation_rate" }),
     last_day: statusOf({ ...COPY, pro_days_left: -13 }),
-    removed: statusOf({ ...COPY, license_home_status: "removed" }),           // not a copy: the line as before
+    // The other refusals of a home (the key is valid there too): the same story, each with its own line under it.
+    removed: statusOf({ ...COPY, license_home_status: "removed" }),
+    limit: statusOf({ ...COPY, license_home_status: "activation_limit" }),
+    frozen: statusOf({ ...COPY, license_home_status: "homes_frozen" }),
+    reasons: Object.fromEntries(["activation_limit", "homes_frozen", "removed"].map(st => [st, reasonOf({ ...COPY, license_home_status: st })])),
     trial: statusOf({ ...COPY, license_is_trial: true }),
     addons: statusOf({ ...COPY, tier: "free", license_tier: "free", addon_key: true, license_addons: ["audio"],
                        addons_licensed: ["audio"], license_home_status: "activation_rate" }),
@@ -103,6 +108,13 @@ run("copy", () => {
   // What the backend sends past the 14 days: the floor tier and no add-ons (ws_common effective_tier with the key
   // inactive; review of round 4).
   const OVER = { ...COPY, pro_active: false, pro_days_left: -20, tier: "free", addons_licensed: [] };
+  // An add-on key on a home its key was refused: in the grace, and past it.
+  const ADDON_KEY = { ...COPY, tier: "free", license_tier: "free", addon_key: true, license_addons: ["audio"], addons_licensed: ["audio"],
+                      license_home_status: "activation_rate" };
+  const ADDON_OVER = { ...ADDON_KEY, pro_active: false, pro_days_left: -20, addons_licensed: [] };
+  const homesLines = (s) => licenceCard(ctxFor(s))._all()
+    .filter(n => /color:#fbbf24;line-height:1.5;margin-bottom:8px/.test(n.getAttribute && n.getAttribute("style") || ""))
+    .map(n => n.textContent);
   const forensicsLine = (s) => {
     const card = S.render(ctxFor(s))._all().find(n => (n.className || "") === "card" && /Enable presence-session recording/.test(n.textContent || ""));
     const n = card && card._all().find(x => /font-size:11px;margin-bottom:6px/.test(x.getAttribute && x.getAttribute("style") || ""));
@@ -114,6 +126,20 @@ run("copy", () => {
     activation_rate: statusOf({ ...OVER, license_home_status: "activation_rate" }),
     trial: statusOf({ ...OVER, license_is_trial: true }),
     removed: statusOf({ ...OVER, license_home_status: "removed" }),
+    limit: statusOf({ ...OVER, license_home_status: "activation_limit" }),
+    frozen: statusOf({ ...OVER, license_home_status: "homes_frozen" }),
+    reasons: Object.fromEntries(["activation_limit", "homes_frozen", "removed"].map(st => [st, reasonOf({ ...OVER, license_home_status: st })])),
+    buttonsOther: Object.fromEntries(["activation_limit", "homes_frozen", "removed"].map(st => [st, buttonsOf({ ...OVER, license_home_status: st })])),
+    addonsOther: ["activation_limit", "homes_frozen", "removed"].flatMap(st => addonsOf({ ...OVER, license_home_status: st })),
+    pitchOther: Object.fromEntries(["activation_limit", "homes_frozen", "removed"].map(st => [st, ED.proPitch({ ...OVER, license_home_status: st })])),
+    forensicsOther: ["activation_limit", "homes_frozen", "removed"].map(st => forensicsLine({ ...OVER, license_home_status: st })),
+    // An add-on key there: its own words (it is not Pro), the cause in the Homes part, and no list of add-ons to buy.
+    addonKeyGrace: statusOf(ADDON_KEY),
+    addonKey: statusOf(ADDON_OVER),
+    addonKeyHomes: homesLines(ADDON_OVER),
+    addonKeyOffer: addonsOf(ADDON_OVER),
+    addonKeyExpired: statusOf({ ...ADDON_OVER, license_home_status: "" }),
+    addonKeyExpiredOffer: addonsOf({ ...ADDON_OVER, license_home_status: "" }),
     bright: statusOf({ ...OVER, license_tier: "bright" }),
     reason: reasonOf(OVER),
     reasonRate: reasonOf({ ...OVER, license_home_status: "activation_rate" }),
@@ -152,6 +178,20 @@ run("copy", () => {
     pitchAll: ED.proPitch({ ...OVER, ...ALL }),
     pitchAllOff: ED.proPitch({ ...OVER, ...ALL, telemetry_enabled: false }),
   };
+});
+
+// The Overview's cards never sell to a home where the key is valid and only the home was refused (final review,
+// 2026-12-06): a trial key there is not at its last day (the refusal wrote the key's date as now), and the half-off
+// add-on card offers nothing the key doesn't already hold.
+run("cards", () => {
+  const now = Date.parse("2026-12-10T18:00:00Z");
+  const trial = { license_is_trial: true, pro_has_key: true, pro_active: true, pro_ends_at: new Date(now - 3600e3).toISOString(),
+                  pro_stops_at: new Date(now + 14 * 86400e3 - 3600e3).toISOString() };
+  const sale = { tier: "free", pro_has_key: true, pro_active: false, addon_sale_card_done: false, addons_licensed: [] };
+  const each = (fn) => Object.fromEntries(["", ...ED.HOME_STOPS].map(st => [st || "counted", fn(st)]));
+  out.cards = { stops: [...ED.HOME_STOPS],
+                trialEnd: each(st => TE.trialEndPhase({ ...trial, license_home_status: st }, now)),
+                sale: each(st => ED.addonSaleCardDue({ ...sale, license_home_status: st }, now)) };
 });
 
 // "Turn on Help improve PadSpan" under the line: the place the report is turned on, never the report itself. Advanced:

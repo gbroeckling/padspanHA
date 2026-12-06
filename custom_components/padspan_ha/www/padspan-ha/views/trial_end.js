@@ -59,6 +59,9 @@ function _sameDay(a, b) { return _day(a) === _day(b); }
 export function trialEndPhase(settings, now) {
   const s = settings || {};
   if (s.license_is_trial !== true || s.pro_has_key !== true || s.pro_active !== true) return null;
+  // The trial didn't end: the licence server refused this home, and that wrote the key's date as now (the licence card
+  // says what happened and what to do).
+  if (ED.HOME_STOPS.includes(s.license_home_status)) return null;
   const end = endsAt(s), stop = stopsAt(s);
   if (end === null || stop === null || now >= stop) return null;
   if (_day(new Date(now)) >= _day(lastDay(end))) return "day";

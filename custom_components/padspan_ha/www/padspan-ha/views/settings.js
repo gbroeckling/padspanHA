@@ -3519,10 +3519,13 @@ const NEEDS_UPDATE = () => t("This add-on needs a newer PadSpan — update PadSp
 //   back        after the 14 days, under the reports rule's line: the daily check (update_check._revalidate_license)
 //               asks the licence server every day, lapsed or not, and its valid answer writes the key's date back
 //   turnOn      the button under the reports rule's line: it opens the report's card (focus.js openUsageReport)
+//   addonsNotCounted, addonsStopped   the same two lines for an add-on key (it is not Pro)
 const LICENCE_LINES = {
   busy: () => t("The licence server didn't answer in full. Nothing was changed; please try again in a few minutes."),
   notCounted: (n) => tn(n, "PadSpan Pro stops on this home in {n} day.", "PadSpan Pro stops on this home in {n} days."),
   stopped: () => t("PadSpan Pro has stopped on this home."),
+  addonsNotCounted: (n) => tn(n, "Your PadSpan add-ons stop on this home in {n} day.", "Your PadSpan add-ons stop on this home in {n} days."),
+  addonsStopped: () => t("Your PadSpan add-ons have stopped on this home."),
   back: () => t("Pro comes back here at the next daily check once every home has it on."),
   turnOn: () => t("Turn on Help improve PadSpan"),
 };
@@ -3535,13 +3538,13 @@ const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() :
   : (r && r.message)) || t("That key was not accepted");
 // A home where Pro stops though the key is valid (editions.js HOME_STOPS), under the licence card's first line: what to
 // do. The reports rule's line (needs_all_reports too, naming the homes whose report is off) has the button to the
-// report's card where this home's report is off (it never turns the report on: the user does, there); the month's has
-// none.
+// report's card where this home's report is off (it never turns the report on: the user does, there); the others say
+// their own line (HOME_REFUSED) and have none.
 function _copyHomeFix(ctx, el, s, stopped){
   const status = s.license_home_status;
   const reports = status === "needs_report" || status === "needs_all_reports";
   const labels = _offLabels(s);
-  const text = !reports ? HOME_REFUSED.activation_rate()
+  const text = !reports ? HOME_REFUSED[status]()
     : HOME_REFUSED.needs_report() + (status === "needs_all_reports" && labels ? " " + _offOnText(labels) : "")
       + (stopped ? " " + LICENCE_LINES.back() : "");
   const button = status === "needs_report" || (status === "needs_all_reports" && s.telemetry_enabled === false);
@@ -3759,7 +3762,12 @@ function _settingsLicence(ctx, el){
     line += " " + FREE_LINE();
     colour = "#94a3b8";
   } else if (isAddons) {
-    if (lapsed) {
+    if (HOME_STOPS.includes(s.license_home_status) && (lapsed || (typeof daysLeft === "number" && daysLeft < 0))) {
+      // The key is valid and only this home was refused (HOME_STOPS): nothing ended and renewing brings nothing back.
+      // The cause is said in the Homes part below (HOME_REFUSED).
+      line = "\u26A0 " + (lapsed ? LICENCE_LINES.addonsStopped() : LICENCE_LINES.addonsNotCounted(Math.max(1, 14 + daysLeft)));
+      colour = "#fbbf24";
+    } else if (lapsed) {
       line = "\u26A0 " + t("Your PadSpan add-ons ended on {date}. They are locked until you renew; nothing you set up is lost.", { date: exp });
       colour = "#fbbf24";
     } else if (typeof daysLeft === "number" && daysLeft < 0) {
@@ -3843,8 +3851,8 @@ function _settingsLicence(ctx, el){
   card.appendChild(el("div", { style: "font-size:12px;margin:8px 0 10px;line-height:1.5;color:" + colour }, line));
   // A home where Pro stops though the key is valid, said above (stops in n days, or has stopped): what to do, right
   // under it.
-  const copyHome = hasKey && !isAddons && keyProd === "PadSpan Pro" && HOME_STOPS.includes(s.license_home_status)
-    && (lapsed || (typeof daysLeft === "number" && daysLeft < 0));
+  const homeStop = hasKey && HOME_STOPS.includes(s.license_home_status) && (lapsed || (typeof daysLeft === "number" && daysLeft < 0));
+  const copyHome = homeStop && !isAddons && keyProd === "PadSpan Pro";
   if (copyHome) card.appendChild(_copyHomeFix(ctx, el, s, lapsed));
 
   const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" });
@@ -3915,7 +3923,7 @@ function _settingsLicence(ctx, el){
   // it can't use yet (editions.js ADDONS), each linking to its Buy link
   // (addonBuyUrl), which charges this key's price. Never one that isn't on
   // sale yet (addonOnSale), never a specialty (its own part below).
-  const addonOffer = currentTier(s) === "pro" || copyHome ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
+  const addonOffer = currentTier(s) === "pro" || homeStop ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
   if (addonOffer.length) {
     const offer = el("div", { class: "addon-offer", style: "font-size:12px;margin-top:8px;line-height:1.6" });
     offer.appendChild(el("div", { style: "color:#cbd5e1" },

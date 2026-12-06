@@ -11,5 +11,6 @@
 ### Fixed
 - **A free licence bought in place lets the usage report go.** A trial or a free year turned into a paid key kept the report locked on for the whole paid term. It is released once the licence server says the key is paid for.
 - **A partial answer from the licence server changes nothing.** Entering a key while the server answered only in part could store an add-on key as Pro with no end date; the card now says the server didn't answer in full and stores nothing. The daily check no longer clears what the licence card says about this home on such an answer.
+- **A home the licence server turned down no longer says the licence expired.** When a key is already on all its homes, is paused for new homes, or a home was removed from it, the licence card said the licence had expired and offered a renewal that would not have helped. It now says PadSpan Pro stops on this home, why, and what to do, for an add-on key too. Such a home is also no longer shown the end-of-trial card or the add-on sale card.
 - **Restoring an older backup never brings back a key the licence server refused.**
 - **An answer PadSpan can't read is treated as no answer**, and a refusal it doesn't recognise changes nothing.

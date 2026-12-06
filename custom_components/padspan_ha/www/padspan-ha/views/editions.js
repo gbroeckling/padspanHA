@@ -290,6 +290,7 @@ export function addonSaleCardDue(settings, now = Date.now()) {
   const s = settings || {};
   if (!addonHalfOff(now) || !("addon_sale_card_done" in s) || s.addon_sale_card_done) return false;
   if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
+  if (s.pro_has_key && HOME_STOPS.includes(s.license_home_status)) return false;   // the key is valid; only this home was refused
   if (!addonSaleCardPicks(s, now).length) return false;            // it names what it offers: never an empty list
   if (s.license_is_trial && s.pro_active !== false) return true;
   return ADDONS.some(a => addonOnSale(a.name, now) && a.category !== "specialty" && !addonAllowed(s, a.name));   // never in the sale
@@ -427,9 +428,11 @@ function _andList(words) {
 // After its 14 days a PadSpan Pro key's home there says the owner's sentence (2026-12-05) in place of "expired":
 // proPitch below (kind copy_home) and the licence and Forensics cards (settings.js LICENCE_LINES.stopped).
 export const COPY_REFUSED = Object.freeze(["needs_report", "activation_rate"]);
-// Every status where the key is still valid but Pro stops on this home: a copy of a home, or a home past the first two
-// with a usage report off on the key (needs_all_reports). The cards and the banner say each one the same way.
-export const HOME_STOPS = Object.freeze([...COPY_REFUSED, "needs_all_reports"]);
+// Every status where the key is still valid but it stops on this home: a copy of a home, a home past the first two
+// with a usage report off on the key (needs_all_reports), and the licence server's other refusals of a home (the key
+// is on all its homes, is paused for new ones, or this home was removed from it). The cards and the banner say each
+// one the same way, and none is offered a renewal: renewing brings nothing back here (final review, 2026-12-06).
+export const HOME_STOPS = Object.freeze([...COPY_REFUSED, "needs_all_reports", "activation_limit", "homes_frozen", "removed"]);
 // Pure on purpose: it takes the settings payload and returns text, so the rule
 // can be tested without a browser (tests/js/pro_pitch.mjs).
 export function proPitch(settings) {
