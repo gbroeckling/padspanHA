@@ -26,9 +26,9 @@ editor offer only the areas that mapping covers (robot_presets.area_rooms).
         against them (its segments_changed repair, core vacuum/entity.py) starts from what the owner saw, as after
         Home Assistant's own dialog. Refused, nothing written: not_confirmed without the card's confirm;
         rooms_changed when a tie is not one PadSpan proposes now (the robot's rooms, the areas or the mapping changed
-        since the card was drawn); not_supported for a robot that doesn't clean through Home Assistant's areas
-        (Dreame through Tasshack, Valetudo at its address, a robot without CLEAN_AREA: never touched); ha_refused when
-        Home Assistant gives no rooms or no registry entry for it.
+        since the card was drawn); not_supported for a robot PadSpan proposes no ties for (proposes: Dreame through
+        Tasshack, Valetudo at its address, a robot without CLEAN_AREA: never touched); ha_refused when Home Assistant
+        gives no rooms or no registry entry for it.
 
 An administrator's, behind the Robot vacuum add-on, for the robot the request names (robot_fleet.py). The answer is
 vacuum_robot_status's with the rooms, as the card reads it.
@@ -54,6 +54,14 @@ OPTIONS_DOMAIN = "vacuum"        # the registry entry's options for Home Assista
 TIES_MAX = 100                   # ties in one press
 
 
+def proposes(drv) -> bool:
+    """A robot whose rooms PadSpan proposes ties for: one cleaning Home Assistant's areas (can_areas), never the Dreame
+    family. Tasshack's dreame_vacuum has CLEAN_AREA too (the owner's P10, read Dec 6), and a Dreame robot with no rooms
+    of its own and no link yet takes the areas' way for its presets; its rooms are named, split and merged by its card's
+    Set up instead (robot_dreame.py), which a tie written here would go stale under, so its card stays as it is."""
+    return bool(drv.can_areas()) and getattr(drv, "kind", "") != "dreame"
+
+
 def _matched(drv, lk: dict | None, segs: list[dict], rooms_flat: dict) -> dict[str, str]:
     """{segment id: PadSpan room} where the robot's linked map says which room each of its rooms is (link.room_match,
     under the name the robot gives it now; robot_presets.segment_rooms), on a link that is this robot's. {} else."""
@@ -72,8 +80,11 @@ async def _proposed(drv, lk: dict | None, rooms_flat: dict) -> tuple[list[dict] 
     return segs, rp.area_ties(segs, drv.areas(), drv.area_mapping(), _matched(drv, lk, segs, rooms_flat))
 
 
-async def status_block(hass: HomeAssistant, drv, lk: dict | None, rooms_flat: dict) -> dict:
-    """vacuum_robot_status's "area_map" for a robot that cleans Home Assistant's areas: {"ties": [...]}. Reads only."""
+async def status_block(hass: HomeAssistant, drv, lk: dict | None, rooms_flat: dict) -> dict | None:
+    """vacuum_robot_status's "area_map" for a robot that cleans Home Assistant's areas: {"ties": [...]}; None for one
+    PadSpan proposes no ties for (proposes). Reads only."""
+    if not proposes(drv):
+        return None
     _segs, ties = await _proposed(drv, lk, rooms_flat)
     if ties:
         drv.count_daily("area_map_offered")
@@ -99,7 +110,7 @@ async def ws_robot_area_map(hass: HomeAssistant, connection, msg) -> None:
     vs = await wsv._store(hass, msg)
     drv = vr.driver_for(hass, vs)
     try:
-        if not drv.can_areas():
+        if not proposes(drv):
             raise vr.RobotError("not_supported", "This robot doesn't clean rooms through Home Assistant's areas")
         # Never written without the owner's confirm on the card (the owner, 2026-12-06).
         if msg.get("confirm") is not True:

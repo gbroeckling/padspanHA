@@ -693,7 +693,9 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         # (ws_robot_areas.py, written only once the owner confirms them).
         out["zone_rooms"] = rp.area_rooms(house, drv.areas(), drv.area_mapping())
         from .ws_robot_areas import status_block as _area_map  # noqa: PLC0415 — it imports this module
-        out["area_map"] = await _area_map(hass, drv, lk, house)
+        got = await _area_map(hass, drv, lk, house)
+        if got is not None:
+            out["area_map"] = got
     try:
         out["state"] = await drv.state()
     except vr.RobotError as exc:

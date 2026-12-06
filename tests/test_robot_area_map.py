@@ -326,3 +326,19 @@ def test_a_robot_without_clean_area_dreame_and_valetudo_at_its_address_are_never
     assert "area_map" not in _status(h3)
     assert _tie(h3, [("1", "kitchen")], confirm=True).error[0] == "not_supported" and ents2.updates == []
     assert isinstance(vr.driver_for(h3, vs3), vr.ValetudoRestDriver)
+
+
+def test_a_dreame_robot_taking_the_areas_way_is_never_offered_ties(monkeypatch):
+    # Tasshack's dreame_vacuum has CLEAN_AREA (the owner's P10, read Dec 6). With no rooms of its own and no link yet
+    # it takes the areas' way for its presets, but its rooms are named from its card's Set up: no ties offered or
+    # written, and its buttons follow the mapping as any robot's that cleans areas.
+    from tests.robot_fakes import FakeHaVacuum
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch)
+    FakeHaVacuum(h, reg, "vacuum.mova_p10", name="MOVA P10 Pro Ultra", platform="dreame_vacuum", device_id="5f0c1d2e",
+                 manufacturer="Dreame", battery=96, features=VF.START | VF.PAUSE | VF.RETURN_HOME | VF.STATE | VF.CLEAN_AREA)
+    h.data["vacuum"].ents["vacuum.mova_p10"] = _Vacuum(SEGS)
+    vs.data["robot"]["entity"] = "vacuum.mova_p10"
+    drv = vr.driver_for(h, vs)
+    assert drv.kind == "dreame" and drv.can_areas() and not wrr.proposes(drv)
+    assert "area_map" not in _status(h)
+    assert _tie(h, [("1_17", "hall")], confirm=True).error[0] == "not_supported" and ents.updates == []
