@@ -206,3 +206,21 @@ def test_a_guide_and_its_translation_point_at_each_other() -> None:
             html = page.read_text(encoding="utf-8")
             assert all(link in html for link in pair), page
         assert '<html lang="de">' in de.read_text(encoding="utf-8")
+
+
+def test_the_robot_vacuum_guide_hedges_a_barely_reached_room_and_names_what_full_house_lacks() -> None:
+    """Dev brief 2026-12-05 item 11, review 2026-12-06. Name the rooms: robot_names.plan counts a PadSpan room's part
+    by the robot room's share as well as its own (PART_SHARE, ROOM_SHARE), so the same reach into a pantry splits off
+    in a small kitchen room and not in a big one. The guide says a barely reached room "may" just be the kitchen, never
+    that it is, or that how much of the pantry is covered decides. Full house only: the card says so only for a robot
+    without Home Assistant's own room cleaning (robovac_works.js presetsPart); one whose rooms aren't tied to areas yet
+    is told to tie them, so the sentence names the room cleaning, not an "it" a reader can take for the tie."""
+    page = _SITE / "guides" / "robot-vacuum"
+    en = (page / "index.html").read_text(encoding="utf-8")
+    de = (page / "de" / "index.html").read_text(encoding="utf-8")
+    assert "one that barely gets into the pantry may just be named Kitchen." in en
+    assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche." in de
+    assert not re.search(r"much of your pantry|is just named Kitchen", en)
+    assert not re.search(r"großen Teil der Speisekammer|heißt einfach Küche", de)
+    assert "Without Home Assistant's own room cleaning, the robot cleans <b>Full house</b> only" in en
+    assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur <b>Ganzes Haus</b>" in de
