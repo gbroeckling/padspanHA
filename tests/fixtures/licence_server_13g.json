@@ -1,7 +1,7 @@
 {
  "about": [
   "What the panel relies on from the licence server (traks-license-server, license/index.php), copied from",
-  "feat/step13g db44c55 (license/index.php md5 f731eb4d028b, build 20261207-step13g: the Buy link, validate's refusals",
+  "feat/step13g 6f7875c (license/index.php md5 cf7fabe77011, build 20261207-step13g: the Buy link, validate's refusals",
   "and report_free) and feat/step13r b4a55a8 (md5 03366a79e9b8, build 20261207-step13r: the Buy link as a stub, the",
   "emergency rollback file).",
   "catalogue: php index.php --catalogue from that 13g file, PadSpan's items only, as ?action=catalogue shows them before",
@@ -327,7 +327,7 @@
    },
    "padspan-addon-c4local": {
     "product": "padspan",
-    "name": "PadSpan specialty: OS 2 Local for Control4 — for life",
+    "name": "PadSpan specialty: OS 2 Local for Control4",
     "list": 26,
     "windows": []
    },
