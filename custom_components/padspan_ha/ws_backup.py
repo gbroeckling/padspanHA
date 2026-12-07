@@ -617,12 +617,20 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             # from a trial) blanked the key or put the old one
                             # back, locking paid editing. But an expired live
                             # key never beats a working one in the backup, and
-                            # an install with no key takes the backup's.
+                            # an install with no key takes the backup's. The
+                            # same key in both is the live one's to say: what
+                            # the licence server said since (a revocation
+                            # among it) never goes back to the backup's date;
+                            # nor does a key the server refused here come back.
                             _live = store_obj.data or {}
-                            if _licence_rank(_live) >= _licence_rank(data):
+                            from .settings_store import licence_key_hash as _lk_hash
+                            _bk_key = str(data.get("forensics_license_key") or "").strip().upper()
+                            _same_key = bool(_bk_key) and _bk_key == str(_live.get("forensics_license_key") or "").strip().upper()
+                            _refused = bool(_bk_key) and _lk_hash(_bk_key) in (_live.get("license_refused_keys") or [])
+                            if _same_key or _refused or _licence_rank(_live) >= _licence_rank(data):
                                 for _k in ("forensics_license_key", "forensics_license_expires",
                                            "license_tier", "license_addons", "license_addons_until", "license_addons_kept",
-                                           "license_is_trial", "license_plan",
+                                           "license_is_trial", "license_plan", "report_locked_key",
                                            # this home among the key's homes (licence_homes.py):
                                            # a restored token would look like a copy of it
                                            "license_home_token", "license_home_label",

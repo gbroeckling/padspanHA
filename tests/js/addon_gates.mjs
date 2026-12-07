@@ -31,12 +31,14 @@ const TO = await import(pathToFileURL(V + "trial_offer.js").href);
 
 const out = {};
 const fail = [];
-// The installs: a tier and the add-ons the backend allows (settings.addons_licensed).
+// The installs: a tier and the add-ons the backend allows (settings.addons_licensed), and of them the ones running
+// (settings.addons_running: not in the grace after their end), with the key's reference (settings.license_pay_ref).
 const INSTALLS = {
   free: { tier: "free" },
   bright: { tier: "bright" },
   pro: { tier: "pro" },
-  ...Object.fromEntries(ED.ADDONS.map(a => [a.name, { tier: "free", addons_licensed: [a.name], pro_has_key: true, addon_key: true }])),
+  ...Object.fromEntries(ED.ADDONS.map(a => [a.name, { tier: "free", addons_licensed: [a.name], addons_running: [a.name],
+                                                      pro_has_key: true, addon_key: true, license_pay_ref: "0123456789abcdef0123" }])),
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -223,7 +225,10 @@ run("vacuum", () => {
           from: ED.vacuumAllowed({ ...s, addons_on_sale: every }) }]));
   // What each costs an install, just before and at each moment.
   const holders = { none: { tier: "free" }, maps: INSTALLS.maps, vacuum: INSTALLS.vacuum, pro: INSTALLS.pro,
-                    lapsed: { tier: "free", pro_has_key: true, addon_key: true, license_addons: ["maps"], addons_licensed: [] } };
+                    lapsed: { tier: "free", pro_has_key: true, addon_key: true, license_addons: ["maps"], addons_licensed: [] },
+                    // Advanced map creation ended, still in the grace any key gets: usable, but the pair price is not
+                    // offered, as the licence server charges it only while the other one runs.
+                    grace: { tier: "free", pro_has_key: true, addon_key: true, addons_licensed: ["maps"], addons_running: [] } };
   const at = { before: T - 1, from: T, sale_last: END - 1, after_sale: END };
   v.price = {};
   for (const [h, s] of Object.entries(holders)) {
@@ -233,8 +238,9 @@ run("vacuum", () => {
     }
   }
   v.cross = { maps: ED.crossPrice("$8.65 CAD"), vacuum: ED.crossPrice("$6.45 CAD") };
-  v.url = { cross: ED.addonBuyUrl(INSTALLS.maps, "vacuum", END), sale: ED.addonBuyUrl(INSTALLS.maps, "vacuum", T),
-            none: ED.addonBuyUrl({ tier: "free" }, "vacuum", END), mapsCross: ED.addonBuyUrl(INSTALLS.vacuum, "maps", END) };
+  v.url = { cross: ED.addonBuyUrl(INSTALLS.maps, "vacuum"), de: ED.addonBuyUrl(INSTALLS.maps, "vacuum", "de"),
+            none: ED.addonBuyUrl({ tier: "free" }, "vacuum"), mapsCross: ED.addonBuyUrl(INSTALLS.vacuum, "maps"),
+            badRef: ED.addonBuyUrl({ tier: "free", license_pay_ref: "PSPAN-NOT-A-REF" }, "vacuum") };
   // The licence card, after the sale, for an install holding Advanced map creation.
   const realNow = Date.now;
   try {

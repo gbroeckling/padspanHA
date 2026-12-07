@@ -1,0 +1,342 @@
+{
+ "about": [
+  "What the panel relies on from the licence server (traks-license-server, license/index.php), copied from",
+  "feat/step13g 6f7875c (license/index.php md5 cf7fabe77011, build 20261207-step13g: the Buy link, validate's refusals",
+  "and report_free) and feat/step13r b4a55a8 (md5 03366a79e9b8, build 20261207-step13r: the Buy link as a stub, the",
+  "emergency rollback file).",
+  "catalogue: php index.php --catalogue from that 13g file, PadSpan's items only, as ?action=catalogue shows them before",
+  "2026-12-16T08:00Z (a window whose public_from has not come is hidden).",
+  "Copy it again when the server's Buy link, its refusals, report_free or the price list change.",
+  "tests/test_r1_licence.py holds the panel to it."
+ ],
+ "buy": {
+  "url": "https://traks.ca/license/",
+  "action": "buy",
+  "r": "\\A[0-9a-f]{20}\\z",
+  "from": [
+   "site",
+   "app",
+   "mail",
+   "traks",
+   "gm",
+   "ub"
+  ],
+  "lang": [
+   "de"
+  ]
+ },
+ "stub": {
+  "site": "https://padspan.traks.ca/",
+  "de": "de/",
+  "addons": "#addons",
+  "pro": "#pro"
+ },
+ "ref": {
+  "key": "pspan-test-0000-0000-0001",
+  "r": "305c5398d6e66295a784"
+ },
+ "validate": {
+  "refusals": [
+   "activation_limit",
+   "activation_rate",
+   "expired",
+   "homes_frozen",
+   "invalid",
+   "missing",
+   "needs_all_reports",
+   "needs_report",
+   "needs_update",
+   "removed"
+  ],
+  "report_free": true
+ },
+ "catalogue": {
+  "v": 1,
+  "items": {
+   "padspan-pro-annual": {
+    "product": "padspan",
+    "name": "PadSpan Pro — 1 year license",
+    "list": 49,
+    "windows": [
+     {
+      "from": null,
+      "until": "2026-12-16T08:00:00Z",
+      "cad": 45,
+      "tag": null
+     },
+     {
+      "from": "2026-12-16T08:00:00Z",
+      "until": null,
+      "cad": 49,
+      "tag": null
+     }
+    ]
+   },
+   "padspan-pro-2year": {
+    "product": "padspan",
+    "name": "PadSpan Pro — 2 years",
+    "list": 85,
+    "windows": [
+     {
+      "from": "2026-12-16T08:00:00Z",
+      "until": null,
+      "cad": 85,
+      "tag": null
+     }
+    ]
+   },
+   "padspan-pro-lifetime": {
+    "product": "padspan",
+    "name": "PadSpan Pro — lifetime",
+    "list": 168,
+    "windows": [
+     {
+      "from": null,
+      "until": "2026-12-01T08:00:00Z",
+      "cad": 89,
+      "tag": "launch"
+     },
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": "2026-12-16T08:00:00Z",
+      "cad": 168,
+      "tag": null
+     }
+    ]
+   },
+   "padspan-addon-audio": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Audio — 2 years",
+    "list": 6.45,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 6.45,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 3.22,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-alarm": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Alarm & security — 2 years",
+    "list": 6.45,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 6.45,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 3.22,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-wifi": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Wi-Fi coverage — 2 years",
+    "list": 6.45,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 6.45,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 3.22,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-climate": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Climate & air quality — 2 years",
+    "list": 8.65,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 8.65,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 4.32,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-timetravel": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Full house activity — 2 years",
+    "list": 7.55,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 7.55,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 3.77,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-vacation": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Vacation Mode & presets — 2 years",
+    "list": 4.25,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 4.25,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 2.12,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-looks": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Looks pack — 2 years",
+    "list": 4.25,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 4.25,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 2.12,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-insights": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Presence insights — 2 years",
+    "list": 5.56,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 5.56,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 2.78,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-lighting": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Advanced smart lighting — 2 years",
+    "list": 8.65,
+    "windows": [
+     {
+      "from": null,
+      "until": null,
+      "cad": 8.65,
+      "tag": null
+     },
+     {
+      "from": "2026-11-27T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 4.32,
+      "tag": "sale"
+     }
+    ]
+   },
+   "padspan-addon-maps": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Advanced map creation — 2 years",
+    "list": 8.65,
+    "windows": [
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": null,
+      "cad": 8.65,
+      "tag": null
+     },
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 4.32,
+      "tag": "sale"
+     },
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": null,
+      "cad": 6.05,
+      "tag": "pair"
+     }
+    ]
+   },
+   "padspan-addon-vacuum": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Robot vacuum — 2 years",
+    "list": 6.45,
+    "windows": [
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": null,
+      "cad": 6.45,
+      "tag": null
+     },
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": "2027-01-02T08:00:00Z",
+      "cad": 3.22,
+      "tag": "sale"
+     },
+     {
+      "from": "2026-12-01T08:00:00Z",
+      "until": null,
+      "cad": 4.51,
+      "tag": "pair"
+     }
+    ]
+   },
+   "padspan-addon-c4local": {
+    "product": "padspan",
+    "name": "PadSpan specialty: OS 2 Local for Control4",
+    "list": 26,
+    "windows": []
+   },
+   "padspan-addon-energy": {
+    "product": "padspan",
+    "name": "PadSpan add-on: Energy — 2 years",
+    "list": 8.65,
+    "windows": []
+   }
+  }
+ }
+}

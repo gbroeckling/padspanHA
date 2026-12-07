@@ -3,7 +3,9 @@
 
     python scripts/deploy_site.py            # stamp version, upload, verify, tell IndexNow what changed
     python scripts/deploy_site.py --dry-run  # stamp and verify locally, upload nothing
+    python scripts/deploy_site.py --dry-run --out DIR  # ... and write the pages a deploy would put up into DIR
     python scripts/deploy_site.py --guides-only  # site/guides/ and sitemap.xml only
+    python scripts/deploy_site.py --no-catalogue-check  # an emergency rollback only: see buy_gates()
 
 WHY THIS EXISTS
 The landing page used to be a hand-edited file living only on the colo. Nothing
@@ -86,6 +88,10 @@ GUIDES = tuple(sorted(p.relative_to(SRC.parent).as_posix()
                       for p in (SRC.parent / folder).rglob("index.html")))
 URL = "https://padspan.traks.ca/"
 MANIFEST_URL = "https://padspan.traks.ca/api/version.php"
+# The licence server's health: `buy` says whether its Buy link is the full one or the rollback file's stub.
+HEALTH_URL = "https://traks.ca/license/?action=health"
+# A buy button on the page: the licence server's Buy link for one item (the German page's carries lang=de).
+BUY_LINK = 'href="https://traks.ca/license/?action=buy&amp;item={item}&amp;from=site{lang}"'
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=20"
 
 # Every element carrying data-latest-version has its text replaced with vX.Y.Z.
@@ -146,6 +152,74 @@ def build_german(html: str, version: str) -> tuple[str, dict]:
     de, report = _build_site_de().build(html)
     de, _ = stamp(de, version)
     return de, report
+
+
+def _pull_catalogue():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import pull_catalogue  # noqa: E402
+
+    return pull_catalogue
+
+
+# What a deploy reads from the working tree: the fourth gate asks git that none of it differs from the commit.
+COMMITTED = "site tests/fixtures/catalogue.json scripts/deploy_site.py scripts/build_site_de.py scripts/pull_catalogue.py"
+
+
+def buy_gates(server: bool = True) -> list[str]:
+    """What must hold before a page with Buy links goes up, each said as it is checked. Returns the ones that
+    don't hold; [] means go.
+
+    A Buy link hands the buyer to the licence server, which charges its own list's price at that moment. So the pages
+    go up only beside the list they were tested against (tests/test_catalogue.py, against
+    tests/fixtures/catalogue.json), only while the server answers the full Buy link (its emergency rollback file
+    answers a stub, which sends the buyer back to the page), and only from a commit origin/main has: every later
+    stable deploys main's site/, and would put back whatever main lacks.
+
+    `server` False (--no-catalogue-check) leaves the two questions to the licence server out. It is for an emergency
+    rollback only: the pages going up are then main's from before the Buy links, or the server is being rolled back."""
+    unmet = []
+
+    def gate(name: str, problem: str) -> None:
+        print(f"    {'FAIL' if problem else 'OK  '} {name}{': ' + problem if problem else ''}")
+        if problem:
+            unmet.append(f"{name}: {problem}")
+
+    print("  Buy links: what a deploy needs")
+    if server:
+        cat = _pull_catalogue()
+        try:
+            problem = "" if cat.live() == cat.fixture() else \
+                "they differ (python scripts/pull_catalogue.py, run the suite, and get it onto origin/main)"
+        except Exception as e:  # noqa: BLE001
+            problem = f"the live list could not be read ({type(e).__name__}: {e})"
+        gate("the live price list is tests/fixtures/catalogue.json's", problem)
+        try:
+            buy = cat.get(HEALTH_URL).get("buy")
+            problem = "" if buy == "full" else f"its health says buy: {json.dumps(buy)}"
+        except Exception as e:  # noqa: BLE001
+            problem = f"its health could not be read ({type(e).__name__}: {e})"
+        gate('the licence server answers the full Buy link (health: buy "full")', problem)
+    else:
+        print("    SKIP the licence server's price list and Buy link (--no-catalogue-check: an emergency rollback only)")
+    fetched = subprocess.run(f'git -C "{ROOT}" fetch --quiet origin main', shell=True, capture_output=True, text=True)
+    if fetched.returncode != 0:
+        problem = f"origin/main could not be fetched ({(fetched.stderr or '').strip()[:120]})"
+    else:
+        on_main = subprocess.run(f'git -C "{ROOT}" merge-base --is-ancestor HEAD origin/main', shell=True, capture_output=True)
+        problem = "" if on_main.returncode == 0 else "merge this commit into main and push it first"
+    gate("HEAD is on origin/main, fetched now", problem)
+    # What goes up is read from the working tree, and the list from its fixture: a list pulled a moment ago and never
+    # tested, or a page edited and not committed, is not what origin/main has.
+    status = subprocess.run(f'git -C "{ROOT}" status --porcelain --untracked-files=no -- {COMMITTED}', shell=True,
+                            capture_output=True, text=True)
+    changed = [line[3:].strip() for line in (status.stdout or "").splitlines() if line.strip()]
+    if status.returncode != 0:
+        problem = "git status could not be read"
+    else:
+        problem = "" if not changed else (f"uncommitted changes ({', '.join(changed[:4])}{', ...' if len(changed) > 4 else ''}): "
+                                          "commit them, run the suite, and get them onto origin/main")
+    gate("the pages, the price list and the deploy's scripts are as committed", problem)
+    return unmet
 
 
 def origin(path: str, country: str, cookie: str = "", accept_language: str = "") -> str:
@@ -268,8 +342,8 @@ def verify_live(version: str) -> bool:
         f"every version claim reads v{version} ({len(claimed)} found)":
             bool(claimed) and all(c == version for c in claimed),
         "no beta-channel instruction": "Show beta versions" not in live,
-        "paypal button intact": 'name="item_number" value="padspan-pro-annual"' in live,
-        "paypal amount intact": 'name="amount" value="45.00"' in live,
+        "buy link intact": BUY_LINK.format(item="padspan-pro-annual", lang="") in live,
+        "no paypal form": "paypal.com/cgi-bin/webscr" not in live,
         "lighting section present": 'id="lights"' in live,
         "editions section present": 'id="editions"' in live,
         "whats-new section present": 'id="whatsnew"' in live,
@@ -289,8 +363,8 @@ def verify_live(version: str) -> bool:
         de_checks = {
             "de: German page served": '<html lang="de"' in de,
             f"de: stamped v{version}": f">v{version}<" in de,
-            "de: paypal button intact": 'name="item_number" value="padspan-pro-annual"' in de,
-            "de: paypal amount intact": 'name="amount" value="45.00"' in de,
+            "de: buy link intact": BUY_LINK.format(item="padspan-pro-annual", lang="&amp;lang=de") in de,
+            "de: no paypal form": "paypal.com/cgi-bin/webscr" not in de,
             "de: links back to English": 'href="/?lang=en"' in de,
         }
     except Exception as e:  # noqa: BLE001
@@ -471,6 +545,10 @@ def guides_only() -> None:
     from the moment a beta is made it carries that beta's release notes. A new
     guide shouldn't have to wait for one, or bring the notes out early."""
     print(f"\n=== deploy_site --guides-only: {len(GUIDES)} guide(s), sitemap.xml and the IndexNow key ===\n")
+    # /pro/ and /pro/de/ are among the guides, and each carries Buy links: the same gates as the home page.
+    unmet = buy_gates(server="--no-catalogue-check" not in sys.argv)
+    if unmet:
+        raise SystemExit("the Buy links can't go live yet, so nothing was uploaded:\n  - " + "\n  - ".join(unmet))
     ok = upload_guides()
     for name in ("sitemap.xml",) + INDEXNOW_KEYS:
         body = sitemap_with_dates() if name == "sitemap.xml" else (SRC.parent / name).read_bytes()
@@ -492,10 +570,19 @@ def guides_only() -> None:
 
 
 def main() -> None:
+    dry = "--dry-run" in sys.argv
+    out = None
+    if "--out" in sys.argv:
+        after = sys.argv[sys.argv.index("--out") + 1:]
+        out = after[0] if after and not after[0].startswith("--") else None
+        if not (dry and out):
+            raise SystemExit("--out DIR goes with --dry-run: it writes the pages there instead of uploading them")
     if "--guides-only" in sys.argv:
+        if dry:
+            raise SystemExit("--guides-only has no dry run: it uploads. Leave --dry-run (and --out) off, or run the dry "
+                             "run without --guides-only")
         guides_only()
         return
-    dry = "--dry-run" in sys.argv
     version = read_version()
     html = SRC.read_text(encoding="utf-8")
     stamped, n = stamp(html, version)
@@ -520,10 +607,24 @@ def main() -> None:
     problems = _build_site_de().check(stamped, de_html, de_rep)
     if problems:
         raise SystemExit("the German page isn't ready, so nothing was uploaded:\n  - " + "\n  - ".join(problems))
+    unmet = buy_gates(server="--no-catalogue-check" not in sys.argv)
+    # The pages a deploy puts up, as the bytes that go up.
+    pages = {"index.html": stamped.encode("utf-8"), "de/index.html": de_html.encode("utf-8"),
+             **{name: (SRC.parent / name).read_bytes() for name in GUIDES}}
     if dry:
         print("dry run: nothing uploaded.")
+        if unmet:
+            print(f"  a deploy would refuse: {len(unmet)} of the Buy links' needs not met (above)")
+        if out:
+            for name, body in pages.items():
+                path = pathlib.Path(out) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+            print(f"  wrote {len(pages)} page(s) to {out}")
         print(f"  local bytes: {len(stamped.encode('utf-8'))} English, {len(de_html.encode('utf-8'))} German")
         return
+    if unmet:
+        raise SystemExit("the Buy links can't go live yet, so nothing was uploaded:\n  - " + "\n  - ".join(unmet))
     problems = preflight_htaccess()
     if problems:
         raise SystemExit("site/.htaccess failed its check in a scratch folder, so nothing was uploaded:\n  - "
@@ -532,8 +633,6 @@ def main() -> None:
 
     # Which pages this deploy changes, asked of the server before anything goes up: once the deploy is verified,
     # IndexNow is told about those. A version stamp is a change: the page says something new.
-    pages = {"index.html": stamped.encode("utf-8"), "de/index.html": de_html.encode("utf-8"),
-             **{name: (SRC.parent / name).read_bytes() for name in GUIDES}}
     changed = changed_pages(pages)
     print(f"  pages this deploy changes: {'unknown (the server could not be asked)' if changed is None else len(changed)}")
 

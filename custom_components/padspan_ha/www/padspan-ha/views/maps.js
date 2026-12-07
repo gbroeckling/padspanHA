@@ -9,7 +9,7 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 // Escape, Tab and the focus for the builder's guide and the Point Align
 // window (dialog_keys.js). Optional: missing, they close as they did.
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
-const { BUY_URL: _LIC_BUY_URL, proPrice: _licPrice, brightProOpen: _brightProOpen, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
+const { buyUrl: _licBuyUrl, proPrice: _licPrice, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
         surfacesForEdition: _surfacesForEdition, addonAllowed: _addonAllowed, addonPrice: _addonPrice, addonGate: _addonGate, vacuumAllowed: _vacuumAllowed,
         placementTier: _placementTier, freeBasics: _freeBasics, addonOfferSeen: _addonOfferSeen } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -10153,12 +10153,10 @@ export function _wireTransformHandles(ctx, svg, g, eid, frame, o, toVB) {
 // same mechanism the sidebar's own one-time coach mark already uses for a
 // different surface (padspan_ha_lights_coach_seen, lights_panel.js).
 function _lightsTourSteps(paid, place = paid){
-  // Which key it names: Bright Pro is no longer sold from the end of
-  // December 15, 2026 (editions.js brightProOpen), so from then Pro alone.
-  const brightPro = _brightProOpen();
-  const key = brightPro ? "a PadSpan Bright Pro or PadSpan Pro key" : "a PadSpan Pro key";
+  // Which key it names: Bright Pro is no longer sold (the owner, 2026-12-05), so Pro alone.
+  const key = "a PadSpan Pro key";
   // Placement on the free rung (_canPlace) with the looks still paid: what a key adds is the looks alone.
-  const looksKey = brightPro ? "PadSpan Bright Pro or PadSpan Pro" : "PadSpan Pro";
+  const looksKey = "PadSpan Pro";
   const placeFree = place && !paid;
   const steps = [
     { title: "Welcome to the Atlas builder",
@@ -10192,7 +10190,7 @@ function _lightsTourSteps(paid, place = paid){
       find: null });
   } else {
     steps.push({ title: "What a key adds",
-      body: "Without a key, each light stays at the centre of its room, and you can still switch it from the map. Placing it where it really hangs needs " + (brightPro ? "PadSpan Bright Pro or PadSpan Pro" : "PadSpan Pro") + ". Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need it or the Advanced smart lighting add-on, and Showcase it or the Looks pack add-on. " + _LIC_PATH + " is where a key goes once you have one.",
+      body: "Without a key, each light stays at the centre of its room, and you can still switch it from the map. Placing it where it really hangs needs PadSpan Pro. Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need it or the Advanced smart lighting add-on, and Showcase it or the Looks pack add-on. " + _LIC_PATH + " is where a key goes once you have one.",
       find: null });
   }
   steps.push({ title: "You're set",
@@ -10521,7 +10519,7 @@ function _lightsTab(ctx, maps, active) {
         + (_lit || _addonAllowed(ctx.state.settings, "looks") ? ""
           : t("Showcase needs PadSpan Pro or the Looks pack add-on ({price}).", { price: _addonPrice("looks") }) + " ")
         + t("A key goes in Settings → Features → PadSpan licence once you have one.") + " "),
-      el("a", { href: _LIC_BUY_URL, target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
+      el("a", { href: _licBuyUrl(ctx.state.settings), target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
         "Get PadSpan Pro — " + _licPrice()),
       trialOfferFromCtx(ctx, "maps", { buy: false }),
     ]));
@@ -10530,8 +10528,7 @@ function _lightsTab(ctx, maps, active) {
     wrap.appendChild(el("div", { class: "card lv-tablecard", style: "padding:10px 12px;border:1px solid rgba(251,191,36,.45);box-shadow:0 0 18px rgba(251,191,36,.07);font-size:12px;margin-bottom:12px" }, [
       el("span", { style: "font-weight:700;color:#fbbf24" }, "Free lighting map. "),
       el("span", { class: "muted" },
-        "Placing each light where it really is, with its size and angle, "
-        + (_brightProOpen() ? "needs PadSpan Bright Pro or PadSpan Pro. " : "needs PadSpan Pro. ")
+        "Placing each light where it really is, with its size and angle, needs PadSpan Pro. "
         // The light design tools are Advanced smart lighting's too, Showcase the Looks pack's (lights_map.js lightsHostForTier).
         + (_addonAllowed(ctx.state.settings, "lighting") ? ""
           : "Fixture shapes, WLED's Advanced controls, Automorph, Fit room, Light spread, Scene and Ripple need PadSpan Pro or the Advanced smart lighting add-on ("
@@ -10539,7 +10536,7 @@ function _lightsTab(ctx, maps, active) {
         + (_addonAllowed(ctx.state.settings, "looks") || _addonAllowed(ctx.state.settings, "lighting") ? ""
           : "Showcase needs PadSpan Pro or the Looks pack add-on (" + _addonPrice("looks") + "). ")
         + "Already have a key? Enter it in " + _LIC_PATH + ". "),
-      el("a", { href: _LIC_BUY_URL, target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
+      el("a", { href: _licBuyUrl(ctx.state.settings), target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
         "Get PadSpan Pro \u2014 " + _licPrice()),
       // Want to see it on your own house first? The trial, right here. The
       // banner keeps its own Buy link above, so the card's is off. Counted
@@ -12076,8 +12073,7 @@ function _lightsTab(ctx, maps, active) {
       }, "↺ Auto position"));
     } else if (!place) {
       insp.appendChild(el("span", { class: "lv-hint" },
-        "Clustered in its room. Placing it where it really is, with its size and angle, "
-        + (_brightProOpen() ? "needs PadSpan Bright Pro or PadSpan Pro." : "needs PadSpan Pro.")));
+        "Clustered in its room. Placing it where it really is, with its size and angle, needs PadSpan Pro."));
     } else {
       // An outdoor room (shed, garden) is not on the floor stack, so there is
       // no clustered hex to drag — the pin is the way on, same as no room.

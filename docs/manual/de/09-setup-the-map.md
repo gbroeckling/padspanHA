@@ -671,7 +671,8 @@ immer weißt, was zu tun ist:
    - einer, der in einem deiner Räume liegt, bekommt dessen Namen;
    - einer, der zwei deiner Räume umfasst (eine Küche und eine Speisekammer), kann an deiner Wand
      dazwischen geteilt werden; dann wird jeder Teil benannt. Hat dein Grundriss keine Wand
-     dazwischen, bekommt er den Namen des größeren;
+     dazwischen, bekommt er den Namen des größeren; einer, der kaum in die Speisekammer kommt, heißt
+     vielleicht einfach Küche;
    - zwei oder mehr, die in einem deiner Räume liegen, heißen „Küche“, „Küche 2“, der größte zuerst,
      und bleiben so getrennte Räume; stattdessen kannst du sie zu einem zusammenlegen (wenn sie sich
      berühren);
@@ -726,16 +727,15 @@ das Symbol sagt „42 % dieser Reinigung erledigt“. Die Zahl ist die des Robot
 Integration eine meldet (die Dreame-Integration von Home Assistant tut das, für Roboter von Dreame,
 MOVA, Mijia und Trouver). Sonst schätzt PadSpan sie bei einer Reinigung, die im Atlas gestartet
 wurde, aus der bisher gereinigten Fläche und den Räumen der Reinigung (bei **Ganzes Haus** aus der
-Fläche, die der Roboter erreicht hat). Ohne beides steht keine Zahl da; ein Roboter mit Valetudo
-unter seiner eigenen Adresse zeigt keine. Vor dem Ende der Reinigung zeigt sie nie 100 %, und sie
+Fläche, die der Roboter erreicht hat). Ohne beides steht keine Zahl da. Vor dem Ende der Reinigung
+zeigt sie nie 100 %, und sie
 verschwindet, sobald der Roboter andockt, untätig wird oder heimfährt.
 
 Solange der Roboter starten kann, listet die kleine Karte, was er reinigen kann: zuerst **Ganzes Haus**,
 dann jeden Raum, den der Roboter von PadSpan aus reinigen kann, je einen Knopf, nebeneinander und
-nach Namen sortiert, dann jedes Preset, das für ihn eingerichtet ist. Die Räume braucht niemand
-einzurichten: es sind dieselben Räume, die die Karte des Roboters für ein Preset anbietet (siehe
-unten), unter denselben Namen, ein Roboter mit acht Räumen auf seiner Karte zeigt also acht
-Raum-Knöpfe; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern. Ein Preset aus nur
+nach Namen sortiert, dann jedes Preset, das für ihn eingerichtet ist. Es sind dieselben Räume, die
+die Karte des Roboters für ein Preset anbietet (siehe
+unten), unter denselben Namen; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern. Ein Preset aus nur
 einem Raum, das so heißt wie der Knopf dieses Raums, steht nicht ein zweites Mal da; es bleibt auf
 der Karte des Roboters. Ein Preset aus einem Raum mit eigenem Namen (etwa „Kinderzimmer“ für das
 Schlafzimmer) steht weiter da.
@@ -744,7 +744,8 @@ Ein Tipp auf einen Raum wählt ihn aus: er füllt sich grün mit einem ✓, ein 
 wieder heraus. Sobald ein Raum ausgewählt ist, erscheint direkt nach den Räumen **Los · 1 Raum**
 (oder **Los · 3 Räume**), nie mit ihnen weggeblättert; es startet eine Reinigung der ausgewählten
 Räume. PadSpan schickt sie in der Reihenfolge, in der du sie gewählt hast: ein Roboter mit Valetudo
-hält sich daran, andere Roboter wählen vielleicht ihre eigene Reihenfolge, vor allem wenn sie Zonen
+unter seiner eigenen Adresse hält sich bei seinen eigenen Räumen daran (ein Viomi, ein Midea oder ein
+Roborock M1S nicht), andere Roboter wählen vielleicht ihre eigene Reihenfolge, vor allem wenn sie Zonen
 oder Bereiche von Home Assistant reinigen. Die Auswahl gilt nur an diesem Bildschirm: sie
 verschwindet, wenn die Reinigung startet, wenn die Karte zugeht oder der Reiter eines anderen
 Roboters gewählt wird, nach 5 Minuten ohne Tipp auf die Räume und sobald der Roboter saugt, egal wer
@@ -753,8 +754,9 @@ heraus. Gefüllt sind nur ausgewählte Räume: **Ganzes Haus** hat einen grünen
 Jeder am Bildschirm kann eine Reinigung starten. **Ganzes Haus** fragt zuerst („Das ganze Haus
 reinigen?“), damit ein versehentlicher Tipp an der Wand den Roboter nie durchs ganze Haus schickt;
 **Los** und ein Preset starten beim Tipp. Räume, die als Zonen gereinigt werden, gehen höchstens zu
-viert; mehr lehnt PadSpan ab und bittet, weniger auszuwählen. Einen Raum, den der Roboter nicht mehr
-hat (seine Karte ist seitdem neu entstanden), lehnt PadSpan ab, statt einen anderen Raum zu reinigen:
+viert; mehr lehnt PadSpan ab und bittet, weniger auszuwählen. Einen seiner eigenen Räume, den der
+Roboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab, statt einen anderen
+Raum zu reinigen:
 fehlt einer der ausgewählten Räume, wird nichts gereinigt, und die Karte zeigt dann die Räume, wie
 sie jetzt sind. Während mehrere Räume gereinigt werden, nennt die Statuszeile zwei („Saugt Küche,
 Waschküche · 42 %“) oder zählt mehr („Saugt 3 Räume · 42 %“). Die vollständige Karte des Roboters
@@ -764,12 +766,19 @@ die Fahrt endet, der Roboter fährt zur Station zurück, und die bisherigen Punk
 
 Ein Administrator richtet Presets für Gruppen von Räumen auf der eigenen Karte des Roboters ein, unter
 **Reinigungs-Presets**: ein Name (etwa „Küche + Essen“) und seine Räume, dann **Presets speichern**;
-**Löschen** nimmt eines weg. Die Räume sind die eigenen Räume des Roboters von seiner Karte, nach
-deinen Räumen benannt, wo seine Karte an deiner Etage ausgerichtet ist. Ein Roboter, dessen Karte
+**Löschen** nimmt eines weg. Bei einem Roboter mit Valetudo unter seiner eigenen Adresse oder einem
+über die Dreame-Integration sind die Räume die eigenen Räume des Roboters von seiner Karte, nach
+deinen Räumen benannt, wo seine Karte an deiner Etage ausgerichtet ist, und einer, dessen Karte
 keine eigenen Räume hat (eine Karte, die er nicht gespeichert hat), wird trotzdem Raum für Raum
 gereinigt: seine Presets entstehen aus deinen Räumen auf der Etage, mit der seine Karte verknüpft
-ist, und werden als Zonen gereinigt, die aus diesen Räumen gezeichnet sind. Ein Raum, den die Karte
-des Roboters nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
+ist, und werden als Zonen gereinigt, die aus diesen Räumen gezeichnet sind. Ein anderer Roboter
+reinigt einzelne Räume nur über die eigene Raumreinigung von Home Assistant, wo seine Integration
+sie hat: Seine Presets bestehen aus deinen Räumen, die auch Bereiche in Home Assistant sind, und in
+Home Assistant müssen seine Räume zuerst diesen Bereichen zugeordnet sein (den Roboter dort öffnen,
+dann seine Einstellungen). Vor der ersten Reinigung auf diesem Weg fragt PadSpan einmal. Ohne die
+eigene Raumreinigung von Home Assistant reinigt der Roboter nur **Ganzes Haus**, und seine Karte sagt
+das unter **Reinigungs-Presets**. Einer der eigenen Räume des Roboters, den seine Karte unter dieser
+Nummer nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
 
 ### Die Karte des Roboters und seine eigenen Einstellungen, auf seiner Karte
 
@@ -786,8 +795,8 @@ Wandbildschirmen:
   Grundrisses mit der Stelle, an der der Roboter gerade ist, und **Beides** Boden und Wände des
   Roboters unter deinen Räumen, so ausgerichtet, wie die Verknüpfung sie passt, nur mit deinen
   Raumnamen. Ein Roboter, dessen Integration keine Kartendaten liefert, zeigt stattdessen das Bild
-  seiner Kartenkamera. Jeder Browser merkt sich die letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse schickt kein Kartenbild, also
-  bietet seine Karte **Haus**, sobald seine Karte verknüpft ist.
+  seiner Kartenkamera. Jeder Browser merkt sich die letzte Wahl. Ein Roboter mit Valetudo unter seiner eigenen Adresse wird aus
+  der Karte gezeichnet, die PadSpan von ihm liest, wie einer über die Dreame-Integration.
 - **Die eigenen Einstellungen des Roboters**, aufgeklappt (ihre Überschrift klappt sie zu): jede Einstellung, die
   seine Home-Assistant-Integration für den Roboter hat (Reinigungsmodus, Saugstärke, Wischen,
   Lautstärke, Stimme, Nicht stören, Wartungszähler zurücksetzen und der Rest), gruppiert unter

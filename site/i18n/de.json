@@ -639,10 +639,6 @@
    "de": "Einmalige Zahlung per PayPal in CAD (PayPal rechnet zu seinem Kurs in deine Währung um) · Schlüssel 1 Jahr gültig · kommt nach der Zahlung automatisch per E-Mail"
   },
   {
-   "en": "Buy PadSpan Pro with PayPal",
-   "de": "PadSpan Pro mit PayPal kaufen"
-  },
-  {
    "en": "PadSpan Pro for life · until December 15",
    "de": "PadSpan Pro auf Lebenszeit · bis 15. Dezember"
   },
@@ -655,10 +651,6 @@
    "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
-   "en": "Buy PadSpan Pro for life with PayPal",
-   "de": "PadSpan Pro auf Lebenszeit mit PayPal kaufen"
-  },
-  {
    "en": "PadSpan Pro · two years",
    "de": "PadSpan Pro · zwei Jahre"
   },
@@ -669,10 +661,6 @@
   {
    "en": "Two years of PadSpan Pro, paid once. There's no lifetime any more: PadSpan gets new releases every week, and a one-off price doesn't keep that going. Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.",
    "de": "Zwei Jahre PadSpan Pro, einmal bezahlt. Eine Lebenszeit-Lizenz gibt es nicht mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu."
-  },
-  {
-   "en": "Buy two years of PadSpan Pro with PayPal",
-   "de": "Zwei Jahre PadSpan Pro mit PayPal kaufen"
   },
   {
    "en": "Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version></span>. Enter your key under Settings → Features → PadSpan licence.",
@@ -781,10 +769,6 @@
   {
    "en": "Each room's players on the map: now playing, volume, source and sound mode, tone and surround, music shared to other rooms, and Room off",
    "de": "Die Player jedes Raums auf der Karte: was gerade läuft, Lautstärke, Quelle und Klangmodus, Klang und Surround, Musik in weiteren Räumen, und Raum aus"
-  },
-  {
-   "en": "Buy",
-   "de": "Kaufen"
   },
   {
    "en": "Alarm &amp; security <span data-addon-price=\"normal\" style=\"color:var(--mut);font-weight:600\">$6.45 CAD</span><span data-addon-price=\"half\" style=\"display:none;color:var(--acc2);font-weight:800\">$3.22 CAD</span>",
@@ -1243,7 +1227,11 @@
  "raw": {
   "style=\"margin-top:auto\">Install free</a>": "style=\"margin-top:auto\">Kostenlos installieren</a>",
   "style=\"margin-top:auto\">Get Pro</a>": "style=\"margin-top:auto\">Pro kaufen</a>",
-  ">Donate with PayPal</a>": ">Mit PayPal spenden</a>"
+  ">Donate with PayPal</a>": ">Mit PayPal spenden</a>",
+  ">Buy PadSpan Pro with PayPal</a>": ">PadSpan Pro mit PayPal kaufen</a>",
+  ">Buy PadSpan Pro for life with PayPal</a>": ">PadSpan Pro auf Lebenszeit mit PayPal kaufen</a>",
+  ">Buy two years of PadSpan Pro with PayPal</a>": ">Zwei Jahre PadSpan Pro mit PayPal kaufen</a>",
+  ">Buy</a>": ">Kaufen</a>"
  },
  "whatsnew": "  <div class=\"kick\">Neuigkeiten</div>\n  <h2>Was sich geändert hat</h2>\n  <p class=\"lede\">Die Versionshinweise gibt es nur auf Englisch: <a href=\"/?hl=en#whatsnew\">in einfachen Worten auf der englischen Seite</a>, mit allen Versionen seit v0.21, und jede einzelne Änderung im <a href=\"https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md\">Changelog</a>.</p>"
 }

@@ -929,7 +929,7 @@ def addons_section(latest: dict[str, dict], reports: list[dict], now: float | No
     for r in reports:                                       # oldest first (load reads the days in order)
         iid = r.get("install_id")
         for k, v in (r.get("usage") or {}).items():
-            if str(k).startswith("addon_") and _num(v):
+            if str(k).startswith(("addon_", "licence:", "addons:")) and _num(v):
                 use[k] += int(_num(v))
                 users[k].add(iid)
         a = _addons(r)
@@ -987,6 +987,9 @@ def addons_section(latest: dict[str, dict], reports: list[dict], now: float | No
     out.append("  gained against the sale: " + evs(f"addon_gained_in:{w}" for w in _ADDON_SALE_WHEN))
     out.append("  the sale card: " + evs(f"addon_sale_card:{w}" for w in _ADDON_SALE_CARD)
                + f"; clicked per shown {pct(use['addon_sale_card:clicked'], use['addon_sale_card:shown'])}")
+    # The licence's field signals (telemetry.LICENCE_EVENTS, the buy-path plan's app step, 2026-12-05).
+    out.append("  the licence: " + evs(["licence:report_lock_freed", "licence:bare_answer_kept", "addons:buy_ref_opens"])
+               + "; refused at the daily check: " + evs(sorted(k for k in use if k.startswith("licence:refusal:"))))
 
     out.append("  Offered where a feature refused it (installs over the window; of them, still without it at their latest"
                " report: no add-on key carrying it, not on Pro)")

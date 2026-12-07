@@ -354,7 +354,7 @@
 "Cloud services for Control4 OS 2 ended on November 1, 2026, and Home Assistant's built-in Control4 integration logs in through that cloud. OS 2 Local for Control4 logs in to the controller itself, with the controller's system password, and adds room volume, mute and off on OS 2.": "Les services cloud de Control4 OS 2 ont pris fin le 1er novembre 2026, et l’intégration Control4 intégrée à Home Assistant se connecte via ce cloud. OS 2 Local for Control4 se connecte directement au contrôleur, avec le mot de passe système du contrôleur, et ajoute le volume, la sourdine et l’arrêt de chaque pièce sous OS 2.",
 "Home Assistant's Control4 entry \"{name}\" failed to set up.": "L’entrée Control4 « {name} » de Home Assistant n’a pas pu être configurée.",
 "Your Control4 controller runs OS {version}.": "Votre contrôleur Control4 tourne sous OS {version}.",
-"{addon}: {price}, once, for life. PadSpan Pro includes it.": "{addon} : {price}, une fois, à vie. PadSpan Pro l’inclut.",
+"{addon}: {price}, once. PadSpan Pro includes it.": "{addon} : {price}, une fois. PadSpan Pro l’inclut.",
 "Download OS 2 Local for Control4 from its GitHub release and install it? custom_components/control4 holds another integration now: PadSpan moves it into a backup first, and Undo puts it back.": "Télécharger OS 2 Local for Control4 depuis sa version GitHub et l’installer ? custom_components/control4 contient maintenant une autre intégration : PadSpan la déplace d’abord dans une sauvegarde, et Annuler la remet en place.",
 "Download OS 2 Local for Control4 from its GitHub release and install it? It takes the place of Home Assistant's built-in Control4 integration once Home Assistant restarts, and Undo takes it out again.": "Télécharger OS 2 Local for Control4 depuis sa version GitHub et l’installer ? Elle remplace l’intégration Control4 intégrée à Home Assistant dès que Home Assistant redémarre, et Annuler la retire.",
 "OS 2 Local for Control4 {version} is installed. Restart Home Assistant to load it.": "OS 2 Local for Control4 {version} est installé. Redémarrez Home Assistant pour le charger.",
@@ -487,5 +487,8 @@
 "Stay deleted": "Séjour supprimé",
 "Forget": "Oublier",
 "Not a leak sensor": "Pas un détecteur de fuite",
-"Yes, not a leak sensor": "Oui, pas un détecteur de fuite"
+"Yes, not a leak sensor": "Oui, pas un détecteur de fuite",
+"PadSpan Pro has stopped on this home.": "PadSpan Pro s’est arrêté dans cette maison.",
+"Turn on Help improve PadSpan": "Activer « Aidez à améliorer PadSpan »",
+"Your key is still valid.": "Votre clé est toujours valide."
 }

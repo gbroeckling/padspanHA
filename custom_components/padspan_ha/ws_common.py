@@ -210,9 +210,22 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out["license_home_token"] = ""             # nor this home's token (licence_homes.py)
     out["license_install_id"] = ""             # nor its own licence id
     # A free licence holding the usage report on: its end, never the key's hash.
-    from .settings_store import report_locked_until as _rlu  # noqa: PLC0415
+    from .settings_store import report_locked_until as _rlu, trial_had as _trial_had  # noqa: PLC0415
     out["report_locked"] = _rlu(st.data if st else {})
     out.pop("report_locked_key", None)
+    out.pop("license_refused_keys", None)       # hashes of keys: backend-only (ws_backup)
+    # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
+    out.pop("license_trial_had", None)
+    out["trial_had"] = _trial_had(st.data)
+    # The key's reference for the licence server's Buy link (licence.pay_ref), never the key: the panel's buy links
+    # carry it (views/editions.js buyLink, buyUrl). None without a key.
+    from .licence import addons_running as _running, pay_ref as _pay_ref  # noqa: PLC0415
+    _ref = _pay_ref(st.data.get("forensics_license_key"))
+    if _ref:
+        out["license_pay_ref"] = _ref
+    # The add-ons the key holds that have not ended (no grace): the pair price is offered only for these
+    # (views/editions.js addonPriceFor), as the licence server charges it only while the other one runs.
+    out["addons_running"] = _running(st.data)
     # Vacation Mode's learned patterns are backend-only and the biggest
     # thing in the store (hundreds of KiB): never sent on every settings
     # read and reply (round 6).

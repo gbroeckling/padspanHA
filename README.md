@@ -126,7 +126,7 @@ Details and prices: [padspan.traks.ca/add-ons](https://padspan.traks.ca/add-ons/
 
 ### PadSpan Bright
 
-[PadSpan Bright](https://github.com/gbroeckling/padspanBright) is a separate, lighter download made from this same source: the Atlas on its own, for anyone who wants the lighting map without room presence. A PadSpan Pro key turns on Bright's tools too, one key for either download. Bright's own key, PadSpan Bright Pro, is sold until December 15, 2026.
+[PadSpan Bright](https://github.com/gbroeckling/padspanBright) is a separate, lighter download made from this same source: the Atlas on its own, for anyone who wants the lighting map without room presence. A PadSpan Pro key turns on Bright's tools too, one key for either download.
 
 ---
 

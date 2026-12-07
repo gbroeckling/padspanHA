@@ -15,6 +15,7 @@
 // "No thanks" (trial_end_no_thanks) keeps the day's away too; ✕ only takes the card away for this page. A key the
 // backend doesn't send (an older one) reads as "not known", never as "due". An administrator only, live data only,
 // never on a kiosk or a wall screen. A trial extended past the window, or bought (no longer a trial), shows nothing.
+// Nor a home the licence server refused though the key is valid (editions.js HOME_STOPS): the trial didn't end.
 //
 // What: the key's date, when Pro really stops (pro_stops_at, the moment the Pro gate turns off), what this house used
 // that stops then (padspan_ha/trial_end_used, trial_end.py: at most MAX_NAMED,
@@ -59,6 +60,9 @@ function _sameDay(a, b) { return _day(a) === _day(b); }
 export function trialEndPhase(settings, now) {
   const s = settings || {};
   if (s.license_is_trial !== true || s.pro_has_key !== true || s.pro_active !== true) return null;
+  // The trial didn't end: the licence server refused this home, and that wrote the key's date as now (the licence card
+  // says what happened and what to do).
+  if (ED.HOME_STOPS.includes(s.license_home_status)) return null;
   const end = endsAt(s), stop = stopsAt(s);
   if (end === null || stop === null || now >= stop) return null;
   if (_day(new Date(now)) >= _day(lastDay(end))) return "day";
@@ -274,7 +278,7 @@ export function overviewCard(ctx, now = Date.now(), opts = {}) {
   let tabOk = true;
   try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(!!(st && st.kioskMode)); } catch (_) { tabOk = true; }
   const buy = tabOk
-    ? el("a", { class: "btn inline", "data-trial-end": "buy", href: ED.BUY_URL, target: "_blank", rel: "noopener",
+    ? el("a", { class: "btn inline", "data-trial-end": "buy", href: ED.buyUrl(settings), target: "_blank", rel: "noopener",
         style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700;text-decoration:none" }, words.buy)
     : el("span", { "data-trial-end": "buy-text", style: "font-size:12px;color:#52b788;font-weight:600;align-self:center" }, t("At padspan.traks.ca"));
   if (tabOk) buy.addEventListener("click", () => _tell(ctx, "buy"));

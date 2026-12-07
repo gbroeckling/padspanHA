@@ -581,7 +581,8 @@ def test_an_add_on_added_to_the_key_is_counted_by_the_daily_check(monkeypatch) -
     monkeypatch.setattr(T, "bump", lambda hass, e, n=1: counted.append(e) or True)
     hass, st = _addon_hass({**KEY, "forensics_license_expires": "2028-11-25 10:00:00", "license_addons": ["audio"]})
     _wire(monkeypatch, {"valid": True, "plan": "addons", "tier": "free", "addons": ["audio", "looks"],
-                        "addons_until": {"audio": "2028-11-25 10:00:00", "looks": "2028-12-25 10:00:00"}})
+                        "addons_until": {"audio": "2028-11-25 10:00:00", "looks": "2028-12-25 10:00:00"},
+                        "expires_at": "2028-12-25 10:00:00"})
     _run(_revalidate_license(hass))
     assert counted == ["addon_gained:looks", f"addon_gained_in:{A.sale_when(time.time())}"]
     counted.clear()

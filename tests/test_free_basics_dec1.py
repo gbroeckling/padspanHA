@@ -388,8 +388,10 @@ def test_the_cross_discount_and_the_sale_never_both(gates) -> None:  # noqa: F81
     assert p["vacuum"]["maps"] == {"before": _p("$8.65 CAD", "$8.65"), "from": _p("$4.32 CAD", "$8.65", half=True),
                                    "sale_last": _p("$4.32 CAD", "$8.65", half=True),
                                    "after_sale": _p("$6.05 CAD", "$8.65", cross="vacuum")}
-    # Anyone else pays the public price; Pro buys none; a lapsed Advanced map creation holds nothing.
-    for who in ("none", "pro", "lapsed"):
+    # Anyone else pays the public price; Pro buys none; a lapsed Advanced map creation holds nothing, and one in the
+    # grace after its end is usable but not running, so no pair price (the licence server charges it only while the
+    # other one runs).
+    for who in ("none", "pro", "lapsed", "grace"):
         assert p[who]["vacuum"]["after_sale"] == _p("$6.45 CAD", "$6.45"), who
         assert p[who]["maps"]["after_sale"] == _p("$8.65 CAD", "$8.65"), who
     # The cross discount is only between these two.
@@ -397,28 +399,26 @@ def test_the_cross_discount_and_the_sale_never_both(gates) -> None:  # noqa: F81
 
 
 def test_the_licence_cards_own_link_charges_the_discounted_amount(gates) -> None:  # noqa: F811
+    """The licence card's link for an add-on is the licence server's Buy link with this key's reference (`r`): the
+    server charges this key's price, the pair price included, and the panel builds no PayPal link (the buy-path plan,
+    2026-12-05)."""
     v = gates["vacuum"]
-    from urllib.parse import parse_qs, urlsplit
+    from urllib.parse import parse_qsl, urlsplit
     u = urlsplit(v["url"]["cross"])
-    assert (u.scheme, u.netloc, u.path) == ("https", "www.paypal.com", "/cgi-bin/webscr")
-    q = {k: vals[0] for k, vals in parse_qs(u.query).items()}
-    # Field for field the site's #addons forms (site/index.html), at the discounted amount.
-    assert q == {"cmd": "_xclick", "business": "garry@bcmail.net", "currency_code": "CAD", "no_shipping": "1",
-                 "notify_url": "https://traks.ca/license/?action=ipn", "return": "https://padspan.traks.ca/?bought=1",
-                 "item_name": "PadSpan add-on: Robot vacuum — 2 years", "item_number": "padspan-addon-vacuum", "amount": "4.51"}
-    m = {k: vals[0] for k, vals in parse_qs(urlsplit(v["url"]["mapsCross"]).query).items()}
-    assert (m["item_number"], m["amount"], m["item_name"]) == ("padspan-addon-maps", "6.05", "PadSpan add-on: Advanced map creation — 2 years")
-    site = (_ROOT / "site" / "index.html").read_text(encoding="utf-8")
-    for field in ("cmd", "business", "currency_code", "no_shipping", "notify_url", "return"):
-        assert f'name="{field}" value="{q[field]}"' in site, field
-    # At the public price (or the sale's, which the site sells too), the site.
-    assert v["url"]["sale"] == v["url"]["none"] == "https://padspan.traks.ca/#addons"
+    assert (u.scheme, u.netloc, u.path) == ("https", "traks.ca", "/license/")
+    assert parse_qsl(u.query) == [("action", "buy"), ("item", "padspan-addon-vacuum"), ("r", "0123456789abcdef0123"),
+                                  ("from", "app")]
+    assert parse_qsl(urlsplit(v["url"]["mapsCross"]).query)[1] == ("item", "padspan-addon-maps")
+    assert ("lang", "de") in parse_qsl(urlsplit(v["url"]["de"]).query)
+    # No key, or no reference the backend made: no `r`.
+    assert v["url"]["none"] == v["url"]["badRef"] == "https://traks.ca/license/?action=buy&item=padspan-addon-vacuum&from=app"
     # The card after the sale, holding Advanced map creation: Robot vacuum at 30% off through its own link, with the
     # email line; nobody else is told it.
     vac = [c for c in v["card"] if c["name"] == "vacuum"]
     assert vac == [{"name": "vacuum", "href": v["url"]["cross"],
                     "text": "Robot vacuum $4.51 CAD — 30% off with Advanced map creation (normally $6.45)"}]
-    assert all(c["href"] == "https://padspan.traks.ca/#addons" for c in v["card"] if c["name"] != "vacuum")
+    assert all(c["href"] == f"https://traks.ca/license/?action=buy&item=padspan-addon-{c['name']}&r=0123456789abcdef0123&from=app"
+               for c in v["card"])
     assert v["note"] == "Pay with the email your key was sent to: the 30% off is for the key that holds the other add-on."
     assert v["plainNote"] is False
 

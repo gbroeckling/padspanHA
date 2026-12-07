@@ -27,6 +27,40 @@
 // it. These four constants are the single source for every gate message, so a
 // refusal can always answer "then what?".
 export const BUY_URL = "https://padspan.traks.ca/#pro";
+// Where the panel's buy links go (the owner's buy-path plan, 2026-12-05). The panel builds no PayPal link: a link that
+// buys one item opens the licence server's Buy link, which sends the buyer on to PayPal at that moment's price, or says
+// the item isn't on sale now (whatever this page's clock says). `r` is this key's reference (settings.license_pay_ref:
+// the backend makes it from the key, licence.pay_ref; never the key), so the server prices it for this key and,
+// later, pays onto it; lang=de for a German panel; from=app. A line that names several prices goes to the site's
+// PadSpan Pro section instead, with the same `r` (buyUrl).
+export const BUY_LINK_URL = "https://traks.ca/license/";
+// The licence server's item numbers for PadSpan Pro (an add-on's is padspan-addon-<name>).
+export const PRO_ITEMS = Object.freeze({ year: "padspan-pro-annual", pass: "padspan-pro-2year", lifetime: "padspan-pro-lifetime" });
+function _payRef(settings) {
+  const r = settings && settings.license_pay_ref;
+  return typeof r === "string" && /^[0-9a-f]{20}$/.test(r) ? r : "";
+}
+/** The Buy link for one item (PRO_ITEMS, padspan-addon-<name>), for this install's key, in `lang` (the panel's). */
+export function buyLink(settings, item, lang = "") {
+  const q = new URLSearchParams({ action: "buy", item: String(item) });
+  const r = _payRef(settings);
+  if (r) q.set("r", r);
+  if (lang === "de") q.set("lang", "de");
+  q.set("from", "app");
+  return `${BUY_LINK_URL}?${q.toString()}`;
+}
+/** The site's PadSpan Pro section (BUY_URL), with this key's reference when there is a key: for a line that names
+ *  several prices. */
+export function buyUrl(settings) {
+  const r = _payRef(settings);
+  return r ? `https://padspan.traks.ca/?r=${r}#pro` : BUY_URL;
+}
+/** Whether `href` is one of the buy links above carrying a key's reference: its opening is counted
+ *  (addons:buy_ref_opens, the usage report's, panel.js). */
+export function buyRefLink(href) {
+  const h = String(href || "");
+  return (h.startsWith(BUY_LINK_URL + "?action=buy&") || h.startsWith("https://padspan.traks.ca/?r=")) && /[?&]r=[0-9a-f]{20}\b/.test(h);
+}
 export const LIGHTS_URL = "https://padspan.traks.ca/#lights";
 // Suggest an idea: GitHub Discussions → Ideas (where ideas are voted on), or
 // by email for anyone without GitHub. release_notes.js has its own copy of
@@ -51,16 +85,10 @@ export const PRO_PASS_FROM = "2026-12-16T08:00:00Z";
 export function proPassOpen(now = Date.now()) { return now >= Date.parse(PRO_PASS_FROM); }
 /** What a year of Pro costs now: "$45 CAD/year", or "$49 CAD/year" from PRO_PASS_FROM. */
 export function proPrice(now = Date.now()) { return proPassOpen(now) ? PRO_PRICE_FROM_PASS : PRO_PRICE; }
-// The other two SKUs padspan.traks.ca#editions actually sells — pinned exactly
-// against the site's own PayPal forms by tests/test_site_claims.py. Added so
-// anything quoting the Bright ladder (the tiers help card, the onboarding
-// wizard) has one source too, the same discipline PRO_PRICE already gives Pro.
-export const BRIGHT_PRICE = "$35 CAD/year";
-export const BRIGHT_UPGRADE_PRICE = "$12 CAD";
-// Bright Pro is retired at PRO_PASS_FROM (the owner, 2026-11-24; nobody holds a
-// Bright key). From then a Bright build's buy button offers PadSpan Pro, whose
-// key unlocks light placement there too.
-export function brightProOpen(now = Date.now()) { return !proPassOpen(now); }
+// PadSpan Bright Pro and the $12 changeover to Pro are no longer sold (the
+// owner, 2026-12-05: there are no Bright customers, remove it). A Bright
+// build's buy button offers PadSpan Pro, whose key unlocks light placement
+// there too; a Bright Pro key already held keeps working (licence.py).
 // What a new tester gets (the licence server's plan 'tester'): two years of
 // Pro until PRO_PASS_FROM, one year from then (the owner, 2026-11-24).
 export function testerTerm(now = Date.now()) { return proPassOpen(now) ? "one year" : "two years"; }
@@ -214,7 +242,8 @@ export function addonPriceWords(name, now = Date.now()) {
 // and one that holds Robot vacuum pays 30% off Advanced map creation, rounded down to the cent ($8.65 -> $6.05,
 // $6.45 -> $4.51). The better of that and the Black Friday half price, never both. The site can't know who holds
 // what, so it says the rule in words and charges the public price; the discounted purchase is the licence card's own
-// link (addonBuyUrl), and the licence server takes the lower amount only from an email whose key holds the other.
+// link (addonBuyUrl, the licence server's Buy link with this key's reference), and the licence server takes the lower
+// amount only while the key holds the other add-on running.
 export const ADDON_CROSS = Object.freeze({ maps: "vacuum", vacuum: "maps" });
 export const ADDON_CROSS_PERCENT = 30;
 const _cents = (price) => Math.round(Number(String(price).replace(/[^\d.]/g, "")) * 100);
@@ -223,33 +252,25 @@ export function crossPrice(price) {
   return `$${(Math.floor(_cents(price) * (100 - ADDON_CROSS_PERCENT) / 100) / 100).toFixed(2)} CAD`;
 }
 /** What add-on `name` costs THIS install at `now`: addonPriceParts, plus cross (true when the 30% is the better
- *  price, `with` the add-on held), from the add-ons the backend says it holds (settings.addons_licensed; on Pro,
- *  none: Pro includes them all and buys none), once `name` is on sale. null for no such add-on. The licence card's
- *  one price. */
+ *  price, `with` the add-on held), once `name` is on sale. The other add-on counts only while it runs, not in the days
+ *  of grace after its end (settings.addons_running, licence.addons_running), as the licence server charges the pair
+ *  price only then; on Pro, none: Pro includes them all and buys none. null for no such add-on. The licence card's one
+ *  price. */
 export function addonPriceFor(settings, name, now = Date.now()) {
   const p = addonPriceParts(name, now);
   if (!p) return null;
   const s = settings || {};
   const other = ADDON_CROSS[name];
-  const held = !!other && addonOnSale(name, now) && currentTier(s) !== "pro" && Array.isArray(s.addons_licensed)
-    && s.addons_licensed.includes(other);
+  const held = !!other && addonOnSale(name, now) && currentTier(s) !== "pro" && Array.isArray(s.addons_running)
+    && s.addons_running.includes(other);
   const cross = held ? crossPrice(ADDONS.find(x => x.name === name).price) : "";
   if (!cross || _cents(cross) >= _cents(p.price)) return { ...p, cross: false };
   return { price: cross, normal: p.normal, half: false, cross: true, with: other };
 }
-// The PayPal payment the licence card's link makes, field for field the site's #addons forms (site/index.html).
-const PAYPAL_URL = "https://www.paypal.com/cgi-bin/webscr";
-const PAYPAL_FIELDS = { cmd: "_xclick", business: "garry@bcmail.net", currency_code: "CAD", no_shipping: "1",
-  notify_url: "https://traks.ca/license/?action=ipn", return: "https://padspan.traks.ca/?bought=1" };
-/** Where the licence card's link for add-on `name` goes: at the cross discount, PayPal for that amount (item
- *  padspan-addon-<name>, named as the site names it); at the public price, the site's #addons, which sells it so. */
-export function addonBuyUrl(settings, name, now = Date.now()) {
-  const p = addonPriceFor(settings, name, now);
-  if (!p || !p.cross) return ADDONS_URL;
-  const a = ADDONS.find(x => x.name === name);
-  const q = new URLSearchParams({ ...PAYPAL_FIELDS, item_name: `PadSpan add-on: ${a.words} \u2014 ${ADDON_TERM}`,
-    item_number: `padspan-addon-${name}`, amount: p.price.replace(/[^\d.]/g, "") });
-  return `${PAYPAL_URL}?${q.toString()}`;
+/** Where the licence card's link for add-on `name` goes: the licence server's Buy link for padspan-addon-<name>, with
+ *  this key's reference, which charges this key's price (the pair price included). */
+export function addonBuyUrl(settings, name, lang = "") {
+  return buyLink(settings, `padspan-addon-${name}`, lang);
 }
 /** Whether this install's key is an add-on key (not a Pro key), lapsed or
  *  not: the backend's own answer (settings.addon_key, licence.is_addon_key).
@@ -265,10 +286,12 @@ export function addonKey(settings) {
 // known", never as "due"). Due to an install without paid Pro: no key, a
 // trial, a lapsed key, Bright, or an add-on key that lacks an add-on on sale.
 // A running Pro key (bought or given) includes every add-on, so never there.
+// Nor on a home the licence server refused though the key is valid (HOME_STOPS).
 export function addonSaleCardDue(settings, now = Date.now()) {
   const s = settings || {};
   if (!addonHalfOff(now) || !("addon_sale_card_done" in s) || s.addon_sale_card_done) return false;
   if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
+  if (s.pro_has_key && HOME_STOPS.includes(s.license_home_status)) return false;   // the key is valid; only this home was refused
   if (!addonSaleCardPicks(s, now).length) return false;            // it names what it offers: never an empty list
   if (s.license_is_trial && s.pro_active !== false) return true;
   return ADDONS.some(a => addonOnSale(a.name, now) && a.category !== "specialty" && !addonAllowed(s, a.name));   // never in the sale
@@ -335,6 +358,7 @@ export function lifetimeCardDue(settings, now = Date.now()) {
   const s = settings || {};
   if (!proLifetimeOpen(now) || !("lifetime_card_done" in s) || s.lifetime_card_done) return false;
   if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
+  if (s.pro_has_key && HOME_STOPS.includes(s.license_home_status)) return false;   // the key is valid; only this home was refused
   return !s.pro_has_key || s.pro_active === false || !!s.license_is_trial || launchCardAnnual(s);
 }
 // "The 3D house is now free", the one Overview card about the free basics
@@ -349,7 +373,6 @@ export function freeHouseCardDue(settings) {
   if (!freeBasics(s) || !("house3d_free_card_done" in s) || s.house3d_free_card_done) return false;
   return currentTier(s) !== "pro";
 }
-export const EDITIONS_URL = "https://padspan.traks.ca/#editions";
 // Where "what changed" lives. The same page the update-check manifest
 // points at (release.py sets notes_url to it), so the notification and the
 // in-panel card cannot disagree about where the release notes are. ?hl=en
@@ -403,6 +426,15 @@ export function proLapseList(settings) {
 function _andList(words) {
   return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
 }
+// A home the key doesn't count (a copy of a home: licence.COPY_REFUSALS, the licence server's license_home_status).
+// After its 14 days a PadSpan Pro key's home there says the owner's sentence (2026-12-05) in place of "expired":
+// proPitch below (kind copy_home) and the licence and Forensics cards (settings.js LICENCE_LINES.stopped).
+export const COPY_REFUSED = Object.freeze(["needs_report", "activation_rate"]);
+// Every status where the key is still valid but it stops on this home: a copy of a home, a home past the first two
+// with a usage report off on the key (needs_all_reports), and the licence server's other refusals of a home (the key
+// is on all its homes, is paused for new ones, or this home was removed from it). The cards and the banner say each
+// one the same way, and none is offered a renewal: renewing brings nothing back here (final review, 2026-12-06).
+export const HOME_STOPS = Object.freeze([...COPY_REFUSED, "needs_all_reports", "activation_limit", "homes_frozen", "removed"]);
 // Pure on purpose: it takes the settings payload and returns text, so the rule
 // can be tested without a browser (tests/js/pro_pitch.mjs).
 export function proPitch(settings) {
@@ -412,6 +444,16 @@ export function proPitch(settings) {
   const lapsed = st.pro_active === false;
   const fb = freeBasics(st);
 
+  // The key is still valid, so no Renew: renewing brings nothing back here. Under the reports rule, the one thing to do
+  // (`open`: the usage report's card, focus.js openUsageReport), where this home's report is what is off; for the
+  // month, or a report off on another home, nothing. panel.js says it in the panel's language (the English here is its
+  // source: tests/js/whats_new_card.mjs holds the two equal).
+  if (hasKey && lapsed && String(st.license_tier || "").toLowerCase() !== "bright" && HOME_STOPS.includes(st.license_home_status)) {
+    const reports = st.license_home_status === "needs_report"
+      || (st.license_home_status === "needs_all_reports" && st.telemetry_enabled === false);
+    return { kind: "copy_home", text: "PadSpan Pro has stopped on this home. Your key is still valid. ",
+             cta: reports ? "Turn on Help improve PadSpan" : null, open: reports ? "usage_report" : null };
+  }
   if (hasKey && lapsed) {
     // A Bright build shows no Forensics, Locate or Busy Times: name only what it shows (proLapseList).
     const items = proLapseList(st);
@@ -431,7 +473,7 @@ export function proPitch(settings) {
       text: "Your licence has lapsed, so " + off
           + "Everything you set up is still here and comes back as you left it when you renew. ",
       cta: `Renew PadSpan Pro — ${proPrice()}`,
-      url: BUY_URL,
+      url: buyUrl(st),
     };
   }
   if (tier === "pro") return null;
@@ -446,7 +488,7 @@ export function proPitch(settings) {
           + "screen and Forensics — which Bluetooth devices were near a given scanner in any time window, "
           + "with dwell time and CSV export. ",
       cta: `PadSpan Pro — ${proPrice()}`,
-      url: BUY_URL,
+      url: buyUrl(st),
     };
   }
   return {
@@ -460,7 +502,7 @@ export function proPitch(settings) {
         + "(Live Aboard); the wall screen; and Forensics, which answers which Bluetooth devices were "
         + "near a scanner in any time window. ",
     cta: `PadSpan Pro — ${proPrice()}`,
-    url: BUY_URL,
+    url: buyUrl(st),
   };
 }
 // The one true path to the licence card. If this moves, it moves here.

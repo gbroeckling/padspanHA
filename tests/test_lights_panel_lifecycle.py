@@ -401,3 +401,10 @@ def test_tell_a_person_through_the_panel_off_is_what_it_was(result) -> None:
     assert t["off"] == {"host": None, "asked": [], "same": True}, t
     assert t["unlicensed"] == {"host": None, "asked": [], "same": True}, t
     assert t["on"] == {"host": ["card", "open"], "asked": [], "same": True}, t
+
+
+def test_the_trial_card_under_the_free_map_is_offered_once_per_home(result) -> None:
+    """The 90-day trial's card on the Atlas (lights_panel.js _trialCard): no key, or only an add-on key, is offered the
+    trial; a home that had its trial (the backend's trial_had) is not, an add-on key's home after its trial too (review of
+    the licence fixes, 2026-12-05: the panel left trial_had out of the settings it hands the card)."""
+    assert result["trial"] == {"none": True, "noneHad": False, "addon": True, "addonHad": False}, result["trial"]
