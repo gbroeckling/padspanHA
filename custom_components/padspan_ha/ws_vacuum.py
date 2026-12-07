@@ -42,6 +42,7 @@ import json
 import logging
 import math
 import time
+from typing import Any
 from urllib.parse import urlsplit
 
 import voluptuous as vol
@@ -58,7 +59,7 @@ from .quiet_errors import note as _quiet_error
 from .robot_fleet import ROBOT, robot_known
 from .util import AddressRefused
 from .vacuum_import import tag_address
-from .ws_common import _text_up_to, id_text
+from .ws_common import _text_up_to, finite_float, id_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -804,6 +805,23 @@ def _pick(hass: HomeAssistant, vs: vi.VacuumStore, eid: str) -> None:
     vi.robot_count(hass, "picked")
 
 
+ROOM_M2_MAX = 10000.0           # a robot room's floor, in m², as a saved preset holds it
+
+
+def _room_m2(value: Any) -> float:
+    """A robot room's floor in m², as the card's editor sends it with a saved preset's room: a real number from 0 to
+    ROOM_M2_MAX (a true/false is no number)."""
+    if isinstance(value, bool):
+        raise vol.Invalid("expected a room's floor in m²")
+    out = finite_float(value)
+    if not 0 <= out <= ROOM_M2_MAX:
+        raise vol.Invalid(f"a room's floor must be 0 to {ROOM_M2_MAX:,.0f} m²")
+    return out
+
+
+_room_m2.padspan_expects = "number"
+
+
 def _picked_kind(hass: HomeAssistant, vs: vi.VacuumStore) -> str | None:
     """The kind of the robot picked in Home Assistant (robot_ha.profile), or None when none is."""
     eid = str((vs.data.get("robot") or {}).get("entity") or "")
@@ -828,7 +846,9 @@ def _picked_kind(hass: HomeAssistant, vs: vi.VacuumStore) -> str | None:
         vol.Required("name"): vol.All(_text_up_to(40, "a preset name"), vol.Length(min=1)),
         vol.Optional("segments"): vol.All([vol.Schema({
             vol.Required("id"): vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min=1)),
-            vol.Optional("name", default=""): _text_up_to(60, "a room name")})], vol.Length(min=1, max=40)),
+            vol.Optional("name", default=""): _text_up_to(60, "a room name"),
+            # Its floor as the robot's map gave it, null where it gives none (robot_presets.normalise, room_changed).
+            vol.Optional("area"): vol.Any(None, _room_m2)})], vol.Length(min=1, max=40)),
         vol.Optional("rooms"): vol.All([vol.All(_text_up_to(60, "a room name"), vol.Length(min=1))],
                                        vol.Length(min=1, max=40)),
     }), rp.one_kind)], vol.Length(max=12)),

@@ -372,8 +372,12 @@ export function presetsPart(kit, s, got) {
     const picked = options.filter(op => ticks.has(op.key));
     if (!n) { kit.toast(t("Give the preset a name."), true); return; }
     if (!picked.length) { kit.toast(t("Pick at least one room."), true); return; }
+    // Each robot room with its name and its floor as the robot's map gives them (null where it gives none): a start
+    // refuses the preset once that id is another room, split, joined or mapped again (robot_presets.room_changed).
+    const seg = (key) => segs.find(g => String(g.id) === key) || {};
     const next = kind === "rooms" ? { name: n, rooms: picked.map(op => op.key) }
-      : { name: n, segments: picked.map(op => ({ id: op.key, name: String((segs.find(g => String(g.id) === op.key) || {}).name || "") })) };
+      : { name: n, segments: picked.map(op => ({ id: op.key, name: String(seg(op.key).name || ""),
+        area: typeof seg(op.key).area === "number" ? seg(op.key).area : null })) };
     await doing(async () => {
       const r = await call("vacuum_robot_set", { presets: [...list.map(stored), next] });
       delete draft.presetName; delete draft.presetRooms;

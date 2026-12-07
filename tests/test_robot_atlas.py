@@ -33,7 +33,7 @@ from custom_components.padspan_ha.util import AddressRefused
 from tests.robot_fakes import FakeHaVacuum, VacuumEntityFeature as VF
 from tests.test_robot_ha import CTX, _ha, _wsc
 from tests.test_robot_presets import P10, ROOMS, _inside
-from tests.test_vacuum_run import _Valetudo, _house_with
+from tests.test_vacuum_run import _Valetudo, _house_with, _rect
 
 CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 FIX = Path(__file__).resolve().parent / "fixtures" / "robot"
@@ -385,6 +385,79 @@ def test_a_preset_of_the_robots_own_rooms_is_sent_as_it_is(monkeypatch):
     assert _clean(h, action="preset", preset_id=own["id"], confirm=True).error[0] == "not_supported"
     assert [p["id"] for p in _read(h)["presets"]] == ["full", "room:z:Hall", "room:z:Kitchen", "room:z:Pantry"]
     assert _sent(rob) == []
+
+
+def _rooms_now(rob, *segs):
+    """The fake robot's rooms made these (id, name, (x0, y0, x1, y1) in its pixels); its walls, floor and dock stay."""
+    rob.vmap["layers"] = [lay for lay in rob.vmap["layers"] if lay["type"] != "segment"] + [
+        {"type": "segment", "metaData": {"segmentId": sid, "name": name}, "compressedPixels": _rect(*r)}
+        for sid, name, r in segs]
+
+
+KITCHEN_R, HALL_R, PANTRY_R = (1, 1, 79, 80), (81, 1, 160, 80), (20, 82, 43, 101)
+
+
+def _saved_from_card(h, name, ids):
+    """A group of the robot's own rooms saved as the card's editor saves it now (views/robovac_works.js presetsPart):
+    each room's id, name and floor from the status it read (brief 2026-12-05 item 7)."""
+    seg = {s["id"]: s for s in asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h, rooms=True)).result["segments"]}
+    sent = [{"name": name, "segments": [{"id": i, "name": seg[i]["name"], "area": seg[i]["area"]} for i in ids]}]
+    assert asyncio.run(_wsc(wsv.ws_vacuum_robot_set, h, presets=sent)).error is None
+    return h.data[DOMAIN][vi.DATA_VACUUM].data["robot"]["presets"][0]
+
+
+@pytest.mark.parametrize("now", [
+    # An unnamed room split (Valetudo keeps its id on one part): the same "Room 1", half its floor.
+    (("1", "", (1, 1, 39, 80)), ("5", "", (40, 1, 79, 80)), ("2", "Hall", HALL_R), ("4", "Pantry", PANTRY_R)),
+    # Joined with the Hall: the same "Room 1", twice its floor.
+    (("1", "", (1, 1, 160, 80)), ("4", "Pantry", PANTRY_R)),
+    # A new map numbering its rooms the same: room 1 is the Pantry now, unnamed as before.
+    (("1", "", PANTRY_R), ("2", "Hall", HALL_R), ("4", "", KITCHEN_R)),
+    # The named Pantry split: Valetudo drops its name, its floor shrinks.
+    (("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "", (20, 82, 31, 101)), ("6", "", (32, 82, 43, 101))),
+    # Renamed, its floor the same: another name is another room to a start (it says so; set up again on the card).
+    (("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "Larder", PANTRY_R)),
+])
+def test_a_saved_group_of_its_rooms_is_refused_once_one_is_another_room(monkeypatch, now):
+    """Brief 2026-12-05 item 7: an id alone never said a saved room is still that room (Valetudo drops a room's name on a
+    split or join; a new map numbers its rooms the same). A group saved from the card holds each room's name and floor;
+    its start reads the robot's map and refuses preset_stale, sending nothing, once one is another."""
+    h, vs, rob = _rest(monkeypatch, presets=())
+    _rooms_now(rob, ("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "Pantry", PANTRY_R))
+    p = _saved_from_card(h, "Kitchen + pantry", ["1", "4"])
+    assert p["segments"] == [{"id": "1", "name": "Room 1", "area": 15.8}, {"id": "4", "name": "Pantry", "area": 1.2}]
+    # As saved: it cleans, its rooms read from the robot's map (which has their floors).
+    rob.log.clear()
+    assert _clean(h, action="preset", preset_id=p["id"], confirm=True).error is None
+    assert _sent(rob) == [("PUT", vr.SEGMENT_PATH, {"action": "start_segment_action", "segment_ids": ["1", "4"],
+                                                    "iterations": 1, "customOrder": True})]
+    before = [(m, pa) for m, pa, _b in rob.log][:[m for m, _p, _b in rob.log].index("PUT")]
+    assert ("GET", vr.MAP_PATH) in before and ("GET", vr.SEGMENT_PATH) not in before
+    _rooms_now(rob, *now)
+    rob.log.clear()
+    assert _clean(h, action="preset", preset_id=p["id"], confirm=True).error[0] == "preset_stale"
+    assert _sent(rob) == []
+
+
+def test_its_rooms_drifting_a_little_and_a_group_saved_before_clean_as_they_did(monkeypatch):
+    """A room's floor changes a little from one clean to the next (furniture, a door): within ROOM_AREA_SHARE it is the
+    same room. A group saved before 2026-12-06 (no floor kept) is held to its ids alone, as it always was, and its start
+    reads no map."""
+    h, vs, rob = _rest(monkeypatch, presets=())
+    _rooms_now(rob, ("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "Pantry", PANTRY_R))
+    p = _saved_from_card(h, "Kitchen", ["1"])
+    _rooms_now(rob, ("1", "", (1, 1, 79, 70)), ("2", "Hall", HALL_R), ("4", "Pantry", PANTRY_R))   # 12 % less
+    assert _clean(h, action="preset", preset_id=p["id"], confirm=True).error is None
+    assert _sent(rob)[-1][2]["segment_ids"] == ["1"]
+    # Saved before: only an id gone refuses it; a room split under its id still cleans, and no map is read.
+    old = {"id": "p_00ab01", "name": "Kitchen", "segments": [{"id": "1", "name": "Room 1"}]}
+    vs.data["robot"]["presets"] = [old]
+    _rooms_now(rob, ("1", "Den", (1, 1, 39, 80)), ("5", "", (40, 1, 79, 80)))
+    rob.log.clear()
+    assert _clean(h, action="preset", preset_id=old["id"], confirm=True).error is None
+    assert _sent(rob)[-1][2]["segment_ids"] == ["1"] and not [pa for _m, pa, _b in rob.log if pa == vr.MAP_PATH]
+    _rooms_now(rob, ("5", "", KITCHEN_R))
+    assert _clean(h, action="preset", preset_id=old["id"], confirm=True).error[0] == "preset_stale"
 
 
 def test_else_zones_from_padspans_rooms_on_the_frame_the_link_was_made_in(monkeypatch):
@@ -987,8 +1060,9 @@ def test_the_status_the_robots_card_reads_has_the_presets_block(monkeypatch):
     r = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h, rooms=True)).result
     assert r["presets"] == {"can_start": True, "can_rooms": True, "can_zones": True, "can_areas": False, "list": [KH]}
     assert r["zone_rooms"] == ["Kitchen", "Hall", "Pantry"]
-    assert r["segments"][:2] == [{"id": "1", "name": "Kitchen", "room": "Kitchen"},
-                                 {"id": "2", "name": "Hall", "room": "Hall"}]
+    # Each with its floor in m² (79 x 80 and 80 x 80 pixels of 5 cm), which a saved preset keeps (item 7).
+    assert r["segments"][:2] == [{"id": "1", "name": "Kitchen", "room": "Kitchen", "area": 15.8},
+                                 {"id": "2", "name": "Hall", "room": "Hall", "area": 16.0}]
     # The card's later reads ask for no rooms: no zone rooms, no segments, and no request more.
     r = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h)).result
     assert "zone_rooms" not in r and "segments" not in r and r["presets"]["can_zones"] is True

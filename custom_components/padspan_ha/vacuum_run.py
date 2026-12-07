@@ -487,16 +487,31 @@ MAP_AGAIN = "Import the robot's map again first"      # a link or map code a dri
 
 
 def segments_of(vmap: Any) -> list[dict]:
-    """A ValetudoMap's rooms as the robot knows them: [{"id", "name"}] of its segment layers, in layer order, the
-    name as the import gives it (vi.segment_name). A layer without a segment id is skipped. Reads nothing."""
+    """A ValetudoMap's rooms as the robot knows them: [{"id", "name", "area"}] of its segment layers, in layer order,
+    the name as the import gives it (vi.segment_name), the area its floor in m² (segment_m2). A layer without a
+    segment id is skipped. Reads nothing."""
     out = []
+    ps = vmap.get("pixelSize") if isinstance(vmap, dict) else None
     for n, lay in enumerate(vmap.get("layers") or [] if isinstance(vmap, dict) else []):
         if not isinstance(lay, dict):
             continue
         md = lay.get("metaData") if isinstance(lay.get("metaData"), dict) else {}
         if lay.get("type") == "segment" and md.get("segmentId") not in (None, ""):
-            out.append({"id": str(md["segmentId"])[:40], "name": vi.segment_name(lay, n)})
+            out.append({"id": str(md["segmentId"])[:40], "name": vi.segment_name(lay, n), "area": segment_m2(lay, ps)})
     return out
+
+
+def segment_m2(lay: dict, ps: Any) -> float | None:
+    """A segment layer's floor in m², to 0.01: the metaData.area Valetudo gives every layer (ValetudoMap.addLayer: its
+    pixels times pixelSize², in cm²), else its pixels counted; None with neither. A saved preset's rooms are held to it
+    (robot_presets.room_changed: a split, a join or a new map that numbers its rooms the same)."""
+    md = lay.get("metaData") if isinstance(lay.get("metaData"), dict) else {}
+    cm2 = md.get("area")
+    if isinstance(cm2, bool) or not isinstance(cm2, (int, float)) or not math.isfinite(cm2) or cm2 < 0:
+        runs = _runs_of(lay)
+        ok = isinstance(ps, (int, float)) and not isinstance(ps, bool) and math.isfinite(ps) and ps > 0
+        cm2 = sum(runs[2::3]) * ps * ps if runs and ok else None
+    return round(cm2 / 10000.0, 2) if cm2 is not None else None
 
 MAP_DATA_WALLS, MAP_DATA_CARPET, MAP_DATA_FLOOR = "255", "512", "0"
 
@@ -1109,8 +1124,9 @@ class ValetudoRestDriver(RobotDriver):
             self.hass.data.setdefault(DOMAIN, {}).setdefault(CAPS_KEPT, {})[self.base] = (time.monotonic(), names)
 
     async def segments(self, vmap: Any = None) -> list[dict] | None:
-        """Its rooms: from a map already read (no request), else MapSegmentationCapability's list
-        (MapSegmentationCapabilityRouter.js: ValetudoMapSegment {id, name?}); a room without a name gets ""."""
+        """Its rooms: from a map already read (no request; each with its floor, segments_of), else
+        MapSegmentationCapability's list (MapSegmentationCapabilityRouter.js: ValetudoMapSegment {id, name?}, no
+        floor); a room without a name gets ""."""
         if vmap is not None:
             return segments_of(vmap)
         got = await robot_call(self.hass, self.base, "GET", SEGMENT_PATH, auth=self.vs.basic_auth())

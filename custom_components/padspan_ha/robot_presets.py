@@ -12,7 +12,9 @@ confirm (ws_robot_atlas.py). Full house is never stored: it is the robot's own w
 A group holds one of two things (contracts §20.1); the card's editor writes the first while the robot's map has rooms
 of its own, else the second:
   - "segments": the robot's own rooms, by its ids; cleaned as they are (RobotDriver.clean_rooms), refused
-    preset_stale once one is gone from the robot's map;
+    preset_stale once one is gone from the robot's map, or (saved since 2026-12-06, with each room's name and floor
+    as the robot had them: room_changed) once one is another room under that id: a split, a join, or a new map
+    that numbers its rooms the same (brief 2026-12-05 item 7);
   - "rooms": PadSpan's own rooms on the floor the robot's map is linked onto, so it outlives a robot that makes its map
     again. They clean as the robot's own rooms when every one of them has one (the robot room the link's import
     matched to it, link.room_match, else the robot room of the same name); else as zones (RobotDriver.clean_zones):
@@ -64,6 +66,8 @@ ZONE_GRID_M = 0.05               # the grid a room is covered on, in the robot's
 ZONE_GRID_CELLS = 20000          # a bigger room gets a coarser grid
 ZONE_LEFT_M2 = 0.25              # no further rectangle once less than this is left uncovered,
 ZONE_LEFT_SHARE = 0.1            # or less than this share of the room
+ROOM_AREA_SHARE = 0.25           # a saved robot room whose floor now differs by more than this share of it,
+ROOM_AREA_M2 = 0.5               # and by more than this, is another room (room_changed)
 
 
 # ── the stored presets (robot.presets) ──────────────────────────────────────
@@ -82,10 +86,19 @@ def one_kind(preset: dict) -> dict:
     return preset
 
 
+def area_m2(v: Any) -> float | None:
+    """A robot room's floor as stored and compared: m² to 0.01, or None (not a finite number of 0 or more)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+        return None
+    return round(float(v), 2)
+
+
 def normalise(presets: list[dict]) -> list[dict]:
     """What vacuum_robot_set stores of the list it was sent (its schema bounds it): each {id, name} with its segments
     [{id, name}] or its rooms [names], the id kept when it is one of ours and not given twice, else a new one; the name
-    and the rooms trimmed; each segment and each room once."""
+    and the rooms trimmed; each segment and each room once. A segment sent with "area" (the card's editor, since
+    2026-12-06: the robot room's floor in m² as its map gave it, None where it gives none) keeps it, so a start holds
+    the room to its name and floor then (room_changed); one sent without (saved before) stays without."""
     out: list[dict] = []
     taken: set[str] = set()
     for p in presets:
@@ -96,7 +109,8 @@ def normalise(presets: list[dict]) -> list[dict]:
         name = str(p["name"])
         one = {"id": pid, "name": (name.strip() or name)[:PRESET_NAME_MAX]}
         if "segments" in p:
-            segs = {str(s["id"]): {"id": str(s["id"]), "name": str(s.get("name") or "")} for s in p["segments"]}
+            segs = {str(s["id"]): {"id": str(s["id"]), "name": str(s.get("name") or ""),
+                                   **({"area": area_m2(s["area"])} if "area" in s else {})} for s in p["segments"]}
             one["segments"] = list(segs.values())[:PRESET_ROOMS_MAX]
         else:
             one["rooms"] = list(dict.fromkeys(str(r).strip() or str(r) for r in p["rooms"]))[:PRESET_ROOMS_MAX]
@@ -164,7 +178,8 @@ def segment_rooms(segments: list[dict] | None, lk: Any, rooms_flat: dict, key=st
     still describes the same robot room, made on the map the robot shows now (same_map: RobotDriver.links_map_now)
     and under the name the robot gives that room now (the match's robot_name; a room with no name is "Room <id>", as
     the import names it): rooms renumbered or another of its maps never take another room's match (review
-    2026-12-03). Not current (a saved preset's rooms, as saved): the match as it is."""
+    2026-12-03). Not current (a saved preset's rooms, as saved): the match as it is. A room's "area" (its floor,
+    where the robot's rooms have one: vacuum_run.segments_of) goes along, for the card's editor and room_changed."""
     here = floor_rooms(rooms_flat, link_floor(lk))
     by_name = {n.strip().lower(): n for n in here}
     matched: dict[str, tuple[str, str]] = {}
@@ -180,7 +195,8 @@ def segment_rooms(segments: list[dict] | None, lk: Any, rooms_flat: dict, key=st
         m = matched.get(key(sid))
         if m and current and m[1] != (name.strip() or f"Room {key(sid)}").casefold():
             m = None
-        out.append({"id": sid, "name": name, "room": (m[0] if m else "") or by_name.get(name.strip().lower(), "")})
+        out.append({"id": sid, "name": name, "room": (m[0] if m else "") or by_name.get(name.strip().lower(), ""),
+                    **({"area": s["area"]} if "area" in s else {})})
     return out
 
 
@@ -414,23 +430,52 @@ def fit_zones(per_room: list[list[list[int]]], most: int) -> list[list[int]] | N
     return [r for i, rs in enumerate(per_room) for k, r in enumerate(rs) if (i, k) in take]
 
 
+def holds_area(preset: dict) -> bool:
+    """A saved preset of the robot's own rooms that holds the floor of one of them (normalise): its start reads the
+    robot's rooms from its map, which has each one's floor (a Valetudo robot's room list has none)."""
+    return any(isinstance(s, dict) and area_m2(s.get("area")) is not None for s in preset.get("segments") or [])
+
+
+def room_changed(saved: dict, now: dict) -> bool:
+    """A saved preset's robot room (saved: one of its segments) is no longer the room it was saved as (now: the robot's
+    room of that id, as segment_rooms answers), brief 2026-12-05 item 7: a room saved with its floor (normalise; its
+    "area" None where the robot gave none) whose name now is another (a room with none is "Room <id>", as the import
+    names it: unnamed rooms read the same either way), or whose floor grew or shrank by more than ROOM_AREA_SHARE of
+    it and ROOM_AREA_M2 (where the robot gives one then and now): a split, a join, or a new map that numbers its rooms
+    the same. Valetudo drops a room's name on a split or join, so a named room shows it by its name; an unnamed one,
+    and a new map's, only by its floor. A room saved before (no "area"): never; only its id gone says so, as it always
+    did. Pure."""
+    if not isinstance(saved, dict) or "area" not in saved:
+        return False
+    sid = str(saved.get("id"))
+    if (str(saved.get("name") or "").strip() or f"Room {sid}").casefold() != \
+            (str(now.get("name") or "").strip() or f"Room {sid}").casefold():
+        return True
+    was, got = area_m2(saved.get("area")), area_m2(now.get("area"))
+    return was is not None and got is not None and abs(got - was) > max(ROOM_AREA_SHARE * was, ROOM_AREA_M2)
+
+
 def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | None, *, can_rooms: bool,
                can_zones: bool, frames: tuple[str, ...], most: int) -> dict[str, Any]:
     """How a preset is cleaned: {"how": "rooms", "ids": [the robot's own room ids]} or {"how": "zones", "rects": [...]}
     in the link's units. segments: the robot's rooms now, as segment_rooms answers (None: not known). A "segments"
-    preset is its ids, while every one is still on the robot's map. A "rooms" preset is the robot's own rooms when
-    every one of its rooms has one, else zones. RunRefused (contracts §20.4's order): not_supported (neither way),
-    preset_stale (a robot room gone, or a PadSpan room no longer on the linked floor), no_map (no linked floor),
-    no_zones (a room too small once kept clear of its neighbours), too_many_zones (more rooms than one zone clean
-    takes). Pure."""
+    preset is its ids, while every one is still on the robot's map as the room saved (room_changed). A "rooms" preset
+    is the robot's own rooms when every one of its rooms has one, else zones. RunRefused (contracts §20.4's order):
+    not_supported (neither way), preset_stale (a robot room gone or another room now, or a PadSpan room no longer on
+    the linked floor), no_map (no linked floor), no_zones (a room too small once kept clear of its neighbours),
+    too_many_zones (more rooms than one zone clean takes). Pure."""
     if "segments" in preset:
         if not can_rooms or segments is None:
             raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
-        have = {s["id"] for s in segments}
-        ids = [str(s.get("id")) for s in preset.get("segments") or [] if isinstance(s, dict)]
+        have = {s["id"]: s for s in segments}
+        saved = [s for s in preset.get("segments") or [] if isinstance(s, dict)]
+        ids = [str(s.get("id")) for s in saved]
         if not ids or any(i not in have for i in ids):
             raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robot's map: "
                                                 "set it up again on the robot's card")
+        if any(room_changed(s, have[i]) for s, i in zip(saved, ids)):
+            raise vr.RunRefused("preset_stale", "Some of that preset's rooms are other rooms on the robot's map now "
+                                                "(split, joined or mapped again): set it up again on the robot's card")
         return {"how": "rooms", "ids": ids}
     floor = link_floor(lk)
     if floor is None:

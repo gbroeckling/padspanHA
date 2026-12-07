@@ -229,6 +229,50 @@ def test_a_preset_of_the_robots_own_rooms_is_cleaned_as_it_is():
         assert got.value.code == code, (ids, kw)
 
 
+def test_a_saved_robot_room_is_held_to_its_name_and_floor_once_saved_with_them():
+    """Brief 2026-12-05 item 7: a preset saved since 2026-12-06 holds each robot room's name and floor (None where the
+    robot gives none); a start refuses it preset_stale once the room of that id is another."""
+    def plan(saved, now):
+        return rp.plan_clean({"id": "p_000004", "name": "x", "segments": [saved]}, LINK, ROOMS,
+                             rp.segment_rooms([now], LINK, ROOMS), can_rooms=True, can_zones=True,
+                             frames=("attrs",), most=4)
+    unnamed = {"id": "3", "name": "Room 3", "area": 12.0}
+    for now, why in (({"id": "3", "name": "", "area": 12.4}, "unnamed either way, a little more floor"),
+                     ({"id": "3", "name": "room 3 ", "area": 9.1}, "24 % less"),
+                     ({"id": "3", "name": "Room 3"}, "no floor now: its name alone")):
+        assert plan(unnamed, now) == {"how": "rooms", "ids": ["3"]}, why
+    for now, why in (({"id": "3", "name": "", "area": 6.0}, "split, unnamed"),
+                     ({"id": "3", "name": "Room 3", "area": 24.5}, "joined"),
+                     ({"id": "3", "name": "Kitchen", "area": 12.0}, "named since"),
+                     ({"id": "3", "name": "Room 3", "area": 4.2}, "a new map's room 3")):
+        with pytest.raises(vr.RunRefused) as got:
+            plan(unnamed, now)
+        assert got.value.code == "preset_stale", why
+    # A named room split loses its name (Valetudo); a small room's floor moves by less than ROOM_AREA_M2.
+    assert rp.room_changed({"id": "4", "name": "Pantry", "area": 1.2}, {"id": "4", "name": "", "area": 0.6})
+    assert not rp.room_changed({"id": "4", "name": "Pantry", "area": 1.2}, {"id": "4", "name": "Pantry", "area": 1.6})
+    # A robot that gives no floor (Home Assistant's rooms): its name alone.
+    assert not rp.room_changed({"id": "5", "name": "Den", "area": None}, {"id": "5", "name": "den", "area": 30.0})
+    assert rp.room_changed({"id": "5", "name": "Den", "area": None}, {"id": "5", "name": "Office"})
+    # Saved before (no "area"): its id alone, as it always was.
+    assert not rp.room_changed({"id": "3", "name": "Kitchen"}, {"id": "3", "name": "", "area": 2.0})
+    assert _plan_segs(["3"], [{"id": "3", "name": "Den"}]) == {"how": "rooms", "ids": ["3"]}
+    assert rp.holds_area({"segments": [{"id": "3", "area": 12.0}]})
+    assert not rp.holds_area({"segments": [{"id": "3", "area": None}]}) and not rp.holds_area({"rooms": ["Den"]})
+
+
+def test_a_valetudo_maps_rooms_carry_their_floor():
+    """vacuum_run.segments_of: the metaData.area Valetudo gives every layer (cm²), else its pixels counted."""
+    vmap = {"pixelSize": 5, "layers": [
+        {"type": "segment", "metaData": {"segmentId": "16", "name": "Kitchen", "area": 158000}, "compressedPixels": [0, 0, 1]},
+        {"type": "segment", "metaData": {"segmentId": 17}, "compressedPixels": [0, 0, 40, 0, 1, 40]},
+        {"type": "segment", "metaData": {"segmentId": "18", "area": "lots"}},
+        {"type": "floor", "compressedPixels": [0, 0, 3]}]}
+    assert vr.segments_of(vmap) == [{"id": "16", "name": "Kitchen", "area": 15.8},
+                                    {"id": "17", "name": "Room 17", "area": 0.2},
+                                    {"id": "18", "name": "Room 18", "area": None}]
+
+
 # ── what is stored ──────────────────────────────────────────────────────────
 
 def test_presets_keep_their_ids_draw_new_ones_and_list_a_room_once():
@@ -242,6 +286,16 @@ def test_presets_keep_their_ids_draw_new_ones_and_list_a_room_once():
     ids = [p["id"] for p in got]
     assert len(set(ids)) == 4 and all(rp.PRESET_ID.match(i) for i in ids)
     assert [rp.size(p) for p in got] == [2, 1, 1, 2]
+
+
+def test_a_robot_rooms_floor_is_kept_where_the_card_sent_one():
+    """Since 2026-12-06 the card's editor sends each robot room's floor (null where the robot gives none); a preset
+    saved before is sent back without one and stays so (brief 2026-12-05 item 7)."""
+    got = rp.normalise([{"name": "New", "segments": [{"id": "16", "name": "Kitchen", "area": 15.804},
+                                                     {"id": 17, "name": "", "area": None}]},
+                        {"id": "p_1a2b3c", "name": "Old", "segments": [{"id": "16", "name": "Kitchen"}]}])
+    assert got[0]["segments"] == [{"id": "16", "name": "Kitchen", "area": 15.8}, {"id": "17", "name": "", "area": None}]
+    assert got[1]["segments"] == [{"id": "16", "name": "Kitchen"}]
 
 
 def _field(name):
@@ -266,6 +320,11 @@ def test_the_schema_bounds_the_presets():
     assert _ok([{"name": "n" * 40, "rooms": ["é" * 60] * 40}])
     # A Valetudo robot's ids are any text: its mock robot's "foo_id" and a 36-character uuid.
     assert _ok([{"name": "x", "segments": [{"id": "foo_id"}, {"id": "6d5e8b2f-5a0c-4c2e-9f3a-1b2c3d4e5f60"}]}])
+    # A robot room's floor (brief 2026-12-05 item 7): m², or null where the robot gives none.
+    assert _ok([{"name": "x", "segments": [{"id": "16", "name": "Kitchen", "area": 15.8}, {"id": "17", "area": None},
+                                           {"id": "18", "area": 0}]}])
+    for area in (True, "lots", -1, 10001, float("nan"), float("inf"), [1]):
+        assert not _ok([{"name": "x", "segments": [{"id": "16", "area": area}]}]), area
     for bad in ([one] * 13, [{"name": "", "rooms": ["Kitchen"]}], [{"name": "n" * 41, "rooms": ["Kitchen"]}],
                 [{"name": "x", "rooms": []}], [{"name": "x", "rooms": ["r"] * 41}], [{"name": "x", "rooms": [""]}],
                 [{"name": "x", "rooms": ["a\x00b"]}], [{"name": "x", "rooms": ["r" * 61]}], [{"name": "x"}],

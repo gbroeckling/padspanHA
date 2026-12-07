@@ -770,14 +770,15 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   typeName("Morning");
   await press(btn("Save presets"));
   check("presets-edit", sets(hass).length === 0 && toasts.map(x => x[0]).join("|") === "Give the preset a name.|Pick at least one room.", toasts);
-  // Two of its rooms ticked and saved: the whole list goes, the new preset's rooms as {id, name} from the robot's map.
+  // Two of its rooms ticked and saved: the whole list goes, the new preset's rooms as {id, name, area} from the robot's
+  // map (brief 2026-12-05 item 7: a start holds each to its name and floor); the one saved before as it was.
   tickRoom("16");
   tickRoom("18");
   await press(btn("Save presets"));
   const saved = sets(hass)[0];
   check("presets-edit", saved && Object.keys(saved).join() === "type,presets" && JSON.stringify(saved.presets) === JSON.stringify([
     { id: "p_1a2b3c", name: "Kitchen + hall", segments: [{ id: "16", name: "Kitchen" }, { id: "17", name: "Room 17" }] },
-    { name: "Morning", segments: [{ id: "16", name: "Kitchen" }, { id: "18", name: "Study" }] }]) && toasts.some(x => x[0] === "Presets saved" && !x[1]), { saved, toasts });
+    { name: "Morning", segments: [{ id: "16", name: "Kitchen", area: 15.8 }, { id: "18", name: "Study", area: 9.6 }] }]) && toasts.some(x => x[0] === "Presets saved" && !x[1]), { saved, toasts });
   // The next reads carry no segments: the editor is still drawn from the card's own copy, the boxes empty again.
   await tick(); await tick();
   check("presets-edit", hass.sent.filter(m => m.type === "padspan_ha/vacuum_robot_status").length >= 2 && boxes().length === 3
@@ -949,8 +950,13 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
     && boxes().length === 0, sheet().textContent);
   RC.closeRobovacCard();
   // Its own rooms win when it has some: the same robot with segments edits them, never zones.
-  await open({ ...Z, segments: [{ id: "3", name: "Kitchen", room: "Kitchen" }] });
+  const own = await open({ ...Z, segments: [{ id: "3", name: "Kitchen", room: "Kitchen" }] });
   check("presets-zones", !sheet().textContent.includes("cleaned as zones drawn") && JSON.stringify(all(sheet(), "label").map(l => l.textContent)) === '["Kitchen"]', sheet().textContent);
+  // Its rooms carry no floor (a robot through Home Assistant): saved with area null, so a start holds them to their
+  // names alone (brief 2026-12-05 item 7).
+  typeName("Cook"); tickRoom("3");
+  await press(btn("Save presets"));
+  check("presets-zones", JSON.stringify(sets(own.hass)[0].presets[1]) === JSON.stringify({ name: "Cook", segments: [{ id: "3", name: "Kitchen", area: null }] }), sets(own.hass)[0]);
   RC.closeRobovacCard();
 }
 

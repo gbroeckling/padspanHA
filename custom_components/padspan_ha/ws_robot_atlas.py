@@ -366,7 +366,11 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         if "rooms" in preset and drv.can_areas():
             await _clean_areas(hass, vs, drv, preset, rooms_flat, msg, context, note)
             return
-        segs = await drv.segments() if drv.can_rooms() else None
+        segs = None
+        if drv.can_rooms():
+            # A saved group of its rooms that holds each one's floor is held to it (robot_presets.room_changed: a
+            # split, a join or a new map numbered the same): its rooms read from its map, which has their floors.
+            segs = await drv.segments(await drv.plan_map() if rp.holds_area(preset) else None)
         plan = await hass.async_add_executor_job(functools.partial(
             rp.plan_clean, preset, lk, rooms_flat,
             None if segs is None else rp.segment_rooms(segs, lk, rooms_flat, drv.segment_key,
