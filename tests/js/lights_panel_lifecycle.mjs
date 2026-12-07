@@ -1124,4 +1124,47 @@ if (Cls) {
   } catch (e) { fail("robot card", "lifecycle", e); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// Tell a person (views/tell.js, tell.py), through the panel itself (the owner, 2026-12-06): off by default means nothing
+// at all. A backend from before it, the switch off, or the switch on where the backend says the licence does not have it:
+// no host for the maps (so no button on a person's card), no tell command asked, and the map and a room's sheet exactly
+// as they were. On: the maps are handed the host, and still nothing is asked until a card or the sheet opens.
+const tell = {};
+if (Cls) {
+  const LMOD = await import(pathToFileURL(join(WWW, "views", "lights_map.js")).href);
+  const tree = (n) => (n ? { tag: n.localName, style: n.style ? n.style.cssText : "", text: n._text || "", a: n.attributes, kids: (n.children || []).map(tree) } : null);
+  const settings = { ...BASE, atlas_layout_v2: true, pro_has_key: true, atlas_3d_enabled: false, atlas_3d_people: true, atlas_3d_tags: true };
+  const open = async (more = {}) => {
+    const hass = makeHass({ settings: { ...settings, ...more } });
+    const el = new Cls();
+    el.connectedCallback();
+    el.hass = hass;
+    await el._boot(); await flush(); await flush();
+    el._render(); await flush(); await flush();
+    const svg = el.shadowRoot.querySelector("#content")._all().map(n => n.innerHTML).find(h => typeof h === "string" && h.includes("<svg")) || "";
+    const lights = LMOD.gatherLights(hass.states, Object.fromEntries(ENTITY_REG.filter(e => e.area_id).map(e => [e.entity_id, AREAS.find(a => a.area_id === e.area_id).name])), {}, "pro");
+    document.body.children.length = 0;
+    el._useApi(Object.fromEntries(lights.map(l => [l.entity_id, l])), lights).openRoom("Kitchen");
+    const sheet = JSON.stringify(tree(document.body.children[document.body.children.length - 1]));
+    const host = el._tell();
+    const out = { host: host ? Object.keys(host).sort() : null, asked: hass.calls.ws.filter(t => /tell_/.test(t)), svg, sheet };
+    el.disconnectedCallback(); document.body.children.length = 0;
+    return out;
+  };
+  // The clock stands still while the four are drawn: the map says how long ago things happened ("12 min ago"), and a
+  // minute turning over between two draws is not a difference Tell a person made.
+  const RealDate = Date, at = RealDate.now();
+  globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } };
+  try {
+    const before = await open();                                           // a backend from before Tell a person: neither key
+    const off = await open({ tell_enabled: false, tell_allowed: true });
+    const unlicensed = await open({ tell_enabled: true, tell_allowed: false });
+    const on = await open({ tell_enabled: true, tell_allowed: true });
+    const same = (a) => (a.svg === before.svg && a.sheet === before.sheet && before.svg.length > 0) || { svg: a.svg === before.svg, sheet: a.sheet === before.sheet, n: before.svg.length };
+    tell.before = { host: before.host, asked: before.asked };
+    tell.off = { host: off.host, asked: off.asked, same: same(off) };
+    tell.unlicensed = { host: unlicensed.host, asked: unlicensed.asked, same: same(unlicensed) };
+    tell.on = { host: on.host, asked: on.asked, same: same(on) };
+  } catch (e) { fail("tell", "lifecycle", e); } finally { globalThis.Date = RealDate; }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

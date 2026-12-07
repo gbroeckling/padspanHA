@@ -258,5 +258,14 @@
 "Only an administrator can change Energy's settings": "Alleen een beheerder kan de instellingen van Energie wijzigen",
 "Only an administrator can choose which sensors count as leak sensors": "Alleen een beheerder kan kiezen welke sensoren als lekkagesensoren tellen",
 "That robot is no longer set up in PadSpan: close its card and open it again": "Deze robot is niet meer ingesteld in PadSpan: sluit zijn kaart en open hem opnieuw",
-"That robot is already set up in PadSpan": "Deze robot is al ingesteld in PadSpan"
+"That robot is already set up in PadSpan": "Deze robot is al ingesteld in PadSpan",
+"Tell a person is off. Turn it on in Settings → Tracking → Phones and guest tags.": "‘Bericht aan een persoon’ staat uit. Zet het aan in Instellingen → Tracking → Telefoons en gasttags.",
+"Only an administrator can send a message": "Alleen een beheerder kan een bericht versturen",
+"Pick a person and write a message.": "Kies een persoon en schrijf een bericht.",
+"Wait a few seconds before the next message.": "Wacht een paar seconden met het volgende bericht.",
+"Too many messages are waiting. Cancel one, or wait until they are delivered.": "Er wachten te veel berichten. Annuleer er een, of wacht tot ze zijn afgeleverd.",
+"That message is no longer waiting.": "Dat bericht wacht niet meer.",
+"Only its sender or an administrator can cancel a message": "Alleen de afzender of een beheerder kan een bericht annuleren",
+"Only an administrator can change Tell a person": "Alleen een beheerder kan Bericht aan een persoon wijzigen",
+"That is not a text-to-speech entity": "Dat is geen tekst-naar-spraak-entiteit"
 }

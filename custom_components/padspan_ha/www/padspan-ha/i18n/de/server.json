@@ -258,5 +258,14 @@
 "Only an administrator can change Energy's settings": "Nur ein Administrator kann die Einstellungen von Energie ändern",
 "Only an administrator can choose which sensors count as leak sensors": "Nur ein Administrator kann festlegen, welche Sensoren als Lecksensoren zählen",
 "That robot is no longer set up in PadSpan: close its card and open it again": "Dieser Roboter ist in PadSpan nicht mehr eingerichtet: Schließe seine Karte und öffne sie erneut",
-"That robot is already set up in PadSpan": "Dieser Roboter ist in PadSpan schon eingerichtet"
+"That robot is already set up in PadSpan": "Dieser Roboter ist in PadSpan schon eingerichtet",
+"Tell a person is off. Turn it on in Settings → Tracking → Phones and guest tags.": "„Nachricht an eine Person“ ist aus. Schalte es ein unter Einstellungen → Ortung → Handys und Gast-Tags.",
+"Only an administrator can send a message": "Nur ein Administrator kann eine Nachricht senden",
+"Pick a person and write a message.": "Wähle eine Person und schreibe eine Nachricht.",
+"Wait a few seconds before the next message.": "Warte ein paar Sekunden bis zur nächsten Nachricht.",
+"Too many messages are waiting. Cancel one, or wait until they are delivered.": "Es warten zu viele Nachrichten. Brich eine ab oder warte, bis sie zugestellt sind.",
+"That message is no longer waiting.": "Diese Nachricht wartet nicht mehr.",
+"Only its sender or an administrator can cancel a message": "Nur der Absender oder ein Administrator kann eine Nachricht abbrechen",
+"Only an administrator can change Tell a person": "Nur ein Administrator kann „Nachricht an eine Person“ ändern",
+"That is not a text-to-speech entity": "Das ist keine Sprachausgabe-Entität"
 }

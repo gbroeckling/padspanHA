@@ -909,6 +909,9 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("room_audio_speakers"): bool,            # admin only; the card was saved since speakers need no tick
         vol.Optional("room_audio_sources"): _MAP,             # admin only; cleaned by clean_room_audio_sources
         vol.Optional("room_audio_limits"): _MAP,              # admin only; cleaned by clean_room_audio_limits
+        vol.Optional("tell_enabled"): bool,                   # admin only; tell.py, off by default
+        vol.Optional("tell_tts_entity"): str,                 # admin only; a tts.* entity, or "" for the first one
+        vol.Optional("tell_quiet"): str,                      # admin only; "HH:MM-HH:MM", or "" for none
         vol.Optional("enhanced_security"): bool,              # admin only; ws_common.require_admin_if_enhanced
         vol.Optional("forensics_enabled"): bool,
         vol.Optional("license_tier_override"): str,
@@ -1533,6 +1536,28 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     _ystamp = yesterday_stamp_on(hass, {**st.data, **payload})
                     if _ystamp is not None:
                         payload["yesterday_home_sent_day"] = _ystamp
+        # Tell a person (tell.py): admin only, as guest tags are — it says and
+        # holds what people in the house write to each other.
+        if "tell_enabled" in msg or "tell_tts_entity" in msg or "tell_quiet" in msg:
+            _user = getattr(connection, "user", None)
+            if _user is not None and getattr(_user, "is_admin", True) is False:
+                connection.send_error(msg["id"], "unauthorized", "Only an administrator can change Tell a person")
+                return
+            if "tell_tts_entity" in msg:
+                _tts = str(msg["tell_tts_entity"] or "").strip()
+                if _tts and not re.fullmatch(r"tts\.[a-z0-9_]{1,200}", _tts):
+                    connection.send_error(msg["id"], "invalid_format", "That is not a text-to-speech entity")
+                    return
+                payload["tell_tts_entity"] = _tts
+            if "tell_quiet" in msg:
+                from .guest_tags import valid_quiet as _valid_quiet  # noqa: PLC0415
+                _tq = str(msg["tell_quiet"] or "").strip()
+                if not _valid_quiet(_tq):
+                    connection.send_error(msg["id"], "invalid_format", "Quiet hours are HH:MM-HH:MM.")
+                    return
+                payload["tell_quiet"] = _tq
+            if "tell_enabled" in msg:
+                payload["tell_enabled"] = bool(msg["tell_enabled"])
         # Lights follow people (lights_follow.py; its switch is with the others
         # below): what is kept of the rooms and people. Anything that is not a
         # light, a sensor, a time or a known choice is dropped.
@@ -1958,6 +1983,11 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "guest_tags_enabled" in payload:
             from .guest_tags import refresh as _guest_refresh  # noqa: PLC0415
             _guest_refresh(hass)
+
+        # ── Tell a person switched off: what waited goes, its text with it (tell.py).
+        if payload.get("tell_enabled") is False:
+            from .tell import async_clear as _tell_clear  # noqa: PLC0415
+            await _tell_clear(hass)
 
         # ── Bright: presence revealed or hidden → it polls, or stops
         if "bright_reveal_presence" in payload:

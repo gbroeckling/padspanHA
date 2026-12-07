@@ -1104,6 +1104,7 @@ _TIP_SIGNALS: dict[str, tuple[str, tuple[tuple, ...]]] = {
     "guest_tags": ("free", (("feature", "guest_tags"),)),
     "phone_tracking": ("free", (("env", "irks"),)),
     "people_3d": ("pro", (("feature_has", "ov_3d", "people"),)),
+    "tell": ("pro", (("feature", "tell"),)),
     "atlas_overview": ("pro", (("feature", "overview_atlas"),)),
     "audio": ("audio", (("used", "audio"),)),
     "alarm_arm": ("alarm", (("usage", "alarm_button:arm"), ("usage", "alarm_button:disarm"))),

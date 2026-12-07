@@ -24,6 +24,8 @@ Egal, wie es eingestellt ist, nur ein Administrator kann:
 - den Nutzungsbericht ein- oder ausschalten und sich als Tester anmelden;
 - die Schalter von Live Aboard einschalten, die Daten aus dem Haus lassen (die gemeinsame
   Möbelbibliothek), und den AI Task wählen;
+- „Nachricht an eine Person“ ein- oder ausschalten und einstellen, und die wartende Nachricht eines
+  anderen abbrechen (senden kann jeder, der angemeldet ist, und die eigene abbrechen);
 - Gast-Tags einschalten, einen Tag verleihen und einen Aufenthalt beenden;
 - Power-Teams anlegen und ändern;
 - den Urlaubsmodus (Vacation Mode) ein- oder ausschalten;

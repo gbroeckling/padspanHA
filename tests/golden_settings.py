@@ -35,7 +35,7 @@ from unittest.mock import MagicMock, patch
 
 import voluptuous as vol
 
-from custom_components.padspan_ha import guest_tags, perf_sampler, vacation_mode
+from custom_components.padspan_ha import guest_tags, perf_sampler, tell, vacation_mode
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_settings as WS
 from custom_components.padspan_ha.calibration_store import CalibrationStore
@@ -285,6 +285,9 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "room_audio_sources": one({"media_player.denon_zone_2": {"names": {"TV": "Television", "CD": "CD", "Tuner": "  "}, "hidden": ["Phono", "Phono", 3],
                                                              "order": ["TV", "Bluetooth"]},
                                "media_player.c4_office": {"names": {}, "hidden": [], "order": []}, "light.kitchen": {"hidden": ["TV"]}, "media_player.x": "junk"}),
+    "tell_enabled": BOOL,
+    "tell_tts_entity": one("tts.piper"),
+    "tell_quiet": one("22:00-07:00"),
     "room_audio_limits": one({"media_player.denon_zone_2": 0.456, "media_player.c4_office": 1, "media_player.kitchen": 0.05,
                               "media_player.den": True, "light.kitchen": 0.5, "media_player.loud": "0.5"}),
     "enhanced_security": BOOL,
@@ -356,6 +359,9 @@ FROM_OTHER_SETTINGS: dict[str, list[tuple[str, Any, dict[str, Any]]]] = {
                                ("off, already on", False, {"yesterday_home_enabled": True})],
     "yesterday_home_time": [("not a time", "7:30", {})],
     "yesterday_home_target": [("not a notification target", "script.unlock_door", {})],
+    "tell_enabled": [("off, already on", False, {"tell_enabled": True})],
+    "tell_tts_entity": [("not a text-to-speech entity", "script.unlock_door", {}), ("none: the first one", "", {"tell_tts_entity": "tts.piper"})],
+    "tell_quiet": [("not a time span", "22-7", {}), ("none", "", {"tell_quiet": "22:00-07:00"})],
     "object_history_days": [("not one of the choices", 3, {})],
     # Feature tips: what is sent is added to what is kept (tips.merge_state), never in place of it.
     "tips_state": [("an older copy, from another screen", {"seen": {"audio": NOW - 9 * 86400}, "last_shown": NOW - 9 * 86400},
@@ -603,6 +609,7 @@ def _watched(box: dict[str, list[str]]) -> Iterator[None]:
             (vacation_mode, "announce", note("Vacation Mode announced")),
             (vacation_mode, "refresh_status", note("Vacation Mode status entity re-read")),
             (guest_tags, "refresh", note("guest tags re-read")),
+            (tell, "async_clear", note_async("Tell a person: what waited deleted")),
             (WS, "entity_registry", fake_registry),
             (WS, "_invalidate_snapshot_cache", _invalidate),
             (WS, "get_bluetooth_live", lambda _hass: live),

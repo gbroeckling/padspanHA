@@ -1086,6 +1086,51 @@ function _settingsPresence(ctx, el){
     ]));
   }
 
+  // ── Tell a person (tell.py, 2026-12-06): off until turned on here ─────────
+  // Whether this licence has it is the backend's answer (settings.tell_allowed), never a rung named here.
+  {
+    const tOn = settings.tell_enabled === true, tMay = settings.tell_allowed === true;
+    const save = async (patch) => {
+      try { await ctx.actions.settingsSet(patch); ctx.toast(t("Saved")); return true; }
+      catch(e){ ctx.toast(t("Failed to save: {error}", { error: ctx.helpers.errorText(e) }), true); return false; }
+    };
+    const tToggle = el("input",{type:"checkbox",style:"width:16px;height:16px;accent-color:#52b788;cursor:" + (tMay ? "pointer" : "not-allowed")});
+    tToggle.checked = tOn && tMay;
+    tToggle.disabled = !tMay;
+    tToggle.addEventListener("change", async()=>{
+      if (!(await save({ tell_enabled: tToggle.checked }))) tToggle.checked = !tToggle.checked;
+      else ctx.actions.renderRooms();
+    });
+    const ttsStates = (ctx.hass && ctx.hass.states) || {};
+    const ttsCur = String(settings.tell_tts_entity || "");
+    const ttsIds = Object.keys(ttsStates).filter(e => e.startsWith("tts.")).sort();
+    const tVoice = el("select",{class:"select",style:"width:auto;max-width:100%"});
+    tVoice.appendChild(el("option",{value:""}, t("The first one Home Assistant has")));
+    for (const eid of (ttsCur && !ttsIds.includes(ttsCur) ? [ttsCur, ...ttsIds] : ttsIds)) {
+      const n = ttsStates[eid] && ttsStates[eid].attributes && ttsStates[eid].attributes.friendly_name;
+      tVoice.appendChild(el("option",{value:eid}, n ? `${n} (${eid})` : eid));
+    }
+    tVoice.value = ttsCur;
+    tVoice.addEventListener("change", ()=>save({ tell_tts_entity: tVoice.value }));
+    const [qFrom, qTo] = /^\d\d:\d\d-\d\d:\d\d$/.test(settings.tell_quiet || "") ? settings.tell_quiet.split("-") : ["", ""];
+    const tFrom = el("input",{type:"time",class:"input",style:"width:auto"}), tTo = el("input",{type:"time",class:"input",style:"width:auto"});
+    tFrom.value = qFrom; tTo.value = qTo;
+    // Both times, or neither: one alone is not a time span yet.
+    const saveQuiet = ()=>{ if (!tFrom.value === !tTo.value) save({ tell_quiet: tFrom.value ? `${tFrom.value}-${tTo.value}` : "" }); };
+    tFrom.addEventListener("change", saveQuiet); tTo.addEventListener("change", saveQuiet);
+    put("phones", el("div",{class:"card","data-focus-part":"tell",style:"border-color:" + (tOn && tMay ? "#52b788" : "#2d4a38")},[
+      el("div",{class:"h2",style:"margin:0 0 4px;color:#52b788"}, t("Tell a person")),
+      el("div",{style:rowStyle},[ tToggle, el("span",{style:"font-size:13px;color:" + (tMay ? "#e2e8f0" : "#64748b")}, t("Send a message to someone, where they are")) ]),
+      tMay ? null : el("div",{style:"font-size:11px;color:#94a3b8;margin:0 0 6px 26px"}, t("PadSpan Pro (Settings \u2192 PadSpan licence).")),
+      el("div",{class:"muted",style:"font-size:12px;margin:4px 0 8px;line-height:1.5"},
+        t("Tap someone on the Atlas and type a message. It is said only on a speaker in the room they are in: a Sonos, Music Assistant or Squeezebox player matched to that room in Audio, or an Assist satellite in it, which give the music back afterwards. With no such speaker it goes to their phone, through the Home Assistant app; if they are out, it waits until they are home, 12 hours at most. Off: nothing is said, kept or asked.")),
+      el("div",{style:rowStyle},[ el("span",{style:"font-size:12px;color:#94a3b8"},t("Speak with")), tVoice ]),
+      el("div",{style:rowStyle},[ el("span",{style:"font-size:12px;color:#94a3b8"},t("Quiet hours (the phone instead)")), tFrom, el("span",{style:"font-size:12px;color:#94a3b8"},"–"), tTo ]),
+      el("div",{class:"muted",style:"font-size:11px"},
+        t("Only an administrator can change this; anyone signed in can send. A message that waits is kept in Home Assistant's .storage until it is delivered or 12 hours pass, so it is in Home Assistant's own backups meanwhile. It is never in a PadSpan backup, the usage report or the log.")),
+    ]));
+  }
+
   // ── Fabric source ─────────────────────────────────────────────────────────
   // "Runs without Home Assistant areas" — the fabric is the model, and this
   // decides whether HA's registry gets to write into it.

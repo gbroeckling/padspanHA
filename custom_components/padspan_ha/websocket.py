@@ -404,6 +404,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # Lights follow people (lights_follow.py) — off by default; reading it works either way.
     from .lights_follow import ws_lights_follow_get
     websocket_api.async_register_command(hass, ws_lights_follow_get)
+    # Tell a person (tell.py) — off by default; status says so, send and cancel refuse while off.
+    from .tell import WS_COMMANDS as _tell_commands
+    for _cmd in _tell_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Sub-zones (ws_subzones.py) — normally off; list works, the rest refuse while off.
     from .ws_subzones import WS_COMMANDS as _subzone_commands
     for _cmd in _subzone_commands:

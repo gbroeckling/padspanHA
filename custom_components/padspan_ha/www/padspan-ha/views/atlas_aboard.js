@@ -172,6 +172,9 @@ export const personCard = TRACKED.personCard;
 const CARD = "position:fixed;z-index:60;box-sizing:border-box;min-width:170px;max-width:min(280px,calc(100vw - 12px));padding:8px 10px 9px;"
   + "border-radius:10px;background:rgba(6,14,9,.95);border:1px solid rgba(94,234,212,.45);color:#e2e8f0;font:13px/1.45 Inter,system-ui,sans-serif;"
   + "box-shadow:0 12px 32px rgba(0,0,0,.5);pointer-events:auto";
+// A button on it: Live Aboard's own (live_aboard_panel.js .la3d-cbtns).
+const CARD_BTN = "all:unset;box-sizing:border-box;cursor:pointer;padding:5px 12px;border-radius:8px;font-weight:700;"
+  + "background:rgba(82,183,136,.2);border:1px solid rgba(82,183,136,.45);color:#e2e8f0";
 let _card = null;
 export function closeCard(){
   if (!_card) return;
@@ -200,8 +203,23 @@ export function showCard(c, at, home, key){
   head.append(name, x);
   el.appendChild(head);
   for (const l of c.lines || []) { const d = document.createElement("div"); d.textContent = l; el.appendChild(d); }
+  // A person's card has its buttons (Tell…: views/tell.js), as Live Aboard's has (live_aboard_use.js); one closes the card.
+  if (Array.isArray(c.buttons) && c.buttons.length) {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:6px;margin-top:7px";
+    for (const B of c.buttons) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = B.text; if (B.title) b.title = B.title;
+      b.style.cssText = CARD_BTN;
+      b.addEventListener("click", (e) => { e.stopPropagation(); closeCard(); B.act(); });
+      row.appendChild(b);
+    }
+    el.appendChild(row);
+  }
   for (const ev of ["pointerdown", "pointerup", "click", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
   (home || document.body).appendChild(el);
+  // What the card reads as it opens (a message waiting for this person: views/tell.js), added to it when it comes.
+  if (typeof c.opened === "function") c.opened(el);
   const W = window.innerWidth || 0, H = window.innerHeight || 0, w = el.offsetWidth || 200, h = el.offsetHeight || 80;
   const cx = at ? at.left + at.width / 2 : W / 2, by = at ? at.bottom : H / 2;
   const left = W ? Math.max(6, Math.min(cx - w / 2, W - w - 6)) : cx - w / 2;
@@ -385,6 +403,9 @@ function createLiveLayer(slot){
         if (!was) since.set(w.key, { room, t: null });
         else if (was.room !== room) since.set(w.key, { room, t: now });
         it.card = P ? personCard(P, (d.states || {})[w.key], since.get(w.key).t) : { title: name, lines: [] };
+        // Tell a person (d.tell, only while the house has it on): the card's button, and what waits for them.
+        if (P && d.tell) it.card = { ...it.card, buttons: [{ text: t("Tell…"), title: t("Send them a message where they are"), act: () => d.tell.open(w.key) }],
+                                     opened: (el) => d.tell.card(w.key, el) };
         it.name = name; it.color = top;
         // Known only by their room: faint, at the room's middle (live_aboard_tracked.js wantedOf).
         it.dim = !!w.dim;
@@ -450,6 +471,7 @@ function createLiveLayer(slot){
      * states, file (the 3D file: each person's figure), people, tags,
      * carries (settings.atlas_3d_carries: what each person carries),
      * names (the drawing's labelSpots: where each room name can stand),
+     * tell (the host's Tell a person, {open(person), card(person, el)}, or none),
      * scanners (false: no scanner squares, as with the device codes hidden),
      * hideNames, focused(z), outdoor(fid),
      * home() (where a card goes)}; snapshot when a read came in (else the

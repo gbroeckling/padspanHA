@@ -17,6 +17,7 @@ with nothing to reinstall:
 - on a wall screen: night dimming, the burn-in shift, floors in turn and Fully Kiosk motion wake
   ([chapter 18](18-wall-screens-and-kiosks.md));
 - Whole house presets and Vacation Mode;
+- Tell a person ([chapter 13](13-alerts.md#tell-a-person));
 - Forensics, Busy Times and Locate ([chapter 12](12-the-screens.md));
 - the AI features ([chapter 19](19-ai-features.md));
 - from December 1, 2026, the robot vacuum's features

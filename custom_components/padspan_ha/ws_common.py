@@ -204,6 +204,7 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out = dict(st.data)
     state = _pro_expiry_state(hass)
     from .licence import addons_allowed as _addons, edition as _edition, effective_tier as _eff, is_addon_key as _addon_key  # noqa: PLC0415
+    from .licence import tier_at_least as _licence_tier_ok  # noqa: PLC0415
     from .build_info import TIER_FLOOR as _floor  # noqa: PLC0415
     out["forensics_license_key"] = ""          # never leaves the backend
     out["license_home_token"] = ""             # nor this home's token (licence_homes.py)
@@ -253,6 +254,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # The tier model (licence.py): the frontend reads these and never
     # re-implements the ladder.
     out["tier"] = _eff(st.data, bool(state["active"]))
+    # Tell a person (tell.py): whether this licence has it, the backend's own answer (tell.LICENCE_TIER), so the
+    # panel's button, its Settings card and its tip never name a rung themselves.
+    from .tell import LICENCE_TIER as _tell_tier  # noqa: PLC0415
+    out["tell_allowed"] = _licence_tier_ok(out["tier"], _tell_tier)
     # The add-ons this install may use: all of them on Pro, else the ones an
     # active key carries (licence.addon_allowed); views/editions.js addonAllowed reads it.
     out["addons_licensed"] = _addons(st.data, bool(state["active"]))

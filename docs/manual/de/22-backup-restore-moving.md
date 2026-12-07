@@ -35,8 +35,9 @@ löschen.
 - die Möbel und Höhen von Live Aboard, Teilzonen, die Vorschläge der KI zu deinen Plänen und die
   Verknüpfung mit dem Saugroboter, jeweils nur, wenn du es genutzt hast
 
-Nicht in einem PadSpan-Backup: Gast-Tags und ihre Aufenthalte, RSSI-Aufzeichnungen, der Zähler der
-KI-Nutzung und die Zähler des Nutzungsberichts. Die Bereiche, Etagen, Entitäten und Automationen von
+Nicht in einem PadSpan-Backup: Gast-Tags und ihre Aufenthalte, eine Nachricht, die auf jemanden
+wartet (Nachricht an eine Person), RSSI-Aufzeichnungen, der Zähler der KI-Nutzung und die Zähler des
+Nutzungsberichts. Die Bereiche, Etagen, Entitäten und Automationen von
 Home Assistant sind nie darin: Sie gehören Home Assistant und stehen in dessen Backup.
 
 ### Wo Backups liegen, und wie viele
@@ -78,7 +79,8 @@ installiert bleibt. Es geht nur im Live-Modus, braucht einen Administrator und v
 
 Es löscht die Kalibrierung, die Grundrisse und ihre Bilder, Räume und Empfänger, deine Gerätenamen,
 die Alarme aus Folgen, den Verlauf und Traceback, Forensik, gelernte Daten, die Möbel in Live
-Aboard, Gast-Tags, Teilzonen, jede Einstellung und **alle eigenen Backups von PadSpan**. Mach
+Aboard, Gast-Tags, Nachrichten, die auf jemanden warten, Teilzonen, jede Einstellung und **alle
+eigenen Backups von PadSpan**. Mach
 vorher ein Backup von Home Assistant, wenn du davon vielleicht etwas zurückhaben willst.
 
 Es behält deinen Lizenzschlüssel, eine Tester-Anmeldung und Möbel, die du in die Bibliothek geteilt

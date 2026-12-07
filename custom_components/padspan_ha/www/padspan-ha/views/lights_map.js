@@ -4592,6 +4592,8 @@ export function buildLightsMapCard(hostIn){
           // read there (who carries what, the return to the home view), and
           // Show people / Show tags & scanners from inside the view (admins).
           settings3d: h3.settings, admin: h3.admin === true, saveSetting: typeof h3.saveSetting === "function" ? h3.saveSetting : null,
+          // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
+          tell: h3.tell || null,
           // The same Zigbee device twice (zigbee_twins.js, handed in: the 3D modules import nothing): Edit's
           // Follows and Furnish's "This is a device…" leave the duplicate copy out, and twinUse is the host's
           // "Use the Zigbee2MQTT one" (zigbee_twins.js useTwin).
@@ -4747,6 +4749,8 @@ export function buildLightsMapCard(hostIn){
       // scanners' squares, technical markers like the codes, go with them.
       scanners: !host.hideDeviceCodes,
       carries: abSet.atlas_3d_carries || null, names: abNames,
+      // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
+      tell: host.house3d.tell || null,
       // A hold on the robot vacuum opens its card through this map's use api (atlas_aboard.js, robovac_card.js).
       useApi: typeof host.house3d.useApi === "function" ? host.house3d.useApi : null,
       focused: (z) => fz === null || (Array.isArray(fz) ? fz.includes(z) : fz === z), outdoor: isOutdoorFloorId,

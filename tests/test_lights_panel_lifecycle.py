@@ -389,3 +389,15 @@ def test_energy_through_the_panel(result) -> None:
     panel = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
     assert '_energyHouse(){ return !!ENERGY && this._addon("energy") && this.state._energyHouse === true; }' in panel
     assert "energy: this._energyOn() ? this._energy() : null," in panel
+
+
+def test_tell_a_person_through_the_panel_off_is_what_it_was(result) -> None:
+    """Tell a person (views/tell.js): from a backend before it, with the switch off, or on where the backend says the
+    licence does not have it, the maps are handed no host (no button on a person's card), no tell command is asked, and
+    the map and a room's sheet are exactly what they were. On, the host is there, and nothing is asked until a card or
+    the sheet opens; the drawing is still the same (the button is on a card, never on the map)."""
+    t = result["tell"]
+    assert t["before"] == {"host": None, "asked": []}, t
+    assert t["off"] == {"host": None, "asked": [], "same": True}, t
+    assert t["unlicensed"] == {"host": None, "asked": [], "same": True}, t
+    assert t["on"] == {"host": ["card", "open"], "asked": [], "same": True}, t

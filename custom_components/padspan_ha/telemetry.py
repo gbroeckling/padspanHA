@@ -183,6 +183,12 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         off by hand and so left off, an entry that left the lights alone
         (held, quiet hours, daylight), a switch that failed
         (LIGHTS_FOLLOW_EVENTS); never a room, a name or a light
+    Tell a person (off by default): a message asked for, said on a
+        speaker, sent to a phone, held for someone out, expired,
+        cancelled or refused, a call that failed, and one that went to
+        the phone because the room's player would stop the music or it
+        was quiet hours (TELL_EVENTS); never a name, a room or a word of
+        a message
     room controls on the Atlas: on, the matching card opened and saved, a
         volume up or down, mute, off, a setpoint, the shades, a Room off
         (ROOM_CONTROLS_EVENTS); never a room, a player or a level
@@ -772,6 +778,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_own",                                  # its map (camera, house or both) and its own settings on the card
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
+    "tell",                                         # Tell a person: its sheet, opened from a person's card on the map
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
     "share_replay", "gif_encoder", "mp4_remux",     # Traceback's Share a replay: the dialog and clip, its GIF, its plain MP4
     "door_types",                                   # doors: which way one swings, its type, its panels (the flat Atlas and Live Aboard)
@@ -1670,6 +1677,15 @@ ENERGY_EVENTS: frozenset[str] = frozenset(f"energy:{w}" for w in ENERGY_WORDS)
 LIGHTS_FOLLOW_WORDS: tuple[str, ...] = ("on_today", "lit", "sensor_entry", "off_empty", "manual_hold", "held",
                                         "skip_quiet", "skip_daylight", "failed")
 LIGHTS_FOLLOW_EVENTS: frozenset[str] = frozenset(f"lights_follow:{w}" for w in LIGHTS_FOLLOW_WORDS)
+# Tell a person (tell.py, 2026-12-06, off by default): sent a message asked for; spoken said on a speaker in the
+# person's room, phone sent to their phone, held kept because they were out, expired a held one that reached its 12
+# hours, cancelled one taken back, no_route refused (home, no speaker that can speak and no phone); failed a speech
+# or a phone message Home Assistant did not take; skip_no_announce a room whose matched players would stop the music
+# (the phone instead), skip_quiet one sent in quiet hours (the phone instead). Counts only, never a name, a room or
+# a word of a message.
+TELL_WORDS: tuple[str, ...] = ("sent", "spoken", "phone", "held", "expired", "cancelled", "no_route", "failed",
+                               "skip_no_announce", "skip_quiet")
+TELL_EVENTS: frozenset[str] = frozenset(f"tell:{w}" for w in TELL_WORDS)
 # Share a replay (views/share_replay.js, 2026-11-25): its dialog opened from Traceback, a clip saved as MP4, WebM or
 # GIF, and with it its shape (wide, vertical), how names were shown (person, initials), room names kept and the
 # "made with PadSpan" mark switched off; a clip the browser could not make. Counts only: the clip itself is made and
@@ -1990,6 +2006,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "yesterday_home_enabled": "yesterday_home",
     # Lights follow people (2026-11-24, off by default): on only.
     "lights_follow_enabled": "lights_follow",
+    # Tell a person (2026-12-06, off by default): on only.
+    "tell_enabled": "tell",
     # Ripple's Zigbee motion read as Ripple (ripple.py, 2026-11-29, off by default): on only.
     "ripple_enabled": "ripple",
     # 0.38.165's positioning settings, all off by default.
@@ -2319,7 +2337,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
-            or name in TRIAL_END_CARD_EVENTS)
+            or name in TRIAL_END_CARD_EVENTS or name in TELL_EVENTS)
 
 
 def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:

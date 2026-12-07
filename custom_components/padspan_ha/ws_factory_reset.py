@@ -419,6 +419,15 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         _LOGGER.warning("Factory reset: guests — %s", e)
         errors.append("padspan_ha.guests")
 
+    # ── 9a0'. Tell a person (tell.py) — the messages that wait and their text: only a file that exists, emptied ─
+    try:
+        from .tell import async_clear as _tell_clear  # noqa: PLC0415
+        if await _tell_clear(hass):
+            cleared += 1
+    except Exception as e:
+        _LOGGER.warning("Factory reset: tell — %s", type(e).__name__)
+        errors.append("padspan_ha.tell")
+
     # ── 9a'. Sub-zones (subzones.py) — only a file that exists, emptied ───
     try:
         from .const import DATA_SUBZONES, SUBZONES_STORE_KEY  # noqa: PLC0415

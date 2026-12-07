@@ -650,6 +650,9 @@ telemetry:take_log_counts
 telemetry:take_perf
 telemetry:take_resolvers
 telemetry:temp_fresh_note
+tell:bump
+tell:phone
+tell:speaker
 tester:post
 tester:setup_lines
 tester:wled_devices

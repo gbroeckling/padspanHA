@@ -506,6 +506,9 @@ class PadSpanLightsApp extends HTMLElement {
       // Robot Vacuum Import (the house's robot switch, vacuum_import_enabled): the robot's card on the Atlas is offered
       // only while it is on (_robotCardHouse). A failed fetch keeps the last answer.
       if (s.vacuum_import_enabled !== undefined) this.state._vacuumOn = s.vacuum_import_enabled === true;
+      // Tell a person (tell.py): switched on in Settings, and this licence has it (the backend's own answer, tell_allowed).
+      // A failed fetch keeps the last answer.
+      if (s.tell_enabled !== undefined) this.state._tellOn = s.tell_enabled === true && s.tell_allowed === true;
       // Devices → Door Openers' marked openers: never a room sheet's shades (_roomCtl openers).
       if (Array.isArray(s.door_opener_ids)) this.state._doorOpeners = s.door_opener_ids;
       // Settings → Atlas → Atlas — Mapped Light Control → Alert pulse, normally off.
@@ -1147,6 +1150,21 @@ class PadSpanLightsApp extends HTMLElement {
     });
     return this._rcard;
   }
+  // Tell a person (views/tell.js, tell.py) for the people on this page's maps, while the house has it on (_tellOn): a
+  // person's card gains "Tell…" (open) and says what waits for them (card). Off: null, so no button is drawn, nothing is
+  // asked and tell.js is never fetched. Its commands go through this page's own wrapper, as every command here does.
+  _tell(){
+    if(this.state._tellOn !== true) return null;
+    if(!this._tellHost){
+      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e) };
+      const load = ()=>import(`./views/tell.js${STAMP}`);
+      this._tellHost = {
+        open:(eid)=>load().then(m=>m.openTell(api, eid)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        card:(eid, el)=>load().then(m=>m.cardWaiting(api, eid, el)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+      };
+    }
+    return this._tellHost;
+  }
   // The card while the house has it (_robotCardHouse), else none, and its reads stopped (switched off, or the add-on gone).
   _robotCardNow(){
     if(this._robotCardHouse()) return this._robotCard();
@@ -1723,6 +1741,8 @@ class PadSpanLightsApp extends HTMLElement {
         },
         // Taps and holds in 3D: this map's own use api, asked for on the press.
         useApi: ()=>this._useApi(lightsByEid, lights),
+        // Tell a person on a person's card, on the flat map and in 3D (null while the house has it off).
+        tell: this._tell(),
         // Show people / Show tags & scanners from inside Live Aboard: an
         // administrator's, as in Settings, saved alone and drawn at once.
         admin: !!this._hass?.user?.is_admin,

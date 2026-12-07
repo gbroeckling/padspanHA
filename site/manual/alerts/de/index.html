@@ -80,6 +80,7 @@ wie du es ein- oder ausschaltest.</p>
   <tr><td>Der Urlaubsmodus endet oder wird ausgeschaltet</td><td>Eine Home-Assistant-Benachrichtigung, und die Alarmziele aus Folgen</td><td>Immer, solange der Urlaubsmodus genutzt wird</td></tr>
   <tr><td>Ein Gast kommt, geht oder betritt einen Raum, den er nicht betreten soll</td><td>Dein Handy oder eine Home-Assistant-Benachrichtigung</td><td>Wenn du einen Gast-Tag verleihst</td></tr>
   <tr><td>Gestern zu Hause: wer kam und ging, Gäste, die am längsten leeren Räume, brennende Lichter</td><td>Dein Handy oder eine Home-Assistant-Benachrichtigung, jeden Morgen</td><td><b>Einstellungen → Ortung → Handys und Gast-Tags → Gestern zu Hause</b> (aus, bis du es einschaltest)</td></tr>
+  <tr><td>Eine Nachricht für eine einzelne Person, auf der Karte geschrieben (Nachricht an eine Person)</td><td>Ein Lautsprecher in dem Raum, in dem sie ist, sonst ihr Handy</td><td><b>Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person</b> (aus, bis du es einschaltest; PadSpan Pro)</td></tr>
   <tr><td>PadSpan konnte ein Speichern nicht bestätigen</td><td><b>Einstellungen → Reparaturen</b> von Home Assistant</td><td>Immer an</td></tr>
   <tr><td>Eine neue stabile Version</td><td>Eine Home-Assistant-Benachrichtigung</td><td>Ab Werk an; siehe <a href="/manual/install-update-uninstall/de/">Kapitel 3</a></td></tr>
   <tr><td>Claudes Lesevorgänge überschreiten dein Monatslimit</td><td>Eine Home-Assistant-Benachrichtigung</td><td><b>Einstellungen → KI</b> (aus, solange du es nicht einstellst)</td></tr>
@@ -339,6 +340,57 @@ zugeordnet.</li>
 neue Installation lässt sie an ihrem ersten Tag weg.</li>
 <li>Die Nachricht ist auf Englisch, wie alle Benachrichtigungen von PadSpan.</li>
 </ul>
+<h2 id="nachricht-an-eine-person">Nachricht an eine Person</h2>
+<p>Eine Nachricht für eine einzelne Person, gesprochen dort, wo sie gerade ist. Es ist keine Durchsage
+ans ganze Haus. Aus, bis du sie unter
+<b>Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person</b> einschaltest (nur ein
+Administrator; PadSpan Pro). Die Personen müssen auf der Karte sein: <b>Show people</b>
+(<a href="/manual/live-aboard/de/#einschalten">Kapitel 16</a>).</p>
+<ol>
+<li>Tippe im Atlas, auf der flachen Karte oder in Live Aboard, auf eine Person und drücke auf ihrer
+Karte <b>Nachricht…</b>.</li>
+<li><b>An</b> listet jede Person in Home Assistant, jeweils mit dem Ort, an den eine Nachricht jetzt
+ginge. Wähle eine, schreibe die Nachricht (höchstens 300 Zeichen) und drücke <b>Senden</b>.</li>
+</ol>
+<div style="overflow-x:auto">
+<table>
+  <tr><th>Wo die Person ist</th><th>Was mit der Nachricht passiert</th></tr>
+  <tr><td>Zu Hause, in einem Raum mit einem Lautsprecher, der sprechen kann</td><td>Sie wird auf diesem Lautsprecher gesprochen, mit dem Home-Assistant-Namen des Absenders vorweg: „Sam: Das Essen ist fertig“.</td></tr>
+  <tr><td>Zu Hause, ohne solchen Lautsprecher in der Nähe</td><td>Sie geht an ihr Handy, als Benachrichtigung vom Absender.</td></tr>
+  <tr><td>Außer Haus</td><td>Sie wartet, bis die Person zu Hause ist, höchstens 12 Stunden, und wird dann wie oben gesprochen oder gesendet.</td></tr>
+  <tr><td>Zu Hause, ohne solchen Lautsprecher und ohne Handy</td><td>Sie wird nicht gesendet, und PadSpan sagt das sofort.</td></tr>
+</table>
+</div>
+<ul>
+<li><b>Ein Lautsprecher, der sprechen kann</b>, ist ein Sonos-, Music-Assistant- oder Squeezebox-Player,
+der dem Raum in Audio zugeordnet ist (<a href="/manual/the-atlas/de/#audio">Kapitel 15</a>), oder ein
+Assist-Satellit im Home-Assistant-Bereich des Raums. Sie spielen die Musik nach der Nachricht
+weiter. Jeder andere Player (Google Cast, HEOS, ein Fernseher) würde die Musik stoppen, deshalb
+geht die Nachricht dann ans Handy.</li>
+<li><b>Ihr Raum</b> ist der Raum ihres Handys, ihrer Uhr oder ihres Tags, so wie PadSpan sie hört. Ein
+Raum, der zuletzt vor über einer Minute gehört wurde, oder einer, den nur ein
+Home-Assistant-Tracker liefert, wird nicht genutzt: dann das Handy. Geht jemand von Raum zu Raum,
+wartet PadSpan, bis der Raum feststeht, höchstens 45 Sekunden, und nimmt dann das Handy. Wer nach
+Hause kommt, hat anderthalb Minuten, um einen Raum mit Lautsprecher zu erreichen.</li>
+<li><b>Ihr Handy</b> ist ein Handy mit der Home-Assistant-App, das in Home Assistant einer der
+Geräte-Tracker der Person ist (<b>Einstellungen → Personen</b>).</li>
+<li><b>Sprechen mit</b>: die Sprachausgabe-Entität, die die Nachricht spricht. Ohne Auswahl ist es die
+erste, die Home Assistant hat. Gibt es keine, geht jede Nachricht ans Handy.</li>
+<li><b>Ruhezeiten (dann aufs Handy)</b>: Zwischen den beiden Uhrzeiten wird nichts laut gesprochen.</li>
+<li>Eine wartende Nachricht steht auf der Karte dieser Person, mit <b>Abbrechen</b>, für den Benutzer,
+der sie gesendet hat. Ein Administrator kann jede abbrechen. Höchstens 5 Nachrichten warten auf
+eine Person, und 20 insgesamt.</li>
+<li>Senden kann jeder, der in Home Assistant angemeldet ist, auch der Benutzer eines Wandbildschirms,
+eine Nachricht alle 5 Sekunden.</li>
+</ul>
+<p>Was aufbewahrt wird: nichts, wenn eine Nachricht sofort gesprochen oder gesendet wird. Eine wartende
+liegt im Ordner <code>.storage</code> von Home Assistant (<code>padspan_ha.tell</code>), bis sie zugestellt oder
+abgebrochen ist oder 12 Stunden vergangen sind; dann wird ihr Text gelöscht. So lange ist sie in den
+vollständigen Backups von Home Assistant, und nie in einem PadSpan-Backup. „Nachricht an eine
+Person“ auszuschalten oder ein Werksreset löscht, was wartet. PadSpan schreibt keine Nachricht ins
+Protokoll, und der Nutzungsbericht zählt sie nur. Die Worte selbst gehen an die Sprachausgabe und
+die Benachrichtigungsdienste von Home Assistant: Eine Cloud-Stimme und jede Benachrichtigung an ein
+Handy tragen sie so aus dem Haus, wie diese Dienste es tun (<a href="/manual/privacy/de/">Kapitel 24</a>).</p>
 <h2 id="reparaturen">Reparaturen</h2>
 <p>PadSpan meldet eine Art von Reparatur in Home Assistant, unter <b>Einstellungen → Reparaturen</b>:</p>
 <blockquote>

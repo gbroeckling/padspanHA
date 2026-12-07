@@ -302,6 +302,8 @@ export function createUseSurface(o){
     for (const ev of ["pointerdown", "pointerup", "click", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
     o.root.appendChild(el);
     card = { t: tgt, el };
+    // What the card reads as it opens (a message waiting for this person: views/tell.js), added to it when it comes.
+    if (typeof c.opened === "function") c.opened(el);
     { const w = keys(); if (w) w.addEventListener("keydown", onEsc); }
     placeCard();
   }

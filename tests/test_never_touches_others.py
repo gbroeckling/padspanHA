@@ -77,6 +77,10 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
     ("presence_coordinator.py", "async_send_follow_notify", "services.async_call"):
         (OWN, "follow_target_allowed(preferred)",
          "follow alerts: sends a notification through the notify service the user chose"),
+    ("tell.py", "_async_speak", "services.async_call"):
+        (OWN, '"tts", "speak"',
+         "Tell a person (off by default): says a message someone typed, on a player the administrator matched to the "
+         "room (Audio) through tts.speak, or on an Assist satellite in it (assist_satellite.announce); nothing else"),
     ("vacation_mode.py", "_async_tick", "services.async_call"):
         (OWN, 'service = "turn_on" if want_on else "turn_off"',
          "Vacation Mode (off by default): turn_on/off of the user's lights"),

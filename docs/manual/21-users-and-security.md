@@ -36,6 +36,8 @@ Whatever the settings, only an administrator can:
   a free-Pro invite;
 - turn the usage report on or off, send it now or reset its id, and sign up as a tester;
 - turn guest tags on, lend a tag and end a stay;
+- turn Tell a person on or off and change its settings, and cancel someone else's waiting message
+  (anyone signed in can send one, and cancel their own);
 - make and change power teams;
 - turn Vacation Mode on or off, and change its options;
 - WLED: change a light's own settings, its matrix, who runs it, teams, and remembered looks;

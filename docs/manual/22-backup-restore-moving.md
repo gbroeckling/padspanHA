@@ -33,8 +33,8 @@ Assistant administrator can make, restore or delete one.
 - Live Aboard's furniture and heights, sub-zones, the plan AI's suggestions and the robot vacuum link,
   each only if you have used it
 
-Not in a PadSpan backup: guest tags and their stays, RSSI recordings, the AI use counter and the
-usage report's counters. Home Assistant's own areas, floors, entities and automations are never in
+Not in a PadSpan backup: guest tags and their stays, a message waiting for someone (Tell a person),
+RSSI recordings, the AI use counter and the usage report's counters. Home Assistant's own areas, floors, entities and automations are never in
 it: they are Home Assistant's, in Home Assistant's backup.
 
 ### Where backups live, and how many
@@ -74,7 +74,7 @@ before **Erase All Data & Reset** can be pressed.
 
 It erases calibration, floor plans and their pictures, rooms and receivers, your device names, follow
 alerts, history and Traceback, Forensics, learned data, Live Aboard's furniture, guest tags,
-sub-zones, every setting, and **all of PadSpan's own backups**. Make a Home Assistant backup first
+messages waiting for someone, sub-zones, every setting, and **all of PadSpan's own backups**. Make a Home Assistant backup first
 if you might want any of it back.
 
 It keeps your licence key, a tester sign-up and furniture you shared to the library (so you can still
