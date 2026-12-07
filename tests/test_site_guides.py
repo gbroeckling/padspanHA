@@ -131,6 +131,7 @@ def test_guides_only_leaves_the_home_page_alone(monkeypatch) -> None:
         return SimpleNamespace(returncode=0, stdout="" if text else b"", stderr="" if text else b"")
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(mod, "buy_gates", lambda server=True: [])        # no network (tests/test_catalogue.py has them)
     monkeypatch.setattr(mod, "verify_guides", lambda: True)
     monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--guides-only"])
     sys.path.insert(0, str(_ROOT / "scripts"))
@@ -206,3 +207,76 @@ def test_a_guide_and_its_translation_point_at_each_other() -> None:
             html = page.read_text(encoding="utf-8")
             assert all(link in html for link in pair), page
         assert '<html lang="de">' in de.read_text(encoding="utf-8")
+
+
+def test_the_robot_vacuum_guide_hedges_a_barely_reached_room_and_names_what_full_house_lacks() -> None:
+    """Dev brief 2026-12-05 item 11, review 2026-12-06. Name the rooms: robot_names.plan counts a PadSpan room's part
+    by the robot room's share as well as its own (PART_SHARE, ROOM_SHARE), so the same reach into a pantry splits off
+    in a small kitchen room and not in a big one. The guide says a barely reached room "may" just be the kitchen, never
+    that it is, or that how much of the pantry is covered decides. Full house only: the card says so only for a robot
+    without Home Assistant's own room cleaning (robovac_works.js presetsPart); one whose rooms aren't tied to areas yet
+    is told to tie them, so the sentence names the room cleaning, not an "it" a reader can take for the tie."""
+    page = _SITE / "guides" / "robot-vacuum"
+    en = (page / "index.html").read_text(encoding="utf-8")
+    de = (page / "de" / "index.html").read_text(encoding="utf-8")
+    assert "one that barely gets into the pantry may just be named Kitchen." in en
+    assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche." in de
+    assert not re.search(r"much of your pantry|is just named Kitchen", en)
+    assert not re.search(r"großen Teil der Speisekammer|heißt einfach Küche", de)
+    assert "Without Home Assistant's own room cleaning, the robot cleans <b>Full house</b> only" in en
+    assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur <b>Ganzes Haus</b>" in de
+
+
+def test_the_manual_says_what_the_robot_vacuum_guide_says() -> None:
+    """Dev brief 2026-12-05 item 11, the manual's twin (chapter 9, English and German), as the guide says it: a room
+    that barely gets into the pantry "may" just be named Kitchen (robot_names.plan); Valetudo keeps the picked order
+    only at its own address and for its own rooms (customOrder: ValetudoRestDriver.clean_rooms; Valetudo's
+    customOrderSupport is false on Viomi, Midea and the Roborock M1S); presets room by room by how PadSpan reaches the
+    robot (robot_presets.room_presets: its own rooms or zones at Valetudo's address and through the Dreame integration,
+    else Home Assistant's areas once tied there, else Full house only, views/robovac_works.js presetsPart); the room
+    buttons lose "need no setting up"; only the robot's own rooms are read again before a press refuses a gone one
+    (ws_robot_atlas._room_now: an area's tie to the robot's rooms is Home Assistant's); Valetudo at its address is drawn
+    from its map (ws_vacuum map_data) and gets PadSpan's estimate from its clean statistics (robot_progress)."""
+    man = _ROOT / "docs" / "manual"
+    if not man.is_dir():
+        pytest.skip("no docs/manual in this tree")
+    en = " ".join((man / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    de = " ".join((man / "de" / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    assert "one that barely gets into the pantry may just be named Kitchen;" in en
+    assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche;" in de
+    assert "follows it for its own rooms (a Viomi, a Midea or a Roborock M1S doesn't)" in en
+    assert "hält sich bei seinen eigenen Räumen daran (ein Viomi, ein Midea oder ein Roborock M1S nicht)" in de
+    assert "Without Home Assistant's own room cleaning, the robot cleans **Full house** only" in en
+    assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur **Ganzes Haus**" in de
+    for gone in ("a robot running Valetudo follows it", "need no setting up", "sends no map picture",
+                 "at its own address shows none", "A room the robot no longer has"):
+        assert gone not in en, gone
+    for gone in ("ein Roboter mit Valetudo hält sich daran", "braucht niemand einzurichten", "schickt kein Kartenbild",
+                 "Adresse zeigt keine", "Einen Raum, den der Roboter nicht mehr hat"):
+        assert gone not in de, gone
+
+
+def test_the_manual_scopes_the_robot_room_buttons_refusals_and_strike_throughs() -> None:
+    """Review of the manual's twin (chapter 9, English and German): no "eight rooms on its map, eight buttons" (a robot
+    through Home Assistant's own room cleaning gets a button for each of your rooms that is an area, any floor:
+    robot_presets.room_presets, area_rooms); a gone robot room is refused only as it was "by that number and name"
+    (ws_robot_atlas._room_now holds the button's id: its map, id, own name and label; Valetudo at its own address keeps
+    the base segments_map "" and links_map_now True, so an unnamed room "Room 3" on a map made again is still room 3);
+    only one of the robot's own rooms is struck through as gone from its map, by its number (views/robovac_works.js
+    presetsPart: a segments preset by id; a rooms preset's room is struck through as no longer an area or on the floor)."""
+    man = _ROOT / "docs" / "manual"
+    if not man.is_dir():
+        pytest.skip("no docs/manual in this tree")
+    en = " ".join((man / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    de = " ".join((man / "de" / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    assert "by the same names; with many rooms, their buttons scroll within the card." in en
+    assert "unter denselben Namen; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern." in de
+    assert "One of the robot's own rooms that it no longer has by that number and name is refused" in en
+    assert "den der Roboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab" in de
+    assert "One of the robot's own rooms that its map no longer has by that number is struck through" in en
+    assert ("Einer der eigenen Räume des Roboters, den seine Karte unter dieser Nummer nicht mehr hat, wird "
+            "durchgestrichen") in de
+    for gone in ("eight room buttons", "(its map made again since)", "A room the robot's map no longer has"):
+        assert gone not in en, gone
+    for gone in ("acht Raum-Knöpfe", "(seine Karte ist seitdem neu entstanden)", "Ein Raum, den die Karte des Roboters"):
+        assert gone not in de, gone

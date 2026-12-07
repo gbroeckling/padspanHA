@@ -416,8 +416,7 @@ footer p{margin:4px 0}
 <script>(function(){var b=document.getElementById("addons");if(!b)return;var n=Date.now();
         if(n<Date.parse(b.getAttribute("data-half-from"))||n>=Date.parse(b.getAttribute("data-half-until")))return;
         b.querySelectorAll('[data-addon-price="normal"]').forEach(function(e){e.style.display="none";});
-        b.querySelectorAll('[data-addon-price="half"]').forEach(function(e){e.style.display="";});
-        b.querySelectorAll("input[data-half-amount]").forEach(function(e){e.value=e.getAttribute("data-half-amount");});})();</script>
+        b.querySelectorAll('[data-addon-price="half"]').forEach(function(e){e.style.display="";});})();</script>
 </main>
 <footer><div class="in">
   <p>PadSpan HA is built by <a href="https://github.com/gbroeckling">Garry Broeckling</a>. Architecture, testing and releases are human-directed; the implementation is AI-assisted using Claude. <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/HOW_PADSPAN_IS_BUILT.md">How it's built</a>.</p>

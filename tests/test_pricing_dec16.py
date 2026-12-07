@@ -12,7 +12,8 @@ itself, so each must switch at the same moment:
     the words on both sides of it);
   * the update check's tester line: update_check._PASS_FROM_TS;
   * the site: one script swaps the data-until-pass blocks for the
-    data-from-pass ones and charges $49 for the year;
+    data-from-pass ones (each buy button is the licence server's Buy link,
+    which charges the day's price by its own clock: tests/test_catalogue.py);
   * the licence server (traks.ca/license, not in this repo):
     PSPAN_LIFETIME_ENDS '2026-12-16 08:00:00' decides lifetime by PayPal's
     payment_date, the SKU padspan-pro-2year issues two years, and
@@ -115,7 +116,7 @@ def test_the_site_switches_on_the_same_moment(site: str) -> None:
     assert moment == _pass_from()
     assert 'querySelectorAll("[data-until-pass]")' in body and "e.remove()" in body
     assert 'querySelectorAll("[data-from-pass]")' in body and 'e.style.display=""' in body
-    assert 'getElementById("pro-year-amount")' in body and 'a.value="49.00"' in body
+    assert "amount" not in body and "49" not in body, "the switch sets no price: the year's Buy link is charged by the server"
     # The switch runs after every block it touches.
     at = site.index('<script>(function(){if(Date.now()<Date.parse("' + moment)
     assert at > max(m.start() for m in re.finditer(r"\sdata-(?:until|from)-pass\b", site))
@@ -131,7 +132,6 @@ def test_before_the_switch_the_page_reads_as_today(site: str) -> None:
         assert re.search(r'\bdata-from-pass style="display:none[;"]', tag), tag[:160]
     gone = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-until-pass\b[^<>]*>", page)
     assert len(gone) >= 5 and not any("display:none" in g for g in gone), gone
-    assert 'name="amount" value="45.00" id="pro-year-amount"' in site
 
 
 def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -> None:
@@ -139,8 +139,7 @@ def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -
     no upgrade; the year at $49 and two years at $85 (and the add-ons, sold
     before and after the switch)."""
     after = _without(site, "data-until-pass")
-    forms = re.findall(r"<form[^>]*paypal\.com/cgi-bin/webscr.*?</form>", after, re.S)
-    skus = sorted(re.search(r'name="item_number" value="([^"]+)"', f).group(1) for f in forms)
+    skus = sorted(re.findall(r'href="https://traks\.ca/license/\?action=buy&amp;item=([\w-]+)&amp;from=site"', after))
     addons = [s for s in skus if s.startswith("padspan-addon-")]
     # Every add-on (licence.ADDONS: Advanced map creation and Robot vacuum are on sale by then, from December 1), the
     # specialty OS 2 Local for Control4 among them (padspan-addon-c4local, its own box, for life by design).
@@ -148,7 +147,6 @@ def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -
     # Energy (2026-11-26) is not on sale until the owner publishes it: no button yet.
     from custom_components.padspan_ha.licence import ADDON_PART_OF, ADDONS
     assert len(addons) == len(ADDONS) - len(ADDON_PART_OF) - 1 == 12 and "padspan-addon-energy" not in addons and [s for s in skus if s not in addons] == ["padspan-pro-2year", "padspan-pro-annual"], skus
-    assert 'name="amount" value="85.00"' in next(f for f in forms if "padspan-pro-2year" in f)
     sales = after[after.index('id="lights"'):after.index('id="donate"')]
     spec = sales.index('<div class="ed" id="specialty"')
     sales = sales[:spec] + sales[sales.index('<div class="ed">', spec):]   # its "for life" is its own, not Pro's
