@@ -21,6 +21,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
+import pathlib
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -373,6 +376,18 @@ def test_the_cards_reads_ask_for_its_rooms_at_most_every_segments_every_s_and_th
         gate.set()
         assert len(await first) == 4 and vac.asked == 6
     asyncio.run(two_screens())
+
+
+def test_the_atlas_words_name_home_assistants_own_way_to_tie_them_as_the_refusal_does():
+    # The card proposes ties only for rooms it can match, and never on the Dreame family, so Home Assistant's own dialog
+    # is the way left there; the Atlas and the card show these words in place of the refusal's (review 2026-12-06).
+    www = pathlib.Path(rh.__file__).parent / "www" / "padspan-ha"
+    src = (www / "views" / "robovac_atlas.js").read_text(encoding="utf-8").splitlines()
+    en = re.search(r't\("(.+)"\)', next(ln for ln in src if ln.strip().startswith("areas_not_mapped:"))).group(1)
+    way = "on the robot's card or in Home Assistant (open the robot, then Clean areas)"
+    assert way in en and way in rh.AREA_NOT_MAPPED
+    de = json.loads((www / "i18n" / "de" / "robot.json").read_text(encoding="utf-8"))[en]
+    assert "auf der Karte des Roboters oder in Home Assistant" in de and "Reinigung nach Bereichen" in de
 
 
 # ── 5. the other robots: never touched ───────────────────────────────────────
