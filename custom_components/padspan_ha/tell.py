@@ -91,9 +91,11 @@ _LOGGER = logging.getLogger(__name__)
 # ── The owner's four open choices (2026-12-06): each is one line to change ──
 # 1. Who has it: PadSpan Pro ("free": everyone). The panel reads the answer (settings.tell_allowed), never the rung.
 LICENCE_TIER = "pro"
-# 2. A room whose only matched player is another kind (Google Cast, HEOS, a TV) is not spoken in: the phone instead.
-#    True: speak on any matched player, music stopped or not.
+# 2. The owner's pick (form, 2026-12-06: "Speak only if idle"): a matched player of another kind (Google Cast, HEOS,
+#    a TV), or one that can't announce, speaks only while it is off or idle (QUIET_STATES): there is no music to lose.
+#    While it plays or is paused: the phone instead. True: speak on any matched player, music stopped or not.
 SPEAK_ON_ANY_PLAYER = False
+QUIET_STATES = ("off", "idle")
 # 3. Any signed-in user may send, a wall screen's user too; the message carries that user's name. True: administrators only.
 SEND_NEEDS_ADMIN = False
 # 4. Someone who is out is reached from the sheet's "To" list alone (views/tell.js TO_INCLUDES_OUT); there is no service
@@ -348,7 +350,8 @@ def _speaker(hass: Any, room: str) -> tuple[tuple[str, str] | None, bool]:
     assist_satellite.announce exists: ("satellite", entity). Else the room's
     first matched Audio player (settings.room_audio_matches) that is there
     and gives the music back after speech (its integration is one of
-    RESTORING and it says itself that it can announce), where there is a
+    RESTORING and it says itself that it can announce), else its first matched
+    player with no music to lose (off or idle: QUIET_STATES), where there is a
     text-to-speech entity: ("player", entity)."""
     try:
         from .ws_occupancy import _entity_area_name  # noqa: PLC0415
@@ -360,10 +363,14 @@ def _speaker(hass: Any, room: str) -> tuple[tuple[str, str] | None, bool]:
         matched = (_settings(hass).get("room_audio_matches") or {}).get(_area_id(hass, room))
         here = [e for e in (matched if isinstance(matched, list) else [])
                 if isinstance(e, str) and getattr(hass.states.get(e), "state", "unavailable") != "unavailable"]
-        for eid in here:
+        def restores(eid: str) -> bool:
             can = int((getattr(hass.states.get(eid), "attributes", None) or {}).get("supported_features") or 0) & ANNOUNCE
-            if SPEAK_ON_ANY_PLAYER or (can and _platform(hass, eid) in RESTORING):
-                return (("player", eid) if tts_entity(hass) else None), False
+            return bool(can) and _platform(hass, eid) in RESTORING
+        # One that gives the music back first; else one with no music to lose (QUIET_STATES).
+        pick = ([e for e in here if SPEAK_ON_ANY_PLAYER or restores(e)]
+                or [e for e in here if getattr(hass.states.get(e), "state", "") in QUIET_STATES])
+        if pick:
+            return (("player", pick[0]) if tts_entity(hass) else None), False
         return None, bool(here)
     except Exception:  # noqa: BLE001 — a registry not ready: nothing speaks, the phone is tried
         _quiet_error("tell:speaker")

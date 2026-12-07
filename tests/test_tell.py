@@ -198,7 +198,7 @@ class _House:
             "person.bob": _st("person.bob", "home", friendly_name="Bob"),
             "device_tracker.ann_phone": _st("device_tracker.ann_phone", "home", friendly_name="Ann Phone"),
             "media_player.kitchen": _st("media_player.kitchen", "playing", supported_features=TL.ANNOUNCE | 4),
-            "media_player.den_cast": _st("media_player.den_cast", "idle"),
+            "media_player.den_cast": _st("media_player.den_cast", "playing"),   # a Cast playing: speech would stop it
             "tts.piper": _st("tts.piper", "unknown"),
         })
         st = SimpleNamespace(data={"tell_enabled": on, "room_audio_matches": {"area_kitchen": ["media_player.kitchen"],
@@ -487,10 +487,19 @@ def test_an_assist_satellite_in_the_room_announces_it_instead(house) -> None:
 
 def test_a_player_that_would_stop_the_music_is_not_spoken_on(house, monkeypatch) -> None:
     assert TL.RESTORING == ("sonos", "music_assistant", "squeezebox") and TL.SPEAK_ON_ANY_PLAYER is False
-    h = house()
-    h.moves("Den", "Den")                                           # the Den's only matched player is a Google Cast
-    assert h.send() == {"state": "phone", "room": None, "until": None}
-    assert not h.spoken and h.words == ["sent", "skip_no_announce", "phone"]
+    assert TL.QUIET_STATES == ("off", "idle"), "the owner's pick, 2026-12-06: Speak only if idle"
+    for state in ("playing", "paused", "buffering", "on"):           # the Den's only matched player is a Google Cast
+        h = house()
+        h.states.d["media_player.den_cast"].state = state
+        h.moves("Den", "Den")
+        assert h.send() == {"state": "phone", "room": None, "until": None}, state
+        assert not h.spoken and h.words == ["sent", "skip_no_announce", "phone"], state
+    # Off or idle it has no music to lose: it speaks.
+    for state in TL.QUIET_STATES:
+        h = house()
+        h.states.d["media_player.den_cast"].state = state
+        h.moves("Den", "Den")
+        assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.den_cast", state
     for platform in TL.RESTORING:
         h = house()
         h.platforms["media_player.kitchen"] = platform
@@ -505,9 +514,17 @@ def test_a_player_that_would_stop_the_music_is_not_spoken_on(house, monkeypatch)
     h = house()
     h.states.d["media_player.kitchen"].state = "unavailable"
     assert h.send()["state"] == "phone" and "skip_no_announce" not in h.words
-    # The owner's open choice, one line: any matched player.
+    # A player that gives the music back goes first, even after an idle Cast.
+    h = house()
+    h.settings["room_audio_matches"]["area_den"] = ["media_player.den_cast", "media_player.den_sonos"]
+    h.platforms["media_player.den_sonos"] = "sonos"
+    h.states.d["media_player.den_sonos"] = _st("media_player.den_sonos", "playing", supported_features=TL.ANNOUNCE)
+    h.moves("Den", "Den")
+    assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.den_sonos"
+    # The one line: any matched player, playing or not.
     monkeypatch.setattr(TL, "SPEAK_ON_ANY_PLAYER", True)
     h = house()
+    h.states.d["media_player.den_cast"].state = "playing"
     h.moves("Den", "Den")
     assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.den_cast"
 
@@ -533,9 +550,9 @@ def test_a_player_speaks_only_when_it_says_itself_that_it_can_announce(house, mo
     h.states.d["media_player.squeeze"] = _st("media_player.squeeze", "playing", supported_features=4)
     assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.kitchen"
     assert "skip_no_announce" not in h.words
-    # Saying it can is not enough either: a Google Cast that announces still is not one of the three.
+    # Saying it can is not enough either: a Google Cast that announces still is not one of the three (while it plays).
     h = house()
-    h.states.d["media_player.den_cast"] = _st("media_player.den_cast", "idle", supported_features=TL.ANNOUNCE)
+    h.states.d["media_player.den_cast"] = _st("media_player.den_cast", "playing", supported_features=TL.ANNOUNCE)
     h.moves("Den", "Den")
     assert h.send()["state"] == "phone" and not h.spoken
     # The owner's one line speaks on any matched player, whatever it says.

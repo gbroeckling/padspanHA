@@ -358,8 +358,8 @@ in Audio (<a href="/manual/the-atlas/#audio">chapter 15</a>) that Home Assistant
 or an Assist satellite in the room's Home Assistant area. These give the music back after the
 message. A player that can't play an announcement (a Squeezebox player on some Home Assistant
 versions, 2025.1 among them) and any other kind of player (Google Cast, HEOS, a TV) would stop
-the music, so they are passed over: the room's next matched player speaks, or else the message
-goes to the phone.</li>
+the music, so a player that gives it back speaks first. They speak only while they are off or
+idle, with no music to stop; while one plays or is paused, the message goes to the phone.</li>
 <li><b>Their room</b> is the room of their phone, watch or tag as PadSpan hears it. A room last heard
 over a minute ago, or one only a Home Assistant tracker gives, isn't used: the phone instead.
 While someone walks from room to room PadSpan waits for their room to settle, 45 seconds at most,

@@ -369,8 +369,9 @@ Assistant sagt, dass er eine Durchsage abspielen kann, oder ein Assist-Satellit 
 Home-Assistant-Bereich des Raums. Sie spielen die Musik nach der Nachricht weiter. Ein Player,
 der keine Durchsage abspielen kann (ein Squeezebox-Player in manchen Versionen von Home
 Assistant, darunter 2025.1), und jede andere Art von Player (Google Cast, HEOS, ein Fernseher)
-würden die Musik stoppen und werden deshalb übergangen: Dann spricht der nächste zugeordnete
-Player des Raums, sonst geht die Nachricht ans Handy.</li>
+würden die Musik stoppen. Deshalb spricht zuerst ein Player, der sie weiterspielt; sie selbst
+sprechen nur, wenn sie aus oder im Leerlauf sind und keine Musik läuft. Spielt einer oder ist er
+pausiert, geht die Nachricht ans Handy.</li>
 <li><b>Ihr Raum</b> ist der Raum ihres Handys, ihrer Uhr oder ihres Tags, so wie PadSpan sie hört. Ein
 Raum, der zuletzt vor über einer Minute gehört wurde, oder einer, den nur ein
 Home-Assistant-Tracker liefert, wird nicht genutzt: dann das Handy. Geht jemand von Raum zu Raum,
