@@ -620,7 +620,9 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   const text = sheet().textContent;
   const use = btn("Use http://valetudo-robot.local");
   check("mqtt-suggest", use && all(sheet(), "button").filter(b => b.textContent === "Use http://valetudo-robot.local").length === 1
-    && text.split("For runs, Wi-Fi and Beacon readings, use its own address:").length === 2 && text.includes("→ Beacon improvement program"), text);
+    && text.split("For runs, Wi-Fi, Beacon readings and naming its rooms, use its own address:").length === 2 && text.includes("→ Beacon improvement program"), text);
+  // Naming its rooms: no editing over MQTT, so one row, its address the step (brief 2026-12-05 item 2).
+  check("mqtt-suggest", text.includes("→ Naming its rooms from your floor plan") && !all(sheet(), "div").some(d => d.getAttribute && d.getAttribute("data-robovac") === "setup"), text);
   check("mqtt-suggest", text.includes("→ Room location runs") && text.includes("→ Wi-Fi at each stop") && !text.includes("The robot drives to spots"), text);
   await press(use);
   const set = hass.sent.find(m => m.type === "padspan_ha/vacuum_robot_set");

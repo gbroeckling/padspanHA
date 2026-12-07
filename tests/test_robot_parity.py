@@ -377,13 +377,15 @@ def test_a_valetudo_robots_statistics_are_read_at_most_every_30_s(monkeypatch):
 
 # ── 5. Valetudo over MQTT: the Beacon improvement program's row ─────────────
 
-def test_valetudo_over_mqtt_says_its_address_for_beacon_readings(monkeypatch):
+def test_valetudo_over_mqtt_says_its_address_for_beacon_readings_and_naming_its_rooms(monkeypatch):
     h, vs, reg, rob = _ha(monkeypatch)
     valetudo_mqtt_robot(h, reg)
     rows = {r["feature"]: r for r in rh.driver_for_entity(h, vs, "vacuum.valetudo_robot").rows(None)}
     assert rows["beacon"] == {"feature": "beacon", "state": "step", "why": "give_address", "link": None, "note": None}
+    # Over MQTT it can't split, join or rename its rooms: one row says its address can (brief 2026-12-05 item 2).
+    assert rows["names"] == {"feature": "names", "state": "step", "why": "give_address", "link": None, "note": None}
     FakeHaVacuum(h, reg)
-    assert "beacon" not in {r["feature"] for r in rh.driver_for_entity(h, vs, "vacuum.roomba").rows(None)}
+    assert not {"beacon", "names"} & {r["feature"] for r in rh.driver_for_entity(h, vs, "vacuum.roomba").rows(None)}
 
 
 # ── 6. Roborock / Ecovacs: their own image entity is the card's picture only ───────

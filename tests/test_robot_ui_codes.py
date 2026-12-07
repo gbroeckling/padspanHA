@@ -21,7 +21,8 @@ _VIEWS = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "vi
 _FIX = _ROOT / "tests" / "fixtures" / "robot"
 
 # robot_contracts.md §6.2: each row field's closed list.
-FEATURES = {"controls", "map", "live", "runs", "find", "wifi_stop", "wifi_moving", "beacon"}   # beacon: Valetudo over MQTT
+# beacon and names: Valetudo over MQTT (names, 2026-12-06: its address unlocks naming its rooms, brief 2026-12-05 item 2)
+FEATURES = {"controls", "map", "live", "runs", "find", "wifi_stop", "wifi_moving", "beacon", "names"}
 WHY_NO = {"no_position_in_ha", "no_goto_in_ha", "no_map_in_ha", "no_wifi_in_ha"}
 WHY_STEP = {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run"}
 ROW_NOTES = {"json_camera_hint", "map_other"}
@@ -134,7 +135,7 @@ def test_the_fixture_rows_use_only_the_closed_lists():
             assert link is None or link == "padspan:import" or link.startswith(("/config/", "https://")), (name, r)
         for n in d["notes"]:
             assert n["code"] in DRIVER_NOTES, (name, n)
-        assert FEATURES - {"beacon"} <= {r["feature"] for r in d["rows"]} <= FEATURES, name
+        assert FEATURES - {"beacon", "names"} <= {r["feature"] for r in d["rows"]} <= FEATURES, name
     assert seen >= 28
     for r in _statuses()["status_unset"]["robots"]:
         assert r["tier"] in {"runs", "live", "card"}

@@ -638,6 +638,9 @@ class HaVacuumDriver(vr.RobotDriver):
             # The Beacon improvement program pauses and resumes its clean at its own address (robot_beacon.py,
             # ValetudoRestDriver.beacon_pause), as its runs and Wi-Fi go (the owner, 2026-12-01).
             out.append(row("beacon", "step", "give_address"))
+            # Over MQTT Valetudo cleans its rooms but can't split, join or rename them; at its address PadSpan names
+            # them from your floor plan (robot_valetudo_names.py; brief 2026-12-05 item 2).
+            out.append(row("names", "step", "give_address"))
         return out
 
     def notes(self) -> list[dict[str, Any]]:     # {code, s}: a cloud robot's refresh, the maker's schedules

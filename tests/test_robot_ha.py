@@ -399,8 +399,10 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
         vs.data["link"] = lk
         for eid in ("vacuum.roomba", "vacuum.valetudo_robot", "vacuum.bare", "vacuum.s7", "vacuum.s8"):
             rows = _pick(h, vs, eid).describe(lk)["rows"]
-            # Valetudo over MQTT also has the Beacon improvement program's row, at its own address (2026-12-01).
-            assert [r["feature"] for r in rows] == list(FEATURES) + (["beacon"] if eid == "vacuum.valetudo_robot" else [])
+            # Valetudo over MQTT also has the Beacon improvement program's row, at its own address (2026-12-01), and
+            # naming its rooms, which only its address can do (2026-12-06, brief 2026-12-05 item 2).
+            assert [r["feature"] for r in rows] == list(FEATURES) + (["beacon", "names"] if eid == "vacuum.valetudo_robot"
+                                                                     else [])
             for r in rows:
                 assert set(r) == {"feature", "state", "why", "link", "note"} and r["note"] is None
                 assert r["why"] in WHY[r["state"]], r

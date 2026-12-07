@@ -56,13 +56,14 @@ const FEATURE = {
   controls: () => t("Start, Pause and Dock"), map: () => t("Its map as a floor plan"), live: () => t("The robot on the maps"),
   runs: () => t("Room location runs"), find: () => t("Find mistakes"), wifi_stop: () => t("Wi-Fi at each stop"),
   wifi_moving: () => t("Wi-Fi while it cleans"), beacon: () => t("Beacon improvement program"),
+  names: () => t("Naming its rooms from your floor plan"),
 };
 // A row's step: one thing for the owner to do, with its link.
 const STEP = {
   import_map: (d) => t("Import its map from {camera}: Mapping → Layout → Import from a robot vacuum", { camera: d.camera || "…" }),
   map_not_ready: () => t("Its map is not in Home Assistant yet: pair it in its app and let it map the house once."),
   live_off: () => t("Turn on its place on the maps: Mapping → Layout → Import from a robot vacuum"),
-  give_address: () => t("For runs, Wi-Fi and Beacon readings, use its own address:"),
+  give_address: () => t("For runs, Wi-Fi, Beacon readings and naming its rooms, use its own address:"),
   needs_custom_map: () => t("Its map needs Roborock Custom Map, from HACS"),
   first_run: () => t("After its first room location run"),
 };
