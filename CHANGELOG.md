@@ -4,6 +4,16 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.322 — Announce in a room; This release carries 0.38.321 (2026-12-06)
+
+### New
+- **Announce in a room (with Tell a person on).** Tap a room on the Atlas, on the flat map or in Live Aboard, press **Announce…** on its sheet and type a message. PadSpan says it there, whoever is in the room, with your Home Assistant name first. The same speakers as Tell a person: the room's Assist satellite first, else a matched speaker that gives the music back, else one that is off or idle. A room with nothing that can speak says so at once; nothing goes to a phone and nothing waits. Tell a person's quiet hours, limits and switch apply.
+
+### Fixed
+- **0.38.321 was never published.** One of GitHub's checks found that Tell a person answered a message for a person Home Assistant doesn't have as if the message itself were malformed. It now says that person (or room) is not in Home Assistant. So this release is the first to bring what 0.38.321 had: Audio offers the common speakers without the extra tick, starts music on a Music Assistant speaker (Play), and Tell a person, a message said in the room the person is in (PadSpan Pro, off until you turn it on).
+
+---
+
 ## 0.38.321 — Audio starts music on a Music Assistant speaker; Audio offers the common speakers without the extra tick; Tell a person: a message said in the room they are in (2026-12-06)
 
 ### New
