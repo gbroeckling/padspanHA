@@ -46,7 +46,6 @@ from .const import DATA_FABRIC, DOMAIN
 from .quiet_errors import note as _quiet_error
 from .robot_dreame import json_rooms
 from .robot_presets import floor_rooms, link_floor
-from .util import AddressRefused
 
 NAME_MAX = 23            # a room name sent at most this long: Roborock's limit in Valetudo (RoborockMapSegmentRename…)
 EDIT_WAIT_S = 60.0       # a split or join shows on its map within this, or is said not to have
@@ -307,6 +306,6 @@ async def _refresh_link(drv: vr.ValetudoRestDriver, lk: dict, rooms_flat: dict) 
                                      round((sum(y for _, y in px) / len(px) + 0.5) * ps, 1)]
                                  for k, px in _floors(vmap).items() if px}
         await drv.vs.async_save()
-    except (vr.RobotError, AddressRefused, vi.VacuumImportError, TypeError, ValueError, ZeroDivisionError):
+    except Exception:  # noqa: BLE001 — run from a finally: never hides what the robot answered to the change itself
         _quiet_error("robot_valetudo_names:refresh")
 

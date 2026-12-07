@@ -22,6 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from custom_components.padspan_ha import quiet_errors as Q
 from custom_components.padspan_ha import robot_valetudo_names as rvn
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import vacuum_import as vi
@@ -317,6 +318,24 @@ def test_a_robot_that_never_shows_the_change_stops_the_rest(monkeypatch):
     conn = _set(h, names=[{"segment_id": "3", "name": "Storage"}], splits=["1"])
     assert conn.error[0] == "map_edit_unseen" and "robot_drv:map_edit_unseen" in got
     assert [b["action"] for b in rob.edits()] == ["split_segment"]
+
+
+def test_a_map_that_cant_be_read_after_the_names_leaves_the_link_as_it_was_and_the_names_stand(monkeypatch):
+    h, vs, rob, _ = _house(monkeypatch)
+    vs.data["link"]["room_match"] = [{"segment_id": "3", "robot_name": "Closet", "room": ""}]
+    real = rob.call
+
+    async def call(hass, base, method, path, body=None, auth=None):
+        out = await real(hass, base, method, path, body, auth)
+        if path == vr.RENAME_PATH:
+            rob.map_fails = True                                      # its map can't be read from here on
+        return out
+    rob.call = call
+    before = Q.COUNTS["robot_valetudo_names:refresh"]
+    conn = _set(h, names=[{"segment_id": "3", "name": "Storage"}])
+    assert conn.error is None and rob.rooms()["3"][0] == "Storage"
+    assert vs.data["link"]["room_match"] == [{"segment_id": "3", "robot_name": "Closet", "room": ""}]
+    assert Q.COUNTS["robot_valetudo_names:refresh"] == before + 1
 
 
 def test_the_robots_own_sentence_comes_with_a_500_and_is_read_as_a_string_only():
