@@ -586,7 +586,7 @@ step at the top, so you always know what to do next:
    - one that lies in one of your rooms gets that room's name;
    - one that covers two of your rooms (a kitchen and a pantry) can be split along your wall between
      them, then each part is named; with no wall between them in your plan, it gets the larger
-     one's name;
+     one's name; one that barely gets into the pantry may just be named Kitchen;
    - two or more that lie in one of your rooms are named "Kitchen", "Kitchen 2", largest first, so
      they stay separate rooms; you can choose to merge them into one instead (if they touch);
    - one in none of your rooms keeps its own name, unless you pick one.
@@ -633,13 +633,13 @@ same, its name in 3D reads "Robot vacuum · 42 %", and a tap on the icon says "4
 done". The number is the robot's own where its integration reports one (Home Assistant's Dreame
 integration does, for Dreame, MOVA, Mijia and Trouver robots). Otherwise, for a clean started from
 the Atlas, PadSpan estimates it from the area cleaned so far and the rooms the clean covers (for
-**Full house**, the floor the robot has reached). With neither, no number is shown; a
-robot running Valetudo at its own address shows none. It never shows 100 % before the clean ends,
+**Full house**, the floor the robot has reached). With neither, no number is shown. It never shows
+100 % before the clean ends,
 and it goes once the robot docks, goes idle or heads home.
 
 While the robot can start, the small card lists what it can clean: **Full house** first, then every
 room the robot can clean from PadSpan, a button each, side by side and sorted by name, then each
-preset set up for it. The rooms need no setting up: they are the same rooms the robot's card offers
+preset set up for it. They are the same rooms the robot's card offers
 for a preset (see below), by the same names, so a robot whose map has eight rooms shows eight room
 buttons; with many rooms, their buttons scroll within the card. A preset of just one room, named as
 that room's button is, is not listed a second time; it stays on the robot's card. A one-room preset
@@ -648,7 +648,8 @@ with a name of its own (such as "Kids room" for the Bedroom) is still listed.
 A tap on a room picks it: it fills in green with a ✓, and a second tap lets it go. Once a room is
 picked, **Go · 1 room** (or **Go · 3 rooms**) appears right after the rooms, never scrolled away
 with them; it starts one clean of the picked rooms. PadSpan sends them in the order you picked
-them: a robot running Valetudo follows it, other robots may choose their own order, especially when
+them: a robot running Valetudo at its own address follows it for its own rooms (a Viomi, a Midea or
+a Roborock M1S doesn't), other robots may choose their own order, especially when
 they clean zones or Home Assistant's areas. The picked rooms are kept only on that screen: they
 clear when the clean starts, when the card closes or another robot's tab is picked, after 5 minutes
 without a tap on the rooms, and when the robot is seen cleaning, whoever started it; a picked room
@@ -656,8 +657,9 @@ the robot no longer offers drops out. Only picked rooms are filled: **Full house
 outline. Anyone at the screen
 can start a clean. **Full house** asks first ("Start cleaning the whole house?"), so a stray tap on
 a wall never sends the robot round the whole house; **Go** and a preset start on the tap. Rooms
-cleaned as zones go at most four at a time; more are refused with a word to pick fewer. A room the
-robot no longer has (its map made again since) is refused, never cleaned as another room: if one of
+cleaned as zones go at most four at a time; more are refused with a word to pick fewer. One of the
+robot's own rooms that it no longer has (its map made again since) is refused, never cleaned as
+another room: if one of
 the picked rooms is gone, nothing is cleaned, and the card then shows the rooms as they are now.
 While several rooms are cleaned, the status line names two ("Cleaning Kitchen, Laundry · 42 %") or
 counts more ("Cleaning 3 rooms · 42 %"). The robot's full card lists the same under **Clean**,
@@ -668,11 +670,17 @@ stay.
 
 An administrator sets presets up for groups of rooms on the robot's own card, under **Cleaning
 presets**: a name
-(such as "Kitchen + dining") and its rooms, then **Save presets**; **Delete** takes one away. The
-rooms are the robot's own rooms from its map, named after your rooms where its map is lined up with
-your floor. A robot whose map has no rooms of its own (a map it has not saved) is cleaned room by
-room all the same: its presets are made from your rooms on the floor its map is linked to, and are
-cleaned as zones drawn from those rooms. A room the robot's map no longer has is struck through
+(such as "Kitchen + dining") and its rooms, then **Save presets**; **Delete** takes one away. For a
+robot running Valetudo at its own address, or one through the Dreame integration, the rooms are the
+robot's own rooms from its map, named after your rooms where its map is lined up with your floor,
+and one whose map has no rooms of its own (a map it has not saved) is cleaned room by room all the
+same: its presets are made from your rooms on the floor its map is linked to, and are cleaned as
+zones drawn from those rooms. Another robot cleans single rooms only through Home Assistant's own
+room cleaning, where its integration has it: its presets are made of your rooms that are also areas
+in Home Assistant, and in Home Assistant its rooms must be tied to those areas first (open the robot
+there, then its settings). PadSpan asks once before the first clean that way. Without Home
+Assistant's own room cleaning, the robot cleans **Full house** only, and its card says so under
+**Cleaning presets**. A room the robot's map no longer has is struck through
 until the preset is set up again.
 
 ### The robot's map and its own settings, on its card
@@ -688,8 +696,8 @@ these right under its controls and presets, for an administrator, wall screens i
   floors, **House** shows your floor plan's rooms with where the robot is now, and **Both** shows the
   robot's floor and walls under your rooms, lined up the way the link fits them, with your room
   names only. A robot whose integration serves no map data shows its map camera's picture instead.
-  Each browser remembers the last choice. A robot running Valetudo at its own address sends no map
-  picture, so its card offers **House** once its map is linked.
+  Each browser remembers the last choice. A robot running Valetudo at its own address is drawn from
+  the map PadSpan reads from it, as one through the Dreame integration is.
 - **The robot's own settings**, open (its heading folds them away): every setting its Home Assistant
   integration has for the robot (cleaning mode, suction, mopping, volume, voice, do not disturb,
   maintenance resets and the rest), grouped under **Cleaning settings**, **Sound**, **Do not

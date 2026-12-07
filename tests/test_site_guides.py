@@ -224,3 +224,32 @@ def test_the_robot_vacuum_guide_hedges_a_barely_reached_room_and_names_what_full
     assert not re.search(r"großen Teil der Speisekammer|heißt einfach Küche", de)
     assert "Without Home Assistant's own room cleaning, the robot cleans <b>Full house</b> only" in en
     assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur <b>Ganzes Haus</b>" in de
+
+
+def test_the_manual_says_what_the_robot_vacuum_guide_says() -> None:
+    """Dev brief 2026-12-05 item 11, the manual's twin (chapter 9, English and German), as the guide says it: a room
+    that barely gets into the pantry "may" just be named Kitchen (robot_names.plan); Valetudo keeps the picked order
+    only at its own address and for its own rooms (customOrder: ValetudoRestDriver.clean_rooms; Valetudo's
+    customOrderSupport is false on Viomi, Midea and the Roborock M1S); presets room by room by how PadSpan reaches the
+    robot (robot_presets.room_presets: its own rooms or zones at Valetudo's address and through the Dreame integration,
+    else Home Assistant's areas once tied there, else Full house only, views/robovac_works.js presetsPart); the room
+    buttons lose "need no setting up"; only the robot's own rooms are read again before a press refuses a gone one
+    (ws_robot_atlas._room_now: an area's tie to the robot's rooms is Home Assistant's); Valetudo at its address is drawn
+    from its map (ws_vacuum map_data) and gets PadSpan's estimate from its clean statistics (robot_progress)."""
+    man = _ROOT / "docs" / "manual"
+    if not man.is_dir():
+        pytest.skip("no docs/manual in this tree")
+    en = " ".join((man / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    de = " ".join((man / "de" / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    assert "one that barely gets into the pantry may just be named Kitchen;" in en
+    assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche;" in de
+    assert "follows it for its own rooms (a Viomi, a Midea or a Roborock M1S doesn't)" in en
+    assert "hält sich bei seinen eigenen Räumen daran (ein Viomi, ein Midea oder ein Roborock M1S nicht)" in de
+    assert "Without Home Assistant's own room cleaning, the robot cleans **Full house** only" in en
+    assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur **Ganzes Haus**" in de
+    for gone in ("a robot running Valetudo follows it", "need no setting up", "sends no map picture",
+                 "at its own address shows none", "A room the robot no longer has"):
+        assert gone not in en, gone
+    for gone in ("ein Roboter mit Valetudo hält sich daran", "braucht niemand einzurichten", "schickt kein Kartenbild",
+                 "Adresse zeigt keine", "Einen Raum, den der Roboter nicht mehr hat"):
+        assert gone not in de, gone
