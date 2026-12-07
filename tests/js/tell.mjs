@@ -258,4 +258,100 @@ await tryCase("announce: the room's sheet asks tell_room once with the room and 
     { greyed, sent: a.sent, toasts: a.toasts, kept, refused: b.toasts, open: TELL.tellState() });
 });
 
+await tryCase("announce: from the rail the rooms that can speak are buttons, none picked until one is, then the one picked last on this screen; Send asks tell_room with it", async () => {
+  globalThis.localStorage.clear();
+  const btn = (s, w) => s._all().find(n => n.localName === "button" && n.textContent === w);
+  const text = (s, w) => s._all().some(n => n.localName === "div" && n.textContent === w);
+  const a = api({ "padspan_ha/tell_status": { ...STATUS, rooms: ["Den", "Kitchen"] }, "padspan_ha/tell_room": { state: "spoken", room: "Kitchen" } });
+  const sheet = TELL.openAnnounce(a, null);
+  await settle();
+  const rooms = sheet._all().filter(n => n.localName === "button" && n._room).map(n => n.textContent);
+  const box = sheet._all().find(n => n.localName === "textarea"), send = btn(sheet, "Send");
+  box.value = SECRET; fire(box, "input");
+  const noRoomGreyed = send.disabled && text(sheet, "Announce in a room");
+  fire(send, "click");                                             // no room picked: nothing sent
+  const k = btn(sheet, "Kitchen");
+  fire(k, "click");
+  const picked = text(sheet, "Announce in Kitchen") && k.getAttribute("aria-pressed") === "true" && !send.disabled;
+  fire(send, "click");
+  await settle();
+  const sends = a.sent.filter(m => m.type === "padspan_ha/tell_room");
+  const b = api({ "padspan_ha/tell_status": { ...STATUS, rooms: ["Den", "Kitchen"] } });
+  TELL.openAnnounce(b, null);
+  await settle();
+  const again = TELL.tellState();
+  TELL.closeTell();
+  const c = api({ "padspan_ha/tell_status": { ...STATUS, rooms: [] } });
+  const none = TELL.openAnnounce(c, null);
+  await settle();
+  const noneSaid = text(none, "Nothing in any room can speak now without stopping the music.") && btn(none, "Send").disabled;
+  TELL.closeTell();
+  check("announce: from the rail the rooms that can speak are buttons, none picked until one is, then the one picked last on this screen; Send asks tell_room with it",
+    JSON.stringify(rooms) === JSON.stringify(["Den", "Kitchen"]) && noRoomGreyed && picked
+    && JSON.stringify(sends) === JSON.stringify([{ type: "padspan_ha/tell_room", room: "Kitchen", message: SECRET }])
+    && JSON.stringify(a.toasts) === JSON.stringify([["Said in Kitchen", false]]) && TELL.tellState() === null
+    && again && again.picked === "Kitchen" && noneSaid && !btn(sheet, "🎤 Speak") && TELL.canHear(null) === false,
+    { rooms, noRoomGreyed, picked, sends, toasts: a.toasts, again, noneSaid });
+});
+
+await tryCase("announce: 🎤 Speak streams the mic to Home Assistant's speech-to-text (stt stage alone) and puts what it heard into the box, sending nothing", async () => {
+  const sock = [], subs = [];
+  let ev = null, port = null, stopped = 0, closed = 0, unsubbed = 0, deny = false;
+  const hass = { connection: { socket: { send: (d) => sock.push(Array.from(d)) },
+    subscribeMessage: async (cb, msg, opts) => { ev = cb; subs.push([msg, opts]); return () => { unsubbed++; }; } } };
+  const nav = globalThis.navigator, saved = { md: nav.mediaDevices, AC: globalThis.AudioContext, AWN: globalThis.AudioWorkletNode };
+  nav.mediaDevices = { getUserMedia: async () => { if (deny) throw Object.assign(new Error("denied"), { name: "NotAllowedError" }); return { getTracks: () => [{ stop: () => { stopped++; } }] }; } };
+  globalThis.AudioContext = class { constructor(o) { this.rate = o.sampleRate; this.audioWorklet = { addModule: async () => {} }; }
+    createMediaStreamSource() { return { connect: () => {} }; } close() { closed++; return Promise.resolve(); } };
+  globalThis.AudioWorkletNode = class { constructor() { this.port = {}; port = this.port; } };
+  try {
+    const btn = (s, w) => s._all().find(n => n.localName === "button" && n.textContent === w);
+    const a = Object.assign(api({ "padspan_ha/tell_status": { ...STATUS, rooms: ["Kitchen"] } }), { hass: () => hass });
+    const sheet = TELL.openAnnounce(a, null);
+    await settle();
+    const box = sheet._all().find(n => n.localName === "textarea");
+    const mic = btn(sheet, "🎤 Speak");
+    fire(mic, "click");
+    await settle();
+    const asked = JSON.stringify(subs) === JSON.stringify([[{ type: "assist_pipeline/run", start_stage: "stt", end_stage: "stt", input: { sample_rate: 16000 } }, { resubscribe: false }]]);
+    const listening = mic.textContent === "■ Stop";
+    port.onmessage({ data: new Int16Array([1, -2]) });              // before the run's number: kept
+    const early = sock.length;
+    ev({ type: "run-start", data: { runner_data: { stt_binary_handler_id: 7 } } });
+    port.onmessage({ data: new Int16Array([3]) });
+    ev({ type: "stt-vad-end", data: {} });
+    const hearing = mic.textContent === "Hearing…" && mic.disabled && stopped === 1;
+    ev({ type: "stt-end", data: { stt_output: { text: "  dinner is ready  " } } });
+    await settle();
+    const heard = box.value === "dinner is ready" && mic.textContent === "🎤 Speak" && !mic.disabled && unsubbed === 1 && closed === 1;
+    // Nothing recognised: said so, the box as it was.
+    fire(mic, "click"); await settle();
+    ev({ type: "error", data: { code: "stt-no-text-recognized", message: "No text recognized" } });
+    await settle();
+    // Closed while listening: the mic is let go and the run dropped.
+    fire(mic, "click"); await settle();
+    const st0 = stopped, un0 = unsubbed;
+    TELL.closeTell();
+    await settle();
+    const letGo = stopped === st0 + 1 && unsubbed === un0 + 1;
+    // The microphone refused on this screen.
+    deny = true;
+    const d = Object.assign(api({ "padspan_ha/tell_status": { ...STATUS, rooms: ["Kitchen"] } }), { hass: () => hass });
+    const s2 = TELL.openAnnounce(d, null);
+    await settle();
+    fire(btn(s2, "🎤 Speak"), "click");
+    await settle();
+    TELL.closeTell();
+    check("announce: 🎤 Speak streams the mic to Home Assistant's speech-to-text (stt stage alone) and puts what it heard into the box, sending nothing",
+      asked && listening && early === 0 && hearing && heard && letGo
+      && JSON.stringify(sock) === JSON.stringify([[7, 1, 0, 254, 255], [7, 3, 0], [7]])
+      && JSON.stringify(a.toasts) === JSON.stringify([["Nothing was heard", true]])
+      && JSON.stringify(d.toasts) === JSON.stringify([["Could not hear: The microphone is not allowed on this screen", true]])
+      && !a.sent.some(m => m.type === "padspan_ha/tell_room"),
+      { asked, listening, early, hearing, heard, letGo, sock, toasts: a.toasts, denied: d.toasts, box: box.value });
+  } finally {
+    nav.mediaDevices = saved.md; globalThis.AudioContext = saved.AC; globalThis.AudioWorkletNode = saved.AWN;
+  }
+});
+
 console.log(JSON.stringify({ cases, failures, table, home }));

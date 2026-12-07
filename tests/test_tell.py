@@ -254,6 +254,8 @@ class _House:
         monkeypatch.setattr(TL, "_bump", lambda _h, w: self.words.append(w))
         monkeypatch.setattr(TL, "_platform", lambda _h, eid: self.platforms.get(eid, ""))
         monkeypatch.setattr(TL, "_area_id", lambda _h, room: self.areas.get(str(room).strip().lower()))
+        self.area_names = ["Kitchen", "Den"]
+        monkeypatch.setattr(TL, "_area_names", lambda _h: list(self.area_names))
         monkeypatch.setattr(TL, "_phone_device", lambda _h, tracker: self.phones.get(tracker))
         monkeypatch.setattr(ws_occupancy, "_entity_area_name", lambda _h, eid: self.entity_areas.get(eid))
         from homeassistant.util import dt as dt_util
@@ -355,7 +357,7 @@ def test_off_on_every_install_until_turned_on_and_nothing_runs_while_off(house) 
         for _ in range(3):
             h.poll()
         assert h.send() == {"error": "tell_off"} and h.cancel("tm_1") == {"error": "tell_off"}
-        assert h.status() == {"enabled": False, "people": [], "waiting": [], "last": {}}
+        assert h.status() == {"enabled": False, "people": [], "rooms": [], "waiting": [], "last": {}}
         assert h.calls == [] and h.words == [] and h.disk == {} and h.Store.made == 0, "nothing asked, counted, read or written"
         assert TL.DATA_TELL not in h.hass.data[DOMAIN], "no store"
     # An install that never saved the key (an existing one) is off the same way.
@@ -413,7 +415,7 @@ def test_it_needs_home_assistant_2024_10(house, version, has_it) -> None:
     for _ in range(3):
         h.poll()
     assert h.send() == {"error": "tell_off"} and h.cancel("tm_old") == {"error": "tell_off"}
-    assert h.status() == {"enabled": False, "people": [], "waiting": [], "last": {}}
+    assert h.status() == {"enabled": False, "people": [], "rooms": [], "waiting": [], "last": {}}
     assert h.calls == [] and h.words == [] and h.Store.made == 0, "nothing said, counted or read"
     assert h.disk == {TL.STORE_KEY: {"queue": [held], "last": {}}}, "nor written"
     assert TL.DATA_TELL not in h.hass.data[DOMAIN], "no store"
@@ -1372,6 +1374,27 @@ def test_an_announcement_is_said_in_the_room_whoever_is_in_it(house) -> None:
     h.have.add(("assist_satellite", "announce"))
     assert _room(h, "kitchen")["state"] == "spoken"
     assert h.calls == [("assist_satellite", "announce", {"entity_id": "assist_satellite.kitchen", "message": f"Sam: {SECRET}"}, True)]
+
+
+def test_the_rail_offers_the_rooms_an_announcement_can_be_said_in_now(house, monkeypatch) -> None:
+    """tell_status's rooms: the Announce sheet's buttons from the rail (the owner, 2026-12-07, after taps on a room's
+    floor switched its lights instead of opening it). The same rule as tell_room (_speaker), by Home Assistant area."""
+    h = house()
+    assert h.status()["rooms"] == ["Kitchen"], "the Den's only player is a Cast that is playing"
+    h.states.d["media_player.den_cast"].state = "idle"
+    assert h.status()["rooms"] == ["Den", "Kitchen"]
+    h.area_names.append("Hall")                                     # a satellite of its own, where announce exists
+    h.states.d["assist_satellite.hall"] = _st("assist_satellite.hall", "idle")
+    h.entity_areas["assist_satellite.hall"] = "Hall"
+    assert h.status()["rooms"] == ["Den", "Kitchen"]
+    h.have.add(("assist_satellite", "announce"))
+    assert h.status()["rooms"] == ["Den", "Hall", "Kitchen"]
+    assert house(on=False).status()["rooms"] == []
+
+    def broken(_h):
+        raise RuntimeError("registry not ready")
+    monkeypatch.setattr(TL, "_area_names", broken)
+    assert h.status()["rooms"] == [] and h.status()["enabled"] is True
 
 
 def test_an_announcement_where_nothing_can_speak_is_refused_at_once(house) -> None:

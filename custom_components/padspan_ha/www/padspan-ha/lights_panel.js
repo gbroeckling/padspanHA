@@ -1158,12 +1158,14 @@ class PadSpanLightsApp extends HTMLElement {
   _tell(){
     if(this.state._tellOn !== true) return null;
     if(!this._tellHost){
-      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e) };
+      // hass: Announce's 🎤 streams the mic to Home Assistant's own speech-to-text on its connection (tell.js hear).
+      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e), hass:()=>this._hass };
       const load = ()=>import(`./views/tell.js${STAMP}`);
       this._tellHost = {
         open:(eid)=>load().then(m=>m.openTell(api, eid)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
         card:(eid, el)=>load().then(m=>m.cardWaiting(api, eid, el)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
-        // Announce in a room (the room sheet's "Announce…", the owner 2026-12-06): said there, whoever is in it.
+        // Announce in a room (the room sheet's "Announce…", the owner 2026-12-06): said there, whoever is in it. No
+        // name (the rail's 📢): the rooms that can speak, to pick from.
         room:(name)=>load().then(m=>m.openAnnounce(api, name)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
       };
     }
@@ -1523,6 +1525,9 @@ class PadSpanLightsApp extends HTMLElement {
       // only while ticked there; on the classic layout, drawn while Settings → Atlas → Audio is on (audioOn).
       roomControls: this._audioAllowed() ? this._roomCtl() : null,
       audioOn: this.state._audioOn === true,
+      // 📢 in the rail while the house has Tell a person on: Announce, its rooms as buttons (views/tell.js openAnnounce).
+      // The owner, 2026-12-07: a room's sheet was the only way in, and taps on a small room's floor switched its lights.
+      railActions: this._tell() ? [{ icon: "📢", title: t("Announce in a room"), onclick: ()=>{ const h=this._tell(); if(h) h.room(null); } }] : [],
       // The ⋯ list's lines for a room sheet's other parts (_roomParts): Shades for everyone, Thermostats with the
       // Climate map add-on.
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),

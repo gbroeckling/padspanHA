@@ -377,6 +377,23 @@ def _speaker(hass: Any, room: str) -> tuple[tuple[str, str] | None, bool]:
         return None, False
 
 
+def _area_names(hass: Any) -> list[str]:
+    """Every Home Assistant area's name."""
+    from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
+    return [str(a.name) for a in ar.async_get(hass).async_list_areas() if a.name]
+
+
+def speaking_rooms(hass: Any) -> list[str]:
+    """The rooms an announcement can be said in now (_speaker), by name: the Announce sheet's room buttons (the owner,
+    2026-12-07, after taps on a room's floor kept switching its lights: "think of something better")."""
+    try:
+        names = _area_names(hass)
+    except Exception:  # noqa: BLE001 — a registry not ready: no room is offered, and tell_room still checks
+        _quiet_error("tell:rooms")
+        return []
+    return sorted((n for n in names if _speaker(hass, n)[0] is not None), key=str.lower)
+
+
 def phone_of(hass: Any, st: Any) -> str | None:
     """The person's phone as a notify target: the Companion App's phone
     behind one of their device trackers (ws_companion.mobile_app_notify_service)."""
@@ -717,11 +734,12 @@ async def ws_tell_room(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
 @websocket_api.websocket_command({"type": "padspan_ha/tell_status"})
 @websocket_api.async_response
 async def ws_tell_status(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
-    """Tell a person: whether it is on, where a message for each person would go now, and the caller's own waiting messages (never their text)."""
-    out: dict[str, Any] = {"enabled": enabled(hass), "people": [], "waiting": [], "last": {}}
+    """Tell a person: whether it is on, where a message for each person would go now, the rooms an announcement can be said in now, and the caller's own waiting messages (never their text)."""
+    out: dict[str, Any] = {"enabled": enabled(hass), "people": [], "rooms": [], "waiting": [], "last": {}}
     if not out["enabled"]:
         connection.send_result(msg["id"], out)
         return
+    out["rooms"] = speaking_rooms(hass)
     store = await async_get_store(hass)
     uid = str(getattr(getattr(connection, "user", None), "id", "") or "")
     where = places(hass, *_now_view(hass))

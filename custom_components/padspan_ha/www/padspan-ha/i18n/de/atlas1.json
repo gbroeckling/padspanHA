@@ -429,5 +429,13 @@
 "Announce in {room}": "Durchsage in {room}",
 "Said in {room}": "In {room} gesprochen",
 "Nothing was said in {room}": "In {room} wurde nichts gesprochen",
-"Said on a speaker in {room} that can speak without stopping the music, whoever is there.": "Gesprochen auf einem Lautsprecher in {room}, der sprechen kann, ohne die Musik zu stoppen, egal wer dort ist."
+"Said on a speaker in {room} that can speak without stopping the music, whoever is there.": "Gesprochen auf einem Lautsprecher in {room}, der sprechen kann, ohne die Musik zu stoppen, egal wer dort ist.",
+"Announce in a room": "Durchsage in einem Raum",
+"Nothing in any room can speak now without stopping the music.": "In keinem Raum kann gerade etwas sprechen, ohne die Musik zu stoppen.",
+"Speak": "Sprechen",
+"Hearing…": "Wird erkannt…",
+"Nothing was heard": "Es wurde nichts gehört",
+"Could not hear: {why}": "Konnte nicht zuhören: {why}",
+"Could not hear": "Konnte nicht zuhören",
+"The microphone is not allowed on this screen": "Das Mikrofon ist auf diesem Bildschirm nicht erlaubt"
 }

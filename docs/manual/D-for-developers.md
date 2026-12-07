@@ -390,7 +390,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/tell_cancel` | `message_id` | – | `tell.py` | Cancels a waiting message, its text deleted: its sender, or an administrator. |
 | `padspan_ha/tell_room` | `room`, `message` | – | `tell.py` | Announce in a room: says the message on what can speak in that room now, whoever is there, or says at once that nothing can. |
 | `padspan_ha/tell_send` | `person`, `message` | – | `tell.py` | Tell a person: says the message in the room they are in, else sends it to their phone, else holds it until they are home. |
-| `padspan_ha/tell_status` | – | – | `tell.py` | Tell a person: whether it is on, where a message for each person would go now, and the caller's own waiting messages (never their text). |
+| `padspan_ha/tell_status` | – | – | `tell.py` | Tell a person: whether it is on, where a message for each person would go now, the rooms an announcement can be said in now, and the caller… |
 | `padspan_ha/tester_preview` | – | always | `ws_tester.py` | What a tester sign-up would send, shown before it is sent. |
 | `padspan_ha/tester_signup` | – | always | `ws_tester.py` | Signs up as a tester, or changes the sign-up. |
 | `padspan_ha/tester_status` | – | always | `ws_tester.py` | The tester sign-up, if there is one. |

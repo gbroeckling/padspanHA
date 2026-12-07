@@ -355,6 +355,18 @@ person: the room's Assist satellite, else a matched speaker that gives the music
 is off or idle. A room with nothing that can speak says so at once: nothing goes to a phone and
 nothing waits. Quiet hours, the switch and the limits are Tell a person's.
 
+The Atlas's rail has **📢** too while Tell a person is on. It opens Announce with the rooms that can
+speak now as buttons, so no room has to be found on the map. A screen picks the room it announced
+in last again.
+
+**Speak instead of typing.** Where the screen's browser may use a microphone, Announce has
+**🎤 Speak**: say the message, and Home Assistant's own speech-to-text (the one of its preferred Assist
+pipeline, in Home Assistant's voice assistants) writes it into the box. Read it,
+then press **Send**: nothing is sent by speaking. A browser allows a microphone only over https. A
+wall screen that opens Home Assistant over http needs Chrome started with
+`--unsafely-treat-insecure-origin-as-secure=http://<your Home Assistant address>:8123`, and
+**Allow** pressed once when it asks for the microphone.
+
 ## Repairs
 
 PadSpan raises one kind of Home Assistant repair, under **Settings → Repairs**:

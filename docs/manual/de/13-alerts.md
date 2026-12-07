@@ -371,6 +371,17 @@ Raums, sonst einem zugeordneten Lautsprecher, der die Musik weiterspielt, sonst 
 im Leerlauf ist. Kann in dem Raum nichts sprechen, sagt PadSpan das sofort: Nichts geht ans Handy,
 nichts wartet. Ruhezeiten, Schalter und Grenzen sind die von „Nachricht an eine Person“.
 
+Ist „Nachricht an eine Person“ an, hat auch die Leiste der Atlas-Karte **📢**. Es öffnet die
+Durchsage mit den Räumen, in denen gerade etwas sprechen kann, als Knöpfe: Kein Raum muss auf der
+Karte gesucht werden. Ein Bildschirm wählt den Raum, in dem er zuletzt durchgesagt hat, wieder aus.
+
+**Sprechen statt schreiben.** Darf der Browser des Bildschirms ein Mikrofon benutzen, hat die
+Durchsage **🎤 Sprechen**: Sag die Nachricht, und Home Assistants eigene Spracherkennung (die der
+bevorzugten Assist-Pipeline in den Sprachassistenten von Home Assistant) schreibt sie ins Feld. Lies sie, dann drücke **Senden**: Durch Sprechen wird nichts gesendet. Ein Browser
+erlaubt ein Mikrofon nur über https. Ein Wandbildschirm, der Home Assistant über http öffnet, braucht
+Chrome mit `--unsafely-treat-insecure-origin-as-secure=http://<Adresse deines Home Assistant>:8123`
+gestartet, und einmal **Zulassen**, wenn er nach dem Mikrofon fragt.
+
 ## Reparaturen
 
 PadSpan meldet eine Art von Reparatur in Home Assistant, unter **Einstellungen → Reparaturen**:

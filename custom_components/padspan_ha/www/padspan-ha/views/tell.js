@@ -85,6 +85,7 @@ export function closeTell(){
   if (!_open) return;
   const o = _open;
   _open = null;
+  if (o.stopHear) o.stopHear();
   try { o.overlay.remove(); } catch (_) { /* gone with the page */ }
   if (o.release) o.release();
 }
@@ -182,33 +183,194 @@ export function announcedWords(r, room){
   return r && r.state === "spoken" ? [t("Said in {room}", { room }), false] : [t("Nothing was said in {room}", { room }), true];
 }
 
+// The room buttons and the mic button, big enough for a finger on a wall.
+const BIG = ";font-size:15px;min-height:48px;padding:8px 18px";
+// The room picked last on this screen, picked again when the sheet opens from the rail (kept in the browser only).
+const ROOM_KEY = "padspan_announce_room";
+const lastRoom = () => { try { return globalThis.localStorage.getItem(ROOM_KEY) || ""; } catch (_) { return ""; } };
+const keepRoom = (r) => { try { globalThis.localStorage.setItem(ROOM_KEY, r); } catch (_) { /* not kept: picked again next time */ } };
+
 /**
- * Announce in a room (the room sheet's "Announce…"; the owner, 2026-12-06: "Add it. The room feature"): the message is
- * said on what can speak in that room now, whoever is there (tell_room). The backend says when nothing there can.
+ * Announce in a room: the message is said on what can speak in that room now, whoever is there (tell_room). From a
+ * room's sheet ("Announce…"; the owner, 2026-12-06: "Add it. The room feature") the room is that one. From the rail's
+ * 📢 (room null; the owner, 2026-12-07, after taps on a room's floor kept switching its lights: "think of something
+ * better") the rooms that can speak now are buttons (tell_status's rooms), the one picked last on this screen picked
+ * again. With a microphone the page may use, 🎤 Speak puts what was said into the box (hear), to be read before Send.
  */
 export function openAnnounce(api, room){
-  const { overlay, sheet, head, box, left, send, foot } = _frame(t("Announce in {room}", { room }));
-  sheet.append(head, box, mk("div", C.muted, t("Said on a speaker in {room} that can speak without stopping the music, whoever is there.", { room })), foot);
-  const o = { overlay, to: { value: room }, box, people: [], sending: false, release: null, label: () => room };
+  const fixed = typeof room === "string" && room.trim() ? room : null;
+  const { overlay, sheet, head, box, left, send, foot } = _frame(fixed ? t("Announce in {room}", { room: fixed }) : t("Announce in a room"));
+  const title = head.firstChild, picks = mk("div", C.row), note = mk("div", C.muted), btns = [];
+  sheet.append(head, ...(fixed ? [] : [picks]), box, note, foot);
+  const o = { overlay, to: { value: fixed || "" }, box, people: [], rooms: [], sending: false, release: null, stopHear: null, label: () => o.to.value };
   _open = o;
-  const ready = () => { send.disabled = o.sending || !box.value.trim(); send.style.opacity = send.disabled ? "0.45" : ""; };
-  box.addEventListener("input", () => { left.textContent = `${box.value.length} / ${MESSAGE_MAX}`; ready(); });
+  const ready = () => { send.disabled = o.sending || !o.to.value || !box.value.trim(); send.style.opacity = send.disabled ? "0.45" : ""; };
+  const paint = () => {
+    for (const b of btns) { const on = b._room === o.to.value; b.style.cssText = (on ? C.primary : C.btn) + BIG; b.setAttribute("aria-pressed", on ? "true" : "false"); }
+    title.textContent = o.to.value ? t("Announce in {room}", { room: o.to.value }) : t("Announce in a room");
+    note.textContent = o.to.value ? t("Said on a speaker in {room} that can speak without stopping the music, whoever is there.", { room: o.to.value })
+      : !fixed && o.asked && !o.rooms.length ? t("Nothing in any room can speak now without stopping the music.") : "";
+    ready();
+  };
+  const typed = () => { left.textContent = `${box.value.length} / ${MESSAGE_MAX}`; ready(); };
+  box.addEventListener("input", typed);
   send.addEventListener("click", async (e) => {
     e.stopPropagation();
     if (send.disabled) return;
+    const where = o.to.value;
     o.sending = true; ready();
     try {
-      const r = await api.ws({ type: "padspan_ha/tell_room", room, message: box.value.trim() });
+      const r = await api.ws({ type: "padspan_ha/tell_room", room: where, message: box.value.trim() });
+      if (!fixed) keepRoom(where);
       if (_open === o) closeTell();
-      api.toast(...announcedWords(r, room));
+      api.toast(...announcedWords(r, where));
     } catch (err) {
       o.sending = false; ready();
       api.toast(api.errorText(err), true);
     }
   });
-  ready();
+  const hass = typeof api.hass === "function" ? api.hass() : null;
+  if (canHear(hass)) {
+    const mic = mk("button", C.btn + BIG, `🎤 ${t("Speak")}`);
+    mic.type = "button";
+    let h = null;
+    const idle = () => { h = null; o.stopHear = null; mic.disabled = false; mic.style.cssText = C.btn + BIG; mic.textContent = `🎤 ${t("Speak")}`; };
+    mic.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (h) { h.stop(); return; }                                  // Stop: what was said so far is heard
+      mic.style.cssText = C.primary + BIG + ";background:#7f1d1d;border-color:#f87171";
+      mic.textContent = `■ ${t("Stop")}`;
+      h = hear(hass, {
+        onState: (st) => { if (_open === o && st === "hearing") { mic.disabled = true; mic.textContent = t("Hearing…"); } },
+        onText: (words) => {
+          if (_open !== o) return;
+          idle();
+          if (!words) { api.toast(t("Nothing was heard"), true); return; }
+          box.value = `${box.value.trim() ? `${box.value.trim()} ` : ""}${words}`.slice(0, MESSAGE_MAX);
+          typed();
+        },
+        onError: (why) => { if (_open !== o) return; idle(); api.toast(why ? t("Could not hear: {why}", { why }) : t("Could not hear"), true); },
+      });
+      o.stopHear = () => { if (h) h.cancel(); };
+    });
+    foot.insertBefore(mic, send);
+  }
+  paint();
   _mount(o, sheet, box);
+  if (!fixed) {
+    // The rooms that can speak now: asked once, as the sheet opens; tell_room checks again when it is sent.
+    Promise.resolve().then(() => api.ws({ type: "padspan_ha/tell_status" })).then((s) => {
+      if (_open !== o) return;
+      o.asked = true;
+      o.rooms = ((s && s.rooms) || []).filter(r => typeof r === "string" && r);
+      for (const r of o.rooms) {
+        const b = mk("button", C.btn + BIG, r);
+        b.type = "button"; b._room = r;
+        b.addEventListener("click", (e) => { e.stopPropagation(); o.to.value = r; paint(); });
+        btns.push(b); picks.appendChild(b);
+      }
+      const last = lastRoom();
+      o.to.value = o.rooms.includes(last) ? last : o.rooms.length === 1 ? o.rooms[0] : "";
+      paint();
+    }, (err) => { if (_open === o) { closeTell(); api.toast(api.errorText(err), true); } });
+  }
   return sheet;
+}
+
+// ── Speak instead of typing (the owner, 2026-12-07: "That computer has a mic, why is that not a part of this??") ────
+// The mic's sound, 16 kHz 16-bit mono, goes to Home Assistant's own speech-to-text, its preferred Assist pipeline's,
+// asked as Home Assistant's own Assist dialog asks it: assist_pipeline/run with the stt stage alone, the sound as binary
+// messages led by the run's handler number, one with the number alone to end it. Its silence detection ends a
+// sentence; else Stop, or HEAR_MAX_MS. What it heard goes into the box; nothing is sent by hearing.
+export const HEAR_MAX_MS = 15000;
+export const HEAR_RATE = 16000;
+const WORKLET = "registerProcessor('ps-hear',class extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];"
+  + "if(c&&c.length){const o=new Int16Array(c.length);for(let k=0;k<c.length;k++){const s=Math.max(-1,Math.min(1,c[k]));"
+  + "o[k]=s<0?s*32768:s*32767;}this.port.postMessage(o,[o.buffer]);}return true;}});";
+
+/** Whether this screen can hear: a microphone the page may use (https, or an address the browser treats as safe), the
+ *  audio worklet, and Home Assistant's connection to stream it on. */
+export function canHear(hass){
+  const w = globalThis, nav = w.navigator;
+  return !!(hass && hass.connection && typeof hass.connection.subscribeMessage === "function" && hass.connection.socket
+    && nav && nav.mediaDevices && typeof nav.mediaDevices.getUserMedia === "function"
+    && (w.AudioContext || w.webkitAudioContext) && typeof w.AudioWorkletNode === "function" && w.isSecureContext !== false);
+}
+
+/** Listens once. cb: onState("hearing") once the speaking is over, then onText(words, "" for nothing) or onError(why).
+ *  Returns {stop: end listening, what was said is still heard; cancel: drop it all, nothing is told}. */
+export function hear(hass, cb){
+  const w = globalThis, sock = hass.connection.socket, early = [];
+  let ended = false, micOn = false, stopped = false, endSent = false, handler = null, unsub = null, ctx = null, stream = null, timer = null;
+  const chunk = (pcm) => {
+    if (handler === null) { early.push(pcm); return; }
+    const d = new Uint8Array(1 + pcm.byteLength);
+    d[0] = handler;
+    d.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), 1);
+    try { sock.send(d); } catch (_) { /* the connection went: the run's own error says so */ }
+  };
+  const micOff = () => {
+    micOn = false;
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (stream) { for (const tr of stream.getTracks()) tr.stop(); stream = null; }
+    if (ctx) { Promise.resolve(ctx.close()).catch(() => {}); ctx = null; }
+  };
+  // The mic off and the end told (once the run's number is known): what was sent is heard.
+  const endAudio = () => {
+    stopped = true;
+    micOff();
+    if (handler !== null && !endSent) { endSent = true; try { sock.send(new Uint8Array([handler])); } catch (_) { /* gone */ } }
+  };
+  const finish = (fn) => {
+    if (ended) return;
+    ended = true;
+    micOff();
+    if (unsub) { const u = unsub; unsub = null; Promise.resolve().then(u).catch(() => {}); }
+    if (fn) fn();
+  };
+  const onEvent = (ev) => {
+    if (!ev || ended) return;
+    const d = ev.data || {};
+    if (ev.type === "run-start") {
+      const id = d.runner_data && d.runner_data.stt_binary_handler_id;
+      if (typeof id !== "number") { finish(() => cb.onError("")); return; }
+      handler = id;
+      for (const p of early.splice(0)) chunk(p);
+      if (!micOn) endAudio();                                       // stopped before the run started
+    } else if (ev.type === "stt-vad-end") {
+      endAudio(); cb.onState("hearing");
+    } else if (ev.type === "stt-end") {
+      finish(() => cb.onText(String((d.stt_output && d.stt_output.text) || "").trim()));
+    } else if (ev.type === "error") {
+      finish(() => (d.code === "stt-no-text-recognized" ? cb.onText("") : cb.onError(String(d.message || d.code || ""))));
+    } else if (ev.type === "run-end") {
+      finish(() => cb.onText(""));
+    }
+  };
+  (async () => {
+    try {
+      stream = await w.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (ended || stopped) { micOff(); finish(() => cb.onText("")); return; }
+      ctx = new (w.AudioContext || w.webkitAudioContext)({ sampleRate: HEAR_RATE });
+      const url = w.URL.createObjectURL(new w.Blob([WORKLET], { type: "text/javascript" }));
+      try { await ctx.audioWorklet.addModule(url); } finally { w.URL.revokeObjectURL(url); }
+      if (ended || stopped) { micOff(); finish(() => cb.onText("")); return; }
+      const node = new w.AudioWorkletNode(ctx, "ps-hear");
+      node.port.onmessage = (e) => { if (micOn) chunk(e.data); };
+      ctx.createMediaStreamSource(stream).connect(node);
+      micOn = true;
+      timer = setTimeout(() => { endAudio(); if (!ended) cb.onState("hearing"); }, HEAR_MAX_MS);
+      // The run starts once the mic is on, so a slow "Allow" never runs its time out.
+      unsub = await hass.connection.subscribeMessage(onEvent, { type: "assist_pipeline/run", start_stage: "stt", end_stage: "stt",
+        input: { sample_rate: HEAR_RATE } }, { resubscribe: false });
+      if (ended && unsub) { const u = unsub; unsub = null; Promise.resolve().then(u).catch(() => {}); }
+    } catch (err) {
+      const name = err && err.name;
+      finish(() => cb.onError(name === "NotAllowedError" || name === "SecurityError" ? t("The microphone is not allowed on this screen")
+        : String((err && (err.message || err.code)) || err || "")));
+    }
+  })();
+  return { stop: () => { if (!ended) { endAudio(); cb.onState("hearing"); } }, cancel: () => finish(null) };
 }
 
 /**

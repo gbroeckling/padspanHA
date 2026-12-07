@@ -652,6 +652,7 @@ telemetry:take_resolvers
 telemetry:temp_fresh_note
 tell:bump
 tell:phone
+tell:rooms
 tell:speaker
 tester:post
 tester:setup_lines
