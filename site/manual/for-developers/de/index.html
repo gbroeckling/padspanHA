@@ -190,7 +190,7 @@ Anfrage ablehnen. Das sind die eigenen Befehle des Panels, keine stabile öffent
 Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dienste und Ereignisse aus
 <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>. Mehr: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
 <p>Die folgende Tabelle ist englisch: Sie entsteht direkt aus PadSpans Code.</p>
-<p>307 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>308 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -407,6 +407,7 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/radio_lost_set</code></td><td><code>source</code>, <code>lost</code></td><td>with Enhanced security</td><td><code>ws_radios.py</code></td><td>Mark or unmark a BLE radio as 'lost' (excluded from location math).</td></tr>
   <tr><td><code>padspan_ha/radio_reset</code></td><td><code>source</code></td><td>always</td><td><code>ws_radios.py</code></td><td>Clears everything PadSpan holds about one receiver, for a receiver replaced or moved.</td></tr>
   <tr><td><code>padspan_ha/receivers_to_rooms</code></td><td><code>undo</code> (optional), <code>dry_run</code> (optional)</td><td>always</td><td><code>ws_fabric.py</code></td><td>Every live receiver with a room that has an outline, and no position yet, put inside its room: one backup of the fabric, then one write thr…</td></tr>
+  <tr><td><code>padspan_ha/robot_area_map</code></td><td><code>robot</code> (optional), <code>ties</code>, <code>confirm</code> (optional)</td><td>always</td><td><code>ws_robot_areas.py</code></td><td>Ties the robot's rooms to the Home Assistant areas the robot card proposed, once someone confirms them there.</td></tr>
   <tr><td><code>padspan_ha/robot_beacon_answer</code></td><td><code>robot</code> (optional), <code>outing</code>, <code>on</code></td><td>always</td><td><code>ws_robot_beacon.py</code></td><td>"Is the tag still on the robot?" answered for a clean's held readings: Yes lets them count in the scores, No leaves them out.</td></tr>
   <tr><td><code>padspan_ha/robot_beacon_export</code></td><td><code>robot</code> (optional), <code>month</code> (optional), <code>offset</code> (optional), <code>limit</code> (optional)</td><td>always</td><td><code>ws_robot_beacon.py</code></td><td>The readings, a month at a time, within capture_store's page cap.</td></tr>
   <tr><td><code>padspan_ha/robot_beacon_results</code></td><td><code>robot</code> (optional), <code>floor_id</code> (optional)</td><td>always</td><td><code>ws_robot_beacon.py</code></td><td>The scoreboard "The robot's tag at rest" and the results map (robot_beacon_score.results).</td></tr>

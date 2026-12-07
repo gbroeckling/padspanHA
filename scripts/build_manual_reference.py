@@ -837,6 +837,7 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/plan_build_rooms_read_again": "Reads the plans once more for a room the reads disagreed on; two reads out of three decide it.",
     "padspan_ha/plan_build_scale_undo": "Takes back the helper's scale, while nothing measured in metres has been added since.",
     "padspan_ha/radio_reset": "Clears everything PadSpan holds about one receiver, for a receiver replaced or moved.",
+    "padspan_ha/robot_area_map": "Ties the robot's rooms to the Home Assistant areas the robot card proposed, once someone confirms them there.",
     "padspan_ha/rooms_overlap": "Which rooms are drawn over each other, for Mapping's Edit and Layout.",
     "padspan_ha/system_critics": "Health's list of problems, most serious first, with how often rooms are mistaken for each other.",
     "padspan_ha/tester_preview": "What a tester sign-up would send, shown before it is sent.",
