@@ -139,5 +139,12 @@
 "In Home Assistant": "In Home Assistant",
 "Home Assistant has no other vacuum.": "Home Assistant hat keinen weiteren Sauger.",
 "A robot running Valetudo: its address": "Ein Roboter mit Valetudo: seine Adresse",
-"Add": "Hinzufügen"
+"Add": "Hinzufügen",
+"It covers {rooms}, and this robot can't split rooms from PadSpan, so it gets the larger one's name.": "Er umfasst {rooms}, und dieser Roboter kann Räume nicht von PadSpan aus teilen; deshalb bekommt er den Namen des größeren.",
+"Valetudo keeps no backup of the robot's map.": "Valetudo legt keine Sicherung der Karte des Roboters an.",
+"To undo a split, join the two rooms again in Valetudo; to undo a join, split the room there again. A name can be changed back there too.": "Eine Teilung machst du rückgängig, indem du die beiden Räume in Valetudo wieder zusammenlegst; ein Zusammenlegen, indem du den Raum dort wieder teilst. Auch einen Namen kannst du dort zurückändern.",
+"A name can be changed back in Valetudo.": "Einen Namen kannst du in Valetudo zurückändern.",
+"The robot's map is lined up with this floor.": "Die Karte des Roboters ist an diesem Stockwerk ausgerichtet.",
+"Its rooms are named once its map is lined up with your floor (step 1).": "Seine Räume werden benannt, sobald seine Karte an deinem Stockwerk ausgerichtet ist (Schritt 1).",
+"The robot's map has no rooms of its own yet, so there is nothing to name: let it finish mapping in Valetudo.": "Die Karte des Roboters hat noch keine eigenen Räume, also gibt es nichts zu benennen: lass ihn in Valetudo fertig kartieren."
 }

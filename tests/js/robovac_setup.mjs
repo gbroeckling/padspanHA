@@ -694,4 +694,155 @@ const BEACON_OFF = { on: false, can: true, why: null, outside: false, mop: false
   await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
 }
 
+// A robot running Valetudo at its address (brief 2026-12-05 item 2): its own Set up from the status's top-level setup
+// block (robot_valetudo_names.setup_block; no driver block there): its map lined up, then its rooms named from your
+// floor plan with the same list, split and joined only where its Valetudo can, how to undo said before anything is
+// pressed and in the question (Valetudo keeps no backup), the same command; then the presets.
+const REST_NAMES = [
+  { segment_id: "1", robot_name: "Kitchen", room: "Dining", case: "split", rooms: ["Dining", "Kitchen"], group: [], wall: true, merge: false, merge_order: [] },
+  { segment_id: "2", robot_name: "Hall", room: "Hall", case: "several", rooms: ["Hall"], group: ["2", "5"], wall: false, merge: true, merge_order: ["2", "5"] },
+  { segment_id: "5", robot_name: "Room 5", room: "Hall", case: "several", rooms: ["Hall"], group: ["2", "5"], wall: false, merge: true, merge_order: ["2", "5"] },
+  { segment_id: "3", robot_name: "Room 3", room: "", case: "none", rooms: [], group: [], wall: false, merge: false, merge_order: [] },
+];
+const CAN = { split: true, join: true, rename: true };
+const restOf = (su, top = {}) => ({ ...FIX("status_rest"), ...top, setup: su });
+// The card's reads: with the rooms, the block with its rooms matched; without, the block alone (setup_block).
+const restReads = (can, names = REST_NAMES, top = {}) => (msg) => (msg.rooms ? restOf({ can, names, names_from: names.length ? "map" : null }, top)
+  : noRooms(restOf({ can }, top)));
+const UNDO = "Valetudo keeps no backup of the robot's map. To undo a split, join the two rooms again in Valetudo; to undo a join, split the room there again. A name can be changed back there too.";
+{
+  const { hass, toasts } = await open(restReads(CAN));
+  let text = part() ? part().textContent : "";
+  check("rest-setup", text.includes("Set up") && text.includes("Next: Name the rooms from your floor plan") && text.includes("✓ 1. Line it up with your floor")
+    && text.includes("✓ The robot's map is lined up with this floor.") && text.includes("→ 2. Name the rooms from your floor plan")
+    && text.includes("3. Cleaning presets") && !text.includes("Map this floor") && !text.includes("Back up") && !text.includes("backed up on the robot"), text);
+  // Said before anything is pressed, after the list: no backup, and how to undo.
+  check("rest-setup", text.includes(UNDO) && text.indexOf("Each of the robot's rooms gets the room") < text.indexOf(UNDO), text);
+  const row1 = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-segment") === "1");
+  const [how1] = row1 ? all(row1, "select") : [];
+  check("rest-setup", how1 && how1.value === "split" && how1.children.map(o => o.textContent).join("|") === "Split it along your wall into Dining and Kitchen|Keep it one room", how1 && how1.children.map(o => o.textContent));
+  const grp = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-group") === "2,5");
+  const g = grp && all(grp, "select")[0];
+  check("rest-setup", g && g.children.map(o => o.textContent).join("|") === "Name them Hall and Hall 2|Merge them into one Hall", g && g.children.map(o => o.textContent));
+  pick(g, "merge");
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return false; };
+  await press(btn("Name them on the robot"));
+  check("rest-setup", asked && asked.includes("Dining and Kitchen are one room on the robot: split it along your wall?")
+    && asked.includes("Hall and Room 5 are all your Hall on the robot: merge them into one?") && asked.endsWith(UNDO) && controls(hass).length === 0, asked);
+  globalThis.confirm = () => true;
+  await press(btn("Name them on the robot"));
+  const c = controls(hass);
+  check("rest-setup", c.length === 1 && JSON.stringify(c[0]) === JSON.stringify({ type: "padspan_ha/robot_setup", action: "names",
+    names: [], splits: ["1"], merges: [["2", "5"]] }), c);
+  check("rest-setup", toasts.some(([m, bad]) => !bad && m === "Named 3 rooms on the robot"), toasts);
+  // Its rooms are read again before the list is drawn again (their ids and names changed on the robot).
+  text = part().textContent;
+  check("rest-setup", text.includes("Checking the robot's map against your floor…") && !btn("Name them on the robot"), text);
+  await flush(1);
+  check("rest-setup", reads(hass)[reads(hass).length - 1].rooms === true && !!btn("Name them on the robot"), reads(hass));
+  check("rest-setup", !hass.sent.some(m => m.type === "padspan_ha/vacuum_robot_control"), hass.sent);
+  RC.closeRobovacCard();
+  // Its rooms already named as matched, nothing to split or join: done.
+  const DONE = [{ ...REST_NAMES[3], robot_name: "Pantry", room: "Pantry", case: "one", rooms: ["Pantry"] }];
+  await open(restReads(CAN, DONE));
+  check("rest-setup", part().textContent.includes("✓ Set up is done.") && part().textContent.includes("✓ 2. Name the rooms from your floor plan"), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// Only what its Valetudo can: renaming alone, no split and no join offered, and the undo is about names only.
+{
+  const { hass } = await open(restReads({ split: false, join: false, rename: true }));
+  const text = part().textContent;
+  const row1 = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-segment") === "1");
+  check("rest-gated", row1 && all(row1, "select").length === 1 && all(row1, "select")[0].disabled === false
+    && text.includes("It covers Dining and Kitchen, and this robot can't split rooms from PadSpan, so it gets the larger one's name.")
+    && !text.includes("Split it along your wall"), text);
+  const grp = all(part(), "div").find(d => d.getAttribute && d.getAttribute("data-group") === "2,5");
+  check("rest-gated", grp && all(grp, "select")[0].children.map(o => o.textContent).join("|") === "Name them Hall and Hall 2"
+    && !text.includes("Merge them") && !text.includes("so it can't merge them"), text);
+  check("rest-gated", text.includes("Valetudo keeps no backup of the robot's map. A name can be changed back in Valetudo.") && !text.includes(UNDO), text);
+  let asked = null;
+  globalThis.confirm = (q) => { asked = q; return true; };
+  await press(btn("Name them on the robot"));
+  const c = controls(hass);
+  check("rest-gated", c.length === 1 && JSON.stringify(c[0]) === JSON.stringify({ type: "padspan_ha/robot_setup", action: "names",
+    names: [{ segment_id: "1", name: "Dining" }, { segment_id: "5", name: "Hall 2" }] }) && asked === "Then name 2 rooms on the robot.", [c, asked]);
+  RC.closeRobovacCard();
+  // No setup block (its Valetudo can't rename rooms, or its capabilities aren't read yet): no Set up (setup-absent).
+  await open(noRooms(FIX("status_rest")));
+  check("rest-gated", !part(), sheet().textContent);
+  RC.closeRobovacCard();
+}
+
+// Its map not lined up, or moved since: the line-up first, and no list.
+{
+  await open(restReads(CAN, REST_NAMES, { link: { ...FIX("status_rest").link, map: false, valetudo: false } }));
+  let text = part().textContent;
+  const a = all(part(), "a").find(x => x.textContent.startsWith("First line the robot's map up with your floor"));
+  check("rest-moved", a && a.href === "/padspan-ha?view=maps&tab=rooms" && text.includes("Its rooms are named once its map is lined up with your floor (step 1).")
+    && text.includes("Next: Line it up with your floor") && !all(part(), "select").length && !btn("Name them on the robot"), text);
+  RC.closeRobovacCard();
+  await open((msg) => (msg.rooms ? { ...restOf({ can: CAN, names: [], names_from: null }), map_check: "map_changed" } : noRooms(restOf({ can: CAN }))));
+  text = part().textContent;
+  check("rest-moved", text.includes("The robot's map has moved since it was lined up with your floor (or PadSpan can't tell)")
+    && !all(part(), "select").length && !btn("Name them on the robot") && !text.includes("✓ The robot's map is lined up"), text);
+  RC.closeRobovacCard();
+  // Read, with no rooms of its own on its map.
+  await open(restReads(CAN, []));
+  check("rest-moved", part().textContent.includes("The robot's map has no rooms of its own yet, so there is nothing to name") && !btn("Name them on the robot"), part().textContent);
+  RC.closeRobovacCard();
+}
+
+// The block came after its rooms did (its Valetudo's capabilities read by the Atlas card meanwhile): its rooms are
+// read again, and the list comes with them.
+{
+  let first = true;
+  const { hass } = await open((msg) => {
+    if (msg.rooms && first) { first = false; return FIX("status_rest"); }
+    return msg.rooms ? restOf({ can: CAN, names: REST_NAMES, names_from: "map" }) : noRooms(restOf({ can: CAN }));
+  });
+  check("rest-later", !part(), sheet().textContent);
+  await flush(1);
+  check("rest-later", part() && part().textContent.includes("Checking the robot's map against your floor…"), part() && part().textContent);
+  await flush(1);
+  check("rest-later", reads(hass).map(m => !!m.rooms).join() === "true,false,true" && !!btn("Name them on the robot"), reads(hass));
+  RC.closeRobovacCard();
+}
+
+// What the robot refused, in plain words (robot_valetudo_names.refusal's codes, robovac_works.js REFUSED_MORE).
+{
+  for (const [code, words] of [
+    ["not_adjacent", "Those rooms don't touch on the robot's map, so it can't merge them."],
+    ["split_not_at_wall", "The robot refused the split: both ends of the line have to meet the walls around that room. Split it in Valetudo instead."],
+    ["split_too_small", "The robot refused the split: one of the two parts would be too small."],
+    ["map_edit_failed", "The robot refused that change to its map. Make it in Valetudo instead."],
+    ["robot_busy", "The robot is busy (cleaning, paused or on its way home): let it finish or dock it first."],
+    ["not_supported", "This robot's rooms can't be renamed from PadSpan."]]) {
+    const { toasts } = await open(restReads(CAN), { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal(code, "x") : null) });
+    globalThis.confirm = () => true;
+    await press(btn("Name them on the robot"));
+    check("rest-refused", toasts.some(([m, bad]) => bad && m === words), [code, toasts]);
+    RC.closeRobovacCard();
+  }
+}
+
+// In German, and never on a wall.
+{
+  await I.useLanguage({ language: "de" }, ["robot", "robot2", "aboard2"]);
+  await open(restReads(CAN));
+  const text = part().textContent;
+  check("rest-german", text.includes("Einrichten") && text.includes("Die Karte des Roboters ist an diesem Stockwerk ausgerichtet.")
+    && text.includes("Valetudo legt keine Sicherung der Karte des Roboters an.") && !text.includes("Valetudo keeps no backup"), text);
+  RC.closeRobovacCard();
+  const { toasts } = await open(restReads(CAN), { refuse: (m) => (m.type === "padspan_ha/robot_setup" ? refusal("not_adjacent", "x") : null) });
+  await press(btn("Auf dem Roboter benennen"));
+  check("rest-german", toasts.some(([m, bad]) => bad && m === "Diese Räume berühren sich auf der Karte des Roboters nicht, deshalb kann er sie nicht zusammenlegen."), toasts);
+  RC.closeRobovacCard();
+  await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
+  await open(restReads(CAN), { kiosk: true });
+  check("rest-german", !part(), sheet().textContent);
+  RC.closeRobovacCard();
+}
+
 console.log(JSON.stringify({ cases, failures }));

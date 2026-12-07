@@ -454,6 +454,7 @@ robot_progress:read
 robot_tighten:build
 robot_tighten:load
 robot_tighten:start
+robot_valetudo_names:refresh
 safe_store:notice
 sensor:ha_version
 sensor:room_reason

@@ -110,6 +110,7 @@ without the websocket: robot_wifi_snapshot(hass) below.
 """
 
 import asyncio
+import json
 import logging
 import math
 import os
@@ -176,6 +177,13 @@ WIFI_PATH = "/api/v2/robot/capabilities/WifiConfigurationCapability"
 SEGMENT_PATH = "/api/v2/robot/capabilities/MapSegmentationCapability"
 ZONE_PATH = "/api/v2/robot/capabilities/ZoneCleaningCapability"
 CAPS_PATH = "/api/v2/robot/capabilities"
+# Its rooms named from PadSpan's, split and joined first (robot_valetudo_names.py; brief 2026-12-05 item 2): each change
+# only where its capability list has the capability (MapSegmentEditCapabilityRouter.js, MapSegmentRenameCapability…).
+EDIT_CAP, RENAME_CAP = "MapSegmentEditCapability", "MapSegmentRenameCapability"
+EDIT_PATH = f"/api/v2/robot/capabilities/{EDIT_CAP}"
+RENAME_PATH = f"/api/v2/robot/capabilities/{RENAME_CAP}"
+SAID_MAX_BYTES = 4096        # a refusal's body read at most this long
+SAID_MAX = 300               # characters kept of the robot's own sentence
 CAPS_TTL_S = 3600.0
 CAPS_KEPT = "robot_caps"     # hass.data[DOMAIN][CAPS_KEPT]: {address: (monotonic, [type names])}
 MAX_ZONES = 4                # rectangles one zone clean takes: Valetudo's maxZoneCount for the Dreame family, the P10's
@@ -191,11 +199,13 @@ MOVING_KEPT = 5000           # readings taken on the move, kept apart from the s
 
 
 class RobotError(Exception):
-    """The robot could not be reached or refused; `code` says which, for the card's words."""
+    """The robot could not be reached or refused; `code` says which, for the card's words. said: Valetudo's own
+    sentence for what it refused (an HTTP 500's body, robot_call), or None."""
 
-    def __init__(self, code: str, text: str) -> None:
+    def __init__(self, code: str, text: str, said: str | None = None) -> None:
         super().__init__(text)
         self.code = code
+        self.said = said
 
 
 class RobotLeft(Exception):
@@ -249,7 +259,10 @@ async def robot_call(hass, base: str, method: str, path: str, body: dict | None 
             if 300 <= resp.status < 400:
                 raise RobotError("refused", f"The robot's address sent PadSpan on to another address (HTTP {resp.status})")
             if resp.status >= 400:
-                raise RobotError("refused", f"The robot answered HTTP {resp.status}")
+                # Valetudo words what it refused in a 500's body (CapabilityRouter.sendErrorResponse: a JSON string),
+                # kept on the error for the caller to put in a code (robot_valetudo_names.refusal); never logged.
+                said = said_of(await vi.read_capped(resp, cap=SAID_MAX_BYTES)) if resp.status == 500 else None
+                raise RobotError("refused", f"The robot answered HTTP {resp.status}", said)
             if method != "GET":
                 return None
             raw = await vi.read_capped(resp)
@@ -263,6 +276,18 @@ async def robot_call(hass, base: str, method: str, path: str, body: dict | None 
         return await hass.async_add_executor_job(vi._json_answer, raw)
     except vi.VacuumImportError as exc:
         raise RobotError("refused", str(exc)) from exc
+
+
+def said_of(raw: bytes) -> str | None:
+    """Valetudo's own sentence in a refusal's body (a JSON string), at most SAID_MAX characters; None for anything
+    else."""
+    try:
+        txt = json.loads(raw.decode("utf-8"))
+    except ValueError:                   # not UTF-8 (UnicodeDecodeError), or not JSON
+        return None
+    if not isinstance(txt, str):
+        return None
+    return txt.strip()[:SAID_MAX] or None
 
 
 def robot_state(attrs: Any) -> dict[str, Any]:
@@ -974,9 +999,11 @@ class ValetudoRestDriver(RobotDriver):
 
     def count(self, word: str) -> None:
         """A Valetudo robot's house reports no run words per go-to (plan §8); only the field rule's refusals (the owner,
-        2026-12-01: "Same rule everywhere"), so the report shows how often it keeps a robot on its dock. Its once-a-day
+        2026-12-01: "Same rule everywhere"), so the report shows how often it keeps a robot on its dock, and its rooms
+        split, joined and named from PadSpan's as the Dreame family's are (robot_valetudo_names.py). Its once-a-day
         words (count_daily: kind_valetudo_rest) count as every kind's do."""
-        if word in ("start_not_charging", "start_battery_low"):
+        if word in ("start_not_charging", "start_battery_low", "segment_split", "segment_merged", "segment_renamed",
+                    "map_edit_unseen"):
             super().count(word)
 
     def seen(self) -> None:
@@ -1101,6 +1128,26 @@ class ValetudoRestDriver(RobotDriver):
                              "pC": {"x": x2, "y": y2}, "pD": {"x": x1, "y": y2}}} for x1, y1, x2, y2 in rects]
         await robot_call(self.hass, self.base, "PUT", ZONE_PATH, {"action": "clean", "zones": zones, "iterations": 1},
                          auth=self.vs.basic_auth())
+
+    # ── its rooms named from PadSpan's, split and joined first (robot_valetudo_names.py; brief 2026-12-05 item 2) ──
+
+    async def edit_map(self, path: str, body: dict) -> None:
+        """One change to its rooms: a split or a join (EDIT_PATH) or a name (RENAME_PATH), never another request."""
+        if path not in (EDIT_PATH, RENAME_PATH):
+            raise RobotError("not_supported", "That is not a change to the robot's rooms")
+        await robot_call(self.hass, self.base, "PUT", path, body, auth=self.vs.basic_auth())
+
+    async def name_plan(self, lk: dict | None, vmap: Any) -> list[dict]:
+        """Its rooms on the map just read, matched to PadSpan's (robot_valetudo_names.name_plan)."""
+        from . import robot_valetudo_names as rvn  # noqa: PLC0415 — it builds on this module
+        return await rvn.name_plan(self, lk, vmap)
+
+    async def rename_segments(self, names: list[dict], *, splits=(), merges=(), context=None) -> None:
+        """Its rooms named from PadSpan's, split and joined first where the owner chose (robot_valetudo_names
+        .rename_segments; ws_robot_setup "names"). context: Home Assistant's, unused here."""
+        from . import robot_valetudo_names as rvn  # noqa: PLC0415 — it builds on this module
+        await rvn.rename_segments(self, names, splits=splits, merges=merges)
+
     # ── the Beacon improvement program (robot_beacon.py; contracts §21.4.2): only ever asked while it is on ──
     beacon_pause = True
 

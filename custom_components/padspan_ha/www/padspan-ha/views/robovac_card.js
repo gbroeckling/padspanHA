@@ -496,6 +496,9 @@ export function openRobovacCard(api, info){
     if (W && drv) sheet.appendChild(W.worksPart(kit, s));
     // Set up without the maker's app (robovac_setup.js): only where the robot can (its driver block's setup block).
     if (S && drv && drv.setup) sheet.appendChild(S.setupPart(kit, s, st));
+    // A robot running Valetudo at its address: the status's own setup block (there is no driver block there), naming
+    // its rooms from your floor plan where its Valetudo can (robovac_setup.js restSetupPart; brief 2026-12-05 item 2).
+    else if (S && !drv && url && s.setup && S.restSetupPart) sheet.appendChild(S.restSetupPart(kit, s, st));
     // Home Assistant's own card for it: the robot through Home Assistant, or Valetudo over MQTT if the link names it.
     const ent = (drv && drv.entity_id) || (s.link && s.link.vacuum_entity);
     if (ent) {

@@ -41,6 +41,11 @@
 // Step 1 also keeps the saved map (the owner, 2026-11-30: one saved map per floor, made once): the robot showing
 // another map: its saved map restored from its copy first, lining a new one up again second; Map again over it asked
 // with its backup and that PadSpan lines the new map up from its dock while it maps.
+//
+// A robot running Valetudo at its address (brief 2026-12-05 item 2) has its own, shorter Set up (restSetupPart), from
+// the status's top-level setup block (robot_valetudo_names.setup_block; its status has no driver block): its map lined
+// up with your floor (Mapping's import), then its rooms named from your floor plan with the same list, split and
+// joined only where its Valetudo can (setup.can), with how to undo said first, since Valetudo keeps no backup of its map.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
@@ -238,11 +243,75 @@ export function setupPart(kit, s, st) {
   return box;
 }
 
-/** Its rooms already have the names step 3 would give them (namesPart's own rule, nothing split or merged). */
-function named(names) {
+/** How to undo PadSpan's changes on a robot running Valetudo, which keeps no backup of its map (brief 2026-12-05
+ *  item 2: said before the confirm, never a backup promised). edits: it can split and join rooms too. */
+const valetudoUndo = (edits) => t("Valetudo keeps no backup of the robot's map.") + " " + (edits
+  ? t("To undo a split, join the two rooms again in Valetudo; to undo a join, split the room there again. A name can be changed back there too.")
+  : t("A name can be changed back in Valetudo."));
+
+/**
+ * The Set up of a robot running Valetudo at its address (s.setup: robot_valetudo_names.setup_block, there only while
+ * its Valetudo can rename rooms; {can: {split, join, rename}, names, names_from}). Its map lined up with your floor
+ * (Mapping's import, s.link.valetudo, still where it was: the card's map check), then its rooms named from your floor
+ * plan with namesPart's list (robot_setup names), split and joined only where it can, and how to undo said first; then
+ * the presets. Its rooms come only with a read with the rooms, so the last ones are kept (st.setupNames) and read
+ * again when the card reads its rooms again (st.rooms = null, as after naming them).
+ */
+export function restSetupPart(kit, s, st) {
+  const { mk, C } = kit;
+  const su = s.setup || {};
+  const can = su.can || {};
+  let mem = st.setupMem;
+  if (!mem || mem.who !== st.who) mem = st.setupMem = { who: st.who, choice: {}, mapping: false, map: null, checked: false };
+  if (Array.isArray(su.names)) st.setupNames = su.names;
+  // A block that came before its rooms did (its capabilities read since): its rooms are read again, with the list.
+  else if (st.rooms && !Array.isArray(st.setupNames)) st.rooms = null;
+  const box = mk("div", null);
+  box.setAttribute("data-robovac", "setup");
+  box.appendChild(mk("div", C.h, t("Set up")));
+  const line = (text, style) => box.appendChild(mk("div", style || "font-size:12px;margin-top:4px", text));
+  const lineUp = (text) => box.appendChild(W && W.linked ? W.linked(kit, W.IMPORT_LINK, text) : mk("div", C.muted, text));
+  const lined = !!(s.link && s.link.valetudo) && !st.mapCheck;
+  const names = st.rooms && Array.isArray(st.setupNames) ? st.setupNames : null;
+  const steps = [["lineup", lined], ["names", lined && !!names && named(names, can)]];
+  const nextKey = (steps.find(([, done]) => !done) || [null])[0];
+  const titles = { lineup: t("Line it up with your floor"), names: t("Name the rooms from your floor plan") };
+  line(nextKey ? t("Next: {step}", { step: titles[nextKey] }) : "✓ " + t("Set up is done."), "font-size:12px;font-weight:600;margin-top:6px");
+  let n = 0;
+  const step = (key) => {
+    n += 1;
+    const done = (steps.find(([k]) => k === key) || [])[1];
+    const head = mk("div", `font-size:13px;font-weight:700;margin-top:10px${done || key === nextKey || key === "presets" ? "" : ";opacity:0.6"}`,
+      (done ? "✓ " : key === nextKey ? "→ " : "") + (key === "presets" ? t("{n}. Cleaning presets", { n }) : `${n}. ${titles[key]}`));
+    head.setAttribute("data-step", key);
+    box.appendChild(head);
+  };
+
+  // ── 1. Line it up with your floor: Mapping's import from its address ──
+  step("lineup");
+  if (lined) line("✓ " + t("The robot's map is lined up with this floor."));
+  else if (s.link && s.link.valetudo && st.mapCheck) lineUp(t("The robot's map has moved since it was lined up with your floor (or PadSpan can't tell), so its rooms can't be matched to yours. Line it up again: Mapping → Layout → Import from a robot vacuum"));
+  else lineUp(t("First line the robot's map up with your floor: Mapping → Layout → Import from a robot vacuum"));
+
+  // ── 2. Name the rooms from your floor plan ──
+  step("names");
+  if (!lined) line(t("Its rooms are named once its map is lined up with your floor (step 1)."), C.muted);
+  else if (!names) line(t("Checking the robot's map against your floor…"), C.muted);
+  else if (!names.length) line(t("The robot's map has no rooms of its own yet, so there is nothing to name: let it finish mapping in Valetudo."), C.muted);
+  else namesPart(kit, box, line, names, su, mem, st, { can, undo: valetudoUndo(!!(can.split || can.join)) });
+
+  // ── Presets ──
+  step("presets");
+  line(t("Full house is always there; named groups of rooms are set up under Cleaning presets, below."), C.muted);
+  return box;
+}
+
+/** Its rooms already have the names step 3 would give them (namesPart's own rule, nothing split or merged). can: what
+ *  the robot can change ({split}; a robot that can't split a room keeps it whole, named after its larger part). */
+function named(names, can) {
   if (!names.length) return false;
   return names.every((g) => {
-    if (g.case === "split" && g.wall) return false;
+    if (g.case === "split" && g.wall && (!can || can.split)) return false;
     const grp = g.case === "several" && Array.isArray(g.group) && g.group.length > 1 ? g.group : null;
     if (grp) return numbered(g.room, grp.length)[grp.indexOf(String(g.segment_id))] === g.robot_name;
     return !g.room || g.room === g.robot_name;
@@ -450,10 +519,14 @@ const listed = (xs) => (xs.length < 2 ? xs.join("") : t("{list} and {last}", { l
  * robot_names.py): one of your rooms, its name offered; two of yours, split along your wall between them (or, with no
  * wall, the larger's name); with others in one of yours, numbered ("Kitchen", "Kitchen 2") or, by choice, merged into one; in none
  * of yours, its own name kept. The choices live in mem (split, how, choice) while the card is drawn again; one
- * question says all of it before anything is sent (robot_setup names, with splits and merges).
+ * question says all of it before anything is sent (robot_setup names, with splits and merges). opt (a robot running
+ * Valetudo at its address): {can: {split, join}} what its Valetudo can do, only those offered; undo: how to undo what
+ * is sent, since no backup is made: said before the button, and in the question with a split or a merge.
  */
-function namesPart(kit, box, line, names, su, mem, st) {
+function namesPart(kit, box, line, names, su, mem, st, opt) {
   const { mk, button, doing, call, C } = kit;
+  const can = { split: true, join: true, ...(opt && opt.can) };
+  const undo = (opt && opt.undo) || null;
   const id = (g) => String(g.segment_id);
   const byId = new Map(names.map(g => [id(g), g]));
   const nameOf = (k) => (byId.get(k) ? byId.get(k).robot_name || k : k);
@@ -463,7 +536,7 @@ function namesPart(kit, box, line, names, su, mem, st) {
   mem.split = mem.split || {};
   mem.how = mem.how || {};
   const chosen = (g) => (has(mem.choice, id(g)) ? mem.choice[id(g)] : g.room || "");
-  const splitting = (g) => g.case === "split" && !!g.wall && (has(mem.split, id(g)) ? mem.split[id(g)] : true);
+  const splitting = (g) => can.split && g.case === "split" && !!g.wall && (has(mem.split, id(g)) ? mem.split[id(g)] : true);
   const group = (g) => (g.case === "several" && Array.isArray(g.group) && g.group.length > 1 ? g.group : null);
   // Numbered unless merged by choice (the owner's rule: rooms are kept separate).
   const how = (g) => { const k = group(g).join(","); return has(mem.how, k) ? mem.how[k] : "number"; };
@@ -487,17 +560,17 @@ function namesPart(kit, box, line, names, su, mem, st) {
       row.setAttribute("data-group", k);
       row.appendChild(mk("span", "font-size:12px;min-width:110px", t("{rooms} are all in your {room}:", { rooms: listed(grp.map(nameOf)), room: g.room })));
       const opts = [["number", t("Name them {names}", { names: listed(numbered(g.room, grp.length)) })]];
-      if (g.merge) opts.push(["merge", t("Merge them into one {room}", { room: g.room })]);
+      if (g.merge && can.join) opts.push(["merge", t("Merge them into one {room}", { room: g.room })]);
       row.appendChild(pick(opts, how(g), (v) => { mem.how[k] = v; }));
       box.appendChild(row);
-      if (!g.merge) line(t("They don't touch on the robot's map, so it can't merge them."), C.muted);
+      if (!g.merge && can.join) line(t("They don't touch on the robot's map, so it can't merge them."), C.muted);
       continue;
     }
     const row = mk("div", C.row);
     row.setAttribute("data-segment", id(g));
     row.appendChild(mk("span", "font-size:12px;min-width:110px", `${g.robot_name || id(g)} →`));
     const sel = pick([["", t("(keep its name)")], ...rooms.map(r => [r, r])], chosen(g), (v) => { mem.choice[id(g)] = v; });
-    if (g.case === "split" && g.wall) {
+    if (g.case === "split" && g.wall && can.split) {
       // One of its rooms over two of yours: split along your wall between them, then each part named.
       const [a, b] = g.rooms;
       row.appendChild(pick([["split", t("Split it along your wall into {a} and {b}", { a, b })], ["one", t("Keep it one room")]],
@@ -510,11 +583,14 @@ function namesPart(kit, box, line, names, su, mem, st) {
     }
     row.appendChild(sel);
     box.appendChild(row);
-    if (g.case === "split") line(t("It covers {rooms}, and your floor plan has no wall between them to split it along, so it gets the larger one's name.", { rooms: listed(g.rooms) }), C.muted);
+    if (g.case === "split" && g.wall) line(t("It covers {rooms}, and this robot can't split rooms from PadSpan, so it gets the larger one's name.", { rooms: listed(g.rooms) }), C.muted);
+    else if (g.case === "split") line(t("It covers {rooms}, and your floor plan has no wall between them to split it along, so it gets the larger one's name.", { rooms: listed(g.rooms) }), C.muted);
     else if (g.case === "none") line(t("It lies in none of your rooms, so it keeps its own name unless you pick one."), C.muted);
   }
   // Matched by its rooms' boxes (its live map): said, with the way to an exact match.
   if (su.names_from === "boxes") line(t("PadSpan matched the robot's rooms by their outer edges only. For an exact match, turn on its \"Map data\" camera in Home Assistant."), C.muted);
+  // No backup to restore (Valetudo keeps none): how to undo, before anything is pressed.
+  if (undo) line(undo, C.muted);
 
   const name = async () => {
     const send = [], splits = [], merges = [], ask = [];
@@ -537,6 +613,7 @@ function namesPart(kit, box, line, names, su, mem, st) {
     const n = send.length + parts;
     ask.push(tn(n, "Then name {n} room on the robot.", "Then name {n} rooms on the robot."));
     if (splits.length || merges.length) ask.push(t("Its cleaning presets made of these rooms may need setting up again."));
+    if (undo && (splits.length || merges.length)) ask.push(undo);
     if (!confirm(ask.join("\n\n"))) return null;
     const msg = { action: "names", names: send };
     if (splits.length) msg.splits = splits;

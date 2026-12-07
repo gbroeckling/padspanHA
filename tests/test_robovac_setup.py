@@ -43,7 +43,9 @@ def run():
 @pytest.mark.parametrize("case", ["setup-map", "setup-refused", "setup-progress", "setup-again", "setup-saved",
                                   "setup-name", "setup-moved", "setup-zones", "setup-absent", "setup-german",
                                   "setup-working", "setup-split", "setup-merge", "setup-unsaved", "setup-kept",
-                                  "setup-differs", "setup-anchored", "setup-lineup", "setup-beacon", "setup-steps"])
+                                  "setup-differs", "setup-anchored", "setup-lineup", "setup-beacon", "setup-steps",
+                                  # A robot running Valetudo at its address (brief 2026-12-05 item 2).
+                                  "rest-setup", "rest-gated", "rest-moved", "rest-later", "rest-refused", "rest-german"])
 def test_the_set_up_step(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

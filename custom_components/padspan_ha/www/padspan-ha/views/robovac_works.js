@@ -115,6 +115,11 @@ export const REFUSED_MORE = {
   segment_gone: () => t("One of those rooms is no longer on the robot's map: check the list again."),
   rooms_changed: () => t("The robot's rooms have changed since the list was drawn: check the list again."),
   map_edit_unseen: () => t("The robot has not shown that change on its map yet: open its card again in a minute, or make the change in its app."),
+  // What a robot running Valetudo at its address refused, by its own sentence (robot_valetudo_names.py refusal).
+  not_adjacent: () => t("Those rooms don't touch on the robot's map, so it can't merge them."),
+  split_not_at_wall: () => t("The robot refused the split: both ends of the line have to meet the walls around that room. Split it in Valetudo instead."),
+  split_too_small: () => t("The robot refused the split: one of the two parts would be too small."),
+  map_edit_failed: () => t("The robot refused that change to its map. Make it in Valetudo instead."),
 };
 /** Words that differ for a robot through Home Assistant (its map comes from its map camera, never from Valetudo). */
 export const HA_REFUSED = { no_map: () => t("Import the robot's map from its map camera first.") };

@@ -647,6 +647,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
             out["state"] = vr.robot_state(await vr.robot_call(hass, base, "GET", vr.ATTRS_PATH, auth=vs.basic_auth()))
         except (vr.RobotError, AddressRefused, vi.VacuumImportError) as exc:
             out["state"] = failed(exc)
+        vmap = None
         if rooms and not (out["state"] or {}).get("error"):
             try:
                 vmap = await vr.robot_call(hass, base, "GET", vr.MAP_PATH, auth=vs.basic_auth())
@@ -659,6 +660,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
                 plan = await hass.async_add_executor_job(vr.plan_spots, vmap, None)
                 out["rooms"] = (await _kept(hass, lk, vmap, plan, out))["rooms"]
             except (vr.RobotError, AddressRefused, vi.VacuumImportError) as exc:
+                vmap = None
                 out["rooms_error"] = failed(exc)
         elif with_map and not (out["state"] or {}).get("error"):
             # The card drawing its map (Robot or Both) asks for it again, at most every MAP_EVERY_MS
@@ -672,6 +674,13 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         out["presets"] = rp.status_block(vr.driver_for(hass, vs), vs, lk)
         if rooms and out["presets"]["can_zones"]:
             out["zone_rooms"] = rp.zone_rooms(lk, house)
+        # Its Set up (robot_valetudo_names.setup_block; brief 2026-12-05 item 2): only where its Valetudo renames rooms;
+        # on a read with the rooms, its rooms matched to yours on the map just read, while that map is still where it
+        # was linked (the card's map check). A top-level block: this answer never has a "driver" one.
+        from . import robot_valetudo_names as rvn  # noqa: PLC0415 — it imports this module's neighbours
+        setup = await rvn.setup_block(vr.driver_for(hass, vs), lk, vmap, out.get("map_check"))
+        if setup is not None:
+            out["setup"] = setup
         return out
     # No address: the robot picked in Home Assistant (robot_ha.py), or, with none picked, Home Assistant's vacuums to
     # pick from (contracts §5.3-§5.7). A Valetudo robot at its address never reaches this.

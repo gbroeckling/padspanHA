@@ -16,7 +16,9 @@ most of this to work without the mova app").
         share, robot_names.py), reviewed: first splitting each room in splits along PadSpan's wall and merging each
         group in merges, as the owner chose, then naming them (robot_dreame.DreameDriver.rename_segments). Named, its
         map is backed up on the robot (backup_map; the owner approved it, 2026-11-30): a backup that fails is
-        counted, and the names stand.
+        counted, and the names stand. A robot running Valetudo at its address too, from the status's own setup block
+        (robot_valetudo_names.py; brief 2026-12-05 item 2): each split, join and name only where its Valetudo has
+        it, and no backup (Valetudo keeps none; the card says how to undo first).
     padspan_ha/robot_setup {action: "backup"}
         Back the robot's saved map up on the robot now (robot_dreame.DreameDriver.backup_map): the map lined up with
         the floor only.
@@ -43,8 +45,9 @@ the saved map the robot showed then): while it maps, the store's tick lines the 
 frame, and once its map is saved on its dock the line-up runs with no press (robot_lineup.async_after_mapping). A
 press refused leaves no mark.
 
-An administrator's, behind the Robot vacuum add-on (gate first), and never while a room location run goes. A robot
-whose driver has no such step (one running Valetudo at its address, any other vacuum) answers not_supported. The
+An administrator's, behind the Robot vacuum add-on (gate first), and never while a room location run goes. Each step
+only where the robot's driver has it (_has_step): naming its rooms on the Dreame family and Valetudo at its address,
+the rest on the Dreame family; any other robot answers not_supported. The
 answer is vacuum_robot_status's, as vacuum_robot_set's is (a line-up's with what it did, "done"). It lives here, not
 in ws_vacuum, so that module keeps its commands (tests/test_vacuum_import.py counts them).
 """
@@ -62,10 +65,18 @@ from . import robot_lineup as rl
 from . import vacuum_run as vr
 from . import ws_vacuum as wsv
 from .robot_fleet import ROBOT, robot_known
+from .util import AddressRefused
 from .ws_common import _text_up_to, id_text
 
 ACTIONS = ("map", "names", "backup", "restore", "lineup", "link", "make_floor", "undo")
 _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min=1))
+
+
+def _has_step(drv, action: str) -> bool:
+    """The robot's driver has that step: naming its rooms where it names them (rename_segments: the Dreame family,
+    Valetudo at its address, which says per change what its Valetudo can do); every other step where it maps the floor
+    (start_mapping: the Dreame family)."""
+    return hasattr(drv, "rename_segments" if action == "names" else "start_mapping")
 
 
 @websocket_api.websocket_command({
@@ -86,15 +97,16 @@ _SEGMENT = vol.All(vol.Coerce(str), _text_up_to(40, "a room id"), vol.Length(min
 @robot_known
 async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
     """One setup step on the robot picked in Home Assistant: map this floor, line its saved map up with the floor (or
-    link, undo, make the floor from it), name its rooms, back its map up or restore it."""
+    link, undo, make the floor from it), name its rooms, back its map up or restore it; on a robot running Valetudo
+    at its address, naming its rooms."""
     if wsv._refused(hass, connection, msg):
         return
     vs = await wsv._store(hass, msg)
     drv = vr.driver_for(hass, vs)
     done = None
     try:
-        if not hasattr(drv, "start_mapping"):
-            raise vr.RobotError("not_supported", "This robot has no setup steps through PadSpan")
+        if not _has_step(drv, msg["action"]):
+            raise vr.RobotError("not_supported", "This robot has no such setup step through PadSpan")
         drv.ready()
         eng = vr.engine(hass, vs)
         if eng.running or eng._starting:
@@ -128,12 +140,16 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
         else:
             await drv.rename_segments(msg.get("names") or [], splits=msg.get("splits") or [],
                                       merges=msg.get("merges") or [], context=connection.context(msg))
-            try:
-                await drv.backup_map(context=connection.context(msg))
-            except (vr.RunRefused, vr.RobotError):
-                pass                     # counted by the driver (backup_failed) where it was sent; the names stand
+            if hasattr(drv, "backup_map"):           # Valetudo keeps no backup of its map
+                try:
+                    await drv.backup_map(context=connection.context(msg))
+                except (vr.RunRefused, vr.RobotError):
+                    pass                 # counted by the driver (backup_failed) where it was sent; the names stand
     except (vr.RunRefused, vr.RobotError) as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    except AddressRefused as exc:                # a robot at an address PadSpan does not reach (ws_vacuum's words)
+        connection.send_error(msg["id"], "address_refused", str(exc))
         return
     out = await wsv._robot_status(hass, vs, False)
     if done is not None:

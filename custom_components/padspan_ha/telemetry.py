@@ -1731,7 +1731,9 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # the robot, or Home Assistant refusing it; map_restored / restore_failed the map lined up put back from its copy, or
 # refused (2026-11-30). Every kind alike (2026-12-01, the owner: "make sure my logic and feature set transfers to all
 # supported robovacs"): kind_valetudo_rest once a day while its card reads a robot running Valetudo at its address
-# (whose start_not_charging / start_battery_low now count too, the field rule's refusals, and no other run word);
+# (whose start_not_charging / start_battery_low now count too, the field rule's refusals, and no other run word; and
+# since 2026-12-06 its rooms split, joined and named from its card's Set up, as the Dreame family's: segment_split,
+# segment_merged, segment_renamed, map_edit_unseen);
 # a group of rooms cleaned through Home Assistant's own room cleaning: area_ok the screen's one OK for its kind,
 # area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _other: through which integration), area_unknown a
 # room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
