@@ -346,6 +346,15 @@ words themselves are handed to Home Assistant's text-to-speech and notification 
 voice, and any notification to a phone, take them out of the house as those services do
 ([chapter 24](24-privacy.md)).
 
+### Announce in a room
+
+With Tell a person on, a room's sheet has **Announce…**: tap the room on the Atlas, on the flat map or
+in Live Aboard, press **Announce…**, type the message and press **Send**. It is said in that room,
+whoever is there, with your Home Assistant name first, on the same speakers as a message for a
+person: the room's Assist satellite, else a matched speaker that gives the music back, else one that
+is off or idle. A room with nothing that can speak says so at once: nothing goes to a phone and
+nothing waits. Quiet hours, the switch and the limits are Tell a person's.
+
 ## Repairs
 
 PadSpan raises one kind of Home Assistant repair, under **Settings → Repairs**:

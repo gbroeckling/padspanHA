@@ -1163,7 +1163,10 @@ if (Cls) {
     tell.before = { host: before.host, asked: before.asked };
     tell.off = { host: off.host, asked: off.asked, same: same(off) };
     tell.unlicensed = { host: unlicensed.host, asked: unlicensed.asked, same: same(unlicensed) };
-    tell.on = { host: on.host, asked: on.asked, same: same(on) };
+    // On: the map is drawn the same; the room's sheet gains the one "Announce…" (views/tell.js openAnnounce).
+    const announce = (a) => a.sheet.split("Announce…").length - 1;
+    tell.on = { host: on.host, asked: on.asked, svg: on.svg === before.svg && before.svg.length > 0, announce: announce(on),
+                announceBefore: announce(before), announceOff: announce(off) + announce(unlicensed) };
   } catch (e) { fail("tell", "lifecycle", e); } finally { globalThis.Date = RealDate; }
 }
 

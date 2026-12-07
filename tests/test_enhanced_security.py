@@ -88,10 +88,10 @@ EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_
             # The Atlas's robot card (ws_robot_atlas.py): a preset started (after the screen's confirm), Pause or Dock,
             # as Home Assistant's own vacuum controls are; the presets themselves are an administrator's.
             "robot_vacuum_clean",
-            # Tell a person (tell.py, off by default): a message to someone in the house, and taking one's own back,
+            # Tell a person (tell.py, off by default): a message to someone in the house or announced in a room, and taking one's own back,
             # as a household member uses the map (the owner's open choice: any signed-in user, tell.SEND_NEEDS_ADMIN).
             # Its switch and its settings are an administrator's.
-            "tell_send", "tell_cancel"}
+            "tell_send", "tell_room", "tell_cancel"}
 
 
 def _commands() -> dict[str, tuple[str, bool, bool]]:

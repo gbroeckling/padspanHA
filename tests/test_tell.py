@@ -142,7 +142,7 @@ def test_someone_unknown_is_home_by_the_thing_that_is_theirs_on_the_map_and_the_
     assert js["home"] == told
 
 
-@pytest.mark.parametrize("prefix", ["table:", "off:", "card:", "sheet:"])
+@pytest.mark.parametrize("prefix", ["table:", "off:", "card:", "sheet:", "announce:"])
 def test_the_panel_harness_covers_each_part(js, prefix) -> None:
     got = {k: v for k, v in js["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(js['cases'])}"
@@ -1056,12 +1056,12 @@ def test_one_message_per_user_in_five_seconds(house) -> None:
     assert h.send()["state"] == "spoken"
     # A message refused for what it is does not start the wait.
     h.clock += TL.RATE_S
-    assert h.send(person="person.nobody") == {"error": "invalid_format"} and h.send("   ") == {"error": "invalid_format"}
-    assert h.send(person="light.kitchen") == {"error": "invalid_format"}
+    assert h.send(person="person.nobody") == {"error": "not_found"} and h.send("   ") == {"error": "invalid_format"}
+    assert h.send(person="light.kitchen") == {"error": "not_found"}
     # Only a person is written to: an entity Home Assistant has, and that is no person, is refused as well.
     said = len(h.calls)
     for not_a_person in ("device_tracker.ann_phone", "media_player.kitchen", "tts.piper"):
-        assert h.states.get(not_a_person) is not None and h.send(person=not_a_person) == {"error": "invalid_format"}
+        assert h.states.get(not_a_person) is not None and h.send(person=not_a_person) == {"error": "not_found"}
     assert len(h.calls) == said
     assert h.send()["state"] == "spoken"
 
@@ -1228,7 +1228,7 @@ def test_the_words_say_what_home_assistant_itself_keeps() -> None:
 
 def test_the_report_gets_words_and_counts_and_never_a_word_of_a_message(house, monkeypatch) -> None:
     assert T.TELL_WORDS == ("sent", "spoken", "phone", "held", "expired", "cancelled", "no_route", "failed",
-                            "skip_no_announce", "skip_quiet")
+                            "skip_no_announce", "skip_quiet", "room_sent", "room_spoken")
     assert all(T.event_allowed(f"tell:{w}") for w in T.TELL_WORDS)
     for never in (SECRET, "Kitchen", "Ann", "person.ann"):
         assert not T.event_allowed(f"tell:{never}")
@@ -1282,10 +1282,11 @@ def test_the_three_settings_are_an_administrators() -> None:
 def test_the_commands_are_registered_and_on_their_side_of_enhanced_security() -> None:
     from tests.test_enhanced_security import EVERYDAY, READ, _commands
     cmds = _commands()
-    assert {c: cmds[c] for c in ("tell_send", "tell_status", "tell_cancel")} == {
-        "tell_send": ("tell", False, False), "tell_status": ("tell", False, False), "tell_cancel": ("tell", False, False)}
-    assert "tell_status" in READ and {"tell_send", "tell_cancel"} <= EVERYDAY
-    assert TL.WS_COMMANDS == (TL.ws_tell_send, TL.ws_tell_status, TL.ws_tell_cancel)
+    assert {c: cmds[c] for c in ("tell_send", "tell_room", "tell_status", "tell_cancel")} == {
+        "tell_send": ("tell", False, False), "tell_room": ("tell", False, False), "tell_status": ("tell", False, False),
+        "tell_cancel": ("tell", False, False)}
+    assert "tell_status" in READ and {"tell_send", "tell_room", "tell_cancel"} <= EVERYDAY
+    assert TL.WS_COMMANDS == (TL.ws_tell_send, TL.ws_tell_room, TL.ws_tell_status, TL.ws_tell_cancel)
     src = (_CC / "websocket.py").read_text(encoding="utf-8")
     assert "from .tell import WS_COMMANDS as _tell_commands" in src
     # The websocket's own "id" is the command's: a message is named by message_id.
@@ -1344,3 +1345,60 @@ def test_the_settings_card_is_with_the_phones_and_asks_the_backend_whether_the_l
     for words in ("Tell a person", "Send a message to someone, where they are", "Speak with", "Quiet hours (the phone instead)"):
         assert f't("{words}")' in card, words
     assert "save({ tell_tts_entity: tVoice.value })" in card and "save({ tell_quiet:" in card
+
+
+# ── announce in a room (the owner, 2026-12-06: "Add it. The room feature") ──────────────────────────────────────────
+
+def _room(h, room: str = "Kitchen", text: str = SECRET, user=SAM):
+    conn = MagicMock()
+    conn.user = user
+    asyncio.run(TL.ws_tell_room(h.hass, conn, {"id": 1, "room": room, "message": text}))
+    return {"error": conn.send_error.call_args.args[1]} if conn.send_error.called else conn.send_result.call_args.args[1]
+
+
+def test_an_announcement_is_said_in_the_room_whoever_is_in_it(house) -> None:
+    assert TL.ws_tell_room in TL.WS_COMMANDS
+    h = house()
+    h.moves("Den", "Den")                                           # Ann is in the Den: the Kitchen is still spoken in
+    assert _room(h) == {"state": "spoken", "room": "Kitchen"}
+    assert [c[2]["media_player_entity_id"] for c in h.spoken] == ["media_player.kitchen"]
+    assert h.spoken[0][2]["message"] == f"Sam: {SECRET}" and not h.phoned
+    assert h.words == ["room_sent", "room_spoken"]
+    assert SECRET not in json.dumps(h.disk), "nothing of an announcement is kept"
+    # The room's Assist satellite first, where announce exists (the Kitchen's reclaimed Echo Show).
+    h = house()
+    h.states.d["assist_satellite.kitchen"] = _st("assist_satellite.kitchen", "idle")
+    h.entity_areas["assist_satellite.kitchen"] = "Kitchen"
+    h.have.add(("assist_satellite", "announce"))
+    assert _room(h, "kitchen")["state"] == "spoken"
+    assert h.calls == [("assist_satellite", "announce", {"entity_id": "assist_satellite.kitchen", "message": f"Sam: {SECRET}"}, True)]
+
+
+def test_an_announcement_where_nothing_can_speak_is_refused_at_once(house) -> None:
+    h = house()                                                     # the Den's only player is a Cast that is playing
+    assert _room(h, "Den") == {"error": "no_speaker"} and not h.spoken and h.words == []
+    h.states.d["media_player.den_cast"].state = "idle"              # idle it has no music to lose
+    assert _room(h, "Den")["state"] == "spoken"
+    assert _room(house(), "Attic") == {"error": "not_found"}         # not a room of this house
+    assert _room(house(), "Kitchen", "   ") == {"error": "invalid_format"}
+    h = house()
+    h.settings["tell_quiet"] = "14:00-16:00"                        # the test house's clock is 15:00
+    assert _room(h) == {"error": "quiet_hours"} and not h.spoken
+    h = house(on=False)
+    assert _room(h) == {"error": TL.OFF_CODE} and not h.spoken
+    h = house(pro=False)
+    assert _room(h) == {"error": TL.OFF_CODE} and not h.spoken
+
+
+def test_announcements_keep_tell_a_persons_limits(house, monkeypatch) -> None:
+    h = house()
+    assert _room(h)["state"] == "spoken"
+    assert _room(h) == {"error": "too_fast"}, "one message per user in RATE_S"
+    for i in range(TL.TO_ONE_MAX - 1):
+        h.clock += TL.RATE_S
+        assert _room(h, user=SimpleNamespace(id=f"u{i}", name="Wall", is_admin=False))["state"] == "spoken"
+    h.clock += TL.RATE_S
+    assert _room(h, user=SimpleNamespace(id="u_more", name="Wall", is_admin=False)) == {"error": "too_many_to_one"}
+    monkeypatch.setattr(TL, "SEND_NEEDS_ADMIN", True)
+    h = house()
+    assert _room(h) == {"error": "unauthorized"}

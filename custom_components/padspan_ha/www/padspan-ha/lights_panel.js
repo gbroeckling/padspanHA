@@ -1163,6 +1163,8 @@ class PadSpanLightsApp extends HTMLElement {
       this._tellHost = {
         open:(eid)=>load().then(m=>m.openTell(api, eid)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
         card:(eid, el)=>load().then(m=>m.cardWaiting(api, eid, el)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        // Announce in a room (the room sheet's "Announce…", the owner 2026-12-06): said there, whoever is in it.
+        room:(name)=>load().then(m=>m.openAnnounce(api, name)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
       };
     }
     return this._tellHost;
@@ -1311,6 +1313,8 @@ class PadSpanLightsApp extends HTMLElement {
           .catch((e)=>this._toast(t("Could not reset: {why}", { why: this._errorText(e) }), true));
       },
       onNotLeakSensor: this._isAdmin() ? (eid)=>this._markNotLeakSensor(eid) : null,
+      // Announce in a room, on the room sheet (views/tell.js): null while the house has Tell a person off.
+      tell: this._tell(),
     };
     // The room sheet stays live: _buildUI hands it each newer api and lights.
     api.openRoom=(room, onlyEids)=>{ this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };

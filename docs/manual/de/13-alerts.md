@@ -361,6 +361,16 @@ selbst gehen an die Sprachausgabe und die Benachrichtigungsdienste von Home Assi
 Cloud-Stimme und jede Benachrichtigung an ein Handy tragen sie so aus dem Haus, wie diese Dienste
 es tun ([Kapitel 24](24-privacy.md)).
 
+### Durchsage in einem Raum
+
+Ist „Nachricht an eine Person“ an, hat das Blatt eines Raums **Durchsage…**: Tippe auf der Atlas-Karte,
+flach oder in Live Aboard, auf den Raum, drücke **Durchsage…**, schreib die Nachricht und drücke
+**Senden**. Sie wird in diesem Raum gesprochen, egal wer dort ist, mit deinem Home-Assistant-Namen
+vorne, auf denselben Lautsprechern wie eine Nachricht an eine Person: dem Assist-Satelliten des
+Raums, sonst einem zugeordneten Lautsprecher, der die Musik weiterspielt, sonst einem, der aus oder
+im Leerlauf ist. Kann in dem Raum nichts sprechen, sagt PadSpan das sofort: Nichts geht ans Handy,
+nichts wartet. Ruhezeiten, Schalter und Grenzen sind die von „Nachricht an eine Person“.
+
 ## Reparaturen
 
 PadSpan meldet eine Art von Reparatur in Home Assistant, unter **Einstellungen → Reparaturen**:

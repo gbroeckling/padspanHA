@@ -1847,6 +1847,9 @@ function _roomSheetSpec(api, lights, room, onlyEids, who){
   // devices; otherwise there is no such button.
   const nPlace = typeof api.placeRoom === "function" && typeof api.unplacedIn === "function" ? api.unplacedIn(room) : 0;
   if (nPlace > 0) actions.push({ label: t("Place {n} around the room", { n: nPlace }), run: () => api.placeRoom(room) });
+  // Announce in this room (views/tell.js openAnnounce): only while the house has Tell a person on (api.tell), never on
+  // the unplaced chip's sheet. Whether something there can speak is the backend's to say when it is sent.
+  if (!only && api.tell && typeof api.tell.room === "function") actions.push({ label: t("Announce…"), run: () => api.tell.room(room) });
   // The room's own scenes and scripts, one tap each (never on the unplaced chip's sheet).
   if (!only && api.hass && typeof api.hass.callService === "function") {
     for (const sc of roomScenes(api.hass, room)) {

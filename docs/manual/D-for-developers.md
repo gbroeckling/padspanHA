@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-310 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+311 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -388,6 +388,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/telemetry_reset_id` | – | always | `ws_telemetry.py` | Gives the usage report a new install id. |
 | `padspan_ha/telemetry_send_now` | – | always | `ws_telemetry.py` | Sends the usage report now. |
 | `padspan_ha/tell_cancel` | `message_id` | – | `tell.py` | Cancels a waiting message, its text deleted: its sender, or an administrator. |
+| `padspan_ha/tell_room` | `room`, `message` | – | `tell.py` | Announce in a room: says the message on what can speak in that room now, whoever is there, or says at once that nothing can. |
 | `padspan_ha/tell_send` | `person`, `message` | – | `tell.py` | Tell a person: says the message in the room they are in, else sends it to their phone, else holds it until they are home. |
 | `padspan_ha/tell_status` | – | – | `tell.py` | Tell a person: whether it is on, where a message for each person would go now, and the caller's own waiting messages (never their text). |
 | `padspan_ha/tester_preview` | – | always | `ws_tester.py` | What a tester sign-up would send, shown before it is sent. |

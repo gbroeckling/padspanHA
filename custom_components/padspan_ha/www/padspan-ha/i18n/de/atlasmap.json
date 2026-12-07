@@ -247,5 +247,6 @@
 "Code": "Code",
 "Place {n} around the room": "{n} im Raum verteilen",
 "Not a leak sensor": "Kein Lecksensor",
-"Yes, not a leak sensor": "Ja, kein Lecksensor"
+"Yes, not a leak sensor": "Ja, kein Lecksensor",
+"Announce…": "Durchsage…"
 }

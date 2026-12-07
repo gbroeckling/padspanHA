@@ -395,12 +395,15 @@ def test_tell_a_person_through_the_panel_off_is_what_it_was(result) -> None:
     """Tell a person (views/tell.js): from a backend before it, with the switch off, or on where the backend says the
     licence does not have it, the maps are handed no host (no button on a person's card), no tell command is asked, and
     the map and a room's sheet are exactly what they were. On, the host is there, and nothing is asked until a card or
-    the sheet opens; the drawing is still the same (the button is on a card, never on the map)."""
+    the sheet opens; the drawing is still the same (the button is on a card, never on the map), and a room's sheet
+    gains "Announce…"."""
     t = result["tell"]
     assert t["before"] == {"host": None, "asked": []}, t
     assert t["off"] == {"host": None, "asked": [], "same": True}, t
     assert t["unlicensed"] == {"host": None, "asked": [], "same": True}, t
-    assert t["on"] == {"host": ["card", "open"], "asked": [], "same": True}, t
+    # On: the same drawing, and the room's sheet gains "Announce…" (announce in that room, the owner 2026-12-06).
+    assert t["on"] == {"host": ["card", "open", "room"], "asked": [], "svg": True, "announce": 1, "announceBefore": 0,
+                       "announceOff": 0}, t
 
 
 def test_the_trial_card_under_the_free_map_is_offered_once_per_home(result) -> None:

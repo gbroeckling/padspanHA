@@ -93,36 +93,49 @@ export function tellState(){
   return _open ? { to: _open.people.map(p => [p.id, _open.label(p)]), picked: _open.to.value, text: _open.box.value, sending: _open.sending } : null;
 }
 
-/**
- * The sheet. api: the host's {ws(msg) → Promise (its own wrapper, so a refusal is said as everywhere), toast(words,
- * bad), errorText(error)}; eid: the person whose card it was opened from.
- */
-export function openTell(api, eid){
+/** The sheet's frame, the same for a person and a room: the overlay, the title with ✕, the message box, Send and Cancel. */
+function _frame(title){
   closeTell();
   const overlay = mk("div", C.overlay), sheet = mk("div", C.sheet);
   if (typeof window !== "undefined" && window.innerWidth > 768) { overlay.style.alignItems = "center"; sheet.style.borderRadius = "16px"; }
   sheet.className = "ps-tell";
   sheet.setAttribute("role", "dialog");
-  sheet.setAttribute("aria-label", t("Tell a person"));
+  sheet.setAttribute("aria-label", title);
   overlay.appendChild(sheet);
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeTell(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
-
   const head = mk("div", C.head), x = mk("button", C.close, "✕");
   x.type = "button"; x.title = t("Close");
   x.addEventListener("click", (e) => { e.stopPropagation(); closeTell(); });
-  head.append(mk("div", C.title, t("Tell a person")), x);
-  const to = mk("select", C.input), box = mk("textarea", C.input + ";min-height:72px;resize:vertical");
-  to.setAttribute("aria-label", t("To"));
+  head.append(mk("div", C.title, title), x);
+  const box = mk("textarea", C.input + ";min-height:72px;resize:vertical");
   box.maxLength = MESSAGE_MAX;
   box.placeholder = t("Your message");
   box.setAttribute("aria-label", t("Your message"));
   const left = mk("span", C.muted, `0 / ${MESSAGE_MAX}`);
   const send = mk("button", C.primary, t("Send")), cancel = mk("button", C.btn, t("Cancel"));
   send.type = "button"; cancel.type = "button";
-  const toRow = mk("div", C.row), foot = mk("div", C.row);
-  toRow.append(mk("span", C.muted, t("To")), to);
+  const foot = mk("div", C.row);
   foot.append(send, cancel, left);
+  cancel.addEventListener("click", (e) => { e.stopPropagation(); closeTell(); });
+  return { overlay, sheet, head, box, left, send, foot };
+}
+/** Puts the sheet on the page, with the dialogs' keyboard. */
+function _mount(o, sheet, box){
+  (document.body || document.documentElement).appendChild(o.overlay);
+  if (KEYS) o.release = KEYS.holdKeys(sheet, { close: closeTell, focus: box, modal: true });
+}
+
+/**
+ * The sheet. api: the host's {ws(msg) → Promise (its own wrapper, so a refusal is said as everywhere), toast(words,
+ * bad), errorText(error)}; eid: the person whose card it was opened from.
+ */
+export function openTell(api, eid){
+  const { overlay, sheet, head, box, left, send, foot } = _frame(t("Tell a person"));
+  const to = mk("select", C.input);
+  to.setAttribute("aria-label", t("To"));
+  const toRow = mk("div", C.row);
+  toRow.append(mk("span", C.muted, t("To")), to);
   sheet.append(head, toRow, box,
     mk("div", C.muted, t("Said on a speaker in the room they are in; with none that can speak without stopping the music, sent to their phone; out, kept until they are home.")),
     foot);
@@ -139,7 +152,6 @@ export function openTell(api, eid){
   };
   box.addEventListener("input", () => { left.textContent = `${box.value.length} / ${MESSAGE_MAX}`; ready(); });
   to.addEventListener("change", ready);
-  cancel.addEventListener("click", (e) => { e.stopPropagation(); closeTell(); });
   send.addEventListener("click", async (e) => {
     e.stopPropagation();
     if (send.disabled) return;
@@ -155,14 +167,47 @@ export function openTell(api, eid){
     }
   });
   fill();
-  (document.body || document.documentElement).appendChild(overlay);
-  if (KEYS) o.release = KEYS.holdKeys(sheet, { close: closeTell, focus: box, modal: true });
+  _mount(o, sheet, box);
   // Who can be written to, and where it would go now: asked once, as the sheet opens.
   Promise.resolve().then(() => api.ws({ type: "padspan_ha/tell_status" })).then((s) => {
     if (_open !== o) return;
     o.people = ((s && s.people) || []).filter(p => p && p.id && (TO_INCLUDES_OUT || p.home === true));
     fill();
   }, (err) => { if (_open === o) { closeTell(); api.toast(api.errorText(err), true); } });
+  return sheet;
+}
+
+/** What came of an announcement (tell_room's {state, room}), for the toast: [words, bad news]. */
+export function announcedWords(r, room){
+  return r && r.state === "spoken" ? [t("Said in {room}", { room }), false] : [t("Nothing was said in {room}", { room }), true];
+}
+
+/**
+ * Announce in a room (the room sheet's "Announce…"; the owner, 2026-12-06: "Add it. The room feature"): the message is
+ * said on what can speak in that room now, whoever is there (tell_room). The backend says when nothing there can.
+ */
+export function openAnnounce(api, room){
+  const { overlay, sheet, head, box, left, send, foot } = _frame(t("Announce in {room}", { room }));
+  sheet.append(head, box, mk("div", C.muted, t("Said on a speaker in {room} that can speak without stopping the music, whoever is there.", { room })), foot);
+  const o = { overlay, to: { value: room }, box, people: [], sending: false, release: null, label: () => room };
+  _open = o;
+  const ready = () => { send.disabled = o.sending || !box.value.trim(); send.style.opacity = send.disabled ? "0.45" : ""; };
+  box.addEventListener("input", () => { left.textContent = `${box.value.length} / ${MESSAGE_MAX}`; ready(); });
+  send.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (send.disabled) return;
+    o.sending = true; ready();
+    try {
+      const r = await api.ws({ type: "padspan_ha/tell_room", room, message: box.value.trim() });
+      if (_open === o) closeTell();
+      api.toast(...announcedWords(r, room));
+    } catch (err) {
+      o.sending = false; ready();
+      api.toast(api.errorText(err), true);
+    }
+  });
+  ready();
+  _mount(o, sheet, box);
   return sheet;
 }
 

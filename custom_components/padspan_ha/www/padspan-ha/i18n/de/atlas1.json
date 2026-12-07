@@ -425,5 +425,9 @@
 "Message cancelled": "Nachricht abgebrochen",
 "Your message waits until they are home (until {time})": "Deine Nachricht wartet, bis die Person zu Hause ist (bis {time})",
 "Your message waits for them to stop moving": "Deine Nachricht wartet, bis die Person stehen bleibt",
-"Your last message: {how} ({time})": "Deine letzte Nachricht: {how} ({time})"
+"Your last message: {how} ({time})": "Deine letzte Nachricht: {how} ({time})",
+"Announce in {room}": "Durchsage in {room}",
+"Said in {room}": "In {room} gesprochen",
+"Nothing was said in {room}": "In {room} wurde nichts gesprochen",
+"Said on a speaker in {room} that can speak without stopping the music, whoever is there.": "Gesprochen auf einem Lautsprecher in {room}, der sprechen kann, ohne die Musik zu stoppen, egal wer dort ist."
 }

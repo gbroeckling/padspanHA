@@ -231,4 +231,31 @@ await tryCase("card: what waits for them is drawn into the opened card with Canc
     { words, sent: a.sent, toasts: a.toasts });
 });
 
+await tryCase("announce: the room's sheet asks tell_room once with the room and the message; a refusal keeps it open and says why", async () => {
+  const a = api({ "padspan_ha/tell_room": { state: "spoken", room: "Kitchen" } });
+  const sheet = TELL.openAnnounce(a, "Kitchen");
+  const send = sheet._all().find(n => n.localName === "button" && n.textContent === "Send"), box = sheet._all().find(n => n.localName === "textarea");
+  const greyed = send.disabled;
+  fire(send, "click");                                             // nothing written yet: nothing sent
+  box.value = `  ${SECRET}  `; fire(box, "input");
+  fire(send, "click"); fire(send, "click");                       // a second press while it is on its way: not sent twice
+  await settle();
+  const sends = a.sent.filter(m => m.type === "padspan_ha/tell_room");
+  const b = api({ "padspan_ha/tell_room": Object.assign(new Error("Nothing in that room can speak now without stopping the music."), { code: "no_speaker" }) });
+  const s2 = TELL.openAnnounce(b, "Den");
+  const box2 = s2._all().find(n => n.localName === "textarea");
+  box2.value = "hi"; fire(box2, "input"); fire(s2._all().find(n => n.localName === "button" && n.textContent === "Send"), "click");
+  await settle();
+  const kept = TELL.tellState();
+  fire(s2._all().find(n => n.localName === "button" && n.textContent === "Cancel"), "click");
+  check("announce: the room's sheet asks tell_room once with the room and the message; a refusal keeps it open and says why",
+    greyed && a.sent.length === 1 && sends.length === 1
+    && JSON.stringify(sends[0]) === JSON.stringify({ type: "padspan_ha/tell_room", room: "Kitchen", message: SECRET })
+    && JSON.stringify(a.toasts) === JSON.stringify([["Said in Kitchen", false]])
+    && kept && kept.picked === "Den" && kept.text === "hi" && !kept.sending
+    && JSON.stringify(b.toasts) === JSON.stringify([["Nothing in that room can speak now without stopping the music.", true]])
+    && TELL.tellState() === null && TELL.announcedWords({ state: "failed" }, "Den")[1] === true,
+    { greyed, sent: a.sent, toasts: a.toasts, kept, refused: b.toasts, open: TELL.tellState() });
+});
+
 console.log(JSON.stringify({ cases, failures, table, home }));

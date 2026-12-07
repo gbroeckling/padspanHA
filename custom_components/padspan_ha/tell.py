@@ -609,8 +609,13 @@ async def ws_tell_send(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
         return
     text = msg["message"].strip()
     st = hass.states.get(msg["person"]) if msg["person"].startswith("person.") else None
-    if st is None or not text:
-        connection.send_error(msg["id"], "invalid_format", "Pick a person and write a message.")
+    # A blank message is bad input; a person this house doesn't have is "not_found" (invalid_format is what Home
+    # Assistant answers a message its schema refuses: tests_ha holds a well-formed one never gets it).
+    if not text:
+        connection.send_error(msg["id"], "invalid_format", "Write a message.")
+        return
+    if st is None:
+        connection.send_error(msg["id"], "not_found", "That person is not in Home Assistant.")
         return
     now, uid = time.time(), str(getattr(user, "id", "") or "")
     sent_at = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_SENT, {})
@@ -651,6 +656,62 @@ async def ws_tell_send(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
     if state != "failed":
         _bump(hass, state)
     connection.send_result(msg["id"], {"state": state, "room": w["room"] if state == "spoken" else None, "until": None})
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/tell_room", vol.Required("room"): vol.All(_text_up_to(NAME_MAX, "a room"), vol.Length(min=1)),
+                                  vol.Required("message"): vol.All(_text_up_to(MESSAGE_MAX, "a message"), vol.Length(min=1))})
+@websocket_api.async_response
+async def ws_tell_room(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Announce in a room: says the message on what can speak in that room now, whoever is there, or says at once that nothing can.
+
+    The owner, 2026-12-06: "Add it. The room feature". What speaks is _speaker's (the room's Assist satellite, else a
+    matched player that gives the music back, else one with no music to lose). Tell a person's switch, licence, sender
+    rule, limits and quiet hours; no phone and no waiting."""
+    if not enabled(hass):
+        connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
+        return
+    user = getattr(connection, "user", None)
+    if SEND_NEEDS_ADMIN and getattr(user, "is_admin", False) is not True:
+        connection.send_error(msg["id"], "unauthorized", "Only an administrator can send a message")
+        return
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+    text, room = msg["message"].strip(), msg["room"].strip()
+    area = _area_id(hass, room) if room else None
+    if not text:
+        connection.send_error(msg["id"], "invalid_format", "Write a message.")
+        return
+    if area is None:
+        connection.send_error(msg["id"], "not_found", "That room is not in Home Assistant.")
+        return
+    if quiet_now(str(_settings(hass).get("tell_quiet") or ""), dt_util.now()):
+        connection.send_error(msg["id"], "quiet_hours", "It is quiet hours: nothing is said in a room now.")
+        return
+    now, uid = time.time(), str(getattr(user, "id", "") or "")
+    sent_at = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_SENT, {})
+    if now - sent_at.get(uid, 0) < RATE_S:
+        connection.send_error(msg["id"], "too_fast", "Wait a few seconds before the next message.")
+        return
+    got = hass.data[DOMAIN].setdefault(_DATA_GOT, {}).setdefault(f"area:{area}", [])
+    got[:] = [t for t in got if now - t < TO_ONE_S]
+    if len(got) >= TO_ONE_MAX:
+        connection.send_error(msg["id"], "too_many_to_one", "Too many messages for one room in a minute. Wait a little.")
+        return
+    speak, _ = _speaker(hass, room)
+    if not speak:
+        connection.send_error(msg["id"], "no_speaker", "Nothing in that room can speak now without stopping the music.")
+        return
+    sent_at[uid] = now
+    got.append(now)
+    sender = str(getattr(user, "name", "") or "PadSpan")[:NAME_MAX]
+    _bump(hass, "room_sent")
+    store = await async_get_store(hass)
+    async with store.turn.setdefault(f"area:{area}", asyncio.Lock()):
+        said = await _async_within(hass, _async_speak(hass, *speak, f"{sender}: {text}"))
+    if said:
+        _bump(hass, "room_spoken")
+    else:
+        _bump(hass, "failed")
+    connection.send_result(msg["id"], {"state": "spoken" if said else "failed", "room": room})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/tell_status"})
@@ -698,4 +759,4 @@ async def ws_tell_cancel(hass: HomeAssistant, connection: Any, msg: dict[str, An
     connection.send_result(msg["id"], {"cancelled": True})
 
 
-WS_COMMANDS = (ws_tell_send, ws_tell_status, ws_tell_cancel)
+WS_COMMANDS = (ws_tell_send, ws_tell_room, ws_tell_status, ws_tell_cancel)

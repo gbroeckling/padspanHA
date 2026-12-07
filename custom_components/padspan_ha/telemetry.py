@@ -1693,10 +1693,10 @@ LIGHTS_FOLLOW_EVENTS: frozenset[str] = frozenset(f"lights_follow:{w}" for w in L
 # person's room, phone sent to their phone, held kept because they were out, expired a held one that reached its 12
 # hours, cancelled one taken back, no_route refused (home, no speaker that can speak and no phone); failed a speech
 # or a phone message Home Assistant did not take; skip_no_announce a room whose matched players would stop the music
-# (the phone instead), skip_quiet one sent in quiet hours (the phone instead). Counts only, never a name, a room or
-# a word of a message.
+# (the phone instead), skip_quiet one sent in quiet hours (the phone instead); room_sent an announcement asked for in
+# a room (ws_tell_room), room_spoken one said there. Counts only, never a name, a room or a word of a message.
 TELL_WORDS: tuple[str, ...] = ("sent", "spoken", "phone", "held", "expired", "cancelled", "no_route", "failed",
-                               "skip_no_announce", "skip_quiet")
+                               "skip_no_announce", "skip_quiet", "room_sent", "room_spoken")
 TELL_EVENTS: frozenset[str] = frozenset(f"tell:{w}" for w in TELL_WORDS)
 # Share a replay (views/share_replay.js, 2026-11-25): its dialog opened from Traceback, a clip saved as MP4, WebM or
 # GIF, and with it its shape (wide, vertical), how names were shown (person, initials), room names kept and the
