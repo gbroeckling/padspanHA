@@ -253,3 +253,29 @@ def test_the_manual_says_what_the_robot_vacuum_guide_says() -> None:
     for gone in ("ein Roboter mit Valetudo hält sich daran", "braucht niemand einzurichten", "schickt kein Kartenbild",
                  "Adresse zeigt keine", "Einen Raum, den der Roboter nicht mehr hat"):
         assert gone not in de, gone
+
+
+def test_the_manual_scopes_the_robot_room_buttons_refusals_and_strike_throughs() -> None:
+    """Review of the manual's twin (chapter 9, English and German): no "eight rooms on its map, eight buttons" (a robot
+    through Home Assistant's own room cleaning gets a button for each of your rooms that is an area, any floor:
+    robot_presets.room_presets, area_rooms); a gone robot room is refused only as it was "by that number and name"
+    (ws_robot_atlas._room_now holds the button's id: its map, id, own name and label; Valetudo at its own address keeps
+    the base segments_map "" and links_map_now True, so an unnamed room "Room 3" on a map made again is still room 3);
+    only one of the robot's own rooms is struck through as gone from its map, by its number (views/robovac_works.js
+    presetsPart: a segments preset by id; a rooms preset's room is struck through as no longer an area or on the floor)."""
+    man = _ROOT / "docs" / "manual"
+    if not man.is_dir():
+        pytest.skip("no docs/manual in this tree")
+    en = " ".join((man / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    de = " ".join((man / "de" / "09-setup-the-map.md").read_text(encoding="utf-8").split())
+    assert "by the same names; with many rooms, their buttons scroll within the card." in en
+    assert "unter denselben Namen; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern." in de
+    assert "One of the robot's own rooms that it no longer has by that number and name is refused" in en
+    assert "den der Roboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab" in de
+    assert "One of the robot's own rooms that its map no longer has by that number is struck through" in en
+    assert ("Einer der eigenen Räume des Roboters, den seine Karte unter dieser Nummer nicht mehr hat, wird "
+            "durchgestrichen") in de
+    for gone in ("eight room buttons", "(its map made again since)", "A room the robot's map no longer has"):
+        assert gone not in en, gone
+    for gone in ("acht Raum-Knöpfe", "(seine Karte ist seitdem neu entstanden)", "Ein Raum, den die Karte des Roboters"):
+        assert gone not in de, gone

@@ -735,8 +735,7 @@ Solange der Roboter starten kann, listet die kleine Karte, was er reinigen kann:
 dann jeden Raum, den der Roboter von PadSpan aus reinigen kann, je einen Knopf, nebeneinander und
 nach Namen sortiert, dann jedes Preset, das für ihn eingerichtet ist. Es sind dieselben Räume, die
 die Karte des Roboters für ein Preset anbietet (siehe
-unten), unter denselben Namen, ein Roboter mit acht Räumen auf seiner Karte zeigt also acht
-Raum-Knöpfe; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern. Ein Preset aus nur
+unten), unter denselben Namen; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern. Ein Preset aus nur
 einem Raum, das so heißt wie der Knopf dieses Raums, steht nicht ein zweites Mal da; es bleibt auf
 der Karte des Roboters. Ein Preset aus einem Raum mit eigenem Namen (etwa „Kinderzimmer“ für das
 Schlafzimmer) steht weiter da.
@@ -756,7 +755,7 @@ Jeder am Bildschirm kann eine Reinigung starten. **Ganzes Haus** fragt zuerst (�
 reinigen?“), damit ein versehentlicher Tipp an der Wand den Roboter nie durchs ganze Haus schickt;
 **Los** und ein Preset starten beim Tipp. Räume, die als Zonen gereinigt werden, gehen höchstens zu
 viert; mehr lehnt PadSpan ab und bittet, weniger auszuwählen. Einen seiner eigenen Räume, den der
-Roboter nicht mehr hat (seine Karte ist seitdem neu entstanden), lehnt PadSpan ab, statt einen anderen
+Roboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab, statt einen anderen
 Raum zu reinigen:
 fehlt einer der ausgewählten Räume, wird nichts gereinigt, und die Karte zeigt dann die Räume, wie
 sie jetzt sind. Während mehrere Räume gereinigt werden, nennt die Statuszeile zwei („Saugt Küche,
@@ -778,8 +777,8 @@ sie hat: Seine Presets bestehen aus deinen Räumen, die auch Bereiche in Home As
 Home Assistant müssen seine Räume zuerst diesen Bereichen zugeordnet sein (den Roboter dort öffnen,
 dann seine Einstellungen). Vor der ersten Reinigung auf diesem Weg fragt PadSpan einmal. Ohne die
 eigene Raumreinigung von Home Assistant reinigt der Roboter nur **Ganzes Haus**, und seine Karte sagt
-das unter **Reinigungs-Presets**. Ein Raum, den die Karte
-des Roboters nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
+das unter **Reinigungs-Presets**. Einer der eigenen Räume des Roboters, den seine Karte unter dieser
+Nummer nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
 
 ### Die Karte des Roboters und seine eigenen Einstellungen, auf seiner Karte
 

@@ -638,8 +638,7 @@ and it goes once the robot docks, goes idle or heads home.</p>
 <p>While the robot can start, the small card lists what it can clean: <b>Full house</b> first, then every
 room the robot can clean from PadSpan, a button each, side by side and sorted by name, then each
 preset set up for it. They are the same rooms the robot's card offers
-for a preset (see below), by the same names, so a robot whose map has eight rooms shows eight room
-buttons; with many rooms, their buttons scroll within the card. A preset of just one room, named as
+for a preset (see below), by the same names; with many rooms, their buttons scroll within the card. A preset of just one room, named as
 that room's button is, is not listed a second time; it stays on the robot's card. A one-room preset
 with a name of its own (such as "Kids room" for the Bedroom) is still listed.</p>
 <p>A tap on a room picks it: it fills in green with a ✓, and a second tap lets it go. Once a room is
@@ -655,7 +654,7 @@ outline. Anyone at the screen
 can start a clean. <b>Full house</b> asks first ("Start cleaning the whole house?"), so a stray tap on
 a wall never sends the robot round the whole house; <b>Go</b> and a preset start on the tap. Rooms
 cleaned as zones go at most four at a time; more are refused with a word to pick fewer. One of the
-robot's own rooms that it no longer has (its map made again since) is refused, never cleaned as
+robot's own rooms that it no longer has by that number and name is refused, never cleaned as
 another room: if one of
 the picked rooms is gone, nothing is cleaned, and the card then shows the rooms as they are now.
 While several rooms are cleaned, the status line names two ("Cleaning Kitchen, Laundry · 42 %") or
@@ -676,7 +675,8 @@ room cleaning, where its integration has it: its presets are made of your rooms 
 in Home Assistant, and in Home Assistant its rooms must be tied to those areas first (open the robot
 there, then its settings). PadSpan asks once before the first clean that way. Without Home
 Assistant's own room cleaning, the robot cleans <b>Full house</b> only, and its card says so under
-<b>Cleaning presets</b>. A room the robot's map no longer has is struck through
+<b>Cleaning presets</b>. One of the robot's own rooms that its map no longer has by that number is
+struck through
 until the preset is set up again.</p>
 <h3 id="the-robots-map-and-its-own-settings-on-its-card">The robot's map and its own settings, on its card</h3>
 <p>The robot's full card (the round button on the Atlas, or a press and hold on the robot) shows
