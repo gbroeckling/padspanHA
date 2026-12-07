@@ -29,7 +29,8 @@ named after the PadSpan room each lies in on the map read back.
 
 Valetudo keeps no backup of the robot's map, so nothing is backed up or promised: the card says how to undo first
 (a join undoes a split, a split a join, and a name can be changed back), in Valetudo's own editor. After PadSpan's own
-edits the link's room_match (and robot_rooms, where it has them) hold the robot's rooms as they are now.
+edits the link's room_match (and robot_rooms, where it has them) hold the robot's rooms as they are now, each room it
+named under the name sent (its map shows a new name a read or so later).
 
 Every request is the REST driver's (vacuum_run.ValetudoRestDriver: plan_map, state, capabilities, edit_map).
 """
@@ -236,7 +237,7 @@ async def rename_segments(drv: vr.ValetudoRestDriver, names: list[dict], *, spli
             raise _changed()
         merges = [plan[g[0]]["merge_order"] for g in merges]       # each joined with rooms it touches
     left = {i: px for i, px in floors.items() if i not in touched}  # the rooms no split or join touches
-    sent = False
+    sent, told = False, {}                                          # told: each name sent, by its room
     try:
         for i in splits:
             await _docked(drv)
@@ -278,28 +279,31 @@ async def rename_segments(drv: vr.ValetudoRestDriver, names: list[dict], *, spli
         if out:
             await _docked(drv)
         for sid, name in out.items():
-            await _put(drv, vr.RENAME_PATH, {"action": "rename_segment", "segment_id": sid,
-                                             "name": name.strip()[:NAME_MAX]})
-            sent = True
+            name = name.strip()[:NAME_MAX]
+            await _put(drv, vr.RENAME_PATH, {"action": "rename_segment", "segment_id": sid, "name": name})
+            sent, told[sid] = True, name
             drv.count("segment_renamed")
         if lost:
             raise _changed()
     finally:
         if sent:
-            await _refresh_link(drv, lk, rooms_flat)
+            await _refresh_link(drv, lk, rooms_flat, told)
 
 
-async def _refresh_link(drv: vr.ValetudoRestDriver, lk: dict, rooms_flat: dict) -> None:
+async def _refresh_link(drv: vr.ValetudoRestDriver, lk: dict, rooms_flat: dict, told: dict[str, str]) -> None:
     """After PadSpan's own changes, the link's rooms are the robot's rooms now: room_match each of them with the
-    PadSpan room it lies in (robot_names.plan's room; "" for none) under the name its map gives it now, and
-    robot_rooms each one's middle, where the link keeps them. Its map read once more; one that can't be read leaves
-    them as they were (the matches go by name meanwhile: robot_presets.segment_rooms)."""
+    PadSpan room it lies in (robot_names.plan's room; "" for none) under the name its map gives it now, or for a room
+    named here the name sent (told: Valetudo's renameSegment asks for a new map without waiting for it, so the map read
+    now mostly has the old names), and robot_rooms each one's middle, where the link keeps them. Its map read once
+    more; one that can't be read leaves them as they were (the matches go by name meanwhile:
+    robot_presets.segment_rooms)."""
     try:
         vmap = await drv.plan_map()
         segs = vr.segments_of(vmap)
         if isinstance(lk.get("room_match"), list):
             room = {e["segment_id"]: e["room"] for e in await drv.hass.async_add_executor_job(plan_of, vmap, lk, rooms_flat)}
-            lk["room_match"] = [{"segment_id": s["id"], "robot_name": s["name"], "room": room.get(s["id"], "")} for s in segs]
+            lk["room_match"] = [{"segment_id": s["id"], "robot_name": told.get(s["id"]) or s["name"],
+                                 "room": room.get(s["id"], "")} for s in segs]
         if isinstance(lk.get("robot_rooms"), dict):
             ps = float(vmap.get("pixelSize") or 5)
             lk["robot_rooms"] = {k: [round((sum(x for x, _ in px) / len(px) + 0.5) * ps, 1),

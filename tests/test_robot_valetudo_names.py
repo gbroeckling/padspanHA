@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.padspan_ha import quiet_errors as Q
+from custom_components.padspan_ha import robot_presets as rp
 from custom_components.padspan_ha import robot_valetudo_names as rvn
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import vacuum_import as vi
@@ -64,11 +65,23 @@ class ValetudoEdits(ValetudoAtlas):
     its line (pA, pB in cm; the side to its right keeps the id, the other gets the next one), join_segments of two
     rooms within two pixels of each other into the first, both without a name after; rename_segment. renumber: each
     change also numbers every room again (Valetudo #1635). refuse: the robot's own sentence, sent with HTTP 500 for
-    every change, or 400 (a request it can't read, no sentence). unseen: a change taken and never shown."""
+    every change, or 400 (a request it can't read, no sentence). unseen: a change taken and never shown. late_names: a
+    name shows on its map only from the read after the next one, as on a real robot (renameSegment in Valetudo master
+    asks for a new map without waiting for it, and its map route serves the one it has)."""
 
-    def __init__(self, *a, caps=CAPS_EDIT, renumber=0, refuse=None, unseen=False, **kw):
+    def __init__(self, *a, caps=CAPS_EDIT, renumber=0, refuse=None, unseen=False, late_names=False, **kw):
         super().__init__(*a, caps=caps, **kw)
-        self.renumber, self.refuse, self.unseen = renumber, refuse, unseen
+        self.renumber, self.refuse, self.unseen, self.late_names = renumber, refuse, unseen, late_names
+        self.named: dict[str, str] = {}
+
+    def _name(self) -> None:
+        rooms = self.rooms()
+        for sid, name in self.named.items():
+            rooms[sid] = (name, rooms[sid][1])
+        self.named = {}
+        keep, self.renumber = self.renumber, 0              # a name never numbers its rooms again
+        self._put_rooms(rooms)
+        self.renumber = keep
 
     def rooms(self) -> dict[str, tuple[str, set]]:
         return {str(lay["metaData"]["segmentId"]): (lay["metaData"].get("name") or "", set(vi._layer_pixels(lay)))
@@ -84,7 +97,10 @@ class ValetudoEdits(ValetudoAtlas):
 
     async def call(self, hass, base, method, path, body=None, auth=None):
         if path not in (vr.EDIT_PATH, vr.RENAME_PATH):
-            return await super().call(hass, base, method, path, body, auth)
+            out = await super().call(hass, base, method, path, body, auth)
+            if path == vr.MAP_PATH and self.named:
+                self._name()                                # shown from the next read on
+            return out
         self.log.append((method, path, body))
         assert method == "PUT" and self.status == "docked"
         if self.refuse == 400:
@@ -95,10 +111,10 @@ class ValetudoEdits(ValetudoAtlas):
             return None
         rooms = self.rooms()
         if body["action"] == "rename_segment":
-            rooms[body["segment_id"]] = (body["name"], rooms[body["segment_id"]][1])
-            keep, self.renumber = self.renumber, 0          # a name never numbers its rooms again
-            self._put_rooms(rooms)
-            self.renumber = keep
+            assert body["segment_id"] in rooms
+            self.named[body["segment_id"]] = body["name"]
+            if not self.late_names:
+                self._name()
             return None
         if body["action"] == "split_segment":
             (ax, ay), (bx, by) = (body["pA"]["x"], body["pA"]["y"]), (body["pB"]["x"], body["pB"]["y"])
@@ -232,6 +248,23 @@ def test_two_of_its_rooms_in_one_of_yours_are_joined_then_named_or_numbered(monk
                            {"action": "rename_segment", "segment_id": "2", "name": "Living"}]
     assert set(rob.rooms()) == {"2", "3", "4"} and rob.rooms()["2"][0] == "Living"
     assert got.count("robot_drv:segment_merged") == 1
+
+
+def test_the_links_rooms_hold_the_names_sent_though_its_map_shows_them_a_read_later(monkeypatch):
+    """Valetudo's renameSegment asks for a new map without waiting for it (master 08162e53: Roborock, Dreame, Viomi),
+    so the map read right after the names still has the old ones. The link keeps each room PadSpan named under the
+    name it sent, so its match still holds once the robot shows that name (review 2026-12-06)."""
+    h, vs, rob, _ = _house(monkeypatch, rooms=JOIN, late_names=True)
+    vs.data["link"]["room_match"] = []
+    conn = _set(h, names=[{"segment_id": "2", "name": "Living"}, {"segment_id": "1", "name": "Living 2"}])
+    assert conn.error is None, conn.error
+    match = {m["segment_id"]: (m["robot_name"], m["room"]) for m in vs.data["link"]["room_match"]}
+    assert match["1"] == ("Living 2", "Living") and match["2"] == ("Living", "Living")
+    assert match["4"] == ("Pantry", "Pantry")                         # not named here: as its map has it
+    segs = vr.segments_of(asyncio.run(vr.driver_for(h, vs).plan_map()))
+    assert {s["id"]: s["name"] for s in segs}["1"] == "Living 2"     # the robot shows the names now
+    got = {s["id"]: s["room"] for s in rp.segment_rooms(segs, vs.data["link"], JOIN)}
+    assert (got["1"], got["2"], got["4"]) == ("Living", "Living", "Pantry")
 
 
 def test_rooms_numbered_again_by_the_robot_are_followed_by_their_floor(monkeypatch):
