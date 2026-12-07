@@ -256,8 +256,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out["tier"] = _eff(st.data, bool(state["active"]))
     # Tell a person (tell.py): whether this licence has it, the backend's own answer (tell.LICENCE_TIER), so the
     # panel's button, its Settings card and its tip never name a rung themselves.
-    from .tell import LICENCE_TIER as _tell_tier  # noqa: PLC0415
+    from .tell import LICENCE_TIER as _tell_tier, ha_ok as _tell_ha_ok  # noqa: PLC0415
     out["tell_allowed"] = _licence_tier_ok(out["tier"], _tell_tier)
+    if not _tell_ha_ok():                      # a Home Assistant before tell.MIN_HA: nobody has it, and the card says why
+        out["tell_allowed"], out["tell_ha_old"] = False, True
     # The add-ons this install may use: all of them on Pro, else the ones an
     # active key carries (licence.addon_allowed); views/editions.js addonAllowed reads it.
     out["addons_licensed"] = _addons(st.data, bool(state["active"]))

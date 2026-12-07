@@ -8,7 +8,9 @@
 //   table   whose thing is whose, on the one table
 //           (tests/fixtures/person_place_cases.json): the map's rule
 //           (live_aboard_tracked.js peopleOf over trackedOf), printed for the
-//           Python side to hold equal to tell.person_place
+//           Python side to hold equal to tell.person_place; and, where a case
+//           says who is home, the map's own answer for someone Home Assistant
+//           calls unknown (wantedOf draws them in their room only while home)
 //   off     with Tell a person off (no host handed in), a person's card on
 //           the flat map is exactly what it was: the same lines, no button,
 //           nothing read as it opens; tell.js is never fetched
@@ -22,7 +24,7 @@
 //           while it is empty
 //
 // usage: tell.mjs <www/padspan-ha dir> <person_place_cases.json>
-// prints one JSON line: { cases: {name: result}, failures: [...], table: [...] }
+// prints one JSON line: { cases: {name: result}, failures: [...], table: [...], home: [...] }
 
 import * as nodeModule from "node:module";
 import { readFileSync } from "node:fs";
@@ -84,6 +86,20 @@ function layer(name, over = {}) {
 }
 const cardEl = () => document.body._all().find(n => n.className === "lv-live-card") || null;
 const shape = (n) => [n.localName, n.textContent, n.children.map(shape)];
+
+// Who is home, for the cases that say: each of the case's rooms on a map, and the people wantedOf draws there.
+const home = T.cases.map(c => {
+  if (!c.home) return null;
+  const rooms = [...new Set(c.objects.map(o => o.room).filter(Boolean))];
+  const model = { floors: MODEL.floors, room_geometry_m: Object.fromEntries(rooms.map((r, i) => [r, rect("main", 5 * i, 0, 5 * i + 4, 4)])) };
+  const drawn = TR.wantedOf({ model, snapshot: { objects: { list: c.objects } }, states: c.states, carries: c.carries, people: true, tags: false })
+    .filter(w => w.kind === "person").map(w => w.key);
+  return Object.fromEntries(Object.keys(c.home).map(eid => [eid, drawn.includes(eid)]));
+});
+await tryCase("table: someone unknown is home as the table says", async () => {
+  const bad = T.cases.filter((c, i) => JSON.stringify(home[i]) !== JSON.stringify(c.home || null)).map(c => c.why);
+  check("table: someone unknown is home as the table says", !bad.length && home.filter(Boolean).length >= 3, bad);
+});
 
 let offShape = null;
 await tryCase("off: a person's card on the flat map is what it was: no button, nothing read as it opens, tell.js never fetched", async () => {
@@ -215,4 +231,4 @@ await tryCase("card: what waits for them is drawn into the opened card with Canc
     { words, sent: a.sent, toasts: a.toasts });
 });
 
-console.log(JSON.stringify({ cases, failures, table }));
+console.log(JSON.stringify({ cases, failures, table, home }));

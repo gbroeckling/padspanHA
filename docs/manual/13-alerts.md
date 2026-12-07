@@ -293,7 +293,8 @@ Worth knowing:
 A message for one person, said where they are. It is not an announcement to the whole house. Off
 until you turn it on in **Settings → Tracking → Phones and guest tags → Tell a person** (an
 administrator only; PadSpan Pro). People must be on the map: **Show people**
-([chapter 16](16-live-aboard.md#turning-it-on)).
+([chapter 16](16-live-aboard.md#turning-it-on)). It needs Home Assistant 2024.10 or later: on an
+older one the switch can't be turned on, and its card says so.
 
 1. On the Atlas, on the flat map or in Live Aboard, tap a person and press **Tell…** on their card.
 2. **To** lists every person in Home Assistant, each with where a message would go now. Pick one,
@@ -307,9 +308,12 @@ administrator only; PadSpan Pro). People must be on the map: **Show people**
 | Home, with neither such a speaker nor a phone | It isn't sent, and PadSpan says so at once. |
 
 - **A speaker that can speak** is a Sonos, Music Assistant or Squeezebox player matched to the room
-  in Audio ([chapter 15](15-the-atlas.md#audio)), or an Assist satellite in the room's Home Assistant
-  area. These give the music back after the message. Any other player (Google Cast, HEOS, a TV)
-  would stop the music, so the message goes to the phone instead.
+  in Audio ([chapter 15](15-the-atlas.md#audio)) that Home Assistant says can play an announcement,
+  or an Assist satellite in the room's Home Assistant area. These give the music back after the
+  message. A player that can't play an announcement (a Squeezebox player on some Home Assistant
+  versions, 2025.1 among them) and any other kind of player (Google Cast, HEOS, a TV) would stop
+  the music, so they are passed over: the room's next matched player speaks, or else the message
+  goes to the phone.
 - **Their room** is the room of their phone, watch or tag as PadSpan hears it. A room last heard
   over a minute ago, or one only a Home Assistant tracker gives, isn't used: the phone instead.
   While someone walks from room to room PadSpan waits for their room to settle, 45 seconds at most,
@@ -321,17 +325,25 @@ administrator only; PadSpan Pro). People must be on the map: **Show people**
   Home Assistant has. With none, every message goes to the phone.
 - **Quiet hours (the phone instead)**: between the two times nothing is said aloud.
 - A message that waits shows on that person's card, with **Cancel**, to the user who sent it. An
-  administrator can cancel anyone's. At most 5 messages wait for one person, and 20 in all.
-- Anyone signed in to Home Assistant can send, a wall screen's user too, one message every 5
-  seconds.
+  administrator can cancel anyone's. One that is being said or sent at that moment can no longer be
+  cancelled. At most 5 messages wait for one person, and 20 in all; several for one person are
+  said one after the other, the oldest first.
+- Anyone signed in to Home Assistant can send, a wall screen's user too: one message every 5
+  seconds each, and at most 6 messages to one person in a minute from everyone together.
 
-What is kept: nothing, for a message said or sent at once. One that waits is kept in Home
-Assistant's `.storage` folder (`padspan_ha.tell`) until it is delivered or cancelled, or 12 hours
-have passed; then its text is deleted. Until then it is inside Home Assistant's own full backups,
-and never in a PadSpan backup. Turning Tell a person off, or a factory reset, deletes what waits.
-PadSpan writes no message to the log, and the usage report only counts them. The words themselves
-are handed to Home Assistant's text-to-speech and notification services: a cloud voice, and any
-notification to a phone, take them out of the house as those services do
+What PadSpan keeps: a message's words only until it is delivered. One said or sent at once is
+never written to disk by PadSpan. One that waits is kept in Home Assistant's `.storage` folder
+(`padspan_ha.tell`) until it is delivered or cancelled, or 12 hours have passed; then its text is
+deleted. Until then it is inside Home Assistant's own full backups, and never in a PadSpan backup.
+Turning Tell a person off, or a factory reset, deletes what waits. PadSpan writes no message to
+the log, and the usage report only counts them.
+
+What Home Assistant keeps: its own record, which PadSpan can't prevent or delete. The call that
+says or sends a message is stored by Home Assistant's recorder with the message's words, as it is
+for any automation that speaks or notifies, for as long as the recorder keeps events (10 days
+unless you changed it). That record is in Home Assistant's database, and so in its backups. The
+words themselves are handed to Home Assistant's text-to-speech and notification services: a cloud
+voice, and any notification to a phone, take them out of the house as those services do
 ([chapter 24](24-privacy.md)).
 
 ## Repairs

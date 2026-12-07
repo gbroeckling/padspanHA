@@ -178,7 +178,9 @@ thermostats are lines of their own in the same list: **Shades** (free,
       Press one and it plays in the room. It needs Home Assistant's Music Assistant integration
       (Home Assistant 2025.1 or later) and shows what Music Assistant has from the services
       connected there, Spotify and SoundCloud among them; no radio stations, podcasts or
-      audiobooks. PadSpan keeps none of it and contacts no music service itself.
+      audiobooks. PadSpan keeps none of it and signs in to no music service. Cover pictures are
+      loaded by your browser from the address Music Assistant gives, which can be the music
+      service's own picture server.
 
     What a player can't do is left out or greyed. **Any audio in house off**, after the players and
     only while something in the house plays, turns off, after asking, every player matched to a room

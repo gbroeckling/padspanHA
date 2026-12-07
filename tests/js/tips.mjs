@@ -101,6 +101,9 @@ attempt("licence", () => {
   check("licence: a Climate key: its tips, no other add-on's", ck.includes("heatmap") && ck.includes("thermostats") && !ck.includes("audio") && !ck.includes("showcase"), ck);
   check("licence: a Climate key: no Pro tip", !ck.includes("people_3d") && !ck.includes("atlas_overview"), ck);
   check("licence: Pro has every add-on's tip", T.TIPS.every(x => T.licensed(x, base)));
+  // Tell a person: fits a house with people on the map and a speaker or a phone, never a Home Assistant too old for it.
+  const fits = (facts) => T.fitTips({ settings: base, facts, admin: true, canGo: () => true }).map(x => x.tip.id);
+  check("tell: fits, and not on an old Home Assistant", fits(RICH).includes("tell") && !fits({ ...RICH, tellOld: true }).includes("tell"), fits(RICH));
   const br = T.fitTips({ settings: { ...base, edition: "bright", tier: "pro" }, facts: RICH, admin: true, canGo: () => true }).map(x => x.tip.id);
   check("licence: a Bright build: no tip about a presence screen", !br.includes("wifi_coverage") && !br.includes("day_replay") && !br.includes("locate") && !br.includes("atlas_overview"), br);
 });

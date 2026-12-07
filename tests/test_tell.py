@@ -10,12 +10,18 @@ music, it goes to their phone; out, it is held until they are home.
 
 Held here:
 - whose thing is whose, on one table for the map's rule and the server's
-  (tests/fixtures/person_place_cases.json);
+  (tests/fixtures/person_place_cases.json), and with it whether someone Home
+  Assistant calls "unknown" is home: asked of the same thing as their room;
 - off by default: with the switch off nothing is read, kept, asked or run;
+  the same on a Home Assistant before 2024.10;
 - every rung of the ladder on a stand-in house: speak, an Assist satellite,
   a room still settling, quiet hours, no text-to-speech entity, a player that
-  would stop the music, a speech that fails, no phone, held until home,
-  expiry, the caps, one message per user in five seconds, cancel;
+  would stop the music or cannot announce, a speech that fails, no phone,
+  held until home, expiry, the caps, one message per user in five seconds,
+  six to one person in a minute, cancel;
+- delivering is never the poll's wait: a speaker that is slow or never
+  answers, cancel and switching off while one is being said, one at a time
+  for a person;
 - what is kept and where: only what waits, saved at once, deleted when it is
   delivered, cancelled, expired, switched off or reset; over a restart;
 - the message's words never in the log, the opt-in report or the diagnostics;
@@ -117,6 +123,25 @@ def test_the_map_gives_the_same_answers(js) -> None:
     assert js["table"] == [_py_answers(c) for c in t["cases"]] == [c["theirs"] for c in t["cases"]]
 
 
+def _py_home(case: dict) -> dict | None:
+    if "home" not in case:
+        return None
+    hass = SimpleNamespace(states=_States({e: _st(e, s.get("state"), **(s.get("attributes") or {})) for e, s in case["states"].items()}),
+                           data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"atlas_3d_carries": case["carries"]})}})
+    return {eid: w["home"] for eid, w in TL.places(hass, case["objects"], {}).items()}
+
+
+def test_someone_unknown_is_home_by_the_thing_that_is_theirs_on_the_map_and_the_server_alike(js) -> None:
+    """Home Assistant's "unknown" is home only while PadSpan places one of the person's own things in the house: that
+    is asked of the very thing the table calls theirs, on both sides, so home and the room never come from two."""
+    t = _table()
+    told = [c.get("home") for c in t["cases"]]
+    assert sum(h is not None for h in told) >= 3 and {v for h in told if h for v in h.values()} == {True, False}
+    assert all(s["state"] == "unknown" for c in t["cases"] if "home" in c for e, s in c["states"].items() if e.startswith("person."))
+    assert [_py_home(c) for c in t["cases"]] == told
+    assert js["home"] == told
+
+
 @pytest.mark.parametrize("prefix", ["table:", "off:", "card:", "sheet:"])
 def test_the_panel_harness_covers_each_part(js, prefix) -> None:
     got = {k: v for k, v in js["cases"].items() if k.startswith(prefix)}
@@ -135,6 +160,12 @@ def test_occupancys_own_claim_rule_and_positionings_rules_are_untouched() -> Non
     src = (_CC / "ws_occupancy.py").read_text(encoding="utf-8")
     assert "if device_is_theirs(obj, person[\"trackers\"], person[\"match_names\"]):" in src and "person_place" not in src
     assert "person_place" not in (_CC / "presence_rules.py").read_text(encoding="utf-8")
+    # It asks presence_rules' own helpers, and keeps no test of its own for a name or a link.
+    tell = (_CC / "tell.py").read_text(encoding="utf-8")
+    rule = tell[tell.index("def person_place("):tell.index("# ── where a message would go")]
+    assert "person_identity(hass, st)[0]" in rule and "device_is_theirs(shown, trackers, names)" in rule
+    assert "person_is_home(st, rooms=ctx[\"rooms\"], zones=ctx[\"zones\"], placed=any(o is obj for o in ctx[\"placed\"]))" in tell
+    assert "person_home(" not in tell
 
 
 # ── a stand-in house ────────────────────────────────────────────────────────
@@ -142,12 +173,16 @@ def test_occupancys_own_claim_rule_and_positionings_rules_are_untouched() -> Non
 class _House:
     """Ann (home, her phone heard in the Kitchen, a Companion App phone) and
     Bob (home, nothing of his tracked). The Kitchen has a Sonos matched in
-    Audio, the Den a Google Cast; Home Assistant has one text-to-speech entity."""
+    Audio, the Den a Google Cast; Home Assistant (2024.10) has one
+    text-to-speech entity."""
 
-    def __init__(self, monkeypatch, *, on: bool = True, pro: bool = True, disk: dict | None = None, **settings) -> None:
+    def __init__(self, monkeypatch, *, on: bool = True, pro: bool = True, disk: dict | None = None,
+                 ha: tuple[int, int] | None = (2024, 10), **settings) -> None:
         self.disk = {} if disk is None else disk
         self.calls: list[tuple] = []          # (domain, service, data, blocking)
         self.fail: set[tuple[str, str]] = set()
+        self.gates: dict[tuple[str, str], asyncio.Semaphore] = {}   # a service that answers only when let (release())
+        self.tasks: list[asyncio.Task] = []   # what hass.async_create_background_task started
         self.have = {("tts", "speak"), ("notify", "mobile_app_ann_phone")}
         self.words: list[str] = []
         self.platforms = {"media_player.kitchen": "sonos", "media_player.den_cast": "cast"}
@@ -162,7 +197,7 @@ class _House:
             "person.ann": _st("person.ann", "home", friendly_name="Ann", device_trackers=["device_tracker.ann_phone"]),
             "person.bob": _st("person.bob", "home", friendly_name="Bob"),
             "device_tracker.ann_phone": _st("device_tracker.ann_phone", "home", friendly_name="Ann Phone"),
-            "media_player.kitchen": _st("media_player.kitchen", "playing"),
+            "media_player.kitchen": _st("media_player.kitchen", "playing", supported_features=TL.ANNOUNCE | 4),
             "media_player.den_cast": _st("media_player.den_cast", "idle"),
             "tts.piper": _st("tts.piper", "unknown"),
         })
@@ -181,10 +216,16 @@ class _House:
                 house.calls.append((domain, service, dict(data), blocking))
                 if (domain, service) in house.fail:
                     raise RuntimeError(f"{domain}.{service} could not send: {data.get('message')}")
+                if (domain, service) in house.gates:
+                    await house.gates[(domain, service)].acquire()
+
+        def _task(coro, *_a, **_kw):
+            self.tasks.append(asyncio.get_running_loop().create_task(coro))
+            return self.tasks[-1]
 
         self.hass = SimpleNamespace(
             data={DOMAIN: {DATA_SETTINGS: st, "presence_coordinator": SimpleNamespace(data=self.objects, _last_candidate=self.cand)}},
-            states=self.states, services=_Services())
+            states=self.states, services=_Services(), async_create_background_task=_task)
         self.settings = st.data
         disk_ = self.disk
 
@@ -209,6 +250,7 @@ class _House:
         monkeypatch.setattr(TL, "Store", _Store)
         monkeypatch.setattr(C, "_store_file_written", _written)
         monkeypatch.setattr(TL, "allowed", lambda _h: pro)
+        monkeypatch.setattr(TL, "_ha_version", lambda: ha)
         monkeypatch.setattr(TL, "_bump", lambda _h, w: self.words.append(w))
         monkeypatch.setattr(TL, "_platform", lambda _h, eid: self.platforms.get(eid, ""))
         monkeypatch.setattr(TL, "_area_id", lambda _h, room: self.areas.get(str(room).strip().lower()))
@@ -241,8 +283,40 @@ class _House:
         return {"error": conn.send_error.call_args.args[1]} if conn.send_error.called else conn.send_result.call_args.args[1]
 
     def poll(self, after: float = 5.0) -> None:
+        """One presence poll, and then what it started is let finish (the poll itself waits for none of it)."""
         self.clock += after
-        asyncio.run(TL.async_poll(self.hass, self.objects, self.cand))
+
+        async def _go() -> None:
+            await TL.async_poll(self.hass, self.objects, self.cand)
+            await self.finish()
+        asyncio.run(_go())
+
+    # for a scenario on one event loop, with a delivery still running between its polls and commands
+    async def apoll(self, after: float = 5.0) -> None:
+        """The poll alone, which must return although a speaker or a phone has not answered; then a moment for what
+        it started to reach its call."""
+        self.clock += after
+        await asyncio.wait_for(TL.async_poll(self.hass, self.objects, self.cand), 1)
+        await self.moment()
+
+    async def acmd(self, handler, user=SAM, **msg):
+        conn = MagicMock()
+        conn.user = user
+        await asyncio.wait_for(handler(self.hass, conn, {"id": 1, **msg}), 1)
+        return {"error": conn.send_error.call_args.args[1]} if conn.send_error.called else conn.send_result.call_args.args[1]
+
+    @staticmethod
+    async def moment() -> None:
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+    async def finish(self) -> None:
+        while self.tasks:
+            await self.tasks.pop(0)
+
+    @property
+    def store(self):
+        return self.hass.data[DOMAIN][TL.DATA_TELL]
 
     # what the house does
     def moves(self, shown: str, this_poll: str | None) -> None:
@@ -307,6 +381,7 @@ def test_it_is_pro_and_the_switch_alone_does_nothing_without_the_licence(house, 
     assert TL.LICENCE_TIER == "pro"
     h = house(pro=False)
     assert not TL.enabled(h.hass) and h.send() == {"error": "tell_off"} and h.status()["enabled"] is False
+    assert h.cancel("tm_1") == {"error": "tell_off"} and h.Store.made == 0, "cancel asks the licence too, before anything is read"
     h.poll()
     assert h.calls == [] and h.disk == {}
     # The real gate: the licence's own ladder (no key: free).
@@ -314,10 +389,46 @@ def test_it_is_pro_and_the_switch_alone_does_nothing_without_the_licence(house, 
     plain = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"tell_enabled": True})}})
     assert TL.switched_on(plain) and not TL.allowed(plain) and not TL.enabled(plain)
     pro = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"tell_enabled": True, "forensics_license_key": "PSPAN-TEST-KEY"})}})
+    monkeypatch.setattr(TL, "_ha_version", lambda: (2024, 10))     # the stubbed suite has no Home Assistant to read a version from
     assert TL.allowed(pro) and TL.enabled(pro)
     # The panel is told the answer, never the rung: one constant decides both.
     src = (_CC / "ws_common.py").read_text(encoding="utf-8")
     assert 'out["tell_allowed"] = _licence_tier_ok(out["tier"], _tell_tier)' in src and "from .tell import LICENCE_TIER as _tell_tier" in src
+
+
+@pytest.mark.parametrize("version, has_it", [((2024, 9), False), ((2024, 10), True), ((2025, 1), True), (None, False)])
+def test_it_needs_home_assistant_2024_10(house, version, has_it) -> None:
+    """Before 2024.10 notify renders a message as a template, so anyone's words would be run as one: there Tell a
+    person is not to be had, whatever the switch and the licence say. A version that cannot be read is not new enough."""
+    assert TL.MIN_HA == (2024, 10)
+    held = {"id": "tm_old", "to": "person.ann", "from": "Sam", "from_id": "u_sam", "text": SECRET, "at": T0, "until": T0 + 60, "why": "moving"}
+    h = house(ha=version, disk={TL.STORE_KEY: {"queue": [held], "last": {}}}, forensics_license_key="PSPAN-TEST-KEY")
+    assert TL.ha_ok() is has_it and TL.enabled(h.hass) is has_it
+    payload = C._get_settings(h.hass)
+    assert payload["tell_allowed"] is has_it and payload.get("tell_ha_old") is (None if has_it else True)
+    if has_it:
+        h.poll()
+        assert h.spoken and h.send()["state"] == "spoken" and h.status()["enabled"] is True
+        return
+    for _ in range(3):
+        h.poll()
+    assert h.send() == {"error": "tell_off"} and h.cancel("tm_old") == {"error": "tell_off"}
+    assert h.status() == {"enabled": False, "people": [], "waiting": [], "last": {}}
+    assert h.calls == [] and h.words == [] and h.Store.made == 0, "nothing said, counted or read"
+    assert h.disk == {TL.STORE_KEY: {"queue": [held], "last": {}}}, "nor written"
+    assert TL.DATA_TELL not in h.hass.data[DOMAIN], "no store"
+
+
+def test_the_poll_and_the_card_ask_for_the_version_too() -> None:
+    src = (_CC / "tell.py").read_text(encoding="utf-8")
+    body = src[src.index("async def async_poll("):src.index("# ── the panel's commands")]
+    code = [ln.strip() for ln in body.split('"""')[2].splitlines() if ln.strip()]
+    assert code[2:5] == ["if not ha_ok():", "return", "store = await async_get_store(hass)"], "before anything is read"
+    assert "from .ws_house3d_photo import _ha_version as read" in src, "the version is read as the photo reads read it"
+    common = (_CC / "ws_common.py").read_text(encoding="utf-8")
+    assert 'if not _tell_ha_ok():' in common and 'out["tell_allowed"], out["tell_ha_old"] = False, True' in common
+    card = (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
+    assert 'settings.tell_ha_old === true ? t("Needs Home Assistant 2024.10 or later.") : t("PadSpan Pro (Settings ' in card
 
 
 def test_a_licence_that_lapses_with_a_message_waiting_takes_its_text_with_it(house, monkeypatch) -> None:
@@ -340,6 +451,7 @@ def test_home_and_settled_it_is_said_on_the_rooms_speaker_and_nothing_is_kept(ho
     assert h.words == ["sent", "spoken"] and h.disk == {}, "no file for a message that did not wait"
     assert SECRET not in h.kept
     assert h.status()["last"] == {"person.ann": {"state": "spoken", "at": T0}}
+    assert h.status(KIM)["last"] == {} and h.status(ADMIN)["last"] == {}, "how it ended is its sender's to see, nobody else's"
     h.clock += TL.OUTCOME_KEEP_S + 1
     assert h.status()["last"] == {}, "how it ended is forgotten after a day"
 
@@ -387,7 +499,7 @@ def test_a_player_that_would_stop_the_music_is_not_spoken_on(house, monkeypatch)
     h = house()
     h.settings["room_audio_matches"]["area_den"] = ["media_player.den_cast", "media_player.den_sonos", "media_player.gone"]
     h.platforms["media_player.den_sonos"] = "sonos"
-    h.states.d["media_player.den_sonos"] = _st("media_player.den_sonos", "paused")
+    h.states.d["media_player.den_sonos"] = _st("media_player.den_sonos", "paused", supported_features=TL.ANNOUNCE)
     h.moves("Den", "Den")
     assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.den_sonos"
     h = house()
@@ -398,6 +510,39 @@ def test_a_player_that_would_stop_the_music_is_not_spoken_on(house, monkeypatch)
     h = house()
     h.moves("Den", "Den")
     assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.den_cast"
+
+
+def test_a_player_speaks_only_when_it_says_itself_that_it_can_announce(house, monkeypatch) -> None:
+    """Its integration being one of the three is not enough: Squeezebox has no announcements on Home Assistant
+    2025.1, and without them the speech would replace the music."""
+    assert TL.ANNOUNCE == 1048576, "MediaPlayerEntityFeature.MEDIA_ANNOUNCE"
+    for feats in (None, 0, 4 | 512 | 16384, TL.ANNOUNCE >> 1, TL.ANNOUNCE << 1):
+        h = house()
+        h.platforms["media_player.kitchen"] = "squeezebox"
+        h.states.d["media_player.kitchen"] = _st("media_player.kitchen", "playing", **({} if feats is None else {"supported_features": feats}))
+        assert h.send() == {"state": "phone", "room": None, "until": None}, feats
+        assert not h.spoken and h.words == ["sent", "skip_no_announce", "phone"], feats
+        assert h.status()["people"][0]["speak"] is False
+    h = house()
+    h.platforms["media_player.kitchen"] = "squeezebox"                # a Home Assistant whose Squeezebox announces
+    assert h.send()["state"] == "spoken"
+    # The player that cannot is passed over for the room's next matched player that can.
+    h = house()
+    h.settings["room_audio_matches"]["area_kitchen"] = ["media_player.squeeze", "media_player.kitchen"]
+    h.platforms["media_player.squeeze"] = "squeezebox"
+    h.states.d["media_player.squeeze"] = _st("media_player.squeeze", "playing", supported_features=4)
+    assert h.send()["state"] == "spoken" and h.spoken[0][2]["media_player_entity_id"] == "media_player.kitchen"
+    assert "skip_no_announce" not in h.words
+    # Saying it can is not enough either: a Google Cast that announces still is not one of the three.
+    h = house()
+    h.states.d["media_player.den_cast"] = _st("media_player.den_cast", "idle", supported_features=TL.ANNOUNCE)
+    h.moves("Den", "Den")
+    assert h.send()["state"] == "phone" and not h.spoken
+    # The owner's one line speaks on any matched player, whatever it says.
+    monkeypatch.setattr(TL, "SPEAK_ON_ANY_PLAYER", True)
+    h = house()
+    h.states.d["media_player.kitchen"] = _st("media_player.kitchen", "playing")
+    assert h.send()["state"] == "spoken"
 
 
 # ── the ladder: a room still settling ───────────────────────────────────────
@@ -633,6 +778,230 @@ def test_a_person_home_assistant_no_longer_has_takes_their_message_with_them(hou
     assert SECRET not in h.kept and h.words[-1] == "expired"
 
 
+def test_someone_home_assistant_calls_unknown_is_home_and_in_their_room_by_one_and_the_same_thing(house) -> None:
+    """Home was asked of a thing labelled as they are, the room of the thing the map calls theirs: the two could
+    differ, and a message was held for someone the map showed in the Kitchen, or said to be for the phone of someone
+    who was not there."""
+    # Hers by the name it is shown under (no label of its own), and by nothing else: home, and in the Kitchen.
+    h = house()
+    h.ann_is("unknown")
+    del h.obj["linked_entities"]
+    h.obj["best_name"] = "Ann"
+    assert h.status()["people"][0] == {"id": "person.ann", "name": "Ann", "home": True, "room": "Kitchen", "speak": True, "phone": True}
+    assert h.send() == {"state": "spoken", "room": "Kitchen", "until": None}
+    # What was picked for her is not heard; a tag labelled "Ann" is: not hers, so she is out and the message waits.
+    h = house(atlas_3d_carries={"person.ann": ["ble:gone"]})
+    h.ann_is("unknown")
+    h.obj.update(user_label="Ann", linked_entities=[])
+    assert h.status()["people"][0] == {"id": "person.ann", "name": "Ann", "home": False, "room": None, "speak": False, "phone": True}
+    assert h.send()["state"] == "held"
+    # Hers, and last heard longer ago than the away timeout: out. Heard over a minute ago: home, no room, the phone.
+    h = house()
+    h.ann_is("unknown")
+    h.obj["age_s"] = 301
+    assert h.send()["state"] == "held"
+    h = house()
+    h.ann_is("unknown")
+    h.obj["age_s"] = TL.ROOM_FRESH_S + 1
+    assert h.send()["state"] == "phone" and h.status()["people"][0]["home"] is True
+
+
+# ── delivering is never the poll's wait ─────────────────────────────────────
+
+def _waiting(h) -> str:
+    """Ann moving, a message for her waiting, and then her room settled: the next poll finds it due."""
+    h.moves("Den", "Kitchen")
+    mid = h.send()["message_id"]
+    h.moves("Kitchen", "Kitchen")
+    return mid
+
+
+def test_a_speaker_that_takes_long_does_not_lengthen_the_poll(house) -> None:
+    h = house()
+    mid = _waiting(h)
+
+    async def scenario() -> None:
+        gate = h.gates[("tts", "speak")] = asyncio.Semaphore(0)
+        await h.apoll()                                             # back at once: the speech has only been started
+        assert len(h.spoken) == 1 and h.store.going == {mid} and SECRET in h.kept, "being said: still the message that waits"
+        for _ in range(3):
+            await h.apoll()
+        assert len(h.calls) == 1, "and not started again while it is being said"
+        assert (await h.acmd(TL.ws_tell_status))["waiting"][0]["id"] == mid
+        await h.apoll(TL.HOLD_S)                                    # nor is one that is being said expired under it
+        assert h.words == ["sent"] and h.store.going == {mid} and SECRET in h.kept
+        gate.release()                                              # the speaker answers
+        await h.finish()
+        assert h.store.going == set() and SECRET not in h.kept and h.disk[TL.STORE_KEY]["queue"] == []
+        assert h.words == ["sent", "spoken"] and (await h.acmd(TL.ws_tell_status))["last"]["person.ann"]["state"] == "spoken"
+    asyncio.run(scenario())
+    src = (_CC / "tell.py").read_text(encoding="utf-8")
+    poll = src[src.index("async def async_poll("):src.index("# ── the panel's commands")]
+    assert "_async_deliver" not in poll.replace("hass.async_create_background_task(_async_deliver_waiting(", "").split('"""')[2], \
+        "the poll awaits no delivery: it starts a task"
+
+
+def test_a_speaker_that_never_answers_holds_up_neither_the_next_poll_nor_anyone_else(house, monkeypatch) -> None:
+    monkeypatch.setattr(TL, "CALL_TIMEOUT_S", 0.05)
+    h = house()
+    h.states.d["person.bob"] = _st("person.bob", "not_home", friendly_name="Bob", device_trackers=["device_tracker.bob_phone"])
+    h.phones["device_tracker.bob_phone"] = SimpleNamespace(identifiers={("mobile_app", "x2")}, name="Bob Phone", name_by_user=None)
+    h.have.add(("notify", "mobile_app_bob_phone"))
+    assert h.send("for Bob", user=KIM, person="person.bob")["state"] == "held"
+    h.states.d["person.bob"].state = "home"
+    h.poll()                                                        # Bob is home: a minute and a half for a speaking room
+    mid = _waiting(h)
+
+    async def scenario() -> None:
+        h.gates[("tts", "speak")] = stuck = asyncio.Semaphore(0)    # never released: the Kitchen's speaker never answers
+        await h.apoll(TL.ARRIVE_S)                                  # Ann's is said in the Kitchen, Bob's goes to his phone
+        assert len(h.spoken) == 1 and h.store.going == {mid}
+        assert h.phoned == [("notify", "mobile_app_bob_phone", {"title": "Kim", "message": "for Bob"}, True)], "Bob's did not wait for Ann's speaker"
+        assert [m["to"] for m in h.store.queue] == ["person.ann"]
+        await h.apoll()                                             # and the next poll comes back as well
+        # A message sent now for someone else is answered with what came of it.
+        assert (await h.acmd(TL.ws_tell_send, KIM, person="person.bob", message="again"))["state"] == "phone"
+        await asyncio.sleep(0.2)                                    # past the wait for the call
+        call = next(t for t in h.tasks if "_async_speak" in repr(t.get_coro()))
+        assert not call.done() and not call.cancelled(), "the speech is left to finish, never cut off"
+        assert h.store.going == set() and h.store.queue == [] and SECRET not in h.kept, "taken as said: nothing waits on it"
+        assert h.words.count("spoken") == 1 and (await h.acmd(TL.ws_tell_status))["last"]["person.ann"]["state"] == "spoken"
+        # Sent straight to a speaker that never answers: the command itself answers after the same wait.
+        h.clock += TL.RATE_S
+        assert (await h.acmd(TL.ws_tell_send, person="person.ann", message=SECRET))["state"] == "spoken"
+        stuck.release()
+        stuck.release()
+        await h.finish()
+    asyncio.run(scenario())
+
+
+def test_a_phone_that_never_answers_is_taken_as_sent(house, monkeypatch) -> None:
+    monkeypatch.setattr(TL, "CALL_TIMEOUT_S", 0.05)
+    h = house()
+    h.moves("Den", "Den")                                           # no speaker there: her phone
+
+    async def scenario() -> None:
+        stuck = h.gates[("notify", "mobile_app_ann_phone")] = asyncio.Semaphore(0)
+        assert (await h.acmd(TL.ws_tell_send, person="person.ann", message=SECRET)) == {"state": "phone", "room": None, "until": None}
+        stuck.release()
+        await h.finish()
+    asyncio.run(scenario())
+    assert h.words == ["sent", "skip_no_announce", "phone"]
+
+
+def test_cancel_while_it_is_being_said_is_too_late_and_changes_nothing(house, caplog) -> None:
+    """It answered "cancelled", the message was said anyway, and the poll's hook ended in a ValueError."""
+    caplog.set_level(logging.DEBUG)
+    h = house()
+    mid = _waiting(h)
+
+    async def scenario() -> None:
+        gate = h.gates[("tts", "speak")] = asyncio.Semaphore(0)
+        await h.apoll()
+        before = h.kept
+        assert await h.acmd(TL.ws_tell_cancel, KIM, message_id=mid) == {"error": "unauthorized"}, "still nobody else's to ask about"
+        assert await h.acmd(TL.ws_tell_cancel, message_id=mid) == {"error": "too_late"}
+        assert await h.acmd(TL.ws_tell_cancel, ADMIN, message_id=mid) == {"error": "too_late"}
+        assert h.kept == before and h.store.going == {mid} and "cancelled" not in h.words
+        gate.release()
+        await h.finish()
+        assert await h.acmd(TL.ws_tell_cancel, message_id=mid) == {"error": "not_found"}
+    asyncio.run(scenario())
+    assert h.words == ["sent", "spoken"] and h.status()["last"]["person.ann"]["state"] == "spoken" and SECRET not in h.kept
+    assert "ended early" not in caplog.text and "ValueError" not in caplog.text
+    src = (_CC / "tell.py").read_text(encoding="utf-8")
+    assert 'connection.send_error(msg["id"], "too_late", "That message is being delivered now.")' in src
+
+
+@pytest.mark.parametrize("how", ["switched off", "the licence lapsed", "a factory reset"])
+def test_switching_it_off_while_one_is_being_said_raises_nothing_and_leaves_no_text(house, monkeypatch, caplog, how) -> None:
+    caplog.set_level(logging.DEBUG)
+    h = house()
+    _waiting(h)
+
+    async def scenario() -> None:
+        gate = h.gates[("tts", "speak")] = asyncio.Semaphore(0)
+        await h.apoll()
+        assert len(h.spoken) == 1 and SECRET in h.kept
+        if how == "the licence lapsed":
+            monkeypatch.setattr(TL, "allowed", lambda _h: False)
+            await h.apoll()                                         # the poll finds it lapsed, with one being said
+        else:
+            if how == "switched off":
+                h.settings["tell_enabled"] = False                  # as the settings command does: the switch, then async_clear
+            assert await TL.async_clear(h.hass) is True
+            await h.apoll()
+        assert SECRET not in h.kept and h.disk[TL.STORE_KEY] == {"queue": [], "last": {}}
+        gate.release()                                              # the speaker answers after all
+        await h.finish()
+        await h.apoll()
+    asyncio.run(scenario())
+    assert SECRET not in h.kept and h.disk[TL.STORE_KEY] == {"queue": [], "last": {}} and h.store.going == set()
+    assert len(h.calls) == 1 and h.words == ["sent"], "nothing more said, nothing written back or counted"
+    assert "ended early" not in caplog.text and "ValueError" not in caplog.text and SECRET not in caplog.text
+
+
+def test_switching_it_off_while_one_sent_at_once_is_being_said_keeps_nothing_of_it(house) -> None:
+    h = house()
+
+    async def scenario() -> None:
+        gate = h.gates[("tts", "speak")] = asyncio.Semaphore(0)
+        sending = asyncio.ensure_future(h.acmd(TL.ws_tell_send, person="person.ann", message=SECRET))
+        await h.moment()
+        assert len(h.spoken) == 1 and not sending.done()
+        h.settings["tell_enabled"] = False
+        await TL.async_clear(h.hass)
+        gate.release()
+        assert (await sending)["state"] == "spoken", "it was said: the answer says so"
+    asyncio.run(scenario())
+    assert h.store.last == {} and h.store.queue == [] and SECRET not in h.kept and h.disk == {}
+
+
+def test_many_held_messages_for_one_person_are_said_in_order_one_at_a_time(house) -> None:
+    h = house()
+    h.ann_is("not_home")
+    for i in range(TL.PER_PERSON_MAX):
+        h.clock += TL.RATE_S
+        assert h.send(f"note {i}")["state"] == "held"
+    h.ann_is("home")
+
+    async def scenario() -> None:
+        gate = h.gates[("tts", "speak")] = asyncio.Semaphore(0)
+        for i in range(TL.PER_PERSON_MAX):
+            for _ in range(3):                                      # however many polls pass while one is being said
+                await h.apoll()
+                assert [c[2]["message"] for c in h.spoken] == [f"Sam: note {n}" for n in range(i + 1)], "the oldest first, and one at a time"
+            assert len(h.store.going) == 1 and len(h.store.queue) == TL.PER_PERSON_MAX - i
+            # The ones behind it still wait, and can still be cancelled; here they are left to be said.
+            gate.release()
+            await h.finish()
+            assert len(h.store.queue) == TL.PER_PERSON_MAX - i - 1 and h.store.going == set()
+        await h.apoll()
+        assert len(h.calls) == TL.PER_PERSON_MAX
+    asyncio.run(scenario())
+    assert h.words == ["sent", "held"] * 5 + ["spoken"] * 5 and h.disk[TL.STORE_KEY]["queue"] == []
+
+
+def test_a_message_sent_while_another_is_being_said_to_them_waits_its_turn(house) -> None:
+    """One at a time for a person, whoever sends: two speeches never talk over each other on one speaker."""
+    h = house()
+
+    async def scenario() -> None:
+        gate = h.gates[("tts", "speak")] = asyncio.Semaphore(0)
+        first = asyncio.ensure_future(h.acmd(TL.ws_tell_send, SAM, person="person.ann", message="first"))
+        await h.moment()
+        second = asyncio.ensure_future(h.acmd(TL.ws_tell_send, KIM, person="person.ann", message="second"))
+        await h.moment()
+        assert [c[2]["message"] for c in h.spoken] == ["Sam: first"] and not first.done() and not second.done()
+        gate.release()
+        assert (await first)["state"] == "spoken"
+        await h.moment()
+        assert [c[2]["message"] for c in h.spoken] == ["Sam: first", "Kim: second"] and not second.done()
+        gate.release()
+        assert (await second)["state"] == "spoken"
+    asyncio.run(scenario())
+
+
 # ── caps, the rate, cancel ──────────────────────────────────────────────────
 
 def test_at_most_5_wait_for_one_person_and_20_in_all(house) -> None:
@@ -672,7 +1041,45 @@ def test_one_message_per_user_in_five_seconds(house) -> None:
     h.clock += TL.RATE_S
     assert h.send(person="person.nobody") == {"error": "invalid_format"} and h.send("   ") == {"error": "invalid_format"}
     assert h.send(person="light.kitchen") == {"error": "invalid_format"}
+    # Only a person is written to: an entity Home Assistant has, and that is no person, is refused as well.
+    said = len(h.calls)
+    for not_a_person in ("device_tracker.ann_phone", "media_player.kitchen", "tts.piper"):
+        assert h.states.get(not_a_person) is not None and h.send(person=not_a_person) == {"error": "invalid_format"}
+    assert len(h.calls) == said
     assert h.send()["state"] == "spoken"
+
+
+def test_at_most_six_messages_reach_one_person_in_a_minute_whoever_sends_them(house) -> None:
+    """The five seconds are each sender's own: without this, a few accounts (or one, every five seconds) could make
+    a room speak without end."""
+    assert (TL.TO_ONE_MAX, TL.TO_ONE_S) == (6, 60)
+    h = house()
+    users = [SimpleNamespace(id=f"u_{n}", name=f"User {n}", is_admin=False) for n in range(8)]
+    for u in users[:6]:
+        h.clock += 1
+        assert h.send(user=u)["state"] == "spoken"
+    h.clock += 1
+    assert h.send(user=users[6]) == {"error": "too_many_to_one"} and len(h.calls) == 6
+    assert h.send(user=ADMIN) == {"error": "too_many_to_one"}, "an administrator too"
+    assert h.send(user=users[6], person="person.bob")["state"] == "no_route", "someone else can still be written to"
+    # One sender alone, every five seconds, is stopped the same way.
+    h.clock = T0 + 1 + TL.TO_ONE_S - 0.1
+    assert h.send(user=users[7]) == {"error": "too_many_to_one"}
+    h.clock += 0.1                                                  # a minute after the first of the six
+    assert h.send(user=users[7])["state"] == "spoken"
+    assert h.send(user=users[6]) == {"error": "too_many_to_one"}, "a message refused did not count, one delivered does"
+    # A held message counts as it is sent, not as it is delivered; switching off forgets the count.
+    h = house()
+    h.ann_is("not_home")
+    for u in users[:5]:
+        assert h.send(user=u)["state"] == "held"
+    assert h.send(user=users[5]) == {"error": "too_many"} and h.send(user=users[6]) == {"error": "too_many"}
+    assert h.cancel(h.status(users[0])["waiting"][0]["id"], users[0]) == {"cancelled": True}
+    assert h.send(user=users[5])["state"] == "held" and h.send(user=users[6]) == {"error": "too_many_to_one"}
+    asyncio.run(TL.async_clear(h.hass))
+    assert TL._DATA_GOT not in h.hass.data[DOMAIN]
+    src = (_CC / "tell.py").read_text(encoding="utf-8")
+    assert 'connection.send_error(msg["id"], "too_many_to_one", "Too many messages for one person in a minute. Wait a little.")' in src
 
 
 def test_a_message_is_1_to_300_characters_with_no_nul() -> None:
@@ -777,6 +1184,27 @@ def test_it_is_in_no_backup_of_padspans_no_setting_and_no_diagnostics(house) -> 
     h.hass.data[DOMAIN]["coordinator"] = None
     entry = SimpleNamespace(entry_id="e1", title="PadSpan", data={}, options={})
     assert SECRET not in json.dumps(asyncio.run(D.async_get_config_entry_diagnostics(h.hass, entry)), default=str)
+
+
+def test_the_words_say_what_home_assistant_itself_keeps() -> None:
+    """They said a message said at once is "kept nowhere". PadSpan keeps none of it, but Home Assistant's recorder
+    stores the call that said or sent it, words and all, as it does any automation's: every place that says what is
+    kept says that too, and none says nothing is."""
+    manual = _ROOT / "docs" / "manual"
+    card = (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
+    texts = {name: " ".join((manual / name).read_text(encoding="utf-8").split())
+             for name in ("13-alerts.md", "24-privacy.md", "de/13-alerts.md", "de/24-privacy.md")}
+    texts["the card"] = card[card.index("// ── Tell a person (tell.py, 2026-12-06)"):card.index("// ── Fabric source")]
+    note = _ROOT / "changelog.d" / "tell-a-person.md"
+    if note.exists():                                              # until the release gathers it
+        texts["the release note"] = note.read_text(encoding="utf-8")
+    for name, text in texts.items():
+        assert "recorder" in text.lower() and ("10 days" in text or "10 Tage" in text), name
+        for never in ("kept nowhere", "What is kept: nothing", "Was aufbewahrt wird: nichts"):
+            assert never not in text, (name, never)
+    for name in ("13-alerts.md", "de/13-alerts.md"):
+        assert "Home Assistant 2024.10" in texts[name], name
+    assert "Home Assistant 2024.10 or later" in texts.get("the release note", "Home Assistant 2024.10 or later")
 
 
 # ── the opt-in report: counts only ──────────────────────────────────────────

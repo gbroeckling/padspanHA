@@ -1,5 +1,5 @@
 {
-  "_about": "Which tracked thing is a person's? One table for both sides of the one rule: views/live_aboard_tracked.js peopleOf over trackedOf (the map) and tell.person_place (the server, for Tell a person). tests/test_tell.py runs it through both. states: Home Assistant's, by entity id; objects: PadSpan's, as the live snapshot lists them; carries: settings.atlas_3d_carries (People & devices); theirs: each person's thing by its key, or null.",
+  "_about": "Which tracked thing is a person's? One table for both sides of the one rule: views/live_aboard_tracked.js peopleOf over trackedOf (the map) and tell.person_place (the server, for Tell a person). tests/test_tell.py runs it through both. states: Home Assistant's, by entity id; objects: PadSpan's, as the live snapshot lists them; carries: settings.atlas_3d_carries (People & devices); theirs: each person's thing by its key, or null. home (only where Home Assistant calls the people unknown, and their things are known by a room alone, which is where the map shows it): is each of them home? Only while the thing that is theirs is a radio PadSpan hears in the house now: the map's wantedOf and tell.places, asked of that one thing, so home and the room never come from two.",
   "cases": [
     {"why": "a phone linked to one of the person's device trackers is theirs",
      "states": {"person.ann": {"state": "home", "attributes": {"friendly_name": "Ann", "device_trackers": ["device_tracker.ann_phone"]}},
@@ -140,7 +140,26 @@
      "objects": [{"key": "entity:device_tracker.cara", "kind": "entity", "entity_id": "device_tracker.cara", "room": "Den", "linked_entities": ["device_tracker.cara"]},
                  {"key": "entity:device_tracker.dan", "kind": "entity", "entity_id": "device_tracker.dan", "room": "Den"}],
      "carries": null,
-     "theirs": {"person.cara": "entity:device_tracker.cara", "person.dan": null}},
+     "theirs": {"person.cara": "entity:device_tracker.cara", "person.dan": null},
+     "home": {"person.cara": false, "person.dan": false}},
+
+    {"why": "someone Home Assistant calls unknown is home while the thing that is theirs is heard in the house: theirs by the name it is shown under (no label of its own), or picked for them",
+     "states": {"person.cara": {"state": "unknown", "attributes": {"friendly_name": "Cara"}},
+                "person.dan": {"state": "unknown", "attributes": {"friendly_name": "Dan"}}},
+     "objects": [{"key": "ble:cara", "kind": "ble", "best_name": "Cara", "room": "Den", "age_s": 3},
+                 {"key": "ble:watch", "kind": "ble", "user_label": "Watch", "room": "Office", "age_s": 3}],
+     "carries": {"person.dan": ["ble:watch"]},
+     "theirs": {"person.cara": "ble:cara", "person.dan": "ble:watch"},
+     "home": {"person.cara": true, "person.dan": true}},
+
+    {"why": "and out while it is not: what was picked is not heard (a tag labelled as they are is not theirs then), or theirs has gone quiet",
+     "states": {"person.eve": {"state": "unknown", "attributes": {"friendly_name": "Eve"}},
+                "person.fay": {"state": "unknown", "attributes": {"friendly_name": "Fay"}}},
+     "objects": [{"key": "ble:eve", "kind": "ble", "user_label": "Eve", "room": "Den", "age_s": 3},
+                 {"key": "ble:fay", "kind": "ble", "user_label": "Fay", "room": "Den", "age_s": 4000, "away": true}],
+     "carries": {"person.eve": ["ble:gone"]},
+     "theirs": {"person.eve": null, "person.fay": "ble:fay"},
+     "home": {"person.eve": false, "person.fay": false}},
 
     {"why": "a thing with no key of its own goes by its address; one the snapshot calls away is still theirs (home or out is another rule)",
      "states": {"person.ann": {"state": "not_home", "attributes": {"friendly_name": "Ann"}},

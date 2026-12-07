@@ -1088,6 +1088,7 @@ function _settingsPresence(ctx, el){
 
   // ── Tell a person (tell.py, 2026-12-06): off until turned on here ─────────
   // Whether this licence has it is the backend's answer (settings.tell_allowed), never a rung named here.
+  // On a Home Assistant too old for it (tell.py MIN_HA) the answer is no for everyone, and tell_ha_old says that is why.
   {
     const tOn = settings.tell_enabled === true, tMay = settings.tell_allowed === true;
     const save = async (patch) => {
@@ -1121,13 +1122,14 @@ function _settingsPresence(ctx, el){
     put("phones", el("div",{class:"card","data-focus-part":"tell",style:"border-color:" + (tOn && tMay ? "#52b788" : "#2d4a38")},[
       el("div",{class:"h2",style:"margin:0 0 4px;color:#52b788"}, t("Tell a person")),
       el("div",{style:rowStyle},[ tToggle, el("span",{style:"font-size:13px;color:" + (tMay ? "#e2e8f0" : "#64748b")}, t("Send a message to someone, where they are")) ]),
-      tMay ? null : el("div",{style:"font-size:11px;color:#94a3b8;margin:0 0 6px 26px"}, t("PadSpan Pro (Settings \u2192 PadSpan licence).")),
+      tMay ? null : el("div",{style:"font-size:11px;color:#94a3b8;margin:0 0 6px 26px"},
+        settings.tell_ha_old === true ? t("Needs Home Assistant 2024.10 or later.") : t("PadSpan Pro (Settings \u2192 PadSpan licence).")),
       el("div",{class:"muted",style:"font-size:12px;margin:4px 0 8px;line-height:1.5"},
-        t("Tap someone on the Atlas and type a message. It is said only on a speaker in the room they are in: a Sonos, Music Assistant or Squeezebox player matched to that room in Audio, or an Assist satellite in it, which give the music back afterwards. With no such speaker it goes to their phone, through the Home Assistant app; if they are out, it waits until they are home, 12 hours at most. Off: nothing is said, kept or asked.")),
+        t("Tap someone on the Atlas and type a message. It is said only on a speaker in the room they are in: a Sonos, Music Assistant or Squeezebox player matched to that room in Audio that Home Assistant says can play an announcement, or an Assist satellite in it. These give the music back afterwards. With no such speaker it goes to their phone, through the Home Assistant app; if they are out, it waits until they are home, 12 hours at most. Off: nothing is said, kept or asked.")),
       el("div",{style:rowStyle},[ el("span",{style:"font-size:12px;color:#94a3b8"},t("Speak with")), tVoice ]),
       el("div",{style:rowStyle},[ el("span",{style:"font-size:12px;color:#94a3b8"},t("Quiet hours (the phone instead)")), tFrom, el("span",{style:"font-size:12px;color:#94a3b8"},"–"), tTo ]),
       el("div",{class:"muted",style:"font-size:11px"},
-        t("Only an administrator can change this; anyone signed in can send. A message that waits is kept in Home Assistant's .storage until it is delivered or 12 hours pass, so it is in Home Assistant's own backups meanwhile. It is never in a PadSpan backup, the usage report or the log.")),
+        t("Only an administrator can change this; anyone signed in can send. PadSpan keeps a message's words only while it waits: in Home Assistant's .storage, and so in Home Assistant's backups meanwhile, until it is delivered or cancelled, 12 hours pass or this is turned off. PadSpan never puts them in the log, the usage report or a PadSpan backup. Home Assistant itself records the call that says or sends a message, words included, as it does for any automation that speaks or notifies, for as long as its recorder keeps events (10 days unless you changed that), and its backups hold that record.")),
     ]));
   }
 

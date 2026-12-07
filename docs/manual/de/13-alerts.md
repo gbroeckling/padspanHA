@@ -301,7 +301,8 @@ Eine Nachricht für eine einzelne Person, gesprochen dort, wo sie gerade ist. Es
 ans ganze Haus. Aus, bis du sie unter
 **Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person** einschaltest (nur ein
 Administrator; PadSpan Pro). Die Personen müssen auf der Karte sein: **Show people**
-([Kapitel 16](16-live-aboard.md#einschalten)).
+([Kapitel 16](16-live-aboard.md#einschalten)). Das braucht Home Assistant 2024.10 oder neuer: Auf
+einem älteren lässt sich der Schalter nicht einschalten, und seine Karte sagt das.
 
 1. Tippe im Atlas, auf der flachen Karte oder in Live Aboard, auf eine Person und drücke auf ihrer
    Karte **Nachricht…**.
@@ -316,10 +317,13 @@ Administrator; PadSpan Pro). Die Personen müssen auf der Karte sein: **Show peo
 | Zu Hause, ohne solchen Lautsprecher und ohne Handy | Sie wird nicht gesendet, und PadSpan sagt das sofort. |
 
 - **Ein Lautsprecher, der sprechen kann**, ist ein Sonos-, Music-Assistant- oder Squeezebox-Player,
-  der dem Raum in Audio zugeordnet ist ([Kapitel 15](15-the-atlas.md#audio)), oder ein
-  Assist-Satellit im Home-Assistant-Bereich des Raums. Sie spielen die Musik nach der Nachricht
-  weiter. Jeder andere Player (Google Cast, HEOS, ein Fernseher) würde die Musik stoppen, deshalb
-  geht die Nachricht dann ans Handy.
+  der dem Raum in Audio zugeordnet ist ([Kapitel 15](15-the-atlas.md#audio)) und von dem Home
+  Assistant sagt, dass er eine Durchsage abspielen kann, oder ein Assist-Satellit im
+  Home-Assistant-Bereich des Raums. Sie spielen die Musik nach der Nachricht weiter. Ein Player,
+  der keine Durchsage abspielen kann (ein Squeezebox-Player in manchen Versionen von Home
+  Assistant, darunter 2025.1), und jede andere Art von Player (Google Cast, HEOS, ein Fernseher)
+  würden die Musik stoppen und werden deshalb übergangen: Dann spricht der nächste zugeordnete
+  Player des Raums, sonst geht die Nachricht ans Handy.
 - **Ihr Raum** ist der Raum ihres Handys, ihrer Uhr oder ihres Tags, so wie PadSpan sie hört. Ein
   Raum, der zuletzt vor über einer Minute gehört wurde, oder einer, den nur ein
   Home-Assistant-Tracker liefert, wird nicht genutzt: dann das Handy. Geht jemand von Raum zu Raum,
@@ -331,19 +335,30 @@ Administrator; PadSpan Pro). Die Personen müssen auf der Karte sein: **Show peo
   erste, die Home Assistant hat. Gibt es keine, geht jede Nachricht ans Handy.
 - **Ruhezeiten (dann aufs Handy)**: Zwischen den beiden Uhrzeiten wird nichts laut gesprochen.
 - Eine wartende Nachricht steht auf der Karte dieser Person, mit **Abbrechen**, für den Benutzer,
-  der sie gesendet hat. Ein Administrator kann jede abbrechen. Höchstens 5 Nachrichten warten auf
-  eine Person, und 20 insgesamt.
-- Senden kann jeder, der in Home Assistant angemeldet ist, auch der Benutzer eines Wandbildschirms,
-  eine Nachricht alle 5 Sekunden.
+  der sie gesendet hat. Ein Administrator kann jede abbrechen. Eine, die in diesem Moment
+  gesprochen oder gesendet wird, lässt sich nicht mehr abbrechen. Höchstens 5 Nachrichten warten
+  auf eine Person, und 20 insgesamt; mehrere für eine Person werden nacheinander gesprochen, die
+  älteste zuerst.
+- Senden kann jeder, der in Home Assistant angemeldet ist, auch der Benutzer eines Wandbildschirms:
+  jeder eine Nachricht alle 5 Sekunden, und alle zusammen höchstens 6 Nachrichten pro Minute an
+  eine Person.
 
-Was aufbewahrt wird: nichts, wenn eine Nachricht sofort gesprochen oder gesendet wird. Eine wartende
-liegt im Ordner `.storage` von Home Assistant (`padspan_ha.tell`), bis sie zugestellt oder
-abgebrochen ist oder 12 Stunden vergangen sind; dann wird ihr Text gelöscht. So lange ist sie in den
-vollständigen Backups von Home Assistant, und nie in einem PadSpan-Backup. „Nachricht an eine
-Person“ auszuschalten oder ein Werksreset löscht, was wartet. PadSpan schreibt keine Nachricht ins
-Protokoll, und der Nutzungsbericht zählt sie nur. Die Worte selbst gehen an die Sprachausgabe und
-die Benachrichtigungsdienste von Home Assistant: Eine Cloud-Stimme und jede Benachrichtigung an ein
-Handy tragen sie so aus dem Haus, wie diese Dienste es tun ([Kapitel 24](24-privacy.md)).
+Was PadSpan aufbewahrt: die Worte einer Nachricht nur, bis sie zugestellt ist. Eine sofort
+gesprochene oder gesendete schreibt PadSpan nie auf die Festplatte. Eine wartende liegt im Ordner
+`.storage` von Home Assistant (`padspan_ha.tell`), bis sie zugestellt oder abgebrochen ist oder 12
+Stunden vergangen sind; dann wird ihr Text gelöscht. So lange ist sie in den vollständigen Backups
+von Home Assistant, und nie in einem PadSpan-Backup. „Nachricht an eine Person“ auszuschalten oder
+ein Werksreset löscht, was wartet. PadSpan schreibt keine Nachricht ins Protokoll, und der
+Nutzungsbericht zählt sie nur.
+
+Was Home Assistant aufbewahrt: seine eigene Aufzeichnung, die PadSpan weder verhindern noch löschen
+kann. Den Aufruf, der eine Nachricht spricht oder sendet, speichert der Recorder von Home
+Assistant mit den Worten der Nachricht, wie bei jeder Automation, die spricht oder benachrichtigt,
+so lange der Recorder Ereignisse aufbewahrt (10 Tage, wenn du das nicht geändert hast). Diese
+Aufzeichnung liegt in der Datenbank von Home Assistant und damit in dessen Backups. Die Worte
+selbst gehen an die Sprachausgabe und die Benachrichtigungsdienste von Home Assistant: Eine
+Cloud-Stimme und jede Benachrichtigung an ein Handy tragen sie so aus dem Haus, wie diese Dienste
+es tun ([Kapitel 24](24-privacy.md)).
 
 ## Reparaturen
 

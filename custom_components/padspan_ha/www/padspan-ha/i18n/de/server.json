@@ -265,6 +265,8 @@
 "Wait a few seconds before the next message.": "Warte ein paar Sekunden bis zur nächsten Nachricht.",
 "Too many messages are waiting. Cancel one, or wait until they are delivered.": "Es warten zu viele Nachrichten. Brich eine ab oder warte, bis sie zugestellt sind.",
 "That message is no longer waiting.": "Diese Nachricht wartet nicht mehr.",
+"Too many messages for one person in a minute. Wait a little.": "Zu viele Nachrichten für eine Person in einer Minute. Warte kurz.",
+"That message is being delivered now.": "Diese Nachricht wird gerade zugestellt.",
 "Only its sender or an administrator can cancel a message": "Nur der Absender oder ein Administrator kann eine Nachricht abbrechen",
 "Only an administrator can change Tell a person": "Nur ein Administrator kann „Nachricht an eine Person“ ändern",
 "That is not a text-to-speech entity": "Das ist keine Sprachausgabe-Entität"

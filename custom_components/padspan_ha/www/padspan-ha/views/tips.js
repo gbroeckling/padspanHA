@@ -153,7 +153,8 @@ export const TIPS = Object.freeze([
   { id: "tell", need: "pro", where: BOTH, admin: true,
     get title() { return t("Tell someone, in the room they are in"); },
     get body() { return t("Tell a person: tap someone on the map and type a message. It is said on a speaker in their room, or sent to their phone."); },
-    fit: (f) => (f.people && (f.speakers || f.phones) ? 2 : 0),
+    // Never on a Home Assistant too old for it (settings.tell_ha_old, tell.py MIN_HA): its switch is greyed there.
+    fit: (f) => (!f.tellOld && f.people && (f.speakers || f.phones) ? 2 : 0),
     used: { settings: ["tell_enabled"] },
     target: { view: "settings", tab: "presence", part: "tell", reveal: "phones" } },
   { id: "atlas_overview", need: "pro", where: BOTH, admin: true, surface: "overview",
@@ -312,7 +313,7 @@ export function factsFrom(src) {
   const openers = o.openers instanceof Set ? o.openers : openersFrom(model, s, states);
   const f = { plans: 0, rooms: 0, lights: 0, placedLights: 0, receivers: 0, tracked: 0, climate: 0, airSensors: 0,
     shades: 0, garage: 0, openings: 0, media: 0, audioMatched: 0, alarmPanels: 0, wled: 0, vacuums: 0, aiTasks: 0,
-    speakers: 0, phones: 0, people: s.atlas_3d_people === true,
+    speakers: 0, phones: 0, people: s.atlas_3d_people === true, tellOld: s.tell_ha_old === true,
     house3d: s.atlas_3d_enabled === true, wifiSurvey: !!o.wifiSurvey };
   for (const eid of Object.keys(states)) {
     const st = states[eid], dom = eid.split(".")[0];

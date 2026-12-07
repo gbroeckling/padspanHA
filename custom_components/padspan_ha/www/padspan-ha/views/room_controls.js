@@ -58,7 +58,9 @@
 //               player's lines, on, idle or off, and on no other player's (openPlay): the music playing in another
 //               room brought here, a search, and what was played lately or is liked; one press starts it. One
 //               engine, Home Assistant's music_assistant integration: every list is its answer, asked for when the
-//               card shows it. Nothing of it is kept here, and no music service is talked to from here.
+//               card shows it. Nothing of it is kept here, and no music service is signed in to from here; an item's
+//               picture is the browser's own read of the address Music Assistant gives (thumb), which can be the
+//               music service's picture server.
 //
 // One press is one Home Assistant service call, from the browser with the
 // person's own login, as a light's is; a volume's number moves with each press

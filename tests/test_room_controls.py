@@ -172,3 +172,18 @@ def test_the_matching_card_goes_with_the_panel():
     panel = _src("lights_panel.js")
     body = panel[panel.index("disconnectedCallback(){"):][:1500]
     assert "if(this._rc) this._rc.close();" in body
+
+
+def test_the_play_cards_words_say_where_its_pictures_come_from():
+    """It said PadSpan "contacts no music service", while an item's picture is loaded by the browser from the address
+    Music Assistant gives, which can be the service's own picture server. The words say so now; the card is as it was."""
+    for name, said, gone in (("15-the-atlas.md", "signs in to no music service", "contacts no music service"),
+                             ("de/15-the-atlas.md", "meldet sich bei keinem Musikdienst an", "spricht selbst mit keinem Musikdienst")):
+        text = " ".join((_ROOT / "docs" / "manual" / name).read_text(encoding="utf-8").split())
+        assert said in text and gone not in text, name
+        assert ("picture server" in text) or ("Bildserver des Musikdienstes" in text), name
+    note = (_ROOT / "changelog.d" / "audio-play-from-music-assistant.md")
+    if note.exists():                                              # until the release gathers it
+        text = note.read_text(encoding="utf-8")
+        assert "signs in to no music service" in text and "picture server" in text and "contacts no music service" not in text
+    assert "no music service is talked to from here" not in _src("views/room_controls.js")

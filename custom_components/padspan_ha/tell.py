@@ -12,14 +12,19 @@ until they are home.
 
 Off (settings.tell_enabled, False by default) nothing here runs: the presence
 poll calls in and gets an immediate return, the commands refuse, and no file
-is read or written.
+is read or written. The same on a Home Assistant before 2024.10 (MIN_HA),
+whatever the switch says: there notify runs a message as a template, so
+anyone's words would be run as one.
 
 WHO IS WHERE is the map's own rule (person_place, held to
 views/live_aboard_tracked.js peopleOf on one table): the thing picked for a
 person in People & devices, else one linked to their trackers or named as
 they are. Only a radio thing heard within ROOM_FRESH_S gives a room; a room
 known only from a Home Assistant tracker goes to the phone. Home or out is
-presence_rules.person_home, as everywhere.
+the one rule (presence_rules.person_is_home); for someone Home Assistant
+calls "unknown" it asks whether PadSpan places one of their own things in the
+house, and that is asked of this same thing, as the map asks it
+(live_aboard_tracked.js wantedOf): home and the room never come from two.
 
 THE LADDER, run when a message is sent and on each poll while one waits:
   speak   home, the room settled (the room shown is this poll's own room for
@@ -27,7 +32,8 @@ THE LADDER, run when a message is sent and on each poll while one waits:
           and outside quiet hours: an Assist satellite in the room's Home
           Assistant area (assist_satellite.announce), else the room's first
           matched Audio player that gives the music back after speech
-          (RESTORING), through tts.speak, never from its cache
+          (RESTORING, and the player itself says it can announce: ANNOUNCE),
+          through tts.speak, never from its cache
   phone   home with no such speaker, no text-to-speech entity, a speech that
           failed, quiet hours, or still moving after SETTLE_S: the Companion
           App phone behind one of their device trackers, through the alerts'
@@ -37,22 +43,32 @@ THE LADDER, run when a message is sent and on each poll while one waits:
   refuse  home with neither a speaker nor a phone: answered at once, nothing
           kept
 
-WHAT IS KEPT: only a message that waits, in .storage/padspan_ha.tell, saved at
-once on every change; no file until the first one waits. Its text is deleted
-when it is delivered, cancelled or expires, when the feature is switched off
-and on a factory reset. How each sender's last message to a person ended (a
-word and a time, no text) is kept OUTCOME_KEEP_S. None of it is in the
-settings, PadSpan's own backups, the diagnostics or the opt-in report, and the
-text is never logged: a call that fails is logged by its error's type alone.
+WHAT IS KEPT, by PadSpan: only a message that waits, in
+.storage/padspan_ha.tell, saved at once on every change; no file until the
+first one waits. Its text is deleted when it is delivered, cancelled or
+expires, when the feature is switched off and on a factory reset. How each
+sender's last message to a person ended (a word and a time, no text) is kept
+OUTCOME_KEEP_S. None of it is in the settings, PadSpan's own backups, the
+diagnostics or the opt-in report, and the text is never logged: a call that
+fails is logged by its error's type alone. Home Assistant keeps its own
+record, which is not PadSpan's to delete: its recorder stores the call that
+spoke or sent a message, words and all, as it does any automation's, for as
+long as it keeps events. The manual says so.
+
+DELIVERING is never the poll's wait: the poll decides and hands a message
+that is due to a task of its own, one at a time for a person and in the order
+sent. Each call to Home Assistant is waited for CALL_TIMEOUT_S at most.
 
 Counts for the opt-in report (telemetry TELL_EVENTS): words only, never a
 name, a room or a message.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import voluptuous as vol
@@ -62,7 +78,9 @@ from homeassistant.helpers.storage import Store
 
 from .const import DATA_SETTINGS, DOMAIN
 from .guest_tags import quiet_now
-from .presence_rules import _finite, _low, home_context, person_home, place_name, placed_in_house
+from .presence_rules import (
+    _finite, device_is_theirs, home_context, person_identity, person_is_home, place_name, placed_in_house,
+)
 from .quiet_errors import note as _quiet_error
 from .safe_store import async_load_readable
 from .screens import MESSAGE_MAX, NAME_MAX
@@ -85,14 +103,23 @@ SETTING = "tell_enabled"
 STORE_KEY = "padspan_ha.tell"
 DATA_TELL = "_tell_store"
 _DATA_SENT = "_tell_sent_at"          # {user id: when they last sent}, in memory
-# The integrations whose players give the music back after speech (tts.speak plays as an announcement on them).
+_DATA_GOT = "_tell_got_at"            # {person: when each message of their last TO_ONE_S was sent}, in memory
+# Before 2024.10 notify renders a message as a template, so any signed-in user's words would be run as one;
+# assist_satellite.announce came with 2024.10 too.
+MIN_HA = (2024, 10)
+# The integrations whose players give the music back after speech (tts.speak plays as an announcement on them),
+# each player only while it says so itself: an integration gains announcements with a Home Assistant version
+# (Squeezebox has none on 2025.1), and without them the speech would replace the music.
 RESTORING = ("sonos", "music_assistant", "squeezebox")
+ANNOUNCE = 1048576                    # MediaPlayerEntityFeature.MEDIA_ANNOUNCE, in a player's supported_features
 ROOM_FRESH_S = 60                     # only a radio thing heard this recently gives a room
 SETTLE_S = 45                         # home and still moving this long after sending: the phone (Room Change Delay is 40 s)
 ARRIVE_S = 90                         # held, then home: no speaking room this long after: the phone
 HOLD_S = 12 * 3600                    # a held message expires
 PER_PERSON_MAX, QUEUE_MAX = 5, 20     # messages waiting, for one person and in all
 RATE_S = 5                            # one message per user in this long
+TO_ONE_MAX, TO_ONE_S = 6, 60          # messages to one person, from everyone together, in this long
+CALL_TIMEOUT_S = 30                   # a call to Home Assistant is waited for this long
 OUTCOME_KEEP_S = 24 * 3600            # how a message ended is kept this long, without its text
 OFF_CODE = "tell_off"
 OFF_MESSAGE = "Tell a person is off. Turn it on in Settings → Tracking → Phones and guest tags."
@@ -113,8 +140,20 @@ def allowed(hass: Any) -> bool:
     return hass_tier_at_least(hass, LICENCE_TIER)
 
 
+def _ha_version() -> tuple[int, int] | None:
+    """Home Assistant's version, read as the photo reads do (kept small so tests can replace it)."""
+    from .ws_house3d_photo import _ha_version as read  # noqa: PLC0415
+    return read()
+
+
+def ha_ok() -> bool:
+    """This Home Assistant is new enough (MIN_HA). One whose version cannot be read is not."""
+    v = _ha_version()
+    return v is not None and v >= MIN_HA
+
+
 def enabled(hass: Any) -> bool:
-    return switched_on(hass) and allowed(hass)
+    return switched_on(hass) and ha_ok() and allowed(hass)
 
 
 def _bump(hass: Any, word: str) -> None:
@@ -137,6 +176,9 @@ class TellStore:
         self.queue: list[dict[str, Any]] = []     # {id, to, from, from_id, text, at, until, why}
         self.last: dict[str, dict[str, Any]] = {}  # "<sender's user id>|<person>": {state, at}
         self.loaded = False
+        # In memory only, never saved.
+        self.going: set[str] = set()               # the ids of the waiting messages being delivered now
+        self.turn: dict[str, asyncio.Lock] = {}    # one delivery at a time for a person
 
     async def async_load(self) -> None:
         if self.loaded:
@@ -181,6 +223,7 @@ async def async_clear(hass: HomeAssistant) -> bool:
     if st is not None:
         st.queue, st.last, st.loaded = [], {}, True
     dom.pop(_DATA_SENT, None)
+    dom.pop(_DATA_GOT, None)
     if not await _store_file_written(hass, STORE_KEY):
         return False
     await (st._store if st is not None else Store(hass, 1, STORE_KEY)).async_save({"queue": [], "last": {}})
@@ -219,6 +262,13 @@ def person_place(hass: Any, objects: Any, carries: Any = None) -> dict[str, dict
     tests/fixtures/person_place_cases.json holds the two to one table), so a
     message for someone goes where the map draws them. It stands beside the
     people count's own rule (ws_occupancy._claim_objects), which is unchanged.
+    A person's trackers and names, and whether a thing is theirs by its name
+    or its links, are presence_rules' own (person_identity, device_is_theirs),
+    asked as the map asks: of a person, only the trackers they are first on,
+    and their entity id's name (with spaces) when they have none of their
+    own; of a thing, the name it is shown under and its links, never a Home
+    Assistant tracker's own id. What is the map's alone stays here: the
+    picks, one thing each, a place before a room.
 
     What was picked for them in People & devices (carries: settings.
     atlas_3d_carries) and nothing else then; a thing picked for two people is
@@ -250,15 +300,11 @@ def person_place(hass: Any, objects: Any, carries: Any = None) -> dict[str, dict
         for k in picks.get(st.entity_id, ()):
             owner.setdefault(k, st.entity_id)
 
-    def trackers_of(st: Any) -> list[str]:
-        attrs = getattr(st, "attributes", None) or {}
-        got = attrs.get("device_trackers")
-        return [str(t) for t in [*(got if isinstance(got, list) else []), attrs.get("source")] if t]
-
+    trackers_of = {st.entity_id: person_identity(hass, st)[0] for st in people}
     first_on: dict[str, str] = {}
     for st in people:
         if st.entity_id not in picks:
-            for t in trackers_of(st):
+            for t in trackers_of[st.entity_id]:
                 first_on.setdefault(t, st.entity_id)
     taken = set(owner)
     out: dict[str, dict[str, Any] | None] = {}
@@ -268,18 +314,15 @@ def person_place(hass: Any, objects: Any, carries: Any = None) -> dict[str, dict
             things = [by_key[k] for k in picks[eid] if owner.get(k) == eid and k in by_key]
             out[eid] = next((o for o, spot in things if spot), things[0][0] if things else None)
             continue
-        attrs = getattr(st, "attributes", None) or {}
-        trackers = {t for t in trackers_of(st) if first_on.get(t) == eid}
-        names = {_low(attrs.get("friendly_name") or eid[7:].replace("_", " "))}
-        for t in trackers:
-            names.add(_low((getattr(hass.states.get(t), "attributes", None) or {}).get("friendly_name")))
-            names.add(_low(t.partition(".")[2].replace("_", " ")))
-        names.discard("")
+        name = (getattr(st, "attributes", None) or {}).get("friendly_name") or eid[7:].replace("_", " ")
+        trackers, names = person_identity(hass, SimpleNamespace(attributes={
+            "friendly_name": name, "device_trackers": [t for t in trackers_of[eid] if first_on.get(t) == eid]}))
+        names = {n.strip() for n in names} - {""}       # compared spaces aside, as the map compares them
         out[eid] = None
         for key, o, _spot in pool:
-            label = _low(o.get("best_name") or o.get("user_label") or o.get("private_ble_name") or o.get("name"))
-            links = o.get("linked_entities")
-            if key not in taken and ((isinstance(links, list) and trackers & {str(e) for e in links}) or (label and label in names)):
+            shown = {"user_label": o.get("best_name") or o.get("user_label") or o.get("private_ble_name") or o.get("name"),
+                     "linked_entities": o.get("linked_entities")}
+            if key not in taken and device_is_theirs(shown, trackers, names):
                 out[eid] = o
                 taken.add(key)
                 break
@@ -304,8 +347,9 @@ def _speaker(hass: Any, room: str) -> tuple[tuple[str, str] | None, bool]:
     them can). An Assist satellite in the room's Home Assistant area, where
     assist_satellite.announce exists: ("satellite", entity). Else the room's
     first matched Audio player (settings.room_audio_matches) that is there
-    and gives the music back after speech, where there is a text-to-speech
-    entity: ("player", entity)."""
+    and gives the music back after speech (its integration is one of
+    RESTORING and it says itself that it can announce), where there is a
+    text-to-speech entity: ("player", entity)."""
     try:
         from .ws_occupancy import _entity_area_name  # noqa: PLC0415
         want = str(room or "").strip().lower()
@@ -317,7 +361,8 @@ def _speaker(hass: Any, room: str) -> tuple[tuple[str, str] | None, bool]:
         here = [e for e in (matched if isinstance(matched, list) else [])
                 if isinstance(e, str) and getattr(hass.states.get(e), "state", "unavailable") != "unavailable"]
         for eid in here:
-            if SPEAK_ON_ANY_PLAYER or _platform(hass, eid) in RESTORING:
+            can = int((getattr(hass.states.get(eid), "attributes", None) or {}).get("supported_features") or 0) & ANNOUNCE
+            if SPEAK_ON_ANY_PLAYER or (can and _platform(hass, eid) in RESTORING):
                 return (("player", eid) if tts_entity(hass) else None), False
         return None, bool(here)
     except Exception:  # noqa: BLE001 — a registry not ready: nothing speaks, the phone is tried
@@ -343,13 +388,15 @@ def phone_of(hass: Any, st: Any) -> str | None:
 def place(hass: Any, st: Any, obj: Any, candidates: dict[str, Any], ctx: dict[str, Any], at_local: Any) -> dict[str, Any]:
     """Where a message for this person (their State; obj: the thing that is
     theirs) would go now: {name, home, room, settled, quiet, speak,
-    no_announce, phone}. room: the room PadSpan shows them in, from a radio
-    thing heard within ROOM_FRESH_S alone. settled: this poll's own room for
+    no_announce, phone}. home: the one rule (person_is_home); "unknown" is
+    home only while this same thing is one PadSpan places in the house. room:
+    the room PadSpan shows them in, from a radio thing heard within
+    ROOM_FRESH_S alone. settled: this poll's own room for
     that thing is the room shown. speak: what can speak in the room shown
     (_speaker), nothing in quiet hours; while the room is not settled, what
     can speak there or in this poll's room, which is only a reason to wait
     (one poll that hears them nearer the next room is not a move)."""
-    home = person_home(hass, st, ctx)
+    home = person_is_home(st, rooms=ctx["rooms"], zones=ctx["zones"], placed=any(o is obj for o in ctx["placed"]))
     room = cand = None
     if home and placed_in_house(obj, ROOM_FRESH_S) and place_name(obj.get("room")) in ctx["rooms"]:
         room = obj["room"]
@@ -397,7 +444,8 @@ def decide(w: dict[str, Any], why: str, over: bool) -> str:
 # ── delivering ──────────────────────────────────────────────────────────────
 # Each call waits for its answer (blocking), so a call that fails raises here
 # and is logged by its error's type: left to Home Assistant, the failure would
-# be written to the log with the call's data, the message among it.
+# be written to the log with the call's data, the message among it. The wait
+# is CALL_TIMEOUT_S at most (_async_within), and never the presence poll's.
 
 async def _async_speak(hass: Any, how: str, entity: str, words: str) -> bool:
     try:
@@ -423,12 +471,22 @@ async def _async_phone(hass: Any, target: str, title: str, text: str) -> bool:
         return False
 
 
+async def _async_within(hass: Any, call: Any) -> bool:
+    """A call (_async_speak, _async_phone) in a task of its own, waited for
+    CALL_TIMEOUT_S at most. One still running then is taken as said or sent
+    and left to finish, never cancelled (a speech is not cut off): nothing
+    waits on a speaker or a service that does not answer."""
+    task = hass.async_create_background_task(call, f"{DOMAIN} tell call")
+    done, _ = await asyncio.wait({task}, timeout=CALL_TIMEOUT_S)
+    return task.result() if done else True
+
+
 async def _async_deliver(hass: Any, action: str, w: dict[str, Any], sender: str, text: str) -> str:
     """Say it ("<sender>: <text>"), or send it to the phone under the sender's
     name; a speech that failed goes to the phone too. "spoken", "phone",
     "failed" (a call was made and none went) or "no_route" (nothing to try)."""
     if action == "speak":
-        if await _async_speak(hass, *w["speak"], f"{sender}: {text}"):
+        if await _async_within(hass, _async_speak(hass, *w["speak"], f"{sender}: {text}")):
             return "spoken"
         _bump(hass, "failed")
     elif w["quiet"]:
@@ -436,10 +494,38 @@ async def _async_deliver(hass: Any, action: str, w: dict[str, Any], sender: str,
     elif w["no_announce"]:
         _bump(hass, "skip_no_announce")
     if w["phone"]:
-        if await _async_phone(hass, w["phone"], sender, text):
+        if await _async_within(hass, _async_phone(hass, w["phone"], sender, text)):
             return "phone"
         _bump(hass, "failed")
     return "failed" if action == "speak" or w["phone"] else "no_route"
+
+
+async def _async_in_turn(hass: Any, store: TellStore, to: str, action: str, w: dict[str, Any], sender: str, text: str) -> str:
+    """_async_deliver, one at a time for a person and in the order asked for: two speeches never talk over each
+    other on one speaker."""
+    async with store.turn.setdefault(to, asyncio.Lock()):
+        return await _async_deliver(hass, action, w, sender, text)
+
+
+async def _async_deliver_waiting(hass: Any, store: TellStore, m: dict[str, Any], action: str, w: dict[str, Any]) -> None:
+    """A waiting message that is due, in a task of its own (the poll starts
+    it and never waits for it). It is marked while it runs (store.going), so
+    it is not started twice and cannot be cancelled once it is being said.
+    With the switch turned off, the licence lapsed or a factory reset
+    meanwhile (async_clear: the queue is empty) nothing of it is written
+    back. Only an error's type is logged: nothing here may put a message's
+    words in the log."""
+    try:
+        state = await _async_in_turn(hass, store, str(m.get("to")), action, w, str(m.get("from") or ""), str(m.get("text") or ""))
+        if m in store.queue:
+            store.done(m, state, time.time())
+            if state != "failed":
+                _bump(hass, state)
+            await store.async_save()
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Tell a person: a delivery ended early (%s)", type(err).__name__)
+    finally:
+        store.going.discard(m.get("id"))
 
 
 def _now_view(hass: Any) -> tuple[list[Any], dict[str, Any]]:
@@ -453,8 +539,13 @@ async def async_poll(hass: Any, result: dict[str, Any], last_candidate: dict[str
                      now: float | None = None) -> None:
     """Called by the presence poll with its result and each key's room this
     poll. Nothing while the switch is off; with it on, nothing but one look
-    while no message waits."""
+    while no message waits. It decides, and hands a message that is due to
+    a task of its own (_async_deliver_waiting): no speaker and no phone is
+    waited for here. One at a time for a person, the oldest first; the next
+    goes on a later poll, once that one has ended."""
     if not switched_on(hass):
+        return
+    if not ha_ok():
         return
     store = await async_get_store(hass)
     if not store.queue:
@@ -464,8 +555,11 @@ async def async_poll(hass: Any, result: dict[str, Any], last_candidate: dict[str
         return
     now = time.time() if now is None else now
     where = places(hass, result.values(), last_candidate, only={m.get("to") for m in store.queue})
+    busy = {m.get("to") for m in store.queue if m.get("id") in store.going}
     changed = False
     for m in list(store.queue):
+        if m.get("id") in store.going:           # being delivered: its own task ends it
+            continue
         w = where.get(m.get("to"))
         at = float(m.get("at") or 0)
         if w is None or now >= at + HOLD_S:      # kept its 12 hours, or its person is no longer in Home Assistant
@@ -482,13 +576,11 @@ async def async_poll(hass: Any, result: dict[str, Any], last_candidate: dict[str
             m["why"], m["until"] = "arrived", now + ARRIVE_S
             changed = True
         action = decide(w, str(m.get("why") or ""), now >= float(m.get("until") or 0))
-        if action == "wait":
+        if action == "wait" or m.get("to") in busy:
             continue
-        state = await _async_deliver(hass, action, w, str(m.get("from") or ""), str(m.get("text") or ""))
-        store.done(m, state, now)
-        if state != "failed":
-            _bump(hass, state)
-        changed = True
+        busy.add(m.get("to"))
+        store.going.add(m.get("id"))
+        hass.async_create_background_task(_async_deliver_waiting(hass, store, m, action, w), f"{DOMAIN} tell")
     store.forget_old(now)
     if changed:
         await store.async_save()
@@ -518,6 +610,12 @@ async def ws_tell_send(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
     if now - sent_at.get(uid, 0) < RATE_S:
         connection.send_error(msg["id"], "too_fast", "Wait a few seconds before the next message.")
         return
+    # Whoever sends them: one account (a wall screen's) cannot make a room speak without end.
+    got = hass.data[DOMAIN].setdefault(_DATA_GOT, {}).setdefault(st.entity_id, [])
+    got[:] = [t for t in got if now - t < TO_ONE_S]
+    if len(got) >= TO_ONE_MAX:
+        connection.send_error(msg["id"], "too_many_to_one", "Too many messages for one person in a minute. Wait a little.")
+        return
     store = await async_get_store(hass)
     w = places(hass, *_now_view(hass), only={st.entity_id})[st.entity_id]
     action = decide(w, "", False)
@@ -526,6 +624,7 @@ async def ws_tell_send(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
         connection.send_error(msg["id"], "too_many", "Too many messages are waiting. Cancel one, or wait until they are delivered.")
         return
     sent_at[uid] = now
+    got.append(now)
     sender = str(getattr(user, "name", "") or "PadSpan")[:NAME_MAX]
     _bump(hass, "sent")
     if waits:
@@ -538,8 +637,10 @@ async def ws_tell_send(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
         connection.send_result(msg["id"], {"state": "held" if action == "hold" else "waiting", "room": w["room"],
                                            "until": m["until"], "message_id": m["id"]})
         return
-    state = await _async_deliver(hass, action, w, sender, text)
-    store.last[f"{uid}|{st.entity_id}"] = {"state": state, "at": now}
+    # Delivered at once, and waited for here (never in the poll) so the answer is what came of it.
+    state = await _async_in_turn(hass, store, st.entity_id, action, w, sender, text)
+    if enabled(hass):                            # switched off meanwhile: nothing of it is kept
+        store.last[f"{uid}|{st.entity_id}"] = {"state": state, "at": now}
     if state != "failed":
         _bump(hass, state)
     connection.send_result(msg["id"], {"state": state, "room": w["room"] if state == "spoken" else None, "until": None})
@@ -568,7 +669,7 @@ async def ws_tell_status(hass: HomeAssistant, connection: Any, msg: dict[str, An
 @websocket_api.websocket_command({"type": "padspan_ha/tell_cancel", vol.Required("message_id"): id_text})
 @websocket_api.async_response
 async def ws_tell_cancel(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
-    """Cancels a waiting message, its text deleted: its sender, or an administrator."""
+    """Cancels a waiting message, its text deleted: its sender, or an administrator. One being delivered now is too late to cancel."""
     if not enabled(hass):
         connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
         return
@@ -580,6 +681,9 @@ async def ws_tell_cancel(hass: HomeAssistant, connection: Any, msg: dict[str, An
         return
     if m.get("from_id") != str(getattr(user, "id", "") or "") and getattr(user, "is_admin", False) is not True:
         connection.send_error(msg["id"], "unauthorized", "Only its sender or an administrator can cancel a message")
+        return
+    if m.get("id") in store.going:
+        connection.send_error(msg["id"], "too_late", "That message is being delivered now.")
         return
     store.done(m, "cancelled", time.time())
     await store.async_save()

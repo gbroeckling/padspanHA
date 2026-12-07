@@ -67,7 +67,7 @@ folding heading on that tab.
 | Yesterday at home: Send it at | `08:00` |  | When the message goes, HH:MM in Home Assistant's time. | `yesterday_home_time` |
 | Yesterday at home: Send it to | empty |  | A notify target from the list Follow alerts use; empty: a Home Assistant notification. | `yesterday_home_target` |
 | Yesterday at home: What it tells | `['comings', 'guests', 'empty_rooms', 'lights', 'energy']` |  | The lines it may hold: `comings`, `guests`, `empty_rooms`, `lights`. | `yesterday_home_lines` |
-| Tell a person: Send a message to someone, where they are | off | on or off | Tell a person: a message typed for someone on the Atlas is said on a speaker in the room they are in, else sent to their phone, else kept until they are home ([chapter 13](13-alerts.md)). PadSpan Pro. | `tell_enabled` |
+| Tell a person: Send a message to someone, where they are | off | on or off | Tell a person: a message typed for someone on the Atlas is said on a speaker in the room they are in, else sent to their phone, else kept until they are home ([chapter 13](13-alerts.md)). PadSpan Pro; needs Home Assistant 2024.10 or later. | `tell_enabled` |
 | Tell a person: Speak with | empty |  | The text-to-speech entity that says the message. Empty: the first one Home Assistant has. | `tell_tts_entity` |
 | Tell a person: Quiet hours (the phone instead) | empty |  | A time span, `HH:MM-HH:MM`, in which nothing is said aloud: a message goes to the phone. Empty: none. | `tell_quiet` |
 | Phone Tracking (Private BLE) | empty |  | The phones and watches whose key (IRK) you added in PadSpan. | `irk_devices` |

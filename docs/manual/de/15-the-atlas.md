@@ -198,7 +198,8 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
       Das braucht die Integration Music Assistant in Home Assistant (Home Assistant 2025.1 oder
       neuer) und zeigt, was Music Assistant aus den dort verbundenen Diensten hat, darunter Spotify
       und SoundCloud; keine Radiosender, Podcasts oder Hörbücher. PadSpan speichert nichts davon
-      und spricht selbst mit keinem Musikdienst.
+      und meldet sich bei keinem Musikdienst an. Cover-Bilder lädt dein Browser von der Adresse,
+      die Music Assistant nennt; das kann der Bildserver des Musikdienstes sein.
 
     Was ein Player nicht kann, fehlt oder ist grau. **Alle Audioquellen im Haus aus**, nach den
     Playern und nur, solange im Haus etwas spielt, schaltet nach einer Rückfrage jeden einem Raum
