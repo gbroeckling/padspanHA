@@ -6,7 +6,7 @@
   "Pull it again from the live server on December 9, 2026 (the day the site's Buy links go live), on December 16, 2026",
   "after 08:00 UTC (the list then shows the Boxing Day window), and whenever the server's list changes."
  ],
- "source": "php license/index.php --catalogue (13g-6f745af-md5-cf7fabe77011.catalogue.json), as ?action=catalogue shows it at 2026-12-06T19:36:54Z",
+ "source": "https://traks.ca/license/?action=catalogue at 2026-12-07T02:13:49Z",
  "catalogue": {
   "v": 1,
   "items": {
