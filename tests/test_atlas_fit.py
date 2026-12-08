@@ -43,7 +43,7 @@ def fit() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["box:", "best:", "saved:", "judge:", "plate:", "edge:", "cut:"])
+@pytest.mark.parametrize("prefix", ["box:", "best:", "saved:", "judge:", "plate:", "edge:", "cut:", "puzzle:"])
 def test_each_part_of_the_rule(fit, prefix) -> None:
     got = {k: v for k, v in fit["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(fit['cases'])[:8]}"
@@ -60,7 +60,7 @@ def test_a_wall_that_asks_arranges_its_own_floors_and_every_other_wall_stacks_th
     lm = _js(_WWW / "views" / "lights_map.js")
     # before the frame is built, every time a card is; and again when a kept card's wall changed shape
     assert "  if (WALL) _fitWall(host, view, floors);\n" in lm
-    assert lm.index("if (WALL) _fitWall(host, view, floors);") < lm.index("const _frame = fabricFrame(host.model, floors, view.floorGap, view.horizGap);")
+    assert lm.index("if (WALL) _fitWall(host, view, floors);") < lm.index("let _frame = frameOfView();")
     assert "if (WALL && _fitWall(lightsHostForTier(next), view, next.floors || [])) return false;" in lm
     # optional: without the module a wall draws as it did
     assert 'const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`)\n  .catch(' in lm
@@ -138,7 +138,7 @@ def test_a_wall_cuts_its_top_and_bottom_floors_a_bit_and_keeps_its_own_frame() -
     lm = _js(_WWW / "views" / "lights_map.js")
     cut = lm[lm.index("  const WALL_FRAME = "):lm.index("  let drawnWhole = false;")]
     # the whole house only, never over Edgecut or the 3D house, never over a hand at work
-    assert "const wallFrameOk = () => WALL && !!FIT && !edgecutOn() && getFocusZ(view.focusIdx) === null" in cut
+    assert "const wallFrameOk = () => WALL && !!FIT && !edgecutOn() && !puzzleOn() && getFocusZ(view.focusIdx) === null" in cut
     assert "if (!wallFrameOk() || view.zoomByHand || Date.now() - handAt < 3000) return;" in cut
     # the frame this screen kept, else the regular cut, centred
     assert "const goal = kept || { zoom: FIT.cutZoom(view.zoom || 1, R, st), fx: 0.5, fy: 0.5 };" in cut
@@ -149,3 +149,22 @@ def test_a_wall_cuts_its_top_and_bottom_floors_a_bit_and_keeps_its_own_frame() -
     assert "view.wallCut = false;" in lm[lm.index("  const edgecutOff = () => {"):lm.index("  const WALL_FRAME = ")]
     # never the saved view the other screens share
     assert "overview_iso_zoom" not in cut
+
+
+def test_puzzle_pieces_is_a_screens_own_line_worked_out_in_slices_and_kept() -> None:
+    # The owner, 2026-12-07: "Add a layout mode called puzzle pieces, off by default".
+    lm = _js(_WWW / "views" / "lights_map.js")
+    assert 'const puzzleOn = () => DISPLAY && flatShow("puzzle") === true;' in lm
+    # the whole house only, worked out for the stage as measured, again at every drawing
+    assert "if (puzzleOn() && (view.focusIdx || 0) === 0) {" in lm
+    assert "if (puzzleView(isoDiv)) _frame = frameOfView();" in lm
+    # in slices, never in one go, kept by the screen, drawn again when ready
+    assert "FIT.puzzleLayoutAsync(frameAt, w, h, { names })" in lm
+    assert 'const _PUZZLE_KEEP = "padspan_puzzle_v1";' in lm and "localStorage.setItem(_PUZZLE_KEEP, JSON.stringify({ key, fit }))" in lm
+    assert "fit = _puzzleLayout(host, floors, st[0], st[1], () => { if (isoDiv.isConnected) rebuildISO(); });" in lm
+    # the frame, the weather's plates and the drawing all draw the same pieces
+    assert lm.count("frameOfView()") >= 4 and "...(view.place ? { turn: view.turn || 0, place: view.place, roomPlates: true } : {})," in lm
+    show = (_WWW / "views" / "live_aboard_show.js").read_text(encoding="utf-8")
+    assert '{ key: "puzzle", group: "house",' in show and 'flat: true, dflt: false },' in show[show.index('{ key: "puzzle"'):show.index('{ key: "puzzle"') + 400]
+    la = _js(_WWW / "views" / "live_aboard.js")
+    assert 'for (const g of groups) g.rows = g.rows.filter(r => r.key !== "puzzle");' in la      # not in the 3D look's list

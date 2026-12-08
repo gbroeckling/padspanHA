@@ -206,4 +206,45 @@ for (const [name, m] of houses) {
     .every(r => FIT.frameOf(r) === null));
 }
 
+// ── puzzle: Puzzle pieces (the owner, 2026-12-07: "use every trick in the book to use up all the screen space",
+// "allow for some twists and resizes"). Every island of every floor a piece; no piece covers another; twists and sizes
+// from their own lists, never further apart than PUZZLE.spread; every metre comes back out of a twisted, sized piece.
+{
+  const inPoly = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  // A long house whose upper floor stands in two islands, as the owner's does.
+  const ISLES = house(F3, { ...WIDE.room_geometry_m, Office: rect("upper", 0, 0, 4, 4), Study: rect("upper", 15, 0, 19, 4), Spare: rect("upper", 19.2, 0, 23, 5) });
+  for (const [hn, m] of [["wide", WIDE], ["two floors", TWO], ["islands", ISLES], ["one floor", ONE]]) {
+    const frameAt = (place) => ISO.fabricFrame(m, m.floors, 0, 0, 0, place);
+    const f0 = frameAt(null), names = {};
+    for (const z of f0.levels) names[z] = ISO.floorNameAtLevel(f0, m, m.floors, z) || "";
+    const P = FIT.puzzleLayout(frameAt, 1920, 1080, { names });
+    if (!P) { check(`puzzle: ${hn} is arranged`, false); continue; }
+    const keys = Object.keys(P.place), fr = frameAt(P.place);
+    const wantKeys = f0.levels.flatMap(z => { const n = f0.islandList(z).length; return n > 1 ? Array.from({ length: n }, (_, i) => `${z}:${i}`) : [String(z)]; });
+    check(`puzzle: ${hn}, a piece for every island of every floor`, JSON.stringify([...keys].sort()) === JSON.stringify([...wantKeys].sort()), { keys, wantKeys });
+    const v = Object.values(P.place);
+    check(`puzzle: ${hn}, twists and sizes from their lists, never further apart than the spread`,
+      v.every(q => FIT.PUZZLE.twists.includes(q[2]) || FIT.PUZZLE.coarse.includes(q[2]))
+      && v.every(q => q[3] >= Math.min(...FIT.PUZZLE.sizes) - 1e-9) && Math.max(...v.map(q => q[3])) / Math.min(...v.map(q => q[3])) <= FIT.PUZZLE.spread + 0.05, P.place);
+    // No room of one piece reaches into a room of another (corners and middles).
+    const polys = fr.rooms.map(r => ({ r, p: r.pts.map(q => fr.iso(q[0], q[1], r.z)) }));
+    let clash = 0;
+    for (const a of polys) for (const b of polys) {
+      if (a === b || (a.r.z === b.r.z)) continue;
+      const mid = a.p.reduce((s2, q) => [s2[0] + q[0] / a.p.length, s2[1] + q[1] / a.p.length], [0, 0]);
+      for (const q of [...a.p, mid]) if (inPoly(q[0], q[1], b.p)) clash++;
+    }
+    check(`puzzle: ${hn}, no piece covers another`, clash === 0, clash);
+    // Every metre in comes back out, on every piece.
+    const back = fr.rooms.every(r => r.pts.every(q => { const s2 = fr.iso(q[0], q[1], r.z), b = fr.isoInv(s2[0], s2[1], r.z); return Math.abs(b[0] - q[0]) < 1e-6 && Math.abs(b[1] - q[1]) < 1e-6; }));
+    check(`puzzle: ${hn}, isoInv undoes iso on twisted, sized pieces`, back);
+    check(`puzzle: ${hn}, the same arrangement every time`, JSON.stringify(FIT.puzzleLayout(frameAt, 1920, 1080, { names })) === JSON.stringify(P));
+    // The drawing: pieces the shape of their rooms, a tab an island, no key row.
+    const svg = ISO.buildIsoSVG(m, {}, new Set(), null, 150, 0, {}, false, m.floors, { hugX: true, place: P.place, roomPlates: true, showcase: true });
+    check(`puzzle: ${hn}, a tab for every island and no key row`, (svg.match(/class="lfloor"/g) || []).length === f0.levels.length && !svg.includes("psmotionlegend\"/>") && !/Motion<\/text>/.test(svg), (svg.match(/class="lfloor"/g) || []).length);
+  }
+  check("puzzle: two islands make two pieces", ISO.fabricFrame(ISLES, ISLES.floors, 0, 0).islandList(2).length === 2 || ISO.fabricFrame(ISLES, ISLES.floors, 0, 0).islandList(1).length === 2);
+  check("puzzle: no frame with a place, no islands asked", JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0).iso(3, 4, 0)) === JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0, 0, null).iso(3, 4, 0)));
+}
+
 console.log(JSON.stringify({ cases, failures }));

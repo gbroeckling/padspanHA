@@ -119,6 +119,10 @@ export const SHOW_ITEMS = [
   // flat Map, lights_map.js and atlas_fit.edgeZoom; the 3D look, live_aboard_edgecut.js, and its Views ▾). Lights and
   // buttons out at an edge are cut with it. Per screen, off unless ticked.
   { key: "edgecut", group: "house", get words() { return t("Edgecut"); }, get hint() { return t("The rooms fill the screen edge to edge: the house's outer edges, and on a stack of floors the top and bottom ones, run off the screen"); }, flat: true, dflt: false },
+  // Puzzle pieces (the owner, 2026-12-07: "takes what you had before you reverted, but to a new level. Use every trick in
+  // the book to use up all the screen space"): on the flat Map (lights_map.js, atlas_fit.puzzleLayout) every floor a piece
+  // the shape of its rooms, the house turned and the pieces fitted together to fill the screen. Per screen, off unless ticked.
+  { key: "puzzle", group: "house", get words() { return t("Puzzle pieces"); }, get hint() { return t("The flat map's floors as pieces the shape of their rooms, turned and fitted together to fill the whole screen, every room in sight"); }, flat: true, dflt: false },
   // Energy (energy_map.js; the owner, 2026-11-26), the Energy add-on's, offered only where the host has it on for the
   // house (roomLines: Settings → Atlas → Energy turned on): on the flat Map a room's watts beside its name and a placed
   // device's watts, and the room's sheet or panel gains its Energy. Per screen, off unless ticked.

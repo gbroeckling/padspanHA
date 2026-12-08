@@ -269,6 +269,274 @@ export function frameOf(raw) {
   return ok(zoom, 0.4, EDGE.max) && ok(fx, -1, 2) && ok(fy, -1, 2) ? { zoom, fx, fy } : null;
 }
 
+/**
+ * Puzzle pieces (a screen's ⋯ list, off unless ticked; the owner, 2026-12-07: "takes what you had before you reverted,
+ * but to a new level. Use every trick in the book to use up all the screen space", then "allow for some twists and
+ * resizes to make this creative ... something magical and different"). Every floor is a piece the shape of its own
+ * rooms, with its name on a tab (iso_lights' roomPlates and puzzle tab). Each piece is turned in its own plane (a twist,
+ * PUZZLE.twists), sized on its own (PUZZLE.sizes, never more than PUZZLE.spread apart), and slid in from above, below,
+ * left or right until it meets the others with a small gap; then each grows into the room left round it, drifting a
+ * cell if that lets it grow. Judged by how much of the stage the rooms cover once the whole is fitted to it; among
+ * arrangements within PUZZLE.variety, more different twists (a puzzle, not a stack turned), then more floors above the
+ * floors under them. No piece ever covers another: every room in sight.
+ *
+ * `frameAt(place)` is fabricFrame of the house with that place ({z: [0, 0, twist, 1]} for every floor); `names` {z:
+ * name} sizes the tabs. Steps (puzzleSteps) yield between arrangements so a screen can work it out in slices
+ * (puzzleLayoutAsync); puzzleLayout runs them at once. {place: {z: [dx, dy, twist, size]}, px, cover} or null.
+ */
+export const PAD_PUZZLE = { x: 30, top: 12, bottom: 26 };
+export const PUZZLE = { cell: 10, gap: 22, beam: 4, twists: Array.from({ length: 12 }, (_, i) => -75 + i * 15),
+  coarse: [-60, -30, 0, 30, 60, 90], sizes: [0.9, 1, 1.12, 1.25, 1.4], spread: 1.6, rounds: 2, variety: 0.04, tab: { h: 30, lift: 6 } };
+/** The tab a piece's name sits on, above its top-left corner: [x0, y0, x1, y1] in drawing units (iso_lights draws it here). */
+export function pieceTab(polys, name) {
+  let x0 = Infinity, y0 = Infinity;
+  for (const p of polys) for (const q of p) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; }
+  if (!Number.isFinite(x0)) return null;
+  const w = 46 + String(name || "").length * 8.2;
+  return [x0, y0 - PUZZLE.tab.h - PUZZLE.tab.lift, x0 + w, y0 - PUZZLE.tab.lift];
+}
+const polyArea = (p) => { let a = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(a) / 2; };
+const NONE = 0x3fffffff, BASE = 2000, SPAN = 4000;
+// A piece's reach in each column and row of cells: its rooms, their edge 18 units deep and its tab, half the gap round.
+function profileOf(z, k, polys, thick, tab, cell, gap, area = 0) {
+  const cols = new Map(), rows = new Map();
+  const put = (x, y) => {
+    const a = Math.floor(x / cell), b = Math.floor(y / cell);
+    const c = cols.get(a); if (!c) cols.set(a, [b, b]); else { if (b < c[0]) c[0] = b; if (b > c[1]) c[1] = b; }
+    const r = rows.get(b); if (!r) rows.set(b, [a, a]); else { if (a < r[0]) r[0] = a; if (a > r[1]) r[1] = a; }
+  };
+  const step = cell / 3;
+  const edge = (x1, y1, x2, y2, deep) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / step));
+    for (let j = 0; j <= n; j++) { const x = x1 + ((x2 - x1) * j) / n, y = y1 + ((y2 - y1) * j) / n; for (let t = 0; t < deep; t += step) put(x, y + t); put(x, y + deep); }
+  };
+  for (const poly of polys) for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; edge(p[0], p[1], q[0], q[1], thick); }
+  if (tab) { for (let y = tab[1]; y <= tab[3]; y += step) { put(tab[0], y); put(tab[2], y); } edge(tab[0], tab[1], tab[2], tab[1], 0); edge(tab[0], tab[3], tab[2], tab[3], 0); }
+  if (!cols.size) return null;
+  const d = Math.ceil(gap / 2 / cell);
+  const grow = (m) => { const out = new Map(); for (const [i, [lo, hi]] of m) for (let k2 = i - d; k2 <= i + d; k2++) { const o = out.get(k2); if (!o) out.set(k2, [lo - d, hi + d]); else { o[0] = Math.min(o[0], lo - d); o[1] = Math.max(o[1], hi + d); } } return out; };
+  const C = grow(cols), R = grow(rows), as = [...C.keys()], bs = [...R.keys()];
+  return { z, k, area, cols: C, rows: R, minA: Math.min(...as), maxA: Math.max(...as), minB: Math.min(...bs), maxB: Math.max(...bs) };
+}
+// The cells a piece covers (rooms filled, their edge, its tab), half the gap round: for growing pieces into the room left.
+function cellsOf(polys, thick, tab, cell, d, m, n) {
+  const out = new Set(), deep = Math.ceil(thick / cell), key = (a, b) => (a + BASE) * SPAN + (b + BASE);
+  const fill = (a, b) => { for (let i = a - d; i <= a + d; i++) for (let j = b - d; j <= b + d + deep; j++) out.add(key(i + m, j + n)); };
+  for (const poly of polys) {
+    let y0 = Infinity, y1 = -Infinity;
+    for (const q of poly) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    for (let b = Math.floor(y0 / cell); b <= Math.floor(y1 / cell); b++) {
+      const y = (b + 0.5) * cell, xs = [];
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y)) xs.push(xi + ((y - yi) * (xj - xi)) / (yj - yi)); }
+      xs.sort((u, v) => u - v);
+      for (let t = 0; t + 1 < xs.length; t += 2) for (let a = Math.floor(xs[t] / cell); a <= Math.floor(xs[t + 1] / cell); a++) fill(a, b);
+    }
+    for (const q of poly) fill(Math.floor(q[0] / cell), Math.floor(q[1] / cell));
+  }
+  if (tab) for (let a = Math.floor(tab[0] / cell); a <= Math.floor(tab[2] / cell); a++) for (let b = Math.floor(tab[1] / cell); b <= Math.floor(tab[3] / cell); b++) fill(a, b);
+  return out;
+}
+function unionOf(p) {
+  const st = { top: new Int32Array(SPAN).fill(NONE), bot: new Int32Array(SPAN).fill(-NONE), left: new Int32Array(SPAN).fill(NONE),
+    right: new Int32Array(SPAN).fill(-NONE), minA: NONE, maxA: -NONE, minB: NONE, maxB: -NONE, placed: [] };
+  return addTo(st, p, 0, 0);
+}
+function addTo(st, p, m, n) {
+  for (const [a, [lo, hi]] of p.cols) { const i = a + m + BASE; if (lo + n < st.top[i]) st.top[i] = lo + n; if (hi + n > st.bot[i]) st.bot[i] = hi + n; }
+  for (const [b, [lo, hi]] of p.rows) { const i = b + n + BASE; if (lo + m < st.left[i]) st.left[i] = lo + m; if (hi + m > st.right[i]) st.right[i] = hi + m; }
+  st.minA = Math.min(st.minA, p.minA + m); st.maxA = Math.max(st.maxA, p.maxA + m);
+  st.minB = Math.min(st.minB, p.minB + n); st.maxB = Math.max(st.maxB, p.maxB + n);
+  st.placed.push({ z: p.z, k: p.k, m, n, cy: (p.minB + p.maxB) / 2 + n });
+  return st;
+}
+const copyOf = (st) => ({ top: st.top.slice(), bot: st.bot.slice(), left: st.left.slice(), right: st.right.slice(),
+  minA: st.minA, maxA: st.maxA, minB: st.minB, maxB: st.maxB, placed: st.placed.map(x => ({ ...x })) });
+const pxOf = (w, h, cell, W, H) => Math.min(W / (w * cell + 2 * PAD_PUZZLE.x), H / (h * cell + PAD_PUZZLE.top + PAD_PUZZLE.bottom));
+const orderedOf = (placed) => { let n = 0; for (const a of placed) for (const b of placed) if (a.k > b.k && a.cy < b.cy) n++; return n; };
+// The pieces slid together, best few kept at each step, every order of the floors (up to four).
+function packed(pieces, cell, W, H, beam) {
+  const orders = [];
+  const perm = (left, got) => { if (!left.length) { orders.push(got); return; } left.forEach((p, i) => perm([...left.slice(0, i), ...left.slice(i + 1)], [...got, p])); };
+  if (pieces.length <= 3) perm(pieces, []);
+  else if (pieces.length === 4) { const big = [...pieces].sort((a, b) => b.area - a.area)[0]; perm(pieces.filter(p => p !== big), [big]); }
+  else orders.push([...pieces].sort((a, b) => b.k - a.k));
+  let best = null;
+  for (const order of orders) {
+    let states = [unionOf(order[0])];
+    for (const p of order.slice(1)) {
+      const cands = [];
+      for (const st of states) {
+        const fits = (m, n) => {
+          const w = Math.max(st.maxA, p.maxA + m) - Math.min(st.minA, p.minA + m) + 1, h = Math.max(st.maxB, p.maxB + n) - Math.min(st.minB, p.minB + n) + 1;
+          cands.push({ st, m, n, px: pxOf(w, h, cell, W, H) });
+        };
+        for (let m = st.minA - p.maxA; m <= st.maxA - p.minA; m++) {
+          let below = -NONE, above = NONE;
+          for (const [a, [lo, hi]] of p.cols) { const i = a + m + BASE; if (st.bot[i] === -NONE) continue; below = Math.max(below, st.bot[i] + 1 - lo); above = Math.min(above, st.top[i] - 1 - hi); }
+          if (below !== -NONE) { fits(m, below); fits(m, above); }
+        }
+        for (let n = st.minB - p.maxB; n <= st.maxB - p.minB; n++) {
+          let right = -NONE, left = NONE;
+          for (const [b, [lo, hi]] of p.rows) { const i = b + n + BASE; if (st.right[i] === -NONE) continue; right = Math.max(right, st.right[i] + 1 - lo); left = Math.min(left, st.left[i] - 1 - hi); }
+          if (right !== -NONE) { fits(right, n); fits(left, n); }
+        }
+      }
+      cands.sort((a, b) => b.px - a.px);
+      const keep = [], seen = new Set();
+      for (const c of cands) {
+        const key = `${states.indexOf(c.st)}|${c.m}|${c.n}`;
+        if (seen.has(key)) continue;
+        seen.add(key); keep.push(addTo(copyOf(c.st), p, c.m, c.n));
+        if (keep.length >= beam) break;
+      }
+      states = keep;
+    }
+    for (const st of states) {
+      const w = st.maxA - st.minA + 1, h = st.maxB - st.minB + 1, px = pxOf(w, h, cell, W, H);
+      const cand = { px, w, h, minA: st.minA, minB: st.minB, ordered: orderedOf(st.placed), placed: st.placed };
+      if (!best || px > best.px * 1.02 || (px >= best.px * 0.98 && cand.ordered > best.ordered)) best = cand;
+    }
+  }
+  return best;
+}
+export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZLE.cell, gap = PUZZLE.gap, beam = PUZZLE.beam,
+  twists = PUZZLE.twists, sizes = PUZZLE.sizes, spread = PUZZLE.spread, rounds = PUZZLE.rounds, variety = PUZZLE.variety } = {}) {
+  if (!(stageW > 0) || !(stageH > 0)) return null;
+  // The pieces: each island of each floor ("z" for a floor in one piece, "z:i" for its island i; iso_lights islandList),
+  // its rooms at each twist (one frame a twist), its area, and its middle (sizes go about it). Island 0 carries the
+  // floor's name on its tab; the others a tab with its number only.
+  const f0 = frameAt(null), keys = [], meta = new Map();
+  for (const z of f0.levels) {
+    const isl = typeof f0.islandList === "function" ? f0.islandList(z) : [{ rooms: f0.rooms.filter(r => r.z === z) }];
+    isl.forEach((_, i) => { const key = isl.length > 1 ? `${z}:${i}` : String(z); keys.push(key); meta.set(key, { z, i, k: f0.rankOf(z), name: i === 0 ? names[z] : "" }); });
+  }
+  if (!keys.length) return null;
+  const atTwist = new Map();
+  const shapesAt = (tw) => {
+    if (atTwist.has(tw)) return atTwist.get(tw);
+    const place = Object.fromEntries(keys.map(key => [key, [0, 0, tw, 1]])), fr = frameAt(place), out = new Map();
+    for (const key of keys) {
+      const { z, i } = meta.get(key), isl = fr.islandList(z)[i];
+      const rooms = isl ? isl.rooms.filter(r => r.pts && r.pts.length >= 3).map(r => r.pts.map(q => fr.iso(q[0], q[1], z))) : [];
+      out.set(key, { rooms, thick: 18, mid: fr.pieceMid(z, i) });
+    }
+    atTwist.set(tw, out);
+    return out;
+  };
+  const base = shapesAt(0), zs = keys.filter(key => base.get(key).rooms.length);
+  if (!zs.length) return null;
+  const area = new Map(zs.map(key => [key, base.get(key).rooms.reduce((a, p) => a + polyArea(p), 0)]));
+  const polysOf = (key, tw, sz) => { const sh = shapesAt(tw).get(key); if (!sh) return []; const [cx, cy] = sh.mid; return sh.rooms.map(p => p.map(q => [cx + (q[0] - cx) * sz, cy + (q[1] - cy) * sz])); };
+  const thickOf = () => 18;
+  const tabName = (key) => meta.get(key).name;
+  const profiles = new Map();
+  const profile = (key, tw, sz) => {
+    const pk = `${key}|${tw}|${sz}`;
+    if (!profiles.has(pk)) { const polys = polysOf(key, tw, sz); profiles.set(pk, profileOf(key, meta.get(key).k, polys, 18, pieceTab(polys, tabName(key)), cell, gap, area.get(key))); }
+    return profiles.get(pk);
+  };
+  const coverOf = (px, sz) => (zs.reduce((a, z) => a + area.get(z) * sz[z] * sz[z], 0) * px * px) / (stageW * stageH);
+  const judge = (tw, sz) => {
+    const pk = packed(zs.map(z => profile(z, tw[z], sz[z])).filter(Boolean), cell, stageW, stageH, beam);
+    return pk ? { tw: { ...tw }, sz: { ...sz }, pk, cover: coverOf(pk.px, sz) } : null;
+  };
+  const kinds = (g) => new Set(Object.values(g.tw).map(t => ((t % 180) + 180) % 180)).size;
+  const better = (a, b) => !!a && (!b || a.cover > b.cover * (1 + variety)
+    || (a.cover >= b.cover * (1 - variety) && (kinds(a) > kinds(b) || (kinds(a) === kinds(b) && (a.pk.ordered > b.pk.ordered
+      || (a.pk.ordered === b.pk.ordered && a.cover > b.cover))))));
+  const ones = () => Object.fromEntries(zs.map(z => [z, 1]));
+  // 1. one twist for every floor.
+  let best = null;
+  for (const t of twists) {
+    const got = judge(Object.fromEntries(zs.map(z => [z, t])), ones());
+    if (better(got, best)) best = got;
+    yield best;
+  }
+  if (!best) return null;
+  // 2. every piece its own twist, every mix of the coarse ones (up to four pieces; four with every other one).
+  if (zs.length > 1 && zs.length <= 4) {
+    const coarse = zs.length === 4 ? PUZZLE.coarse.filter((_, i) => i % 2 === 0) : PUZZLE.coarse;
+    const mix = (i, got) => {
+      if (i === zs.length) return [got];
+      return coarse.flatMap(t => mix(i + 1, { ...got, [zs[i]]: t }));
+    };
+    for (const tw of mix(0, {})) {
+      const got = judge(tw, ones());
+      if (better(got, best)) best = got;
+      yield best;
+    }
+  }
+  // 3. each floor's twist to the nearest 15 degrees, 4. its own size: one floor at a time, as long as it gains.
+  const spreadOk = (sz) => { const v = Object.values(sz); return Math.max(...v) / Math.min(...v) <= spread + 1e-9; };
+  for (let r = 0; r < rounds && zs.length > 1; r++) {
+    for (const z of zs) for (const t of twists) {
+      if (t === best.tw[z]) continue;
+      const got = judge({ ...best.tw, [z]: t }, best.sz);
+      if (better(got, best)) best = got;
+      yield best;
+    }
+    for (const z of zs) for (const v of sizes) {
+      if (v === best.sz[z]) continue;
+      const sz = { ...best.sz, [z]: v };
+      if (!spreadOk(sz)) continue;
+      const got = judge(best.tw, sz);
+      if (better(got, best)) best = got;
+      yield best;
+    }
+  }
+  // 4. each piece grows into the room left round it, inside the whole's box, drifting a cell where that lets it grow.
+  const at = new Map(best.pk.placed.map(q => [q.z, { m: q.m, n: q.n }]));
+  const sz = { ...best.sz }, box = { a0: best.pk.minA, b0: best.pk.minB, a1: best.pk.minA + best.pk.w - 1, b1: best.pk.minB + best.pk.h - 1 };
+  // A growing piece carries the whole gap round it; the others are measured as they are (two rasters never disagree).
+  const dGap = Math.ceil(gap / cell);
+  const cellsNow = (z, v, m, n, d) => { const polys = polysOf(z, best.tw[z], v); return cellsOf(polys, thickOf(z), pieceTab(polys, tabName(z)), cell, d, m, n); };
+  const occ = new Map(zs.map(z => [z, cellsNow(z, sz[z], at.get(z).m, at.get(z).n, 0)]));
+  const inside = (cells) => { for (const c of cells) { const a = Math.floor(c / SPAN) - BASE, b = (c % SPAN) - BASE; if (a < box.a0 || a > box.a1 || b < box.b0 || b > box.b1) return false; } return true; };
+  const clear = (z, cells) => { for (const [y, o] of occ) { if (y === z) continue; for (const c of cells) if (o.has(c)) return false; } return true; };
+  const maxSz = Math.min(...zs.map(z => sz[z])) * spread;
+  // Where a growing piece may drift to make room for itself, nearest first (up to 3 cells): off an edge, into the middle.
+  const DRIFT = [[0, 0]];
+  for (let r = 1; r <= 3; r++) for (let dm = -r; dm <= r; dm++) for (let dn = -r; dn <= r; dn++) if (Math.max(Math.abs(dm), Math.abs(dn)) === r) DRIFT.push([dm, dn]);
+  for (let pass = 0; pass < 16; pass++) {
+    let grew = false;
+    // The smallest first: a small floor grows into the room before a big one takes it.
+    for (const z of [...zs].sort((a, b) => sz[a] - sz[b])) {
+      const v = Math.round((sz[z] + 0.04) * 100) / 100;
+      if (v > maxSz) continue;
+      const { m, n } = at.get(z);
+      for (const [dm, dn] of DRIFT) {
+        const raw = cellsNow(z, v, m + dm, n + dn, 0);
+        if (!inside(raw) || !clear(z, cellsNow(z, v, m + dm, n + dn, dGap))) continue;
+        sz[z] = v; at.set(z, { m: m + dm, n: n + dn }); occ.set(z, raw); grew = true; break;
+      }
+    }
+    yield best;
+    if (!grew) break;
+  }
+  const place = {};
+  for (const z of zs) place[z] = [at.get(z).m * cell, at.get(z).n * cell, best.tw[z], sz[z]];
+  return { place, px: best.pk.px, cover: coverOf(best.pk.px, sz) };
+}
+export function puzzleLayout(frameAt, stageW, stageH, opts = {}) {
+  const it = puzzleSteps(frameAt, stageW, stageH, opts);
+  for (;;) { const r = it.next(); if (r.done) return r.value || null; }
+}
+/** The same, worked out in slices of about `slice` ms between which the page carries on. */
+export function puzzleLayoutAsync(frameAt, stageW, stageH, opts = {}, slice = 30) {
+  return new Promise((resolve) => {
+    let it;
+    try { it = puzzleSteps(frameAt, stageW, stageH, opts); } catch (_) { resolve(null); return; }
+    const run = () => {
+      const t0 = Date.now();
+      try {
+        for (;;) { const r = it.next(); if (r.done) { resolve(r.value || null); return; } if (Date.now() - t0 > slice) break; }
+      } catch (_) { resolve(null); return; }
+      setTimeout(run, 0);
+    };
+    run();
+  });
+}
+
 /** The box round some rooms' outlines ([[x, y], ...] each, screen pixels), or null. */
 export function roomsBox(polys) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
