@@ -105,6 +105,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/robovac_tighten.js", "views/robovac_found.js",
               # The robot card's map and the robot's own settings (2026-11-30).
               "views/robovac_own.js",
+              # The vacuum-or-mop chips at the top of both robot cards (2026-12-08).
+              "views/robovac_mode.js",
               # The Mapping block's words written since 2026-11-29 (the rest of it is still English only).
               "views/vacuum_import.js",
               "views/robovac_beacon.js", "views/robovac_beacon_line.js"),

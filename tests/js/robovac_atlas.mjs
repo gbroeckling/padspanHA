@@ -755,4 +755,47 @@ await tryCase("pick-keep", async () => {
   check("pick-keep", RA.pickExpired(Date.now(), "cleaning") && RA.pickExpired(Date.now(), "moving") && !RA.pickExpired(Date.now(), "paused"));
 });
 
+// The vacuum-or-mop chips (robovac_mode.js; the owner, 2026-12-08: "move basic mop to the top of the card"): with the
+// answer's Home Assistant vacuum and the host's hass, Vacuum, Mop and Vacuum + mop above Full house, the robot's own
+// setting filled with a ✓; a press on another sets its select through Home Assistant and draws again; none without the
+// entity, without hass, or during a room location run.
+await tryCase("mode", async () => {
+  reset();
+  const services = [];
+  const H = {
+    entities: { "vacuum.p10": { device_id: "d" }, "select.p10_cleaning_mode": { device_id: "d", translation_key: "cleaning_mode" } },
+    states: { "vacuum.p10": { state: "docked", attributes: {} },
+      "select.p10_cleaning_mode": { state: "sweeping", attributes: { options: ["sweeping", "mopping", "sweeping_and_mopping"] } } },
+    callService: async (domain, service, data) => { services.push({ domain, service, data }); },
+  };
+  const WITH = { ...DOCKED, entity: "vacuum.p10" };
+  let m = make({ answers: [WITH], more: { hass: () => H } });
+  m.card.node(m.opts()); await settle();
+  let el = m.card.node(m.opts());
+  const w = words(el);
+  check("mode", JSON.stringify(w.slice(0, 4)) === JSON.stringify(["✓ Vacuum", "Mop", "Vacuum + mop", "Full house"])
+    && el.textContent.includes("Cleaning mode"), w);
+  const chip = (k) => buttons(m.card.node(m.opts())).find(b => b.getAttribute("data-mode") === k);
+  check("mode", chip("vacuum").getAttribute("aria-checked") === "true" && chip("mop").style.getPropertyValue("min-height") === "44px", chip("vacuum").getAttribute("aria-checked"));
+  // The one picked sends nothing; Mop sets the select, through Home Assistant, never through PadSpan's robot calls.
+  await press(chip("vacuum"));
+  check("mode", services.length === 0 && m.log.acts.length === 0, services);
+  await press(chip("mop"));
+  check("mode", JSON.stringify(services) === JSON.stringify([{ domain: "select", service: "select_option",
+    data: { entity_id: "select.p10_cleaning_mode", option: "mopping" } }]) && m.log.acts.length === 0, services);
+  // Home Assistant has it now: drawn with Mop picked (no read of the robot needed).
+  H.states["select.p10_cleaning_mode"] = { state: "mopping", attributes: H.states["select.p10_cleaning_mode"].attributes };
+  m.card.node(m.opts());
+  check("mode", chip("mop").getAttribute("aria-checked") === "true" && chip("mop").textContent === "✓ Mop", chip("mop").textContent);
+  m.card.stop();
+  // No entity in the answer, no hass, or a room location run: no chips.
+  for (const [ans, more] of [[DOCKED, { hass: () => H }], [WITH, {}], [{ ...RUN, entity: "vacuum.p10" }, { hass: () => H }]]) {
+    reset(); m = make({ answers: [ans], more });
+    m.card.node(m.opts()); await settle();
+    el = m.card.node(m.opts());
+    check("mode", !buttons(el).some(b => b.getAttribute("data-mode")), words(el));
+    m.card.stop();
+  }
+});
+
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

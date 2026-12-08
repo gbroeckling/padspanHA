@@ -48,7 +48,9 @@
 //
 // It reads and acts only through its host (read, act: the host's WebSocket
 // calls), never navigates anywhere (a wall stays where it is), and imports
-// nothing but its words (group robot) and the beacon line's words and buttons.
+// nothing but its words (group robot), the beacon line's words and buttons,
+// and the vacuum-or-mop chips (robovac_mode.js: the answer's entity, the
+// host's hass; set through Home Assistant's select, only on a press).
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
@@ -57,6 +59,8 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
 const BEACON = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`).catch(() => null);
 // Several robots in one house (robovac_fleet.js, group robot2; 2026-12-01). Optional: without it, robot 1's card.
 const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's vacuum or mop choice at the top of the card (robovac_mode.js, group robot; 2026-12-08). Optional.
+const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
 
 /** Seconds between reads when the answer names none (robot_vacuum_atlas poll_s). */
 export const POLL_S = 5;
@@ -214,6 +218,13 @@ const C = {
   // takes the card past the top of the map. Scaled with the card on a wall (its zoom). Go comes after the row, never
   // scrolled away inside it.
   rooms: "display:flex;flex-wrap:wrap;gap:6px;max-height:194px;overflow-y:auto;overscroll-behavior:contain",
+  // Vacuum, Mop, Vacuum + mop (robovac_mode.js), above Full house and the rooms: the one the robot is set to filled.
+  modes: "display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px",
+  mode: "box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:center;font:600 13px/1.2 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);"
+    + "border:1px solid rgba(120,190,155,.26)",
+  modeOn: "box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:center;font:700 13px/1.2 Inter,system-ui,sans-serif;color:#fff;background:#2d6a4f;border:2px solid #52b788",
   room: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
     + "text-align:left;overflow-wrap:anywhere;font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;"
     + "background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
@@ -288,6 +299,8 @@ export function createRobotCard(o = {}){
     return String((e && e.message) || code || "");
   };
   const now = (v) => { try { return typeof v === "function" ? v() : v; } catch (_) { return null; } };
+  // The robot's vacuum-or-mop setting (robovac_mode.js): its Home Assistant vacuum from the answer, the host's hass.
+  const modeNow = () => (M && answer && typeof answer.entity === "string" ? M.modeOf(now(o.hass), answer.entity) : null);
   const el = document.createElement("div");
   el.className = "ps-robot-atlas";
   el.setAttribute("data-robot-atlas", "");
@@ -362,7 +375,8 @@ export function createRobotCard(o = {}){
       picked = keepPicked(picked, answer.presets);
       if (picked.length && pickExpired(pickedAt, (answer.state || {}).status)) picked = [];
     }
-    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab, picked]);
+    const md = card ? modeNow() : null;
+    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab, picked, md ? [md.eid, md.st.state] : null]);
     // Shown again as the column it is (wrap): an empty display would drop its flex, and the button to the left.
     el.style.display = "flex";
     if (sig === drawn) { place(); return; }
@@ -424,6 +438,11 @@ export function createRobotCard(o = {}){
     line.setAttribute("data-robot-atlas", "state");
     box.appendChild(line);
     if (bk && bk.line) box.appendChild(mk("div", C.run, bk.line));
+    // Vacuum, Mop or both first (the owner, 2026-12-08: "move basic mop to the top of the card"): the robot's own
+    // setting, which every clean goes by; not during a room location run.
+    const mode = answer.run ? null : modeNow();
+    const mr = mode ? M.modeRow(mk, { caption: C.title, row: C.modes, chip: C.mode, chipOn: C.modeOn }, mode, (kind) => setMode(mode, kind)) : null;
+    if (mr) box.appendChild(mr);
     const list = mk("div", C.list);
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", t("Cleaning presets"));
@@ -474,6 +493,20 @@ export function createRobotCard(o = {}){
     return box;
   }
 
+  // The robot set to vacuum, mop or both (its own select, through the page's Home Assistant); drawn again at once and
+  // once more when Home Assistant's state has caught up.
+  async function setMode(mode, kind){
+    if (busy) return;
+    busy = true; draw();
+    try {
+      await M.pickMode(now(o.hass), mode, kind);
+    } catch (e) {
+      toast(refusal(e), true);
+    } finally {
+      busy = false; drawn = ""; draw();
+      setTimeout(() => { drawn = ""; draw(); }, 1500);
+    }
+  }
   // The yes-or-no: the host's in-page box (it does not freeze a wall), else the browser's.
   const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
   // A preset. Full house is asked first (the owner, 2026-12-04: "Keep it on Full house only"); No: nothing is sent. A

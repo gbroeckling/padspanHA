@@ -1140,6 +1140,8 @@ class PadSpanLightsApp extends HTMLElement {
       toast: (m, bad)=>this._toast(m, bad),
       errorText: (e)=>this._errorText(e),
       redraw: ()=>this._render(),
+      // The page's Home Assistant: the card's vacuum-or-mop chips read and set the robot's own select (robovac_mode.js).
+      hass: ()=>this._hass,
       // The round button in the corner (2026-11-30): the robot's full card, as a press and hold on the robot opens it;
       // its presets ask in the Atlas's own box (ask), which never freezes a wall.
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),

@@ -627,6 +627,12 @@ A smaller card can sit above the button, off unless a screen ticks **Robot vacuu
 list: what the robot is doing and its battery, and its presets, shown only while PadSpan can read
 the robot.
 
+Both cards start with the robot's **Cleaning mode** where its integration has one (Home Assistant's
+Dreame integration, Ecovacs, Valetudo over MQTT): **Vacuum**, **Mop** or **Vacuum + mop**, the one
+the robot is set to filled with a ✓. A tap sets the robot's own setting, which every clean goes by,
+whoever starts it. Settings such as **Mop extend** don't make the robot mop; they only change how it
+mops. The same setting leads the **Mopping** group of the robot's own settings.
+
 While the robot cleans, or holds a clean paused, the card's status line says how far the clean has
 got ("Cleaning Kitchen · 42 %"), a small badge beside the robot's icon on the flat map says the
 same, its name in 3D reads "Robot vacuum · 42 %", and a tap on the icon says "42 % of this clean

@@ -37,7 +37,7 @@ def run():
 
 
 @pytest.mark.parametrize("case", ["map-robot", "map-none", "map-views", "map-both-fit", "settings-list", "settings-names", "settings-calls", "settings-groups", "map-rest",
-                                  "german", "map-data"])
+                                  "german", "map-data", "mode"])
 def test_robovac_own(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

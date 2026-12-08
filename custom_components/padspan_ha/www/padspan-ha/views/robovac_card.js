@@ -70,6 +70,8 @@ const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).c
 const A = await import(`./robovac_atlas.js${new URL(import.meta.url).search}`).catch(() => null);
 // The robot's map and its own settings (robovac_own.js; group robot). Optional: without it the card is as before.
 const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's vacuum or mop choice at the top (robovac_mode.js; group robot, 2026-12-08). Optional: without it, none.
+const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
 // Several robots in one house (robovac_fleet.js; group robot2, 2026-12-01): which robot, its tabs, adding and removing.
 // Optional: without it the card is robot 1's, as before.
 const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
@@ -462,6 +464,14 @@ export function openRobovacCard(api, info){
       if (has("pause")) row.append(button(t("Pause"), doing(() => call("vacuum_robot_control", { action: "pause" })), false, running));
       if (has("home")) row.append(button(t("Dock"), doing(() => call("vacuum_robot_control", { action: "home" })), false, running));
       sheet.appendChild(row);
+    }
+    // Vacuum, Mop or both, at the top by Clean and Go (the owner, 2026-12-08: "move basic mop to the top of the card"):
+    // the robot's own setting, which every clean goes by, whoever starts it.
+    if (M && O) {
+      const h = O.liveHass(api), mode = M.modeOf(h, O.vacuumOf(s));
+      const mr = M.modeRow(mk, { box: "margin-top:10px", caption: C.muted, row: C.row, chip: `${C.btn};min-height:40px;font-size:13px`,
+        chipOn: `${C.primary};min-height:40px;font-size:13px;font-weight:700` }, mode, (kind) => doing(() => M.pickMode(h, mode, kind))());
+      if (mr) sheet.appendChild(mr);
     }
     // Its cleaning presets to start, then its map and all its own settings (robovac_own.js), open: walls too.
     const pr = presetsToStart();
