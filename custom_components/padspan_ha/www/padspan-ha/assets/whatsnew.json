@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.325",
+  "title": "A wall keeps the Atlas's look, cuts its top and bottom floors a bit, and remembers its zoom",
+  "date": "2026-12-07",
+  "body_markdown": "### New\n- **A wall remembers its own zoom.** Zoom or move the map by hand on a wall and that screen opens the same way after a restart; **100%** keeps the whole house the same way. It is kept in that screen's browser only, never in the saved view the other screens share.\n\n### Changed\n- **A wall screen draws its floors as it did before 0.38.324.** The rectangle plates, the usual angle and the saved Spacing and L / R are back; 0.38.324's turned house on floor-shaped plates is gone from walls.\n- **A wall's regular view uses the screen's width.** Edgecut off, a wall opens a little closer than the whole house: the top and bottom floors are cut a bit and the empty bands at the sides shrink. Edgecut still goes further and cuts the left and right too."
+ },
+ {
   "version": "0.38.324",
   "title": "A wall draws the whole house as large as its screen allows",
   "date": "2026-12-07",
@@ -76,11 +82,5 @@
   "title": "The robot's saved map, kept",
   "date": "2026-11-30",
   "body_markdown": "### New\n- **Your robot's saved map is backed up on the robot.** Once you name its rooms from the robot's card, PadSpan backs its saved map up on the robot (MOVA, Dreame and other robots through the Dreame integration). The card's Set up step shows which saved map is lined up with your floor, when it was last backed up, and a Back up now button.\n- **Restore first when the robot shows another map.** If the robot shows a different map from the one lined up with your floor, or its map has moved, the card says so and offers to restore your map from the robot's newest copy. It asks first, and only works with the robot on its dock. Lining a new map up again is the second choice.\n- **Map this floor lines the new map up from the dock while the robot maps.** A robot that maps again often makes its new map turned or moved. During a mapping run started from the robot's card, PadSpan now lines the new map up from the robot's dock, so the robot's place on your maps, the beacon readings and the walker stay on your floor while it maps. Your rooms are kept. The card says how far the map was turned, so you can check it with Re-fit. Mapping runs started anywhere else are left alone.\n\n### Changed\n- **PadSpan remembers where the robot's dock is and which way it faces.** It keeps this with the map link and checks it before each run, along with the map, its rooms and the floor it has reached. Links made earlier pick it up the next time the map checks out.\n- **Map again over a saved map says what's kept.** The question now says whether the map is backed up and that PadSpan lines the new map up from the dock.\n\n### Fixed\n- **Beacon readings count only when the map check passed.** A reading taken during a run whose map check failed in the end is no longer scored, even if it looked fine when it was taken."
- },
- {
-  "version": "0.38.311",
-  "title": "Beacon readings while the robot maps",
-  "date": "2026-11-30",
-  "body_markdown": "### New\n- **Map this floor takes beacon readings on the way.** With the Beacon improvement program on, a mapping run started from the robot's card can stop for 90 s at a spot or two, as a clean does. PadSpan listens to the tag on the robot there, and the robot's own Start carries the mapping on. The program's rules still hold: at most 30 % added to the run, only spots the robot has driven all round, and never one near its dock or a stair. A mapping run started anywhere else gets no pauses.\n\n### Changed\n- **A mapping run's map is checked again while it grows.** It starts from the dock, so PadSpan checks a minute later and up to five times before it gives up that run's readings. A clean's map is still checked once.\n- **A mapping run that doesn't carry on after a reading ends that run's readings.** Later mapping runs then take no readings until you turn the program back on. Your cleans' readings carry on as before."
  }
 ]
