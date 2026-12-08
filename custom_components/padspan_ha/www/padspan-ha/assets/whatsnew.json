@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.324",
+  "title": "A wall draws the whole house as large as its screen allows",
+  "date": "2026-12-07",
+  "body_markdown": "### Changed\n- **A wall screen's floors stand straight on top of each other and fill the screen.** Each floor stands on a plate the shape of its own rooms instead of a rectangle around them, so a floor covers only where it has rooms and the floors stand closer, every room still in sight. The house is turned so it is drawn as large as the screen allows: a long house runs across a wide wall. On a three-floor house the drawing came out about twice as wide, where the saved stack left wide empty bands on both sides. Only wall screens (`?kiosk=1`) change; moving Spacing or L / R by hand on a wall brings its saved stack back, and the saved spacing itself is never changed. Taps, drags and placements land on the same metres as before."
+ },
+ {
   "version": "0.38.323",
   "title": "Announce from the rail, and by voice",
   "date": "2026-12-07",
@@ -76,11 +82,5 @@
   "title": "Beacon readings while the robot maps",
   "date": "2026-11-30",
   "body_markdown": "### New\n- **Map this floor takes beacon readings on the way.** With the Beacon improvement program on, a mapping run started from the robot's card can stop for 90 s at a spot or two, as a clean does. PadSpan listens to the tag on the robot there, and the robot's own Start carries the mapping on. The program's rules still hold: at most 30 % added to the run, only spots the robot has driven all round, and never one near its dock or a stair. A mapping run started anywhere else gets no pauses.\n\n### Changed\n- **A mapping run's map is checked again while it grows.** It starts from the dock, so PadSpan checks a minute later and up to five times before it gives up that run's readings. A clean's map is still checked once.\n- **A mapping run that doesn't carry on after a reading ends that run's readings.** Later mapping runs then take no readings until you turn the program back on. Your cleans' readings carry on as before."
- },
- {
-  "version": "0.38.310",
-  "title": "The robot button on every screen, and the robot's full card",
-  "date": "2026-11-30",
-  "body_markdown": "### Changed\n- **The round robot button is on every Atlas screen, wall screens included.** It sits in the map's lower right corner and is made like the emergency button at the top right. It opens the robot's full card, as a press and hold on the robot does. Before, it was never shown on a wall, so a house that uses its wall screen never saw it.\n- **\"Robot vacuum button\" in the ⋯ list.** Untick it to hide the round button on that screen.\n- **The small robot card above the button is off until a screen ticks \"Robot vacuum\" in its ⋯ list.** Before, it showed by default and covered part of the map.\n- **The robot's full card puts what you use first.** From the top: what the robot is doing and its battery, Start, Pause and Dock, your presets under Clean (Full house first, asked before it starts), the robot's map, and all its own settings. Setup and results follow. On a computer the card opens in the middle of the screen, as the emergency card does; on a phone it comes up from the bottom.\n- **The robot's own settings show open.** Before, they were folded under a heading that was easy to miss. Their heading still folds them away.\n- **A wall screen gets the full card.** A press and hold on the robot, or the round button, now opens the card larger, with the robot's controls, presets, map and settings. Before, a wall showed only the robot's status. Setup and results stay off a wall.\n\n### Fixed\n- **The round robot button sat to the left of the card above it.** After the Atlas refreshed, the button moved off the corner."
  }
 ]
