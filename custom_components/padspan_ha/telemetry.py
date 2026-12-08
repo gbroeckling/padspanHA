@@ -776,6 +776,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
     "robovac_tighten",                              # its tightening: the robot's readings correcting PadSpan's guesses
     "robovac_own",                                  # its map (camera, house or both) and its own settings on the card
+    "robovac_mode",                                 # the vacuum-or-mop chips at the top of both robot cards
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
     "tell",                                         # Tell a person: its sheet, opened from a person's card on the map
