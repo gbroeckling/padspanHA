@@ -241,6 +241,34 @@ export function edgeZoom(z0, rooms, stage) {
   return Math.max(1, Math.min(EDGE.max, Math.floor(z0 * kCover * 100) / 100));
 }
 
+/**
+ * A wall's regular view, Edgecut off (the owner, 2026-12-07: "edgecut is for left to right, the regular mode should
+ * always have cut the top and bottom floors a bit"). The zoom at which the rooms stand CUT.tall times the stage's
+ * height, so a tall stack of floors loses a little of its top and bottom floors and takes back the empty sides; never
+ * past the zoom that fills the stage's width (nothing is gained past it, and Edgecut is the one that cuts the sides),
+ * never below 100%. Boxes as edgeZoom's; floored to a hundredth, so the same screen gives the same zoom every drawing.
+ */
+export const CUT = { tall: 1.3 };
+export function cutZoom(z0, rooms, stage, tall = CUT.tall) {
+  const w = (b) => b.x1 - b.x0, h = (b) => b.y1 - b.y0;
+  if (!(z0 > 0) || !rooms || !stage || !(w(rooms) > 0) || !(h(rooms) > 0) || !(w(stage) > 0) || !(h(stage) > 0)) return 1;
+  const k = Math.min(w(stage) / w(rooms), tall * h(stage) / h(rooms));
+  return Math.max(1, Math.min(EDGE.max, Math.floor(z0 * k * 100) / 100));
+}
+
+/**
+ * The frame a wall was last zoomed or moved to by hand, as that screen keeps it (lights_map, localStorage): {zoom, fx,
+ * fy}, the view's centre as shares of the rooms' box. Anything else, or a number out of range: null (the regular cut).
+ */
+export function frameOf(raw) {
+  let o = null;
+  try { o = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (_) { return null; }
+  if (!o || typeof o !== "object") return null;
+  const zoom = Number(o.zoom), fx = Number(o.fx), fy = Number(o.fy);
+  const ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+  return ok(zoom, 0.4, EDGE.max) && ok(fx, -1, 2) && ok(fy, -1, 2) ? { zoom, fx, fy } : null;
+}
+
 /** The box round some rooms' outlines ([[x, y], ...] each, screen pixels), or null. */
 export function roomsBox(polys) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

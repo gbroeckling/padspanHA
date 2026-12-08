@@ -56,8 +56,11 @@ Knopf **Neu laden**.
 
 Öffne die Atlas-Seite mit `?kiosk=1`, und sie wird zur Wand:
 
-- das ganze Haus passt auf den Bildschirm, jede Etage von oben nach unten, und die Kopfzeile
-  verschwindet;
+- das Haus öffnet etwas näher als das ganze Haus, damit es die Breite des Bildschirms nutzt: die
+  oberste und unterste Etage werden ein wenig abgeschnitten, und die Kopfzeile verschwindet. Von Hand
+  gezoomt oder verschoben, behält dieser Bildschirm es, auch über Neustarts (**100%** zeigt das ganze
+  Haus und wird genauso behalten). **Edgecut** in seiner **⋯**-Liste geht weiter und schneidet auch links
+  und rechts ab;
 - die Leiste, die Legenden, die Werkzeugleisten und Raumnamen der 3D-Ansicht und der Regen wachsen
   mit dem Bildschirm: ihre übliche Größe bei 1080p, doppelt so groß bei 4K, damit man sie quer
   durch den Raum lesen kann;

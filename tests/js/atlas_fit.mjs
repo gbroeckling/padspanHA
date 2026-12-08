@@ -186,4 +186,24 @@ for (const [name, m] of houses) {
     && FIT.roomsBox([]) === null);
 }
 
+// ── cut: a wall's regular view cuts its top and bottom floors a bit (the owner, 2026-12-07), and keeps its own frame.
+{
+  const box = (x0, y0, x1, y1) => ({ x0, y0, x1, y1 });
+  const stage = box(0, 0, 1236, 720);
+  // A tall stack, 466 x 568 on a 1236 x 720 wall (his house as it drew): its rooms 1.3 times the stage's height.
+  const z = FIT.cutZoom(1, box(400, 80, 866, 648), stage);
+  check("cut: a tall stack stands CUT.tall times the stage's height", Math.abs(z - Math.floor(FIT.CUT.tall * 720 / 568 * 100) / 100) < 1e-9, z);
+  check("cut: and keeps sides, no further than filling the width", 466 * z < 1236, z);
+  // A long low house: filling the width comes first, nothing cut past it.
+  const zl = FIT.cutZoom(1, box(100, 300, 1100, 500), stage);
+  check("cut: never past filling the width", zl === Math.floor(1236 / 1000 * 100) / 100, zl);
+  check("cut: never below 100%", FIT.cutZoom(1, box(-100, -100, 1400, 900), stage) === 1);
+  check("cut: measured zoomed in, the same zoom", FIT.cutZoom(2, box(800, 160, 1732, 1296), stage) === z);
+  check("cut: nothing measurable, 100%", FIT.cutZoom(1, null, stage) === 1 && FIT.cutZoom(1, box(0, 0, 10, 10), box(0, 0, 0, 0)) === 1);
+  // The kept frame: read back as written, anything else the regular cut.
+  check("cut: a kept frame reads back", JSON.stringify(FIT.frameOf('{"zoom":1.58,"fx":0.42,"fy":0.31}')) === JSON.stringify({ zoom: 1.58, fx: 0.42, fy: 0.31 }));
+  check("cut: a broken or out of range frame is none", [null, "", "x", "{}", '{"zoom":9,"fx":0.5,"fy":0.5}', '{"zoom":1,"fx":"a","fy":0.5}', '{"zoom":1,"fx":5,"fy":0.5}']
+    .every(r => FIT.frameOf(r) === null));
+}
+
 console.log(JSON.stringify({ cases, failures }));

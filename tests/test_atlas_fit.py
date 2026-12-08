@@ -43,7 +43,7 @@ def fit() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["box:", "best:", "saved:", "judge:", "plate:", "edge:"])
+@pytest.mark.parametrize("prefix", ["box:", "best:", "saved:", "judge:", "plate:", "edge:", "cut:"])
 def test_each_part_of_the_rule(fit, prefix) -> None:
     got = {k: v for k, v in fit["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(fit['cases'])[:8]}"
@@ -84,7 +84,7 @@ def test_a_wall_that_asks_arranges_its_own_floors_and_every_other_wall_stacks_th
 def test_the_wall_checks_itself_after_every_drawing_and_never_stays_far_back() -> None:
     lm = _js(_WWW / "views" / "lights_map.js")
     draw = lm[lm.index("  const rebuildISO = () => {"):lm.index("  // Pinch on the drawing zooms about the fingers")]
-    assert "    applyZoom();\n    if (edgecutOn()) edgecut(); else edgecutOff();\n    if (WALL) checkFill();\n" in draw
+    assert "    applyZoom();\n    if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }\n    if (WALL) checkFill();\n" in draw
     check = lm[lm.index("  const checkFill = () => {"):lm.index("  let drawnWhole = false;")]
     # judged against the size THIS stage allows, at 100%, for the whole house, and never over a person's own zoom
     assert "FIT.bestLayout(shapes, sw, sh)" in check and "FIT.shortfall(drawnAt100(), best && best.px)" in check
@@ -130,3 +130,22 @@ def test_edgecut_100_percent_goes_back_to_edgecut_not_the_whole_house() -> None:
     assert "function angle(n){\n    preset(n, true);\n    if (edgecutOn()) edgeFrame(true);\n  }" in la
     assert 'if (how === "fit") { angle("fit"); return true; }' in la
     assert "edgeLeave(); preset(" not in la                           # an angle no longer turns it off
+
+
+def test_a_wall_cuts_its_top_and_bottom_floors_a_bit_and_keeps_its_own_frame() -> None:
+    # The owner, 2026-12-07: "edgecut is for left to right, the regular mode should always have cut the top and bottom
+    # floors a bit ... and gets remembered".
+    lm = _js(_WWW / "views" / "lights_map.js")
+    cut = lm[lm.index("  const WALL_FRAME = "):lm.index("  let drawnWhole = false;")]
+    # the whole house only, never over Edgecut or the 3D house, never over a hand at work
+    assert "const wallFrameOk = () => WALL && !!FIT && !edgecutOn() && getFocusZ(view.focusIdx) === null" in cut
+    assert "if (!wallFrameOk() || view.zoomByHand || Date.now() - handAt < 3000) return;" in cut
+    # the frame this screen kept, else the regular cut, centred
+    assert "const goal = kept || { zoom: FIT.cutZoom(view.zoom || 1, R, st), fx: 0.5, fy: 0.5 };" in cut
+    assert 'const WALL_FRAME = "padspan_wall_frame";' in cut and "localStorage.setItem(WALL_FRAME, JSON.stringify(f))" in cut
+    # a zoom or a pan by hand on a wall is kept; Edgecut turned off frames the regular view again
+    assert "if (byHand && WALL) { handAt = Date.now(); keepFrame(); }" in lm
+    assert 'isoDiv.addEventListener("scroll", () => { if (Date.now() - handAt < 3000) keepFrame(); }, { passive: true });' in cut
+    assert "view.wallCut = false;" in lm[lm.index("  const edgecutOff = () => {"):lm.index("  const WALL_FRAME = ")]
+    # never the saved view the other screens share
+    assert "overview_iso_zoom" not in cut

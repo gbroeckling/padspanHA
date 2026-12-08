@@ -4765,8 +4765,11 @@ export function buildLightsMapCard(hostIn){
   // come back above it, so a zoom change across that line is a rebuild, not
   // just a CSS width. The builder always shows codes (host.codeChip unset).
   let codesShown = null;
+  // A wall's own frame (wallCut, keepFrame, below): when a hand last touched the stage, and the pending keep.
+  let cutAsked = false, handAt = 0, keepTimer = null;
   const applyZoom = (byHand = false) => {
     if (byHand) view.zoomByHand = (view.zoom || 1) !== 1;
+    if (byHand && WALL) { handAt = Date.now(); keepFrame(); }   // a wall keeps its own frame (wallCut, below)
     // By hand past the whole house: the map alone; back out (any way): the bars.
     if (scr) scr.zoomed(view.zoom, byHand);
     const svg = isoDiv.querySelector("svg");
@@ -4949,7 +4952,61 @@ export function buildLightsMapCard(hostIn){
     delete isoDiv.dataset.edgecut;
     view.zoom = 1; applyZoom(false);
     isoDiv.scrollLeft = 0; isoDiv.scrollTop = 0;
+    view.wallCut = false;                     // a wall frames its regular view again (wallCut)
   };
+
+  // A wall's regular view, Edgecut off (the owner, 2026-12-07: "edgecut is for left to right, the regular mode should
+  // always have cut the top and bottom floors a bit ... and gets remembered"): the whole house a little closer than
+  // whole, its top and bottom floors cut a bit (atlas_fit.cutZoom), centred; or the frame this wall was last zoomed or
+  // moved to by hand, which the screen keeps across restarts (localStorage, this browser only: never the saved view
+  // the other screens share). The whole house only (a floor chosen alone fills the screen already), never over
+  // Edgecut's own frame or the 3D house. At the same zoom as last time nothing moves, so the card drawn again on every
+  // poll keeps a pan, and a hand at work (the last 3 s) is never overruled.
+  const WALL_FRAME = "padspan_wall_frame";
+  const laterFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 50);
+  const wallFrameOk = () => WALL && !!FIT && !edgecutOn() && getFocusZ(view.focusIdx) === null && isoDiv.isConnected && !(h3 && la3dOn());
+  const wallCut = () => {
+    if (cutAsked || !WALL) return;
+    cutAsked = true;
+    laterFrame(() => {
+      cutAsked = false;
+      if (!wallFrameOk() || view.zoomByHand || Date.now() - handAt < 3000) return;
+      const st = stageOnScreen(), R = edgeRooms();
+      if (!R || !(st.x1 > st.x0) || !(st.y1 > st.y0)) return;
+      let kept = null;
+      try { kept = FIT.frameOf(localStorage.getItem(WALL_FRAME)); } catch (_) { kept = null; }
+      const goal = kept || { zoom: FIT.cutZoom(view.zoom || 1, R, st), fx: 0.5, fy: 0.5 };
+      if (view.wallCut && Math.abs(goal.zoom - (view.zoom || 1)) < 0.005) { isoDiv.dataset.wallCut = String(view.zoom || 1); return; }
+      view.zoom = goal.zoom; applyZoom(false);
+      const R2 = edgeRooms();
+      if (R2) {
+        isoDiv.scrollLeft += R2.x0 + goal.fx * (R2.x1 - R2.x0) - (st.x0 + st.x1) / 2;
+        isoDiv.scrollTop += R2.y0 + goal.fy * (R2.y1 - R2.y0) - (st.y0 + st.y1) / 2;
+      }
+      view.wallCut = true;
+      isoDiv.dataset.wallCut = String(view.zoom || 1);
+    });
+  };
+  // Zoomed or moved by hand on a wall (Edgecut off, the whole house): kept as this screen's frame, a moment after the
+  // hand stops. 100% by hand keeps the whole house the same way.
+  const keepFrame = () => {
+    if (!WALL) return;
+    clearTimeout(keepTimer);
+    keepTimer = setTimeout(() => {
+      if (!wallFrameOk()) return;
+      const st = stageOnScreen(), R = edgeRooms();
+      if (!R || !(R.x1 > R.x0) || !(R.y1 > R.y0)) return;
+      const f = { zoom: view.zoom || 1, fx: ((st.x0 + st.x1) / 2 - R.x0) / (R.x1 - R.x0), fy: ((st.y0 + st.y1) / 2 - R.y0) / (R.y1 - R.y0) };
+      if (!FIT.frameOf(f)) return;
+      try { localStorage.setItem(WALL_FRAME, JSON.stringify(f)); } catch (_) { /* full or absent: the regular cut next time */ }
+      view.wallCut = true;
+      isoDiv.dataset.wallCut = String(f.zoom);
+    }, 600);
+  };
+  if (WALL) {
+    for (const ev of ["pointerdown", "wheel", "touchstart"]) isoDiv.addEventListener(ev, () => { handAt = Date.now(); }, { passive: true });
+    isoDiv.addEventListener("scroll", () => { if (Date.now() - handAt < 3000) keepFrame(); }, { passive: true });
+  }
 
   let drawnWhole = false;   // the last rebuildISO drew a new <svg> (not patched)
   const rebuildISO = () => {
@@ -5048,7 +5105,7 @@ export function buildLightsMapCard(hostIn){
     mountForest(svgStr);
     mountWeather(svgStr);
     applyZoom();
-    if (edgecutOn()) edgecut(); else edgecutOff();
+    if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }
     if (WALL) checkFill();
     // The sidebar's flat map follows this screen's ⋯ "Tap a light to switch it" (wireUseSurface).
     isoDiv._psLightTaps = DISPLAY ? () => flatShow("light_taps") !== false : null;
