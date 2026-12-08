@@ -2547,9 +2547,10 @@ export function fabricFrame(model, floors, floorGap, horizGap, turnDeg=0, place=
   // u and v are the two isometric axes. Centring on their midpoints puts the
   // drawn building in the middle of the canvas rather than wherever its metre
   // bounding box happened to sit.
-  // Puzzle pieces (place: {z: [dx, dy, twist, size]}, atlas_fit.puzzleLayout): each floor a piece of its own, turned
-  // in its own plane by `twist` degrees about its own middle, drawn `size` times as large about that middle, and set
-  // `dx, dy` drawing units from where it stood; a floor not in it stands as the spacing puts it. Drawing only: isoInv
+  // Puzzle pieces (place: {z: [dx, dy, twist, size, tilt]}, atlas_fit.puzzleLayout): each floor a piece of its own,
+  // turned in its own plane by `twist` degrees about its own middle, drawn `size` times as large about that middle,
+  // leaning `tilt` degrees on the screen about it (a card laid on a table), and set `dx, dy` drawing units from where
+  // it stood; a floor not in it stands as the spacing puts it. Drawing only: isoInv
   // undoes every step, so a tap or a drag on a piece lands on the metres it always did.
   // A floor whose rooms stand in separate islands (rooms more than ISLAND_M apart) is one piece per island: place
   // "z:i" sets island i, else place z the whole floor. A point belongs to the island nearest it (a grid of
@@ -2589,12 +2590,12 @@ export function fabricFrame(model, floors, floorGap, horizGap, turnDeg=0, place=
     return out;
   };
   const pieceAt = (z, k, i) => {
-    if (!place) return { off: [k*HG, -k*FG], tw: 0, sz: 1 };
+    if (!place) return { off: [k*HG, -k*FG], tw: 0, sz: 1, tl: 0 };
     const isl = islandsOf(z);
     const o = place[`${z}:${i}`] || place[z];
-    if (!o) return { off: [k*HG, -k*FG], tw: 0, sz: 1 };
-    const tw = (Number(o[2]) || 0) * Math.PI / 180, sz = Number(o[3]) > 0 ? Number(o[3]) : 1;
-    return { off: [Number(o[0]) || 0, Number(o[1]) || 0], tw, sz, c: Math.cos(tw), s: Math.sin(tw), mid: isl.mids[i] || [mx, my] };
+    if (!o) return { off: [k*HG, -k*FG], tw: 0, sz: 1, tl: 0 };
+    const tw = (Number(o[2]) || 0) * Math.PI / 180, sz = Number(o[3]) > 0 ? Number(o[3]) : 1, tl = (Number(o[4]) || 0) * Math.PI / 180;
+    return { off: [Number(o[0]) || 0, Number(o[1]) || 0], tw, sz, tl, c: Math.cos(tw), s: Math.sin(tw), lc: Math.cos(tl), ls: Math.sin(tl), mid: isl.mids[i] || [mx, my] };
   };
   const pieceOf = (z, k, x, y) => {
     if (!place) return pieceAt(z, k, 0);
@@ -2608,10 +2609,12 @@ export function fabricFrame(model, floors, floorGap, horizGap, turnDeg=0, place=
     if (P.tw) { const ex=x-P.mid[0], ey=y-P.mid[1]; x=P.mid[0]+ex*P.c-ey*P.s; y=P.mid[1]+ex*P.s+ey*P.c; }
     let q=flat(x, y);
     if (P.sz !== 1) { const m=flat(P.mid[0], P.mid[1]); q=[m[0]+(q[0]-m[0])*P.sz, m[1]+(q[1]-m[1])*P.sz]; }
+    if (P.tl) { const m=flat(P.mid[0], P.mid[1]), ex=q[0]-m[0], ey=q[1]-m[1]; q=[m[0]+ex*P.lc-ey*P.ls, m[1]+ex*P.ls+ey*P.lc]; }
     return [ q[0] + P.off[0], q[1] + P.off[1] ];
   };
   const isoInvAt = (sx,sy,z,P)=>{
     let qx=sx-P.off[0], qy=sy-P.off[1];
+    if (P.tl) { const m=flat(P.mid[0], P.mid[1]), ex=qx-m[0], ey=qy-m[1]; qx=m[0]+ex*P.lc+ey*P.ls; qy=m[1]-ex*P.ls+ey*P.lc; }
     if (P.sz !== 1) { const m=flat(P.mid[0], P.mid[1]); qx=m[0]+(qx-m[0])/P.sz; qy=m[1]+(qy-m[1])/P.sz; }
     const a=(qx - CX)/(S*0.866) + uMid;
     const b=(qy - CY)/(S*0.5)   + vMid;
@@ -3174,17 +3177,21 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   // Alone, the plate's corners are in the measure already: less room around it.
   // Puzzle pieces: each floor's tab (its badge and name, above the piece) is in the drawing too.
   const PUZZLE_EARLY = ROOM_PLATES && !!opts.place;
-  // One tab an island: the first (the biggest) carries the floor's name, the others its number only.
+  // One tab an island: the first (the biggest) carries the floor's name, the others its number only. Each leans with
+  // its piece (place's fifth number), about its knob on the piece's corner.
   const tabsOf = (z) => {
     if (!PUZZLE_EARLY || !PIECES || typeof PIECES.pieceTab !== "function") return [];
     const isl = typeof frame.islandList === "function" ? frame.islandList(z) : [{ rooms: rooms.filter(r => r.z === z) }];
     return isl.map((one, i) => {
       const polys = one.rooms.filter(r => r.pts && r.pts.length >= 3).map(r => r.pts.map(q => iso(q[0], q[1], z)));
-      return polys.length ? PIECES.pieceTab(polys, i === 0 ? (floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z })) : "") : null;
+      const tb = polys.length ? PIECES.pieceTab(polys, i === 0 ? (floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z })) : "") : null;
+      if (tb) { const o = opts.place[`${z}:${i}`] || opts.place[z]; tb.lean = (o && Number(o[4])) || 0; }
+      return tb;
     }).filter(Boolean);
   };
   const tabs = new Map(levels.map(z => [z, tabsOf(z)]));
-  for (const [z, list] of tabs) if (sized(z)) for (const tb of list) {
+  for (const [z, list] of tabs) if (sized(z)) for (const tb0 of list) {
+    const tb = typeof PIECES.tabBox === "function" ? PIECES.tabBox(tb0, tb0.lean) : tb0;
     if (tb[1] < contentMinY) contentMinY = tb[1];
     if (tb[0] < contentMinX) contentMinX = tb[0];
     if (tb[2] > contentMaxX) contentMaxX = tb[2];
@@ -7066,12 +7073,16 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       // it; every other island of the floor a small one with its number.
       const tabPath=([tx0,ty0,tx1,ty1])=>{ const r=(ty1-ty0)/2; return `M${tx0},${ty1+6}L${tx0},${ty0+r}A${r},${r} 0 0 1 ${tx0+r},${ty0}L${tx1-r},${ty0}A${r},${r} 0 0 1 ${tx1},${ty0+r}A${r},${r} 0 0 1 ${tx1-r},${ty1}L${tx0+r+8},${ty1}Z`; };
       for(const tb of tabs.get(z)){
+        s+=`<g transform="rotate(${tb.lean||0} ${tb[0].toFixed(1)} ${(tb[3]+6).toFixed(1)})">`;
         s+=`<path d="${tabPath(tb)}" fill="${lyrColor}" fill-opacity="0.22" stroke="${lyrColor}" stroke-opacity="0.85" stroke-width="1.4"/>`;
         if(tb!==TAB){
           const cx=tb[0]+17, cy=(tb[1]+tb[3])/2;
           s+=`<circle cx="${cx}" cy="${cy}" r="12" fill="${lyrColor}" opacity="0.95"/><text x="${cx}" y="${cy+5}" text-anchor="middle" fill="#071008" font-size="12" font-weight="700" pointer-events="none">${lidx+1}</text>`;
         }
+        s+=`</g>`;
       }
+      // The badge and the name lean with the tab they stand on.
+      s+=`<g transform="rotate(${TAB.lean||0} ${TAB[0].toFixed(1)} ${(TAB[3]+6).toFixed(1)})">`;
     }
     if(SHOW) s+=`<circle cx="${badgeX}" cy="${badgeY}" r="19" fill="none" stroke="${lyrColor}" stroke-width="1" opacity="0.3"/>`;
     s+=`<circle cx="${badgeX}" cy="${badgeY}" r="15" fill="${lyrColor}" opacity="0.95"/>`;
@@ -7079,6 +7090,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     if(TAB){
       const name=floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z });
       s+=`<text x="${badgeX+21}" y="${badgeY+5}" fill="${lyrColor}" font-size="14" font-weight="700" stroke="#071008" stroke-width="3" paint-order="stroke" pointer-events="none">${escSVG(name)}</text>`;
+      s+=`</g>`;
     }
     s+=`</g>`;
   }

@@ -159,9 +159,9 @@ def test_puzzle_pieces_is_a_screens_own_line_worked_out_in_slices_and_kept() -> 
     assert "if (puzzleOn() && (view.focusIdx || 0) === 0) {" in lm
     assert "if (puzzleView(isoDiv)) _frame = frameOfView();" in lm
     # in slices, never in one go, kept by the screen, drawn again when ready
-    assert "FIT.puzzleLayoutAsync(frameAt, w, h, { names })" in lm
-    assert 'const _PUZZLE_KEEP = "padspan_puzzle_v1";' in lm and "localStorage.setItem(_PUZZLE_KEEP, JSON.stringify({ key, fit }))" in lm
-    assert "fit = _puzzleLayout(host, floors, st[0], st[1], () => { if (isoDiv.isConnected) rebuildISO(); });" in lm
+    assert "FIT.puzzleLayoutAsync(frameAt, w, h, { names, keepOut })" in lm
+    assert 'const _PUZZLE_KEEP = "padspan_puzzle_v2";' in lm and "localStorage.setItem(_PUZZLE_KEEP, JSON.stringify([{ key, fit }, ...keptList().filter(e => e.key !== key)].slice(0, 4)))" in lm
+    assert "fit = _puzzleLayout(host, floors, st[0], st[1], () => { if (isoDiv.isConnected) rebuildISO(); }, keepOut);" in lm
     # the frame, the weather's plates and the drawing all draw the same pieces
     assert lm.count("frameOfView()") >= 4 and "...(view.place ? { turn: view.turn || 0, place: view.place, roomPlates: true } : {})," in lm
     show = (_WWW / "views" / "live_aboard_show.js").read_text(encoding="utf-8")

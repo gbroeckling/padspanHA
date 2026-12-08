@@ -242,6 +242,38 @@ for (const [name, m] of houses) {
     // The drawing: pieces the shape of their rooms, a tab an island, no key row.
     const svg = ISO.buildIsoSVG(m, {}, new Set(), null, 150, 0, {}, false, m.floors, { hugX: true, place: P.place, roomPlates: true, showcase: true });
     check(`puzzle: ${hn}, a tab for every island and no key row`, (svg.match(/class="lfloor"/g) || []).length === f0.levels.length && !svg.includes("psmotionlegend\"/>") && !/Motion<\/text>/.test(svg), (svg.match(/class="lfloor"/g) || []).length);
+    // The owner, 2026-12-08: "more of an artistic slant here, the straight forward one looks out of place". Every piece
+    // keeps the isometric's slant, none drawn square to the screen, and every piece leans, its tab with it.
+    const pieceOf = (key) => { const [z, i] = key.split(":").map(Number); return f0.islandList(z)[i || 0]; };
+    const slants = keys.map(key => FIT.slantOf(FIT.wallRun(pieceOf(key).rooms.map(r => r.pts)) + P.place[key][2]));
+    check(`puzzle: ${hn}, every piece slanted, none a plan seen from above`, slants.every(a => a <= FIT.PUZZLE.slant + 1e-9), slants);
+    const shares = keys.map(key => { const [z, i] = key.split(":").map(Number); return FIT.squareShare(fr.islandList(z)[i || 0].rooms.map(r => r.pts.map(q => fr.iso(q[0], q[1], z)))); });
+    check(`puzzle: ${hn}, no piece drawn square to the screen`, shares.every(x => x <= FIT.PUZZLE.squareMax + 1e-9), shares);
+    check(`puzzle: ${hn}, every piece leans`, v.every(q => FIT.PUZZLE.tilts.includes(q[4]) && q[4] !== 0), P.place);
+    check(`puzzle: ${hn}, its tab leans with it`, keys.every(key => svg.includes(`<g transform="rotate(${P.place[key][4]} `)), keys.map(key => P.place[key][4]));
+  }
+  // The screen's own round buttons (the alarm's dial, the robot's): no room under them. A button stood over the smallest
+  // piece as it fits without one, the piece moves out from under it.
+  {
+    const W = 1236, H = 720, m = ISLES;
+    const frameAt = (place) => ISO.fabricFrame(m, m.floors, 0, 0, 0, place);
+    const f0 = frameAt(null), names = {};
+    for (const z of f0.levels) names[z] = ISO.floorNameAtLevel(f0, m, m.floors, z) || "";
+    const roomsOnStage = (P) => {
+      const fr = frameAt(P.place), svg = ISO.buildIsoSVG(m, {}, new Set(), null, 150, 0, {}, false, m.floors, { hugX: true, place: P.place, roomPlates: true, showcase: true });
+      const [vx, vy, vw, vh] = /viewBox="([^"]+)"/.exec(svg)[1].split(" ").map(Number), k = Math.min(W / vw, H / vh);
+      const at = ([x, y]) => [(x - vx) * k + (W - vw * k) / 2, (y - vy) * k + (H - vh * k) / 2];
+      return fr.rooms.map(r => ({ room: r.room, p: r.pts.map(q => at(fr.iso(q[0], q[1], r.z))) }));
+    };
+    const underOf = (rooms, keep) => { let n = 0; for (const [x0, y0, x1, y1] of keep) for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (rooms.some(r => inPoly(x, y, r.p))) n++; } return n; };
+    const P0 = FIT.puzzleLayout(frameAt, W, H, { names });
+    const office = roomsOnStage(P0).find(r => r.room === "Office").p;
+    const [cx, cy] = office.reduce((a, q) => [a[0] + q[0] / office.length, a[1] + q[1] / office.length], [0, 0]);
+    const keep = [[cx - 30, cy - 30, cx + 30, cy + 30]];
+    let asked = 0;
+    const P = FIT.puzzleLayout(frameAt, W, H, { names, keepOut: () => { asked++; return keep; } });
+    const before = underOf(roomsOnStage(P0), keep), after = underOf(roomsOnStage(P), keep);
+    check("puzzle: a piece under the screen's own button moves out from under it", before > 0 && after === 0 && asked === 1, { before, after, asked });
   }
   check("puzzle: two islands make two pieces", ISO.fabricFrame(ISLES, ISLES.floors, 0, 0).islandList(2).length === 2 || ISO.fabricFrame(ISLES, ISLES.floors, 0, 0).islandList(1).length === 2);
   check("puzzle: no frame with a place, no islands asked", JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0).iso(3, 4, 0)) === JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0, 0, null).iso(3, 4, 0)));

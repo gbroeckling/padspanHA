@@ -62,9 +62,10 @@ Knopf **Neu laden**.
   Haus und wird genauso behalten). **Edgecut** in seiner **⋯**-Liste geht weiter und schneidet auch links
   und rechts ab. **Puzzleteile** in derselben Liste (aus, bis es angehakt wird) zeichnet jede Etage als
   ein Teil in der Form ihrer Räume, eine Etage aus getrennten Teilen als ein Teil je Teil, jedes für sich
-  gedreht und in der Größe angepasst und so zusammengesetzt, dass es den Bildschirm füllt, jeder Raum
-  sichtbar und jedes Teil auf seiner Lasche benannt. Der Bildschirm rechnet es beim ersten Mal in
-  wenigen Sekunden aus und behält es;
+  schräg gestellt, in seine eigene Richtung geneigt und in der Größe angepasst und so zusammengesetzt,
+  dass es den Bildschirm füllt, jeder Raum sichtbar und frei von den runden Knöpfen des Bildschirms,
+  jedes Teil auf seiner Lasche benannt. Der Bildschirm rechnet es beim ersten Mal in wenigen Sekunden
+  aus und behält es;
 - die Leiste, die Legenden, die Werkzeugleisten und Raumnamen der 3D-Ansicht und der Regen wachsen
   mit dem Bildschirm: ihre übliche Größe bei 1080p, doppelt so groß bei 4K, damit man sie quer
   durch den Raum lesen kann;

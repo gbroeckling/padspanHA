@@ -72,25 +72,29 @@ function _wallLayout(host, floors){
 // Puzzle pieces (atlas_fit.puzzleLayoutAsync): worked out in slices, never in one go (a few seconds for three floors),
 // once per house and stage size; kept by the screen (localStorage) so it opens with them at once next time. Until it
 // is ready the floors stand as they do without it, then the map is drawn again.
-const _PUZZLE_KEEP = "padspan_puzzle_v1";
+const _PUZZLE_KEEP = "padspan_puzzle_v2";   // v2: slanted, leaning pieces (2026-12-08); a v1 arrangement is worked out again
 const _puzzleMemo = new Map();          // key -> {fit} | {pending: Promise}
+let _puzzleStage = null;                 // the stage the last drawing fitted to (a card drawn again has a new one)
 const _hashOf = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 function _puzzleKey(host, floors, w, h){
   const m = host.model || {};
   return `${_hashOf(JSON.stringify([m.room_geometry_m || {}, m.floor_elevations || {}, (floors || []).map(f => [f.id, f.level, f.name])]))}|${Math.round(w)}x${Math.round(h)}`;
 }
-function _puzzleLayout(host, floors, w, h, redraw){
+function _puzzleLayout(host, floors, w, h, redraw, keepOut = null){
   if (!FIT || typeof FIT.puzzleLayoutAsync !== "function" || !host.model || typeof host.model !== "object" || !(w > 0) || !(h > 0)) return null;
   const key = _puzzleKey(host, floors, w, h), had = _puzzleMemo.get(key);
   if (had && had.fit !== undefined) return had.fit;
   if (!had) {
-    try { const kept = JSON.parse(localStorage.getItem(_PUZZLE_KEEP) || "null"); if (kept && kept.key === key && kept.fit && kept.fit.place) { _puzzleMemo.set(key, { fit: kept.fit }); return kept.fit; } } catch (_) { /* none kept */ }
+    // Up to four kept (newest first): a screen draws at a second size while it opens, and one kept would be the wrong one.
+    const keptList = () => { try { const k = JSON.parse(localStorage.getItem(_PUZZLE_KEEP) || "null"); return Array.isArray(k) ? k.filter(e => e && e.key && e.fit && e.fit.place) : []; } catch (_) { return []; } };
+    const hit = keptList().find(e => e.key === key);
+    if (hit) { _puzzleMemo.set(key, { fit: hit.fit }); return hit.fit; }
     const model = host.model, frameAt = (place) => fabricFrame(model, floors, 0, 0, 0, place);
     let names = {};
     try { const f0 = frameAt(null); for (const z of f0.levels) names[z] = floorNameAtLevel(f0, model, floors, z) || ""; } catch (_) { names = {}; }
-    const pending = FIT.puzzleLayoutAsync(frameAt, w, h, { names }).then((fit) => {
+    const pending = FIT.puzzleLayoutAsync(frameAt, w, h, { names, keepOut }).then((fit) => {
       _puzzleMemo.set(key, { fit: fit || null });
-      if (fit) { try { localStorage.setItem(_PUZZLE_KEEP, JSON.stringify({ key, fit })); } catch (_) { /* full: worked out again next time */ } }
+      if (fit) { try { localStorage.setItem(_PUZZLE_KEEP, JSON.stringify([{ key, fit }, ...keptList().filter(e => e.key !== key)].slice(0, 4))); } catch (_) { /* full: worked out again next time */ } }
       if (typeof redraw === "function") redraw();
     }, (err) => { console.warn("PadSpan: the floors could not be fitted together as puzzle pieces", err); _puzzleMemo.set(key, { fit: null }); });
     _puzzleMemo.set(key, { pending });
@@ -4206,7 +4210,18 @@ export function buildLightsMapCard(hostIn){
       const r = stage && stage.isConnected ? stage.getBoundingClientRect() : null;
       const st = r && r.width > 0 && r.height > 0 ? [r.width, Math.min(r.height, window.innerHeight || r.height)]
         : (typeof host.wallStage === "function" ? host.wallStage() : [window.innerWidth || 0, window.innerHeight || 0]);
-      fit = _puzzleLayout(host, floors, st[0], st[1], () => { if (isoDiv.isConnected) rebuildISO(); });
+      // The round buttons standing over the map (the alarm's dial, the robot's): no piece is fitted under them. Asked
+      // when the pieces are packed, a few seconds on, so a button that comes a moment after the map counts too.
+      _puzzleStage = stage;
+      const keepOut = () => {
+        const on = _puzzleStage && _puzzleStage.isConnected ? _puzzleStage : stage;
+        if (!on || !on.isConnected) return [];
+        const s0 = on.getBoundingClientRect(), card = on.closest(".lv-mapcard") || on.parentNode;
+        const els = card && card.querySelectorAll ? card.querySelectorAll('.lv-emerg-dial, [data-robot-atlas="open-card"]') : [];
+        return [...els].map(e => e.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0)
+          .map(q => [q.left - s0.left, q.top - s0.top, q.right - s0.left, q.bottom - s0.top]);
+      };
+      fit = _puzzleLayout(host, floors, st[0], st[1], () => { if (isoDiv.isConnected) rebuildISO(); }, keepOut);
     }
     const turn = 0, place = fit ? fit.place : null;
     const same = (view.turn || 0) === turn && JSON.stringify(view.place || null) === JSON.stringify(place);

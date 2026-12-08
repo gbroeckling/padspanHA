@@ -280,20 +280,68 @@ export function frameOf(raw) {
  * arrangements within PUZZLE.variety, more different twists (a puzzle, not a stack turned), then more floors above the
  * floors under them. No piece ever covers another: every room in sight.
  *
- * `frameAt(place)` is fabricFrame of the house with that place ({z: [0, 0, twist, 1]} for every floor); `names` {z:
- * name} sizes the tabs. Steps (puzzleSteps) yield between arrangements so a screen can work it out in slices
- * (puzzleLayoutAsync); puzzleLayout runs them at once. {place: {z: [dx, dy, twist, size]}, px, cover} or null.
+ * Then 2026-12-08: "you need more of an artistic slant here, the straight forward one looks out of place" (a piece
+ * twisted 45° from its walls draws as a flat plan seen from straight above among slanted ones). So every piece keeps
+ * the isometric's slant (its walls never closer to square on the screen than PUZZLE.slant, slantOf), and every piece
+ * leans a few degrees on the screen like a card laid on a table (PUZZLE.tilts, never upright), neighbours leaning
+ * different ways where that fits as well.
+ *
+ * `frameAt(place)` is fabricFrame of the house with that place ({z: [0, 0, twist, 1, tilt]} for every floor); `names`
+ * {z: name} sizes the tabs; `keepOut` (a function, asked once the pieces are packed) the screen's own buttons standing
+ * over the stage ([[x0, y0, x1, y1], ...] stage pixels): no piece grows or moves under them. Steps (puzzleSteps) yield between arrangements so a screen can work it out in slices
+ * (puzzleLayoutAsync); puzzleLayout runs them at once. {place: {z: [dx, dy, twist, size, tilt]}, px, cover} or null.
  */
 export const PAD_PUZZLE = { x: 30, top: 12, bottom: 26 };
 export const PUZZLE = { cell: 10, gap: 22, beam: 4, twists: Array.from({ length: 12 }, (_, i) => -75 + i * 15),
-  coarse: [-60, -30, 0, 30, 60, 90], sizes: [0.9, 1, 1.12, 1.25, 1.4], spread: 1.6, rounds: 2, variety: 0.04, tab: { h: 30, lift: 6 } };
-/** The tab a piece's name sits on, above its top-left corner: [x0, y0, x1, y1] in drawing units (iso_lights draws it here). */
+  coarse: [-60, -30, 0, 30, 60, 90], sizes: [0.9, 1, 1.12, 1.25, 1.4], spread: 1.6, rounds: 2, variety: 0.04, tab: { h: 30, lift: 6 },
+  slant: 75, tilts: [-9, -5, 5, 9], square: 10, squareMax: 0.12 };
+/** How slanted a piece looks: the angle (degrees) its two runs of walls make on the screen once its walls run `deg`
+ *  degrees in plan (wallRun plus its twist). 60 is the isometric's own; 90 a flat plan seen from straight above. */
+export function slantOf(deg) {
+  const e = (deg * Math.PI) / 180, c = Math.cos(e), s = Math.sin(e);
+  const a = [0.866 * (c - s), 0.5 * (c + s)], b = [0.866 * (-s - c), 0.5 * (c - s)];
+  const k = Math.abs(a[0] * b[0] + a[1] * b[1]) / (Math.hypot(a[0], a[1]) * Math.hypot(b[0], b[1]));
+  return (Math.acos(Math.min(1, k)) * 180) / Math.PI;
+}
+/** The share of some outlines' length (screen) that runs within PUZZLE.square degrees of level or upright: a piece
+ *  drawn mostly square to the screen reads as a plan seen from straight above, not a slanted piece. */
+export function squareShare(polys, within = PUZZLE.square) {
+  let all = 0, sq = 0;
+  for (const p of polys || []) for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(len > 0)) continue;
+    const t = ((((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) % 90) + 90) % 90;
+    all += len; if (Math.min(t, 90 - t) < within) sq += len;
+  }
+  return all ? sq / all : 0;
+}
+/** The way most of some rooms' walls run in plan (degrees, 0 up to 90): their edges, the longer counting more. */
+export function wallRun(polys) {
+  let c = 0, s = 0;
+  for (const p of polys || []) for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    if (!(len > 0)) continue;
+    const t = 4 * Math.atan2(dy, dx); c += len * Math.cos(t); s += len * Math.sin(t);
+  }
+  if (!c && !s) return 0;
+  const d = (Math.atan2(s, c) * 180) / Math.PI / 4;
+  return ((d % 90) + 90) % 90;
+}
+/** The tab a piece's name sits on, its knob on the piece's topmost corner (the leftmost of a level top): [x0, y0, x1, y1]
+ *  in drawing units (iso_lights draws it here). A slanted or leaning piece's box corner is often nowhere near it. */
 export function pieceTab(polys, name) {
   let x0 = Infinity, y0 = Infinity;
-  for (const p of polys) for (const q of p) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; }
+  for (const p of polys) for (const q of p) if (q[1] < y0 - 0.5 || (Math.abs(q[1] - y0) <= 0.5 && q[0] < x0)) { x0 = q[0]; y0 = Math.min(y0, q[1]); }
   if (!Number.isFinite(x0)) return null;
   const w = 46 + String(name || "").length * 8.2;
   return [x0, y0 - PUZZLE.tab.h - PUZZLE.tab.lift, x0 + w, y0 - PUZZLE.tab.lift];
+}
+/** A tab leaning with its piece (`lean` degrees on the screen, about its knob on the piece's corner): the box round it. */
+export function tabBox(tab, lean = 0) {
+  if (!tab || !lean) return tab;
+  const [x0, y0, x1, y1] = tab, ky = y1 + PUZZLE.tab.lift, a = (lean * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [x0 + (x - x0) * c - (y - ky) * s, ky + (x - x0) * s + (y - ky) * c]);
+  return [Math.min(...q.map(v => v[0])), Math.min(...q.map(v => v[1])), Math.max(...q.map(v => v[0])), Math.max(...q.map(v => v[1]))];
 }
 const polyArea = (p) => { let a = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(a) / 2; };
 const NONE = 0x3fffffff, BASE = 2000, SPAN = 4000;
@@ -400,7 +448,8 @@ function packed(pieces, cell, W, H, beam) {
   return best;
 }
 export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZLE.cell, gap = PUZZLE.gap, beam = PUZZLE.beam,
-  twists = PUZZLE.twists, sizes = PUZZLE.sizes, spread = PUZZLE.spread, rounds = PUZZLE.rounds, variety = PUZZLE.variety } = {}) {
+  twists = PUZZLE.twists, sizes = PUZZLE.sizes, spread = PUZZLE.spread, rounds = PUZZLE.rounds, variety = PUZZLE.variety,
+  slant = PUZZLE.slant, tilts = PUZZLE.tilts, keepOut = null } = {}) {
   if (!(stageW > 0) || !(stageH > 0)) return null;
   // The pieces: each island of each floor ("z" for a floor in one piece, "z:i" for its island i; iso_lights islandList),
   // its rooms at each twist (one frame a twist), its area, and its middle (sizes go about it). Island 0 carries the
@@ -408,7 +457,10 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
   const f0 = frameAt(null), keys = [], meta = new Map();
   for (const z of f0.levels) {
     const isl = typeof f0.islandList === "function" ? f0.islandList(z) : [{ rooms: f0.rooms.filter(r => r.z === z) }];
-    isl.forEach((_, i) => { const key = isl.length > 1 ? `${z}:${i}` : String(z); keys.push(key); meta.set(key, { z, i, k: f0.rankOf(z), name: i === 0 ? names[z] : "" }); });
+    isl.forEach((one, i) => {
+      const key = isl.length > 1 ? `${z}:${i}` : String(z), run = wallRun((one.rooms || []).filter(r => r.pts && r.pts.length >= 3).map(r => r.pts));
+      keys.push(key); meta.set(key, { z, i, k: f0.rankOf(z), name: i === 0 ? names[z] : "", run });
+    });
   }
   if (!keys.length) return null;
   const atTwist = new Map();
@@ -426,29 +478,55 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
   const base = shapesAt(0), zs = keys.filter(key => base.get(key).rooms.length);
   if (!zs.length) return null;
   const area = new Map(zs.map(key => [key, base.get(key).rooms.reduce((a, p) => a + polyArea(p), 0)]));
-  const polysOf = (key, tw, sz) => { const sh = shapesAt(tw).get(key); if (!sh) return []; const [cx, cy] = sh.mid; return sh.rooms.map(p => p.map(q => [cx + (q[0] - cx) * sz, cy + (q[1] - cy) * sz])); };
+  // A piece at a twist, a size and a lean (degrees on the screen, about its middle: fabricFrame does the same).
+  const polysOf = (key, tw, sz, tl = 0) => {
+    const sh = shapesAt(tw).get(key); if (!sh) return [];
+    const [cx, cy] = sh.mid, a = (tl * Math.PI) / 180, c = Math.cos(a) * sz, si = Math.sin(a) * sz;
+    return sh.rooms.map(p => p.map(q => { const dx = q[0] - cx, dy = q[1] - cy; return [cx + dx * c - dy * si, cy + dx * si + dy * c]; }));
+  };
+  // The twists that keep a piece slanted (slantOf), and the nearest of them to any twist.
+  const okTwists = new Map(zs.map(key => [key, twists.filter(t => slantOf(meta.get(key).run + t) <= slant + 1e-9)]));
+  const turnGap = (a, b) => { const d = (((a - b) % 180) + 180) % 180; return Math.min(d, 180 - d); };
+  const nearTwist = (key, t) => { const ok = okTwists.get(key); return ok.length ? ok.reduce((m, u) => (turnGap(u, t) < turnGap(m, t) ? u : m)) : t; };
+  // A twist and a lean that leave too much of a piece square to the screen (squareShare) are never used; a piece whose
+  // own walls run every way (a wing at 45°) is held to the least it can do, a little over.
+  const squares = new Map(), least = new Map();
+  const shareOf = (key, tw, tl) => { const k = `${key}|${tw}|${tl}`; if (!squares.has(k)) squares.set(k, squareShare(polysOf(key, tw, 1, tl))); return squares.get(k); };
+  const leastOf = (key) => { if (!least.has(key)) least.set(key, Math.min(...okTwists.get(key).flatMap(t => tilts.map(v => shareOf(key, t, v))))); return least.get(key); };
+  const offSquare = (key, tw, tl) => shareOf(key, tw, tl) <= Math.max(PUZZLE.squareMax, leastOf(key) + 0.04);
   const thickOf = () => 18;
   const tabName = (key) => meta.get(key).name;
   const profiles = new Map();
-  const profile = (key, tw, sz) => {
-    const pk = `${key}|${tw}|${sz}`;
-    if (!profiles.has(pk)) { const polys = polysOf(key, tw, sz); profiles.set(pk, profileOf(key, meta.get(key).k, polys, 18, pieceTab(polys, tabName(key)), cell, gap, area.get(key))); }
+  const profile = (key, tw, sz, tl) => {
+    const pk = `${key}|${tw}|${sz}|${tl}`;
+    if (!profiles.has(pk)) { const polys = polysOf(key, tw, sz, tl); profiles.set(pk, profileOf(key, meta.get(key).k, polys, 18, tabBox(pieceTab(polys, tabName(key)), tl), cell, gap, area.get(key))); }
     return profiles.get(pk);
   };
   const coverOf = (px, sz) => (zs.reduce((a, z) => a + area.get(z) * sz[z] * sz[z], 0) * px * px) / (stageW * stageH);
-  const judge = (tw, sz) => {
-    const pk = packed(zs.map(z => profile(z, tw[z], sz[z])).filter(Boolean), cell, stageW, stageH, beam);
-    return pk ? { tw: { ...tw }, sz: { ...sz }, pk, cover: coverOf(pk.px, sz) } : null;
+  const judge = (tw, sz, tl) => {
+    if (zs.some(z => !offSquare(z, tw[z], tl[z]))) return null;
+    const pk = packed(zs.map(z => profile(z, tw[z], sz[z], tl[z])).filter(Boolean), cell, stageW, stageH, beam);
+    return pk ? { tw: { ...tw }, sz: { ...sz }, tl: { ...tl }, pk, cover: coverOf(pk.px, sz) } : null;
   };
-  const kinds = (g) => new Set(Object.values(g.tw).map(t => ((t % 180) + 180) % 180)).size;
+  // Variety: the different twists, and both ways of leaning.
+  const kinds = (g) => new Set(Object.values(g.tw).map(t => ((t % 180) + 180) % 180)).size + new Set(Object.values(g.tl).map(Math.sign)).size;
   const better = (a, b) => !!a && (!b || a.cover > b.cover * (1 + variety)
     || (a.cover >= b.cover * (1 - variety) && (kinds(a) > kinds(b) || (kinds(a) === kinds(b) && (a.pk.ordered > b.pk.ordered
       || (a.pk.ordered === b.pk.ordered && a.cover > b.cover))))));
   const ones = () => Object.fromEntries(zs.map(z => [z, 1]));
-  // 1. one twist for every floor.
+  // Every piece leans, one way and the next the other, to start with.
+  const lean = tilts.filter(v => v !== 0), lean0 = lean.length ? Math.min(...lean.map(Math.abs)) : 0;
+  const leans = Object.fromEntries(zs.map((z, i) => [z, i % 2 ? -lean0 : lean0]));
+  const leanFor = (key, tw, want) => { for (const v of [...lean].sort((a, b) => Math.abs(a - want) - Math.abs(b - want))) if (offSquare(key, tw, v)) return v; return want; };
+  const leansFor = (tw, want) => Object.fromEntries(zs.map(z => [z, leanFor(z, tw[z], want[z])]));
+  // 1. one twist for every floor (the nearest that keeps each slanted).
   let best = null;
+  const tried = new Set();
   for (const t of twists) {
-    const got = judge(Object.fromEntries(zs.map(z => [z, t])), ones());
+    const tw = Object.fromEntries(zs.map(z => [z, nearTwist(z, t)])), tk = JSON.stringify(tw);
+    if (tried.has(tk)) continue;
+    tried.add(tk);
+    const got = judge(tw, ones(), leansFor(tw, leans));
     if (better(got, best)) best = got;
     yield best;
   }
@@ -456,22 +534,23 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
   // 2. every piece its own twist, every mix of the coarse ones (up to four pieces; four with every other one).
   if (zs.length > 1 && zs.length <= 4) {
     const coarse = zs.length === 4 ? PUZZLE.coarse.filter((_, i) => i % 2 === 0) : PUZZLE.coarse;
+    const coarseOf = (key) => [...new Set(coarse.map(t => nearTwist(key, t)))];
     const mix = (i, got) => {
       if (i === zs.length) return [got];
-      return coarse.flatMap(t => mix(i + 1, { ...got, [zs[i]]: t }));
+      return coarseOf(zs[i]).flatMap(t => mix(i + 1, { ...got, [zs[i]]: t }));
     };
     for (const tw of mix(0, {})) {
-      const got = judge(tw, ones());
+      const got = judge(tw, ones(), leansFor(tw, leans));
       if (better(got, best)) best = got;
       yield best;
     }
   }
-  // 3. each floor's twist to the nearest 15 degrees, 4. its own size: one floor at a time, as long as it gains.
+  // 3. each floor's twist to the nearest 15 degrees, its own size, its own lean: one floor at a time, as long as it gains.
   const spreadOk = (sz) => { const v = Object.values(sz); return Math.max(...v) / Math.min(...v) <= spread + 1e-9; };
   for (let r = 0; r < rounds && zs.length > 1; r++) {
-    for (const z of zs) for (const t of twists) {
+    for (const z of zs) for (const t of okTwists.get(z)) {
       if (t === best.tw[z]) continue;
-      const got = judge({ ...best.tw, [z]: t }, best.sz);
+      const tw = { ...best.tw, [z]: t }, got = judge(tw, best.sz, { ...best.tl, [z]: leanFor(z, t, best.tl[z]) });
       if (better(got, best)) best = got;
       yield best;
     }
@@ -479,7 +558,13 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
       if (v === best.sz[z]) continue;
       const sz = { ...best.sz, [z]: v };
       if (!spreadOk(sz)) continue;
-      const got = judge(best.tw, sz);
+      const got = judge(best.tw, sz, best.tl);
+      if (better(got, best)) best = got;
+      yield best;
+    }
+    for (const z of zs) for (const v of lean) {
+      if (v === best.tl[z]) continue;
+      const got = judge(best.tw, best.sz, { ...best.tl, [z]: v });
       if (better(got, best)) best = got;
       yield best;
     }
@@ -487,13 +572,62 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
   // 4. each piece grows into the room left round it, inside the whole's box, drifting a cell where that lets it grow.
   const at = new Map(best.pk.placed.map(q => [q.z, { m: q.m, n: q.n }]));
   const sz = { ...best.sz }, box = { a0: best.pk.minA, b0: best.pk.minB, a1: best.pk.minA + best.pk.w - 1, b1: best.pk.minB + best.pk.h - 1 };
+  // The box as big as the stage lets it be at that scale: the side with room to spare is room to grow into.
+  {
+    const px = best.pk.px, w2 = Math.floor((stageW / px - 2 * PAD_PUZZLE.x) / cell), h2 = Math.floor((stageH / px - PAD_PUZZLE.top - PAD_PUZZLE.bottom) / cell);
+    if (w2 > best.pk.w) { box.a0 -= Math.floor((w2 - best.pk.w) / 2); box.a1 = box.a0 + w2 - 1; }
+    if (h2 > best.pk.h) { box.b0 -= Math.floor((h2 - best.pk.h) / 2); box.b1 = box.b0 + h2 - 1; }
+  }
   // A growing piece carries the whole gap round it; the others are measured as they are (two rasters never disagree).
   const dGap = Math.ceil(gap / cell);
-  const cellsNow = (z, v, m, n, d) => { const polys = polysOf(z, best.tw[z], v); return cellsOf(polys, thickOf(z), pieceTab(polys, tabName(z)), cell, d, m, n); };
+  const cellsNow = (z, v, m, n, d) => { const polys = polysOf(z, best.tw[z], v, best.tl[z]); return cellsOf(polys, thickOf(z), tabBox(pieceTab(polys, tabName(z)), best.tl[z]), cell, d, m, n); };
   const occ = new Map(zs.map(z => [z, cellsNow(z, sz[z], at.get(z).m, at.get(z).n, 0)]));
+  // The screen's own buttons (keepOut): cells no piece grows or moves into, as if a piece stood there.
+  const kept = new Set(), rects = typeof keepOut === "function" ? keepOut() : keepOut;
+  if (Array.isArray(rects)) {
+    const px = best.pk.px, ox = box.a0 * cell - PAD_PUZZLE.x, oy = box.b0 * cell - PAD_PUZZLE.top;
+    for (const r of rects) {
+      if (!Array.isArray(r) || r.length < 4 || !r.every(Number.isFinite)) continue;
+      for (let a = Math.floor((ox + r[0] / px) / cell) - 1; a <= Math.floor((ox + r[2] / px) / cell) + 1; a++)
+        for (let b = Math.floor((oy + r[1] / px) / cell) - 1; b <= Math.floor((oy + r[3] / px) / cell) + 1; b++) kept.add((a + BASE) * SPAN + (b + BASE));
+    }
+  }
+  if (kept.size) occ.set("~kept", kept);
   const inside = (cells) => { for (const c of cells) { const a = Math.floor(c / SPAN) - BASE, b = (c % SPAN) - BASE; if (a < box.a0 || a > box.a1 || b < box.b0 || b > box.b1) return false; } return true; };
   const clear = (z, cells) => { for (const [y, o] of occ) { if (y === z) continue; for (const c of cells) if (o.has(c)) return false; } return true; };
-  const maxSz = Math.min(...zs.map(z => sz[z])) * spread;
+  const maxSz = () => Math.min(...zs.map(z => sz[z])) * spread;
+  // 4a. a piece moves to wherever in the whole's box it can be biggest, the smallest first: the packing left a small
+  // floor where it slid in while a hole twice its size stayed empty (2026-12-08: the blank strip between two big ones).
+  const A = box.a1 - box.a0 + 1, B = box.b1 - box.b0 + 1;
+  const cellsAt = (cells) => [...cells].map(c => [Math.floor(c / SPAN) - BASE, (c % SPAN) - BASE]);
+  for (const z of [...zs].sort((a, b) => sz[a] - sz[b])) {
+    // Other pieces (1) and the buttons (2), over the box.
+    const grid = new Uint8Array(A * B);
+    for (const [y, o] of occ) if (y !== z) for (const [a, b] of cellsAt(o)) if (a >= box.a0 && a <= box.a1 && b >= box.b0 && b <= box.b1) grid[(b - box.b0) * A + (a - box.a0)] = y === "~kept" ? 2 : 1;
+    const { m: m0, n: n0 } = at.get(z);
+    // A piece the packing left under a button moves to where the least of it is under one, as big as it can (down
+    // to PUZZLE.sizes' smallest); any other moves only to be bigger, clear of the buttons.
+    let under = false;
+    for (const c of occ.get(z)) if (kept.has(c)) { under = true; break; }
+    let got = null;
+    for (let v = Math.floor(maxSz() * 25) / 25; v >= (under ? Math.min(...sizes) : sz[z] + 0.08) - 1e-9; v = Math.round((v - 0.04) * 100) / 100) {
+      const raw = cellsAt(cellsNow(z, v, 0, 0, 0)), wide = cellsAt(cellsNow(z, v, 0, 0, dGap));
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [a, b] of raw) { a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+      for (let m = box.a0 - a0; m <= box.a1 - a1; m++) for (let n = box.b0 - b0; n <= box.b1 - b1; n++) {
+        const d = Math.abs(m - m0) + Math.abs(n - n0);
+        let free = true, hid = 0;
+        for (const [a, b] of wide) { const i = a + m - box.a0, j = b + n - box.b0; if (i >= 0 && i < A && j >= 0 && j < B && grid[j * A + i] === 1) { free = false; break; } }
+        if (!free) continue;
+        for (const [a, b] of raw) { const i = a + m - box.a0, j = b + n - box.b0; if (grid[j * A + i] === 2) hid++; }
+        if (!under && hid) continue;
+        if (!got || hid < got.hid || (hid === got.hid && v === got.v && d < got.d)) got = { v, m, n, d, hid };
+      }
+      yield best;
+      if (got && !got.hid) break;
+    }
+    if (got) { sz[z] = got.v; at.set(z, { m: got.m, n: got.n }); occ.set(z, cellsNow(z, got.v, got.m, got.n, 0)); }
+  }
   // Where a growing piece may drift to make room for itself, nearest first (up to 3 cells): off an edge, into the middle.
   const DRIFT = [[0, 0]];
   for (let r = 1; r <= 3; r++) for (let dm = -r; dm <= r; dm++) for (let dn = -r; dn <= r; dn++) if (Math.max(Math.abs(dm), Math.abs(dn)) === r) DRIFT.push([dm, dn]);
@@ -502,7 +636,7 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
     // The smallest first: a small floor grows into the room before a big one takes it.
     for (const z of [...zs].sort((a, b) => sz[a] - sz[b])) {
       const v = Math.round((sz[z] + 0.04) * 100) / 100;
-      if (v > maxSz) continue;
+      if (v > maxSz() + 1e-9) continue;
       const { m, n } = at.get(z);
       for (const [dm, dn] of DRIFT) {
         const raw = cellsNow(z, v, m + dm, n + dn, 0);
@@ -514,7 +648,7 @@ export function* puzzleSteps(frameAt, stageW, stageH, { names = {}, cell = PUZZL
     if (!grew) break;
   }
   const place = {};
-  for (const z of zs) place[z] = [at.get(z).m * cell, at.get(z).n * cell, best.tw[z], sz[z]];
+  for (const z of zs) place[z] = [at.get(z).m * cell, at.get(z).n * cell, best.tw[z], sz[z], best.tl[z]];
   return { place, px: best.pk.px, cover: coverOf(best.pk.px, sz) };
 }
 export function puzzleLayout(frameAt, stageW, stageH, opts = {}) {
