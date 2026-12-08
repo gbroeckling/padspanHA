@@ -446,11 +446,12 @@ class PadSpanLightsApp extends HTMLElement {
     }catch(e){}
     try{
       if(applyView){
-        // The saved spacing. A wall arranges its floors for its own shape over it (views/atlas_fit.js, lights_map
-        // _fitWall) and never saves its arrangement as everyone's; the saved one is what it draws once someone moves
-        // the Spacing or L/R by hand there.
-        this._view.floorGap = s.overview_iso_floor_gap ?? 150;
-        this._view.horizGap = s.overview_iso_horiz_gap ?? 0;
+        // A wall arranges its floors for its own shape (views/atlas_fit.js) and
+        // leaves the saved spacing, which is the other screens', alone.
+        if(!this._wallFitted()){
+          this._view.floorGap = s.overview_iso_floor_gap ?? 150;
+          this._view.horizGap = s.overview_iso_horiz_gap ?? 0;
+        }
         this._view.focusIdx = s.overview_iso_focus     ?? 0;
         // Persisted zoom (2026-09-22: "stabilize the zoom in, so when
         // that is locked well, it can stay that way for months") — this
@@ -984,11 +985,10 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._emergCard && KEYS) release = KEYS.holdKeys(sheet, { close, modal: true });
   }
 
-  /** This screen is a wall that asked for its floors stepped sideways for its shape (?arrange=1 on its link). */
+  /** This screen is a wall that asked for its floors arranged for its shape (?arrange=1 on its link), not moved by
+   *  hand here. Every other wall stacks its floors with the saved Spacing and L/R, as every screen does. */
   _wallArranges(){ try { return new URLSearchParams(location.search).get("arrange") === "1"; } catch(_) { return false; } }
-  /** A wall arranges its floors for its own shape (lights_map _fitWall), straight or, on ?arrange=1, stepped sideways,
-   *  until someone moves the Spacing or L/R by hand here; its arrangement is never saved as everyone's spacing. */
-  _wallFitted(){ return this.hasAttribute("data-wall") && !this._view.fitByHand; }
+  _wallFitted(){ return this.hasAttribute("data-wall") && this._wallArranges() && !this._view.fitByHand; }
 
   async _saveSettings(){
     try{

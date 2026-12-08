@@ -43,7 +43,7 @@ def fit() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["box:", "best:", "saved:", "judge:", "plate:", "edge:", "straight:"])
+@pytest.mark.parametrize("prefix", ["box:", "best:", "saved:", "judge:", "plate:", "edge:"])
 def test_each_part_of_the_rule(fit, prefix) -> None:
     got = {k: v for k, v in fit["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(fit['cases'])[:8]}"
@@ -56,33 +56,26 @@ def test_every_house_was_tried_on_every_screen(fit) -> None:
     assert len(names) >= 5 * 6, names                   # four fixture houses and the estate, six screen shapes
 
 
-def test_a_wall_arranges_its_own_floors_straight_and_stepped_sideways_only_when_it_asks() -> None:
+def test_a_wall_that_asks_arranges_its_own_floors_and_every_other_wall_stacks_them_as_saved() -> None:
     lm = _js(_WWW / "views" / "lights_map.js")
     # before the frame is built, every time a card is; and again when a kept card's wall changed shape
     assert "  if (WALL) _fitWall(host, view, floors);\n" in lm
-    assert lm.index("if (WALL) _fitWall(host, view, floors);") < lm.index("const _frame = fabricFrame(host.model, floors, view.floorGap, view.horizGap, view.turn || 0);")
+    assert lm.index("if (WALL) _fitWall(host, view, floors);") < lm.index("const _frame = fabricFrame(host.model, floors, view.floorGap, view.horizGap);")
     assert "if (WALL && _fitWall(lightsHostForTier(next), view, next.floors || [])) return false;" in lm
     # optional: without the module a wall draws as it did
     assert 'const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`)\n  .catch(' in lm
-    # the owner, 2026-12-07: a straight stack on every wall, worked out for its shape (stepped sideways on ?arrange=1)
-    lay = lm[lm.index("function _wallLayout(host, floors){"):lm.index("// A power team on the map")]
-    assert "if (host.wallArrange === true) {" in lay and "FIT.bestLayout(shapes, w, h), turn: 0, roomPlates: false" in lay
-    assert "FIT.straightLayout((turn) => FIT.floorShapes(fabricFrame(host.model, floors, 0, 0, turn), 0, 0), w, h)" in lay
-    assert "if (view.fitByHand) { view.fitted = false; return plain(); }" in lay
-    # the frame, the weather's plates and the drawing all draw the same turned house
-    assert lm.count("fabricFrame(host.model, floors, view.floorGap, view.horizGap, view.turn || 0)") == 3
-    assert "turn: view.turn || 0, roomPlates: !!view.roomPlates," in lm
-    # a hand on Spacing or L/R stands for this page, with the saved stack's look; Reset view gives the fit back
-    assert lm.count("if (WALL) { view.fitByHand = true; view.turn = 0; view.roomPlates = false; }") == 2 and "view.fitByHand = false;" in lm
+    # a hand on Spacing or L/R stands for this page; Reset view gives the fit back
+    assert lm.count("if (WALL) view.fitByHand = true;") == 2 and "view.fitByHand = false;" in lm
     # the box hugs the house on a wall only
     assert "...(WALL ? { hugX: true } : {})," in lm
     panel = _js(_WWW / "lights_panel.js")
+    # only a wall that asks (?arrange=1): the owner wants the floors stacked as saved, one on top of the other
+    assert 'if (view.fitByHand || host.wallArrange !== true) { view.fitted = false; return false; }' in lm
     assert '_wallArranges(){ try { return new URLSearchParams(location.search).get("arrange") === "1"; } catch(_) { return false; } }' in panel
-    assert '_wallFitted(){ return this.hasAttribute("data-wall") && !this._view.fitByHand; }' in panel
+    assert '_wallFitted(){ return this.hasAttribute("data-wall") && this._wallArranges() && !this._view.fitByHand; }' in panel
     assert "wallArrange: this._wallArranges()," in panel
-    # the saved spacing is loaded everywhere (a wall's fallback) and a wall's own arrangement is never saved
     load = panel[panel.index("async _loadSettings(applyView=true){"):panel.index("// Per-light shape overrides")]
-    assert "this._view.floorGap = s.overview_iso_floor_gap ?? 150;" in load and "if(!this._wallFitted()){" not in load
+    assert "if(!this._wallFitted()){\n          this._view.floorGap = s.overview_iso_floor_gap ?? 150;" in load
     save = panel[panel.index("async _saveSettings(){"):panel.index("async _saveSettings(){") + 900]
     assert "const gaps = this._wallFitted() ? {} : { overview_iso_floor_gap: this._view.floorGap, overview_iso_horiz_gap: this._view.horizGap };" in save
     assert "wallStage: ()=>{" in panel and 'r === "90" || r === "270" ? [h, w] : [w, h]' in panel
