@@ -76,6 +76,7 @@ MOVING_S = 30.0                      # Cleaning: the position changed within thi
 PAUSE_SHOW_S = 15.0                  # a Pause shows by then...
 PAUSE_LATE_S = 30.0                  # ...or late by then (resumed at once); none: no pause
 MOVED_IN_PAUSE_M = 0.3               # moved this far while paused: someone else has it
+POSE_CATCHUP_S = 6.0                 # the first position reported this soon after a Pause shows is where it stopped
 RESUME_SHOW_S = 15.0                 # a resume shows by then, else one retry and as long again
 RECOVER_WAIT_S = 600.0               # a resume refused, or a restart's robot not readable: tried this long
 RECOVER_RETRY_S = 30.0
@@ -1375,6 +1376,12 @@ class BeaconEngine:
         if r["settled"] and not r["cut"]:
             r["phase"] = "listen"
             x0, y0 = (self._pose or {}).get("x", r["x_m"]), (self._pose or {}).get("y", r["y_m"])
+            # Where it stopped: the position reported before the Pause showed can be seconds old (Home Assistant's
+            # Dreame integration reports one every ~3 s), so the first one reported after it shows, within
+            # POSE_CATCHUP_S, is where it stands; only a move from there is someone else's. 2026-12-08, the owner's
+            # P10 in the Bedroom Bath: that catch-up read as 0.41 m moved two seconds in, nothing was sent, and the
+            # clean stood paused for 40 minutes.
+            caught = False
             # The owner's 30 % is never passed: pause time runs from Pause sent, so a slow settle shortens the
             # listen rather than the budget giving way (budget_ok allowed PAUSE_S + RESUME_ALLOW_S from t_send).
             budget_end = t_send + P.BUDGET_SHARE * r["cleaning_s0"] - r["pauses_s0"] - RESUME_ALLOW_S
@@ -1407,6 +1414,10 @@ class BeaconEngine:
                         r["cut"] = "battery"
                         break
                 p = self._pose
+                if p is not None and not caught and float(p.get("fresh_t") or 0.0) > r["settled"]:
+                    caught = True
+                    if p["fresh_t"] - r["settled"] <= POSE_CATCHUP_S:
+                        x0, y0 = p["x"], p["y"]
                 if p is not None and math.hypot(p["x"] - x0, p["y"] - y0) > MOVED_IN_PAUSE_M:
                     r["cut"], resume = "moved", False
                     break

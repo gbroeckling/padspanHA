@@ -821,8 +821,8 @@ async def test_f1_runs_once_per_install(rig):
 
 # ── someone else's command ──────────────────────────────────────────────────
 
-async def _let_go(rig: Rig, act) -> dict:
-    rig.robot.on_pause = lambda: rig.at(30, act)
+async def _let_go(rig: Rig, act, after: float = 30) -> dict:
+    rig.robot.on_pause = lambda: rig.at(after, act)
     await _reading(rig)
     for _ in range(200):
         await rig.tick()
@@ -849,6 +849,43 @@ async def test_a_foreign_service_call_lets_go_and_the_programs_own_never_does(ri
                                 SimpleNamespace(id="ctx_the_ha_ui"))
     rec = await _let_go(rig, call)
     assert rec["robot"]["cut"] == "owner" and rig.sent("resume") == [] and _pauses(rig) == 1
+
+
+async def test_the_position_catching_up_just_after_the_pause_is_no_move(monkeypatch, tmp_path):
+    """2026-12-08, the owner's P10 in the Bedroom Bath: the position reported before the Pause showed was seconds old
+    (Home Assistant's Dreame integration reports one every ~3 s); the first one after it, 0.41 m on, read as moved two
+    seconds in, nothing was sent and the clean stood paused for 40 minutes. The first position reported within
+    POSE_CATCHUP_S of the Pause showing is where it stopped: the reading goes on and the robot is resumed. A move from
+    there still lets go, and a first position reported later than that is measured from before."""
+    async def report(rig, dx):
+        r = rig.robot
+        r.x += dx
+        rig.vs.live = {"x_m": r.x, "y_m": r.y, "floor_id": "main", "map_id": "m1", "angle": r.a, "ts": rig.t}
+        await rig.eng.async_after_tick((r.x, r.y), rig.lk, {"x": r.x, "y": r.y, "a": r.a}, {"map": 1})
+
+    rig = Rig(monkeypatch, tmp_path / "a")
+    rig.robot.on_pause = lambda: rig.at(3, lambda: report(rig, 0.41))        # every reading's Pause catches up so
+    await _reading(rig)
+    for _ in range(200):
+        await rig.tick()
+        await rig.drain()
+    recs = await rig.records("pause")
+    assert recs and all(x["robot"]["cut"] is None for x in recs), [x["robot"]["cut"] for x in recs]
+    assert len(rig.sent("resume")) == _pauses(rig) == len(recs) and rig.eng.stuck is None
+
+    # Caught up, then moved 0.4 m more: someone has it.
+    rig = Rig(monkeypatch, tmp_path / "b")
+
+    async def both():
+        await report(rig, 0.41)
+        rig.at(20, lambda: report(rig, 0.4))
+    rec = await _let_go(rig, both, after=3)
+    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") == [], rec["robot"]
+
+    # The first position after the Pause comes late (past POSE_CATCHUP_S): a jump then is still a move.
+    rig = Rig(monkeypatch, tmp_path / "c")
+    rec = await _let_go(rig, lambda: report(rig, 0.41), after=rb.POSE_CATCHUP_S + 10)
+    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") == [], rec["robot"]
 
 
 async def test_an_unasked_move_or_status_change_lets_go(monkeypatch, tmp_path):
