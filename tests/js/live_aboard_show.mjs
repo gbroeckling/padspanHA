@@ -190,11 +190,11 @@ await tryCase("button: ⋯ beside the compass, clear of it, and the list opens g
   // This host hands in no scenes (Mapping's, say): no Scene row line (tests/js/scene_row.mjs has the sidebar's); nor
   // Audio, so no Audio line (its own case below); nor a room sheet's Shades and Thermostats (their own case too); nor
   // Energy, the robot vacuum's card or the Test emergency lighting button (offered through roomLines, as Shades and
-  // Thermostats are).
-  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button"].includes(it.key)).map(it => it.key);
+  // Thermostats are). Nor Puzzle pieces: the flat Map's layout, never in the 3D look's list.
+  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button", "puzzle"].includes(it.key)).map(it => it.key);
   check("button: ⋯ beside the compass, clear of it, and the list opens grouped with the alarms ticked and greyed",
     b && compass && b.parentNode === compass.parentNode && b.textContent === "⋯" && b.getAttribute("aria-expanded") === "true"
-    && S().show.menu.open && groups.length === SHOW.SHOW_GROUPS.length && want.every(k => keys.includes(k)) && !keys.includes("scenes")
+    && S().show.menu.open && groups.length === SHOW.SHOW_GROUPS.length && want.every(k => keys.includes(k)) && !keys.includes("scenes") && !keys.includes("puzzle")
     && alarm && alarm.getAttribute("aria-checked") === "true" && alarm.getAttribute("aria-disabled") === "true"
     && H.sent.includes("house3d_show:opened"),
     { groups, keys, sent: H.sent });
