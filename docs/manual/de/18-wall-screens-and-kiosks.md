@@ -58,6 +58,12 @@ Knopf **Neu laden**.
 
 - das ganze Haus passt auf den Bildschirm, jede Etage von oben nach unten, und die Kopfzeile
   verschwindet;
+- die Etagen stehen gerade übereinander, jede auf einer Platte in der Form ihrer eigenen Räume, so nah,
+  wie sie stehen können, ohne einen Raum zu verdecken, und das Haus wird so gedreht, dass es so groß
+  gezeichnet wird, wie der Bildschirm es erlaubt (ein langes Haus liegt quer über einem breiten
+  Bildschirm). Wer **Abstand** oder **L / R** an diesem Bildschirm von Hand verschiebt, bekommt den
+  gespeicherten Stapel zurück; **Edgecut** in seiner **⋯**-Liste füllt den Bildschirm von Rand zu Rand,
+  indem es die oberste und unterste Etage abschneidet;
 - die Leiste, die Legenden, die Werkzeugleisten und Raumnamen der 3D-Ansicht und der Regen wachsen
   mit dem Bildschirm: ihre übliche Größe bei 1080p, doppelt so groß bei 4K, damit man sie quer
   durch den Raum lesen kann;

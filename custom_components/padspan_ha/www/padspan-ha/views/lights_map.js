@@ -63,23 +63,34 @@ function _wallLayout(host, floors){
   if (had && had.key === key && had.floors === floors) return had.fit;
   let fit = null;
   try {
-    const shapes = FIT.floorShapes(fabricFrame(host.model, floors, 0, 0), 0, 0);
-    if (shapes.length >= 2) fit = FIT.bestLayout(shapes, w, h);
+    if (host.wallArrange === true) {
+      const shapes = FIT.floorShapes(fabricFrame(host.model, floors, 0, 0), 0, 0);
+      if (shapes.length >= 2) fit = { ...FIT.bestLayout(shapes, w, h), turn: 0, roomPlates: false };
+    } else {
+      const st = FIT.straightLayout((turn) => FIT.floorShapes(fabricFrame(host.model, floors, 0, 0, turn), 0, 0), w, h);
+      if (st) fit = { ...st, roomPlates: true };
+    }
   } catch (err) { console.warn("PadSpan: the wall's floors could not be arranged for this screen", err); fit = null; }
   _fitMemo.set(host.model, { key, floors, fit });
   return fit;
 }
-/** A wall's floors arranged for its own shape, written into the card's view: true when that changed the view. ONLY where
- *  the screen asks for it (host.wallArrange === true: the wall's link carries ?arrange=1). The owner, 2026-11-19, an
- *  hour after it shipped as every wall's default: the floors belong one on top of the other, as saved; stepped
- *  sideways they "screw up the multi floor viewing". So a wall draws with the saved Spacing and L/R unless told
- *  otherwise, and never while someone has moved either by hand here (view.fitByHand). */
+/** A wall's floors arranged for its own shape, written into the card's view: true when that changed the view.
+ *  The owner, 2026-11-19, an hour after a sideways arrangement shipped as every wall's default: the floors belong one
+ *  on top of the other; stepped sideways they "screw up the multi floor viewing" (that one stays, on ?arrange=1 only).
+ *  The owner, 2026-12-07: a saved straight stack on a wide wall leaves "silly amounts of space on the sides", and
+ *  Edgecut is no patch for a system that does that. So a wall stacks its floors straight, worked out for its own shape
+ *  (atlas_fit.straightLayout): plates the shape of their floors, as close as they stand with every room in sight, the
+ *  house turned so its long side runs across the screen. Never while someone has moved the Spacing or L/R by hand
+ *  here (view.fitByHand): then the saved stack, as before. */
 function _fitWall(host, view, floors){
-  if (view.fitByHand || host.wallArrange !== true) { view.fitted = false; return false; }
+  const plain = () => { const was = !!view.roomPlates || !!view.turn; view.turn = 0; view.roomPlates = false; return was; };
+  if (view.fitByHand) { view.fitted = false; return plain(); }
   const fit = _wallLayout(host, floors);
-  if (!fit) return false;
-  const changed = view.floorGap !== fit.floorGap || view.horizGap !== fit.horizGap;
-  view.floorGap = fit.floorGap; view.horizGap = fit.horizGap; view.fitted = true;
+  if (!fit) { view.fitted = false; return plain(); }
+  const changed = view.floorGap !== fit.floorGap || view.horizGap !== fit.horizGap || (view.turn || 0) !== fit.turn
+    || !!view.roomPlates !== fit.roomPlates;
+  view.floorGap = fit.floorGap; view.horizGap = fit.horizGap; view.turn = fit.turn; view.roomPlates = fit.roomPlates;
+  view.fitted = true; view.fitPx = fit.px;
   return changed;
 }
 // A power team on the map (power_team_card.js): its wall dimmer, its bulbs and its own light are one thing — a tap
@@ -4160,13 +4171,13 @@ export function buildLightsMapCard(hostIn){
     drawers[name].appendChild(node);
   };
 
-  // A wall that asks for it (?arrange=1) arranges its floors for ITS shape, every time it draws (atlas_fit.js). Every
-  // other wall stacks them as saved (Spacing and L/R under Layout & view), one on top of the other.
+  // A wall arranges its floors for ITS shape, every time it draws (_fitWall, atlas_fit.js): straight on top of each
+  // other, or stepped sideways on ?arrange=1; as saved once someone moves the Spacing or L/R by hand here.
   if (WALL) _fitWall(host, view, floors);
   // Floors come from the FABRIC (which floors actually contain rooms/lights),
   // never from which photos happen to be uploaded. A floor with no plan image
   // is still a floor; a plan image is not a floor.
-  const _frame = fabricFrame(host.model, floors, view.floorGap, view.horizGap);
+  const _frame = fabricFrame(host.model, floors, view.floorGap, view.horizGap, view.turn || 0);
   const sortedLevels = _frame.levels;
 
   // Focus positions: All, each floor, each adjacent pair
@@ -4254,7 +4265,7 @@ export function buildLightsMapCard(hostIn){
     const gapKey = `${view.floorGap}|${view.horizGap}`;
     if (gapKey !== forestGapKey) {
       forestGapKey = gapKey;
-      try { forestGeo = WX ? { outdoorZ: WX.outdoorPlateLevels(_frame, isOutdoorFloorId), offsets: WX.plateOffsets(fabricFrame(host.model, floors, view.floorGap, view.horizGap)) } : null; }
+      try { forestGeo = WX ? { outdoorZ: WX.outdoorPlateLevels(_frame, isOutdoorFloorId), offsets: WX.plateOffsets(fabricFrame(host.model, floors, view.floorGap, view.horizGap, view.turn || 0)) } : null; }
       catch (_) { forestGeo = null; }
     }
     slot.attach(isoDiv, { svg: svgStr, model: host.model, outdoorZ: forestGeo && forestGeo.outdoorZ, plateOffsets: forestGeo && forestGeo.offsets });
@@ -4267,7 +4278,7 @@ export function buildLightsMapCard(hostIn){
     const gapKey = `${view.floorGap}|${view.horizGap}`;
     if (gapKey !== wxOffsetsKey) {
       wxOffsetsKey = gapKey;
-      try { wxOffsets = WX.plateOffsets(fabricFrame(host.model, floors, view.floorGap, view.horizGap)); } catch (_) { wxOffsets = null; }
+      try { wxOffsets = WX.plateOffsets(fabricFrame(host.model, floors, view.floorGap, view.horizGap, view.turn || 0)); } catch (_) { wxOffsets = null; }
     }
     try {
       const w = host.weather;
@@ -4744,7 +4755,7 @@ export function buildLightsMapCard(hostIn){
     if (!_AB || !abLive) return;
     const fz = getFocusZ(view.focusIdx);
     _AB.liveLayer(abSlot).draw(snapshot !== undefined ? null : {
-      stage: isoDiv, frame: _frame, frameKey: `${view.floorGap}|${view.horizGap}`, model: host.model,
+      stage: isoDiv, frame: _frame, frameKey: `${view.floorGap}|${view.horizGap}|${view.turn || 0}`, model: host.model,
       states: host.house3d.states || {}, file: abData,
       // People and tags exactly behind their old gate (Pro); the robot's own read draws the robot only.
       people: abPro && abSet.atlas_3d_people === true, tags: abPro && abSet.atlas_3d_tags === true,
@@ -4869,7 +4880,9 @@ export function buildLightsMapCard(hostIn){
       let best = null;
       try {
         const shapes = FIT.floorShapes(_frame, view.floorGap, view.horizGap);
-        best = shapes.length >= 2 ? FIT.bestLayout(shapes, sw, sh) : { px: FIT.unitPx(FIT.drawingBox(shapes, view.floorGap, view.horizGap), sw, sh, 32) };
+        // A straight stack is judged against the largest straight stack (its own arrangement, for this stage).
+        best = view.roomPlates ? _wallLayout(host, floors)
+          : shapes.length >= 2 ? FIT.bestLayout(shapes, sw, sh) : { px: FIT.unitPx(FIT.drawingBox(shapes, view.floorGap, view.horizGap), sw, sh, 32) };
       } catch (_) { best = null; }
       const short = FIT.shortfall(drawnAt100(), best && best.px);
       let closer = isoDiv.dataset.fillCloser === "1";
@@ -4963,6 +4976,8 @@ export function buildLightsMapCard(hostIn){
     const abDrawn = abData ? _AB.drawnWith(host.lightsByEid, host.byRoom, _AB.kindShapes(abData, host.lightsByEid, h3.settings.light_shapes)) : null;
     const isoOpts =
       { showcase: !!host.showcase, showcaseTheme: host.showcaseTheme || "classic",
+        // A wall's straight stack (_fitWall): the house turned, plates the shape of their floors. 0 and off elsewhere.
+        turn: view.turn || 0, roomPlates: !!view.roomPlates,
         ...(forestOn() ? { outsideBehind: true } : {}),
         liveColours: !!host.liveColours,
         fitRooms: !!host.showcase && !!host.fitRooms,
@@ -5030,7 +5045,7 @@ export function buildLightsMapCard(hostIn){
     if (host.patchSvg) {
       const o = isoOpts;
       drawnWhole = drawStageSvg(isoDiv, svgStr, view, { model: hostIn.model, floors: hostIn.floors, text: JSON.stringify([
-        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.zoom, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
+        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.turn || 0, !!view.roomPlates, view.zoom, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
         o.fitRooms, o.isolux, o.sceneField, o.codeChip, o.hideCodes, o.classFilter, o.hitHalo, o.collapseUnplaced, o.dropMarker,
         o.labelScale, o.heatmap, o.barrierHit, o.automorph, o.automorphRoomPct, o.automorphHardness, o.automorphStyle,
         o.automorphSubtlety, o.underlay ? o.underlay.length : 0, o.focusAlone]) + (o.roomAudio ? JSON.stringify(o.roomAudio) : "")
@@ -5389,7 +5404,8 @@ export function buildLightsMapCard(hostIn){
   gapSlider.value = String(view.floorGap);
   gapSlider.addEventListener("input", () => {
     view.floorGap = parseInt(gapSlider.value, 10);
-    if (WALL) view.fitByHand = true;
+    // Moved by hand on a wall: the saved stack's look (rectangles, not turned), as _fitWall draws it from now on.
+    if (WALL) { view.fitByHand = true; view.turn = 0; view.roomPlates = false; }
     gapLbl.textContent = String(view.floorGap);
     rebuildISO();
   });
@@ -5407,7 +5423,8 @@ export function buildLightsMapCard(hostIn){
   horizSlider.value = String(view.horizGap);
   horizSlider.addEventListener("input", () => {
     view.horizGap = parseInt(horizSlider.value, 10);
-    if (WALL) view.fitByHand = true;
+    // Moved by hand on a wall: the saved stack's look (rectangles, not turned), as _fitWall draws it from now on.
+    if (WALL) { view.fitByHand = true; view.turn = 0; view.roomPlates = false; }
     horizLbl.textContent = String(view.horizGap);
     rebuildISO();
   });

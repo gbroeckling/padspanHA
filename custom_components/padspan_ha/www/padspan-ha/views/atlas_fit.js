@@ -30,6 +30,8 @@
 
 /** Drawing units around the house inside its box: room strokes, floor badges and marker halos reach a little past a room's own corners. */
 export const PAD = { x: 30, top: 50, bottom: 70 };
+/** The same round a wall's straight stack of plates the shape of their floors (iso_lights.buildIsoSVG's roomPlates). */
+export const PAD_PLATES = { x: 30, top: 24, bottom: 30 };
 /** The spacings a layout may use, in drawing units. Below 60 the plates' own thickness (18) and the floor badges crowd; past 420 nothing is gained on any screen. */
 export const SPACING = { min: 60, max: 420, step: 10 };
 export const SIDEWAYS = { max: 520, step: 20 };
@@ -95,14 +97,15 @@ export function floorShapes(frame, FG = 0, HG = 0) {
 
 const shift = (p, s, FG, HG) => [p[0] + s.k * HG, p[1] - s.k * FG];
 
-/** The house's box at this spacing: every room corner and plate corner, both faces. {x0,y0,x1,y1} or null with nothing drawn. */
-export function houseBox(shapes, FG, HG, only = null) {
+/** The house's box at this spacing: every room corner and plate corner, both faces. {x0,y0,x1,y1} or null with nothing drawn.
+ *  With plates the shape of their floor (roomPlates), the rooms are the plates: their corners, both faces. */
+export function houseBox(shapes, FG, HG, only = null, roomPlates = false) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const grow = (p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); };
   for (const s of shapes) {
     if (only && !only(s.z)) continue;
-    for (const p of s.plate) { const q = shift(p, s, FG, HG); grow(q); grow([q[0], q[1] + s.thick]); }
-    for (const r of s.rooms) for (const p of r) grow(shift(p, s, FG, HG));
+    if (!roomPlates) for (const p of s.plate) { const q = shift(p, s, FG, HG); grow(q); grow([q[0], q[1] + s.thick]); }
+    for (const r of s.rooms) for (const p of r) { const q = shift(p, s, FG, HG); grow(q); if (roomPlates) grow([q[0], q[1] + s.thick]); }
   }
   return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
 }
@@ -112,8 +115,8 @@ export function houseBox(shapes, FG, HG, only = null) {
  * the ROOMS (iso_lights.buildIsoSVG measures its height from the rooms alone; a plate's corners sit inside the pads).
  * tests/js/atlas_fit.mjs holds this equal to the drawing's own viewBox.
  */
-export function drawingBox(shapes, FG, HG) {
-  const all = houseBox(shapes, FG, HG);
+export function drawingBox(shapes, FG, HG, roomPlates = false) {
+  const all = houseBox(shapes, FG, HG, null, roomPlates);
   if (!all) return null;
   let y0 = Infinity, y1 = -Infinity;
   for (const s of shapes) for (const r of s.rooms) for (const p of r) { const y = p[1] - s.k * FG; y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -124,10 +127,15 @@ export function drawingBox(shapes, FG, HG) {
  * What the higher floors' plates hide at this spacing: {share, worst}. `share` is the part of ALL the rooms' sample
  * points under a plate (0 to 1); `worst` is the same for the one room that loses most.
  */
-export function hiddenAt(shapes, FG, HG) {
+export function hiddenAt(shapes, FG, HG, roomPlates = false) {
   let all = 0, hidden = 0, worst = 0;
   for (const low of shapes) {
-    const above = shapes.filter(s => s.k > low.k).map(s => {
+    // Plates the shape of their floor: a floor above covers with its rooms, each 18 units deep (its top, half way
+    // down and its bottom face are enough at the sample spacing).
+    const above = roomPlates ? shapes.filter(s => s.k > low.k).flatMap(s => s.rooms.flatMap(r => {
+      const top = r.map(p => shift(p, s, FG, HG));
+      return [top, top.map(p => [p[0], p[1] + s.thick / 2]), top.map(p => [p[0], p[1] + s.thick])];
+    })) : shapes.filter(s => s.k > low.k).map(s => {
       const top = s.plate.map(p => shift(p, s, FG, HG));
       // The plate with its thickness: the top face swept 18 units down.
       const ys = top.map(p => p[1]), xs = top.map(p => p[0]);
@@ -151,9 +159,9 @@ export function hiddenAt(shapes, FG, HG) {
 export const hiddenShare = (shapes, FG, HG) => hiddenAt(shapes, FG, HG).share;
 
 /** Screen pixels per drawing unit when a box is shown whole inside a stage ("contain"), with the pads and the key's row. */
-export function unitPx(box, stageW, stageH, extra = 0) {
+export function unitPx(box, stageW, stageH, extra = 0, pad = PAD) {
   if (!box || !(stageW > 0) || !(stageH > 0)) return 0;
-  const w = box.x1 - box.x0 + 2 * PAD.x, h = box.y1 - box.y0 + PAD.top + PAD.bottom + extra;
+  const w = box.x1 - box.x0 + 2 * pad.x, h = box.y1 - box.y0 + pad.top + pad.bottom + extra;
   return Math.min(stageW / w, stageH / h);
 }
 
@@ -192,6 +200,34 @@ export function bestLayout(shapes, stageW, stageH, { extra = 32, hiddenMax = HID
         || (Math.abs(c.used - best.used) <= 0.004 && Math.abs(c.horizGap) < Math.abs(best.horizGap))) best = c;
   }
   return best ? { floorGap: best.floorGap, horizGap: best.horizGap, px: best.px, hidden: best.hidden } : fallback;
+}
+
+/**
+ * The arrangement for a wall's whole house, the floors STRAIGHT on top of each other (the owner, 2026-11-19: stepped
+ * sideways they "screw up the multi floor viewing"), as large as this stage allows with (nearly) every room in sight
+ * (the owner, 2026-12-07: a stack that leaves "silly amounts of space on the sides" is a system that does not work,
+ * and Edgecut is no patch for it). A straight stack of plates the shape of their floors, with the house turned so its
+ * long side runs across a wide screen: {turn, floorGap, horizGap: 0, px, hidden}, or null with nothing drawn.
+ * `shapesAt(turn)` is floorShapes of the house turned that far. Largest first; among those within 3% of the largest,
+ * the least turned, so the house keeps the look it has wherever turning gains little.
+ */
+export const TURNS = [-45, -30, -15, 0, 15, 30, 45];
+export function straightLayout(shapesAt, stageW, stageH, { extra = 32, turns = TURNS, hiddenMax = HIDDEN_MAX, roomHiddenMax = ROOM_HIDDEN_MAX } = {}) {
+  if (!(stageW > 0) || !(stageH > 0)) return null;
+  const seen = [];
+  for (const turn of turns) {
+    const shapes = shapesAt(turn);
+    if (!shapes || !shapes.length) continue;
+    for (let FG = SPACING.min; FG <= SPACING.max; FG += SPACING.step) {
+      const hid = shapes.length > 1 ? hiddenAt(shapes, FG, 0, true) : { share: 0, worst: 0 };
+      if (hid.share > hiddenMax || hid.worst > roomHiddenMax) continue;
+      seen.push({ turn, floorGap: FG, horizGap: 0, px: unitPx(drawingBox(shapes, FG, 0, true), stageW, stageH, extra, PAD_PLATES), hidden: hid.share });
+      break;                                   // the closest that hides nothing is the largest for this turn
+    }
+  }
+  if (!seen.length) return null;
+  const top = Math.max(...seen.map(c => c.px));
+  return seen.filter(c => c.px >= top * 0.97).sort((a, b) => Math.abs(a.turn) - Math.abs(b.turn) || b.px - a.px)[0];
 }
 
 /**

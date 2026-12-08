@@ -53,6 +53,11 @@ Any other browser shows a bar with a **Reload** button instead.
 Open the Atlas page with `?kiosk=1` and it becomes a wall:
 
 - the whole house fits the screen, every floor top to bottom, and the header goes;
+- the floors stand straight on top of each other, each on a plate the shape of its own rooms, as close
+  as they can stand with every room in sight, and the house is turned so it is drawn as large as the
+  screen allows (a long house runs across a wide screen). Moving **Spacing** or **L / R** by hand on
+  that screen brings back the saved stack; **Edgecut** in its **⋯** list fills the screen edge to edge
+  by cutting the top and bottom floors;
 - the rail, the legends, the 3D view's bars and room names and the rain grow with the screen: their
   usual size on 1080p, twice that on 4K, so it reads from across the room;
 - the screen is kept awake while the page is open, if Home Assistant is reached over HTTPS (or on the

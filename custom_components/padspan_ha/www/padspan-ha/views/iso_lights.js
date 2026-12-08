@@ -2248,7 +2248,7 @@ export function conventionalLevel(id){
 // Exported so the Mapping tab's drag inverts through the SAME projection this
 // draws with. When those two were computed separately they could disagree,
 // and a dragged light landed somewhere other than where it was dropped.
-export function fabricFrame(model, floors, floorGap, horizGap){
+export function fabricFrame(model, floors, floorGap, horizGap, turnDeg=0){
   const {CX, CY, W, BASE_H} = ISO;
   const FG = floorGap, HG = horizGap || 0;
 
@@ -2434,6 +2434,11 @@ export function fabricFrame(model, floors, floorGap, horizGap){
   const padM  = Math.max(0.5, Math.max(maxX-minX, maxY-minY) * 0.04);
   minX-=padM; minY-=padM; maxX+=padM; maxY+=padM;
   const mx=(minX+maxX)/2, my=(minY+maxY)/2;
+  // The house turned on the screen (degrees, about its own centre), before the isometric: a wall turns a long house
+  // so its long side runs across the screen (atlas_fit.bestLayout). Drawing only: every metre in and out is the
+  // house's own (iso and isoInv turn and turn back), so a drag or a tap lands where it always did. 0: as ever.
+  const TURN=(Number(turnDeg)||0)*Math.PI/180, tc=Math.cos(TURN), ts=Math.sin(TURN);
+  const turned=(x,y)=>TURN ? [mx+(x-mx)*tc-(y-my)*ts, my+(x-mx)*ts+(y-my)*tc] : [x,y];
 
   // Scale from the whole INDOOR building — every floor at its true position.
   //
@@ -2472,7 +2477,8 @@ export function fabricFrame(model, floors, floorGap, horizGap){
   // height in unit space.
   let minU=Infinity, maxU=-Infinity, minV=Infinity, maxV=-Infinity;
   for(const r of scaleRooms){
-    for(const p of r.pts){
+    for(const p0 of r.pts){
+      const p=turned(p0[0], p0[1]);
       const u=(p[0]-mx)-(p[1]-my), v=(p[0]-mx)+(p[1]-my);
       if(u<minU)minU=u; if(u>maxU)maxU=u;
       if(v<minV)minV=v; if(v>maxV)maxV=v;
@@ -2539,8 +2545,8 @@ export function fabricFrame(model, floors, floorGap, horizGap){
   // u and v are the two isometric axes. Centring on their midpoints puts the
   // drawn building in the middle of the canvas rather than wherever its metre
   // bounding box happened to sit.
-  const iso    = (x,y,z)=>{
-    const k=rankOf(z);
+  const iso    = (x0,y0,z)=>{
+    const k=rankOf(z), [x,y]=turned(x0,y0);
     return [ CX + (((x-mx)-(y-my)) - uMid)*S*0.866 + k*HG,
              CY + (((x-mx)+(y-my)) - vMid)*S*0.5   - k*FG ];
   };
@@ -2548,10 +2554,11 @@ export function fabricFrame(model, floors, floorGap, horizGap){
     const k=rankOf(z);
     const a=(sx - CX - k*HG)/(S*0.866) + uMid;
     const b=(sy - CY + k*FG)/(S*0.5)   + vMid;
-    return [ (a+b)/2 + mx, (b-a)/2 + my ];
+    const dx=(a+b)/2, dy=(b-a)/2;
+    return TURN ? [ mx + dx*tc + dy*ts, my - dx*ts + dy*tc ] : [ dx + mx, dy + my ];
   };
 
-  return { rooms, lights, levels, iso, isoInv, rankOf, scale: S,
+  return { rooms, lights, levels, iso, isoInv, rankOf, scale: S, turn: Number(turnDeg)||0,
            bbox:{minX,minY,maxX,maxY}, empty, levelOf, outdoor: outdoorRooms };
 }
 
@@ -2946,8 +2953,12 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   const {CX, CY, W, BASE_H} = ISO;
   const FG=floorGap;
 
-  const frame = fabricFrame(model, floors, floorGap, horizGap);
+  const frame = fabricFrame(model, floors, floorGap, horizGap, opts.turn);
   const { iso, rooms, lights: rawLights, levels, rankOf } = frame;
+  // Plates the shape of their floor (opts.roomPlates, a wall arranged for its screen: atlas_fit.bestLayout): each
+  // floor stands on its own rooms, not on a rectangle round them, so a floor above covers only where it has rooms and
+  // the floors stand closer. Without it, the rectangle as ever.
+  const ROOM_PLATES = !!opts.roomPlates;
   // A door/window's real position is a SECTION OF WALL, not a point (see
   // docs/IDEA_DOOR_WINDOW_BARRIERS.md) — so even a legacy light_positions_m
   // entry for one is never drawn as a freestanding marker here. The barrier
@@ -3058,7 +3069,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   let contentMinX = Infinity, contentMaxX = -Infinity;
   const growX=(x)=>{ if(x<contentMinX) contentMinX=x; if(x>contentMaxX) contentMaxX=x; };
   for(const r of rooms) if(sized(r.z)) for(const p of r.pts) growX(iso(p[0], p[1], r.z)[0]);
-  for(const z of levels){
+  for(const z of (ROOM_PLATES ? [] : levels)){
     const box=floorBox.get(z);
     if(!box || !sized(z)) continue;
     const ccx=(box.x0+box.x1)/2, ccy=(box.y0+box.y1)/2;
@@ -3074,7 +3085,10 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     }
   }
   // Alone, the plate's corners are in the measure already: less room around it.
-  const LEGEND_Y0 = isFinite(contentMaxY) ? Math.min(BASE_H, contentMaxY + (ALONE ? 44 : 70)) : BASE_H;
+  // A wall's straight stack (ROOM_PLATES) is fitted to its screen: below the lowest room only its plate's 18 units and
+  // a little, above the highest a marker's halo (atlas_fit.PAD_PLATES says the same).
+  const PAD_B = ROOM_PLATES ? 30 : (ALONE ? 44 : 70), PAD_T = ROOM_PLATES || ALONE ? 24 : 50;
+  const LEGEND_Y0 = isFinite(contentMaxY) ? Math.min(BASE_H, contentMaxY + PAD_B) : BASE_H;
   // ONE fixed row for the whole bottom strip — floor index AND the motion
   // colour index share it (2026-09-11: the old formula gave the
   // floor index its OWN row per floor, so a 4-storey house drew a legend
@@ -3095,7 +3109,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   // width-fit frame) kept everything above it as dead canvas, and a zoomed
   // view opened on that empty band. Every reader of the viewBox goes through
   // getScreenCTM or viewBox.baseVal, never a fixed 0 origin.
-  const viewY = isFinite(contentMinY) ? contentMinY - (ALONE ? 24 : 50)
+  const viewY = isFinite(contentMinY) ? contentMinY - PAD_T
                                        : Math.min(0, CY - maxIsoZ*FG - 50);
   const HTOTAL  = LEGEND_Y0 + LEGEND_H - viewY;
   // Same idea, sideways: the fixed 0..W bound never reserved any slack at
@@ -3909,9 +3923,13 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
 
     const TL=iso(x0,y0_,z), TR=iso(x1,y0_,z), BR=iso(x1,y1_,z), BL=iso(x0,y1_,z);
     const TR_b=slabDown(TR), BR_b=slabDown(BR), BL_b=slabDown(BL);
+    // The rooms' tops, on screen, for a plate the shape of its floor; its badge stands at the floor's leftmost corner.
+    const plateTops=ROOM_PLATES ? hereRooms.filter(r=>r.pts && r.pts.length>=3).map(r=>r.pts.map(q=>iso(q[0],q[1],z))) : [];
+    const leftmost=plateTops.flat().reduce((m,q)=>(!m || q[0]<m[0] ? q : m), null);
+    const BADGE=leftmost || BL;
     // Where this floor's badge stands (drawn after the markers, below).
-    const badgeX=opts.hugX ? Math.max(viewX0+18, Math.min(viewX1-18, Math.round(BL[0]))) : Math.max(18, Math.min(W-18, Math.round(BL[0])));
-    const badgeY=Math.round(BL[1]);
+    const badgeX=opts.hugX ? Math.max(viewX0+18, Math.min(viewX1-18, Math.round(BADGE[0]))) : Math.max(18, Math.min(W-18, Math.round(BADGE[0])));
+    const badgeY=Math.round(BADGE[1]);
 
     // One gloss ramp per FLOOR for the Automorph aura's gloss FILL (the
     // rim is per-shape by design — see psglossrim in the aura defs):
@@ -3956,6 +3974,20 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // below), so it needs no pointer events here. The floor badge (g.lfloor,
     // drawn after the markers) keeps its own tap.
     s+=`<g data-role="floorslab" data-z="${z}" opacity="${go}" pointer-events="none">`;
+    if(plateTops.length){
+      // The floor's own shape: every room's edge 18 units deep, then the rooms' tops over them, each widened a little
+      // (a round stroke of its own colour) so rooms a wall apart make one plate.
+      const PADW=Math.max(3, 0.6*frame.scale*0.7).toFixed(1);
+      const d=(polys)=>polys.map(t=>"M"+t.map(pt).join("L")+"Z").join("");
+      const sides=[];
+      for(const t of plateTops) for(let i=0;i<t.length;i++){ const a=t[i], b=t[(i+1)%t.length]; sides.push([a,b,slabDown(b),slabDown(a)]); }
+      const side=THEME.slabSideFront;
+      s+=`<path d="${d(sides)}" fill="${side.fill}" fill-opacity="${side.fillOpacity}" stroke="${side.fill}" stroke-opacity="${side.fillOpacity}" stroke-width="${PADW}" stroke-linejoin="round"/>`;
+      s+=SHOW
+        ? `<path d="${d(plateTops)}" data-role="slabtop" fill="url(#psslab)" stroke="url(#psslab)" stroke-width="${PADW}" stroke-linejoin="round" opacity="0.5"/>`
+        : `<path d="${d(plateTops)}" data-role="slabtop" fill="#0f2017" fill-opacity="0.35" stroke="#0f2017" stroke-opacity="0.35" stroke-width="${PADW}" stroke-linejoin="round"/>`;
+      if(lidx!==1) s+=`<path d="${d(plateTops)}" fill="url(#flrpat_${lidx})" stroke="none"/>`;
+    } else {
     // Slab sides
     s+=`<polygon points="${pts([TR,BR,BR_b,TR_b])}" fill="${THEME.slabSideTop.fill}" fill-opacity="${THEME.slabSideTop.fillOpacity}" stroke="${THEME.slabSideTop.stroke}" stroke-width="0.7"/>`;
     s+=`<polygon points="${pts([BL,BR,BR_b,BL_b])}" fill="${THEME.slabSideFront.fill}" fill-opacity="${THEME.slabSideFront.fillOpacity}" stroke="${THEME.slabSideFront.stroke}" stroke-width="0.7"/>`;
@@ -3969,6 +4001,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       s+=`<polygon points="${pts([TL,TR,BR,BL])}" data-role="slabtop" fill="#0f2017" fill-opacity="0.05" stroke="${lyrColor}" stroke-width="1" stroke-dasharray="7,7" opacity="0.28"/>`;
     }
     if(lidx!==1) s+=`<polygon points="${pts([TL,TR,BR,BL])}" fill="url(#flrpat_${lidx})" stroke="none"/>`;
+    }
     // Closed HERE, right after the slab's own polygons, not at the end of
     // the floor's whole render. It used to stay open through the entire
     // room/marker loop below and the floor badge after it, so EVERYTHING

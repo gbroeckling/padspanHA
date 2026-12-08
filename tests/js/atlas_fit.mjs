@@ -186,4 +186,57 @@ for (const [name, m] of houses) {
     && FIT.roomsBox([]) === null);
 }
 
+// ── straight: a wall's whole house, the floors straight on top of each other (the owner, 2026-12-07: "silly amounts
+// of space on the sides", and Edgecut is no patch for it). Plates the shape of their floors, the house turned so its
+// long side runs across the screen: never stepped sideways, every room in sight, never smaller than the tightest
+// rectangle stack a person could save, and the box the drawing really has.
+{
+  const turnedShapes = (m) => (t) => FIT.floorShapes(ISO.fabricFrame(m, m.floors, 0, 0, t), 0, 0);
+  for (const [hn, m] of houses) {
+    for (const [sn, W, H] of SCREENS) {
+      const st = FIT.straightLayout(turnedShapes(m), W, H);
+      if (!st) { check(`straight: ${hn} on ${sn} is arranged`, false); continue; }
+      const sh = turnedShapes(m)(st.turn);
+      const hid = sh.length > 1 ? FIT.hiddenAt(sh, st.floorGap, 0, true) : { share: 0, worst: 0 };
+      check(`straight: ${hn} on ${sn}, never stepped sideways, every room in sight`,
+        st.horizGap === 0 && FIT.TURNS.includes(st.turn) && hid.share <= FIT.HIDDEN_MAX && hid.worst <= FIT.ROOM_HIDDEN_MAX, { st, hid });
+      // The tightest rectangle stack, straight and not turned, that shows every room: what a saved Spacing gives at best.
+      const s0 = shapesOf(m);
+      let rect = 0;
+      for (let FG = FIT.SPACING.min; FG <= FIT.SPACING.max; FG += FIT.SPACING.step) {
+        const h = s0.length > 1 ? FIT.hiddenAt(s0, FG, 0) : { share: 0, worst: 0 };
+        if (h.share <= FIT.HIDDEN_MAX && h.worst <= FIT.ROOM_HIDDEN_MAX) { rect = px(s0, FG, 0, W, H); break; }
+      }
+      check(`straight: ${hn} on ${sn}, never smaller than the tightest saved stack`, st.px >= rect * 0.999, { st: st.px, rect });
+    }
+    // The box: the drawing's own viewBox, with plates the shape of their floors, turned.
+    const st = FIT.straightLayout(turnedShapes(m), 1920, 1080);
+    if (st) {
+      const b = FIT.drawingBox(turnedShapes(m)(st.turn), st.floorGap, 0, true);
+      const vb = /viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"/.exec(ISO.buildIsoSVG(m, {}, new Set(), null, st.floorGap, 0, {}, false, m.floors,
+        { hugX: true, turn: st.turn, roomPlates: true })).slice(1).map(Number);
+      const want = [b.x0 - FIT.PAD_PLATES.x, b.y0 - FIT.PAD_PLATES.top, b.x1 - b.x0 + 2 * FIT.PAD_PLATES.x, b.y1 - b.y0 + FIT.PAD_PLATES.top + FIT.PAD_PLATES.bottom + 32];
+      check(`straight: ${hn}, the rule's box is the drawing's`, vb.every((v, i) => Math.abs(v - want[i]) < 0.5), { vb, want });
+    }
+  }
+  // Turned, every metre in comes back out: a tap or a drag lands where it always did.
+  const fr = ISO.fabricFrame(WIDE, WIDE.floors, 150, 0, 30);
+  const back = [[0, 0], [12.5, 3.25], [23, 9]].map(([x, y]) => { const q = fr.iso(x, y, fr.levels[1]); return fr.isoInv(q[0], q[1], fr.levels[1]); });
+  check("straight: turned, isoInv undoes iso", back.every((p, i) => Math.abs(p[0] - [0, 12.5, 23][i]) < 1e-9 && Math.abs(p[1] - [0, 3.25, 9][i]) < 1e-9), back);
+  check("straight: not turned, the frame is as it was", JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0).iso(3, 4, 0))
+    === JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0, 0).iso(3, 4, 0)));
+  // The long house of the wall this was written for, on a 1080p wall: turned, and drawn well over today's size.
+  const wide = FIT.straightLayout(turnedShapes(WIDE), 1920, 1080), s0 = shapesOf(WIDE);
+  let today = 0;
+  for (let FG = FIT.SPACING.min; FG <= FIT.SPACING.max; FG += FIT.SPACING.step) {
+    const h = FIT.hiddenAt(s0, FG, 0);
+    if (h.share <= FIT.HIDDEN_MAX && h.worst <= FIT.ROOM_HIDDEN_MAX) { today = px(s0, FG, 0, 1920, 1080); break; }
+  }
+  check("straight: the long house on a 1080p wall is drawn at least a fifth larger than the tightest saved stack", wide && wide.px >= today * 1.2, { wide, today });
+  // Plates the shape of their floor: no rectangle round the rooms is drawn, and the badge stands at the leftmost room.
+  const svg = ISO.buildIsoSVG(WIDE, {}, new Set(), null, wide.floorGap, 0, {}, false, WIDE.floors, { hugX: true, turn: wide.turn, roomPlates: true });
+  const slabs = [...svg.matchAll(/<g data-role="floorslab"[^>]*>([\s\S]*?)<\/g>/g)].map(x => x[1]);
+  check("straight: each plate is its floor's rooms, not a rectangle", slabs.length === 3 && slabs.every(g => !/<polygon/.test(g) && /data-role="slabtop"/.test(g)), slabs.map(g => g.slice(0, 120)));
+}
+
 console.log(JSON.stringify({ cases, failures }));
