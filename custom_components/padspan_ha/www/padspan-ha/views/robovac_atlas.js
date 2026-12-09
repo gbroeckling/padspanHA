@@ -128,6 +128,9 @@ export const ATLAS_REFUSED = {
   // room out (brief 2026-12-05 item 3).
   areas_not_mapped: () => t("A room of that preset has none of the robot's rooms tied to it in Home Assistant, so the robot can't clean it: an administrator ties them on the robot's card or in Home Assistant (open the robot, then Clean areas), or takes that room out of the preset."),
   areas_no_service: () => t("This Home Assistant has no room cleaning for vacuums yet: update Home Assistant."),
+  // An area tied to a room the robot no longer has: Home Assistant would leave it out without a word, so nothing was
+  // sent (brief 2026-12-05 item 8).
+  areas_stale: () => t("A room of that preset is tied in Home Assistant to a room the robot no longer has on its map, so Home Assistant would leave it out: an administrator ties its rooms again on the robot's card or in Home Assistant (open the robot, then Clean areas)."),
   // A room button whose room the robot no longer has (ws_robot_atlas.py, 2026-12-03): nothing was sent.
   room_gone: () => t("That room is no longer one of the robot's rooms: the card shows its rooms as they are now."),
 };
@@ -440,6 +443,13 @@ export function createRobotCard(o = {}){
     line.setAttribute("data-robot-atlas", "state");
     box.appendChild(line);
     if (bk && bk.line) box.appendChild(mk("div", C.run, bk.line));
+    // Rooms sent through Home Assistant a minute ago and the robot still not cleaning (ws_robot_atlas.py unstarted,
+    // brief 2026-12-05 item 8): Home Assistant took the request, but its integration may have dropped rooms.
+    if (answer.unstarted === true) {
+      const un = mk("div", C.run, t("The robot hasn't started cleaning those rooms. Home Assistant took the request, but the robot's integration may have left out rooms that are no longer on its map: check its rooms on the robot's card or in Home Assistant (open the robot, then Clean areas)."));
+      un.setAttribute("data-robot-atlas", "unstarted");
+      box.appendChild(un);
+    }
     // Vacuum, Mop or both first (the owner, 2026-12-08: "move basic mop to the top of the card"): the robot's own
     // setting, which every clean goes by; not during a room location run.
     const mode = answer.run ? null : modeNow();

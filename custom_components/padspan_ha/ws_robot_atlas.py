@@ -67,6 +67,8 @@ ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", 
                "not_confirmed", "not_charging", "battery_low_run", "too_many_zones", "no_zones",
                # A group cleaned through Home Assistant's own room cleaning (robot_presets.plan_areas, 2026-12-01).
                "areas_untested", "area_unknown", "areas_not_mapped", "areas_no_service",
+               # One tied to a room the robot no longer has: Home Assistant would leave it out (brief 2026-12-05 item 8).
+               "areas_stale",
                # A room button whose room the robot no longer has (2026-12-03).
                "room_gone")
 # A robot's map that no longer carries the link's frame, however its driver says it: one word on the Atlas; and one
@@ -245,6 +247,14 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
             "beacon": _beacon_block(hass, vs)}
     if prog:
         resp["progress"] = prog
+    # A room clean sent through Home Assistant a minute ago that hasn't shown as cleaning (robot_progress.unstarted).
+    from .robot_progress import unstarted as _unstarted  # noqa: PLC0415
+    if not going and _unstarted(vs):
+        resp["unstarted"] = True
+        mark = vs._robot_job
+        if not mark.get("told"):
+            mark["told"] = True
+            drv.count("area_unstarted")
     # Its Home Assistant vacuum, where it has one: the card finds the robot's own vacuum-or-mop setting on its device
     # (views/robovac_mode.js; the owner, 2026-12-08). Through Home Assistant its driver's; else the one picked or linked.
     ent = getattr(drv, "entity_id", None) or str((vs.data.get("robot") or {}).get("entity") or "")         or str((lk or {}).get("vacuum_entity") or "")
@@ -428,6 +438,14 @@ async def _clean_areas(hass: HomeAssistant, vs: vi.VacuumStore, drv, preset: dic
         elif exc.code == "areas_not_mapped":
             drv.count("area_not_mapped")
         raise
+    # The robot's rooms as Home Assistant has them now, asked at the press: an area tied to one it no longer has would be
+    # left out by Home Assistant without a word (rp.stale_areas). Not read (none, or the read failed): sent as before.
+    segs = await drv.area_segments() if hasattr(drv, "area_segments") else None
+    if rp.stale_areas(plan["ids"], drv.area_mapping(), segs):
+        drv.count("area_stale")
+        raise vr.RunRefused("areas_stale", "A room of that preset is tied in Home Assistant to a room the robot no longer "
+                                           "has on its map, so Home Assistant would leave it out: tie its rooms again "
+                                           "on the robot's card or in Home Assistant")
     robot = vs.data.setdefault("robot", {"url": ""})
     kinds = robot.get("ok_area_kinds")
     ok = [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
@@ -441,7 +459,7 @@ async def _clean_areas(hass: HomeAssistant, vs: vi.VacuumStore, drv, preset: dic
         drv.count("area_ok")
     await drv.clean_areas(plan["ids"], context=context)
     _beacon_note(hass, vs, "preset", how="rooms", preset_id=note)
-    _progress_start(vs, note)
+    _progress_start(vs, note, via="areas")
     _count_started(hass, preset)
 
 

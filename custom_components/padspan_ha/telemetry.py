@@ -1770,7 +1770,8 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _other: through which integration), area_unknown a
 # room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
 # to those areas, area_no_service no such action in that Home Assistant, area_refused Home Assistant refused for
-# another reason; area_map_offered once a day, the robot's card proposing ties of its rooms to areas, area_map_written
+# another reason, area_stale an area tied to a room the robot no longer has (refused before sending), area_unstarted
+# a clean sent that had not shown as cleaning a minute later (brief 2026-12-05 item 8); area_map_offered once a day, the robot's card proposing ties of its rooms to areas, area_map_written
 # those ties written into Home Assistant on the owner's confirm (ws_robot_areas.py, 2026-12-06); which source gave
 # the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
 # robot's own number from its vacuum's attribute or a progress sensor on its device, area_from_attr / area_from_sensor
@@ -1800,7 +1801,7 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
                                        "area_from_attr", "area_from_sensor", "area_from_stats",
                                        "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other",
-                                       "area_map_offered", "area_map_written",
+                                       "area_map_offered", "area_map_written", "area_stale", "area_unstarted",
                                        "fleet_2", "fleet_3", "fleet_4", "fleet_5", "robot_added", "robot_removed",
                                        "fleet_full")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)

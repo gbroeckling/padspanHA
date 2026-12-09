@@ -423,3 +423,69 @@ def test_a_dreame_robot_taking_the_areas_way_is_never_offered_ties(monkeypatch):
     assert drv.kind == "dreame" and drv.can_areas() and not wrr.proposes(drv)
     assert "area_map" not in _status(h)
     assert _tie(h, [("1_17", "hall")], confirm=True).error[0] == "not_supported" and ents.updates == []
+
+
+# ── 4. a clean Home Assistant would drop, and one that never starts (brief 2026-12-05 item 8) ──
+
+def test_an_area_tied_to_a_room_the_robot_no_longer_has_is_refused_before_anything_is_sent(monkeypatch):
+    """Core roborock leaves a tied room that is no longer on the robot's map out of clean_area without a word (ecovacs
+    logs it): PadSpan would report a clean started with that room not cleaned. Its rooms are asked at the press."""
+    # Mapped again: its rooms are "2_…" now, the Kitchen still tied to "1_16".
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch, segments=[Segment("2_16", "Kitchen", "Main")])
+    got = _counted(monkeypatch)
+    asked = vac.asked
+    assert _clean(h, preset_id="room:a:Kitchen", ok_areas=True).error[0] == "areas_stale" and calls == []
+    assert vac.asked == asked + 1 and got.count("robot_drv:area_stale") == 1
+    assert "areas_stale" in wra.ATLAS_CODES
+    # Tied again in Home Assistant: sent.
+    reg.mappings[ROBO] = {"kitchen": ["2_16"]}
+    assert _clean(h, preset_id="room:a:Kitchen", ok_areas=True).error is None
+    assert calls == [{"cleaning_area_id": ["kitchen"], "entity_id": ROBO}]
+    # Its rooms not read (the read failed): sent as before, and Home Assistant decides.
+    reg.mappings[ROBO] = {"kitchen": ["1_16"]}
+    vac.segments = RuntimeError("cloud")
+    calls.clear()
+    assert _clean(h, preset_id="room:a:Kitchen", ok_areas=True).error is None and len(calls) == 1
+
+
+def test_which_areas_would_be_left_out():
+    segs = [{"id": "1_16"}, {"id": "1_17"}]
+    assert rp.stale_areas(["kitchen", "hall"], {"kitchen": ["1_16"], "hall": ["1_17", "1_99"]}, segs) == ["hall"]
+    assert rp.stale_areas(["kitchen"], {"kitchen": ["1_16"]}, segs) == []
+    assert rp.stale_areas(["kitchen"], {"kitchen": []}, segs) == []                  # plan_areas' own rules say that
+    assert rp.stale_areas(["kitchen"], {"kitchen": ["9"]}, None) == []                # its rooms not read
+    assert rp.stale_areas(["kitchen"], False, segs) == []                             # the mapping not known
+
+
+def test_rooms_sent_that_the_robot_never_starts_are_said_after_a_minute(monkeypatch):
+    """Home Assistant took the call and the robot did nothing: from a minute after sending, the Atlas card says so, for
+    ten minutes at most, and once it shows cleaning it never does. Counted once per clean."""
+    from custom_components.padspan_ha import robot_progress as rprog
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(rprog, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    got = _counted(monkeypatch)
+
+    def read():
+        wra.forget(h)
+        return _read(h)
+
+    assert _clean(h, preset_id="room:a:Kitchen", ok_areas=True).error is None
+    assert "unstarted" not in read()
+    clock[0] += rprog.UNSTARTED_S + 1
+    assert read()["unstarted"] is True and read()["unstarted"] is True
+    assert got.count("robot_drv:area_unstarted") == 1
+    clock[0] += rprog.UNSTARTED_KEEP_S
+    assert "unstarted" not in read() and getattr(vs, "_robot_job", None) is None
+    # It starts within the minute: never said, then or later.
+    assert _clean(h, preset_id="room:a:Kitchen", ok_areas=True).error is None
+    attrs = dict(h.states.get(ROBO).attributes)
+    h.states.set(ROBO, "cleaning", attrs)
+    read()
+    h.states.set(ROBO, "docked", attrs)
+    clock[0] += rprog.UNSTARTED_S + 1
+    assert "unstarted" not in read()
+    # A start of any other kind (Full house) is never said either.
+    rprog.note_start(vs, "full")
+    clock[0] += rprog.UNSTARTED_S + 1
+    assert "unstarted" not in read()

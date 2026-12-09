@@ -607,6 +607,17 @@ def add_ties(mapping: Any, ties: list[tuple[str, str]]) -> dict[str, list]:
     return out
 
 
+def stale_areas(ids: list[str], mapping: dict | None | bool, segments: list[dict] | None) -> list[str]:
+    """The areas of ids (plan_areas) tied in Home Assistant to a room of the robot's it no longer has (segments: its
+    rooms now, robot_ha.ha_segments): Home Assistant's clean_area leaves such a room out without a word (core roborock;
+    ecovacs logs it), so the clean would be reported started with that room not cleaned (brief 2026-12-05 item 8).
+    Not known (no segments read, a mapping not a dict): none. Pure."""
+    if segments is None or not isinstance(mapping, dict):
+        return []
+    have = {str(s.get("id")) for s in segments if isinstance(s, dict)}
+    return [a for a in ids if any(str(x) not in have for x in mapping.get(a) or [])]
+
+
 def plan_areas(preset: dict, rooms_flat: dict, areas: list[dict] | None, mapping: dict | None | bool) -> dict[str, Any]:
     """A "rooms" preset as Home Assistant's areas: {"how": "areas", "ids": [area ids, in the preset's order]}. mapping:
     the robot's rooms tied to areas in Home Assistant (robot_ha.Registry.area_mapping; False: not known, not checked,

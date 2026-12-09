@@ -37,13 +37,29 @@ from .robot_ha import _room_poly
 from .quiet_errors import note as _quiet_error
 
 START_GRACE_S = 120.0     # a clean noted this long ago that has not shown as cleaning yet is no longer this one
+# A room clean sent through Home Assistant (via "areas") that has not shown as cleaning this long after: the card says
+# the robot hasn't started (brief 2026-12-05 item 8: an integration can take the call and drop rooms no longer on the
+# robot's map without a word), and goes on saying so this long at most.
+UNSTARTED_S = 60.0
+UNSTARTED_KEEP_S = 600.0
 MIN_TARGET_M2 = 1.0       # less than this to clean: no estimate
 MAX_PCT = 99              # until the clean ends
 
 
-def note_start(vs: vi.VacuumStore, preset_id: str) -> None:
-    """A clean started from the Atlas: "full" or a preset's id. In memory only, as the robot's frame memo is."""
-    vs._robot_job = {"preset": str(preset_id or "full"), "at": time.monotonic(), "seen": False}
+def note_start(vs: vi.VacuumStore, preset_id: str, via: str | None = None) -> None:
+    """A clean started from the Atlas: "full" or a preset's id; via "areas" when it went through Home Assistant's room
+    cleaning (unstarted). In memory only, as the robot's frame memo is."""
+    vs._robot_job = {"preset": str(preset_id or "full"), "at": time.monotonic(), "seen": False, "via": via}
+
+
+def unstarted(vs: vi.VacuumStore) -> bool:
+    """A room clean sent through Home Assistant that has not shown as cleaning, from UNSTARTED_S to UNSTARTED_KEEP_S
+    after it was sent: Home Assistant took the call, and the robot did nothing. The first time it is so, counted
+    (mark "told"). Read after progress(), which sees it cleaning."""
+    mark = getattr(vs, "_robot_job", None)
+    if not isinstance(mark, dict) or mark.get("via") != "areas" or mark.get("seen"):
+        return False
+    return UNSTARTED_S < time.monotonic() - mark["at"] <= UNSTARTED_KEEP_S
 
 
 def clamp(pct: float) -> int:
@@ -113,7 +129,8 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
     mark = mark if isinstance(mark, dict) else None
     if job is None:
         # The clean noted has ended (it was seen cleaning), or never showed: forgotten.
-        if mark and (mark["seen"] or time.monotonic() - mark["at"] > START_GRACE_S):
+        grace = UNSTARTED_KEEP_S if mark and mark.get("via") == "areas" else START_GRACE_S
+        if mark and (mark["seen"] or time.monotonic() - mark["at"] > grace):
             vs._robot_job = None
         return None
     if mark:

@@ -401,5 +401,7 @@
 "Cleaning mode": "Reinigungsmodus",
 "Vacuum": "Saugen",
 "Mop": "Wischen",
-"Vacuum + mop": "Saugen + Wischen"
+"Vacuum + mop": "Saugen + Wischen",
+"A room of that preset is tied in Home Assistant to a room the robot no longer has on its map, so Home Assistant would leave it out: an administrator ties its rooms again on the robot's card or in Home Assistant (open the robot, then Clean areas).": "Ein Raum dieses Presets ist in Home Assistant einem Raum zugeordnet, den der Roboter nicht mehr auf seiner Karte hat, darum würde Home Assistant ihn auslassen: ein Administrator ordnet seine Räume auf der Karte des Roboters oder in Home Assistant neu zu (den Roboter öffnen, dann seine Reinigung nach Bereichen).",
+"The robot hasn't started cleaning those rooms. Home Assistant took the request, but the robot's integration may have left out rooms that are no longer on its map: check its rooms on the robot's card or in Home Assistant (open the robot, then Clean areas).": "Der Roboter hat mit diesen Räumen nicht angefangen. Home Assistant hat den Auftrag angenommen, aber die Integration des Roboters hat vielleicht Räume ausgelassen, die nicht mehr auf seiner Karte sind: prüfe seine Räume auf der Karte des Roboters oder in Home Assistant (den Roboter öffnen, dann seine Reinigung nach Bereichen)."
 }
