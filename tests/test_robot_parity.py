@@ -84,7 +84,9 @@ def test_the_feature_bit_and_service_are_home_assistants():
 def test_a_robot_with_clean_area_offers_its_groups_without_a_link(monkeypatch):
     h, vs, reg, calls = _roborock(monkeypatch)
     drv = vr.driver_for(h, vs)
-    assert type(drv) is rh.HaVacuumDriver and drv.can_areas() and not drv.can_rooms() and not drv.can_zones()
+    # Roborock's driver (robot_zones.ZoneVacuumDriver, brief 2026-12-05 item 10) cleans zones only without CLEAN_AREA:
+    # with it, Home Assistant's areas, exactly as the universal tier.
+    assert isinstance(drv, rh.HaVacuumDriver) and drv.can_areas() and not drv.can_rooms() and not drv.can_zones()
     r = _read(h)
     # Its rooms (2026-12-03): PadSpan's that are Home Assistant's areas, the editor's choices below; then the group.
     assert r["presets"] == [{"id": "full"}, {"id": "room:a:Hall", "name": "Hall", "rooms": 1, "room": True},

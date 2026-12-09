@@ -761,7 +761,7 @@ heraus. Gefüllt sind nur ausgewählte Räume: **Ganzes Haus** hat einen grünen
 Jeder am Bildschirm kann eine Reinigung starten. **Ganzes Haus** fragt zuerst („Das ganze Haus
 reinigen?“), damit ein versehentlicher Tipp an der Wand den Roboter nie durchs ganze Haus schickt;
 **Los** und ein Preset starten beim Tipp. Räume, die als Zonen gereinigt werden, gehen höchstens zu
-viert; mehr lehnt PadSpan ab und bittet, weniger auszuwählen. Einen seiner eigenen Räume, den der
+viert (bei einem Roborock zu fünft); mehr lehnt PadSpan ab und bittet, weniger auszuwählen. Einen seiner eigenen Räume, den der
 Roboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab, statt einen anderen
 Raum zu reinigen:
 fehlt einer der ausgewählten Räume, wird nichts gereinigt, und die Karte zeigt dann die Räume, wie
@@ -782,9 +782,21 @@ ist, und werden als Zonen gereinigt, die aus diesen Räumen gezeichnet sind. Ein
 reinigt einzelne Räume nur über die eigene Raumreinigung von Home Assistant, wo seine Integration
 sie hat: Seine Presets bestehen aus deinen Räumen, die auch Bereiche in Home Assistant sind, und in
 Home Assistant müssen seine Räume zuerst diesen Bereichen zugeordnet sein (den Roboter dort öffnen,
-dann seine Einstellungen). Vor der ersten Reinigung auf diesem Weg fragt PadSpan einmal. Ohne die
-eigene Raumreinigung von Home Assistant reinigt der Roboter nur **Ganzes Haus**, und seine Karte sagt
-das unter **Reinigungs-Presets**. Einer der eigenen Räume des Roboters, den seine Karte unter dieser
+dann seine Einstellungen). Vor der ersten Reinigung auf diesem Weg fragt PadSpan einmal. **Was mit
+diesem Roboter geht** sagt, wie viele seiner Räume zugeordnet sind, und nennt die übrigen. Wenn du
+ein Preset oder einen Raum drückst, fragt PadSpan Home Assistant nach den Räumen des Roboters: Ist
+ein zugeordneter Raum nicht mehr auf seiner Karte (eine neu gemachte Karte), wird die Reinigung
+abgelehnt und nichts gesendet, denn Home Assistant würde diesen Raum wortlos auslassen. Reinigt der
+Roboter eine Minute nach dem Senden noch immer nicht, sagt das seine Karte auf dem Atlas. Manche
+Integrationen reinigen Räume auf ihre eigene Art, wo Home Assistant keine Raumreinigung für sie hat.
+Ein Xiaomi-Roboter über die Xiaomi-Miio-Integration und ein Roborock, dessen Home Assistant seine
+Räume nicht reinigen kann (kein Q7 oder Q10), reinigen deine Räume als Zonen, sobald ihre Karte von
+der Kamera des Xiaomi Cloud Map Extractor importiert und an deiner Etage ausgerichtet ist; vor jeder
+Reinigung prüft PadSpan, dass die Station noch dort steht. Ein Shark-Roboter reinigt seine eigenen
+Räume aus der Shark-App, nach Namen; angeboten werden nur Namen mit großen Anfangsbuchstaben
+(„Living Room“), weil die Shark-Integration von Home Assistant keine anderen annimmt. Diese drei sind
+noch an keinem echten Roboter ausprobiert. Ohne all das reinigt der Roboter nur **Ganzes Haus**, und
+seine Karte sagt das unter **Reinigungs-Presets**. Einer der eigenen Räume des Roboters, den seine Karte unter dieser
 Nummer nicht mehr hat, wird durchgestrichen, bis das Preset neu eingerichtet ist.
 
 ### Die Karte des Roboters und seine eigenen Einstellungen, auf seiner Karte

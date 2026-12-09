@@ -324,10 +324,17 @@ def vacuum_entities(hass) -> list[dict[str, Any]]:
 
 def driver_class(platform: str) -> type[HaVacuumDriver]:
     """The driver an integration's robots get. Every integration has the universal tier; one with its own driver
-    gets that here: Tasshack's dreame_vacuum (Dreame, MOVA, Mijia, Trouver), robot_dreame.py."""
+    gets that here: Tasshack's dreame_vacuum (Dreame, MOVA, Mijia, Trouver), robot_dreame.py; xiaomi_miio and
+    Roborock's zones, and Shark's rooms, robot_zones.py (brief 2026-12-05 item 10)."""
     if platform == "dreame_vacuum":
         from .robot_dreame import DreameDriver  # noqa: PLC0415 — robot_dreame builds on this module
         return DreameDriver
+    if platform in ("xiaomi_miio", "roborock"):
+        from .robot_zones import ZoneVacuumDriver  # noqa: PLC0415 — robot_zones builds on this module
+        return ZoneVacuumDriver
+    if platform == "sharkiq":
+        from .robot_zones import SharkDriver  # noqa: PLC0415
+        return SharkDriver
     return HaVacuumDriver
 
 

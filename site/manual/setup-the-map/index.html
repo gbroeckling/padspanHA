@@ -658,7 +658,7 @@ the robot no longer offers drops out. Only picked rooms are filled: <b>Full hous
 outline. Anyone at the screen
 can start a clean. <b>Full house</b> asks first ("Start cleaning the whole house?"), so a stray tap on
 a wall never sends the robot round the whole house; <b>Go</b> and a preset start on the tap. Rooms
-cleaned as zones go at most four at a time; more are refused with a word to pick fewer. One of the
+cleaned as zones go at most four at a time (five on a Roborock); more are refused with a word to pick fewer. One of the
 robot's own rooms that it no longer has by that number and name is refused, never cleaned as
 another room: if one of
 the picked rooms is gone, nothing is cleaned, and the card then shows the rooms as they are now.
@@ -678,9 +678,20 @@ same: its presets are made from your rooms on the floor its map is linked to, an
 zones drawn from those rooms. Another robot cleans single rooms only through Home Assistant's own
 room cleaning, where its integration has it: its presets are made of your rooms that are also areas
 in Home Assistant, and in Home Assistant its rooms must be tied to those areas first (open the robot
-there, then its settings). PadSpan asks once before the first clean that way. Without Home
-Assistant's own room cleaning, the robot cleans <b>Full house</b> only, and its card says so under
-<b>Cleaning presets</b>. One of the robot's own rooms that its map no longer has by that number is
+there, then its settings). PadSpan asks once before the first clean that way. <b>What works with
+this robot</b> says how many of its rooms are tied and names those that aren't. As you press a preset
+or a room, PadSpan asks Home Assistant for the robot's rooms: if a room tied to it is no longer on
+the robot's map (a map made again), the clean is refused with nothing sent, since Home Assistant
+would leave that room out without a word. If the robot still isn't cleaning a minute after the
+rooms were sent, its card on the Atlas says so. Some integrations clean rooms their own way where
+Home Assistant has no room cleaning for them. A Xiaomi robot through the Xiaomi Miio integration,
+and a Roborock whose Home Assistant can't clean its rooms (not a Q7 or Q10), clean your rooms as
+zones once their map is imported from the Xiaomi Cloud Map Extractor camera and lined up with your
+floor; before each clean PadSpan checks that the dock is still where it was. A Shark robot cleans
+its own rooms from the Shark app, by name; only names in title case ("Living Room") are offered,
+since Home Assistant's Shark integration accepts no others. These three haven't been tried on a
+real robot yet. Without any of these, the robot cleans <b>Full house</b> only, and its card says so
+under <b>Cleaning presets</b>. One of the robot's own rooms that its map no longer has by that number is
 struck through
 until the preset is set up again.</p>
 <h3 id="the-robots-map-and-its-own-settings-on-its-card">The robot's map and its own settings, on its card</h3>
