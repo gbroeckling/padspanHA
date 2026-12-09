@@ -223,8 +223,9 @@ def test_the_robot_vacuum_guide_hedges_a_barely_reached_room_and_names_what_full
     assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche." in de
     assert not re.search(r"much of your pantry|is just named Kitchen", en)
     assert not re.search(r"großen Teil der Speisekammer|heißt einfach Küche", de)
-    assert "Without Home Assistant's own room cleaning, the robot cleans <b>Full house</b> only" in en
-    assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur <b>Ganzes Haus</b>" in de
+    assert "Without any of these, the robot cleans <b>Full house</b> only" in en
+    assert "A Shark robot cleans its own rooms from the Shark app, by name." in en       # item 10 (robot_zones.py)
+    assert "Ohne all das reinigt der Roboter nur <b>Ganzes Haus</b>" in de
 
 
 def test_the_manual_says_what_the_robot_vacuum_guide_says() -> None:
@@ -246,8 +247,8 @@ def test_the_manual_says_what_the_robot_vacuum_guide_says() -> None:
     assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche;" in de
     assert "follows it for its own rooms (a Viomi, a Midea or a Roborock M1S doesn't)" in en
     assert "hält sich bei seinen eigenen Räumen daran (ein Viomi, ein Midea oder ein Roborock M1S nicht)" in de
-    assert "Without Home Assistant's own room cleaning, the robot cleans **Full house** only" in en
-    assert "Ohne die eigene Raumreinigung von Home Assistant reinigt der Roboter nur **Ganzes Haus**" in de
+    assert "Without any of these, the robot cleans **Full house** only" in en
+    assert "Ohne all das reinigt der Roboter nur **Ganzes Haus**" in de
     for gone in ("a robot running Valetudo follows it", "need no setting up", "sends no map picture",
                  "at its own address shows none", "A room the robot no longer has"):
         assert gone not in en, gone
