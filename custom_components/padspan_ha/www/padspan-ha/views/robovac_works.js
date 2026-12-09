@@ -57,6 +57,7 @@ const FEATURE = {
   runs: () => t("Room location runs"), find: () => t("Find mistakes"), wifi_stop: () => t("Wi-Fi at each stop"),
   wifi_moving: () => t("Wi-Fi while it cleans"), beacon: () => t("Beacon improvement program"),
   names: () => t("Naming its rooms from your floor plan"),
+  rooms: () => t("Its rooms tied to your areas"),
 };
 // A row's step: one thing for the owner to do, with its link.
 const STEP = {
@@ -66,6 +67,12 @@ const STEP = {
   give_address: () => t("For runs, Wi-Fi, Beacon readings and naming its rooms, use its own address:"),
   needs_custom_map: () => t("Its map needs Roborock Custom Map, from HACS"),
   first_run: () => t("After its first room location run"),
+  // Its rooms in Home Assistant not tied to an area there: left out of a room clean (robot_ha.py rooms_tied).
+  rooms_untied: (d) => {
+    const r = d.rooms_tied || {}, names = (r.untied || []).join(", ") || "…";
+    return t("{n} of its {of} rooms are tied to your areas. Not yet: {names}. Tie them in Home Assistant: open the robot, then Clean areas.",
+      { n: r.tied ?? "?", of: r.of ?? "?", names });
+  },
 };
 // Why a row is ✗.
 const WHY = {

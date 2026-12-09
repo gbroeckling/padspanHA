@@ -693,6 +693,10 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         out["presets"] = rp.status_block(None, vs, lk)
         return out
     drv.seen()
+    if rooms and hasattr(drv, "rooms_tied") and drv.can_areas():
+        # Its rooms in Home Assistant as kept (asked at most every robot_ha.SEGMENTS_EVERY_S), so What works' rooms row
+        # (HaVacuumDriver.rooms_tied) has them on the card's first read too.
+        await drv.area_segments(kept=True)
     out["driver"] = drv.describe(lk)
     out["presets"] = rp.status_block(drv, vs, lk)
     if rooms and out["presets"]["can_zones"]:

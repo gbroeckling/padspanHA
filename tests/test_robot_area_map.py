@@ -489,3 +489,45 @@ def test_rooms_sent_that_the_robot_never_starts_are_said_after_a_minute(monkeypa
     rprog.note_start(vs, "full")
     clock[0] += rprog.UNSTARTED_S + 1
     assert "unstarted" not in read()
+
+
+# ── 5. What works: its rooms tied to your areas (brief 2026-12-05 item 9) ───
+
+def test_what_works_says_how_many_of_its_rooms_are_tied_and_which_are_not(monkeypatch):
+    """Its clean_area cleans only the rooms tied to an area, and leaves the rest out without a word: What works says how
+    many of its rooms in Home Assistant are tied, names those not yet, and links its device page, where Home Assistant
+    ties them. Read from what the card's own read kept: no request of its own."""
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch, mapping={"kitchen": ["1_16"], "hall": ["1_17"]})
+    d = _status(h)["driver"]
+    rows = {r["feature"]: r for r in d["rows"]}
+    assert rows["rooms"] == {"feature": "rooms", "state": "step", "why": "rooms_untied",
+                             "link": "/config/devices/device/rr1", "note": None}
+    assert d["rooms_tied"] == {"tied": 2, "of": 4, "untied": ["garage", "Room 19"]}
+    asked = vac.asked
+    _status(h)
+    assert vac.asked == asked, "kept: asked again only after SEGMENTS_EVERY_S"
+    # Every one tied: ✓.
+    reg.mappings[ROBO] = {"kitchen": ["1_16"], "hall": ["1_17"], "garage": ["1_18", "1_19"]}
+    d = rh.driver_for_entity(h, vs, ROBO).describe(None)
+    assert {r["feature"]: r["state"] for r in d["rows"]}["rooms"] == "yes" and d["rooms_tied"]["untied"] == []
+    # None tied in Home Assistant yet: every one named.
+    reg.mappings[ROBO] = None
+    assert rh.driver_for_entity(h, vs, ROBO).rooms_tied() == {"tied": 0, "of": 4,
+                                                              "untied": ["Kitchen", "Hall", "garage", "Room 19"]}
+    # Its ties can't be read, or its rooms never were: no row, as before.
+    reg.mappings[ROBO] = False
+    assert "rooms" not in {r["feature"] for r in rh.driver_for_entity(h, vs, ROBO).rows(None)}
+    reg.mappings[ROBO] = {"kitchen": ["1_16"]}
+    vs._ha_segments = None
+    assert rh.driver_for_entity(h, vs, ROBO).rooms_tied() is None
+
+
+def test_no_rooms_row_for_a_robot_that_cleans_no_areas_or_names_its_rooms_on_its_card(monkeypatch):
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch, features=CARD_BUTTONS | VF.STATE)
+    assert "rooms" not in {r["feature"] for r in _status(h)["driver"]["rows"]} and vac.asked == 0
+    h, vs, reg, calls, vac, ents = _robot(monkeypatch)
+    _status(h)
+    monkeypatch.setattr(rh.HaVacuumDriver, "kind", "dreame", raising=False)
+    drv = rh.driver_for_entity(h, vs, ROBO)
+    drv.kind = "dreame"
+    assert drv.rooms_tied() is None

@@ -82,6 +82,7 @@ AREA_UNITS = {"m²": 1.0, "m2": 1.0, "cm²": 1e-4, "cm2": 1e-4, "ft²": 0.092903
 # ecovacs/vacuum.py, mqtt/vacuum.py).
 CLEAN_AREA = 16384
 AREA_SERVICE = "clean_area"
+UNTIED_SHOWN = 8                  # What works' rooms row names at most this many of its rooms not tied to an area
 AREA_ARG = "cleaning_area_id"
 # Home Assistant ties each of the robot's rooms to one area (frontend ha-vacuum-segment-area-mapper.ts _areaChanged),
 # so "tie each of its rooms to an area" can't help a room the robot has no room of its own for (brief 2026-12-05 item
@@ -634,6 +635,13 @@ class HaVacuumDriver(vr.RobotDriver):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_goto_in_ha"))
         for f in ("wifi_stop", "wifi_moving"):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_wifi_in_ha"))
+        # Its rooms in Home Assistant tied to your areas (brief 2026-12-05 item 9): its clean_area cleans only those, and
+        # one not tied is left out without a word. The step links its device page, where Home Assistant ties them.
+        tied = self.rooms_tied()
+        if tied is not None:
+            dev = self.prof.get("device_id")
+            out.append(row("rooms", "yes") if not tied["untied"]
+                       else row("rooms", "step", "rooms_untied", f"/config/devices/device/{dev}" if dev else None))
         if mqtt:
             # The Beacon improvement program pauses and resumes its clean at its own address (robot_beacon.py,
             # ValetudoRestDriver.beacon_pause), as its runs and Wi-Fi go (the owner, 2026-12-01).
@@ -642,6 +650,22 @@ class HaVacuumDriver(vr.RobotDriver):
             # them from your floor plan (robot_valetudo_names.py; brief 2026-12-05 item 2).
             out.append(row("names", "step", "give_address"))
         return out
+
+    def rooms_tied(self) -> dict[str, Any] | None:
+        """What works' rooms row (brief 2026-12-05 item 9): {tied, of, untied: [the first UNTIED_SHOWN names]} of its
+        rooms in Home Assistant (area_segments, as the card's reads kept them: no request here) tied to an area there.
+        None where it cleans no areas, is of the Dreame family (its card's Set up names its rooms), its rooms have not
+        been read yet, or its ties can't be read."""
+        if not self.can_areas() or self.kind == "dreame":
+            return None
+        memo = getattr(self.vs, "_ha_segments", None)
+        segs = memo.get("segs") if isinstance(memo, dict) and memo.get("entity") == self.entity_id else None
+        mapping = self.area_mapping()
+        if not segs or mapping is False:
+            return None
+        tied = {str(x) for v in (mapping or {}).values() for x in v}
+        untied = [str(s.get("name") or s.get("id"))[:60] for s in segs if str(s.get("id")) not in tied]
+        return {"tied": len(segs) - len(untied), "of": len(segs), "untied": untied[:UNTIED_SHOWN]}
 
     def notes(self) -> list[dict[str, Any]]:     # {code, s}: a cloud robot's refresh, the maker's schedules
         return []
@@ -655,6 +679,8 @@ class HaVacuumDriver(vr.RobotDriver):
                 "buttons": self.buttons(), "rows": self.rows(lk), "notes": self.notes(),
                 "device_url": f"/config/devices/device/{dev}" if dev else None,
                 "suggest_url": self.prof.get("suggest_url"), "refresh_s": self.refresh_s,
+                # The rooms row's numbers and names (rooms_tied), where it has that row.
+                **({"rooms_tied": tied} if (tied := self.rooms_tied()) is not None else {}),
                 # The card's map picture (views/robovac_own.js cameraOf reads its entity_picture): its map camera (or
                 # Roborock Custom Map's image, which the import reads too), else an image entity on its device
                 # (_companions), which only the card shows.
