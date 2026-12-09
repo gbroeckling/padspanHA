@@ -258,6 +258,7 @@
 "That robot is no longer set up in PadSpan: close its card and open it again": "Dieser Roboter ist in PadSpan nicht mehr eingerichtet: Schließe seine Karte und öffne sie erneut",
 "That robot is already set up in PadSpan": "Dieser Roboter ist in PadSpan schon eingerichtet",
 "Tell a person is off. Turn it on in Settings → Tracking → Phones and guest tags.": "„Nachricht an eine Person“ ist aus. Schalte es ein unter Einstellungen → Ortung → Handys und Gast-Tags.",
+"Tell a person needs Home Assistant 2024.10 or later.": "„Nachricht an eine Person“ braucht Home Assistant 2024.10 oder neuer.",
 "Only an administrator can send a message": "Nur ein Administrator kann eine Nachricht senden",
 "Write a message.": "Schreib eine Nachricht.",
 "That person is not in Home Assistant.": "Diese Person gibt es in Home Assistant nicht.",

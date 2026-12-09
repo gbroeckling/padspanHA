@@ -414,7 +414,10 @@ def test_it_needs_home_assistant_2024_10(house, version, has_it) -> None:
         return
     for _ in range(3):
         h.poll()
-    assert h.send() == {"error": "tell_off"} and h.cancel("tm_old") == {"error": "tell_off"}
+    # Refused for the version, not "off": the switch is on, and its card says what is needed.
+    old = {"error": TL.OLD_HA_CODE}
+    assert h.send() == old and h.cancel("tm_old") == old and _room(h) == old
+    assert not TL.OLD_HA_CODE.endswith("_off"), "tests_ha/test_commands.py reads a code ending in _off as a switch left off"
     assert h.status() == {"enabled": False, "people": [], "rooms": [], "waiting": [], "last": {}}
     assert h.calls == [] and h.words == [] and h.Store.made == 0, "nothing said, counted or read"
     assert h.disk == {TL.STORE_KEY: {"queue": [held], "last": {}}}, "nor written"

@@ -125,6 +125,9 @@ CALL_TIMEOUT_S = 30                   # a call to Home Assistant is waited for t
 OUTCOME_KEEP_S = 24 * 3600            # how a message ended is kept this long, without its text
 OFF_CODE = "tell_off"
 OFF_MESSAGE = "Tell a person is off. Turn it on in Settings → Tracking → Phones and guest tags."
+# Before MIN_HA the switch is not why: its card is greyed and says so, and "turn it on" would send no one anywhere.
+OLD_HA_CODE = "tell_needs_newer_ha"
+OLD_HA_MESSAGE = "Tell a person needs Home Assistant 2024.10 or later."
 
 
 def _settings(hass: Any) -> dict[str, Any]:
@@ -610,6 +613,12 @@ async def async_poll(hass: Any, result: dict[str, Any], last_candidate: dict[str
         await store.async_save()
 
 
+def _refuse_off(connection: Any, msg: dict[str, Any]) -> None:
+    """A command while Tell a person is not enabled: on a Home Assistant too old for it, that is why; else it is off."""
+    old = not ha_ok()
+    connection.send_error(msg["id"], OLD_HA_CODE if old else OFF_CODE, OLD_HA_MESSAGE if old else OFF_MESSAGE)
+
+
 # ── the panel's commands ────────────────────────────────────────────────────
 
 @websocket_api.websocket_command({"type": "padspan_ha/tell_send", vol.Required("person"): id_text,
@@ -618,7 +627,7 @@ async def async_poll(hass: Any, result: dict[str, Any], last_candidate: dict[str
 async def ws_tell_send(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     """Tell a person: says the message in the room they are in, else sends it to their phone, else holds it until they are home."""
     if not enabled(hass):
-        connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
+        _refuse_off(connection, msg)
         return
     user = getattr(connection, "user", None)
     if SEND_NEEDS_ADMIN and getattr(user, "is_admin", False) is not True:
@@ -685,7 +694,7 @@ async def ws_tell_room(hass: HomeAssistant, connection: Any, msg: dict[str, Any]
     matched player that gives the music back, else one with no music to lose). Tell a person's switch, licence, sender
     rule, limits and quiet hours; no phone and no waiting."""
     if not enabled(hass):
-        connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
+        _refuse_off(connection, msg)
         return
     user = getattr(connection, "user", None)
     if SEND_NEEDS_ADMIN and getattr(user, "is_admin", False) is not True:
@@ -757,7 +766,7 @@ async def ws_tell_status(hass: HomeAssistant, connection: Any, msg: dict[str, An
 async def ws_tell_cancel(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     """Cancels a waiting message, its text deleted: its sender, or an administrator. One being delivered now is too late to cancel."""
     if not enabled(hass):
-        connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
+        _refuse_off(connection, msg)
         return
     store = await async_get_store(hass)
     user = getattr(connection, "user", None)

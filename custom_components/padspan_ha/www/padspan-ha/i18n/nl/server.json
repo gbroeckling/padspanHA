@@ -258,6 +258,7 @@
 "That robot is no longer set up in PadSpan: close its card and open it again": "Deze robot is niet meer ingesteld in PadSpan: sluit zijn kaart en open hem opnieuw",
 "That robot is already set up in PadSpan": "Deze robot is al ingesteld in PadSpan",
 "Tell a person is off. Turn it on in Settings → Tracking → Phones and guest tags.": "‘Bericht aan een persoon’ staat uit. Zet het aan in Instellingen → Tracking → Telefoons en gasttags.",
+"Tell a person needs Home Assistant 2024.10 or later.": "‘Bericht aan een persoon’ vereist Home Assistant 2024.10 of nieuwer.",
 "Only an administrator can send a message": "Alleen een beheerder kan een bericht versturen",
 "Write a message.": "Schrijf een bericht.",
 "That person is not in Home Assistant.": "Die persoon staat niet in Home Assistant.",
