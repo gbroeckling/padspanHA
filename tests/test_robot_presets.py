@@ -239,11 +239,11 @@ def test_a_saved_robot_room_is_held_to_its_name_and_floor_once_saved_with_them()
     unnamed = {"id": "3", "name": "Room 3", "area": 12.0}
     for now, why in (({"id": "3", "name": "", "area": 12.4}, "unnamed either way, a little more floor"),
                      ({"id": "3", "name": "room 3 ", "area": 9.1}, "24 % less"),
-                     ({"id": "3", "name": "Room 3"}, "no floor now: its name alone")):
+                     ({"id": "3", "name": "Room 3"}, "no floor now: its name alone"),
+                     ({"id": "3", "name": "Kitchen", "area": 12.0}, "named since, the same floor: renamed")):
         assert plan(unnamed, now) == {"how": "rooms", "ids": ["3"]}, why
     for now, why in (({"id": "3", "name": "", "area": 6.0}, "split, unnamed"),
                      ({"id": "3", "name": "Room 3", "area": 24.5}, "joined"),
-                     ({"id": "3", "name": "Kitchen", "area": 12.0}, "named since"),
                      ({"id": "3", "name": "Room 3", "area": 4.2}, "a new map's room 3")):
         with pytest.raises(vr.RunRefused) as got:
             plan(unnamed, now)
@@ -251,6 +251,11 @@ def test_a_saved_robot_room_is_held_to_its_name_and_floor_once_saved_with_them()
     # A named room split loses its name (Valetudo); a small room's floor moves by less than ROOM_AREA_M2.
     assert rp.room_changed({"id": "4", "name": "Pantry", "area": 1.2}, {"id": "4", "name": "", "area": 0.6})
     assert not rp.room_changed({"id": "4", "name": "Pantry", "area": 1.2}, {"id": "4", "name": "Pantry", "area": 1.6})
+    # Renamed (the robot's app, Valetudo, PadSpan's Name the rooms): the same floor under another name is that room.
+    # Its name gone is a split or a join, whatever the floor: a small room split off a big one moves it little.
+    assert not rp.room_changed({"id": "9", "name": "Kitchen", "area": 20.0}, {"id": "9", "name": "Kitchen + pantry", "area": 20.0})
+    assert rp.room_changed({"id": "9", "name": "Kitchen", "area": 20.0}, {"id": "9", "name": "", "area": 17.0})
+    assert rp.room_changed({"id": "9", "name": "Kitchen", "area": 20.0}, {"id": "9", "name": "Room 9", "area": 20.0})
     # A robot that gives no floor (Home Assistant's rooms): its name alone.
     assert not rp.room_changed({"id": "5", "name": "Den", "area": None}, {"id": "5", "name": "den", "area": 30.0})
     assert rp.room_changed({"id": "5", "name": "Den", "area": None}, {"id": "5", "name": "Office"})

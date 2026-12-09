@@ -438,21 +438,23 @@ def holds_area(preset: dict) -> bool:
 
 def room_changed(saved: dict, now: dict) -> bool:
     """A saved preset's robot room (saved: one of its segments) is no longer the room it was saved as (now: the robot's
-    room of that id, as segment_rooms answers), brief 2026-12-05 item 7: a room saved with its floor (normalise; its
-    "area" None where the robot gave none) whose name now is another (a room with none is "Room <id>", as the import
-    names it: unnamed rooms read the same either way), or whose floor grew or shrank by more than ROOM_AREA_SHARE of
-    it and ROOM_AREA_M2 (where the robot gives one then and now): a split, a join, or a new map that numbers its rooms
-    the same. Valetudo drops a room's name on a split or join, so a named room shows it by its name; an unnamed one,
-    and a new map's, only by its floor. A room saved before (no "area"): never; only its id gone says so, as it always
-    did. Pure."""
+    room of that id, as segment_rooms answers), brief 2026-12-05 item 7: a split, a join, or a new map that numbers
+    its rooms the same. Where the robot gives a floor then and now (normalise; "area" None where it gave none): that
+    floor grown or shrunk by more than ROOM_AREA_SHARE of it and ROOM_AREA_M2, or its name gone (Valetudo drops a
+    room's name on a split or a join; a room with none is "Room <id>", as the import names it). Another name on the
+    same floor is the room renamed (the robot's app, Valetudo, or PadSpan's own Name the rooms): still that room.
+    With no floor to go by, any other name. A room saved before (no "area"): never; only its id gone says so, as it
+    always did. Pure."""
     if not isinstance(saved, dict) or "area" not in saved:
         return False
     sid = str(saved.get("id"))
-    if (str(saved.get("name") or "").strip() or f"Room {sid}").casefold() != \
-            (str(now.get("name") or "").strip() or f"Room {sid}").casefold():
-        return True
+    plain = f"Room {sid}".casefold()
+    was_n = (str(saved.get("name") or "").strip() or plain).casefold()
+    got_n = (str(now.get("name") or "").strip() or plain).casefold()
     was, got = area_m2(saved.get("area")), area_m2(now.get("area"))
-    return was is not None and got is not None and abs(got - was) > max(ROOM_AREA_SHARE * was, ROOM_AREA_M2)
+    if was is None or got is None:
+        return was_n != got_n
+    return (got_n == plain != was_n) or abs(got - was) > max(ROOM_AREA_SHARE * was, ROOM_AREA_M2)
 
 
 def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | None, *, can_rooms: bool,
@@ -475,7 +477,8 @@ def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | N
                                                 "set it up again on the robot's card")
         if any(room_changed(s, have[i]) for s, i in zip(saved, ids)):
             raise vr.RunRefused("preset_stale", "Some of that preset's rooms are other rooms on the robot's map now "
-                                                "(split, joined or mapped again): set it up again on the robot's card")
+                                                "(split, joined, renamed or mapped again): set it up again on the "
+                                                "robot's card")
         return {"how": "rooms", "ids": ids}
     floor = link_floor(lk)
     if floor is None:

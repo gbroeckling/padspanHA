@@ -415,8 +415,6 @@ def _saved_from_card(h, name, ids):
     (("1", "", PANTRY_R), ("2", "Hall", HALL_R), ("4", "", KITCHEN_R)),
     # The named Pantry split: Valetudo drops its name, its floor shrinks.
     (("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "", (20, 82, 31, 101)), ("6", "", (32, 82, 43, 101))),
-    # Renamed, its floor the same: another name is another room to a start (it says so; set up again on the card).
-    (("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "Larder", PANTRY_R)),
 ])
 def test_a_saved_group_of_its_rooms_is_refused_once_one_is_another_room(monkeypatch, now):
     """Brief 2026-12-05 item 7: an id alone never said a saved room is still that room (Valetudo drops a room's name on a
@@ -441,7 +439,7 @@ def test_a_saved_group_of_its_rooms_is_refused_once_one_is_another_room(monkeypa
 
 def test_its_rooms_drifting_a_little_and_a_group_saved_before_clean_as_they_did(monkeypatch):
     """A room's floor changes a little from one clean to the next (furniture, a door): within ROOM_AREA_SHARE it is the
-    same room. A group saved before 2026-12-06 (no floor kept) is held to its ids alone, as it always was, and its start
+    same room, and so is one renamed on the same floor. A group saved before 2026-12-06 (no floor kept) is held to its ids alone, as it always was, and its start
     reads no map."""
     h, vs, rob = _rest(monkeypatch, presets=())
     _rooms_now(rob, ("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "Pantry", PANTRY_R))
@@ -449,6 +447,11 @@ def test_its_rooms_drifting_a_little_and_a_group_saved_before_clean_as_they_did(
     _rooms_now(rob, ("1", "", (1, 1, 79, 70)), ("2", "Hall", HALL_R), ("4", "Pantry", PANTRY_R))   # 12 % less
     assert _clean(h, action="preset", preset_id=p["id"], confirm=True).error is None
     assert _sent(rob)[-1][2]["segment_ids"] == ["1"]
+    # Renamed, its floor the same (the robot's app, Valetudo, or PadSpan's own Name the rooms): still that room.
+    q = _saved_from_card(h, "Pantry", ["4"])
+    _rooms_now(rob, ("1", "", KITCHEN_R), ("2", "Hall", HALL_R), ("4", "Larder", PANTRY_R))
+    assert _clean(h, action="preset", preset_id=q["id"], confirm=True).error is None
+    assert _sent(rob)[-1][2]["segment_ids"] == ["4"]
     # Saved before: only an id gone refuses it; a room split under its id still cleans, and no map is read.
     old = {"id": "p_00ab01", "name": "Kitchen", "segments": [{"id": "1", "name": "Room 1"}]}
     vs.data["robot"]["presets"] = [old]
