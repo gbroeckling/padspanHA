@@ -12,7 +12,11 @@
 // maps; then "In the pulldown where you have room controls, that should say
 // audio!!! And the setup card for audio should be accessible there"). Its words
 // say Audio; its keys stay room_controls (the ⋯ line, the report) and
-// room_audio_* (the settings), so the ticks kept and the report go on.
+// room_audio_* (the settings), so the ticks kept and the report go on. The
+// common speakers (Sonos, HEOS, Music Assistant, Google Cast...) are offered
+// without that tick since 2026-12 (approved by the owner: most houses have
+// them, and their card said "No players found"); TVs and every other player
+// stay behind it.
 //
 //   the switch  the ⋯ list's "Audio" line (live_aboard_show.js, per screen,
 //               off unless ticked). Off, nothing here is read or drawn. Its
@@ -37,7 +41,9 @@
 //               settings room_audio_matches {area id: [player, ...]} in the
 //               room's order, room_audio_ha_speakers, and room_audio_matched
 //               (the card kept a pick once: from then on no guess is made,
-//               so rooms cleared on purpose stay cleared).
+//               so rooms cleared on purpose stay cleared). room_audio_speakers:
+//               the card was saved since the speakers are offered without the
+//               tick; a house set up before that offers what it did until then.
 //   the card    (the owner, 2026-11-26: "full audio control in a room for fully working audio environments, and
 //               source and audio mode control, and surround and eq options") each player's row: its state, Mute,
 //               the level (− and + for a player that only steps, a slider for one that sets it: volumeSlider)
@@ -47,6 +53,14 @@
 //               openShare); Any audio in house off under the players. The owner's tidy-up, in the matching card: each
 //               player's sources renamed, hidden and ordered (room_audio_sources) and its volume limit
 //               (room_audio_limits), held wherever a level is set.
+//   Play        (the owner, 2026-12-06: starting music from a room, "not interested in channels, stations, etc.",
+//               through a good Home Assistant integration for Spotify and SoundCloud) "Play ›" on a Music Assistant
+//               player's lines, on, idle or off, and on no other player's (openPlay): the music playing in another
+//               room brought here, a search, and what was played lately or is liked; one press starts it. One
+//               engine, Home Assistant's music_assistant integration: every list is its answer, asked for when the
+//               card shows it. Nothing of it is kept here, and no music service is signed in to from here; an item's
+//               picture is the browser's own read of the address Music Assistant gives (thumb), which can be the
+//               music service's picture server.
 //
 // One press is one Home Assistant service call, from the browser with the
 // person's own login, as a light's is; a volume's number moves with each press
@@ -60,13 +74,19 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
 
 /** The whole-house audio systems, by the Home Assistant integration (the entity registry's platform) that brings
- *  their media players in, and the name people know them by. Nothing else is recognised unless "Include Home
- *  Assistant speakers" is on. */
+ *  their media players in, and the name people know them by. Beside them only the speakers below are recognised,
+ *  unless "Include other Home Assistant players" is on. */
 export const ROOM_AUDIO_SYSTEMS = Object.freeze({
   control4: "Control4", crestron: "Crestron", savant: "Savant", savantaudio: "Savant Audio",
   russound_rio: "Russound", russound_rnet: "Russound", nuvo_serial: "Nuvo", monoprice: "Monoprice",
   xantech: "Xantech", "triad-audio-matrix": "Triad", denonavr: "Denon", yamaha_musiccast: "Yamaha",
   yamaha: "Yamaha", anthemav: "Anthem",
+});
+/** The speakers offered without the tick too, by their integration: one with a volume that is not a TV
+ *  (audioPlayers). */
+export const ROOM_SPEAKER_SYSTEMS = Object.freeze({
+  sonos: "Sonos", heos: "HEOS", music_assistant: "Music Assistant", cast: "Google Cast", bluesound: "Bluesound",
+  linkplay: "LinkPlay", wiim: "WiiM", squeezebox: "Squeezebox", snapcast: "Snapcast", bang_olufsen: "Bang & Olufsen",
 });
 
 // Home Assistant's MediaPlayerEntityFeature, ClimateEntityFeature and CoverEntityFeature bits used here.
@@ -121,6 +141,12 @@ const DRAG_IDLE_MS = 4000;
 const CHIPS_MAX = 4, LONG_MODES = 8;
 // A source's new name is kept this long after the last key (and at once on leaving the field or closing the card).
 const RENAME_MS = 600;
+// Play: Music Assistant's integration; its kinds offered, in the card's order ([media_type, the search answer's key,
+// the word]: no radio, podcasts or audiobooks); a search waits this long after the last key; each list this long.
+const MA = "music_assistant";
+const PLAY_KINDS = [["playlist", "playlists", () => t("Playlists")], ["album", "albums", () => t("Albums")],
+  ["track", "tracks", () => t("Tracks")], ["artist", "artists", () => t("Artists")]];
+const SEARCH_MS = 400, PLAY_LIMIT = 6;
 const PLAYER_RE = /^media_player\.[a-z0-9_]+$/;
 
 /** A name as two systems may both write it: lower case, no apostrophes, spaces or punctuation
@@ -172,10 +198,11 @@ export function mapRooms(model){
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The players room controls offer: every media_player whose integration is one of ROOM_AUDIO_SYSTEMS, and with
- *  haSpeakers every other one with a volume (Music Assistant, ESPHome, Cast, a TV...). [{eid, platform, system, name,
- *  ha}] sorted by system, then name. Hidden entities are left out. */
-export function audioPlayers(hass, haSpeakers){
+/** The players room controls offer: every media_player whose integration is one of ROOM_AUDIO_SYSTEMS, with speakers
+ *  one of ROOM_SPEAKER_SYSTEMS' that has a volume and is not a TV (its device class: a Chromecast on a TV stays behind
+ *  the tick), and with haSpeakers every other one with a volume (ESPHome, DLNA, a TV...). [{eid, platform, system,
+ *  name, ha}] sorted by system, then name. Hidden entities are left out. */
+export function audioPlayers(hass, haSpeakers, speakers = false){
   const states = (hass && hass.states) || {}, ents = (hass && hass.entities) || {};
   const out = [];
   for (const [eid, st] of Object.entries(states)) {
@@ -183,22 +210,31 @@ export function audioPlayers(hass, haSpeakers){
     const reg = ents[eid] || null;
     if (reg && (reg.hidden || reg.hidden_by || reg.disabled_by)) continue;
     const platform = reg && reg.platform ? String(reg.platform) : "";
-    const known = Object.prototype.hasOwnProperty.call(ROOM_AUDIO_SYSTEMS, platform) ? ROOM_AUDIO_SYSTEMS[platform] : null;
+    const volume = features(st) & (VOLUME_SET | VOLUME_STEP);
+    const known = Object.prototype.hasOwnProperty.call(ROOM_AUDIO_SYSTEMS, platform) ? ROOM_AUDIO_SYSTEMS[platform]
+      : speakers === true && volume && Object.prototype.hasOwnProperty.call(ROOM_SPEAKER_SYSTEMS, platform)
+        && (st && st.attributes && st.attributes.device_class) !== "tv" ? ROOM_SPEAKER_SYSTEMS[platform] : null;
     if (known) out.push({ eid, platform, system: known, name: nameOf(st, eid), ha: false });
-    else if (haSpeakers === true && (features(st) & (VOLUME_SET | VOLUME_STEP))) out.push({ eid, platform, system: pretty(platform) || "Home Assistant", name: nameOf(st, eid), ha: true });
+    else if (haSpeakers === true && volume) out.push({ eid, platform, system: pretty(platform) || "Home Assistant", name: nameOf(st, eid), ha: true });
   }
   return out.sort((a, b) => (a.ha - b.ha) || a.system.localeCompare(b.system) || a.name.localeCompare(b.name));
 }
 
 /** A first guess at the matches, for a house with none saved: a player whose Home Assistant area is a room on the map
- *  goes there, else one whose name (or entity id) is a room's name once normalised. {area_id: [eid, ...]}. */
+ *  goes there, else one whose name (or entity id) is a room's name once normalised. A speaker seen twice, by its own
+ *  integration and through Music Assistant (one room, one name), goes there once: the Music Assistant one.
+ *  {area_id: [eid, ...]}. */
 export function prefill(players, rooms, hass){
   const ids = new Set(rooms.map(r => r.area_id)), byName = new Map(rooms.map(r => [norm(r.name), r.area_id]));
+  const roomFor = (p) => { const a = areaOf(hass, p.eid);
+    return (a && ids.has(a) ? a : null) || byName.get(norm(p.name)) || byName.get(norm(p.eid.split(".")[1])) || null; };
+  const viaMA = new Set(players.filter(p => p.platform === "music_assistant").map(p => `${roomFor(p)}|${norm(p.name)}`));
   const out = {};
   for (const p of players) {
-    const a = areaOf(hass, p.eid);
-    const id = (a && ids.has(a) ? a : null) || byName.get(norm(p.name)) || byName.get(norm(p.eid.split(".")[1])) || null;
-    if (id) (out[id] = out[id] || []).push(p.eid);
+    const id = roomFor(p);
+    if (!id || (p.platform !== "music_assistant" && Object.prototype.hasOwnProperty.call(ROOM_SPEAKER_SYSTEMS, p.platform)
+      && viaMA.has(`${id}|${norm(p.name)}`))) continue;
+    (out[id] = out[id] || []).push(p.eid);
   }
   return out;
 }
@@ -395,6 +431,9 @@ const S = {
   sound: "margin:0 0 6px;padding:2px 0 2px 10px;border-left:2px solid rgba(82,183,136,.35)",
   select: "min-height:36px;max-width:220px;border-radius:8px;padding:4px 6px;background:#0b1710;color:#e2e8f0;border:1px solid rgba(120,190,155,.3);font-size:13px",
   danger: "min-height:36px;padding:4px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;background:#7f1d1d;border:1px solid #dc2626;color:#fecaca",
+  // The Play card's item: its picture, its name and who it is by, one button as wide as the card.
+  item: "display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0 0 4px;padding:4px 8px;box-sizing:border-box;border-radius:8px;"
+    + "cursor:pointer;text-align:left;font-family:inherit;background:rgba(255,255,255,.03);border:1px solid rgba(120,190,155,.18);color:#e2e8f0",
 };
 const off = ";opacity:.4;cursor:default";
 // The transport's and ⏻'s glyphs as text (U+FE0E): Edge and Chrome draw ⏪ and ⏩ as blue colour emoji otherwise.
@@ -404,9 +443,10 @@ const mk = (tag, style, text) => { const n = document.createElement(tag); if (st
 
 /**
  * Room controls for one screen. o:
- *   hass()        Home Assistant now (states, entities, devices, areas, callService, user)
+ *   hass()        Home Assistant now (states, entities, devices, areas, services, callService, callWS, user)
  *   model()       the map (room_geometry_m, areas)
- *   settings()    {room_audio_matches, room_audio_ha_speakers, room_audio_matched, room_audio_sources, room_audio_limits}
+ *   settings()    {room_audio_matches, room_audio_ha_speakers, room_audio_matched, room_audio_speakers,
+ *                 room_audio_sources, room_audio_limits}
  *   save(patch)   writes some of those (settings_set); resolves when Home Assistant kept them
  *   admin()       an administrator: may match rooms
  *   toast(m, err), errorText(e), count(word) (the report's room_controls:<word>), redraw() (the open sheet and the map)
@@ -426,7 +466,7 @@ export function createRoomControls(o){
   // signature it was last drawn with). sliders / plusEls: the open sheet's slider and + per player, kept in step in place.
   const drag = new Map(), sliders = new Map(), plusEls = new Map(), frozen = new Map();
   const soundOpen = new Set();   // the players whose "Sound ›" is open
-  const dialogs = new Set();     // the open cards (matching, a picker, Share), closed with the panel
+  const dialogs = new Set();     // the open cards (matching, a picker, Share, Play), closed with the panel
   let share = null;              // the open Share card: {eid, refresh}
   let counted = false;
   // What one sheet() or one draw reads many times (the offered players, the cleaned settings, the rooms, each device's
@@ -439,7 +479,10 @@ export function createRoomControls(o){
   const settings = () => o.settings() || {};
   const haOn = () => settings().room_audio_ha_speakers === true;
   const matches = () => once("matches", () => cleanMatches(settings().room_audio_matches));
-  const offeredPlayers = () => once("players", () => audioPlayers(H(), haOn()));
+  // The speakers without the tick: in a house never set up, and in one whose matching card was saved since they are
+  // offered so (room_audio_speakers). A house set up before that offers what it did, until its card is saved again.
+  const speakersOn = () => settings().room_audio_speakers === true || !setUp();
+  const offeredPlayers = () => once("players", () => audioPlayers(H(), haOn(), speakersOn()));
   const offeredMap = () => once("playerMap", () => new Map(offeredPlayers().map(p => [p.eid, p])));
   const rooms = () => once("rooms", () => mapRooms(o.model()));
   // Is a player on, by its platform too (a Control4 room's idle is off): what every part of the card goes by.
@@ -470,6 +513,9 @@ export function createRoomControls(o){
   const limitOf = (eid) => { const all = once("limits", () => cleanLimits(settings().room_audio_limits)); return own(all, eid) ? all[eid] : 1; };
   // A Control4 room's ⏪ and ⏩: the Control4 integration's control4.media_scan, where it has one.
   const scanOK = () => { const sv = H().services; return !!(sv && sv.control4 && sv.control4.media_scan); };
+  // Play ›: a Music Assistant player's, where its integration has the actions the card asks (search and get_library:
+  // Home Assistant 2025.1 on; 2024.12, its first with Music Assistant, has neither, so no button there).
+  const playOK = (p) => { const sv = H().services; return p.platform === MA && !!(sv && sv[MA] && sv[MA].search && sv[MA].get_library); };
   const count = (w) => { try { o.count(w); } catch (_) { /* the report is never the error */ } };
   const optOf = (eid) => { const v = opt.get(eid); if (v && Date.now() < v.until) return v; opt.delete(eid); return null; };
   const roomArea = (room) => {
@@ -646,13 +692,23 @@ export function createRoomControls(o){
 
   /** What a player supports beyond its row, each line only while it does (its supported_features now): what is
    *  playing with the transport, who it is shared with, the slider, the source, the sound mode, then Sound › and
-   *  Share › (and the Sound part while open). Nothing for a player with none of them (a Control4 room off). */
+   *  Share › (and the Sound part while open). Nothing for a player with none of them (a Control4 room off). A Music
+   *  Assistant player's Play › is with Sound › and Share ›, and there while it is off too (starting it is its job). */
   function audioLines(p){
     const s = st(p.eid), out = [];
     if (!s || s.state === "unavailable") return out;
     const a = s.attributes || {}, on = isOn(p.eid);
-    // Off: the source line alone, where picking one starts the player (sourceLine).
-    if (!on) { const src = sourceLine(p, s); if (src) out.push(src); return out; }
+    let play = null;
+    if (playOK(p)) {
+      play = button(`${t("Play")} ›`, t("Play in {room}", { room: placeOf(p) }), () => openPlay(p), false, S.more);
+      play.setAttribute("data-audio-play-btn", p.eid);
+    }
+    // Off: the source line alone, where picking one starts the player (sourceLine), and Play ›.
+    if (!on) {
+      const src = sourceLine(p, s); if (src) out.push(src);
+      if (play) { const line = mk("div", S.line); line.appendChild(play); out.push(line); }
+      return out;
+    }
     const pic = typeof a.entity_picture === "string" ? a.entity_picture : "";
     const picOK = pictureOK(pic);
     const showNow = (s.state === "playing" || s.state === "paused") && !!(a.media_title || a.media_artist || picOK);
@@ -661,16 +717,7 @@ export function createRoomControls(o){
       const line = mk("div", S.line);
       line.setAttribute("data-audio-now", p.eid);
       if (showNow) {
-        // entity_picture: a same-origin path (Home Assistant's proxy) or https, used as it is, no referrer; gone if
-        // it fails.
-        if (picOK) {
-          const img = mk("img", S.thumb);
-          img.alt = "";
-          img.referrerPolicy = "no-referrer";
-          img.addEventListener("error", () => { img.style.display = "none"; });
-          img.src = pic;
-          line.appendChild(img);
-        }
+        if (picOK) line.appendChild(thumb(pic));
         const text = mk("div", S.playing);
         if (a.media_title) text.appendChild(mk("div", S.title, String(a.media_title)));
         const by = a.media_artist || a.app_name || sourceLabel(p.eid, a.source);
@@ -692,7 +739,7 @@ export function createRoomControls(o){
     const mode = on ? modeLine(p, s) : null;
     if (mode) out.push(mode);
     const ctls = soundOf(p.eid), cands = has(s, GROUPING) ? shareCandidates(p) : [];
-    if (ctls.length || cands.length) {
+    if (ctls.length || cands.length || play) {
       const line = mk("div", S.line);
       if (ctls.length) {
         const word = () => `${t("Sound")} ${soundOpen.has(p.eid) ? "⌄" : "›"}`;
@@ -720,8 +767,19 @@ export function createRoomControls(o){
         line.appendChild(b);
         if (!ctls.length) out.push(line);
       }
+      if (play) { line.appendChild(play); if (!ctls.length && !cands.length) out.push(line); }
     }
     return out;
+  }
+  /** A picture's small square (one that is pictureOK): a same-origin path (Home Assistant's proxy) or https, used as
+   *  it is, no referrer; gone if it fails. */
+  function thumb(pic){
+    const img = mk("img", S.thumb);
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.addEventListener("error", () => { img.style.display = "none"; });
+    img.src = pic;
+    return img;
   }
   /** A picture of Home Assistant's own (this page's origin) or over https, read as the browser reads it. */
   function pictureOK(pic){
@@ -730,6 +788,15 @@ export function createRoomControls(o){
       const base = (typeof location !== "undefined" && location && location.origin && location.origin !== "null") ? location.origin : "http://padspan.invalid";
       const u = new URL(pic, base);
       return u.origin === new URL(base).origin || u.protocol === "https:";
+    } catch (_) { return false; }
+  }
+  /** Music Assistant's own picture of an item: plain http from this page's own host (its app beside Home Assistant, on
+   *  another port), on a page that is plain http itself. Nothing else that pictureOK refuses. */
+  function ownHostPicture(pic){
+    try {
+      if (typeof location === "undefined" || !location || location.protocol !== "http:" || !location.hostname) return false;
+      const u = new URL(pic);
+      return u.protocol === "http:" && u.hostname === location.hostname;
     } catch (_) { return false; }
   }
   const sourceLabel = (eid, raw) => { if (!raw) return ""; const c = sourcesOf(eid); return (c && own(c.names, raw) && c.names[raw]) || String(raw); };
@@ -1043,6 +1110,116 @@ export function createRoomControls(o){
     return me;
   }
 
+  // ── Play: starting music on a Music Assistant player ──
+  /** The room a player is matched to, by its name; else the player's own name. */
+  const placeOf = (p) => { const aid = areaOfPlayer(p.eid); return (aid && roomName(aid)) || p.name; };
+  /** The Music Assistant config entry a player is of (its search and its library are asked by it): its device's, as
+   *  every signed-in person's Home Assistant has it (hass.devices; a Music Assistant device carries its own
+   *  integration's entry alone). Null when it is not there. */
+  const maEntry = (eid) => {
+    const e = own(H().entities, eid) ? H().entities[eid] : null, d = e && e.device_id && own(H().devices, e.device_id) ? H().devices[e.device_id] : null;
+    const ids = d && Array.isArray(d.config_entries) ? d.config_entries : [];
+    return typeof ids[0] === "string" && ids[0] ? ids[0] : null;
+  };
+  /** One of Music Assistant's actions that answer (search, get_library), asked as Home Assistant's own pages ask one,
+   *  with the person's own login: its answer alone. */
+  const ask = (service, data) => Promise.resolve()
+    .then(() => H().callWS({ type: "call_service", domain: MA, service, service_data: data, return_response: true }))
+    .then(r => (r && r.response) || {});
+  const itemsOf = (x) => (Array.isArray(x) ? x.filter(it => it && it.uri && it.name) : []);
+  /** The Play card of a Music Assistant player. Bring the music here: a row for every other matched Music Assistant
+   *  player that is playing or paused (music_assistant.transfer_queue to this one). A search, from two letters on and
+   *  SEARCH_MS after the last key (music_assistant.search). With nothing typed, Recently played and Liked
+   *  (music_assistant.get_library; Liked alone where Recently played is refused). One press on an item plays it here
+   *  (music_assistant.play_media) and closes the card; a refusal is said and the card stays. Only the answer to the
+   *  question asked last is shown (seq). */
+  function openPlay(p){
+    count("play_open");
+    const d = dialog("data-audio-play", 10002, 460), room = placeOf(p), entry = maEntry(p.eid);
+    d.box.appendChild(cardHead(d, t("Play in {room}", { room })));
+    const offered = offeredMap(), others = [];
+    for (const [aid, list] of Object.entries(matches())) for (const e of list) {
+      const c = offered.get(e), s = st(e);
+      if (c && e !== p.eid && c.platform === MA && s && (s.state === "playing" || s.state === "paused")) others.push([c, roomName(aid) || c.name, s.attributes || {}]);
+    }
+    if (others.length) d.box.appendChild(mk("div", S.head, t("Bring the music here")));
+    for (const [c, from, a] of others) {
+      const row = mk("div", S.row + ";flex-wrap:nowrap");
+      row.setAttribute("data-eid", c.eid);
+      const text = mk("div", S.playing);
+      text.appendChild(mk("div", S.title, from));
+      const what = [a.media_title, a.media_artist].filter(Boolean).join(" · ");
+      if (what) text.appendChild(mk("div", S.artist, what));
+      row.appendChild(text);
+      row.appendChild(button(t("Bring here"), `${from}: ${t("Bring here")}`, () => call(MA, "transfer_queue", { entity_id: p.eid, source_player: c.eid }, "move", p.name)
+        .then((ok) => { if (ok) d.close(); }), false, S.more));
+      d.box.appendChild(row);
+    }
+    if (!entry) { d.box.appendChild(mk("div", S.note, t("Music Assistant was not found for this speaker."))); return d; }
+    const find = mk("input", S.select + ";width:100%;max-width:none;box-sizing:border-box;margin:8px 0");
+    find.type = "search"; find.placeholder = t("Search your music");
+    find.setAttribute("aria-label", t("Search your music")); find.setAttribute("data-audio-search", "");
+    const chips = mk("div", S.group), list = mk("div");
+    list.setAttribute("data-audio-play-list", "");
+    d.box.appendChild(find); d.box.appendChild(chips); d.box.appendChild(list);
+    // liked: the chip picked; recent: Recently played is offered (until Music Assistant refuses it).
+    let seq = 0, timer = 0, liked = false, recent = true;
+    d.onClose = () => { clearTimeout(timer); seq++; };
+    const item = (it) => {
+      const b = button("", t("Play {name}", { name: it.name }), () => call(MA, "play_media", { entity_id: p.eid, media_id: it.uri, media_type: it.media_type }, "play_item", p.name)
+        .then((ok) => { if (ok) { o.toast(t("Playing {name} in {room}", { name: it.name, room })); d.close(); } }), false, S.item);
+      b.setAttribute("data-uri", it.uri);
+      if (typeof it.image === "string" && (pictureOK(it.image) || ownHostPicture(it.image))) b.appendChild(thumb(it.image));
+      const text = mk("div", S.playing);
+      text.appendChild(mk("div", S.title, String(it.name)));
+      const by = [(Array.isArray(it.artists) ? it.artists : []).map(x => x && x.name).filter(Boolean).join(", "), it.album && it.album.name].filter(Boolean).join(" · ");
+      if (by) text.appendChild(mk("div", S.artist, by));
+      b.appendChild(text);
+      return b;
+    };
+    /** found: {media_type: [item]}; its kinds in the card's order, one with nothing left out; `none` when all are. */
+    const show = (found, none) => {
+      list.replaceChildren();
+      for (const [kind, , word] of PLAY_KINDS) {
+        if (!(found[kind] || []).length) continue;
+        list.appendChild(mk("div", S.head + ";margin-top:8px", word()));
+        for (const it of found[kind]) list.appendChild(item(it));
+      }
+      if (!list.children.length) list.appendChild(mk("div", S.note, none));
+    };
+    const failed = (e) => { list.replaceChildren(); list.appendChild(mk("div", S.note, o.errorText(e))); };
+    const search = (text) => {
+      const mine = ++seq;
+      chips.replaceChildren();
+      ask("search", { config_entry_id: entry, name: text, limit: PLAY_LIMIT }).then(
+        (r) => { if (mine === seq) show(Object.fromEntries(PLAY_KINDS.map(([kind, key]) => [kind, itemsOf(r[key])])), t("Nothing matches.")); },
+        (e) => { if (mine === seq) failed(e); });
+    };
+    const library = () => {
+      const mine = ++seq, was = liked;
+      chips.replaceChildren();
+      for (const [on, word] of [[false, t("Recently played")], [true, t("Liked")]]) {
+        if (!on && !recent) continue;
+        const b = button(word, word, () => { if (liked !== on) { liked = on; library(); } }, false, S.pick(liked === on));
+        b.setAttribute("aria-pressed", String(liked === on));
+        chips.appendChild(b);
+      }
+      Promise.all(PLAY_KINDS.filter(([kind]) => kind !== "artist").map(([kind]) => ask("get_library", { config_entry_id: entry, media_type: kind, limit: PLAY_LIMIT,
+        ...(was ? { favorite: true } : { order_by: "last_played_desc" }) }).then(r => [kind, itemsOf(r.items)]))).then(
+        (got) => { if (mine === seq) show(Object.fromEntries(got), t("Nothing here yet.")); },
+        // Recently played refused (a Music Assistant that does not sort by it): Liked alone from then on.
+        (e) => { if (mine !== seq) return; if (was) failed(e); else { recent = false; liked = true; library(); } });
+    };
+    find.addEventListener("input", () => {
+      const text = String(find.value || "").trim();
+      clearTimeout(timer);
+      if (text.length >= 2) timer = setTimeout(() => search(text), SEARCH_MS);
+      else if (!chips.children.length) library();   // emptied after a search: the chips and their lists again
+    });
+    library();
+    return d;
+  }
+
   // ── Any audio in house off: every matched player that is on, in every room ──
   /** [[player, service, extra]]: every matched player that is sounding: playing or buffering, or on with no media
    *  state (a Control4 room) where it turns off. Paused and idle players are silent already (a Sonos or a Music
@@ -1209,7 +1386,8 @@ export function createRoomControls(o){
       return [p.eid, p.system, p.name, s && s.state, typeof a.volume_level === "number", a.volume_step, a.is_volume_muted, features(s), op && op.muted,
         p.platform, a.source, a.source_list, a.sound_mode, a.sound_mode_list, a.sound_mode_raw, a.media_title, a.media_artist, a.app_name,
         a.entity_picture, a.group_members, groupOthers(p.eid), op && op.source, op && op.mode, limitOf(p.eid), sourcesOf(p.eid),
-        soundOpen.has(p.eid), soundSig(p.eid), has(s, GROUPING) ? shareCandidates(p).map(c => c.eid) : null]; });
+        soundOpen.has(p.eid), soundSig(p.eid), has(s, GROUPING) ? shareCandidates(p).map(c => c.eid) : null,
+        ...(p.platform === MA ? [playOK(p)] : [])]; });   // a Music Assistant player alone: whether its Play › is there
     for (const p of players) paintLevel(p.eid);
     if (share) share.refresh();
     const allOff = players.length > 0 && allOffTargets().length > 0;
@@ -1267,7 +1445,7 @@ export function createRoomControls(o){
     if (on && o.admin() && !setUp()) openMatch();
   }
 
-  // ── The cards over the page: the matching card, the owner's sources, a picker, Share ──
+  // ── The cards over the page: the matching card, the owner's sources, a picker, Share, Play ──
   /** A card over the page, its box marked with `attr`; Escape and Tab held in it (dialog_keys.js). */
   function dialog(attr, z, width){
     const overlay = mk("div", `position:fixed;inset:0;z-index:${z};background:rgba(3,8,5,.62);backdrop-filter:blur(6px);`
@@ -1345,7 +1523,8 @@ export function createRoomControls(o){
     let ha = haOn();
     const rooms = mapRooms(o.model());
     // The draft: {area_id: [eid...]} in each room's order; the card's guesses only in a house never set up.
-    let draft = fresh ? prefill(audioPlayers(H(), ha), rooms, H()) : JSON.parse(JSON.stringify(saved));
+    // The card always offers the speakers (audioPlayers' third): what it keeps says so (room_audio_speakers).
+    let draft = fresh ? prefill(audioPlayers(H(), ha, true), rooms, H()) : JSON.parse(JSON.stringify(saved));
     // The owner's tidy-up, kept as each edit is made too: each player's sources and its volume limit.
     let srcDraft = cleanSources(settings().room_audio_sources);
     const limDraft = cleanLimits(settings().room_audio_limits);
@@ -1374,8 +1553,8 @@ export function createRoomControls(o){
     };
     // The draft as it is, cleaned only: a player the card can't show now (hidden, not loaded yet, a Home Assistant
     // speaker while those are not offered) or a room whose map name differs keeps its match (playersIn reads only
-    // what is there).
-    const persist = () => write({ room_audio_matches: cleanMatches(draft), room_audio_ha_speakers: ha, room_audio_matched: true }, "match_saved",
+    // what is there). room_audio_speakers: kept with the speakers offered, so from now on the rooms offer them too.
+    const persist = () => write({ room_audio_matches: cleanMatches(draft), room_audio_ha_speakers: ha, room_audio_matched: true, room_audio_speakers: true }, "match_saved",
       (why) => t("Could not save the matches: {why}", { why }));
     const tidied = (patch, word) => write(patch, word, (why) => t("Could not save the audio setup: {why}", { why }));
     /** Under a player's row: its volume limit (off, or 10 to 100 %) and, with a source list, Sources ›. Null with neither. */
@@ -1477,19 +1656,19 @@ export function createRoomControls(o){
     const paintStatus = () => { if (statusEl) statusEl.textContent = status; };
     const draw = () => {
       box.replaceChildren();
-      const players = audioPlayers(H(), ha);
+      const players = audioPlayers(H(), ha, true);
       const sys = [...new Set(players.map(p => p.platform))];
       box.appendChild(cardHead(d, sys.length === 1 && sys[0] === "control4" ? t("Match Control4 to HA") : t("Match rooms"),
         t("Pick the room each player is in. Several can share a room: the first in a room is the one the map's speaker follows.")));
-      // Home Assistant's own speakers: off unless ticked.
+      // Home Assistant's other players (a TV, ESPHome, DLNA): off unless ticked.
       const lab = mk("label", "display:flex;align-items:center;gap:8px;font-size:13px;padding:6px 0 8px;cursor:pointer");
       const cb = mk("input", "width:22px;height:22px;margin:0;flex:0 0 auto;accent-color:#52b788"); cb.type = "checkbox"; cb.checked = ha; cb.setAttribute("data-ha-speakers", "");
       cb.addEventListener("change", () => { ha = !!cb.checked; draw(); persist(); });
-      lab.appendChild(cb); lab.appendChild(mk("span", null, t("Include Home Assistant speakers (Music Assistant, ESPHome, Cast, TVs)")));
+      lab.appendChild(cb); lab.appendChild(mk("span", null, t("Include other Home Assistant players (TVs, ESPHome, DLNA)")));
       box.appendChild(lab);
       if (!players.length) {
         box.appendChild(mk("div", S.note + ";font-size:12px;padding:8px 0",
-          t("No players found. Audio knows Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad, Denon, Yamaha and Anthem players in Home Assistant.")));
+          t("No players found. Audio offers whole-house systems (Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad, Denon, Yamaha, Anthem) and speakers (Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast, Bang & Olufsen). Tick the box above for TVs and other players.")));
       }
       if (!rooms.length) box.appendChild(mk("div", S.note + ";font-size:12px;padding:4px 0", t("No room on the map is a Home Assistant area yet.")));
       let group = null;

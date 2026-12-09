@@ -69,6 +69,38 @@ function _wallLayout(host, floors){
   _fitMemo.set(host.model, { key, floors, fit });
   return fit;
 }
+// Puzzle pieces (atlas_fit.puzzleLayoutAsync): worked out in slices, never in one go (a few seconds for three floors),
+// once per house and stage size; kept by the screen (localStorage) so it opens with them at once next time. Until it
+// is ready the floors stand as they do without it, then the map is drawn again.
+const _PUZZLE_KEEP = "padspan_puzzle_v2";   // v2: slanted, leaning pieces (2026-12-08); a v1 arrangement is worked out again
+const _puzzleMemo = new Map();          // key -> {fit} | {pending: Promise}
+let _puzzleStage = null;                 // the stage the last drawing fitted to (a card drawn again has a new one)
+const _hashOf = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+function _puzzleKey(host, floors, w, h){
+  const m = host.model || {};
+  return `${_hashOf(JSON.stringify([m.room_geometry_m || {}, m.floor_elevations || {}, (floors || []).map(f => [f.id, f.level, f.name])]))}|${Math.round(w)}x${Math.round(h)}`;
+}
+function _puzzleLayout(host, floors, w, h, redraw, keepOut = null){
+  if (!FIT || typeof FIT.puzzleLayoutAsync !== "function" || !host.model || typeof host.model !== "object" || !(w > 0) || !(h > 0)) return null;
+  const key = _puzzleKey(host, floors, w, h), had = _puzzleMemo.get(key);
+  if (had && had.fit !== undefined) return had.fit;
+  if (!had) {
+    // Up to four kept (newest first): a screen draws at a second size while it opens, and one kept would be the wrong one.
+    const keptList = () => { try { const k = JSON.parse(localStorage.getItem(_PUZZLE_KEEP) || "null"); return Array.isArray(k) ? k.filter(e => e && e.key && e.fit && e.fit.place) : []; } catch (_) { return []; } };
+    const hit = keptList().find(e => e.key === key);
+    if (hit) { _puzzleMemo.set(key, { fit: hit.fit }); return hit.fit; }
+    const model = host.model, frameAt = (place) => fabricFrame(model, floors, 0, 0, 0, place);
+    let names = {};
+    try { const f0 = frameAt(null); for (const z of f0.levels) names[z] = floorNameAtLevel(f0, model, floors, z) || ""; } catch (_) { names = {}; }
+    const pending = FIT.puzzleLayoutAsync(frameAt, w, h, { names, keepOut }).then((fit) => {
+      _puzzleMemo.set(key, { fit: fit || null });
+      if (fit) { try { localStorage.setItem(_PUZZLE_KEEP, JSON.stringify([{ key, fit }, ...keptList().filter(e => e.key !== key)].slice(0, 4))); } catch (_) { /* full: worked out again next time */ } }
+      if (typeof redraw === "function") redraw();
+    }, (err) => { console.warn("PadSpan: the floors could not be fitted together as puzzle pieces", err); _puzzleMemo.set(key, { fit: null }); });
+    _puzzleMemo.set(key, { pending });
+  }
+  return null;
+}
 /** A wall's floors arranged for its own shape, written into the card's view: true when that changed the view. ONLY where
  *  the screen asks for it (host.wallArrange === true: the wall's link carries ?arrange=1). The owner, 2026-11-19, an
  *  hour after it shipped as every wall's default: the floors belong one on top of the other, as saved; stepped
@@ -1847,6 +1879,9 @@ function _roomSheetSpec(api, lights, room, onlyEids, who){
   // devices; otherwise there is no such button.
   const nPlace = typeof api.placeRoom === "function" && typeof api.unplacedIn === "function" ? api.unplacedIn(room) : 0;
   if (nPlace > 0) actions.push({ label: t("Place {n} around the room", { n: nPlace }), run: () => api.placeRoom(room) });
+  // Announce in this room (views/tell.js openAnnounce): only while the house has Tell a person on (api.tell), never on
+  // the unplaced chip's sheet. Whether something there can speak is the backend's to say when it is sent.
+  if (!only && api.tell && typeof api.tell.room === "function") actions.push({ label: t("Announce…"), run: () => api.tell.room(room) });
   // The room's own scenes and scripts, one tap each (never on the unplaced chip's sheet).
   if (!only && api.hass && typeof api.hass.callService === "function") {
     for (const sc of roomScenes(api.hass, room)) {
@@ -4163,7 +4198,39 @@ export function buildLightsMapCard(hostIn){
   // Floors come from the FABRIC (which floors actually contain rooms/lights),
   // never from which photos happen to be uploaded. A floor with no plan image
   // is still a floor; a plan image is not a floor.
-  const _frame = fabricFrame(host.model, floors, view.floorGap, view.horizGap);
+  // Puzzle pieces (⋯ list, per screen, off unless ticked; the owner, 2026-12-07): the whole house as pieces the shape of
+  // their floors, turned and fitted together to fill the stage (atlas_fit.puzzleLayout). A display screen's, never the
+  // builder's; the whole house only (a floor chosen alone fills the screen already). Worked out for the stage as it
+  // is measured at each drawing (the window's size before the card is in the page), so the frame is drawn again with it.
+  // Read at each drawing (rebuildISO), once everything below is defined.
+  const puzzleOn = () => DISPLAY && flatShow("puzzle") === true;
+  const puzzleView = (stage = null) => {
+    let fit = null;
+    if (puzzleOn() && (view.focusIdx || 0) === 0) {
+      const r = stage && stage.isConnected ? stage.getBoundingClientRect() : null;
+      const st = r && r.width > 0 && r.height > 0 ? [r.width, Math.min(r.height, window.innerHeight || r.height)]
+        : (typeof host.wallStage === "function" ? host.wallStage() : [window.innerWidth || 0, window.innerHeight || 0]);
+      // The round buttons standing over the map (the alarm's dial, the robot's): no piece is fitted under them. Asked
+      // when the pieces are packed, a few seconds on, so a button that comes a moment after the map counts too.
+      _puzzleStage = stage;
+      const keepOut = () => {
+        const on = _puzzleStage && _puzzleStage.isConnected ? _puzzleStage : stage;
+        if (!on || !on.isConnected) return [];
+        const s0 = on.getBoundingClientRect(), card = on.closest(".lv-mapcard") || on.parentNode;
+        const els = card && card.querySelectorAll ? card.querySelectorAll('.lv-emerg-dial, [data-robot-atlas="open-card"]') : [];
+        return [...els].map(e => e.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0)
+          .map(q => [q.left - s0.left, q.top - s0.top, q.right - s0.left, q.bottom - s0.top]);
+      };
+      fit = _puzzleLayout(host, floors, st[0], st[1], () => { if (isoDiv.isConnected) rebuildISO(); }, keepOut);
+    }
+    const turn = 0, place = fit ? fit.place : null;
+    const same = (view.turn || 0) === turn && JSON.stringify(view.place || null) === JSON.stringify(place);
+    view.turn = turn; view.place = place; view.roomPlates = !!fit;
+    return !same;
+  };
+  const frameOfView = () => fabricFrame(host.model, floors, view.floorGap, view.horizGap, view.turn || 0, view.place || null);
+  const placeKey = () => `${view.floorGap}|${view.horizGap}|${view.turn || 0}|${JSON.stringify(view.place || null)}`;
+  let _frame = frameOfView();                   // the view as the last card left it; each drawing works it out again
   const sortedLevels = _frame.levels;
 
   // Focus positions: All, each floor, each adjacent pair
@@ -4248,10 +4315,10 @@ export function buildLightsMapCard(hostIn){
     const slot = forestSlot();
     if (!slot) return;
     // The same plates and stacks the rain's mask is made from.
-    const gapKey = `${view.floorGap}|${view.horizGap}`;
+    const gapKey = placeKey();
     if (gapKey !== forestGapKey) {
       forestGapKey = gapKey;
-      try { forestGeo = WX ? { outdoorZ: WX.outdoorPlateLevels(_frame, isOutdoorFloorId), offsets: WX.plateOffsets(fabricFrame(host.model, floors, view.floorGap, view.horizGap)) } : null; }
+      try { forestGeo = WX ? { outdoorZ: WX.outdoorPlateLevels(_frame, isOutdoorFloorId), offsets: WX.plateOffsets(frameOfView()) } : null; }
       catch (_) { forestGeo = null; }
     }
     slot.attach(isoDiv, { svg: svgStr, model: host.model, outdoorZ: forestGeo && forestGeo.outdoorZ, plateOffsets: forestGeo && forestGeo.offsets });
@@ -4261,10 +4328,10 @@ export function buildLightsMapCard(hostIn){
     // The plates move with the Spacing and L/R sliders (and Reset view),
     // which rebuild the drawing without rebuilding this card, so the offsets
     // are taken from the gaps the drawing was just made with.
-    const gapKey = `${view.floorGap}|${view.horizGap}`;
+    const gapKey = placeKey();
     if (gapKey !== wxOffsetsKey) {
       wxOffsetsKey = gapKey;
-      try { wxOffsets = WX.plateOffsets(fabricFrame(host.model, floors, view.floorGap, view.horizGap)); } catch (_) { wxOffsets = null; }
+      try { wxOffsets = WX.plateOffsets(frameOfView()); } catch (_) { wxOffsets = null; }
     }
     try {
       const w = host.weather;
@@ -4592,6 +4659,8 @@ export function buildLightsMapCard(hostIn){
           // read there (who carries what, the return to the home view), and
           // Show people / Show tags & scanners from inside the view (admins).
           settings3d: h3.settings, admin: h3.admin === true, saveSetting: typeof h3.saveSetting === "function" ? h3.saveSetting : null,
+          // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
+          tell: h3.tell || null,
           // The same Zigbee device twice (zigbee_twins.js, handed in: the 3D modules import nothing): Edit's
           // Follows and Furnish's "This is a device…" leave the duplicate copy out, and twinUse is the host's
           // "Use the Zigbee2MQTT one" (zigbee_twins.js useTwin).
@@ -4739,7 +4808,7 @@ export function buildLightsMapCard(hostIn){
     if (!_AB || !abLive) return;
     const fz = getFocusZ(view.focusIdx);
     _AB.liveLayer(abSlot).draw(snapshot !== undefined ? null : {
-      stage: isoDiv, frame: _frame, frameKey: `${view.floorGap}|${view.horizGap}`, model: host.model,
+      stage: isoDiv, frame: _frame, frameKey: placeKey(), model: host.model,
       states: host.house3d.states || {}, file: abData,
       // People and tags exactly behind their old gate (Pro); the robot's own read draws the robot only.
       people: abPro && abSet.atlas_3d_people === true, tags: abPro && abSet.atlas_3d_tags === true,
@@ -4747,6 +4816,8 @@ export function buildLightsMapCard(hostIn){
       // scanners' squares, technical markers like the codes, go with them.
       scanners: !host.hideDeviceCodes,
       carries: abSet.atlas_3d_carries || null, names: abNames,
+      // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
+      tell: host.house3d.tell || null,
       // A hold on the robot vacuum opens its card through this map's use api (atlas_aboard.js, robovac_card.js).
       useApi: typeof host.house3d.useApi === "function" ? host.house3d.useApi : null,
       focused: (z) => fz === null || (Array.isArray(fz) ? fz.includes(z) : fz === z), outdoor: isOutdoorFloorId,
@@ -4758,8 +4829,11 @@ export function buildLightsMapCard(hostIn){
   // come back above it, so a zoom change across that line is a rebuild, not
   // just a CSS width. The builder always shows codes (host.codeChip unset).
   let codesShown = null;
+  // A wall's own frame (wallCut, keepFrame, below): when a hand last touched the stage, and the pending keep.
+  let cutAsked = false, handAt = 0, keepTimer = null;
   const applyZoom = (byHand = false) => {
     if (byHand) view.zoomByHand = (view.zoom || 1) !== 1;
+    if (byHand && WALL) { handAt = Date.now(); keepFrame(); }   // a wall keeps its own frame (wallCut, below)
     // By hand past the whole house: the map alone; back out (any way): the bars.
     if (scr) scr.zoomed(view.zoom, byHand);
     const svg = isoDiv.querySelector("svg");
@@ -4942,10 +5016,65 @@ export function buildLightsMapCard(hostIn){
     delete isoDiv.dataset.edgecut;
     view.zoom = 1; applyZoom(false);
     isoDiv.scrollLeft = 0; isoDiv.scrollTop = 0;
+    view.wallCut = false;                     // a wall frames its regular view again (wallCut)
   };
+
+  // A wall's regular view, Edgecut off (the owner, 2026-12-07: "edgecut is for left to right, the regular mode should
+  // always have cut the top and bottom floors a bit ... and gets remembered"): the whole house a little closer than
+  // whole, its top and bottom floors cut a bit (atlas_fit.cutZoom), centred; or the frame this wall was last zoomed or
+  // moved to by hand, which the screen keeps across restarts (localStorage, this browser only: never the saved view
+  // the other screens share). The whole house only (a floor chosen alone fills the screen already), never over
+  // Edgecut's own frame or the 3D house. At the same zoom as last time nothing moves, so the card drawn again on every
+  // poll keeps a pan, and a hand at work (the last 3 s) is never overruled.
+  const WALL_FRAME = "padspan_wall_frame";
+  const laterFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 50);
+  const wallFrameOk = () => WALL && !!FIT && !edgecutOn() && !puzzleOn() && getFocusZ(view.focusIdx) === null && isoDiv.isConnected && !(h3 && la3dOn());
+  const wallCut = () => {
+    if (cutAsked || !WALL) return;
+    cutAsked = true;
+    laterFrame(() => {
+      cutAsked = false;
+      if (!wallFrameOk() || view.zoomByHand || Date.now() - handAt < 3000) return;
+      const st = stageOnScreen(), R = edgeRooms();
+      if (!R || !(st.x1 > st.x0) || !(st.y1 > st.y0)) return;
+      let kept = null;
+      try { kept = FIT.frameOf(localStorage.getItem(WALL_FRAME)); } catch (_) { kept = null; }
+      const goal = kept || { zoom: FIT.cutZoom(view.zoom || 1, R, st), fx: 0.5, fy: 0.5 };
+      if (view.wallCut && Math.abs(goal.zoom - (view.zoom || 1)) < 0.005) { isoDiv.dataset.wallCut = String(view.zoom || 1); return; }
+      view.zoom = goal.zoom; applyZoom(false);
+      const R2 = edgeRooms();
+      if (R2) {
+        isoDiv.scrollLeft += R2.x0 + goal.fx * (R2.x1 - R2.x0) - (st.x0 + st.x1) / 2;
+        isoDiv.scrollTop += R2.y0 + goal.fy * (R2.y1 - R2.y0) - (st.y0 + st.y1) / 2;
+      }
+      view.wallCut = true;
+      isoDiv.dataset.wallCut = String(view.zoom || 1);
+    });
+  };
+  // Zoomed or moved by hand on a wall (Edgecut off, the whole house): kept as this screen's frame, a moment after the
+  // hand stops. 100% by hand keeps the whole house the same way.
+  const keepFrame = () => {
+    if (!WALL) return;
+    clearTimeout(keepTimer);
+    keepTimer = setTimeout(() => {
+      if (!wallFrameOk()) return;
+      const st = stageOnScreen(), R = edgeRooms();
+      if (!R || !(R.x1 > R.x0) || !(R.y1 > R.y0)) return;
+      const f = { zoom: view.zoom || 1, fx: ((st.x0 + st.x1) / 2 - R.x0) / (R.x1 - R.x0), fy: ((st.y0 + st.y1) / 2 - R.y0) / (R.y1 - R.y0) };
+      if (!FIT.frameOf(f)) return;
+      try { localStorage.setItem(WALL_FRAME, JSON.stringify(f)); } catch (_) { /* full or absent: the regular cut next time */ }
+      view.wallCut = true;
+      isoDiv.dataset.wallCut = String(f.zoom);
+    }, 600);
+  };
+  if (WALL) {
+    for (const ev of ["pointerdown", "wheel", "touchstart"]) isoDiv.addEventListener(ev, () => { handAt = Date.now(); }, { passive: true });
+    isoDiv.addEventListener("scroll", () => { if (Date.now() - handAt < 3000) keepFrame(); }, { passive: true });
+  }
 
   let drawnWhole = false;   // the last rebuildISO drew a new <svg> (not patched)
   const rebuildISO = () => {
+    if (puzzleView(isoDiv)) _frame = frameOfView();     // Puzzle pieces ticked, unticked, or a stage of another size
     // The map may hide MORE than the index does — "Hide untouched" is a view
     // filter on the drawing, not the persisted hidden set, so the table still
     // lists every light and stays the way to reach one that is filtered out.
@@ -4956,6 +5085,8 @@ export function buildLightsMapCard(hostIn){
     const abDrawn = abData ? _AB.drawnWith(host.lightsByEid, host.byRoom, _AB.kindShapes(abData, host.lightsByEid, h3.settings.light_shapes)) : null;
     const isoOpts =
       { showcase: !!host.showcase, showcaseTheme: host.showcaseTheme || "classic",
+        // Puzzle pieces (puzzleView): the house turned, every floor a piece the shape of its rooms, set where it fits.
+        ...(view.place ? { turn: view.turn || 0, place: view.place, roomPlates: true } : {}),
         ...(forestOn() ? { outsideBehind: true } : {}),
         liveColours: !!host.liveColours,
         fitRooms: !!host.showcase && !!host.fitRooms,
@@ -5023,7 +5154,7 @@ export function buildLightsMapCard(hostIn){
     if (host.patchSvg) {
       const o = isoOpts;
       drawnWhole = drawStageSvg(isoDiv, svgStr, view, { model: hostIn.model, floors: hostIn.floors, text: JSON.stringify([
-        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.zoom, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
+        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.turn || 0, view.place || null, view.zoom, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
         o.fitRooms, o.isolux, o.sceneField, o.codeChip, o.hideCodes, o.classFilter, o.hitHalo, o.collapseUnplaced, o.dropMarker,
         o.labelScale, o.heatmap, o.barrierHit, o.automorph, o.automorphRoomPct, o.automorphHardness, o.automorphStyle,
         o.automorphSubtlety, o.underlay ? o.underlay.length : 0, o.focusAlone]) + (o.roomAudio ? JSON.stringify(o.roomAudio) : "")
@@ -5041,7 +5172,7 @@ export function buildLightsMapCard(hostIn){
     mountForest(svgStr);
     mountWeather(svgStr);
     applyZoom();
-    if (edgecutOn()) edgecut(); else edgecutOff();
+    if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }
     if (WALL) checkFill();
     // The sidebar's flat map follows this screen's ⋯ "Tap a light to switch it" (wireUseSurface).
     isoDiv._psLightTaps = DISPLAY ? () => flatShow("light_taps") !== false : null;
@@ -5976,7 +6107,7 @@ export function buildLightsMapCard(hostIn){
           onOpen: () => { if (view.drawer) setDrawer(view.drawer); mapCard.setAttribute("data-la3d-flatmenu", ""); },
           onClose: () => mapCard.removeAttribute("data-la3d-flatmenu"),
           ...M.flatMenu({ prefs: _laPrefs, slot: flatSlot,
-            lines: () => ["light_taps", "other_floors", "edgecut", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : [])],
+            lines: () => ["light_taps", "other_floors", "edgecut", "puzzle", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : [])],
             ready: () => {
               const s = sc(), out = {};
               if (s && !s.tiles.length) out.scenes = M.setupLine("scenes", s.admin, typeof s.add === "function", null, s.kiosk);
@@ -5998,6 +6129,8 @@ export function buildLightsMapCard(hostIn){
               if (key === null && typeof host.onShowLine === "function") setTimeout(() => host.onShowLine("emergency_button"), 0);
               // Edgecut ticked: the hand's zoom is let go (the drawing below fits it; unticked, it goes back to the whole house).
               if ((key === "edgecut" || key === null) && edgecutOn()) view.zoomByHand = false;
+              // Puzzle pieces ticked or unticked: the whole house at 100%, the pieces drawn (or the stack again) below.
+              if (key === "puzzle" || key === null) { view.zoomByHand = false; view.zoom = 1; view.wallCut = false; }
               // Room controls ticked with nothing matched yet: the matching card opens for an administrator.
               if (key === "room_controls" && host.roomControls) host.roomControls.switched(roomControlsOn());
               // "Furniture from scans" ticked: its reader is fetched now, and the map drawn again when it arrives.

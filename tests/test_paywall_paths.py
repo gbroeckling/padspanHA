@@ -54,7 +54,7 @@ def test_the_server_refusal_says_where_to_go() -> None:
     # and (2026-10-05) setting only its height.
     literals = s.count('"Light placement needs PadSpan Bright Pro or PadSpan Pro"')
     assert literals == 0, "a gate is still using its own literal message"
-    assert s.count('"pro_required", _PRO_REQUIRED_MSG if time.time() < PRO_PASS_FROM_TS else _PRO_REQUIRED_MSG_FROM_PASS)') == 3, (
+    assert s.count('"pro_required", _PRO_REQUIRED_MSG)') == 3, (
         "expected exactly the three light-placement gates to use the shared message")
 
 
@@ -75,7 +75,7 @@ def test_the_licence_card_exists_and_is_rendered() -> None:
     card = s[s.index("function _settingsLicence("):]
     card = card[:card.index("\nfunction ")] if "\nfunction " in card else card
     assert "forensics_license_activate" in card, "the card cannot activate a key"
-    assert "BUY_URL" in card, "the card does not link to the purchase page"
+    assert "buyLink(s, PRO_ITEMS.year, lang)" in card, "the card does not link to the purchase page"
 
 
 def test_the_licence_card_names_the_lifetime_offer_while_it_lasts() -> None:
@@ -100,11 +100,14 @@ def test_the_licence_card_names_the_lifetime_offer_while_it_lasts() -> None:
     line = "Or PadSpan Pro for life — $89 CAD, once, until November 30 (then $168 until December 15)."
     after = "Or PadSpan Pro for life — $168 CAD, once, until December 15."
     passed = "Or two years for $85 CAD."
+    # Each line buys one item: the licence server's Buy link (editions.js buyLink), lifetime while it is sold, then the pass.
+    life = "https://traks.ca/license/?action=buy&item=padspan-pro-lifetime&from=app"
+    two = "https://traks.ca/license/?action=buy&item=padspan-pro-2year&from=app"
     for kind in ("nokey", "trial", "lapsed"):
         assert cases[f"{kind}_during"]["buy"], kind
-        assert cases[f"{kind}_during"]["lifetime"] == {"text": line, "href": BUY_URL}, (kind, cases[f"{kind}_during"])
-        assert cases[f"{kind}_after"]["buy"] and cases[f"{kind}_after"]["lifetime"] == {"text": after, "href": BUY_URL}, (kind, "from December 1: $168 until December 15")
-        assert cases[f"{kind}_pass"]["buy"] and cases[f"{kind}_pass"]["lifetime"] == {"text": passed, "href": BUY_URL}, (kind, "from December 16: the two-year pass")
+        assert cases[f"{kind}_during"]["lifetime"] == {"text": line, "href": life}, (kind, cases[f"{kind}_during"])
+        assert cases[f"{kind}_after"]["buy"] and cases[f"{kind}_after"]["lifetime"] == {"text": after, "href": life}, (kind, "from December 1: $168 until December 15")
+        assert cases[f"{kind}_pass"]["buy"] and cases[f"{kind}_pass"]["lifetime"] == {"text": passed, "href": two}, (kind, "from December 16: the two-year pass")
     for kind in ("annual", "lifetime"):
         for day in ("during", "after", "pass"):
             assert cases[f"{kind}_{day}"] == {"buy": False, "lifetime": None}, (kind, day, cases[f"{kind}_{day}"])
@@ -116,4 +119,4 @@ def test_the_lights_gate_offers_a_way_forward() -> None:
     assert i > 0, "the free-lighting notice is gone"
     notice = s[i:i + 1400]   # the add-ons' lines (Advanced smart lighting, the Looks pack) before the link
     assert "_LIC_PATH" in notice, "the notice does not say where to enter a key"
-    assert "_LIC_BUY_URL" in notice, "the notice does not link to the purchase page"
+    assert "_licBuyUrl(ctx.state.settings)" in notice, "the notice does not link to the purchase page"

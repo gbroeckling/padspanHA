@@ -354,7 +354,7 @@
 "Cloud services for Control4 OS 2 ended on November 1, 2026, and Home Assistant's built-in Control4 integration logs in through that cloud. OS 2 Local for Control4 logs in to the controller itself, with the controller's system password, and adds room volume, mute and off on OS 2.": "Die Cloud-Dienste für Control4 OS 2 endeten am 1. November 2026, und die eingebaute Control4-Integration von Home Assistant meldet sich über diese Cloud an. OS 2 Local for Control4 meldet sich mit dem Systempasswort des Controllers direkt beim Controller an und bringt Lautstärke, Stummschalten und Aus für jeden Raum unter OS 2.",
 "Home Assistant's Control4 entry \"{name}\" failed to set up.": "Der Control4-Eintrag „{name}“ in Home Assistant ließ sich nicht einrichten.",
 "Your Control4 controller runs OS {version}.": "Dein Control4-Controller läuft mit OS {version}.",
-"{addon}: {price}, once, for life. PadSpan Pro includes it.": "{addon}: {price}, einmal, lebenslang. PadSpan Pro enthält es.",
+"{addon}: {price}, once. PadSpan Pro includes it.": "{addon}: {price}, einmal. PadSpan Pro enthält es.",
 "Download OS 2 Local for Control4 from its GitHub release and install it? custom_components/control4 holds another integration now: PadSpan moves it into a backup first, and Undo puts it back.": "OS 2 Local for Control4 aus seiner GitHub-Version herunterladen und installieren? In custom_components/control4 liegt gerade eine andere Integration: PadSpan verschiebt sie zuerst in eine Sicherung, und Rückgängig holt sie zurück.",
 "Download OS 2 Local for Control4 from its GitHub release and install it? It takes the place of Home Assistant's built-in Control4 integration once Home Assistant restarts, and Undo takes it out again.": "OS 2 Local for Control4 aus seiner GitHub-Version herunterladen und installieren? Es ersetzt die eingebaute Control4-Integration von Home Assistant, sobald Home Assistant neu startet, und Rückgängig nimmt es wieder heraus.",
 "OS 2 Local for Control4 {version} is installed. Restart Home Assistant to load it.": "OS 2 Local for Control4 {version} ist installiert. Starte Home Assistant neu, um es zu laden.",
@@ -487,5 +487,8 @@
 "Stay deleted": "Aufenthalt gelöscht",
 "Forget": "Vergessen",
 "Not a leak sensor": "Kein Lecksensor",
-"Yes, not a leak sensor": "Ja, kein Lecksensor"
+"Yes, not a leak sensor": "Ja, kein Lecksensor",
+"PadSpan Pro has stopped on this home.": "PadSpan Pro ist in diesem Haushalt beendet.",
+"Turn on Help improve PadSpan": "„Hilf, PadSpan besser zu machen“ einschalten",
+"Your key is still valid.": "Dein Schlüssel ist weiterhin gültig."
 }

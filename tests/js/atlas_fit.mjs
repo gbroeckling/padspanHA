@@ -186,4 +186,97 @@ for (const [name, m] of houses) {
     && FIT.roomsBox([]) === null);
 }
 
+// ── cut: a wall's regular view cuts its top and bottom floors a bit (the owner, 2026-12-07), and keeps its own frame.
+{
+  const box = (x0, y0, x1, y1) => ({ x0, y0, x1, y1 });
+  const stage = box(0, 0, 1236, 720);
+  // A tall stack, 466 x 568 on a 1236 x 720 wall (his house as it drew): its rooms 1.3 times the stage's height.
+  const z = FIT.cutZoom(1, box(400, 80, 866, 648), stage);
+  check("cut: a tall stack stands CUT.tall times the stage's height", Math.abs(z - Math.floor(FIT.CUT.tall * 720 / 568 * 100) / 100) < 1e-9, z);
+  check("cut: and keeps sides, no further than filling the width", 466 * z < 1236, z);
+  // A long low house: filling the width comes first, nothing cut past it.
+  const zl = FIT.cutZoom(1, box(100, 300, 1100, 500), stage);
+  check("cut: never past filling the width", zl === Math.floor(1236 / 1000 * 100) / 100, zl);
+  check("cut: never below 100%", FIT.cutZoom(1, box(-100, -100, 1400, 900), stage) === 1);
+  check("cut: measured zoomed in, the same zoom", FIT.cutZoom(2, box(800, 160, 1732, 1296), stage) === z);
+  check("cut: nothing measurable, 100%", FIT.cutZoom(1, null, stage) === 1 && FIT.cutZoom(1, box(0, 0, 10, 10), box(0, 0, 0, 0)) === 1);
+  // The kept frame: read back as written, anything else the regular cut.
+  check("cut: a kept frame reads back", JSON.stringify(FIT.frameOf('{"zoom":1.58,"fx":0.42,"fy":0.31}')) === JSON.stringify({ zoom: 1.58, fx: 0.42, fy: 0.31 }));
+  check("cut: a broken or out of range frame is none", [null, "", "x", "{}", '{"zoom":9,"fx":0.5,"fy":0.5}', '{"zoom":1,"fx":"a","fy":0.5}', '{"zoom":1,"fx":5,"fy":0.5}']
+    .every(r => FIT.frameOf(r) === null));
+}
+
+// ── puzzle: Puzzle pieces (the owner, 2026-12-07: "use every trick in the book to use up all the screen space",
+// "allow for some twists and resizes"). Every island of every floor a piece; no piece covers another; twists and sizes
+// from their own lists, never further apart than PUZZLE.spread; every metre comes back out of a twisted, sized piece.
+{
+  const inPoly = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  // A long house whose upper floor stands in two islands, as the owner's does.
+  const ISLES = house(F3, { ...WIDE.room_geometry_m, Office: rect("upper", 0, 0, 4, 4), Study: rect("upper", 15, 0, 19, 4), Spare: rect("upper", 19.2, 0, 23, 5) });
+  for (const [hn, m] of [["wide", WIDE], ["two floors", TWO], ["islands", ISLES], ["one floor", ONE]]) {
+    const frameAt = (place) => ISO.fabricFrame(m, m.floors, 0, 0, 0, place);
+    const f0 = frameAt(null), names = {};
+    for (const z of f0.levels) names[z] = ISO.floorNameAtLevel(f0, m, m.floors, z) || "";
+    const P = FIT.puzzleLayout(frameAt, 1920, 1080, { names });
+    if (!P) { check(`puzzle: ${hn} is arranged`, false); continue; }
+    const keys = Object.keys(P.place), fr = frameAt(P.place);
+    const wantKeys = f0.levels.flatMap(z => { const n = f0.islandList(z).length; return n > 1 ? Array.from({ length: n }, (_, i) => `${z}:${i}`) : [String(z)]; });
+    check(`puzzle: ${hn}, a piece for every island of every floor`, JSON.stringify([...keys].sort()) === JSON.stringify([...wantKeys].sort()), { keys, wantKeys });
+    const v = Object.values(P.place);
+    check(`puzzle: ${hn}, twists and sizes from their lists, never further apart than the spread`,
+      v.every(q => FIT.PUZZLE.twists.includes(q[2]) || FIT.PUZZLE.coarse.includes(q[2]))
+      && v.every(q => q[3] >= Math.min(...FIT.PUZZLE.sizes) - 1e-9) && Math.max(...v.map(q => q[3])) / Math.min(...v.map(q => q[3])) <= FIT.PUZZLE.spread + 0.05, P.place);
+    // No room of one piece reaches into a room of another (corners and middles).
+    const polys = fr.rooms.map(r => ({ r, p: r.pts.map(q => fr.iso(q[0], q[1], r.z)) }));
+    let clash = 0;
+    for (const a of polys) for (const b of polys) {
+      if (a === b || (a.r.z === b.r.z)) continue;
+      const mid = a.p.reduce((s2, q) => [s2[0] + q[0] / a.p.length, s2[1] + q[1] / a.p.length], [0, 0]);
+      for (const q of [...a.p, mid]) if (inPoly(q[0], q[1], b.p)) clash++;
+    }
+    check(`puzzle: ${hn}, no piece covers another`, clash === 0, clash);
+    // Every metre in comes back out, on every piece.
+    const back = fr.rooms.every(r => r.pts.every(q => { const s2 = fr.iso(q[0], q[1], r.z), b = fr.isoInv(s2[0], s2[1], r.z); return Math.abs(b[0] - q[0]) < 1e-6 && Math.abs(b[1] - q[1]) < 1e-6; }));
+    check(`puzzle: ${hn}, isoInv undoes iso on twisted, sized pieces`, back);
+    check(`puzzle: ${hn}, the same arrangement every time`, JSON.stringify(FIT.puzzleLayout(frameAt, 1920, 1080, { names })) === JSON.stringify(P));
+    // The drawing: pieces the shape of their rooms, a tab an island, no key row.
+    const svg = ISO.buildIsoSVG(m, {}, new Set(), null, 150, 0, {}, false, m.floors, { hugX: true, place: P.place, roomPlates: true, showcase: true });
+    check(`puzzle: ${hn}, a tab for every island and no key row`, (svg.match(/class="lfloor"/g) || []).length === f0.levels.length && !svg.includes("psmotionlegend\"/>") && !/Motion<\/text>/.test(svg), (svg.match(/class="lfloor"/g) || []).length);
+    // The owner, 2026-12-08: "more of an artistic slant here, the straight forward one looks out of place". Every piece
+    // keeps the isometric's slant, none drawn square to the screen, and every piece leans, its tab with it.
+    const pieceOf = (key) => { const [z, i] = key.split(":").map(Number); return f0.islandList(z)[i || 0]; };
+    const slants = keys.map(key => FIT.slantOf(FIT.wallRun(pieceOf(key).rooms.map(r => r.pts)) + P.place[key][2]));
+    check(`puzzle: ${hn}, every piece slanted, none a plan seen from above`, slants.every(a => a <= FIT.PUZZLE.slant + 1e-9), slants);
+    const shares = keys.map(key => { const [z, i] = key.split(":").map(Number); return FIT.squareShare(fr.islandList(z)[i || 0].rooms.map(r => r.pts.map(q => fr.iso(q[0], q[1], z)))); });
+    check(`puzzle: ${hn}, no piece drawn square to the screen`, shares.every(x => x <= FIT.PUZZLE.squareMax + 1e-9), shares);
+    check(`puzzle: ${hn}, every piece leans`, v.every(q => FIT.PUZZLE.tilts.includes(q[4]) && q[4] !== 0), P.place);
+    check(`puzzle: ${hn}, its tab leans with it`, keys.every(key => svg.includes(`<g transform="rotate(${P.place[key][4]} `)), keys.map(key => P.place[key][4]));
+  }
+  // The screen's own round buttons (the alarm's dial, the robot's): no room under them. A button stood over the smallest
+  // piece as it fits without one, the piece moves out from under it.
+  {
+    const W = 1236, H = 720, m = ISLES;
+    const frameAt = (place) => ISO.fabricFrame(m, m.floors, 0, 0, 0, place);
+    const f0 = frameAt(null), names = {};
+    for (const z of f0.levels) names[z] = ISO.floorNameAtLevel(f0, m, m.floors, z) || "";
+    const roomsOnStage = (P) => {
+      const fr = frameAt(P.place), svg = ISO.buildIsoSVG(m, {}, new Set(), null, 150, 0, {}, false, m.floors, { hugX: true, place: P.place, roomPlates: true, showcase: true });
+      const [vx, vy, vw, vh] = /viewBox="([^"]+)"/.exec(svg)[1].split(" ").map(Number), k = Math.min(W / vw, H / vh);
+      const at = ([x, y]) => [(x - vx) * k + (W - vw * k) / 2, (y - vy) * k + (H - vh * k) / 2];
+      return fr.rooms.map(r => ({ room: r.room, p: r.pts.map(q => at(fr.iso(q[0], q[1], r.z))) }));
+    };
+    const underOf = (rooms, keep) => { let n = 0; for (const [x0, y0, x1, y1] of keep) for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (rooms.some(r => inPoly(x, y, r.p))) n++; } return n; };
+    const P0 = FIT.puzzleLayout(frameAt, W, H, { names });
+    const office = roomsOnStage(P0).find(r => r.room === "Office").p;
+    const [cx, cy] = office.reduce((a, q) => [a[0] + q[0] / office.length, a[1] + q[1] / office.length], [0, 0]);
+    const keep = [[cx - 30, cy - 30, cx + 30, cy + 30]];
+    let asked = 0;
+    const P = FIT.puzzleLayout(frameAt, W, H, { names, keepOut: () => { asked++; return keep; } });
+    const before = underOf(roomsOnStage(P0), keep), after = underOf(roomsOnStage(P), keep);
+    check("puzzle: a piece under the screen's own button moves out from under it", before > 0 && after === 0 && asked === 1, { before, after, asked });
+  }
+  check("puzzle: two islands make two pieces", ISO.fabricFrame(ISLES, ISLES.floors, 0, 0).islandList(2).length === 2 || ISO.fabricFrame(ISLES, ISLES.floors, 0, 0).islandList(1).length === 2);
+  check("puzzle: no frame with a place, no islands asked", JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0).iso(3, 4, 0)) === JSON.stringify(ISO.fabricFrame(WIDE, WIDE.floors, 150, 0, 0, null).iso(3, 4, 0)));
+}
+
 console.log(JSON.stringify({ cases, failures }));

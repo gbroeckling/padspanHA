@@ -15,6 +15,7 @@ to turn it on or off.
 | Vacation Mode ends or is turned off | A Home Assistant notification, and your Follow alert targets | Always, while Vacation Mode is used |
 | A guest arrives, leaves, or goes into a room they shouldn't | Your phone, or a Home Assistant notification | When you lend a guest tag |
 | Yesterday at home: who came and went, guests, the rooms empty longest, lights left on | Your phone, or a Home Assistant notification, each morning | **Settings → Tracking → Phones and guest tags → Yesterday at home** (off unless you turn it on) |
+| A message for one person, typed on the map (Tell a person) | A speaker in the room they are in, or else their phone | **Settings → Tracking → Phones and guest tags → Tell a person** (off unless you turn it on; PadSpan Pro) |
 | PadSpan couldn't confirm a save | Home Assistant's **Settings → Repairs** | Always on |
 | A new stable version | A Home Assistant notification | On by default; see [chapter 3](03-install-update-uninstall.md) |
 | Claude's reads pass your monthly limit | A Home Assistant notification | **Settings → AI** (off unless you set it) |
@@ -286,6 +287,85 @@ Worth knowing:
 - The empty rooms and lights lines need Traceback to have been recording before the day began, so
   a new install leaves them out on its first day.
 - The message is in English, as all of PadSpan's notifications are.
+
+## Tell a person
+
+A message for one person, said where they are. It is not an announcement to the whole house. Off
+until you turn it on in **Settings → Tracking → Phones and guest tags → Tell a person** (an
+administrator only; PadSpan Pro). People must be on the map: **Show people**
+([chapter 16](16-live-aboard.md#turning-it-on)). It needs Home Assistant 2024.10 or later: on an
+older one the switch can't be turned on, and its card says so.
+
+1. On the Atlas, on the flat map or in Live Aboard, tap a person and press **Tell…** on their card.
+2. **To** lists every person in Home Assistant, each with where a message would go now. Pick one,
+   type the message (300 characters at most) and press **Send**.
+
+| Where they are | What happens to the message |
+|---|---|
+| Home, in a room with a speaker that can speak | It is said on that speaker, with the sender's Home Assistant name first: "Sam: dinner is ready". |
+| Home, with no such speaker near | It goes to their phone, as a notification from the sender. |
+| Out | It waits until they are home, 12 hours at most, and is then said or sent as above. |
+| Home, with neither such a speaker nor a phone | It isn't sent, and PadSpan says so at once. |
+
+- **A speaker that can speak** is a Sonos, Music Assistant or Squeezebox player matched to the room
+  in Audio ([chapter 15](15-the-atlas.md#audio)) that Home Assistant says can play an announcement,
+  or an Assist satellite in the room's Home Assistant area. These give the music back after the
+  message. A player that can't play an announcement (a Squeezebox player on some Home Assistant
+  versions, 2025.1 among them) and any other kind of player (Google Cast, HEOS, a TV) would stop
+  the music, so a player that gives it back speaks first. They speak only while they are off or
+  idle, with no music to stop; while one plays or is paused, the message goes to the phone.
+- **Their room** is the room of their phone, watch or tag as PadSpan hears it. A room last heard
+  over a minute ago, or one only a Home Assistant tracker gives, isn't used: the phone instead.
+  While someone walks from room to room PadSpan waits for their room to settle, 45 seconds at most,
+  then uses the phone. Someone who comes home gets a minute and a half to reach a room with a
+  speaker.
+- **Their phone** is a phone with the Home Assistant app that is one of the person's device trackers
+  in Home Assistant (**Settings → People**).
+- **Speak with**: the text-to-speech entity that says the message. Left alone, it is the first one
+  Home Assistant has. With none, every message goes to the phone.
+- **Quiet hours (the phone instead)**: between the two times nothing is said aloud.
+- A message that waits shows on that person's card, with **Cancel**, to the user who sent it. An
+  administrator can cancel anyone's. One that is being said or sent at that moment can no longer be
+  cancelled. At most 5 messages wait for one person, and 20 in all; several for one person are
+  said one after the other, the oldest first.
+- Anyone signed in to Home Assistant can send, a wall screen's user too: one message every 5
+  seconds each, and at most 6 messages to one person in a minute from everyone together.
+
+What PadSpan keeps: a message's words only until it is delivered. One said or sent at once is
+never written to disk by PadSpan. One that waits is kept in Home Assistant's `.storage` folder
+(`padspan_ha.tell`) until it is delivered or cancelled, or 12 hours have passed; then its text is
+deleted. Until then it is inside Home Assistant's own full backups, and never in a PadSpan backup.
+Turning Tell a person off, or a factory reset, deletes what waits. PadSpan writes no message to
+the log, and the usage report only counts them.
+
+What Home Assistant keeps: its own record, which PadSpan can't prevent or delete. The call that
+says or sends a message is stored by Home Assistant's recorder with the message's words, as it is
+for any automation that speaks or notifies, for as long as the recorder keeps events (10 days
+unless you changed it). That record is in Home Assistant's database, and so in its backups. The
+words themselves are handed to Home Assistant's text-to-speech and notification services: a cloud
+voice, and any notification to a phone, take them out of the house as those services do
+([chapter 24](24-privacy.md)).
+
+### Announce in a room
+
+With Tell a person on, a room's sheet has **Announce…**: tap the room on the Atlas, on the flat map or
+in Live Aboard, press **Announce…**, type the message and press **Send**. It is said in that room,
+whoever is there, with your Home Assistant name first, on the same speakers as a message for a
+person: the room's Assist satellite, else a matched speaker that gives the music back, else one that
+is off or idle. A room with nothing that can speak says so at once: nothing goes to a phone and
+nothing waits. Quiet hours, the switch and the limits are Tell a person's.
+
+The Atlas's rail has **📢** too while Tell a person is on. It opens Announce with the rooms that can
+speak now as buttons, so no room has to be found on the map. A screen picks the room it announced
+in last again.
+
+**Speak instead of typing.** Where the screen's browser may use a microphone, Announce has
+**🎤 Speak**: say the message, and Home Assistant's own speech-to-text (the one of its preferred Assist
+pipeline, in Home Assistant's voice assistants) writes it into the box. Read it,
+then press **Send**: nothing is sent by speaking. A browser allows a microphone only over https. A
+wall screen that opens Home Assistant over http needs Chrome started with
+`--unsafely-treat-insecure-origin-as-secure=http://<your Home Assistant address>:8123`, and
+**Allow** pressed once when it asks for the microphone.
 
 ## Repairs
 

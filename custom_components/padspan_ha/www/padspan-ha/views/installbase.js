@@ -802,7 +802,7 @@ const W_SHOW_LINE = {
   motion_rooms: "motion in rooms", motion_reach: "motion reach", readouts: "temperature and air", room_climate: "thermostats", doors: "doors", windows: "windows",
   covers: "garage doors and gates", locks: "locks", room_shades: "shades", railings: "railings", radios: "receivers", tags: "beacons and tags", people: "people",
   trails: "trails", codes: "device codes", furniture: "furniture", devices: "devices in furniture", scan_furniture: "furniture from scans", stairs: "stairs",
-  room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", room_controls: "audio", robot_vacuum: "robot vacuum card", robot_button: "robot vacuum button", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
+  room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", puzzle: "Puzzle pieces", room_controls: "audio", robot_vacuum: "robot vacuum card", robot_button: "robot vacuum button", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
   rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy",
 };
 const W_EVENT = {
@@ -985,7 +985,9 @@ const W_ADDONS = {
     temp: "temperature sensors", humidity: "humidity sensors", co2: "CO₂ sensors", wled: "WLED devices", teams: "power teams",
     colour_bulbs: "colour bulbs", vacuum: "robot vacuums" },
   audio: { control4: "Control4", crestron: "Crestron", savant: "Savant", russound: "Russound", nuvo: "NuVo", monoprice: "Monoprice",
-    xantech: "Xantech", triad: "Triad", denon: "Denon", yamaha: "Yamaha", anthem: "Anthem" },
+    xantech: "Xantech", triad: "Triad", denon: "Denon", yamaha: "Yamaha", anthem: "Anthem", sonos: "Sonos", heos: "HEOS",
+    music_assistant: "Music Assistant", cast: "Google Cast", bluesound: "Bluesound", linkplay: "LinkPlay", wiim: "WiiM",
+    squeezebox: "Squeezebox", snapcast: "Snapcast", bang_olufsen: "Bang & Olufsen" },
   c4_os: { 2: "2", 3: "3", other: "another", unknown: "not known" },
   c4_entry: { loaded: "running", setup_error: "failed to set up", setup_retry: "retrying its setup", not_loaded: "not loaded",
     other: "another state" },

@@ -135,7 +135,7 @@ def test_its_use_is_counted():
 def test_flat_map_names_and_key_grow_on_a_sized_wall():
     iso = _src("views/iso_lights.js")
     assert "const LS = Number(opts.labelScale) > 1 ? Math.min(6, Number(opts.labelScale)) : 1;" in iso, "1 everywhere but a wall"
-    assert "const rfsBase=(SHOW?5.9:6.7)*LS;" in iso and "const LEGEND_H=32*LS;" in iso
+    assert "const rfsBase=(SHOW?5.9:6.7)*LS;" in iso and "const LEGEND_H=PUZZLE ? 0 : 32*LS;" in iso
     assert "labelScale: WALL && host.wallLabel ? host.wallLabel() : 1," in _src("views/lights_map.js")
     assert "(this._wallUi || 1) / (this._wallPx || 1)" in _src("lights_panel.js"), \
         "the drawing already grows with the screen: names take only the rest"

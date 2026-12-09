@@ -311,6 +311,7 @@ def test_room_controls_through_the_panel(result) -> None:
     assert r["onIcon"] and r["onAudio"], r
     assert r["onSvc"] == ["media_player.volume_up:media_player.c4_kitchen"], r
     assert r["onSent"] == ["room_controls:on", "room_controls:up"], r
+    assert r["speakersMark"] == [False, True], r
     assert r["nonAdmin"] == {"svc": ["media_player.volume_up:media_player.c4_kitchen"], "matchShown": False}, r
     # Audio is allowed in one place (lights_panel.js _audioAllowed: PadSpan Pro or the Audio add-on); without it
     # nothing of it shows.
@@ -388,3 +389,25 @@ def test_energy_through_the_panel(result) -> None:
     panel = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
     assert '_energyHouse(){ return !!ENERGY && this._addon("energy") && this.state._energyHouse === true; }' in panel
     assert "energy: this._energyOn() ? this._energy() : null," in panel
+
+
+def test_tell_a_person_through_the_panel_off_is_what_it_was(result) -> None:
+    """Tell a person (views/tell.js): from a backend before it, with the switch off, or on where the backend says the
+    licence does not have it, the maps are handed no host (no button on a person's card), no tell command is asked, and
+    the map and a room's sheet are exactly what they were. On, the host is there, and nothing is asked until a card or
+    the sheet opens; the drawing is still the same (the button is on a card, never on the map), and a room's sheet
+    gains "Announce…"."""
+    t = result["tell"]
+    assert t["before"] == {"host": None, "asked": []}, t
+    assert t["off"] == {"host": None, "asked": [], "same": True}, t
+    assert t["unlicensed"] == {"host": None, "asked": [], "same": True}, t
+    # On: the same drawing, and the room's sheet gains "Announce…" (announce in that room, the owner 2026-12-06).
+    assert t["on"] == {"host": ["card", "open", "room"], "asked": [], "svg": True, "announce": 1, "announceBefore": 0,
+                       "announceOff": 0}, t
+
+
+def test_the_trial_card_under_the_free_map_is_offered_once_per_home(result) -> None:
+    """The 90-day trial's card on the Atlas (lights_panel.js _trialCard): no key, or only an add-on key, is offered the
+    trial; a home that had its trial (the backend's trial_had) is not, an add-on key's home after its trial too (review of
+    the licence fixes, 2026-12-05: the panel left trial_had out of the settings it hands the card)."""
+    assert result["trial"] == {"none": True, "noneHad": False, "addon": True, "addonHad": False}, result["trial"]

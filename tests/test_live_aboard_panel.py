@@ -78,7 +78,7 @@ def harness() -> dict:
 
 
 @pytest.mark.parametrize("prefix", ["homefloor:", "home:", "idle:", "hold:", "carries:", "roomonly:", "pinned:",
-                                    "switches:", "chip:", "follow:", "rest:"])
+                                    "switches:", "chip:", "follow:", "rest:", "tell:"])
 def test_the_panel_harness_covers_each_part(harness, prefix) -> None:
     got = {k: v for k, v in harness["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(harness['cases'])}"

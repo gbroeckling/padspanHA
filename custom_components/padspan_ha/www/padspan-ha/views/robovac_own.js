@@ -47,6 +47,8 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 // The link's drawing and transforms (one path: the Mapping block's fit preview draws the same way).
 const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's vacuum or mop choice (robovac_mode.js): its setting leads the Mopping group. Optional.
+const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
 
 export const MAP_EVERY_MS = 10000;
 export const VIEW_KEY = "padspan_ha.robot_map_view";
@@ -60,6 +62,20 @@ export function liveHass(api) {
     if (h && h.hass && h.hass.states) return h.hass;
   } catch (_) { /* no page */ }
   return (api && api.hass) || null;
+}
+
+/** The card's robot as a Home Assistant vacuum: through Home Assistant its driver's entity; a robot running Valetudo
+ *  at its address, its vacuum entity where one is known (the status's own_entity), else the link's. "" for none. */
+export function vacuumOf(s) {
+  return (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || (s && s.own_entity) || "";
+}
+
+/** A select's option in words: Home Assistant's own translation where the page has it (formatEntityState), else the
+ *  option with its underscores as spaces ("sweeping_and_mopping": "Sweeping and mopping"). */
+export function optionWords(h, st, option) {
+  try { if (h && typeof h.formatEntityState === "function" && st) { const w = h.formatEntityState(st, option); if (w) return String(w); } } catch (_) { /* its own below */ }
+  const s = String(option).replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** The robot's map camera with a picture: {id, pic, cal}, or null. A robot running Valetudo over MQTT has none: its
@@ -296,7 +312,12 @@ export function ownSettings(h, vacuum) {
     label[x.room] = s && !["unknown", "none", ""].includes(s.toLowerCase()) ? s : "";
   }
   for (const x of out) if (x.room) x.roomName = label[x.room] || t("Room {n}", { n: x.room });
-  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.room - b.room || a.name.localeCompare(b.name));
+  // The setting that says vacuum, mop or both (robovac_mode.js) leads Mopping (the owner, 2026-12-08: "Mop extend: on"
+  // there read as mopping while this, under Cleaning settings, said Sweeping).
+  const mode = M ? M.modeOf(h, vacuum) : null;
+  for (const x of out) if (mode && x.eid === mode.eid) { x.group = "mop"; x.lead = true; }
+  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || (b.lead ? 1 : 0) - (a.lead ? 1 : 0)
+    || a.room - b.room || a.name.localeCompare(b.name));
 }
 
 const storedGroup = () => { try { return localStorage.getItem(GROUP_KEY) || ""; } catch (_) { return ""; } };
@@ -307,9 +328,7 @@ const storeGroup = (v) => { try { if (v) localStorage.setItem(GROUP_KEY, v); els
  *  its count, and the settings of the group picked (the owner, 2026-12-01: there can be 90 and more). */
 export function settingsPart(kit, s, st) {
   const { mk } = kit;
-  // Through Home Assistant: its driver's entity; a robot running Valetudo at its address: its vacuum entity where one
-  // is known (the status's own_entity), else the link's.
-  const vacuum = (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || (s && s.own_entity) || "";
+  const vacuum = vacuumOf(s);
   // On a wall, nothing that changes the robot's map or its rooms' names: that is setup (the card keeps setup off a wall).
   const wallNow = !!(kit.api && kit.api.kiosk);
   const h = liveHass(kit.api), list = ownSettings(h, vacuum).filter(x => !(wallNow && x.setup));
@@ -388,7 +407,9 @@ function controls(kit, box, list) {
     const id = { entity_id: x.eid };
     if (x.dom === "select") {
       const sel = keep(mk("select", C.input));
-      for (const o of Array.isArray(a.options) ? a.options : []) { const op = mk("option", null, String(o)); op.value = String(o); sel.appendChild(op); }
+      // Each option in words (2026-12-08: "make the card modes far more clear"), its value the robot's own.
+      const hn = liveHass(kit.api);
+      for (const o of Array.isArray(a.options) ? a.options : []) { const op = mk("option", null, optionWords(hn, x.st, o)); op.value = String(o); sel.appendChild(op); }
       sel.value = x.st.state;
       sel.addEventListener("change", async () => {
         if (sel.blur) sel.blur();

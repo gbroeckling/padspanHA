@@ -198,6 +198,8 @@
 "The faint line round each floor": "Die blasse Linie um jede Etage",
 "Other floors, faded": "Andere Etagen, blass",
 "Edgecut": "Edgecut",
+"Puzzle pieces": "Puzzleteile",
+"The flat map's floors as pieces the shape of their rooms, turned and fitted together to fill the whole screen, every room in sight": "Die Etagen der flachen Karte als Teile in der Form ihrer Räume, gedreht und so zusammengesetzt, dass sie den ganzen Bildschirm füllen, jeder Raum sichtbar",
 "The rooms fill the screen edge to edge: the house's outer edges, and on a stack of floors the top and bottom ones, run off the screen": "Die Räume füllen den Bildschirm von Rand zu Rand: die Außenkanten des Hauses und bei mehreren Etagen die oberste und unterste laufen über den Bildschirmrand hinaus",
 "On the flat Map with one floor chosen: the other floors stay, faded. Off: the chosen floor fills the screen": "Auf der flachen Karte mit einer gewählten Etage: Die anderen Etagen bleiben, blass. Aus: Die gewählte Etage füllt den Bildschirm",
 "Glass walls": "Glaswände",
@@ -472,5 +474,7 @@
 "Start cleaning the whole house?": "Das ganze Haus reinigen?",
 "Started: {name}": "Gestartet: {name}",
 "Setup and results": "Einrichtung und Ergebnisse",
-"Start the robot vacuum?": "Den Saugroboter starten?"
+"Start the robot vacuum?": "Den Saugroboter starten?",
+"Tell…": "Nachricht…",
+"Send them a message where they are": "Der Person eine Nachricht schicken, dorthin, wo sie gerade ist"
 }

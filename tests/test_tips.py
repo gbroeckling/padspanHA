@@ -74,7 +74,7 @@ def _js_tips() -> list[tuple[str, str]]:
 def test_one_catalogue_in_the_panel_the_backend_and_the_summary() -> None:
     js = _js_tips()
     assert [i for i, _ in js] == list(tips.IDS), "views/tips.js TIPS and tips.IDS, in the same order"
-    assert 20 <= len(tips.IDS) <= 30
+    assert 20 <= len(tips.IDS) <= 31
     table = _summary()._TIP_SIGNALS
     assert list(table) == list(tips.IDS), "server/telemetry_summary.py _TIP_SIGNALS names every tip, in order"
     # The summary counts a tip's owners as the panel licenses it (Live Aboard's own rung is everyone's from December 1).

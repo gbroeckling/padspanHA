@@ -245,6 +245,11 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
             "beacon": _beacon_block(hass, vs)}
     if prog:
         resp["progress"] = prog
+    # Its Home Assistant vacuum, where it has one: the card finds the robot's own vacuum-or-mop setting on its device
+    # (views/robovac_mode.js; the owner, 2026-12-08). Through Home Assistant its driver's; else the one picked or linked.
+    ent = getattr(drv, "entity_id", None) or str((vs.data.get("robot") or {}).get("entity") or "")         or str((lk or {}).get("vacuum_entity") or "")
+    if isinstance(ent, str) and ent.startswith("vacuum."):
+        resp["entity"] = ent
     return resp
 
 

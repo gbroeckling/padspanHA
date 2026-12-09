@@ -261,6 +261,7 @@ async def ws_forensics_license_activate(hass: HomeAssistant, connection, msg) ->
     # how it went.
     from .telemetry import bump as _bump  # noqa: PLC0415
     _bump(hass, "addon_key:entered")
+    from .licence_homes import IncompleteAnswer  # noqa: PLC0415
     try:
         from .licence_homes import call, home_params, homes_padspan, homes_warning  # noqa: PLC0415
         # A different key starts this home afresh among that key's homes, and
@@ -270,23 +271,38 @@ async def ws_forensics_license_activate(hass: HomeAssistant, connection, msg) ->
         if new_key or st.data.get("license_home_status") == "removed":
             _hp["token"] = ""
         data = await call(hass, "validate", key, _hp)
+    except IncompleteAnswer:
+        data = {}                                       # no answer to go by: the busy line below
     except Exception as err:
         connection.send_error(msg["id"], "network",
             f"Could not reach the licence server ({err}). Check the internet connection and try again.")
         return
-    # A NEW free licence — a tester's two years — needs the usage report on,
-    # and keeps it on while it runs (2026-10-27). A key already here,
-    # entered again, is not new.
-    _free_new = bool(data.get("valid")) and new_key and str(data.get("plan") or "") == "tester"
+    # A key is stored only from an answer that says what it is: valid with its plan and its date. Anything less (the
+    # backup server's bare {"valid": true} to a home it knows, or no JSON object) stores nothing, and the panel says
+    # the busy line (settings.js LICENCE_LINES.busy): stored as it was, it would make an add-on key Pro with no end.
+    if not data or (data.get("valid") and not (data.get("plan") and str(data.get("expires_at") or "").strip())):
+        _bump(hass, "licence:bare_answer_kept")
+        connection.send_result(msg["id"], {"ok": False, "status": "busy"})
+        return
+    # A NEW free licence — a tester's two years, or a 90-day trial key typed in
+    # here — needs the usage report on, and keeps it on while it runs
+    # (2026-10-27). A key already here, entered again, is not new; nor is one
+    # the licence server says is paid for (report_free).
+    _plan = str(data.get("plan") or "")
+    _free_new = (bool(data.get("valid")) and new_key and _plan in ("tester", "trial")
+                 and data.get("report_free") is not True)
     if _free_new:
         from .telemetry import enabled as _report_on  # noqa: PLC0415
         if not _report_on(hass):
             _bump(hass, "addon_key:refused")
             connection.send_result(msg["id"], {"ok": False, "valid": False, "status": "report_off", "message":
-                "A tester key needs the usage report on (Settings → Tracking → Usage report), and it stays on while "
-                "the key runs. Turn it on, then enter the key again."})
+                TRIAL_KEY_REPORT_OFF if _plan == "trial" else TESTER_KEY_REPORT_OFF})
             return
     from .settings_store import licence_key_hash as _lk_hash  # noqa: PLC0415
+    # The same key again, now paid for (report_free: true, from the licence server): the usage report held on by it
+    # as a free licence lets go (update_check._keep_answer does the same at the daily check).
+    _lock_freed = (not new_key and data.get("valid") and data.get("report_free") is True
+                   and bool(st.data.get("report_locked_key")) and st.data.get("report_locked_key") == _lk_hash(key))
     if data.get("valid"):
         from .licence import NEEDS_UPDATE, answer_tier, normalize_addons, normalize_addons_until  # noqa: PLC0415
         # The server names the tier it sold ("pro" / "bright"). A server that
@@ -316,6 +332,11 @@ async def ws_forensics_license_activate(hass: HomeAssistant, connection, msg) ->
             # A new free licence holds the report on; any other new key lets go,
             # and so does an add-on key kept aside for a trial (the owner chose this one).
             **({"report_locked_key": _lk_hash(key) if _free_new else "", "license_addons_kept": {}} if new_key else {}),
+            **({"report_locked_key": ""} if _lock_freed else {}),
+            # A trial key here: one trial per home (settings_store.trial_had).
+            **({"license_trial_had": True} if _plan == "trial" else {}),
+            # A key the server answers as working is not a refused one any more (a renewal; ws_backup).
+            license_refused_keys=[h for h in (st.data.get("license_refused_keys") or []) if h != _lk_hash(key)],
             # Past two homes with a report off somewhere: the server's warning (or none).
             license_homes_warning=homes_warning(data),
             # A different key: a fresh home on it.
@@ -326,6 +347,8 @@ async def ws_forensics_license_activate(hass: HomeAssistant, connection, msg) ->
         )
         _now_addon = _is_addon_key(st.data)
         _bump(hass, "addon_key:addon" if _now_addon else "addon_key:pro_from_addon" if _was_addon else "addon_key:pro")
+        if _lock_freed:
+            _bump(hass, "licence:report_lock_freed")
         from .addon_report import note_gained  # noqa: PLC0415
         note_gained(hass, _had, _addons)
         if not new_key:
@@ -356,6 +379,14 @@ async def ws_forensics_license_activate(hass: HomeAssistant, connection, msg) ->
 # the new one too, has its usage report on (0.38.163).
 NEEDS_ALL_REPORTS_JOIN = ("To use this key on more than 2 homes, turn on the usage report on all of them, "
                           "including this one.")
+# A free key typed in with the usage report off (2026-10-27): a tester's, and a trial's (R1). A trial's is two
+# sentences already said: trial_start's first (below) and a tester key's last.
+TESTER_KEY_REPORT_OFF = ("A tester key needs the usage report on (Settings → Tracking → Usage report), and it stays on "
+                         "while the key runs. Turn it on, then enter the key again.")
+TRIAL_KEY_REPORT_OFF = ("The free trial needs the usage report on (Settings → Tracking → Usage report), and it stays on "
+                        "until the trial ends. Turn it on, then enter the key again.")
+# A second trial on a home that had one: the licence server's own words for it (its trial_exhausted).
+TRIAL_USED = "Your free trial has already been used for this email or install."
 
 
 @websocket_api.websocket_command(
@@ -386,6 +417,12 @@ async def ws_trial_start(hass: HomeAssistant, connection, msg) -> None:
     if not st:
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
+    # One trial per home: none again on a home that had one (an add-on key's home after its trial too; the panel
+    # doesn't offer it either, settings trial_had). Another home with the same email is the licence server's to refuse.
+    from .settings_store import trial_had  # noqa: PLC0415
+    if trial_had(st.data):
+        connection.send_result(msg["id"], {"ok": False, "status": "trial_exhausted", "message": TRIAL_USED})
+        return
     # Every free offer needs the opt-in usage report on (2026-10-27).
     # The trial card asks for it in the same step (views/trial_offer.js).
     from .telemetry import enabled as _report_on  # noqa: PLC0415
@@ -414,9 +451,12 @@ async def ws_trial_start(hass: HomeAssistant, connection, msg) -> None:
             license_tier=answer_tier(data),
             license_addons=[], license_addons_until={}, license_plan="trial",
             # An add-on key on this install is kept aside, and comes back when
-            # the trial ends (update_check._revalidate_license).
-            license_addons_kept=({k: st.data.get(k) for k in ADDON_KEY_FIELDS} if is_addon_key(st.data) else {}),
+            # the trial ends (update_check._revalidate_license); one kept aside
+            # already (by a Pro invite's year) stays kept, never dropped.
+            license_addons_kept=({k: st.data.get(k) for k in ADDON_KEY_FIELDS} if is_addon_key(st.data)
+                                 else (st.data.get("license_addons_kept") or {})),
             license_is_trial=True,
+            license_trial_had=True,       # one trial per home (settings_store.trial_had)
             # The usage report stays on until the trial ends (settings_store.report_locked_until).
             report_locked_key=licence_key_hash(str(data.get("key") or "")),
             forensics_enabled=True,

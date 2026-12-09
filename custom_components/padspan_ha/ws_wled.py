@@ -57,7 +57,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, NOT_LOADED_MESSAGE, PRO_PASS_FROM_TS, refusal
+from .const import DOMAIN, NOT_LOADED_MESSAGE, refusal
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
 
@@ -68,10 +68,8 @@ TIER = "bright"
 # WLED's Advanced tab and Exact look are light design: Advanced smart lighting's (2026-11-25, the owner), with Bright
 # and Pro as before.
 ADDON = "lighting"
-TIER_MSG = "The WLED Advanced tab needs PadSpan Bright Pro, PadSpan Pro or the Advanced smart lighting add-on."
-# Bright Pro is no longer sold from the end of December 15, 2026 (const.PRO_PASS_FROM_TS).
-# Chosen where it's sent, as `A if ... else B`, so the panel's translations find both.
-TIER_MSG_FROM_PASS = "The WLED Advanced tab needs PadSpan Pro or the Advanced smart lighting add-on."
+# PadSpan Pro or the add-on alone: Bright Pro is no longer sold (the owner, 2026-12-05).
+TIER_MSG = "The WLED Advanced tab needs PadSpan Pro or the Advanced smart lighting add-on."
 
 
 def _licensed(hass: HomeAssistant) -> bool:
@@ -503,7 +501,7 @@ _TARGET = {vol.Optional("entity_id"): str, vol.Optional("device_id"): str}
 async def _gate(hass: HomeAssistant, connection, msg) -> dict[str, Any] | None:
     """Tier + target resolution shared by every command. Sends the error."""
     if not _licensed(hass):
-        connection.send_error(msg["id"], "bright_required", TIER_MSG if time.time() < PRO_PASS_FROM_TS else TIER_MSG_FROM_PASS)
+        connection.send_error(msg["id"], "bright_required", TIER_MSG)
         return None
     tgt = _target(hass, msg)
     if tgt is None:
@@ -524,7 +522,7 @@ async def _gate(hass: HomeAssistant, connection, msg) -> dict[str, Any] | None:
 async def ws_wled_devices(hass: HomeAssistant, connection, msg) -> None:
     """Every WLED device HA knows, with its light entities — for teaming."""
     if not _licensed(hass):
-        connection.send_error(msg["id"], "bright_required", TIER_MSG if time.time() < PRO_PASS_FROM_TS else TIER_MSG_FROM_PASS)
+        connection.send_error(msg["id"], "bright_required", TIER_MSG)
         return
     from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
 
@@ -1214,7 +1212,7 @@ async def ws_wled_teams_get(hass: HomeAssistant, connection, msg) -> None:
 async def ws_wled_teams_set(hass: HomeAssistant, connection, msg) -> None:
     from .const import DATA_SETTINGS  # noqa: PLC0415
     if not _licensed(hass):
-        connection.send_error(msg["id"], "bright_required", TIER_MSG if time.time() < PRO_PASS_FROM_TS else TIER_MSG_FROM_PASS)
+        connection.send_error(msg["id"], "bright_required", TIER_MSG)
         return
     st0 = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     stored = (st0.data.get("wled_teams") if st0 else None) or []

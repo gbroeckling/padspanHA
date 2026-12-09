@@ -767,6 +767,94 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
   });
 }
 
+// 15. A home the key doesn't count, past its 14 days (editions.js proPitch, kind copy_home; the owner's words,
+//     2026-12-05): the banner says what happened and that the key is still valid, in the panel's language, with
+//     "Turn on Help improve PadSpan" for the reports rule (it opens the report's card: _openUsageReport, views/focus.js)
+//     and nothing to press for the month; never a Renew link. Any other pitch stays as it was, in English.
+{
+  const { readdirSync } = await import("node:fs");
+  const ED = await import(pathToFileURL(join(dirname(PANEL), "views", "editions.js")).href);
+  const FOCUS = await import(pathToFileURL(join(dirname(PANEL), "views", "focus.js")).href);
+  const openSrc = extract("_openUsageReport", "method");
+  const catalog = (lang) => {
+    const dir = join(dirname(PANEL), "i18n", lang), cat = {};
+    for (const f of readdirSync(dir)) if (f.endsWith(".json") && f !== "help.json") Object.assign(cat, JSON.parse(readFileSync(join(dir, f), "utf-8")));
+    return cat;
+  };
+  const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && k in v) ? String(v[k]) : m);
+  const COPY = { tier: "pro", pro_has_key: true, pro_active: false, license_tier: "pro", pro_days_left: -20,
+                 license_home_status: "needs_report", whatsnew_seen_version: "0.0.1", license_pay_ref: "0123456789abcdef0123" };
+  const STOPPED = "PadSpan Pro has stopped on this home.", VALID = "Your key is still valid.", TURN_ON = "Turn on Help improve PadSpan";
+  const banner = (settings, lang = "en", complexity = "advanced") => {
+    const cat = lang === "en" ? null : catalog(lang);
+    const tr = cat ? panelT(src, { t: (s, v) => fill(typeof cat[s] === "string" ? cat[s] : s, v), tn: (n, o, s, v) => fill(n === 1 ? o : s, { n, ...v }) })
+                   : { t: panelTr, tn: panelTn };
+    // eslint-disable-next-line no-new-func
+    const obj = new Function("APP_VERSION", "EDITIONS", "TRIAL", "_trialPromise", "_focusPromise", "t", "tn", `
+      ${elSrc}
+      return { _el: el, ${cardSrc}, ${openSrc} };
+    `)(APP_VERSION, ED, null, Promise.resolve(), Promise.resolve(FOCUS), tr.t, tr.tn);
+    const c = ctx(settings);
+    c._el = obj._el;
+    c.state.complexity = complexity;
+    c.state.view = "overview";
+    c._openUsageReport = obj._openUsageReport;
+    const out = obj._whatsNewCard.call(c);
+    const line = out && out.querySelector("[data-pitch]");
+    return { c, out, line, cat };
+  };
+  const lineText = (line) => line && line.childNodes[0] && line.childNodes[0].textContent;
+  t("banner, copy home: what happened and that the key is valid, in English as proPitch says it, with the one button", () => {
+    const { out, line } = banner(COPY);
+    assert(line && line.getAttribute("data-pitch") === "copy_home", "no copy-home line");
+    assert(lineText(line) === STOPPED + " " + VALID + " " && lineText(line) === ED.proPitch(COPY).text, JSON.stringify(lineText(line)));
+    const btn = line.querySelector("button");
+    assert(btn && btn.textContent === TURN_ON, "no Turn on Help improve PadSpan button");
+    assert(!line.querySelector("a") && !/Renew/.test(out.textContent), "a Renew link on a copy home: " + out.textContent);
+  });
+  for (const lang of ["de", "fr", "nl"]) {
+    t(`banner, copy home: the line and its button in ${lang}, the card's own translations`, () => {
+      const { line, cat, out } = banner(COPY, lang);
+      for (const k of [STOPPED, VALID, TURN_ON]) assert(typeof cat[k] === "string" && cat[k] !== k, `${lang}: ${k} untranslated`);
+      assert(lineText(line) === cat[STOPPED] + " " + cat[VALID] + " ", JSON.stringify(lineText(line)));
+      assert(line.querySelector("button").textContent === cat[TURN_ON], line.textContent);
+      assert(!line.querySelector("a") && !/Renew/.test(out.textContent), "a Renew link");
+      const rate = banner({ ...COPY, license_home_status: "activation_rate" }, lang).line;
+      assert(lineText(rate) === cat[STOPPED] + " " + cat[VALID] + " " && !rate.querySelector("button") && !rate.querySelector("a"),
+             "the month's line: " + rate.textContent);
+      // Any other pitch: its English text and its link, as before.
+      const exp = { ...COPY, license_home_status: "" };
+      const other = banner(exp, lang).line;
+      assert(lineText(other) === ED.proPitch(exp).text && other.querySelector("a") && /^Renew PadSpan Pro/.test(other.querySelector("a").textContent),
+             "another pitch changed: " + other.textContent);
+    });
+  }
+  t("banner, copy home for the month: no button, no Renew", () => {
+    const { line, out } = banner({ ...COPY, license_home_status: "activation_rate" });
+    assert(lineText(line) === STOPPED + " " + VALID + " " && !line.querySelector("button") && !line.querySelector("a"), line.textContent);
+    assert(!/Renew/.test(out.textContent), out.textContent);
+  });
+  // (awaited: the focus module arrives through a promise, as in the panel)
+  for (const complexity of ["advanced", "basic"]) {
+    await (async (label) => { try { await (async () => {
+      const { c, line } = banner(COPY, "en", complexity);
+      line.querySelector("button").click();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      const st = c.state;
+      assert(st.view === "settings" && st._settingsTab === "presence", "not Settings → Tracking: " + JSON.stringify([st.view, st._settingsTab]));
+      if (complexity === "basic") {
+        assert(st._focus && st._focus.part === "usage_report" && st._focus.back.view === "overview" && !st._settingsPart && !st._presenceReveal,
+               "Basic: not just the report's card: " + JSON.stringify(st._focus));
+      } else {
+        assert(!st._focus && st._settingsPart === "usage_report" && st._presenceReveal === "privacy",
+               "Advanced: not scrolled to the report's card: " + JSON.stringify([st._settingsPart, st._presenceReveal]));
+      }
+      assert(!c._saved.length, "the button saved something: " + JSON.stringify(c._saved));
+    })(); ok.push(label); } catch (e) { fail.push(`${label}: ${e && e.message ? e.message : e}`); } })(
+      `banner, copy home: the button opens the usage report's card (${complexity}) and turns nothing on`);
+  }
+}
+
 for (const o of ok) console.log(`  ok   ${o}`);
 for (const f of fail) console.log(`  FAIL ${f}`);
 console.log(`${ok.length} passed, ${fail.length} failed`);

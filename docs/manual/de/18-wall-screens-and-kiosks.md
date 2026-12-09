@@ -56,8 +56,16 @@ Knopf **Neu laden**.
 
 Öffne die Atlas-Seite mit `?kiosk=1`, und sie wird zur Wand:
 
-- das ganze Haus passt auf den Bildschirm, jede Etage von oben nach unten, und die Kopfzeile
-  verschwindet;
+- das Haus öffnet etwas näher als das ganze Haus, damit es die Breite des Bildschirms nutzt: die
+  oberste und unterste Etage werden ein wenig abgeschnitten, und die Kopfzeile verschwindet. Von Hand
+  gezoomt oder verschoben, behält dieser Bildschirm es, auch über Neustarts (**100%** zeigt das ganze
+  Haus und wird genauso behalten). **Edgecut** in seiner **⋯**-Liste geht weiter und schneidet auch links
+  und rechts ab. **Puzzleteile** in derselben Liste (aus, bis es angehakt wird) zeichnet jede Etage als
+  ein Teil in der Form ihrer Räume, eine Etage aus getrennten Teilen als ein Teil je Teil, jedes für sich
+  schräg gestellt, in seine eigene Richtung geneigt und in der Größe angepasst und so zusammengesetzt,
+  dass es den Bildschirm füllt, jeder Raum sichtbar und frei von den runden Knöpfen des Bildschirms,
+  jedes Teil auf seiner Lasche benannt. Der Bildschirm rechnet es beim ersten Mal in wenigen Sekunden
+  aus und behält es;
 - die Leiste, die Legenden, die Werkzeugleisten und Raumnamen der 3D-Ansicht und der Regen wachsen
   mit dem Bildschirm: ihre übliche Größe bei 1080p, doppelt so groß bei 4K, damit man sie quer
   durch den Raum lesen kann;

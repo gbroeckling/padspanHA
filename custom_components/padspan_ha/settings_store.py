@@ -63,10 +63,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "room_audio_matches": {},
     "room_audio_ha_speakers": False,
     "room_audio_matched": False,   # the matching card kept its picks once: no more guesses (rooms cleared on purpose stay so)
+    "room_audio_speakers": False,  # the matching card was saved since the common speakers are offered without the tick: a house set up before offers what it did until then
     # The owner's tidy-up in the same card: each player's sources renamed, hidden and ordered ({player: {names, hidden,
     # order}}, ws_settings.clean_room_audio_sources) and its volume limit ({player: 0.1..1}, clean_room_audio_limits).
     "room_audio_sources": {},
     "room_audio_limits": {},
+    # Tell a person (tell.py): off until chosen in Settings; nothing runs while off. An administrator's.
+    "tell_enabled": False,
+    "tell_tts_entity": "",         # the text-to-speech entity that speaks; "" = the first tts.* entity Home Assistant has
+    "tell_quiet": "",              # "HH:MM-HH:MM": nothing is spoken then, the phone instead; "" = no quiet hours
     "optimize_for_scale": False,  # several wall screens: a slim snapshot for Overview and the 3D people, a longer shared cache, no polls while a page is hidden — snapshot_builder.slim_snapshot
     # Enhanced security (ws_common.require_admin_if_enhanced): off = every
     # command as before; on = only an admin changes the home's shared setup.
@@ -578,6 +583,13 @@ def trial_state_kept(live: dict[str, Any] | None, other: dict[str, Any] | None =
                            "trial_end_week_done": bool(a.get("trial_end_week_done") or b.get("trial_end_week_done")),
                            "trial_end_day_done": bool(a.get("trial_end_day_done") or b.get("trial_end_day_done")),
                            "trial_end_no_thanks": bool(a.get("trial_end_no_thanks") or b.get("trial_end_no_thanks"))}
+    # A trial that ran here, and the keys the licence server refused: this install's history, so neither a second trial
+    # nor a refused key comes back with a restore or a reset. Said only when either side has one.
+    if trial_had(a) or trial_had(b):
+        out["license_trial_had"] = True
+    _refused = refused_keys_merged(a.get("license_refused_keys"), b.get("license_refused_keys"))
+    if _refused:
+        out["license_refused_keys"] = _refused
     # Feature tips (tips.py): what was shown, dismissed or used is this install's history, merged from both sides
     # (merge_state), so a restore or a reset never brings a seen tip back; and "No more tips" stays: the live switch
     # (this install's choice now) wins, the other side's only where the live settings never had one.
@@ -838,13 +850,44 @@ def licence_key_hash(key: str) -> str:
     return hashlib.sha256(str(key or "").strip().upper().encode()).hexdigest() if str(key or "").strip() else ""
 
 
+def trial_had(data: dict | None) -> bool:
+    """Whether a PadSpan Pro trial ran on this install: noted when one starts or a trial key is seen
+    (license_trial_had, True once, backend-only and with no default, as license_plan), or a trial key is here now, or
+    the trial's end card was shown or answered No thanks (views/trial_end.js shows it only to a trial key: the record
+    of a trial that ended before license_trial_had was noted). The trial is one per home, so none is offered or started
+    again (ws_forensics.ws_trial_start; the settings payload's trial_had, views/trial_offer.js trialOfferable). Kept
+    through a reset and a restore (trial_state_kept)."""
+    d = data or {}
+    return (d.get("license_trial_had") is True or d.get("license_is_trial") is True
+            or str(d.get("license_plan") or "") == "trial"
+            or any(d.get(k) is True for k in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks")))
+
+
+_REFUSED_KEYS_MAX = 8
+
+
+def refused_keys_merged(*lists: Any) -> list[str]:
+    """license_refused_keys from each side, in order, each hash once, the newest _REFUSED_KEYS_MAX. The list (backend-only,
+    no default, as license_plan) holds the licence_key_hash of each key the licence server refused as a key
+    (licence.KEY_REFUSALS: ended or unknown), so a restore never brings one back (ws_backup)."""
+    out: list[str] = []
+    for lst in lists:
+        for h in lst if isinstance(lst, list) else []:
+            if isinstance(h, str) and len(h) == 64 and h not in out:
+                out.append(h)
+    return out[-_REFUSED_KEYS_MAX:]
+
+
 def report_locked_until(data: dict) -> str:
     """The free licence's end ("" when nothing holds the usage report on).
     Every new free licence (the 90-day trial, a tester's two years, a free
     year of Pro) needs the report on, and it stays on until that licence ends
     (2026-10-27). The lock is the key it was given with
     (report_locked_key, a hash): a bought key in its place, or the licence's
-    end, lets it go; a free licence from before the rule never had one."""
+    end, lets it go; a free licence from before the rule never had one. The
+    same key bought in place (a trial or a free year turned into a paid one)
+    lets it go only when the licence server says the key's term is paid for
+    (validate's report_free: true; update_check._keep_answer)."""
     from datetime import datetime, timezone  # noqa: PLC0415
     locked = str(data.get("report_locked_key") or "")
     if not locked or locked != licence_key_hash(data.get("forensics_license_key") or ""):

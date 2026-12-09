@@ -113,5 +113,7 @@
 "When it ends, these stop by {date} at the latest: {list}.": "Wenn sie endet, fällt Folgendes spätestens am {date} weg: {list}.",
 "These can stop at any time now, and by {date} at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens am {date}: {list}.",
 "These can stop at any time now, and by the end of today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens zum Ende des heutigen Tages: {list}.",
-"These can stop at any time now, and by {time} today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens heute um {time}: {list}."
+"These can stop at any time now, and by {time} today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens heute um {time}: {list}.",
+"Tell someone, in the room they are in": "Jemandem etwas sagen, in dem Raum, in dem er ist",
+"Tell a person: tap someone on the map and type a message. It is said on a speaker in their room, or sent to their phone.": "Nachricht an eine Person: Tippe auf der Karte auf jemanden und schreibe eine Nachricht. Sie wird auf einem Lautsprecher in seinem Raum gesprochen oder an sein Handy gesendet."
 }

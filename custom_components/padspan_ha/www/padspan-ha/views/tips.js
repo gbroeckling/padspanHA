@@ -56,8 +56,12 @@ const ATLAS = Object.freeze(["atlas_adjust"]);
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 // Audio used: the room card's words (room_controls:<word>), the same list as the usage report's addon_report.AUDIO_USED
 // (tests/test_tips.py holds the two equal).
+// The speakers Tell a person can speak on without stopping the music (tell.py RESTORING; tests/test_tell.py holds the
+// two equal): a house with one, or with a Companion App phone, has somewhere for a message to go.
+export const TELL_SPEAKERS = Object.freeze(["sonos", "music_assistant", "squeezebox"]);
 export const AUDIO_USED = Object.freeze(["up", "down", "mute", "off", "match_saved", "source", "sound_mode", "play", "pause", "next",
-  "previous", "scan", "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved"]);
+  "previous", "scan", "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved",
+  "play_open", "play_item", "move"]);
 /** A setting that is on: true, a non-empty list, map or text. */
 export function isOn(v) {
   if (v === true) return true;
@@ -146,6 +150,13 @@ export const TIPS = Object.freeze([
     fit: (f) => (f.house3d && f.tracked ? 2 : 0),
     used: { settings: ["atlas_3d_people"] },
     target: { view: "settings", tab: "atlas", part: "la3d", focus: "liveAboard" } },
+  { id: "tell", need: "pro", where: BOTH, admin: true,
+    get title() { return t("Tell someone, in the room they are in"); },
+    get body() { return t("Tell a person: tap someone on the map and type a message. It is said on a speaker in their room, or sent to their phone."); },
+    // Never on a Home Assistant too old for it (settings.tell_ha_old, tell.py MIN_HA): its switch is greyed there.
+    fit: (f) => (!f.tellOld && f.people && (f.speakers || f.phones) ? 2 : 0),
+    used: { settings: ["tell_enabled"] },
+    target: { view: "settings", tab: "presence", part: "tell", reveal: "phones" } },
   { id: "atlas_overview", need: "pro", where: BOTH, admin: true, surface: "overview",
     get title() { return t("Open on the Atlas"); },
     get body() { return t("Overview can show the Atlas, your lights and rooms, instead of the classic map."); },
@@ -302,6 +313,7 @@ export function factsFrom(src) {
   const openers = o.openers instanceof Set ? o.openers : openersFrom(model, s, states);
   const f = { plans: 0, rooms: 0, lights: 0, placedLights: 0, receivers: 0, tracked: 0, climate: 0, airSensors: 0,
     shades: 0, garage: 0, openings: 0, media: 0, audioMatched: 0, alarmPanels: 0, wled: 0, vacuums: 0, aiTasks: 0,
+    speakers: 0, phones: 0, people: s.atlas_3d_people === true, tellOld: s.tell_ha_old === true,
     house3d: s.atlas_3d_enabled === true, wifiSurvey: !!o.wifiSurvey };
   for (const eid of Object.keys(states)) {
     const st = states[eid], dom = eid.split(".")[0];
@@ -314,7 +326,8 @@ export function factsFrom(src) {
     }
     else if (dom === "binary_sensor") { if (dc === "door" || dc === "window" || dc === "garage_door" || dc === "opening") f.openings++; }
     else if (dom === "sensor") { if (dc === "temperature" || dc === "humidity" || dc === "carbon_dioxide") f.airSensors++; }
-    else if (dom === "media_player") f.media++;
+    else if (dom === "media_player") { f.media++; if (ents[eid] && TELL_SPEAKERS.includes(ents[eid].platform)) f.speakers++; }
+    else if (dom === "device_tracker") { if (ents[eid] && ents[eid].platform === "mobile_app") f.phones++; }
     else if (dom === "alarm_control_panel") f.alarmPanels++;
     else if (dom === "vacuum") f.vacuums++;
     else if (dom === "ai_task") f.aiTasks++;

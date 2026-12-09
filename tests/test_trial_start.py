@@ -139,9 +139,9 @@ def test_a_new_free_licence_holds_the_usage_report_on_until_it_ends() -> None:
     assert H("pspan-t ") == H("PSPAN-T") and H("") == ""
     s = _read(_CC / "ws_forensics.py")
     assert 'report_locked_key=licence_key_hash(str(data.get("key") or "")),' in s[s.index("async def ws_trial_start("):]
-    # A tester key typed in: refused with the report off, locked when new.
+    # A tester or trial key typed in: refused with the report off, locked when new (tests/test_r1_licence.py runs it).
     act = s[:s.index("async def ws_trial_start(")]
-    assert '_free_new = bool(data.get("valid")) and new_key and str(data.get("plan") or "") == "tester"' in act
+    assert '_plan in ("tester", "trial")' in act and "_free_new = (" in act
     assert '"report_locked_key": _lk_hash(key) if _free_new else ""' in act
     # The panel sees only the end date, never the hash.
     common = _read(_CC / "ws_common.py")

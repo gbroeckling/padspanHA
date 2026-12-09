@@ -204,14 +204,28 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out = dict(st.data)
     state = _pro_expiry_state(hass)
     from .licence import addons_allowed as _addons, edition as _edition, effective_tier as _eff, is_addon_key as _addon_key  # noqa: PLC0415
+    from .licence import tier_at_least as _licence_tier_ok  # noqa: PLC0415
     from .build_info import TIER_FLOOR as _floor  # noqa: PLC0415
     out["forensics_license_key"] = ""          # never leaves the backend
     out["license_home_token"] = ""             # nor this home's token (licence_homes.py)
     out["license_install_id"] = ""             # nor its own licence id
     # A free licence holding the usage report on: its end, never the key's hash.
-    from .settings_store import report_locked_until as _rlu  # noqa: PLC0415
+    from .settings_store import report_locked_until as _rlu, trial_had as _trial_had  # noqa: PLC0415
     out["report_locked"] = _rlu(st.data if st else {})
     out.pop("report_locked_key", None)
+    out.pop("license_refused_keys", None)       # hashes of keys: backend-only (ws_backup)
+    # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
+    out.pop("license_trial_had", None)
+    out["trial_had"] = _trial_had(st.data)
+    # The key's reference for the licence server's Buy link (licence.pay_ref), never the key: the panel's buy links
+    # carry it (views/editions.js buyLink, buyUrl). None without a key.
+    from .licence import addons_running as _running, pay_ref as _pay_ref  # noqa: PLC0415
+    _ref = _pay_ref(st.data.get("forensics_license_key"))
+    if _ref:
+        out["license_pay_ref"] = _ref
+    # The add-ons the key holds that have not ended (no grace): the pair price is offered only for these
+    # (views/editions.js addonPriceFor), as the licence server charges it only while the other one runs.
+    out["addons_running"] = _running(st.data)
     # Vacation Mode's learned patterns are backend-only and the biggest
     # thing in the store (hundreds of KiB): never sent on every settings
     # read and reply (round 6).
@@ -253,6 +267,12 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # The tier model (licence.py): the frontend reads these and never
     # re-implements the ladder.
     out["tier"] = _eff(st.data, bool(state["active"]))
+    # Tell a person (tell.py): whether this licence has it, the backend's own answer (tell.LICENCE_TIER), so the
+    # panel's button, its Settings card and its tip never name a rung themselves.
+    from .tell import LICENCE_TIER as _tell_tier, ha_ok as _tell_ha_ok  # noqa: PLC0415
+    out["tell_allowed"] = _licence_tier_ok(out["tier"], _tell_tier)
+    if not _tell_ha_ok():                      # a Home Assistant before tell.MIN_HA: nobody has it, and the card says why
+        out["tell_allowed"], out["tell_ha_old"] = False, True
     # The add-ons this install may use: all of them on Pro, else the ones an
     # active key carries (licence.addon_allowed); views/editions.js addonAllowed reads it.
     out["addons_licensed"] = _addons(st.data, bool(state["active"]))

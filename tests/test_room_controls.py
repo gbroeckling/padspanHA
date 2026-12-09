@@ -46,10 +46,15 @@ def run():
                                   # the review's fixes: Home Assistant core's Control4 room, no level, a held slider, the limit's gaps,
                                   # only what sounds, the group's leader, odd source names, the picture, the selects, the Sources card, one read
                                   "c4-core", "no-level", "held", "limit-gaps", "all-off-quiet", "share-leader", "odd-sources", "picture", "selects",
+                                  # the speakers offered without the tick (2026-12), and a house set up before them unchanged
+                                  "speakers", "speaker-prefill", "house-unchanged",
                                   "sources-card", "memo", "drag-then-step", "doc-pointer",
                                   # the whole-beta inspection: Room off quiets what it can't turn off, one shade rule, idle, a
                                   # thermostat's range, what the card's parts show, the sheet's repeats and a wall's size
                                   "room-off-quiet", "shade-rule", "idle", "range", "shown-in", "sheet-tidy",
+                                  # Play on a Music Assistant player (the owner, 2026-12-06): its button on those rows alone, its
+                                  # card's parts, the search's pause and late answers, Liked alone, an item, Bring here, no entry
+                                  "play-button", "play-card", "play-search", "play-recent", "play-item", "play-move", "play-no-entry",
                                   "german"])
 def test_room_controls(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
@@ -62,7 +67,8 @@ def _src(rel: str) -> str:
 def test_the_counts_are_a_closed_list_and_carry_no_name():
     want = {f"room_controls:{w}" for w in ("on", "match_open", "match_saved", "up", "down", "mute", "off", "climate", "cover", "room_off",
                                           "source", "sound_mode", "play", "pause", "next", "previous", "scan", "slider", "sound",
-                                          "share", "unshare", "all_off", "sources_saved", "limit_saved")}
+                                          "share", "unshare", "all_off", "sources_saved", "limit_saved",
+                                          "play_open", "play_item", "move")}
     assert want == T.ROOM_CONTROLS_EVENTS and all(T.event_allowed(e) for e in want)
     for bad in ("room_controls:media_player.c4_kitchen", "room_controls:Kitchen", "room_controls:control4", "room_controls:35"):
         assert not T.event_allowed(bad), bad
@@ -81,9 +87,10 @@ def test_the_counts_are_a_closed_list_and_carry_no_name():
 def test_the_settings_are_an_administrators_and_kept_clean():
     """Both the command's schema and its handler know the two keys; the matches keep players only, each in one room."""
     keys = {str(getattr(k, "schema", k)) for k in WS.ws_settings_set.ws_schema}
-    assert {"room_audio_matches", "room_audio_ha_speakers", "room_audio_matched", "room_audio_sources", "room_audio_limits"} <= keys
+    assert {"room_audio_matches", "room_audio_ha_speakers", "room_audio_matched", "room_audio_speakers", "room_audio_sources",
+            "room_audio_limits"} <= keys
     assert DEFAULT_SETTINGS["room_audio_matches"] == {} and DEFAULT_SETTINGS["room_audio_ha_speakers"] is False
-    assert DEFAULT_SETTINGS["room_audio_matched"] is False
+    assert DEFAULT_SETTINGS["room_audio_matched"] is False and DEFAULT_SETTINGS["room_audio_speakers"] is False
     assert DEFAULT_SETTINGS["room_audio_sources"] == {} and DEFAULT_SETTINGS["room_audio_limits"] == {}
     # The owner's tidy-up, cleaned as the card cleans it (room_controls.js cleanSources / cleanLimits).
     got_s = WS.clean_room_audio_sources({"media_player.denon": {"names": {"TV": " Television ", "CD": "CD", "x": 3}, "hidden": ["Phono", "Phono", 1],
@@ -101,11 +108,17 @@ def test_the_settings_are_an_administrators_and_kept_clean():
     assert 'or "room_audio_sources" in msg or "room_audio_limits" in msg:' in block
     assert '"Only an administrator can match players to rooms"' in block
     assert block.index('"Only an administrator') < block.index("clean_room_audio_sources(") < block.index("clean_room_audio_limits(")
+    assert 'or "room_audio_speakers" in msg' in block
+    assert src.index('"Only an administrator can match players to rooms"') < src.index('payload["room_audio_speakers"]')
 
 
 def test_the_systems_are_one_list_in_one_module():
     rc = _src("views/room_controls.js")
     assert rc.count("export const ROOM_AUDIO_SYSTEMS") == 1
+    # The speakers offered without the tick are one list too, and the report counts the same ones (addon_report.py).
+    from custom_components.padspan_ha import addon_report as A
+    block = rc[rc.index("export const ROOM_SPEAKER_SYSTEMS"):]
+    assert tuple(re.findall(r"(\w+): \"", block[:block.index("});")])) == A.SPEAKER_SYSTEMS
     for name in ('control4: "Control4"', "denonavr", "triad-audio-matrix"):
         assert all(name not in _src(f) for f in ("lights_panel.js", "views/lights_map.js", "views/iso_lights.js")), name
 
@@ -113,7 +126,10 @@ def test_the_systems_are_one_list_in_one_module():
 def test_the_module_asks_home_assistant_only_through_its_host_and_never_says_bright():
     rc = _src("views/room_controls.js")
     code = "\n".join(ln for ln in rc.splitlines() if not ln.lstrip().startswith("//"))
-    assert "callWS" not in code and "localStorage" not in code and "fetch(" not in code
+    # One callWS, Play's (2026-12-06): a Music Assistant action that answers, asked as a service call with its response
+    # data; never a command of PadSpan's own (those are the host's: save, count).
+    assert code.count("callWS(") == 1 and 'H().callWS({ type: "call_service", domain: MA, service, service_data: data, return_response: true })' in code
+    assert "padspan_ha/" not in code and "localStorage" not in code and "fetch(" not in code
     imports = re.findall(r"import\(`\./([a-z0-9_]+)\.js", code)
     assert imports == ["i18n", "dialog_keys"], imports
     for f in ("views/room_controls.js", "../../../../tests/js/room_controls.mjs"):
@@ -156,3 +172,18 @@ def test_the_matching_card_goes_with_the_panel():
     panel = _src("lights_panel.js")
     body = panel[panel.index("disconnectedCallback(){"):][:1500]
     assert "if(this._rc) this._rc.close();" in body
+
+
+def test_the_play_cards_words_say_where_its_pictures_come_from():
+    """It said PadSpan "contacts no music service", while an item's picture is loaded by the browser from the address
+    Music Assistant gives, which can be the service's own picture server. The words say so now; the card is as it was."""
+    for name, said, gone in (("15-the-atlas.md", "signs in to no music service", "contacts no music service"),
+                             ("de/15-the-atlas.md", "meldet sich bei keinem Musikdienst an", "spricht selbst mit keinem Musikdienst")):
+        text = " ".join((_ROOT / "docs" / "manual" / name).read_text(encoding="utf-8").split())
+        assert said in text and gone not in text, name
+        assert ("picture server" in text) or ("Bildserver des Musikdienstes" in text), name
+    note = (_ROOT / "changelog.d" / "audio-play-from-music-assistant.md")
+    if note.exists():                                              # until the release gathers it
+        text = note.read_text(encoding="utf-8")
+        assert "signs in to no music service" in text and "picture server" in text and "contacts no music service" not in text
+    assert "no music service is talked to from here" not in _src("views/room_controls.js")

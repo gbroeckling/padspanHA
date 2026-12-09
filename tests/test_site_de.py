@@ -60,8 +60,8 @@ def _cat(**extra) -> dict:
 def test_the_german_page_is_ready_to_go_live(b, pages) -> None:
     """Everything deploy_site.py checks before it uploads anything: coverage, the
     drop/raw entries still matching, the way back to English, lang and canonical,
-    hreflang, identical PayPal forms and scripts, no relative links, the version
-    claims and the release history left out."""
+    hreflang, the English page's Buy links with lang=de and no PayPal form, identical
+    scripts, no relative links, the version claims and the release history left out."""
     en, de, rep = pages
     assert b.check(en, de, rep) == []
 
@@ -84,12 +84,43 @@ def test_both_pages_name_each_other(b, pages) -> None:
 
 
 def test_it_sells_exactly_what_the_english_page_sells(b, pages) -> None:
-    """The same forms, action, method and every field: only the button text is German.
-    Pro for life is $168 in the form itself since the Dec 1 tidy, with no switch."""
+    """The English page's Buy links, each with lang=de and nothing else changed, so the licence server's pages are
+    German and PayPal returns the buyer to /de/; no PayPal form on either page. Only the link's text is German.
+    Pro for life is $168 in the page itself since the Dec 1 tidy, with no switch."""
     en, de, _ = pages
-    assert len(b._forms(en)) >= 4
-    assert b._forms(de) == b._forms(en)
-    assert 'name="amount" value="168.00" id="pl-amount"' in de and "data-launch-until" not in de
+    assert len(b.buy_links(en)) >= 4 and all("lang=" not in link for link in b.buy_links(en))
+    assert b.buy_links(de) == [link + "&amp;lang=de" for link in b.buy_links(en)]
+    assert b.buy_links(en)[0] == "https://traks.ca/license/?action=buy&amp;item=padspan-pro-annual&amp;from=site"
+    assert b.paypal_forms(en) == [] and b.paypal_forms(de) == []
+    assert '<span id="pl-price">168</span>' in de and "data-launch-until" not in de
+    for text in ("PadSpan Pro mit PayPal kaufen", "PadSpan Pro auf Lebenszeit mit PayPal kaufen",
+                 "Zwei Jahre PadSpan Pro mit PayPal kaufen", "Kaufen"):
+        assert re.search(r'<a class="btn (?:primary|ghost)" href="https://traks\.ca/license/\?action=buy&amp;[^"]*" [^>]*>'
+                         + text + "</a>", de), text
+    assert not re.search(r">Buy[^<]*</a>", de), "a Buy link's text left in English"
+
+
+def test_the_buy_links_must_be_right_before_the_german_page_goes_live(b, pages) -> None:
+    """check() stops a deploy when the English page has no Buy link, when the German page's are not the English
+    ones with lang=de (one missing, another item, another parameter), or when either page has a PayPal form.
+    A Donate form would be let through."""
+    en, de, rep = pages
+    link = '&amp;item=padspan-addon-audio&amp;from=site'
+    form = '<form action="https://www.paypal.com/cgi-bin/webscr" method="post"><input name="amount" value="45.00"></form>'
+    donate = '<form action="https://www.paypal.com/donate" method="post"><input name="hosted_button_id" value="X"></form>'
+
+    def problems(en_page: str, de_page: str) -> list[str]:
+        return [p for p in b.check(en_page, de_page, rep) if "Buy link" in p or "PayPal form" in p]
+
+    assert problems(en, de) == []
+    assert problems(en, de.replace(link + "&amp;lang=de", link)) == ["the German page's Buy links are not the English page's with lang=de"]
+    assert problems(en, de.replace(link, link.replace("audio", "alarm"))) == ["the German page's Buy links are not the English page's with lang=de"]
+    assert problems(en, de.replace(link + "&amp;lang=de", link + "&amp;lang=de&amp;r=0")) != []
+    none = re.sub(r'<a class="btn[^>]*action=buy[^>]*>[^<]*</a>', "", en)
+    assert problems(none, b.build(none)[0]) == ["the English page has no Buy link"]
+    for with_form in ((en + form, de), (en, de + form)):
+        assert problems(*with_form) == ["a page has a PayPal form: every buy button is a Buy link (only Donate may be a form)"]
+    assert problems(en + donate, de + donate) == []
 
 
 def test_no_language_claim_that_is_untrue_in_german(pages) -> None:
@@ -251,6 +282,7 @@ def deploy(monkeypatch, b):
         return SimpleNamespace(returncode=0, stdout="" if text else b"", stderr="" if text else b"")
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(mod, "buy_gates", lambda server=True: [])        # no network (tests/test_catalogue.py has them)
     monkeypatch.setattr(mod, "preflight_htaccess", lambda: [])
     monkeypatch.setattr(mod, "verify_live", lambda version: True)
     monkeypatch.setattr(mod, "tell_indexnow", lambda urls, what: calls.append(f"indexnow {len(urls)}"))   # no network
@@ -296,6 +328,7 @@ def test_the_htaccess_is_tried_before_anything_is_uploaded(monkeypatch, b) -> No
         return "404" if key[0] == "/missing.html" else answers[key]
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(mod, "buy_gates", lambda server=True: [])        # no network
     monkeypatch.setattr(mod, "origin", fake_origin)
     monkeypatch.setattr(mod, "verify_live", lambda version: True)
     monkeypatch.setattr(mod, "tell_indexnow", lambda urls, what: None)   # no network
@@ -316,6 +349,7 @@ def test_a_failed_htaccess_check_cleans_up_and_uploads_nothing(monkeypatch) -> N
         return SimpleNamespace(returncode=0, stdout="" if text else b"", stderr="" if text else b"")
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(mod, "buy_gates", lambda server=True: [])        # no network
     monkeypatch.setattr(mod, "origin", lambda *a, **k: "500")
     monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--version", "9.9.9"])
     with pytest.raises(SystemExit, match="nothing was uploaded"):

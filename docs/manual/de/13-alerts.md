@@ -14,6 +14,7 @@ wie du es ein- oder ausschaltest.
 | Der Urlaubsmodus endet oder wird ausgeschaltet | Eine Home-Assistant-Benachrichtigung, und die Alarmziele aus Folgen | Immer, solange der Urlaubsmodus genutzt wird |
 | Ein Gast kommt, geht oder betritt einen Raum, den er nicht betreten soll | Dein Handy oder eine Home-Assistant-Benachrichtigung | Wenn du einen Gast-Tag verleihst |
 | Gestern zu Hause: wer kam und ging, Gäste, die am längsten leeren Räume, brennende Lichter | Dein Handy oder eine Home-Assistant-Benachrichtigung, jeden Morgen | **Einstellungen → Ortung → Handys und Gast-Tags → Gestern zu Hause** (aus, bis du es einschaltest) |
+| Eine Nachricht für eine einzelne Person, auf der Karte geschrieben (Nachricht an eine Person) | Ein Lautsprecher in dem Raum, in dem sie ist, sonst ihr Handy | **Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person** (aus, bis du es einschaltest; PadSpan Pro) |
 | PadSpan konnte ein Speichern nicht bestätigen | **Einstellungen → Reparaturen** von Home Assistant | Immer an |
 | Eine neue stabile Version | Eine Home-Assistant-Benachrichtigung | Ab Werk an; siehe [Kapitel 3](03-install-update-uninstall.md) |
 | Claudes Lesevorgänge überschreiten dein Monatslimit | Eine Home-Assistant-Benachrichtigung | **Einstellungen → KI** (aus, solange du es nicht einstellst) |
@@ -293,6 +294,93 @@ Gut zu wissen:
 - Die Zeilen zu leeren Räumen und Lichtern brauchen Traceback-Aufzeichnungen von vor dem Tag; eine
   neue Installation lässt sie an ihrem ersten Tag weg.
 - Die Nachricht ist auf Englisch, wie alle Benachrichtigungen von PadSpan.
+
+## Nachricht an eine Person
+
+Eine Nachricht für eine einzelne Person, gesprochen dort, wo sie gerade ist. Es ist keine Durchsage
+ans ganze Haus. Aus, bis du sie unter
+**Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person** einschaltest (nur ein
+Administrator; PadSpan Pro). Die Personen müssen auf der Karte sein: **Show people**
+([Kapitel 16](16-live-aboard.md#einschalten)). Das braucht Home Assistant 2024.10 oder neuer: Auf
+einem älteren lässt sich der Schalter nicht einschalten, und seine Karte sagt das.
+
+1. Tippe im Atlas, auf der flachen Karte oder in Live Aboard, auf eine Person und drücke auf ihrer
+   Karte **Nachricht…**.
+2. **An** listet jede Person in Home Assistant, jeweils mit dem Ort, an den eine Nachricht jetzt
+   ginge. Wähle eine, schreibe die Nachricht (höchstens 300 Zeichen) und drücke **Senden**.
+
+| Wo die Person ist | Was mit der Nachricht passiert |
+|---|---|
+| Zu Hause, in einem Raum mit einem Lautsprecher, der sprechen kann | Sie wird auf diesem Lautsprecher gesprochen, mit dem Home-Assistant-Namen des Absenders vorweg: „Sam: Das Essen ist fertig“. |
+| Zu Hause, ohne solchen Lautsprecher in der Nähe | Sie geht an ihr Handy, als Benachrichtigung vom Absender. |
+| Außer Haus | Sie wartet, bis die Person zu Hause ist, höchstens 12 Stunden, und wird dann wie oben gesprochen oder gesendet. |
+| Zu Hause, ohne solchen Lautsprecher und ohne Handy | Sie wird nicht gesendet, und PadSpan sagt das sofort. |
+
+- **Ein Lautsprecher, der sprechen kann**, ist ein Sonos-, Music-Assistant- oder Squeezebox-Player,
+  der dem Raum in Audio zugeordnet ist ([Kapitel 15](15-the-atlas.md#audio)) und von dem Home
+  Assistant sagt, dass er eine Durchsage abspielen kann, oder ein Assist-Satellit im
+  Home-Assistant-Bereich des Raums. Sie spielen die Musik nach der Nachricht weiter. Ein Player,
+  der keine Durchsage abspielen kann (ein Squeezebox-Player in manchen Versionen von Home
+  Assistant, darunter 2025.1), und jede andere Art von Player (Google Cast, HEOS, ein Fernseher)
+  würden die Musik stoppen. Deshalb spricht zuerst ein Player, der sie weiterspielt; sie selbst
+  sprechen nur, wenn sie aus oder im Leerlauf sind und keine Musik läuft. Spielt einer oder ist er
+  pausiert, geht die Nachricht ans Handy.
+- **Ihr Raum** ist der Raum ihres Handys, ihrer Uhr oder ihres Tags, so wie PadSpan sie hört. Ein
+  Raum, der zuletzt vor über einer Minute gehört wurde, oder einer, den nur ein
+  Home-Assistant-Tracker liefert, wird nicht genutzt: dann das Handy. Geht jemand von Raum zu Raum,
+  wartet PadSpan, bis der Raum feststeht, höchstens 45 Sekunden, und nimmt dann das Handy. Wer nach
+  Hause kommt, hat anderthalb Minuten, um einen Raum mit Lautsprecher zu erreichen.
+- **Ihr Handy** ist ein Handy mit der Home-Assistant-App, das in Home Assistant einer der
+  Geräte-Tracker der Person ist (**Einstellungen → Personen**).
+- **Sprechen mit**: die Sprachausgabe-Entität, die die Nachricht spricht. Ohne Auswahl ist es die
+  erste, die Home Assistant hat. Gibt es keine, geht jede Nachricht ans Handy.
+- **Ruhezeiten (dann aufs Handy)**: Zwischen den beiden Uhrzeiten wird nichts laut gesprochen.
+- Eine wartende Nachricht steht auf der Karte dieser Person, mit **Abbrechen**, für den Benutzer,
+  der sie gesendet hat. Ein Administrator kann jede abbrechen. Eine, die in diesem Moment
+  gesprochen oder gesendet wird, lässt sich nicht mehr abbrechen. Höchstens 5 Nachrichten warten
+  auf eine Person, und 20 insgesamt; mehrere für eine Person werden nacheinander gesprochen, die
+  älteste zuerst.
+- Senden kann jeder, der in Home Assistant angemeldet ist, auch der Benutzer eines Wandbildschirms:
+  jeder eine Nachricht alle 5 Sekunden, und alle zusammen höchstens 6 Nachrichten pro Minute an
+  eine Person.
+
+Was PadSpan aufbewahrt: die Worte einer Nachricht nur, bis sie zugestellt ist. Eine sofort
+gesprochene oder gesendete schreibt PadSpan nie auf die Festplatte. Eine wartende liegt im Ordner
+`.storage` von Home Assistant (`padspan_ha.tell`), bis sie zugestellt oder abgebrochen ist oder 12
+Stunden vergangen sind; dann wird ihr Text gelöscht. So lange ist sie in den vollständigen Backups
+von Home Assistant, und nie in einem PadSpan-Backup. „Nachricht an eine Person“ auszuschalten oder
+ein Werksreset löscht, was wartet. PadSpan schreibt keine Nachricht ins Protokoll, und der
+Nutzungsbericht zählt sie nur.
+
+Was Home Assistant aufbewahrt: seine eigene Aufzeichnung, die PadSpan weder verhindern noch löschen
+kann. Den Aufruf, der eine Nachricht spricht oder sendet, speichert der Recorder von Home
+Assistant mit den Worten der Nachricht, wie bei jeder Automation, die spricht oder benachrichtigt,
+so lange der Recorder Ereignisse aufbewahrt (10 Tage, wenn du das nicht geändert hast). Diese
+Aufzeichnung liegt in der Datenbank von Home Assistant und damit in dessen Backups. Die Worte
+selbst gehen an die Sprachausgabe und die Benachrichtigungsdienste von Home Assistant: Eine
+Cloud-Stimme und jede Benachrichtigung an ein Handy tragen sie so aus dem Haus, wie diese Dienste
+es tun ([Kapitel 24](24-privacy.md)).
+
+### Durchsage in einem Raum
+
+Ist „Nachricht an eine Person“ an, hat das Blatt eines Raums **Durchsage…**: Tippe auf der Atlas-Karte,
+flach oder in Live Aboard, auf den Raum, drücke **Durchsage…**, schreib die Nachricht und drücke
+**Senden**. Sie wird in diesem Raum gesprochen, egal wer dort ist, mit deinem Home-Assistant-Namen
+vorne, auf denselben Lautsprechern wie eine Nachricht an eine Person: dem Assist-Satelliten des
+Raums, sonst einem zugeordneten Lautsprecher, der die Musik weiterspielt, sonst einem, der aus oder
+im Leerlauf ist. Kann in dem Raum nichts sprechen, sagt PadSpan das sofort: Nichts geht ans Handy,
+nichts wartet. Ruhezeiten, Schalter und Grenzen sind die von „Nachricht an eine Person“.
+
+Ist „Nachricht an eine Person“ an, hat auch die Leiste der Atlas-Karte **📢**. Es öffnet die
+Durchsage mit den Räumen, in denen gerade etwas sprechen kann, als Knöpfe: Kein Raum muss auf der
+Karte gesucht werden. Ein Bildschirm wählt den Raum, in dem er zuletzt durchgesagt hat, wieder aus.
+
+**Sprechen statt schreiben.** Darf der Browser des Bildschirms ein Mikrofon benutzen, hat die
+Durchsage **🎤 Sprechen**: Sag die Nachricht, und Home Assistants eigene Spracherkennung (die der
+bevorzugten Assist-Pipeline in den Sprachassistenten von Home Assistant) schreibt sie ins Feld. Lies sie, dann drücke **Senden**: Durch Sprechen wird nichts gesendet. Ein Browser
+erlaubt ein Mikrofon nur über https. Ein Wandbildschirm, der Home Assistant über http öffnet, braucht
+Chrome mit `--unsafely-treat-insecure-origin-as-secure=http://<Adresse deines Home Assistant>:8123`
+gestartet, und einmal **Zulassen**, wenn er nach dem Mikrofon fragt.
 
 ## Reparaturen
 

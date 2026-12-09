@@ -4,6 +4,121 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.329 — A beacon reading no longer leaves the robot paused; Tell a person says why on an older Home Assistant (2026-12-08)
+
+### Fixed
+- **A beacon reading left the robot paused, for good.** When the Beacon program paused a clean for a reading, it took the robot's last reported position as where it stood. On a Dreame robot that position can be a few seconds old, so the first one reported after the robot stopped looked like a move of more than 30 cm, "someone has the robot", and PadSpan let go without resuming it; the clean stood paused until someone pressed Resume. Now the first position reported in the 6 seconds after the pause shows is where the robot stopped, and only a move from there lets go.
+- **On Home Assistant before 2024.10, Tell a person now says it needs 2024.10 or later.** It used to answer "Tell a person is off. Turn it on in Settings", even with the switch on, which sent you to a switch that couldn't help. Tell a person still stays off there, as before: on those versions Home Assistant would run a message's words as a template.
+
+---
+
+## 0.38.328 — Vacuum or mop, at the top of the robot card (2026-12-08)
+
+### New
+- **Vacuum, Mop or Vacuum + mop, at the top of both robot cards.** The robot's own Cleaning mode decides whether it mops, but it sat under Cleaning settings while "Mop extend: on" under Mopping read as mopping, so a room meant for the mop got vacuumed. Now both robot cards start with three chips, the one the robot is set to filled with a ✓; a tap sets it. For robots whose Home Assistant integration has such a setting: Dreame (and MOVA, Mijia, Trouver), Ecovacs, Valetudo over MQTT.
+
+### Changed
+- **Cleaning mode leads the Mopping group** of the robot's own settings, and every setting's options read in words ("Sweeping and mopping", in Home Assistant's own language where it has one) instead of their codes.
+
+---
+
+## 0.38.327 — Puzzle pieces with a slant (2026-12-08)
+
+### Changed
+- **Every puzzle piece is slanted, and every piece leans.** A floor turned 45° from its walls drew as a flat plan seen from straight above, out of place beside the slanted pieces round it. Now every piece keeps the 3D map's slant, none is drawn square to the screen, and each leans a few degrees its own way, like a card laid on a table, with its name tab leaning with it. The tab stands on the piece's top corner instead of floating at the corner of its box.
+- **A small piece moves to the biggest hole it fits.** The packing left a small floor where it slid in while there was room for it at twice the size elsewhere; it now moves there and grows.
+- **No room under the screen's round buttons.** The alarm's dial and the robot's button stand over the map's right-hand corners; the pieces are fitted clear of them.
+
+### Fixed
+- **A wall worked its puzzle out again at every start.** While it opens, a screen draws at two sizes, and it kept only the last arrangement, so the other was worked out again each time. It now keeps up to four.
+
+---
+
+## 0.38.326 — Puzzle pieces: the floors fitted together to fill the screen (2026-12-07)
+
+### New
+- **Puzzle pieces, a new layout for the flat map (⋯ "Show on this screen", off until ticked).** Every floor becomes a piece the shape of its own rooms, and a floor whose rooms stand in separate parts becomes one piece a part. Each piece is turned in its own plane and sized on its own, the pieces are fitted together and then grow into the room left round them, so the whole house fills the screen with every room in sight and no piece covering another. The pieces float over the map with a soft shadow, a glow in their floor's colour, and their floor's name on a tab, so no key row is needed. A screen works it out in a few seconds in the background the first time and keeps it; taps, lights and positions land where they always did. Per screen; the 3D look and the builder are unchanged.
+
+---
+
+## 0.38.325 — A wall keeps the Atlas's look, cuts its top and bottom floors a bit, and remembers its zoom (2026-12-07)
+
+### New
+- **A wall remembers its own zoom.** Zoom or move the map by hand on a wall and that screen opens the same way after a restart; **100%** keeps the whole house the same way. It is kept in that screen's browser only, never in the saved view the other screens share.
+
+### Changed
+- **A wall screen draws its floors as it did before 0.38.324.** The rectangle plates, the usual angle and the saved Spacing and L / R are back; 0.38.324's turned house on floor-shaped plates is gone from walls.
+- **A wall's regular view uses the screen's width.** Edgecut off, a wall opens a little closer than the whole house: the top and bottom floors are cut a bit and the empty bands at the sides shrink. Edgecut still goes further and cuts the left and right too.
+
+---
+
+## 0.38.324 — A wall draws the whole house as large as its screen allows (2026-12-07)
+
+### Changed
+- **A wall screen's floors stand straight on top of each other and fill the screen.** Each floor stands on a plate the shape of its own rooms instead of a rectangle around them, so a floor covers only where it has rooms and the floors stand closer, every room still in sight. The house is turned so it is drawn as large as the screen allows: a long house runs across a wide wall. On a three-floor house the drawing came out about twice as wide, where the saved stack left wide empty bands on both sides. Only wall screens (`?kiosk=1`) change; moving Spacing or L / R by hand on a wall brings its saved stack back, and the saved spacing itself is never changed. Taps, drags and placements land on the same metres as before.
+
+---
+
+## 0.38.323 — Announce from the rail, and by voice (2026-12-07)
+
+### New
+- **📢 in the Atlas's rail opens Announce with the rooms that can speak now as buttons.** Before, the only way in was a room's own sheet, and on a wall a tap on a small room's floor often landed on one of its lights and switched it instead. A screen picks the room it announced in last again. Shown only while Tell a person is on.
+- **🎤 Speak in Announce.** Where the screen's browser may use a microphone, say the message and Home Assistant's own speech-to-text (its preferred Assist pipeline's) writes it into the box; read it, then press Send. Nothing is sent by speaking. A browser allows a microphone only over https: a wall that opens Home Assistant over http needs Chrome started with `--unsafely-treat-insecure-origin-as-secure=http://<Home Assistant address>:8123` (the manual, Alerts → Announce in a room).
+
+---
+
+## 0.38.322 — Announce in a room; This release carries 0.38.321 (2026-12-06)
+
+### New
+- **Announce in a room (with Tell a person on).** Tap a room on the Atlas, on the flat map or in Live Aboard, press **Announce…** on its sheet and type a message. PadSpan says it there, whoever is in the room, with your Home Assistant name first. The same speakers as Tell a person: the room's Assist satellite first, else a matched speaker that gives the music back, else one that is off or idle. A room with nothing that can speak says so at once; nothing goes to a phone and nothing waits. Tell a person's quiet hours, limits and switch apply.
+
+### Fixed
+- **0.38.321 was never published.** One of GitHub's checks found that Tell a person answered a message for a person Home Assistant doesn't have as if the message itself were malformed. It now says that person (or room) is not in Home Assistant. So this release is the first to bring what 0.38.321 had: Audio offers the common speakers without the extra tick, starts music on a Music Assistant speaker (Play), and Tell a person, a message said in the room the person is in (PadSpan Pro, off until you turn it on).
+
+---
+
+## 0.38.321 — Audio starts music on a Music Assistant speaker; Audio offers the common speakers without the extra tick; Tell a person: a message said in the room they are in (2026-12-06)
+
+### New
+- **Play on a Music Assistant speaker, from the room's card.** A Music Assistant player's lines in a room's Audio now have **Play ›**, while it is off too. Its card searches your music (playlists, albums, tracks and artists), lists what was **Recently played** and what is **Liked**, and one press starts it in that room. **Bring the music here** moves what another room's Music Assistant player is playing, with its queue, to this one.
+- **It needs Home Assistant's Music Assistant integration** (Home Assistant 2025.1 or later), and shows what Music Assistant has from the services connected there, such as Spotify and SoundCloud. No radio stations, podcasts or audiobooks. PadSpan itself stores nothing of it and signs in to no music service: every list is asked from Music Assistant when the card shows it. Cover pictures are loaded by your browser from the address Music Assistant gives, which can be the music service's own picture server.
+- **Nothing changes for any other player**, or for a house without Music Assistant: only Music Assistant players get the button.
+- **The opt-in usage report only counts presses**: that the card was opened, that an item was started, that music was brought to a room. Never what was searched for or played. The report is still off unless you turn it on.
+- **Tell a person (PadSpan Pro, off until you turn it on).** Tap someone on the Atlas, on the flat map or in Live Aboard, press **Tell…** on their card and type a message. PadSpan says it only on a speaker in the room that person is in, with your Home Assistant name first ("Sam: dinner is ready"). It is a message for one person, not an announcement to the whole house.
+- **Where the switch is.** **Settings → Tracking → Phones and guest tags → Tell a person**, an administrator's. With it off nothing is drawn, asked, kept or run, and every screen is as it was. It needs **Show people** on, so people are on the map, and Home Assistant 2024.10 or later: on an older one the switch can't be turned on, and its card says so. Once it is on, anyone signed in to Home Assistant can send, a wall screen's user too: one message every 5 seconds each, and at most 6 to one person in a minute from everyone together.
+- **Which speakers can speak without stopping the music.** A Sonos, Music Assistant or Squeezebox player matched to the room in Audio that Home Assistant says can play an announcement, or an Assist satellite in the room's Home Assistant area: these give the music back after the message. A player that can't play an announcement (a Squeezebox player on some Home Assistant versions, 2025.1 among them) is passed over for one that gives the music back. Such a player, or another kind (Google Cast, HEOS, a TV), speaks only while it is off or idle, with no music to stop; while it plays or is paused, the message goes to the phone.
+- **No such speaker near them: their phone.** The message goes to the phone with the Home Assistant app that is one of the person's device trackers, as a notification from you. So does one sent in the quiet hours you set, one whose speech failed, and one for someone still walking from room to room after 45 seconds. Someone at home with neither such a speaker nor a phone can't be reached, and PadSpan says so at once.
+- **Out: held until they are home.** Pick someone who is out in the sheet's **To** list and the message waits, 12 hours at most. Home again, it is said in the first room with a speaker they reach within a minute and a half, or else sent to their phone. A message that waits shows on that person's card with **Cancel** to whoever sent it; an administrator can cancel anyone's. One that is being said or sent at that moment can no longer be cancelled. At most 5 wait for one person and 20 in all; several for one person are said one after the other, the oldest first.
+- **What PadSpan keeps, and what Home Assistant keeps.** PadSpan keeps a message's words only until it is delivered: one said or sent at once is never written to disk by PadSpan, and one that waits is kept in Home Assistant's `.storage` folder until it is delivered or cancelled, or 12 hours have passed, and so it is inside Home Assistant's own full backups until then. It is never in a PadSpan backup, PadSpan writes no message to the log, and turning Tell a person off or a factory reset deletes what waits. Home Assistant keeps a record of its own, which PadSpan can't prevent or delete: its recorder stores the call that says or sends a message, words included, as it does for any automation that speaks or notifies, for as long as it keeps events (10 days unless you changed it), and that record is in Home Assistant's backups. The words themselves are handed to Home Assistant's text-to-speech and notification services: a cloud voice, and any notification to a phone, take them out of the house as those services do.
+- **The opt-in usage report only counts.** How many messages were asked for, said, sent to a phone, held, expired, cancelled or refused, and how many calls failed. Never a name, a room or a word of a message. The report is still off unless you turn it on.
+
+### Changed
+- **Audio's matching card offers the common speakers without the extra tick.** Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang & Olufsen speakers are now listed beside the whole-house systems, each under its own name, so a house with only those no longer opens the card to "No players found". The tick, now **Include other Home Assistant players**, only adds TVs and other players (ESPHome, DLNA and the like); a Chromecast on a TV stays behind it.
+- **A house already set up stays exactly as it is.** Its rooms, its map and the names on its players' rows don't change until an administrator saves the matching card again (any pick in it); from then on the speakers follow the new rule there too.
+- **One speaker, one guess.** Where the same speaker shows both natively and through Music Assistant, the card's first guess puts the Music Assistant one in the room.
+- **The opt-in usage report also counts these speaker systems by name.** Counts only, as for the whole-house systems: how many Sonos, Google Cast or Music Assistant speakers a house has, never which. The report is still off unless you turn it on, and Preview shows exactly what would be sent.
+
+---
+
+## 0.38.320 — Licence fixes (2026-12-06)
+
+### Changed
+- **Buy links go through the licence server.** Each Buy link in Settings → Features → PadSpan licence opens the licence server, which sends you on to PayPal at today's price for your key, or says the item isn't on sale now. PadSpan no longer makes PayPal links itself.
+- **PadSpan Pro stops on a home the key doesn't cover, after 14 days.** A key used on more homes than it allows (a third home or more while Help improve PadSpan is off on one of them, or too many new homes in one month) kept Pro on the extra home for good. That home now gets 14 days, and the licence card says what happened and how to fix it.
+- **The free trial is offered once per home.** A home that had its trial, an add-on key's home included, is not offered or given another.
+- **A trial key typed in by hand needs the usage report on**, as a tester key does, and keeps it on until the trial ends.
+- **The 30% pair price** for Advanced map creation and Robot vacuum is offered only while the other add-on is running, not in the 14 days after it ends.
+- **PadSpan Bright Pro and its changeover to Pro are no longer sold.** A PadSpan Bright install offers PadSpan Pro instead. A Bright Pro key you already have keeps working.
+
+### Fixed
+- **A free licence bought in place lets the usage report go.** A trial or a free year turned into a paid key kept the report locked on for the whole paid term. It is released once the licence server says the key is paid for.
+- **A partial answer from the licence server changes nothing.** Entering a key while the server answered only in part could store an add-on key as Pro with no end date; the card now says the server didn't answer in full and stores nothing. The daily check no longer clears what the licence card says about this home on such an answer.
+- **A home the licence server turned down no longer says the licence expired.** When a key is already on all its homes, is paused for new homes, or a home was removed from it, the licence card said the licence had expired and offered a renewal that would not have helped. It now says PadSpan Pro stops on this home, why, and what to do, for an add-on key too. Such a home is also no longer shown the end-of-trial card or the add-on sale card.
+- **Restoring an older backup never brings back a key the licence server refused.**
+- **An answer PadSpan can't read is treated as no answer**, and a refusal it doesn't recognise changes nothing.
+
+---
+
 ## 0.38.319 — Throwaway addresses from ESPresense no longer slow Home Assistant; Pick several rooms on the robot vacuum's card, then Go (2026-12-04)
 
 ### New

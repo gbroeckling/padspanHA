@@ -30,7 +30,7 @@
  * card takes a small host object: trialOfferFromCtx builds one from a panel
  * ctx. tests/js/trial_offer.mjs drives it.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, tierAtLeast, currentTier, currentEdition, freeBasics } =
+const { buyUrl, proPrice, PRO_PASS_PRICE, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, tierAtLeast, currentTier, currentEdition, freeBasics } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 
 export const TRIAL_DAYS = 90;
@@ -92,9 +92,12 @@ const _errText = (e) => String((e && (e.message || e.error)) || e || "unknown er
 /** True when the trial may be offered: no key, or only an add-on key (it is
  *  kept aside for the trial and comes back when it ends), and a tier below the
  *  lighting product. Unknown settings (not loaded yet) never offer it — a
- *  licensed house must not see a trial flash past on first paint. */
+ *  licensed house must not see a trial flash past on first paint. Nor does a
+ *  home that had its trial (the backend's trial_had): one per home, an add-on
+ *  key's home after its trial too. */
 export function trialOfferable(settings) {
   const s = settings || {};
+  if (s.trial_had === true) return false;
   if (s.pro_has_key !== false && s.addon_key !== true) return false;
   return !tierAtLeast(currentTier(s), "bright");
 }
@@ -333,7 +336,7 @@ export function trialOfferCard(host, surface, opts = {}) {
     card.appendChild(el("div", { style: "font-size:11px;margin-top:6px" }, [
       // A wall screen can't close the tab a link opens: say where instead.
       newTabOk(host.kiosk)
-        ? el("a", { href: BUY_URL, target: "_blank", rel: "noopener", "data-trial": "buy", style: buyStyle }, buyText)
+        ? el("a", { href: buyUrl(host.settings), target: "_blank", rel: "noopener", "data-trial": "buy", style: buyStyle }, buyText)
         : el("span", { "data-trial": "buy-text", style: buyStyle.replace("text-decoration:underline", "text-decoration:none") },
           buyText + " at padspan.traks.ca"),
     ]));

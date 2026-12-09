@@ -80,6 +80,8 @@ const FLOOD_WAVE_PATH = (() => {
 // `export ... from` re-exports without binding the name locally, and this
 // file calls it — so import it and re-export the same binding.
 const { roomColor } = await import(`./room_color.js${new URL(import.meta.url).search}`);
+// Puzzle pieces' tabs (atlas_fit.pieceTab): drawn where the arrangement kept room for them. Optional: missing, no tab.
+const PIECES = await import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null);
 export { roomColor };
 // The one shared "which wall does this circle match" function — the same
 // one the door/window circle tool's commit handler uses (maps.js), so the
@@ -2248,7 +2250,7 @@ export function conventionalLevel(id){
 // Exported so the Mapping tab's drag inverts through the SAME projection this
 // draws with. When those two were computed separately they could disagree,
 // and a dragged light landed somewhere other than where it was dropped.
-export function fabricFrame(model, floors, floorGap, horizGap){
+export function fabricFrame(model, floors, floorGap, horizGap, turnDeg=0, place=null){
   const {CX, CY, W, BASE_H} = ISO;
   const FG = floorGap, HG = horizGap || 0;
 
@@ -2434,6 +2436,11 @@ export function fabricFrame(model, floors, floorGap, horizGap){
   const padM  = Math.max(0.5, Math.max(maxX-minX, maxY-minY) * 0.04);
   minX-=padM; minY-=padM; maxX+=padM; maxY+=padM;
   const mx=(minX+maxX)/2, my=(minY+maxY)/2;
+  // The house turned on the screen (degrees, about its own centre), before the isometric: a wall turns a long house
+  // so its long side runs across the screen (atlas_fit.bestLayout). Drawing only: every metre in and out is the
+  // house's own (iso and isoInv turn and turn back), so a drag or a tap lands where it always did. 0: as ever.
+  const TURN=(Number(turnDeg)||0)*Math.PI/180, tc=Math.cos(TURN), ts=Math.sin(TURN);
+  const turned=(x,y)=>TURN ? [mx+(x-mx)*tc-(y-my)*ts, my+(x-mx)*ts+(y-my)*tc] : [x,y];
 
   // Scale from the whole INDOOR building — every floor at its true position.
   //
@@ -2472,7 +2479,8 @@ export function fabricFrame(model, floors, floorGap, horizGap){
   // height in unit space.
   let minU=Infinity, maxU=-Infinity, minV=Infinity, maxV=-Infinity;
   for(const r of scaleRooms){
-    for(const p of r.pts){
+    for(const p0 of r.pts){
+      const p=turned(p0[0], p0[1]);
       const u=(p[0]-mx)-(p[1]-my), v=(p[0]-mx)+(p[1]-my);
       if(u<minU)minU=u; if(u>maxU)maxU=u;
       if(v<minV)minV=v; if(v>maxV)maxV=v;
@@ -2539,19 +2547,108 @@ export function fabricFrame(model, floors, floorGap, horizGap){
   // u and v are the two isometric axes. Centring on their midpoints puts the
   // drawn building in the middle of the canvas rather than wherever its metre
   // bounding box happened to sit.
-  const iso    = (x,y,z)=>{
-    const k=rankOf(z);
-    return [ CX + (((x-mx)-(y-my)) - uMid)*S*0.866 + k*HG,
-             CY + (((x-mx)+(y-my)) - vMid)*S*0.5   - k*FG ];
+  // Puzzle pieces (place: {z: [dx, dy, twist, size, tilt]}, atlas_fit.puzzleLayout): each floor a piece of its own,
+  // turned in its own plane by `twist` degrees about its own middle, drawn `size` times as large about that middle,
+  // leaning `tilt` degrees on the screen about it (a card laid on a table), and set `dx, dy` drawing units from where
+  // it stood; a floor not in it stands as the spacing puts it. Drawing only: isoInv
+  // undoes every step, so a tap or a drag on a piece lands on the metres it always did.
+  // A floor whose rooms stand in separate islands (rooms more than ISLAND_M apart) is one piece per island: place
+  // "z:i" sets island i, else place z the whole floor. A point belongs to the island nearest it (a grid of
+  // ISLAND_CELL metres over the floor, worked out once, only for a frame with a place).
+  const ISLAND_M = 1.0, ISLAND_CELL = 0.5;
+  const pointInPolygonPts = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const islands = new Map();          // z -> {rooms: [[room index...]...], mids: [[x, y]...], at(x, y) -> island}
+  const islandsOf = (z) => {
+    if (islands.has(z)) return islands.get(z);
+    const here = rooms.map((r, i) => [r, i]).filter(([r]) => r.z === z);
+    const box = here.map(([r]) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const p of r.pts) { a = Math.min(a, p[0]); c = Math.max(c, p[0]); b = Math.min(b, p[1]); d = Math.max(d, p[1]); } return [a, b, c, d]; });
+    const up = here.map((_, i) => i), find = (i) => (up[i] === i ? i : (up[i] = find(up[i])));
+    const gapOf = (p, q) => Math.max(0, p[0] - q[2], q[0] - p[2]) + Math.max(0, p[1] - q[3], q[1] - p[3]);
+    for (let i = 0; i < here.length; i++) for (let j = i + 1; j < here.length; j++) if (gapOf(box[i], box[j]) <= ISLAND_M) up[find(i)] = find(j);
+    const ids = [...new Set(here.map((_, i) => find(i)))];
+    // Biggest island first, so island 0 is the one that carries the floor's name.
+    const groups = ids.map(id => here.map((_, i) => i).filter(i => find(i) === id)).sort((g, h) => {
+      const ar = (g2) => g2.reduce((a, i) => a + (box[i][2] - box[i][0]) * (box[i][3] - box[i][1]), 0); return ar(h) - ar(g);
+    });
+    const mids = groups.map(g => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const i of g) { const q0 = turned(box[i][0], box[i][1]), q1 = turned(box[i][2], box[i][3]); a = Math.min(a, q0[0], q1[0]); c = Math.max(c, q0[0], q1[0]); b = Math.min(b, q0[1], q1[1]); d = Math.max(d, q0[1], q1[1]); } return Number.isFinite(a) ? [(a + c) / 2, (b + d) / 2] : [mx, my]; });
+    let at = () => 0;
+    if (groups.length > 1) {
+      let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+      for (const bx of box) { a = Math.min(a, bx[0]); b = Math.min(b, bx[1]); c = Math.max(c, bx[2]); d = Math.max(d, bx[3]); }
+      a -= 3; b -= 3; c += 3; d += 3;
+      const nx = Math.max(1, Math.ceil((c - a) / ISLAND_CELL)), ny = Math.max(1, Math.ceil((d - b) / ISLAND_CELL)), grid = new Uint8Array(nx * ny);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const x = a + (i + 0.5) * ISLAND_CELL, y = b + (j + 0.5) * ISLAND_CELL;
+        let best = 0, bd = Infinity;
+        groups.forEach((g, gi) => { for (const k of g) { const bx = box[k], dd = Math.max(0, bx[0] - x, x - bx[2]) + Math.max(0, bx[1] - y, y - bx[3]); if (dd < bd) { bd = dd; best = gi; } } });
+        grid[j * nx + i] = best;
+      }
+      at = (x, y) => grid[Math.min(ny - 1, Math.max(0, Math.floor((y - b) / ISLAND_CELL))) * nx + Math.min(nx - 1, Math.max(0, Math.floor((x - a) / ISLAND_CELL)))];
+    }
+    const out = { rooms: groups.map(g => g.map(i => here[i][1])), boxes: groups.map(g => g.map(i => box[i])), mids, at };
+    islands.set(z, out);
+    return out;
   };
+  const pieceAt = (z, k, i) => {
+    if (!place) return { off: [k*HG, -k*FG], tw: 0, sz: 1, tl: 0 };
+    const isl = islandsOf(z);
+    const o = place[`${z}:${i}`] || place[z];
+    if (!o) return { off: [k*HG, -k*FG], tw: 0, sz: 1, tl: 0 };
+    const tw = (Number(o[2]) || 0) * Math.PI / 180, sz = Number(o[3]) > 0 ? Number(o[3]) : 1, tl = (Number(o[4]) || 0) * Math.PI / 180;
+    return { off: [Number(o[0]) || 0, Number(o[1]) || 0], tw, sz, tl, c: Math.cos(tw), s: Math.sin(tw), lc: Math.cos(tl), ls: Math.sin(tl), mid: isl.mids[i] || [mx, my] };
+  };
+  const pieceOf = (z, k, x, y) => {
+    if (!place) return pieceAt(z, k, 0);
+    const isl = islandsOf(z);
+    return pieceAt(z, k, isl.rooms.length > 1 ? isl.at(x, y) : 0);
+  };
+  const flat = (x, y) => [ CX + (((x-mx)-(y-my)) - uMid)*S*0.866, CY + (((x-mx)+(y-my)) - vMid)*S*0.5 ];
+  const iso    = (x0,y0,z)=>{
+    const k=rankOf(z), P=pieceOf(z, k, x0, y0);
+    let [x,y]=turned(x0,y0);
+    if (P.tw) { const ex=x-P.mid[0], ey=y-P.mid[1]; x=P.mid[0]+ex*P.c-ey*P.s; y=P.mid[1]+ex*P.s+ey*P.c; }
+    let q=flat(x, y);
+    if (P.sz !== 1) { const m=flat(P.mid[0], P.mid[1]); q=[m[0]+(q[0]-m[0])*P.sz, m[1]+(q[1]-m[1])*P.sz]; }
+    if (P.tl) { const m=flat(P.mid[0], P.mid[1]), ex=q[0]-m[0], ey=q[1]-m[1]; q=[m[0]+ex*P.lc-ey*P.ls, m[1]+ex*P.ls+ey*P.lc]; }
+    return [ q[0] + P.off[0], q[1] + P.off[1] ];
+  };
+  const isoInvAt = (sx,sy,z,P)=>{
+    let qx=sx-P.off[0], qy=sy-P.off[1];
+    if (P.tl) { const m=flat(P.mid[0], P.mid[1]), ex=qx-m[0], ey=qy-m[1]; qx=m[0]+ex*P.lc+ey*P.ls; qy=m[1]-ex*P.ls+ey*P.lc; }
+    if (P.sz !== 1) { const m=flat(P.mid[0], P.mid[1]); qx=m[0]+(qx-m[0])/P.sz; qy=m[1]+(qy-m[1])/P.sz; }
+    const a=(qx - CX)/(S*0.866) + uMid;
+    const b=(qy - CY)/(S*0.5)   + vMid;
+    let x=(a+b)/2 + mx, y=(b-a)/2 + my;
+    if (P.tw) { const ex=x-P.mid[0], ey=y-P.mid[1]; x=P.mid[0]+ex*P.c+ey*P.s; y=P.mid[1]-ex*P.s+ey*P.c; }
+    const dx=x-mx, dy=y-my;
+    return TURN ? [ mx + dx*tc + dy*ts, my - dx*ts + dy*tc ] : [ x, y ];
+  };
+  // Back from the screen: the island whose own inverse lands on that island (a tap on a piece is on that piece).
   const isoInv = (sx,sy,z)=>{
     const k=rankOf(z);
-    const a=(sx - CX - k*HG)/(S*0.866) + uMid;
-    const b=(sy - CY + k*FG)/(S*0.5)   + vMid;
-    return [ (a+b)/2 + mx, (b-a)/2 + my ];
+    if (!place) return isoInvAt(sx, sy, z, pieceAt(z, k, 0));
+    const isl = islandsOf(z);
+    if (isl.rooms.length < 2) return isoInvAt(sx, sy, z, pieceAt(z, k, 0));
+    // Pieces never cover each other, so the island whose own inverse lands in (or nearest) one of its rooms is the one.
+    let got = null, gd = Infinity;
+    for (let i = 0; i < isl.rooms.length; i++) {
+      const p = isoInvAt(sx, sy, z, pieceAt(z, k, i));
+      let d = Infinity;
+      isl.boxes[i].forEach((bx, j) => {
+        const dd = Math.max(0, bx[0] - p[0], p[0] - bx[2]) + Math.max(0, bx[1] - p[1], p[1] - bx[3]);
+        const inside = dd === 0 && pointInPolygonPts(rooms[isl.rooms[i][j]].pts, p[0], p[1]);
+        d = Math.min(d, inside ? -1 : dd);
+      });
+      if (d < gd) { gd = d; got = p; }
+    }
+    return got;
   };
+  // A piece's middle on the screen before it is set anywhere (atlas_fit sizes a piece about the same point), and the
+  // islands of a floor: [{rooms: [room...], mid}] (one for a floor in one piece).
+  const pieceMid = (z, i = 0) => { const k=rankOf(z), isl=islandsOf(z), m=isl.mids[i] || [mx, my], P=pieceAt(z, k, i); const q=flat(m[0], m[1]); return [q[0] + P.off[0], q[1] + P.off[1]]; };
+  const islandList = (z) => { const isl = islandsOf(z); return isl.rooms.map((ix, i) => ({ rooms: ix.map(j => rooms[j]), mid: isl.mids[i] })); };
 
-  return { rooms, lights, levels, iso, isoInv, rankOf, scale: S,
+  return { rooms, lights, levels, iso, isoInv, rankOf, scale: S, turn: Number(turnDeg)||0, place: place || null, pieceMid, islandList,
            bbox:{minX,minY,maxX,maxY}, empty, levelOf, outdoor: outdoorRooms };
 }
 
@@ -2946,8 +3043,12 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   const {CX, CY, W, BASE_H} = ISO;
   const FG=floorGap;
 
-  const frame = fabricFrame(model, floors, floorGap, horizGap);
+  const frame = fabricFrame(model, floors, floorGap, horizGap, opts.turn, opts.place || null);
   const { iso, rooms, lights: rawLights, levels, rankOf } = frame;
+  // Plates the shape of their floor (opts.roomPlates, a wall arranged for its screen: atlas_fit.bestLayout): each
+  // floor stands on its own rooms, not on a rectangle round them, so a floor above covers only where it has rooms and
+  // the floors stand closer. Without it, the rectangle as ever.
+  const ROOM_PLATES = !!opts.roomPlates;
   // A door/window's real position is a SECTION OF WALL, not a point (see
   // docs/IDEA_DOOR_WINDOW_BARRIERS.md) — so even a legacy light_positions_m
   // entry for one is never drawn as a freestanding marker here. The barrier
@@ -3058,7 +3159,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   let contentMinX = Infinity, contentMaxX = -Infinity;
   const growX=(x)=>{ if(x<contentMinX) contentMinX=x; if(x>contentMaxX) contentMaxX=x; };
   for(const r of rooms) if(sized(r.z)) for(const p of r.pts) growX(iso(p[0], p[1], r.z)[0]);
-  for(const z of levels){
+  for(const z of (ROOM_PLATES ? [] : levels)){
     const box=floorBox.get(z);
     if(!box || !sized(z)) continue;
     const ccx=(box.x0+box.x1)/2, ccy=(box.y0+box.y1)/2;
@@ -3074,14 +3175,39 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     }
   }
   // Alone, the plate's corners are in the measure already: less room around it.
-  const LEGEND_Y0 = isFinite(contentMaxY) ? Math.min(BASE_H, contentMaxY + (ALONE ? 44 : 70)) : BASE_H;
+  // Puzzle pieces: each floor's tab (its badge and name, above the piece) is in the drawing too.
+  const PUZZLE_EARLY = ROOM_PLATES && !!opts.place;
+  // One tab an island: the first (the biggest) carries the floor's name, the others its number only. Each leans with
+  // its piece (place's fifth number), about its knob on the piece's corner.
+  const tabsOf = (z) => {
+    if (!PUZZLE_EARLY || !PIECES || typeof PIECES.pieceTab !== "function") return [];
+    const isl = typeof frame.islandList === "function" ? frame.islandList(z) : [{ rooms: rooms.filter(r => r.z === z) }];
+    return isl.map((one, i) => {
+      const polys = one.rooms.filter(r => r.pts && r.pts.length >= 3).map(r => r.pts.map(q => iso(q[0], q[1], z)));
+      const tb = polys.length ? PIECES.pieceTab(polys, i === 0 ? (floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z })) : "") : null;
+      if (tb) { const o = opts.place[`${z}:${i}`] || opts.place[z]; tb.lean = (o && Number(o[4])) || 0; }
+      return tb;
+    }).filter(Boolean);
+  };
+  const tabs = new Map(levels.map(z => [z, tabsOf(z)]));
+  for (const [z, list] of tabs) if (sized(z)) for (const tb0 of list) {
+    const tb = typeof PIECES.tabBox === "function" ? PIECES.tabBox(tb0, tb0.lean) : tb0;
+    if (tb[1] < contentMinY) contentMinY = tb[1];
+    if (tb[0] < contentMinX) contentMinX = tb[0];
+    if (tb[2] > contentMaxX) contentMaxX = tb[2];
+  }
+  // A wall's straight stack (ROOM_PLATES) is fitted to its screen: below the lowest room only its plate's 18 units and
+  // a little, above the highest a marker's halo (atlas_fit.PAD_PLATES says the same).
+  const PUZZLE = PUZZLE_EARLY;
+  const PAD_B = PUZZLE ? 26 : ROOM_PLATES ? 30 : (ALONE ? 44 : 70), PAD_T = PUZZLE ? 12 : ROOM_PLATES || ALONE ? 24 : 50;
+  const LEGEND_Y0 = isFinite(contentMaxY) ? Math.min(BASE_H, contentMaxY + PAD_B) : BASE_H;
   // ONE fixed row for the whole bottom strip — floor index AND the motion
   // colour index share it (2026-09-11: the old formula gave the
   // floor index its OWN row per floor, so a 4-storey house drew a legend
   // taller than the map itself; then "put that on the same line as the
   // motion color index bar, be more efficient with the rapidly evaporating
   // space" — so the two rows became one).
-  const LEGEND_H=32*LS;   // a wall's key is drawn LS times bigger (below)
+  const LEGEND_H=PUZZLE ? 0 : 32*LS;   // a wall's key is drawn LS times bigger (below); puzzle pieces name their floors
   // Top of the stack in DRAWN storeys, not level numbers — otherwise a gap in
   // the numbering reserved empty canvas above the building.
   const maxIsoZ = levels.length ? rankOf(levels[levels.length-1]) : 0;
@@ -3095,7 +3221,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   // width-fit frame) kept everything above it as dead canvas, and a zoomed
   // view opened on that empty band. Every reader of the viewBox goes through
   // getScreenCTM or viewBox.baseVal, never a fixed 0 origin.
-  const viewY = isFinite(contentMinY) ? contentMinY - (ALONE ? 24 : 50)
+  const viewY = isFinite(contentMinY) ? contentMinY - PAD_T
                                        : Math.min(0, CY - maxIsoZ*FG - 50);
   const HTOTAL  = LEGEND_Y0 + LEGEND_H - viewY;
   // Same idea, sideways: the fixed 0..W bound never reserved any slack at
@@ -3104,8 +3230,9 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   // storey's worth of that offset) drew straight past the canvas edge.
   // opts.hugX (a wall, whose floors are arranged for its own shape: atlas_fit.js): the box is the house's own width,
   // never the old 0..760 canvas, which left dead space beside a house drawn narrower and put it off-centre.
-  const viewX0 = isFinite(contentMinX) ? (opts.hugX ? contentMinX - 30 : Math.min(0, contentMinX - 30)) : 0;
-  const viewX1 = isFinite(contentMaxX) ? (opts.hugX ? contentMaxX + 30 : Math.max(W, contentMaxX + 30)) : W;
+  const PAD_X = 30;                          // atlas_fit.PAD and PAD_PUZZLE say the same
+  const viewX0 = isFinite(contentMinX) ? (opts.hugX ? contentMinX - PAD_X : Math.min(0, contentMinX - PAD_X)) : 0;
+  const viewX1 = isFinite(contentMaxX) ? (opts.hugX ? contentMaxX + PAD_X : Math.max(W, contentMaxX + PAD_X)) : W;
   const WTOTAL = viewX1 - viewX0;
 
   // width:100% with NO height cap. `max-height:${HTOTAL}px` pinned the drawing
@@ -3131,6 +3258,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   let s=`<svg viewBox="${viewX0} ${viewY} ${WTOTAL} ${HTOTAL}" xmlns="http://www.w3.org/2000/svg" width="100%" `+
     `data-natural-h="${HTOTAL}" style="display:block;font-family:system-ui,sans-serif">`;
   s+=`<rect x="${viewX0}" y="${viewY}" width="${WTOTAL}" height="${HTOTAL}" fill="${AMB?mixHex("#071008","#22301f",AMB):"#071008"}"${SHOW&&opts.outsideBehind?' fill-opacity="0"':""}/>`;
+  if(PUZZLE) s+=`<defs><filter id="pp_shadow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>`+
+    `<filter id="pp_halo" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter></defs>`;
 
   // ── Showcase: the colour a fixture actually throws ────────────────────────
   // A light that reports rgb_color is drawn and glows in ITS OWN colour, so a
@@ -3909,9 +4038,15 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
 
     const TL=iso(x0,y0_,z), TR=iso(x1,y0_,z), BR=iso(x1,y1_,z), BL=iso(x0,y1_,z);
     const TR_b=slabDown(TR), BR_b=slabDown(BR), BL_b=slabDown(BL);
+    // The rooms' tops, on screen, for a plate the shape of its floor; its badge stands at the floor's leftmost corner.
+    const plateTops=ROOM_PLATES ? hereRooms.filter(r=>r.pts && r.pts.length>=3).map(r=>r.pts.map(q=>iso(q[0],q[1],z))) : [];
+    const leftmost=plateTops.flat().reduce((m,q)=>(!m || q[0]<m[0] ? q : m), null);
+    // Puzzle pieces: the badge on its piece's tab (atlas_fit.pieceTab), its floor's name beside it (no key row).
+    const TAB=PUZZLE ? (tabs.get(z) || [])[0] || null : null;
+    const BADGE=TAB ? [TAB[0]+17, (TAB[1]+TAB[3])/2] : (leftmost || BL);
     // Where this floor's badge stands (drawn after the markers, below).
-    const badgeX=opts.hugX ? Math.max(viewX0+18, Math.min(viewX1-18, Math.round(BL[0]))) : Math.max(18, Math.min(W-18, Math.round(BL[0])));
-    const badgeY=Math.round(BL[1]);
+    const badgeX=opts.hugX ? Math.max(viewX0+18, Math.min(viewX1-18, Math.round(BADGE[0]))) : Math.max(18, Math.min(W-18, Math.round(BADGE[0])));
+    const badgeY=Math.round(BADGE[1]);
 
     // One gloss ramp per FLOOR for the Automorph aura's gloss FILL (the
     // rim is per-shape by design — see psglossrim in the aura defs):
@@ -3956,6 +4091,27 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // below), so it needs no pointer events here. The floor badge (g.lfloor,
     // drawn after the markers) keeps its own tap.
     s+=`<g data-role="floorslab" data-z="${z}" opacity="${go}" pointer-events="none">`;
+    if(plateTops.length){
+      // The floor's own shape: every room's edge 18 units deep, then the rooms' tops over them, each widened a little
+      // (a round stroke of its own colour) so rooms a wall apart make one plate.
+      const PADW=Math.max(3, 0.6*frame.scale*0.7).toFixed(1);
+      const d=(polys)=>polys.map(t=>"M"+t.map(pt).join("L")+"Z").join("");
+      const sides=[];
+      for(const t of plateTops) for(let i=0;i<t.length;i++){ const a=t[i], b=t[(i+1)%t.length]; sides.push([a,b,slabDown(b),slabDown(a)]); }
+      const side=THEME.slabSideFront;
+      if(PUZZLE){
+        // Floating pieces: a soft shadow on the ground under each, the higher floors higher (a longer shadow), and a
+        // halo in the floor's colour round it.
+        const lift=10+8*lidx;
+        s+=`<path d="${d(plateTops)}" transform="translate(${lift*0.6} ${lift})" fill="#000" fill-opacity="0.55" stroke="#000" stroke-opacity="0.55" stroke-width="${PADW}" stroke-linejoin="round" filter="url(#pp_shadow)"/>`;
+        s+=`<path d="${d(plateTops)}" fill="none" stroke="${lyrColor}" stroke-opacity="0.45" stroke-width="${(Number(PADW)+12).toFixed(1)}" stroke-linejoin="round" filter="url(#pp_halo)"/>`;
+      }
+      s+=`<path d="${d(sides)}" fill="${side.fill}" fill-opacity="${side.fillOpacity}" stroke="${side.fill}" stroke-opacity="${side.fillOpacity}" stroke-width="${PADW}" stroke-linejoin="round"/>`;
+      s+=SHOW
+        ? `<path d="${d(plateTops)}" data-role="slabtop" fill="url(#psslab)" stroke="url(#psslab)" stroke-width="${PADW}" stroke-linejoin="round" opacity="0.5"/>`
+        : `<path d="${d(plateTops)}" data-role="slabtop" fill="#0f2017" fill-opacity="0.35" stroke="#0f2017" stroke-opacity="0.35" stroke-width="${PADW}" stroke-linejoin="round"/>`;
+      if(lidx!==1) s+=`<path d="${d(plateTops)}" fill="url(#flrpat_${lidx})" stroke="none"/>`;
+    } else {
     // Slab sides
     s+=`<polygon points="${pts([TR,BR,BR_b,TR_b])}" fill="${THEME.slabSideTop.fill}" fill-opacity="${THEME.slabSideTop.fillOpacity}" stroke="${THEME.slabSideTop.stroke}" stroke-width="0.7"/>`;
     s+=`<polygon points="${pts([BL,BR,BR_b,BL_b])}" fill="${THEME.slabSideFront.fill}" fill-opacity="${THEME.slabSideFront.fillOpacity}" stroke="${THEME.slabSideFront.stroke}" stroke-width="0.7"/>`;
@@ -3969,6 +4125,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       s+=`<polygon points="${pts([TL,TR,BR,BL])}" data-role="slabtop" fill="#0f2017" fill-opacity="0.05" stroke="${lyrColor}" stroke-width="1" stroke-dasharray="7,7" opacity="0.28"/>`;
     }
     if(lidx!==1) s+=`<polygon points="${pts([TL,TR,BR,BL])}" fill="url(#flrpat_${lidx})" stroke="none"/>`;
+    }
     // Closed HERE, right after the slab's own polygons, not at the end of
     // the floor's whole render. It used to stay open through the entire
     // room/marker loop below and the floor badge after it, so EVERYTHING
@@ -6911,9 +7068,30 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // its own override rather than trusting an ancestor, and this one
     // should not be the exception now that its ancestor problem is fixed.
     s+=`<g class="lfloor" data-role="floor" data-z="${z}" style="cursor:pointer" pointer-events="all">`;
+    if(TAB){
+      // The jigsaw tab: a rounded piece of the floor's colour standing out of the piece's top edge, its knob joined to
+      // it; every other island of the floor a small one with its number.
+      const tabPath=([tx0,ty0,tx1,ty1])=>{ const r=(ty1-ty0)/2; return `M${tx0},${ty1+6}L${tx0},${ty0+r}A${r},${r} 0 0 1 ${tx0+r},${ty0}L${tx1-r},${ty0}A${r},${r} 0 0 1 ${tx1},${ty0+r}A${r},${r} 0 0 1 ${tx1-r},${ty1}L${tx0+r+8},${ty1}Z`; };
+      for(const tb of tabs.get(z)){
+        s+=`<g transform="rotate(${tb.lean||0} ${tb[0].toFixed(1)} ${(tb[3]+6).toFixed(1)})">`;
+        s+=`<path d="${tabPath(tb)}" fill="${lyrColor}" fill-opacity="0.22" stroke="${lyrColor}" stroke-opacity="0.85" stroke-width="1.4"/>`;
+        if(tb!==TAB){
+          const cx=tb[0]+17, cy=(tb[1]+tb[3])/2;
+          s+=`<circle cx="${cx}" cy="${cy}" r="12" fill="${lyrColor}" opacity="0.95"/><text x="${cx}" y="${cy+5}" text-anchor="middle" fill="#071008" font-size="12" font-weight="700" pointer-events="none">${lidx+1}</text>`;
+        }
+        s+=`</g>`;
+      }
+      // The badge and the name lean with the tab they stand on.
+      s+=`<g transform="rotate(${TAB.lean||0} ${TAB[0].toFixed(1)} ${(TAB[3]+6).toFixed(1)})">`;
+    }
     if(SHOW) s+=`<circle cx="${badgeX}" cy="${badgeY}" r="19" fill="none" stroke="${lyrColor}" stroke-width="1" opacity="0.3"/>`;
     s+=`<circle cx="${badgeX}" cy="${badgeY}" r="15" fill="${lyrColor}" opacity="0.95"/>`;
     s+=`<text x="${badgeX}" y="${badgeY+6}" text-anchor="middle" fill="#071008" font-size="14" font-weight="700" pointer-events="none">${lidx+1}</text>`;
+    if(TAB){
+      const name=floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z });
+      s+=`<text x="${badgeX+21}" y="${badgeY+5}" fill="${lyrColor}" font-size="14" font-weight="700" stroke="#071008" stroke-width="3" paint-order="stroke" pointer-events="none">${escSVG(name)}</text>`;
+      s+=`</g>`;
+    }
     s+=`</g>`;
   }
 
@@ -6948,6 +7126,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   // space" merged that row and the motion strip's row into this single one.
   // Floors lay out left to right, each spaced by its own label's width,
   // then "Motion" and its strip continue right where the last floor ends.
+  // Puzzle pieces have no key row: each piece's tab names its floor, and no height is kept for it (LEGEND_H).
+  if(!PUZZLE){
   s+=`<line x1="10" y1="${LEGEND_Y0+4}" x2="${W-10}" y2="${LEGEND_Y0+4}" stroke="#1b3526" stroke-width="0.8"/>`;
   {
     const R=7, FS=10, ly=LEGEND_Y0+10+R;
@@ -6992,6 +7172,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       s=s.replace(`viewBox="${viewX0} ${viewY} ${WTOTAL} ${HTOTAL}"`, `viewBox="${viewX0} ${viewY} ${WTOTAL} ${H2}"`)
          .replace(`data-natural-h="${HTOTAL}"`, `data-natural-h="${H2}"`);
     }
+  }
   }
 
   s+=`</svg>`;

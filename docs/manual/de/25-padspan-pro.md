@@ -18,6 +18,7 @@ etwas neu installierst:
 - am Wandbildschirm: Nachtdimmung, Einbrennschutz, Etagen nacheinander und das Aufwecken per
   Bewegung in Fully Kiosk ([Kapitel 18](18-wall-screens-and-kiosks.md));
 - Whole house presets und der Urlaubsmodus;
+- Nachricht an eine Person ([Kapitel 13](13-alerts.md#nachricht-an-eine-person));
 - Forensik, Busy Times und Finden ([Kapitel 12](12-the-screens.md));
 - die KI-Funktionen ([Kapitel 19](19-ai-features.md));
 - ab dem 1. Dezember 2026 die Funktionen für den Saugroboter
@@ -93,7 +94,7 @@ Testinstallation):
   wurde.
 
 **Show this key's homes** listet sie auf, lässt dich dieses Zuhause benennen und eines entfernen,
-das du nicht mehr nutzt. Wird ein Zuhause nicht gezählt, sagt die Lizenzkarte, warum.
+das du nicht mehr nutzt. Endet PadSpan Pro in einem Zuhause, sagt die Lizenzkarte, warum und was zu tun ist.
 
 ## Add-ons
 

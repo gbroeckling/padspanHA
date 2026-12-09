@@ -745,7 +745,7 @@ def follow_target_allowed(target: str) -> bool:
 
 async def async_send_follow_notify(
     hass: HomeAssistant, preferred: str, email: str, title: str, message: str,
-    context: Any = None,
+    context: Any = None, *, blocking: bool = False,
 ) -> str:
     """Send one Follow alert: the one dispatch the alerts
     (PresenceCoordinator._send_follow_notify) and Follow's Test button
@@ -755,11 +755,15 @@ async def async_send_follow_notify(
     With none chosen, the notify targets are auto-picked, mail/smtp first.
     `context` is the person's who asked (the Test button), so Home Assistant
     checks the call against them; alerts have none, as automations do.
+    `blocking`: wait for each call's answer, so one that fails raises here
+    and Home Assistant does not write the failed call, message and all, to
+    its log (Tell a person, tell.py); alerts are sent as they always were.
     Returns what it was sent through; raises FollowNotifyNotSent."""
     services = hass.services.async_services().get("notify", {})
     has_send_message = "send_message" in services
     entity_ids = [s.entity_id for s in hass.states.async_all("notify")]
     alert_data: dict[str, Any] = {"title": title, "message": message}
+    wait: dict[str, Any] = {"blocking": True} if blocking else {}
     if preferred and not follow_target_allowed(preferred):
         raise FollowNotifyNotSent("not_allowed", f"{preferred} is not a notification target")
     if preferred:
@@ -777,7 +781,7 @@ async def async_send_follow_notify(
                 # other key ("extra keys not allowed @ data['target']"), so an
                 # email filled in as well failed every alert to the entity.
                 payload = {**alert_data, "entity_id": preferred}
-                await hass.services.async_call("notify", "send_message", payload, context=context)
+                await hass.services.async_call("notify", "send_message", payload, context=context, **wait)
                 return preferred
             except Exception as err:  # noqa: BLE001 — reported below
                 last_err = err
@@ -785,13 +789,13 @@ async def async_send_follow_notify(
             try:
                 await hass.services.async_call(
                     "notify", slug, {**alert_data, "target": email} if email else alert_data,
-                    context=context,
+                    context=context, **wait,
                 )
                 return slug
             except Exception:  # noqa: BLE001
                 _quiet_error("presence:follow_notify_service")
                 try:
-                    await hass.services.async_call("notify", slug, alert_data, context=context)
+                    await hass.services.async_call("notify", slug, alert_data, context=context, **wait)
                     return slug
                 except Exception as err:  # noqa: BLE001 — reported below
                     last_err = err
@@ -801,7 +805,7 @@ async def async_send_follow_notify(
             _dom, _svc = preferred.split(".", 1)
             if hass.services.has_service(_dom, _svc):
                 try:
-                    await hass.services.async_call(_dom, _svc, alert_data, context=context)
+                    await hass.services.async_call(_dom, _svc, alert_data, context=context, **wait)
                     return preferred
                 except Exception as err:  # noqa: BLE001 — reported below
                     last_err = err
@@ -824,7 +828,7 @@ async def async_send_follow_notify(
     last_auto_err: Exception | None = None
     for svc_name, label, payload in auto_targets:
         try:
-            await hass.services.async_call("notify", svc_name, payload, context=context)
+            await hass.services.async_call("notify", svc_name, payload, context=context, **wait)
             return label
         except Exception as err:  # noqa: BLE001 — the next one is tried
             last_auto_err = err
@@ -2471,6 +2475,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await _lights_follow_poll(self.hass, result, _cur_present, self._last_candidate)
         except Exception as _lf_err:
             _LOGGER.warning("Lights follow people (non-fatal): %s", _lf_err)
+        # ── Tell a person (tell.py): returns at once while it is off ──
+        # Only the error's type is logged: nothing here may put a message's words in the log.
+        try:
+            from .tell import async_poll as _tell_poll  # noqa: PLC0415
+            await _tell_poll(self.hass, result, self._last_candidate)
+        except Exception as _tell_err:
+            _LOGGER.warning("Tell a person (non-fatal): %s", type(_tell_err).__name__)
 
         # ── Adjacency co-visibility learning (Phase 1) ────────────────────────
         # In auto mode, when no map-derived adjacency exists, learn room

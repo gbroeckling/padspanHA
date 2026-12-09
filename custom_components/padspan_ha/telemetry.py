@@ -183,6 +183,12 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         off by hand and so left off, an entry that left the lights alone
         (held, quiet hours, daylight), a switch that failed
         (LIGHTS_FOLLOW_EVENTS); never a room, a name or a light
+    Tell a person (off by default): a message asked for, said on a
+        speaker, sent to a phone, held for someone out, expired,
+        cancelled or refused, a call that failed, and one that went to
+        the phone because the room's player would stop the music or it
+        was quiet hours (TELL_EVENTS); never a name, a room or a word of
+        a message
     room controls on the Atlas: on, the matching card opened and saved, a
         volume up or down, mute, off, a setpoint, the shades, a Room off
         (ROOM_CONTROLS_EVENTS); never a room, a player or a level
@@ -206,7 +212,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         the features that moved from free into an add-on which the house had
         in use, which add-ons' features were used, and what the house has
         that an add-on is for (counts and words: alarm panels, openers,
-        emergency lights, audio players by system, Control4's OS and state,
+        emergency lights, audio players and speakers by system, Control4's OS
+        and state,
         UniFi, sensors, history days, WLED, power teams, vacuums, plan
         sources); and the funnel in `usage` (ADDON_EVENTS): offers seen by
         place, the site opened, keys entered and how they went, add-ons
@@ -266,7 +273,7 @@ from .const import (
 from .onboarding import BUCKET_WORDS as _ONB_BUCKETS, STEPS as _ONB_STEPS
 from . import addon_report as _addon_report
 from . import tips as _tips
-from .licence import ADDONS as _ADDONS
+from .licence import ADDONS as _ADDONS, NOT_A_REFUSAL as _NOT_A_REFUSAL, REFUSALS as _REFUSALS
 from . import quiet_errors as _quiet_errors
 from .quiet_errors import note as _quiet_error
 
@@ -769,8 +776,10 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
     "robovac_tighten",                              # its tightening: the robot's readings correcting PadSpan's guesses
     "robovac_own",                                  # its map (camera, house or both) and its own settings on the card
+    "robovac_mode",                                 # the vacuum-or-mop chips at the top of both robot cards
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
+    "tell",                                         # Tell a person: its sheet, opened from a person's card on the map
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
     "share_replay", "gif_encoder", "mp4_remux",     # Traceback's Share a replay: the dialog and clip, its GIF, its plain MP4
     "door_types",                                   # doors: which way one swings, its type, its panels (the flat Atlas and Live Aboard)
@@ -881,6 +890,18 @@ ADDON_EVENTS: frozenset[str] = frozenset(
     | {f"addon_sale_card:{w}" for w in ADDON_SALE_CARD_WORDS}
     | {f"addon_used:{w}" for w in _addon_report.USED_WORDS}
 )
+# The licence's field signals (the buy-path plan's app step, 2026-12-05): counts only, words from these lists.
+#   licence:report_lock_freed     the usage report held on by a free licence let go, because the licence server said
+#                                 the key's term is paid for (validate's report_free: a trial or free year bought in place)
+#   licence:refusal:<status>      the daily check's refusal of this home or key, by the server's status (licence.REFUSALS
+#                                 and needs_update); other: a status this PadSpan doesn't know, which changed nothing
+#   licence:bare_answer_kept      a valid answer without the key's plan and date (the backup server's) changed nothing,
+#                                 at the daily check or a key entered (which then says the busy line)
+#   addons:buy_ref_opens          a buy link carrying this key's reference opened (views/editions.js buyLink, buyUrl)
+LICENCE_EVENTS: frozenset[str] = frozenset(
+    {"licence:report_lock_freed", "licence:bare_answer_kept", "licence:refusal:other", "addons:buy_ref_opens"}
+    | {f"licence:refusal:{s}" for s in _REFUSALS + _NOT_A_REFUSAL}
+)
 # The trial's end card (views/trial_end.js; the owner's plan, 2026-11-24): shown in the trial's last week, shown on its
 # last day, its buy link opened (each time), No thanks. Counts only, like the sale card's; views/trial_end.js
 # TRIAL_END_EVENTS is the same list (tests/test_trial_end.py).
@@ -973,7 +994,7 @@ STAIR_USE_EVENTS: frozenset[str] = frozenset(
 HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
     "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
-    "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
+    "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
     "rain", "theme", "forest",
 )
 HOUSE3D_SHOW_EVENTS: frozenset[str] = frozenset(
@@ -1647,11 +1668,13 @@ ALARM_BUTTON_EVENTS: frozenset[str] = frozenset(f"alarm_button:{w}" for w in ALA
 # load while a screen has them on; the matching card opened and saved; a player's volume up or down, mute and off; a
 # thermostat's setpoint; the shades; a room's Room off. The full card (2026-11-26): a source or a sound mode picked,
 # play, pause (or stop), next, previous, a Control4 room's scan, a slider let go of, a Sound control, a room shared
-# or unshared, Any audio in house off, and the owner's sources and limit saved (once per card). Counts only, never a room, a
-# player, a system, a source or a level.
+# or unshared, Any audio in house off, and the owner's sources and limit saved (once per card). Play on a Music
+# Assistant player (2026-12-06): its card opened, an item started, the music of another room brought here. Counts only,
+# never a room, a player, a system, a source or a level, nor what was searched for or played.
 ROOM_CONTROLS_WORDS: tuple[str, ...] = ("on", "match_open", "match_saved", "up", "down", "mute", "off", "climate", "cover",
                                         "room_off", "source", "sound_mode", "play", "pause", "next", "previous", "scan",
-                                        "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved")
+                                        "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved",
+                                        "play_open", "play_item", "move")
 ROOM_CONTROLS_EVENTS: frozenset[str] = frozenset(f"room_controls:{w}" for w in ROOM_CONTROLS_WORDS)
 # Energy, the add-on (energy.py, views/energy.js and energy_map.js; 2026-11-26, off by default): on once per page load
 # while an Atlas screen shows it; the Energy view opened and a room's card with its Energy part, once per page load
@@ -1667,6 +1690,15 @@ ENERGY_EVENTS: frozenset[str] = frozenset(f"energy:{w}" for w in ENERGY_WORDS)
 LIGHTS_FOLLOW_WORDS: tuple[str, ...] = ("on_today", "lit", "sensor_entry", "off_empty", "manual_hold", "held",
                                         "skip_quiet", "skip_daylight", "failed")
 LIGHTS_FOLLOW_EVENTS: frozenset[str] = frozenset(f"lights_follow:{w}" for w in LIGHTS_FOLLOW_WORDS)
+# Tell a person (tell.py, 2026-12-06, off by default): sent a message asked for; spoken said on a speaker in the
+# person's room, phone sent to their phone, held kept because they were out, expired a held one that reached its 12
+# hours, cancelled one taken back, no_route refused (home, no speaker that can speak and no phone); failed a speech
+# or a phone message Home Assistant did not take; skip_no_announce a room whose matched players would stop the music
+# (the phone instead), skip_quiet one sent in quiet hours (the phone instead); room_sent an announcement asked for in
+# a room (ws_tell_room), room_spoken one said there. Counts only, never a name, a room or a word of a message.
+TELL_WORDS: tuple[str, ...] = ("sent", "spoken", "phone", "held", "expired", "cancelled", "no_route", "failed",
+                               "skip_no_announce", "skip_quiet", "room_sent", "room_spoken")
+TELL_EVENTS: frozenset[str] = frozenset(f"tell:{w}" for w in TELL_WORDS)
 # Share a replay (views/share_replay.js, 2026-11-25): its dialog opened from Traceback, a clip saved as MP4, WebM or
 # GIF, and with it its shape (wide, vertical), how names were shown (person, initials), room names kept and the
 # "made with PadSpan" mark switched off; a clip the browser could not make. Counts only: the clip itself is made and
@@ -1992,6 +2024,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "yesterday_home_enabled": "yesterday_home",
     # Lights follow people (2026-11-24, off by default): on only.
     "lights_follow_enabled": "lights_follow",
+    # Tell a person (2026-12-06, off by default): on only.
+    "tell_enabled": "tell",
     # Ripple's Zigbee motion read as Ripple (ripple.py, 2026-11-29, off by default): on only.
     "ripple_enabled": "ripple",
     # 0.38.165's positioning settings, all off by default.
@@ -2321,7 +2355,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
-            or name in TRIAL_END_CARD_EVENTS)
+            or name in TRIAL_END_CARD_EVENTS or name in TELL_EVENTS or name in LICENCE_EVENTS)
 
 
 def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:

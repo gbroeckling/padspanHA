@@ -237,7 +237,7 @@ are also in the [Advanced map creation](#advanced-map-creation) add-on.
 - **PadSpan Bright:** a Pro key also works in [PadSpan Bright](https://github.com/gbroeckling/padspanBright),
   the lighting half on its own, and opens every lighting tool there.
 
-A PadSpan Bright Pro key (sold until December 15, 2026) gives placement, shapes and sizes, WLED's
+A PadSpan Bright Pro key gives placement, shapes and sizes, WLED's
 Advanced controls, Automorph, Showcase, moving weather, the alarm controls, Advanced smart lighting
 and, from December 1, 2026, the robot vacuum's features. It doesn't open Live Aboard (free for
 everyone from December 1, 2026), Furnish, wall mode (the plain wall screen is free from then), the Atlas as Overview, people on the map, **What is this?** or Heights,
@@ -259,8 +259,6 @@ are in Canadian dollars.
   a year. Every new PadSpan feature is included while it runs. Two years is one payment, and paying
   with the email of a key you already have adds the two years to it. Lifetime keys already sold stay
   lifetime.
-- **A PadSpan Bright Pro key** can be changed over to PadSpan Pro for the rest of its term for
-  $12 CAD until December 15, 2026, keeping the same key and the same end date.
 
 Add-on prices are in [their own sections](#just-want-one-thing-the-add-ons).
 
@@ -307,7 +305,7 @@ One key covers up to five Home Assistants (a cabin, a parent's house, a test ins
 - A new or reinstalled Home Assistant can take the place of a home not seen for 14 days.
 
 **Show this key's homes** on the licence card lists them, lets you name this one and remove one you
-no longer use. If a home isn't counted, the licence card says why.
+no longer use. If PadSpan Pro stops on a home, the licence card says why and what to do.
 
 An add-on key covers up to three homes, with no usage-report rule.
 
@@ -433,15 +431,16 @@ same card as its lights.
   player's Home Assistant area, else its name. Several players can share a room. On the same card,
   **Sources** renames, hides and orders each player's sources, and **Volume limit** caps a player's
   volume everywhere it can be set.
-- **Include Home Assistant speakers** on that card adds every other player with a volume: Music
-  Assistant, ESPHome, Cast, TVs.
+- **Include other Home Assistant players** on that card adds every other player with a volume:
+  TVs, ESPHome, DLNA.
 
 **Where:** on a wall screen, and with Pro's new layout, each screen ticks **Audio** in its **⋯**
 list, and the 3D house shows it too. Elsewhere, on the classic layout, **Settings → Atlas → Atlas —
 Mapped Light Control → Audio** (off by default) turns it on for the whole house.
 **Needs:** players from Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad,
-Denon, Yamaha or Anthem in Home Assistant (or any player with a volume, with Include Home Assistant
-speakers ticked); rooms on the map that are Home Assistant areas.
+Denon, Yamaha or Anthem in Home Assistant, or Sonos, HEOS, Music Assistant, Google Cast, Bluesound,
+LinkPlay, WiiM, Squeezebox, Snapcast or Bang & Olufsen speakers (or any player with a volume, with
+Include other Home Assistant players ticked); rooms on the map that are Home Assistant areas.
 **Free without it:** the rest of the room's card: lights and fans with All on and All off, the room's
 scenes and scripts, its locks, and **Shades** (every blind and shade in the room, how far open, and
 **Open**, **Stop** and **Close** for all at once; the ⋯ list's Shades line, in "Doors, windows and

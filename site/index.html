@@ -450,51 +450,18 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <div data-until-pass style="font-size:38px;font-weight:900;margin:6px 0">$45 <small style="font-size:14px;font-weight:600">CAD / year</small></div>
       <div data-from-pass style="display:none;font-size:38px;font-weight:900;margin:6px 0">$49 <small style="font-size:14px;font-weight:600">CAD / year</small></div>
       <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 14px">One-time PayPal payment · key valid 1 year · emailed automatically on payment</p>
-      <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-        <input type="hidden" name="cmd" value="_xclick">
-        <input type="hidden" name="business" value="garry@bcmail.net">
-        <input type="hidden" name="item_name" value="PadSpan Pro — 1 year license">
-        <input type="hidden" name="item_number" value="padspan-pro-annual">
-        <input type="hidden" name="amount" value="45.00" id="pro-year-amount">
-        <input type="hidden" name="currency_code" value="CAD">
-        <input type="hidden" name="no_shipping" value="1">
-        <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-        <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-        <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy PadSpan Pro with PayPal</button>
-      </form>
+      <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-annual&amp;from=site" rel="nofollow" style="line-height:normal;text-align:center">Buy PadSpan Pro with PayPal</a>
       <div id="pro-lifetime" data-until-pass style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
         <div id="pl-kick" style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro for life · until December 15</div>
         <div style="font-size:30px;font-weight:900;margin:4px 0"><span id="pl-price">$168</span> <small style="font-size:14px;font-weight:600">CAD, once</small></div>
         <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro for life. No renewals, ever. <span id="pl-later">After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.</p>
-        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-          <input type="hidden" name="cmd" value="_xclick">
-          <input type="hidden" name="business" value="garry@bcmail.net">
-          <input type="hidden" name="item_name" value="PadSpan Pro — lifetime">
-          <input type="hidden" name="item_number" value="padspan-pro-lifetime">
-          <input type="hidden" name="amount" value="168.00" id="pl-amount">
-          <input type="hidden" name="currency_code" value="CAD">
-          <input type="hidden" name="no_shipping" value="1">
-          <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-          <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-          <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy PadSpan Pro for life with PayPal</button>
-        </form>
+        <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site" rel="nofollow" style="line-height:normal;text-align:center">Buy PadSpan Pro for life with PayPal</a>
       </div>
       <div id="pro-pass" data-from-pass style="display:none;margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
         <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · two years</div>
         <div style="font-size:30px;font-weight:900;margin:4px 0">$85 <small style="font-size:14px;font-weight:600">CAD, two years</small></div>
         <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Two years of PadSpan Pro, paid once. There's no lifetime any more: PadSpan gets new releases every week, and a one-off price doesn't keep that going. Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.</p>
-        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-          <input type="hidden" name="cmd" value="_xclick">
-          <input type="hidden" name="business" value="garry@bcmail.net">
-          <input type="hidden" name="item_name" value="PadSpan Pro — 2 years">
-          <input type="hidden" name="item_number" value="padspan-pro-2year">
-          <input type="hidden" name="amount" value="85.00">
-          <input type="hidden" name="currency_code" value="CAD">
-          <input type="hidden" name="no_shipping" value="1">
-          <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-          <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-          <button class="btn primary" type="submit" style="cursor:pointer;border:0">Buy two years of PadSpan Pro with PayPal</button>
-        </form>
+        <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-2year&amp;from=site" rel="nofollow" style="line-height:normal;text-align:center">Buy two years of PadSpan Pro with PayPal</a>
       </div>
       <p style="font-size:12px;color:var(--mut,#94a3b8);margin-top:12px">Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version>v0.38.274</span>. Enter your key under Settings → Features → PadSpan licence.</p>
     </div>
@@ -563,197 +530,75 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
           <div style="font-weight:800">Audio <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$6.45 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$3.22 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $6.45)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Each room's players on the map: now playing, volume, source and sound mode, tone and surround, music shared to other rooms, and Room off</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Audio — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-audio">
-            <input type="hidden" name="amount" value="6.45" data-half-amount="3.22">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-audio&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="alarm" data-addon="alarm" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Alarm &amp; security <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$6.45 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$3.22 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $6.45)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Arm and disarm, open and close garage doors and gates in their card, and test the emergency lights. A triggered alarm, locks, shades and Alert pulse stay free</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Alarm &amp; security — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-alarm">
-            <input type="hidden" name="amount" value="6.45" data-half-amount="3.22">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-alarm&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="wifi" data-addon="wifi" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Wi-Fi coverage <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$6.45 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$3.22 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $6.45)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">The UniFi Wi-Fi coverage map</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Wi-Fi coverage — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-wifi">
-            <input type="hidden" name="amount" value="6.45" data-half-amount="3.22">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-wifi&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="climate" data-addon="climate" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Climate &amp; air quality <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$8.65 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$4.32 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $8.65)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">The ♨ Heatmap: rooms by temperature, humidity and CO₂, and each room's thermostats in its card</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Climate &amp; air quality — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-climate">
-            <input type="hidden" name="amount" value="8.65" data-half-amount="4.32">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-climate&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="activity" data-addon="timetravel" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Full house activity <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$7.55 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$3.77 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $7.55)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">The day replayed in Traceback on your Atlas map: lights, doors, sensors and who was where</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Full house activity — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-timetravel">
-            <input type="hidden" name="amount" value="7.55" data-half-amount="3.77">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-timetravel&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="vacation" data-addon="vacation" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Vacation Mode &amp; presets <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$4.25 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$2.12 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $4.25)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Vacation Mode and Whole house presets</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Vacation Mode &amp; presets — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-vacation">
-            <input type="hidden" name="amount" value="4.25" data-half-amount="2.12">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-vacation&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="looks" data-addon="looks" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Looks pack <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$4.25 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$2.12 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $4.25)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Four panel themes, 20 Showcase looks for the map including the West Coast Forest, and saved look presets. The light glow (Automorph) is Advanced smart lighting's</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Looks pack — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-looks">
-            <input type="hidden" name="amount" value="4.25" data-half-amount="2.12">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-looks&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div id="insights" data-addon="insights" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Presence insights <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$5.56 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$2.78 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $5.56)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Locate walks you to a lost tag room by room; Busy Times shows each room's busy hours; Forensics shows which Bluetooth devices were near a receiver in any time window</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Presence insights — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-insights">
-            <input type="hidden" name="amount" value="5.56" data-half-amount="2.78">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-insights&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div><div id="maps" data-addon="maps" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:100%">
           <div style="font-weight:800">Advanced map creation <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$8.65 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$4.32 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $8.65)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">AI plan reading, a LiDAR scan's doors, windows, furniture and stairs in the 3D house, Furniture from scans, and floor plans from a LiDAR scan</div>
           <div style="font-size:12px;color:var(--acc2);margin:-4px 0 10px">30% off ($6.05 CAD) if you already own Robot vacuum: buy it from PadSpan's licence card (Settings → Features → PadSpan licence), with the email your key was sent to. The better of this and any sale applies, never both.</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Advanced map creation — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-maps">
-            <input type="hidden" name="amount" value="8.65" data-half-amount="4.32">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-maps&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div></div>
         <div id="lighting" data-addon="lighting" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column">
           <div style="font-weight:800">Advanced smart lighting <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$8.65 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$4.32 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $8.65)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Smart bulbs behind a wall switch work as one light that follows the day, dims for sleep and wakes you; WLED's Advanced controls; a glow from each light into its room; fixture shapes with their size and angle, the type override, Hide untouched and Showcase's Classic theme</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Advanced smart lighting — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-lighting">
-            <input type="hidden" name="amount" value="8.65" data-half-amount="4.32">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-lighting&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div>
         <div><div id="vacuum" data-addon="vacuum" style="scroll-margin-top:88px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:100%">
           <div style="font-weight:800">Robot vacuum <span data-addon-price="normal" style="color:var(--mut);font-weight:600">$6.45 CAD</span><span data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">$3.22 CAD</span></div>
           <div data-addon-price="half" style="display:none;font-size:12px;color:var(--acc2);font-weight:700;margin-top:2px">Black Friday price until January 1 (then $6.45)</div>
           <div style="font-size:13px;color:var(--mut);margin:4px 0 10px">Your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D, room location runs, the mistake finder, and Wi-Fi while it cleans (with Wi-Fi coverage)</div>
           <div style="font-size:12px;color:var(--acc2);margin:-4px 0 10px">30% off ($4.51 CAD) if you already own Advanced map creation: buy it from PadSpan's licence card (Settings → Features → PadSpan licence), with the email your key was sent to. The better of this and any sale applies, never both.</div>
-          <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-            <input type="hidden" name="cmd" value="_xclick">
-            <input type="hidden" name="business" value="garry@bcmail.net">
-            <input type="hidden" name="item_name" value="PadSpan add-on: Robot vacuum — 2 years">
-            <input type="hidden" name="item_number" value="padspan-addon-vacuum">
-            <input type="hidden" name="amount" value="6.45" data-half-amount="3.22">
-            <input type="hidden" name="currency_code" value="CAD">
-            <input type="hidden" name="no_shipping" value="1">
-            <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-            <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-            <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-          </form>
+          <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-vacuum&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
         </div></div>
       </div>
       <script>(function(){var b=document.getElementById("addons");if(!b)return;var n=Date.now();
         if(n<Date.parse(b.getAttribute("data-half-from"))||n>=Date.parse(b.getAttribute("data-half-until")))return;
         b.querySelectorAll('[data-addon-price="normal"]').forEach(function(e){e.style.display="none";});
-        b.querySelectorAll('[data-addon-price="half"]').forEach(function(e){e.style.display="";});
-        b.querySelectorAll("input[data-half-amount]").forEach(function(e){e.value=e.getAttribute("data-half-amount");});})();</script>
+        b.querySelectorAll('[data-addon-price="half"]').forEach(function(e){e.style.display="";});})();</script>
     </div>
     <div class="ed" id="specialty" data-on-sale-from="" style="grid-column:1/-1;scroll-margin-top:88px;display:none">
       <h3>Specialty</h3>
@@ -765,18 +610,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <p style="font-size:13px;color:var(--mut);margin:0 0 6px">OS 2 Local for Control4 is Home Assistant's Control4 integration with a local login: it logs in to the controller itself with the controller's system password, no cloud account. Each room becomes a media player with volume, mute and off; lights, blinds and thermostats work as before.</p>
         <p style="font-size:13px;color:var(--mut);margin:0 0 6px">Install it from PadSpan (Settings → Tracking → Home Assistant and integrations) or with HACS from <a href="https://github.com/gbroeckling/os2-local-for-control4" target="_blank" rel="noopener">GitHub</a>. It works with or without PadSpan installed, and a key that has worked keeps working offline.</p>
         <p style="font-size:12px;color:var(--mut);margin:0 0 10px">Control4 is a trademark of its owner; not affiliated with Control4, Snap One or Resideo.</p>
-        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top" style="margin-top:auto">
-          <input type="hidden" name="cmd" value="_xclick">
-          <input type="hidden" name="business" value="garry@bcmail.net">
-          <input type="hidden" name="item_name" value="PadSpan specialty: OS 2 Local for Control4">
-          <input type="hidden" name="item_number" value="padspan-addon-c4local">
-          <input type="hidden" name="amount" value="26.00">
-          <input type="hidden" name="currency_code" value="CAD">
-          <input type="hidden" name="no_shipping" value="1">
-          <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-          <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-          <button class="btn ghost" type="submit" style="cursor:pointer;width:100%">Buy</button>
-        </form>
+        <a class="btn ghost" href="https://traks.ca/license/?action=buy&amp;item=padspan-addon-c4local&amp;from=site" rel="nofollow" style="margin-top:auto;line-height:normal;text-align:center">Buy</a>
       </div>
       <script>(function(){var b=document.getElementById("specialty");if(!b)return;var f=b.getAttribute("data-on-sale-from");
         if(f&&Date.now()>=Date.parse(f))b.style.display="";})();</script>
@@ -833,8 +667,12 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
      JavaScript keep seeing the blocks before it until the Dec 16 edit. -->
 <script>(function(){if(Date.now()<Date.parse("2026-12-16T08:00:00Z"))return;
   document.querySelectorAll("[data-until-pass]").forEach(function(e){e.remove();});
-  document.querySelectorAll("[data-from-pass]").forEach(function(e){e.style.display="";});
-  var a=document.getElementById("pro-year-amount");if(a)a.value="49.00";})();</script>
+  document.querySelectorAll("[data-from-pass]").forEach(function(e){e.style.display="";});})();</script>
+<!-- The key reference: a page opened with ?r= and 20 lowercase hex characters (the links PadSpan and its key mails
+     make to this page) hands it to every Buy link on the page (traks.ca/license/?action=buy), so the licence server
+     prices the click for that key. Anything else in r is ignored; without JavaScript the links work as they are. -->
+<script>(function(){var r=new URLSearchParams(location.search).get("r");if(!/^[0-9a-f]{20}$/.test(r||""))return;
+  document.querySelectorAll('a[href^="https://traks.ca/license/?action=buy&"]').forEach(function(a){a.href+="&r="+r;});})();</script>
 
 <section class="wrap" id="install">
   <div class="kick">Install</div>
@@ -911,6 +749,169 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
   <p class="lede">Newest first. The <a href="https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md">full changelog</a> has every entry.</p>
 
   <div class="rel" style="margin-top:26px">
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.329</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">8 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>A beacon reading left the robot paused, for good.</b> When the Beacon program paused a clean for a reading, it took the robot's last reported position as where it stood. On a Dreame robot that position can be a few seconds old, so the first one reported after the robot stopped looked like a move of more than 30 cm, "someone has the robot", and PadSpan let go without resuming it; the clean stood paused until someone pressed Resume. Now the first position reported in the 6 seconds after the pause shows is where the robot stopped, and only a move from there lets go.</li>
+          <li><b>On Home Assistant before 2024.10, Tell a person now says it needs 2024.10 or later.</b> It used to answer "Tell a person is off. Turn it on in Settings", even with the switch on, which sent you to a switch that couldn't help. Tell a person still stays off there, as before: on those versions Home Assistant would run a message's words as a template.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.328</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">8 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Vacuum, Mop or Vacuum + mop, at the top of both robot cards.</b> The robot's own Cleaning mode decides whether it mops, but it sat under Cleaning settings while "Mop extend: on" under Mopping read as mopping, so a room meant for the mop got vacuumed. Now both robot cards start with three chips, the one the robot is set to filled with a ✓; a tap sets it. For robots whose Home Assistant integration has such a setting: Dreame (and MOVA, Mijia, Trouver), Ecovacs, Valetudo over MQTT.</li>
+          <li><b>Cleaning mode leads the Mopping group</b> of the robot's own settings, and every setting's options read in words ("Sweeping and mopping", in Home Assistant's own language where it has one) instead of their codes.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.327</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">8 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Every puzzle piece is slanted, and every piece leans.</b> A floor turned 45° from its walls drew as a flat plan seen from straight above, out of place beside the slanted pieces round it. Now every piece keeps the 3D map's slant, none is drawn square to the screen, and each leans a few degrees its own way, like a card laid on a table, with its name tab leaning with it. The tab stands on the piece's top corner instead of floating at the corner of its box.</li>
+          <li><b>A small piece moves to the biggest hole it fits.</b> The packing left a small floor where it slid in while there was room for it at twice the size elsewhere; it now moves there and grows.</li>
+          <li><b>No room under the screen's round buttons.</b> The alarm's dial and the robot's button stand over the map's right-hand corners; the pieces are fitted clear of them.</li>
+          <li><b>A wall worked its puzzle out again at every start.</b> While it opens, a screen draws at two sizes, and it kept only the last arrangement, so the other was worked out again each time. It now keeps up to four.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.326</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">7 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Puzzle pieces, a new layout for the flat map (⋯ "Show on this screen", off until ticked).</b> Every floor becomes a piece the shape of its own rooms, and a floor whose rooms stand in separate parts becomes one piece a part. Each piece is turned in its own plane and sized on its own, the pieces are fitted together and then grow into the room left round them, so the whole house fills the screen with every room in sight and no piece covering another. The pieces float over the map with a soft shadow, a glow in their floor's colour, and their floor's name on a tab, so no key row is needed. A screen works it out in a few seconds in the background the first time and keeps it; taps, lights and positions land where they always did. Per screen; the 3D look and the builder are unchanged.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.325</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">7 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>A wall remembers its own zoom.</b> Zoom or move the map by hand on a wall and that screen opens the same way after a restart; <b>100%</b> keeps the whole house the same way. It is kept in that screen's browser only, never in the saved view the other screens share.</li>
+          <li><b>A wall screen draws its floors as it did before 0.38.324.</b> The rectangle plates, the usual angle and the saved Spacing and L / R are back; 0.38.324's turned house on floor-shaped plates is gone from walls.</li>
+          <li><b>A wall's regular view uses the screen's width.</b> Edgecut off, a wall opens a little closer than the whole house: the top and bottom floors are cut a bit and the empty bands at the sides shrink. Edgecut still goes further and cuts the left and right too.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.324</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">7 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>A wall screen's floors stand straight on top of each other and fill the screen.</b> Each floor stands on a plate the shape of its own rooms instead of a rectangle around them, so a floor covers only where it has rooms and the floors stand closer, every room still in sight. The house is turned so it is drawn as large as the screen allows: a long house runs across a wide wall. On a three-floor house the drawing came out about twice as wide, where the saved stack left wide empty bands on both sides. Only wall screens (<code>?kiosk=1</code>) change; moving Spacing or L / R by hand on a wall brings its saved stack back, and the saved spacing itself is never changed. Taps, drags and placements land on the same metres as before.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.323</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">7 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>📢 in the Atlas's rail opens Announce with the rooms that can speak now as buttons.</b> Before, the only way in was a room's own sheet, and on a wall a tap on a small room's floor often landed on one of its lights and switched it instead. A screen picks the room it announced in last again. Shown only while Tell a person is on.</li>
+          <li><b>🎤 Speak in Announce.</b> Where the screen's browser may use a microphone, say the message and Home Assistant's own speech-to-text (its preferred Assist pipeline's) writes it into the box; read it, then press Send. Nothing is sent by speaking. A browser allows a microphone only over https: a wall that opens Home Assistant over http needs Chrome started with <code>--unsafely-treat-insecure-origin-as-secure=http://&lt;Home Assistant address&gt;:8123</code> (the manual, Alerts → Announce in a room).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.322</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">6 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Announce in a room (with Tell a person on).</b> Tap a room on the Atlas, on the flat map or in Live Aboard, press <b>Announce…</b> on its sheet and type a message. PadSpan says it there, whoever is in the room, with your Home Assistant name first. The same speakers as Tell a person: the room's Assist satellite first, else a matched speaker that gives the music back, else one that is off or idle. A room with nothing that can speak says so at once; nothing goes to a phone and nothing waits. Tell a person's quiet hours, limits and switch apply.</li>
+          <li><b>0.38.321 was never published.</b> One of GitHub's checks found that Tell a person answered a message for a person Home Assistant doesn't have as if the message itself were malformed. It now says that person (or room) is not in Home Assistant. So this release is the first to bring what 0.38.321 had: Audio offers the common speakers without the extra tick, starts music on a Music Assistant speaker (Play), and Tell a person, a message said in the room the person is in (PadSpan Pro, off until you turn it on).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.321</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">6 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Play on a Music Assistant speaker, from the room's card.</b> A Music Assistant player's lines in a room's Audio now have <b>Play ›</b>, while it is off too. Its card searches your music (playlists, albums, tracks and artists), lists what was <b>Recently played</b> and what is <b>Liked</b>, and one press starts it in that room. <b>Bring the music here</b> moves what another room's Music Assistant player is playing, with its queue, to this one.</li>
+          <li><b>It needs Home Assistant's Music Assistant integration</b> (Home Assistant 2025.1 or later), and shows what Music Assistant has from the services connected there, such as Spotify and SoundCloud. No radio stations, podcasts or audiobooks. PadSpan itself stores nothing of it and signs in to no music service: every list is asked from Music Assistant when the card shows it. Cover pictures are loaded by your browser from the address Music Assistant gives, which can be the music service's own picture server.</li>
+          <li><b>Nothing changes for any other player</b>, or for a house without Music Assistant: only Music Assistant players get the button.</li>
+          <li><b>The opt-in usage report only counts presses</b>: that the card was opened, that an item was started, that music was brought to a room. Never what was searched for or played. The report is still off unless you turn it on.</li>
+          <li><b>Tell a person (PadSpan Pro, off until you turn it on).</b> Tap someone on the Atlas, on the flat map or in Live Aboard, press <b>Tell…</b> on their card and type a message. PadSpan says it only on a speaker in the room that person is in, with your Home Assistant name first ("Sam: dinner is ready"). It is a message for one person, not an announcement to the whole house.</li>
+          <li><b>Where the switch is.</b> <b>Settings → Tracking → Phones and guest tags → Tell a person</b>, an administrator's. With it off nothing is drawn, asked, kept or run, and every screen is as it was. It needs <b>Show people</b> on, so people are on the map, and Home Assistant 2024.10 or later: on an older one the switch can't be turned on, and its card says so. Once it is on, anyone signed in to Home Assistant can send, a wall screen's user too: one message every 5 seconds each, and at most 6 to one person in a minute from everyone together.</li>
+          <li><b>Which speakers can speak without stopping the music.</b> A Sonos, Music Assistant or Squeezebox player matched to the room in Audio that Home Assistant says can play an announcement, or an Assist satellite in the room's Home Assistant area: these give the music back after the message. A player that can't play an announcement (a Squeezebox player on some Home Assistant versions, 2025.1 among them) is passed over for one that gives the music back. Such a player, or another kind (Google Cast, HEOS, a TV), speaks only while it is off or idle, with no music to stop; while it plays or is paused, the message goes to the phone.</li>
+          <li><b>No such speaker near them: their phone.</b> The message goes to the phone with the Home Assistant app that is one of the person's device trackers, as a notification from you. So does one sent in the quiet hours you set, one whose speech failed, and one for someone still walking from room to room after 45 seconds. Someone at home with neither such a speaker nor a phone can't be reached, and PadSpan says so at once.</li>
+          <li><b>Out: held until they are home.</b> Pick someone who is out in the sheet's <b>To</b> list and the message waits, 12 hours at most. Home again, it is said in the first room with a speaker they reach within a minute and a half, or else sent to their phone. A message that waits shows on that person's card with <b>Cancel</b> to whoever sent it; an administrator can cancel anyone's. One that is being said or sent at that moment can no longer be cancelled. At most 5 wait for one person and 20 in all; several for one person are said one after the other, the oldest first.</li>
+          <li><b>What PadSpan keeps, and what Home Assistant keeps.</b> PadSpan keeps a message's words only until it is delivered: one said or sent at once is never written to disk by PadSpan, and one that waits is kept in Home Assistant's <code>.storage</code> folder until it is delivered or cancelled, or 12 hours have passed, and so it is inside Home Assistant's own full backups until then. It is never in a PadSpan backup, PadSpan writes no message to the log, and turning Tell a person off or a factory reset deletes what waits. Home Assistant keeps a record of its own, which PadSpan can't prevent or delete: its recorder stores the call that says or sends a message, words included, as it does for any automation that speaks or notifies, for as long as it keeps events (10 days unless you changed it), and that record is in Home Assistant's backups. The words themselves are handed to Home Assistant's text-to-speech and notification services: a cloud voice, and any notification to a phone, take them out of the house as those services do.</li>
+          <li><b>The opt-in usage report only counts.</b> How many messages were asked for, said, sent to a phone, held, expired, cancelled or refused, and how many calls failed. Never a name, a room or a word of a message. The report is still off unless you turn it on.</li>
+          <li><b>Audio's matching card offers the common speakers without the extra tick.</b> Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang &amp; Olufsen speakers are now listed beside the whole-house systems, each under its own name, so a house with only those no longer opens the card to "No players found". The tick, now <b>Include other Home Assistant players</b>, only adds TVs and other players (ESPHome, DLNA and the like); a Chromecast on a TV stays behind it.</li>
+          <li><b>A house already set up stays exactly as it is.</b> Its rooms, its map and the names on its players' rows don't change until an administrator saves the matching card again (any pick in it); from then on the speakers follow the new rule there too.</li>
+          <li><b>One speaker, one guess.</b> Where the same speaker shows both natively and through Music Assistant, the card's first guess puts the Music Assistant one in the room.</li>
+          <li><b>The opt-in usage report also counts these speaker systems by name.</b> Counts only, as for the whole-house systems: how many Sonos, Google Cast or Music Assistant speakers a house has, never which. The report is still off unless you turn it on, and Preview shows exactly what would be sent.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
+        <span class="relver">v0.38.320</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">6 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>Buy links go through the licence server.</b> Each Buy link in Settings → Features → PadSpan licence opens the licence server, which sends you on to PayPal at today's price for your key, or says the item isn't on sale now. PadSpan no longer makes PayPal links itself.</li>
+          <li><b>PadSpan Pro stops on a home the key doesn't cover, after 14 days.</b> A key used on more homes than it allows (a third home or more while Help improve PadSpan is off on one of them, or too many new homes in one month) kept Pro on the extra home for good. That home now gets 14 days, and the licence card says what happened and how to fix it.</li>
+          <li><b>The free trial is offered once per home.</b> A home that had its trial, an add-on key's home included, is not offered or given another.</li>
+          <li><b>A trial key typed in by hand needs the usage report on</b>, as a tester key does, and keeps it on until the trial ends.</li>
+          <li><b>The 30% pair price</b> for Advanced map creation and Robot vacuum is offered only while the other add-on is running, not in the 14 days after it ends.</li>
+          <li><b>PadSpan Bright Pro and its changeover to Pro are no longer sold.</b> A PadSpan Bright install offers PadSpan Pro instead. A Bright Pro key you already have keeps working.</li>
+          <li><b>A free licence bought in place lets the usage report go.</b> A trial or a free year turned into a paid key kept the report locked on for the whole paid term. It is released once the licence server says the key is paid for.</li>
+          <li><b>A partial answer from the licence server changes nothing.</b> Entering a key while the server answered only in part could store an add-on key as Pro with no end date; the card now says the server didn't answer in full and stores nothing. The daily check no longer clears what the licence card says about this home on such an answer.</li>
+          <li><b>A home the licence server turned down no longer says the licence expired.</b> When a key is already on all its homes, is paused for new homes, or a home was removed from it, the licence card said the licence had expired and offered a renewal that would not have helped. It now says PadSpan Pro stops on this home, why, and what to do, for an add-on key too. Such a home is also no longer shown the end-of-trial card or the add-on sale card.</li>
+          <li><b>Restoring an older backup never brings back a key the licence server refused.</b></li>
+          <li><b>An answer PadSpan can't read is treated as no answer</b>, and a refusal it doesn't recognise changes nothing.</li>
+        </ul>
+      </div>
+    </div>
 
     <div class="relitem">
       <div class="relhead">

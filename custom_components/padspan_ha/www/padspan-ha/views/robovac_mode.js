@@ -1,0 +1,93 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The robot's vacuum or mop choice, at the top of both robot cards (robovac_card.js, robovac_atlas.js). The owner,
+// 2026-12-08: the robot vacuumed the Bedroom Bath he had meant it to mop. "Mop extend: on" in the card's Mopping group
+// read as mopping, while the setting that decides it, the robot's Cleaning mode, sat under Cleaning settings and said
+// Sweeping. "Make the card modes far more clear, and move basic mop to the top of the card", Vacuum / Mop / Both chips
+// by Go. Its words are group robot.
+//
+//   modeOf(h, vacuum)   the robot's own select that says vacuum, mop or both (Tasshack dreame_vacuum's Cleaning mode,
+//                       Ecovacs' work mode, Valetudo's operation mode over MQTT): on the vacuum's device, not a room's,
+//                       with a vacuum option and a mop option. Null where its integration has none.
+//   modeRow(mk, look, mode, pick)   the chips: Vacuum, Mop, Vacuum + mop, the robot's own setting picked (✓).
+//   pickMode(h, mode, kind)          Home Assistant's select.select_option, only when a chip is pressed.
+//
+// Imports nothing but its words.
+
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(() => ({ t: _fill }));
+
+export const KINDS = ["vacuum", "mop", "both"];
+const words = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+const VAC = /\b(sweep|sweeps|sweeping|vacuum|vacuums|vacuuming)\b/, MOP = /\b(mop|mops|mopping)\b/;
+
+/** An option's kind: "vacuum", "mop", "both" (both words: "sweeping_and_mopping", "mop_after_vacuum") or null. */
+export function kindOf(option) {
+  const w = words(option), v = VAC.test(w), m = MOP.test(w);
+  return v && m ? "both" : v ? "vacuum" : m ? "mop" : null;
+}
+
+/** The robot's own vacuum-or-mop select on the page's Home Assistant (hass.entities, hass.states): {eid, st, opts:
+ *  {vacuum, mop, both?}, now: its kind or null} or null. A setting named a mode wins over another that fits. */
+export function modeOf(h, vacuum) {
+  const ents = (h && h.entities) || {}, states = (h && h.states) || {};
+  const dev = vacuum && ents[vacuum] ? ents[vacuum].device_id : null;
+  if (!dev) return null;
+  let best = null;
+  for (const [eid, e] of Object.entries(ents)) {
+    if (!eid.startsWith("select.") || !e || e.device_id !== dev || e.disabled_by || e.hidden_by || e.hidden === true) continue;
+    const st = states[eid], w = words(`${e.translation_key || ""} ${eid.split(".")[1]}`);
+    if (!st || st.state === "unavailable" || /\broom \d+\b/.test(w)) continue;
+    const opts = {};
+    for (const o of Array.isArray(st.attributes && st.attributes.options) ? st.attributes.options : []) {
+      const k = kindOf(o);
+      // Both: "and" before "after" or "then" (Ecovacs has vacuum_and_mop and mop_after_vacuum).
+      if (k && (!opts[k] || (k === "both" && /\band\b/.test(words(o)) && !/\band\b/.test(words(opts[k]))))) opts[k] = String(o);
+    }
+    if (!opts.vacuum || !opts.mop) continue;
+    const named = /\bmode\b/.test(w) ? 1 : 0;
+    if (!best || named > best.named) best = { eid, st, opts, named, now: kindOf(st.state) };
+  }
+  if (!best) return null;
+  delete best.named;
+  return best;
+}
+
+/** Each chip's words: short, the robot's own option named in its title. */
+export function kindText(kind) {
+  return kind === "vacuum" ? t("Vacuum") : kind === "mop" ? t("Mop") : t("Vacuum + mop");
+}
+
+/** The chips, or null without a mode. look: {box, caption, row, chip, chipOn} (the card's own styles); pick(kind, chip)
+ *  on a press of one not picked. A chip says its kind; the one the robot is set to is filled, with a ✓. */
+export function modeRow(mk, look, mode, pick) {
+  if (!mode) return null;
+  const box = mk("div", look.box || null);
+  box.setAttribute("data-robot-mode", mode.eid);
+  box.appendChild(mk("div", look.caption, t("Cleaning mode")));
+  const row = mk("div", look.row);
+  row.setAttribute("role", "radiogroup");
+  row.setAttribute("aria-label", t("Cleaning mode"));
+  for (const kind of KINDS) {
+    if (!mode.opts[kind]) continue;
+    const on = mode.now === kind, b = mk("button", on ? look.chipOn : look.chip, (on ? "✓ " : "") + kindText(kind));
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.setAttribute("data-mode", kind);
+    b.title = String(mode.opts[kind]);
+    b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!on) pick(kind, b); });
+    row.appendChild(b);
+  }
+  box.appendChild(row);
+  return box;
+}
+
+/** The robot set to `kind` (its own select, through Home Assistant). Resolves once Home Assistant has taken it. */
+export function pickMode(h, mode, kind) {
+  if (!h || typeof h.callService !== "function" || !mode || !mode.opts[kind]) return Promise.reject(new Error("no mode"));
+  return h.callService("select", "select_option", { entity_id: mode.eid, option: mode.opts[kind] });
+}

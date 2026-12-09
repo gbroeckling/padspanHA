@@ -170,6 +170,17 @@ thermostats are lines of their own in the same list: **Shades** (free,
       Home Assistant: Sonos, Music Assistant, HEOS, MusicCast, WiiM, Bluesound...). Tick a room and
       it plays what this room plays, with its own volume; untick it, or **Leave group**. The row
       says "with Kitchen, Den" while it's grouped.
+    - **Play**: on a Music Assistant player only, and while it is off too: start music in the room.
+      Its card has, top to bottom, **Bring the music here** (a line for each other room whose Music
+      Assistant player is playing or paused: **Bring here** moves that room's music and its queue to
+      this one), a search box (from two letters on: playlists, albums, tracks and artists) and,
+      while the box is empty, **Recently played** and **Liked** (playlists, albums and tracks).
+      Press one and it plays in the room. It needs Home Assistant's Music Assistant integration
+      (Home Assistant 2025.1 or later) and shows what Music Assistant has from the services
+      connected there, Spotify and SoundCloud among them; no radio stations, podcasts or
+      audiobooks. PadSpan keeps none of it and signs in to no music service. Cover pictures are
+      loaded by your browser from the address Music Assistant gives, which can be the music
+      service's own picture server.
 
     What a player can't do is left out or greyed. **Any audio in house off**, after the players and
     only while something in the house plays, turns off, after asking, every player matched to a room
@@ -183,7 +194,8 @@ thermostats are lines of their own in the same list: **Shades** (free,
   system's zone is in, so an administrator matches them once. **Set up ›** on the **Audio** line in
   **⋯** (never on a wall screen) opens **Match rooms** (**Match Control4 to HA** where Control4 is the
   only system): a card with every player, by system, and a room for each, or **Not on the map**. The
-  first time, it guesses from the player's Home Assistant area, else from its name, and ticking
+  first time, it guesses from the player's Home Assistant area, else from its name (a speaker that
+  shows both natively and through Music Assistant is guessed once, as the Music Assistant one), and ticking
   **Audio** with nothing matched opens it at once. Several players can share a room (a Control4 zone and a Denon zone, say): ▲ and
   ▼ set their order, and the first is the one the map's speaker follows. Every pick is kept the
   moment it's made (the card's guesses too, the first time it opens), so there is no Save: **Done**
@@ -194,9 +206,12 @@ thermostats are lines of their own in the same list: **Shades** (free,
   (10 % to 100 %, or none), kept wherever its volume is set: the slider keeps its 0 to 100 with the
   part past the limit marked and stops there, **+** stops there, and **Share** keeps it.
 - **Which players**: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-  Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from. **Include Home
-  Assistant speakers** on the matching card (off unless ticked) adds every other player with a
-  volume: Music Assistant, ESPHome, Cast, TVs.
+  Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from, and Sonos,
+  HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang &
+  Olufsen speakers (one with a volume that isn't a TV). **Include other Home Assistant players** on
+  the matching card (off unless ticked) adds every other player with a volume: TVs, ESPHome, DLNA.
+  A house matched before the speakers were offered without that tick stays exactly as it is until
+  an administrator saves the matching card again.
 
 Audio needs PadSpan Pro or the Audio add-on. The **⋯** list is part of the new layout, PadSpan
 Pro's and a wall screen's; on the classic layout, **Settings → Atlas → Atlas — Mapped Light Control → In the room's card →
@@ -321,7 +336,7 @@ lights less at once). Turning it on or off needs an administrator.
 ## Outdoor weather
 
 When it rains or snows, faint rain or snow falls around the house on the Atlas, never over a room.
-PadSpan Pro or PadSpan Bright Pro animates it; the free map shows it still. Set it up in
+PadSpan Pro animates it; the free map shows it still. Set it up in
 **Settings → Atlas → Atlas — Mapped Light Control → Outdoor weather** (Advanced mode): the switch (on by default), a rain sensor (optional), the
 weather entity, the warnings sensor (found by itself) and **Strength** (0.5× to 1.5×).
 

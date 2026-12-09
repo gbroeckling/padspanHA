@@ -80,7 +80,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "rooms": ("views/rooms.js", "views/lights_follow.js"),   # Lights follow people: set up room by room
     "traceback": ("views/traceback.js", "views/insights.js", "views/busy_times.js", "views/house_activity.js", "views/share_replay.js"),
     "atlas1": ("lights_panel.js", "views/alarm_panel.js", "views/atlas_aboard.js", "views/atlas_heatmap.js", "views/atlas_screen.js", "views/atlas_heights.js", "views/scene_row.js", "views/light_codes.js", "views/iso_lights.js",
-               "views/room_controls.js", "views/energy_map.js"),
+               "views/room_controls.js", "views/energy_map.js",
+               # Tell a person (2026-12-06): its sheet, opened from a person's card on the map.
+               "views/tell.js"),
     "atlasmap": ("views/lights_map.js",),
     "atlasmap2": ("views/lights_map.js#atlasmap2",),
     "aboard": ("views/live_aboard.js",),
@@ -103,6 +105,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/robovac_tighten.js", "views/robovac_found.js",
               # The robot card's map and the robot's own settings (2026-11-30).
               "views/robovac_own.js",
+              # The vacuum-or-mop chips at the top of both robot cards (2026-12-08).
+              "views/robovac_mode.js",
               # The Mapping block's words written since 2026-11-29 (the rest of it is still English only).
               "views/vacuum_import.js",
               "views/robovac_beacon.js", "views/robovac_beacon_line.js"),

@@ -242,7 +242,8 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const head = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
   check("settings-list", head && head.textContent === "▾ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "true", head && head.textContent);
   const chips = all(sheet(), "button").filter(b => b.getAttribute("data-group"));
-  check("settings-list", chips.map(b => b.textContent).join() === ["Cleaning settings · 2", "Sound · 1", "Do not disturb · 2", "Maintenance · 1",
+  // Cleaning mode leads Mopping (2026-12-08), not under Cleaning settings.
+  check("settings-list", chips.map(b => b.textContent).join() === ["Cleaning settings · 1", "Mopping · 1", "Sound · 1", "Do not disturb · 2", "Maintenance · 1",
     "Map · 1"].join() && chips.every(b => b.getAttribute("aria-pressed") === "false") && rowsNow().length === 0, chips.map(b => b.textContent));
   await press(groupBtn("dnd"));
   check("settings-list", rowsNow().map(r => r.getAttribute("data-entity")).join() === "switch.mova_p10_dnd,time.mova_p10_dnd_start"
@@ -259,14 +260,19 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const head2 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
   check("settings-list", head2 && head2.getAttribute("aria-expanded") === "false" && rowsNow().length === 0, "stays folded as the card is drawn again");
   await press(head2);
-  check("settings-list", rowsNow().map(r => r.getAttribute("data-entity")).join() === "select.mova_p10_cleaning_mode,select.mova_p10_suction_level",
+  check("settings-list", rowsNow().map(r => r.getAttribute("data-entity")).join() === "select.mova_p10_suction_level",
+    rowsNow().map(r => r.getAttribute("data-entity")));
+  await press(groupBtn("mop"));
+  check("settings-list", rowsNow().map(r => r.getAttribute("data-entity")).join() === "select.mova_p10_cleaning_mode",
     rowsNow().map(r => r.getAttribute("data-entity")));
   const text = sheet().textContent;
   check("settings-list", text.includes("Cleaning mode") && !text.includes(P + " Volume") && !text.includes("Child lock")
     && !text.includes("Hidden thing") && !text.includes("Battery") && !text.includes("Hall lamp"), text);
-  // The state as Home Assistant has it: the mode as it is; nothing sent by drawing it.
+  // The state as Home Assistant has it: the mode as it is, each option in words; nothing sent by drawing it.
   const mode = all(rowsNow()[0], "select")[0];
   check("settings-list", mode.value === "sweeping_and_mopping" && hass.services.length === 0, mode.value);
+  check("settings-list", all(mode, "option").map(o => `${o.value}=${o.textContent}`).join() === "sweeping=Sweeping,mopping=Mopping,sweeping_and_mopping=Sweeping and mopping",
+    all(mode, "option").map(o => `${o.value}=${o.textContent}`));
   await press(groupBtn("sound"));
   const vol = all(rowsNow()[0], "input")[0];
   check("settings-list", vol.type === "number" && vol.min === "0" && vol.max === "100" && vol.step === "1" && vol.value === "0", [vol.type, vol.min, vol.max, vol.value]);
@@ -439,6 +445,82 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   localStorage.clear();
 }
 
+// The vacuum-or-mop chips at the top of the card (robovac_mode.js; the owner, 2026-12-08: "Make the card modes far
+// more clear, and move basic mop to the top of the card"): the robot's Cleaning mode as Vacuum, Mop and Vacuum + mop,
+// the one it is set to filled with a ✓, before the robot's map and its settings; a press on another sets the robot's own
+// select through Home Assistant, nothing on the one picked; none where the robot has no such setting. And in Mopping,
+// that setting first, before Mop extend.
+{
+  localStorage.clear();
+  const M = await import(pathToFileURL(join(WWW, "views", "robovac_mode.js")).href);
+  const ha = home();
+  ha.entities["switch.mova_p10_mop_extend"] = ent("d1");
+  ha.states["switch.mova_p10_mop_extend"] = state("on", { friendly_name: `${P} Mop extend` });
+  const hass = await open(DREAME(), ha);
+  const box = all(sheet(), "div").find(d => d.getAttribute("data-robot-mode"));
+  const chips = box ? all(box, "button") : [];
+  check("mode", box && box.getAttribute("data-robot-mode") === "select.mova_p10_cleaning_mode"
+    && chips.map(b => b.textContent).join() === "Vacuum,Mop,✓ Vacuum + mop"
+    && chips.map(b => b.getAttribute("aria-checked")).join() === "false,false,true" && box.textContent.startsWith("Cleaning mode"),
+    chips.map(b => b.textContent));
+  // At the top: after the robot's buttons (Dock), before its map and its own settings.
+  const text = sheet().textContent;
+  check("mode", text.indexOf("Dock") < text.indexOf("Cleaning mode") && text.indexOf("Cleaning mode") < text.indexOf("The robot's map")
+    && text.indexOf("Cleaning mode") < text.indexOf("The robot's own settings"), text.slice(0, 300));
+  // The one picked sends nothing; Mop sets the robot's own select to its own option.
+  await press(chips[2]);
+  check("mode", hass.services.length === 0, hass.services);
+  await press(chips[1]);
+  check("mode", JSON.stringify(hass.services) === JSON.stringify([{ domain: "select", service: "select_option",
+    data: { entity_id: "select.mova_p10_cleaning_mode", option: "mopping" } }]), hass.services);
+  // Home Assistant says mopping: Mop is the one filled.
+  hass.states["select.mova_p10_cleaning_mode"] = state("mopping", hass.states["select.mova_p10_cleaning_mode"].attributes);
+  await press(btn("Dock"));
+  const box2 = all(sheet(), "div").find(d => d.getAttribute("data-robot-mode"));
+  check("mode", all(box2, "button").map(b => b.textContent).join() === "Vacuum,✓ Mop,Vacuum + mop", all(box2, "button").map(b => b.textContent));
+  // Mopping: Cleaning mode first, then Mop extend.
+  const mop = O.ownSettings(hass, "vacuum.mova_p10").filter(x => x.group === "mop").map(x => x.eid);
+  check("mode", mop.join() === "select.mova_p10_cleaning_mode,switch.mova_p10_mop_extend", mop);
+  RC.closeRobovacCard();
+  // No such setting: no chips.
+  const bare = home();
+  delete bare.entities["select.mova_p10_cleaning_mode"]; delete bare.states["select.mova_p10_cleaning_mode"];
+  await open(DREAME(), bare);
+  check("mode", !all(sheet(), "div").some(d => d.getAttribute("data-robot-mode")), "none");
+  RC.closeRobovacCard();
+
+  // Which setting, on each kind of robot: Tasshack's Cleaning mode (not Carpet cleaning, CleanGenius mode or a room's),
+  // Ecovacs' work mode (both: vacuum_and_mop before mop_after_vacuum), Valetudo's operation mode; none unavailable,
+  // on another device, or with only one of vacuum and mop.
+  const one = (rows) => {
+    const h = { entities: { "vacuum.r": { device_id: "d" } }, states: { "vacuum.r": state("docked") } };
+    for (const [eid, tk, st, options, dev] of rows) { h.entities[eid] = { device_id: dev || "d", translation_key: tk }; h.states[eid] = state(st, { options }); }
+    return M.modeOf(h, "vacuum.r");
+  };
+  const dreame = one([
+    ["select.r_carpet_cleaning", "carpet_cleaning", "adaptation", ["avoidance", "adaptation", "vacuum_and_mop", "ignore"]],
+    ["select.r_cleangenius_mode", "cleangenius_mode", "vacuum_and_mop", ["vacuum_and_mop", "mop_after_vacuum"]],
+    ["select.r_room_4_cleaning_mode", "cleaning_mode", "mopping", ["sweeping", "mopping", "sweeping_and_mopping"]],
+    ["select.r_cleaning_mode", "cleaning_mode", "sweeping", ["sweeping", "mopping", "sweeping_and_mopping"]],
+  ]);
+  check("mode", dreame && dreame.eid === "select.r_cleaning_mode" && dreame.now === "vacuum"
+    && JSON.stringify(dreame.opts) === JSON.stringify({ vacuum: "sweeping", mop: "mopping", both: "sweeping_and_mopping" }), dreame);
+  const ecovacs = one([["select.r_work_mode", "work_mode", "mop_after_vacuum", ["vacuum", "mop", "mop_after_vacuum", "vacuum_and_mop"]]]);
+  check("mode", ecovacs && ecovacs.opts.both === "vacuum_and_mop" && ecovacs.now === "both", ecovacs);
+  const valetudo = one([["select.r_operation_mode", "", "mop", ["vacuum", "mop", "vacuum_and_mop"]]]);
+  check("mode", valetudo && valetudo.now === "mop", valetudo);
+  check("mode", one([["select.r_cleaning_mode", "cleaning_mode", "unavailable", ["sweeping", "mopping"]]]) === null
+    && one([["select.r_cleaning_mode", "cleaning_mode", "sweeping", ["sweeping", "mopping"], "other"]]) === null
+    && one([["select.r_suction", "suction_level", "quiet", ["quiet", "standard"]]]) === null
+    && one([["select.r_mode", "", "vacuum", ["vacuum", "vacuum_and_mop"]]]) === null, "none");
+  check("mode", ["sweeping", "Vacuuming", "mopping", "sweeping_and_mopping", "mop_after_vacuum", "standard"].map(M.kindOf).join()
+    === "vacuum,vacuum,mop,both,both,", "kinds");
+  // Options in words: Home Assistant's own where the page has it.
+  check("mode", O.optionWords({ formatEntityState: (s, o) => (o === "mopping" ? "Wischen" : "") }, {}, "mopping") === "Wischen"
+    && O.optionWords(null, null, "sweeping_and_mopping") === "Sweeping and mopping", "words");
+  localStorage.clear();
+}
+
 // Its words in German.
 {
   localStorage.clear();
@@ -447,7 +529,8 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const text = sheet().textContent;
   check("german", lang === "de" && text.includes("Die Karte des Roboters") && btn("Roboter") && btn("Haus") && btn("Beides")
     && text.includes("Die eigenen Einstellungen des Roboters (7)") && text.includes("Nicht stören · 2") && text.includes("Wartung · 1")
-    && text.includes("Reinigung · 2") && text.includes("Karte · 1"), text);
+    && text.includes("Reinigung · 1") && text.includes("Wischen · 1") && text.includes("Karte · 1")
+    && text.includes("Reinigungsmodus") && text.includes("Saugen") && text.includes("✓ Saugen + Wischen"), text);
   RC.closeRobovacCard();
   await I.useLanguage({ language: "en", locale: { language: "en" } }, ["aboard2", "robot"]);
 }

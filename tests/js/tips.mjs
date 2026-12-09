@@ -43,7 +43,7 @@ const base = { tips_enabled: true, tips_state: {}, server_tips_rank: [], first_s
 // A house with everything every tip asks about.
 const RICH = { plans: 2, rooms: 8, lights: 20, placedLights: 12, receivers: 5, tracked: 2, climate: 2, airSensors: 6,
   shades: 4, garage: 1, openings: 6, media: 3, audioMatched: 2, alarmPanels: 1, wled: 1, vacuums: 1, aiTasks: 1,
-  aiTaskSet: true, house3d: true, wifiSurvey: true };
+  aiTaskSet: true, house3d: true, wifiSurvey: true, people: true, speakers: 1, phones: 1 };
 const BARE = Object.fromEntries(Object.keys(RICH).map(k => [k, typeof RICH[k] === "boolean" ? false : 0]));
 const pick = (o) => T.pickTip({ settings: base, facts: RICH, place: "overview", now: NOW, admin: true, basic: false,
   canGo: () => true, hasLine: () => false, ...o });
@@ -51,7 +51,7 @@ const idOf = (tip) => (tip ? tip.id : null);
 
 // ── the catalogue ───────────────────────────────────────────────────────────
 attempt("catalogue", () => {
-  check("catalogue: 20 to 30 tips", T.TIPS.length >= 20 && T.TIPS.length <= 30, T.TIPS.length);
+  check("catalogue: 20 to 31 tips", T.TIPS.length >= 20 && T.TIPS.length <= 31, T.TIPS.length);
   check("catalogue: ids unique, short, lower case", new Set(T.TIP_IDS).size === T.TIPS.length && T.TIP_IDS.every(i => /^[a-z0-9_]{1,40}$/.test(i)));
   const needs = new Set(T.TIPS.map(x => x.need));
   for (const a of ["audio", "alarm", "wifi", "climate", "timetravel", "vacation", "looks", "insights", "lighting", "maps", "vacuum"])
@@ -101,6 +101,9 @@ attempt("licence", () => {
   check("licence: a Climate key: its tips, no other add-on's", ck.includes("heatmap") && ck.includes("thermostats") && !ck.includes("audio") && !ck.includes("showcase"), ck);
   check("licence: a Climate key: no Pro tip", !ck.includes("people_3d") && !ck.includes("atlas_overview"), ck);
   check("licence: Pro has every add-on's tip", T.TIPS.every(x => T.licensed(x, base)));
+  // Tell a person: fits a house with people on the map and a speaker or a phone, never a Home Assistant too old for it.
+  const fits = (facts) => T.fitTips({ settings: base, facts, admin: true, canGo: () => true }).map(x => x.tip.id);
+  check("tell: fits, and not on an old Home Assistant", fits(RICH).includes("tell") && !fits({ ...RICH, tellOld: true }).includes("tell"), fits(RICH));
   const br = T.fitTips({ settings: { ...base, edition: "bright", tier: "pro" }, facts: RICH, admin: true, canGo: () => true }).map(x => x.tip.id);
   check("licence: a Bright build: no tip about a presence screen", !br.includes("wifi_coverage") && !br.includes("day_replay") && !br.includes("locate") && !br.includes("atlas_overview"), br);
 });

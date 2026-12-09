@@ -22,8 +22,8 @@ If UI changes don't show:
 // BUILD_ID (YYYYMMDDTHHMMSSZ) is appended to all JS import URLs as a cache-buster
 // so browsers always load the latest code after a release.
 // CHANNEL controls the sidebar badge and maps to GitHub release types (beta=pre-release).
-const APP_VERSION = "0.38.319";
-const RELEASE_BUILD_ID = "20261205T031254Z";
+const APP_VERSION = "0.38.329";
+const RELEASE_BUILD_ID = "20261209T024235Z";
 // The stamp the views are actually loaded with.
 //
 // This was the release literal above, so every view URL stayed frozen between
@@ -308,6 +308,16 @@ function _loadView(id) {
     .then(m => { VIEWS[id] = m; delete _viewLoading[id]; return m; })
     .catch(err => { console.warn("PadSpan: failed to load view", id, err); delete _viewLoading[id]; return null; });
   return _viewLoading[id];
+}
+
+// Settings → Tracking, where the usage report's card is: the way there when views/focus.js didn't load
+// (panel _openTesterSignup and _openUsageReport).
+function _showTrackingTab(panel) {
+  panel.state.view = "settings";
+  panel.state._settingsTab = "presence";
+  panel._renderNav();
+  if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => panel._scheduleRender());
+  panel._scheduleRender();
 }
 
 // Phase 1: critical modules — just enough for the default view
@@ -1347,16 +1357,28 @@ class PadSpanHaApp extends HTMLElement {
     try { if (!trialLine && EDITIONS && EDITIONS.proPitch) pitch = EDITIONS.proPitch(st); }
     catch (e) { console.warn("PadSpan: proPitch failed", e); }
     if (pitch) {
-      const line = el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.55;margin-bottom:8px" });
-      line.appendChild(document.createTextNode(pitch.text));
-      // A wall screen (kiosk / full screen) can't close the tab a link
-      // opens, so there it names the site instead of linking to it.
-      let tabOk = true;
-      try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
-      line.appendChild(tabOk
-        ? el("a", { href: pitch.url, target: "_blank", rel: "noopener",
-            style: "color:#52b788;font-weight:600;text-decoration:none" }, pitch.cta)
-        : el("span", { style: "color:#52b788;font-weight:600" }, `${pitch.cta} (padspan.traks.ca)`));
+      const line = el("div", { "data-pitch": pitch.kind, style: "font-size:12px;color:#94a3b8;line-height:1.55;margin-bottom:8px" });
+      if (pitch.kind === "copy_home") {
+        // A home the key doesn't count, past its 14 days (editions.js proPitch has the English): said in the panel's
+        // language, the licence card's words; no Renew, and under the reports rule a button to the report's card.
+        line.appendChild(document.createTextNode(t("PadSpan Pro has stopped on this home.") + " " + t("Your key is still valid.") + " "));
+        if (pitch.open === "usage_report") {
+          const go = el("button", { class: "btn inline", type: "button", "data-pitch-open": "usage_report",
+            style: "font-size:11px;padding:2px 8px;border-color:#52b788;color:#52b788" }, t("Turn on Help improve PadSpan"));
+          go.addEventListener("click", () => this._openUsageReport());
+          line.appendChild(go);
+        }
+      } else {
+        line.appendChild(document.createTextNode(pitch.text));
+        // A wall screen (kiosk / full screen) can't close the tab a link
+        // opens, so there it names the site instead of linking to it.
+        let tabOk = true;
+        try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
+        line.appendChild(tabOk
+          ? el("a", { href: pitch.url, target: "_blank", rel: "noopener",
+              style: "color:#52b788;font-weight:600;text-decoration:none" }, pitch.cta)
+          : el("span", { style: "color:#52b788;font-weight:600" }, `${pitch.cta} (padspan.traks.ca)`));
+      }
       card.appendChild(line);
     }
 
@@ -1586,11 +1608,18 @@ class PadSpanHaApp extends HTMLElement {
     this.state._testerFocus = true;
     _focusPromise.then(F => {
       if (F) { F.openFocus(this._ctx(), F.part("usageReport")); return; }
-      this.state.view = "settings";
-      this.state._settingsTab = "presence";
-      this._renderNav();
-      if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => this._scheduleRender());
-      this._scheduleRender();
+      _showTrackingTab(this);
+    });
+  }
+
+  // The usage report's card ("Help improve PadSpan"), where the user turns it
+  // on: in Basic just that card, with a way back; in Advanced Settings →
+  // Tracking, scrolled to it (views/focus.js openUsageReport). The update
+  // banner's button for a home the key doesn't count opens it.
+  _openUsageReport(){
+    _focusPromise.then(F => {
+      if (F) { F.openUsageReport(this._ctx()); return; }
+      _showTrackingTab(this);
     });
   }
 
@@ -1702,7 +1731,7 @@ class PadSpanHaApp extends HTMLElement {
     let tabOk = true;
     try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
     const buy = tabOk
-      ? el("a", { class: "btn inline", "data-launch-card": "buy", href: EDITIONS.BUY_URL, target: "_blank", rel: "noopener",
+      ? el("a", { class: "btn inline", "data-launch-card": "buy", href: EDITIONS.buyUrl(st), target: "_blank", rel: "noopener",
           style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700;text-decoration:none" }, "Get Pro for life")
       : el("span", { "data-launch-card": "buy-text", style: "font-size:12px;color:#52b788;font-weight:600;align-self:center" }, "At padspan.traks.ca");
     const no = el("button", { class: "btn inline", "data-launch-card": "no", style: "color:#94a3b8" }, "No thanks");
@@ -2284,6 +2313,17 @@ class PadSpanHaApp extends HTMLElement {
         }
       };
       this.addEventListener("pointerdown", this._interactionHandler);
+    }
+    // A buy link carrying this key's reference opened, wherever the panel shows it (editions.js buyLink, buyUrl):
+    // the usage report's addons:buy_ref_opens, a count only (sent only while the report is on: _telemetryEvent).
+    if(!this._buyRefHandler){
+      this._buyRefHandler = (ev)=>{
+        try {
+          const a = (ev.composedPath ? ev.composedPath() : []).find(n => n && n.tagName === "A");
+          if (a && EDITIONS && EDITIONS.buyRefLink && EDITIONS.buyRefLink(a.getAttribute("href"))) this._telemetryEvent("addons:buy_ref_opens");
+        } catch (_) { /* the report is a courtesy */ }
+      };
+      this.addEventListener("click", this._buyRefHandler);
     }
   }
 

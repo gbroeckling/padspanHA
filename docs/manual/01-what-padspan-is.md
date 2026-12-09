@@ -87,6 +87,9 @@ apart gives you rooms.
 - **Yesterday at home** (off until you turn it on): one message each morning about the day before,
   with comings and goings, guests, the rooms empty longest and lights left on in empty rooms
   ([chapter 13](13-alerts.md#yesterday-at-home)).
+- **Tell a person** (off until you turn it on; PadSpan Pro): tap someone on the map and type a
+  message. It is said on a speaker in the room they are in, or sent to their phone, or kept until
+  they are home ([chapter 13](13-alerts.md#tell-a-person)).
 - **Lights follow people**: a room's lights go on when someone with a named phone, watch or tag
   comes in, and off once the room has been empty for its delay. A light turned off by hand stays off
   until everyone has left ([chapter 14](14-home-assistant-reference.md#lights-follow-people)). Three

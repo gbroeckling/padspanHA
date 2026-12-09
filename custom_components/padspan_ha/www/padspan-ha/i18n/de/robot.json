@@ -397,5 +397,9 @@
 "Those rooms don't touch on the robot's map, so it can't merge them.": "Diese Räume berühren sich auf der Karte des Roboters nicht, deshalb kann er sie nicht zusammenlegen.",
 "The robot refused the split: both ends of the line have to meet the walls around that room. Split it in Valetudo instead.": "Der Roboter hat das Teilen abgelehnt: Beide Enden der Linie müssen die Wände um diesen Raum treffen. Teile ihn stattdessen in Valetudo.",
 "The robot refused the split: one of the two parts would be too small.": "Der Roboter hat das Teilen abgelehnt: Einer der beiden Teile wäre zu klein.",
-"The robot refused that change to its map. Make it in Valetudo instead.": "Der Roboter hat diese Änderung an seiner Karte abgelehnt. Nimm sie stattdessen in Valetudo vor."
+"The robot refused that change to its map. Make it in Valetudo instead.": "Der Roboter hat diese Änderung an seiner Karte abgelehnt. Nimm sie stattdessen in Valetudo vor.",
+"Cleaning mode": "Reinigungsmodus",
+"Vacuum": "Saugen",
+"Mop": "Wischen",
+"Vacuum + mop": "Saugen + Wischen"
 }

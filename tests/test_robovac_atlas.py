@@ -40,7 +40,7 @@ def run():
 
 @pytest.mark.parametrize("case", ["hidden", "docked-presets", "confirm-start", "confirm-cancel", "cleaning-pause-dock",
                                   "location-run", "refused", "wall", "3d", "wall-foot", "same-node", "poll-stops",
-                                  "addon-on-sale-unlicensed", "german",
+                                  "addon-on-sale-unlicensed", "german", "mode",
                                   # the robot's own card from the Atlas card (2026-11-29)
                                   "open-card",
                                   # how far the clean has got, on the status line (2026-11-29)
@@ -69,13 +69,18 @@ def _code(rel: str) -> str:
 def test_the_card_asks_and_acts_only_through_its_host_and_imports_only_its_words():
     """No message type of its own, no fetch, no navigation (a wall stays where it is): it reads and acts through the
     host's read() and act(), and imports nothing but i18n.js, the Beacon program's line (contracts §21.9.4), which
-    itself holds no type: string (tests/test_robovac_beacon.py), and the robots' shared helper (robot_fleet.py)."""
+    itself holds no type: string (tests/test_robovac_beacon.py), the robots' shared helper (robot_fleet.py), and the
+    vacuum-or-mop chips (robovac_mode.js, 2026-12-08), whose one call is Home Assistant's select_option on a press."""
     src = _code("views/robovac_atlas.js")
     assert "type:" not in src and "fetch(" not in src and "callWS" not in src and "callService" not in src
     for bad in ("location.", "history.", "window.open", "href", "location-changed", "hass-more-info"):
         assert bad not in src, bad
     # ...and, since 2026-12-01, the robots' shared helper (robovac_fleet.js: tabs, which robot), with no request either.
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js"]
+    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js", "robovac_mode.js"]
+    mode = _code("views/robovac_mode.js")
+    assert "type:" not in mode and "fetch(" not in mode and "callWS" not in mode and "location." not in mode
+    assert re.findall(r"callService\(([^)]*)\)", mode) == ['"select", "select_option", { entity_id: mode.eid, option: mode.opts[kind] }']
+    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", mode) == ["i18n.js"]
     fleet = _code("views/robovac_fleet.js")
     assert "type:" not in fleet and "fetch(" not in fleet and "callWS" not in fleet and "location." not in fleet
     assert 'count("cancelled")' in src

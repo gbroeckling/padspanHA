@@ -245,6 +245,17 @@ Gruppieren in Home Assistant: Sonos, Music Assistant, HEOS, MusicCast, WiiM, Blu
 Hak einen Raum an, und er spielt, was dieser Raum spielt, mit eigener Lautstärke; nimm den
 Haken weg, oder <b>Gruppe verlassen</b>. Die Zeile sagt „mit Küche, Arbeitszimmer“, solange sie
 gruppiert ist.</li>
+<li><b>Abspielen</b>: nur bei einem Player von Music Assistant, auch solange er aus ist: Musik im
+Raum starten. Die Karte hat, von oben nach unten, <b>Musik hierher holen</b> (eine Zeile für
+jeden anderen Raum, dessen Music-Assistant-Player spielt oder pausiert ist: <b>Hierher holen</b>
+bringt die Musik dieses Raums samt Warteschlange in diesen), ein Suchfeld (ab zwei
+Buchstaben: Playlists, Alben, Titel und Künstler) und, solange das Feld leer ist, <b>Zuletzt
+gehört</b> und <b>Favoriten</b> (Playlists, Alben und Titel). Ein Druck, und es läuft im Raum.
+Das braucht die Integration Music Assistant in Home Assistant (Home Assistant 2025.1 oder
+neuer) und zeigt, was Music Assistant aus den dort verbundenen Diensten hat, darunter Spotify
+und SoundCloud; keine Radiosender, Podcasts oder Hörbücher. PadSpan speichert nichts davon
+und meldet sich bei keinem Musikdienst an. Cover-Bilder lädt dein Browser von der Adresse,
+die Music Assistant nennt; das kann der Bildserver des Musikdienstes sein.</li>
 </ul>
 <p>Was ein Player nicht kann, fehlt oder ist grau. <b>Alle Audioquellen im Haus aus</b>, nach den
 Playern und nur, solange im Haus etwas spielt, schaltet nach einer Rückfrage jeden einem Raum
@@ -260,7 +271,8 @@ Systems für das ganze Haus liegt, also ordnet ein Administrator sie einmal zu. 
 der Zeile <b>Audio</b> im <b>⋯</b> (nie auf einem Wandbildschirm) öffnet <b>Räume zuordnen</b> (<b>Control4
 mit HA abgleichen</b>, wo Control4 das einzige System ist): eine Karte mit jedem Player, nach System,
 und einem Raum für jeden, oder <b>Nicht auf der Karte</b>. Beim ersten Mal rät sie nach dem Bereich des
-Players in Home Assistant, sonst nach seinem Namen, und <b>Audio</b> anzuhaken, solange nichts
+Players in Home Assistant, sonst nach seinem Namen (ein Lautsprecher, der sowohl direkt als auch
+über Music Assistant erscheint, wird einmal vorgeschlagen, als der von Music Assistant), und <b>Audio</b> anzuhaken, solange nichts
 zugeordnet ist, öffnet sie sofort. Mehrere
 Player können sich einen Raum teilen (etwa eine Control4-Zone und eine Denon-Zone): ▲ und ▼ legen
 ihre Reihenfolge fest, und dem ersten folgt der Lautsprecher auf der Karte. Jede Wahl wird sofort
@@ -274,9 +286,13 @@ Namen) und <b>Lautstärkegrenze</b> (10 % bis 100 % oder keine), die überall gi
 eingestellt wird: Der Schieberegler behält seine 0 bis 100, markiert den Teil über der Grenze und
 hält dort an, <b>+</b> hält dort an, und <b>Teilen</b> hält sie ein.</p></li>
 <li><p><b>Welche Player</b>: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-Triad, Denon, Yamaha und Anthem, nach der Integration in Home Assistant, aus der sie kommen.
-<b>Lautsprecher aus Home Assistant einbeziehen</b> auf der Zuordnungskarte (aus, bis angehakt) nimmt
-jeden anderen Player mit Lautstärke dazu: Music Assistant, ESPHome, Cast, Fernseher.</p></li>
+Triad, Denon, Yamaha und Anthem, nach der Integration in Home Assistant, aus der sie kommen, und
+Lautsprecher von Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox,
+Snapcast und Bang &amp; Olufsen (mit Lautstärke und kein Fernseher).
+<b>Andere Player aus Home Assistant einbeziehen</b> auf der Zuordnungskarte (aus, bis angehakt) nimmt
+jeden anderen Player mit Lautstärke dazu: Fernseher, ESPHome, DLNA. Ein Haus, das zugeordnet
+wurde, bevor die Lautsprecher ohne diesen Haken angeboten wurden, bleibt genau so, bis ein
+Administrator die Zuordnungskarte erneut speichert.</p></li>
 </ul>
 <p>Audio braucht PadSpan Pro oder das Add-on Audio. Die <b>⋯</b>-Liste gehört zum neuen Layout von
 PadSpan Pro und eines Wanddisplays; auf dem klassischen Layout macht <b>Einstellungen → Atlas → Atlas — Mapped Light Control
@@ -402,7 +418,7 @@ wie er ist.</li>
 </ul>
 <h2 id="wetter-draußen">Wetter draußen</h2>
 <p>Wenn es regnet oder schneit, fällt auf dem Atlas zarter Regen oder Schnee rund um das Haus, nie über
-einem Raum. PadSpan Pro oder PadSpan Bright Pro animiert das Wetter; die kostenlose Karte zeigt es
+einem Raum. PadSpan Pro animiert das Wetter; die kostenlose Karte zeigt es
 unbewegt. Richte es ein unter
 <b>Einstellungen → Atlas → Atlas — Mapped Light Control → Outdoor weather</b> (Modus Erweitert): der
 Schalter (ab Werk an), ein Regensensor (freiwillig), die Wetter-Entität, der Warnungssensor (wird

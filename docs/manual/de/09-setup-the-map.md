@@ -720,6 +720,13 @@ Bildschirm auszublenden.
 Liste **⋯** anhakt: was der Roboter gerade tut, sein Akku und seine Presets, nur solange PadSpan den
 Roboter lesen kann.
 
+Beide Karten beginnen mit dem **Reinigungsmodus** des Roboters, wo seine Integration einen hat (die
+Dreame-Integration von Home Assistant, Ecovacs, Valetudo über MQTT): **Saugen**, **Wischen** oder
+**Saugen + Wischen**, der eingestellte mit einem ✓ gefüllt. Ein Tippen stellt die eigene Einstellung
+des Roboters, nach der jede Reinigung geht, wer sie auch startet. Einstellungen wie **Mop extend**
+lassen den Roboter nicht wischen; sie ändern nur, wie er wischt. Dieselbe Einstellung steht zuoberst
+in der Gruppe **Wischen** der eigenen Einstellungen des Roboters.
+
 Während der Roboter saugt oder eine Reinigung angehalten hält, sagt die Statuszeile der Karte, wie
 weit die Reinigung ist („Saugt Küche · 42 %“), ein kleines Abzeichen neben dem Symbol des Roboters
 auf der flachen Karte sagt dasselbe, sein Name in 3D lautet „Saugroboter · 42 %“, und ein Tipp auf

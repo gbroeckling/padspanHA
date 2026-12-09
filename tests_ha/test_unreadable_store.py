@@ -38,6 +38,7 @@ STORES = {
     "padspan_ha.forensics": ("forensics_store", "ForensicsStore", "async_load", []),
     "padspan_ha.capture": ("capture_store", "CaptureStore", "async_load", []),
     "padspan_ha.guests": ("guest_tags", "GuestStore", "async_load", []),
+    "padspan_ha.tell": ("tell", "TellStore", "async_load", []),
     "padspan_ha.subzones": ("subzones", "SubzoneStore", "async_load", []),
     "padspan_ha.emergency_test": ("emergency_test", "EmergencyTestStore", "async_load", []),
     "padspan_ha.wled_looks": ("wled_exact", "WledLooksStore", "async_load", []),

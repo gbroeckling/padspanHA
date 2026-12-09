@@ -12,8 +12,8 @@
   BUILD_ID / APP_VERSION updated automatically by scripts/release.py.
 */
 
-const APP_VERSION = "0.38.319";
-const BUILD_ID = "20261205T031254Z";
+const APP_VERSION = "0.38.329";
+const BUILD_ID = "20261209T024235Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's
@@ -58,6 +58,7 @@ const roomAudioOf = (s, was = {}) => {
   return { room_audio_matches: has("room_audio_matches") ? (s.room_audio_matches || {}) : (was.room_audio_matches || {}),
     room_audio_ha_speakers: has("room_audio_ha_speakers") ? s.room_audio_ha_speakers === true : was.room_audio_ha_speakers === true,
     room_audio_matched: has("room_audio_matched") ? s.room_audio_matched === true : was.room_audio_matched === true,
+    room_audio_speakers: has("room_audio_speakers") ? s.room_audio_speakers === true : was.room_audio_speakers === true,
     room_audio_sources: has("room_audio_sources") ? (s.room_audio_sources || {}) : (was.room_audio_sources || {}),
     room_audio_limits: has("room_audio_limits") ? (s.room_audio_limits || {}) : (was.room_audio_limits || {}) };
 };
@@ -505,6 +506,9 @@ class PadSpanLightsApp extends HTMLElement {
       // Robot Vacuum Import (the house's robot switch, vacuum_import_enabled): the robot's card on the Atlas is offered
       // only while it is on (_robotCardHouse). A failed fetch keeps the last answer.
       if (s.vacuum_import_enabled !== undefined) this.state._vacuumOn = s.vacuum_import_enabled === true;
+      // Tell a person (tell.py): switched on in Settings, and this licence has it (the backend's own answer, tell_allowed).
+      // A failed fetch keeps the last answer.
+      if (s.tell_enabled !== undefined) this.state._tellOn = s.tell_enabled === true && s.tell_allowed === true;
       // Devices → Door Openers' marked openers: never a room sheet's shades (_roomCtl openers).
       if (Array.isArray(s.door_opener_ids)) this.state._doorOpeners = s.door_opener_ids;
       // Settings → Atlas → Atlas — Mapped Light Control → Alert pulse, normally off.
@@ -580,6 +584,8 @@ class PadSpanLightsApp extends HTMLElement {
       // browser when it is (panel.js _telemetryEvent's rule).
       if (s.pro_has_key !== undefined) {
         this.state._trialSettings = { pro_has_key: s.pro_has_key, addon_key: s.addon_key, tier: s.tier,
+          // A home that had its trial is offered none (one per home, settings_store.trial_had).
+          trial_had: s.trial_had,
           edition: s.edition, bright_reveal_presence: s.bright_reveal_presence,
           // The pitch names what Pro adds on top of the free basics (trial_offer.js trialPitch).
           free_basics: s.free_basics,
@@ -1134,6 +1140,8 @@ class PadSpanLightsApp extends HTMLElement {
       toast: (m, bad)=>this._toast(m, bad),
       errorText: (e)=>this._errorText(e),
       redraw: ()=>this._render(),
+      // The page's Home Assistant: the card's vacuum-or-mop chips read and set the robot's own select (robovac_mode.js).
+      hass: ()=>this._hass,
       // The round button in the corner (2026-11-30): the robot's full card, as a press and hold on the robot opens it;
       // its presets ask in the Atlas's own box (ask), which never freezes a wall.
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
@@ -1145,6 +1153,25 @@ class PadSpanLightsApp extends HTMLElement {
         .catch(err=>console.warn("PadSpan: robovac_card failed to load", err)),
     });
     return this._rcard;
+  }
+  // Tell a person (views/tell.js, tell.py) for the people on this page's maps, while the house has it on (_tellOn): a
+  // person's card gains "Tell…" (open) and says what waits for them (card). Off: null, so no button is drawn, nothing is
+  // asked and tell.js is never fetched. Its commands go through this page's own wrapper, as every command here does.
+  _tell(){
+    if(this.state._tellOn !== true) return null;
+    if(!this._tellHost){
+      // hass: Announce's 🎤 streams the mic to Home Assistant's own speech-to-text on its connection (tell.js hear).
+      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e), hass:()=>this._hass };
+      const load = ()=>import(`./views/tell.js${STAMP}`);
+      this._tellHost = {
+        open:(eid)=>load().then(m=>m.openTell(api, eid)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        card:(eid, el)=>load().then(m=>m.cardWaiting(api, eid, el)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        // Announce in a room (the room sheet's "Announce…", the owner 2026-12-06): said there, whoever is in it. No
+        // name (the rail's 📢): the rooms that can speak, to pick from.
+        room:(name)=>load().then(m=>m.openAnnounce(api, name)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+      };
+    }
+    return this._tellHost;
   }
   // The card while the house has it (_robotCardHouse), else none, and its reads stopped (switched off, or the add-on gone).
   _robotCardNow(){
@@ -1290,6 +1317,8 @@ class PadSpanLightsApp extends HTMLElement {
           .catch((e)=>this._toast(t("Could not reset: {why}", { why: this._errorText(e) }), true));
       },
       onNotLeakSensor: this._isAdmin() ? (eid)=>this._markNotLeakSensor(eid) : null,
+      // Announce in a room, on the room sheet (views/tell.js): null while the house has Tell a person off.
+      tell: this._tell(),
     };
     // The room sheet stays live: _buildUI hands it each newer api and lights.
     api.openRoom=(room, onlyEids)=>{ this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };
@@ -1498,6 +1527,9 @@ class PadSpanLightsApp extends HTMLElement {
       // only while ticked there; on the classic layout, drawn while Settings → Atlas → Audio is on (audioOn).
       roomControls: this._audioAllowed() ? this._roomCtl() : null,
       audioOn: this.state._audioOn === true,
+      // 📢 in the rail while the house has Tell a person on: Announce, its rooms as buttons (views/tell.js openAnnounce).
+      // The owner, 2026-12-07: a room's sheet was the only way in, and taps on a small room's floor switched its lights.
+      railActions: this._tell() ? [{ icon: "📢", title: t("Announce in a room"), onclick: ()=>{ const h=this._tell(); if(h) h.room(null); } }] : [],
       // The ⋯ list's lines for a room sheet's other parts (_roomParts): Shades for everyone, Thermostats with the
       // Climate map add-on.
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),
@@ -1722,6 +1754,8 @@ class PadSpanLightsApp extends HTMLElement {
         },
         // Taps and holds in 3D: this map's own use api, asked for on the press.
         useApi: ()=>this._useApi(lightsByEid, lights),
+        // Tell a person on a person's card, on the flat map and in 3D (null while the house has it off).
+        tell: this._tell(),
         // Show people / Show tags & scanners from inside Live Aboard: an
         // administrator's, as in Settings, saved alone and drawn at once.
         admin: !!this._hass?.user?.is_admin,
