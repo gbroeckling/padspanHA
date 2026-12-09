@@ -4,6 +4,14 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.329 — A beacon reading no longer leaves the robot paused; Tell a person says why on an older Home Assistant (2026-12-08)
+
+### Fixed
+- **A beacon reading left the robot paused, for good.** When the Beacon program paused a clean for a reading, it took the robot's last reported position as where it stood. On a Dreame robot that position can be a few seconds old, so the first one reported after the robot stopped looked like a move of more than 30 cm, "someone has the robot", and PadSpan let go without resuming it; the clean stood paused until someone pressed Resume. Now the first position reported in the 6 seconds after the pause shows is where the robot stopped, and only a move from there lets go.
+- **On Home Assistant before 2024.10, Tell a person now says it needs 2024.10 or later.** It used to answer "Tell a person is off. Turn it on in Settings", even with the switch on, which sent you to a switch that couldn't help. Tell a person still stays off there, as before: on those versions Home Assistant would run a message's words as a template.
+
+---
+
 ## 0.38.328 — Vacuum or mop, at the top of the robot card (2026-12-08)
 
 ### New
