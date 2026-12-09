@@ -17,7 +17,7 @@ Each is offered and sent only where the robot's capability list has it (GET /api
 needs MapSegmentRenameCapability, a split or a join MapSegmentEditCapability. Valetudo's own map editor edits a docked
 robot only (frontend SegmentActions.tsx: "Editing segments requires the robot to be docked"), and so does this. A
 refusal comes back as HTTP 500 with the robot's own sentence (CapabilityRouter.sendErrorResponse), put in a code here
-(refusal): two rooms that don't touch (Dreame's error 1, Viomi's "must be adjacent"), a split line whose ends don't
+(refused_as): two rooms that don't touch (Dreame's error 1, Viomi's "must be adjacent"), a split line whose ends don't
 meet the room's walls (Dreame 5), a part too small (Dreame 6, Viomi), anything else map_edit_failed.
 
 Its rooms are matched to PadSpan's by the floor they share (robot_names.plan, unchanged), from the map it sends
@@ -66,7 +66,7 @@ WORDS = {
 }
 
 
-def refusal(exc: vr.RobotError) -> vr.RobotError:
+def refused_as(exc: vr.RobotError) -> vr.RobotError:
     """A change the robot refused, as one of SAID's codes by its own sentence (exc.said, vacuum_run.robot_call); a
     robot not answering, or asking for its login, stays as it is."""
     if exc.code != "refused":
@@ -166,7 +166,7 @@ async def _put(drv: vr.ValetudoRestDriver, path: str, body: dict) -> None:
     try:
         await drv.edit_map(path, body)
     except vr.RobotError as exc:
-        raise refusal(exc) from exc
+        raise refused_as(exc) from exc
 
 
 async def _edited(drv: vr.ValetudoRestDriver, before: set[str], grew: int) -> dict:

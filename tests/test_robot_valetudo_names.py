@@ -376,8 +376,8 @@ def test_the_robots_own_sentence_comes_with_a_500_and_is_read_as_a_string_only()
     assert vr.said_of(b'"  "') is None and vr.said_of(b"{}") is None and vr.said_of(b"\xff") is None
     assert vr.said_of(b"not json") is None and len(vr.said_of(('"' + "x" * 900 + '"').encode())) == vr.SAID_MAX
     e = vr.RobotError("refused", "The robot answered HTTP 500", ADJACENT)
-    assert rvn.refusal(e).code == "not_adjacent" and vr.RobotError("auth", "x").said is None
-    assert rvn.refusal(vr.RobotError("unreachable", "x")).code == "unreachable"   # not answering stays as it is
+    assert rvn.refused_as(e).code == "not_adjacent" and vr.RobotError("auth", "x").said is None
+    assert rvn.refused_as(vr.RobotError("unreachable", "x")).code == "unreachable"   # not answering stays as it is
     # Only robot_call reads it, inside the REST driver's requests; the edits go through edit_map alone.
     drv = vr.ValetudoRestDriver(SimpleNamespace(data={}), None, "http://192.168.1.50")
     with pytest.raises(vr.RobotError) as exc:

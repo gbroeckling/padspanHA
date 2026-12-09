@@ -810,7 +810,7 @@ const UNDO = "Valetudo keeps no backup of the robot's map. To undo a split, join
   RC.closeRobovacCard();
 }
 
-// What the robot refused, in plain words (robot_valetudo_names.refusal's codes, robovac_works.js REFUSED_MORE).
+// What the robot refused, in plain words (robot_valetudo_names.refused_as's codes, robovac_works.js REFUSED_MORE).
 {
   for (const [code, words] of [
     ["not_adjacent", "Those rooms don't touch on the robot's map, so it can't merge them."],

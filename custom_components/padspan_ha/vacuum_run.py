@@ -260,7 +260,7 @@ async def robot_call(hass, base: str, method: str, path: str, body: dict | None 
                 raise RobotError("refused", f"The robot's address sent PadSpan on to another address (HTTP {resp.status})")
             if resp.status >= 400:
                 # Valetudo words what it refused in a 500's body (CapabilityRouter.sendErrorResponse: a JSON string),
-                # kept on the error for the caller to put in a code (robot_valetudo_names.refusal); never logged.
+                # kept on the error for the caller to put in a code (robot_valetudo_names.refused_as); never logged.
                 said = said_of(await vi.read_capped(resp, cap=SAID_MAX_BYTES)) if resp.status == 500 else None
                 raise RobotError("refused", f"The robot answered HTTP {resp.status}", said)
             if method != "GET":
