@@ -4,6 +4,16 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.332 — Robot vacuum: room location runs on Xiaomi and Roborock (2026-12-09)
+
+### New
+- **Room location runs, and so Find mistakes, on a Xiaomi or Roborock robot.** A Xiaomi robot through the Xiaomi Miio integration, and a Roborock (not a Q7 or Q10), are sent to each spot through Home Assistant once their map is imported from the Xiaomi Cloud Map Extractor camera and lined up with your floor. PadSpan reads where the robot stands from that camera, which reads the robot's map from Xiaomi's cloud about every 5 seconds. A run starts only while the robot is charging on its dock, and PadSpan asks you once before the first one. On its way to a spot Home Assistant calls the robot "cleaning", so PadSpan reads the robot's own status word instead, and a run never takes the trip for someone else's clean. **What works with this robot** links the extractor until its map is imported. Not yet tried on a real Xiaomi or Roborock.
+
+### Changed
+- **Rooms cleaned through Matter or Electrolux are counted under those names** in the opt-in usage report, not as "other", so it shows which integrations clean rooms in real houses.
+
+---
+
 ## 0.38.330 — A Roborock's map through Roborock Custom Map; A robot's rooms and your areas in Home Assistant; A saved preset of a robot's rooms notices when a room changed; Name a Valetudo robot's rooms from your floor plan; Rooms on Xiaomi, Roborock and Shark robots (2026-12-09)
 
 ### New
