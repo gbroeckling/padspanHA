@@ -151,6 +151,21 @@ def test_each_robot_room_is_the_padspan_room_the_link_matched_else_the_one_of_it
     assert rp.segment_rooms(segs, None, ROOMS)[1]["room"] == "" and rp.segment_rooms(None, lk, ROOMS) == []
 
 
+def test_after_a_hand_split_the_imports_matches_never_reach_the_new_rooms():
+    """Brief 2026-12-05 item 12: after a split in the robot's own app the link still holds the import's matches (its
+    rooms 5 and 6, gone now; 11 and 12 new, unnamed). Nothing of 5 or 6 reaches 11 or 12; a room of a name takes it."""
+    lk = {**LINK, "room_match": [{"segment_id": "5", "robot_name": "Kitchen", "room": "Kitchen"},
+                                 {"segment_id": "6", "robot_name": "Den", "room": "Den"},
+                                 {"segment_id": "7", "robot_name": "Hall", "room": "Hall"}],
+          "robot_rooms": {"5": [6.0, 1.5], "6": [2.0, 5.0], "7": [2.0, 1.5]}}
+    now = [{"id": "7", "name": "Hall"}, {"id": "11", "name": ""}, {"id": "12", "name": "Room 12"},
+           {"id": "13", "name": "Kitchen"}]
+    assert [(s["id"], s["room"]) for s in rp.segment_rooms(now, lk, ROOMS)] == [
+        ("7", "Hall"), ("11", ""), ("12", ""), ("13", "Kitchen")]
+    # One half keeping the old id under a new name: the match no longer describes it.
+    assert rp.segment_rooms([{"id": "5", "name": "Room 5"}], lk, ROOMS)[0]["room"] == ""
+
+
 def test_a_match_counts_only_while_it_still_describes_that_robot_room():
     # The link's import matched 16 (the robot's "Kitchen") to the Kitchen and 17 ("Hall") to the Hall. The robot's
     # rooms renumbered since, 16 and 17 swapped (review 2026-12-03): each takes the room of its name now, never the

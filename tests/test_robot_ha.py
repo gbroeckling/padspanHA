@@ -373,7 +373,8 @@ def test_its_map_and_place_once_imported_from_a_camera_on_its_device(monkeypatch
 
 FEATURES = ("controls", "map", "live", "runs", "find", "wifi_stop", "wifi_moving")
 WHY = {"no": {None, "no_position_in_ha", "no_goto_in_ha", "no_map_in_ha", "no_wifi_in_ha"},
-       "step": {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run"},
+       "step": {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run",
+                "needs_extractor"},
        "yes": {None}}
 
 
@@ -393,7 +394,7 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
            "format": "valetudo", "to_m": [0.01, 0, 0, 0, 0.01, 0]}
     img = {"map_id": "m1", "floor_id": "main", "read": "camera_attrs", "ref": "image.s7_home_custom", "format": "attrs",
            "to_m": [0.001, 0, 0, 0, 0.001, 0]}
-    links = {"step": (rh.IMPORT_LINK, rh.CUSTOM_MAP_LINK)}
+    links = {"step": (rh.IMPORT_LINK, rh.CUSTOM_MAP_LINK, rh.EXTRACTOR_LINK)}
     for lk in (None, {**cam, "enabled": False}, {**cam, "enabled": True}, {**cam, "vacuum_entity": "vacuum.roomba"},
                {**img, "enabled": True}):
         vs.data["link"] = lk
@@ -410,6 +411,10 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
                 # The HACS page only with its hint, and that hint only where its map is missing.
                 hint = (eid, r["feature"]) == ("vacuum.s8", "map")
                 assert (r["link"] == rh.CUSTOM_MAP_LINK) is hint and (r["why"] == "needs_custom_map") is hint, (eid, r)
+                # A Roborock's runs and Find mistakes: the map extractor's camera (robot_zones), never Custom Map's
+                # picture, which says nothing of where it is.
+                runs = eid in ("vacuum.s7", "vacuum.s8") and r["feature"] in ("runs", "find")
+                assert (r["link"] == rh.EXTRACTOR_LINK) is runs and (r["why"] == "needs_extractor") is runs, (eid, r)
 
 
 # ── the picker ──────────────────────────────────────────────────────────────

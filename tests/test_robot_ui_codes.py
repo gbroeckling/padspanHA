@@ -25,7 +25,8 @@ _FIX = _ROOT / "tests" / "fixtures" / "robot"
 # rooms: its rooms in Home Assistant tied to your areas, where it cleans areas (brief 2026-12-05 item 9)
 FEATURES = {"controls", "map", "live", "runs", "find", "wifi_stop", "wifi_moving", "beacon", "names", "rooms"}
 WHY_NO = {"no_position_in_ha", "no_goto_in_ha", "no_map_in_ha", "no_wifi_in_ha"}
-WHY_STEP = {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run", "rooms_untied"}
+WHY_STEP = {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run", "rooms_untied",
+            "needs_extractor"}
 ROW_NOTES = {"json_camera_hint", "map_other"}
 DRIVER_NOTES = {"cloud", "schedules"}
 

@@ -598,6 +598,14 @@ echten Wände des Roboters nutzen (PadSpan schaltet nie selbst eine Entität ein
 noch keine Karte hat (ein neuer, oder einer, dessen Kartierungsfahrt abgebrochen wurde), sagt das:
 lass ihn zuerst eine Kartierungsfahrt zu Ende fahren.
 
+Ein Xiaomi-Roboter über die Xiaomi-Miio-Integration und ein Roborock (kein Q7 oder Q10) machen auch
+Raumortungsfahrten und damit **Find mistakes**, sobald ihre Karte von der Kamera des Xiaomi Cloud
+Map Extractor (aus HACS) importiert und an deiner Etage ausgerichtet ist. PadSpan schickt den
+Roboter über Home Assistant zu jeder Stelle und liest von dieser Kamera, wo er steht; sie liest die
+Karte des Roboters etwa alle 5 Sekunden aus der Cloud von Xiaomi. Eine Fahrt plant ihre Stellen auf
+PadSpans eigenen Räumen. Bis dahin verlinkt **What works with this robot** den Extractor. Diese sind
+noch an keinem echten Roboter ausprobiert.
+
 Raumortungsfahrten mit diesen Robotern sind experimentell. Die erste Fahrt einer Art, die PadSpan
 selbst noch nie gesteuert hat, fragt dich einmal, bevor sie beginnt. Manche Roboter der
 Dreame-Familie erreichen eine Stelle, indem sie dort ein Quadrat von 10 cm mit der leisesten

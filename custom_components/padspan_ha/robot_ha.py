@@ -64,6 +64,10 @@ IMPORT_LINK = "padspan:import"    # a row's link to Mapping → Layout → Impor
 # own HACS link): a Roborock's map as an image entity with its calibration_points and rooms (rcm/image.py:478-482).
 CUSTOM_MAP_LINK = ("https://my.home-assistant.io/redirect/hacs_repository/?owner=Python-roborock"
                    "&repository=RoborockCustomMap&category=integration")
+# Xiaomi Cloud Map Extractor in HACS (a default repository there): a Xiaomi or Roborock robot's map as a camera with
+# its calibration_points, charger and vacuum_position (robot_zones: its zones and room location runs).
+EXTRACTOR_LINK = ("https://my.home-assistant.io/redirect/hacs_repository/?owner=PiotrMachowski"
+                  "&repository=Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor&category=integration")
 ROOMS_MOVED_M = 1.0               # the robot's rooms' centres moved this far (median): its map is not the one imported
 ROOM_KEEP_M = 0.5                 # a PadSpan room is the robot's when its centre is this near one of the robot's boxes
 PIXEL_CM = 5                      # rooms_vmap's grid
@@ -231,12 +235,14 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     integration, roborock_custom_map: on the robot's own device, rcm/image.py:114-141) are a map to import where it
     has no map camera (profile). "roborock_b01": its Roborock's own map image is a Q7's or Q10's (roborock/image.py
     RoborockMapQ7/Q10, unique id "map_<duid>"), a robot Roborock Custom Map doesn't read (it takes Roborock's V1
-    robots only, rcm/__init__.py:44-45). And the clean's own progress and cleaned-area sensors (job_progress),
+    robots only, rcm/__init__.py:44-45). "status": a sensor of translation key "status" (Roborock's own status word).
+    And the clean's own progress and cleaned-area sensors (job_progress),
     matched by their translation key or unique-id suffix, never by the entity id's words, which Home Assistant forms in
     the house's language: PROGRESS_KEYS and AREA_KEYS."""
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
                            "fast_mapping": None, "images": [], "map_images": [], "roborock_b01": False,
-                           "progress": None, "area": None, "entities": [e["entity_id"] for e in ents]}
+                           "progress": None, "area": None, "status": None,
+                           "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
         eid, uid, on = e["entity_id"], e["unique_id"], not e.get("disabled_by")
@@ -250,6 +256,10 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
                 if out[key] is None and any(tk == w or (uid.endswith("_" + w) and not uid.endswith("_total_" + w))
                                              for w in words):
                     out[key] = eid
+        # Its own status word as a sensor (Roborock's, translation key "status": going_to_target on its way to a spot,
+        # which Home Assistant's activity calls cleaning; robot_zones).
+        if dom == "sensor" and on and out["status"] is None and e.get("translation_key") == "status":
+            out["status"] = eid
         if dom == "image" and on:
             out["images"].append(eid)
             if e.get("platform") == "roborock_custom_map":
@@ -590,7 +600,8 @@ class HaVacuumDriver(vr.RobotDriver):
             self.count("area_refused")
             raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
         self.count("area_sent")
-        # Which integration it went through (review 2026-12-01: "ha_vacuum" alone can't say which works in houses).
+        # Which integration it went through (review 2026-12-01: "ha_vacuum" alone can't say which works in houses;
+        # Matter and Electrolux their own since brief 2026-12-05 item 12).
         plat = str(self.prof.get("platform") or "")
         if plat == "roborock":
             self.count("area_sent_roborock")
@@ -598,6 +609,10 @@ class HaVacuumDriver(vr.RobotDriver):
             self.count("area_sent_ecovacs")
         elif plat == "mqtt":
             self.count("area_sent_mqtt")
+        elif plat == "matter":
+            self.count("area_sent_matter")
+        elif plat == "electrolux":
+            self.count("area_sent_electrolux")
         else:
             self.count("area_sent_other")
 

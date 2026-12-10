@@ -66,6 +66,8 @@ const STEP = {
   live_off: () => t("Turn on its place on the maps: Mapping → Layout → Import from a robot vacuum"),
   give_address: () => t("For runs, Wi-Fi, Beacon readings and naming its rooms, use its own address:"),
   needs_custom_map: () => t("Its map needs Roborock Custom Map, from HACS"),
+  // Runs on a Xiaomi or Roborock robot: its map and place from Xiaomi Cloud Map Extractor's camera (robot_zones.py).
+  needs_extractor: () => t("Runs need its map and place from Xiaomi Cloud Map Extractor, from HACS, then imported: Mapping → Layout → Import from a robot vacuum"),
   first_run: () => t("After its first room location run"),
   // Its rooms in Home Assistant not tied to an area there: left out of a room clean (robot_ha.py rooms_tied).
   rooms_untied: (d) => {

@@ -525,6 +525,13 @@ camera in Home Assistant and import from that one for runs on the robot's real w
 turns an entity on itself). A robot with no map yet (a new one, or one whose mapping run was cut
 short) says so: let it finish a mapping run first.
 
+A Xiaomi robot through the Xiaomi Miio integration, and a Roborock (not a Q7 or Q10), do room
+location runs too, and so **Find mistakes**, once their map is imported from the Xiaomi Cloud Map
+Extractor camera (from HACS) and lined up with your floor. PadSpan sends the robot to each spot
+through Home Assistant and reads where it stands from that camera, which reads the robot's map
+from Xiaomi's cloud about every 5 seconds; a run plans its spots on PadSpan's own rooms. Until then
+**What works with this robot** links the extractor. These haven't been tried on a real robot yet.
+
 Room location runs with these robots are experimental. The first run of a kind PadSpan hasn't
 driven itself asks you once before it starts. Some Dreame-family robots reach a spot by cleaning a
 10 cm square there at the quietest suction, or by mopping it at low water on a robot without a

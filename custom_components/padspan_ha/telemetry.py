@@ -1767,7 +1767,8 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # since 2026-12-06 its rooms split, joined and named from its card's Set up, as the Dreame family's: segment_split,
 # segment_merged, segment_renamed, map_edit_unseen);
 # a group of rooms cleaned through Home Assistant's own room cleaning: area_ok the screen's one OK for its kind,
-# area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _other: through which integration), area_unknown a
+# area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _matter / _electrolux / _other: through which
+# integration), area_unknown a
 # room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
 # to those areas, area_no_service no such action in that Home Assistant, area_refused Home Assistant refused for
 # another reason, area_stale an area tied to a room the robot no longer has (refused before sending), area_unstarted
@@ -1801,6 +1802,7 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
                                        "area_from_attr", "area_from_sensor", "area_from_stats",
                                        "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other",
+                                       "area_sent_matter", "area_sent_electrolux",
                                        "area_map_offered", "area_map_written", "area_stale", "area_unstarted",
                                        "fleet_2", "fleet_3", "fleet_4", "fleet_5", "robot_added", "robot_removed",
                                        "fleet_full")

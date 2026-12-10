@@ -604,3 +604,16 @@ def test_an_unknown_map_image_is_never_the_newest(monkeypatch):
         h.states.set(eid, at, {"entity_picture": f"/api/image_proxy/{eid}?token=x"})
     assert rh.driver_for_entity(h, vs, ROBO).describe(None)["camera"] == "image.s7_up"
 
+
+
+@pytest.mark.parametrize("platform", ["matter", "electrolux"])
+def test_a_group_through_matter_or_electrolux_is_counted_as_that_integration(monkeypatch, platform):
+    """Brief 2026-12-05 item 12: a group cleaned through Matter or Electrolux was counted as "other"."""
+    got = _counted(monkeypatch)
+    h, vs, reg, rob = _ha(monkeypatch)
+    FakeHaVacuum(h, reg, ROBO, name="Robot", platform=platform, device_id="m1",
+                 features=CARD_BUTTONS | VF.STATE | VF.CLEAN_AREA)
+    h.services.handlers[("vacuum", "clean_area")] = lambda data: None
+    vs.data["robot"]["entity"] = ROBO
+    asyncio.run(vr.driver_for(h, vs).clean_areas(["kitchen"]))
+    assert f"robot_drv:area_sent_{platform}" in got and "robot_drv:area_sent_other" not in got

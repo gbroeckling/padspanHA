@@ -19,8 +19,19 @@ already offer"). Each builds on the universal tier (robot_ha.HaVacuumDriver) and
                   not among its rooms without a word, so a room whose name title-casing changes is never offered).
 
 A zone goes in the frame the link was made in: before one is sent, the camera's dock now is held to the link's
-(vacuum_run.dock_check); a map made again, or none shown, refuses with nothing sent. No room location runs: none of
-these is sent to a spot from here. Not yet tried on a real robot of any of the three; every start is counted."""
+(vacuum_run.dock_check); a map made again, or none shown, refuses with nothing sent.
+
+Room location runs (and so Find mistakes) on xiaomi_miio and Roborock (V1) robots, on the same link: each spot sent
+with xiaomi_miio.vacuum_goto (x_coord, y_coord; core xiaomi_miio/services.yaml) or vacuum.send_command
+"app_goto_target" [x, y] (what core roborock's set_vacuum_goto_position sends, roborock/vacuum.py), in the link's
+millimetres; where it stands from the camera's vacuum_position (the map extractor reads the cloud about every 5 s,
+its SCAN_INTERVAL). On its way Home Assistant calls it cleaning (both integrations' STATE_CODE_TO_STATE: "Going to
+target"), so its own word says moving: the xiaomi_miio vacuum's "status" attribute, a Roborock's status sensor
+(going_to_target). From its dock only, charging there (the field rule). Its heading is never read (the extractor's
+convention is not known here). A Shark is never sent to a spot (sharkiq has no go-to).
+
+Not yet tried on a real robot of any of the three (tested False: the owner's one OK before the first run); every
+start is counted."""
 from __future__ import annotations
 
 import asyncio
@@ -36,6 +47,11 @@ from .robot_dreame import STOP
 ZONE_REPEATS = 1                 # each zone cleaned once
 ZONE_MAX_ABS = 1_000_000         # a robot's millimetre beyond this is not on its map
 ROBOROCK_ZONES = 5               # rectangles one Roborock zoned clean takes (the Roborock app's five)
+REFRESH_S = 5                    # the map extractor's camera reads the robot's map this often (its SCAN_INTERVAL)
+POLL_S = 5.0                     # a run reads it as often: two reads in a row then mostly see two of its maps
+GOTO_TIMEOUT_S = 180.0           # a spot not reached by then is skipped (its place comes through the cloud)
+STILL_M = 0.1
+GOING = ("going to target", "going_to_target")   # its own word on the way to a spot (python-miio, RoborockStateCode)
 
 
 class ZoneVacuumDriver(rh.HaVacuumDriver):
@@ -43,6 +59,35 @@ class ZoneVacuumDriver(rh.HaVacuumDriver):
 
     frames: tuple[str, ...] = ("attrs",)
     max_zones = ROBOROCK_ZONES
+    tested = False                               # never driven by PadSpan: the owner's one OK before the first run
+    refresh_s = REFRESH_S
+
+    @property
+    def can_run(self) -> bool:
+        """Sent to a spot (xiaomi_miio and Roborock's V1 robots) on a link that says where it stands: its map
+        extractor's camera (_placed). Before that the card shows no runs, and What works says what to do. No I/O."""
+        return self._zones_through() is not None and self._placed(self._link())
+
+    def _placed(self, lk: dict | None) -> bool:
+        """A link of this robot's from a map camera's attributes, never a picture (Roborock Custom Map's image, which
+        says nothing of where it is)."""
+        return isinstance(lk, dict) and self._mine(lk) and self.check_link(lk) is None \
+            and lk.get("format") in self.frames and not str(lk.get("ref") or "").startswith("image.")
+
+    @property
+    def poll_s(self) -> float:
+        return POLL_S
+
+    @property
+    def goto_timeout_s(self) -> float:
+        return GOTO_TIMEOUT_S
+
+    @property
+    def still_m(self) -> float:
+        return STILL_M
+
+    def units_per_m(self, lk: dict | None) -> float:   # the link's units: the robot's millimetres
+        return 1000.0
 
     def _zones_through(self) -> tuple[str, str] | None:
         """The service its zones go through, or None (a Roborock of the Q7 or Q10 kind)."""
@@ -87,6 +132,79 @@ class ZoneVacuumDriver(rh.HaVacuumDriver):
     async def map_changed(self, lk: dict, vmap: Any) -> str | None:
         """Its camera's dock now against the link's (frame_now), as the Atlas asks before zones (ws_robot_atlas)."""
         return self.frame_now(lk)
+
+    # ── a room location run ──
+
+    def _word(self) -> str:
+        """Its own status word: the xiaomi_miio vacuum's "status" attribute, else a Roborock's status sensor's state."""
+        word = (getattr(self._st(), "attributes", None) or {}).get("status")
+        if not isinstance(word, str) or not word.strip():
+            sensor = self.prof["companions"].get("status")
+            st = self.hass.states.get(sensor) if sensor else None
+            word = st.state if st is not None else ""
+        return str(word or "").strip().lower()[:40]
+
+    async def state(self) -> dict[str, Any]:
+        """Home Assistant's activity (the universal tier), except on its way to a spot: Home Assistant says cleaning,
+        its own word going to target, and that is moving (else a run would take it for someone's clean)."""
+        out = await super().state()
+        word = self._word()
+        if out["status"] == "cleaning" and word in GOING:
+            out["status"] = "moving"
+        out["raw"] = out["raw"] or word or None
+        return out
+
+    def start_refusal(self, st: dict) -> str | None:
+        """The field rule (vacuum_run.RobotDriver.leave_dock_refusal): from its dock, charging there, with
+        RUN_MIN_BATTERY %."""
+        return self.leave_dock_refusal(st, self.on_power(st))
+
+    async def pose(self) -> dict | None:
+        """Where it stands: the link's camera's vacuum_position, the robot's millimetres; no heading."""
+        lk = self._link() or {}
+        st = self.hass.states.get(str(lk.get("ref") or ""))
+        spot = vi.robot_spot("attrs", vi.plain_attrs(st.attributes)[0]) if st is not None else None
+        return {"x": spot["x"], "y": spot["y"], "a": None, "seq": None} if spot else None
+
+    async def goto(self, x: float, y: float) -> str:
+        """xiaomi_miio.vacuum_goto, or vacuum.send_command app_goto_target, in whole millimetres. xiaomi_miio logs a
+        refusal and raises nothing, so a spot it won't drive to is one not reached in time. Refused: refused."""
+        how = self._zones_through()
+        if how is None:
+            raise vr.RobotError("not_supported", "Its Home Assistant integration cannot send it to a spot")
+        xm, ym = round(float(x)), round(float(y))
+        if how[0] == "xiaomi_miio":
+            data = {"x_coord": xm, "y_coord": ym}
+            svc = ("xiaomi_miio", "vacuum_goto")
+        else:
+            data = {"command": "app_goto_target", "params": [xm, ym]}
+            svc = how
+        try:
+            await self._service(*svc, data)
+        except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
+            self.count("goto_refused")
+            raise vr.RobotError("refused", str(exc)[:200] or "The robot refused") from exc
+        return "sent"
+
+    def notes(self) -> list[dict[str, Any]]:
+        return [{"code": "cloud", "s": self.refresh_s}, {"code": "schedules", "s": None}] if self.can_run else []
+
+    def rows(self, lk: dict | None) -> list[dict[str, Any]]:
+        """The universal tier's rows, with runs and Find mistakes: yes on a link of its map camera's attributes (Find
+        mistakes after its first run), else a step, import its map from the map extractor's camera. A map that is only
+        a picture (Roborock Custom Map's image) never says where it is (_placed)."""
+        out = super().rows(lk)
+        if self._zones_through() is None:
+            return out
+        linked = self._placed(lk)
+        ran = any(r.get("via") == self.kind and r.get("stops") for r in self.vs.data.get("runs") or [])
+
+        def row(feature, state, why=None, link=None):
+            return {"feature": feature, "state": state, "why": why, "link": link, "note": None}
+        swap = {"runs": row("runs", "yes") if linked else row("runs", "step", "needs_extractor", rh.EXTRACTOR_LINK),
+                "find": (row("find", "yes") if ran else row("find", "step", "first_run")) if linked
+                else row("find", "step", "needs_extractor", rh.EXTRACTOR_LINK)}
+        return [swap.get(r["feature"], r) for r in out]
 
     async def clean_zones(self, rects: list[list[float]], *, context=None) -> None:
         """Rectangles of its map, each [x1, y1, x2, y2] in the link's units (its millimetres), once each, in one zoned
