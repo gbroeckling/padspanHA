@@ -5,4 +5,5 @@
  "outing": {"by": "padspan", "pauses": 2, "of": 3, "added_s": 150, "pct": 14, "quiet": null},
  "last": null, "held": [],
  "counts": {"pauses": 13, "survey_visited": 6, "survey_total": 8, "docks": 3, "stills": 20},
- "rev": 55, "since": "2026-11-28T09:00:00+00:00"}
+ "rev": 55, "since": "2026-11-28T09:00:00+00:00",
+ "points": {"level": null, "cleans": []}, "tag_off": null}

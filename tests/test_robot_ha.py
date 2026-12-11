@@ -90,7 +90,7 @@ def test_no_robot_picked_or_an_address_set_never_reads_the_registries(monkeypatc
     # Its status is a Valetudo robot's, with none of the new keys, and still reads no registry.
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
     assert not {"driver", "robots"} & set(r) and "raw" not in r["state"] and reg.reads == 0
-    assert set(r["robot"]) == {"url", "auth", "use", "applied", "wifi_moving", "wifi_moving_n"}
+    assert set(r["robot"]) == {"url", "auth", "level", "level_picked", "applied", "wifi_moving", "wifi_moving_n"}
     # With the address gone, the robot picked in Home Assistant.
     vs.data["robot"]["url"] = ""
     drv = vr.driver_for(h, vs)
@@ -489,7 +489,7 @@ def test_the_status_of_a_robot_through_home_assistant(monkeypatch):
     want = _fixture("status_ha_vacuum.json")
     assert r["driver"] == want["driver"] and r["state"] == want["state"]
     assert not {"robots", "rooms", "map_check", "rooms_error"} & set(r)  # card tier: no runs, so no map read
-    assert set(r["robot"]) == {"url", "auth", "use", "applied", "wifi_moving", "wifi_moving_n"}   # out["robot"] as today
+    assert set(r["robot"]) == {"url", "auth", "level", "level_picked", "applied", "wifi_moving", "wifi_moving_n"}   # out["robot"] as today
     # Unavailable: said in the state, as an unreachable robot's is, and the driver block still there.
     h.states.set("vacuum.roomba", "unavailable")
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result

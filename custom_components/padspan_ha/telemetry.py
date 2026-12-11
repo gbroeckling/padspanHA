@@ -95,6 +95,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         Yes, No or no answer for stops held for it (ROBOT_RUN_EVENTS); never
         the robot's
         address, a room, a name, a place or a heading
+    the robot calibration slider: each time its level is set, off, light,
+        medium or heavy (ROBOT_LEVEL_EVENTS); never a room, a point or a weight
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -1644,8 +1646,9 @@ ROBOT_RUN_WORDS: tuple[str, ...] = ("started", "finished", "stopped", "failed", 
                                     # (every packet, or polling the scanners: vacuum_sampler.py)
                                     "rx_samples_0_2", "rx_samples_3_9", "rx_samples_10_29", "rx_samples_30_plus",
                                     "sampled_every", "sampled_poll",
-                                    # how the owner chose to use the robot's points (vacuum_use.py), once per run
-                                    "use_full", "use_fill", "use_none",
+                                    # the robot calibration slider's level the run went by (vacuum_use.py), once
+                                    # per run (2026-12-11; "use_full", "use_fill", "use_none" before it)
+                                    "level_off", "level_light", "level_medium", "level_heavy",
                                     # 2026-11-27: a run ended because the tag came off the robot (its readings
                                     # stayed put while it moved, vacuum_use.TagWatch); a stop at a spot another
                                     # run's visit shares (its weight split between them); a stop that carried the
@@ -1659,6 +1662,10 @@ ROBOT_RUN_WORDS: tuple[str, ...] = ("started", "finished", "stopped", "failed", 
                                     "confirm_drive", "few_samples", "tag_confirmed_yes", "tag_confirmed_no",
                                     "tag_unanswered")
 ROBOT_RUN_EVENTS: frozenset[str] = frozenset(f"robot_run:{w}" for w in ROBOT_RUN_WORDS)
+# The robot calibration slider (vacuum_use.py, 2026-12-11): the level the owner set on the robot's card, one count each
+# time it is set (ws_vacuum.ws_vacuum_robot_level_set). Counts only, never a room, a point or a weight.
+ROBOT_LEVEL_WORDS: tuple[str, ...] = ("off", "light", "medium", "heavy")
+ROBOT_LEVEL_EVENTS: frozenset[str] = frozenset(f"robot_level:{w}" for w in ROBOT_LEVEL_WORDS)
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
@@ -1829,7 +1836,12 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # skip_mop, skip_battery, skip_frame, skip_not_heard, skip_budget, skip_error why a clean made no pause (each at most
 # once a clean); held_for_owner a reading waiting for "Is the tag still on the robot?"; tag_off the tag come off;
 # dock_reading a nightly dock reading; natural_still a still recorded; pct_* and secs_* each clean's added share and
-# seconds, one literal branch each. Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
+# seconds, one literal branch each. 2026-12-11, the calibration slider and the fell-off alarm: point_added a reading
+# that became a calibration point, points_not_backed_up a clean's points not added for a failed backup, points_undone
+# a clean's points taken out by its Undo; tag_off_live the live check through a clean found the tag lying still,
+# tag_off_dock the after-clean dock reading did not match the tag at the dock, tag_back_on a later clean proved it back
+# on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean.
+# Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
     "pause_made", "pause_resumed", "pause_failed", "resume_failed", "resume_after_restart", "restart_asked",
@@ -1840,7 +1852,10 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "mapping_outing", "mapping_resume_failed",
     # A floor's reached floor seeded from the robot's saved map (2026-12-01), once a map.
     "seeded",
-    "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus")
+    "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus",
+    # The calibration slider's points and the fell-off alarm (2026-12-11).
+    "point_added", "points_not_backed_up", "points_undone",
+    "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one
@@ -2354,6 +2369,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
+            or name in ROBOT_LEVEL_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS

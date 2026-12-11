@@ -1,5 +1,5 @@
 {
-  "robot": {"url": "", "auth": false, "use": null, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "robot": {"url": "", "auth": false, "level": null, "level_picked": false, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
   "link": {"map": false, "valetudo": false, "on": false, "vacuum_entity": "", "kept_rooms": false},
   "tag": {"address": "", "receivers": 0, "age_s": null},
   "state": null, "run": null, "use_change": null, "runs": [], "live": null,

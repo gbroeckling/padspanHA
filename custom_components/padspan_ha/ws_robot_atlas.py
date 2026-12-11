@@ -478,7 +478,8 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
 @websocket_api.websocket_command({
     "type": "padspan_ha/robot_vacuum_clean",
     **ROBOT,
-    vol.Required("action"): vol.In(("preset", "pause", "home", "beacon_skip", "beacon_bypass", "beacon_unbypass")),
+    vol.Required("action"): vol.In(("preset", "pause", "home", "beacon_skip", "beacon_bypass", "beacon_unbypass",
+                                    "beacon_tag_back")),
     vol.Optional("preset_id"): id_text,
     # preset_id "rooms": the room buttons picked on the card, in the order picked, started together (Go, 2026-12-04).
     vol.Optional("room_ids"): vol.All([id_text], vol.Length(min=1, max=rp.PRESET_ROOMS_MAX)),

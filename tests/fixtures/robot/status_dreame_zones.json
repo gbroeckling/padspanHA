@@ -1,5 +1,5 @@
 {
-  "robot": {"url": "", "auth": false, "use": "none", "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "robot": {"url": "", "auth": false, "level": "off", "level_picked": false, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
   "link": {"map": true, "valetudo": false, "on": true, "vacuum_entity": "vacuum.mova_p10", "kept_rooms": true},
   "tag": {"address": "AA:BB:CC:DD:EE:FF", "receivers": 2, "age_s": 3},
   "state": {"status": "docked", "flag": null, "error": null, "error_kind": null, "error_subsystem": null,

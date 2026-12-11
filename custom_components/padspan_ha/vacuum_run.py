@@ -1272,7 +1272,6 @@ class RunEngine:
         self._interrupt = False                # stopped by PadSpan itself going (unload, restore, reset)
         self._left_dock = False                # "docked" ends a run only once the robot has left it
         self._rooms: dict = {}                 # the house's rooms, read at the run's start (a stop's room)
-        self._own: dict[str, int] = {}         # the owner's own points per room, at the run's start (vacuum_use)
         self._sampled = "buffer"               # how the last stop heard the tag (vacuum_sampler)
         # A stop going in and an older run's Undo never interleave: both may remake a point two runs share.
         self._writing = asyncio.Lock()
@@ -1328,9 +1327,9 @@ class RunEngine:
         cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if not cal:
             raise RunRefused("not_ready", "PadSpan is still loading")
-        use = vu.use_of(vs)
-        if use is None:
-            raise RunRefused("no_use", "Choose how the robot's points are used first")
+        level = vu.level_of(vs)
+        if level is None:
+            raise RunRefused("no_use", "Set how much the robot adds to calibration first")
         if not drv.tested:
             robot = vs.data.setdefault("robot", {"url": ""})
             kinds = robot.get("ok_kinds")
@@ -1387,7 +1386,7 @@ class RunEngine:
                    "rooms": sorted({s["room"] for s in plan["spots"]}), "small": plan["small"],
                    "spots": len(plan["spots"]), "spot": 0, "at_room": "", "added": 0, "skipped": 0,
                    "points": [], "undone": False, "error": "", "backup_id": backup_id, "wifi": 0,
-                   "use": use, "tag": tag, "stops": [], "kept": 0, "timer_soon": soon,
+                   "level": level, "tag": tag, "stops": [], "kept": 0, "timer_soon": soon,
                    "accuracy": {"before": before, "after": None}}
             if drv.kind != "valetudo_rest":
                 run["via"] = drv.kind                 # which kind's units and heading its stops carry
@@ -1401,7 +1400,6 @@ class RunEngine:
         self._interrupt = self._left_dock = False
         fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
         self._rooms = fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}
-        self._own = vu.own_per_room(cal.list_points(), self._rooms)
         coro = self._async_run(run, plan["spots"], drv, dict(lk), tag, cal)
         # The config entry's own background task where there is one (research N1): Home
         # Assistant then ends it with PadSpan; async_shutdown_run has sent the robot home first.
@@ -1612,23 +1610,30 @@ class RunEngine:
         return kept
 
     async def _use(self, run: dict, stops: list[dict], cal) -> None:
-        """Stops the tag watch let through (vacuum_use.TagWatch): into the run's record, and by the owner's
-        choice (vacuum_use.py) into calibration at its weight (split with other runs' visits to the same spot),
-        or kept in the record only. A stop reaches the record nowhere else, so a run cut short by a crash or a
+        """Stops the tag watch let through (vacuum_use.TagWatch): into the run's record, and by the slider
+        (vacuum_use.decide_stop) into calibration at its weight (split with other visits to the same spot on Heavy
+        and Medium), or kept in the record only. A stop reaches the record nowhere else, so a run cut short by a crash or a
         restart never leaves an undecided stop in it."""
         for stop in stops:
             run["stops"].append(stop)
             async with self._writing:
-                await self._commit(run, stop, cal, self._own)
+                await self._commit(run, stop, cal, vu.run_level(run))
 
-    async def _commit(self, run: dict, stop: dict, cal, own: dict[str, int]) -> None:
-        """One stop already in the run's record, by the owner's choice: into calibration at its weight, or kept in
-        the record only. The caller holds the engine's lock."""
-        w = vu.decide(run["use"], stop["room"], own)
+    def _owners(self) -> list[dict]:
+        """The room runs and the Beacon program's cleans that own points: one spot's visits are one group whichever
+        made them (robot_beacon.clean_owners)."""
+        from .robot_beacon import clean_owners  # noqa: PLC0415 — robot_beacon imports this module
+        return list(self.vs.data.get("runs") or []) + clean_owners(self.hass)
+
+    async def _commit(self, run: dict, stop: dict, cal, level: str | None) -> None:
+        """One stop already in the run's record, by the slider's level (vacuum_use.decide_stop): into calibration at
+        its weight, or kept in the record only. The caller holds the engine's lock."""
+        owners = self._owners()
+        w = vu.decide_stop(level, stop, cal.list_points(), self._rooms, owners, run)
         if w is None:
             run["kept"] += 1
             return
-        if await vu.async_add_stop(cal, self.vs.data.get("runs") or [], run, stop, w, TAG_Z_M, DWELL_S):
+        if await vu.async_add_stop(cal, owners, run, stop, w, TAG_Z_M, DWELL_S):
             self._bump("repeat_averaged")
         run["added"] += 1
 
@@ -1777,7 +1782,8 @@ class RunEngine:
 
     async def async_confirm(self, run_id: str, on: bool) -> dict:
         """The owner's answer for a run's held stops: is the tag still on the robot? Yes: each goes into calibration
-        under the run's label, by the choice, as a stop the watch let through would (one no receiver heard often
+        under the run's label, by the run's own level (the one it was made with, or Apply gave it), as a stop the
+        watch let through would (one no receiver heard often
         enough to compare stays out). No: they are left out for good. Never asked of a run going or undone."""
         run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
         if not run:
@@ -1799,7 +1805,8 @@ class RunEngine:
                 raise RunRefused("nothing_held", "Nothing from that run waits for an answer")
             if on:
                 fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
-                own = vu.own_per_room(cal.list_points(), fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {})
+                self._rooms = fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}
+                level = vu.run_level(run)               # its own, or the one Apply gave it (fourth review)
                 for s in held:
                     s.pop("held", None)
                     if not vu._stats(s):                  # no receiver heard it often enough: never proven, stays out
@@ -1807,7 +1814,7 @@ class RunEngine:
                         run["left_out"] = run.get("left_out", 0) + 1
                         continue
                     before = run["added"]
-                    await self._commit(run, s, cal, own)
+                    await self._commit(run, s, cal, level)
                     added += run["added"] - before
                     self._bump("tag_confirmed_yes")
             else:
@@ -1883,8 +1890,8 @@ class RunEngine:
             self._bump("wifi_read")
         if getattr(self, "_sampled", None) in ("every", "poll"):
             self._bump(f"sampled_{self._sampled}")
-        if run.get("use") in vu.USES:
-            self._bump(f"use_{run['use']}")
+        if run.get("level") in vu.LEVELS:
+            self._bump(f"level_{run['level']}")
         _LOGGER.info("Robot room location run %s %s: %d points added, %d spots skipped",
                      run["id"], why, run["added"], run["skipped"])
 
@@ -1911,7 +1918,7 @@ class RunEngine:
             vu.sync_undone(self.vs.data.get("runs") or [], cal.list_points())
             if run.get("undone"):
                 raise RunRefused("undone", "That run was undone already")
-            removed = await vu.async_take_out(cal, self.vs.data.get("runs") or [], run)
+            removed = await vu.async_take_out(cal, self._owners(), run)
             run["undone"], run["undone_at"], run["removed"] = True, _now_iso(), removed
             run["stops"] = [s for s in run.get("stops") or [] if not s.get("held")]    # no answer for a run undone
             run.pop("held_at", None)

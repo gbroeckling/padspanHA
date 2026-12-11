@@ -1,5 +1,5 @@
 {
-  "robot": {"url": "http://192.168.1.50", "auth": true, "use": "full", "applied": null,
+  "robot": {"url": "http://192.168.1.50", "auth": true, "level": "heavy", "level_picked": false, "applied": null,
             "wifi_moving": false, "wifi_moving_n": 0},
   "link": {"map": true, "valetudo": true, "on": true, "vacuum_entity": "", "kept_rooms": true},
   "tag": {"address": "AA:BB:CC:DD:EE:FF", "receivers": 3, "age_s": 1},

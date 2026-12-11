@@ -189,7 +189,7 @@ _GATED = [
     (wv.ws_vacuum_robot_set, {"presets": []}),
     (wv.ws_vacuum_robot_control, {"action": "start"}),
     (wv.ws_vacuum_run_start, {}),
-    (wv.ws_vacuum_robot_use_set, {"use": "all"}),
+    (wv.ws_vacuum_robot_level_set, {"level": "heavy"}),
     (wv.ws_vacuum_robot_use_apply, {}),
     (wv.ws_vacuum_findings, {}),
     (wv.ws_robot_wifi_readings, {}),

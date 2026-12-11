@@ -9,7 +9,10 @@
     padspan_ha/robot_beacon_export   {month?, offset, limit} the readings, a month a page at a time (never refused
                                                              for the add-on: the owner's own data)
     padspan_ha/robot_beacon_answer   {outing, on}            "Is the tag still on the robot?" for a clean's held
-                                                             readings; No is never refused. It writes no calibration.
+                                                             readings; No is never refused. Yes adds the clean's
+                                                             points by the slider (robot_beacon._add_points).
+    padspan_ha/robot_beacon_undo     {outing}                one clean's calibration points taken out (never refused
+                                                             for the add-on: taking the owner's points out)
 
 Every refusal is a closed code (tests/fixtures/robot/beacon/beacon_codes.json). Skip and Bypass are not here: they are
 closed actions of robot_vacuum_clean, open to anyone at an Atlas screen.
@@ -173,4 +176,26 @@ async def ws_robot_beacon_answer(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], done)
 
 
-WS_COMMANDS = (ws_robot_beacon_set, ws_robot_beacon_results, ws_robot_beacon_export, ws_robot_beacon_answer)
+@websocket_api.websocket_command({
+    "type": "padspan_ha/robot_beacon_undo",
+    **ROBOT,
+    vol.Required("outing"): id_text,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+@robot_known
+async def ws_robot_beacon_undo(hass: HomeAssistant, connection, msg) -> None:
+    """One clean's calibration points taken out: exactly those labelled as its own (robot_beacon.async_undo_points).
+    Never refused for the add-on."""
+    try:
+        _ready(hass)
+        vs = await _vs(hass, msg)
+        done = await rb.beacon_for(vs).async_undo_points(msg["outing"])
+    except vr.RunRefused as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    connection.send_result(msg["id"], {**done, "beacon": rb.status_block(hass, vs)})
+
+
+WS_COMMANDS = (ws_robot_beacon_set, ws_robot_beacon_results, ws_robot_beacon_export, ws_robot_beacon_answer,
+               ws_robot_beacon_undo)

@@ -5,4 +5,4 @@
  "can": {"start": true, "rooms": true, "pause": false, "home": false},
  "poll_s": 5,
  "entity": "vacuum.mova_p10",
- "beacon": {"on": true, "reading": null, "stuck": null, "bypass": {"on": false, "next": false}, "can_bypass": true, "outing": false}}
+ "beacon": {"on": true, "reading": null, "stuck": null, "bypass": {"on": false, "next": false}, "can_bypass": true, "outing": false, "tag_off": false}}

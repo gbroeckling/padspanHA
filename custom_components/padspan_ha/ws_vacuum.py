@@ -569,16 +569,27 @@ async def ws_vacuum_cal_pending_reject(hass: HomeAssistant, connection, msg) -> 
 # the answer (state.error), not as a failed command, so the card still shows
 # what is set up and what is missing. A refusal's code is what the card words.
 
-def _use_change(hass: HomeAssistant, vs: vi.VacuumStore) -> dict | None:
+def _level_left(robot: dict) -> str | None:
+    """The level the earlier room runs were left at: set by the slider's first pick, an Apply or a Leave; before the
+    slider, the choice they were left at (use_left), read as its level."""
+    lv = robot.get("level_left")
+    return lv if lv in vu.LEVELS else vu._FROM_USE.get(robot.get("use_left"))
+
+
+async def _use_change(hass: HomeAssistant, vs: vi.VacuumStore) -> dict | None:
+    """The slider moved since the earlier runs were made: what applying it to them would do (Apply, the owner's to
+    press; vacuum_use.async_plan_change runs the apply on copies)."""
+    from .robot_beacon import clean_owners  # noqa: PLC0415
     robot = vs.data.get("robot") or {}
-    use = vu.use_of(vs)
-    if use is None or robot.get("use_left") == use:
+    level = vu.level_of(vs)
+    if level is None or _level_left(robot) == level:
         return None
     dom = hass.data.get(DOMAIN, {})
     cal, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_FABRIC)
     if not cal:
         return None
-    plan = vu.plan_change(vs.data.get("runs") or [], cal.list_points(), fab.rooms_flat() if fab else {}, use)
+    plan = await vu.async_plan_change(vs.data.get("runs") or [], cal.list_points(), fab.rooms_flat() if fab else {},
+                                      level, clean_owners(hass))
     return plan if (plan["add"] or plan["remove"] or plan["reweight"]) else None
 
 
@@ -601,8 +612,11 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
     tag = str((vs.data.get("walker") or {}).get("tag") or "")
     out: dict = {
         "robot": {"url": base, "auth": bool(vs.basic_auth()),
-                  # How the robot's points are used (vacuum_use.py): None until the owner picks.
-                  "use": vu.use_of(vs), "applied": (vs.data.get("robot") or {}).get("applied"),
+                  # The robot calibration slider (vacuum_use.py): the room runs' level (None until picked; a choice
+                  # made before the slider reads as its level), whether the slider itself was set (the Beacon
+                  # program adds by that alone), and the last Apply to earlier runs (its Undo).
+                  "level": vu.level_of(vs), "level_picked": vu.level_picked(vs) is not None,
+                  "applied": (vs.data.get("robot") or {}).get("applied"),
                   # Wi-Fi while it cleans (vacuum_moving.py): the owner's switch, off by default, and what it kept.
                   "wifi_moving": bool((vs.data.get("robot") or {}).get("wifi_moving")),
                   "wifi_moving_n": len((vs.data.get("wifi") or {}).get("moving") or [])},
@@ -613,7 +627,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         "state": None,
         "run": runs["run"],
         # A choice changed since the earlier runs were made: what applying it to them would do.
-        "use_change": _use_change(hass, vs),
+        "use_change": await _use_change(hass, vs),
         # The last run and every run whose points can still be undone, newest first.
         "runs": runs["runs"],
         "live": vi.live_position(hass, vs),
@@ -1033,24 +1047,34 @@ async def ws_vacuum_run_confirm(hass: HomeAssistant, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({
-    "type": "padspan_ha/vacuum_robot_use_set",
+    "type": "padspan_ha/vacuum_robot_level_set",
     **ROBOT,
-    vol.Required("use"): vol.In(vu.USES),
+    vol.Required("level"): vol.In(vu.LEVELS),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 @robot_known
-async def ws_vacuum_robot_use_set(hass: HomeAssistant, connection, msg) -> None:
-    """How the robot's points are used from now on. Earlier runs are not touched:
-    the answer says what applying it to them would do (vacuum_robot_use_apply)."""
+async def ws_vacuum_robot_level_set(hass: HomeAssistant, connection, msg) -> None:
+    """The robot calibration slider (vacuum_use.py): how much each room run and each Beacon program pause adds to
+    calibration from now on. Earlier runs are not touched: the answer says what applying it to them would do
+    (vacuum_robot_use_apply, the owner's to press)."""
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass, msg)
     robot = vs.data.setdefault("robot", {})
-    if not robot.get("use"):
-        robot["use_left"] = msg["use"]                # the first pick: nothing earlier to change
-    robot["use"] = msg["use"]
+    if vu.level_of(vs) is None:
+        robot["level_left"] = msg["level"]            # the first pick: nothing earlier to change
+    robot["level"] = msg["level"]
     await vs.async_save()
+    # One literal each (closed words, telemetry.ROBOT_LEVEL_WORDS): the level set, never anything of the house.
+    if msg["level"] == "off":
+        vi.count_event(hass, "robot_level:off")
+    elif msg["level"] == "light":
+        vi.count_event(hass, "robot_level:light")
+    elif msg["level"] == "medium":
+        vi.count_event(hass, "robot_level:medium")
+    else:
+        vi.count_event(hass, "robot_level:heavy")
     connection.send_result(msg["id"], await _robot_status(hass, vs, False))
 
 
@@ -1064,23 +1088,24 @@ async def ws_vacuum_robot_use_set(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @robot_known
 async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> None:
-    """Apply the choice to the earlier runs (their points out and back in by it, one
-    step after a backup), or leave them as they are, or undo the last apply (the
-    choice before it, applied the same way)."""
+    """Apply the slider's level to the earlier room runs (their points out and back in by it, one step after a
+    backup; the owner, 2026-12-11: kept, the owner's to press), or leave them as they are, or undo the last apply
+    (the level before it, applied the same way)."""
     if not msg.get("leave") and not msg.get("undo") and _refused(hass, connection, msg):
         return
     vs = await _store(hass, msg)
     robot = vs.data.setdefault("robot", {})
-    use = vu.use_of(vs)
+    level = vu.level_of(vs)
     if msg.get("leave"):
-        robot["use_left"] = use
+        robot["level_left"] = level
         await vs.async_save()
         connection.send_result(msg["id"], await _robot_status(hass, vs, False))
         return
     dom = hass.data.get(DOMAIN, {})
     cal, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_FABRIC)
     was = robot.get("applied") if msg.get("undo") else None
-    target = was.get("from") if isinstance(was, dict) else use
+    target = (was.get("from") if was.get("from") in vu.LEVELS else vu._FROM_USE.get(was.get("from"))) \
+        if isinstance(was, dict) else level
     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
     eng = vr.engine(hass, vs)
@@ -1089,8 +1114,8 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
             raise vr.RunRefused("not_ready", "PadSpan is still loading")
         if eng.running:
             raise vr.RunRefused("busy", "Stop the run first")
-        if target not in vu.USES:
-            raise vr.RunRefused("no_use", "Choose how the robot's points are used first")
+        if target not in vu.LEVELS:
+            raise vr.RunRefused("no_use", "Set how much the robot adds to calibration first")
         backup_id = await _auto_backup(hass, "Before the robot's points were used another way", [CALIBRATION_STORE_KEY],
                                        slot="robot_run", slot_keep=3)
         if not backup_id:
@@ -1100,10 +1125,11 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
         async with eng._writing:
             if eng.running or eng._starting:
                 raise vr.RunRefused("busy", "Stop the run first")
-            done = await vu.async_apply(cal, vs.data.get("runs") or [], fab.rooms_flat() if fab else {}, target,
-                                        vr.TAG_Z_M, vr.DWELL_S)
-            robot["applied"] = None if msg.get("undo") else {"from": robot.get("use_left"), "to": target, "backup_id": backup_id, **done}
-            robot["use"] = robot["use_left"] = target
+            from .robot_beacon import clean_owners  # noqa: PLC0415
+            done = await vu.async_apply(cal, (vs.data.get("runs") or []) + clean_owners(hass),
+                                        fab.rooms_flat() if fab else {}, target, vr.TAG_Z_M, vr.DWELL_S)
+            robot["applied"] = None if msg.get("undo") else {"from": _level_left(robot), "to": target, "backup_id": backup_id, **done}
+            robot["level"] = robot["level_left"] = target
             await vs.async_save()
     except vr.RunRefused as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
@@ -1165,9 +1191,13 @@ async def _found_now(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
     dom = hass.data.get(DOMAIN, {})
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     cal_pts, pos, rooms = cal.list_points(), mdl.scanner_positions_m() or {}, fab.rooms_flat() if fab else {}
-    # And the stops kept in the runs' records, not in calibration (the owner's choice, vacuum_use.py).
-    pts = cal_pts + vu.stops_as_points(vs.data.get("runs") or [], {str(p.get("id")) for p in cal_pts}, cal_pts)
     on = found_on(vs)
+    # And the stops kept in the runs' records, not in calibration (the slider, vacuum_use.py). A Beacon program
+    # clean's points are its readings, which found() reads from the records while it is on: never twice.
+    from .robot_beacon import clean_owners  # noqa: PLC0415
+    cleans = {c["id"] for c in clean_owners(hass)} if on else set()
+    pts = [p for p in cal_pts if vu.owner_of(p) not in cleans] + vu.stops_as_points(
+        vs.data.get("runs") or [], {str(p.get("id")) for p in cal_pts}, cal_pts)
     records, barriers = [], []
     if on:
         records = await (await BS.store_for(hass)).async_records()
@@ -1371,6 +1401,6 @@ HANDLERS = (
     ws_vacuum_cal_pending_list, ws_vacuum_cal_pending_accept, ws_vacuum_cal_pending_reject,
     ws_vacuum_robot_status, ws_vacuum_robot_set, ws_vacuum_robot_control,
     ws_vacuum_run_start, ws_vacuum_run_stop, ws_vacuum_run_undo, ws_vacuum_run_confirm,
-    ws_vacuum_findings, ws_vacuum_found_act, ws_robot_wifi_readings, ws_vacuum_robot_use_set,
+    ws_vacuum_findings, ws_vacuum_found_act, ws_robot_wifi_readings, ws_vacuum_robot_level_set,
     ws_vacuum_robot_use_apply,
 )

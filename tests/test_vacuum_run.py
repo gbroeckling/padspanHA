@@ -509,8 +509,10 @@ def test_status_reads_the_robot_from_valetudo_and_hides_the_login(monkeypatch, f
     conn = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True))
     r = conn.result
     assert r["state"]["status"] == "docked" and r["state"]["battery"] == 87 and r["state"]["charging"] is False
-    assert r["robot"] == {"url": "http://192.168.1.50", "auth": True, "use": "full", "applied": None,   # the link's address, reused
-                          "wifi_moving": False, "wifi_moving_n": 0}                                # Wi-Fi while it cleans: off by default
+    # The link's address, reused; the choice made before the slider read as its level (full: heavy), the slider
+    # itself not set; Wi-Fi while it cleans: off by default.
+    assert r["robot"] == {"url": "http://192.168.1.50", "auth": True, "level": "heavy", "level_picked": False,
+                          "applied": None, "wifi_moving": False, "wifi_moving_n": 0}
     assert r["rooms"] == ["Kitchen", "Hall", "Closet", "Pantry"]
     assert r["link"]["valetudo"] is True and r["tag"]["address"] == "AA:BB:CC:DD:EE:FF"
     assert "s3cret" not in repr(r) and "robotuser" not in repr(r)
@@ -688,7 +690,7 @@ def test_the_report_counts_runs_and_nothing_else():
     assert not T.event_allowed("robot_run:Kitchen") and not T.event_allowed("robot_run:http://192.168.1.50")
     # Only the engine's own words: two fixed ones, how the run ended, and the points bucket.
     src = (CC / "vacuum_run.py").read_text(encoding="utf-8")
-    # (and the samples bucket, and two f-strings over closed lists: the sampler's way, the choice;
+    # (and the samples bucket, and two f-strings over closed lists: the sampler's way, the slider's level;
     # 2026-11-27: a stop averaged with an earlier visit, a stop with the robot's heading)
     assert set(re.findall(r'self\._bump\(("[a-z_]+"|\w+)', src)) == {'"started"', '"undone"', '"wifi_read"', "why", "_points_bucket",
                                                                          "samples_bucket", "f", '"repeat_averaged"', '"heading_kept"',
@@ -698,7 +700,7 @@ def test_the_report_counts_runs_and_nothing_else():
     for w in ("repeat_averaged", "heading_kept", "beacon_off", "left_out", "unchecked", "confirm_drive", "few_samples",
               "tag_confirmed_yes", "tag_confirmed_no", "tag_unanswered"):
         assert T.event_allowed(f"robot_run:{w}")
-    assert 'self._bump(f"sampled_{self._sampled}")' in src and "self._bump(f\"use_{run['use']}\")" in src
+    assert 'self._bump(f"sampled_{self._sampled}")' in src and "self._bump(f\"level_{run['level']}\")" in src
 
 
 def test_the_login_is_kept_where_no_backup_reaches():
@@ -1166,21 +1168,41 @@ def test_no_run_starts_before_the_owner_picks_how_points_are_used(monkeypatch, f
     h, vs, cal, _ = _house_with(monkeypatch, rob, use=None)
     conn, _ = asyncio.run(_start_and_wait(h))
     assert conn.error[0] == "no_use" and rob.log == [] and vs.data["runs"] == []
-    r = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result
-    assert r["robot"]["use"] == "fill" and r["use_change"] is None          # the first pick changes nothing earlier
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium")).result
+    assert r["robot"]["level"] == "medium" and r["use_change"] is None          # the first pick changes nothing earlier
 
 
-def test_fill_gaps_adds_half_weight_points_only_where_the_owner_has_few(monkeypatch, fast):
+def _beside_owner(items):
+    """How many robot points or stops lie within vacuum_use.GAP_M of the owner's point: Light and Medium add none
+    there (a covered spot)."""
+    return sum(1 for p in items if math.dist((p["x_m"], p["y_m"]), (OWNER_POINT["x_m"], OWNER_POINT["y_m"])) <= vu.GAP_M)
+
+
+def test_medium_adds_half_weight_points_only_where_no_point_is_near(monkeypatch, fast):
+    # "Fill gaps, count them less" before the slider reads as Medium: half weight, and only in a gap.
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob, use="fill")
-    cal.points += [{"id": f"own{i}", "label": "By the sink", "room": "Kitchen", "x_m": 1, "y_m": 1} for i in range(3)]
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    added = [p for p in cal.added]
-    assert added and {p["room"] for p in added} == {"Hall", "Pantry"}       # the Kitchen has 3 of the owner's own
-    assert all(p["weight"] == 0.5 and p["device_height_m"] == 0.1 for p in added)
+    added = list(cal.added)
+    assert added and all(p["weight"] == 0.5 and p["device_height_m"] == 0.1 for p in added)
+    assert _beside_owner(added) == 0 and _beside_owner(run["stops"]) > 0      # nothing beside the owner's point
+    assert run["level"] == "medium" and run["kept"] == len(run["stops"]) - run["added"]
+
+
+def test_light_adds_quarter_weight_points_only_in_thin_rooms(monkeypatch, fast):
+    rob = _Valetudo()
+    h, vs, cal, _ = _house_with(monkeypatch, rob, use=None)
+    vs.data["robot"]["level"] = "light"
+    cal.points += [{"id": f"own{i}", "label": "By the sink", "room": "Kitchen", "floor_id": "main", "x_m": 1, "y_m": 1}
+                   for i in range(3)]
+    asyncio.run(_start_and_wait(h))
+    run = vs.data["runs"][-1]
+    added = list(cal.added)
+    assert added and "Kitchen" not in {p["room"] for p in added}            # the Kitchen has 3 points already
+    assert all(p["weight"] == 0.25 for p in added) and _beside_owner(added) == 0
     kitchen = [s for s in run["stops"] if s["room"] == "Kitchen"]
-    assert kitchen and all(s["point_id"] is None for s in kitchen) and run["kept"] == len(kitchen)
+    assert kitchen and all(s["point_id"] is None for s in kitchen)
 
 
 def test_find_mistakes_and_wifi_only_adds_nothing_and_keeps_every_stop(monkeypatch, fast):
@@ -1199,19 +1221,19 @@ def test_find_mistakes_and_wifi_only_adds_nothing_and_keeps_every_stop(monkeypat
 def test_a_changed_choice_says_what_it_would_do_and_applies_as_one_undoable_step(monkeypatch, fast):
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob, use="full")
-    vs.data["robot"]["use_left"] = "full"
+    vs.data["robot"]["level_left"] = "heavy"
     asyncio.run(_start_and_wait(h, "Kitchen"))
     n = len(cal.added)
-    r = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off")).result
     assert r["use_change"] == {"add": 0, "remove": n, "reweight": 0, "old_runs": 0, "legacy": 0, "by_hand": 0}
     assert len([p for p in cal.points if p["label"].startswith("[robot]")]) == n   # nothing changed yet
     done = asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result
     assert done["done"] == {"added": 0, "removed": n} and not [p for p in cal.points if p["label"].startswith("[robot]")]
-    assert OWNER_POINT in cal.points and done["robot"]["applied"]["from"] == "full"
+    assert OWNER_POINT in cal.points and done["robot"]["applied"]["from"] == "heavy"
     back = asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h, undo=True)).result
-    assert back["robot"]["use"] == "full" and back["done"]["added"] == n
+    assert back["robot"]["level"] == "heavy" and back["done"]["added"] == n
     assert len([p for p in cal.points if p["label"].startswith("[robot]")]) == n and OWNER_POINT in cal.points
-    left = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result
+    left = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium")).result
     assert left["use_change"] is not None
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h, leave=True)).result["use_change"] is None
 
@@ -1457,8 +1479,11 @@ def test_only_robot_points_weigh_in_the_path_loss_fit_the_owners_weights_never_d
 def test_the_choice_and_the_fixes_are_counted_in_closed_words():
     from custom_components.padspan_ha import telemetry as T
     for w in ("taken_over", "rx_samples_0_2", "rx_samples_30_plus", "sampled_every", "sampled_poll",
-              "use_full", "use_fill", "use_none"):
+              "level_off", "level_light", "level_medium", "level_heavy"):
         assert T.event_allowed(f"robot_run:{w}")
+    for w in ("off", "light", "medium", "heavy"):
+        assert T.event_allowed(f"robot_level:{w}")
+    assert not T.event_allowed("robot_level:Kitchen") and not T.event_allowed("robot_level:0.5")
 
 
 # ── Wi-Fi while it cleans (vacuum_moving.py, 2026-11-25) ───────────────────
@@ -2118,7 +2143,7 @@ def test_a_crash_mid_run_leaves_no_undecided_stop_in_the_record(monkeypatch, fas
     cal.points = [p for p in cal.points if p["id"] in {s["point_id"] for s in vs.data["runs"][-1]["stops"]} or p == OWNER_POINT]
     st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
     assert st["runs"][0]["state"] == "interrupted"
-    assert vu.plan_change(vs.data["runs"], cal.points, {}, "full")["add"] == 0
+    assert asyncio.run(vu.async_plan_change(vs.data["runs"], cal.points, {}, "heavy"))["add"] == 0
 
 
 def test_the_robots_heading_is_kept_with_each_stop_as_data(monkeypatch, fast):
@@ -2222,16 +2247,17 @@ def test_a_choice_applied_after_a_restore_takes_the_restored_points_too(monkeypa
     h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2, backups=backups)
     n = len(vs.data["runs"][0]["stops"])
     cal.points = copy.deepcopy(backups[1])                                  # "Before the robot's room location run <2>"
-    vs.data["robot"]["use_left"] = "full"
-    out = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result["use_change"]
+    vs.data["robot"]["level_left"] = "heavy"
+    out = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off")).result["use_change"]
     assert out["remove"] == n
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": n}
     assert _robot_pts(cal) == [] and cal.points == [OWNER_POINT]
     # Run 2's points went with the restore (calibration as it was before run 2): nothing labelled as run 2's
     # is at its spots, so they count as taken out by the owner and never come back (third review, P1).
-    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result["use_change"]
+    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium")).result["use_change"]
     done = asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"]
-    assert fill["add"] == done["added"] == n and fill["by_hand"] == n and done["removed"] == 0
+    k = _beside_owner(vs.data["runs"][0]["stops"])                         # Medium adds none beside the owner's point
+    assert fill["add"] == done["added"] == n - k and fill["by_hand"] == n and done["removed"] == 0
     assert {vu.owner_of(p) for p in _robot_pts(cal)} == {vs.data["runs"][0]["id"]}
     assert all(p["robot_weight"] == 0.5 and p["weight"] == pytest.approx(0.5) for p in _robot_pts(cal))
     _sums_hold(cal, vs.data["runs"])
@@ -2240,8 +2266,8 @@ def test_a_choice_applied_after_a_restore_takes_the_restored_points_too(monkeypa
 def test_restoring_the_backup_before_a_choice_was_applied_leaves_undo_exact(monkeypatch, fast):
     h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2)
     before = copy.deepcopy(cal.points)
-    vs.data["robot"]["use_left"] = "full"
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill"))
+    vs.data["robot"]["level_left"] = "heavy"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
     cal.points = before                                                     # "Before the robot's points were used another way"
     for r in vs.data["runs"]:
@@ -2256,13 +2282,13 @@ def test_a_choice_applied_after_restoring_the_backup_before_the_last_one_takes_t
     h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch, n=2)
     n = len(_robot_pts(cal))
     before = copy.deepcopy(cal.points)
-    vs.data["robot"]["use_left"] = "full"
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill"))
+    vs.data["robot"]["level_left"] = "heavy"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
     cal.points = before                                                     # "Before the robot's points were used another way"
     listed = {s["point_id"] for r in vs.data["runs"] for s in r["stops"]}
     assert not listed & {p["id"] for p in cal.points}
-    out = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result["use_change"]
+    out = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off")).result["use_change"]
     assert out["remove"] == n
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": n}
     assert cal.points == [OWNER_POINT]
@@ -2359,13 +2385,14 @@ def test_a_choice_counts_points(monkeypatch, fast):
     """One point a stop, each run's own: the preview and the result agree."""
     h, vs, cal, _ = _runs_at_the_same_spots(monkeypatch)
     n = len(_robot_pts(cal))
-    vs.data["robot"]["use_left"] = "full"
-    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result["use_change"]
-    assert fill == {"add": 0, "remove": 0, "reweight": n, "old_runs": 0, "legacy": 0, "by_hand": 0}
-    out = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none")).result["use_change"]
+    vs.data["robot"]["level_left"] = "heavy"
+    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium")).result["use_change"]
+    k = _beside_owner(_robot_pts(cal))                                      # Medium adds none beside the owner's point
+    assert k > 0 and fill == {"add": 0, "remove": k, "reweight": n - k, "old_runs": 0, "legacy": 0, "by_hand": 0}
+    out = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off")).result["use_change"]
     assert out == {"add": 0, "remove": n, "reweight": 0, "old_runs": 0, "legacy": 0, "by_hand": 0}
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": n}
-    back = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full")).result["use_change"]
+    back = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="heavy")).result["use_change"]
     assert back == {"add": n, "remove": 0, "reweight": 0, "old_runs": 0, "legacy": 0, "by_hand": 0}
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": n, "removed": 0}
     assert len(_robot_pts(cal)) == n
@@ -2438,8 +2465,8 @@ def test_undo_then_restoring_the_backup_from_before_it_makes_the_run_undoable_ag
     assert {vu.owner_of(p) for p in _robot_pts(cal)} == {runs[0]["id"]}
     # And restored once more, a choice applied takes both runs' points: none left behind for good.
     cal.points = copy.deepcopy(before)
-    vs.data["robot"]["use_left"] = "full"
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    vs.data["robot"]["level_left"] = "heavy"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off"))
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"]["removed"] == 2 * n
     assert cal.points == [OWNER_POINT]
 
@@ -2449,14 +2476,14 @@ def test_find_mistakes_only_then_restoring_its_backup_lists_every_run_with_its_u
     runs = vs.data["runs"]
     n = len(runs[0]["stops"])
     before = copy.deepcopy(cal.points)
-    vs.data["robot"]["use_left"] = "full"
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    vs.data["robot"]["level_left"] = "heavy"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
     assert _robot_pts(cal) == []
     cal.points = before                                                     # "Before the robot's points were used another way"
     st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
     assert sorted((r["id"], r["points_kept"]) for r in st["runs"]) == sorted((r["id"], n) for r in runs)
-    assert vu.plan_change(runs, cal.points, {}, "none")["remove"] == 2 * n  # "none" applied again would take them
+    assert asyncio.run(vu.async_plan_change(runs, cal.points, {}, "off"))["remove"] == 2 * n  # "none" applied again would take them
     assert vu.stops_as_points(runs, {p["id"] for p in cal.points}, cal.points) == []   # read from calibration, not twice
     for r in runs:
         assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=r["id"])).result["removed"] == n
@@ -2470,15 +2497,16 @@ def test_a_point_deleted_by_hand_never_comes_back(monkeypatch, fast):
     gone = _robot_pts(cal)[2]
     cal.points = [p for p in cal.points if p["id"] != gone["id"]]           # Calibration → delete this point
     spot = (gone["x_m"], gone["y_m"])
-    vs.data["robot"]["use_left"] = "full"
-    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="fill")).result["use_change"]
+    vs.data["robot"]["level_left"] = "heavy"
+    fill = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="medium")).result["use_change"]
     assert fill["by_hand"] == 1 and fill["add"] == 0
-    for msg in ({}, {"undo": True}):                                        # applied, then that undone
-        asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h, **msg))
+    k = _beside_owner([s for s in run["stops"] if (s["x_m"], s["y_m"]) != spot])
+    for msg, beside in (({}, k), ({"undo": True}, 0)):                      # Medium applied (none beside the owner's
+        asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h, **msg))           # point), then that undone (Heavy back)
         assert spot not in {(p["x_m"], p["y_m"]) for p in _robot_pts(cal)}
-        assert len(_robot_pts(cal)) == len(run["stops"]) - 1
+        assert len(_robot_pts(cal)) == len(run["stops"]) - 1 - beside
     assert sum(1 for s in run["stops"] if s.get("owner_removed")) == 1
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="heavy"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
     assert spot not in {(p["x_m"], p["y_m"]) for p in _robot_pts(cal)}
 
@@ -2497,12 +2525,12 @@ def test_a_run_from_a_released_version_is_never_added_fresh(monkeypatch, fast):
          "weight": 1.0, "readings": copy.deepcopy(frozen)}]}
     vs.data["runs"] = [old, old2]
     cal.points.append(labelled_pt)
-    vs.data["robot"]["use_left"] = "none"
-    plan = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full")).result
-    assert plan["use_change"] is None and vu.plan_change(vs.data["runs"], cal.points, {}, "full")["legacy"] == 2
+    vs.data["robot"]["level_left"] = "off"
+    plan = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="heavy")).result
+    assert plan["use_change"] is None and asyncio.run(vu.async_plan_change(vs.data["runs"], cal.points, {}, "heavy"))["legacy"] == 2
     assert asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h)).result["done"] == {"added": 0, "removed": 0}
     assert cal.points == [OWNER_POINT, labelled_pt]                         # nothing fresh, and its point as it was
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
     assert labelled_pt in cal.points                                        # left as it is
     assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id="rr_v307")).result["removed"] == 1   # its Undo still takes it
@@ -2848,8 +2876,8 @@ def test_unanswered_never_commits_and_is_left_out_after_seven_days(monkeypatch, 
     run["held_at"] = (datetime.now(timezone.utc) - timedelta(days=6)).isoformat()
     asyncio.run(_ws(wsv.ws_vacuum_robot_status, h))
     assert _held(run) == n and cal.points == points                         # six days: still waiting, still out
-    vs.data["robot"]["use_left"] = "fill"
-    plan = asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="full")).result["use_change"]
+    vs.data["robot"]["level_left"] = "medium"
+    plan = asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="heavy")).result["use_change"]
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
     robot_at = lambda pts: sorted((p["x_m"], p["y_m"]) for p in pts if str(p.get("label") or "").startswith("[robot]"))   # noqa: E731
     assert _held(run) == n and robot_at(cal.points) == robot_at(points)    # Apply never commits a held stop
@@ -2900,10 +2928,10 @@ def test_yes_goes_by_the_choice_applied_since_the_run(monkeypatch, fast):
     nothing goes into calibration, the stops stay in the run's record. And the other way round."""
     h, vs, cal, run, _spots = _held_run(monkeypatch)
     n = _held(run)
-    vs.data["robot"]["use_left"] = "full"
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h, use="none"))
+    vs.data["robot"]["level_left"] = "heavy"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h, level="off"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h))
-    assert run["use"] == "none" and _robot_pts(cal) == [] and _held(run) == n
+    assert run["level"] == "off" and _robot_pts(cal) == [] and _held(run) == n
     done = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).result
     assert done["added"] == 0 and _robot_pts(cal) == [] and cal.points == [OWNER_POINT]
     assert _held(run) == 0 and len(run["stops"]) >= n and run["kept"] >= n          # kept in the record
@@ -2915,10 +2943,10 @@ def test_yes_goes_by_the_choice_applied_since_the_run(monkeypatch, fast):
     run2 = vs2.data["runs"][-1]
     n2 = _held(run2)
     assert n2 > 0 and _robot_pts(cal2) == []
-    vs2.data["robot"]["use_left"] = "none"
-    asyncio.run(_ws(wsv.ws_vacuum_robot_use_set, h2, use="full"))
+    vs2.data["robot"]["level_left"] = "off"
+    asyncio.run(_ws(wsv.ws_vacuum_robot_level_set, h2, level="heavy"))
     asyncio.run(_ws(wsv.ws_vacuum_robot_use_apply, h2))
-    assert run2["use"] == "full"
+    assert run2["level"] == "heavy"
     added = len(_robot_pts(cal2))
     assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h2, run_id=run2["id"], on=True)).result["added"] == n2
     assert len(_robot_pts(cal2)) == added + n2

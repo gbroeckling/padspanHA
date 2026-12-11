@@ -6,4 +6,4 @@
  "poll_s": 5,
  "entity": "vacuum.mova_p10",
  "beacon": {"on": true, "reading": null, "stuck": {"why": "no_resume", "since": "2026-11-28T17:22:48+00:00", "room": "Kitchen"},
-            "bypass": {"on": false, "next": false}, "can_bypass": true, "outing": true}}
+            "bypass": {"on": false, "next": false}, "can_bypass": true, "outing": true, "tag_off": false}}

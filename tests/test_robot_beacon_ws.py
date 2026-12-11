@@ -62,7 +62,8 @@ async def _status(rig: Rig) -> dict:
 
 def test_every_command_is_admin_only_and_registered():
     cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', SRC)
-    assert cmds == ["robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_answer"]
+    assert cmds == ["robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_answer",
+                    "robot_beacon_undo"]
     for chunk in SRC.split("@websocket_api.websocket_command(")[1:]:
         head = chunk[:chunk.index("async def")]
         assert "@websocket_api.require_admin" in head and "@websocket_api.async_response" in head
@@ -108,14 +109,14 @@ async def test_not_ready_until_padspan_has_loaded(rig):
 
 
 def test_every_refusal_is_a_closed_code_and_no_other():
-    allowed = set(CODES["set"]) | set(CODES["results"]) | set(CODES["export"]) | set(CODES["answer"])
+    allowed = set(CODES["set"]) | set(CODES["results"]) | set(CODES["export"]) | set(CODES["answer"]) | set(CODES["undo"])
     for name in ("ws_robot_beacon.py", "robot_beacon.py"):
         src = (CC / name).read_text(encoding="utf-8")
         used = set(re.findall(r'RunRefused\("([a-z_]+)"', src))
         assert used <= allowed, (name, used - allowed)
     every = SRC + (CC / "robot_beacon.py").read_text(encoding="utf-8")
     assert set(re.findall(r'RunRefused\("([a-z_]+)"', every)) | {"addon_required"} == allowed   # each one reachable
-    assert CODES["act"] == [] and set(rb.ACTS) == {"beacon_skip", "beacon_bypass", "beacon_unbypass"}
+    assert CODES["act"] == [] and set(rb.ACTS) == {"beacon_skip", "beacon_bypass", "beacon_unbypass", "beacon_tag_back"}
 
 
 def test_the_schemas_bounds():

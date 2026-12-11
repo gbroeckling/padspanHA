@@ -185,7 +185,7 @@ async def test_the_status_says_what_a_reading_is_doing(rig):
     assert st["reading"]["n"] == 1 and st["reading"]["left_s"] == pytest.approx(44, abs=1)
     assert st["reading"]["room"] in ("Kitchen", "Hall") and st["outing"]["pauses"] == 1 and st["outing"]["by"] == "padspan"
     assert at == {"on": True, "reading": st["reading"], "stuck": None, "bypass": {"on": False, "next": False},
-                  "can_bypass": True, "outing": True}
+                  "can_bypass": True, "outing": True, "tag_off": False}
     done = rb.status_block(rig.hass, rig.vs)
     assert done["reading"] is None and done["outing"]["pauses"] == 1
 
@@ -1157,6 +1157,7 @@ async def test_a_natural_still_keeps_what_its_stop_sampler_heard(rig, monkeypatc
     assert rb.S._rx_ok({**s, "readings": {**s["readings"], "rx": {k: [[0, 9, -70, -72, -68]] for k in RX}}})
     rig.eng.cancel()
     assert made and all(m.stopped for m in made if m is not (rig.eng._still or {}).get("sampler"))
+    assert rig.eng._live is None                                       # the live fell-off check's sampler too
     assert rig.eng._still is None
 
 
@@ -1298,11 +1299,17 @@ async def test_nothing_writes_calibration(rig):
     await _reading(rig)
     await _home(rig)
     assert rig.vs.data["pending"] == pending
+    # Calibration only through the slider (the owner, 2026-12-11): vacuum_use's add and take-out, each from one
+    # method of robot_beacon.py, and never calibration's own writers, the pending list or a take.
     for p in BEACON_FILES:
         src = p.read_text(encoding="utf-8")
-        for word in ("async_add_point", "async_delete_points", "async_set_weights", "async_add_stop",
-                     "async_take_out", "take_pending", '["pending"]', 'get("pending")', "DATA_CALIBRATION"):
+        for word in ("async_add_point", "async_delete_points", "async_set_weights", "take_pending", '["pending"]',
+                     'get("pending")'):
             assert word not in src, (p.name, word)
+        for word, home in (("vu.async_add_stop(", "async def _add_points("), ("vu.async_take_out(", "async def async_undo_points(")):
+            sites = [m.start() for m in re.finditer(re.escape(word), src)]
+            assert all(src.rfind("async def ", 0, i) == src.index(home) for i in sites), (p.name, word)
+            assert p.name == "robot_beacon.py" or not sites
 
 
 def test_one_path_per_job_every_command_through_the_driver():

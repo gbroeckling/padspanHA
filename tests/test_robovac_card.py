@@ -152,7 +152,7 @@ def test_the_card_calls_only_the_backend_never_the_robot():
     calls = set(__import__("re").findall(r'call\("([a-z_]+)"', src))
     assert calls == {"vacuum_robot_status", "vacuum_robot_control", "vacuum_robot_set", "vacuum_link_set",
                      "vacuum_run_start", "vacuum_run_stop", "vacuum_run_undo",
-                     "vacuum_robot_use_set", "vacuum_robot_use_apply",           # the owner's choice (2026-11-24)
+                     "vacuum_robot_level_set", "vacuum_robot_use_apply",         # the slider (2026-12-11), Apply
                      "vacuum_run_confirm",                                       # "Is the tag still on the robot?" (2026-11-27)
                      "robot_vacuum_atlas", "robot_vacuum_clean"}                 # its presets to start, as the Atlas card's (2026-11-30)
 
