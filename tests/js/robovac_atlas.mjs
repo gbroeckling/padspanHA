@@ -369,6 +369,31 @@ await tryCase("addon-on-sale-unlicensed", async () => {
   check("addon-on-sale-unlicensed", no === false && yes === true && pro === true, { no, yes, pro });
 });
 
+// The fell-off alarm (the owner, 2026-12-11: "a flashing beacon fell off on last run"; by form: the Atlas's robot
+// button): with the card on, the round button's ring and the card's line flash; "It's back on" is anyone's.
+await tryCase("tag-off", async () => {
+  reset();
+  const ALARM = JSON.parse(JSON.stringify(DOCKED));
+  ALARM.beacon = { on: true, reading: null, stuck: null, bypass: { on: false, next: false }, can_bypass: true, outing: false, tag_off: true };
+  const m = make({ answers: [ALARM], more: { openCard: () => {}, admin: () => true } });
+  m.card.node(m.opts()); await settle();
+  const el = m.card.node(m.opts());
+  const fab = buttons(el).find(b => b.getAttribute("data-robot-atlas") === "open-card");
+  const line = all(el).find(n => n.getAttribute && n.getAttribute("data-robot-atlas") === "state");
+  const css = all(el).find(n => n.localName === "style");
+  check("tag-off", fab && fab.className === "padspan-tag-off-fab" && fab.getAttribute("aria-label").startsWith("Beacon fell off on last run")
+    && line && line.className === "padspan-tag-off-line" && line.textContent.startsWith("Beacon fell off on last run")
+    && css && css.textContent.includes("prefers-reduced-motion"), [fab && fab.className, line && line.textContent]);
+  const back = buttons(el).find(b => b.textContent === "It's back on");
+  await press(back);
+  check("tag-off", m.log.acts.some(d => d.action === "beacon_tag_back"), m.log.acts);
+  // Gone again: no flash, no style.
+  const m2 = make({ answers: [DOCKED], more: { openCard: () => {}, admin: () => true } });
+  m2.card.node(m2.opts()); await settle();
+  const el2 = m2.card.node(m2.opts());
+  check("tag-off", !all(el2).some(n => n.className === "padspan-tag-off-fab" || n.localName === "style"), words(el2));
+});
+
 // Settings and results (2026-11-29): an administrator off a wall opens the robot's own card, the one home of every other
 // choice; anyone else, a wall, or a host without the card: no such button. The owner, 2026-11-30: a round button in the
 // corner, below the card, there with the card unticked too (nothing read then) and while the robot does not answer.

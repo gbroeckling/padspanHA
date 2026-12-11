@@ -142,11 +142,14 @@ const REFUSED = {
   map_changed: () => t("The robot's map has changed since it was imported, so its spots would land in the wrong places. A robot can lose its map and make a new one. Importing its map again fixes it: Mapping → Layout → Import from a robot vacuum, on the floor it cleans; your rooms stay."),
   no_dock: () => t("The robot's map shows no dock: let it find its dock, then import its map again."),
 };
-// How the robot's points are used (vacuum_use.py), the owner's pick: its name and one plain sentence.
-const USES = [
-  ["full", () => t("Count them like your own"), () => t("Every spot goes into calibration, at full weight.")],
-  ["fill", () => t("Fill gaps, count them less"), () => t("Only in rooms where you have fewer than 3 points of your own, and at half weight.")],
-  ["none", () => t("Find mistakes and Wi-Fi only"), () => t("Nothing goes into calibration; the readings are kept for Find mistakes and the Wi-Fi map.")],
+// The robot calibration slider (vacuum_use.py; the owner, 2026-12-11: "Add a weight slider on card", "heavy, med,
+// light"): one control for the room location runs and the Beacon program's pauses, each step's name and one plain
+// sentence of what a spot the robot reads at adds. Nothing chosen for the owner: Start waits for a pick.
+const LEVELS = [
+  ["off", () => t("Off"), () => t("Nothing goes into calibration; the readings are kept for Find mistakes and the Wi-Fi map.")],
+  ["light", () => t("Light"), () => t("A new point at a quarter of your points' weight, only where none lies within 1 m and the room has fewer than 3 points or PadSpan placed the robot more than 1 m off.")],
+  ["medium", () => t("Medium"), () => t("A new point at half weight wherever none lies within 1 m, or beside the old ones where PadSpan placed the robot more than 1 m off. A spot visited again shares its weight between the visits.")],
+  ["heavy", () => t("Heavy"), () => t("A new point at full weight wherever the robot has none within 0.5 m, and Medium's spots. A spot visited again shares its weight between the visits.")],
 ];
 const words = (code, text) => (REFUSED[code] ? REFUSED[code]()
   : W && W.REFUSED_MORE[code] ? W.REFUSED_MORE[code]() : String(text || code || ""));
@@ -591,19 +594,42 @@ export function openRobovacCard(api, info){
     }
     sheet.appendChild(need);
 
-    // How its points are used (the owner, 2026-11-24: "there needs to be a choice ... the options need
-    // to be presented"): picked before the first run, nothing chosen for the owner; changeable any time.
-    const use = s.robot && s.robot.use;
-    sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:6px", t("How its points are used")));
-    for (const [key, name, says] of USES) {
-      const row = mk("div", C.row);
-      row.append(button(name(), doing(() => call("vacuum_robot_use_set", { use: key })), use === key, use === key), mk("span", C.muted, says()));
-      sheet.appendChild(row);
-    }
-    if (!use) sheet.appendChild(mk("div", C.warn, t("Choose one before the first run.")));
+    // The robot calibration slider (the owner, 2026-11-24: "there needs to be a choice ... the options need to be
+    // presented"; 2026-12-11: "a weight slider on card ... how much the calibration is tuned on each run"): picked
+    // before the first run, nothing chosen for the owner; changeable any time, earlier runs only by Apply below.
+    const level = s.robot && s.robot.level;
+    const at = LEVELS.findIndex((l) => l[0] === level);
+    sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:6px", t("Calibration from the robot")));
+    const setLevel = (key) => doing(() => call("vacuum_robot_level_set", { level: key }))();
+    const slider = mk("input", "width:100%;max-width:360px;accent-color:#52b788" + (at < 0 ? ";opacity:0.55" : ""));
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = String(LEVELS.length - 1);
+    slider.step = "1";
+    slider.value = String(at < 0 ? 0 : at);
+    slider.setAttribute("aria-label", t("Calibration from the robot"));
+    slider.setAttribute("aria-valuetext", at < 0 ? t("Not chosen yet") : LEVELS[at][1]());
+    slider.setAttribute("data-robovac", "level");
+    slider.addEventListener("click", (e) => e.stopPropagation());
+    slider.addEventListener("change", () => setLevel(LEVELS[Number(slider.value)][0]));
+    sheet.appendChild(slider);
+    const steps = mk("div", "display:flex;justify-content:space-between;max-width:360px");
+    LEVELS.forEach(([key, name], i) => {
+      const b = mk("button", "background:none;border:none;padding:2px 4px;cursor:pointer;font-size:12px;color:inherit;"
+        + (i === at ? "font-weight:700;text-decoration:underline" : "opacity:0.8"), name());
+      b.type = "button";
+      b.setAttribute("data-robovac", "level-" + key);
+      b.setAttribute("aria-pressed", i === at ? "true" : "false");
+      b.addEventListener("click", (e) => { e.stopPropagation(); setLevel(key); });
+      steps.appendChild(b);
+    });
+    sheet.appendChild(steps);
+    if (at >= 0) sheet.appendChild(mk("div", C.muted, LEVELS[at][2]()));
+    sheet.appendChild(mk("div", C.muted, t("A new point never changes one already there, yours or an earlier run's; only a spot visited again on Medium or Heavy shares its weight between the visits.")));
+    if (at < 0) sheet.appendChild(mk("div", C.warn, t("Choose one before the first run.")));
     const ch = s.use_change;
     if (ch) {
-      sheet.appendChild(mk("div", "font-size:12px", t("Earlier runs, by this choice: {add} points would be added, {remove} taken out, {reweight} counted differently. Nothing changes unless you apply it.",
+      sheet.appendChild(mk("div", "font-size:12px", t("Earlier runs, by this level: {add} points would be added, {remove} taken out, {reweight} counted differently. Nothing changes unless you apply it.",
         { add: ch.add, remove: ch.remove, reweight: ch.reweight })));
       if (ch.old_runs) sheet.appendChild(mk("div", C.muted, tn(ch.old_runs, "{n} run from before this choice existed stays as it is.", "{n} runs from before this choice existed stay as they are.")));
       // 2026-11-27 (third review): a spot whose point the owner deleted by hand never comes back; a run recorded
@@ -615,7 +641,7 @@ export function openRobovacCard(api, info){
         "{n} runs from an earlier version stay as they are: their spots were never checked for a tag come off the robot, so none of them is added now.")));
       const row = mk("div", C.row);
       row.append(button(t("Apply to earlier runs"), doing(async () => {
-        if (!confirm(t("Apply this choice to the earlier runs? Calibration is backed up first, and you can undo it here."))) return null;
+        if (!confirm(t("Apply this level to the earlier runs? Calibration is backed up first, and you can undo it here."))) return null;
         return call("vacuum_robot_use_apply", {});
       }, (r) => (r ? t("Earlier runs changed: {added} points added, {removed} taken out.", r.done) : null)), true),
       button(t("Leave them as they are"), doing(() => call("vacuum_robot_use_apply", { leave: true }))));
@@ -641,7 +667,7 @@ export function openRobovacCard(api, info){
       for (const n of st.rooms || []) { const op = mk("option", null, n); op.value = n; sel.appendChild(op); }
       sel.value = st.room;
       sel.addEventListener("change", () => { st.room = sel.value; });
-      const ready = !!((drv ? drv.can_run : url) && map && !moved && tag.address && use && !(rs && rs.error));
+      const ready = !!((drv ? drv.can_run : url) && map && !moved && tag.address && level && !(rs && rs.error));
       // A kind PadSpan has never driven (driver.tested false): asked once, then sent again with the OK (robovac_works.js).
       const start = () => {
         const args = st.room ? { room: st.room } : {};

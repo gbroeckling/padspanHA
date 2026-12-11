@@ -180,7 +180,6 @@
 "On": "An",
 "Off": "Aus",
 "Beacon improvement program": "Beacon-Verbesserungsprogramm",
-"Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean. Nothing goes into calibration.": "Hält den Roboter bei jeder Reinigung an einer neuen Stelle an, um zu prüfen, wo PadSpan seinen Tag verortet. Verlängert eine Reinigung um höchstens 30 %. Nichts kommt in die Kalibrierung.",
 "Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card. A clean started in the robot's own app, or by its schedules, runs as it is.": "Nur Reinigungen, die PadSpan startet, bekommen Pausen: Ganzes Haus und die Presets auf einem Atlas-Bildschirm sowie Starten auf dieser Karte. Eine Reinigung aus der App des Roboters oder aus ihren Zeitplänen läuft unverändert.",
 "Also pause cleans started outside PadSpan": "Auch Reinigungen anhalten, die außerhalb von PadSpan gestartet wurden",
 "Someone who started a clean in the robot's own app may not expect it to stop for a minute and a half.": "Wer eine Reinigung in der App des Roboters startet, rechnet vielleicht nicht damit, dass er anderthalb Minuten anhält.",
@@ -380,14 +379,8 @@
 "Tied {n} rooms in Home Assistant": {"one": "1 Raum in Home Assistant zugeordnet", "other": "{n} Räume in Home Assistant zugeordnet"},
 "That room is no longer one of the robot's rooms: the card shows its rooms as they are now.": "Diesen Raum hat der Roboter nicht mehr. Die Tasten zeigen jetzt seine Räume, wie sie gerade sind.",
 "Cleaning {n} rooms": "Saugt {n} Räume",
-"Go · {n} rooms": {
-"one": "Los · {n} Raum",
-"other": "Los · {n} Räume"
-},
-"{n} rooms": {
-"one": "{n} Raum",
-"other": "{n} Räume"
-},
+"Go · {n} rooms": {"one": "Los · {n} Raum", "other": "Los · {n} Räume"},
+"{n} rooms": {"one": "{n} Raum", "other": "{n} Räume"},
 "{list} and {last}": "{list} und {last}",
 "That is more rooms than the robot cleans at once: pick fewer, then Go.": "Das sind mehr Räume, als der Roboter auf einmal reinigt: wähle weniger aus, dann Los.",
 "One of the rooms picked is too small to clean from here: leave it out, then Go.": "Einer der ausgewählten Räume ist zu klein, um ihn von hier zu reinigen: lass ihn weg, dann Los.",
@@ -406,5 +399,23 @@
 "A room of that preset is tied in Home Assistant to a room the robot no longer has on its map, so Home Assistant would leave it out: an administrator ties its rooms again on the robot's card or in Home Assistant (open the robot, then Clean areas).": "Ein Raum dieses Presets ist in Home Assistant einem Raum zugeordnet, den der Roboter nicht mehr auf seiner Karte hat, darum würde Home Assistant ihn auslassen: ein Administrator ordnet seine Räume auf der Karte des Roboters oder in Home Assistant neu zu (den Roboter öffnen, dann seine Reinigung nach Bereichen).",
 "The robot hasn't started cleaning those rooms. Home Assistant took the request, but the robot's integration may have left out rooms that are no longer on its map: check its rooms on the robot's card or in Home Assistant (open the robot, then Clean areas).": "Der Roboter hat mit diesen Räumen nicht angefangen. Home Assistant hat den Auftrag angenommen, aber die Integration des Roboters hat vielleicht Räume ausgelassen, die nicht mehr auf seiner Karte sind: prüfe seine Räume auf der Karte des Roboters oder in Home Assistant (den Roboter öffnen, dann seine Reinigung nach Bereichen).",
 "Its rooms tied to your areas": "Seine Räume deinen Bereichen zugeordnet",
-"{n} of its {of} rooms are tied to your areas. Not yet: {names}. Tie them in Home Assistant: open the robot, then Clean areas.": "{n} seiner {of} Räume sind deinen Bereichen zugeordnet. Noch nicht: {names}. Ordne sie in Home Assistant zu: den Roboter öffnen, dann seine Reinigung nach Bereichen."
+"{n} of its {of} rooms are tied to your areas. Not yet: {names}. Tie them in Home Assistant: open the robot, then Clean areas.": "{n} seiner {of} Räume sind deinen Bereichen zugeordnet. Noch nicht: {names}. Ordne sie in Home Assistant zu: den Roboter öffnen, dann seine Reinigung nach Bereichen.",
+"Beacon fell off on last run": "Beacon bei der letzten Reinigung abgefallen",
+"That clean's points were taken out already.": "Die Punkte dieser Reinigung wurden schon entfernt.",
+"Light": "Leicht",
+"Medium": "Mittel",
+"Heavy": "Stark",
+"Last seen moving near the {room}.": "Zuletzt in Bewegung in der Nähe von {room} gehört.",
+"Its readings from that clean were left out, and no beacon pauses are made until the tag is back on.": "Seine Messungen dieser Reinigung bleiben weg, und bis der Tag wieder drauf ist, gibt es keine Beacon-Pausen.",
+"It's back on": "Er ist wieder drauf",
+"Beacon pauses can go on": "Beacon-Pausen können weitergehen",
+"Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean.": "Hält den Roboter bei jeder Reinigung an einer neuen Stelle an, um zu prüfen, wo PadSpan seinen Tag verortet. Verlängert eine Reinigung um höchstens 30 %.",
+"Readings proven on the robot add new calibration points by the slider above ({level}): only where it says one is needed, never at a survey spot.": "Messungen, die nachweislich auf dem Roboter waren, fügen nach dem Regler oben ({level}) neue Kalibrierpunkte hinzu: nur wo er einen verlangt, nie an einer Prüfstelle.",
+"Nothing goes into calibration: the slider above is Off or not chosen yet.": "Nichts kommt in die Kalibrierung: Der Regler oben steht auf Aus oder ist noch nicht gewählt.",
+"Take this clean's calibration points out again? Nothing else in calibration changes.": "Die Kalibrierpunkte dieser Reinigung wieder entfernen? Sonst ändert sich nichts an der Kalibrierung.",
+"Yes: they count in the scores, and add calibration points by the slider. No: they are left out. With no answer for a week, they are left out.": "Ja: sie zählen in den Ergebnissen und fügen nach dem Regler Kalibrierpunkte hinzu. Nein: sie bleiben weg. Ohne Antwort binnen einer Woche bleiben sie weg.",
+"{when}: {n} points added, taken out again": {"one": "{when}: 1 Punkt hinzugefügt, wieder entfernt", "other": "{when}: {n} Punkte hinzugefügt, wieder entfernt"},
+"{when}: {n} calibration points added ({level})": {"one": "{when}: 1 Kalibrierpunkt hinzugefügt ({level})", "other": "{when}: {n} Kalibrierpunkte hinzugefügt ({level})"},
+"{n} points taken out": {"one": "1 Punkt entfernt", "other": "{n} Punkte entfernt"},
+"Put the tag back on the robot, then press It's back on.": "Setz den Tag wieder auf den Roboter und drück dann „Er ist wieder drauf“."
 }

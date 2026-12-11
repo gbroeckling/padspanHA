@@ -8,8 +8,11 @@
 //
 // The owner, 2026-11-27: on a clean PadSpan starts, the robot pauses in place
 // at a new spot for 90 s while PadSpan listens to the tag on it, then the same
-// clean goes on; at most 30 % is added to a clean, never while it mops, and
-// nothing goes into calibration. Off for every house until an administrator
+// clean goes on; at most 30 % is added to a clean, never while it mops. Its
+// readings go into calibration only by the card's calibration slider (the
+// owner, 2026-12-11; robot_beacon._add_points), each clean's points with an
+// Undo; and when the tag falls off, "Beacon fell off on last run" flashes at
+// the top with "It's back on". Off for every house until an administrator
 // turns it on here. "Bypass beacon improvement program" applies to the next
 // clean only (or the one going), then clears itself.
 //
@@ -27,7 +30,8 @@
 // Drawn by the card only for an administrator and never on a wall (the card
 // returns before it). Its calls, through the card's kit.call:
 // robot_beacon_set, robot_beacon_results, robot_beacon_export,
-// robot_beacon_answer, and robot_vacuum_clean for Bypass and Turn back on.
+// robot_beacon_answer, robot_beacon_undo (a clean's points out), and
+// robot_vacuum_clean for Bypass, Turn back on and It's back on.
 // The results are read when the block is first drawn, then again only when
 // the status's beacon.rev changes, at most once a minute. The mop setting is
 // kept by the server but not drawn in this beta (after the wet-pad check).
@@ -76,6 +80,7 @@ export const BEACON_QUIET = {
 export const BEACON_REFUSED = {
   nothing_held: () => t("Nothing from that clean waits for an answer."),
   not_found: () => t("That clean is no longer in the list."),
+  undone: () => t("That clean's points were taken out already."),
 };
 /** A survey spot's dot on the results map, by its result (beacon_codes.json "results_cell"). */
 export const DOT = { right: "#52b788", wrong_room: "#fbbf24", wrong_floor: "#f87171", unscored: "#64748b", none: "#64748b" };
@@ -125,6 +130,18 @@ export function mapSvg(res){
   return out + "</svg>";
 }
 
+/** The slider's steps in words (vacuum_use.LEVELS). */
+const LEVEL_NAME = { off: () => t("Off"), light: () => t("Light"), medium: () => t("Medium"), heavy: () => t("Heavy") };
+const when = (iso) => {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " "
+    + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+// "Beacon fell off on last run" flashes; steady red where the device asks for less motion.
+const TAG_OFF_CSS = "@keyframes padspanTagOff{0%,100%{background:#7f1d1d}50%{background:#c81e1e}}"
+  + ".padspan-tag-off{animation:padspanTagOff 1.2s ease-in-out infinite}"
+  + "@media (prefers-reduced-motion: reduce){.padspan-tag-off{animation:none;background:#991b1b}}";
+
 /** The program's block on the robovac card, or null with no beacon block. */
 export function beaconPart(kit, s, st){
   const b = s && s.beacon;
@@ -158,7 +175,30 @@ export function beaconPart(kit, s, st){
   sw.setAttribute("data-robovac", "beacon-on");
   head.append(mk("span", null, t("Beacon improvement program")), sw);
   box.appendChild(head);
-  line(t("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean. Nothing goes into calibration."), C.muted);
+  // The fell-off alarm (robot_beacon._raise_tag_off): until a clean proves the tag back on, or "It's back on".
+  const off = b.tag_off;
+  if (off) {
+    const css = mk("style");
+    css.textContent = TAG_OFF_CSS;
+    const al = mk("div", "border-radius:8px;padding:8px 10px;margin:6px 0;color:#fff");
+    al.className = "padspan-tag-off";
+    al.setAttribute("role", "alert");
+    al.setAttribute("data-robovac", "beacon-tag-off");
+    al.append(css, mk("div", "font-size:14px;font-weight:800", t("Beacon fell off on last run")),
+      mk("div", "font-size:12px", (off.room ? t("Last seen moving near the {room}.", { room: off.room }) + " " : "")
+        + t("Its readings from that clean were left out, and no beacon pauses are made until the tag is back on.")));
+    const back = button(t("It's back on"), doing(() => call("robot_vacuum_clean", { action: "beacon_tag_back" }),
+      t("Beacon pauses can go on")), true);
+    back.setAttribute("data-robovac", "beacon-tag-back");
+    al.appendChild(back);
+    box.appendChild(al);
+  }
+  line(t("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean."), C.muted);
+  // What its readings do to calibration: the card's slider (robovac_card.js), the same one the room runs go by.
+  const pts = b.points || {};
+  line(pts.level && pts.level !== "off"
+    ? t("Readings proven on the robot add new calibration points by the slider above ({level}): only where it says one is needed, never at a survey spot.", { level: (LEVEL_NAME[pts.level] || (() => pts.level))() })
+    : t("Nothing goes into calibration: the slider above is Off or not chosen yet."), C.muted);
   if (b.off_why && BEACON_OFF[b.off_why]) line(BEACON_OFF[b.off_why](), C.warn);
 
   // 3. While on: which cleans, the outside switch, sweeping only, what it still needs, and Bypass.
@@ -201,6 +241,25 @@ export function beaconPart(kit, s, st){
   }
   if ((o || last) && q && BEACON_QUIET[q]) line(BEACON_QUIET[q](), C.muted);
 
+  // 4b. The last cleans that added calibration points, each with its Undo (exactly that clean's points).
+  for (const c of pts.cleans || []) {
+    const row = mk("div", C.row);
+    row.setAttribute("data-robovac", "beacon-points-" + c.outing);
+    row.appendChild(mk("span", "font-size:12px", c.undone
+      ? tn(c.n || 0, "{when}: {n} point added, taken out again", "{when}: {n} points added, taken out again", { when: when(c.at) })
+      : tn(c.n || 0, "{when}: {n} calibration point added ({level})", "{when}: {n} calibration points added ({level})",
+        { when: when(c.at), level: (LEVEL_NAME[c.level] || (() => c.level || ""))() })));
+    if (!c.undone) {
+      const u = button(t("Undo"), doing(async () => {
+        if (!(await kit.ask(t("Take this clean's calibration points out again? Nothing else in calibration changes."), t("Undo")))) return null;
+        return ask("robot_beacon_undo", { outing: c.outing });
+      }, (r) => (r ? tn(r.removed || 0, "{n} point taken out", "{n} points taken out") : null)));
+      u.setAttribute("data-robovac", "beacon-points-undo");
+      row.appendChild(u);
+    }
+    box.appendChild(row);
+  }
+
   // 5. The readings that wait for "is the tag still on the robot?": Yes lets them count in the scores, No leaves them out.
   const held = b.held || [];
   for (const h of held) {
@@ -212,7 +271,9 @@ export function beaconPart(kit, s, st){
       button(t("No"), doing(() => ask("robot_beacon_answer", { outing: h.outing, on: false }))));
     box.appendChild(row);
   }
-  if (held.length) line(t("Yes: they count in the scores. No: they are left out. With no answer for a week, they are left out."), C.muted);
+  if (held.length) line(pts.level && pts.level !== "off"
+    ? t("Yes: they count in the scores, and add calibration points by the slider. No: they are left out. With no answer for a week, they are left out.")
+    : t("Yes: they count in the scores. No: they are left out. With no answer for a week, they are left out."), C.muted);
 
   // 6. The scoreboard, read first when drawn, then only when rev changes, at most once a minute. Its read goes through
   // kit.doing, so a refusal is said in the card's words and the card is drawn again with the answer.

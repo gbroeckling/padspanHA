@@ -60,7 +60,7 @@ const FINDINGS = {
   thin: [{ source: "g", name: "Garage", spots: 3, why: "few" }, { source: "o", name: "Office", spots: 8, why: "around" }],
 };
 const READY = {
-  robot: { url: "http://192.168.1.50", auth: false, use: "full", applied: null },
+  robot: { url: "http://192.168.1.50", auth: false, level: "heavy", level_picked: false, applied: null },
   link: { map: true, valetudo: true, on: true, vacuum_entity: "" },
   tag: { address: "AA:BB:CC:DD:EE:FF", receivers: 3, age_s: 1 },
   state: { status: "docked", battery: 87, charging: true },
@@ -169,20 +169,27 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   RC.closeRobovacCard();
 }
 
-// How the robot's points are used: three choices, none made for the owner; Start waits for one.
+// The robot calibration slider (2026-12-11): Off, Light, Medium, Heavy, none picked for the owner; Start waits for one.
 {
-  const { hass } = await open({ ...READY, robot: { ...READY.robot, use: null } });
+  const { hass } = await open({ ...READY, robot: { ...READY.robot, level: null } });
   let text = sheet().textContent;
-  check("choice", text.includes("Count them like your own") && text.includes("Fill gaps, count them less")
-    && text.includes("Find mistakes and Wi-Fi only") && text.includes("Choose one before the first run."), text);
+  const slider = all(sheet(), "input").find(i => i.getAttribute && i.getAttribute("data-robovac") === "level");
+  check("choice", text.includes("Calibration from the robot") && ["Off", "Light", "Medium", "Heavy"].every(w => btn(w))
+    && text.includes("Choose one before the first run.") && !!slider, text);
   check("choice", btn("Start a run").disabled === true, "Start waits for a pick");
-  await press(btn("Fill gaps, count them less"));
-  check("choice", hass.sent.some(m => m.type === "padspan_ha/vacuum_robot_use_set" && m.use === "fill"), hass.sent);
+  await press(btn("Medium"));
+  check("choice", hass.sent.some(m => m.type === "padspan_ha/vacuum_robot_level_set" && m.level === "medium"), hass.sent);
+  RC.closeRobovacCard();
+  // A level picked: its own sentence, and the promise that no point already there is changed.
+  await open({ ...READY, robot: { ...READY.robot, level: "light" } });
+  text = sheet().textContent;
+  check("choice", text.includes("A new point at a quarter of your points' weight") && text.includes("A new point never changes one already there")
+    && !text.includes("Choose one before the first run."), text);
   RC.closeRobovacCard();
   // Changed later: what it would do to earlier runs, applied or left; once applied, undoable.
-  const { hass: h2 } = await open({ ...READY, robot: { ...READY.robot, use: "none" }, use_change: { add: 0, remove: 12, reweight: 0, old_runs: 1 } });
+  const { hass: h2 } = await open({ ...READY, robot: { ...READY.robot, level: "off" }, use_change: { add: 0, remove: 12, reweight: 0, old_runs: 1 } });
   text = sheet().textContent;
-  check("choice", text.includes("Earlier runs, by this choice: 0 points would be added, 12 taken out, 0 counted differently.")
+  check("choice", text.includes("Earlier runs, by this level: 0 points would be added, 12 taken out, 0 counted differently.")
     && text.includes("1 run from before this choice existed stays as it is."), text);
   check("choice", !text.includes("by hand") && !text.includes("earlier version"), "nothing deleted by hand, no old runs: not said");
   globalThis.confirm = () => true;
@@ -191,12 +198,12 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   check("choice", h2.sent.filter(m => m.type === "padspan_ha/vacuum_robot_use_apply").map(m => !!m.leave).join() === "false,true", h2.sent);
   RC.closeRobovacCard();
   // Spots deleted by hand and runs from an earlier version (third review, 2026-11-27): said, kept as they are.
-  await open({ ...READY, robot: { ...READY.robot, use: "full" }, use_change: { add: 3, remove: 0, reweight: 0, old_runs: 0, by_hand: 2, legacy: 1 } });
+  await open({ ...READY, robot: { ...READY.robot, level: "heavy" }, use_change: { add: 3, remove: 0, reweight: 0, old_runs: 0, by_hand: 2, legacy: 1 } });
   const kept = sheet().textContent;
   check("choice", kept.includes("2 spots whose points you deleted by hand stay out.")
     && kept.includes("1 run from an earlier version stays as it is: its spots were never checked for a tag come off the robot, so none of them is added now."), kept);
   RC.closeRobovacCard();
-  const { hass: h3 } = await open({ ...READY, robot: { ...READY.robot, applied: { from: "full", to: "none", added: 0, removed: 12 } } });
+  const { hass: h3 } = await open({ ...READY, robot: { ...READY.robot, applied: { from: "heavy", to: "off", added: 0, removed: 12 } } });
   await press(btn("Undo this change"));
   check("choice", h3.sent.some(m => m.type === "padspan_ha/vacuum_robot_use_apply" && m.undo === true), h3.sent);
   RC.closeRobovacCard();
@@ -433,7 +440,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
     && sheet().textContent.includes("2 Stellen der Fahrt vom 2026-11-27 09:00 UTC warten auf deine Antwort.") && btn("Ja") && btn("Nein"),
     sheet().textContent);
   RC.closeRobovacCard();
-  await open({ ...READY, robot: { ...READY.robot, use: "full" }, use_change: { add: 3, remove: 0, reweight: 0, old_runs: 0, by_hand: 1, legacy: 2 } });
+  await open({ ...READY, robot: { ...READY.robot, level: "heavy" }, use_change: { add: 3, remove: 0, reweight: 0, old_runs: 0, by_hand: 1, legacy: 2 } });
   check("german", sheet().textContent.includes("1 Stelle, deren Punkt du von Hand gelöscht hast, bleibt draußen.")
     && sheet().textContent.includes("2 Fahrten aus einer früheren Version bleiben, wie sie sind"), sheet().textContent);
   RC.closeRobovacCard();
@@ -570,7 +577,7 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   // Roborock: the same question without the Dreame sentence.
   globalThis.confirm = (q) => { asked = q; return true; };
   const R = FIX("status_roborock_no_rcm");
-  await open({ ...R, link: { ...R.link, map: true, on: true }, tag: D.tag, robot: { ...R.robot, use: "none" }, rooms: ["Kitchen"] }, true, [], false,
+  await open({ ...R, link: { ...R.link, map: true, on: true }, tag: D.tag, robot: { ...R.robot, level: "off" }, rooms: ["Kitchen"] }, true, [], false,
     (m) => (m.type === "padspan_ha/vacuum_run_start" && !m.ok_untested ? untested : null));
   await press(btn("Start a run"));
   check("dreame-ready", /Start\?$/.test(asked || "") && !/10 cm square/.test(asked || ""), asked);

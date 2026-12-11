@@ -43,6 +43,8 @@ def run():
                                   "addon-on-sale-unlicensed", "german", "mode",
                                   # the robot's own card from the Atlas card (2026-11-29)
                                   "open-card",
+                                  # the fell-off alarm flashing on the round button and the card's line (2026-12-11)
+                                  "tag-off",
                                   # how far the clean has got, on the status line (2026-11-29)
                                   "progress",
                                   # a group through Home Assistant's own room cleaning: the one OK (2026-12-01)

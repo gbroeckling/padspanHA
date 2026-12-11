@@ -88,7 +88,8 @@ const text = () => sheet().textContent;
   const { hass } = await open(status(BK("beacon_off")));
   const sw = byKey("beacon-on");
   check("off", sw && sw.attributes.role === "switch" && sw.attributes["aria-checked"] === "false" && sw.textContent === "Off", sw && sw.attributes);
-  check("off", text().includes("Beacon improvement program") && text().includes("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean. Nothing goes into calibration."), text());
+  check("off", text().includes("Beacon improvement program") && text().includes("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean.")
+    && text().includes("Nothing goes into calibration: the slider above is Off or not chosen yet."), text());
   check("off", !btn("Bypass beacon improvement program") && !byKey("beacon-outside") && !text().includes("The robot's tag at rest")
     && !text().includes("Download the readings"), text());
   check("off", !types(hass).includes("robot_beacon_results"), types(hass));
@@ -393,7 +394,7 @@ const text = () => sheet().textContent;
   for (const m of [B.BEACON_WHY, B.BEACON_OFF, B.BEACON_QUIET, L.BEACON_STUCK, B.BEACON_REFUSED]) {
     for (const [k, f] of Object.entries(m)) check("words", typeof f() === "string" && f().length > 10, k);
   }
-  check("words", JSON.stringify(L.BEACON_ACTS) === '{"skip":"beacon_skip","bypass":"beacon_bypass","unbypass":"beacon_unbypass"}', L.BEACON_ACTS);
+  check("words", JSON.stringify(L.BEACON_ACTS) === '{"skip":"beacon_skip","bypass":"beacon_bypass","unbypass":"beacon_unbypass","tag_back":"beacon_tag_back"}', L.BEACON_ACTS);
   check("words", B.duration(291) === "4 min 51 s" && B.duration(45) === "45 s" && B.duration(60) === "1 min 0 s" && B.duration(null) === "0 s", B.duration(291));
   // Each quiet word drawn where a clean has it.
   for (const q of codes.quiet) {
@@ -404,6 +405,36 @@ const text = () => sheet().textContent;
     await open(status({ ...BK("beacon_docked"), why: w }));
     check("words", text().includes(B.BEACON_WHY[w]()) && !btn("Bypass beacon improvement program"), w);
   }
+}
+
+// The fell-off alarm (2026-12-11): at the top, flashing (steady where motion is reduced), with It's back on; the
+// slider's line; each clean that added points, with its Undo behind a question.
+{
+  const alarm = { ...BK("beacon_docked"), tag_off: { since: "2026-12-11T20:00:00+00:00", how: "live", room: "Kitchen" },
+    points: { level: "medium", cleans: [{ outing: "bo_1", n: 2, level: "medium", at: "2026-12-11T19:00:00+00:00", undone: false, removed: null },
+      { outing: "bo_0", n: 1, level: "heavy", at: "2026-12-10T19:00:00+00:00", undone: true, removed: 1 }] } };
+  const { hass } = await open(status(alarm), { answers: { robot_beacon_undo: { ok: true, removed: 2 } } });
+  const al = byKey("beacon-tag-off");
+  check("tag_off", al && al.className === "padspan-tag-off" && al.attributes.role === "alert" && text().includes("Beacon fell off on last run")
+    && text().includes("Last seen moving near the Kitchen.") && all(al, "style").length === 1
+    && all(al, "style")[0].textContent.includes("prefers-reduced-motion"), text());
+  await press(byKey("beacon-tag-back"));
+  check("tag_off", sentOf(hass, "robot_vacuum_clean").some(m => m.action === "beacon_tag_back"), hass.sent);
+  check("points", text().includes("add new calibration points by the slider above (Medium)") && text().includes(": 2 calibration points added (Medium)")
+    && text().includes(": 1 point added, taken out again"), text());
+  globalThis.confirm = () => true;
+  await press(byKey("beacon-points-undo"));
+  check("points", sentOf(hass, "robot_beacon_undo").length === 1 && sentOf(hass, "robot_beacon_undo")[0].outing === "bo_1", hass.sent);
+  const { hass: h2 } = await open(status(alarm), { answers: { robot_beacon_undo: { ok: true, removed: 2 } } });
+  globalThis.confirm = () => false;
+  await press(byKey("beacon-points-undo"));
+  check("points", sentOf(h2, "robot_beacon_undo").length === 0, "No asked: nothing sent");
+  globalThis.confirm = () => true;
+  await open(status(BK("beacon_docked")));
+  check("tag_off", !byKey("beacon-tag-off") && !byKey("beacon-points-undo") && text().includes("Nothing goes into calibration"), text());
+  // The Atlas's line: before everything else, even with the program off.
+  const a = L.atlasBeacon({ on: false, stuck: null, tag_off: true });
+  check("tag_off", a && a.tagOff === true && a.headline === "Beacon fell off on last run" && a.first[0].act.action === "beacon_tag_back", a);
 }
 
 // In German: the robot group's words.

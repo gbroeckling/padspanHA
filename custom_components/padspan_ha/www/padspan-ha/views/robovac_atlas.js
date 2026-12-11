@@ -62,6 +62,15 @@ const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).
 // The robot's vacuum or mop choice at the top of the card (robovac_mode.js, group robot; 2026-12-08). Optional.
 const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
 
+// "Beacon fell off on last run" (the owner, 2026-12-11): the round button's ring and the card's line flash red; steady
+// red where the device asks for less motion.
+const TAG_OFF_CSS = "@keyframes padspanTagOffFab{0%,100%{box-shadow:0 0 0 3px #7f1d1d}50%{box-shadow:0 0 0 8px #ef4444}}"
+  + "@keyframes padspanTagOffLine{0%,100%{background:#7f1d1d}50%{background:#c81e1e}}"
+  + ".padspan-tag-off-fab{animation:padspanTagOffFab 1.2s ease-in-out infinite;border-color:#ef4444!important}"
+  + ".padspan-tag-off-line{animation:padspanTagOffLine 1.2s ease-in-out infinite;color:#fff;border-radius:6px;padding:2px 6px}"
+  + "@media (prefers-reduced-motion: reduce){.padspan-tag-off-fab{animation:none;box-shadow:0 0 0 5px #b91c1c}"
+  + ".padspan-tag-off-line{animation:none;background:#991b1b}}";
+
 /** Seconds between reads when the answer names none (robot_vacuum_atlas poll_s). */
 export const POLL_S = 5;
 /** After this many failed reads in a row, the reads slow to SLOW_MS. */
@@ -381,7 +390,8 @@ export function createRobotCard(o = {}){
       if (picked.length && pickExpired(pickedAt, (answer.state || {}).status)) picked = [];
     }
     const md = card ? modeNow() : null;
-    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab, picked, md ? [md.eid, md.st.state] : null]);
+    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab, picked, md ? [md.eid, md.st.state] : null,
+      tagOff()]);
     // Shown again as the column it is (wrap): an empty display would drop its flex, and the button to the left.
     el.style.display = "flex";
     if (sig === drawn) { place(); return; }
@@ -393,16 +403,28 @@ export function createRobotCard(o = {}){
     const top = rows && rowsFor === robot ? Number(rows.scrollTop) || 0 : 0;
     while (el.firstChild) el.removeChild(el.firstChild);
     rows = null;
+    if (tagOff()) {
+      const css = mk("style");
+      css.textContent = TAG_OFF_CSS;
+      el.appendChild(css);
+    }
     if (card) el.appendChild(cardBox());
     if (rows && top) rows.scrollTop = top;
     if (fab) el.appendChild(fabButton());
   }
+  // The fell-off alarm standing (robot_beacon.atlas_block "tag_off"): the round button and the card's line flash.
+  function tagOff(){ return !!(answer && answer.beacon && answer.beacon.tag_off); }
   // The round button: the robot's full card, as a press and hold on the robot opens it.
   function fabButton(){
     const b = mk("button", C.fab);
     b.type = "button";
     b.setAttribute("data-robot-atlas", "open-card");
-    const words = t("Robot vacuum: controls, map and settings");
+    if (tagOff()) {
+      b.className = "padspan-tag-off-fab";
+      b.setAttribute("data-robot-atlas-alarm", "tag-off");
+    }
+    const words = tagOff() ? t("Beacon fell off on last run") + " · " + t("Robot vacuum: controls, map and settings")
+      : t("Robot vacuum: controls, map and settings");
     b.title = words;
     b.setAttribute("aria-label", words);
     const mid = mk("span", C.fabMid);
@@ -441,6 +463,10 @@ export function createRobotCard(o = {}){
     const bat = typeof st.battery === "number" ? " · " + t("battery {n} %", { n: st.battery }) + (st.charging === true ? " " + t("(charging)") : "") : "";
     const line = mk("div", C.state, said + bat);
     line.setAttribute("data-robot-atlas", "state");
+    if (bk && bk.tagOff) {
+      line.className = "padspan-tag-off-line";
+      line.setAttribute("role", "alert");
+    }
     box.appendChild(line);
     if (bk && bk.line) box.appendChild(mk("div", C.run, bk.line));
     // Rooms sent through Home Assistant a minute ago and the robot still not cleaning (ws_robot_atlas.py unstarted,

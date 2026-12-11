@@ -9,5 +9,5 @@
            "no_pause", "off", "no_pause_resume", "learning"],
  "stuck": ["no_resume", "restart"],
  "results_cell": ["right", "wrong_room", "wrong_floor", "unscored", "none"],
- "beacon_refused": ["nothing_held", "not_found"],
+ "beacon_refused": ["nothing_held", "not_found", "undone"],
  "undo": ["not_found", "undone", "not_ready"]}

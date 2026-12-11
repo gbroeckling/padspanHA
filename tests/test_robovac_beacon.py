@@ -28,7 +28,7 @@ _NODE = shutil.which("node")
 
 _CASES = ["off", "on-docked", "reading", "stuck", "restart", "auto-off", "bypassed", "bypass", "no-pause", "outside-switch",
           "scoreboard", "scoreboard-empty", "results-map", "rev-reread", "download", "wall", "not-admin", "atlas-line",
-          "words", "german"]
+          "words", "german", "tag_off", "points"]
 
 
 @pytest.fixture(scope="module")
@@ -70,13 +70,14 @@ def test_the_line_module_imports_nothing_but_i18n_and_names_no_command():
     assert src.count('kit.call("robot_vacuum_clean", { action: BEACON_ACTS.skip })') == 1
 
 
-def test_the_block_calls_exactly_its_five_commands():
+def test_the_block_calls_exactly_its_six_commands():
     src = _src("robovac_beacon.js")
     calls = set(re.findall(r'(?:call|ask)\("([a-z_]+)"', src))
-    assert calls == {"robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_answer", "robot_vacuum_clean"}, calls
-    # robot_vacuum_clean only for the program's own closed actions.
+    assert calls == {"robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_answer", "robot_beacon_undo",
+                     "robot_vacuum_clean"}, calls
+    # robot_vacuum_clean only for the program's own closed actions (2026-12-11: It's back on, the fell-off alarm).
     acts = set(re.findall(r'call\("robot_vacuum_clean", \{ action: "([a-z_]+)" \}\)', src))
-    assert acts == {"beacon_bypass", "beacon_unbypass"} and src.count('call("robot_vacuum_clean"') == 2, acts
+    assert acts == {"beacon_bypass", "beacon_unbypass", "beacon_tag_back"} and src.count('call("robot_vacuum_clean"') == 3, acts
     assert "fetch(" not in src and "callWS" not in src and "padspan_ha/" not in src and "/api/" not in src
     # Its only imports: its words, its line module and its tightening (robovac_tighten.js, 2026-11-29), each with the
     # view's own ?v= stamp.
