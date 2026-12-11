@@ -213,6 +213,10 @@ calibration_store:fit_path_loss
 calibration_store:resolve_floor_id
 calibration_store:rf_background
 calibration_store:room_floor
+cleanup:knn
+cleanup:records
+cleanup:schedule
+cleanup:schedule_task
 capture_store:build_header
 capture_store:retention_days
 device_tracker:guest_attrs
@@ -427,6 +431,9 @@ robot_beacon:still_sampler_stop
 robot_beacon:tick
 robot_beacon:unseed
 robot_beacon:versions
+robot_beacon:add_points
+robot_beacon:clean_owners
+robot_beacon:tag_off_notice
 robot_beacon_store:prune
 robot_beacon_store:read
 robot_beacon_store:write

@@ -1901,6 +1901,9 @@ class RunEngine:
             self._bump(f"level_{run['level']}")
         _LOGGER.info("Robot room location run %s %s: %d points added, %d spots skipped",
                      run["id"], why, run["added"], run["skipped"])
+        # The Cleanup card's check worked out again with this run's spots, in the background (cleanup.py).
+        from .cleanup import schedule as _cleanup_soon  # noqa: PLC0415
+        _cleanup_soon(self.hass)
 
     async def async_undo(self, run_id: str) -> int:
         """Remove exactly that run's points: every point labelled as its own

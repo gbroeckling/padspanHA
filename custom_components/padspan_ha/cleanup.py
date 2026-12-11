@@ -1,0 +1,379 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""The Cleanup card's side in Home Assistant: suspected bad points in the old fabric and the receivers worked out in
+the background (radio_check.py), and the owner's careful changes to them (the owner, 2026-12-11: "If one calibration the
+existed before comes up very bad 4 times add it to a list called cleanup, and add a button that allows a review of
+suspected bad points in old fabric", "This needs to be done on a seperate card and very carefully. Put safeguards in
+place", "Put that card in both locations", and the radio check "in the background").
+
+The check (async_check): calibration's points, the receivers' places, the rooms and walls, the robot's spots (its
+room runs' points and kept stops, the Beacon program's readings) into radio_check.check, then vacuum_findings
+cleanup_points with the receivers it names as suspects (radio first: a point is never blamed for a radio). Off the
+event loop; kept until any of its inputs changes; worked out again after every clean (schedule) and when the card asks.
+
+The safeguards, each the owner's to press, one point or receiver at a time (ws_cleanup.py, admins only):
+  - nothing happens by itself; Keep it (a point) and It's placed right (a receiver) take it off the list until new
+    evidence (CLEANUP_STRIKES more strikes; a different verdict);
+  - async_preview: exactly what the change does and its before/after on the robot's own readings near the point (how
+    many PadSpan would place within RIGHT_M, with the change tried in memory), "worse" when fewer;
+  - a backup before every change (calibration, or the map for a receiver); no backup, no change;
+  - an Undo for each change, putting the point back exactly as it was (its weight, its place, the whole point, or a
+    receiver's readings set aside), kept for the last UNDO_KEPT changes;
+  - a point the owner placed by hand says so, and the card asks twice.
+State in the vacuum store (robot 1's): "cleanup": {"dismissed": {point id: strikes}, "radios_ok": {source: kind},
+"undo": [...], "aside": {source: {"before", "readings"}}}.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import os
+import statistics
+import time
+from typing import Any
+
+from .calibration_store import is_owner_point, is_robot_point
+from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MODEL, DOMAIN
+from .quiet_errors import note as _quiet_error
+
+DATA_KEPT = "cleanup_kept"              # hass.data[DOMAIN]: (the inputs' key, the result)
+ACTIONS = ("keep", "less", "move", "delete")
+RADIO_ACTIONS = ("move", "aside", "right")
+UNDO_KEPT = 20
+RIGHT_M = 1.5                           # "placed right" in the before/after check
+NEAR_M = 5.0                            # the robot's readings this near a point are the check's
+CHECK_MAX = 40                          # at most this many readings in one check
+LESS = 0.5                              # Count it less: its weight halved...
+LESS_MIN = 0.1                          # ...never below calibration's own floor
+
+
+class CleanupRefused(Exception):
+    def __init__(self, code: str, text: str) -> None:
+        super().__init__(text)
+        self.code = code
+
+
+def _vs(hass):
+    from . import vacuum_import as vi  # noqa: PLC0415
+    return hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
+
+
+def state(vs) -> dict:
+    st = vs.data.setdefault("cleanup", {}) if vs is not None else {}
+    for k, v in (("dismissed", {}), ("radios_ok", {}), ("undo", []), ("aside", {})):
+        if not isinstance(st.get(k), type(v)):
+            st[k] = v
+    return st
+
+
+async def _inputs(hass, vs) -> dict:
+    from . import robot_beacon_store as BS  # noqa: PLC0415
+    from . import vacuum_findings as vf  # noqa: PLC0415
+    from . import vacuum_use as vu  # noqa: PLC0415
+    from .robot_beacon import clean_owners  # noqa: PLC0415
+    dom = hass.data.get(DOMAIN, {})
+    cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
+    if cal is None or mdl is None:
+        raise CleanupRefused("not_ready", "PadSpan is still loading")
+    points = cal.list_points()
+    cleans = {c["id"] for c in clean_owners(hass)}
+    # The robot's spots: its room runs' calibration points and kept stops (a clean's points are its readings below).
+    runs = [p for p in points if is_robot_point(p.get("label")) and vu.owner_of(p) not in cleans]
+    runs += vu.stops_as_points((vs.data.get("runs") or []) if vs is not None else [], {str(p.get("id")) for p in points}, points)
+    try:
+        records = await (await BS.store_for(hass)).async_records()
+    except Exception:  # noqa: BLE001 — no Beacon records: the room runs' alone
+        _quiet_error("cleanup:records")
+        records = []
+    return {"points": points, "positions": mdl.scanner_positions_m() or {}, "rooms": fab.rooms_flat() if fab else {},
+            "walls": mdl.rf_barriers_m() or [], "runs": runs, "pauses": vf.beacon_points(records)}
+
+
+def _key(inp: dict, st: dict) -> str:
+    """What the check depends on, as one hash: every point's id, place, weight and readings' sources, the receivers'
+    places, the walls, the robot's spots, the owner's answers."""
+    h = hashlib.sha1()
+    for p in inp["points"]:
+        h.update(repr((p.get("id"), p.get("x_m"), p.get("y_m"), p.get("floor_id"), p.get("weight"),
+                       tuple(sorted(str(r.get("source")) for r in p.get("scanner_readings") or [] if isinstance(r, dict))))).encode())
+    h.update(json.dumps([inp["positions"], inp["walls"], [(s.get("id"), s.get("x_m"), s.get("y_m")) for s in inp["runs"] + inp["pauses"]],
+                         st.get("dismissed"), st.get("radios_ok")], sort_keys=True, default=str).encode())
+    return h.hexdigest()[:16]
+
+
+def _work(inp: dict, dismissed: dict, radios_ok: dict) -> dict:
+    from . import radio_check as rc  # noqa: PLC0415
+    from . import vacuum_findings as vf  # noqa: PLC0415
+    radios = rc.check(inp["points"], inp["positions"], inp["rooms"], inp["walls"], inp["runs"], inp["pauses"])
+    named = radios["radios"]
+    # A receiver the owner said is placed right is no suspect, and is not listed while its verdict stays the same.
+    shown = [r for r in named if radios_ok.get(r["source"]) != r["kind"]]
+    suspects = {r["source"] for r in shown}
+    pts = vf.cleanup_points(inp["points"], inp["runs"] + inp["pauses"], suspects, dismissed)
+    for r in shown:
+        r["explains"] = pts["by_radio"].get(r["source"], 0)
+    return {"radios": shown, "points": pts["points"], "spots": radios["spots"], "ts": time.time()}
+
+
+async def async_check(hass, force: bool = False) -> dict:
+    """The card's list: {"radios", "points", "spots", "ts", "undo": the last changes, newest first}. Worked out off
+    the event loop, kept until an input changes."""
+    vs = _vs(hass)
+    st = state(vs)
+    inp = await _inputs(hass, vs)
+    key = _key(inp, st)
+    dom = hass.data.setdefault(DOMAIN, {})
+    kept = dom.get(DATA_KEPT)
+    if force or not kept or kept[0] != key:
+        out = await hass.async_add_executor_job(_work, inp, dict(st["dismissed"]), dict(st["radios_ok"]))
+        dom[DATA_KEPT] = (key, out)
+    else:
+        out = kept[1]
+    return {**out, "undo": [{k: u.get(k) for k in ("id", "at", "kind", "action", "label", "source", "done")}
+                            for u in reversed(st["undo"])][:UNDO_KEPT]}
+
+
+def schedule(hass) -> None:
+    """After a clean: the check worked out again in the background, so the card has it when opened."""
+    async def _go():
+        try:
+            await async_check(hass, force=True)
+        except Exception:  # noqa: BLE001 — the card works it out when opened
+            _quiet_error("cleanup:schedule")
+    try:
+        hass.async_create_task(_go())
+    except Exception:  # noqa: BLE001
+        _quiet_error("cleanup:schedule_task")
+
+
+def _find(out: dict, pid: str) -> dict:
+    p = next((x for x in out.get("points") or [] if x["id"] == pid), None)
+    if p is None:
+        raise CleanupRefused("not_listed", "That point is no longer on the Cleanup list")
+    return p
+
+
+def _changed(point: dict, action: str, row: dict) -> dict | None:
+    """The point as the change would leave it (None: deleted)."""
+    if action == "delete":
+        return None
+    q = dict(point)
+    if action == "less":
+        q["weight"] = max(LESS_MIN, float(point.get("weight") or 1.0) * LESS)
+    elif action == "move":
+        to = row.get("to")
+        if not to:
+            raise CleanupRefused("no_place", "The robot's readings give this point no place on its floor to move to")
+        q["x_m"], q["y_m"] = float(to["x_m"]), float(to["y_m"])
+    return q
+
+
+def _placed_right(cal, spots: list[dict], points: list[dict]) -> tuple[int, float | None]:
+    """How many of these robot readings PadSpan's fingerprint match places within RIGHT_M with these points, and the
+    median error."""
+    errs = []
+    for s in spots:
+        q = {str(r.get("source")): float(r.get("mean_rssi")) for r in s.get("scanner_readings") or []
+             if isinstance(r, dict) and r.get("source") and isinstance(r.get("mean_rssi"), (int, float))}
+        if len(q) < 3:
+            continue
+        try:
+            got = cal.knn_locate(q, points=points)
+        except Exception:  # noqa: BLE001 — a reading that can't be placed is left out of the check
+            _quiet_error("cleanup:knn")
+            got = None
+        if not got or not isinstance(got.get("x_m"), (int, float)):
+            continue
+        same = str(got.get("floor_id") or s.get("floor_id") or "") == str(s.get("floor_id") or "")
+        errs.append(math.dist((got["x_m"], got["y_m"]), (s["x_m"], s["y_m"])) if same else math.inf)
+    right = sum(1 for e in errs if e <= RIGHT_M)
+    fin = [e for e in errs if math.isfinite(e)]
+    return right, (round(statistics.median(fin), 2) if fin else None)
+
+
+async def async_preview(hass, pid: str, action: str) -> dict:
+    """What a change to a listed point does, before anything is written: {"action", "point", "to", "owner",
+    "checked", "before": {"right", "median_m"}, "after": {...}, "worse"}."""
+    if action not in ("less", "move", "delete"):
+        raise CleanupRefused("bad_action", "Unknown change")
+    out = await async_check(hass)
+    row = _find(out, pid)
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    inp = await _inputs(hass, _vs(hass))
+    point = next((p for p in inp["points"] if str(p.get("id")) == pid), None)
+    if point is None:
+        raise CleanupRefused("not_listed", "That point is no longer in calibration")
+    changed = _changed(point, action, row)
+    near = [s for s in inp["runs"] + inp["pauses"] if str(s.get("floor_id") or "") == str(point.get("floor_id") or "")
+            and math.dist((s["x_m"], s["y_m"]), (point["x_m"], point["y_m"])) <= NEAR_M]
+    for sp in row.get("spots") or []:                      # and the spots that struck it, wherever they are
+        near += [s for s in inp["runs"] + inp["pauses"] if s.get("floor_id") == sp["floor_id"]
+                 and math.dist((s["x_m"], s["y_m"]), (sp["x_m"], sp["y_m"])) <= 0.3]
+    seen, spots = set(), []
+    for s in near:
+        if id(s) not in seen:
+            seen.add(id(s))
+            spots.append(s)
+    spots = spots[:CHECK_MAX]
+    others = [p for p in inp["points"] if str(p.get("id")) != pid]
+    after_pts = others + ([changed] if changed is not None else [])
+
+    def _both():
+        return _placed_right(cal, spots, inp["points"]), _placed_right(cal, spots, after_pts)
+    (b_right, b_med), (a_right, a_med) = await hass.async_add_executor_job(_both)
+    return {"action": action, "point": {k: point.get(k) for k in ("id", "label", "room", "floor_id", "x_m", "y_m", "weight", "collected_at")},
+            "to": ({"x_m": changed["x_m"], "y_m": changed["y_m"]} if action == "move" else None),
+            "weight_to": (changed["weight"] if action == "less" else None),
+            "owner": is_owner_point(point.get("label")) and not str(point.get("label") or "").startswith("[auto]"),
+            "checked": len(spots), "before": {"right": b_right, "median_m": b_med},
+            "after": {"right": a_right, "median_m": a_med}, "worse": a_right < b_right}
+
+
+async def _backup(hass, note: str, keys: list[str]) -> str | None:
+    from .ws_backup import _auto_backup  # noqa: PLC0415
+    return await _auto_backup(hass, note, keys, slot="cleanup", slot_keep=5)
+
+
+async def async_act(hass, pid: str, action: str) -> dict:
+    """The owner's change to one listed point (after the card's preview and confirm): keep, less, move or delete,
+    each after a calibration backup, each with its Undo."""
+    from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
+    from . import vacuum_import as vi  # noqa: PLC0415
+    if action not in ACTIONS:
+        raise CleanupRefused("bad_action", "Unknown change")
+    vs = _vs(hass)
+    st = state(vs)
+    out = await async_check(hass)
+    row = _find(out, pid)
+    if action == "keep":
+        st["dismissed"][pid] = int(row["strikes"])
+        await vs.async_save()
+        vi.count_event(hass, "robot_cleanup:point_kept")
+        return {"done": "keep"}
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    point = next((p for p in cal.list_points() if str(p.get("id")) == pid), None)
+    if point is None:
+        raise CleanupRefused("not_listed", "That point is no longer in calibration")
+    snap = copy.deepcopy(point)
+    changed = _changed(point, action, row)
+    if not await _backup(hass, "Before a point was changed on the Cleanup card", [CALIBRATION_STORE_KEY]):
+        raise CleanupRefused("backup_failed", "Calibration could not be backed up, so nothing was changed")
+    if action == "less":
+        await cal.async_set_weights({pid: changed["weight"]})
+        vi.count_event(hass, "robot_cleanup:point_less")
+    elif action == "move":
+        await cal.async_move_points({pid: (changed["x_m"], changed["y_m"])})
+        vi.count_event(hass, "robot_cleanup:point_moved")
+    else:
+        await cal.async_delete_points({pid})
+        vi.count_event(hass, "robot_cleanup:point_deleted")
+    uid = f"cu_{os.urandom(4).hex()}"
+    st["undo"].append({"id": uid, "at": time.time(), "kind": "point", "action": action, "label": snap.get("label") or "",
+                       "point": snap, "done": False})
+    st["undo"] = st["undo"][-UNDO_KEPT:]
+    await vs.async_save()
+    hass.data.get(DOMAIN, {}).pop(DATA_KEPT, None)
+    return {"done": action, "undo": uid}
+
+
+async def async_radio_act(hass, source: str, action: str) -> dict:
+    """The owner's change for one listed receiver: move it where it fits (after a map backup), set its readings from
+    before the change aside (after a calibration backup; kept, put back by Undo), or it's placed right."""
+    from .const import CALIBRATION_STORE_KEY, FABRIC_STORE_KEY  # noqa: PLC0415
+    from . import vacuum_import as vi  # noqa: PLC0415
+    if action not in RADIO_ACTIONS:
+        raise CleanupRefused("bad_action", "Unknown change")
+    vs = _vs(hass)
+    st = state(vs)
+    out = await async_check(hass)
+    r = next((x for x in out.get("radios") or [] if x["source"] == source), None)
+    if r is None:
+        raise CleanupRefused("not_listed", "That receiver is no longer on the Cleanup list")
+    dom = hass.data.get(DOMAIN, {})
+    uid = f"cu_{os.urandom(4).hex()}"
+    if action == "right":
+        st["radios_ok"][source] = r["kind"]
+        await vs.async_save()
+        vi.count_event(hass, "robot_cleanup:radio_right")
+        dom.pop(DATA_KEPT, None)
+        return {"done": "right"}
+    if action == "move":
+        to = r.get("found")
+        if not to or not isinstance(to.get("x_m"), (int, float)):
+            raise CleanupRefused("no_place", "The robot's readings give this receiver no place to move to")
+        mdl = dom.get(DATA_MODEL)
+        was = dict((mdl.scanner_positions_m() or {}).get(source) or {})
+        if not await _backup(hass, "Before a receiver was moved on the Cleanup card", [FABRIC_STORE_KEY]):
+            raise CleanupRefused("backup_failed", "The map could not be backed up, so nothing was changed")
+        await mdl.async_set_scanner_position_m(source, to["x_m"], to["y_m"], was.get("z_m", 2.4), to.get("floor_id") or was.get("floor_id"))
+        st["undo"].append({"id": uid, "at": time.time(), "kind": "radio", "action": "move", "source": source,
+                           "label": r.get("name") or source, "from": was, "done": False})
+        vi.count_event(hass, "robot_cleanup:radio_moved")
+    else:
+        since = r.get("since") or {}
+        before = since.get("before")
+        if not before:
+            raise CleanupRefused("no_date", "This receiver has no date its readings changed from")
+        cal = dom.get(DATA_CALIBRATION)
+        if not await _backup(hass, "Before a receiver's older readings were set aside on the Cleanup card", [CALIBRATION_STORE_KEY]):
+            raise CleanupRefused("backup_failed", "Calibration could not be backed up, so nothing was changed")
+        put = await cal.async_set_aside(source, before)
+        kept = st["aside"].setdefault(source, {"before": before, "readings": {}})
+        kept["readings"].update(put)
+        st["undo"].append({"id": uid, "at": time.time(), "kind": "radio", "action": "aside", "source": source,
+                           "label": r.get("name") or source, "readings": put, "done": False})
+        vi.count_event(hass, "robot_cleanup:radio_aside")
+    st["undo"] = st["undo"][-UNDO_KEPT:]
+    await vs.async_save()
+    dom.pop(DATA_KEPT, None)
+    return {"done": action, "undo": uid}
+
+
+async def async_undo(hass, uid: str) -> dict:
+    """One change put back exactly: a point's weight or place, a deleted point whole, a receiver's place, readings set
+    aside. Never twice."""
+    from . import vacuum_import as vi  # noqa: PLC0415
+    vs = _vs(hass)
+    st = state(vs)
+    u = next((x for x in st["undo"] if x.get("id") == uid), None)
+    if u is None:
+        raise CleanupRefused("not_found", "That change is no longer in the list")
+    if u.get("done"):
+        raise CleanupRefused("undone", "That change was undone already")
+    dom = hass.data.get(DOMAIN, {})
+    cal, mdl = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL)
+    if u["kind"] == "point":
+        p = u["point"]
+        pid = str(p.get("id"))
+        here = next((x for x in cal.list_points() if str(x.get("id")) == pid), None)
+        if u["action"] == "delete":
+            if not await cal.async_restore_point(p):
+                raise CleanupRefused("not_found", "That point is back already")
+        elif here is None:
+            raise CleanupRefused("not_found", "That point is no longer in calibration")
+        elif u["action"] == "less":
+            await cal.async_set_weights({pid: float(p.get("weight") or 1.0)})
+        else:
+            await cal.async_move_points({pid: (float(p["x_m"]), float(p["y_m"]))})
+    elif u["action"] == "move":
+        was = u.get("from") or {}
+        if not isinstance(was.get("x_m"), (int, float)):
+            raise CleanupRefused("not_found", "That receiver had no place before")
+        await mdl.async_set_scanner_position_m(u["source"], was["x_m"], was["y_m"], was.get("z_m", 2.4), was.get("floor_id"))
+    else:
+        await cal.async_put_back(u.get("readings") or {})
+        kept = st["aside"].get(u["source"]) or {}
+        for pid in (u.get("readings") or {}):
+            (kept.get("readings") or {}).pop(pid, None)
+        if not kept.get("readings"):
+            st["aside"].pop(u["source"], None)
+    u["done"] = True
+    await vs.async_save()
+    dom.pop(DATA_KEPT, None)
+    vi.count_event(hass, "robot_cleanup:undone")
+    return {"done": "undone"}

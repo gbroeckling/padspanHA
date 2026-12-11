@@ -1064,6 +1064,9 @@ class BeaconEngine:
         # corrections brought up to date with this clean's readings (never raises).
         await self._add_points_safe(o["id"])
         await RT.async_after_records(hass, self.vs)
+        # The Cleanup card's check worked out again with this clean's readings, in the background (cleanup.py).
+        from .cleanup import schedule as _cleanup_soon  # noqa: PLC0415
+        _cleanup_soon(hass)
 
     # ── new calibration points from the readings (the slider, vacuum_use.py; the owner, 2026-12-11) ──────────────
 

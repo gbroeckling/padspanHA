@@ -509,6 +509,70 @@ class CalibrationStore:
             self.rf_points_changed()
         return removed
 
+    async def async_restore_point(self, point: dict[str, Any]) -> bool:
+        """Put back exactly a point the owner deleted on the Cleanup card (its Undo): the stored dict as it was, its
+        id and readings untouched (never cleaned again). Nothing when a point with that id is already there. Whether
+        it went back."""
+        if not isinstance(point, dict) or not point.get("id"):
+            return False
+        pts = self.data.setdefault("points", [])
+        if any(p.get("id") == point["id"] for p in pts):
+            return False
+        pts.append(dict(point))
+        await self.store.async_save(self.data)
+        self.rf_points_changed()
+        return True
+
+    async def async_set_aside(self, source: str, before: str) -> dict[str, dict[str, Any]]:
+        """One receiver's readings set aside from every point collected before `before` (an ISO time): the Cleanup
+        card's "it was moved: ignore its readings from before then", by the owner's press. Exactly as when a receiver
+        is added to a house, those points then simply have none of it, and matching is as it always is for that.
+        {point id: the reading set aside} (kept by the card, put back by async_put_back). One save."""
+        out: dict[str, dict[str, Any]] = {}
+        try:
+            cut = datetime.fromisoformat(str(before).replace("Z", "+00:00"))
+        except ValueError:
+            return out
+        if cut.tzinfo is None:
+            cut = cut.replace(tzinfo=timezone.utc)
+        for p in self.data.get("points", []) or []:
+            try:
+                at = datetime.fromisoformat(str(p.get("collected_at") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            if at >= cut:
+                continue
+            rs = p.get("scanner_readings") or []
+            hit = [r for r in rs if isinstance(r, dict) and r.get("source") == source]
+            if hit:
+                out[str(p.get("id"))] = dict(hit[0])
+                p["scanner_readings"] = [r for r in rs if not (isinstance(r, dict) and r.get("source") == source)]
+        if out:
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return out
+
+    async def async_put_back(self, readings: dict[str, dict[str, Any]]) -> int:
+        """Readings set aside (async_set_aside) back into their points, where the point is still there and has no
+        reading of that receiver now. How many went back. One save."""
+        n = 0
+        by_id = {str(p.get("id")): p for p in self.data.get("points", []) or []}
+        for pid, r in (readings or {}).items():
+            p = by_id.get(str(pid))
+            if p is None or not isinstance(r, dict):
+                continue
+            rs = p.setdefault("scanner_readings", [])
+            if any(isinstance(x, dict) and x.get("source") == r.get("source") for x in rs):
+                continue
+            rs.append(dict(r))
+            n += 1
+        if n:
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return n
+
     async def async_clear_all(self) -> int:
         count = len(self.data.get("points", []))
         self.data = {"points": [], "model": {}}
@@ -1035,6 +1099,7 @@ class CalibrationStore:
         query_rssi: dict[str, float],
         map_id: str | None = None,
         k: int = KNN_K,
+        points: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         """
         Estimate position using k-NN fingerprint matching.
@@ -1046,8 +1111,10 @@ class CalibrationStore:
 
         Phase 3: when enough points have x_m/y_m, operates in metre space
         (no map_id filtering needed — metres are map-independent).
+        points: matched against these instead of the stored ones (the Cleanup
+        card's before/after check: a change tried in memory, nothing written).
         """
-        pts = self.data.get("points", [])
+        pts = points if points is not None else self.data.get("points", [])
 
         # Metres only, and therefore map-independent: every point lives in
         # one coordinate space, so there is nothing to filter by photo.

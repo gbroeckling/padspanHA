@@ -97,6 +97,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         address, a room, a name, a place or a heading
     the robot calibration slider: each time its level is set, off, light,
         medium or heavy (ROBOT_LEVEL_EVENTS); never a room, a point or a weight
+    the Cleanup card: each change the owner made, a point kept, counted
+        less, moved or deleted, a receiver placed right, moved or its older
+        readings set aside, and each Undo (ROBOT_CLEANUP_EVENTS); never a
+        point, a place, a receiver or a weight
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -1666,6 +1670,12 @@ ROBOT_RUN_EVENTS: frozenset[str] = frozenset(f"robot_run:{w}" for w in ROBOT_RUN
 # time it is set (ws_vacuum.ws_vacuum_robot_level_set). Counts only, never a room, a point or a weight.
 ROBOT_LEVEL_WORDS: tuple[str, ...] = ("off", "light", "medium", "heavy")
 ROBOT_LEVEL_EVENTS: frozenset[str] = frozenset(f"robot_level:{w}" for w in ROBOT_LEVEL_WORDS)
+# The Cleanup card (cleanup.py, 2026-12-11): each of the owner's changes, one literal each: a suspected bad point kept,
+# counted less, moved or deleted; a receiver said to be placed right, moved where it fits, or its older readings set
+# aside; a change undone. Counts only, never a point, a place, a receiver, a room or a weight.
+ROBOT_CLEANUP_WORDS: tuple[str, ...] = ("point_kept", "point_less", "point_moved", "point_deleted", "radio_right",
+                                        "radio_moved", "radio_aside", "undone")
+ROBOT_CLEANUP_EVENTS: frozenset[str] = frozenset(f"robot_cleanup:{w}" for w in ROBOT_CLEANUP_WORDS)
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
@@ -2370,6 +2380,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
             or name in ROBOT_LEVEL_EVENTS
+            or name in ROBOT_CLEANUP_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS

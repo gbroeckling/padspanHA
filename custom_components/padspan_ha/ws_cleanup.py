@@ -1,0 +1,91 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+# See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+"""The Cleanup card's commands (cleanup.py; the robot's card and Calibration), administrators only.
+
+    padspan_ha/cleanup_get        {force?}            suspected bad points and receivers, the last changes
+    padspan_ha/cleanup_preview    {point, action}     what a change does, before anything is written
+    padspan_ha/cleanup_act        {point, action}     keep, less, move or delete one point (each with a backup, an Undo)
+    padspan_ha/cleanup_radio_act  {source, action}    move, aside or right for one receiver
+    padspan_ha/cleanup_undo       {undo}              one change put back exactly
+
+A change needs the Robot vacuum add-on (the evidence is the robot's); reading the list and every Undo never does.
+Every refusal is a closed code (cleanup.CleanupRefused).
+"""
+
+from __future__ import annotations
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+
+from . import cleanup as cu
+from . import vacuum_import as vi
+from .ws_common import id_text
+
+CODES = ("not_ready", "not_listed", "bad_action", "no_place", "no_date", "backup_failed", "not_found", "undone",
+         "addon_required")
+
+
+def _gate(hass: HomeAssistant) -> None:
+    if not vi.licensed(hass):
+        raise cu.CleanupRefused("addon_required", vi.ADDON_MESSAGE)
+
+
+async def _answer(connection, msg, coro) -> None:
+    try:
+        out = await coro
+    except cu.CleanupRefused as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    connection.send_result(msg["id"], out)
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/cleanup_get", vol.Optional("force", default=False): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_cleanup_get(hass: HomeAssistant, connection, msg) -> None:
+    await _answer(connection, msg, cu.async_check(hass, force=msg["force"]))
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/cleanup_preview", vol.Required("point"): id_text,
+                                  vol.Required("action"): vol.In(("less", "move", "delete"))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_cleanup_preview(hass: HomeAssistant, connection, msg) -> None:
+    await _answer(connection, msg, cu.async_preview(hass, msg["point"], msg["action"]))
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/cleanup_act", vol.Required("point"): id_text,
+                                  vol.Required("action"): vol.In(cu.ACTIONS)})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_cleanup_act(hass: HomeAssistant, connection, msg) -> None:
+    async def go():
+        if msg["action"] != "keep":
+            _gate(hass)
+        return await cu.async_act(hass, msg["point"], msg["action"])
+    await _answer(connection, msg, go())
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/cleanup_radio_act", vol.Required("source"): id_text,
+                                  vol.Required("action"): vol.In(cu.RADIO_ACTIONS)})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_cleanup_radio_act(hass: HomeAssistant, connection, msg) -> None:
+    async def go():
+        if msg["action"] != "right":
+            _gate(hass)
+        return await cu.async_radio_act(hass, msg["source"], msg["action"])
+    await _answer(connection, msg, go())
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/cleanup_undo", vol.Required("undo"): id_text})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_cleanup_undo(hass: HomeAssistant, connection, msg) -> None:
+    await _answer(connection, msg, cu.async_undo(hass, msg["undo"]))
+
+
+WS_COMMANDS = (ws_cleanup_get, ws_cleanup_preview, ws_cleanup_act, ws_cleanup_radio_act, ws_cleanup_undo)

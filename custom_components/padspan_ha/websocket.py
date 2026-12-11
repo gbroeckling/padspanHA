@@ -469,6 +469,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_robot_beacon import WS_COMMANDS as _robot_beacon_commands
     for _cmd in _robot_beacon_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # The Cleanup card (ws_cleanup.py, 2026-12-11): suspected bad points and receivers, the owner's careful changes and
+    # their Undo; administrators only, a change with the Robot vacuum add-on.
+    from .ws_cleanup import WS_COMMANDS as _cleanup_commands
+    for _cmd in _cleanup_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Its tightening (ws_robot_tighten.py, both switches off by default): the room's floor on its own and the robot's
     # room corrections, their Undo and roll back; administrators only.
     from .ws_robot_tighten import WS_COMMANDS as _robot_tighten_commands
