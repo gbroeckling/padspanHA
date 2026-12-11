@@ -7,9 +7,10 @@
 // very bad 4 times add it to a list called cleanup, and add a button that allows a review of suspected bad points in
 // old fabric", "This needs to be done on a seperate card and very carefully. Put safeguards in place", "Put that card
 // in both locations"): the same card on the robot's card (robovac_card.js) and in Calibration (calibration.js), for an
-// administrator. Its words are group robot.
+// administrator. Its words are group robot2.
 //
-//   createCleanupCard(host)   {node, open()}: host {callWS(msg), toast(text, bad), ask(question, yes)}
+//   createCleanupCard(host)   {node, open()}: host {callWS(msg), toast(text, bad), ask(question, yes),
+//                             errorText(e) (the host's words for a refusal)}
 //
 // Closed until "Review suspected bad points" is pressed (the list is worked out then, off Home Assistant's loop, and
 // kept until something changes). First the receivers the background check names (radio first: a receiver spoiling
@@ -89,7 +90,7 @@ export function createCleanupCard(host){
       if (e && e.stopPropagation) e.stopPropagation();
       if (st.busy) return;
       st.busy = true;
-      try { await fn(); } catch (err) { host.toast(String((err && err.message) || err), true); }
+      try { await fn(); } catch (err) { host.toast(host.errorText ? host.errorText(err) : t("That did not work. Try again."), true); }
       finally { st.busy = false; draw(); }
     });
     return b;

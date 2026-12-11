@@ -794,6 +794,9 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
     sus = frozenset(suspects or ())
     raw = _pulls(cal, robot)
     clean = _pulls(cal, robot, sus) if sus else raw
+    # Which suspect explains a strike: the one that, left out alone, takes it away (each its own share, never all).
+    alone = {src: {(pid, id(s)) for pid, v in _pulls(cal, robot, frozenset({src})).items() for s, _f in v} for src in sus} \
+        if sus else {}
     by_radio: dict[str, int] = {}
     index = {str(p.get("id")): p for p in cal}
     out = []
@@ -803,7 +806,8 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
         for s, far in hits:
             if id(s) not in kept_spots:
                 for src in sus:
-                    by_radio[src] = by_radio.get(src, 0) + 1
+                    if (pid, id(s)) not in alone[src]:
+                        by_radio[src] = by_radio.get(src, 0) + 1
                 continue
             if any(str(s.get("floor_id") or "") == str(t.get("floor_id") or "")
                    and math.dist((s["x_m"], s["y_m"]), (t["x_m"], t["y_m"])) <= SPOT_SAME_M for t, _f in strikes):

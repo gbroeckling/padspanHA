@@ -127,7 +127,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
 }
 // In German.
 {
-  const lang = await I.useLanguage({ language: "de" }, ["robot"]);
+  const lang = await I.useLanguage({ language: "de" }, ["robot2"]);
   const h = host();
   const c = CU.createCleanupCard(h);
   check("german", lang === "de" && c.node.textContent.includes("Aufräumen") && byKey(c.node, "open").textContent === "Verdächtige Punkte prüfen", c.node.textContent);
@@ -135,6 +135,6 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   const de = c.node.textContent;
   check("german", de.includes("Empfänger") && de.includes("Verdächtige Punkte") && de.includes("von dir gesetzt") && keyed(c.node, "keep")[0].textContent === "Behalten"
     && !de.includes("Suspected bad points"), de);
-  await I.useLanguage({ language: "en" }, ["robot"]);
+  await I.useLanguage({ language: "en" }, ["robot2"]);
 }
 console.log(JSON.stringify({ cases, failures }));

@@ -229,7 +229,7 @@ async def async_preview(hass, pid: str, action: str) -> dict:
     return {"action": action, "point": {k: point.get(k) for k in ("id", "label", "room", "floor_id", "x_m", "y_m", "weight", "collected_at")},
             "to": ({"x_m": changed["x_m"], "y_m": changed["y_m"]} if action == "move" else None),
             "weight_to": (changed["weight"] if action == "less" else None),
-            "owner": is_owner_point(point.get("label")) and not str(point.get("label") or "").startswith("[auto]"),
+            "owner": is_owner_point(point.get("label")),
             "checked": len(spots), "before": {"right": b_right, "median_m": b_med},
             "after": {"right": a_right, "median_m": a_med}, "worse": a_right < b_right}
 

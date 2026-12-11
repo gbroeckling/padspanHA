@@ -718,6 +718,7 @@ TAB_EVENTS: frozenset[str] = frozenset(
 # tests/test_telemetry.py holds UI_ERROR_HELPERS to the files in views/.
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
+    "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
     "pdf_plan",                                     # a PDF floor plan drawn as a picture for Mapping → Upload (vendor/pdfjs)
     "ai_wizard_offer", "plan_room_shapes",          # Let Claude draw your rooms (experimental; the view itself is in VIEWS)

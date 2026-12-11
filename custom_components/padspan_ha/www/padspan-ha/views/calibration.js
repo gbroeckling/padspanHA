@@ -2154,7 +2154,7 @@ function _modelTab(ctx, el, cs, calData) {
   if (CU && ctx.hass && ctx.hass.user && ctx.hass.user.is_admin) {
     if (!ctx.state._cleanupCard) {
       ctx.state._cleanupCard = CU.createCleanupCard({ callWS: (m) => ctx.actions.callWS(m), toast: (m, bad) => ctx.toast(m, bad),
-        ask: async (q) => (typeof confirm === "function" ? confirm(q) : false) });
+        ask: async (q) => (typeof confirm === "function" ? confirm(q) : false), errorText: (e) => ctx.helpers.errorText(e) });
     }
     wrap.appendChild(ctx.state._cleanupCard.node);
   }

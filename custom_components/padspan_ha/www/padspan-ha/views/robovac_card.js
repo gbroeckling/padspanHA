@@ -558,7 +558,7 @@ export function openRobovacCard(api, info){
     // The Cleanup card (cleanup_card.js, the owner, 2026-12-11: "Put that card in both locations"): suspected bad points
     // and receivers, each change careful and undoable. One card kept across redraws, so an open list stays open.
     if (CU) {
-      if (!st.cleanup) st.cleanup = CU.createCleanupCard({ callWS: (m) => hass.callWS(m), toast: kit.toast, ask: kit.ask });
+      if (!st.cleanup) st.cleanup = CU.createCleanupCard({ callWS: (m) => hass.callWS(m), toast: kit.toast, ask: kit.ask, errorText: sayErr });
       sheet.appendChild(st.cleanup.node);
     }
     // The Beacon improvement program's block (robovac_beacon.js): an administrator's, never on a wall (returned above).

@@ -126,3 +126,16 @@ def test_the_robot_cards_findings_are_unchanged_without_owner_points_or_walls():
     assert vf.fit(ys, xs) == vf.fit(ys, xs, None)
     lvl, n, rms = vf.fit(ys + [v + 7 for v in ys], xs + xs, ["r"] * 4 + ["o"] * 4)
     assert abs(n - vf.fit(ys, xs)[1]) < 1e-9 and abs(rms - vf.fit(ys, xs)[2]) < 1e-9
+
+
+def test_the_robots_readings_alone_never_say_another_floor(monkeypatch):
+    # The owner's house (2026-12-11): two receivers on the floors above and below, heard on the main floor as loud as
+    # its own through split levels and an open stair, were placed right.
+    fake = {"findings": [{"source": "up", "name": "Up", "kind": "other_floor", "placed": {"x_m": 1, "y_m": 1, "floor_id": "upper"},
+                          "found": {"x_m": 1, "y_m": 1, "floor_id": "main"}, "spots": 300, "rms_before": None, "rms_after": 4.0}],
+            "fine": [], "thin": []}
+    monkeypatch.setattr(vf, "find_mistakes", lambda pts, *a, **k: fake if not k.get("owner") else {"findings": [], "fine": [], "thin": []})
+    monkeypatch.setattr(rc, "changed", lambda old, new: {"up": {"step_db": -16.3, "pairs_before": 20, "pairs_after": 4,
+                                                                "since": {"after": "2026-05-05T00:00:00+00:00", "before": "2026-09-05T00:00:00+00:00"}}})
+    pauses = [_point(1, 2, 2, "robot", 30)]
+    assert rc.check([], {"up": {"x_m": 1, "y_m": 1, "floor_id": "upper"}}, {}, [], [], pauses)["radios"] == []

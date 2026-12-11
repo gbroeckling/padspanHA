@@ -14,7 +14,8 @@ very strong (STRONG_RMS, STRONG_PAIRS):
            robot's tag) with its own 1 m level and height, the walls drawn between taking their attenuation off: its
            placed spot clearly beaten by one more than FAR_M away or in another room.
   pauses   the same, over the Beacon program's pauses alone (the robot exactly placed, 90 s each): evidence apart from
-           "fits", so two agreeing is two looks, not one counted twice.
+           "fits", so two agreeing is two looks, not one counted twice. Never "another floor": the robot reads one floor,
+           and split levels make a receiver on the next one sound like its own (the owner's house, 2026-12-11).
   changed  the same spot read twice: an older calibration point and a robot spot within NEAR_M of it, read later.
            Per receiver, its reading against the median of the others both times (median-centred: another sender and
            its power cancel). A phone at 1 m and the tag at the floor see some receivers differently all the time; that
@@ -39,11 +40,12 @@ from datetime import datetime
 from typing import Any
 
 from . import vacuum_findings as vf
-from .calibration_store import AUTO_LABEL, is_robot_point
+from .calibration_store import is_beacon_auto_point, is_robot_point
 
 NEAR_M = 1.0                 # "the same spot": a robot spot this near a calibration point
 STEP_DB = 6.0                # a receiver's centred reading stepped by this much at a date
 CHANGED_PAIRS = 3            # pairs on each side of the step, at least
+STEP_GAP_S = 86400.0         # a step falls between two calibration sessions: the points either side a day apart or more
 QUIET_DB = 2.5               # the other receivers' own steps stay under this (median): only that one changed
 MIN_SHARED = 4               # receivers a pair must share (the median needs company)
 AGREE_M = 2.5                # "fits" and "pauses" agree: their best spots this near each other
@@ -75,7 +77,7 @@ def _fp(p: dict) -> dict[str, float]:
 def sender(p: dict) -> str:
     """Which kind of sender a point's readings came from: the robot's tag, a pinned beacon's [auto] or the owner's."""
     lab = p.get("label")
-    return "robot" if is_robot_point(lab) else "auto" if str(lab or "").startswith(AUTO_LABEL) else "owner"
+    return "robot" if is_robot_point(lab) else "auto" if is_beacon_auto_point(lab) else "owner"
 
 
 def changed(old: list[dict], new: list[dict]) -> dict[str, dict]:
@@ -115,8 +117,9 @@ def changed(old: list[dict], new: list[dict]) -> dict[str, dict]:
         # deviations, robust to a spot near the receiver reading far off); a split falls between two dates.
         best = None
         for i in range(CHANGED_PAIRS, len(rows) - CHANGED_PAIRS + 1):
-            if rows[i - 1][0] == rows[i][0]:
-                continue
+            if rows[i][0] - rows[i - 1][0] < STEP_GAP_S:
+                continue                                   # one session's points are never split (the owner's house:
+                                                           # two hours apart on 2026-03-13 read as a "change")
             b, a = [d for _t, d in rows[:i]], [d for _t, d in rows[i:]]
             mb, ma = statistics.median(b), statistics.median(a)
             cost = sum(abs(d - mb) for d in b) + sum(abs(d - ma) for d in a)
@@ -155,10 +158,14 @@ def check(cal_points: list[dict], positions: dict, rooms: dict | None, walls: li
     pauses = {f["source"]: f for f in vf.find_mistakes(pause_points or [], positions, rooms, walls=walls)["findings"]} \
         if pause_points else {}
     moved = changed(mine, runs + list(pause_points or []))
+    # "Another floor" from the robot's readings alone is never a word (the owner, 2026-12-11, of two receivers his
+    # split levels and open stair made the robot hear as main-floor ones: "Both placed right"): the robot reads one
+    # floor; only the fit over the owner's own points, which stand on every floor, can say it.
+    pauses = {k: f for k, f in pauses.items() if f.get("kind") != "other_floor"}
     out = []
     for src in sorted(set(fits) | set(pauses) | set(moved)):
         fa, fp, ch = fits.get(src), pauses.get(src), moved.get(src)
-        agree, kind, found = [], None, None
+        agree, kind, found, strong = [], None, None, False
         if fa and fp and fa["kind"] == fp["kind"] == "moved" and fa.get("found", {}).get("floor_id") == fp.get("found", {}).get("floor_id") \
                 and math.dist((fa["found"]["x_m"], fa["found"]["y_m"]), (fp["found"]["x_m"], fp["found"]["y_m"])) <= AGREE_M:
             agree += ["fits", "pauses"]
@@ -168,22 +175,26 @@ def check(cal_points: list[dict], positions: dict, rooms: dict | None, walls: li
         elif fa and fp and fa["kind"] == fp["kind"] == "other_floor":
             agree += ["fits", "pauses"]
             kind, found = "other_floor", fa.get("found")
-        strong = False
-        for name, f in (("fits", fa), ("pauses", fp)):
-            if kind is None and f and _strong_fit(f):
-                kind, found, strong = "misplaced", f.get("found"), True
-                agree.append(name)
+        else:
+            for name, f in (("fits", fa), ("pauses", fp)):
+                if kind is None and f and _strong_fit(f):
+                    kind, found, strong = "misplaced", f.get("found"), True
+                    agree.append(name)
         if ch:
-            very = ch["pairs_before"] >= STRONG_PAIRS and ch["pairs_after"] >= STRONG_PAIRS and abs(ch["step_db"]) >= STRONG_STEP
             if kind is not None:
-                agree.append("changed")                    # moved somewhere else since those points: both said
-            elif very:
-                kind, strong = "changed", True
-                agree.append("changed")
-            elif fa or fp:
-                kind = "changed"                           # changed, and one of the fits has a weaker word for it
-                found = (fa or fp).get("found")
-                agree += ["changed"] + (["fits"] if fa else []) + (["pauses"] if fp else [])
+                agree.append("changed")                    # and it changed at a date: both said
+            else:
+                # The fits' own word when one has it (placed elsewhere, on another floor), with the date as evidence;
+                # "changed" only when the step stands alone, and then only very strong.
+                f = fa or fp
+                very = ch["pairs_before"] >= STRONG_PAIRS and ch["pairs_after"] >= STRONG_PAIRS and abs(ch["step_db"]) >= STRONG_STEP
+                if f is not None:
+                    kind = "other_floor" if f["kind"] == "other_floor" else "misplaced"
+                    found = f.get("found")
+                    agree += ["changed", "fits" if fa else "pauses"]
+                elif very:
+                    kind, strong = "changed", True
+                    agree.append("changed")
         if kind is None:
             continue
         any_f = fa or fp or {}
@@ -191,7 +202,7 @@ def check(cal_points: list[dict], positions: dict, rooms: dict | None, walls: li
         placed = any_f.get("placed") or ({"x_m": pos.get("x_m"), "y_m": pos.get("y_m"), "floor_id": pos.get("floor_id"),
                                           "room": vf.room_at(rooms, str(pos.get("floor_id") or ""), float(pos["x_m"]), float(pos["y_m"]))}
                                          if isinstance(pos.get("x_m"), (int, float)) and isinstance(pos.get("y_m"), (int, float)) else None)
-        out.append({"source": src, "name": any_f.get("name") or src, "kind": kind, "strong": strong or len(agree) >= 2,
+        out.append({"source": src, "name": any_f.get("name") or src, "kind": kind, "strong": strong or len(set(agree)) >= 2,
                     "agree": sorted(set(agree)), "placed": placed, "found": found,
                     "since": ch["since"] if ch else None,
                     "tests": {"fits": fa, "pauses": fp, "changed": ch}})
