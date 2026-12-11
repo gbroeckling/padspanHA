@@ -155,13 +155,16 @@ document.documentElement.dataset.demoReady = page;
 // (sample_data.js), not these walkers, so it keeps the tagline.
 const now = document.getElementById("demo-now");
 const de = document.getElementById("demo-bar").lang === "de";
-const who = (o) => { const n = String(o.name || ""); return o.guest && o.guest.name ? `${o.guest.name} (${de ? "Besucher" : "visitor"})` : n.endsWith("'s phone") ? n.split("'")[0] : n; };
+const who = (o) => o.guest && o.guest.name ? `${o.guest.name} (${de ? "Besucher" : "visitor"})` : String(o.name || "");
+// Things and visitor tags only: the household's own phones are left out (Garry, 2026-12-10: tracking the people
+// who live there was never the point, and it reads as creepy).
+const shown = (o) => !String(o.name || "").endsWith("'s phone");
 // In German the rooms keep the names the panel shows: "Alex – Kitchen".
 const where = (o) => de ? `${who(o)} – ${o.room || "zwischen zwei Räumen"}` : o.room ? `${who(o)} in the ${o.room}` : `${who(o)} between rooms`;
 const tick = () => {
   try {
     const list = (window.__demo && window.__demo.snapshot().objects.list) || [];
-    if (list.length) now.textContent = (de ? "Jetzt: " : "Now: ") + list.map(where).join(" · ");
+    if (list.length) now.textContent = (de ? "Jetzt: " : "Now: ") + list.filter(shown).map(where).join(" · ");
   } catch (_) { /* keep the last line */ }
 };
 if (page !== "panel") { tick(); setInterval(tick, 1500); }
