@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PadSpan™ HA – a control panel on your floor plan, with room presence, for Home Assistant</title>
-<meta name="description" content="An eminently intuitive control panel for Home Assistant. Every light, lock and alarm on your floor plan a tap away, plus room presence. PadSpan Pro adds Furnish and people in the 3D house, the wall screen's extras and every add-on.">
+<meta name="description" content="An eminently intuitive control panel for Home Assistant. Every light, lock and alarm on your floor plan a tap away, plus which room your keys, equipment and visitor tags are in. PadSpan Pro adds Furnish, the wall screen's extras and every add-on.">
 <meta property="og:title" content="PadSpan™ HA – a control panel on your floor plan, with room presence, for Home Assistant">
-<meta property="og:description" content="Your whole house on one screen in Home Assistant. Lights, locks and alarms on your floor plan and which room everyone is in. PadSpan Pro furnishes the 3D house, puts your people in it and includes every add-on. Free and open source.">
+<meta property="og:description" content="Your whole house on one screen in Home Assistant. Lights, locks and alarms on your floor plan, and which room your keys, equipment and visitor tags are in. PadSpan Pro furnishes the 3D house and includes every add-on. Free and open source.">
 <meta property="og:image" content="https://padspan.traks.ca/images/social-preview.png">
 <meta property="og:url" content="https://padspan.traks.ca/">
 <link rel="icon" type="image/png" href="images/icon.png">
@@ -176,7 +176,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
   <img class="logo" src="images/icon-large.png" alt="PadSpan logo" onerror="this.src='images/icon.png'">
   <h1>PadSpan™ HA</h1>
   <p class="tag">Create an eminently intuitive control panel that really gives you mastery of your residence. Make it as simple or complex as you need, but in the end it will be the most effective control possible with the fewest clicks. Once it becomes a permanent and familiar part of your routine, there will be a sense of confidence that you have your space in the palm of your hand.</p>
-  <p class="sub">PadSpan is a Home Assistant integration. It puts every light, lock and alarm on a plan of your house, each in its room, and shows which room every phone, watch and tag is in. Tap a light on the map and it switches.</p>
+  <p class="sub">PadSpan is a Home Assistant integration. It puts every light, lock and alarm on a plan of your house, each in its room, and shows which room your keys, equipment and visitor tags are in. Tap a light on the map and it switches.</p>
   <div class="badges">
     <span class="badge" data-latest-version>v0.38.274</span>
     <span class="badge">HA 2024.8+</span>
@@ -192,7 +192,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 </header>
 
 <div class="wrap">
-  <img class="heroimg" src="/demo/media/estate-wall-atlas.jpg" width="1920" height="1080" alt="A sample house's Atlas on a wall screen: three floors, each light where it hangs, and who is in which room">
+  <img class="heroimg" src="/demo/media/estate-wall-atlas.jpg" width="1920" height="1080" alt="A sample house's Atlas on a wall screen: three floors, each light where it hangs, and which room each tag is in">
 </div>
 
 <div class="divider"></div>
@@ -216,10 +216,10 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
       <img src="/demo/media/setup-whos-where.jpg" width="1600" height="1048" alt="PadSpan's first screen on a new install: a Make it a map checklist at 0 of 6, and the Who's where now card with the rooms Hall, Kitchen and Living Room and the devices in each" loading="lazy">
       <p class="caption">A new install's first screen, before any floor plan (sample house).</p>
       <h3>Who's in which room <span class="pill free">Free</span></h3>
-      <p><b>You see</b> each phone, watch and tag in its room, on every floor, updated every 5 seconds. Before you draw a plan, Who's where now lists the rooms from your scanners' Home Assistant areas. Traceback replays the last 7 days.</p>
+      <p><b>You see</b> which room each tag is in, on your keys, on your equipment or with a visitor, on every floor, updated every 5 seconds. Before you draw a plan, Who's where now lists the rooms from your scanners' Home Assistant areas. Traceback replays the last 7 days.</p>
       <p><b>You tap</b> Track beside a phone to name it and give it a room in Home Assistant. Follow alerts you through Home Assistant when a device arrives, leaves or changes room.</p>
       <p><b>Needs</b> at least one Bluetooth scanner, such as an ESPHome Bluetooth proxy, a Shelly Gen2 or newer set as a scanner, or your Home Assistant machine's own Bluetooth. One gives home or away. One in each room you want told apart gives rooms.</p>
-      <p><span class="pill pro">Pro</span> People and tags on the Atlas and in the 3D house. Busy Times and Locate come with Pro or the Presence insights add-on.</p>
+      <p><span class="pill pro">Pro</span> Tags on the Atlas and in the 3D house. Busy Times and Locate come with Pro or the Presence insights add-on.</p>
       <p class="more"><a href="demo/?page=panel">Who's where in the demo</a></p>
     </div>
     <div class="feat door">
@@ -256,7 +256,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <div class="doc"><b>Switch a light</b><span>Open Atlas in the Home Assistant sidebar and tap the light. That's two taps.</span></div>
     <div class="doc"><b>Turn a room off</b><span>On the Atlas, tap the room's name, then All off.</span></div>
     <div class="doc"><b>Unlock a door</b><span>Tap the lock on the map, then Unlock. It asks before it unlocks.</span></div>
-    <div class="doc"><b>See who's home</b><span>Open PadSpan HA. The first screen shows each room and who is in it.</span></div>
+    <div class="doc"><b>See what's where</b><span>Open PadSpan HA. The first screen shows each room and the tags in it.</span></div>
     <div class="doc"><b>Reset an alarm</b><span>A leak, smoke, gas or CO alarm puts a red banner across every screen, with Reset in it.</span></div>
     <div class="doc"><b>Play back the afternoon</b><span>Open Traceback, pick the time and press play. Share a replay turns it into a 10 to 30 second clip, with names replaced by initials or Person 1.</span></div>
   </div>
@@ -267,12 +267,12 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 <section class="wrap" id="day">
   <div class="kick">Through the day</div>
   <h2>A day with PadSpan</h2>
-  <p class="lede">Here's what PadSpan does through a day, and whether each part is free. Morning, Leaving and Guests need a Bluetooth scanner; the others don't. I built PadSpan for my own house: three floors, 5,000 sq ft and a 4K screen on the wall.</p>
+  <p class="lede">Here's what PadSpan does through a day, and whether each part is free. Morning, Leaving and Visitor tags need a Bluetooth scanner; the others don't. I built PadSpan for my own house: three floors, 5,000 sq ft and a 4K screen on the wall.</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr))">
-    <div class="feat tile"><h3>Morning <span class="pill free">Free</span></h3><p>Yesterday at home sends one morning message about the day before, with who came and went, guests' visits, and lights left on in empty rooms.</p></div>
+    <div class="feat tile"><h3>Morning <span class="pill free">Free</span></h3><p>Yesterday at home sends one morning message about the day before, with the comings and goings, visitor tags' visits, and lights left on in empty rooms.</p></div>
     <div class="feat tile"><h3>Leaving <span class="pill free">Free</span></h3><p>Lights follow people switches a room off once nobody has been in it for 2 minutes, or the time you set. A light you switch off by hand stays off while you're still in the room.</p></div>
     <div class="feat tile"><h3>At the door <span class="pill pro">Pro</span></h3><p>Once an administrator picks the doorbell in Settings, the 3D house flies to it when it rings, shows a camera's snapshot if one is picked, and goes back after 20 seconds.</p></div>
-    <div class="feat tile"><h3>Guests <span class="pill free">Free</span></h3><p>A guest gets a small Bluetooth tag for their visit, and the screen shows which room they're in. Their stay's report is deleted with their name after 30 days, unless you pick another time.</p></div>
+    <div class="feat tile"><h3>Visitor tags <span class="pill free">Free</span></h3><p>A visitor or contractor gets a small Bluetooth tag while they're here, and the screen shows which room it's in. The visit's report is deleted with their name after 30 days, unless you pick another time.</p></div>
     <div class="feat tile"><h3>Something's wrong <span class="pill free">Free</span></h3><p>A leak, smoke, gas or CO alarm turns its room red on every screen and stays red for up to two days or until someone presses Reset. A sensor that went off for half a second still counts.</p></div>
     <div class="feat tile"><h3>Bedtime <span class="pill free">Free</span></h3><p>One look at the Atlas shows which lights are still on and which doors and windows are open. Tap a room's name, then All off.</p></div>
     <div class="feat tile"><h3>Away <span class="pill pro">Pro or add-on</span></h3><p>Vacation Mode learns each light's routine by weekday from your Home Assistant history and keeps switching the lights that way until you turn it off.</p></div>
@@ -337,7 +337,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <div class="feat">
       <h3>Go further</h3>
       <ul>
-        <li>Add a Bluetooth scanner per room for who's where. Three or more placed on a measured plan place people between them.</li>
+        <li>Add a Bluetooth scanner per room to see which room each tag is in. Three or more placed on a measured plan place tags between them.</li>
         <li>Draw your real rooms on a plan to scale, then carry your phone round each room for 90 seconds with <b>Walk a room</b> to calibrate it.</li>
         <li>PadSpan has 23 dedicated views. <b>Advanced</b> puts 14 of them in the menu and keeps the rest under More tools.</li>
         <li>Pick the panel's look. Night, Light (inverted) and High contrast for everyone; Day, Graphite, Ocean and Dusk with Pro or the Looks pack add-on.</li>
@@ -359,7 +359,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
     <tr><th style="text-align:left">For</th><th style="text-align:left">You need</th></tr>
     <tr><td>The map, the lights, locks and alarms</td><td style="text-align:left">Home Assistant 2024.8 or newer, and nothing else</td></tr>
     <tr><td>Rooms for phones, watches and tags</td><td style="text-align:left">At least one Bluetooth scanner, such as an ESPHome Bluetooth proxy, a Shelly Gen2 or newer set as a scanner (<a href="/guides/shelly-bluetooth-proxy/">one setting</a>), your Home Assistant machine's own Bluetooth or a USB adapter, or ESPresense nodes. One gives home or away. One in each room you want told apart gives rooms. <a href="/guides/bluetooth-proxies/">How many do I need?</a></td></tr>
-    <tr><td>Lights follow people, Yesterday at home, Share a replay and guest tags</td><td style="text-align:left">The same Bluetooth scanners, because each of them works from who is in which room</td></tr>
+    <tr><td>Lights follow people, Yesterday at home, Share a replay and visitor tags</td><td style="text-align:left">The same Bluetooth scanners, because each of them works from which room each tag is in</td></tr>
     <tr><td>People placed between scanners</td><td style="text-align:left">Three or more scanners placed on a floor plan drawn to scale</td></tr>
     <tr><td>An Android phone</td><td style="text-align:left">The Home Assistant Companion app with its BLE Transmitter turned on</td></tr>
     <tr><td>An iPhone or Apple Watch</td><td style="text-align:left">Its IRK, from Private BLE Device or a spare ESP32 running irk-capture (<a href="/guides/phone-room-presence/">how</a>)</td></tr>
@@ -402,7 +402,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 <section class="wrap" id="demo">
   <div class="kick">Demo</div>
   <h2>Try it in your browser</h2>
-  <p class="lede">The demo is the real PadSpan panel on a sample house with made-up people, and there's nothing to install. It runs as PadSpan Pro, so it shows the paid parts too.</p>
+  <p class="lede">The demo is the real PadSpan panel on a sample house with made-up devices and visitors, and there's nothing to install. It runs as PadSpan Pro, so it shows the paid parts too.</p>
   <img class="heroimg" src="/demo/media/estate-3d-three-floors.jpg" width="1920" height="1080" alt="PadSpan's demo house in 3D: three floors pulled apart, furnished, with people, keys and a guest's tag in their rooms" loading="lazy">
   <p class="caption">The sample house in Live Aboard, furnished with PadSpan Pro.</p>
   <div class="docgrid" style="margin-top:18px">
@@ -418,13 +418,13 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
 <section class="wrap" id="pro">
   <div class="kick">PadSpan Pro</div>
-  <h2>PadSpan Pro adds people in the 3D house, Furnish, the wall screen's extras and every add-on</h2>
+  <h2>PadSpan Pro adds Furnish, the wall screen's extras and every add-on</h2>
   <p class="lede">Placing each light, the plain wall screen and the 3D house are free for everyone. Pro is a key you enter in the same integration. It adds everything below, it includes every add-on, and every new PadSpan feature is included while the key runs. PadSpan gets new releases every week, and buying Pro is what keeps them coming. <a href="/pro/">The PadSpan Pro page</a> goes through each feature in detail.</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
     <div class="feat">
       <h3>Only with Pro</h3>
       <ul class="steps">
-        <li><b>People and tags on the Atlas and in the 3D house</b>, where PadSpan places them.</li>
+        <li><b>Tags on the Atlas and in the 3D house</b>, where PadSpan places them.</li>
         <li><b>The 3D editor</b>, to draw doors, windows and doorways in the 3D house and set each device's height.</li>
         <li><b>Furnish</b> fills a room in one tap, or piece by piece from 33 kinds of furniture. Link a piece to a device and a lamp glows with its light, a TV lights up while it plays, and a fan's blades turn.</li>
         <li><b>The view flies to what happens.</b> On the sidebar and wall screens, the 3D house flies to a doorbell that rings, a door that opens or an alarm that goes off, with a camera's snapshot if you pick one, then goes back after 20 seconds. An administrator picks what to watch in Settings.</li>
@@ -513,7 +513,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
         <li>Your floor plan, from a picture, a PDF or a blank floor</li>
         <li>Every light in its room, a tap to switch</li>
         <li>Locks and shades, and alarms that stay red until someone resets them</li>
-        <li>Guest tags, Follow alerts and Home Assistant sensors</li>
+        <li>Visitor tags, Follow alerts and Home Assistant sensors</li>
         <li>Exact light and device placement, the wall screen and the 3D house</li>
       </ul>
       <a class="btn ghost" href="#install" style="margin-top:auto">Install free</a>
@@ -677,7 +677,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 <section class="wrap" id="install">
   <div class="kick">Install</div>
   <h2>Install it from the Marketplace</h2>
-  <p class="lede">You need Home Assistant 2024.8 or newer. The map, the lights and the alarms need nothing else. Who's where needs at least one Bluetooth scanner, and so do Lights follow people, Yesterday at home and guest tags. An ESPHome Bluetooth proxy, a Shelly Gen2 or newer set up as a scanner, or your Home Assistant machine's own Bluetooth will do.</p>
+  <p class="lede">You need Home Assistant 2024.8 or newer. The map, the lights and the alarms need nothing else. Who's where needs at least one Bluetooth scanner, and so do Lights follow people, Yesterday at home and visitor tags. An ESPHome Bluetooth proxy, a Shelly Gen2 or newer set up as a scanner, or your Home Assistant machine's own Bluetooth will do.</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
     <div class="feat">
       <h3>From the Marketplace (Home Assistant 2026.11+)</h3>
@@ -727,7 +727,7 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
   <div class="kick">Who makes it</div>
   <h2>Who makes PadSpan</h2>
   <div class="about">
-    <p>I'm <a href="https://github.com/gbroeckling">Garry Broeckling</a>. I designed my house to be automated from the start. Home Assistant could tell me who was home or away, but I wanted to see which room everyone was in, on a plan of the house, with the lights and doors on it too. So I built it.</p>
+    <p>I'm <a href="https://github.com/gbroeckling">Garry Broeckling</a>. I designed my house to be automated from the start. Home Assistant could tell me whether a phone was home or away, but I wanted the whole house on a plan: the lights and doors, and which room the keys, the tools or a contractor's tag were in. So I built it.</p>
     <p>I love creating and experimenting, and I've spent most of my working life building new solutions to problems, many of them in wireless and radio. I'm a ham, too. That helps, because Bluetooth presence is a radio problem.</p>
     <p>I write PadSpan with the help of AI coding tools, mostly Claude, but PadSpan is still my design. I decide what it does and how it works, I test it in my own house, and I sign off on every release. <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/HOW_PADSPAN_IS_BUILT.md">How PadSpan is built and checked</a>.</p>
   </div>

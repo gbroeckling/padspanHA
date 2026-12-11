@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import build  # noqa: E402
 
-BANNER = "Demo — a sample house, made-up people and devices"
+BANNER = "Demo — a sample house, made-up devices and visitors"
 SIZES = {"": (1600, 900), "_phone": (390, 844)}
 SHAPE = "(() => { const walk = (n) => { let t = ''; for (const c of n.childNodes) t += c.nodeType === 3 ? c.textContent : walk(c); if (n.shadowRoot) t += walk(n.shadowRoot); return t; }; return walk(document.getElementById('app')); })()"
 # Live Aboard's own window on what it draws (live_aboard.js _state), through

@@ -239,8 +239,8 @@ def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> No
 
 
 # What stays Pro after December 1: all the #pro box sells, after its one sentence on the free basics.
-_PRO_KEEPS = ("PadSpan Pro adds people in the 3D house, Furnish, the wall screen's extras and every add-on",
-              "People and tags on the Atlas and in the 3D house, where PadSpan places them.",
+_PRO_KEEPS = ("PadSpan Pro adds Furnish, the wall screen's extras and every add-on",
+              "Tags on the Atlas and in the 3D house, where PadSpan places them.",
               "The 3D editor, to draw doors, windows and doorways in the 3D house", "Furnish fills a room in one tap",
               "The view flies to what happens.",
               "The wall screen's extras: night dimming, the burn-in shift, floors in turn and Fully Kiosk motion wake.",

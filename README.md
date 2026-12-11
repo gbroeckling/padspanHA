@@ -2,11 +2,11 @@
 
 ### Your house as a Home Assistant control panel: every light on your floor plan, room presence for each phone, watch and tag, and the house in 3D on a wall screen
 
-[![PadSpan on a sample house: the whole house in 3D, lit rooms after dark with a guest's tag, tapping lights on the Atlas, then a new install's free Who's where now screen](./images/padspan-tour.webp)](https://padspan.traks.ca/demo/)
+[![PadSpan on a sample house: the whole house in 3D, lit rooms after dark with a visitor tag, tapping lights on the Atlas, then a new install's free Who's where now screen](./images/padspan-tour.webp)](https://padspan.traks.ca/demo/)
 
 PadSpan is an eminently intuitive control panel that gives you real mastery of your residence. Make it as simple or as complex as you need, and keep what you use most a tap away. Once it's a familiar part of your routine, you'll feel confident you have your space in the palm of your hand.
 
-It's a Home Assistant integration. It draws your house from its floor plan, floor by floor, with every light, lock and alarm in its room. With Bluetooth scanners it also shows which room each phone, watch and tag is in, every 5 seconds, and your automations get room, distance and home/away sensors. The tracking runs locally. I make PadSpan and use it every day in my own house: three floors, 5,000 sq ft and a 4K wall screen.
+It's a Home Assistant integration. It draws your house from its floor plan, floor by floor, with every light, lock and alarm in its room. With Bluetooth scanners it also shows which room your keys, equipment and visitor tags are in, every 5 seconds, and your automations get room, distance and home/away sensors. The tracking runs locally. I make PadSpan and use it every day in my own house: three floors, 5,000 sq ft and a 4K wall screen.
 
 ▶️ **Try it in your browser: [padspan.traks.ca/demo](https://padspan.traks.ca/demo/)**, the real panel on a sample house. The demo shows PadSpan Pro. Nothing to install.
 
@@ -38,7 +38,7 @@ Each of these works on its own, and they all share one map of your house.
 **Free** · Busy Times and Locate need Pro or the Presence insights add-on
 
 - **What you see:** **Who's where now**, on the first screen, puts each phone, watch and tag in the room whose Bluetooth scanner hears it best, from each scanner's Home Assistant area. No floor plan needed. Once your rooms are drawn, Overview shows everyone on every floor, and Traceback replays the last 7 days.
-- **What you tap:** **Track** names a phone that Home Assistant already tells apart, and PadSpan tracks it from then on. **Set room** gives a scanner with no area its room. Guests get a small Bluetooth tag for their visit, so PadSpan shows which room they're in.
+- **What you tap:** **Track** names a phone that Home Assistant already tells apart, and PadSpan tracks it from then on. **Set room** gives a scanner with no area its room. Visitors and contractors get a small Bluetooth tag while they're here, so PadSpan shows which room it's in.
 - **Needs:** at least one Bluetooth scanner: an ESPHome Bluetooth proxy, a Shelly Gen2 or newer set as a Bluetooth scanner ([one setting](https://padspan.traks.ca/guides/shelly-bluetooth-proxy/)), your Home Assistant machine's own Bluetooth, or an ESPresense node. One tells you home or away, one in each room you want told apart gives you rooms, and three or more placed on a measured plan add positions between them. [How many proxies do I need?](https://padspan.traks.ca/guides/bluetooth-proxies/)
 - **Already running Bermuda?** Keep it. [PadSpan runs next to it](https://padspan.traks.ca/guides/bermuda/) on the same proxies. [See it in the demo](https://padspan.traks.ca/demo/?page=panel)
 
@@ -165,24 +165,24 @@ For devices where you can't get an IRK, the experimental **MAC Rotation Bridging
 
 > **Acknowledgement:** The IRK extraction workflow is built on [Derek Seaman's irk-capture](https://github.com/DerekSeaman/irk-capture) — an ingenious ESP32 tool that emulates BLE peripherals to extract Identity Resolving Keys during pairing. It's what makes practical phone tracking in Home Assistant possible without rooting devices or owning a Mac.
 
-### Guests
+### Visitor tags
 
-Guests get a small Bluetooth tag for their visit, so PadSpan shows which room they're in. Each stay has the guest's name, an end date and its own report (when they arrived and left, and time in each room), kept 30 days by default and then deleted with the name. The name stays in Home Assistant and never goes in the usage report or a backup. Turn it on in **Settings → Tracking → Phones and guest tags → Guest tags**; a **Guests** screen appears while it's on. The [Guest Tags Guide](./docs/GUEST_TAGS_GUIDE.md) has the details.
+Visitors and contractors get a small Bluetooth tag while they're here, so PadSpan shows which room it's in. Each visit has the visitor's name, an end date and its own report (when they arrived and left, and time in each room), kept 30 days by default and then deleted with the name. The name stays in Home Assistant and never goes in the usage report or a backup. Turn it on in **Settings → Tracking → Phones and guest tags → Guest tags**; a **Guests** screen appears while it's on. The [Guest Tags Guide](./docs/GUEST_TAGS_GUIDE.md) has the details.
 
 ### History and alerts
 
 - **Traceback** replays the last 7 days of movement on your floors, NVR-style, with **Insights**: time in each room, entries and peak occupancy, exported as CSV or JSON.
 - **Share a replay** makes a 10 to 30 second clip from a stretch of Traceback. Names become Person 1 or initials, and the clip has no plan picture, address or coordinates in it. It's made in your browser as MP4, WebM or GIF, and nothing is uploaded.
 - **Follow** shows one device's room live with its movement timeline, and alerts you when it changes room, arrives or leaves. Alerts go through Home Assistant's own notify services: the Companion app for a phone, or a mail integration such as SMTP for email. PadSpan has no mailer of its own. Room-change alerts are held to one a minute per device.
-- **Yesterday at home** sends one morning message about the day before: comings and goings, guests, the rooms empty longest and lights left on in empty rooms (off until you turn it on).
+- **Yesterday at home** sends one morning message about the day before: comings and goings, visitor tags, the rooms empty longest and lights left on in empty rooms (off until you turn it on).
 - **Lights follow people** turns a room's lights on when someone with a named phone, watch or tag walks in, and off once the room has been empty for the time you set (2 minutes by default). It can wait for dark and keep quiet hours, and a light you turn off by hand stays off. Off until you turn it on, in **Settings → Tracking → Home Assistant and integrations**.
 - **Occupancy** counts people in the building, never devices.
 - **Busy Times** and **Locate** are Pro or the Presence insights add-on. **Full house activity** on the Atlas is Pro or the add-on of the same name, and **Forensics** is Pro or the Presence insights add-on, with Busy Times and Locate.
 
 ### What Home Assistant gets
 
-- A device tracker for each named device (its state is the room, or `not_home`), area and distance sensors, occupancy sensors per room (off by default), sub-zone sensors, and binary sensors for Vacation Mode and guests at home. Each power team is one Home Assistant `light`.
-- Events when a named device arrives or leaves (`padspan_device_arrived`, `padspan_device_departed`), when a followed one changes room (`padspan_room_change`), and for guest tags (`padspan_ha_guest`).
+- A device tracker for each named device (its state is the room, or `not_home`), area and distance sensors, occupancy sensors per room (off by default), sub-zone sensors, and binary sensors for Vacation Mode and visitor tags at home. Each power team is one Home Assistant `light`.
+- Events when a named device arrives or leaves (`padspan_device_arrived`, `padspan_device_departed`), when a followed one changes room (`padspan_room_change`), and for visitor tags (`padspan_ha_guest`).
 - `padspan_ha.announce` puts a big message with a chime on the PadSpan screens you name, read aloud, and `padspan_ha.reload_screens` reloads them (both need **Open screens** on).
 - Assist answers "Which room is Alex in?" once you add PadSpan's sentences, and `/padspan-ha?room=Kitchen` or `?follow=Alex` opens a room's card or Follow straight away.
 - Three blueprints: room lights follow people, lights on in whichever room you walk into, and lights off when a room is empty. [What can Home Assistant do once it knows the room?](https://padspan.traks.ca/guides/room-presence-automations/) has eight tested recipes.
@@ -284,7 +284,7 @@ It hangs next to the thermostat and the light switches.
 
 | The Atlas on a wall screen (Pro) | The main floor in 3D at night (Pro) |
 |:-:|:-:|
-| ![The Atlas on a wall screen: three floors of a sample house, lights glowing where they hang, a guest and a set of keys in their rooms](https://padspan.traks.ca/demo/media/estate-wall-atlas.jpg) | ![The sample house's main floor in 3D at night, furnished, with lit rooms, room temperatures, a guest's tag and a set of keys](https://padspan.traks.ca/demo/media/estate-3d-main-floor-night.jpg) |
+| ![The Atlas on a wall screen: three floors of a sample house, lights glowing where they hang, a visitor tag and a set of keys in their rooms](https://padspan.traks.ca/demo/media/estate-wall-atlas.jpg) | ![The sample house's main floor in 3D at night, furnished, with lit rooms, room temperatures, a guest's tag and a set of keys](https://padspan.traks.ca/demo/media/estate-3d-main-floor-night.jpg) |
 
 | Who's where now on a new install (free) | The 3D house on a wall screen (Pro) |
 |:-:|:-:|
@@ -390,7 +390,7 @@ Every step, with pictures: [From the Marketplace to your first room](https://pad
 | [Walls Guide](./docs/WALLS_GUIDE.md) | Wall materials and signal loss: where the numbers come from, real-world ranges, old buildings, and setting your own |
 | [Furnish Guide](./docs/FURNISH_GUIDE.md) | Furniture, devices and people in the 3D house: builders, from a photo, the shared library, Sweet Home 3D import |
 | [Wall Screen Guide](./docs/WALL_SCREEN_GUIDE.md) | PadSpan on a tablet or wall screen: kiosk links, full screen, going back home by itself |
-| [Guest Tags Guide](./docs/GUEST_TAGS_GUIDE.md) | Lending a guest a Bluetooth tag for their visit: turning it on, lending the tag, while they stay, when they give it back, and privacy |
+| [Guest Tags Guide](./docs/GUEST_TAGS_GUIDE.md) | Lending a visitor or contractor a Bluetooth tag while they're here: turning it on, lending the tag, while they stay, when they give it back, and privacy |
 | [PadSpan Pro](./docs/PADSPAN_PRO.md) | Pro and each add-on, the 90-day trial, entering a key, one key on several homes, getting Pro free as a tester, and invites |
 | [Troubleshooting](./docs/manual/26-troubleshooting.md) | Common issues and fixes; [Why does my phone jump between rooms?](https://padspan.traks.ca/guides/room-flapping/) for wrong rooms |
 | [Architecture](./docs/00_REPO_LOGIC_OVERVIEW.md) | High-level codebase architecture |
@@ -402,7 +402,7 @@ The **Training Hub** inside PadSpan has 16 animated walkthroughs covering every 
 
 ## Development
 
-I designed my house to be automated from the start. Home Assistant could tell me who was home or away, but I wanted to see which room everyone was in, on a plan of the house, with the lights and doors on it too. Nothing did all of that, so I built it.
+I designed my house to be automated from the start. Home Assistant could tell me whether a phone was home or away, but I wanted the whole house on a plan: the lights and doors, and which room the keys, the tools or a contractor's tag were in. Nothing did all of that, so I built it.
 
 I love creating and experimenting. I've spent most of my working life building new solutions to problems, many of them in wireless and radio, and I'm a ham. That helps, because Bluetooth presence is a radio problem.
 
