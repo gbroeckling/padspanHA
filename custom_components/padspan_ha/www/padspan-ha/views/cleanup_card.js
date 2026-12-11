@@ -1,0 +1,229 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The Cleanup card (cleanup.py, ws_cleanup.py; the owner, 2026-12-11: "If one calibration the existed before comes up
+// very bad 4 times add it to a list called cleanup, and add a button that allows a review of suspected bad points in
+// old fabric", "This needs to be done on a seperate card and very carefully. Put safeguards in place", "Put that card
+// in both locations"): the same card on the robot's card (robovac_card.js) and in Calibration (calibration.js), for an
+// administrator. Its words are group robot.
+//
+//   createCleanupCard(host)   {node, open()}: host {callWS(msg), toast(text, bad), ask(question, yes)}
+//
+// Closed until "Review suspected bad points" is pressed (the list is worked out then, off Home Assistant's loop, and
+// kept until something changes). First the receivers the background check names (radio first: a receiver spoiling
+// old points is the receiver's fault, not theirs), then the points. Every change: one at a time, a confirm that says
+// exactly what changes and what it does to the robot's own readings near it (worse said so), a second question for a
+// point the owner placed by hand, a backup first (the server's), and an Undo below.
+
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
+
+const S = {
+  card: "background:#0a150e;border:1px solid #1b3526;border-radius:10px;padding:10px 12px;margin-top:10px",
+  h: "font-size:14px;font-weight:700;margin-bottom:4px",
+  sub: "font-size:13px;font-weight:700;margin-top:10px",
+  muted: "font-size:12px;color:#90a4ae",
+  warn: "font-size:12px;color:#fbbf24",
+  bad: "font-size:12px;color:#f87171;font-weight:600",
+  row: "display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px",
+  item: "border-top:1px solid #1b3526;padding:8px 0",
+  btn: "background:#13251a;color:#e2e8f0;border:1px solid #2d5a3d;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer",
+  primary: "background:#2d6a4f;color:#fff;border:1px solid #52b788;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer",
+  danger: "background:#7f1d1d;color:#fff;border:1px solid #dc2626;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer",
+  confirm: "background:#0d1f14;border:1px solid #2d5a3d;border-radius:8px;padding:8px;margin-top:6px",
+};
+const day = (v) => {
+  const d = typeof v === "number" ? new Date(v * 1000) : new Date(v);
+  return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+};
+const num = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : 0);
+const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robot's") };
+const KIND = {
+  misplaced: (r) => r.found
+    ? t("Seems placed in the wrong spot: its signal fits {m} m from where it is placed.", { m: num(Math.hypot((r.found.x_m || 0) - ((r.placed || {}).x_m || 0), (r.found.y_m || 0) - ((r.placed || {}).y_m || 0))) })
+    : t("Seems placed in the wrong spot."),
+  other_floor: () => t("Seems to be on another floor than the one it is placed on."),
+  changed: (r) => (r.since && r.since.after && r.since.before)
+    ? t("Seems moved, swapped or re-powered between {after} and {before}: the points taken before then no longer match it.", { after: day(r.since.after), before: day(r.since.before) })
+    : t("Seems moved, swapped or re-powered since the points near it were taken."),
+};
+const TESTS = { fits: () => t("where its signal fits"), pauses: () => t("the robot's beacon pauses"), changed: () => t("a change since calibration") };
+
+/** Two dots and the line between: where a receiver is placed and where its signal fits (numbers only). */
+function showMap(r){
+  const p = r.placed || {}, f = r.found || {};
+  if (typeof p.x_m !== "number" || typeof f.x_m !== "number") return null;
+  const xs = [p.x_m, f.x_m], ys = [p.y_m, f.y_m], pad = 1.5;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) - x0 + pad, h = Math.max(...ys) - y0 + pad;
+  const s = Math.max(w, h), r0 = s / 30;
+  const svg = `<svg viewBox="${num(x0)} ${num(y0)} ${num(s)} ${num(s)}" width="180" height="180" role="img" aria-hidden="true">`
+    + `<rect x="${num(x0)}" y="${num(y0)}" width="${num(s)}" height="${num(s)}" fill="#08110c"/>`
+    + `<line x1="${num(p.x_m)}" y1="${num(p.y_m)}" x2="${num(f.x_m)}" y2="${num(f.y_m)}" stroke="#90a4ae" stroke-width="${num(r0 / 2)}" stroke-dasharray="${num(r0)}"/>`
+    + `<circle cx="${num(p.x_m)}" cy="${num(p.y_m)}" r="${num(r0 * 1.6)}" fill="#f87171"/>`
+    + `<circle cx="${num(f.x_m)}" cy="${num(f.y_m)}" r="${num(r0 * 1.6)}" fill="#52b788"/></svg>`;
+  const box = document.createElement("div");
+  box.style.cssText = "display:flex;gap:10px;align-items:center;margin-top:6px";
+  const pic = document.createElement("div");
+  pic.innerHTML = svg;
+  const key = document.createElement("div");
+  key.style.cssText = S.muted;
+  key.textContent = t("Red: where it is placed. Green: where its signal fits.");
+  box.append(pic, key);
+  return box;
+}
+
+export function createCleanupCard(host){
+  const st = { open: false, busy: false, data: null, failed: false, pending: null };
+  const node = document.createElement("div");
+  node.style.cssText = S.card;
+  node.setAttribute("data-cleanup", "card");
+  const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
+  const button = (text, style, fn, key) => {
+    const b = mk("button", style, text);
+    b.type = "button";
+    if (key) b.setAttribute("data-cleanup", key);
+    b.addEventListener("click", async (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      if (st.busy) return;
+      st.busy = true;
+      try { await fn(); } catch (err) { host.toast(String((err && err.message) || err), true); }
+      finally { st.busy = false; draw(); }
+    });
+    return b;
+  };
+  const call = (type, data) => host.callWS({ type: `padspan_ha/${type}`, ...(data || {}) });
+
+  async function load(force){
+    try { st.data = await call("cleanup_get", force ? { force: true } : {}); st.failed = false; }
+    catch (e) { st.failed = true; throw e; }
+  }
+
+  async function confirmPoint(p, action){
+    const pv = await call("cleanup_preview", { point: p.id, action });
+    st.pending = { kind: "point", id: p.id, action, pv };
+  }
+
+  function pointConfirm(box, p){
+    const pend = st.pending, pv = pend.pv;
+    const c = mk("div", S.confirm);
+    c.setAttribute("data-cleanup", "confirm");
+    const what = pend.action === "delete" ? t("This point is deleted from calibration.")
+      : pend.action === "less" ? t("Its weight goes from {a} to {b}: it counts less in positioning.", { a: num((pv.point || {}).weight ?? 1), b: num(pv.weight_to) })
+      : t("It moves to where the robot's readings say it belongs ({m} m).", { m: num(Math.hypot((pv.to || {}).x_m - pv.point.x_m, (pv.to || {}).y_m - pv.point.y_m)) });
+    c.appendChild(mk("div", "font-size:12px;font-weight:600", what));
+    c.appendChild(mk("div", S.muted, pv.checked
+      ? t("Of the robot's {n} readings near it, PadSpan places {b} within 1.5 m now, and {a} with this change.", { n: pv.checked, b: pv.before.right, a: pv.after.right })
+      : t("No robot readings near it to check this change against.")));
+    if (pv.worse) c.appendChild(mk("div", S.bad, t("This change makes PadSpan place the robot's readings worse. You can still apply it.")));
+    if (pv.owner) c.appendChild(mk("div", S.warn, t("You placed this point by hand.")));
+    c.appendChild(mk("div", S.muted, t("Calibration is backed up first, and you can undo it below.")));
+    const row = mk("div", S.row);
+    row.append(button(t("Apply"), pend.action === "delete" ? S.danger : S.primary, async () => {
+      if (pv.owner && !(await host.ask(t("Change a point you placed by hand? It is backed up first and can be undone."), t("Change it")))) return;
+      await call("cleanup_act", { point: p.id, action: pend.action });
+      st.pending = null;
+      host.toast(t("Done. Undo is below."));
+      await load(false);
+    }, "apply"), button(t("Cancel"), S.btn, async () => { st.pending = null; }, "cancel"));
+    c.appendChild(row);
+    box.appendChild(c);
+  }
+
+  function radioItem(r){
+    const box = mk("div", S.item);
+    box.setAttribute("data-cleanup", "radio-" + r.source);
+    box.appendChild(mk("div", "font-size:13px;font-weight:600", r.name || r.source));
+    box.appendChild(mk("div", "font-size:12px", (KIND[r.kind] || (() => r.kind))(r)));
+    box.appendChild(mk("div", S.muted, t("Found by: {tests}.", { tests: (r.agree || []).map(k => (TESTS[k] || (() => k))()).join(", ") })
+      + (r.explains ? " " + tn(r.explains, "It explains {n} strike against your points.", "It explains {n} strikes against your points.") : "")));
+    if (st.pending && st.pending.kind === "map" && st.pending.id === r.source) {
+      const m = showMap(r);
+      if (m) box.appendChild(m);
+    }
+    const row = mk("div", S.row);
+    if (r.found && typeof r.found.x_m === "number") row.appendChild(button(t("Move it there"), S.primary, async () => {
+      if (!(await host.ask(t("Move {name} to where its signal fits? The map is backed up first, and you can undo it below.", { name: r.name || r.source }), t("Move it")))) return;
+      await call("cleanup_radio_act", { source: r.source, action: "move" });
+      host.toast(t("Done. Undo is below."));
+      await load(false);
+    }, "radio-move"));
+    if (r.since && r.since.before) row.appendChild(button(t("Ignore its readings from before {date}", { date: day(r.since.before) }), S.btn, async () => {
+      if (!(await host.ask(t("Set {name}'s readings in points taken before {date} aside? Nothing is deleted: they are kept, and Undo below puts them back.", { name: r.name || r.source, date: day(r.since.before) }), t("Set aside")))) return;
+      await call("cleanup_radio_act", { source: r.source, action: "aside" });
+      host.toast(t("Done. Undo is below."));
+      await load(false);
+    }, "radio-aside"));
+    row.appendChild(button(t("It's placed right"), S.btn, async () => {
+      await call("cleanup_radio_act", { source: r.source, action: "right" });
+      await load(false);
+    }, "radio-right"));
+    if (r.found && typeof r.found.x_m === "number") row.appendChild(button(t("Show me"), S.btn, async () => {
+      st.pending = st.pending && st.pending.kind === "map" && st.pending.id === r.source ? null : { kind: "map", id: r.source };
+    }, "radio-show"));
+    box.appendChild(row);
+    return box;
+  }
+
+  function pointItem(p){
+    const box = mk("div", S.item);
+    box.setAttribute("data-cleanup", "point-" + p.id);
+    box.appendChild(mk("div", "font-size:13px;font-weight:600", p.label || t("Unnamed point")));
+    box.appendChild(mk("div", S.muted, [p.room, day(p.collected_at), (SENDER[p.sender] || (() => ""))()].filter(Boolean).join(" · ")));
+    box.appendChild(mk("div", "font-size:12px", p.other_floor
+      ? tn(p.strikes, "The robot's readings on another floor matched it better than the points where it stood, {n} time.", "The robot's readings on another floor matched it better than the points where they stood, {n} times.")
+      : tn(p.strikes, "The robot's readings {m} m away matched it better than the points where it stood, {n} time.", "The robot's readings {m} m away matched it better than the points where they stood, {n} times.", { m: num(p.away_m) })));
+    const row = mk("div", S.row);
+    row.append(
+      button(t("Keep it"), S.btn, async () => { await call("cleanup_act", { point: p.id, action: "keep" }); await load(false); }, "keep"),
+      button(t("Count it less"), S.btn, () => confirmPoint(p, "less"), "less"));
+    if (p.to) row.appendChild(button(t("Move it"), S.btn, () => confirmPoint(p, "move"), "move"));
+    row.appendChild(button(t("Delete it"), S.btn, () => confirmPoint(p, "delete"), "delete"));
+    box.appendChild(row);
+    if (st.pending && st.pending.kind === "point" && st.pending.id === p.id) pointConfirm(box, p);
+    return box;
+  }
+
+  function draw(){
+    while (node.firstChild) node.removeChild(node.firstChild);
+    node.appendChild(mk("div", S.h, t("Cleanup")));
+    if (!st.open) {
+      node.appendChild(mk("div", S.muted, t("Points in your older calibration that the robot's readings keep contradicting, and receivers that seem placed wrongly. Nothing changes unless you choose it.")));
+      node.appendChild(button(t("Review suspected bad points"), S.primary, async () => { st.open = true; await load(false); }, "open"));
+      return;
+    }
+    const d = st.data;
+    if (!d) { node.appendChild(mk("div", S.muted, st.failed ? t("The list could not be worked out. Try again.") : t("Working out the list…"))); return; }
+    const radios = d.radios || [], points = d.points || [];
+    if (!radios.length && !points.length) node.appendChild(mk("div", S.muted, t("Nothing suspected: no point has been contradicted by the robot's readings 4 times, and no receiver seems placed wrongly.")));
+    if (radios.length) {
+      node.appendChild(mk("div", S.sub, t("Receivers")));
+      node.appendChild(mk("div", S.muted, t("Checked first: a receiver that moved makes good points near it look wrong.")));
+      radios.forEach(r => node.appendChild(radioItem(r)));
+    }
+    if (points.length) {
+      node.appendChild(mk("div", S.sub, t("Suspected bad points")));
+      points.forEach(p => node.appendChild(pointItem(p)));
+    }
+    const undo = (d.undo || []).filter(u => !u.done);
+    if (undo.length) {
+      node.appendChild(mk("div", S.sub, t("Your changes")));
+      for (const u of undo) {
+        const row = mk("div", S.row);
+        row.setAttribute("data-cleanup", "undo-" + u.id);
+        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${u.label || u.source || ""} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside") }[u.action] || u.action)}`),
+          button(t("Undo"), S.btn, async () => { await call("cleanup_undo", { undo: u.id }); host.toast(t("Put back.")); await load(false); }, "undo"));
+        node.appendChild(row);
+      }
+    }
+    node.appendChild(mk("div", S.muted, t("Each change is backed up first and can be undone here. Points are listed after the robot's readings contradict them 4 times.")));
+    const row = mk("div", S.row);
+    row.append(button(t("Check again"), S.btn, () => load(true), "again"), button(t("Close"), S.btn, async () => { st.open = false; st.pending = null; }, "close"));
+    node.appendChild(row);
+  }
+
+  draw();
+  return { node, open: async () => { st.open = true; await load(false); draw(); } };
+}

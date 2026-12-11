@@ -109,7 +109,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/robovac_mode.js",
               # The Mapping block's words written since 2026-11-29 (the rest of it is still English only).
               "views/vacuum_import.js",
-              "views/robovac_beacon.js", "views/robovac_beacon_line.js"),
+              "views/robovac_beacon.js", "views/robovac_beacon_line.js", "views/cleanup_card.js"),
     # The robot card's Set up (2026-12-01: the guided line-up took robot past its budget). German first, like robot.
     "robot2": ("views/robovac_setup.js",
                # Several robots in one house (2026-12-01): their tabs, adding and removing one.

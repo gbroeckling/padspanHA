@@ -66,6 +66,8 @@ const S = await import(`./robovac_setup.js${new URL(import.meta.url).search}`).c
 const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);
 // What the robot found (robovac_found.js; group robot). Optional: without it the card is as before.
 const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).catch(() => null);
+// The Cleanup card (cleanup_card.js; group robot): the same card in Calibration. Optional: without it the card is as before.
+const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 // The Atlas's robot card (robovac_atlas.js): its refusals in words, for the presets started here. Optional.
 const A = await import(`./robovac_atlas.js${new URL(import.meta.url).search}`).catch(() => null);
 // The robot's map and its own settings (robovac_own.js; group robot). Optional: without it the card is as before.
@@ -553,6 +555,12 @@ export function openRobovacCard(api, info){
     // earlier runs are still listed, each with its Undo.
     // What the robot found (robovac_found.js): an administrator's too, only while the Beacon program is on.
     if (F) { const fp = F.foundPart(kit, s, st); if (fp) sheet.appendChild(fp); }
+    // The Cleanup card (cleanup_card.js, the owner, 2026-12-11: "Put that card in both locations"): suspected bad points
+    // and receivers, each change careful and undoable. One card kept across redraws, so an open list stays open.
+    if (CU) {
+      if (!st.cleanup) st.cleanup = CU.createCleanupCard({ callWS: (m) => hass.callWS(m), toast: kit.toast, ask: kit.ask });
+      sheet.appendChild(st.cleanup.node);
+    }
     // The Beacon improvement program's block (robovac_beacon.js): an administrator's, never on a wall (returned above).
     if (B && s.beacon) { const bp = B.beaconPart(kit, s, st); if (bp) sheet.appendChild(bp); }
     if (drv && !drv.can_run && !(s.runs || []).length) return;

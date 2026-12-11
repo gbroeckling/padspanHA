@@ -93,6 +93,8 @@ tuneSavePlanInit({ mapFracToMetres, metresToMapFrac });
 const { renderResults, calTips } = await import(`./calibration_results.js${new URL(import.meta.url).search}`);
 // Basic's links (views/focus.js): which lead out to an expert screen.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// The Cleanup card (cleanup_card.js; group robot): the same card is on the robot's card. Optional: without it, none here.
+const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 
 // The line to show when the snapshot holds no radios or devices (#88).
 // "Switch to Live mode" only when the server really said Sample; Live (or a
@@ -2147,6 +2149,15 @@ function _modelTab(ctx, el, cs, calData) {
   }
   ptsCard.appendChild(ptsList);
   wrap.appendChild(ptsCard);
+  // The Cleanup card (the owner, 2026-12-11: "Put that card in both locations"): suspected bad points and receivers,
+  // each change careful and undoable; an administrator's. One card kept across redraws, so an open list stays open.
+  if (CU && ctx.hass && ctx.hass.user && ctx.hass.user.is_admin) {
+    if (!ctx.state._cleanupCard) {
+      ctx.state._cleanupCard = CU.createCleanupCard({ callWS: (m) => ctx.actions.callWS(m), toast: (m, bad) => ctx.toast(m, bad),
+        ask: async (q) => (typeof confirm === "function" ? confirm(q) : false) });
+    }
+    wrap.appendChild(ctx.state._cleanupCard.node);
+  }
 
   wrap.appendChild(_actionsCard());
 
