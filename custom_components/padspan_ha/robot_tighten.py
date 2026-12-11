@@ -48,6 +48,7 @@ from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
 from . import robot_beacon_tighten as T
 from . import vacuum_import as vi
+from . import vacuum_run as vr
 from .quiet_errors import note as _quiet_error
 
 STORE_KEY = "padspan_ha.robot_beacon_tighten"
@@ -241,7 +242,10 @@ async def async_rebuild(hass, vs) -> None:
         seen = _seen(store)
         ho = T.heldout(data, outings, answers, rooms_flat, seen)
         store.data["held_back"] = sorted([list(k) for k in T.held_back(ho)])
-        nb = T.build(data, outings, answers, rooms_flat)
+        # Only readings newer than calibration's last change in their rooms (robot_beacon_tighten.cal_since): new
+        # points there moved the guesses, and a correction learnt before them would push the same way again.
+        since = T.cal_since(vr.calibration_points(hass), rooms_flat)
+        nb = T.build(data, outings, answers, rooms_flat, since)
         known = {b.get("hash") for b in seen}
         made = bool(nb["used"]) and nb["hash"] not in known
         if made:

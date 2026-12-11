@@ -340,3 +340,32 @@ async def test_a_night_reading_taken_while_the_alarm_stood_is_never_the_fingerpr
     await rig.store.async_append(night)
     await _one_clean(rig)
     assert "tag_off" not in rig.cfg
+
+
+# ── Tighten never corrects twice (robot_beacon_tighten.cal_since) ────────────
+
+def test_a_rooms_correction_is_learnt_only_from_readings_after_its_newest_point():
+    from custom_components.padspan_ha import robot_beacon_tighten as T
+    pts = [{"room": "Kitchen", "floor_id": "main", "collected_at": "2026-12-11T10:00:00+00:00"},
+           {"room": "Kitchen", "floor_id": "main", "collected_at": "2026-12-11T12:00:00+00:00"},
+           {"room": "Hall", "floor_id": "main", "collected_at": 1_000.0},
+           {"room": "", "floor_id": "main", "collected_at": "2026-12-11T13:00:00+00:00", "x_m": 99, "y_m": 99}]
+    since = T.cal_since(pts, {})
+    assert set(since) == {("main", "Kitchen"), ("main", "Hall")}
+    from datetime import datetime
+    assert since[("main", "Kitchen")] == datetime.fromisoformat("2026-12-11T12:00:00+00:00").timestamp()
+    rows = [{"id": "a", "ts": since[("main", "Kitchen")] - 1, "room": "Kitchen", "truth_room": "Kitchen"},
+            {"id": "b", "ts": since[("main", "Kitchen")] + 1, "room": "Kitchen", "truth_room": "Kitchen"},
+            {"id": "c", "ts": since[("main", "Kitchen")] + 1, "room": "Hall", "truth_room": "Kitchen"},
+            {"id": "d", "ts": 500.0, "room": "Hall", "truth_room": "Hall"}]
+    import custom_components.padspan_ha.robot_beacon_tighten as mod
+    full = [{**r, "outing": "o", "floor_id": "main", "cell": r["id"], "tx": 0, "ty": 0, "gx": 1, "gy": 1,
+             "same_floor": True} for r in rows]
+    orig = mod._rows
+    try:
+        mod._rows = lambda *a, **k: full
+        used = mod.build([], {}, {}, {}, since)["used"]
+        assert used == 2                                                    # b and c: newer than both rooms' points
+        assert mod.build([], {}, {}, {}, None)["used"] == 4
+    finally:
+        mod._rows = orig

@@ -1211,6 +1211,13 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def calibration_points(hass) -> list[dict]:
+    """Calibration's points, read only (a copy of the list), for a module that must never name calibration itself
+    (robot_tighten.py: when calibration last changed in each room). Nothing is written."""
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    return list(cal.list_points()) if cal is not None and hasattr(cal, "list_points") else []
+
+
 def run_for_client(r: dict, runs: list[dict] | None = None, points: list[dict] | None = None) -> dict:
     """A run as the card shows it: no point ids, no stops' readings; with every run given, how many of its stops
     are averaged with another run's visit to the same spot. points_kept: its points in calibration, by their
