@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.339",
+  "title": "Lamp light that glows",
+  "date": "2026-12-12",
+  "body_markdown": "### Changed\n- **Lit bulbs glow in Live Aboard.** A light that is on used to be a flat bright disc. It now has a hot middle and a soft bloom round it, wider for bigger fixtures.\n- **A warm bulb warms a wall, it no longer paints it orange.** The light a lamp throws on walls, floors, furniture and people leans to white, so a room lit at night looks lit, with its own colours still showing."
+ },
+ {
   "version": "0.38.338",
   "title": "Lifelike people, rebuilt",
   "date": "2026-12-12",
@@ -76,11 +82,5 @@
   "title": "A wall keeps the Atlas's look, cuts its top and bottom floors a bit, and remembers its zoom",
   "date": "2026-12-07",
   "body_markdown": "### New\n- **A wall remembers its own zoom.** Zoom or move the map by hand on a wall and that screen opens the same way after a restart; **100%** keeps the whole house the same way. It is kept in that screen's browser only, never in the saved view the other screens share.\n\n### Changed\n- **A wall screen draws its floors as it did before 0.38.324.** The rectangle plates, the usual angle and the saved Spacing and L / R are back; 0.38.324's turned house on floor-shaped plates is gone from walls.\n- **A wall's regular view uses the screen's width.** Edgecut off, a wall opens a little closer than the whole house: the top and bottom floors are cut a bit and the empty bands at the sides shrink. Edgecut still goes further and cuts the left and right too."
- },
- {
-  "version": "0.38.324",
-  "title": "A wall draws the whole house as large as its screen allows",
-  "date": "2026-12-07",
-  "body_markdown": "### Changed\n- **A wall screen's floors stand straight on top of each other and fill the screen.** Each floor stands on a plate the shape of its own rooms instead of a rectangle around them, so a floor covers only where it has rooms and the floors stand closer, every room still in sight. The house is turned so it is drawn as large as the screen allows: a long house runs across a wide wall. On a three-floor house the drawing came out about twice as wide, where the saved stack left wide empty bands on both sides. Only wall screens (`?kiosk=1`) change; moving Spacing or L / R by hand on a wall brings its saved stack back, and the saved spacing itself is never changed. Taps, drags and placements land on the same metres as before."
  }
 ]

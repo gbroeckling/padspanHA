@@ -4,6 +4,14 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.339 — Lamp light that glows (2026-12-12)
+
+### Changed
+- **Lit bulbs glow in Live Aboard.** A light that is on used to be a flat bright disc. It now has a hot middle and a soft bloom round it, wider for bigger fixtures.
+- **A warm bulb warms a wall, it no longer paints it orange.** The light a lamp throws on walls, floors, furniture and people leans to white, so a room lit at night looks lit, with its own colours still showing.
+
+---
+
 ## 0.38.338 — Lifelike people, rebuilt (2026-12-12)
 
 ### New
