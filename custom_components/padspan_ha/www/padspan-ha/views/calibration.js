@@ -1748,6 +1748,46 @@ function _heldoutLine(el, ho) {
     t("Tested on spots it hasn't seen: {results}.", { results: parts.join("; ") }) + better);
 }
 
+// ── Automatic points of beacons that are no longer pinned ───────────────────────
+// A pinned beacon's automatic points are PadSpan's own readings of the spot it was pinned at. Unpinning one now takes
+// them with it (ws_fabric_beacon_remove); the ones left by beacons unpinned before that are offered here, the owner's
+// press, after a backup. calibration_get's unpinned_auto: {beacons, points}.
+function _unpinnedAutoCard(ctx, el, calData) {
+  const u = calData && calData.unpinned_auto;
+  if (!u || !u.points) return null;
+  const card = el("div", { class: "card", "data-unpinned-auto": "card" });
+  card.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px" }, t("Points left by beacons that are no longer pinned")));
+  card.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px;line-height:1.5" },
+    tn(u.points, "{n} automatic point is from a beacon that is no longer pinned.", "{n} automatic points are from {b} beacons that are no longer pinned.", { b: u.beacons })
+    + " " + t("PadSpan took them by itself at the spot each beacon was pinned at. PadSpan still uses them, though nothing says those beacons are there now. The points you collected yourself are not touched.")));
+  const btn = el("button", { class: "btn", "data-unpinned-auto": "remove" }, t("Remove them"));
+  btn.addEventListener("click", async () => {
+    if (!confirm(tn(u.points, "Remove {n} automatic point? Calibration is backed up first.", "Remove {n} automatic points? Calibration is backed up first."))) return;
+    btn.disabled = true;
+    try {
+      const r = await ctx.actions.callWS({ type: "padspan_ha/calibration_unpinned_auto_remove" });
+      ctx.state.calibration = await ctx.actions.calibrationGet();
+      ctx.toast(tn(r.removed || 0, "Removed {n} automatic point. A backup was made first.", "Removed {n} automatic points. A backup was made first."));
+    } catch (e) {
+      ctx.toast(t("Nothing was removed: {why}", { why: ctx.helpers.errorText(e) }), true);
+    }
+    ctx.actions.renderRooms();
+  });
+  card.appendChild(btn);
+  return card;
+}
+
+/** Unpin a beacon; its automatic points go with it, after a backup (the server's), and the toast says how many. */
+async function _unpinBeacon(ctx, key) {
+  const r = await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key });
+  if (r && r.auto_removed) {
+    ctx.toast(tn(r.auto_removed, "Unpinned. Its {n} automatic calibration point went with it; a backup was made first.",
+      "Unpinned. Its {n} automatic calibration points went with it; a backup was made first."));
+    if (ctx.state.calibration) ctx.state.calibration = await ctx.actions.calibrationGet();
+  }
+  return r;
+}
+
 function _modelTab(ctx, el, cs, calData) {
   const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
   const pts  = calData.points || [];
@@ -1788,6 +1828,8 @@ function _modelTab(ctx, el, cs, calData) {
     }, t("Last computed: {when}", { when: model.last_computed })));
   }
   wrap.appendChild(computeCard);
+  const leftCard = tuneLivePhase(ctx.state) === "sample" ? null : _unpinnedAutoCard(ctx, el, calData);
+  if (leftCard) wrap.appendChild(leftCard);
 
   // Actions (Export / Import / Clear All). Built before the empty-state
   // return too: with no points is exactly when Import is needed.
@@ -2284,8 +2326,8 @@ function _matrixTab(ctx, el, cs, calData) {
         el("td", { style: "font-size:11px" }, deviceName(o, o.key)),
         el("td", { class: "muted", style: "font-size:11px" }, o.room || "—"),
         el("td", { style: "font-family:monospace;font-size:11px" }, o.anchor_drift_m != null ? `${o.anchor_drift_m}m` : "—"),
-        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[o.anchor_away ? "warn" : sev]}` },
-          o.anchor_away ? t("Carried off: it adds no points until it is back") : ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
+        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[sev]}` },
+          ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
       ]));
     }
     driftCard.appendChild(el("table", { class: "table" }, [
@@ -4642,7 +4684,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         }
         // Un-pin from the fabric first — a batch save never deletes.
         try {
-          if (tm.bk.key) await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key: tm.bk.key });
+          if (tm.bk.key) await _unpinBeacon(ctx, tm.bk.key);
           // No longer an existing pin: placed again, it is judged as new (a phone is held back).
           if (tm.bk.key && ctx.state.model && ctx.state.model.beacon_positions_m) delete ctx.state.model.beacon_positions_m[tm.bk.key];
         } catch(_) {}
@@ -5788,7 +5830,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         try {
           // Un-pin from the fabric first — a batch save never deletes.
           if (removedBk && removedBk.key) {
-            await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key: removedBk.key });
+            await _unpinBeacon(ctx, removedBk.key);
             // No longer an existing pin: placed again, it is judged as new.
             if (ctx.state.model && ctx.state.model.beacon_positions_m) delete ctx.state.model.beacon_positions_m[removedBk.key];
           }
@@ -6144,7 +6186,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
           const origMap = maps_list.find(m => m.id === map.id);
           if (origMap) {
             // Un-pin from the fabric first — a batch save never deletes.
-            if (bk.key) await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key: bk.key });
+            if (bk.key) await _unpinBeacon(ctx, bk.key);
             // No longer an existing pin: placed again, it is judged as new.
             if (bk.key && ctx.state.model && ctx.state.model.beacon_positions_m) delete ctx.state.model.beacon_positions_m[bk.key];
             bs.dirtyMaps[map.id] = false;

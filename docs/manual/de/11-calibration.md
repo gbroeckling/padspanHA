@@ -220,9 +220,11 @@ deinen Schlüsseln. So nutzt PadSpan sie:
   hinterlassen hat, und er bleibt für diese Stelle wahr, nachdem der Beacon weitergetragen wurde.
 - **Jeder Beacon hat seine eigene Stärke.** Ein starker und ein schwacher Tag gelten nie als gleich weit
   weg.
-- **Ein angehefteter Beacon, der weggetragen wird, fügt keine Punkte hinzu, solange er weg ist.**
-  Genauigkeit je Stelle zeigt **Weggetragen: fügt keine Punkte hinzu, bis er zurück ist**; ist er
-  zurück, geht es von selbst weiter. Die Ausnahme ist ein Fernseher: Er bewegt sich nie.
+- **Die automatischen Punkte eines gepinnten Beacons gehen mit seinem Pin.** Sie sind PadSpans eigene
+  Messungen der Stelle, an der der Beacon gepinnt war. Löst du einen Beacon, werden sie mit ihm
+  entfernt, nach einer Sicherung. Punkte von Beacons, die du in einer früheren Version gelöst hast,
+  stehen unter **Kalibrierung → Modell**, bei **Punkte von Beacons, die nicht mehr gepinnt sind**, mit
+  **Entfernen** (zuerst gesichert). Die Punkte, die du selbst gesammelt hast, werden nie angerührt.
 
 ## Das Funkmodell
 

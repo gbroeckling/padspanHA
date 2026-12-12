@@ -45,7 +45,7 @@ def _pt(i, who, x, y, rng, label=None, n=2.2, **kw):
     reads = []
     for s, (rx, ry) in RX.items():
         d = math.sqrt((x - rx) ** 2 + (y - ry) ** 2 + 1.0)
-        v = STRENGTH[who] + OFF[s] - 10 * n * math.log10(d) + rng.gauss(0, 1.2)
+        v = STRENGTH.get(who, -59.0) + OFF[s] - 10 * n * math.log10(d) + rng.gauss(0, 1.2)
         if v > -93:
             reads.append({"source": s, "name": s, "mean_rssi": round(v, 1), "rssi_samples": [v] * 3, "sample_count": 3})
     return {"id": f"{who}{i}", "device_id": who, "label": label or who, "x_m": x, "y_m": y, "floor_id": "main", "room": "",
@@ -105,16 +105,45 @@ def test_each_beacon_has_its_own_strength_and_one_line_for_all_has_none():
     assert rm.fits(model)["a"][0] == pytest.approx(model["house"] + model["rx"]["a"][0], abs=0.06)
 
 
-def test_a_beacon_carried_off_is_known_by_what_is_heard_of_it():
-    rng = random.Random(2)
-    at = lambda x, y, who="keys": {r["source"]: r["mean_rssi"] for r in _pt(1, who, x, y, rng)["scanner_readings"]}  # noqa: E731
-    home, online = at(2.0, 2.0), set(RX)
-    assert rm.at_spot(home, at(2.0, 2.0), online) is True
-    assert rm.at_spot(home, {s: v - 9.0 for s, v in at(2.0, 2.0).items()}, online) is True       # a weak battery is no move
-    assert rm.at_spot(home, at(10.5, 8.0), online) is False
-    assert rm.at_spot(home, {"a": -60.0}, online) is False                                      # nearly nobody hears it now
-    assert rm.at_spot(home, {"a": home["a"]}, {"a"}) is None                                    # the receivers are down
-    assert rm.at_spot({}, at(2.0, 2.0), online) is None                                         # its first reading there
+def _wrong(n=12, who="keys", pinned=(2.0, 2.0), really=(10.5, 8.0), label="[auto] Keys"):
+    """A pinned beacon's own points, read while it was somewhere else: keys pinned in one place and carried to another."""
+    rng = random.Random(21)
+    return [{**_pt(i, who, *really, rng, label=label), "id": f"auto_{who}{i}", "x_m": pinned[0], "y_m": pinned[1]} for i in range(n)]
+
+
+def test_automatic_points_go_with_their_pin_and_only_those():
+    """The owner's house, 2026-12-11: 513 of 690 points were the automatic points of keys, a phone and two cars,
+    unpinned weeks before and still believed. With its pin gone nothing says a beacon was ever at that spot."""
+    mine, robot = _walked(), [_pt(1, "robot", 3.0, 3.0, random.Random(1), label="[robot] r1 Kitchen")]
+    keys, tv = _wrong(), _wrong(4, "tv", label="[auto] [TV] Samsung 8 Series")
+    cs = CalibrationStore.__new__(CalibrationStore)
+    cs.data, cs.store = {"points": mine + keys + robot + tv, "model": {}}, SimpleNamespace(async_save=AsyncMock())
+    assert cs.unpinned_auto({"tv": {}}) == {"keys": 12} and cs.unpinned_auto({"keys": {}, "tv": {}}) == {}
+    assert cs.unpinned_auto(None) == {"keys": 12, "tv": 4}
+
+    async def go():
+        assert await cs.async_remove_auto({"keys"}) == 12 and cs.data["points"] == mine + robot + tv
+        assert await cs.async_remove_auto({"keys", "phone", "robot"}) == 0       # never the owner's own, or the robot's
+        assert cs.store.async_save.await_count == 1
+    import asyncio
+    asyncio.run(go())
+
+
+def test_a_receiver_the_model_has_not_heard_is_read_at_the_houses_strength():
+    """Beside the receivers of the model at the settings' own number, it sat a house's whole difference off."""
+    pts, site = _walked(), _site(z=(3.0, 3.0))                          # "z": placed, and in no point
+    vs = rm.visits(pts)
+    model = rm.solve(rm.cells(vs, rm.terms(vs, site)), site)
+    got = rm.fits(model, site)
+    assert got["z"] == (model["house"], site.n_exp) and set(rm.fits(model)) == set(RX) and rm.fits(None, site) == {}
+    cs = CalibrationStore.__new__(CalibrationStore)
+    cs.hass = SimpleNamespace(data={DOMAIN: {}})
+    cs.data = {"points": pts, "radio": {"kind": "visits", "why": "better", "house": model["house"],
+                                         "rx": {s: [*v, 0.9] for s, v in model["rx"].items()}}}
+    cs._model = SimpleNamespace(scanner_positions_m=lambda: {**{s: {} for s in RX}, "z": {}})
+    live = cs.path_loss_by_source()
+    assert live["z"] == {"rssi_1m": model["house"], "n": 2.5, "points": 0}
+    assert {s: (v["rssi_1m"], v["n"]) for s, v in live.items()} == got
 
 
 # ── the one test ─────────────────────────────────────────────────────────────
@@ -257,6 +286,18 @@ async def test_any_change_to_the_fabric_makes_it_again_and_copies_of_a_stay_do_n
     house.cal.data["points"][0]["weight"] = 0.5
     changed()
     assert await _settle(house) == 1
+
+
+async def test_a_house_too_small_to_test_still_gets_its_lines_from_the_points_it_has(house):
+    """Too few spots to choose a model by: what the house had stays, but lines of points no longer there are nobody's."""
+    cal = house.cal
+    cal.data["points"] = _walked(n=1) + _wrong(20, "tagA", (2.0, 2.0), (2.0, 2.0)) + _wrong(20, "tagB", (9.0, 6.0), (9.0, 6.0), "[auto] B")
+    cal.data["model"]["path_loss"] = {"a": {"n": 2.0, "rssi_1m": -50.0, "point_count": 40, "units": "m"}}
+    await _settle(house, fr.FIRST_S + 120)
+    assert cal.data["radio"]["why"] == "too_few" and cal.data["model"]["path_loss"]["a"]["n"] == 2.0      # as it was
+    assert await cal.async_remove_auto({"tagB"}) == 20
+    assert await _settle(house, 600) == 1 and cal.data["radio"]["why"] == "too_few"
+    assert cal.data["model"]["path_loss"] == cal.path_loss_lines() and "a" in cal.data["model"]["path_loss"]
 
 
 async def test_a_burst_of_changes_is_one_making_once_it_is_quiet(house):

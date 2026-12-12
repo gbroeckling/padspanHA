@@ -25,6 +25,7 @@ from .const import (
     DATA_FABRIC,
     DATA_OBJECTS,
     DEFAULT_FLOOR_ID,
+    CALIBRATION_STORE_KEY,
     DATA_CALIBRATION,
     DATA_ADAPTIVE,
     DATA_ALERTS,
@@ -346,6 +347,11 @@ async def ws_fabric_beacon_remove(hass: HomeAssistant, connection, msg) -> None:
     writes the entries it carries, so dropping a pin from an editor's draft
     has to be an explicit removal or the fabric keeps it (and re-injects it
     into the map on the next re-derive).
+
+    Its automatic calibration points go with the pin, after a backup ("auto_removed": how many): they are PadSpan's
+    own readings of the spot it was pinned at, and with the pin gone nothing says the beacon was ever there. Left in,
+    they stayed for good (tests/test_unpin_auto_points.py has the house that showed it). No backup, none removed: the
+    pin still goes.
     """
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
     if not mdl:
@@ -355,8 +361,18 @@ async def ws_fabric_beacon_remove(hass: HomeAssistant, connection, msg) -> None:
     if not key:
         connection.send_error(msg["id"], "invalid", "Pick a beacon first.")
         return
+    was_pinned = key in (mdl.beacon_positions_m() or {})
     await mdl.async_remove_beacon_position_m(key)
-    connection.send_result(msg["id"], {"ok": True})
+    removed = 0
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    try:
+        if was_pinned and cal is not None and cal.unpinned_auto(mdl.beacon_positions_m() or {}).get(key) \
+                and await _auto_backup(hass, "Before an unpinned beacon's automatic points were removed", [CALIBRATION_STORE_KEY]):
+            removed = await cal.async_remove_auto({key})
+            _bump(hass, "unpin_auto_removed")
+    except Exception:  # noqa: BLE001 - the pin is gone; its points stay, and Calibration's Model tab offers them
+        _quiet_error("ws_fabric:unpin_auto")
+    connection.send_result(msg["id"], {"ok": True, "auto_removed": removed})
 
 
 @websocket_api.websocket_command(

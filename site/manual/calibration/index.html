@@ -253,9 +253,11 @@ PadSpan uses them that way:</p>
 <li><b>A beacon at a spot is one look at that spot</b>, however many points it left there, and it stays true
 of that spot after the beacon has been carried on.</li>
 <li><b>Each beacon has its own strength.</b> A strong tag and a weak one are never read as the same distance.</li>
-<li><b>A pinned beacon that is carried off adds no points while it is away.</b> Accuracy by spot says
-<b>Carried off: it adds no points until it is back</b>; it starts again by itself once it is back. A TV
-is the exception: it never moves.</li>
+<li><b>A pinned beacon's automatic points go with its pin.</b> They are PadSpan's own readings of the spot
+the beacon was pinned at. Unpin a beacon and they are removed with it, after a backup. Points left
+by beacons you unpinned in an earlier version are listed on <b>Calibration → Model</b>, under <b>Points
+left by beacons that are no longer pinned</b>, with <b>Remove them</b> (backed up first). The points you
+collected yourself are never touched.</li>
 </ul>
 <h2 id="the-radio-model">The radio model</h2>
 <p>Live positions come from where your receivers are and from the radio model: how far away each

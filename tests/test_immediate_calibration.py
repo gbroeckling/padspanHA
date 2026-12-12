@@ -113,33 +113,18 @@ async def test_the_report_counts_a_pin_room_kept_off_an_auto_point():
 
 
 @pytest.mark.asyncio
-async def test_a_portable_beacon_adds_points_only_while_it_is_at_its_spot():
-    """The owner, 2026-12-11: "in general all beacons are portable, except the tv of course". Keys pinned in the Bedroom
-    and carried to the car had added "Bedroom" points read in the garage."""
+async def test_a_pinned_beacon_adds_points_whatever_it_is_called_or_reads():
+    """PadSpan does not guess whether a pinned beacon is at its pin, by its name or its signal (0.38.333 guessed from
+    its signal, 0.38.335 from its name; the owner, 2026-12-12: "Don't screw up peoples houses!"). A house's pinned
+    beacons add points as they always did; one unpinned adds none, and its points go with the pin (ws_fabric)."""
     import time
-    home = {"s1": -55.0, "s2": -62.0, "s3": -75.0, "s4": -80.0}
-    far = {"s1": -85.0, "s2": -80.0, "s3": -58.0, "s4": -54.0}
-    coord, cal = _coord()
-    cal.data = {"points": [{"id": f"cp{i}", "device_id": "ble:B1", "label": "[auto] Keys", "x_m": 1.0, "y_m": 2.0, "floor_id": "f1",
-                            "scanner_readings": [{"source": s, "mean_rssi": v} for s, v in home.items()]} for i in range(5)]}
-    pinned = {"ble:B1": {"room": "Kitchen", "x_m": 1.0, "y_m": 2.0, "floor_id": "f1"}}
-    online = {"ZZ": {s: -70.0 for s in home}}                          # the receivers are all up: something else is heard
-    clock = time.monotonic() + 1e6
-
-    async def window(reads, name="Keys"):
-        nonlocal clock
-        clock += 700.0
-        cal.async_add_point.reset_mock()
-        coord._beacon_autocal_buf = {"ble:B1": {s: [v] * 3 for s, v in reads.items()}}
-        await coord._inject_beacon_calibration(clock, pinned, {"ble:B1": {"room": "Kitchen", "address": "B1", "name": name}}, online, {})
-        return cal.async_add_point.await_count
-    assert await window(home) == 1 and coord._autocal_away["ble:B1"] is False
-    assert await window({s: v - 8 for s, v in home.items()}) == 1       # its battery is low: still there
-    assert await window(far) == 0 and coord._autocal_away["ble:B1"] is True
-    assert await window(home) == 1 and coord._autocal_away["ble:B1"] is False       # back: by itself
-    # The TV never moves, whatever its readings say.
-    assert await window(far, name="[TV] Samsung 8 Series") == 1
-    # Set down and pinned somewhere else: a new spot, nothing there to hold it against.
-    pinned["ble:B1"].update(x_m=8.0, y_m=1.0)
-    assert await window(far) == 1
-
+    buf = {"s1": [-85.0] * 3, "s2": [-80.0] * 3, "s3": [-58.0] * 3}                  # nothing like its earlier points
+    for name in ("Keys", "[TV] Samsung 8 Series", None):
+        coord, cal = _coord()
+        cal.data = {"points": [{"id": f"cp{i}", "device_id": "ble:B1", "label": "[auto] x", "x_m": 1.0, "y_m": 2.0, "floor_id": "f1",
+                                "scanner_readings": [{"source": s, "mean_rssi": v} for s, v in (("s1", -55.0), ("s2", -62.0), ("s3", -75.0))]}
+                               for i in range(5)]}
+        pin = {"room": "Kitchen", "x_m": 1.0, "y_m": 2.0, "floor_id": "f1"}
+        coord._beacon_autocal_buf = {"ble:B1": {k: list(v) for k, v in buf.items()}}
+        await coord._inject_beacon_calibration(time.monotonic() + 1e6, {"ble:B1": pin}, {"ble:B1": {"room": "Kitchen", "address": "B1", "name": name}}, {}, {})
+        assert cal.async_add_point.await_count == 1, name

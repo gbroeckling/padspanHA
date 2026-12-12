@@ -105,8 +105,6 @@ STATE_LEFT_OUT = {
     "_heldout": "accuracy test, off", "_heldout_mono": "accuracy test, off",
     "_heldout_running": "accuracy test, off", "_heldout_want": "accuracy test, off",
     "_heldout_seq": "accuracy test, off", "_heldout_again": "accuracy test, off",
-    # Whether a pinned beacon was carried off its spot; shown as the object's anchor_away, recorded with its result.
-    "_autocal_away": "recorded as the result's anchor_away",
     # Counters for log lines and the opt-in report.
     "_knn_log_count": "how often a debug line is logged",
     "_steady_rooms": "the opt-in report, off", "_fabric_pruned": "a one-time model clean-up",

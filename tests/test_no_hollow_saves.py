@@ -42,4 +42,5 @@ def test_calibration_claims_no_save_it_does_not_make():
     assert "// Auto-save the deletion" not in src
     # The real writes are still there.
     assert 'ctx.actions.radioResetQuiet(src)' in src
-    assert src.count('type: "padspan_ha/fabric_beacon_remove"') >= 3
+    # Each through _unpinBeacon, the one place that makes the call (and says what went with the pin).
+    assert src.count('type: "padspan_ha/fabric_beacon_remove"') == 1 and src.count("await _unpinBeacon(ctx, ") >= 3

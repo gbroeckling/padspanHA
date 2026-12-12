@@ -319,7 +319,7 @@ class _VisitsWithout:
         cs = {k: list(c) for k, c in self.cells.items()}
         for k in {self.of[j] for j in out_idx} - {None}:
             self.rm.add(cs, self.vs[k], self.tm[k], -1.0)
-        return self.rm.fits(self.rm.solve(cs, self.site))
+        return self.rm.fits(self.rm.solve(cs, self.site), self.site)
 
 
 def _strongest_area(readings: dict[str, float], source_area: dict[str, str]) -> str:

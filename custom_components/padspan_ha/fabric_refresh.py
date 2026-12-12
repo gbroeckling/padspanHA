@@ -141,11 +141,14 @@ async def _run(coord: Any, st: dict, sig: str) -> None:
 
 
 async def _readings(hass) -> list[dict]:
-    """The Beacon program's exact spots, tested only (fabric_judge); none without it."""
+    """The Beacon program's exact spots that are not calibration points, tested only (fabric_judge); none without it."""
     try:
         from . import robot_beacon_store as BS  # noqa: PLC0415
         from . import vacuum_findings as vf  # noqa: PLC0415
-        return await hass.async_add_executor_job(vf.beacon_points, await (await BS.store_for(hass)).async_records())
+        cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        points = list(cal.data.get("points") or []) if cal is not None else []
+        records = await (await BS.store_for(hass)).async_records()
+        return await hass.async_add_executor_job(lambda: vf.readings_beside(points, vf.beacon_points(records)))
     except Exception:  # noqa: BLE001 - the owner's spots alone
         _quiet_error("fabric_refresh:readings")
         return []
@@ -204,8 +207,10 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     if got["why"] == "too_few":         # as it was: its numbers too
         new.update({k: old[k] for k in ("rx", "level", "house", "visits") if k in old})
     new["since"] = now if moved_on({"kind": current, **old}, new, geo_changed) else old.get("since")
-    if got["kind"] == "lines" and got["why"] != "too_few":
-        # The same lines Recalculate draws, brought up to date.
+    points_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[0] != sig.split(".")[0]
+    if got["kind"] == "lines" and (got["why"] != "too_few" or points_changed):
+        # The same lines Recalculate draws, brought up to date: also in a house with too few spots to test, once its
+        # points have changed (some removed, say): lines of points no longer there are nobody's.
         new_lines = await hass.async_add_executor_job(cal.path_loss_lines)
         cal.data.setdefault("model", {})["path_loss"] = new_lines
     cal.data["radio"] = new

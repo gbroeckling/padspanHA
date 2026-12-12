@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-318 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+319 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -159,6 +159,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/calibration_room_walk_save` | `room`, `map_id` (optional), `device_id` (optional), `duration_s` (optional), `polls`, `replace` (optional) | with Enhanced security | `ws_calibration.py` | Save a walk the user confirmed, as room_walk points at the room's centre. |
 | `padspan_ha/calibration_save_point` | `point` | with Enhanced security | `ws_calibration.py` | Save one calibration point (position + per-scanner RSSI readings). |
 | `padspan_ha/calibration_swap_radio` | `old_source`, `new_source` | with Enhanced security | `ws_calibration.py` | Replace every occurrence of old_source with new_source in calibration data. |
+| `padspan_ha/calibration_unpinned_auto_remove` | – | with Enhanced security | `ws_calibration.py` | Remove the automatic points of every beacon that is no longer pinned, after a calibration backup (none: nothing is removed). |
 | `padspan_ha/capture_delete` | `session_id` | always | `ws_capture.py` | Remove one recorded session file by id. |
 | `padspan_ha/capture_get` | `session_id`, `offset` (optional), `limit` (optional) | always | `ws_capture.py` | One page of a session file — the export transport. |
 | `padspan_ha/capture_list` | – | always | `ws_capture.py` | Recorded sessions, newest first. |

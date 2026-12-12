@@ -129,6 +129,7 @@ from .ws_calibration import (  # noqa: F401  (re-exported: registration, tests, 
     ws_calibration_compute_model,
     ws_calibration_delete_point,
     ws_calibration_get,
+    ws_calibration_unpinned_auto_remove,
     ws_calibration_health_check,
     ws_calibration_relearn_radio,
     ws_calibration_retrain_rf,
@@ -364,6 +365,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_room_tag_purge_missing)
     websocket_api.async_register_command(hass, ws_integration_reload)
     websocket_api.async_register_command(hass, ws_calibration_get)
+    websocket_api.async_register_command(hass, ws_calibration_unpinned_auto_remove)
     websocket_api.async_register_command(hass, ws_calibration_room_walk_preview)
     websocket_api.async_register_command(hass, ws_calibration_room_walk_save)
     websocket_api.async_register_command(hass, ws_calibration_room_walk_remove)

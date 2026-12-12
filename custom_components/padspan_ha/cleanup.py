@@ -78,15 +78,14 @@ async def _inputs(hass, vs) -> dict:
     from . import robot_beacon_store as BS  # noqa: PLC0415
     from . import vacuum_findings as vf  # noqa: PLC0415
     from . import vacuum_use as vu  # noqa: PLC0415
-    from .robot_beacon import clean_owners  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     if cal is None or mdl is None:
         raise CleanupRefused("not_ready", "PadSpan is still loading")
     points = cal.list_points()
-    cleans = {c["id"] for c in clean_owners(hass)}
-    # The robot's spots: its room runs' calibration points and kept stops (a clean's points are its readings below).
-    runs = [p for p in points if is_robot_point(p.get("label")) and vu.owner_of(p) not in cleans]
+    # The robot's spots: its calibration points and its room runs' kept stops, and below the Beacon program's readings
+    # that are not calibration points (vacuum_findings.readings_beside): each spot once.
+    runs = [p for p in points if is_robot_point(p.get("label"))]
     runs += vu.stops_as_points((vs.data.get("runs") or []) if vs is not None else [], {str(p.get("id")) for p in points}, points)
     try:
         records = await (await BS.store_for(hass)).async_records()
@@ -94,7 +93,7 @@ async def _inputs(hass, vs) -> dict:
         _quiet_error("cleanup:records")
         records = []
     return {"points": points, "positions": mdl.scanner_positions_m() or {}, "rooms": dict(fab.rooms_flat() or {}) if fab else {},
-            "walls": mdl.rf_barriers_m() or [], "runs": runs, "pauses": vf.beacon_points(records)}
+            "walls": mdl.rf_barriers_m() or [], "runs": runs, "pauses": vf.readings_beside(points, vf.beacon_points(records))}
 
 
 def _key(inp: dict, st: dict) -> str:
@@ -258,7 +257,9 @@ async def async_preview(hass, pid: str, action: str) -> dict:
     live = _judged(hass, inp, after_pts, ids)
 
     def _both():
-        return _placed_right(cal, spots, inp["points"]), _placed_right(cal, spots, after_pts), live()
+        # Matched as the live match is (CalibrationStore.match_view), before and after.
+        return (_placed_right(cal, spots, cal.match_view(inp["points"])), _placed_right(cal, spots, cal.match_view(after_pts)),
+                live())
     (b_right, b_med), (a_right, a_med), lv = await hass.async_add_executor_job(_both)
     return {"action": action, "point": {k: row.get(k) for k in ("id", "label", "room", "floor_id", "x_m", "y_m", "weight", "collected_at")},
             "n": len(points), "to": ({"x_m": changed[0]["x_m"], "y_m": changed[0]["y_m"]} if action == "move" else None),
@@ -299,10 +300,13 @@ async def async_act(hass, pid: str, action: str) -> dict:
     out = await async_check(hass)
     row = _find(out, pid)
     if action == "keep":
+        uid = _answered(st, {"kind": "point", "action": "keep", "row": pid, "label": row.get("label") or "",
+                             "was": st["dismissed"].get(pid)})
         st["dismissed"][pid] = int(row["strikes"])
         await vs.async_save()
         vi.count_event(hass, "robot_cleanup:point_kept")
-        return {"done": "keep"}
+        hass.data.get(DOMAIN, {}).pop(DATA_KEPT, None)
+        return {"done": "keep", "undo": uid}
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
     snaps = copy.deepcopy(_members(cal.list_points(), row))
     changed = _changed(snaps, action, row)
@@ -326,6 +330,15 @@ async def async_act(hass, pid: str, action: str) -> dict:
     return {"done": action, "undo": uid}
 
 
+def _answered(st: dict, entry: dict) -> str:
+    """An answer that only takes a row off the list (Keep it, It's placed right) is the owner's change like any
+    other: listed under "Your changes" with its Undo, which puts the row back as it was answered before."""
+    uid = f"cu_{os.urandom(4).hex()}"
+    st["undo"].append({"id": uid, "at": time.time(), "done": False, **entry})
+    st["undo"] = st["undo"][-UNDO_KEPT:]
+    return uid
+
+
 async def async_radio_act(hass, source: str, action: str) -> dict:
     """The owner's change for one listed receiver: move it where it fits (after a map backup), set its readings from
     before the change aside (after a calibration backup; kept, put back by Undo), or it's placed right."""
@@ -342,11 +355,13 @@ async def async_radio_act(hass, source: str, action: str) -> dict:
     dom = hass.data.get(DOMAIN, {})
     uid = f"cu_{os.urandom(4).hex()}"
     if action == "right":
+        uid = _answered(st, {"kind": "radio", "action": "right", "source": source, "label": r.get("name") or source,
+                             "was": st["radios_ok"].get(source)})
         st["radios_ok"][source] = r["kind"]
         await vs.async_save()
         vi.count_event(hass, "robot_cleanup:radio_right")
         dom.pop(DATA_KEPT, None)
-        return {"done": "right"}
+        return {"done": "right", "undo": uid}
     if action == "move":
         to = r.get("found")
         if not to or not isinstance(to.get("x_m"), (int, float)):
@@ -393,7 +408,13 @@ async def async_undo(hass, uid: str) -> dict:
         raise CleanupRefused("undone", "That change was undone already")
     dom = hass.data.get(DOMAIN, {})
     cal, mdl = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL)
-    if u["kind"] == "point":
+    if u["action"] in ("keep", "right"):        # an answer: the row is back on the list (or as answered before it)
+        answers, key = (st["dismissed"], u.get("row")) if u["action"] == "keep" else (st["radios_ok"], u.get("source"))
+        if u.get("was") is None:
+            answers.pop(key, None)
+        else:
+            answers[key] = u["was"]
+    elif u["kind"] == "point":
         was_pts = u["points"]
         here = {str(x.get("id")) for x in cal.list_points()}
         still = [p for p in was_pts if str(p.get("id")) in here]

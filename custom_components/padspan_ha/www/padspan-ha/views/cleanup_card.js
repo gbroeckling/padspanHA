@@ -242,7 +242,7 @@ export function createCleanupCard(host){
       for (const u of undo) {
         const row = mk("div", S.row);
         row.setAttribute("data-cleanup", "undo-" + u.id);
-        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${plain(u.label) || u.source || ""} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside") }[u.action] || u.action)}`),
+        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${plain(u.label) || u.source || ""} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside"), keep: t("kept as it is"), right: t("said to be placed right") }[u.action] || u.action)}`),
           button(t("Undo"), S.btn, async () => { await call("cleanup_undo", { undo: u.id }); host.toast(t("Put back.")); await load(false); }, "undo"));
         node.appendChild(row);
       }

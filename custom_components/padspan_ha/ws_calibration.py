@@ -24,6 +24,7 @@ from .const import (
     DEFAULT_FLOOR_ID,
     OUTSIDE_FLOOR_ID,
     DATA_CALIBRATION,
+    NOT_LOADED_MESSAGE,
     CALIBRATION_STORE_KEY,
     MODEL_STORE_KEY,
     FABRIC_STORE_KEY,
@@ -219,7 +220,50 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
         "heldout": _heldout(hass),
         # The radio model positions use, and what the house's own test said (fabric_refresh.py).
         "radio": fabric_refresh.summary(hass),
+        # Automatic points of beacons that are no longer pinned (CalibrationStore.unpinned_auto): the Model tab offers
+        # to remove them.
+        "unpinned_auto": _unpinned(cal, hass),
     })
+
+
+def _pins(hass: HomeAssistant) -> dict[str, dict]:
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    try:
+        return dict(mdl.beacon_positions_m() or {}) if mdl is not None else {}
+    except Exception:
+        _quiet_error("ws_calibration:pins")
+        return {}
+
+
+def _unpinned(cal, hass: HomeAssistant) -> dict[str, int]:
+    left = cal.unpinned_auto(_pins(hass))
+    return {"beacons": len(left), "points": sum(left.values())}
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/calibration_unpinned_auto_remove"})
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_calibration_unpinned_auto_remove(hass: HomeAssistant, connection, msg) -> None:
+    """Remove the automatic points of every beacon that is no longer pinned, after a calibration backup (none: nothing
+    is removed). Never a point collected by hand, never the robot's, never a pinned beacon's."""
+    cal = await _get_cal_store(hass)
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    if mdl is None:
+        connection.send_error(msg["id"], "no_model", NOT_LOADED_MESSAGE)
+        return
+    left = cal.unpinned_auto(_pins(hass))
+    if not left:
+        connection.send_result(msg["id"], {"ok": True, "removed": 0, "unpinned_auto": {"beacons": 0, "points": 0}})
+        return
+    if not await _auto_backup(hass, "Before the automatic points of unpinned beacons were removed", [CALIBRATION_STORE_KEY]):
+        connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
+        return
+    removed = await cal.async_remove_auto(set(left))
+    _bump(hass, "unpinned_auto_removed")
+    coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+    if coord is not None and hasattr(coord, "heldout_rerun"):
+        coord.heldout_rerun()
+    connection.send_result(msg["id"], {"ok": True, "removed": removed, "unpinned_auto": _unpinned(cal, hass)})
 
 
 def _heldout(hass: HomeAssistant) -> dict[str, Any] | None:

@@ -208,6 +208,7 @@ ble:snapshot_settings
 ble:unload
 bright_import:import
 calibration_store:active_algorithm
+calibration_store:default_n
 calibration_store:excluded_sources
 calibration_store:fit_path_loss
 calibration_store:resolve_floor_id
@@ -336,7 +337,6 @@ power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
 presence:beacon_cal_settings
-presence:beacon_away
 presence:excluded_sources
 presence:follow_notify_guest
 presence:follow_notify_service
@@ -747,6 +747,7 @@ ws_calibration:health_live_radios
 ws_calibration:health_maps
 ws_calibration:heldout
 ws_calibration:note_points_seen
+ws_calibration:pins
 ws_common:init
 ws_common:is_rpa_addr
 ws_common:object_history_ttl_s
@@ -797,6 +798,7 @@ ws_fabric:resync_prune
 ws_fabric:resync_snapshot
 ws_fabric:rooms_merge
 ws_fabric:sync_mode_set
+ws_fabric:unpin_auto
 ws_factory_reset:delete_file
 ws_factory_reset:reset_bluetooth
 ws_factory_reset:robot_run

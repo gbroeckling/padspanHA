@@ -474,5 +474,12 @@
 "Worked out from {n} stays: each beacon at each spot counts once, with its own strength.": {"one": "Calculé à partir d'un séjour : chaque balise compte une fois par endroit, avec sa propre puissance.", "other": "Calculé à partir de {n} séjours : chaque balise compte une fois par endroit, avec sa propre puissance."},
 "PadSpan's own test chose it: {a} of {m} test spots in the right room, {b} before.": "Le propre test de PadSpan l'a choisi : {a} points de test sur {m} dans la bonne pièce, {b} avant.",
 "It is worked out again by itself after calibration, a receiver or a wall changes.": "Il est recalculé tout seul quand la calibration, un récepteur ou un mur change.",
-"Carried off: it adds no points until it is back": "Emportée : elle n'ajoute aucun point avant son retour"
+"Points left by beacons that are no longer pinned": "Points laissés par des balises qui ne sont plus épinglées",
+"PadSpan took them by itself at the spot each beacon was pinned at. PadSpan still uses them, though nothing says those beacons are there now. The points you collected yourself are not touched.": "PadSpan les a pris lui-même à l’endroit où chaque balise était épinglée. PadSpan les utilise encore, alors que rien ne dit que ces balises y sont aujourd’hui. Les points que vous avez relevés vous-même ne sont pas touchés.",
+"Remove them": "Les supprimer",
+"Nothing was removed: {why}": "Rien n’a été supprimé : {why}",
+"{n} automatic points are from {b} beacons that are no longer pinned.": {"one": "1 point automatique vient d’une balise qui n’est plus épinglée.", "other": "{n} points automatiques viennent de {b} balises qui ne sont plus épinglées."},
+"Remove {n} automatic points? Calibration is backed up first.": {"one": "Supprimer 1 point automatique ? L’étalonnage est d’abord sauvegardé.", "other": "Supprimer {n} points automatiques ? L’étalonnage est d’abord sauvegardé."},
+"Removed {n} automatic points. A backup was made first.": {"one": "1 point automatique supprimé. Une sauvegarde a d’abord été faite.", "other": "{n} points automatiques supprimés. Une sauvegarde a d’abord été faite."},
+"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Désépinglée. Son point d’étalonnage automatique est parti avec elle ; une sauvegarde a d’abord été faite.", "other": "Désépinglée. Ses {n} points d’étalonnage automatiques sont partis avec elle ; une sauvegarde a d’abord été faite."}
 }

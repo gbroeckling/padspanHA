@@ -112,7 +112,7 @@ def _fits(kind: str, near: list[int], train: list[dict], tm: list, cells: dict, 
     for i in near:
         if kind == "visits_robot" or not train[i]["robot"]:
             rm.add(cs, train[i], tm[i], -1.0)
-    return rm.fits(rm.solve(cs, site))
+    return rm.fits(rm.solve(cs, site), site)
 
 
 def deciding(res: dict[str, dict[str, dict]]) -> str | None:

@@ -289,6 +289,25 @@ def _fid(kind: str, *key: Any) -> str:
     return "f_" + hashlib.sha1(("|".join([kind, *(str(k) for k in key)])).encode("utf-8")).hexdigest()[:10]
 
 
+SAME_SPOT_M = 0.3            # a reading this near its own clean's calibration point is that point
+
+
+def readings_beside(points: list[dict], readings: list[dict]) -> list[dict]:
+    """The Beacon program's readings (beacon_points) that are not already in calibration: one whose clean added a
+    point at its spot (the slider's new points, robot_beacon.py) is that point, and is left out here. The one way to "the
+    robot's spots beside calibration's points": the fabric's test (fabric_refresh), the Cleanup card and the receiver
+    check each count a spot once."""
+    from .vacuum_use import owner_of  # noqa: PLC0415
+    by: dict[str, list[tuple[str, float, float]]] = {}
+    for p in points or ():
+        if isinstance(p, dict) and is_robot_point(p.get("label")) and isinstance(p.get("x_m"), (int, float)) \
+                and isinstance(p.get("y_m"), (int, float)):
+            by.setdefault(str(owner_of(p) or ""), []).append((str(p.get("floor_id") or ""), float(p["x_m"]), float(p["y_m"])))
+    return [r for r in readings or () if not any(
+        fl == str(r.get("floor_id") or "") and math.dist((x, y), (r["x_m"], r["y_m"])) <= SAME_SPOT_M
+        for fl, x, y in by.get(str(r.get("outing") or "\0"), ()))]
+
+
 def beacon_points(records: list[dict]) -> list[dict]:
     """The Beacon program's readings as robot points: the robot's exact spot, each receiver's mean RSSI and its
     packets over the reading. A reading whose tag its clean's tag watch left out, or whose clean came off, is not
@@ -317,7 +336,8 @@ def beacon_points(records: list[dict]) -> list[dict]:
         if reads:
             timed = (r.get("readings") or {}).get("sampler") in ("every", "poll")
             ts = r.get("ts")
-            out.append({"id": f"beacon:{r.get('id')}", "label": f"{ROBOT_LABEL} beacon {tr.get('room') or ''}".strip(),
+            out.append({"id": f"beacon:{r.get('id')}", "outing": str(r.get("outing") or ""),
+                        "label": f"{ROBOT_LABEL} beacon {tr.get('room') or ''}".strip(),
                         "x_m": float(tr["x_m"]), "y_m": float(tr["y_m"]), "floor_id": str(tr.get("floor_id") or ""),
                         "scanner_readings": reads, "span_s": float(top) if timed else None,
                         # When it was read (radio_check's "changed": a later reading of the same spot).
@@ -733,7 +753,8 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
     "other_floor", "spots": [{"x_m", "y_m", "floor_id"}], "to": {"x_m", "y_m", "floor_id"} (where the robot's spots it
     matched lie: Move it's target, on one floor)}], "by_radio": {source: strikes it explains}}. Pure."""
     from .radio_check import sender  # noqa: PLC0415
-    from .radio_model import merged, stays_put  # noqa: PLC0415
+    from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
+    from .radio_model import merged  # noqa: PLC0415
     cal = merged([p for p in cal_points or () if isinstance(p, dict) and isinstance(p.get("x_m"), (int, float))
                   and isinstance(p.get("y_m"), (int, float)) and not is_robot_point(p.get("label"))])
     sus = frozenset(suspects or ())
@@ -762,7 +783,7 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
         if len(strikes) < CLEANUP_STRIKES + base:
             continue
         p = index[key]
-        if stays_put(p.get("label")):       # a TV was where it is: readings that disagree say a receiver changed
+        if is_beacon_auto_point(p.get("label")):       # PadSpan's own points of a pinned beacon: never the owner's to be asked about (they go with its pin)
             continue
         same = [s for s, f in strikes if f >= 0]
         to = None

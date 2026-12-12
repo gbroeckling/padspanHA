@@ -3819,7 +3819,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
                            "room", "room_confidence", "rssi_margin_confidence",
                            "outside", "_smoothed", "_stale", "room_unsure",
                            "_pinned", "anchor_true_x_m", "anchor_true_y_m",
-                           "anchor_true_floor_id", "anchor_drift_m", "anchor_drift_severity", "anchor_away")
+                           "anchor_true_floor_id", "anchor_drift_m", "anchor_drift_severity")
             obj_list = (snap.get("objects") or {}).get("list") or []
             for obj in obj_list:
                 key = obj.get("key", "")

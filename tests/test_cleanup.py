@@ -211,28 +211,34 @@ async def test_a_receiver_moved_where_it_fits_and_back(home, monkeypatch):
     assert home.moves[-1] == ("e", 6.0, 2.0, "main") and home.backups[-1][1] == ("padspan_ha.fabric",)
     await cu.async_undo(home.hass, done["undo"])
     assert home.moves[-1][:3] == ("e", RX["e"][0], RX["e"][1])
-    # Placed right: off the list while the verdict stays the same.
-    assert (await cu.async_radio_act(home.hass, "e", "right"))["done"] == "right"
-    assert (await cu.async_check(home.hass, force=True))["radios"] == []
+    # Placed right: off the list while the verdict stays the same; an answer is a change with its Undo like any other.
+    said = await cu.async_radio_act(home.hass, "e", "right")
+    assert said["done"] == "right" and (await cu.async_check(home.hass, force=True))["radios"] == []
+    assert [(u["action"], u["source"], u["done"]) for u in (await cu.async_check(home.hass))["undo"]][0] == ("right", "e", False)
+    await cu.async_undo(home.hass, said["undo"])
+    assert [r["source"] for r in (await cu.async_check(home.hass))["radios"]] == ["e"]
+    with pytest.raises(cu.CleanupRefused):
+        await cu.async_undo(home.hass, said["undo"])                              # never twice
 
 
-# ── a portable beacon's stay is one row, and one test says what a change does ─
+# ── a stay is one row, and one test says what a change does ──────────────────
 
-def _stay(home, n=12):
-    """A pinned beacon's copies at one spot, read while it was 8 m away: the bad point, n times over."""
+def _stay(home, n=12, label="Carried tag"):
+    """The bad point n times over: the owner stood there with one tag and took it n times (or, "[auto] ...", a pinned
+    beacon's own copies, read while it was 8 m away)."""
     bad = next(p for p in home.cal.data["points"] if p["id"] == "owner_bad")
     home.cal.data["points"] = [p for p in home.cal.data["points"] if p["id"] != "owner_bad"] + [
-        {**copy.deepcopy(bad), "id": f"auto{i}", "label": "[auto] Keys", "device_id": "keys"} for i in range(n)]
+        {**copy.deepcopy(bad), "id": f"auto{i}", "label": label, "device_id": "keys"} for i in range(n)]
     home.cal.rf_points_changed()
-    return [p["id"] for p in home.cal.data["points"] if p["label"] == "[auto] Keys"]
+    return [p["id"] for p in home.cal.data["points"] if p["label"] == label]
 
 
 async def test_a_beacons_stay_is_one_row_one_change_and_one_undo(home):
     ids = _stay(home)
     (row,) = (await cu.async_check(home.hass))["points"]
-    assert sorted(row["ids"]) == sorted(ids) and row["id"].startswith("stay_") and row["sender"] == "auto"
+    assert sorted(row["ids"]) == sorted(ids) and row["id"].startswith("stay_") and row["sender"] == "owner"
     pv = await cu.async_preview(home.hass, row["id"], "delete")
-    assert pv["n"] == len(ids) and pv["owner"] is False and pv["after"]["right"] >= pv["before"]["right"]
+    assert pv["n"] == len(ids) and pv["owner"] is True and pv["after"]["right"] >= pv["before"]["right"]
     before = copy.deepcopy(home.cal.data["points"])
     done = await cu.async_act(home.hass, row["id"], "delete")
     assert not {p["id"] for p in home.cal.data["points"]} & set(ids) and len(home.backups) == 1
@@ -240,11 +246,51 @@ async def test_a_beacons_stay_is_one_row_one_change_and_one_undo(home):
     await cu.async_undo(home.hass, done["undo"])
     assert sorted(home.cal.data["points"], key=lambda p: p["id"]) == sorted(before, key=lambda p: p["id"])
     assert home.cal.store.async_save.await_count == saves + 1                     # one save, not one per point
-    # Kept: the row stays away though its copies come and go.
+    # Kept: the row stays away though its copies come and go; and Keep it has its Undo too.
+    kept = await cu.async_act(home.hass, row["id"], "keep")
+    assert (await cu.async_check(home.hass))["points"] == []
+    await cu.async_undo(home.hass, kept["undo"])
+    assert [r["id"] for r in (await cu.async_check(home.hass))["points"]] == [row["id"]]
     await cu.async_act(home.hass, row["id"], "keep")
     home.cal.data["points"] = [p for p in home.cal.data["points"] if p["id"] != ids[0]]
     home.cal.rf_points_changed()
     assert (await cu.async_check(home.hass))["points"] == []
+
+
+async def test_nobody_is_asked_about_a_pinned_beacons_own_points(home):
+    """The owner, 2026-12-11: "What is with you and the non fixed beacons!!! Keys are keys, they move around!!!". PadSpan's
+    own points of a pinned beacon are never a row to judge here; they go with its pin, and this card deletes none."""
+    ids = _stay(home, label="[auto] Keys")
+    assert (await cu.async_check(home.hass, force=True))["points"] == []
+    assert set(ids) <= {p["id"] for p in home.cal.data["points"]}
+
+
+async def test_a_moved_point_is_drawn_where_it_now_is(home):
+    """Its place on a picture follows its metres. Move it had left the point drawn where it had been."""
+    bad = next(p for p in home.cal.data["points"] if p["id"] == "owner_bad")
+    bad.update(map_id="plan1", x_frac=0.1, y_frac=0.1)
+    seen = []
+    home.cal._model = SimpleNamespace(metres_to_map_frac=lambda x, y, mid: (seen.append(mid) or (x / 20.0, y / 20.0)))
+    (row,) = (await cu.async_check(home.hass))["points"]
+    done = await cu.async_act(home.hass, row["id"], "move")
+    now = next(p for p in home.cal.data["points"] if p["id"] == "owner_bad")
+    assert (now["x_frac"], now["y_frac"]) == (round(now["x_m"] / 20.0, 4), round(now["y_m"] / 20.0, 4)) and "plan1" in seen
+    await cu.async_undo(home.hass, done["undo"])
+    back = next(p for p in home.cal.data["points"] if p["id"] == "owner_bad")
+    assert (back["x_frac"], back["y_frac"]) == (round(back["x_m"] / 20.0, 4), round(back["y_m"] / 20.0, 4))
+
+
+def test_a_reading_that_became_a_calibration_point_is_one_spot_not_two():
+    """The slider's new points are the Beacon program's own readings: the fabric's test and this card counted such a
+    spot twice."""
+    pts = [{"id": "cp1", "label": "[robot] bo_1 Kitchen (tag 0.1 m above the floor)", "x_m": 2.0, "y_m": 2.0, "floor_id": "main"},
+           {"id": "cp2", "label": "by hand", "x_m": 5.0, "y_m": 5.0, "floor_id": "main"}]
+    reads = [{"id": "beacon:a", "outing": "bo_1", "x_m": 2.1, "y_m": 2.0, "floor_id": "main"},      # that point
+             {"id": "beacon:b", "outing": "bo_1", "x_m": 6.0, "y_m": 2.0, "floor_id": "main"},      # the same clean, elsewhere
+             {"id": "beacon:c", "outing": "bo_2", "x_m": 2.0, "y_m": 2.0, "floor_id": "main"},      # another clean's reading
+             {"id": "beacon:d", "outing": "", "x_m": 5.0, "y_m": 5.0, "floor_id": "main"}]
+    assert [r["id"] for r in vf.readings_beside(pts, reads)] == ["beacon:b", "beacon:c", "beacon:d"]
+    assert vf.readings_beside([], reads) == reads
 
 
 def test_a_spot_with_no_point_near_it_blames_none():

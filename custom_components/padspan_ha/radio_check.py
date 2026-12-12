@@ -75,7 +75,7 @@ def _fp(p: dict) -> dict[str, float]:
 
 
 def sender(p: dict) -> str:
-    """Which kind of sender a point's readings came from: the robot's tag, a pinned beacon's [auto] or the owner's."""
+    """Which kind of sender a point's readings came from: the robot's tag, a pinned beacon's own ([auto]) or the owner's."""
     lab = p.get("label")
     return "robot" if is_robot_point(lab) else "auto" if is_beacon_auto_point(lab) else "owner"
 
@@ -240,7 +240,12 @@ def check(cal_points: list[dict], positions: dict, rooms: dict | None, run_point
     robot = runs + list(pause_points or [])
     names = {str(r.get("source")): str(r["name"]) for p in raw + robot for r in p.get("scanner_readings") or ()
              if isinstance(r, dict) and r.get("name") and r["name"] != r.get("source")}
-    fits = misplaced(raw, robot, site, rooms, kind=kind, excluded=excluded, names=names) if site is not None else {}
+    # The fit and its test of live positions on calibration as it is (the robot's own points in it), and beside it the
+    # robot's spots that are not calibration points: each spot once, and the model judged is the one in use.
+    in_cal = [p for p in cal_points or () if isinstance(p, dict) and is_robot_point(p.get("label"))]
+    have = {str(p.get("id")) for p in in_cal}
+    beside = [p for p in robot if str(p.get("id")) not in have]
+    fits = misplaced(raw + in_cal, beside, site, rooms, kind=kind, excluded=excluded, names=names) if site is not None else {}
     # A beacon's stay at a spot is one look at it, not fifty; each day's apart, as a step is dated by them.
     days: dict[str, list[dict]] = {}
     for p in raw:
