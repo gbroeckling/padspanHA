@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.338",
+  "title": "Lifelike people, rebuilt",
+  "date": "2026-12-12",
+  "body_markdown": "### New\n- **Two more haircuts** (a ponytail, curly) and **eye colour**, on the figure's card (hold a person) and in Furnish → People & devices. Glasses now have rims and arms, and a cap has a crown and a peak.\n- **The card's figure breathes** while it stands, and fills its frame.\n\n### Changed\n- **Lifelike figures are rebuilt from the head down.** The first lifelike figures (0.38.337) were tubes and balls. Now the body is shaped (a chest, a waist, shoulders, calves), the head is sculpted with a jaw, a nose, a brow and ears, and the face is painted on: eyes, brows, a mouth, and a beard where there is one. Hands have thumbs and shoes have soles.\n- **A real walk.** Each foot now stays where it is put down while the body passes over it, the heel rises before the toe leaves, the hips and shoulders turn against each other, and a person turns to face the way they are going instead of snapping round.\n- **Clothes read as clothes.** A collar on a T-shirt, cuffs on long sleeves, a hood, pocket and strings on a hoodie, a zip and collar on a jacket, a belt with tucked-in tops, socks with shorts and skirts.\n- **A soft shadow under each figure**, so people stand on the floor.\n\n### Fixed\n- **The card's Save, Cancel and Remove stay in sight** on a short screen."
+ },
+ {
   "version": "0.38.337",
   "title": "People who walk, and a card to dress them; Unreadable pins remove nothing",
   "date": "2026-12-12",
@@ -76,11 +82,5 @@
   "title": "A wall draws the whole house as large as its screen allows",
   "date": "2026-12-07",
   "body_markdown": "### Changed\n- **A wall screen's floors stand straight on top of each other and fill the screen.** Each floor stands on a plate the shape of its own rooms instead of a rectangle around them, so a floor covers only where it has rooms and the floors stand closer, every room still in sight. The house is turned so it is drawn as large as the screen allows: a long house runs across a wide wall. On a three-floor house the drawing came out about twice as wide, where the saved stack left wide empty bands on both sides. Only wall screens (`?kiosk=1`) change; moving Spacing or L / R by hand on a wall brings its saved stack back, and the saved spacing itself is never changed. Taps, drags and placements land on the same metres as before."
- },
- {
-  "version": "0.38.323",
-  "title": "Announce from the rail, and by voice",
-  "date": "2026-12-07",
-  "body_markdown": "### New\n- **📢 in the Atlas's rail opens Announce with the rooms that can speak now as buttons.** Before, the only way in was a room's own sheet, and on a wall a tap on a small room's floor often landed on one of its lights and switched it instead. A screen picks the room it announced in last again. Shown only while Tell a person is on.\n- **🎤 Speak in Announce.** Where the screen's browser may use a microphone, say the message and Home Assistant's own speech-to-text (its preferred Assist pipeline's) writes it into the box; read it, then press Send. Nothing is sent by speaking. A browser allows a microphone only over https: a wall that opens Home Assistant over http needs Chrome started with `--unsafely-treat-insecure-origin-as-secure=http://<Home Assistant address>:8123` (the manual, Alerts → Announce in a room)."
  }
 ]
