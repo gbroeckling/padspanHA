@@ -232,7 +232,7 @@ const C = {
   // takes the card past the top of the map. Scaled with the card on a wall (its zoom). Go comes after the row, never
   // scrolled away inside it.
   rooms: "display:flex;flex-wrap:wrap;gap:6px;max-height:194px;overflow-y:auto;overscroll-behavior:contain",
-  // Vacuum, Mop, Vacuum + mop (robovac_mode.js), above Full house and the rooms: the one the robot is set to filled.
+  // Vacuum, Mop, Vacuum then mop, both at once (robovac_mode.js), above Full house and the rooms: the one the robot is set to filled.
   modes: "display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px",
   mode: "box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
     + "text-align:center;font:600 13px/1.2 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);"

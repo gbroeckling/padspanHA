@@ -767,7 +767,10 @@ Roboter lesen kann.
 
 Beide Karten beginnen mit dem **Reinigungsmodus** des Roboters, wo seine Integration einen hat (die
 Dreame-Integration von Home Assistant, Ecovacs, Valetudo über MQTT): **Saugen**, **Wischen** oder
-**Saugen + Wischen**, der eingestellte mit einem ✓ gefüllt. Ein Tippen stellt die eigene Einstellung
+**Saugen + Wischen**, der eingestellte mit einem ✓ gefüllt. Ein Roboter, der erst saugen und danach
+wischen kann, hat auch **Erst saugen, dann wischen**, und **Beides zugleich** für den einen Durchgang,
+der beides zusammen macht. Manche Roboter bieten **Erst saugen, dann wischen** nur an, solange sie
+nicht reinigen. Ein Tippen stellt die eigene Einstellung
 des Roboters, nach der jede Reinigung geht, wer sie auch startet. Einstellungen wie **Mop extend**
 lassen den Roboter nicht wischen; sie ändern nur, wie er wischt. Dieselbe Einstellung steht zuoberst
 in der Gruppe **Wischen** der eigenen Einstellungen des Roboters.

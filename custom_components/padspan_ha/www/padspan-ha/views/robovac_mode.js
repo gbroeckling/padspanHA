@@ -9,10 +9,14 @@
 // Sweeping. "Make the card modes far more clear, and move basic mop to the top of the card", Vacuum / Mop / Both chips
 // by Go. Its words are group robot.
 //
+// Vacuum, then mop is a kind of its own (the owner, 2026-12-12: "are you sure that vacuum should mop first then vacuum?
+// ... fix that in the code, makes no sense"): "mopping_after_sweeping" was taken for both at once, which then won, so a
+// robot that can vacuum a room first and mop it after was never offered it.
+//
 //   modeOf(h, vacuum)   the robot's own select that says vacuum, mop or both (Tasshack dreame_vacuum's Cleaning mode,
 //                       Ecovacs' work mode, Valetudo's operation mode over MQTT): on the vacuum's device, not a room's,
 //                       with a vacuum option and a mop option. Null where its integration has none.
-//   modeRow(mk, look, mode, pick)   the chips: Vacuum, Mop, Vacuum + mop, the robot's own setting picked (✓).
+//   modeRow(mk, look, mode, pick)   the chips: Vacuum, Mop, Vacuum then mop, both at once, the robot's own setting picked (✓).
 //   pickMode(h, mode, kind)          Home Assistant's select.select_option, only when a chip is pressed.
 //
 // Imports nothing but its words.
@@ -20,18 +24,23 @@
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(() => ({ t: _fill }));
 
-export const KINDS = ["vacuum", "mop", "both"];
+export const KINDS = ["vacuum", "mop", "then", "both"];
 const words = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
 const VAC = /\b(sweep|sweeps|sweeping|vacuum|vacuums|vacuuming)\b/, MOP = /\b(mop|mops|mopping)\b/;
 
-/** An option's kind: "vacuum", "mop", "both" (both words: "sweeping_and_mopping", "mop_after_vacuum") or null. */
+/** An option's kind: "vacuum", "mop", "then" (vacuumed first, mopped after: "mopping_after_sweeping", "vacuum_then_mop"),
+ *  "both" (at once: "sweeping_and_mopping") or null. A mode that mops first is none of them: wet dust. */
 export function kindOf(option) {
   const w = words(option), v = VAC.test(w), m = MOP.test(w);
-  return v && m ? "both" : v ? "vacuum" : m ? "mop" : null;
+  if (!v || !m) return v ? "vacuum" : m ? "mop" : null;
+  const one = w.split(/\b(?:after|then|before)\b/);          // the words on each side of the one that says the order
+  if (one.length !== 2) return "both";
+  const first = /\bafter\b/.test(w) ? one[1] : one[0];
+  return VAC.test(first) && !MOP.test(first) ? "then" : null;
 }
 
 /** The robot's own vacuum-or-mop select on the page's Home Assistant (hass.entities, hass.states): {eid, st, opts:
- *  {vacuum, mop, both?}, now: its kind or null} or null. A setting named a mode wins over another that fits. */
+ *  {vacuum, mop, then?, both?}, now: its kind or null} or null. A setting named a mode wins over another that fits. */
 export function modeOf(h, vacuum) {
   const ents = (h && h.entities) || {}, states = (h && h.states) || {};
   const dev = vacuum && ents[vacuum] ? ents[vacuum].device_id : null;
@@ -44,8 +53,7 @@ export function modeOf(h, vacuum) {
     const opts = {};
     for (const o of Array.isArray(st.attributes && st.attributes.options) ? st.attributes.options : []) {
       const k = kindOf(o);
-      // Both: "and" before "after" or "then" (Ecovacs has vacuum_and_mop and mop_after_vacuum).
-      if (k && (!opts[k] || (k === "both" && /\band\b/.test(words(o)) && !/\band\b/.test(words(opts[k]))))) opts[k] = String(o);
+      if (k && !opts[k]) opts[k] = String(o);
     }
     if (!opts.vacuum || !opts.mop) continue;
     const named = /\bmode\b/.test(w) ? 1 : 0;
@@ -56,9 +64,11 @@ export function modeOf(h, vacuum) {
   return best;
 }
 
-/** Each chip's words: short, the robot's own option named in its title. */
-export function kindText(kind) {
-  return kind === "vacuum" ? t("Vacuum") : kind === "mop" ? t("Mop") : t("Vacuum + mop");
+/** Each chip's words: short, the robot's own option named in its title. Beside Vacuum, then mop, the pass that does both
+ *  says so ("Vacuum + mop" alone reads as one after the other). */
+export function kindText(kind, opts) {
+  return kind === "vacuum" ? t("Vacuum") : kind === "mop" ? t("Mop") : kind === "then" ? t("Vacuum, then mop")
+    : opts && opts.then ? t("Both at once") : t("Vacuum + mop");
 }
 
 /** The chips, or null without a mode. look: {box, caption, row, chip, chipOn} (the card's own styles); pick(kind, chip)
@@ -73,7 +83,7 @@ export function modeRow(mk, look, mode, pick) {
   row.setAttribute("aria-label", t("Cleaning mode"));
   for (const kind of KINDS) {
     if (!mode.opts[kind]) continue;
-    const on = mode.now === kind, b = mk("button", on ? look.chipOn : look.chip, (on ? "✓ " : "") + kindText(kind));
+    const on = mode.now === kind, b = mk("button", on ? look.chipOn : look.chip, (on ? "✓ " : "") + kindText(kind, mode.opts));
     b.type = "button";
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", on ? "true" : "false");

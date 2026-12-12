@@ -490,7 +490,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   RC.closeRobovacCard();
 
   // Which setting, on each kind of robot: Tasshack's Cleaning mode (not Carpet cleaning, CleanGenius mode or a room's),
-  // Ecovacs' work mode (both: vacuum_and_mop before mop_after_vacuum), Valetudo's operation mode; none unavailable,
+  // Ecovacs' work mode (mop_after_vacuum apart from vacuum_and_mop), Valetudo's operation mode; none unavailable,
   // on another device, or with only one of vacuum and mop.
   const one = (rows) => {
     const h = { entities: { "vacuum.r": { device_id: "d" } }, states: { "vacuum.r": state("docked") } };
@@ -506,15 +506,28 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   check("mode", dreame && dreame.eid === "select.r_cleaning_mode" && dreame.now === "vacuum"
     && JSON.stringify(dreame.opts) === JSON.stringify({ vacuum: "sweeping", mop: "mopping", both: "sweeping_and_mopping" }), dreame);
   const ecovacs = one([["select.r_work_mode", "work_mode", "mop_after_vacuum", ["vacuum", "mop", "mop_after_vacuum", "vacuum_and_mop"]]]);
-  check("mode", ecovacs && ecovacs.opts.both === "vacuum_and_mop" && ecovacs.now === "both", ecovacs);
+  check("mode", ecovacs && ecovacs.opts.both === "vacuum_and_mop" && ecovacs.opts.then === "mop_after_vacuum" && ecovacs.now === "then", ecovacs);
+  // His P10 Pro Ultra on its dock (2026-12-12): vacuum first, then mop, is offered beside both at once, and a press on it
+  // sets that option. Cleaning, the robot leaves it out: no chip for it then.
+  const p10 = one([["select.r_cleaning_mode", "cleaning_mode", "mopping", ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"]]]);
+  const said = [], mkEl = (tag, style, text) => { const e = document.createElement(tag); if (style) e.setAttribute("style", style); if (text) e.textContent = text; return e; };
+  const p10row = M.modeRow(mkEl, {}, p10, (kind) => said.push(kind));
+  check("mode", all(p10row, "button").map(b => b.textContent).join("|") === "Vacuum|✓ Mop|Vacuum, then mop|Both at once"
+    && all(p10row, "button").map(b => b.title).join() === "sweeping,mopping,mopping_after_sweeping,sweeping_and_mopping", all(p10row, "button").map(b => b.textContent));
+  await press(all(p10row, "button")[2]);
+  const sent = [];
+  await M.pickMode({ callService: async (...a) => { sent.push(a); } }, p10, said[0]);
+  check("mode", JSON.stringify(sent) === JSON.stringify([["select", "select_option", { entity_id: "select.r_cleaning_mode", option: "mopping_after_sweeping" }]]), sent);
   const valetudo = one([["select.r_operation_mode", "", "mop", ["vacuum", "mop", "vacuum_and_mop"]]]);
   check("mode", valetudo && valetudo.now === "mop", valetudo);
   check("mode", one([["select.r_cleaning_mode", "cleaning_mode", "unavailable", ["sweeping", "mopping"]]]) === null
     && one([["select.r_cleaning_mode", "cleaning_mode", "sweeping", ["sweeping", "mopping"], "other"]]) === null
     && one([["select.r_suction", "suction_level", "quiet", ["quiet", "standard"]]]) === null
     && one([["select.r_mode", "", "vacuum", ["vacuum", "vacuum_and_mop"]]]) === null, "none");
-  check("mode", ["sweeping", "Vacuuming", "mopping", "sweeping_and_mopping", "mop_after_vacuum", "standard"].map(M.kindOf).join()
-    === "vacuum,vacuum,mop,both,both,", "kinds");
+  check("mode", ["sweeping", "Vacuuming", "mopping", "sweeping_and_mopping", "mop_after_vacuum", "Mopping after sweeping", "vacuum_then_mop",
+    "Vacuum then Mop", "vacuum_before_mop", "standard"].map(M.kindOf).join() === "vacuum,vacuum,mop,both,then,then,then,then,then,", "kinds");
+  // Mopped first, vacuumed after is no choice of ours.
+  check("mode", ["sweeping_after_mopping", "mop_then_vacuum", "mop_before_vacuum"].map(M.kindOf).every(k => k === null), "mop first");
   // Options in words: Home Assistant's own where the page has it.
   check("mode", O.optionWords({ formatEntityState: (s, o) => (o === "mopping" ? "Wischen" : "") }, {}, "mopping") === "Wischen"
     && O.optionWords(null, null, "sweeping_and_mopping") === "Sweeping and mopping", "words");

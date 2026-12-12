@@ -669,7 +669,9 @@ the robot.
 
 Both cards start with the robot's **Cleaning mode** where its integration has one (Home Assistant's
 Dreame integration, Ecovacs, Valetudo over MQTT): **Vacuum**, **Mop** or **Vacuum + mop**, the one
-the robot is set to filled with a ✓. A tap sets the robot's own setting, which every clean goes by,
+the robot is set to filled with a ✓. A robot that can vacuum first and mop after has **Vacuum, then
+mop** too, and **Both at once** for the single pass that does the two together. Some robots offer
+**Vacuum, then mop** only while they are not cleaning. A tap sets the robot's own setting, which every clean goes by,
 whoever starts it. Settings such as **Mop extend** don't make the robot mop; they only change how it
 mops. The same setting leads the **Mopping** group of the robot's own settings.
 

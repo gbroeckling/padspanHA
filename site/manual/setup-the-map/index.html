@@ -664,7 +664,9 @@ list: what the robot is doing and its battery, and its presets, shown only while
 the robot.</p>
 <p>Both cards start with the robot's <b>Cleaning mode</b> where its integration has one (Home Assistant's
 Dreame integration, Ecovacs, Valetudo over MQTT): <b>Vacuum</b>, <b>Mop</b> or <b>Vacuum + mop</b>, the one
-the robot is set to filled with a ✓. A tap sets the robot's own setting, which every clean goes by,
+the robot is set to filled with a ✓. A robot that can vacuum first and mop after has <b>Vacuum, then
+mop</b> too, and <b>Both at once</b> for the single pass that does the two together. Some robots offer
+<b>Vacuum, then mop</b> only while they are not cleaning. A tap sets the robot's own setting, which every clean goes by,
 whoever starts it. Settings such as <b>Mop extend</b> don't make the robot mop; they only change how it
 mops. The same setting leads the <b>Mopping</b> group of the robot's own settings.</p>
 <p>While the robot cleans, or holds a clean paused, the card's status line says how far the clean has
