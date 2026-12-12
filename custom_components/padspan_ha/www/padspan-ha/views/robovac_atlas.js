@@ -162,6 +162,16 @@ export function keepPicked(picked, presets){
   return (Array.isArray(picked) ? picked : []).filter(id => here.has(id));
 }
 
+/** How Go looks, on the robot's card and on the Atlas's (the owner, 2026-12-12: "a go button that makes sense,
+ *  different color, size, shape"): the one button that sends the robot off, so nothing like the rooms picked beside
+ *  it. A pill, not a chip; amber, not the picked rooms' green; taller and bolder; a play mark before its words (drawn
+ *  as its background, so its words stay "Go · 2 rooms"). */
+const GO_MARK = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 1.5v13l11-6.5z' fill='%231b1405'/%3E%3C/svg%3E\")";
+export const GO_LOOK = "box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:52px;min-width:176px;"
+  + "padding:10px 28px 10px 52px;border-radius:999px;cursor:pointer;font:800 16px/1.1 Inter,system-ui,sans-serif;letter-spacing:.2px;"
+  + "color:#1b1405;border:1px solid #fde68a;box-shadow:0 3px 14px rgba(245,158,11,.38),inset 0 1px 0 rgba(255,255,255,.45);"
+  + `background:${GO_MARK} no-repeat 24px 50%/16px 16px,linear-gradient(180deg,#fcd34d,#f59e0b)`;
+
 /** Go's words: "Go · 1 room", "Go · 3 rooms". */
 export function goText(n){
   return tn(n, "Go · {n} room", "Go · {n} rooms");
@@ -513,7 +523,7 @@ export function createRobotCard(o = {}){
             if (!rooms) {
               rooms = mk("div", C.rooms); rooms.setAttribute("data-robot-atlas", "rooms"); list.appendChild(rooms);
               rows = rooms; rowsFor = robot;
-              if (picked.length) button(goText(picked.length), true, (r) => go(r), "go");
+              if (picked.length) button(goText(picked.length), true, (r) => go(r), "go", list, `${GO_LOOK};width:100%;margin-top:4px`);
             }
             const on = picked.includes(p.id);
             const b = button((on ? "✓ " : "") + String(p.name || ""), false, (r) => pick(p.id, r), "preset-" + p.id, rooms, on ? C.roomOn : C.room);

@@ -591,7 +591,9 @@ await tryCase("pick-go", async () => {
     && room("Hall").style.getPropertyValue("background") !== "#2d6a4f" && m.log.acts.length === 0 && m.log.asks.length === 0, k.style.cssText);
   check("pick-go", !!goBtn() && goBtn().textContent === "Go · 1 room" && goBtn().parentNode === row().parentNode
     && [...row().parentNode.children].indexOf(goBtn()) === [...row().parentNode.children].indexOf(row()) + 1
-    && goBtn().style.getPropertyValue("min-height") === "44px", words(el()));
+    // Its own look (2026-12-12, GO_LOOK): a tall amber pill, never a picked room's green chip.
+    && goBtn().style.getPropertyValue("min-height") === "52px" && goBtn().style.getPropertyValue("border-radius") === "999px"
+    && goBtn().style.cssText === `${RA.GO_LOOK};width:100%;margin-top:4px` && !goBtn().style.cssText.includes("#2d6a4f"), [words(el()), goBtn() && goBtn().style.cssText]);
   // A second tap lets it go; Go goes with the last.
   await press(room("Kitchen"));
   check("pick-go", room("Kitchen").textContent === "Kitchen" && !goBtn(), words(el()));
