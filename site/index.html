@@ -752,6 +752,27 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.336</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">12 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>The carried-off guess from 0.38.333 is gone.</b> PadSpan no longer judges from a pinned beacon's signal whether it was carried off, and Cleanup no longer lists a pinned beacon's automatic points.</li>
+          <li><b>Keep it and It's placed right on the Cleanup card have an Undo</b>, under Your changes, like every other change there.</li>
+          <li><b>A beacon's automatic points stayed for good after it was unpinned.</b> A pinned beacon adds calibration points by itself, at the spot where it is pinned. When you unpinned it, those points stayed and PadSpan kept using them, though nothing said the beacon was still there. Now unpinning a beacon removes its automatic points with it, after a backup.</li>
+          <li><b>Points left by beacons unpinned earlier.</b> Calibration → Model shows how many there are, with <b>Remove them</b> (calibration is backed up first). Nothing is removed until you press it, and the points you collected yourself are never touched.</li>
+          <li><b>A point moved on the Cleanup card was still drawn at its old place</b> on Calibration's maps. It is drawn where it now is, and so is one put back with Undo.</li>
+          <li><b>Cleanup's fingerprint check before a change</b> now matches points the way live matching does.</li>
+          <li><b>A robot reading that became a calibration point was counted twice</b> in PadSpan's own test, on the Cleanup card and in the receiver check.</li>
+          <li><b>A receiver with no calibration reading yet</b> is read at your house's usual signal strength, like the other receivers.</li>
+          <li><b>In a house with too few spots to test</b>, the signal lines are worked out again when its points change.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.335</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">11 December 2026</span>
