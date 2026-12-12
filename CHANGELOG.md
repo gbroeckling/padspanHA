@@ -4,6 +4,13 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.340 — A Go button that looks like one (2026-12-12)
+
+### Changed
+- **Go on the robot vacuum's card stands out.** After you pick rooms, **Go** is now a tall amber pill with a play mark, on the robot's own card and on the Atlas's robot card. It used to look like one more picked room. What it does is unchanged: it starts the rooms you picked, in the order you picked them.
+
+---
+
 ## 0.38.339 — Lamp light that glows (2026-12-12)
 
 ### Changed
