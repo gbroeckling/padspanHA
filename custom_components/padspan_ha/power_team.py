@@ -951,8 +951,14 @@ class Team:
             if rgb and new.state == "on":
                 self._rgb[eid] = rgb                   # still moving to what we sent: this is ours
             return
-        led = self._follows()                          # (with both channels a hand's, only whose colour it is now still matters)
-        if self.phase not in self._HEARS or self.sleep or new.state != "on" or not (led or (self._cares and self.adaptive)):
+        if self.phase == "starting" and self._cares and not self.sleep and new.state == "on" and "colour" in (self._asked(new) or ()):
+            # Someone else's colour while its bulbs are still being sent ours (an automation its coming on set off, say).
+            c = _colour_of(a)
+            if c and not self._shows(eid, self.want) and self._mostly(c):
+                await self._adopt(c)
+            return
+        led = self._follows()                          # (not led, or both channels a hand's: only whose colour it is now matters)
+        if self.phase not in self._HEARS or self.sleep or new.state != "on" or not (led or self._cares):
             return
         if not old or old.state in ("unavailable", "unknown"):
             return                                     # only now heard from: what it shows is no one's hand
@@ -967,20 +973,26 @@ class Team:
             bri_moved, colour_moved = bri_moved and "brightness" in asked, colour_moved and "colour" in asked
         if self._cares and colour_moved and self._shows(eid, self.want):
             colour_moved = False                       # it shows the team's colour, late
-        team = self.manual_colour and self._whole
         most = bool(colour_moved and c and self._cares and self._mostly(c))
-        if most:
-            self._set_colour(c)                        # a scene, or a room's colour set light by light: the team's now
-        elif led and colour_moved and k is not None and (not team if self._cares else wk is not None):
-            self._set_colour({"kelvin": int(k)})       # what the hand set is what is kept; one bulb's colour is its own
-        if most or (led and (bri_moved or colour_moved)):
-            if led and bri_moved:
-                self.want["brightness"] = int(bri)
-            self._hand(bri=led and bri_moved, colour=colour_moved)   # each channel by itself
-            self._whole = most or team
+        team = self.manual_colour and self._whole
+        if led and (bri_moved or colour_moved):
+            if bri_moved:
+                self.want["brightness"] = int(bri)     # what the hand set is what is kept; one bulb's colour is its own
+            if colour_moved and not most and k is not None and (not team if self._cares else wk is not None):
+                self._set_colour({"kelvin": int(k)})
+            self._hand(bri=bri_moved, colour=colour_moved)   # each channel by itself
+            self._whole = team
             self.io.changed()
         if most:
-            await asyncio.gather(*(x.take() for x in self.colour_only))
+            await self._adopt(c)
+
+    async def _adopt(self, c: dict) -> None:
+        """Most of its bulbs show a colour someone gave them (a scene, a room's colour set light by light): the team's."""
+        self._set_colour(c)
+        self._hand(colour=True)
+        self._whole = True
+        self.io.changed()
+        await asyncio.gather(*(x.take() for x in self.colour_only))
 
     def _other_colour(self, eid: str, a: dict, c: dict | None, moved: bool) -> bool:
         """Does a bulb that has moved since our last send (or was not seen since one) plainly show a colour that is not
@@ -992,19 +1004,17 @@ class Team:
         return c.get("hs") is not None and self.want.get("kelvin") is not None and "color_temp" in (a.get("supported_color_modes") or [])
 
     def _theirs(self, st: Any) -> bool:
-        """Does Home Assistant say someone else's command changed it: a person's, and for a team that keeps a colour for
-        its day any automation's, scene's or schedule's too? Then it is a hand even in the moments after a send of ours."""
+        """Does Home Assistant say someone else's command changed it: a person's, and where whose colour it is matters
+        (_cares) any automation's, scene's or schedule's too? Then it is a hand even in the moments after a send of ours."""
         c = getattr(st, "context", None)
         if c is None or getattr(c, "user_id", None):
             return c is not None
-        if not self.cfg.get("keep_colour"):
-            return False
-        return bool(getattr(c, "parent_id", None)) or self._asked(st) is not None
+        return self._asked(st) is not None or bool(self.cfg.get("keep_colour") and getattr(c, "parent_id", None))
 
     def _asked(self, st: Any) -> set[str] | None:
         """What the command that changed a light asked of it ("colour", "brightness"; neither for a plain on), when it was
         one Home Assistant ran lately and not ours (Manager)."""
-        others = getattr(self.io, "others", None)
+        others = getattr(self.io, "others", None) if self._cares else None
         return others(getattr(getattr(st, "context", None), "id", None)) if others is not None else None
 
     def licence_lost(self) -> None:

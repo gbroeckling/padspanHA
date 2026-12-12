@@ -621,6 +621,47 @@ def test_a_scheduled_scene_moments_after_our_own_send_is_still_somebody_elses(ha
     assert ha.commands == []
 
 
+def test_a_colour_an_automation_gives_the_pots_as_they_come_on_is_the_teams() -> None:
+    """Found in the test house: a schedule's green two of three pots showed a tenth of a second after PadSpan's own send
+    was not heard, so the uplights stayed white and the day's next step would have taken the green back."""
+    def during_the_run(asked: set, n: int, **over):
+        h = Bedroom()
+        h.states["light.b3"] = SimpleNamespace(state="on", attributes=dict(h.states["light.b1"].attributes))
+        h.io.others = {"auto1": asked}.get
+        t = team(h, bulbs=["light.b1", "light.b2", "light.b3"], **over)
+        auto = SimpleNamespace(user_id=None, parent_id="01J", id="auto1")
+
+        async def go() -> None:
+            task = asyncio.ensure_future(t.turn_on(effect=P.EFFECT_ADAPTIVE) if t.adaptive else t.turn_on(kelvin=4000))
+            while not any(e == "light.b3" for _, e, _, _ in h.calls):
+                await asyncio.sleep(0)
+            for b in ("light.b1", "light.b2", "light.b3")[:n]:
+                await t.on_bulb(b, *h.change(b, context=auto, **GREEN))
+            await task
+        run(go())
+        return h, t
+    h, t = during_the_run({"colour"}, 2, keep_colour=True)
+    assert t.phase == "ready" and t.want["hs"] == (120.0, 90.0) and t.kept()
+    assert all(h.states[e].attributes["hs_color"] == [120.0, 90.0] for e in ("light.b1", "light.b2", "light.u1", "light.u2"))
+    h, t = during_the_run({"colour"}, 1)                                       # one of the three: its own
+    assert not t._whole and h.states["light.u1"].attributes["color_temp_kelvin"] == 4000
+    h, t = during_the_run({"brightness"}, 2)                                   # no colour asked for
+    assert not t._whole and h.states["light.u1"].attributes["color_temp_kelvin"] == 4000
+    # A team that does not follow the day: the colour its bulbs are given is the colour it shares, and comes back on in.
+    h, t = during_the_run({"colour"}, 2, adaptive=False)
+    assert h.states["light.u1"].attributes["hs_color"] == [120.0, 90.0]
+    h = Bedroom()
+    t = team(h, adaptive=False)
+    run(t.turn_on(kelvin=3000))
+    h.t += 600
+    for b in ("light.b1", "light.b2"):
+        run(t.on_bulb(b, *h.change(b, context=SOMEONE, **GREEN)))
+    assert h.states["light.u1"].attributes["hs_color"] == [120.0, 90.0]
+    run(t.turn_off())
+    run(t.turn_on())
+    assert h.states["light.b2"].attributes["hs_color"] == [120.0, 90.0]
+
+
 def test_one_bulbs_colour_never_spreads_to_the_team() -> None:
     """Found by the review: dimming a team after one bulb was made green turned them all green."""
     for over in ({"colour_only": []}, {}, {"keep_colour": True}):
