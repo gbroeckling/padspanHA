@@ -355,7 +355,8 @@ async def async_radio_act(hass, source: str, action: str) -> dict:
         was = dict((mdl.scanner_positions_m() or {}).get(source) or {})
         if not await _backup(hass, "Before a receiver was moved on the Cleanup card", [FABRIC_STORE_KEY]):
             raise CleanupRefused("backup_failed", "The map could not be backed up, so nothing was changed")
-        await mdl.async_set_scanner_position_m(source, to["x_m"], to["y_m"], was.get("z_m", 2.4), to.get("floor_id") or was.get("floor_id"))
+        await mdl.async_set_scanner_position_m(source, to["x_m"], to["y_m"], was.get("z_m", 2.4), to.get("floor_id") or was.get("floor_id"),
+                                              was.get("map_id"))
         st["undo"].append({"id": uid, "at": time.time(), "kind": "radio", "action": "move", "source": source,
                            "label": r.get("name") or source, "from": was, "done": False})
         vi.count_event(hass, "robot_cleanup:radio_moved")
@@ -409,7 +410,8 @@ async def async_undo(hass, uid: str) -> dict:
         was = u.get("from") or {}
         if not isinstance(was.get("x_m"), (int, float)):
             raise CleanupRefused("not_found", "That receiver had no place before")
-        await mdl.async_set_scanner_position_m(u["source"], was["x_m"], was["y_m"], was.get("z_m", 2.4), was.get("floor_id"))
+        await mdl.async_set_scanner_position_m(u["source"], was["x_m"], was["y_m"], was.get("z_m", 2.4), was.get("floor_id"),
+                                              was.get("map_id"))
     else:
         await cal.async_put_back(u.get("readings") or {})
         kept = st["aside"].get(u["source"]) or {}

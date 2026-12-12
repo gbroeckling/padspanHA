@@ -305,7 +305,7 @@ class _Model:
     def rf_barriers_m(self):
         return [dict(b) for b in self.barriers]
 
-    async def async_set_scanner_position_m(self, src, x, y, z, floor_id):
+    async def async_set_scanner_position_m(self, src, x, y, z, floor_id, map_id=None):
         self.placed[src] = {"x_m": x, "y_m": y, "z_m": z, "floor_id": floor_id}
 
     async def async_set_rf_barrier_m(self, b):

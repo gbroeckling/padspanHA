@@ -79,7 +79,7 @@ export function words(f){
     case "cal_label": return [t("Calibration points"), tn(e.points, "{n} calibration point is named {label} but lies in {drawn}, where the robot stood too: {ids}. Check it in Calibration; nothing here changes it.",
       "{n} calibration points are named {label} but lie in {drawn}, where the robot stood too: {ids}. Check them in Calibration; nothing here changes them.",
       { label: f.label_room, drawn: f.drawn_room, ids: ids(f) })];
-    case "cal_pull": return [f.label || t("Calibration points"), e.other_floor
+    case "cal_pull": return [String(f.label || "").replace(/^\[auto\]\s*/, "") || t("Calibration points"), e.other_floor
       ? t("The robot's readings on another floor match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.", { spots: e.spots })
       : t("The robot's readings {away} m away match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.", { away: e.away_m, spots: e.spots })];
     case "opening": return [t("{a} and {b}", pair(f)), t("The robot goes through here between {a} and {b} ({n} times). Is this a door, an open space, or a wall?",

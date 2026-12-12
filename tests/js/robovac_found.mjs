@@ -105,7 +105,7 @@ function kitFor(answer){
   check("buttons", all(card("f_3"), "button").every(b => !b.getAttribute("data-answer") && !b.getAttribute("data-apply")));
   // A receiver and a suspected point are changed on the Cleanup card: the same list, its backup and its Undo.
   for (const id of ["f_1", "cu_AA", "f_10"]) check("buttons", all(card(id), "button").some(b => b.getAttribute("data-cleanup-open") === id), id);
-  check("buttons", !text.includes("Move it there on the map") && text.includes("[auto] Keys") && text.includes("Seems moved, swapped or re-powered"), text);
+  check("buttons", !text.includes("Move it there on the map") && text.includes("Keys") && !text.includes("[auto]") && text.includes("Seems moved, swapped or re-powered"), text);
   const links = all(box, "a").map(a => a.href);
   check("show-me", links.includes("/padspan-ha?view=maps&tab=edit&receiver=aa%3A00%3A00%3A00%3A00%3A01")
     && links.includes("/padspan-ha?view=calibration") && links.includes("/padspan-ha?view=maps&tab=edit"), links);

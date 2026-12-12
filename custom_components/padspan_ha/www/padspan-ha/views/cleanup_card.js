@@ -42,6 +42,8 @@ const day = (v) => {
   const d = typeof v === "number" ? new Date(v * 1000) : new Date(v);
   return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 };
+/** A pinned beacon's point without PadSpan's own mark: the row says whose it is. */
+const plain = (label) => String(label || "").replace(/^\[auto\]\s*/, "");
 const num = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : 0);
 const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robot's") };
 const KIND = {
@@ -196,7 +198,7 @@ export function createCleanupCard(host){
   function pointItem(p){
     const box = mk("div", S.item);
     box.setAttribute("data-cleanup", "point-" + p.id);
-    box.appendChild(mk("div", "font-size:13px;font-weight:600", p.label || t("Unnamed point")));
+    box.appendChild(mk("div", "font-size:13px;font-weight:600", plain(p.label) || t("Unnamed point")));
     box.appendChild(mk("div", S.muted, [p.room, day(p.collected_at), (SENDER[p.sender] || (() => ""))(),
       (p.ids || []).length > 1 ? tn(p.ids.length, "{n} point from this spot", "{n} points from this spot") : ""].filter(Boolean).join(" · ")));
     box.appendChild(mk("div", "font-size:12px", p.other_floor
@@ -240,7 +242,7 @@ export function createCleanupCard(host){
       for (const u of undo) {
         const row = mk("div", S.row);
         row.setAttribute("data-cleanup", "undo-" + u.id);
-        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${u.label || u.source || ""} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside") }[u.action] || u.action)}`),
+        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${plain(u.label) || u.source || ""} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside") }[u.action] || u.action)}`),
           button(t("Undo"), S.btn, async () => { await call("cleanup_undo", { undo: u.id }); host.toast(t("Put back.")); await load(false); }, "undo"));
         node.appendChild(row);
       }

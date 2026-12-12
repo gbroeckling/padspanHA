@@ -98,7 +98,7 @@ def home(monkeypatch):
     moves: list = []
     positions = _positions()
 
-    async def _move(src, x, y, z, floor):
+    async def _move(src, x, y, z, floor, map_id=None):
         moves.append((src, x, y, floor))
         positions[src] = {"x_m": x, "y_m": y, "z_m": z, "floor_id": floor}
     mdl = SimpleNamespace(scanner_positions_m=lambda: copy.deepcopy(positions), rf_barriers_m=lambda: [],
