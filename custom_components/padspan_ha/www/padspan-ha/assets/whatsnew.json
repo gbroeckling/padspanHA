@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.337",
+  "title": "People who walk, and a card to dress them; Unreadable pins remove nothing",
+  "date": "2026-12-12",
+  "body_markdown": "### New\n- **Lifelike people in Live Aboard.** A person's figure can now be **Lifelike**: a body with arms and legs that walks on them when the person moves, turns the way it is going and stands still when they do. Until now a figure was one smooth shape that slid across the floor. Each step is as long as the figure's stride, so its feet do not slide.\n- **Clothes.** A lifelike figure wears what you pick: a T-shirt, long sleeves, a hoodie or a jacket; trousers, shorts or a skirt; each in its own colour, with the shoes' colour and a beard. Height, build, hair, skin, glasses and a cap are as before.\n- **Hold a person to change their figure.** Press and hold someone in Live Aboard and their figure's card opens, with the figure walking beside its settings. **Save** keeps it and the house shows it at once; **Remove figure** takes it away. Someone with no figure yet gets a new one there. A tap still shows their small card. The card does not open on a wall screen.\n\n### Changed\n- **Nothing changes by itself.** A figure you made before stays the simple one it was until you change it to **Lifelike**. A new figure starts lifelike. Furnish → People & devices has the same settings.\n- **A figure from a photo** now reads the clothes too. It never picks which body the figure has, nor a beard.\n\n### Fixed\n- **Calibration → Model → Remove them** does nothing when PadSpan cannot read which beacons are pinned. Before, a failed read counted as \"nothing is pinned\", and the button would have offered every pinned beacon's automatic points for removal. No house is known to have met this."
+ },
+ {
   "version": "0.38.336",
   "title": "Automatic points go with their pin",
   "date": "2026-12-12",
@@ -76,11 +82,5 @@
   "title": "Announce from the rail, and by voice",
   "date": "2026-12-07",
   "body_markdown": "### New\n- **📢 in the Atlas's rail opens Announce with the rooms that can speak now as buttons.** Before, the only way in was a room's own sheet, and on a wall a tap on a small room's floor often landed on one of its lights and switched it instead. A screen picks the room it announced in last again. Shown only while Tell a person is on.\n- **🎤 Speak in Announce.** Where the screen's browser may use a microphone, say the message and Home Assistant's own speech-to-text (its preferred Assist pipeline's) writes it into the box; read it, then press Send. Nothing is sent by speaking. A browser allows a microphone only over https: a wall that opens Home Assistant over http needs Chrome started with `--unsafely-treat-insecure-origin-as-secure=http://<Home Assistant address>:8123` (the manual, Alerts → Announce in a room)."
- },
- {
-  "version": "0.38.322",
-  "title": "Announce in a room; This release carries 0.38.321",
-  "date": "2026-12-06",
-  "body_markdown": "### New\n- **Announce in a room (with Tell a person on).** Tap a room on the Atlas, on the flat map or in Live Aboard, press **Announce…** on its sheet and type a message. PadSpan says it there, whoever is in the room, with your Home Assistant name first. The same speakers as Tell a person: the room's Assist satellite first, else a matched speaker that gives the music back, else one that is off or idle. A room with nothing that can speak says so at once; nothing goes to a phone and nothing waits. Tell a person's quiet hours, limits and switch apply.\n\n### Fixed\n- **0.38.321 was never published.** One of GitHub's checks found that Tell a person answered a message for a person Home Assistant doesn't have as if the message itself were malformed. It now says that person (or room) is not in Home Assistant. So this release is the first to bring what 0.38.321 had: Audio offers the common speakers without the extra tick, starts music on a Music Assistant speaker (Play), and Tell a person, a message said in the room the person is in (PadSpan Pro, off until you turn it on)."
  }
 ]
