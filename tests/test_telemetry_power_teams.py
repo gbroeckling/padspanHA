@@ -107,6 +107,17 @@ def test_zeros_are_left_out(monkeypatch):
     assert "power_teams" not in T.build_payload(_house(monkeypatch, [], {}))["env"]
 
 
+def test_lights_that_share_only_a_teams_colour_and_a_kept_colour_are_counted_and_never_named(monkeypatch):
+    teams = [{**_TEAMS[0], "keep_colour": True, "colour_brightness": True,
+              "colour_only": [{"light": "light.kitchen_valance", "power": "switch.porch_relay"}, {"light": "light.hall_wiz", "power": ""}]},
+             {**_TEAMS[1], "keep_colour": True, "colour_brightness": True, "colour_only": []}]       # not following the day: it keeps its colour anyway
+    p = T.build_payload(_house(monkeypatch, teams))
+    T.assert_shareable(p)
+    pt = p["env"]["power_teams"]
+    assert (pt["colour_only"], pt["colour_only_power"], pt["colour_brightness"], pt["keep_colour"]) == (2, 1, 1, 1)
+    assert pt["bulbs"] == 4 and "kitchen_valance" not in json.dumps(p)                              # they are not its bulbs
+
+
 def test_a_house_the_section_cannot_read_still_reports(monkeypatch):
     h = _house(monkeypatch)
     h.states = SimpleNamespace(get=lambda eid, default=None: default)     # no async_all: the house-wide count fails

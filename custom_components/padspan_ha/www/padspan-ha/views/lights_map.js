@@ -2410,6 +2410,8 @@ export function controlApiFor(reg, eid, { tier, addons, isAdmin } = {}){
   };
 }
 
+const COLOUR_SEND_MS = 900;   // how often a colour being picked is sent (openControlCard)
+
 export function openControlCard(hass, eid, api){
   if (!hass) return;
   // A power team's wall dimmer or bulb opens the team's card: the team's light, with the power and each bulb in it.
@@ -2656,14 +2658,36 @@ export function openControlCard(hass, eid, api){
     colorInput.style.cssText = "width:52px;height:32px;border:1px solid rgba(120,190,155,.26);border-radius:8px;"
       + "background:rgba(255,255,255,.04);cursor:pointer;padding:2px";
     colorInput.disabled = na;
-    colorInput.addEventListener("change", async () => {
-      try { await hass.callService("light", "turn_on", { entity_id: eid, rgb_color: fromHex(colorInput.value) }); }
+    // The light follows the picker while it is open. A browser says "change" only when the picker closes, so a colour
+    // chosen there did nothing until then (the owner, 2026-12-11: "It worked but at some later point"). The first at
+    // once, then the latest at most every COLOUR_SEND_MS: a team is a message to each of its bulbs.
+    let colourSent = colorInput.value, colourWait = null;
+    const sendColour = async () => {
+      const hex = colourSent = colorInput.value;
+      try { await hass.callService("light", "turn_on", { entity_id: eid, rgb_color: fromHex(hex) }); }
       catch (e) { toast(t("Could not set colour"), true); }
+    };
+    const follow = () => {
+      if (colourWait || colorInput.value === colourSent) return;
+      sendColour();
+      colourWait = setTimeout(() => { colourWait = null; follow(); }, COLOUR_SEND_MS);
+    };
+    colorInput.addEventListener("input", follow);
+    colorInput.addEventListener("change", () => {
+      if (colourWait) { clearTimeout(colourWait); colourWait = null; }
+      if (colorInput.value !== colourSent) sendColour();
       setTimeout(rerender, 400);
     });
     box.appendChild(el("div", { style: "margin-bottom:12px;display:flex;align-items:center;gap:10px" }, [
       el("span", { style: capLbl.replace("margin-bottom:5px;", "") }, t("Color")), colorInput,
     ]));
+    // A light that shares a power team's colour (power_team_card.js colourTeamOf): whose, so its moving by itself is no surprise.
+    const sharer = !isTeam && TEAM && TEAM.colourTeamOf ? TEAM.colourTeamOf(hass.states, eid) : null;
+    if (sharer) {
+      const tn = ((hass.states[sharer] || {}).attributes || {}).friendly_name || sharer;
+      box.appendChild(el("div", { "data-colour-team": sharer, style: "font-size:11px;color:#94a3b8;margin:-6px 0 12px;line-height:1.45" },
+        t("Shares its colour with {team}. On and off are its own.", { team: tn })));
+    }
   }
 
   if (effectList.length && !isTeam) {
@@ -2794,6 +2818,8 @@ export function openControlCard(hass, eid, api){
     // lightingPrice: what the card says beside Advanced smart lighting where the install has none (editions.js), and
     // where to get it (never on a wall: nothing there leaves the page).
     const sec = TEAM.teamSection(eid, { el, hass, toast, errorText, close, rerender, track: (w) => _track(hass, w),
+                                        // One of its colour-only lights: that light's own card in place of this one.
+                                        open: (e) => { if (hass.states[e]) { close(); openControlCard(hass, e, { toast, rerender, kiosk: !!(api && api.kiosk) }); } },
                                         lightingPrice: addonPrice("lighting"), addonsUrl: api && api.kiosk ? "" : ADDONS_URL,
                                         // The usage report's add-on funnel (place team_card).
                                         onOffer: () => addonOfferSeen((w) => _track(hass, w), "team_card", "lighting"),

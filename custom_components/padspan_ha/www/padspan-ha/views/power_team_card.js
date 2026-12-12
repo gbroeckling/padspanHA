@@ -49,6 +49,19 @@ export function teamMembers(states, teamEid){
   return [teamEid, ...(a.power ? [a.power] : []), ...(Array.isArray(a.bulbs) ? a.bulbs : [])];
 }
 
+/** The lights that share this team's colour and keep their own on and off (2026-12-11, the owner: "Add them to the team.
+ *  Off and on seperately, but color teamed"; power_team.py ColourLight): [{light, power, phase, own_colour}]. None of them
+ *  stands for the team: a tap on one switches that light. */
+export function colourLights(states, teamEid){
+  const a = (states && states[teamEid] && states[teamEid].attributes) || {};
+  return Array.isArray(a.colour_only) ? a.colour_only.filter(c => c && typeof c.light === "string") : [];
+}
+
+/** The team light whose colour this light shares, or null. */
+export function colourTeamOf(states, eid){
+  return Object.keys(states || {}).find(t => t.startsWith("light.") && colourLights(states, t).some(c => c.light === eid)) || null;
+}
+
 /** How a team is drawn in place of one of its members (the wall dimmer, a bulb): its on, brightness and colour. Null
  *  when the team's light is out of reach (the member then shows as itself). */
 export function teamLook(states, eid){
@@ -126,6 +139,15 @@ export function bulbState(states, eid, missing, powerCut){
   return [`${pct(a.brightness)}%${k ? `, ${k} K` : ""}`, "#fbbf24"];
 }
 
+/** A colour-only light's state in words: as a bulb's, with its own plug for the power, and a colour of its own said. */
+export function colourLightState(states, c){
+  const plug = c.power ? states[c.power] : null;
+  if (plug && plug.state === "off") return ["off at its plug", "#475569"];
+  const [words, dot] = bulbState(states, c.light, c.phase === "failed" ? [c.light] : [], false);
+  const on = states[c.light] && states[c.light].state === "on";
+  return [on && c.own_colour && c.phase !== "failed" ? `${pct(states[c.light].attributes.brightness)}%, its own colour` : words, dot];
+}
+
 /** The power source's state in words, and whether it can be cut or put on: {text, tone, canCut, canOn}. */
 export function powerState(states, powerEid){
   const st = states[powerEid];
@@ -150,7 +172,8 @@ export function teamSection(teamEid, o){
   const errorText = o.errorText || ((e) => String((e && (e.message || e.code)) || e));
   const track = o.track || (() => {});
   const states = { ...(hass.states || {}) };
-  const members = new Set(teamMembers(states, teamEid));
+  // Its colour-only lights (and their plugs) are followed too, and never switched with it.
+  const members = new Set([...teamMembers(states, teamEid), ...colourLights(states, teamEid).flatMap(c => [c.light, ...(c.power ? [c.power] : [])])]);
   const base = ((states[teamEid] || {}).attributes) || {};
   const admin = !!(hass.user && hass.user.is_admin);
   const node = el("div", { "data-team-card": teamEid, style: "margin-top:4px" });
@@ -197,6 +220,7 @@ export function teamSection(teamEid, o){
       if (byHand) {
         live.appendChild(el("div", { style: "font-size:11px;color:#94a3b8;margin-top:5px;line-height:1.45" },
           a.waking ? "The wake-up set this light. Follow the day goes back to the day's now."
+            : stored && stored.keep_colour && !following ? "Colour set by hand: it stays for today, also after off and on. Follow the day takes it back now."
             : "Set by hand: the day takes it back at the next turn-on" + (stored && stored.resume ? `, or ${stored.resume} min after the last change` : "")
               + ", or now with Follow the day."));
       }
@@ -271,6 +295,26 @@ export function teamSection(teamEid, o){
             "data-team-retry": "1", style: btn(true),
             onclick: async () => { track("team_card:retry"); await call("light", "turn_on", { entity_id: teamEid }, "Sent again"); },
           }, "Try again"),
+        ]));
+      }
+    }
+
+    // The lights that share its colour and keep their own on and off: what each shows; a tap opens that light's own card.
+    const only = colourLights(states, teamEid);
+    if (only.length) {
+      live.appendChild(el("div", { style: cap }, `Same colour, own on and off (${only.length})`));
+      for (const c of only) {
+        const [words, dot] = colourLightState(states, c);
+        live.appendChild(el("button", {
+          type: "button", "data-team-colour-light": c.light,
+          style: "display:flex;align-items:center;gap:8px;width:100%;padding:6px 0;font-size:12px;text-align:left;font-family:inherit;"
+            + "background:none;border:none;color:#e2e8f0;cursor:" + (o.open ? "pointer" : "default"),
+          onclick: () => { if (o.open) o.open(c.light); },
+        }, [
+          el("span", { style: `width:8px;height:8px;border-radius:50%;flex:none;background:${dot}` }),
+          el("span", { style: "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, name(states, c.light)),
+          el("span", { style: "color:#94a3b8" }, words),
+          ...(o.open ? [el("span", { style: "color:#94a3b8" }, "›")] : []),
         ]));
       }
     }
@@ -478,13 +522,18 @@ export function teamSection(teamEid, o){
         adv.appendChild(note("Empty times follow the sun. A fixed start suits a bedroom: the day's light from the same time all year. "
           + "The limits keep the sun's own times but hold them in: a summer dawn at five need not light the room before half past six."));
       }
-      let resumeSel = null;
+      let resumeSel = null, keepBox = null;
       if (day) {
         const r = Number(stored.resume) || 0;
         const choices = [[0, "At the next turn-on"], [30, "After 30 min"], [60, "After 1 hour"], [120, "After 2 hours"], [240, "After 4 hours"], [480, "After 8 hours"]];
         if (!choices.some(([v]) => v === r)) choices.push([r, `After ${r} min`]);
         resumeSel = selectOf(choices, r, { "data-team-resume": "1" });
         adv.appendChild(row("Set by hand: the day takes it back", resumeSel));
+        // 2026-12-11, the owner: "If the lights get a color from the circadian program, and something else changes the
+        // color, that stays for the day": over an off and an on, until four in the morning (power_team.py DAY_TURNS_AT).
+        keepBox = el("input", { type: "checkbox", "data-team-keep": "1" });
+        keepBox.checked = !!stored.keep_colour;
+        adv.appendChild(row("A colour set by hand stays for the day", keepBox));
       }
       let offSel = null;
       if (stored.power) {
@@ -505,6 +554,7 @@ export function teamSection(teamEid, o){
             t.curve = nc;
             if (offSel) t.off = offSel.value;
             if (resumeSel) t.resume = Number(resumeSel.value);
+            if (keepBox) t.keep_colour = !!keepBox.checked;
           }, offSel && offSel.value !== stored.off ? "team_card:off_mode_saved" : "team_card:curve_saved", "Saved"),
         }, "Save"));
       }
@@ -554,7 +604,7 @@ export function teamSection(teamEid, o){
         const ns = d.new_state;
         // Out of reach, Home Assistant drops a light's attributes: the team's power and bulbs stay as they were.
         states[d.entity_id] = d.entity_id === teamEid && !(ns.attributes && ns.attributes.bulbs)
-          ? { ...ns, attributes: { ...(ns.attributes || {}), power: base.power, bulbs: base.bulbs, team_id: base.team_id } } : ns;
+          ? { ...ns, attributes: { ...(ns.attributes || {}), power: base.power, bulbs: base.bulbs, colour_only: base.colour_only, team_id: base.team_id } } : ns;
       } else delete states[d.entity_id];
       if (queued) return;
       queued = true;

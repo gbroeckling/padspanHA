@@ -269,11 +269,21 @@ on the map.
   bulbs need the whole wave.
 - **Follow the day**: cool and bright at midday, warm at sunrise and sunset, dim and warmer through
   the night, moved every minute with a slow fade. Choose a colour or brightness yourself and it stops
-  until the team is next turned on, or until you choose **Follow the day** again. **Sleep** is one
+  until the team is next turned on, or until you choose **Follow the day** again. To keep a colour
+  longer, tick **A colour set by hand stays for the day** under **Advanced** on the team's card: it
+  then comes back after off and on, and after a restart, until four in the morning. **Sleep** is one
   dim, warm setting. The curve's numbers (**Brightest, by day**, **Dimmest, at midnight**,
   **Coolest, at noon**, **Warmest, at sunrise and sunset**, **Sleep: brightness**,
   **Sleep: colour**) are yours to change.
 - **A fade** of up to 100 minutes, from an automation: while it fades, the day doesn't move it.
+- **Same colour, own on and off**: lights in the same room that switch by themselves, such as two
+  uplights on smart plugs beside the ceiling spots. Tick them in that list instead of **Its bulbs**.
+  While one is on it shows the team's colour (the day's, one you picked, or Sleep), whether or not
+  the team is on, and the team never switches it. For a light on a smart plug or switch, pick that
+  under **Powered by**, so its colour is set as soon as it comes back on. **They follow the day's
+  brightness too** dims them with the day; a brightness you set on the team stays the team's. A
+  colour you set on one of these lights is its own until it is next turned on, or until you pick one
+  on the team. On the map each is a light of its own.
 
 **On the map**, a power team is one thing: place the dimmer, one of its bulbs or the team's light. A
 tap switches the team, a drag dims it, and a hold opens its card. A dimmer left on with its bulbs off
@@ -285,6 +295,7 @@ at once**, **Power on: the bulbs are starting**, **On · set by hand**, **Waking
 - **Follow the day** and **Sleep**;
 - the wall dimmer's **Power**, with **Cut power** and **Power on**;
 - each bulb, with **Try again** for one that didn't answer;
+- **Same colour, own on and off**: what each of those lights shows. A tap opens that light's own card;
 - **A tap's off**: what a tap on the map does when the team is on;
 - **The day's light**: when this light's day starts and ends: **Sunrise moved by** and
   **Sunset moved by** some minutes, or **Day starts at a fixed time** and **Day ends at a fixed time**

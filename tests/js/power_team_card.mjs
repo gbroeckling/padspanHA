@@ -312,6 +312,62 @@ try {
     check("closed: it stops following Home Assistant", live === 1 && h.subs.every(s => !s.live), h.subs.length);
   }
 
+  // ── lights that share its colour and keep their own on and off (2026-12-11) ──
+  {
+    const ONLY = [{ light: "light.up_1", power: "switch.twinkle", phase: "ready", own_colour: false }, { light: "light.up_2", power: "switch.fireplace", phase: "ready", own_colour: false },
+      { light: "light.up_3", power: null, phase: "failed", own_colour: false }];
+    const up = (over = {}) => house({ [TEAM]: { attributes: { colour_only: ONLY, ...(over.team || {}) } },
+      "light.up_1": { state: "on", attributes: { friendly_name: "Uplight 1", brightness: 204, color_temp_kelvin: 2150, rgb_color: [255, 144, 33], supported_color_modes: ["color_temp", "xy"] } },
+      "light.up_2": { state: "on", attributes: { friendly_name: "Uplight 2", brightness: 204 } }, "light.up_3": { state: "on", attributes: { friendly_name: "Lamp", brightness: 255 } },
+      "switch.twinkle": { state: "on", attributes: {} }, "switch.fireplace": { state: "off", attributes: {} } });
+    const s = up();
+    check("a light that shares only the colour is not the team: no tap, look or claim of the team's reaches it, nor its plug",
+      T.teamOf(s, "light.up_1") === null && T.teamOf(s, "switch.twinkle") === null && T.teamLook(s, "light.up_1") === null
+      && !T.teamMembers(s, TEAM).includes("light.up_1") && T.colourTeamOf(s, "light.up_1") === TEAM && T.colourTeamOf(s, B[0]) === null);
+    const tapped = fakeHass(up());
+    await LM.toggleEntity(tapped, "light.up_1", {});
+    for (const e of ["light.up_1"]) LM.clearOptimistic(e);
+    check("a tap on one switches that light alone", JSON.stringify(tapped.svc) === JSON.stringify([["light", "turn_off", { entity_id: "light.up_1" }]]), tapped.svc);
+
+    const h = fakeHass(up());
+    document.body.children.length = 0;
+    LM.openControlCard(h, TEAM, { toast: () => {}, rerender: () => {} });
+    await settle(); await settle();
+    const card = document.body._all().find(n => n.getAttribute && n.getAttribute("data-team-card") === TEAM);
+    const said = (e) => { const r = find(card, "data-team-colour-light", e)[0]; return r ? r.textContent : ""; };
+    const first = { up1: said("light.up_1"), up2: said("light.up_2"), up3: said("light.up_3"), title: card.textContent.includes("Same colour, own on and off (3)"), bulbs: card.textContent.includes("Bulbs (3)") };
+    h.push("switch.twinkle", "off", {});
+    await wait(200);
+    const cut = said("light.up_1");
+    h.push("switch.twinkle", "on", {}); h.push("light.up_1", "on", { brightness: 204 });
+    h.push(TEAM, "on", { colour_only: [{ ...ONLY[0], own_colour: true }, ONLY[1], ONLY[2]] });
+    await wait(200);
+    const own = said("light.up_1");
+    check("the card lists them apart from the bulbs: what each shows, off at its plug, not answering, a colour of its own; live",
+      first.title && first.bulbs && first.up1.includes("80%, 2150 K") && first.up2.includes("off at its plug") && first.up3.includes("not answering")
+      && cut.includes("off at its plug") && own.includes("80%, its own colour"), { first, cut, own });
+    find(card, "data-team-colour-light", "light.up_1")[0].click(); await settle();
+    const box = document.body._all().filter(n => n.getAttribute && n.getAttribute("data-colour-team") === TEAM);
+    check("a tap on one in the card opens that light's own card, which says whose colour it shares",
+      document.body.children.length === 1 && document.body.textContent.includes("Uplight 1") && !document.body._all().some(n => n.getAttribute && n.getAttribute("data-team-card") !== null)
+      && box.length === 1 && box[0].textContent === "Shares its colour with Master Pots. On and off are its own." && h.subs.every(x => !x.live), document.body.textContent.slice(0, 300));
+    document.body.children.length = 0;
+
+    // A colour set by hand stays for the day: a tick beside the hand-back, saved with the team, and said on the card.
+    const k = fakeHass(up({ team: { follows_the_day: false, effect: null, brightness_follows: true } }));
+    LM.openControlCard(k, TEAM, { toast: () => {}, rerender: () => {} });
+    await settle(); await settle();
+    const kc = document.body._all().find(n => n.getAttribute && n.getAttribute("data-team-card") === TEAM);
+    const wordsBefore = kc.textContent.includes("the day takes it back at the next turn-on");
+    const adv = find(kc, "data-team-fold", "advanced")[0], keep = find(adv, "data-team-keep")[0];
+    const was = keep.checked; keep.checked = true;
+    find(adv, "data-curve-save")[0].click(); await settle(); await settle();
+    const ks = k.ws.filter(m => m.type === "padspan_ha/power_teams_set").pop().teams.find(x => x.id === "9466dc82");
+    check("a colour set by hand stays for the day: ticked under Advanced, saved with the team, and the card says so",
+      wordsBefore && was === false && ks.keep_colour === true && ks.wake && kc.textContent.includes("Colour set by hand: it stays for today, also after off and on."), { ks, text: kc.textContent.slice(0, 400) });
+    document.body.children.length = 0;
+  }
+
   // ── the pencil edits what was held on the map (the dimmer), not the team's light ──
   {
     const h = fakeHass(house());

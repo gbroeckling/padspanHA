@@ -687,8 +687,9 @@ On sale now. A wall dimmer and its smart bulbs that follow the day, and the map'
 **What it adds:**
 
 - **Power teams that follow the day, sleep and wake you**: a team's brightness and colour follow
-  the time of day, **Sleep** winds it down, and a wake-up fades it in. Making, changing and removing
-  a team are the add-on's too.
+  the time of day, **Sleep** winds it down, and a wake-up fades it in. Lamps with their own plug or
+  switch can share the team's colour and keep their own on and off. Making, changing and removing a
+  team are the add-on's too.
 - **WLED's Advanced controls** and **Exact look** on a WLED light's card.
 - **Automorph**, **Scene**, **Ripple**, **Light spread**, **Fit room** and **Hide untouched** on the
   Atlas, with fixture shapes (their size and angle too) and the type override.

@@ -193,6 +193,7 @@
 "Cool": "Kalt",
 "Could not set colour": "Farbe ließ sich nicht setzen",
 "Color": "Farbe",
+"Shares its colour with {team}. On and off are its own.": "Hat dieselbe Farbe wie {team}. An und aus geht es für sich.",
 "Effect": "Effekt",
 "Advanced": "Erweitert",
 "Couldn't open the WLED workbench: {why}": "Die WLED-Werkbank ließ sich nicht öffnen: {why}",

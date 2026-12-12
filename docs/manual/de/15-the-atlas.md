@@ -302,11 +302,23 @@ der Karte.
 - **Follow the day**: kühl und hell am Mittag, warm bei Sonnenaufgang und Sonnenuntergang, gedimmt
   und wärmer durch die Nacht, jede Minute mit einem langsamen Übergang nachgeführt. Wählst du selbst
   eine Farbe oder Helligkeit, hört es auf, bis das Team das nächste Mal eingeschaltet wird oder bis du
-  wieder **Follow the day** wählst. **Sleep** ist eine gedimmte, warme Einstellung. Die Zahlen der
+  wieder **Follow the day** wählst. Soll eine Farbe länger bleiben, hak auf der Karte des Teams unter
+  **Advanced** **A colour set by hand stays for the day** an: Dann kommt sie nach dem Aus- und
+  Einschalten und nach einem Neustart wieder, bis vier Uhr morgens. **Sleep** ist eine gedimmte, warme
+  Einstellung. Die Zahlen der
   Kurve (**Brightest, by day**, **Dimmest, at midnight**, **Coolest, at noon**,
   **Warmest, at sunrise and sunset**, **Sleep: brightness**, **Sleep: colour**) kannst du ändern.
 - **Ein langsames Überblenden** von bis zu 100 Minuten, aus einer Automation: Solange es läuft,
   verändert der Tag das Licht nicht.
+- **Same colour, own on and off**: Lichter im selben Raum, die für sich geschaltet werden, zum
+  Beispiel zwei Uplights an smarten Steckdosen neben den Deckenspots. Hak sie in dieser Liste an
+  statt unter **Its bulbs**. Solange eins an ist, zeigt es die Farbe des Teams (die des Tages, eine
+  von dir gewählte oder Sleep), ob das Team an ist oder nicht, und das Team schaltet es nie. Hängt
+  ein Licht an einer smarten Steckdose oder einem Schalter, wähl ihn unter **Powered by**, dann
+  bekommt es seine Farbe, sobald es wieder angeht. **They follow the day's brightness too** dimmt
+  sie mit dem Tag; eine Helligkeit, die du am Team einstellst, bleibt die des Teams. Eine Farbe, die
+  du an einem dieser Lichter einstellst, gehört nur ihm, bis es das nächste Mal angeht oder du am
+  Team eine wählst. Auf der Karte ist jedes ein eigenes Licht.
 
 **Auf der Karte** ist ein Power-Team ein einziges Ding: Platzier den Dimmer, eine seiner Birnen oder
 das Licht des Teams. Ein Tippen schaltet das Team, Ziehen dimmt es, und Halten öffnet seine Karte.
@@ -320,6 +332,8 @@ in**), mit:
 - **Follow the day** und **Sleep**;
 - dem **Power** des Wanddimmers, mit **Cut power** und **Power on**;
 - jeder Birne, mit **Try again** für eine, die nicht geantwortet hat;
+- **Same colour, own on and off**: was jedes dieser Lichter zeigt. Ein Tippen öffnet die Karte dieses
+  Lichts;
 - **A tap's off**: was ein Tippen auf der Karte tut, wenn das Team an ist;
 - **The day's light**: wann der Tag dieses Lichts beginnt und endet: **Sunrise moved by** und
   **Sunset moved by** einige Minuten, oder **Day starts at a fixed time** und **Day ends at a fixed

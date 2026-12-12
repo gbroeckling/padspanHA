@@ -265,6 +265,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "traceback_house_focus": 0,          # Traceback's Full house activity: the Atlas floor index it opens on (its own key — overview_iso_focus indexes photo floors)
     "wled_teams": [],                     # backend-only (padspan_ha/wled_teams_set): WLED devices that act as one light — see ws_wled.py
     "power_teams": [],                    # backend-only (padspan_ha/power_teams_set): a wall dimmer or switch and the smart bulbs it feeds, as one light — see power_team.py
+    "power_teams_colour": {},             # backend-only: {team id, or "team id/light": {"day", "hs" or "kelvin"}} a colour set by hand and kept for its day, so a restart keeps it too
     "power_teams_slept": {},              # backend-only: {team id: "YYYY-MM-DD"} each team's last bedtime, so a restart never runs it twice
     "power_teams_woke": {},               # backend-only: {team id: "YYYY-MM-DD"} each team's last wake-up, so a restart never wakes it twice
     "overview_atlas": False,              # Pro: Overview shows the Atlas; Pure Live gets a switch to the classic Overview (Settings → Atlas → Overview — the Atlas as your main map)

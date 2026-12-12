@@ -406,6 +406,7 @@ ENTITIES: list[dict] = [
             "fading": "`true` while a wake-up's slow fade is still running.",
             "brightness_follows": "`true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep).",
             "going_off": "`true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end.",
+            "colour_only": "The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone).",
         },
     },
 ]
@@ -1603,6 +1604,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "zigbee_twins_told": (None, "kept", "", "The Zigbee devices in two integrations you were told about, once each."),
     "lights_showcase_seen": (None, "kept", "", "Showcase has been on here."),
     "wled_teams": (None, "kept", "", "WLED devices that act as one light."),
+    "power_teams_colour": (None, "kept", "", "A power team's colour set by hand today, when the team keeps one for the day, so a restart keeps it too."),
     "power_teams_woke": (None, "kept", "", "Each power team's last wake-up day, so a restart never wakes it twice."),
     "power_teams_slept": (None, "kept", "", "Each power team's last bedtime day, so a restart never runs it twice."),
     "room_speed_v1_applied": (None, "kept", "", "The November 2026 room-speed defaults were applied once."),

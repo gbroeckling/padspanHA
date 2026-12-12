@@ -64,7 +64,7 @@ const hass = {
     "light.gone": st("unavailable", { friendly_name: "Gone Bulb", supported_color_modes: ["color_temp", "hs"] }),
     "fan.gone": st("unavailable", { friendly_name: "Gone Fan", percentage: 50, preset_modes: ["auto"], oscillating: false }),
   },
-  callService: async (d, s, data) => { calls.push([d, s, data.entity_id, data.color_temp_kelvin]); },
+  callService: async (d, s, data) => { calls.push([d, s, data.entity_id, data.color_temp_kelvin, data.rgb_color]); },
 };
 const sent = (from) => calls.slice(from).map(c => c.slice(0, 3).join(" "));
 
@@ -162,6 +162,25 @@ const range = (n, min) => inputs(n).find(i => i.type === "range" && i.min === St
   const colour = top();
   check("colour bulb that does white: the slider beside its colour picker, no chips",
     !!range(colour, 2000) && inputs(colour).some(i => i.type === "color") && !btn(colour, "Warm") && !btn(colour, "Cool"));
+  // The light follows the picker while it is open (2026-12-11, "It worked but at some later point"): a browser says
+  // "change" only when it closes. The first at once, then the latest at most every 0.9 s, and the last when it closes.
+  {
+    const box = inputs(colour).find(i => i.type === "color"), timers = [], keep = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+    const pickAt = (hex, type) => { box.value = hex; box.dispatchEvent({ type, target: box }); };
+    const n2 = calls.length, sent = () => calls.slice(n2).map(c => c[4]);
+    globalThis.setTimeout = (fn, ms) => { const x = { fn, ms }; timers.push(x); return x; };
+    globalThis.clearTimeout = (x) => { const i = timers.indexOf(x); if (i >= 0) timers.splice(i, 1); };
+    pickAt("#0000ff", "input"); pickAt("#1100ff", "input"); pickAt("#2200ff", "input");
+    const dragging = sent().length, waits = timers.map(x => x.ms);
+    timers.shift().fn();                                     // 0.9 s on: the latest of them
+    const latest = sent();
+    pickAt("#ff0000", "input"); pickAt("#ff0011", "change");   // closed: its last colour at once, not twice
+    const closed = sent().length; timers.filter(x => x.ms === 900).forEach(x => x.fn());
+    globalThis.setTimeout = keep.set; globalThis.clearTimeout = keep.clear;
+    check("colour: the light follows the picker while it is open, a few at a time, and ends on what was picked",
+      dragging === 1 && JSON.stringify(waits) === "[900]" && JSON.stringify(latest) === JSON.stringify([[0, 0, 255], [34, 0, 255]])
+      && closed === 3 && sent().length === 3 && JSON.stringify(sent()[2]) === JSON.stringify([255, 0, 17]), { dragging, waits, all: sent() });
+  }
   document.body.removeChild(colour);
 
   LM.openControlCard(hass, "light.dimmer", {});

@@ -241,6 +241,7 @@ read them.
 | `fading` | `true` while a wake-up's slow fade is still running. | yes |
 | `brightness_follows` | `true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep). | yes |
 | `going_off` | `true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end. | yes |
+| `colour_only` | The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone). | yes |
 <!-- /generated:entities -->
 
 ## Services

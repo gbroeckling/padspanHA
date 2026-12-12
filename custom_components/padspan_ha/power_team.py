@@ -35,6 +35,18 @@ it (light.py) and everything goes through that:
           likes: half an hour from dim and warm is a wake-up light. While a
           long fade runs, the day does not move the light and a bulb partway
           there is not someone's hand
+  colour  (2026-12-11, the owner, two uplights on plugs of their own: "Add them
+          to the team. Off and on seperately, but color teamed") `colour_only`
+          lights share the team's colour and nothing else: while one is on it
+          shows the colour the team shows (the day's, a hand's, Sleep's), or
+          would come on with, and the day's brightness with
+          `colour_brightness`; the team never switches one. The plug or switch
+          that feeds it, when there is one, is watched, so its colour is set
+          as it comes back on (ColourLight)
+  kept    (2026-12-11: "If the lights get a color from the circadian program,
+          and something else changes the color, that stays for the day") with
+          `keep_colour`, a colour set by hand outlasts an off and an on, and a
+          restart of Home Assistant, until the day turns (DAY_TURNS_AT)
   wall    the wall button turning the power on is seen and answered the same
           way; a dimmer held down to a level at the wall is read as "this
           bright", sent to the bulbs, and the dimmer is put back to full
@@ -64,9 +76,11 @@ exists until someone makes one, and until then nothing here runs.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
+from collections import deque
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
@@ -87,6 +101,11 @@ ADAPT_EVERY_S = 60
 ADAPT_FADE_S = 30
 QUIET_S = ADAPT_FADE_S + 10   # a bulb still moving to what we sent is not someone's hand
 MAX_BULBS = 16
+MAX_COLOUR_ONLY = 16       # lights that share a team's colour and keep their own on and off
+DAY_TURNS_AT = 4           # a colour kept for its day is let go at this hour: an evening past midnight is still its day
+BLIP_S = 600.0             # a colour-only light out of reach for less than this was never off: it keeps what it was doing
+START_KELVIN = 2700        # the white most bulbs start in, at full, when their power comes back
+KEEP_WRITE_S = 4           # a colour kept for its day is written this long after it last changed (one dragged on the card changes often)
 OFF_MODES = ("power", "bulbs")   # what turning a team off does: cut its power, or turn its bulbs off with the power left on
 MAX_FADE_S = 6000                # the longest fade a team passes on (a Zigbee transition is at most 6553.5 s)
 # The wake-up (2026-11-21: "a bit of control over using the lights as a morning alarm"): on the chosen days, a team
@@ -118,6 +137,10 @@ TEAMS_MESSAGE = ("Making and changing power teams needs PadSpan Pro or the Advan
                  "already made keep switching. Enter a key in Settings → Features → PadSpan licence, or get one at "
                  "https://padspan.traks.ca/#addons")
 SIGNAL_TEAMS = "padspan_ha_power_teams"
+# What a light command asks for, by the names Home Assistant gives it (Manager: whose command changed a light, and what of it).
+_ASKS = {**dict.fromkeys(("hs_color", "xy_color", "rgb_color", "rgbw_color", "rgbww_color", "color_name", "color_temp",
+                          "color_temp_kelvin", "kelvin", "white", "effect", "profile"), "colour"),
+         **dict.fromkeys(("brightness", "brightness_pct", "brightness_step", "brightness_step_pct"), "brightness")}
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _FALLBACK = {"brightness": 255, "kelvin": 2700}
 
@@ -146,12 +169,15 @@ def sanitize_teams(raw: Any) -> list[dict] | str:
         bulbs = [str(b) for b in bulbs]
         if any(not b.startswith("light.") or not _ENTITY.match(b) for b in bulbs) or len(set(bulbs)) != len(bulbs):
             return f"{name}: each bulb must be a different light"
+        only = _clean_colour_only(t.get("colour_only"))
+        if isinstance(only, str):
+            return f"{name}: {only}"
         tid = str(t.get("id") or "")
         if not re.match(r"^[a-z0-9]{4,16}$", tid):
             tid = uuid.uuid4().hex[:8]
         if tid in {o["id"] for o in out}:
             return f"{name}: two teams have the same id"
-        for e in [*([power] if power else []), *bulbs]:
+        for e in [*([power] if power else []), *bulbs, *(c["light"] for c in only)]:
             if e in used:
                 return f"{name}: {e} is already in a team"
             used.add(e)
@@ -163,12 +189,55 @@ def sanitize_teams(raw: Any) -> list[dict] | str:
                     "adaptive": t.get("adaptive") is not False, "curve": CURVE.clean(t.get("curve")),
                     "wake": clean_wake(t.get("wake")), "bedtime": clean_bedtime(t.get("bedtime")),
                     "night": clean_night(t.get("night")),
-                    "resume": int(max(0, min(RESUME_MAX_MIN, round(resume)))) if resume is not None else 0})
+                    "resume": int(max(0, min(RESUME_MAX_MIN, round(resume)))) if resume is not None else 0,
+                    "colour_only": only, "colour_brightness": t.get("colour_brightness") is True,
+                    "keep_colour": t.get("keep_colour") is True})
+    return out
+
+
+def _clean_colour_only(raw: Any) -> list[dict[str, str]] | str:
+    """A team's colour-only lights as stored ([{"light", "power"}]), or what is wrong with them, in words. `power` is
+    the plug or switch that feeds the light ("" when nothing does): watched, never switched, so two lights may share
+    one, and it may be anything that is also a team's."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_COLOUR_ONLY or any(not isinstance(c, dict) for c in raw):
+        return f"choose at most {MAX_COLOUR_ONLY} lights that share its colour"
+    out = [{"light": str(c.get("light") or ""), "power": str(c.get("power") or "")} for c in raw]
+    out = list({c["light"]: c for c in reversed(out)}.values())[::-1]      # one light once (a swapped Zigbee copy may name it twice)
+    for c in out:
+        if not c["light"].startswith("light.") or not _ENTITY.match(c["light"]):
+            return "each light that shares its colour must be a light"
+        if c["power"] and (not _ENTITY.match(c["power"]) or c["power"] == c["light"]):
+            return f"choose the plug or switch that powers {c['light']}, or none"
     return out
 
 
 def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _has_colour(a: dict) -> bool:
+    """Can a light with these attributes show a colour, not only whites? (One that does not say is taken to.)"""
+    modes = a.get("supported_color_modes")
+    return not modes or any(str(getattr(m, "value", m)) in ("hs", "xy", "rgb", "rgbw", "rgbww") for m in modes)
+
+
+def _hs(v: Any) -> tuple[float, float] | None:
+    """A hue and saturation as Home Assistant gives them, or None."""
+    ok = isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v)
+    return (float(v[0]), float(v[1])) if ok else None
+
+
+def _within(k: float, a: dict) -> float:
+    """The nearest white to `k` a light with these attributes can show: one whose warmest is 2700 K shows 2200 as 2700."""
+    return min(max(k, _num(a.get("min_color_temp_kelvin")) or k), _num(a.get("max_color_temp_kelvin")) or k)
+
+
+def _colour_of(a: dict) -> dict[str, Any] | None:
+    """What colour a light with these attributes shows: {"kelvin"} for a white it reads, else {"hs"}, or None."""
+    k, hs = _num(a.get("color_temp_kelvin")), _hs(a.get("hs_color"))
+    return {"kelvin": int(k)} if k is not None else {"hs": hs} if hs is not None else None
 
 
 def clean_wake(raw: Any) -> dict[str, Any]:
@@ -333,6 +402,18 @@ class Team:
         self._dim_seen: tuple[int, float] | None = None
         self._rgb: dict[str, tuple] = {}   # each bulb's colour as it showed it after our last send (lights with no colour temperature to read)
         self._licensed_seen: bool | None = None   # Advanced smart lighting as the last tick saw it (its light is written when it changes)
+        self._heard_at = -1e9          # when a bulb was last first heard from (a new one says what it shows in pieces)
+        self._colour_day: str | None = None   # the day a colour was set by hand (`keep_colour` keeps it for that day)
+        self._whole = False            # that colour is the team's: set on its light, or on most of its bulbs, not on one alone
+        self._told = False             # its bulbs were sent a look since this team was made: until then `want` is nobody's
+        self.colour_only: list[ColourLight] = []   # the lights that share its colour and keep their own on and off
+
+    _HEARS = ("ready",)                # the phases in which a change that is not ours is a hand's
+
+    @property
+    def _cares(self) -> bool:
+        """Does it matter here whose colour the bulbs show? (Lights share it, or it is kept for its day.)"""
+        return bool(self.cfg.get("keep_colour") or self.colour_only)
 
     # what Home Assistant shows
     @property
@@ -374,7 +455,7 @@ class Team:
 
     def _quiet(self, now: float) -> bool:
         """Is what the bulbs show still ours (just sent, or a long fade still running)?"""
-        return now - self._sent_at < QUIET_S or now < self._quiet_until
+        return now - self._sent_at < QUIET_S or now < self._quiet_until or now - self._heard_at < QUIET_S
 
     def _bulb_on(self, eid: str) -> bool:
         st = self.io.state(eid)
@@ -398,6 +479,7 @@ class Team:
     @manual.setter
     def manual(self, v: bool) -> None:
         self.manual_bri = self.manual_colour = bool(v)
+        self._colour_day, self._whole = None, False
         if v:
             self._manual_at = self.io.now()
 
@@ -407,8 +489,75 @@ class Team:
             self.manual_bri = True
         if colour:
             self.manual_colour = True
+            self._colour_day = self._day()
         if bri or colour:
             self._manual_at = self.io.now()
+
+    # a colour set by hand, kept for its day (`keep_colour`)
+    def _day(self) -> str | None:
+        """Today (it turns at DAY_TURNS_AT), or None with no local clock to ask."""
+        clock = getattr(self.io, "local", None)
+        return (clock() - timedelta(hours=DAY_TURNS_AT)).date().isoformat() if clock is not None else None
+
+    def _kept_today(self) -> bool:
+        """Is there a colour a hand gave the team today, to be kept? (The wake-up's own colour is nobody's hand: it has
+        no day. One set on a single bulb is not the team's: the others never showed it.)"""
+        return bool(self.cfg.get("keep_colour") and self.adaptive and self.manual_colour and self._whole
+                    and self._colour_day and self._colour_day == self._day())
+
+    def _let_go(self) -> None:
+        """Off: what a hand set ends here and the next turn-on is the day's, but for a colour kept for its day."""
+        if self._kept_today():
+            self.manual_bri = False
+        else:
+            self.manual = False
+
+    def _shows(self, eid: str, c: dict) -> bool:
+        """Does this bulb show that colour ({"kelvin"} or {"hs"})? As near as bulbs of different makes come to it."""
+        a = getattr(self.io.state(eid), "attributes", None) or {}
+        if c.get("hs") is not None:
+            hs = _hs(a.get("hs_color"))
+            if hs is None:
+                return False
+            turn = abs(hs[0] - c["hs"][0]) % 360
+            return abs(hs[1] - c["hs"][1]) <= 15 and (min(turn, 360 - turn) <= 15 or max(hs[1], c["hs"][1]) < 20)   # near white, any hue is the same
+        k = _num(a.get("color_temp_kelvin"))
+        return k is not None and c.get("kelvin") is not None and abs(k - _within(c["kelvin"], a)) <= 300
+
+    def _mostly(self, c: dict) -> bool:
+        """Do most of the bulbs that are on show that colour? (Of those that can: a white bulb never shows a red.)"""
+        on = [b for b in self.cfg["bulbs"] if self._bulb_on(b)
+              and (c.get("hs") is None or _has_colour(getattr(self.io.state(b), "attributes", None) or {}))]
+        return bool(on) and 2 * sum(self._shows(b, c) for b in on) > len(on)
+
+    def _set_colour(self, c: dict) -> None:
+        for k in ("hs", "kelvin"):
+            self.want.pop(k, None)
+        self.want.update({k: c[k] for k in ("hs", "kelvin") if c.get(k) is not None})
+
+    @property
+    def key(self) -> str:
+        return str(self.cfg.get("id") or "")
+
+    def kept(self) -> dict[str, dict]:
+        """{its key: the colour kept for its day}, its colour-only lights' too, as the settings store them."""
+        out: dict[str, dict] = {}
+        for t in (self, *self.colour_only):
+            if t._kept_today():
+                hs, k = t.want.get("hs"), t.want.get("kelvin")
+                if hs is not None or k is not None:
+                    out[t.key] = {"day": t._colour_day, **({"hs": [round(float(x), 2) for x in hs]} if hs is not None else {"kelvin": int(k)})}
+        return out
+
+    def restore(self, kept: Any) -> None:
+        """After a restart of Home Assistant: the colour a hand set earlier the same day."""
+        if not isinstance(kept, dict) or not self.cfg.get("keep_colour") or not kept.get("day") or kept["day"] != self._day():
+            return
+        hs, k = _hs(kept.get("hs")), _num(kept.get("kelvin"))
+        if hs is None and k is None:
+            return
+        self._set_colour({"hs": hs} if hs is not None else {"kelvin": int(k)})
+        self.manual_colour, self._whole, self._colour_day = True, True, kept["day"]
 
     def _night(self) -> bool:
         """Is it the team's night-light hours now (local time)?"""
@@ -420,7 +569,7 @@ class Team:
         t = self._target()
         if self.sleep:
             return t
-        if self.manual_bri:
+        if self.manual_bri and "brightness" in t:
             t["brightness"] = int(self.want.get("brightness") or t["brightness"])
         if self.manual_colour:
             if self.want.get("hs") is not None:
@@ -455,6 +604,31 @@ class Team:
         t = self.io.target(self.cfg.get("curve"), self.sleep)
         return {"brightness": int(t["brightness"]), "kelvin": int(t["kelvin"])}
 
+    def look(self, sleep: bool) -> dict[str, Any]:
+        """What its colour-only lights show: the team's colour now (a hand's, Sleep's, or the day's; off, the one it
+        would come on with) and, with `colour_brightness`, the day's brightness. Its own brightness set by hand is its
+        own. A team that does not follow the day shares the colour it was last given, and none until it has been."""
+        if not self.adaptive and not self._told:
+            return {}
+        t = self.io.target(self.cfg.get("curve"), sleep)
+        out: dict[str, Any] = {"kelvin": int(t["kelvin"])}
+        hand = self.manual_colour and (self._whole or self.waking or self._mostly(self.want))   # not one bulb's own colour
+        if not sleep and (hand or not self.adaptive):
+            out = {k: self.want[k] for k in ("hs", "kelvin") if self.want.get(k) is not None} or out
+        if self.cfg.get("colour_brightness") and self.adaptive:
+            out["brightness"] = int(t["brightness"])
+        return out
+
+    @staticmethod
+    def _alike(a: dict, b: dict) -> bool:
+        """The same light, near enough that there is nothing to send?"""
+        ba, bb = a.get("brightness"), b.get("brightness")
+        if (ba is None) != (bb is None) or (ba is not None and abs(ba - bb) >= 3):
+            return False
+        if a.get("hs") is not None or b.get("hs") is not None:
+            return a.get("hs") == b.get("hs")
+        return abs((a.get("kelvin") or 0) - (b.get("kelvin") or 0)) < 25
+
     # ── commands ──
     async def turn_on(self, *, brightness: int | None = None, kelvin: int | None = None,
                       hs: tuple[float, float] | None = None, effect: str | None = None,
@@ -468,7 +642,7 @@ class Team:
             if self._follows() and not self.fading:
                 self.want = self._merged()
             left = self._quiet_until - QUIET_S - self.io.now() if self.fading else 0
-            await self._run(boot=not powered, fade=left if left > 1 else None)
+            await self._go(boot=not powered, fade=left if left > 1 else None)
             return
         self.waking, self._back_at, self._off_at = False, None, None
         if effect in (EFFECT_SLEEP, EFFECT_ADAPTIVE) and not self.licensed:
@@ -482,7 +656,7 @@ class Team:
         if chosen:
             self.sleep = False
             if not was_on and self.adaptive:
-                self.want = self._target()         # what was not chosen is the day's
+                self.want = self._merged() if self._kept_today() else self._target()   # what was not chosen is the day's (or the colour kept for today)
             if brightness is not None:
                 self.want["brightness"] = max(1, min(255, int(brightness)))
             if kelvin is not None:
@@ -493,11 +667,12 @@ class Team:
                 self.want.pop("kelvin", None)
             # Each channel by itself: a brightness set leaves the colour to the day, and a colour the brightness.
             self._hand(bri=brightness is not None, colour=kelvin is not None or hs is not None)
+            self._whole = self._whole or kelvin is not None or hs is not None
         elif self._follows():
             self.want = self._merged()
         # Only bulbs that had no power have anything to start (lights that always have power, and bulbs left on
         # their power by an off of their own, answer at once).
-        await self._run(boot=not powered, fade=_fade(transition))
+        await self._go(boot=not powered, fade=_fade(transition), chosen=kelvin is not None or hs is not None or effect is not None)
 
     async def wake(self, fade_s: float | None = None) -> bool:
         """The morning alarm: a team that is off comes on at its dimmest and warmest and fades over the wake-up's
@@ -515,7 +690,7 @@ class Team:
         self._off_at = None
         if not lit:
             self.want = {"brightness": WAKE_START, "kelvin": c["sleep_kelvin"]}
-            await self._run(boot=not self._powered())
+            await self._go(boot=not self._powered())
             if (self.phase not in ("ready", "failed") or not self.manual or self.sleep or self.want.get("brightness") != WAKE_START
                     or not self.licensed):
                 return False                           # turned off, switched or set by someone, or the licence gone, while it started
@@ -523,7 +698,7 @@ class Team:
         self.waking = True
         fade = max(60.0, fade_s if fade_s is not None else w["minutes"] * 60.0)
         self._back_at = self.io.now() + fade + w["back_after"] * 60 if w["back_after"] > 0 else None
-        await self._run(boot=False, fade=fade)
+        await self._go(boot=False, fade=fade)
         return True
 
     async def go_to_sleep(self, minutes: float, end: str = "off") -> bool:
@@ -535,12 +710,12 @@ class Team:
         self.want = self._target()
         fade = max(60.0, min(float(MAX_FADE_S), float(minutes) * 60.0))
         self._off_at = self.io.now() + fade if end == "off" else None
-        await self._run(boot=False, fade=fade)
+        await self._go(boot=False, fade=fade, chosen=True)
         return True
 
     async def turn_off(self, transition: float | None = None) -> None:
         self._gen += 1
-        self.manual = False
+        self._let_go()
         self.sleep = False                             # Sleep is for now: the next turn-on is the day's (or the night light's)
         self.waking, self._back_at, self._off_at = False, None, None
         self.phase, self.missing = "off", []
@@ -580,8 +755,8 @@ class Team:
         """What a bulb is sent. `follow_only`: only what the day leads (the minute's look): a brightness or a colour
         set by hand, perhaps at the bulb itself, is left as the bulb has it."""
         d: dict[str, Any] = {}
-        if not (follow_only and self.manual_bri):
-            d["brightness"] = int(self.want.get("brightness") or 255)
+        if "brightness" in self.want and not (follow_only and self.manual_bri):   # (a colour-only light's may be its own)
+            d["brightness"] = int(self.want["brightness"] or 255)
         if not (follow_only and self.manual_colour):
             if self.want.get("hs") is not None:
                 d["hs_color"] = list(self.want["hs"])
@@ -600,13 +775,42 @@ class Team:
         if self.io.now() < self._quiet_until:
             return True
         a = st.attributes or {}
-        bri, want = _num(a.get("brightness")), self.want.get("brightness", 255)
+        bri, want = _num(a.get("brightness")), self.want.get("brightness")
         # What was sent is what is checked. Only the minute's look (`follow_only`) leaves alone what was set by hand,
         # perhaps at the bulb itself, which the team never sent.
-        if not (follow_only and self.manual_bri) and (bri is None or abs(bri - want) > (4 if want < 64 else 8)):   # dim lights told apart more finely
+        if want is not None and not (follow_only and self.manual_bri) and (bri is None or abs(bri - want) > (4 if want < 64 else 8)):   # dim lights told apart more finely
             return False
+        if follow_only and self.manual_colour:
+            return True
+        hs = self.want.get("hs")
+        if hs is not None:
+            # A colour, and the bulb plainly shows another: still its white, or a hue far off. (Any nearer may be as near
+            # as its make can come.)
+            shown = _hs(a.get("hs_color"))
+            turn = abs(shown[0] - hs[0]) % 360 if shown else 0
+            other = a.get("color_mode") == "color_temp" or (shown is not None and shown[1] >= 20 and min(turn, 360 - turn) > 60)
+            return not (other and hs[1] >= 20 and _has_colour(a))
         k, wk = _num(a.get("color_temp_kelvin")), self.want.get("kelvin")
-        return (follow_only and self.manual_colour) or not (wk is not None and self.want.get("hs") is None and k is not None and abs(k - wk) > 150)
+        return k is None or wk is None or abs(k - _within(wk, a)) <= 150
+
+    async def _go(self, boot: bool, fade: float | None = None, chosen: bool = False) -> None:
+        """Its bulbs' run, and at the same time its colour-only lights', each while it is on. `chosen`: the colour was
+        chosen on the team (or Sleep, or the day again), which ends one set on such a light itself."""
+        self._told = True
+        if self.colour_only:
+            await asyncio.gather(self._run(boot, fade), *(c.take(fade, chosen) for c in self.colour_only))
+        else:
+            await self._run(boot, fade)
+
+    async def _feed(self) -> bool:
+        """The power on, and full: smart bulbs need the whole wave. False when there is nothing to send to."""
+        st = self._power()
+        dimmer = str(self.cfg.get("power") or "").startswith("light.")
+        level = _num((st.attributes or {}).get("brightness")) if st else None
+        if not self.powerless and (not st or st.state != "on" or (dimmer and level is not None and level < FULL)):
+            self._power_cmd_at, self._power_cmd_on = self.io.now(), True
+            await self._call(self.cfg["power"], True, {"brightness": 255} if dimmer and self._dims(st) else None)
+        return True
 
     async def _run(self, boot: bool, fade: float | None = None) -> None:
         """The power on and full, then the bulbs sent what is wanted until each answers. A fade longer than the
@@ -615,12 +819,8 @@ class Team:
         g = self._gen
         self._quiet_until = self.io.now() + fade + QUIET_S if fade and fade > ADAPT_FADE_S else -1e9
         self._was_fading = self._was_fading or self._quiet_until > 0
-        st = self._power()
-        dimmer = str(self.cfg.get("power") or "").startswith("light.")
-        level = _num((st.attributes or {}).get("brightness")) if st else None
-        if not self.powerless and (not st or st.state != "on" or (dimmer and level is not None and level < FULL)):
-            self._power_cmd_at, self._power_cmd_on = self.io.now(), True
-            await self._call(self.cfg["power"], True, {"brightness": 255} if dimmer and self._dims(st) else None)
+        if not await self._feed():
+            return
         self.phase, self.missing = "starting", []
         self.io.changed()
         t0 = self.io.now()
@@ -675,7 +875,8 @@ class Team:
         if new.state != "on":
             if self.phase != "off":
                 self._gen += 1
-                self.phase, self.missing, self.manual, self.sleep = "off", [], False, False
+                self._let_go()
+                self.phase, self.missing, self.sleep = "off", [], False
                 self.io.changed()
             return
         if was != "on":
@@ -691,7 +892,7 @@ class Team:
                 self.sleep, self.manual = True, False
             if self._follows():                        # the wall button: answered as a turn-on
                 self.want = self._merged()
-            await self._run(boot=True)
+            await self._go(boot=True)
             return
         level = _num((new.attributes or {}).get("brightness"))
         if level is None or level >= FULL or ours or not self.cfg["power"].startswith("light."):
@@ -710,7 +911,7 @@ class Team:
         self.sleep, self._off_at = False, None
         if self.adaptive:
             self._hand(bri=True)                       # the brightness only: the colour goes on following the day
-        await self._run(boot=True)                     # under-fed bulbs may have dropped out: as after a power-on
+        await self._go(boot=True)                      # under-fed bulbs may have dropped out: as after a power-on
 
     async def on_bulb(self, eid: str, new: Any, old: Any = None) -> None:
         """A bulb changed. With no power source, one switched from outside is the team switched (an automation's
@@ -728,7 +929,7 @@ class Team:
                     self.sleep, self.manual = True, False
                 if self._follows():
                     self.want = self._merged()
-                await self._run(boot=False)
+                await self._go(boot=False)
                 return
             if new.state == "off" and was == "on" and self.phase != "off" and not ours:
                 await self.turn_off()
@@ -738,33 +939,73 @@ class Team:
                 # is on, as it was (found 2026-11-15: after a restart the lights stayed on and nothing led them).
                 # Nothing is sent here; the next minute's look puts the day's light back.
                 self.phase = "ready"
+                self._heard_at = now                   # a light new here says what it shows in pieces: none of it a hand
                 if self._follows():
                     self.want = self._merged()
                 return
         a = new.attributes or {}
         rgb = a.get("rgb_color")
         rgb = tuple(rgb) if isinstance(rgb, (list, tuple)) and len(rgb) == 3 else None
-        if self._quiet(now):
+        theirs = self._theirs(new)
+        if self._quiet(now) and not theirs:
             if rgb and new.state == "on":
                 self._rgb[eid] = rgb                   # still moving to what we sent: this is ours
             return
-        if self.phase != "ready" or not self._follows() or self.sleep or new.state != "on":
+        led = self._follows()                          # (with both channels a hand's, only whose colour it is now still matters)
+        if self.phase not in self._HEARS or self.sleep or new.state != "on" or not (led or (self._cares and self.adaptive)):
             return
         if not old or old.state in ("unavailable", "unknown"):
             return                                     # only now heard from: what it shows is no one's hand
-        bri, k = _num(a.get("brightness")), _num(a.get("color_temp_kelvin"))
-        want, wk, seen = self.want.get("brightness", 255), self.want.get("kelvin"), self._rgb.get(eid)
-        bri_moved = bri is not None and abs(bri - want) > max(6, want * 0.1)
-        colour_moved = ((wk is not None and k is not None and abs(k - wk) > 300)
-                        or (k is None and bool(rgb) and bool(seen) and max(abs(x - y) for x, y in zip(rgb, seen)) > 40))
-        if bri_moved or colour_moved:
-            self._hand(bri=bri_moved, colour=colour_moved)   # each channel by itself
-            if bri_moved:
-                self.want["brightness"] = int(bri)             # what the hand set is what is kept
-            if colour_moved and k is not None:
-                self.want["kelvin"] = int(k)
-                self.want.pop("hs", None)
+        bri, k, c = _num(a.get("brightness")), _num(a.get("color_temp_kelvin")), _colour_of(a)
+        want, wk, seen = self.want.get("brightness"), self.want.get("kelvin"), self._rgb.get(eid)
+        far = bool(rgb) and bool(seen) and max(abs(x - y) for x, y in zip(rgb, seen)) > 40      # from what it made of our last send
+        bri_moved = bri is not None and want is not None and abs(bri - want) > max(6, want * 0.1)
+        colour_moved = ((wk is not None and k is not None and abs(k - _within(wk, a)) > 300) or (k is None and far)
+                        or ((self._cares or theirs) and self._other_colour(eid, a, c, far or not seen)))
+        asked = self._asked(new)
+        if asked is not None:                          # the command that did it says what was chosen: a dim is no colour
+            bri_moved, colour_moved = bri_moved and "brightness" in asked, colour_moved and "colour" in asked
+        if self._cares and colour_moved and self._shows(eid, self.want):
+            colour_moved = False                       # it shows the team's colour, late
+        team = self.manual_colour and self._whole
+        most = bool(colour_moved and c and self._cares and self._mostly(c))
+        if most:
+            self._set_colour(c)                        # a scene, or a room's colour set light by light: the team's now
+        elif led and colour_moved and k is not None and (not team if self._cares else wk is not None):
+            self._set_colour({"kelvin": int(k)})       # what the hand set is what is kept; one bulb's colour is its own
+        if most or (led and (bri_moved or colour_moved)):
+            if led and bri_moved:
+                self.want["brightness"] = int(bri)
+            self._hand(bri=led and bri_moved, colour=colour_moved)   # each channel by itself
+            self._whole = most or team
             self.io.changed()
+        if most:
+            await asyncio.gather(*(x.take() for x in self.colour_only))
+
+    def _other_colour(self, eid: str, a: dict, c: dict | None, moved: bool) -> bool:
+        """Does a bulb that has moved since our last send (or was not seen since one) plainly show a colour that is not
+        the team's: a colour while the team shows a white, or, over a colour chosen on the team, another or a white?"""
+        if not moved or c is None or not _has_colour(a):
+            return False
+        if self.want.get("hs") is not None:
+            return not self._shows(eid, {"hs": self.want["hs"]})
+        return c.get("hs") is not None and self.want.get("kelvin") is not None and "color_temp" in (a.get("supported_color_modes") or [])
+
+    def _theirs(self, st: Any) -> bool:
+        """Does Home Assistant say someone else's command changed it: a person's, and for a team that keeps a colour for
+        its day any automation's, scene's or schedule's too? Then it is a hand even in the moments after a send of ours."""
+        c = getattr(st, "context", None)
+        if c is None or getattr(c, "user_id", None):
+            return c is not None
+        if not self.cfg.get("keep_colour"):
+            return False
+        return bool(getattr(c, "parent_id", None)) or self._asked(st) is not None
+
+    def _asked(self, st: Any) -> set[str] | None:
+        """What the command that changed a light asked of it ("colour", "brightness"; neither for a plain on), when it was
+        one Home Assistant ran lately and not ours (Manager)."""
+        others = getattr(self.io, "others", None)
+        return others(getattr(getattr(st, "context", None), "id", None)) if others is not None else None
 
     def licence_lost(self) -> None:
         """Advanced smart lighting is gone: the lights stay as they are, steady. A fade already sent runs out on the
@@ -790,17 +1031,28 @@ class Team:
             self.io.changed()                          # the fade has run: its light says so
         self._was_fading = fading
         now = self.io.now()
+        if self.cfg.get("keep_colour") and self.manual_colour and self._colour_day and self._colour_day != self._day():
+            self.manual_colour, self._colour_day, self._whole = False, None, False   # its day is over: the day leads again
+            self.io.changed()
         if self._off_at is not None and now >= self._off_at:
             self._off_at = None
             if self.is_on and self.sleep:
                 await self.turn_off()                  # a bedtime that ends off: as the team's own off does
                 return                                 # (the Manager runs each team's tick on its own: nothing waits)
         if self.waking and self._back_at is not None and now >= self._back_at:
-            self.waking, self.manual, self._back_at = False, False, None   # the wake-up's light hands back to the day
+            self.waking, self._back_at = False, None   # the wake-up's light hands back to the day
+            if self._kept_today():
+                self.manual_bri = False                # (but for a colour picked since, kept for its day)
+            else:
+                self.manual = False
             self.io.changed()
         resume = int(self.cfg.get("resume") or 0)
-        if resume and self.manual and not self.waking and not self.sleep and now - self._manual_at >= resume * 60:
-            self.manual = False                        # long enough since the last change by hand: the day leads again
+        keep = self._kept_today()                      # a colour kept for its day: only the brightness is handed back
+        if (resume and (self.manual_bri if keep else self.manual) and not self.waking and not self.sleep
+                and now - self._manual_at >= resume * 60):
+            self.manual_bri = False                    # long enough since the last change by hand: the day leads again
+            if not keep:
+                self.manual = False
             self.io.changed()
         if not self.is_on or self.phase not in ("ready", "failed"):
             return
@@ -815,9 +1067,7 @@ class Team:
         if not self._follows() or self.io.now() < self._quiet_until:
             return                                     # a long fade (a wake-up) is still running: the day waits for it
         t = self._merged()
-        same_colour = (t.get("hs") == self.want.get("hs") if t.get("hs") is not None
-                       else abs((t.get("kelvin") or 0) - (self.want.get("kelvin") or 0)) < 25)
-        if abs(t["brightness"] - self.want.get("brightness", 0)) < 3 and same_colour:
+        if self._alike(t, self.want):
             # Nothing to move. A light that does not show what was last sent (it dropped the command, or something
             # set it again within moments of ours) is sent it once more; so is a team's light found off while the
             # others are on (no power source: they are one).
@@ -839,6 +1089,216 @@ class Team:
         self.io.changed()
 
 
+class ColourLight(Team):
+    """A light in a team for its colour alone (2026-12-11, the owner, two uplights on plugs of their own: "Add them to
+    the team. Off and on seperately, but color teamed"). Its on and off are its own: its plug's, its wall switch's, an
+    app's. Nothing here switches it or its plug, and nothing is sent to it while it is off, since a colour would light it
+    (its plug having just come on is on: on_power). While it is on it shows its team's colour, whether or not the team is.
+
+    It is a team of one whose day is its team's look: the sends until it answers, a colour set on the light itself
+    (its own until it is next on, or for the day with `keep_colour`), and the minute's move are Team's."""
+
+    _HEARS = ("ready", "failed")       # it has controls of its own: a hand on it counts though it never answered us
+
+    def __init__(self, parent: Team, light: str, power: str) -> None:
+        self.parent, self.light = parent, light
+        super().__init__({"power": power, "bulbs": [light], "off": "bulbs"}, parent.io)
+        self.want = {}                 # its team's look, once asked for
+        self._fresh = False            # its plug has just come on: the "off" Home Assistant may show is from before
+        self._again = False            # ... and its colour goes once more at the next minute
+        self._unheard = 0              # minutes it has not shown what it was sent
+        self._gone_at: float | None = None             # when it went out of reach
+        st = parent.io.state(light)                    # the colour and brightness it last showed, on
+        a = (st.attributes or {}) if st is not None and st.state == "on" else {}
+        self._shown: tuple[dict | None, float | None] = (_colour_of(a), _num(a.get("brightness")))
+        self.follow(parent)
+
+    def follow(self, parent: Team) -> None:
+        """Its team's settings as they are now."""
+        self.parent = parent
+        self.cfg = {"id": f"{parent.key}/{self.light}", "name": f"{parent.cfg.get('name')}: {self.light}", "power": self.cfg["power"],
+                    "bulbs": [self.light], "off": "bulbs", "resume": parent.cfg.get("resume"), "keep_colour": parent.cfg.get("keep_colour")}
+
+    @property
+    def adaptive(self) -> bool:
+        return True                                    # its team's look is its day, whatever leads the team
+
+    @property
+    def _cares(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return not self._power_cut() and (self._fresh or self._bulb_on(self.light))
+
+    def _target(self) -> dict[str, Any]:
+        return self.parent.look(self.sleep)
+
+    def _night(self) -> bool:
+        """Does it come on in Sleep? As its team is now, or would come on (the night light's hours)."""
+        return self.parent.sleep or (not self.parent.is_on and self.parent._night())
+
+    def view(self) -> dict[str, Any]:
+        """What the team's card says of it."""
+        return {"light": self.light, "power": self.cfg["power"] or None, "phase": self.phase, "own_colour": self.manual_colour}
+
+    # ── what is sent ──
+    async def _feed(self) -> bool:
+        return not self._power_cut()                   # its plug is watched, never switched
+
+    async def _call(self, eid: str, on: bool, data: dict | None = None) -> None:
+        if self.is_on and any(k in (data or {}) for k in ("brightness", "hs_color", "color_temp_kelvin")):
+            self._sent_at = self.io.now()              # what it shows next is ours, the minute's asking again too
+            await super()._call(eid, on, data)         # only while it is on, and only with something to say
+
+    async def _run(self, boot: bool, fade: float | None = None) -> None:
+        if not self.want:
+            return                                     # its team has no colour to give yet
+        self._again = self._again or boot
+        await super()._run(boot, fade)
+        if self.phase != "starting" and self._fresh:
+            self._fresh = False                        # its plug came on and it has had time to speak: what is shown is so
+            if not self.is_on:
+                self.phase, self.missing = "off", []
+
+    async def came_on(self, boot: bool, as_it_was: bool = False) -> None:
+        """It is on (its plug, its own switch, an app, back in reach, or just added to the team): its team's colour."""
+        self.sleep = self.sleep if as_it_was else self._night()
+        self.want = self._merged()
+        await self._run(boot=boot)
+
+    async def take(self, fade: float | None = None, chosen: bool = False) -> None:
+        """Its team's light changed. A colour chosen there (Sleep, or the day again, too) ends one set on this light."""
+        if chosen:
+            self.manual_colour, self._colour_day, self._whole = False, None, False
+        if not self.is_on:
+            if self._gone_at is not None:
+                self.sleep = self.parent.sleep         # only out of reach: in step with its team when it is back
+            return
+        self.sleep = self.parent.sleep
+        t = self._merged()
+        if not chosen and self._alike(t, self.want):
+            return
+        self.want = t
+        await self._run(boot=self.phase == "starting", fade=fade)
+
+    async def turn_off(self, transition: float | None = None) -> None:
+        """It went off, by its own switch: nothing is sent, and what was being sent stops."""
+        self._gen += 1
+        self._let_go()
+        self.phase, self.missing, self.sleep, self._quiet_until = "off", [], False, -1e9
+        self.io.changed()
+
+    # ── what is seen ──
+    async def on_power(self, new: Any, old: Any) -> None:
+        if not new or new.state not in ("on", "off"):
+            return
+        was = old.state if old is not None and old.state in ("on", "off") else self._last_power
+        self._last_power = new.state
+        if new.state == "off":
+            self._fresh = False
+            if self.phase != "off":
+                await self.turn_off()
+        elif was != "on":                              # (on all along: its dimmer moved, or it is back in reach)
+            # A light whose power comes back comes on with it, whatever Home Assistant still shows of it, unless it is
+            # set to stay off, or as it was: then only what it shows counts.
+            self._fresh = was == "off" and not getattr(self.io, "stays_off", lambda eid: False)(self.light)
+            if self.is_on:
+                await self.came_on(boot=True)
+
+    async def on_bulb(self, eid: str, new: Any, old: Any = None) -> None:
+        if not new or self._power_cut():
+            return                                     # a last word after its plug went off
+        now = self.io.now()
+        if new.state not in ("on", "off"):
+            self._gone_at = now if self._gone_at is None else self._gone_at
+            return
+        away, self._gone_at = None if self._gone_at is None else now - self._gone_at, None
+        self._fresh = False
+        if new.state == "off":
+            if self.phase != "off":
+                await self.turn_off()
+            return
+        a = new.attributes or {}
+        shows, shown, was = (_colour_of(a), _num(a.get("brightness"))), self._shown, old.state if old else None
+        self._shown = shows
+        theirs, busy = self._theirs(new), self.phase == "starting"
+        if (busy or self._quiet(now)) and not theirs and isinstance(a.get("rgb_color"), (list, tuple)) and len(a["rgb_color"]) == 3:
+            self._rgb[eid] = tuple(a["rgb_color"])     # what it makes of what it is being sent
+        if was == "on" and not busy and self._just_powered(new, *shows):
+            await self.came_on(boot=False)             # switched on at the lamp itself, which nobody told Home Assistant
+        elif was == "on" and not busy and not self.sleep:
+            await super().on_bulb(eid, new, old)       # on, and changed: a hand's, or ours
+        elif was == "on" or (was == "off" and not busy):
+            # It comes on, or it is being sent its colour, or it was left in Sleep. What someone chose with it or for it is
+            # its own (its card is the only control it has), and takes it out of Sleep.
+            ref = self.want if was == "on" else {**(shown[0] or {}), "brightness": shown[1]}
+            own = (theirs or (was == "on" and not busy and not self._quiet(now))) and self._take_own(new, was == "off", ref, *shows)
+            if own:
+                self.sleep = False
+            if was == "off" or own:
+                self._gen += 1
+                await self.came_on(boot=False, as_it_was=own)
+        elif not busy and (self.powerless or self._last_power == "on"):
+            # Back in reach, or Home Assistant has just started. (There a light whose plug is off still shows its last
+            # state, often before the plug says it is off: until the plug has spoken, or for a minute, nothing is sent.)
+            await self.came_on(boot=True, as_it_was=away is not None and away < BLIP_S)
+
+    def _take_own(self, st: Any, came: bool, ref: dict, c: dict | None, bri: float | None) -> bool:
+        """Someone set it: keep as its own the colour and the brightness they chose, each by itself. That is what their
+        command asked for, where Home Assistant ran it; else what differs from `ref` (what it last showed, or is being
+        sent). `came`: it has just come on. The look most bulbs start in is nobody's choice unless it was asked for: a
+        light just given its power shows it, whatever it was told meanwhile."""
+        asked = self._asked(st)
+        if self._start_look(c, bri) and not (came and asked):
+            return False
+        lit = ref.get("brightness")
+        colour = not self._shows(self.light, ref)
+        dim = bri is not None and lit is not None and abs(bri - lit) > max(6, lit * 0.1)
+        if asked is not None:
+            colour, dim = "colour" in asked and (came or colour), "brightness" in asked and (came or dim)
+        else:
+            colour = colour and any(ref.get(k) is not None for k in ("hs", "kelvin"))
+        colour, dim = colour and c is not None, dim and bri is not None and "brightness" in self._target()
+        if colour:
+            self._set_colour(c)
+        if dim:
+            self.want["brightness"] = int(bri)
+        self._hand(bri=dim, colour=colour)
+        self._whole = self._whole or colour
+        return dim or colour
+
+    @staticmethod
+    def _start_look(c: dict | None, bri: float | None) -> bool:
+        """The look most bulbs start in: 2700 K, at full."""
+        return bool(c and c.get("kelvin") is not None and abs(c["kelvin"] - START_KELVIN) <= 100 and bri is not None and bri >= 250)
+
+    def _just_powered(self, new: Any, c: dict | None, bri: float | None) -> bool:
+        """Does it show the look most bulbs start in when nobody asked for it and its team shows another? Then it has
+        just been switched on at the lamp."""
+        asked = self._asked(new)
+        chosen = self._theirs(new) and (asked is None or "colour" in asked)
+        return self._start_look(c, bri) and not chosen and not self._quiet(self.io.now()) and not self._answered(self.light)
+
+    async def tick(self) -> None:
+        # One that does not show what it was sent is most likely switched off at the lamp, which nobody tells Home
+        # Assistant: asked every minute for ten, then every ten (a message to a light that is not there costs a Zigbee
+        # network a search).
+        deaf = self.is_on and self.phase in ("ready", "failed") and not self._quiet(self.io.now()) and not self._answered(self.light, follow_only=True)
+        self._unheard = self._unheard + 1 if deaf else 0
+        if self._unheard > 10 and self._unheard % 10:
+            return
+        if self.phase == "off" and self.is_on:
+            await self.came_on(boot=False)             # on, and its plug silent since a start of Home Assistant
+            return
+        if self._again and self.phase != "starting":
+            # A light slow to start, whose last state Home Assistant went on showing meanwhile, has it now.
+            self._again = False
+            if not self.fading:
+                await self._call(self.light, True, self._bulb_data())
+        await super().tick()
+
+
 # ── Home Assistant ──────────────────────────────────────────────────────────
 class Manager:
     """The house's teams, live: built from the settings, rebuilt when they change."""
@@ -850,6 +1310,13 @@ class Manager:
         self.lights: dict[str, str] = {}                       # team id -> its light's entity id
         self._unsub: list[Callable[[], None]] = []
         self._sun: tuple[str, list[tuple[float, float]]] | None = None
+        self._kept: dict[str, dict] | None = None              # the colours kept for their day, as last noted (None: not looked yet)
+        self._kept_wait: Callable[[], None] | None = None      # a write of them still to come
+        # The light commands Home Assistant ran lately, by their context: ours, and everyone else's with what each asked
+        # for. A state one of the others changed is a hand's (Team._theirs, _asked). Listened to only while a team keeps a
+        # hand's colour for its day, or shares its own.
+        self._ours: deque[str] = deque(maxlen=256)
+        self._others: dict[str, set[str]] = {}
 
     def _days(self) -> list[tuple[float, float]]:
         """(sunrise, sunset) of yesterday, today and tomorrow, worked out once a day."""
@@ -893,9 +1360,27 @@ class Manager:
         async def call(domain: str, service: str, data: dict) -> None:
             if domain not in ("light", "switch") or service not in ("turn_on", "turn_off"):
                 return                                   # a team switches its own lights and nothing else, ever
-            await hass.services.async_call(domain, service, data, blocking=True)
+            from homeassistant.core import Context  # noqa: PLC0415
+            ours = Context()
+            self._ours.append(ours.id)
+            await hass.services.async_call(domain, service, data, blocking=True, context=ours)
+
+        def stays_off(eid: str) -> bool:
+            """Is this light set to stay off, or as it was, when its power comes back? (Zigbee2MQTT, ZHA and Matter give
+            its device a choice for that: a select named for its power-on or start-up behaviour.)"""
+            from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+            reg = er.async_get(hass)
+            e = reg.async_get(eid)
+            for x in er.async_entries_for_device(reg, e.device_id) if e and e.device_id else ():
+                # (by its integration's own name for it: an entity id is in the house's language)
+                own = f"{x.unique_id} {x.translation_key} {x.entity_id}".lower().replace("_", "").replace("-", "")
+                if x.entity_id.startswith("select.") and ("poweron" in own or "startup" in own):
+                    st = hass.states.get(x.entity_id)
+                    return bool(st) and st.state.lower().replace("_", "") in ("off", "previous", "previousvalue")
+            return False
 
         def changed() -> None:
+            self._note_kept()
             cb = self.listeners.get(tid)
             if cb:
                 cb()
@@ -905,7 +1390,8 @@ class Manager:
             from .licence import hass_addon_or_bright  # noqa: PLC0415
             return hass_addon_or_bright(hass, ADDON)
         return SimpleNamespace(call=call, state=hass.states.get, sleep=asyncio.sleep, now=time.monotonic,
-                               target=self._target, changed=changed, local=dt_util.now, licensed=licensed)
+                               target=self._target, changed=changed, local=dt_util.now, licensed=licensed,
+                               stays_off=stays_off, others=self._others.get)
 
     def reload(self, stored: list[dict]) -> None:
         """The teams as the settings have them now: kept ones keep what they were doing."""
@@ -929,18 +1415,25 @@ class Manager:
                     t.phase = "ready"
                 t.woke_day = _woke(self.hass).get(cfg["id"])
                 t.slept_day = _woke(self.hass, "power_teams_slept").get(cfg["id"])
+                if cfg.get("keep_colour"):
+                    t.restore(_woke(self.hass, "power_teams_colour").get(t.key))
+            self._colour_only(t, was.get(cfg["id"]))
             self.teams[cfg["id"]] = t
         if not self.teams:
             return
         hass = self.hass
-        by_power = {t.cfg["power"]: t for t in self.teams.values() if t.cfg.get("power")}
-        by_bulb = {b: t for t in self.teams.values() for b in t.cfg["bulbs"]}
+        members = [m for t in self.teams.values() for m in (t, *t.colour_only)]
+        by_power: dict[str, list[Team]] = {}                 # one plug may feed two lights
+        for m in members:
+            if m.cfg.get("power"):
+                by_power.setdefault(m.cfg["power"], []).append(m)
+        by_bulb = {b: m for m in members for b in m.cfg["bulbs"]}
 
         async def seen(event: Any) -> None:
             eid, new, old = event.data.get("entity_id"), event.data.get("new_state"), event.data.get("old_state")
             if eid in by_power:
-                await by_power[eid].on_power(new, old)
-            elif eid in by_bulb:
+                await asyncio.gather(*(m.on_power(new, old) for m in by_power[eid]))
+            if eid in by_bulb:
                 await by_bulb[eid].on_bulb(eid, new, old)
 
         async def tick(_now: Any) -> None:
@@ -964,7 +1457,8 @@ class Manager:
                         # not yet in Sleep is put to sleep over what is left.
                         if t.is_on and (first or not t.sleep):
                             hass.async_create_task(t.go_to_sleep(bed[1] / 60, clean_bedtime(t.cfg.get("bedtime"))["end"]))
-                    hass.async_create_task(_safe_tick(t))   # each team on its own: one slow off never holds up another
+                    for m in (t, *t.colour_only):
+                        hass.async_create_task(_safe_tick(m))   # each on its own: one slow off never holds up another
                 except Exception as err:  # noqa: BLE001 - one team's trouble never stops the others
                     _quiet_error("power_team:tick")
                     _LOGGER.debug("Power team tick failed: %s", err)
@@ -976,8 +1470,60 @@ class Manager:
                 _quiet_error("power_team:team_tick")
                 _LOGGER.debug("Power team tick failed: %s", err)
         from datetime import timedelta  # noqa: PLC0415
-        self._unsub = [async_track_state_change_event(hass, [*by_power, *by_bulb], seen),
+        self._unsub = [async_track_state_change_event(hass, list({**by_power, **by_bulb}), seen),
                        async_track_time_interval(hass, tick, timedelta(seconds=ADAPT_EVERY_S))]
+        if any(t._cares for t in self.teams.values()):
+            from homeassistant.core import callback  # noqa: PLC0415
+
+            @callback
+            def command(event: Any) -> None:
+                if event.data.get("domain") != "light" or event.context.id in self._ours:
+                    return
+                asked = self._others.setdefault(event.context.id, set())
+                asked.update(w for k in event.data.get("service_data") or () if (w := _ASKS.get(str(k))))
+                if len(self._others) > 256:
+                    self._others.pop(next(iter(self._others)))
+            self._unsub.append(hass.bus.async_listen("call_service", command))
+
+    def _colour_only(self, t: Team, was: Team | None) -> None:
+        """The team's colour-only lights as its settings have them: kept ones keep what they were doing, one that is new
+        and on gets the team's colour at once."""
+        had = {(c.light, c.cfg["power"]): c for c in (was.colour_only if was else [])}
+        t.colour_only = []
+        for e in t.cfg.get("colour_only") or []:
+            c = had.get((e["light"], e["power"]))
+            if c:
+                c.follow(t)
+            else:
+                c = ColourLight(t, e["light"], e["power"])
+                c.restore(_woke(self.hass, "power_teams_colour").get(c.key))
+                if c.is_on:
+                    self.hass.async_create_task(c.came_on(boot=False))
+            t.colour_only.append(c)
+
+    def _note_kept(self) -> None:
+        """A colour set by hand and kept for its day outlasts a restart of Home Assistant: written a few seconds after
+        it last changed (one dragged on the card changes many times)."""
+        now = {k: v for t in self.teams.values() for k, v in t.kept().items()}
+        if self._kept is None:
+            self._kept = dict(_woke(self.hass, "power_teams_colour"))
+        if now == self._kept:
+            return
+        self._kept = now
+        from homeassistant.helpers.event import async_call_later  # noqa: PLC0415
+        if self._kept_wait:
+            self._kept_wait()
+
+        async def write(_now: Any) -> None:
+            self._kept_wait = None
+            await self._write_kept()
+        self._kept_wait = async_call_later(self.hass, KEEP_WRITE_S, write)
+
+    async def _write_kept(self) -> None:
+        from .const import DATA_SETTINGS  # noqa: PLC0415
+        st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        if st:
+            await st.async_set(power_teams_colour=dict(self._kept or {}))
 
     async def _keep_woke(self) -> None:
         """Each team's last wake-up and bedtime day, in the settings (power_teams_woke, power_teams_slept), so a
@@ -992,6 +1538,10 @@ class Manager:
         for u in self._unsub:
             u()
         self._unsub = []
+        if self._kept_wait:                            # PadSpan is being reloaded: a colour just picked is written now
+            self._kept_wait()
+            self._kept_wait = None
+            self.hass.async_create_task(self._write_kept())
 
 
 def team_light_of(hass: Any, eid: str) -> str:
@@ -1077,7 +1627,7 @@ def _ws_commands() -> list:
         return {"teams": _stored(hass), "live": live, "lighting": hass_addon_or_bright(hass, ADDON), "defaults": dict(CURVE.DEFAULTS), "limits": {k: list(v) for k, v in CURVE.LIMITS.items()},
                 "wake_default": dict(WAKE_DEFAULT), "wake_minutes": list(WAKE_MINUTES),
                 "bedtime_default": dict(BEDTIME_DEFAULT), "bedtime_minutes": list(BEDTIME_MINUTES),
-                "night_default": dict(NIGHT_DEFAULT), "resume_max": RESUME_MAX_MIN}
+                "night_default": dict(NIGHT_DEFAULT), "resume_max": RESUME_MAX_MIN, "colour_only_max": MAX_COLOUR_ONLY}
 
     @websocket_api.websocket_command({"type": "padspan_ha/power_teams_get"})
     @websocket_api.async_response

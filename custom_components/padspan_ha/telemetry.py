@@ -1517,7 +1517,11 @@ WAKE_FADE_BANDS: tuple[str, ...] = ("lt10", "10_20", "21_40", "gt40")    # a wak
 POWER_TEAM_COUNTS: tuple[str, ...] = ("n", "with_power", "adaptive", "curve_changed", "sun_shifted", "wake_on", "bulbs",
                                        # 2026-11-22: the day's cycle (power_team.py): a bedtime on, a night light on, a
                                        # change by hand handed back after a time, a wake-up with a weekend time of its own
-                                       "bedtime_on", "night_on", "resume_set", "wake_weekend")
+                                       "bedtime_on", "night_on", "resume_set", "wake_weekend",
+                                       # 2026-12-11: lights that share a team's colour and keep their own on and off (and
+                                       # those on a plug of their own), teams whose such lights dim with the day, and
+                                       # teams that keep a colour set by hand for the day
+                                       "colour_only", "colour_only_power", "colour_brightness", "keep_colour")
 # ... and these are {word: count}, each word from its list.
 POWER_TEAM_WORDS: dict[str, tuple[str, ...]] = {
     "power_domain": ("light", "switch"),
@@ -1607,6 +1611,15 @@ def power_teams_report(hass: HomeAssistant, teams: Any) -> dict[str, Any]:
                 count("wake_weekend")
             m = _num_or(wake.get("minutes"), 0)
             add("wake_fade", "lt10" if m < 10 else "10_20" if m <= 20 else "21_40" if m <= 40 else "gt40")
+        only = [c for c in t["colour_only"] if isinstance(c, dict) and c.get("light")] if isinstance(t.get("colour_only"), list) else []
+        if only:
+            count("colour_only", len(only))
+            if fed := sum(1 for c in only if c.get("power")):
+                count("colour_only_power", fed)
+            if t.get("colour_brightness") is True:
+                count("colour_brightness")
+        if t.get("adaptive") is True and t.get("keep_colour") is True:
+            count("keep_colour")
         bulbs = [b for b in (t.get("bulbs") or []) if isinstance(b, str)] if isinstance(t.get("bulbs"), list) else []
         if bulbs:
             count("bulbs", len(bulbs))
