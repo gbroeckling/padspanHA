@@ -2978,19 +2978,33 @@ export function disposePiece(group){
 }
 
 // ── the people figure ────────────────────────────────────────────────────────
-// A token, never a likeness: height, build (how wide), hair, colours, and
-// glasses or a cap. No face beyond two dots for eyes, which show where it faces.
+// Never a likeness: height, build (how wide), hair, colours, and glasses or a
+// cap. No face beyond two dots for eyes, which show where it faces.
+// Two ways to draw it (style): "simple", the token it always was (one smooth
+// body and a head), and "lifelike" (the owner, 2026-12-12: "why do the people
+// in the sims style map not look like these"): a body with arms and legs that
+// walks (poseFigure), in the clothes picked for it. A figure saved before then
+// has no style and stays the token it was; a new one starts lifelike (fresh).
+// A setting with only: "lifelike" shows on that body alone; one with ai: false
+// is never read off a photo (the style is a choice, a beard is a face).
 export const FIGURE = {
   name: "Person",
   params: [
+    choice("style", () => t("Figure"), ["simple", "lifelike"], "simple", { fresh: "lifelike", ai: false }),
     num("height_m", () => t("Height"), 1.0, 2.1, 0.01, 1.75),
     choice("build", "Build", ["slim", "medium", "broad"], "medium"),
     choice("hair", () => t("Hair"), ["none", "short", "long", "bun"], "short"),
+    bool("beard", () => t("Beard"), false, { only: "lifelike", ai: false }),
+    choice("top", () => t("Top style"), ["tee", "long", "hoodie", "jacket"], "long", { only: "lifelike" }),
+    choice("bottom", () => t("Bottom style"), ["trousers", "shorts", "skirt"], "trousers", { only: "lifelike" }),
     bool("glasses", () => t("Glasses"), false),
     bool("hat", () => t("Cap"), false),
   ],
-  colorNames: { get hair() { return t("Hair"); }, get skin() { return t("Skin"); }, top: "Top", get bottom() { return t("Bottom"); } },
-  colors: { hair: "#3a2a1a", skin: "#c8956d", top: "#224466", bottom: "#333333" },
+  colorNames: { get hair() { return t("Hair"); }, get skin() { return t("Skin"); }, top: "Top", get bottom() { return t("Bottom"); },
+                get shoes() { return t("Shoes"); } },
+  colors: { hair: "#3a2a1a", skin: "#c8956d", top: "#224466", bottom: "#333333", shoes: "#2b2b2f" },
+  // The colours only the lifelike body shows.
+  colorOnly: { shoes: "lifelike" },
 };
 
 function clampFigure(params){
@@ -3033,9 +3047,114 @@ function drawHead(K, p, hr, hy, skin, hair, dark, c){
   }
 }
 
+// The lifelike body: hips, a chest, a neck and a head on one part (body) that
+// dips and leans as it walks, and under it two arms (shoulder, elbow) and two
+// legs (hip, knee), each joint a part of its own that poseFigure turns.
+// Sizes are shares of the height H; y is up from the hips, +z the front.
+const SWING = { trousers: 0.42, shorts: 0.42, skirt: 0.32 };   // how far a thigh swings (rad): a skirt takes shorter steps
+function drawPerson(K0, S, p, parts){
+  const H = p.height_m, c = p.colors;
+  const skin = L(c.skin, "soft"), top = L(c.top, "fabric"), bottom = L(c.bottom, "fabric"), hair = L(c.hair, "soft"),
+        dark = L("#1d1d1f", "gloss"), shoe = L(c.shoes, "satin");
+  const kid = clamp((1.6 - H) / 0.6, 0, 1);
+  const hr = (0.074 + 0.026 * kid) * H, hy = H - 1.14 * hr;                 // the head: a child's is bigger for its height
+  const ys = hy - hr - 0.022 * H, yh = (0.5 - 0.06 * kid) * H, T = ys - yh;  // shoulders, hips, and the trunk between
+  const bk = { slim: 0.9, medium: 1, broad: 1.13 }[p.build];
+  const sw = 0.124 * H * bk, hw = 0.09 * H * bk;                             // half the shoulders, half the hips
+  const bulk = p.top === "hoodie" ? 1.08 : p.top === "jacket" ? 1.05 : 1;
+  const footH = 0.038 * H, footL = 0.13 * H, th = (yh - footH) * 0.51, sh = yh - footH - th;
+  const ua = 0.165 * H, fa = 0.15 * H, ra = 0.032 * H * bk * bulk, rl = 0.054 * H * bk;
+  const B = K0.child([0, yh, 0]);
+  // Hips in the bottom's colour, the trunk in the top's, flattened front to back.
+  B.lathe([[hw * 0.5, -0.06 * H], [hw * 1.0, -0.02 * H], [hw * 1.04, 0.03 * H], [hw * 0.98, 0.08 * H]], 0, 0, 0, bottom, 14, [1, 1, 0.72]);
+  B.lathe([[hw * 1.02 * bulk, 0.055 * H], [hw * 0.97 * bulk, 0.13 * H], [sw * 0.96 * bulk, T * 0.68], [sw * 1.0 * bulk, T * 0.9],
+           [sw * 0.6, T + 0.012 * H], [0.03 * H, T + 0.028 * H]], 0, 0, 0, top, 14, [1, 1, 0.64]);
+  B.cyl(0.03 * H, 0.034 * H, 0.045 * H, 0, T + 0.03 * H, 0, skin, 10);        // the neck
+  const front = sw * 0.96 * bulk * 0.64;                                     // the chest's front
+  if (p.top === "jacket") {
+    // Open down the front over a lighter shirt, and longer than the hips.
+    B.box(sw * 0.3, T * 0.54, 0.01 * H, 0, T * 0.47, front - 0.003 * H, L(lighten(c.top, 0.55), "fabric"), 0.004 * H);
+    B.lathe([[hw * 1.16, -0.045 * H], [hw * 1.15, 0.02 * H], [hw * 1.08, 0.075 * H]], 0, 0, 0, top, 14, [1, 1, 0.82]);
+  }
+  if (p.top === "hoodie") {
+    B.ball(hr * 0.8, 0, T + 0.008 * H, -0.05 * H, top, [1.2, 0.62, 0.8], null, 12);       // the hood, down on the back
+    B.box(sw * 0.95, 0.05 * H, 0.01 * H, 0, 0.12 * H, hw * 0.97 * bulk * 0.64 - 0.002 * H, L(darken(c.top, 0.18), "fabric"), 0.004 * H);
+  }
+  if (p.bottom === "skirt") {
+    B.lathe([[hw * 1.42, -th * 0.82], [hw * 1.34, -th * 0.5], [hw * 1.14, 0], [hw * 1.02, 0.075 * H]], 0, 0, 0, bottom, 14, [1, 1, 0.9]);
+  }
+  drawHead(B, p, hr, hy - yh, skin, hair, dark, c);
+  if (p.beard) B.ball(hr * 0.66, 0, hy - yh - hr * 0.5, hr * 0.42, hair, [1, 0.8, 0.8], null, 12);
+  // Legs: trousers to the ankle, shorts to above the knee, bare under a skirt. A joint's ball is a little
+  // smaller than the limbs that meet there: hidden while the limb is straight, the bend's filling when it is not.
+  const bare = p.bottom === "skirt", legs = [], arms = [], kr = rl * 0.74;
+  for (const s of [-1, 1]) {
+    const hip = B.child([s * hw * 0.52, 0, 0]);
+    if (p.bottom === "shorts") {
+      hip.rod([0, 0.01 * H, 0], [0, -th * 0.6, 0], rl * 1.06, bottom, 8, rl * 0.98);
+      hip.rod([0, -th * 0.55, 0], [0, -th, 0], rl * 0.86, skin, 8, kr * 1.04);
+    } else hip.rod([0, 0.01 * H, 0], [0, -th, 0], rl * (bare ? 0.94 : 1), bare ? skin : bottom, 8, kr * 1.04);
+    const knee = hip.child([0, -th, 0]), lower = p.bottom === "trousers" ? bottom : skin;
+    knee.ball(kr, 0, 0, 0, lower, null, null, 8);
+    knee.rod([0, 0, 0], [0, -sh, 0], kr * 1.04, lower, 8, rl * 0.54);
+    knee.box(rl * 1.6, footH, footL, 0, -sh - footH / 2, footL * 0.24, shoe, footH * 0.45);
+    legs.push({ s, hip: hip.obj, knee: knee.obj });
+  }
+  // Arms: a T-shirt's sleeve ends above the elbow; the others reach the wrist.
+  const tee = p.top === "tee", er = ra * 0.8;
+  for (const s of [-1, 1]) {
+    const sho = B.child([s * (sw * 0.95 * bulk), T * 0.9, 0], null, [0, 0, s * 0.07]);
+    sho.ball(ra * 1.08, 0, 0, 0, top, null, null, 8);
+    if (tee) {
+      sho.rod([0, 0, 0], [0, -ua * 0.5, 0], ra * 1.08, top, 7, ra * 1.04);
+      sho.rod([0, -ua * 0.45, 0], [0, -ua, 0], ra * 0.9, skin, 7, er * 1.04);
+    } else sho.rod([0, 0, 0], [0, -ua, 0], ra * 1.04, top, 7, er * 1.04);
+    const elbow = sho.child([0, -ua, 0]), sleeve = tee ? skin : top;
+    elbow.ball(er, 0, 0, 0, sleeve, null, null, 7);
+    elbow.rod([0, 0, 0], [0, -fa, 0], er * 1.04, sleeve, 7, ra * 0.68);
+    elbow.ball(0.026 * H, 0, -fa - 0.016 * H, 0, skin, [0.78, 1.15, 1], null, 7);
+    arms.push({ s, shoulder: sho.obj, elbow: elbow.obj });
+  }
+  const leg = th + sh, swing = SWING[p.bottom] || SWING.trousers;
+  // stride: how far it goes on one whole turn of the walk (a step with each leg), so its feet do not slide.
+  parts.joints = { body: B.obj, y0: yh, leg, swing, stride: 4 * leg * Math.sin(swing), legs, arms };
+  poseFigure({ userData: { parts } }, 0, 0);
+}
+
+/** A lifelike figure in its walk: phase (rad) one whole turn for a step with
+ *  each leg, amount 0 (standing) to 1 (in full stride). The stance leg is
+ *  straight, so the hips dip to keep its foot on the floor; the leg swinging
+ *  forward bends at the knee; each arm swings against the leg on its side.
+ *  False for a simple figure, which has no joints. */
+export function poseFigure(group, phase = 0, amount = 0){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  if (!J) return false;
+  const a = clamp(Number(amount) || 0, 0, 1), ph0 = Number(phase) || 0, A = J.swing * a;
+  for (const g of J.legs) {
+    const ph = ph0 + (g.s > 0 ? Math.PI : 0);
+    g.hip.rotation.x = -A * Math.sin(ph);
+    g.knee.rotation.x = a * (0.1 + 0.95 * Math.max(0, Math.cos(ph)) ** 1.5);
+  }
+  for (const g of J.arms) {
+    const ph = ph0 + (g.s > 0 ? Math.PI : 0);
+    g.shoulder.rotation.x = 0.42 * a * Math.sin(ph);
+    g.elbow.rotation.x = -0.1 - a * (0.18 + 0.35 * Math.max(0, -Math.sin(ph)));
+  }
+  J.body.position.y = J.y0 - J.leg * (1 - Math.cos(A * Math.sin(ph0)));
+  J.body.rotation.x = 0.05 * a;
+  return true;
+}
+
+/** How far a lifelike figure goes on one whole turn of its walk (m), or 0. */
+export function figureStride(group){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? J.stride : 0;
+}
+
 export function buildFigure(THREE, params, opts){
   const p = clampFigure(params);
   const quality = opts && opts.quality === "high" ? "high" : "low";
   const H = p.height_m, S = { w: 0.44 * H, d: 0.32 * H, h: H };
-  return build(THREE, quality, (K) => drawFigure(K, S, p), S, p, [], { kind: "figure", recipe: p, fallback: false });
+  const draw = p.style === "lifelike" ? (K, _S, _p, _C, parts) => drawPerson(K, S, p, parts) : (K) => drawFigure(K, S, p);
+  return build(THREE, quality, draw, S, p, [], { kind: "figure", recipe: p, fallback: false });
 }

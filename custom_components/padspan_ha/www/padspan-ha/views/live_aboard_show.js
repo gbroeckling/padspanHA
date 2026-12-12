@@ -234,7 +234,9 @@ export const SHOW_EVENTS = ["house3d_show:opened", "house3d_show:opened:flat", "
   // "Lights as buttons": a tap on one light's button, on a button standing for several, on a room's floor.
   "house3d_show:button_tap:light", "house3d_show:button_tap:several", "house3d_show:button_tap:room",
   // "Rooms as light switches": a room's lights switched on or off by a tap on its floor, or dimmed by a drag.
-  "house3d_show:room_tap:on", "house3d_show:room_tap:off", "house3d_show:room_tap:dim"];
+  "house3d_show:room_tap:on", "house3d_show:room_tap:off", "house3d_show:room_tap:dim",
+  // A hold on a person (2026-12-12, views/figure_card.js): their figure's card opened, and a figure saved or removed from it.
+  "house3d_show:figure_card:open", "house3d_show:figure_card:saved"];
 
 /** The pref this screen keeps its ticks in. */
 export const prefKey = (slotKey) => `show_${slotKey}`;

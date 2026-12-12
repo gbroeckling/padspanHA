@@ -59,6 +59,7 @@ export { roomStagger };
 export const WALK_MS = { high: 40, low: 100 };
 const WALK_SPEED = 1.3;                    // m/s: a stroll across a room
 const JUMP_M = 8;                          // further than this (or another floor): there at once
+const WALK_EASE_M = 0.35;                  // a lifelike figure's walk grows from standing, and ends in it, over this far
 const CARRY_H = 0.9;                       // a beacon's height above its floor: in a pocket, on keys
 const SCANNER_Z = 2.2;                     // a scanner with no height: the map's own default
 const MARKER = "#7dd3fc";                  // someone with no figure: a soft marker
@@ -555,8 +556,10 @@ export function createTrackedLayer(ctx){
     I.to.set(w.x, y, w.y);
     const far = I.F !== F || I.at.distanceTo(I.to) > JUMP_M || !I.placed;
     if (I.F !== F) { if (I.root.parent) I.root.parent.remove(I.root); F.group.add(I.root); I.F = F; }
+    const was = I.walking;
     if (far) { I.at.copy(I.to); I.walking = false; I.placed = true; }
     else I.walking = I.at.distanceTo(I.to) > 0.02;
+    if (I.walking && !was) I.walked = 0;                      // a new walk starts from standing
     // A tag's ring lies on its floor and its stem stands on it; its name is
     // over it (the root is at the tag, its floor below it).
     I.down = F.fl.elev - y;
@@ -580,7 +583,15 @@ export function createTrackedLayer(ctx){
     I.root.rotation.y = I.yaw;
     if (I.lift.x || I.lift.z) foot(I);
     if (I.kind === "person" && I.body) {
-      // A simple walk: a step's bob and sway while moving; still otherwise.
+      // A lifelike figure walks on its legs (the builders' poseFigure): a step as long as its stride, so its feet do
+      // not slide, easing out of standing over its first steps and back into it over its last.
+      const FURN = !I.body.own && ctx.FURN ? ctx.FURN() : null, stride = FURN && FURN.figureStride ? FURN.figureStride(I.body.g) : 0;
+      if (stride > 0) {
+        const k = I.walking ? Math.min(1, I.walked / WALK_EASE_M, I.at.distanceTo(I.to) / WALK_EASE_M) : 0;
+        FURN.poseFigure(I.body.g, 2 * Math.PI * I.walked / stride, k);
+        return;
+      }
+      // A simple figure: a step's bob and sway while moving; still otherwise.
       const s = t / 1000, step = I.walking ? Math.abs(Math.sin(Math.PI * 1.9 * s)) : 0;
       I.body.g.position.y = 0.035 * step;
       I.body.g.rotation.z = I.walking ? 0.05 * Math.sin(Math.PI * 1.9 * s) : 0;
@@ -678,7 +689,7 @@ export function createTrackedLayer(ctx){
         let I = items.get(w.key);
         if (!I) {
           I = { key: w.key, kind: w.kind, root: new THREE.Group(), body: null, look: null, F: null, at: new THREE.Vector3(), to: new THREE.Vector3(),
-                yaw: 0, walking: false, placed: false, halo: null, stem: null, name: null, card: null, lift: new THREE.Vector3(), down: 0 };
+                yaw: 0, walking: false, walked: 0, placed: false, halo: null, stem: null, name: null, card: null, lift: new THREE.Vector3(), down: 0 };
           I.root.name = "tracked:" + w.key; I.root.visible = !quietKinds.has(w.kind); items.set(w.key, I); changed = true;
         }
         if (rebuilt) { I.F = null; if (I.root.parent) I.root.parent.remove(I.root); }
@@ -731,7 +742,7 @@ export function createTrackedLayer(ctx){
         const dx = I.to.x - I.at.x, dy = I.to.y - I.at.y, dz = I.to.z - I.at.z, d = Math.hypot(dx, dy, dz), stepM = WALK_SPEED * dt;
         if (Math.hypot(dx, dz) > 0.01) I.yaw = Math.atan2(dx, dz);              // faces where it goes (+z is its front)
         if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; }
-        else I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM);
+        else { I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM); I.walked += stepM; }
         pose(I, t);
       }
     },
@@ -810,8 +821,11 @@ export function createTrackedLayer(ctx){
     },
     state(){
       const r = (v) => Math.round(v * 1000) / 1000;
-      return [...items.values()].map(I => ({ key: I.key, kind: I.kind, floor: I.F ? I.F.fl.id : null, at: [r(I.at.x), r(I.at.y), r(I.at.z)],
-        to: [r(I.to.x), r(I.to.y), r(I.to.z)], yaw: r(I.yaw), walking: I.walking, marker: !!I.marker, plain: !!I.plain, shown: shown(I),
+      // A lifelike figure's walk as it stands now: how far each thigh is turned, and how high its hips are.
+      const legs = (I) => { const J = I.body && I.body.g.userData && I.body.g.userData.parts && I.body.g.userData.parts.joints;
+        return J ? { hips: J.legs.map(L => r(L.hip.rotation.x)), knees: J.legs.map(L => r(L.knee.rotation.x)), y: r(J.body.position.y) } : null; };
+      return [...items.values()].map(I => ({ key: I.key, kind: I.kind, legs: legs(I), floor: I.F ? I.F.fl.id : null, at: [r(I.at.x), r(I.at.y), r(I.at.z)],
+        to: [r(I.to.x), r(I.to.y), r(I.to.z)], yaw: r(I.yaw), walking: I.walking, walked: r(I.walked), marker: !!I.marker, plain: !!I.plain, shown: shown(I),
         name: I.name ? I.name.text : null, halo: I.halo ? r(I.halo.scale.x) : null, ground: I.halo ? r(I.at.y + I.lift.y + I.halo.position.y) : null,
         dim: !!I.dim, opacity: I.body ? Math.max(...(I.body.dimMats && I.body.dimMats.length ? I.body.dimMats.map(m => m.opacity) : [1])) : null,
         pinned: !!I.pinned, card: I.card ? { title: I.card.title, lines: I.card.lines.slice() } : null }));

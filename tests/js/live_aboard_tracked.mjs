@@ -164,6 +164,29 @@ await tryCase("walk: someone moving walks there, facing the way, on the capped c
     && !end.walking && end.at[0] === 6 && f1 - f0 >= 20 && f1 - f0 <= 42 && st().frames === f1 && st().liveMs === 0 && pendingFrames() === 0,
     { start, mid, end, frames: f1 - f0, after: st().frames - f1 });
 });
+// A lifelike figure walks on its legs: the stride moves on with the distance walked (never with the clock), its joints
+// turn while it walks, and standing again it is as it was built. Drawn no more often than a simple one.
+await tryCase("walk: a lifelike figure walks on its legs, a stride per step, and stands again", async () => {
+  const was = FILE.figures["person.alex"];
+  FILE.figures["person.alex"] = { params: { ...was.params, style: "lifelike", top: "tee", bottom: "shorts" }, origin: "build" };
+  slot.detach(); poll(); await settle(6);
+  const rest = item("person.alex").legs;
+  snap = SNAP({ pixel: { x_m: 8, y_m: 3 } });                // two metres on
+  poll(); await settle(4);
+  const start = item("person.alex"), liveMs = st().liveMs;
+  await later(900, 12);
+  const mid = item("person.alex"), turned = mid.legs;
+  for (let i = 0; i < 30; i++) await later(100, 3);
+  const end = item("person.alex"), back = end.legs;
+  check("walk: a lifelike figure walks on its legs, a stride per step, and stands again",
+    !!rest && !start.marker && start.walking && liveMs === TR.WALK_MS.low && mid.walked > 0.2 && Math.abs(mid.walked - (mid.at[0] - 6)) < 0.05
+    && Math.abs(turned.hips[0]) > 0.05 && turned.hips[0] * turned.hips[1] < 0 && turned.y < rest.y
+    && !end.walking && end.at[0] === 8 && Math.abs(end.walked - 2) < 0.3 && JSON.stringify(back) === JSON.stringify(rest) && st().liveMs === 0,
+    { start, mid, end, rest, turned, back });
+  FILE.figures["person.alex"] = was;
+  snap = SNAP({ pixel: { x_m: 6, y_m: 3 } });
+  slot.detach(); poll(); await settle(6);
+});
 await tryCase("walk: far away, or on another floor, they are there at once", async () => {
   snap = SNAP({ pixel: { x_m: 25, y_m: 8 } });
   poll(); await settle(4);

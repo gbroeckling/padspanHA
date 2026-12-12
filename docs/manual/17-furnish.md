@@ -154,9 +154,17 @@ renamed, the piece follows it; if it is deleted, the piece shows **Unlinked** an
 
 **People & devices** shows each Home Assistant person in the house:
 
-- **A figure** made with sliders (height, build, hair, colours), or **from a photo**. A figure is a
-  few simple shapes, never a likeness. The photo path asks first that the person agrees, and sends
-  nothing until that is ticked. It recommends a local AI Task.
+- **A figure** made with sliders (height, build, hair, colours), or **from a photo**. A figure is
+  never a likeness. The photo path asks first that the person agrees, and sends nothing until that
+  is ticked. It recommends a local AI Task.
+- **Simple or lifelike.** A **Simple** figure is one smooth body and a head. A **Lifelike** one has
+  arms and legs, wears what you pick (a T-shirt, long sleeves, a hoodie or a jacket; trousers,
+  shorts or a skirt; its shoes' colour; a beard) and walks on its legs when the person moves. A new
+  figure starts lifelike. A figure you made before stays simple until you change it. A photo fills
+  in the clothes and colours, never which body or a beard.
+- **Hold a person in Live Aboard** to change their figure where they stand: the card shows the
+  figure walking beside its settings, and **Save** keeps it. Someone with no figure yet gets a new
+  one there. A tap still shows their small card. The card does not open on a wall screen.
 - **Carries**: which phones and tags each person carries, from what PadSpan tracks. Those place the
   person in Live Aboard and on the Atlas.
 - People are never shared: figures live only in this house's 3D file. Deleting a person in Home

@@ -174,9 +174,19 @@ bleibt, wo es ist.
 **People & devices** zeigt jede Person aus Home Assistant im Haus:
 
 - **Eine Figur**, gemacht mit Schiebereglern (Größe, Statur, Haare, Farben), oder aus einem Foto
-  (**From a photo**). Eine Figur besteht aus ein paar einfachen Formen, nie aus einem Abbild. Der Weg
-  über ein Foto fragt zuerst, ob die Person einverstanden ist, und schickt nichts, bis das angehakt
-  ist. Er empfiehlt einen lokalen AI Task.
+  (**From a photo**). Eine Figur ist nie ein Abbild. Der Weg über ein Foto fragt zuerst, ob die
+  Person einverstanden ist, und schickt nichts, bis das angehakt ist. Er empfiehlt einen lokalen AI
+  Task.
+- **Einfach oder lebensecht.** Eine Figur mit **Simple** ist ein glatter Körper mit Kopf. Eine mit
+  **Lifelike** hat Arme und Beine, trägt, was du wählst (T-Shirt, Langarm, Kapuzenpulli oder Jacke;
+  Hose, kurze Hose oder Rock; die Farbe der Schuhe; einen Bart), und geht auf ihren Beinen, wenn die
+  Person sich bewegt. Eine neue Figur beginnt lebensecht. Eine Figur, die du früher gemacht hast,
+  bleibt einfach, bis du sie änderst. Ein Foto füllt Kleidung und Farben aus, nie den Körper und
+  nie einen Bart.
+- **Halte eine Person in Live Aboard gedrückt**, um ihre Figur dort zu ändern, wo sie steht: Die
+  Karte zeigt die gehende Figur neben ihren Einstellungen, und **Save** behält sie. Wer noch keine
+  Figur hat, bekommt dort eine neue. Ein Tippen zeigt weiter die kleine Karte der Person. Auf einem
+  Wandbildschirm öffnet sich die Karte nicht.
 - **Carries**: welche Handys und Tags jede Person trägt, aus dem, was PadSpan verfolgt. Sie setzen
   die Person in Live Aboard und auf den Atlas.
 - Personen werden nie geteilt: Figuren liegen nur in der 3D-Datei dieses Hauses. Löschst du eine

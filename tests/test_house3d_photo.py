@@ -241,7 +241,12 @@ def test_a_person_asks_for_the_figure_only():
     text, s = P.request("person", "sofa")
     _well_formed(s)
     fig = B.data()["figure"]
-    assert {k.removeprefix("param_") for k in s if k.startswith("param_")} == {p["key"] for p in fig["params"]}
+    # Every setting a photo can show; never how the figure is drawn (the person's choice) nor a beard (a face): FIGURE's
+    # ai: false, which keep what the figure had.
+    asked = {k.removeprefix("param_") for k in s if k.startswith("param_")}
+    assert asked == {p["key"] for p in fig["params"] if p.get("ai") is not False}
+    assert {"top", "bottom"} <= asked and not {"style", "beard"} & asked
+    assert {p["key"] for p in fig["params"] if p.get("ai") is False} == {"style", "beard"}
     assert {k.removeprefix("color_") for k in s if k.startswith("color_")} == set(fig["colors"])
     assert not {"kind", "title", "width_m", "rooms"} & set(s), "a figure has no recipe, no details"
     assert "never a likeness" in text and "do not say who" in text.lower()

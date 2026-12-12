@@ -1764,6 +1764,8 @@ function createSlot(slotKey){
       },
       // A room opened by a tap: its panel beside the house (live_aboard_rooms.js), flown to and tinted.
       openRoom: (room) => openRoomPanel(room),
+      // A hold on a person: their figure's card (figure_card.js).
+      person: (t) => openFigure(t),
     });
     // Furniture (P2): every piece drawn on its floor, in every view.
     layer = FURNISH.createPieceLayer({ THREE, PIECES, FURN: () => FURN, floors: () => floorsUi, blobTex: shared.blobTex,
@@ -5805,6 +5807,31 @@ function createSlot(slotKey){
       if (fileLoad === mine && err && err.code === "read_failed") setFileErr("read_failed");
       return false;
     });
+  }
+  /** A hold on a person: their figure's card (figure_card.js, loaded then), its Save written to the 3D file and drawn
+   *  from the server's answer. Not on a wall (nothing there changes the house's setup), nor before the file is read:
+   *  false, and the hold is a tap. */
+  function openFigure(tgt){
+    const api = apiNow || (apiNow = apiOf ? apiOf() : null);
+    if (wallScreen() || !FURN || !FURN.poseFigure || !api || !api.hass || (!fileRaw && !fileErr)) return false;
+    const figures = (fileRaw && fileRaw.figures) || {};
+    import(`./figure_card.js${new URL(import.meta.url).search}`)
+      .then(m => m.openFigureCard({
+        hass: api.hass, F: FURN, key: tgt.key, name: (tgt.card && tgt.card.title) || tgt.key, lines: (tgt.card && tgt.card.lines) || [],
+        figure: figures[tgt.key] && typeof figures[tgt.key] === "object" ? figures[tgt.key] : null, problem: fileErr,
+        toast: (msg, bad) => { try { if (api.toast) api.toast(msg, bad); } catch (_) { /* the host's */ } },
+        saved: (data) => {
+          if (!data) return;
+          fileRaw = data; file = DRAFT.ownedOf(data);
+          setFileErr(DRAFT.writable(data) ? null : "house3d_newer");
+          if (editor) editor.fileChanged();
+          showSend("house3d_show:figure_card:saved");
+          redraw();
+        },
+      }))
+      .catch(err => console.warn("PadSpan: figure_card failed to load", err));
+    showSend("house3d_show:figure_card:open");
+    return true;
   }
   const redraw = guard(() => { if (rawP && renderer && !failed) update(rawP); });   // rawP: while quiet, lastP is the quiet copy, and update(lastP) would make that the real data
   /** After a Save of the person's own, never on opening: each Open (Loft)

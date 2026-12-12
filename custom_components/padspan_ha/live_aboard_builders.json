@@ -2663,6 +2663,18 @@
   "name": "Person",
   "params": [
    {
+    "key": "style",
+    "label": "Figure",
+    "type": "choice",
+    "choices": [
+     "simple",
+     "lifelike"
+    ],
+    "def": "simple",
+    "fresh": "lifelike",
+    "ai": false
+   },
+   {
     "key": "height_m",
     "label": "Height",
     "type": "num",
@@ -2695,6 +2707,39 @@
     "def": "short"
    },
    {
+    "key": "beard",
+    "label": "Beard",
+    "type": "bool",
+    "def": false,
+    "only": "lifelike",
+    "ai": false
+   },
+   {
+    "key": "top",
+    "label": "Top style",
+    "type": "choice",
+    "choices": [
+     "tee",
+     "long",
+     "hoodie",
+     "jacket"
+    ],
+    "def": "long",
+    "only": "lifelike"
+   },
+   {
+    "key": "bottom",
+    "label": "Bottom style",
+    "type": "choice",
+    "choices": [
+     "trousers",
+     "shorts",
+     "skirt"
+    ],
+    "def": "trousers",
+    "only": "lifelike"
+   },
+   {
     "key": "glasses",
     "label": "Glasses",
     "type": "bool",
@@ -2711,13 +2756,18 @@
    "hair": "Hair",
    "skin": "Skin",
    "top": "Top",
-   "bottom": "Bottom"
+   "bottom": "Bottom",
+   "shoes": "Shoes"
   },
   "colors": {
    "hair": "#3a2a1a",
    "skin": "#c8956d",
    "top": "#224466",
-   "bottom": "#333333"
+   "bottom": "#333333",
+   "shoes": "#2b2b2f"
+  },
+  "colorOnly": {
+   "shoes": "lifelike"
   }
  }
 }

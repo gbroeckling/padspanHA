@@ -182,6 +182,7 @@ def test_the_3d_module_is_imported_once_behind_the_switch_and_cache_busted() -> 
                                                   "live_aboard_marks.js",       # the Atlas's leak sensors, locks and codes: reads the house as the view does
                                                   "live_aboard_motion.js",      # motion: reads the house as the view does
                                                   "live_aboard_people.js",    # the Furnish tab's people screen (P6)
+                                                  "figure_card.js",           # a person's figure card: the people screen's controls and preview; loaded only by the 3D view (tests/test_figure_card.py)
                                                   "atlas_aboard.js",          # the flat Atlas's people, tags, kinds and furniture (2026-10-05)
                                                   "atlas_heights.js"):        # Mapping's Height row and Heights list: Live Aboard's defaults (2026-10-05)
             continue

@@ -781,6 +781,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "vacuum_import",                                # the Mapping tab's "Import from a robot vacuum"
     "robovac_setup",                                # its Set up step: map the floor, name its rooms, then presets
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
+    "figure_card",                                  # a person's figure card: a hold on them in 3D
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
     "robovac_found",                                # What the robot found: the card's section of findings and questions
     "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
@@ -1020,6 +1021,9 @@ HOUSE3D_SHOW_EVENTS: frozenset[str] = frozenset(
     | {f"house3d_show:button_tap:{w}" for w in ("light", "several", "room")}
     # "Rooms as light switches" (room_switch, off unless a screen ticks it): a room switched on, off or dimmed from its floor.
     | {f"house3d_show:room_tap:{w}" for w in ("on", "off", "dim")}
+    # A hold on a person in the 3D house (2026-12-12, views/figure_card.js): their figure's card opened, and a figure
+    # saved or removed from it. Never who, never what the figure looks like.
+    | {"house3d_show:figure_card:open", "house3d_show:figure_card:saved"}
 )
 # The Look and the rooms (2026-11-19, views/live_aboard_house.js LOOK_KINDS and ROOM_WAYS, the same words), counted
 # each time: a Look picked in Live Aboard's Views ▾, by its kind only (house3d_look:classic, :studio, :theme for any

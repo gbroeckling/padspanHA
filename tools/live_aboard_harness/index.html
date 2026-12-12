@@ -36,7 +36,9 @@ function el(tag, attrs = {}, children = []) {
 localStorage.setItem("padspan_lv_3d_atlas", q.get("la") === "0" ? "0" : "1");
 // The 3D file the house loads. stairs=<rail>:<style>[:<shape>:<stair style>]: a staircase in the Living Room with
 // that rail (auto|none|both|inner|outer; balustrade|topless|single_bar), e.g. stairs=both:topless:l:open.
+// With dump=<dir>, that house's own 3D file too (its house3d_get.json, where the dump has one): its furniture and looks.
 const FILE = {};
+if (q.get("dump")) { try { const r = await (await fetch(q.get("dump") + "/house3d_get.json")).json(); Object.assign(FILE, (r && r.data) || {}); } catch (_) { /* a dump without one */ } }
 if (q.get("stairs")) {
   const [rail, rail_style, shape, style] = q.get("stairs").split(":");
   FILE.pieces = { fur_0000aa01: { id: "fur_0000aa01", recipe: { kind: "stairs", params: { shape: shape || "l", turn: "left", style: style || "open", rail, rail_style: rail_style || "balustrade", to_floor: "upper" },
@@ -48,6 +50,9 @@ if (q.get("finish")) {
   FILE.rooms = { Kitchen: { floor: "tile", wall: "#9fc5a8" }, "Living Room": { floor: "wood", wall: "#3f6e8c", walls: { 1: "#aa3322" } }, Hall: { floor: "light_wood" } };
   FILE.floors = { main: { outside: "#c8b89a" } };
 }
+// walkers=1 (with people=1): four fictional people with figures who walk from spot to spot, a step every read
+// (walkers_fixture.js). A Save from a figure's card (a hold on one) lands in FILE and is recorded in window.__saved.
+const WALK = q.get("walkers") ? (await import("./walkers_fixture.js")).walkersFixture(q, MODEL, STATES, FILE) : null;
 // plans=1 (with edit=1): the Plans tool on, over a fake server and a fictional session (plans_fixture.js).
 const PLANS = q.get("plans") ? (await import("./plans_fixture.js")).plansFixture(MODEL, FILE, q.get("plans") === "lights") : null;
 window.__plans = PLANS;
@@ -61,15 +66,22 @@ host = { el, view, floors: MODEL.floors, model: MODEL, byRoom: {}, hiddenEids: n
   // people=1, tags=1: Show people / Show tags & scanners on; admin=1: an administrator; goto=1: the ⋯ list's
   // links recorded in window.__went (no page to go to here); maponly=1: the sidebar's screen.
   house3d: q.get("la") === "0" ? undefined : { slot: "atlas", settings: { atlas_3d_enabled: true, atlas_3d_quality: q.get("quality") || "auto", ...(q.get("look") ? { atlas_3d_look: q.get("look") } : {}), ...(PLANS ? PLANS.settings : {}),
-      ...(q.get("people") ? { atlas_3d_people: true } : {}), ...(q.get("tags") ? { atlas_3d_tags: true } : {}) },
+      ...(q.get("people") ? { atlas_3d_people: true } : {}), ...(q.get("tags") ? { atlas_3d_tags: true } : {}),
+      ...(WALK ? { atlas_3d_carries: WALK.carries } : {}) },
     ...(q.get("admin") ? { admin: true, saveSetting: async () => true } : {}), ...(q.get("maponly") ? { mapOnly: true } : {}),
     ...(q.get("goto") ? { goTo: (t) => { (window.__went ||= []).push(t); } } : {}),
     ...(PLANS ? { callWS: PLANS.callWS, openAtlasRoom: PLANS.openAtlasRoom } : {}),
-    telemetry: () => {}, useApi: () => ({ lbe: LBE, states: STATES, hass: { states: STATES, callService: () => Promise.resolve() } }),
+    telemetry: (n) => { (window.__counted ||= []).push(n); },
+    useApi: () => ({ lbe: LBE, states: STATES, toast: (m) => { (window.__toasts ||= []).push(m); },
+      hass: { states: STATES, callService: () => Promise.resolve(),
+        // A figure's card saves through Home Assistant: here into FILE, answered as the server does (the whole file).
+        callWS: async (msg) => { (window.__saved ||= []).push(msg);
+          for (const [k, v] of Object.entries(msg.figures || {})) { FILE.figures ||= {}; if (v === null) delete FILE.figures[k]; else FILE.figures[k] = v; }
+          return { data: JSON.parse(JSON.stringify(FILE)) }; } } }),
     edit: q.get("edit") ? (ch) => Promise.resolve({ data: PLANS ? JSON.parse(JSON.stringify(FILE)) : {} }) : undefined,
     // tool=heights|door|window|doorway|strip[&teid=light.x]: the setup wizard's way in (taken once).
     openTool: q.get("tool") ? { take: (() => { let t = { tool: q.get("tool"), eid: q.get("teid") || null }; return () => { const r = t; t = null; return r; }; })() } : undefined,
-    states: STATES, people: { read: () => Promise.resolve({ objects: { list: [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: FILE }) },
+    states: STATES, people: { read: () => Promise.resolve(WALK ? WALK.snapshot() : { objects: { list: [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: JSON.parse(JSON.stringify(FILE)) }) },
   classFilter: q.get("cls") || "all", onClassFilter: (c) => { (window.__cls ||= []).push(c); },   // the chips' picks, recorded
   weather: { settings: { atlas_weather_enabled: true }, states: STATES, entities: {} },
   saveView: async () => {}, onHexesBuilt() {}, render, rerender: render, states: STATES };

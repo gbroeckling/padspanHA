@@ -295,9 +295,9 @@ _PROMPT = {
         "antenna\" (no names of people or places)."),
     "person": (
         "The photo shows a person. PadSpan draws a simple cartoon figure for them, never a likeness. Fill in "
-        "only the fields: roughly how tall they are in metres, their build, their hair, and the colours as "
-        "#rrggbb, each as listed. Do not describe the face, do not guess age, and do not say who the person "
-        "is."),
+        "only the fields: roughly how tall they are in metres, their build, their hair, what they wear on top "
+        "and below, and the colours as #rrggbb, each as listed. Do not describe the face, do not guess age, "
+        "and do not say who the person is."),
 }
 
 
@@ -399,11 +399,17 @@ def _figure_spec() -> dict:
     return B.data()["figure"]
 
 
+def _read_off_a_photo(p: Any) -> bool:
+    """A figure setting the AI Task is asked for: not one marked ai: false (how the figure is drawn is the person's
+    choice; a beard is a face, which the prompt keeps out). Those keep what the figure had (the panel's withUnread)."""
+    return isinstance(p, dict) and isinstance(p.get("key"), str) and p.get("ai") is not False
+
+
 def _figure_structure() -> dict[str, dict]:
     fig = _figure_spec()
     s: dict[str, dict] = {}
     for p in fig.get("params") or []:
-        f = _param_field(p, "the figure") if isinstance(p, dict) and isinstance(p.get("key"), str) else None
+        f = _param_field(p, "the figure") if _read_off_a_photo(p) else None
         if f:
             s[f"param_{p['key']}"] = f
     for name in B.figure_colour_names():
@@ -579,7 +585,7 @@ def _parse_figure(a: dict | None) -> dict[str, Any]:
     raw: dict[str, Any] = {}
     used = False
     for p in fig.get("params") or []:
-        if isinstance(p, dict) and isinstance(p.get("key"), str):
+        if _read_off_a_photo(p):
             v = a.get(f"param_{p['key']}")
             used = used or _readable(p, v)
             raw[p["key"]] = v
