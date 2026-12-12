@@ -205,3 +205,18 @@ def test_the_card_stops_reading_once_it_is_gone_or_hidden():
     card = _src("robovac_card.js")
     assert "if (overlay.isConnected === false) { closeRobovacCard(); return; }" in card
     assert "document.hidden" in card
+
+
+def test_go_looks_like_the_one_button_that_sends_the_robot_off():
+    """2026-12-12, the owner: "a go button that makes sense, different color, size, shape". Go is a tall amber pill
+    with a play mark, on the robot's card and on the Atlas's: not the picked rooms' green chip. Its words are unchanged
+    (the mark is its background)."""
+    atlas = (_WWW / "views" / "robovac_atlas.js").read_text(encoding="utf-8")
+    card = (_WWW / "views" / "robovac_card.js").read_text(encoding="utf-8")
+    look = atlas[atlas.index("export const GO_LOOK ="):atlas.index("/** Go's words:")]
+    assert "border-radius:999px" in look and "min-height:52px" in look and "font:800 16px" in look
+    assert "linear-gradient(180deg,#fcd34d,#f59e0b)" in look and "color:#1b1405" in look and "${GO_MARK}" in look
+    assert "#2d6a4f" not in look and "#52b788" not in look, "never the picked rooms' green"
+    assert 'button(goText(picked.length), true, (r) => go(r), "go", list, `${GO_LOOK};width:100%;margin-top:4px`)' in atlas
+    assert 'if (A.GO_LOOK) b.style.cssText = A.GO_LOOK + (b.disabled ? ";opacity:.45;cursor:default" : "");' in card
+    assert 'tn(n, "Go · {n} room", "Go · {n} rooms")' in atlas

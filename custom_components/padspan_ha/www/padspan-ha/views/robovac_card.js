@@ -413,6 +413,8 @@ export function openRobovacCard(api, info){
           await send({ action: "preset", preset_id: A.PICKED, confirm: true }, A.pickedText(names), { room_ids: ids },
             () => { st.roomPick = []; });
         }, true, !can.start || !can.rooms || st.starting);
+        // Its own look (robovac_atlas.js GO_LOOK): a tall amber pill with a play mark, nothing like a picked room.
+        if (A.GO_LOOK) b.style.cssText = A.GO_LOOK + (b.disabled ? ";opacity:.45;cursor:default" : "");
         b.setAttribute("data-preset-start", "go");
         go.appendChild(b);
         box.appendChild(go);

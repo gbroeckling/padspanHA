@@ -4,6 +4,21 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.340 — A Go button that looks like one (2026-12-12)
+
+### Changed
+- **Go on the robot vacuum's card stands out.** After you pick rooms, **Go** is now a tall amber pill with a play mark, on the robot's own card and on the Atlas's robot card. It used to look like one more picked room. What it does is unchanged: it starts the rooms you picked, in the order you picked them.
+
+---
+
+## 0.38.339 — Lamp light that glows (2026-12-12)
+
+### Changed
+- **Lit bulbs glow in Live Aboard.** A light that is on used to be a flat bright disc. It now has a hot middle and a soft bloom round it, wider for bigger fixtures.
+- **A warm bulb warms a wall, it no longer paints it orange.** The light a lamp throws on walls, floors, furniture and people leans to white, so a room lit at night looks lit, with its own colours still showing.
+
+---
+
 ## 0.38.338 — Lifelike people, rebuilt (2026-12-12)
 
 ### New

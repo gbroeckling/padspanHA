@@ -174,7 +174,10 @@ const LAMP_I = 7;                          // a real lamp's intensity at full br
 // The frame-time check: up to 22 frames, or 1.5 s once there are enough to
 // judge; a screen that cannot draw six frames in 4 s is slow, full stop.
 const MEASURE_FRAMES = 22, MEASURE_MS = 1500, MEASURE_MIN = 6, MEASURE_GIVE_UP_MS = 4000;
-const HALO = { s: 0.16, m: 0.55, l: 1.05 };
+// A lit bulb's glow round it (m across), by the fixture's size. Wider and softer since 2026-12-12 (the owner: "even the
+// room lighting could be better"): a lit bulb used to read as a flat bright disc; now it has a hot middle and a bloom.
+const HALO = { s: 0.42, m: 0.8, l: 1.3 };
+const LAMP_WHITEN = 0.3;                   // a real lamp's light leans this far to white: a warm bulb warms a wall, it does not paint it orange
 const POOL_K = 0.34, WASH_K = 0.6;         // a light's pool on the floor, its wash on a wall: how bright at full
 const AO_W = 0.38, AO_A = 0.42;            // High's contact shade along wall bases: width (m), darkest alpha
 // The sun and the sky by day, and what is left of them at night (blended
@@ -1869,7 +1872,7 @@ function createSlot(slotKey){
     const tops = new Float32Array(n.count);
     for (let i = 0; i < n.count; i++) tops[i] = n.getY(i) > 0.5 ? 1 : 0;
     wallBox.setAttribute("aTop", new THREE.BufferAttribute(tops, 1));
-    const glowTex = radialTexture([[0, "rgba(255,255,255,1)"], [0.22, "rgba(255,255,255,0.6)"], [0.55, "rgba(255,255,255,0.16)"], [1, "rgba(255,255,255,0)"]]);
+    const glowTex = radialTexture([[0, "rgba(255,255,255,1)"], [0.1, "rgba(255,255,255,0.82)"], [0.26, "rgba(255,255,255,0.34)"], [0.55, "rgba(255,255,255,0.1)"], [1, "rgba(255,255,255,0)"]]);
     shared = {
       wallBox, glassBox: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
       prim: {
@@ -3128,7 +3131,7 @@ function createSlot(slotKey){
     const F = L.F, k = L.look, on = k.on, hidden = !!(L.wall && L.wall.cut) || !!L.swap, glow = (theme3d ? theme3d.glow : 1) * (shownHere("glow") ? 1 : 0);
     const c = new THREE.Color().setRGB(k.rgb[0], k.rgb[1], k.rgb[2], THREE.SRGBColorSpace);
     L.color = c; L.f = k.f;
-    const core = on ? c.clone().lerp(_white, 0.35).multiplyScalar(0.55 + 0.45 * k.f) : null;
+    const core = on ? c.clone().lerp(_white, 0.55).multiplyScalar(0.68 + 0.32 * k.f) : null;      // hot in the middle: its colour is its glow's
     // Another class picked on the chips (☰): it fades toward the ground, its glow with it.
     const dk = dimOf(L.eid) ? MARKS.DIM_K : 1;
     if (core && dk < 1) core.lerp(scene.background, 1 - dk);
@@ -3221,7 +3224,7 @@ function createSlot(slotKey){
       const c = i < n ? cands[i] : null;
       if (!c) { pl.intensity = 0; return; }
       pl.position.copy(c.pos);
-      pl.color.copy(c.color);
+      pl.color.copy(c.color).lerp(_white, LAMP_WHITEN);
       pl.intensity = LAMP_I * c.k;
     });
   }
