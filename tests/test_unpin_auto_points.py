@@ -109,3 +109,15 @@ async def test_the_leftovers_of_beacons_unpinned_before_go_by_one_press(house):
     assert [p for p in house.cal.data["points"] if not p["label"].startswith("[auto]")] == house.mine
     again = (await _ws(ws_calibration.ws_calibration_unpinned_auto_remove, house)).result
     assert again["removed"] == 0 and len(house.backups) == 2                                         # nothing to do: no backup made
+
+
+async def test_pins_that_cannot_be_read_remove_nothing(house):
+    """An unreadable pin list is not an empty one: nothing is offered and the press is refused, or every pinned
+    beacon's points would go."""
+    def _broken():
+        raise RuntimeError("pins unreadable")
+    house.hass.data[DOMAIN][DATA_MODEL].beacon_positions_m = _broken
+    seen = (await _ws(ws_calibration.ws_calibration_get, house)).result
+    assert seen["unpinned_auto"] == {"beacons": 0, "points": 0}
+    refused = await _ws(ws_calibration.ws_calibration_unpinned_auto_remove, house)
+    assert refused.error[0] == "no_model" and len(house.cal.data["points"]) == 15 and not house.backups

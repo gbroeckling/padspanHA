@@ -226,17 +226,20 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     })
 
 
-def _pins(hass: HomeAssistant) -> dict[str, dict]:
+def _pins(hass: HomeAssistant) -> dict[str, dict] | None:
+    """The pinned beacons; None when they cannot be read. Then no automatic point is called a leftover: an empty
+    answer here would offer every pinned beacon's points for removal."""
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
     try:
-        return dict(mdl.beacon_positions_m() or {}) if mdl is not None else {}
+        return dict(mdl.beacon_positions_m() or {}) if mdl is not None else None
     except Exception:
         _quiet_error("ws_calibration:pins")
-        return {}
+        return None
 
 
 def _unpinned(cal, hass: HomeAssistant) -> dict[str, int]:
-    left = cal.unpinned_auto(_pins(hass))
+    pins = _pins(hass)
+    left = cal.unpinned_auto(pins) if pins is not None else {}
     return {"beacons": len(left), "points": sum(left.values())}
 
 
@@ -247,11 +250,11 @@ async def ws_calibration_unpinned_auto_remove(hass: HomeAssistant, connection, m
     """Remove the automatic points of every beacon that is no longer pinned, after a calibration backup (none: nothing
     is removed). Never a point collected by hand, never the robot's, never a pinned beacon's."""
     cal = await _get_cal_store(hass)
-    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-    if mdl is None:
+    pins = _pins(hass)
+    if pins is None:
         connection.send_error(msg["id"], "no_model", NOT_LOADED_MESSAGE)
         return
-    left = cal.unpinned_auto(_pins(hass))
+    left = cal.unpinned_auto(pins)
     if not left:
         connection.send_result(msg["id"], {"ok": True, "removed": 0, "unpinned_auto": {"beacons": 0, "points": 0}})
         return
