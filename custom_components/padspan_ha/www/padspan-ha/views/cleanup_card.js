@@ -42,10 +42,10 @@ const day = (v) => {
   const d = typeof v === "number" ? new Date(v * 1000) : new Date(v);
   return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 };
-/** A TV's point without PadSpan's own mark: the row says whose it is. */
+/** A pinned beacon's point without PadSpan's own mark: the row says whose it is. */
 const plain = (label) => String(label || "").replace(/^\[auto\]\s*/, "");
 const num = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : 0);
-const SENDER = { owner: () => t("placed by you"), auto: () => t("a TV's"), robot: () => t("the robot's") };
+const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robot's") };
 const KIND = {
   misplaced: (r) => r.found
     ? t("Seems placed in the wrong spot: its signal fits {m} m from where it is placed.", { m: num(Math.hypot((r.found.x_m || 0) - ((r.placed || {}).x_m || 0), (r.found.y_m || 0) - ((r.placed || {}).y_m || 0))) })

@@ -474,5 +474,5 @@
 "Worked out from {n} stays: each beacon at each spot counts once, with its own strength.": {"one": "Berekend uit 1 verblijf: elk baken telt op elke plek één keer, met zijn eigen sterkte.", "other": "Berekend uit {n} verblijven: elk baken telt op elke plek één keer, met zijn eigen sterkte."},
 "PadSpan's own test chose it: {a} of {m} test spots in the right room, {b} before.": "PadSpans eigen test koos het: {a} van de {m} testplekken in de juiste kamer, eerst {b}.",
 "It is worked out again by itself after calibration, a receiver or a wall changes.": "Het wordt vanzelf opnieuw berekend als de kalibratie, een ontvanger of een muur verandert.",
-"{n} points are left out: PadSpan took them by itself from beacons that move, so they say nothing about a place.": {"one": "1 punt telt niet mee: PadSpan nam het zelf van een beacon dat beweegt, dus het zegt niets over een plek.", "other": "{n} punten tellen niet mee: PadSpan nam ze zelf van beacons die bewegen, dus ze zeggen niets over een plek."}
+"Carried off: it adds no points until it is back": "Meegenomen: voegt geen punten toe tot hij terug is"
 }

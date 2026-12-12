@@ -165,9 +165,6 @@ def test_an_ordinary_point_save_is_unchanged():
 # ── Walk points train k-NN only, never the path-loss fits ─────────────────────
 
 class _ScannerModel(_Model):
-    def beacon_positions_m(self):
-        return {}
-
     def scanner_positions_m(self):
         return {"a": {"x_m": 0.0, "y_m": 0.0}}
 

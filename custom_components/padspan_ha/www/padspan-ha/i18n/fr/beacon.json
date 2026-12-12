@@ -141,7 +141,7 @@
 "Hide from this list": "Masquer de cette liste",
 "Placed Beacons ({n})": "Balises placées ({n})",
 "Pinned: it never moves": "Épinglée : ne bouge jamais",
-"A pinned beacon is always shown in this room, so pin only one that never moves. Only a pinned TV adds calibration points by itself.": "Une balise épinglée est toujours affichée dans cette pièce, n’épinglez donc que celle qui ne bouge jamais. Seul un téléviseur épinglé ajoute lui-même des points d’étalonnage.",
+"A pinned beacon keeps this room and adds calibration points here. Pin only a beacon that never moves.": "Une balise épinglée garde cette pièce et ajoute ici des points d’étalonnage. N’épinglez qu’une balise qui ne bouge jamais.",
 "Pin here: it never moves": "Épingler ici : ne bouge jamais",
 "Remove": "Retirer",
 "Move…": "Déplacer…",

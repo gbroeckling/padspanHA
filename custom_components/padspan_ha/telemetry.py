@@ -408,6 +408,8 @@ EVENTS: frozenset[str] = frozenset({
     # removed from the object history (#152: once after an upgrade from
     # 0.38.105, then none).
     "irk_cache_cleared", "autocal_pin_room_dropped",
+    # A pinned beacon carried off its spot: no calibration point from it until it is back (2026-12-11). Once per trip.
+    "autocal_beacon_away",
     "lost_and_found_restore_merged", "lost_and_found_restore_kept_current",
     "follow_test_sent", "follow_test_failed", "bermuda_history_purged",
     # A guessing merge (same name, same maker data) that gathered more

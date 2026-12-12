@@ -64,7 +64,7 @@ def test_a_hand_saved_point_is_never_trimmed() -> None:
 def _coord(store: CalibrationStore) -> PresenceCoordinator:
     hass = MagicMock()
     model = MagicMock()
-    model.beacon_positions_m.return_value = {BEACON: {"x_m": 2.0, "y_m": 3.0, "room": "Kitchen", "label": "[TV] Samsung"}}
+    model.beacon_positions_m.return_value = {BEACON: {"x_m": 2.0, "y_m": 3.0, "room": "Kitchen"}}
     hass.data = {DOMAIN: {DATA_CALIBRATION: store, DATA_MODEL: model}}
     return PresenceCoordinator(hass)
 

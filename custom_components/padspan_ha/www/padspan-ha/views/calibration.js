@@ -2070,8 +2070,6 @@ function _modelTab(ctx, el, cs, calData) {
       t("RSSI = RSSI_1m − 10 · n · log₁₀(d). n > 3 = heavy attenuation (walls/floors). R² > 0.7 = reliable fit.")));
     const radioLine = _radioModelLine(calData.radio);
     if (radioLine) plCard.appendChild(el("div", { style: "font-size:12px;margin-bottom:10px" }, radioLine));
-    if (calData.left_out) plCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
-      tn(calData.left_out, "{n} point is left out: PadSpan took it by itself from a beacon that moves, so it says nothing about a place.", "{n} points are left out: PadSpan took them by itself from beacons that move, so they say nothing about a place.")));
     const tbody = el("tbody");
     for (const [src, fit] of Object.entries(model.path_loss)) {
       const rSqColor = fit.r_squared >= 0.7 ? "#52b788" : fit.r_squared >= 0.4 ? "#f59e0b" : "#dc2626";
@@ -2286,8 +2284,8 @@ function _matrixTab(ctx, el, cs, calData) {
         el("td", { style: "font-size:11px" }, deviceName(o, o.key)),
         el("td", { class: "muted", style: "font-size:11px" }, o.room || "—"),
         el("td", { style: "font-family:monospace;font-size:11px" }, o.anchor_drift_m != null ? `${o.anchor_drift_m}m` : "—"),
-        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[sev]}` },
-          ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
+        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[o.anchor_away ? "warn" : sev]}` },
+          o.anchor_away ? t("Carried off: it adds no points until it is back") : ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
       ]));
     }
     driftCard.appendChild(el("table", { class: "table" }, [
@@ -5286,8 +5284,8 @@ function _beaconTuneTab(ctx, el, cs, calData) {
     const origMap = maps_list.find(m => m.id === mapId);
     if (!origMap) return;
     try {
-      // Saved for real now (#89): a placed beacon reaches the fabric, and is
-      // pinned there only if its row is ticked. A failed save stays unsaved and says so.
+      // Saved for real now (#89): a placed beacon reaches the fabric, so the
+      // engine treats it as fixed. A failed save stays unsaved and says so.
       let res = await _saveBeacons([mapId]);
       // Another save was running (a second drag straight after the first):
       // wait for it rather than drop this one without a word.
@@ -6113,7 +6111,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       } else if (bk.key && !bk._tracked) {
         const pinLab = document.createElement("label");
         pinLab.style.cssText = "display:flex;align-items:center;gap:4px;font-size:10px;color:#cbd5e1;padding-left:16px;cursor:pointer";
-        pinLab.title = t("A pinned beacon is always shown in this room, so pin only one that never moves. Only a pinned TV adds calibration points by itself.");
+        pinLab.title = t("A pinned beacon keeps this room and adds calibration points here. Pin only a beacon that never moves.");
         const pinCb = document.createElement("input");
         pinCb.type = "checkbox";
         pinCb.checked = bk._pin === true;

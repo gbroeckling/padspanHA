@@ -474,5 +474,5 @@
 "Worked out from {n} stays: each beacon at each spot counts once, with its own strength.": {"one": "Calculé à partir d'un séjour : chaque balise compte une fois par endroit, avec sa propre puissance.", "other": "Calculé à partir de {n} séjours : chaque balise compte une fois par endroit, avec sa propre puissance."},
 "PadSpan's own test chose it: {a} of {m} test spots in the right room, {b} before.": "Le propre test de PadSpan l'a choisi : {a} points de test sur {m} dans la bonne pièce, {b} avant.",
 "It is worked out again by itself after calibration, a receiver or a wall changes.": "Il est recalculé tout seul quand la calibration, un récepteur ou un mur change.",
-"{n} points are left out: PadSpan took them by itself from beacons that move, so they say nothing about a place.": {"one": "1 point est laissé de côté : PadSpan l’a pris lui-même d’une balise qui se déplace, il ne dit donc rien d’un endroit.", "other": "{n} points sont laissés de côté : PadSpan les a pris lui-même de balises qui se déplacent, ils ne disent donc rien d’un endroit."}
+"Carried off: it adds no points until it is back": "Emportée : elle n'ajoute aucun point avant son retour"
 }

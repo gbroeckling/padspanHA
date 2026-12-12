@@ -106,10 +106,10 @@ def test_the_two_floor_run_takes_the_paths_it_is_there_for(runs) -> None:
     assert all(r.get("room") == "Bath" and r.get("_pinned") for k, r, _s in objs if k == gp.PIN_BATH)
     assert any_obj(lambda k, r, s: k == gp.PIN_BATH and r.get("anchor_drift_m") is not None)
     assert any_obj(lambda k, r, s: k == gp.PIN_LOFT and r.get("_pinned") and r.get("room") == "Loft")
-    # The TV's own calibration points, saved by the poll; none from the pinned tag, which gets carried about.
+    # The pinned devices' own calibration points, saved by the poll.
     saved = [pt for p in polls for pt in p["saved_points"]]
-    assert {pt["device_id"] for pt in saved} == {gp.PIN_BATH}
-    assert {pt["room"] for pt in saved} == {"Bath"}
+    assert {pt["device_id"] for pt in saved} == {gp.PIN_BATH, gp.PIN_LOFT}
+    assert {pt["room"] for pt in saved} == {"Bath", ""}
     # An iBeacon, smoothed under its own key from two addresses.
     assert any_obj(lambda k, r, s: k == gp.IBEACON_KEY and r.get("_smoothed") and r.get("room"))
     assert {a for k, r, _s in objs if k == gp.IBEACON_KEY for a in r.get("all_addresses", [])} \

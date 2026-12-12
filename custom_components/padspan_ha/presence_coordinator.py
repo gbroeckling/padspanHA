@@ -1223,6 +1223,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # per-tag / per-receiver path-loss in the spatial distance conversion
         self._addr_tx_power: dict[str, int] = {}
         self._pl_fits: dict[str, dict[str, Any]] = {}
+        # {pinned beacon's key: its readings say it was carried off its spot} (_beacon_away)
+        self._autocal_away: dict[str, bool] = {}
         # {key: dict}  — spatial IDW centroid position (independent of k-NN)
         self._spatial_position: dict[str, dict] = {}
         # {key: (x, y)}  — EMA-smoothed position for spatial (independent of k-NN)
@@ -1352,7 +1354,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (rebuilt each poll). Their room is the pin's: the vote does not
         # change it (_smooth_room).
         self._pin_rooms: dict[str, str] = {}
-        self._pin_not_tv: set[str] = set()
 
         # Suspend: when set, use only raw radio + spatial centroid (no k-NN, no adaptive)
         self._suspend_until: float = 0.0  # monotonic timestamp when suspend ends
@@ -1922,7 +1923,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "floor_id": _bk_pos.get("floor_id", ""),
                         "x_m": _bk_pos.get("x_m"),
                         "y_m": _bk_pos.get("y_m"),
-                        "label": _bk_pos.get("label", ""),
                     }
         except Exception:
             _QUIET_COUNTS["presence:poll_pinned_beacons"] += 1
@@ -2004,8 +2004,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _pk: _pp["room"] for _pk, _pp in _pinned.items()
             if _pp["room"] and (_pp["room"] in _fabric_rooms or _pp["room"] in self._room_centroids)
         }
-        # ...and those whose room teaches nothing: only a TV is sure to be at its pin (calibration_store.true_points).
-        self._pin_not_tv = {_pk for _pk, _pp in _pinned.items() if not self._tv_name(_pk, self._known_objs.get(_pk), _pp)}
 
         def _object_loop() -> None:
             """CPU-heavy per-object smoothing pipeline (Kalman + k-NN + votes).
@@ -2249,6 +2247,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 obj.get("x_m"), obj.get("y_m"), _pin["x_m"], _pin["y_m"],
                             )
                             obj["anchor_drift_severity"] = drift_severity(obj["anchor_drift_m"])
+                            if self._autocal_away.get(key):      # carried off its spot (_beacon_away)
+                                obj["anchor_away"] = True
 
                     # Every object, whichever branch produced it — BLE, iBeacon,
                     # a pinned beacon, an entity tracker that arrived pre-smoothed
@@ -2711,7 +2711,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._coverage_floor, self._coverage_floor_src, self._coverage_stamp = None, "inactive:no_outdoors", None
             return
         _calib = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-        points = list(_calib.true_points()) if _calib else []
+        points = list((_calib.data.get("points") or [])) if _calib else []
         _st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         _d = (_st.data if _st else {}) or {}
         ref = float(_d.get("ref_power", DEFAULT_REF_POWER))
@@ -3689,7 +3689,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             _calib = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
             if (_calib and not self.suspended
-                    and len(_calib.true_points()) >= _KNN_MIN_POINTS
+                    and len(_calib.data.get("points", [])) >= _KNN_MIN_POINTS
                     and len(_live_ema) >= _KNN_MIN_LIVE_SCANNERS):
                 # Choose algorithm based on setting
                 _st2 = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
@@ -3704,7 +3704,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._knn_log_count += 1
                 if self._knn_log_count <= 10 or self._knn_log_count % 50 == 0:
                     _cal_srcs = set()
-                    for _cp in _calib.true_points():
+                    for _cp in _calib.data.get("points", []):
                         for _cr in (_cp.get("scanner_readings") or []):
                             if _cr.get("source"):
                                 _cal_srcs.add(_cr["source"])
@@ -4143,8 +4143,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # self-reinforcing or redundant observations out of the fingerprints
         # — see _adaptive_obs_quality_ok.
         _is_identified_device = self.is_identified_object(key)
-        if (_adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device
-                and key not in self._pin_not_tv):
+        if _adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device:
             try:
                 _now_mono = _t_now
                 _last = self._adaptive_last_obs.get(key, 0.0)
@@ -4494,7 +4493,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cal = dom.get(DATA_CALIBRATION)
         if cal is None:
             return None
-        pts = list(cal.true_points())
+        pts = list((getattr(cal, "data", None) or {}).get("points") or [])
         if not pts:
             return None
         model = dom.get(DATA_MODEL)
@@ -4708,6 +4707,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._spatial_smooth_xy.pop(key, None)
         self._beacon_autocal_last.pop(key, None)
         self._beacon_autocal_buf.pop(key, None)
+        self._autocal_away.pop(key, None)
         self._adaptive_last_obs.pop(key, None)
         self._adaptive_last_vec.pop(key, None)
         self._last_room_change_mono.pop(key, None)
@@ -5067,13 +5067,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         addr_src_rssi: dict[str, dict[str, float]] | None = None,
         rpa_map: dict[str, str] | None = None,
     ) -> None:
-        """Auto-inject calibration points from pinned TVs — as fingerprints.
+        """Auto-inject calibration points from pinned beacons — as fingerprints.
 
-        ONLY A TV IS FIXED (the owner, 2026-12-11; calibration_store.true_points):
-        a key, a tag, a phone or a car is wherever somebody took it, so what it
-        hears says nothing about its pin. A pinned TV is a continuous
-        calibration source: its position is known, so what the scanners hear
-        from it is a fingerprint of that spot. It used to inject one Kalman value per scanner every ten
+        A pinned beacon is a continuous calibration source: its position is
+        known, so what the scanners hear from it is a fingerprint of that
+        spot. It used to inject one Kalman value per scanner every ten
         minutes — including scanners that were only DECAYING toward silence —
         so every auto point arrived with one sample per source, failed the
         store's sample gate, and was kept as a single strongest reading
@@ -5115,9 +5113,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             obj = result.get(key)
             if not obj or obj.get("_stale"):
                 continue
-            name = self._tv_name(key, obj, pin)
-            if not name:        # only a TV is fixed: anything else with a beacon gets carried off its pin
-                continue
             # Accumulate this poll's RAW readings for the beacon's addresses.
             buf = self._beacon_autocal_buf.setdefault(key, {})
             addrs = [str(a).upper() for a in (obj.get("all_addresses") or [])] or [str(obj.get("address") or "").upper()]
@@ -5138,6 +5133,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue    # not a fingerprint yet; keep accumulating
             self._beacon_autocal_last[key] = now
             self._beacon_autocal_buf[key] = {}
+            # A portable beacon is only at its spot until it is carried off: what it heard elsewhere is no reading of
+            # that spot (radio_model.at_spot). It adds points again by itself once it is back.
+            if self._beacon_away(key, obj, pin, ready, cal_store, addr_src_rssi):
+                continue
             try:
                 await cal_store.async_add_point({
                     "map_id": "",
@@ -5147,7 +5146,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "y_m": pin.get("y_m"),
                     "floor_id": pin.get("floor_id", ""),
                     "room": self._autocal_room(pin, obj),
-                    "label": f"[auto] {name}",
+                    "label": f"[auto] {obj.get('user_label') or key}",
                     "device_id": key,
                     "duration_s": 10,
                     "scanner_readings": [
@@ -5159,17 +5158,39 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _QUIET_COUNTS["presence:beacon_cal_add_point"] += 1
                 _LOGGER.debug("Beacon auto-cal injection failed for %s", key)
 
-    @staticmethod
-    def _tv_name(key: str, obj: dict | None, pin: dict | None) -> str:
-        """The TV's name, with the "[TV]" that says so, or "" for anything else."""
-        from .calibration_store import is_tv  # noqa: PLC0415
-        names = [(obj or {}).get("ble_name"), (obj or {}).get("name"), (obj or {}).get("user_label"), (pin or {}).get("label")]
-        return next((str(n) for n in names if is_tv(n)), "")
+    def _beacon_away(self, key: str, obj: dict, pin: dict, ready: dict[str, list[float]], cal_store: Any,
+                     addr_src_rssi: dict[str, dict[str, float]]) -> bool:
+        """Whether this window's readings say the beacon is not at its pinned spot, against its own points there. Kept
+        for the panel (anchor_away). Its first points at a spot have nothing to be held against: the owner just
+        placed it. Never a TV: one that reads differently says a receiver changed, not that it was carried off."""
+        away = None
+        try:
+            from . import radio_model as _rm  # noqa: PLC0415
+            from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
+            from .telemetry import bump  # noqa: PLC0415
+            mine = [p for p in cal_store.data.get("points") or [] if p.get("device_id") == key
+                    and is_beacon_auto_point(p.get("label")) and p.get("floor_id") == pin.get("floor_id")
+                    and isinstance(p.get("x_m"), (int, float)) and isinstance(pin.get("x_m"), (int, float))
+                    and math.dist((p["x_m"], p["y_m"]), (pin["x_m"], pin["y_m"])) <= _rm.CELL_M]
+            home = {}
+            for src in {r.get("source") for p in mine for r in p.get("scanner_readings") or []}:
+                vals = [r["mean_rssi"] for p in mine for r in p["scanner_readings"] if r.get("source") == src]
+                if len(vals) >= _rm.HEARD_SHARE * len(mine):
+                    home[src] = statistics.median(vals)
+            online = {s for per in addr_src_rssi.values() for s in per}
+            away = (not _rm.stays_put(obj.get("name"), obj.get("user_label"), key)
+                    and _rm.at_spot(home, {s: statistics.median(v) for s, v in ready.items()}, online) is False)
+            if away and not self._autocal_away.get(key):
+                bump(self.hass, "autocal_beacon_away")
+        except Exception:
+            _quiet_error("presence:beacon_away")
+        self._autocal_away[key] = bool(away)
+        return bool(away)
 
     async def inject_immediate_calibration(
         self, beacons: list[dict], map_id: str, floor_id: str, room_bounds: dict
     ) -> int:
-        """Inject calibration points for pinned TVs with live RSSI.
+        """Inject calibration points for beacons with live RSSI.
 
         Uses fabric beacon positions (metres) when available.
         Falls back to map fracs from beacon dict.
@@ -5192,17 +5213,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             key = bk.get("key", "")
             if not key:
                 continue
-            _fb = (_model.beacon_positions_m().get(key) or {}) if _model else {}
-            name = self._tv_name(key, self._known_objs.get(key), _fb)
-            if not name:        # only a TV is fixed (_inject_beacon_calibration)
-                continue
             ready = {src: list(lst) for src, lst in (self._beacon_autocal_buf.get(key) or {}).items()
                      if len(lst) >= MIN_SCANNER_SAMPLES}
             if len(ready) < _KNN_MIN_LIVE_SCANNERS:
                 continue
             _pt: dict[str, Any] = {
                 "floor_id": floor_id,
-                "label": f"[auto] {name}",
+                "label": f"[auto] {(self._known_objs.get(key) or {}).get('user_label') or key}",
                 "device_id": key,
                 "duration_s": 10,
                 "scanner_readings": [
@@ -5210,7 +5227,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     for src, samples in ready.items()
                 ],
             }
-            # Fabric beacon position (metres, primary): _fb. The pin's room, checked against the last poll's live object as
+            # Fabric beacon position (metres, primary)
+            _fb = (_model.beacon_positions_m().get(key) or {}) if _model else {}
+            # The pin's room, checked against the last poll's live object as
             # the periodic pass checks it (legacy pins hold a device label).
             _room = self._autocal_room(_fb, (self.data or {}).get(key))
             if _fb and _fb.get("x_m") is not None:

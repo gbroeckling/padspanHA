@@ -4437,7 +4437,7 @@ async def rooms_inputs(hass: HomeAssistant) -> tuple[dict, dict, list, list]:
         house = {}
     dom = hass.data.get(DOMAIN, {})
     cal, model = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL)
-    points = [dict(p) for p in (cal.true_points() if cal is not None and hasattr(cal, "true_points") else []) if isinstance(p, dict)]
+    points = [dict(p) for p in (cal.list_points() if cal is not None and hasattr(cal, "list_points") else []) if isinstance(p, dict)]
     barriers = list(model.rf_barriers_m() if model is not None and hasattr(model, "rf_barriers_m") else [])
     return snap, house, points, barriers
 

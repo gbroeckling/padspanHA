@@ -15,7 +15,7 @@ coordinator's poll, at what the model is made from (signature: every point's pla
 the walls, the receivers left out), and when that has changed and then stood still for SETTLE_S it makes the model
 again: every kind judged by the one test (fabric_judge.py, in the executor), the best kept only if it is clearly
 better than the kind in use, else the same kind made again. So any new way to change the fabric is covered without
-being told. A TV's own points every ten minutes are copies of one spot: only their number passing COPY_STEPS
+being told. A pinned beacon's own points every ten minutes are copies of one spot: only their number passing COPY_STEPS
 makes the model again.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
@@ -47,7 +47,7 @@ LOOK_S = 30.0
 SETTLE_S = 60.0
 FIRST_S = 180.0                   # after a start, the house settles first
 RETRY_S = 3600.0                  # a try that failed is not made again before this
-COPY_STEPS = (3, 20)              # a TV's points at its spot: few, some, plenty
+COPY_STEPS = (3, 20)              # a pinned beacon's points at one spot: few, some, plenty
 SHIFT_DB = 3.0
 SHIFT_N = 0.3
 VISITS_KINDS = ("visits", "visits_robot")
@@ -66,7 +66,7 @@ def since(hass) -> float:
 
 
 def points_hash(points: list[dict]) -> str:
-    """Every point's place and weight; a TV's own points by spot and how many (COPY_STEPS)."""
+    """Every point's place and weight; a pinned beacon's points by spot and how many (COPY_STEPS)."""
     h = hashlib.sha1()
     auto: dict[tuple, int] = {}
     for p in points:
@@ -94,7 +94,7 @@ def signature(st: dict, cal: Any, mdl: Any) -> str:
     changed."""
     changes = getattr(cal, "_rf_changes", 0)
     kept = st.get("points")
-    points = cal.true_points()
+    points = cal.data.get("points") or []
     if not kept or kept[0] != (changes, len(points)):
         kept = st["points"] = ((changes, len(points)), points_hash(points))
     return f"{kept[1]}.{_geo_hash(mdl, cal.excluded_sources())}"
@@ -193,7 +193,7 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     old, current = dict(cal.data.get("radio") or {}), in_use(cal)
     excluded = cal.excluded_sources()
     site = coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [])
-    points = list(cal.true_points())
+    points = list(cal.data.get("points") or [])
     geometry = dict(mdl.room_geometry_m() or {})
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current)
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:

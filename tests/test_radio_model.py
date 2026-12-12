@@ -23,7 +23,7 @@ from custom_components.padspan_ha import fabric_judge as fj
 from custom_components.padspan_ha import fabric_refresh as fr
 from custom_components.padspan_ha import radio_model as rm
 from custom_components.padspan_ha import room_walk
-from custom_components.padspan_ha.calibration_store import CalibrationStore, is_tv, true_points
+from custom_components.padspan_ha.calibration_store import CalibrationStore
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL, DOMAIN
 from custom_components.padspan_ha.heldout import SpatialSite, evaluate
 
@@ -45,7 +45,7 @@ def _pt(i, who, x, y, rng, label=None, n=2.2, **kw):
     reads = []
     for s, (rx, ry) in RX.items():
         d = math.sqrt((x - rx) ** 2 + (y - ry) ** 2 + 1.0)
-        v = STRENGTH.get(who, -59.0) + OFF[s] - 10 * n * math.log10(d) + rng.gauss(0, 1.2)
+        v = STRENGTH[who] + OFF[s] - 10 * n * math.log10(d) + rng.gauss(0, 1.2)
         if v > -93:
             reads.append({"source": s, "name": s, "mean_rssi": round(v, 1), "rssi_samples": [v] * 3, "sample_count": 3})
     return {"id": f"{who}{i}", "device_id": who, "label": label or who, "x_m": x, "y_m": y, "floor_id": "main", "room": "",
@@ -105,24 +105,16 @@ def test_each_beacon_has_its_own_strength_and_one_line_for_all_has_none():
     assert rm.fits(model)["a"][0] == pytest.approx(model["house"] + model["rx"]["a"][0], abs=0.06)
 
 
-def _wrong(n=12, who="keys", pinned=(2.0, 2.0), really=(10.5, 8.0), label="[auto] Keys"):
-    """PadSpan's own points of something that moves: pinned in one place, read in another."""
-    rng = random.Random(21)
-    return [{**_pt(i, who, *really, rng, label=label), "id": f"auto_{who}{i}", "x_m": pinned[0], "y_m": pinned[1]} for i in range(n)]
-
-
-def test_only_a_tv_is_fixed():
-    """The owner, 2026-12-11: "Keys are keys, they move around!!!", "Only the tv is fixed". A point PadSpan took by
-    itself counts only when it is a TV's; the owner's own and the robot's were taken where they say."""
-    assert is_tv("[TV] Samsung 8 Series") and is_tv("", None, "[LG] webOS TV OLED55") and not is_tv("Keys", None, "", "TV remote")
-    mine, robot = _walked(), [_pt(1, "robot", 3.0, 3.0, random.Random(1), label="[robot] r1 Kitchen")]
-    tv_named = _wrong(2, "t1", label="[auto] [TV] Samsung 8 Series")
-    tv_older = _wrong(2, "t1", label="[auto] t1")                            # before the name was on the point
-    tv_pinned = _wrong(2, "t2", label="[auto] t2")                           # known by its pin's name
-    moving = _wrong() + _wrong(5, "phone", label="[auto] Pixel") + _wrong(5, "car", label="[auto] Car")
-    kept = true_points(mine + moving + robot + tv_named + tv_older + tv_pinned, {"t2"})
-    assert kept == mine + robot + tv_named + tv_older + tv_pinned
-    assert true_points(moving) == []
+def test_a_beacon_carried_off_is_known_by_what_is_heard_of_it():
+    rng = random.Random(2)
+    at = lambda x, y, who="keys": {r["source"]: r["mean_rssi"] for r in _pt(1, who, x, y, rng)["scanner_readings"]}  # noqa: E731
+    home, online = at(2.0, 2.0), set(RX)
+    assert rm.at_spot(home, at(2.0, 2.0), online) is True
+    assert rm.at_spot(home, {s: v - 9.0 for s, v in at(2.0, 2.0).items()}, online) is True       # a weak battery is no move
+    assert rm.at_spot(home, at(10.5, 8.0), online) is False
+    assert rm.at_spot(home, {"a": -60.0}, online) is False                                      # nearly nobody hears it now
+    assert rm.at_spot(home, {"a": home["a"]}, {"a"}) is None                                    # the receivers are down
+    assert rm.at_spot({}, at(2.0, 2.0), online) is None                                         # its first reading there
 
 
 # ── the one test ─────────────────────────────────────────────────────────────
@@ -183,8 +175,7 @@ def _house(points):
     cs._rf_changes = 0
     positions = {s: {"x_m": x, "y_m": y, "z_m": 2.0, "floor_id": "main"} for s, (x, y) in RX.items()}
     walls: list = []
-    mdl = SimpleNamespace(scanner_positions_m=lambda: positions, rf_barriers_m=lambda: walls, room_geometry_m=lambda: ROOMS,
-                          beacon_positions_m=dict)
+    mdl = SimpleNamespace(scanner_positions_m=lambda: positions, rf_barriers_m=lambda: walls, room_geometry_m=lambda: ROOMS)
     cs._model = mdl
     hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cs, DATA_MODEL: mdl}})
     cs.hass = hass
@@ -247,12 +238,12 @@ async def test_any_change_to_the_fabric_makes_it_again_and_copies_of_a_stay_do_n
 
     def changed():
         house.cal._rf_changes += 1
-    # A TV's point every ten minutes: the first at its spot, then copies of it.
-    house.cal.data["points"].append(_pt(1, "bag", 3.0, 3.0, rng, label="[auto] [TV] Samsung"))
+    # A pinned beacon's point every ten minutes: the first at a spot, then copies of it.
+    house.cal.data["points"].append(_pt(1, "bag", 3.0, 3.0, rng, label="[auto] bag"))
     changed()
     assert await _settle(house) == 1
     for i in range(2, 3):
-        house.cal.data["points"].append(_pt(i, "bag", 3.0, 3.0, rng, label="[auto] [TV] Samsung"))
+        house.cal.data["points"].append(_pt(i, "bag", 3.0, 3.0, rng, label="[auto] bag"))
         changed()
     assert await _settle(house) == 0
     # A receiver moved on the map: made again, and the guesses have changed for good.
@@ -266,19 +257,6 @@ async def test_any_change_to_the_fabric_makes_it_again_and_copies_of_a_stay_do_n
     house.cal.data["points"][0]["weight"] = 0.5
     changed()
     assert await _settle(house) == 1
-
-
-async def test_points_padspan_took_from_things_that_move_change_nothing(house):
-    """On the owner's house 513 of 690 points were these: every estimate and every test had believed them."""
-    await _settle(house, fr.FIRST_S + 120)
-    cal, probe = house.cal, {r["source"]: r["mean_rssi"] for r in _pt(1, "keys", 10.5, 8.0, random.Random(4))["scanner_readings"]}
-    was = (copy.deepcopy(cal.data["radio"]), cal.path_loss_lines(), cal.knn_locate(probe))
-    mine = len(cal.data["points"])
-    cal.data["points"] = cal.data["points"] + _wrong(50) + _wrong(50, "phone", (3.0, 7.0), (10.0, 1.0), "[auto] Pixel")
-    cal._rf_changes += 1
-    assert await _settle(house, 600) == 0                                        # the model is not even made again
-    assert (cal.data["radio"], cal.path_loss_lines(), cal.knn_locate(probe)) == was
-    assert len(cal.list_points()) == mine + 100 and len(cal.true_points()) == mine      # kept and shown, never used
 
 
 async def test_a_burst_of_changes_is_one_making_once_it_is_quiet(house):

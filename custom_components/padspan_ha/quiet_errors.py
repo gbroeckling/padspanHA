@@ -336,6 +336,7 @@ power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
 presence:beacon_cal_settings
+presence:beacon_away
 presence:excluded_sources
 presence:follow_notify_guest
 presence:follow_notify_service

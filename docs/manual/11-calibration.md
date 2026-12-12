@@ -156,9 +156,9 @@ beacon is shown in its pinned room instead of having its room worked out, so pin
 moves. A device PadSpan knows moves (a phone with its key, a tag you follow) is never pinned, even
 ticked. Every beacon you place gets the one capture, then goes back to live tracking.
 
-With **Auto-Cal: ON** (the default), a pinned TV adds a fresh calibration point now and then, at most
-once every 10 minutes, the newest 50 kept; they are marked [auto] on the Model tab. Only a TV does:
-everything else with a beacon moves around.
+With **Auto-Cal: ON** (the default), a pinned beacon that sits still adds a fresh calibration point
+now and then, at most once every 10 minutes and 50 points a beacon; they are marked [auto] on the
+Model tab.
 
 Moving a beacon starts another capture. Moving the same beacon three times in a few minutes asks
 about a "hard relocation": **OK** deletes that beacon's earlier Beacon Tune points. Choose OK only if
@@ -207,13 +207,12 @@ that keeps nearby points in when it tests a spot. Trust the headline.
 Most beacons are portable: you carry one round the house to calibrate, or a tag rides on your keys.
 PadSpan uses them that way:
 
-- **Where you stood with a beacon is one look at that spot**, however many points you took there, and it
-  stays true of that spot after you have carried the beacon on.
+- **A beacon at a spot is one look at that spot**, however many points it left there, and it stays true
+  of that spot after the beacon has been carried on.
 - **Each beacon has its own strength.** A strong tag and a weak one are never read as the same distance.
-- **Only a TV is fixed.** PadSpan takes calibration points by itself from a pinned TV and from nothing
-  else: keys, tags, phones and cars are wherever somebody left them.
-- **Points older versions took by themselves from beacons that move are not used.** They stay in your
-  calibration until you delete them; **Signal vs distance** on the Model tab says how many are left out.
+- **A pinned beacon that is carried off adds no points while it is away.** Accuracy by spot says
+  **Carried off: it adds no points until it is back**; it starts again by itself once it is back. A TV
+  is the exception: it never moves.
 
 ## The radio model
 

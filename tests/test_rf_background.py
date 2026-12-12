@@ -121,7 +121,7 @@ async def test_with_knn_no_automatic_change_trains() -> None:
     assert await store.async_delete_point(pid)
     assert await store.async_move_points({store.data["points"][0]["id"]: (2.0, 2.0)}) == 1
     for i in range(3):
-        p = store._clean_point({**_point(10 + i), "label": "[auto] [TV] Samsung", "device_id": "tag"})
+        p = store._clean_point({**_point(10 + i), "label": "[auto] tag", "device_id": "tag"})
         store.data["points"].append(p)
     assert await store.async_prune_auto_points(max_per_beacon=1) == 2
     await store.async_clear_map("")
@@ -168,12 +168,12 @@ async def test_the_poll_adding_then_trimming_makes_one_training() -> None:
     house = _House("rf")
     store = _store(house, 5)
     for i in range(3):
-        store.data["points"].append(store._clean_point({**_point(10 + i), "label": "[auto] [TV] Samsung", "device_id": "tag"}))
-    await store.async_add_point({**_point(20), "label": "[auto] [TV] Samsung", "device_id": "tag"})
+        store.data["points"].append(store._clean_point({**_point(10 + i), "label": "[auto] tag", "device_id": "tag"}))
+    await store.async_add_point({**_point(20), "label": "[auto] tag", "device_id": "tag"})
     await store.async_prune_auto_points(max_per_beacon=3)
     await house.settle()
     assert len(house.trainings) == 1
-    assert house.trainings[0].count("[auto] [TV] Samsung") == 3
+    assert house.trainings[0].count("[auto] tag") == 3
     assert not store.rf_stale
 
 
@@ -189,7 +189,7 @@ async def test_the_poll_never_waits_for_a_training() -> None:
         hass.data = house.data
         coord = PresenceCoordinator(hass)
         coord._beacon_autocal_buf = {"ble:B1": {"sc_a": [-60.0] * 3, "sc_b": [-70.0] * 3}}
-        pinned = {"ble:B1": {"room": "room0", "x_m": 1.0, "y_m": 2.0, "floor_id": "", "label": "[TV] Samsung"}}
+        pinned = {"ble:B1": {"room": "room0", "x_m": 1.0, "y_m": 2.0, "floor_id": ""}}
         result = {"ble:B1": {"room": "room0", "address": "B1"}}
         # The training is held and never finishes: had the poll waited for it,
         # wait_for would give up. No wall-clock bound beside it (a busy CI runner

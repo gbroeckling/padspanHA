@@ -1636,7 +1636,7 @@ class RunEngine:
         """One stop already in the run's record, by the slider's level (vacuum_use.decide_stop): into calibration at
         its weight, or kept in the record only. The caller holds the engine's lock."""
         owners = self._owners()
-        w = vu.decide_stop(level, stop, cal.true_points(), self._rooms, owners, run)
+        w = vu.decide_stop(level, stop, cal.list_points(), self._rooms, owners, run)
         if w is None:
             run["kept"] += 1
             return

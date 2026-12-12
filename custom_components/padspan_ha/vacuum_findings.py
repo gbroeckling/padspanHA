@@ -733,8 +733,7 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
     "other_floor", "spots": [{"x_m", "y_m", "floor_id"}], "to": {"x_m", "y_m", "floor_id"} (where the robot's spots it
     matched lie: Move it's target, on one floor)}], "by_radio": {source: strikes it explains}}. Pure."""
     from .radio_check import sender  # noqa: PLC0415
-    from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
-    from .radio_model import merged  # noqa: PLC0415
+    from .radio_model import merged, stays_put  # noqa: PLC0415
     cal = merged([p for p in cal_points or () if isinstance(p, dict) and isinstance(p.get("x_m"), (int, float))
                   and isinstance(p.get("y_m"), (int, float)) and not is_robot_point(p.get("label"))])
     sus = frozenset(suspects or ())
@@ -763,7 +762,7 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
         if len(strikes) < CLEANUP_STRIKES + base:
             continue
         p = index[key]
-        if is_beacon_auto_point(p.get("label")):       # a TV's (calibration_store.true_points): it was where it is: readings that disagree say a receiver changed
+        if stays_put(p.get("label")):       # a TV was where it is: readings that disagree say a receiver changed
             continue
         same = [s for s, f in strikes if f >= 0]
         to = None

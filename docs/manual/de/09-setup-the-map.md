@@ -543,7 +543,7 @@ wiederhergestellt wurde, ist vorbei (der Roboter wird zur Station geschickt); ih
 und lassen sich weiterhin rückgängig machen.
 
 Die Punkte des Roboters zählen als PadSpans eigene, wie die automatischen Punkte eines
-angehefteten Fernsehers, nicht als deine. Nur das Rückgängigmachen einer Fahrt entfernt sie: die
+angehefteten Beacons, nicht als deine. Nur das Rückgängigmachen einer Fahrt entfernt sie: die
 Aufräumarbeiten der Beacons rühren sie nie an.
 
 **Fehler finden** auf der Karte öffnet eine eigene Karte. Aus den Punkten, die die Fahrten schon
