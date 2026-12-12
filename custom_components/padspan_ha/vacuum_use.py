@@ -738,6 +738,8 @@ class _Sim:
     def list_points(self) -> list[dict]:
         return list(self.points)
 
+    true_points = list_points       # given the points that count (async_plan_change)
+
     async def async_add_point(self, point: dict, auto_cap: int | None = None) -> dict:
         self.n += 1
         saved = {**point, "id": f"plan_{self.n}"}
@@ -837,7 +839,7 @@ async def async_apply(cal, runs: list[dict], rooms: dict, level: str | None, tag
     for r in live:
         r["points"] = [p for p in (r.get("points") or []) if p in left]
     for r, s in back:
-        w = decide_stop(level, s, cal.list_points(), rooms, runs, r)
+        w = decide_stop(level, s, cal.true_points(), rooms, runs, r)
         if w is None:
             continue
         await async_add_stop(cal, runs, r, s, w, tag_z_m, dwell_s)

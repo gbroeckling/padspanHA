@@ -148,6 +148,9 @@ class _Cal:
     def list_points(self):
         return list(self.points)
 
+    def true_points(self):
+        return self.list_points()
+
     async def async_add_point(self, point, auto_cap=None):
         self.made += 1
         p = {**point, "id": f"cp_{self.made}"}

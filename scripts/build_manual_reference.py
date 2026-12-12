@@ -1489,7 +1489,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "locate_self_key": ("Locate", "Locate", "You", "Pro or the Presence insights add-on: which device is you, for directions."),
     "excluded_scanners": ("Bluetooth", "Scanners", "Exclude", "Receivers left out of positioning. Nothing they recorded is deleted."),
     "scanner_min_rssi": ("Bluetooth", "Scanners", "Min signal: off", "For each receiver, readings weaker than this are ignored."),
-    "beacon_auto_calibrate": ("Calibration", "Beacon Tune", "Auto-Cal", "Pinned beacons add calibration points by themselves."),
+    "beacon_auto_calibrate": ("Calibration", "Beacon Tune", "Auto-Cal", "A pinned TV adds calibration points by itself."),
     "door_opener_ids": ("Devices", "Door Openers", "", "Entities marked as door or window openers."),
     "door_composites": ("Devices", "Door Openers", "", "What each opener built from relays made in Home Assistant, so Remove deletes exactly that."),
     "traceback_house_focus": ("Traceback", "Full house activity", "", "The floor Full house activity opens on."),

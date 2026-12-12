@@ -213,6 +213,8 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     cal = await _get_cal_store(hass)
     connection.send_result(msg["id"], {
         "points": cal.list_points(),
+        # Kept, shown, and never used: PadSpan took them by itself from beacons that move (calibration_store.true_points).
+        "left_out": len(cal.list_points()) - len(cal.true_points()),
         "model": cal.data.get("model") or {},
         # Beside the score above, never instead of it: the same estimators
         # tested on spots they have not seen (heldout.py). Read-only.

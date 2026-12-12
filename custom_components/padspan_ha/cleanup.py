@@ -83,7 +83,7 @@ async def _inputs(hass, vs) -> dict:
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     if cal is None or mdl is None:
         raise CleanupRefused("not_ready", "PadSpan is still loading")
-    points = cal.list_points()
+    points = cal.true_points()      # never the ones PadSpan took by itself from something that moves: they say nothing
     cleans = {c["id"] for c in clean_owners(hass)}
     # The robot's spots: its room runs' calibration points and kept stops (a clean's points are its readings below).
     runs = [p for p in points if is_robot_point(p.get("label")) and vu.owner_of(p) not in cleans]
@@ -98,7 +98,7 @@ async def _inputs(hass, vs) -> dict:
 
 
 def _key(inp: dict, st: dict) -> str:
-    """What the check depends on, as one hash: the points (a pinned beacon's copies of one spot don't count each), the
+    """What the check depends on, as one hash: the points (a TV's copies of its spot don't count each), the
     receivers' places, the walls, the robot's spots, the owner's answers."""
     from .fabric_refresh import points_hash  # noqa: PLC0415
     h = hashlib.sha1(points_hash(inp["points"]).encode())

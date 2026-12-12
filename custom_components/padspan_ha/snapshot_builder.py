@@ -3819,7 +3819,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
                            "room", "room_confidence", "rssi_margin_confidence",
                            "outside", "_smoothed", "_stale", "room_unsure",
                            "_pinned", "anchor_true_x_m", "anchor_true_y_m",
-                           "anchor_true_floor_id", "anchor_drift_m", "anchor_drift_severity", "anchor_away")
+                           "anchor_true_floor_id", "anchor_drift_m", "anchor_drift_severity")
             obj_list = (snap.get("objects") or {}).get("list") or []
             for obj in obj_list:
                 key = obj.get("key", "")
@@ -3956,7 +3956,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         if _cal:
             _pts = _cal.data.get("points", [])
             from .calibration_store import is_owner_point  # noqa: PLC0415
-            # PadSpan's own points (a pinned beacon's [auto], a robot run's [robot]) against the owner's.
+            # PadSpan's own points (a pinned TV's [auto], a robot run's [robot]) against the owner's.
             _auto = sum(1 for p in _pts if not is_owner_point(p.get("label")))
             _empty = sum(1 for p in _pts if not (p.get("scanner_readings") or []))
             _knn_active_count = 0

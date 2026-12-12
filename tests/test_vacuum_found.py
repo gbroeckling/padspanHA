@@ -302,6 +302,9 @@ class _Model:
     def scanner_positions_m(self):
         return {k: dict(v) for k, v in self.placed.items()}
 
+    def beacon_positions_m(self):
+        return {}
+
     def rf_barriers_m(self):
         return [dict(b) for b in self.barriers]
 
@@ -346,7 +349,7 @@ def _house(monkeypatch, records, placed=PLACED, barriers=(), beacon_on=True, cal
     async def _save():
         saved.append(1)
     vs.async_save = _save
-    cal = SimpleNamespace(list_points=lambda: list(cal_points))
+    cal = SimpleNamespace(list_points=lambda: list(cal_points), true_points=lambda: list(cal_points))
     mdl = _Model(placed, barriers)
     fab = SimpleNamespace(rooms_flat=lambda: ROOMS)
     h = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: mdl, DATA_FABRIC: fab, vi.DATA_VACUUM: vs}})

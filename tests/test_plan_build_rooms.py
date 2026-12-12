@@ -128,7 +128,7 @@ def _house(monkeypatch, tmp_path, disk, *, reads=None, fail=None, lined=True, ho
     mdl.fabric = fab
     h.data[DOMAIN][DATA_FABRIC], h.data[DOMAIN][DATA_MODEL] = fab, mdl
     pts = points if points is not None else _points()
-    h.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(list_points=lambda: copy.deepcopy(pts), excluded_sources=lambda: frozenset())
+    h.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(list_points=lambda: copy.deepcopy(pts), true_points=lambda: copy.deepcopy(pts), excluded_sources=lambda: frozenset())
     for st in (fab, mdl):
         _run(st.store.async_save(st.data))
     if house3d is not None:
@@ -313,7 +313,7 @@ def test_agreeing_reads_are_trusted_over_the_outline_he_drew(monkeypatch, tmp_pa
     assert shop["cal"]["labelled"] == 3 and shop["cal"]["most"] is False                      # 1 of 3 out: still ticked
     A.count_rooms(h, prop)
     assert _counters(h)["plan_build_agree:spots_out"] == 1                                    # counted (review B11)
-    h.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(list_points=lambda: _points() + inside[:1])
+    h.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(list_points=lambda: _points() + inside[:1], true_points=lambda: _points() + inside[:1])
     _s, _snap, prop = _proposal(h, (r, copy.deepcopy(r)))
     shop = prop["rooms"]["Shop"]
     assert shop["ready"] and shop["cal"]["leaving"] == 1 and shop["cal"]["labelled"] == 2 and shop["cal"]["most"] and not shop["default"]   # 1 of 2: unticked

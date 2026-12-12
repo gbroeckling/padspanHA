@@ -141,7 +141,7 @@
 "Hide from this list": "Verbergen in deze lijst",
 "Placed Beacons ({n})": "Geplaatste bakens ({n})",
 "Pinned: it never moves": "Vastgezet: beweegt nooit",
-"A pinned beacon keeps this room and adds calibration points here. Pin only a beacon that never moves.": "Een vastgezet beacon houdt deze kamer en voegt hier kalibratiepunten toe. Zet alleen een beacon vast dat nooit beweegt.",
+"A pinned beacon is always shown in this room, so pin only one that never moves. Only a pinned TV adds calibration points by itself.": "Een vastgezet beacon wordt altijd in deze kamer getoond, dus zet er alleen een vast dat nooit beweegt. Alleen een vastgezette tv voegt zelf kalibratiepunten toe.",
 "Pin here: it never moves": "Hier vastzetten: beweegt nooit",
 "Remove": "Verwijderen",
 "Move…": "Verplaatsen…",

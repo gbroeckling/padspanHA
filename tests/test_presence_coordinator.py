@@ -564,7 +564,7 @@ class TestEdgeCases:
         """k-NN override should replace the Gaussian candidate when calibration data is available."""
         # Create a mock calibration store with enough points and confident knn_locate
         mock_calib = MagicMock()
-        mock_calib.data = {"points": [{"x": i} for i in range(10)]}  # 10 points > _KNN_MIN_POINTS
+        mock_calib.true_points.return_value = [{"x": i} for i in range(10)]  # 10 points > _KNN_MIN_POINTS
         mock_calib.knn_locate = MagicMock(return_value={
             "confidence": 0.8,
             "nearest_room": "CalibratedRoom",
@@ -594,7 +594,7 @@ class TestEdgeCases:
     def test_knn_pseudo_room_is_rejected(self) -> None:
         """A k-NN room that is not a real room (device-label sample) must not confirm."""
         mock_calib = MagicMock()
-        mock_calib.data = {"points": [{"x": i} for i in range(10)]}
+        mock_calib.true_points.return_value = [{"x": i} for i in range(10)]
         mock_calib.knn_locate = MagicMock(return_value={
             "confidence": 0.8,
             "nearest_room": "Jordans---Purse",   # device label, not a room

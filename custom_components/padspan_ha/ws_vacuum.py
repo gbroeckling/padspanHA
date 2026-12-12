@@ -588,7 +588,7 @@ async def _use_change(hass: HomeAssistant, vs: vi.VacuumStore) -> dict | None:
     cal, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_FABRIC)
     if not cal:
         return None
-    plan = await vu.async_plan_change(vs.data.get("runs") or [], cal.list_points(), fab.rooms_flat() if fab else {},
+    plan = await vu.async_plan_change(vs.data.get("runs") or [], cal.true_points(), fab.rooms_flat() if fab else {},
                                       level, clean_owners(hass))
     return plan if (plan["add"] or plan["remove"] or plan["reweight"]) else None
 
@@ -1190,7 +1190,7 @@ async def _found_now(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
     from . import robot_beacon_store as BS  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
-    cal_pts, pos, rooms = cal.list_points(), mdl.scanner_positions_m() or {}, fab.rooms_flat() if fab else {}
+    cal_pts, pos, rooms = cal.true_points(), mdl.scanner_positions_m() or {}, fab.rooms_flat() if fab else {}
     on = found_on(vs)
     # And the stops kept in the runs' records, not in calibration (the slider, vacuum_use.py). A Beacon program
     # clean's points are its readings, which found() reads from the records while it is on: never twice.

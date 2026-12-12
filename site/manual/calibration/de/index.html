@@ -216,9 +216,9 @@ berechnet wird, also pinne nur einen, der sich nie bewegt. Ein Gerät, von dem P
 sich bewegt (ein Handy mit seinem Schlüssel, ein Tag, dem du folgst), wird nie gepinnt, auch
 angehakt nicht. Jeder Beacon, den du platzierst, bekommt die eine Aufnahme und geht dann zurück zur
 Live-Ortung.</p>
-<p>Mit <b>Auto-Kal.: AN</b> (der Standard) fügt ein gepinnter Beacon, der still liegt, ab und zu einen
-frischen Kalibrierpunkt hinzu, höchstens einmal alle 10 Minuten und 50 Punkte pro Beacon; sie sind
-im Reiter Modell mit [auto] markiert.</p>
+<p>Mit <b>Auto-Kal.: AN</b> (der Standard) fügt ein gepinnter Fernseher ab und zu einen frischen
+Kalibrierpunkt hinzu, höchstens einmal alle 10 Minuten, die neuesten 50 bleiben; sie sind im Reiter
+Modell mit [auto] markiert. Nur ein Fernseher tut das: Alles andere mit einem Beacon ist unterwegs.</p>
 <p>Versetzt du einen Beacon, beginnt eine neue Aufnahme. Versetzt du denselben Beacon dreimal in
 wenigen Minuten, fragt PadSpan nach einer „harten Verlegung“: <b>OK</b> löscht die früheren Punkte
 dieses Beacons aus dem Beacon-Abgleich. Wähle OK nur, wenn die alten Stellen falsch waren.</p>
@@ -260,13 +260,15 @@ der Hauptzahl.</p>
 <p>Die meisten Beacons sind tragbar: Du trägst einen zum Kalibrieren durchs Haus, oder ein Tag hängt an
 deinen Schlüsseln. So nutzt PadSpan sie:</p>
 <ul>
-<li><b>Ein Beacon an einer Stelle ist ein Blick auf diese Stelle</b>, wie viele Punkte er dort auch
-hinterlassen hat, und er bleibt für diese Stelle wahr, nachdem der Beacon weitergetragen wurde.</li>
+<li><b>Wo du mit einem Beacon gestanden hast, ist ein Blick auf diese Stelle</b>, wie viele Punkte du dort
+auch genommen hast, und er bleibt für diese Stelle wahr, nachdem du den Beacon weitergetragen hast.</li>
 <li><b>Jeder Beacon hat seine eigene Stärke.</b> Ein starker und ein schwacher Tag gelten nie als gleich weit
 weg.</li>
-<li><b>Ein angehefteter Beacon, der weggetragen wird, fügt keine Punkte hinzu, solange er weg ist.</b>
-Genauigkeit je Stelle zeigt <b>Weggetragen: fügt keine Punkte hinzu, bis er zurück ist</b>; ist er
-zurück, geht es von selbst weiter. Die Ausnahme ist ein Fernseher: Er bewegt sich nie.</li>
+<li><b>Nur ein Fernseher steht fest.</b> PadSpan nimmt von selbst nur von einem gepinnten Fernseher
+Kalibrierpunkte: Schlüssel, Tags, Handys und Autos sind dort, wo jemand sie gelassen hat.</li>
+<li><b>Punkte, die ältere Versionen selbst von bewegten Beacons genommen haben, werden nicht verwendet.</b>
+Sie bleiben in deiner Kalibrierung, bis du sie löschst; <b>Signal und Entfernung</b> im Reiter Modell zeigt,
+wie viele außen vor bleiben.</li>
 </ul>
 <h2 id="das-funkmodell">Das Funkmodell</h2>
 <p>Live-Positionen entstehen daraus, wo deine Empfänger sind, und aus dem Funkmodell: welche Entfernung das

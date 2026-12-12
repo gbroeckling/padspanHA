@@ -1120,7 +1120,7 @@ class BeaconEngine:
         owners = [o_ for o_ in clean_owners(hass) if o_["id"] != outing_id] + [me]
         runs = list(self.vs.data.get("runs") or []) + owners
         for r, stop in todo:
-            w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r))
+            w = vu.decide_stop(level, stop, cal.true_points(), rooms, runs, me, pause_off_m(r))
             if w is not None:
                 if not backed:
                     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415

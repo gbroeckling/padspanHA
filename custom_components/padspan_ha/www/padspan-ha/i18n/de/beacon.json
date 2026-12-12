@@ -141,7 +141,7 @@
 "Hide from this list": "In dieser Liste ausblenden",
 "Placed Beacons ({n})": "Platzierte Beacons ({n})",
 "Pinned: it never moves": "Gepinnt: bewegt sich nie",
-"A pinned beacon keeps this room and adds calibration points here. Pin only a beacon that never moves.": "Ein gepinntes Beacon behält diesen Raum und fügt hier Kalibrierpunkte hinzu. Pinne nur ein Beacon, das sich nie bewegt.",
+"A pinned beacon is always shown in this room, so pin only one that never moves. Only a pinned TV adds calibration points by itself.": "Ein gepinntes Beacon wird immer in diesem Raum angezeigt, also pinne nur eines, das sich nie bewegt. Nur ein gepinnter Fernseher fügt von selbst Kalibrierpunkte hinzu.",
 "Pin here: it never moves": "Hier pinnen: bewegt sich nie",
 "Remove": "Entfernen",
 "Move…": "Verschieben…",

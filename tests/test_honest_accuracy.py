@@ -76,7 +76,7 @@ def cal_point(i: int, x: float, y: float, readings: dict[str, float], **extra) -
 
 
 def calibration_points(seed: int = 3) -> list[dict]:
-    """A walked grid, plus a pinned beacon's pile of near-copies."""
+    """A walked grid, plus a pinned TV's pile of near-copies."""
     rng = random.Random(seed)
     pts: list[dict] = []
     i = 0
@@ -86,7 +86,7 @@ def calibration_points(seed: int = 3) -> list[dict]:
             i += 1
     for _ in range(40):
         pts.append(cal_point(i, 2.0, 2.0, rssi_at(2.0, 2.0, rng, sd=0.5),
-                             label="[auto] Beacon", device_id="b1"))
+                             label="[auto] [TV] Samsung", device_id="b1"))
         i += 1
     return pts
 

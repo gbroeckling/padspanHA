@@ -472,7 +472,7 @@ own; every earlier run whose points are still there is listed on the card with i
 run that was going when Home Assistant restarted, or when PadSpan was reloaded or a backup restored,
 is over (the robot is sent home); its points stay, and can still be undone.
 
-The robot's points count as PadSpan's own, like a pinned beacon's automatic points, not as yours.
+The robot's points count as PadSpan's own, like a pinned TV's automatic points, not as yours.
 Only a run's Undo removes them: the beacons' own clean-ups never touch them.
 
 **Find mistakes** on the card opens a card of its own. From the points the runs already stored (no

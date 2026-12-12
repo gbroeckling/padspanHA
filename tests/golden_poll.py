@@ -8,10 +8,10 @@ on a simulated clock:
     one floor, with and without the house drawn;
   * a larger house built here on the same radio model: two floors and a
     garden, nine devices at once (a labelled phone, a tag that sends its own
-    reference power, an iBeacon on two addresses, two pinned beacons, a phone
+    reference power, an iBeacon on two addresses, a pinned TV and a pinned tag, a phone
     on a rotating private address, a passer-by nobody named, a tag that
     leaves and comes back, one that leaves for good), calibration points for
-    the fingerprint match, and the pinned beacons' own automatic calibration
+    the fingerprint match, and the TV's own automatic calibration
     points. It is run twice: with a new install's settings, and with the
     settings the poll and the smoothing read moved off their defaults
     (OTHER_SETTINGS), a 10 s poll and adaptive learning on.
@@ -105,8 +105,8 @@ STATE_LEFT_OUT = {
     "_heldout": "accuracy test, off", "_heldout_mono": "accuracy test, off",
     "_heldout_running": "accuracy test, off", "_heldout_want": "accuracy test, off",
     "_heldout_seq": "accuracy test, off", "_heldout_again": "accuracy test, off",
-    # Whether a pinned beacon was carried off its spot; shown as the object's anchor_away, recorded with its result.
-    "_autocal_away": "recorded as the result's anchor_away",
+    # Which pins are no TV's: made again every poll from the pins, which the scenario holds.
+    "_pin_not_tv": "from the pins",
     # Counters for log lines and the opt-in report.
     "_knn_log_count": "how often a debug line is logged",
     "_steady_rooms": "the opt-in report, off", "_fabric_pruned": "a one-time model clean-up",
@@ -382,8 +382,8 @@ IBEACON_KEY = "ibeacon:0a1b2c3d-0000-4000-8000-00000000cafe:1:2"
 PRIVATE_KEY = "irk:5ca1ab1e"
 PIN_BATH, PIN_LOFT = "C0:FF:EE:00:00:04", "C0:FF:EE:00:00:05"
 PINS = {
-    # A pin in a real room, and one whose room is not a room of this house.
-    PIN_BATH: {"room": "Bath", "floor_id": MAIN, "x_m": 8.0, "y_m": 9.0},
+    # A TV's pin in a real room, and a tag's whose room is not a room of this house.
+    PIN_BATH: {"room": "Bath", "floor_id": MAIN, "x_m": 8.0, "y_m": 9.0, "label": "[TV] Samsung"},
     PIN_LOFT: {"room": "Blue tag", "floor_id": UPPER, "x_m": 2.0, "y_m": 2.0},
 }
 RUN_S = 1500.0     # 25 minutes, 300 polls

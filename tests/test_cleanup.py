@@ -101,7 +101,7 @@ def home(monkeypatch):
     async def _move(src, x, y, z, floor, map_id=None):
         moves.append((src, x, y, floor))
         positions[src] = {"x_m": x, "y_m": y, "z_m": z, "floor_id": floor}
-    mdl = SimpleNamespace(scanner_positions_m=lambda: copy.deepcopy(positions), rf_barriers_m=lambda: [],
+    mdl = SimpleNamespace(scanner_positions_m=lambda: copy.deepcopy(positions), rf_barriers_m=lambda: [], beacon_positions_m=dict,
                           async_set_scanner_position_m=_move)
     vs = SimpleNamespace(data={"runs": []}, async_save=AsyncMock())
     hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: mdl,
@@ -216,23 +216,23 @@ async def test_a_receiver_moved_where_it_fits_and_back(home, monkeypatch):
     assert (await cu.async_check(home.hass, force=True))["radios"] == []
 
 
-# ── a portable beacon's stay is one row, and one test says what a change does ─
+# ── a stay is one row, and one test says what a change does ──────────────────
 
-def _stay(home, n=12):
-    """A pinned beacon's copies at one spot, read while it was 8 m away: the bad point, n times over."""
+def _stay(home, n=12, label="Carried tag"):
+    """The bad point n times over: the owner stood there with one tag and took it n times (or, "[auto]", PadSpan did)."""
     bad = next(p for p in home.cal.data["points"] if p["id"] == "owner_bad")
     home.cal.data["points"] = [p for p in home.cal.data["points"] if p["id"] != "owner_bad"] + [
-        {**copy.deepcopy(bad), "id": f"auto{i}", "label": "[auto] Keys", "device_id": "keys"} for i in range(n)]
+        {**copy.deepcopy(bad), "id": f"auto{i}", "label": label, "device_id": "keys"} for i in range(n)]
     home.cal.rf_points_changed()
-    return [p["id"] for p in home.cal.data["points"] if p["label"] == "[auto] Keys"]
+    return [p["id"] for p in home.cal.data["points"] if p["label"] == label]
 
 
 async def test_a_beacons_stay_is_one_row_one_change_and_one_undo(home):
     ids = _stay(home)
     (row,) = (await cu.async_check(home.hass))["points"]
-    assert sorted(row["ids"]) == sorted(ids) and row["id"].startswith("stay_") and row["sender"] == "auto"
+    assert sorted(row["ids"]) == sorted(ids) and row["id"].startswith("stay_") and row["sender"] == "owner"
     pv = await cu.async_preview(home.hass, row["id"], "delete")
-    assert pv["n"] == len(ids) and pv["owner"] is False and pv["after"]["right"] >= pv["before"]["right"]
+    assert pv["n"] == len(ids) and pv["owner"] is True and pv["after"]["right"] >= pv["before"]["right"]
     before = copy.deepcopy(home.cal.data["points"])
     done = await cu.async_act(home.hass, row["id"], "delete")
     assert not {p["id"] for p in home.cal.data["points"]} & set(ids) and len(home.backups) == 1
@@ -245,6 +245,13 @@ async def test_a_beacons_stay_is_one_row_one_change_and_one_undo(home):
     home.cal.data["points"] = [p for p in home.cal.data["points"] if p["id"] != ids[0]]
     home.cal.rf_points_changed()
     assert (await cu.async_check(home.hass))["points"] == []
+
+
+async def test_nobody_is_asked_about_points_padspan_took_from_something_that_moves(home):
+    """The owner, 2026-12-11: "What is with you and the non fixed beacons!!! Keys are keys, they move around!!!" """
+    ids = _stay(home, label="[auto] Keys")
+    assert (await cu.async_check(home.hass, force=True))["points"] == []
+    assert set(ids) <= {p["id"] for p in home.cal.data["points"]}                 # and none is deleted behind his back
 
 
 def test_a_spot_with_no_point_near_it_blames_none():

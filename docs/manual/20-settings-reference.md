@@ -249,7 +249,7 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Locate | Locate: You | empty |  | Pro or the Presence insights add-on: which device is you, for directions. | `locate_self_key` |
 | Bluetooth | Scanners: Exclude | empty |  | Receivers left out of positioning. Nothing they recorded is deleted. | `excluded_scanners` |
 | Bluetooth | Scanners: Min signal: off | empty |  | For each receiver, readings weaker than this are ignored. | `scanner_min_rssi` |
-| Calibration | Beacon Tune: Auto-Cal | on | on or off | Pinned beacons add calibration points by themselves. | `beacon_auto_calibrate` |
+| Calibration | Beacon Tune: Auto-Cal | on | on or off | A pinned TV adds calibration points by itself. | `beacon_auto_calibrate` |
 | Devices | Door Openers | empty |  | Entities marked as door or window openers. | `door_opener_ids` |
 | Devices | Door Openers | empty |  | What each opener built from relays made in Home Assistant, so Remove deletes exactly that. | `door_composites` |
 | Traceback | Full house activity | 0 | 0 to 64 | The floor Full house activity opens on. | `traceback_house_focus` |

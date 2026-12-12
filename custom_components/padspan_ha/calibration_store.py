@@ -56,7 +56,7 @@ MISSING_SCANNER_PENALTY_DB = 12.0
 _LOO_CACHE_MAX = 8        # leave-one-out answers kept (the house's, each plan's)
 
 # Who made a point, from its label (the owner, 2026-11-24: robot points are
-# automatic, not hand-placed). A pinned beacon's automatic points read
+# automatic, not hand-placed). A pinned TV's automatic points read
 # "[auto] …" (presence_coordinator); a robot vacuum run's "[robot] <run> …"
 # (vacuum_run.py). Both are PadSpan's, not the owner's own. Only the beacon's
 # are housekeeping's to cap, prune or replace: a run's points leave through
@@ -80,6 +80,23 @@ def is_robot_point(label: Any) -> bool:
 def is_beacon_auto_point(label: Any) -> bool:
     """A pinned beacon's own automatic point: the only kind its caps and prunes may remove."""
     return str(label or "").startswith(AUTO_LABEL)
+
+
+def is_tv(*names: Any) -> bool:
+    """A TV, by the name TVs give themselves over Bluetooth ("[TV] Samsung ...", "[LG] webOS TV ..."): the one thing
+    with a beacon that stays where it is."""
+    return any("[TV]" in str(n or "") or "webOS TV" in str(n or "") for n in names)
+
+
+def true_points(points: list[dict[str, Any]], tvs: frozenset[str] | set[str] = frozenset()) -> list[dict[str, Any]]:
+    """The points that may teach or test anything. ONLY A TV IS FIXED (the owner, 2026-12-11: "Keys are keys, they move
+    around", "Only the tv is fixed"). A point PadSpan took by itself ("[auto]") says where a beacon was pinned, not where
+    it was: on the owner's house 513 of 690 were such points, four things with the same readings in four different
+    places, and they cost the solver 13 of 144 rooms. So it counts only when it is a TV's. Points the owner took, and
+    the robot's, were taken where they say. Nothing is ever deleted here. tvs: device ids known to be TVs."""
+    points = [p for p in points or () if isinstance(p, dict)]
+    tvs = set(tvs) | {p.get("device_id") for p in points if is_beacon_auto_point(p.get("label")) and is_tv(p.get("label"))}
+    return [p for p in points if not is_beacon_auto_point(p.get("label")) or p.get("device_id") in tvs]
 
 
 def _loo_cache_key(pts: list[dict[str, Any]], fps: list[dict[str, float]]) -> bytes:
@@ -221,6 +238,7 @@ class CalibrationStore:
     # it trains in the background (_rf_task) only while the setting is "rf".
     # Class defaults, not dataclass fields: stores made with __new__ have them.
     _rf_changes = 0
+    _model = None           # ModelStore, once wired in (set_model_store)
     _rf_trained_at = -1     # never trained: out of date until it is
     _rf_task = None         # asyncio.Task | None
 
@@ -230,7 +248,6 @@ class CalibrationStore:
         self.store = wrap_store(self._raw_store, hass, "calibration")
         self.data = {"points": [], "model": {}}
         self._rf: RandomForestLocator = RandomForestLocator()
-        self._model: Any = None  # ModelStore reference (Phase 3, set via set_model_store)
 
     def set_model_store(self, model: Any) -> None:
         """Wire in ModelStore for metre-space conversions (Phase 3)."""
@@ -255,6 +272,18 @@ class CalibrationStore:
 
     def list_points(self) -> list[dict[str, Any]]:
         return list(self.data.get("points", []))
+
+    def true_points(self) -> list[dict[str, Any]]:
+        """The points that count (true_points above): every estimate, test and check reads these; list_points is for
+        keeping, showing and editing them. Kept until the points or the pinned TVs change."""
+        tvs = frozenset(k for k, v in (self._model.beacon_positions_m() if self._model else {}).items()
+                        if isinstance(v, dict) and is_tv(v.get("label")))
+        pts = self.data.get("points") or []
+        key = (self._rf_changes, id(pts), len(pts), tvs)
+        kept = getattr(self, "_true_kept", None)
+        if kept is None or kept[0] != key:
+            kept = self._true_kept = (key, true_points(pts, tvs))
+        return kept[1]
 
     def get_point(self, point_id: str) -> dict[str, Any] | None:
         for p in self.data.get("points", []):
@@ -858,7 +887,7 @@ class CalibrationStore:
         Gaussian-weighted coverage grid for one floor map.
         Returns flattened GRID_N×GRID_N scores (row-major), next_target, and stats.
         """
-        pts = [p for p in self.data.get("points", []) if p.get("map_id") == map_id]
+        pts = [p for p in self.true_points() if p.get("map_id") == map_id]
         grid = [0.0] * (GRID_N * GRID_N)
 
         # Grid cells are square in x_frac/y_frac units but not in real metres
@@ -931,7 +960,7 @@ class CalibrationStore:
         Requires ≥3 data points.
         """
         data: list[tuple[float, float, float]] = []      # (log10 d, rssi, the point's weight)
-        pts = self.data.get("points", [])
+        pts = self.true_points()
         units = "m"
 
         # A room walk's points sit at the room's middle, not where its readings
@@ -1023,7 +1052,7 @@ class CalibrationStore:
         """One line per receiver (fit_path_loss), straight from the fabric — a scanner has a position
         because someone placed it, not because it appears on a photo."""
         positions = self._model.scanner_positions_m() if self._model else {}
-        heard = dict.fromkeys(r.get("source", "") for p in self.data.get("points", []) for r in p.get("scanner_readings", []))
+        heard = dict.fromkeys(r.get("source", "") for p in self.true_points() for r in p.get("scanner_readings", []))
         out: dict[str, dict] = {}
         for src in heard:
             fit = self.fit_path_loss(src) if src in positions else None
@@ -1133,15 +1162,14 @@ class CalibrationStore:
     # ── k-NN fingerprint matching ──────────────────────────────────────────────
 
     def match_points(self) -> list[dict[str, Any]]:
-        """What a fingerprint is matched against: the points, a pinned beacon's copies of one spot as one
+        """What a fingerprint is matched against: the points that count, a TV's copies of one spot as one
         (radio_model.merged): fifty of them filled every one of the k places by themselves. Kept until the points
         change."""
         from .radio_model import merged  # noqa: PLC0415
-        pts = self.data.get("points") or []
-        key = (getattr(self, "_rf_changes", 0), id(pts), len(pts))
+        pts = self.true_points()
         kept = getattr(self, "_match_kept", None)
-        if kept is None or kept[0] != key:
-            kept = self._match_kept = (key, merged(pts, copies_only=True))
+        if kept is None or kept[0] is not pts:
+            kept = self._match_kept = (pts, merged(pts, copies_only=True))
         return kept[1]
 
     def knn_locate(
@@ -1331,7 +1359,7 @@ class CalibrationStore:
         rf_points_changed()."""
         seen = self._rf_changes
         rf = RandomForestLocator()
-        pts = list(self.data.get("points", []))
+        pts = list(self.true_points())
         # Metres only — a point with no real-world position is a fingerprint,
         # not something to regress a position from.
         metre_pts = [p for p in pts if p.get("x_m") is not None] if len(pts) >= 4 else []
@@ -1466,7 +1494,7 @@ class CalibrationStore:
         run on the event loop next, finds them kept."""
         if self._active_algorithm() != "knn":
             return
-        pts = self.data.get("points", [])
+        pts = self.true_points()
         for mid in list({p["map_id"] for p in pts if p.get("map_id")}) + [None]:
             await self.async_loo_accuracy(mid)
 
@@ -1488,7 +1516,7 @@ class CalibrationStore:
         (masked scanners out: this estimate is only meaningful if it measures
         the estimator actually deployed), and the key its answer is kept by.
         None when there are too few points for an answer."""
-        pts = self.data.get("points", [])
+        pts = self.true_points()
         if map_id:
             pts = [p for p in pts if p.get("map_id") == map_id]
         # Only points the fabric can place have a distance error at all.
@@ -1612,7 +1640,7 @@ class CalibrationStore:
         maps_data: optional list of map dicts (from MapsStore) so scanner positions
                    can be resolved from map.receivers for path-loss fitting.
         """
-        pts = self.data.get("points", [])
+        pts = self.true_points()
         map_ids = list({p["map_id"] for p in pts if p.get("map_id")})
         # Validate the algorithm actually in use (P0-12.4) — the UI reads
         # loo_accuracy from this model, so it must not report k-NN accuracy

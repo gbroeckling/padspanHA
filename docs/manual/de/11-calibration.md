@@ -164,9 +164,9 @@ sich bewegt (ein Handy mit seinem Schlüssel, ein Tag, dem du folgst), wird nie 
 angehakt nicht. Jeder Beacon, den du platzierst, bekommt die eine Aufnahme und geht dann zurück zur
 Live-Ortung.
 
-Mit **Auto-Kal.: AN** (der Standard) fügt ein gepinnter Beacon, der still liegt, ab und zu einen
-frischen Kalibrierpunkt hinzu, höchstens einmal alle 10 Minuten und 50 Punkte pro Beacon; sie sind
-im Reiter Modell mit [auto] markiert.
+Mit **Auto-Kal.: AN** (der Standard) fügt ein gepinnter Fernseher ab und zu einen frischen
+Kalibrierpunkt hinzu, höchstens einmal alle 10 Minuten, die neuesten 50 bleiben; sie sind im Reiter
+Modell mit [auto] markiert. Nur ein Fernseher tut das: Alles andere mit einem Beacon ist unterwegs.
 
 Versetzt du einen Beacon, beginnt eine neue Aufnahme. Versetzt du denselben Beacon dreimal in
 wenigen Minuten, fragt PadSpan nach einer „harten Verlegung“: **OK** löscht die früheren Punkte
@@ -216,13 +216,15 @@ der Hauptzahl.
 Die meisten Beacons sind tragbar: Du trägst einen zum Kalibrieren durchs Haus, oder ein Tag hängt an
 deinen Schlüsseln. So nutzt PadSpan sie:
 
-- **Ein Beacon an einer Stelle ist ein Blick auf diese Stelle**, wie viele Punkte er dort auch
-  hinterlassen hat, und er bleibt für diese Stelle wahr, nachdem der Beacon weitergetragen wurde.
+- **Wo du mit einem Beacon gestanden hast, ist ein Blick auf diese Stelle**, wie viele Punkte du dort
+  auch genommen hast, und er bleibt für diese Stelle wahr, nachdem du den Beacon weitergetragen hast.
 - **Jeder Beacon hat seine eigene Stärke.** Ein starker und ein schwacher Tag gelten nie als gleich weit
   weg.
-- **Ein angehefteter Beacon, der weggetragen wird, fügt keine Punkte hinzu, solange er weg ist.**
-  Genauigkeit je Stelle zeigt **Weggetragen: fügt keine Punkte hinzu, bis er zurück ist**; ist er
-  zurück, geht es von selbst weiter. Die Ausnahme ist ein Fernseher: Er bewegt sich nie.
+- **Nur ein Fernseher steht fest.** PadSpan nimmt von selbst nur von einem gepinnten Fernseher
+  Kalibrierpunkte: Schlüssel, Tags, Handys und Autos sind dort, wo jemand sie gelassen hat.
+- **Punkte, die ältere Versionen selbst von bewegten Beacons genommen haben, werden nicht verwendet.**
+  Sie bleiben in deiner Kalibrierung, bis du sie löschst; **Signal und Entfernung** im Reiter Modell zeigt,
+  wie viele außen vor bleiben.
 
 ## Das Funkmodell
 

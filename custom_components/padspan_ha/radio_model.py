@@ -15,9 +15,12 @@ beacons wrong twice, and on the owner's house 16 of 19 receivers had no usable l
   - Every beacon has its own strength. One line through a strong tag near a receiver and a weak one far away comes out
     flat or upside down. Here each SENDER has its own level, learned over every receiver at once, and a receiver adds
     only its own offset and slope.
-  - A beacon that sat somewhere is ONE look at that place, not fifty: a pinned beacon adds a point every ten minutes.
-    Here a VISIT is one sender at one spot, its readings the median of its points there, and it counts once. What a
-    portable beacon heard while it sat there stays true of that place after it is carried on.
+  - A beacon that sat somewhere is ONE look at that place, not fifty. Here a VISIT is one sender at one spot, its
+    readings the median of its points there, and it counts once. What a beacon heard while the owner held it somewhere
+    stays true of that place after it is carried on.
+
+Only points that were taken where they say come in here (calibration_store.true_points): the owner's, the robot's and a
+TV's. Never the ones PadSpan took by itself from a beacon that moves.
 
     reading = level(sender) + offset(receiver) - 10 * n(receiver) * log10(distance) - walls and floors between
 
@@ -45,14 +48,7 @@ OFFSET_MAX = 15.0
 ROUNDS = 12
 MIN_VISITS = 8               # fewer than this say nothing about a house
 MIN_SENDER = 4               # readings a sender's own level needs before it says how strong this house's tags are
-AWAY_DB = 7.0                # a pinned beacon's readings this far from its spot's own: it was carried off
 SLAB_DB = 10.0               # a floor between (the solver's own)
-
-
-def stays_put(*names: Any) -> bool:
-    """A TV, by the name TVs give themselves over Bluetooth ("[TV] Samsung ..."). Every other beacon is portable (the
-    owner, 2026-12-11: "in general all beacons are portable, except the tv of course")."""
-    return any("[TV]" in str(n or "") for n in names)
 
 
 def visits(points: list[dict], excluded: frozenset[str] | set[str] = frozenset()) -> list[dict]:
@@ -99,7 +95,7 @@ def merged(points: list[dict], copies_only: bool = False) -> list[dict]:
     """The points with each stay of a beacon at a spot as ONE point, its readings the medians, newest date and label:
     for the checks that look at points one by one (radio_check, vacuum_findings.cleanup_points). "ids": the points it
     stands for; its own "id" is the point's where it is one, else the stay's, the same however many copies come and go.
-    A room walk's points stay as they are. copies_only: only a pinned beacon's own points are copies of each other
+    A room walk's points stay as they are. copies_only: only a TV's own points are copies of each other
     (the fingerprint match: each point the owner took on purpose is a vote of its own there)."""
     points = [p for p in points or () if isinstance(p, dict)]
     alone = [p for p in points if is_walk_point(p) or (copies_only and not is_beacon_auto_point(p.get("label")))]
@@ -213,24 +209,6 @@ def solve(cs: dict[tuple[str, str], list[float]], site: Any) -> dict[str, Any]:
 def fits(model: dict | None) -> dict[str, tuple[float, float]]:
     """{receiver: (dBm at 1 m, n)} for a tag of the house's usual strength: what the solver uses."""
     return {rx: (round(model["house"] + v[0], 1), v[1]) for rx, v in model["rx"].items()} if model else {}
-
-
-def at_spot(home: dict[str, float], now: dict[str, float], online: set[str]) -> bool | None:
-    """Is a pinned beacon still where it was pinned, by what is heard of it now against what was heard there before?
-    None: too little to say. Portable beacons get carried: what they hear elsewhere is no reading of their spot.
-    Compared as the fingerprint match does (each side's mean over the shared receivers taken off, so a weaker battery
-    or a pocket is not a move). Measured on the owner's house between cleans (2026-12-11): the same spot read twice
-    was never AWAY_DB apart (594 pairs), spots 8 m or more apart were 93 % of the time."""
-    there = set(home) & online
-    shared = there & set(now)
-    if len(there) < 3:
-        return None
-    if 2 * len(shared) < len(there):
-        return False
-    if len(shared) < 3:
-        return None
-    a, b = sum(home[s] for s in shared) / len(shared), sum(now[s] for s in shared) / len(shared)
-    return math.sqrt(sum(((home[s] - a) - (now[s] - b)) ** 2 for s in shared) / len(shared)) <= AWAY_DB
 
 
 def r_squared(vs: list[dict], tm: list[list[tuple]], model: dict, src: str) -> float:
