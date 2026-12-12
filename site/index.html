@@ -752,6 +752,21 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.335</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">11 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>PadSpan no longer learns from beacons as if they stood still.</b> PadSpan took calibration points by itself from any pinned beacon, and until 0.38.278 placing a beacon pinned it. So keys, phones, tags and cars were recorded at one spot while they were somewhere else, and those points pulled live positions, the radio model, the fingerprints and PadSpan's own tests the wrong way. Now only a pinned TV adds points by itself, because only a TV stays where it is. The points PadSpan took from anything else are no longer used. Points you took yourself with a beacon in your hand count as before.</li>
+          <li><b>Nothing is deleted.</b> Calibration, Model, Signal vs distance says how many points are left out. Cleanup no longer asks you about them.</li>
+          <li><b>Adaptive Learning no longer learns from a pinned beacon that isn't a TV.</b></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.334</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">11 December 2026</span>
