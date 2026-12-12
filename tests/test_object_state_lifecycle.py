@@ -56,7 +56,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_smooth_xy", "_espresense_dist", "_addr_tx_power", "_spatial_position",
     "_spatial_smooth_xy", "_spatial_debug", "_floor_evidence",
     "_outside_by_cov", "_coverage_hist", "_last_candidate", "_alert_last_sent",
-    "_beacon_autocal_last", "_beacon_autocal_buf", "_last_room_change_mono",
+    "_beacon_autocal_last", "_beacon_autocal_buf", "_autocal_away", "_last_room_change_mono",
     "_room_dwell_start", "_floor_dwell_start", "_adaptive_last_vec",
     "_adaptive_last_obs", "_co_visible", "_device_floor",
     # 2026-10-12: a short gap's "from" room, and Follow room alerts held by

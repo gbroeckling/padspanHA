@@ -211,6 +211,29 @@ Ein Raum kann einen höheren Prozentwert zeigen als die Hauptzahl. Die Zahl jede
 einer älteren, gnädigeren Wertung, die nahe Punkte drin lässt, wenn sie eine Stelle testet. Vertrau
 der Hauptzahl.
 
+## Beacons, die unterwegs sind
+
+Die meisten Beacons sind tragbar: Du trägst einen zum Kalibrieren durchs Haus, oder ein Tag hängt an
+deinen Schlüsseln. So nutzt PadSpan sie:
+
+- **Ein Beacon an einer Stelle ist ein Blick auf diese Stelle**, wie viele Punkte er dort auch
+  hinterlassen hat, und er bleibt für diese Stelle wahr, nachdem der Beacon weitergetragen wurde.
+- **Jeder Beacon hat seine eigene Stärke.** Ein starker und ein schwacher Tag gelten nie als gleich weit
+  weg.
+- **Ein angehefteter Beacon, der weggetragen wird, fügt keine Punkte hinzu, solange er weg ist.**
+  Genauigkeit je Stelle zeigt **Weggetragen: fügt keine Punkte hinzu, bis er zurück ist**; ist er
+  zurück, geht es von selbst weiter. Die Ausnahme ist ein Fernseher: Er bewegt sich nie.
+
+## Das Funkmodell
+
+Live-Positionen entstehen daraus, wo deine Empfänger sind, und aus dem Funkmodell: welche Entfernung das
+Signal jedes Empfängers bedeutet. PadSpan berechnet es ein, zwei Minuten nach einer Änderung an
+Kalibrierung, Empfängern oder Wänden von selbst neu. Jedes Mal prüft es die Rechenwege an deinen eigenen
+Kalibrierstellen, jede beim Test verborgen, und an den genauen Stellen des Roboters, wenn du welche
+hast, und wechselt nur dort, wo ein anderer in deinem Haus deutlich besser abschneidet. Ein Haus mit zu
+wenigen Punkten für den Test behält, was es hatte. Im Reiter Modell sagt **Signal und Entfernung**,
+woraus es berechnet wurde und wie es abgeschnitten hat. Kein Kalibrierpunkt wird dabei je geändert.
+
 ## Der Reiter Modell
 
 - **Modell berechnen** ermittelt die Genauigkeit aus deinen Punkten neu (4 oder mehr). Mach das,

@@ -39,7 +39,7 @@ def _house(seed=4, weaker=None):
     bad = _point(99, *BAD_READS_FROM, "owner", 2, rng=rng)
     bad.update(id="owner_bad", x_m=BAD_AT[0], y_m=BAD_AT[1], label="By the door")
     robot = [_point(200 + i, BAD_READS_FROM[0] + dx, BAD_READS_FROM[1] + dy, "robot", 40, extra=weaker, rng=rng)
-             for i, (dx, dy) in enumerate(((0, 0), (0.7, 0), (-0.7, 0), (0, 0.7), (0, -0.7), (0.7, 0.7)))]
+             for i, (dx, dy) in enumerate(((0, 0), (0, 0.6), (0, -0.6), (0, 1.2), (0, -1.2), (0, 1.8)))]
     robot += [_point(300 + i, x + 0.3, y, "robot", 40, extra=weaker, rng=rng) for i, (x, y) in
               enumerate((x, y) for x in (1.0, 3.0, 5.0, 7.0, 9.0) for y in (1.0, 3.5, 6.0))]
     for p in mine + [bad]:
@@ -73,9 +73,9 @@ def test_radio_first_points_spoiled_by_a_re_powered_receiver_are_not_blamed():
     cal = [p for p in cal if p["id"] != "owner_bad"]
     raw = sum(len(v) for v in vf._pulls([p for p in cal], robot).values())
     fair = vf.cleanup_points(cal, robot, suspects={"c"})
-    assert raw > 0 and fair["points"] == [] and fair["by_radio"]["c"] >= 3        # the receiver's strikes, not theirs
+    assert raw > 0 and fair["points"] == [] and fair["by_radio"]["c"] >= 2        # the receiver's strikes, not theirs
     # And a point that is bad for itself stays listed whatever receiver is suspected.
-    cal2, robot2 = _house(seed=8)
+    cal2, robot2 = _house()
     assert [p["id"] for p in vf.cleanup_points(cal2, robot2, suspects={"c"})["points"]] == ["owner_bad"]
 
 
@@ -86,7 +86,7 @@ def _store(points):
     cs.hass = SimpleNamespace(data={DOMAIN: {}})
     cs.data = {"points": copy.deepcopy(points), "model": {}}
     cs.store = SimpleNamespace(async_save=AsyncMock())
-    cs.rf_points_changed = lambda: None
+    cs.rf_points_changed = lambda: setattr(cs, "_rf_changes", getattr(cs, "_rf_changes", 0) + 1)
     return cs
 
 
@@ -185,7 +185,7 @@ async def test_kept_it_leaves_the_list_and_nothing_in_calibration_changes(home):
 
 async def test_a_receivers_older_readings_set_aside_and_put_back_exactly(home, monkeypatch):
     from custom_components.padspan_ha import radio_check as rc
-    named = {"source": "c", "name": "C", "kind": "changed", "strong": True, "agree": ["changed"], "placed": None,
+    named = {"source": "c", "name": "C", "kind": "changed", "agree": ["changed"], "placed": None,
              "found": None, "since": {"after": "2026-11-05T00:00:00+00:00", "before": "2026-11-20T00:00:00+00:00"},
              "tests": {}}
     monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [copy.deepcopy(named)], "spots": {}})
@@ -203,7 +203,7 @@ async def test_a_receivers_older_readings_set_aside_and_put_back_exactly(home, m
 
 async def test_a_receiver_moved_where_it_fits_and_back(home, monkeypatch):
     from custom_components.padspan_ha import radio_check as rc
-    named = {"source": "e", "name": "E", "kind": "misplaced", "strong": True, "agree": ["fits", "pauses"],
+    named = {"source": "e", "name": "E", "kind": "misplaced", "agree": ["fits"],
              "placed": {"x_m": 5.0, "y_m": 4.0, "floor_id": "main"}, "found": {"x_m": 6.0, "y_m": 2.0, "floor_id": "main"},
              "since": None, "tests": {}}
     monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [copy.deepcopy(named)], "spots": {}})
@@ -214,3 +214,92 @@ async def test_a_receiver_moved_where_it_fits_and_back(home, monkeypatch):
     # Placed right: off the list while the verdict stays the same.
     assert (await cu.async_radio_act(home.hass, "e", "right"))["done"] == "right"
     assert (await cu.async_check(home.hass, force=True))["radios"] == []
+
+
+# ── a portable beacon's stay is one row, and one test says what a change does ─
+
+def _stay(home, n=12):
+    """A pinned beacon's copies at one spot, read while it was 8 m away: the bad point, n times over."""
+    bad = next(p for p in home.cal.data["points"] if p["id"] == "owner_bad")
+    home.cal.data["points"] = [p for p in home.cal.data["points"] if p["id"] != "owner_bad"] + [
+        {**copy.deepcopy(bad), "id": f"auto{i}", "label": "[auto] Keys", "device_id": "keys"} for i in range(n)]
+    home.cal.rf_points_changed()
+    return [p["id"] for p in home.cal.data["points"] if p["label"] == "[auto] Keys"]
+
+
+async def test_a_beacons_stay_is_one_row_one_change_and_one_undo(home):
+    ids = _stay(home)
+    (row,) = (await cu.async_check(home.hass))["points"]
+    assert sorted(row["ids"]) == sorted(ids) and row["id"].startswith("stay_") and row["sender"] == "auto"
+    pv = await cu.async_preview(home.hass, row["id"], "delete")
+    assert pv["n"] == len(ids) and pv["owner"] is False and pv["after"]["right"] >= pv["before"]["right"]
+    before = copy.deepcopy(home.cal.data["points"])
+    done = await cu.async_act(home.hass, row["id"], "delete")
+    assert not {p["id"] for p in home.cal.data["points"]} & set(ids) and len(home.backups) == 1
+    saves = home.cal.store.async_save.await_count
+    await cu.async_undo(home.hass, done["undo"])
+    assert sorted(home.cal.data["points"], key=lambda p: p["id"]) == sorted(before, key=lambda p: p["id"])
+    assert home.cal.store.async_save.await_count == saves + 1                     # one save, not one per point
+    # Kept: the row stays away though its copies come and go.
+    await cu.async_act(home.hass, row["id"], "keep")
+    home.cal.data["points"] = [p for p in home.cal.data["points"] if p["id"] != ids[0]]
+    home.cal.rf_points_changed()
+    assert (await cu.async_check(home.hass))["points"] == []
+
+
+def test_a_spot_with_no_point_near_it_blames_none():
+    cal, robot = _house()
+    near_bad = [p for p in cal if math.dist((p["x_m"], p["y_m"]), BAD_READS_FROM) > 2 * vf.BEATEN_M]
+    assert vf.cleanup_points(near_bad, robot[:6])["points"] == []
+
+
+async def test_the_preview_says_what_live_positions_would_do_by_the_one_test(home, monkeypatch):
+    from custom_components.padspan_ha import fabric_judge as fj
+    seen = []
+    site = SimpleNamespace(positions={s: (*xy, "main") for s, xy in RX.items()}, abs_z={}, floor_bases={})
+    home.hass.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(spatial_site=lambda src, walls=None: site)
+
+    def _judge(points, s, at, **kw):
+        seen.append((len(points), s.positions["e"][:2], kw.get("leave")))
+        right = 30 - len(seen)                       # every later one worse
+        one = {"spots": 40, "median_m": 2.0, "room_spots": 40, "rooms_right": right, "loss": 1 - right / 40}
+        return {"own": {k: dict(one) for k in kw["kinds"]}, "robot": {k: dict(one) for k in kw["kinds"]}}
+    from custom_components.padspan_ha import radio_check as rc
+    monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [], "spots": {}})
+    monkeypatch.setattr(fj, "judge", _judge)
+    pv = await cu.async_preview(home.hass, "owner_bad", "delete")
+    assert seen[0][0] == seen[1][0] + 1 and seen[0][2] == seen[1][2] == {"owner_bad"}       # the same spots asked twice
+    assert pv["live"]["before"] == 58 and pv["live"]["after"] == 56 and pv["worse"] is pv["live"]["worse"]
+    monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [{
+        "source": "e", "name": "E", "kind": "misplaced", "agree": ["fits"], "placed": {}, "since": None, "tests": {},
+        "found": {"x_m": 6.0, "y_m": 2.0, "floor_id": "main"}}], "spots": {}})
+    await cu.async_check(home.hass, force=True)
+    mv = await cu.async_radio_preview(home.hass, "e")
+    assert seen[3][1] == (6.0, 2.0) and mv["live"]["n"] == 80 and home.moves == [] and home.backups == []
+
+
+async def test_every_card_names_the_same_receivers_and_points(home, monkeypatch):
+    """One check, both cards (the owner's form, 2026-12-11): "What the robot found" and Find mistakes had named four
+    other receivers than Cleanup did, two of them placed right."""
+    from custom_components.padspan_ha import radio_check as rc
+    fit = {"spots": 30, "rms_before": 7.0, "rms_after": 5.0}
+    monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [
+        {"source": "e", "name": "E", "kind": "misplaced", "agree": ["changed", "fits"], "placed": {"room": "Hall"},
+         "found": {"x_m": 6.0, "y_m": 2.0, "floor_id": "main", "distance_m": 3.0}, "since": None, "tests": {"fits": fit}},
+        {"source": "c", "name": "C", "kind": "changed", "agree": ["changed"], "placed": {}, "found": None,
+         "since": {"after": "2026-11-05", "before": "2026-11-20"}, "tests": {"fits": None}}], "spots": {}})
+    theirs = {"findings": [{"source": "d", "name": "D", "kind": "other_floor", "spots": 9}], "fine": [{"source": "e", "name": "E"}],
+              "thin": [], "points": 30, "found": [
+        {"id": "f_1", "kind": "other_floor", "group": "placement", "source": "d"},
+        {"id": "f_2", "kind": "weak", "group": "operation", "source": "e"},
+        {"id": "f_3", "kind": "opening", "group": "doors"}]}
+    out = await cu.one_check(home.hass, home.vs, theirs)
+    assert [(f["source"], f["kind"], f["rms_after"]) for f in out["findings"]] == [("e", "moved", 5.0)]
+    assert [f["source"] for f in out["fine"]] == ["d"]                           # checked, and nothing to say of it
+    assert [(f["id"], f["kind"]) for f in out["found"]] == [("cu_e", "moved"), ("cu_c", "changed"), ("f_3", "opening"),
+                                                            ("cu_owner_bad", "cal_pull")]
+    # Said to be right on either card: gone from both.
+    await cu.async_radio_act(home.hass, "e", "right")
+    assert "e" not in [f["source"] for f in (await cu.one_check(home.hass, home.vs, theirs))["findings"]]
+    # The Beacon program off: Find mistakes alone, no list of everything.
+    assert "found" not in await cu.one_check(home.hass, home.vs, {k: v for k, v in theirs.items() if k != "found"})

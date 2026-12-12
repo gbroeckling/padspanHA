@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-312 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+318 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -167,6 +167,11 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/capture_start` | `minutes` (optional), `label` (optional), `keys` (optional), `ground_truth` (optional), `include_calibration` (optional) | always | `ws_capture.py` | Open a recording session against the live coordinator state. |
 | `padspan_ha/capture_status` | – | always | `ws_capture.py` | Live session state; polled by the Health tab while recording. |
 | `padspan_ha/capture_stop` | – | always | `ws_capture.py` | Close the running session. |
+| `padspan_ha/cleanup_act` | `point`, `action` | always | `ws_cleanup.py` | Keep, count less, move or delete a listed point, calibration backed up first. |
+| `padspan_ha/cleanup_get` | `force` (optional) | always | `ws_cleanup.py` | The Cleanup card's list: the receivers and the points its check suspects, and the changes made from it. |
+| `padspan_ha/cleanup_preview` | `point` (optional), `source` (optional), `action` (optional) | always | `ws_cleanup.py` | What a change on the Cleanup card would do, before it is made: to a listed point, or to a receiver (source). |
+| `padspan_ha/cleanup_radio_act` | `source`, `action` | always | `ws_cleanup.py` | A listed receiver: move it where its signal fits, set its older readings aside, or say it is placed right. |
+| `padspan_ha/cleanup_undo` | `undo` | always | `ws_cleanup.py` | Put back one change made on the Cleanup card, exactly as it was. |
 | `padspan_ha/companion_discover` | – | – | `ws_companion.py` | Discover HA Companion App phones that have BLE Transmitter enabled. |
 | `padspan_ha/companion_follow` | `ibeacon_key`, `device_name`, `entity_id` (optional) | with Enhanced security | `ws_companion.py` | One-click "Follow This Phone" action for Companion App phones. |
 | `padspan_ha/companion_unfollow` | `ibeacon_key`, `device_name` (optional) | with Enhanced security | `ws_companion.py` | Remove a Companion App phone from followed list and delete its label. |
@@ -347,6 +352,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/robot_beacon_export` | `robot` (optional), `month` (optional), `offset` (optional), `limit` (optional) | always | `ws_robot_beacon.py` | The readings, a month at a time, within capture_store's page cap. |
 | `padspan_ha/robot_beacon_results` | `robot` (optional), `floor_id` (optional) | always | `ws_robot_beacon.py` | The scoreboard "The robot's tag at rest" and the results map (robot_beacon_score.results). |
 | `padspan_ha/robot_beacon_set` | `robot` (optional), `on` (optional), `outside` (optional), `mop` (optional) | always | `ws_robot_beacon.py` | The program's switches. |
+| `padspan_ha/robot_beacon_undo` | `robot` (optional), `outing` | always | `ws_robot_beacon.py` | One clean's calibration points taken out: exactly those labelled as its own (robot_beacon.async_undo_points). |
 | `padspan_ha/robot_fleet` | `choices` (optional) | – | `ws_robot_fleet.py` | The house's robots, robot 1 first; choices (an administrator's): Home Assistant's vacuums to add. |
 | `padspan_ha/robot_fleet_add` | `entity_id` (optional), `url` (optional) | always | `ws_robot_fleet.py` | Add a robot: one of Home Assistant's vacuums, or a Valetudo address. |
 | `padspan_ha/robot_fleet_remove` | `robot` | always | `ws_robot_fleet.py` | Remove an added robot (robot 1 stays: unlinking it is its own card's). |
@@ -413,10 +419,10 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/vacuum_import_preview` | `robot` (optional), `json_text` (optional), `url` (optional), `entity_id` (optional), `floor_id` (optional) | always | `ws_vacuum.py` | Parse a robot vacuum's map into a candidate. |
 | `padspan_ha/vacuum_link_set` | `robot` (optional), `enabled` (optional), `vacuum_entity` (optional), `walker_enabled` (optional), `walker_tag` (optional), `unlink` (optional) | always | `ws_vacuum.py` | Turn the live position / the walker on or off. |
 | `padspan_ha/vacuum_robot_control` | `robot` (optional), `action` | always | `ws_vacuum.py` | Start, Pause or Dock, through Valetudo's BasicControlCapability (not while a run goes); for a robot picked in Home Assistant, through its v… |
+| `padspan_ha/vacuum_robot_level_set` | `robot` (optional), `level` | always | `ws_vacuum.py` | The robot calibration slider (vacuum_use.py): how much each room run and each Beacon program pause adds to calibration from now on. |
 | `padspan_ha/vacuum_robot_set` | `robot` (optional), `url` (optional), `user` (optional), `password` (optional), `wifi_moving` (optional), `entity` (optional), `presets` (optional) | always | `ws_vacuum.py` | The robot's Valetudo address, and its user and password when Valetudo asks for them; and the switch "Collect Wi-Fi while it cleans" (vacuum… |
 | `padspan_ha/vacuum_robot_status` | `robot` (optional), `rooms` (optional), `map` (optional) | always | `ws_vacuum.py` | The robovac card: the robot as its Valetudo reports it, what a run needs, the last runs. |
-| `padspan_ha/vacuum_robot_use_apply` | `robot` (optional), `leave` (optional), `undo` (optional) | always | `ws_vacuum.py` | Apply the choice to the earlier runs (their points out and back in by it, one step after a backup), or leave them as they are, or undo the… |
-| `padspan_ha/vacuum_robot_use_set` | `robot` (optional), `use` | always | `ws_vacuum.py` | How the robot's points are used from now on. |
+| `padspan_ha/vacuum_robot_use_apply` | `robot` (optional), `leave` (optional), `undo` (optional) | always | `ws_vacuum.py` | Apply the slider's level to the earlier room runs, leave them as they are, or undo the last apply. |
 | `padspan_ha/vacuum_run_confirm` | `robot` (optional), `run_id`, `on` | always | `ws_vacuum.py` | Answer "Is the tag still on the robot?" for a run's held stops: Yes puts them into calibration (refused without the Robot vacuum add-on, as… |
 | `padspan_ha/vacuum_run_start` | `robot` (optional), `room` (optional), `ok_untested` (optional) | always | `ws_vacuum.py` | Start a room location run (every room, or one): calibration is backed up first. |
 | `padspan_ha/vacuum_run_stop` | `robot` (optional) | always | `ws_vacuum.py` | Stop the run going: the robot is sent home, the points so far stay. |

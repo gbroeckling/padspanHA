@@ -37,6 +37,8 @@ const press = async (b) => { for (const f of (b._listeners.click || []).slice())
 const FOUND = [
   { id: "f_1", kind: "moved", group: "placement", source: "aa:00:00:00:00:01", name: "Hall plug", confidence: "high",
     placed: { room: "Kitchen" }, found: { room: "Hall", distance_m: 3.2 } },
+  { id: "cu_AA", kind: "changed", group: "placement", source: "aa:00:00:00:00:21", name: "Den proxy", confidence: "high", placed: {}, found: {},
+    since: { after: "2026-11-05T00:00:00+00:00", before: "2026-11-20T00:00:00+00:00" } },
   { id: "f_2", kind: "other_floor", group: "placement", source: "aa:00:00:00:00:02", confidence: "medium",
     placed: { floor_id: "upper" }, found: { floor_id: "main" } },
   { id: "f_3", kind: "weak", group: "operation", source: "aa:00:00:00:00:03", confidence: "high", evidence: { weaker_db: 15.2, spots: 14 } },
@@ -47,7 +49,7 @@ const FOUND = [
   { id: "f_7", kind: "no_room", group: "mapping", rooms: ["Hall", "Den"], confidence: "high", evidence: { area_m2: 2.5, cleans: 3 } },
   { id: "f_8", kind: "edge_out", group: "mapping", rooms: ["Kitchen"], confidence: "high", evidence: { past_m: 0.3 } },
   { id: "f_9", kind: "cal_label", group: "calibration", label_room: "Den", drawn_room: "Kitchen", points: ["cp_a", "cp_b"], confidence: "high", evidence: { points: 2 } },
-  { id: "f_10", kind: "cal_pull", group: "calibration", points: ["cp_c"], confidence: "medium", evidence: { points: 1, spots: 3, away_m: 9.5, other_floor: false } },
+  { id: "f_10", kind: "cal_pull", group: "calibration", label: "[auto] Keys", points: ["cp_c"], confidence: "medium", evidence: { points: 1, spots: 3, away_m: 9.5, other_floor: false } },
   { id: "f_11", kind: "opening", group: "doors", rooms: ["Hall", "Kitchen"], confidence: "high", evidence: { crossings: 6 } },
   { id: "f_12", kind: "door_missing", group: "doors", rooms: ["Den", "Kitchen"], barrier: { name: "Wall 3" }, confidence: "medium", evidence: { crossings: 4 } },
   { id: "f_13", kind: "open_space", group: "doors", rooms: ["Hall", "Kitchen"], confidence: "high", evidence: { crossings: 14, span_m: 3.5 } },
@@ -63,7 +65,7 @@ function kitFor(answer){
   const call = async (type, data) => { sent.push({ type, ...(data || {}) }); return type === "vacuum_findings" ? answer : { ...answer, found: [] }; };
   const doing = (fn) => async () => { try { await fn(); } catch (_) { /* the card toasts */ } };
   const C = { h: "", muted: "", row: "", warn: "" };
-  return { kit: { mk, button, doing, call, C, api: {} }, sent };
+  return { kit: { mk, button, doing, call, C, api: {}, openCleanup: () => { sent.push({ type: "open-cleanup" }); } }, sent };
 }
 
 // The program off: nothing read, nothing drawn.
@@ -101,16 +103,19 @@ function kitFor(answer){
   check("buttons", all(card("f_11"), "button").map(b => b.getAttribute("data-answer")).filter(Boolean).join() === "door_open,door_closed,open_space,wall,later");
   check("buttons", all(card("f_13"), "button").map(b => b.getAttribute("data-answer")).filter(Boolean).join() === "open_space,merge,wall,later");
   check("buttons", all(card("f_3"), "button").every(b => !b.getAttribute("data-answer") && !b.getAttribute("data-apply")));
-  check("buttons", all(card("f_1"), "button").some(b => b.getAttribute("data-apply") === "f_1"));
+  // A receiver and a suspected point are changed on the Cleanup card: the same list, its backup and its Undo.
+  for (const id of ["f_1", "cu_AA", "f_10"]) check("buttons", all(card(id), "button").some(b => b.getAttribute("data-cleanup-open") === id), id);
+  check("buttons", !text.includes("Move it there on the map") && text.includes("[auto] Keys") && text.includes("Seems moved, swapped or re-powered"), text);
   const links = all(box, "a").map(a => a.href);
   check("show-me", links.includes("/padspan-ha?view=maps&tab=edit&receiver=aa%3A00%3A00%3A00%3A00%3A01")
     && links.includes("/padspan-ha?view=calibration") && links.includes("/padspan-ha?view=maps&tab=edit"), links);
   await press(all(card("f_11"), "button").find(b => b.getAttribute("data-answer") === "door_open"));
-  await press(all(card("f_1"), "button").find(b => b.getAttribute("data-apply") === "f_1"));
+  await press(all(card("f_1"), "button").find(b => b.getAttribute("data-cleanup-open") === "f_1"));
+  check("acts", sent.slice(-1)[0].type === "open-cleanup", sent);
   await press(all(card("f_3"), "button").find(b => b.getAttribute("data-ignore") === "f_3"));
   await press(buttons.find(b => b.getAttribute("data-undo") === "f_20"));
   const acts = sent.filter(m => m.type === "vacuum_found_act").map(m => `${m.finding_id}:${m.action}:${m.answer || ""}`);
-  check("acts", acts.join() === "f_11:answer:door_open,f_1:apply:,f_3:ignore:,f_20:undo:", acts);
+  check("acts", acts.join() === "f_11:answer:door_open,f_3:ignore:,f_20:undo:", acts);
   check("acts", text.includes("Den / Hall: door, usually open"), text);
 }
 

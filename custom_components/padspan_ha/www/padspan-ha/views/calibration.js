@@ -1721,6 +1721,16 @@ function _roam(ctx, el, cs, calData) {
 }
 
 // ── Model tab ─────────────────────────────────────────────────────────────────
+// The radio model positions use (fabric_refresh.py): what it was worked out from, and PadSpan's own test of it.
+function _radioModelLine(r) {
+  if (!r || r.why === "too_few" || !["visits", "visits_robot"].includes(r.kind)) return "";
+  const at = (x) => (x && x[r.by]) || {};
+  const now = at(r.scores), was = at(r.before);
+  return tn(r.visits || 0, "Worked out from {n} stay: each beacon at each spot counts once, with its own strength.", "Worked out from {n} stays: each beacon at each spot counts once, with its own strength.")
+    + (now.room_spots && r.why === "better" ? " " + t("PadSpan's own test chose it: {a} of {m} test spots in the right room, {b} before.", { a: now.rooms_right, m: now.room_spots, b: was.rooms_right }) : "")
+    + " " + t("It is worked out again by itself after calibration, a receiver or a wall changes.");
+}
+
 // Held-out accuracy (heldout.py), BESIDE the estimate above, never instead:
 // each method tested on calibration spots it had not seen (every point within
 // 1.5 m held out with the spot). qa.js says the same in one line.
@@ -2058,6 +2068,8 @@ function _modelTab(ctx, el, cs, calData) {
     plCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:10px" }, t("Signal vs distance")));
     plCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
       t("RSSI = RSSI_1m − 10 · n · log₁₀(d). n > 3 = heavy attenuation (walls/floors). R² > 0.7 = reliable fit.")));
+    const radioLine = _radioModelLine(calData.radio);
+    if (radioLine) plCard.appendChild(el("div", { style: "font-size:12px;margin-bottom:10px" }, radioLine));
     const tbody = el("tbody");
     for (const [src, fit] of Object.entries(model.path_loss)) {
       const rSqColor = fit.r_squared >= 0.7 ? "#52b788" : fit.r_squared >= 0.4 ? "#f59e0b" : "#dc2626";
@@ -2272,7 +2284,8 @@ function _matrixTab(ctx, el, cs, calData) {
         el("td", { style: "font-size:11px" }, deviceName(o, o.key)),
         el("td", { class: "muted", style: "font-size:11px" }, o.room || "—"),
         el("td", { style: "font-family:monospace;font-size:11px" }, o.anchor_drift_m != null ? `${o.anchor_drift_m}m` : "—"),
-        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[sev]}` }, ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
+        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[o.anchor_away ? "warn" : sev]}` },
+          o.anchor_away ? t("Carried off: it adds no points until it is back") : ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
       ]));
     }
     driftCard.appendChild(el("table", { class: "table" }, [

@@ -509,19 +509,18 @@ class CalibrationStore:
             self.rf_points_changed()
         return removed
 
-    async def async_restore_point(self, point: dict[str, Any]) -> bool:
-        """Put back exactly a point the owner deleted on the Cleanup card (its Undo): the stored dict as it was, its
-        id and readings untouched (never cleaned again). Nothing when a point with that id is already there. Whether
-        it went back."""
-        if not isinstance(point, dict) or not point.get("id"):
-            return False
+    async def async_restore_points(self, points: list[dict[str, Any]]) -> int:
+        """Put back exactly the points the owner deleted on the Cleanup card (its Undo), in one save: the stored dicts
+        as they were, their ids and readings untouched (never cleaned again). One whose id is already there stays as
+        it is. How many went back."""
         pts = self.data.setdefault("points", [])
-        if any(p.get("id") == point["id"] for p in pts):
-            return False
-        pts.append(dict(point))
-        await self.store.async_save(self.data)
-        self.rf_points_changed()
-        return True
+        there = {p.get("id") for p in pts}
+        back = [dict(p) for p in points if isinstance(p, dict) and p.get("id") and p["id"] not in there]
+        if back:
+            pts.extend(back)
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return len(back)
 
     async def async_set_aside(self, source: str, before: str) -> dict[str, dict[str, Any]]:
         """One receiver's readings set aside from every point collected before `before` (an ISO time): the Cleanup
@@ -1020,6 +1019,41 @@ class CalibrationStore:
             "units": units,
         }
 
+    def path_loss_lines(self) -> dict[str, dict]:
+        """One line per receiver (fit_path_loss), straight from the fabric — a scanner has a position
+        because someone placed it, not because it appears on a photo."""
+        positions = self._model.scanner_positions_m() if self._model else {}
+        heard = dict.fromkeys(r.get("source", "") for p in self.data.get("points", []) for r in p.get("scanner_readings", []))
+        out: dict[str, dict] = {}
+        for src in heard:
+            fit = self.fit_path_loss(src) if src in positions else None
+            if fit:
+                out[src] = {**fit, "scanner_name": src}
+        return out
+
+    def _radio_fits(self) -> dict[str, dict] | None:
+        """The radio model's numbers per receiver where the house's test chose it (fabric_refresh.py), {} where the test
+        chose none, or None: the lines are in use."""
+        radio = self.data.get("radio")
+        if not isinstance(radio, dict) or radio.get("why") == "too_few" and not radio.get("rx"):
+            return None
+        if radio.get("kind") == "default":
+            return {}
+        rx, house = radio.get("rx"), radio.get("house")
+        if radio.get("kind") not in ("visits", "visits_robot") or not isinstance(rx, dict) or not isinstance(house, (int, float)):
+            return None
+        return {src: {"rssi_1m": round(house + v[0], 1), "n": float(v[1]), "points": int(v[2]), "r_squared": float(v[3])}
+                for src, v in rx.items() if isinstance(v, (list, tuple)) and len(v) >= 4}
+
+    def path_loss_shown(self, lines: dict[str, dict]) -> dict[str, dict]:
+        """The model's path_loss as the panel reads it: what positions use, for the receivers that are placed."""
+        fits = self._radio_fits()
+        if not fits:
+            return lines
+        positions = self._model.scanner_positions_m() if self._model else {}
+        return {src: {"n": f["n"], "rssi_1m": f["rssi_1m"], "r_squared": f["r_squared"], "point_count": f["points"],
+                      "units": "m", "scanner_name": src} for src, f in fits.items() if src in positions}
+
     def path_loss_by_source(self) -> dict[str, dict]:
         """Physical per-scanner path-loss parameters from metre-space fits.
 
@@ -1028,7 +1062,11 @@ class CalibrationStore:
         metre-unit fits with >= 5 points and sane values
         (rssi_1m in [-90, -30] dBm, n in [1.5, 4.5]).
         Consumed by the presence coordinator for distance conversion.
+        Where the house's own test chose the radio model (or none), that.
         """
+        fits = self._radio_fits()
+        if fits is not None:
+            return {src: {"rssi_1m": f["rssi_1m"], "n": f["n"], "points": f["points"]} for src, f in fits.items()}
         out: dict[str, dict] = {}
         path_loss = (self.data.get("model") or {}).get("path_loss") or {}
         for src, fit in path_loss.items():
@@ -1094,6 +1132,18 @@ class CalibrationStore:
 
     # ── k-NN fingerprint matching ──────────────────────────────────────────────
 
+    def match_points(self) -> list[dict[str, Any]]:
+        """What a fingerprint is matched against: the points, a pinned beacon's copies of one spot as one
+        (radio_model.merged): fifty of them filled every one of the k places by themselves. Kept until the points
+        change."""
+        from .radio_model import merged  # noqa: PLC0415
+        pts = self.data.get("points") or []
+        key = (getattr(self, "_rf_changes", 0), id(pts), len(pts))
+        kept = getattr(self, "_match_kept", None)
+        if kept is None or kept[0] != key:
+            kept = self._match_kept = (key, merged(pts, copies_only=True))
+        return kept[1]
+
     def knn_locate(
         self,
         query_rssi: dict[str, float],
@@ -1114,7 +1164,7 @@ class CalibrationStore:
         points: matched against these instead of the stored ones (the Cleanup
         card's before/after check: a change tried in memory, nothing written).
         """
-        pts = points if points is not None else self.data.get("points", [])
+        pts = points if points is not None else self.match_points()
 
         # Metres only, and therefore map-independent: every point lives in
         # one coordinate space, so there is nothing to filter by photo.
@@ -1599,16 +1649,9 @@ class CalibrationStore:
             st["mean_rssi"] = round(_mean(samples), 1) if samples else None
             st["std_rssi"] = round(_std(samples), 2) if samples else None
 
-        # Path-loss fits, straight from the fabric — a scanner has a position
-        # because someone placed it, not because it appears on a photo.
-        path_loss: dict[str, Any] = {}
-        _positions = self._model.scanner_positions_m() if self._model else {}
-        for src in scanner_stats:
-            if src not in _positions:
-                continue
-            fit = self.fit_path_loss(src)
-            if fit:
-                path_loss[src] = {**fit, "scanner_name": src}
+        # What positions use: these lines, or the radio model where the house's
+        # own test chose it (fabric_refresh.py).
+        path_loss = self.path_loss_shown(self.path_loss_lines())
 
         # Global LOO accuracy (for the active algorithm)
         global_loo = None if rf_out_of_date else self.loo_accuracy(algorithm=algo)

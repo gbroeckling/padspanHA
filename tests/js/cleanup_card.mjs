@@ -33,16 +33,16 @@ const keyed = (node, key) => all(node).filter(b => b.getAttribute && b.getAttrib
 const press = async (b) => { for (const f of (b._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: b }); for (let i = 0; i < 4; i++) await tick(); };
 
 const LIST = {
-  radios: [{ source: "aa:01", name: "Hall plug", kind: "misplaced", strong: true, agree: ["fits", "pauses"], explains: 3,
+  radios: [{ source: "aa:01", name: "Hall plug", kind: "misplaced", strong: true, agree: ["changed", "fits"], explains: 3,
     placed: { x_m: 2, y_m: 2, floor_id: "main" }, found: { x_m: 6, y_m: 5, floor_id: "main", room: "Hall" }, since: null },
   { source: "aa:02", name: "Office proxy", kind: "changed", strong: true, agree: ["changed"], explains: 0,
     placed: { x_m: 1, y_m: 7, floor_id: "main" }, found: null, since: { after: "2026-11-05T00:00:00+00:00", before: "2026-11-20T00:00:00+00:00" } }],
-  points: [{ id: "cp_1", label: "By the door", room: "Kitchen", floor_id: "main", x_m: 1.5, y_m: 1.5, collected_at: "2026-10-01T10:00:00+00:00",
+  points: [{ id: "cp_1", ids: ["cp_1", "cp_2"], label: "By the door", room: "Kitchen", floor_id: "main", x_m: 1.5, y_m: 1.5, collected_at: "2026-10-01T10:00:00+00:00",
     sender: "owner", weight: 1, strikes: 5, away_m: 6.2, other_floor: false, spots: [], to: { x_m: 8, y_m: 6, floor_id: "main" } }],
   spots: { runs: 20, pauses: 10, points: 60 }, ts: 1, undo: [{ id: "cu_1", at: 1796000000, kind: "point", action: "delete", label: "Old one", done: false }],
 };
 const PREVIEW = { action: "delete", point: { id: "cp_1", label: "By the door", weight: 1, x_m: 1.5, y_m: 1.5 }, to: null, weight_to: null,
-  owner: true, checked: 12, before: { right: 7, median_m: 2.1 }, after: { right: 10, median_m: 1.2 }, worse: false };
+  owner: true, checked: 12, n: 1, live: { n: 190, spots: 208, before: 105, after: 113, worse: false }, before: { right: 7, median_m: 2.1 }, after: { right: 10, median_m: 1.2 }, worse: false };
 
 function host(over = {}) {
   const sent = [], asked = [], toasts = [];
@@ -54,6 +54,7 @@ function host(over = {}) {
       const ty = m.type.replace("padspan_ha/", "");
       if (over[ty]) return typeof over[ty] === "function" ? over[ty](m) : over[ty];
       if (ty === "cleanup_get") return JSON.parse(JSON.stringify(LIST));
+      if (ty === "cleanup_preview" && m.source) return { source: m.source, to: {}, live: { n: 190, before: 105, after: 96, worse: true }, worse: true };
       if (ty === "cleanup_preview") return { ...JSON.parse(JSON.stringify(PREVIEW)), action: m.action };
       return { done: "x", undo: "cu_9" };
     },
@@ -72,7 +73,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await press(byKey(c.node, "open"));
   const txt = c.node.textContent;
   check("list", types(h).join() === "cleanup_get" && txt.includes("Hall plug") && txt.includes("its signal fits 5 m from where it is placed")
-    && txt.includes("Found by: where its signal fits, the robot's beacon pauses.") && txt.includes("It explains 3 strikes against your points.")
+    && txt.includes("Found by: a change since calibration, where its signal fits.") && txt.includes("2 points from this spot") && txt.includes("It explains 3 strikes against your points.")
     && txt.includes("Office proxy") && txt.includes("Seems moved, swapped or re-powered between") && txt.includes("By the door")
     && txt.includes("matched it better than the points where they stood, 5 times") && txt.includes("placed by you")
     && byKey(c.node, "undo-cu_1"), txt);
@@ -81,7 +82,8 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   check("point", types(h).slice(-1)[0] === "cleanup_preview" && h.sent.slice(-1)[0].action === "delete" && h.sent.slice(-1)[0].point === "cp_1", h.sent);
   const conf = byKey(c.node, "confirm");
   check("point", conf && conf.textContent.includes("This point is deleted from calibration.")
-    && conf.textContent.includes("Of the robot's 12 readings near it, PadSpan places 7 within 1.5 m now, and 10 with this change.")
+    && conf.textContent.includes("Live positions: 105 of 190 test spots in the right room now, 113 with this change.")
+    && conf.textContent.includes("Fingerprints: of the robot's 12 readings near it, 7 are matched within 1.5 m now, and 10 with this change.")
     && conf.textContent.includes("You placed this point by hand.") && !conf.textContent.includes("worse"), conf && conf.textContent);
   h.setYes(false);
   await press(byKey(c.node, "apply"));
@@ -104,7 +106,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await press(byKey(c.node, "open"));
   await press(keyed(c.node, "less")[0]);
   const conf = byKey(c.node, "confirm");
-  check("worse", conf && conf.textContent.includes("This change makes PadSpan place the robot's readings worse.")
+  check("worse", conf && conf.textContent.includes("This change makes PadSpan's positions worse.")
     && conf.textContent.includes("Its weight goes from 1 to 0.5") && !conf.textContent.includes("by hand"), conf && conf.textContent);
   await press(byKey(c.node, "cancel"));
   check("worse", !byKey(c.node, "confirm") && !types(h).includes("cleanup_act"), types(h));
@@ -116,13 +118,18 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await press(byKey(c.node, "open"));
   await press(byKey(c.node, "radio-show"));
   check("radio", all(c.node).some(n => n.localName === "svg" || String(n.innerHTML || "").includes("<svg")), "the map");
+  // Move it there: what it does to live positions first, then its own Move it.
   await press(byKey(c.node, "radio-move"));
+  const conf = byKey(c.node, "confirm");
+  check("radio", conf && conf.textContent.includes("105 of 190 test spots in the right room now, 96 with this change") && conf.textContent.includes("positions worse")
+    && !types(h).includes("cleanup_radio_act"), conf && conf.textContent);
+  await press(byKey(c.node, "apply"));
   await press(byKey(c.node, "radio-aside"));
   await press(keyed(c.node, "radio-right")[0]);
   const acts = h.sent.filter(m => m.type === "padspan_ha/cleanup_radio_act").map(m => `${m.source}:${m.action}`);
-  check("radio", acts.join() === "aa:01:move,aa:02:aside,aa:01:right" && h.asked.length === 2, acts);
-  h.setYes(false);
+  check("radio", acts.join() === "aa:01:move,aa:02:aside,aa:01:right" && h.asked.length === 1, acts);
   await press(byKey(c.node, "radio-move"));
+  await press(byKey(c.node, "cancel"));
   check("radio", h.sent.filter(m => m.type === "padspan_ha/cleanup_radio_act").length === 3, "No: nothing sent");
 }
 // In German.

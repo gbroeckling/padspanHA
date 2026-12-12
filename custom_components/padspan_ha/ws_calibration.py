@@ -28,6 +28,7 @@ from .const import (
     MODEL_STORE_KEY,
     FABRIC_STORE_KEY,
 )
+from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
 from .calibration_store import CalibrationStore
 from .snapshot_builder import _live_snapshot
@@ -216,6 +217,8 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
         # Beside the score above, never instead of it: the same estimators
         # tested on spots they have not seen (heldout.py). Read-only.
         "heldout": _heldout(hass),
+        # The radio model positions use, and what the house's own test said (fabric_refresh.py).
+        "radio": fabric_refresh.summary(hass),
     })
 
 
@@ -587,6 +590,9 @@ async def ws_calibration_swap_radio(hass: HomeAssistant, connection, msg) -> Non
         sec = model.get(section, {})
         if old_source in sec:
             sec[new_source] = sec.pop(old_source)
+    rx = (cal.data.get("radio") or {}).get("rx")       # and the radio model's (made again from the points anyway)
+    if isinstance(rx, dict) and old_source in rx:
+        rx[new_source] = rx.pop(old_source)
 
     await cal.store.async_save(cal.data)
     # The forest's scanner columns are fixed at training time: out of date

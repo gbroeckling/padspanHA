@@ -246,6 +246,25 @@ right, with the room each is most often <b>mixed up with</b>. Rooms that look fi
 line.</p>
 <p>A room can show a higher % than the headline. Each room's figure comes from an older, kinder score
 that keeps nearby points in when it tests a spot. Trust the headline.</p>
+<h2 id="beacons-that-move-about">Beacons that move about</h2>
+<p>Most beacons are portable: you carry one round the house to calibrate, or a tag rides on your keys.
+PadSpan uses them that way:</p>
+<ul>
+<li><b>A beacon at a spot is one look at that spot</b>, however many points it left there, and it stays true
+of that spot after the beacon has been carried on.</li>
+<li><b>Each beacon has its own strength.</b> A strong tag and a weak one are never read as the same distance.</li>
+<li><b>A pinned beacon that is carried off adds no points while it is away.</b> Accuracy by spot says
+<b>Carried off: it adds no points until it is back</b>; it starts again by itself once it is back. A TV
+is the exception: it never moves.</li>
+</ul>
+<h2 id="the-radio-model">The radio model</h2>
+<p>Live positions come from where your receivers are and from the radio model: how far away each
+receiver's signal means. PadSpan works it out again by itself a minute or two after calibration, a
+receiver or a wall changes. Each time, it tests the ways of working it out on your own calibration
+spots, each hidden while it is tested, and on the robot's exact spots when you have them, and changes to
+another way only where it clearly does better in your house. A house with too few points to test keeps
+what it had. The Model tab's <b>Signal vs distance</b> says what it was worked out from and how it did. No
+calibration point is ever changed by it.</p>
 <h2 id="the-model-tab">The Model tab</h2>
 <ul>
 <li><b>Compute Model</b> works the accuracy out again from your points (4 or more). Do it after adding

@@ -470,5 +470,9 @@
 "other": "{samples} échantillons de {n} récepteurs sur {polls} relevés."
 },
 "Not counted: {n} rooms calibrated at one spot only ({rooms}). They can't be tested on a spot they haven't seen.": "Non comptées : {n} pièces calibrées à un seul endroit ({rooms}). Elles ne peuvent pas être testées sur un endroit qu'elles n'ont pas vu.",
-"{n} calibration spots carry another room's name than the room drawn where they stand. They count as the drawn room.": "{n} points de calibrage portent le nom d'une autre pièce que celle dessinée à leur emplacement. Ils comptent comme la pièce dessinée."
+"{n} calibration spots carry another room's name than the room drawn where they stand. They count as the drawn room.": "{n} points de calibrage portent le nom d'une autre pièce que celle dessinée à leur emplacement. Ils comptent comme la pièce dessinée.",
+"Worked out from {n} stays: each beacon at each spot counts once, with its own strength.": {"one": "Calculé à partir d'un séjour : chaque balise compte une fois par endroit, avec sa propre puissance.", "other": "Calculé à partir de {n} séjours : chaque balise compte une fois par endroit, avec sa propre puissance."},
+"PadSpan's own test chose it: {a} of {m} test spots in the right room, {b} before.": "Le propre test de PadSpan l'a choisi : {a} points de test sur {m} dans la bonne pièce, {b} avant.",
+"It is worked out again by itself after calibration, a receiver or a wall changes.": "Il est recalculé tout seul quand la calibration, un récepteur ou un mur change.",
+"Carried off: it adds no points until it is back": "Emportée : elle n'ajoute aucun point avant son retour"
 }

@@ -511,18 +511,27 @@ Stellen einer Fahrt mit dem Besuch einer anderen Fahrt geteilt sind. Jede Stelle
 in welche Richtung der Roboter schaute, damit sich deren Einfluss später prüfen lässt; noch nutzt
 das nichts.
 
-Vor der ersten Fahrt wählst du, wie die Punkte des Roboters genutzt werden; nichts wird für dich
-gewählt, und du kannst es jederzeit ändern:
+Vor der ersten Fahrt stellst du auf der Karte des Roboters den Regler **Kalibrierung vom Roboter**
+ein; nichts wird für dich gewählt, und du kannst ihn jederzeit ändern:
 
-- **Wie deine eigenen zählen**: jede Stelle kommt in die Kalibrierung, mit vollem Gewicht.
-- **Lücken füllen, weniger zählen**: nur in Räumen, in denen du weniger als 3 eigene Punkte hast,
-  und mit halbem Gewicht.
-- **Nur Fehler finden und WLAN**: nichts kommt in die Kalibrierung.
+- **Aus**: nichts kommt in die Kalibrierung.
+- **Leicht**: ein neuer Punkt mit einem Viertel des Gewichts deiner Punkte, nur wo im Umkreis von 1 m
+  keiner liegt und der Raum weniger als 3 Punkte hat oder PadSpan den Roboter mehr als 1 m daneben
+  geortet hat.
+- **Mittel**: ein neuer Punkt mit halbem Gewicht überall, wo im Umkreis von 1 m keiner liegt, oder
+  neben den alten, wo PadSpan den Roboter mehr als 1 m daneben geortet hat.
+- **Stark**: ein neuer Punkt mit vollem Gewicht überall, wo der Roboter im Umkreis von 0,5 m keinen
+  hat, dazu die Stellen von Mittel.
 
-Die Messwerte jeder Stelle bleiben so oder so bei ihrer Fahrt. Änderst du die Wahl, sagt die
-Karte, was sich für frühere Fahrten ändern würde, und lässt dich das anwenden (in einem Schritt,
-nach einer Sicherung, rückgängig zu machen) oder sie lassen, wie sie sind. Nach jeder Fahrt zeigt
-die Karte, wie deine eigenen Teststellen davor und danach abgeschnitten haben. **Stopp** beendet die Fahrt und schickt den Roboter zurück zur
+Auf Mittel und Stark teilt eine Stelle, die der Roboter erneut besucht, ihr Gewicht zwischen den
+Besuchen; auf Leicht und Aus fügt sie nichts hinzu. Ein neuer Punkt ändert nie einen vorhandenen.
+Derselbe Regler entscheidet, was die Messungen des Beacon-Verbesserungsprogramms hinzufügen (unten).
+
+Die Messwerte jeder Stelle bleiben so oder so bei ihrer Fahrt. Verstellst du den Regler, sagt die
+Karte, was sich für frühere Fahrten ändern würde, und lässt dich das anwenden (**Auf frühere Fahrten
+anwenden**: in einem Schritt, nach einer Sicherung, rückgängig zu machen) oder sie lassen, wie sie
+sind. Nach jeder Fahrt zeigt die Karte, wie deine eigenen Teststellen davor und danach abgeschnitten
+haben. **Stopp** beendet die Fahrt und schickt den Roboter zurück zur
 Station; das tun auch das Ende der Fahrt, ein Problem oder zwei Stunden. Fährt der Roboter von sich
 aus zur Station, übernimmt ihn jemand oder ein Valetudo-Zeitplan (er saugt, wird gesteuert oder
 pausiert), oder fällt sein Akku unter 20 %, endet die Fahrt dort, und PadSpan schickt ihm nichts
@@ -544,7 +553,35 @@ oben, der den Roboter unten etwa so stark hört wie die Empfänger dort), mit
 der Angabe, wie sicher das ist, und einem Link zur Platzierung dieses Empfängers. Ein Empfänger
 muss an sechs Stellen oder mehr gehört worden sein, über 3 m verteilt und rund um ihn, denn eine
 Fahrt durch einen Raum sagt nichts über einen Empfänger im nächsten; die anderen stehen unter zu
-wenigen Messwerten. Sie verschiebt nie etwas.
+wenigen Messwerten. Sie verschiebt nie etwas. Sie nennt dieselben Empfänger wie die Karte
+**Aufräumen** (unten): eine Prüfung für alle Karten.
+
+### Aufräumen: verdächtige Punkte und Empfänger
+
+Die Karte **Aufräumen** steht auf der Karte des Roboters und in der Kalibrierung, für Administratoren.
+Drück **Verdächtige Punkte prüfen**: PadSpan vergleicht deine ältere Kalibrierung mit dem, was der
+Roboter an den genauen Stellen gehört hat, an denen er stand, und listet auf:
+
+- **Empfänger**, die an der falschen Stelle platziert scheinen (ihr Signal passt an einen anderen Platz
+  deutlich besser, und die Live-Positionen werden damit nicht schlechter) oder die seit den Punkten in
+  ihrer Nähe bewegt, getauscht oder anders versorgt scheinen. Sie stehen zuerst, denn ein bewegter
+  Empfänger lässt gute Punkte in seiner Nähe falsch aussehen.
+- **Verdächtige Punkte**: Punkte, denen die Messungen des Roboters an mindestens 4 verschiedenen
+  Stellen widersprochen haben. Die Punkte, die ein Beacon an einer Stelle hinterlassen hat, sind eine
+  Zeile und eine Änderung. Ein Fernseher steht nie dort: Er war, wo er ist.
+
+Nichts ändert sich, außer du drückst es, eins nach dem anderen:
+
+- bei einem Punkt **Behalten**, **Weniger zählen** (halbes Gewicht), **Verschieben** (dorthin, wohin er
+  nach den Messungen des Roboters gehört) oder **Löschen**;
+- bei einem Empfänger **Dorthin verschieben**, **Seine Messungen von vor dem** Tag der Änderung
+  **ignorieren** (aufbewahrt, nicht gelöscht) oder **Er ist richtig platziert**.
+
+Vor einer Änderung sagt die Karte, was sie bewirkt: wie viele Teststellen im ganzen Haus PadSpan jetzt
+und mit der Änderung in den richtigen Raum setzt und wie viele Messungen des Roboters in der Nähe
+zugeordnet werden. Wird es schlechter, sagt sie das. Bei einem Punkt, den du von Hand gesetzt hast,
+fragt sie zweimal. Die Kalibrierung oder die Karte wird zuerst gesichert (ohne Sicherung keine
+Änderung), und **Rückgängig** unter **Deine Änderungen** stellt alles genau so wieder her, wie es war.
 
 Auf einem Wandbildschirm zeigt die Karte die Bedienung des Roboters, seine Reinigungs-Presets, seine
 Karte und seine eigenen Einstellungen, größer; nichts von seiner Einrichtung oder seinen Ergebnissen.
@@ -917,12 +954,25 @@ Die Karte zeigt unter **Beacon-Verbesserungsprogramm**:
 Diese Ergebnisse gelten für den Tag auf dem Roboter, etwa 10 cm über dem Boden und im Stillstand,
 nicht für ein Handy, das jemand trägt.
 
+**Wenn der Tag abfällt:** Ändern sich die Messwerte des Tags nicht mehr, während der Roboter
+weiterfährt, oder klingen sie in der Station wie nie zuvor, zeigt die Karte des Roboters **Beacon bei
+der letzten Reinigung abgefallen**, die Robotertaste auf dem Atlas blinkt, und die Handys, an die deine
+Benachrichtigungen gehen, erfahren es einmal. Die Messungen dieser Reinigung bleiben weg, und es gibt
+keine Halte mehr, bis der Tag zurück ist: Drück **Er ist wieder drauf**, oder PadSpan sieht bei der
+nächsten Reinigung selbst, dass er wieder mitfährt.
+
+**Was es zur Kalibrierung hinzufügt:** Steht der Regler **Kalibrierung vom Roboter** auf Leicht, Mittel
+oder Stark, fügen Messungen, die nachweislich auf dem Roboter waren, nach den Regeln des Reglers Punkte
+hinzu, nach einer Sicherung, nie an einer Prüfstelle. Die Karte listet auf, was jede Reinigung
+hinzugefügt hat, mit **Rückgängig**.
+
 Was es aufzeichnet, und wo: die Messwerte an jedem Halt; jede Nacht um 03:00 eine Messung von 2
 Minuten an der Station, nur nachdem der Roboter dort 30 Minuten geladen hat, ohne ihn zu bewegen;
 eine Minute an der Station nach einer Reinigung; die Spur des Roboters und die Momente, in denen er
 während einer Reinigung von selbst stillstand. Alles bleibt nur in diesem Home Assistant (bis zu 50
 MB; die ältesten Monate gehen zuerst, nach höchstens 24 Monaten), und **Messungen herunterladen**
-speichert es als eine Datei. Nichts wird irgendwohin geschickt, und nichts kommt in die Kalibrierung.
+speichert es als eine Datei. Nichts wird irgendwohin geschickt, und nichts kommt in die Kalibrierung,
+außer der Regler sagt es.
 Mit dem freiwilligen Nutzungsbericht zählt es gemachte, fortgesetzte, übersprungene und umgangene
 Messungen, warum eine Reinigung keine gemacht hat, und die dazugekommene Zeit jeder Reinigung in
 Bereichen: nur Zählungen.
@@ -970,20 +1020,18 @@ Karte des Roboters, wo der Roboter beim Saugen wirklich war, mit dem, was jeder 
 gehört hat, und mit deiner Karte, und listet in einfachen Worten, was falsch aussieht, jeweils mit
 seiner Sicherheit (**Wie sicher: hoch**, mittel oder gering). Ein Fund braucht genug Messungen, bevor er erscheint;
 bis dahin sagt die Karte, dass der Roboter erst ein paar Reinigungen mit dem Programm braucht.
-Nichts ändert sich, außer du wählst es, und die Kalibrierung wird hier nie geändert.
+Nichts ändert sich, außer du wählst es.
 
-- **Empfänger**: einer, der in einem anderen Raum platziert ist, als seine Messungen ihn sehen
-  (**Auf der Karte dorthin verschieben**), oder auf einer anderen Etage; einer, der viel schwächer
+- **Empfänger**: einer, der an der falschen Stelle platziert scheint oder sich seit der Kalibrierung
+  verändert hat (**Aufräumen öffnen**: Es ist die Liste der Karte Aufräumen, geändert wird dort); einer, der viel schwächer
   ist, als seine Entfernung zulässt, überall oder zu einer Seite (eine Wand, ein Gerät oder die
   Richtung seiner Antenne); einer, der den Tag des Roboters in der Nähe seines gezeichneten Platzes
   nie hört oder nur wenige seiner Pakete auffängt.
 - **Boden ohne Raum**: Boden, auf dem der Roboter fährt, den aber kein Raum abdeckt (zeichne einen
   Raum oder erweitere einen darüber), oder Boden knapp hinter dem Rand eines Raums (seine Wand ist
   wohl zu weit innen gezeichnet).
-- **Kalibrierpunkte**: Punkte, die nach einem anderen Raum benannt sind als dem, in dem sie liegen,
-  oder die zu den Messungen des Roboters weit weg (oder auf einer anderen Etage) besser passen als
-  dort, wo er stand. Sie stehen nur mit ihrer Nummer da, zum Prüfen unter Kalibrierung, und werden
-  nie geändert.
+- **Kalibrierpunkte**: Punkte, die nach einem anderen Raum benannt sind als dem, in dem sie liegen, zum
+  Prüfen unter Kalibrierung; und die Punkte, die die Karte Aufräumen verdächtigt (**Aufräumen öffnen**).
 - **Türen und Öffnungen**: Wo der Roboter zwischen zwei Räumen wechselt, fragt die Karte, was dort
   ist: **Tür, meist offen**, **Tür, meist geschlossen**, **Offener Bereich**, **Eine Wand, so
   lassen** oder **Nicht sicher, später fragen**. Sie fragt auch, wo der Roboter durch eine Wand
@@ -996,7 +1044,8 @@ Nichts ändert sich, außer du wählst es, und die Kalibrierung wird hier nie ge
   Räume, behandelt die Linie zwischen ihnen aber nicht mehr als Wand. Räume werden nie von selbst
   zusammengelegt: Zusammenlegen wird notiert, und du legst sie unter Karten zusammen.
 
-Jeder Fund hat **Zeig es mir** (zur Stelle, an der du es behebst) und **Ignorieren**. Was du
+Jeder Fund hat **Zeig es mir** (zur Stelle, an der du es behebst) und **Ignorieren**; ein ignorierter
+Empfänger oder verdächtiger Punkt verschwindet auch von der Karte Aufräumen. Was du
 übernommen oder beantwortet hast, steht unter **Von hier aus geändert**, jeweils mit
 **Rückgängig**; zwei Antworten, die dieselbe Wand geändert haben, werden von der neuesten an
 rückgängig gemacht.

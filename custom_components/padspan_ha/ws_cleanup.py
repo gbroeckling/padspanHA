@@ -46,15 +46,19 @@ async def _answer(connection, msg, coro) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_cleanup_get(hass: HomeAssistant, connection, msg) -> None:
+    """The Cleanup card's list: the receivers and the points its check suspects, and the changes made from it."""
     await _answer(connection, msg, cu.async_check(hass, force=msg["force"]))
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/cleanup_preview", vol.Required("point"): id_text,
-                                  vol.Required("action"): vol.In(("less", "move", "delete"))})
+@websocket_api.websocket_command({"type": "padspan_ha/cleanup_preview", vol.Optional("point"): id_text,
+                                  vol.Optional("source"): id_text,
+                                  vol.Optional("action", default="move"): vol.In(("less", "move", "delete"))})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_cleanup_preview(hass: HomeAssistant, connection, msg) -> None:
-    await _answer(connection, msg, cu.async_preview(hass, msg["point"], msg["action"]))
+    """What a change on the Cleanup card would do, before it is made: to a listed point, or to a receiver (source)."""
+    await _answer(connection, msg, cu.async_preview(hass, msg["point"], msg["action"]) if msg.get("point")
+                  else cu.async_radio_preview(hass, msg.get("source") or ""))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/cleanup_act", vol.Required("point"): id_text,
@@ -62,6 +66,7 @@ async def ws_cleanup_preview(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_cleanup_act(hass: HomeAssistant, connection, msg) -> None:
+    """Keep, count less, move or delete a listed point, calibration backed up first."""
     async def go():
         if msg["action"] != "keep":
             _gate(hass)
@@ -74,6 +79,7 @@ async def ws_cleanup_act(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_cleanup_radio_act(hass: HomeAssistant, connection, msg) -> None:
+    """A listed receiver: move it where its signal fits, set its older readings aside, or say it is placed right."""
     async def go():
         if msg["action"] != "right":
             _gate(hass)
@@ -85,6 +91,7 @@ async def ws_cleanup_radio_act(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_cleanup_undo(hass: HomeAssistant, connection, msg) -> None:
+    """Put back one change made on the Cleanup card, exactly as it was."""
     await _answer(connection, msg, cu.async_undo(hass, msg["undo"]))
 
 

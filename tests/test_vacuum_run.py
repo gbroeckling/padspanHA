@@ -1126,7 +1126,7 @@ def test_findings_are_kept_until_the_points_change(monkeypatch):
         return real(*a)
     monkeypatch.setattr(vf, "find_mistakes", counted)
     cal = SimpleNamespace(list_points=lambda: list(pts))
-    mdl = SimpleNamespace(scanner_positions_m=lambda: {"x": {"x_m": 3.0, "y_m": 3.0, "floor_id": "main"}})
+    mdl = SimpleNamespace(scanner_positions_m=lambda: {"x": {"x_m": 3.0, "y_m": 3.0, "floor_id": "main"}}, rf_barriers_m=lambda: [])
     h = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: mdl, vi.DATA_VACUUM: SimpleNamespace(data={"runs": []})}})
 
     async def _exec(fn, *a):

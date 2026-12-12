@@ -101,6 +101,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         less, moved or deleted, a receiver placed right, moved or its older
         readings set aside, and each Undo (ROBOT_CLEANUP_EVENTS); never a
         point, a place, a receiver or a weight
+    the radio model: which kind the house's own test chose when calibration
+        or a receiver changed, once a day each (RADIO_MODEL_EVENTS); never a
+        score, a place or a receiver
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -405,6 +408,8 @@ EVENTS: frozenset[str] = frozenset({
     # removed from the object history (#152: once after an upgrade from
     # 0.38.105, then none).
     "irk_cache_cleared", "autocal_pin_room_dropped",
+    # A pinned beacon carried off its spot: no calibration point from it until it is back (2026-12-11). Once per trip.
+    "autocal_beacon_away",
     "lost_and_found_restore_merged", "lost_and_found_restore_kept_current",
     "follow_test_sent", "follow_test_failed", "bermuda_history_purged",
     # A guessing merge (same name, same maker data) that gathered more
@@ -1677,6 +1682,11 @@ ROBOT_LEVEL_EVENTS: frozenset[str] = frozenset(f"robot_level:{w}" for w in ROBOT
 ROBOT_CLEANUP_WORDS: tuple[str, ...] = ("point_kept", "point_less", "point_moved", "point_deleted", "radio_right",
                                         "radio_moved", "radio_aside", "undone")
 ROBOT_CLEANUP_EVENTS: frozenset[str] = frozenset(f"robot_cleanup:{w}" for w in ROBOT_CLEANUP_WORDS)
+# The radio model (fabric_refresh.py, 2026-12-11): which kind the house's own test chose when it was made again, at most
+# once a day each: none (the settings' numbers), a line per receiver as before, the visits' (radio_model.py) without or
+# with the robot's, or too few spots to test. Never a score, a place, a receiver or a beacon.
+RADIO_MODEL_WORDS: tuple[str, ...] = ("default", "lines", "visits", "visits_robot", "too_few")
+RADIO_MODEL_EVENTS: frozenset[str] = frozenset(f"radio_model:{w}" for w in RADIO_MODEL_WORDS)
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
@@ -2382,6 +2392,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_DWELL_EVENTS
             or name in ROBOT_LEVEL_EVENTS
             or name in ROBOT_CLEANUP_EVENTS
+            or name in RADIO_MODEL_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS

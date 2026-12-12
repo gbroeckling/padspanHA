@@ -295,8 +295,6 @@
 "The robot drives up to {past} m past this room's edge. Its wall is probably drawn too far in: move it out.": "Der Roboter fährt bis zu {past} m über den Rand dieses Raums hinaus. Seine Wand ist wahrscheinlich zu weit innen eingezeichnet: Verschiebe sie nach außen.",
 "Calibration points": "Kalibrierpunkte",
 "{n} calibration points are named {label} but lie in {drawn}, where the robot stood too: {ids}. Check them in Calibration; nothing here changes them.": {"one": "1 Kalibrierpunkt heißt {label}, liegt aber in {drawn}, wo auch der Roboter stand: {ids}. Prüfe ihn in der Kalibrierung; hier wird nichts an ihm geändert.", "other": "{n} Kalibrierpunkte heißen {label}, liegen aber in {drawn}, wo auch der Roboter stand: {ids}. Prüfe sie in der Kalibrierung; hier wird nichts an ihnen geändert."},
-"{n} calibration points on another floor match the robot's readings better than the points where it stood ({spots} spots): {ids}. They may be stale. Check them in Calibration; nothing here changes them.": {"one": "1 Kalibrierpunkt auf einem anderen Stockwerk passt besser zu den Messwerten des Roboters als die Punkte, an denen er stand ({spots} Stellen): {ids}. Er ist vielleicht veraltet. Prüfe ihn in der Kalibrierung; hier wird nichts an ihm geändert.", "other": "{n} Kalibrierpunkte auf einem anderen Stockwerk passen besser zu den Messwerten des Roboters als die Punkte, an denen er stand ({spots} Stellen): {ids}. Sie sind vielleicht veraltet. Prüfe sie in der Kalibrierung; hier wird nichts an ihnen geändert."},
-"{n} calibration points match the robot's readings {away} m away better than the points where it stood ({spots} spots): {ids}. They may be stale. Check them in Calibration; nothing here changes them.": {"one": "1 Kalibrierpunkt passt {away} m entfernt besser zu den Messwerten des Roboters als die Punkte, an denen er stand ({spots} Stellen): {ids}. Er ist vielleicht veraltet. Prüfe ihn in der Kalibrierung; hier wird nichts an ihm geändert.", "other": "{n} Kalibrierpunkte passen {away} m entfernt besser zu den Messwerten des Roboters als die Punkte, an denen er stand ({spots} Stellen): {ids}. Sie sind vielleicht veraltet. Prüfe sie in der Kalibrierung; hier wird nichts an ihnen geändert."},
 "The robot goes through here between {a} and {b} ({n} times). Is this a door, an open space, or a wall?": "Der Roboter fährt hier zwischen {a} und {b} durch ({n}-mal). Ist das eine Tür, ein offener Bereich oder eine Wand?",
 "The robot goes through the wall \"{wall}\" between {a} and {b} ({n} times). Is there a door or an opening here?": "Der Roboter fährt durch die Wand „{wall}“ zwischen {a} und {b} ({n}-mal). Ist hier eine Tür oder eine Öffnung?",
 "The robot crosses freely between {a} and {b} along {span} m ({n} times). Is this one open space?": "Der Roboter fährt auf {span} m frei zwischen {a} und {b} hin und her ({n}-mal). Ist das ein einziger offener Bereich?",
@@ -317,8 +315,6 @@
 "Keeping both rooms is usually best: PadSpan stops treating the line between them as a wall and still names each room.": "Beide Räume zu behalten ist meist am besten: PadSpan behandelt die Linie zwischen ihnen nicht mehr als Wand und benennt trotzdem jeden Raum.",
 "Noted. Merge them in Mapping: rooms are never merged by themselves.": "Notiert. Lege sie unter Kartierung zusammen: Räume werden nie von selbst zusammengelegt.",
 "Thanks, noted": "Danke, notiert",
-"Move it there on the map": "Auf der Karte dorthin verschieben",
-"Moved on the map. Undo is below.": "Auf der Karte verschoben. Rückgängig steht unten.",
 "Show me": "Zeig es mir",
 "Ignore": "Ignorieren",
 "Changed from here": "Von hier aus geändert",
@@ -417,5 +413,8 @@
 "{when}: {n} points added, taken out again": {"one": "{when}: 1 Punkt hinzugefügt, wieder entfernt", "other": "{when}: {n} Punkte hinzugefügt, wieder entfernt"},
 "{when}: {n} calibration points added ({level})": {"one": "{when}: 1 Kalibrierpunkt hinzugefügt ({level})", "other": "{when}: {n} Kalibrierpunkte hinzugefügt ({level})"},
 "{n} points taken out": {"one": "1 Punkt entfernt", "other": "{n} Punkte entfernt"},
-"Put the tag back on the robot, then press It's back on.": "Setz den Tag wieder auf den Roboter und drück dann „Er ist wieder drauf“."
+"Put the tag back on the robot, then press It's back on.": "Setz den Tag wieder auf den Roboter und drück dann „Er ist wieder drauf“.",
+"The robot's readings on another floor match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.": "Messungen des Roboters auf einem anderen Stockwerk passen besser zu diesen Punkten als die Punkte, an denen er stand ({spots} Stellen). Sie entstanden vielleicht, als der Beacon woanders war.",
+"The robot's readings {away} m away match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.": "Messungen des Roboters in {away} m Entfernung passen besser zu diesen Punkten als die Punkte, an denen er stand ({spots} Stellen). Sie entstanden vielleicht, als der Beacon woanders war.",
+"Open Cleanup": "Aufräumen öffnen"
 }

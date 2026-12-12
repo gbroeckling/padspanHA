@@ -116,6 +116,9 @@ class _HeldIn:
     def excluded_sources(self) -> frozenset[str]:
         return self._excluded
 
+    def match_points(self) -> list[dict[str, Any]]:
+        return self.data["points"]          # stays already (evaluate)
+
 
 def _summary(errors: list[float], right: int, labelled: int, tested: int) -> dict[str, Any]:
     errors = sorted(errors)
@@ -126,6 +129,12 @@ def _summary(errors: list[float], right: int, labelled: int, tested: int) -> dic
         "rooms_right_pc": int(round(100.0 * right / labelled)) if labelled else None,
         "median_error_m": round(errors[len(errors) // 2], 2) if errors else None,
     }
+
+
+def model_kind(cal: Any) -> str:
+    """The kind of radio model positions use now (fabric_judge.KINDS): the house's test's choice, else the lines."""
+    chosen = cal._radio_fits() if hasattr(cal, "_radio_fits") else None
+    return "lines" if chosen is None else str(cal.data["radio"]["kind"])
 
 
 class SpatialSite:
@@ -139,7 +148,10 @@ class SpatialSite:
                  floor_bases: dict[str, float] | None = None,
                  dev_h: float = 1.0,
                  barriers: list[dict] | None = None,
-                 max_range_m: float = 30.0) -> None:
+                 max_range_m: float = 30.0,
+                 kind: str = "lines") -> None:
+        # The kind of radio model in use (fabric_judge.KINDS): the spatial score is of what positions really use.
+        self.kind = kind
         self.positions = positions
         self.fit_sources = set(fit_sources)
         self.ref = ref
@@ -168,7 +180,9 @@ class SpatialSite:
             # The point's own tag height and weight, as CalibrationStore.fit_path_loss reads them (a weight only
             # for a robot's point; every other point counts 1, as before).
             h = float(p["device_height_m"]) if isinstance(p.get("device_height_m"), (int, float)) else self.dev_h
-            w = float(p.get("weight") or 1.0) if is_robot_point(p.get("label")) else 1.0
+            # A stay merged from its copies (radio_model.merged) is as many rows of that fit as there were copies.
+            c = len(p.get("ids") or (0,))
+            w = float(p.get("weight") or 1.0) if is_robot_point(p.get("label")) else float(c)
             for r in p.get("scanner_readings", []):
                 src = r.get("source")
                 if src not in use:
@@ -183,13 +197,13 @@ class SpatialSite:
                 d_sq = (px - pos[0]) ** 2 + (py - pos[1]) ** 2 + dz
                 if d_sq < 0.09:     # under 0.3 m
                     continue
-                terms[src][j] = (0.5 * log10(d_sq), float(r["mean_rssi"]), w)
+                terms[src][j] = (0.5 * log10(d_sq), float(r["mean_rssi"]), w, c)
         out = {}
         for src, per in terms.items():
             # (rows, weight sum, Σwx, Σwy, Σwxx, Σwxy); every weight 1: the plain sums.
             sums = [0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            for lx, ry, w in per.values():
-                sums[0] += 1
+            for lx, ry, w, c in per.values():
+                sums[0] += c
                 sums[1] += w
                 sums[2] += w * lx
                 sums[3] += w * ry
@@ -210,7 +224,7 @@ class SpatialSite:
             for j in out_idx:
                 v = per.get(j)
                 if v is not None:
-                    rows -= 1
+                    rows -= v[3]
                     n -= v[2]
                     sx -= v[2] * v[0]
                     sy -= v[2] * v[1]
@@ -287,6 +301,25 @@ class SpatialSite:
         if _position_sigma_m(rx, ry, meas) <= _POSITION_MAX_SIGMA_M:
             ex, ey = rx, ry
         return ex, ey
+
+
+class _VisitsWithout:
+    """The radio model (radio_model.py) without the visits a test spot's held-out points belong to."""
+
+    def __init__(self, pts: list[dict[str, Any]], site: SpatialSite, excluded: frozenset[str]) -> None:
+        from . import radio_model as rm  # noqa: PLC0415
+        self.rm, self.site = rm, site
+        self.vs = [v for v in rm.visits(pts, excluded) if site.kind == "visits_robot" or not v["robot"]]
+        self.tm = rm.terms(self.vs, site)
+        self.cells = rm.cells(self.vs, self.tm)
+        at = {i: k for k, v in enumerate(self.vs) for i in v["index"]}
+        self.of = [at.get(i) for i in range(len(pts))]
+
+    def fits(self, out_idx: set[int]) -> dict[str, tuple[float, float]]:
+        cs = {k: list(c) for k, c in self.cells.items()}
+        for k in {self.of[j] for j in out_idx} - {None}:
+            self.rm.add(cs, self.vs[k], self.tm[k], -1.0)
+        return self.rm.fits(self.rm.solve(cs, self.site))
 
 
 def _strongest_area(readings: dict[str, float], source_area: dict[str, str]) -> str:
@@ -440,7 +473,9 @@ def evaluate(points: list[dict[str, Any]], *,
     "label" (its stored room): the gate scores candidate outlines, so their
     own drawing can't be the truth they are judged by."""
     from .calibration_store import KNN_K, CalibrationStore  # noqa: PLC0415
-    pts = [p for p in points if p.get("x_m") is not None and p.get("y_m") is not None]
+    # A pinned beacon's copies of one spot as one, as the live match has them (CalibrationStore.match_points).
+    from .radio_model import merged  # noqa: PLC0415
+    pts = merged([p for p in points if p.get("x_m") is not None and p.get("y_m") is not None], copies_only=True)
     if len(pts) < KNN_K + 1:
         return None
     # One test spot per beacon: its [auto] points are copies of one spot, and
@@ -467,6 +502,7 @@ def evaluate(points: list[dict[str, Any]], *,
     tests = sample_spots(pts, spots)
     source_area = source_area or {}
     terms = site.fit_terms(pts, excluded) if site else None
+    seen_model = _VisitsWithout(pts, site, excluded) if site and site.kind in ("visits", "visits_robot") else None
 
     # Every point read once per run: its fingerprint, and where it sits.
     fps = [CalibrationStore._readings_to_map(p, excluded) for p in pts]
@@ -544,7 +580,8 @@ def evaluate(points: list[dict[str, Any]], *,
                 k_right += 1
 
         if site is not None:
-            fits = site.fits_without(terms, out_idx)
+            fits = ({} if site.kind == "default" else seen_model.fits(out_idx) if seen_model
+                    else site.fits_without(terms, out_idx))
             fix = site.locate(query, fl, fits)
             if fix:
                 s_err.append(math.hypot(fix[0] - tx, fix[1] - ty))

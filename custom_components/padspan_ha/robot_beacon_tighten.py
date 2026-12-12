@@ -42,11 +42,6 @@ Only readings that pass the program's quality gates and tag check (robot_beacon_
 after-clean dock readings only (a natural still may have a person beside the robot), and only readings whose guess
 was on the right floor (a wrong floor is the floor fix's job: a shift learnt there would move people upstairs by
 the robot's numbers). Nothing here writes calibration (contracts R10).
-
-**Calibration changed under it** (2026-12-11, the robot calibration slider): new points in a room move PadSpan's
-guesses there, and a correction learnt from the guesses before them would push the same way again. So a room's
-correction is worked out only from readings newer than the newest calibration point in that room (`cal_since`: any
-point, the robot's or the owner's), a reading counted out if either its guess's room or its true room changed since.
 """
 
 from __future__ import annotations
@@ -209,45 +204,11 @@ def _room_entry(floor_id: str, room: str, rs: list[dict]) -> dict:
     return e
 
 
-def _ts(v: Any) -> float | None:
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return float(v)
-    try:
-        from datetime import datetime  # noqa: PLC0415
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
-    except (TypeError, ValueError):
-        return None
-
-
-def cal_since(points: list[dict], rooms_flat: dict) -> dict[tuple[str, str], float]:
-    """(floor, room) -> when its newest calibration point went in (collected_at; a point with no room by where it
-    lies). Readings at or before it were guessed against calibration as it was before."""
-    out: dict[tuple[str, str], float] = {}
-    for p in points or ():
-        if not isinstance(p, dict):
-            continue
-        t = _ts(p.get("collected_at"))
-        fl = str(p.get("floor_id") or "")
-        room = str(p.get("room") or "")
-        if not room and S._num(p.get("x_m")) is not None and S._num(p.get("y_m")) is not None:
-            room = room_at(rooms_flat, fl, float(p["x_m"]), float(p["y_m"]))
-        if t is None or not room:
-            continue
-        if t > out.get((fl, room), -math.inf):
-            out[(fl, room)] = t
-    return out
-
-
-def build(data: list[dict], outings: dict, answers: dict, rooms_flat: dict,
-          since: dict[tuple[str, str], float] | None = None) -> dict:
+def build(data: list[dict], outings: dict, answers: dict, rooms_flat: dict) -> dict:
     """A batch of room corrections from every usable reading so far: {"until" (the newest reading's ts, so later
     ones are held out), "used" (readings), "hash" (of their ids: the same readings make the same batch),
-    "rooms": [room entries, by floor and room]}. Wrong-floor readings are left out, and so is a reading from before
-    calibration last changed in its guess's room or its true room (since: cal_since)."""
-    since = since or {}
-    rows = [r for r in _rows(data, outings, answers, rooms_flat) if r["same_floor"] and r["room"]
-            and r["ts"] > since.get((r["floor_id"], r["room"]), -math.inf)
-            and r["ts"] > since.get((r["floor_id"], r["truth_room"]), -math.inf)]
+    "rooms": [room entries, by floor and room]}. Wrong-floor readings are left out."""
+    rows = [r for r in _rows(data, outings, answers, rooms_flat) if r["same_floor"] and r["room"]]
     by: dict[tuple[str, str], list[dict]] = {}
     for r in rows:
         by.setdefault((r["floor_id"], r["room"]), []).append(r)

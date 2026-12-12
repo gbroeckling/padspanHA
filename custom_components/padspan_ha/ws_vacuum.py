@@ -1088,9 +1088,9 @@ async def ws_vacuum_robot_level_set(hass: HomeAssistant, connection, msg) -> Non
 @websocket_api.async_response
 @robot_known
 async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> None:
-    """Apply the slider's level to the earlier room runs (their points out and back in by it, one step after a
-    backup; the owner, 2026-12-11: kept, the owner's to press), or leave them as they are, or undo the last apply
-    (the level before it, applied the same way)."""
+    """Apply the slider's level to the earlier room runs, leave them as they are, or undo the last apply. Their points
+    go out and back in by it, one step after a backup (the owner, 2026-12-11: kept, the owner's to press); Undo is the
+    level before it, applied the same way."""
     if not msg.get("leave") and not msg.get("undo") and _refused(hass, connection, msg):
         return
     vs = await _store(hass, msg)
@@ -1212,6 +1212,9 @@ async def _found_now(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
     else:
         out = await hass.async_add_executor_job(vf.find_mistakes, pts, pos, rooms)
     dom[_FINDINGS_KEPT] = (key, out)
+    # The receivers and suspected points are the Cleanup card's (cleanup.one_check): one check, every card.
+    from . import cleanup as cu  # noqa: PLC0415
+    out = await cu.one_check(hass, vs, out)
     st = _found_state(vs)
     now = time.time()
     hide = set(st["ignored"]) | set(st["done"]) | {k for k, v in st["later"].items()
@@ -1286,6 +1289,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     ever changed, the fabric backed up first; calibration never. Nothing happens unasked."""
     if _refused(hass, connection, msg):
         return
+    from . import cleanup as cu  # noqa: PLC0415
     from . import vacuum_findings as vf  # noqa: PLC0415
     from .const import FABRIC_STORE_KEY  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -1336,26 +1340,26 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
         f = next((x for x in now_out.get("found") or [] if x["id"] == fid), None)
         if f is None:
             raise vr.RunRefused("not_found", "That finding is no longer listed")
-        if action == "ignore":
+        if fid.startswith("cu_"):       # the Cleanup card's own: one answer for every card
+            if action == "ignore" and f["group"] == "placement":
+                await cu.async_radio_act(hass, f["source"], "right")
+            elif action == "ignore":
+                await cu.async_act(hass, fid[len("cu_"):], "keep")
+            elif action == "apply" and f.get("kind") == "moved":
+                await cu.async_radio_act(hass, f["source"], "move")
+                vi.count_event(hass, "robot_found:placement_applied")
+            else:
+                raise vr.RunRefused("no_apply", "Only a receiver's place can be applied from here")
+            if action == "ignore":
+                _count_ignored(hass, f["group"])
+        elif action == "ignore":
             st["ignored"][fid] = time.time()
             _count_ignored(hass, f["group"])
         elif action == "later" or (action == "answer" and msg.get("answer") == "later"):
             st["later"][fid] = time.time()
             _count_answer(hass, "later")
         elif action == "apply":
-            if f.get("kind") != "moved":
-                raise vr.RunRefused("no_apply", "Only a receiver's place can be applied from here")
-            src, to = f["source"], f["found"]
-            was = dict((mdl.scanner_positions_m() or {}).get(src) or {})
-            if not was:
-                raise vr.RunRefused("not_found", "That receiver is no longer placed")
-            if not await _auto_backup(hass, "Before a receiver was moved where the robot found it", [FABRIC_STORE_KEY],
-                                      slot="robot_found", slot_keep=3):
-                raise vr.RunRefused("backup_failed", "The map could not be backed up, so nothing was changed")
-            await mdl.async_set_scanner_position_m(src, to["x_m"], to["y_m"], was.get("z_m", 2.4), was.get("floor_id"))
-            st["done"][fid] = {"kind": f["kind"], "group": f["group"], "action": "apply", "ts": time.time(),
-                               "label": src, "undo": {"scanner": {"source": src, "from": was}}}
-            vi.count_event(hass, "robot_found:placement_applied")
+            raise vr.RunRefused("no_apply", "Only a receiver's place can be applied from here")
         else:                                   # answer
             ans = msg.get("answer")
             if f.get("group") != "doors" or ans not in vf.ANSWERS:
@@ -1379,7 +1383,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
                                "ts": time.time(), "label": " / ".join(f.get("rooms") or []), "undo": undo}
             _count_answer(hass, ans)
         await vs.async_save()
-    except vr.RunRefused as exc:
+    except (vr.RunRefused, cu.CleanupRefused) as exc:
         connection.send_error(msg["id"], exc.code, str(exc))
         return
     connection.send_result(msg["id"], await _found_now(hass, vs))

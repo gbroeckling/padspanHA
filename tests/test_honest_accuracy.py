@@ -162,9 +162,12 @@ def digest(rows: list[Any]) -> str:
 # receiver reliability stopped marking a receiver wrong for every object in
 # another room: every room, confidence and position of the walk is what it
 # was, and only the per-room signal scores kept for diagnostics moved (they no
-# longer carry the weakening of receivers that had done nothing wrong). With
-# the three settings off, the pipeline must give exactly this.
-GOLDEN_0_38_164 = "a75ebcdf911e601b830c509a4dcbe477a64612d82d83f394d26da783dbb156d9"
+# longer carry the weakening of receivers that had done nothing wrong), and once
+# more on 2026-12-11 when a pinned beacon's copies of one spot became one
+# fingerprint: every room and solver position of the walk is what it was; only the
+# fingerprint's own position moved, in 9 of 120 rows. With the three settings off,
+# the pipeline must give exactly this.
+GOLDEN_0_38_164 = "f398742bf700f3c5bc3fed87212094f1b1cd553b850c41b13fa11864392bb030"
 
 
 def test_settings_off_give_exactly_what_0_38_164_gave():

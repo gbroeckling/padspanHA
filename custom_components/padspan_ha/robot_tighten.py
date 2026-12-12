@@ -44,11 +44,11 @@ from typing import Any
 from homeassistant.helpers.storage import Store
 
 from .const import DATA_FABRIC, DATA_SETTINGS, DOMAIN
+from . import fabric_refresh
 from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
 from . import robot_beacon_tighten as T
 from . import vacuum_import as vi
-from . import vacuum_run as vr
 from .quiet_errors import note as _quiet_error
 
 STORE_KEY = "padspan_ha.robot_beacon_tighten"
@@ -147,6 +147,8 @@ def refresh(hass, vs, store: TightenStore | None) -> None:
     from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
     dom = hass.data.setdefault(DOMAIN, {})
     b = store.active_batch() if store is not None else None
+    if b is not None and float(b.get("made") or 0.0) <= fabric_refresh.since(hass):
+        b = None                        # learnt from guesses PadSpan no longer makes
     shifts = T.shifts_of(b, _back(store)) if b else {}
     on = (vs is not None and tighten_on(vs)) or any(tighten_on(v) for v in loaded(hass) if v is not vs)
     if on and shifts and vi.licensed(hass):
@@ -222,6 +224,10 @@ async def async_rollback(hass, vs) -> bool:
 async def _inputs(hass) -> tuple[list, dict, dict, dict, int]:
     bst = await BS.store_for(hass)
     data, outings, answers = S.split(await bst.async_records(_KINDS))
+    # Only readings of the guesses PadSpan makes now: one from before the radio model, a receiver or a wall changed
+    # (fabric_refresh.since) says where the old guesses were wrong, and correcting by it would push the same way twice.
+    since = fabric_refresh.since(hass)
+    data = [r for r in data if float(r.get("ts") or 0.0) > since]
     return data, outings, answers, _rooms_flat(hass), int(bst.data.get("rev") or 0)
 
 
@@ -242,10 +248,7 @@ async def async_rebuild(hass, vs) -> None:
         seen = _seen(store)
         ho = T.heldout(data, outings, answers, rooms_flat, seen)
         store.data["held_back"] = sorted([list(k) for k in T.held_back(ho)])
-        # Only readings newer than calibration's last change in their rooms (robot_beacon_tighten.cal_since): new
-        # points there moved the guesses, and a correction learnt before them would push the same way again.
-        since = T.cal_since(vr.calibration_points(hass), rooms_flat)
-        nb = T.build(data, outings, answers, rooms_flat, since)
+        nb = T.build(data, outings, answers, rooms_flat)
         known = {b.get("hash") for b in seen}
         made = bool(nb["used"]) and nb["hash"] not in known
         if made:
@@ -289,7 +292,8 @@ async def async_status(hass, vs) -> dict:
     store = await store_for(hass)
     bst = await BS.store_for(hass)
     dom = hass.data.setdefault(DOMAIN, {})
-    key = (int(bst.data.get("rev") or 0), int(store.data.get("rev") or 0), tighten_on(vs), room_floor_on(hass))
+    key = (int(bst.data.get("rev") or 0), int(store.data.get("rev") or 0), tighten_on(vs), room_floor_on(hass),
+           fabric_refresh.since(hass))
     kept = dom.get(DATA_STATUS)
     if isinstance(kept, dict) and kept.get("key") == key:
         return kept["answer"]
@@ -343,6 +347,17 @@ async def async_after_records(hass, vs) -> None:
         await async_rebuild(hass, vs)
     except Exception:  # noqa: BLE001 — the program's bookkeeping is never the clean's trouble
         _quiet_error("robot_tighten:build")
+
+
+async def async_fabric_changed(hass) -> None:
+    """From fabric_refresh, when PadSpan's guesses changed for good: the corrections learnt from the old ones stop at
+    once, and new ones are learnt from the readings after it. A batch is kept, as always."""
+    try:
+        store = hass.data.get(DOMAIN, {}).get(DATA_STORE)
+        if store is not None:
+            refresh(hass, hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM), store)
+    except Exception:  # noqa: BLE001 — as async_after_records
+        _quiet_error("robot_tighten:fabric")
 
 
 def active(hass) -> dict | None:

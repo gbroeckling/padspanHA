@@ -139,7 +139,8 @@ def test_its_words_are_group_robot2():
     spec.loader.exec_module(cov)
     # Its own group since the guided line-up (2026-12-01): robot had reached its size budget.
     # ...and, since 2026-12-01, the robots' tabs and adding or removing one (robovac_fleet.js, robot_fleet.py).
-    assert cov.GROUPS["robot2"] == ("views/robovac_setup.js", "views/robovac_fleet.js")         and "views/robovac_setup.js" not in cov.GROUPS["robot"]
+    # ...and, since 2026-12-11, the Cleanup card (cleanup_card.js).
+    assert cov.GROUPS["robot2"] == ("views/robovac_setup.js", "views/robovac_fleet.js", "views/cleanup_card.js")         and "views/robovac_setup.js" not in cov.GROUPS["robot"]
     keys = cov.keys_in([_WWW / "views" / "robovac_setup.js"])
     de = json.loads((_WWW / "i18n" / "de" / "robot2.json").read_text(encoding="utf-8"))
     assert keys and not [k for k in keys if k not in de]

@@ -19,16 +19,20 @@
 //
 // Each finding from padspan_ha/vacuum_findings (vacuum_findings.found) says
 // what was found in plain words, how sure, and offers Show me (the right page),
-// Ignore, and where it is safe Apply (a receiver's place) or a door question's
-// answers. Nothing changes unasked; an answer or Apply that changed the map is
-// listed below with its Undo (padspan_ha/vacuum_found_act). Calibration is
-// never changed here: its findings list the points to check.
+// Ignore, and a door question's answers. Nothing changes unasked; an answer
+// that changed the map is listed below with its Undo (padspan_ha/vacuum_found_act).
+// A receiver that seems placed wrongly and points the robot contradicts are the
+// Cleanup card's own list (one check, both cards): Open Cleanup changes them
+// there, and Ignore here is its "It's placed right" and "Keep it".
 // The findings are read when the section is first drawn, then again only when
 // the Beacon program's rev changes, at most once a minute, and after each act.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
+
+// The receivers' words are the Cleanup card's (one check, both cards: cleanup.one_check).
+const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 
 export const READ_EVERY_MS = 60000;
 
@@ -49,6 +53,7 @@ const pair = (f) => ({ a: (f.rooms || [])[0] || "", b: (f.rooms || [])[1] || "" 
 export function words(f){
   const e = f.evidence || {};
   switch (f.kind) {
+    case "changed": return [name(f), CU ? CU.receiverWords(f) : ""];
     case "moved": return [name(f), t("Placed in {placed}. The robot's readings put it in {found}, {d} m away.",
       { placed: room(f.placed), found: room(f.found), d: (f.found || {}).distance_m })];
     case "other_floor": return [name(f), t("Placed on floor {placed}, yet it hears the robot on floor {here} about as strongly as the receivers placed there. It may be on the wrong floor, or an open stairwell carries its signal.",
@@ -74,13 +79,9 @@ export function words(f){
     case "cal_label": return [t("Calibration points"), tn(e.points, "{n} calibration point is named {label} but lies in {drawn}, where the robot stood too: {ids}. Check it in Calibration; nothing here changes it.",
       "{n} calibration points are named {label} but lie in {drawn}, where the robot stood too: {ids}. Check them in Calibration; nothing here changes them.",
       { label: f.label_room, drawn: f.drawn_room, ids: ids(f) })];
-    case "cal_pull": return [t("Calibration points"), e.other_floor
-      ? tn(e.points, "{n} calibration point on another floor matches the robot's readings better than the points where it stood ({spots} spots): {ids}. It may be stale. Check it in Calibration; nothing here changes it.",
-        "{n} calibration points on another floor match the robot's readings better than the points where it stood ({spots} spots): {ids}. They may be stale. Check them in Calibration; nothing here changes them.",
-        { spots: e.spots, ids: ids(f) })
-      : tn(e.points, "{n} calibration point matches the robot's readings {away} m away better than the points where it stood ({spots} spots): {ids}. It may be stale. Check it in Calibration; nothing here changes it.",
-        "{n} calibration points match the robot's readings {away} m away better than the points where it stood ({spots} spots): {ids}. They may be stale. Check them in Calibration; nothing here changes them.",
-        { away: e.away_m, spots: e.spots, ids: ids(f) })];
+    case "cal_pull": return [f.label || t("Calibration points"), e.other_floor
+      ? t("The robot's readings on another floor match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.", { spots: e.spots })
+      : t("The robot's readings {away} m away match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.", { away: e.away_m, spots: e.spots })];
     case "opening": return [t("{a} and {b}", pair(f)), t("The robot goes through here between {a} and {b} ({n} times). Is this a door, an open space, or a wall?",
       { ...pair(f), n: e.crossings })];
     case "door_missing": return [t("{a} and {b}", pair(f)), t("The robot goes through the wall \"{wall}\" between {a} and {b} ({n} times). Is there a door or an opening here?",
@@ -168,9 +169,10 @@ export function foundPart(kit, s, st){
         b.setAttribute("data-answer", a);
         row.appendChild(b);
       }
-    } else if (f.kind === "moved") {
-      const b = button(t("Move it there on the map"), act({ finding_id: f.id, action: "apply" }, t("Moved on the map. Undo is below.")), true);
-      b.setAttribute("data-apply", f.id);
+    } else if (kit.openCleanup && (f.group === "placement" || f.kind === "cal_pull")) {
+      // Changed on the Cleanup card only: what the change does, the backup and the Undo are there.
+      const b = button(t("Open Cleanup"), kit.openCleanup, true);
+      b.setAttribute("data-cleanup-open", f.id);
       row.appendChild(b);
     }
     if (!(api && api.kiosk)) {

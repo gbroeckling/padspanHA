@@ -95,6 +95,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import statistics
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1222,6 +1223,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # per-tag / per-receiver path-loss in the spatial distance conversion
         self._addr_tx_power: dict[str, int] = {}
         self._pl_fits: dict[str, dict[str, Any]] = {}
+        # {pinned beacon's key: its readings say it was carried off its spot} (_beacon_away)
+        self._autocal_away: dict[str, bool] = {}
         # {key: dict}  — spatial IDW centroid position (independent of k-NN)
         self._spatial_position: dict[str, dict] = {}
         # {key: (x, y)}  — EMA-smoothed position for spatial (independent of k-NN)
@@ -1546,6 +1549,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._note_steadiness(result)
             self._fusion_nudges = 0
             self._maybe_refresh_heldout()
+            # Calibration, a receiver or a wall changed: the radio model made again (fabric_refresh.py).
+            from . import fabric_refresh as _fr  # noqa: PLC0415
+            _fr.watch(self)
             return result
         finally:
             self._cycle_running = False
@@ -2241,6 +2247,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 obj.get("x_m"), obj.get("y_m"), _pin["x_m"], _pin["y_m"],
                             )
                             obj["anchor_drift_severity"] = drift_severity(obj["anchor_drift_m"])
+                            if self._autocal_away.get(key):      # carried off its spot (_beacon_away)
+                                obj["anchor_away"] = True
 
                     # Every object, whichever branch produced it — BLE, iBeacon,
                     # a pinned beacon, an entity tracker that arrived pre-smoothed
@@ -4500,22 +4508,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:
                 _quiet_error("presence:heldout_job_rooms")
                 room_at = None
-        site = None
-        if self._scanner_positions:
-            try:
-                _d = (getattr(dom.get(DATA_SETTINGS), "data", None) or {})
-                ref = float(_d.get("ref_power", DEFAULT_REF_POWER))
-                n_exp = float(_d.get("path_loss_exp", DEFAULT_PATH_LOSS_EXP))
-                dev_h = max(0.0, min(3.0, float(_d.get("assumed_device_height_m", 1.0))))
-            except Exception:
-                _quiet_error("presence:heldout_job_settings")
-                ref, n_exp, dev_h = DEFAULT_REF_POWER, DEFAULT_PATH_LOSS_EXP, 1.0
-            site = _ho.SpatialSite(
-                positions=dict(self._scanner_positions), fit_sources=set(self._pl_fits),
-                ref=ref, n_exp=n_exp, stack_idx=dict(self._floor_stack_idx),
-                abs_z=dict(self._scanner_abs_z), floor_bases=dict(self._floor_bases),
-                dev_h=dev_h, barriers=list(self._rf_barriers), max_range_m=self._max_range_m,
-            )
+        site = self.spatial_site(set(self._pl_fits)) if self._scanner_positions else None
         try:
             excluded = cal.excluded_sources()
         except Exception:
@@ -4523,6 +4516,30 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             excluded = frozenset()
         return partial(_ho.evaluate, pts, excluded=excluded, room_at=room_at, site=site,
                        source_area=dict(self._last_source_to_area))
+
+    def spatial_site(self, fit_sources, walls: list[dict] | None = None):
+        """The solver's own inputs as heldout.SpatialSite, copied here on the event loop. walls: the fabric's as drawn
+        (no door's state on them, for a model made from readings of any day); else the walls as they stand now."""
+        from . import heldout as _ho  # noqa: PLC0415
+        try:
+            _d = (getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
+            ref = float(_d.get("ref_power", DEFAULT_REF_POWER))
+            n_exp = float(_d.get("path_loss_exp", DEFAULT_PATH_LOSS_EXP))
+            dev_h = max(0.0, min(3.0, float(_d.get("assumed_device_height_m", 1.0))))
+        except Exception:
+            _quiet_error("presence:heldout_job_settings")
+            ref, n_exp, dev_h = DEFAULT_REF_POWER, DEFAULT_PATH_LOSS_EXP, 1.0
+        barriers = list(self._rf_barriers) if walls is None else [
+            {"points": [(float(p[0]), float(p[1])) for p in b.get("points_m") or ()],
+             "attenuation_dbm": float(b.get("attenuation_dbm", 6)), "floor_id": str(b.get("floor_id", ""))}
+            for b in walls if len(b.get("points_m") or ()) >= 2]
+        return _ho.SpatialSite(
+            positions=dict(self._scanner_positions), fit_sources=set(fit_sources),
+            ref=ref, n_exp=n_exp, stack_idx=dict(self._floor_stack_idx),
+            abs_z=dict(self._scanner_abs_z), floor_bases=dict(self._floor_bases),
+            dev_h=dev_h, barriers=barriers, max_range_m=self._max_range_m,
+            kind=_ho.model_kind(self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)),
+        )
 
     async def async_heldout(self, max_age_s: float = 600.0) -> dict[str, Any] | None:
         """The held-out result, recomputed in the executor when older than
@@ -4690,6 +4707,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._spatial_smooth_xy.pop(key, None)
         self._beacon_autocal_last.pop(key, None)
         self._beacon_autocal_buf.pop(key, None)
+        self._autocal_away.pop(key, None)
         self._adaptive_last_obs.pop(key, None)
         self._adaptive_last_vec.pop(key, None)
         self._last_room_change_mono.pop(key, None)
@@ -5115,6 +5133,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue    # not a fingerprint yet; keep accumulating
             self._beacon_autocal_last[key] = now
             self._beacon_autocal_buf[key] = {}
+            # A portable beacon is only at its spot until it is carried off: what it heard elsewhere is no reading of
+            # that spot (radio_model.at_spot). It adds points again by itself once it is back.
+            if self._beacon_away(key, obj, pin, ready, cal_store, addr_src_rssi):
+                continue
             try:
                 await cal_store.async_add_point({
                     "map_id": "",
@@ -5135,6 +5157,35 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:
                 _QUIET_COUNTS["presence:beacon_cal_add_point"] += 1
                 _LOGGER.debug("Beacon auto-cal injection failed for %s", key)
+
+    def _beacon_away(self, key: str, obj: dict, pin: dict, ready: dict[str, list[float]], cal_store: Any,
+                     addr_src_rssi: dict[str, dict[str, float]]) -> bool:
+        """Whether this window's readings say the beacon is not at its pinned spot, against its own points there. Kept
+        for the panel (anchor_away). Its first points at a spot have nothing to be held against: the owner just
+        placed it. Never a TV: one that reads differently says a receiver changed, not that it was carried off."""
+        away = None
+        try:
+            from . import radio_model as _rm  # noqa: PLC0415
+            from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
+            from .telemetry import bump  # noqa: PLC0415
+            mine = [p for p in cal_store.data.get("points") or [] if p.get("device_id") == key
+                    and is_beacon_auto_point(p.get("label")) and p.get("floor_id") == pin.get("floor_id")
+                    and isinstance(p.get("x_m"), (int, float)) and isinstance(pin.get("x_m"), (int, float))
+                    and math.dist((p["x_m"], p["y_m"]), (pin["x_m"], pin["y_m"])) <= _rm.CELL_M]
+            home = {}
+            for src in {r.get("source") for p in mine for r in p.get("scanner_readings") or []}:
+                vals = [r["mean_rssi"] for p in mine for r in p["scanner_readings"] if r.get("source") == src]
+                if len(vals) >= _rm.HEARD_SHARE * len(mine):
+                    home[src] = statistics.median(vals)
+            online = {s for per in addr_src_rssi.values() for s in per}
+            away = (not _rm.stays_put(obj.get("name"), obj.get("user_label"), key)
+                    and _rm.at_spot(home, {s: statistics.median(v) for s, v in ready.items()}, online) is False)
+            if away and not self._autocal_away.get(key):
+                bump(self.hass, "autocal_beacon_away")
+        except Exception:
+            _quiet_error("presence:beacon_away")
+        self._autocal_away[key] = bool(away)
+        return bool(away)
 
     async def inject_immediate_calibration(
         self, beacons: list[dict], map_id: str, floor_id: str, room_bounds: dict

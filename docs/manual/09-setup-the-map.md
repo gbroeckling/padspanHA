@@ -447,18 +447,24 @@ points stay as they are, and its Undo still works. The card says how many of a r
 run's visit shares. Each spot also keeps the way the robot was facing, so its effect can be checked
 later; nothing uses it yet.
 
-Before the first run you choose how the robot's points are used; nothing is picked for you, and you
-can change it any time:
+Before the first run you set **Calibration from the robot** on the robot's card, a slider; nothing is
+picked for you, and you can change it any time:
 
-- **Count them like your own**: every spot goes into calibration, at full weight.
-- **Fill gaps, count them less**: only in rooms where you have fewer than 3 points of your own,
-  and at half weight.
-- **Find mistakes and Wi-Fi only**: nothing goes into calibration.
+- **Off**: nothing goes into calibration.
+- **Light**: a new point at a quarter of your points' weight, only where no point lies within 1 m and
+  the room has fewer than 3 points, or where PadSpan placed the robot more than 1 m off.
+- **Medium**: a new point at half weight wherever no point lies within 1 m, or beside the old ones
+  where PadSpan placed the robot more than 1 m off.
+- **Heavy**: a new point at full weight wherever the robot has none within 0.5 m, and Medium's spots.
 
-Every spot's readings are kept with its run either way. When you change the choice, the card says
-what it would change for earlier runs and lets you apply it (in one step, after a backup, and
-undoable) or leave them as they are. After each run the card shows how your own test spots scored
-before and after it. **Stop** ends the run and sends the robot back to its dock; so does the
+On Medium and Heavy a spot the robot visits again shares its weight between the visits; on Light and
+Off it adds nothing. A new point never changes one already there. The same slider decides what the
+Beacon improvement program's readings add (below).
+
+Every spot's readings are kept with its run either way. When you move the slider, the card says what
+it would change for earlier runs and lets you apply it (**Apply to earlier runs**: in one step, after
+a backup, and undoable) or leave them as they are. After each run the card shows how your own test
+spots scored before and after it. **Stop** ends the run and sends the robot back to its dock; so does the
 end of the run, a problem, or two hours. If the robot heads back to its dock on its own, someone
 or a Valetudo timer takes it over (cleaning, driving it, pausing it), or its battery drops below
 20 %, the run ends there and PadSpan sends it nothing more; below 20 % a run does not start. **Undo this run** takes out exactly the points that run added, and none of your
@@ -475,7 +481,34 @@ the wrong spot, or on the wrong floor (one placed upstairs that hears the robot 
 strongly as the receivers there do), with how sure it is and a link to that receiver's placement.
 A receiver needs to be heard at six spots or more, spread over 3 m and lying round it, so a run of
 one room says nothing about a receiver in the next; the others are listed as not enough readings.
-It never moves anything.
+It never moves anything. It names the same receivers as the **Cleanup** card (below): one check, every
+card.
+
+### Cleanup: suspected bad points and receivers
+
+The **Cleanup** card is on the robot's card and in Calibration, for an administrator. Press **Review
+suspected bad points**: PadSpan compares your older calibration with what the robot heard at the exact
+spots it stood on, and lists
+
+- **Receivers** that seem placed in the wrong spot (their signal fits another place clearly better, and
+  live positions get no worse with them there), or that seem moved, swapped or re-powered since the
+  points near them were taken. They come first, because a receiver that moved makes good points near
+  it look wrong.
+- **Suspected bad points**: points the robot's readings contradicted at 4 different spots or more. The
+  points a beacon left at one spot are one row and one change. A TV is never listed: it was where it is.
+
+Nothing changes unless you press it, one at a time:
+
+- for a point, **Keep it**, **Count it less** (half its weight), **Move it** (to where the robot's
+  readings say it belongs) or **Delete it**;
+- for a receiver, **Move it there**, **Ignore its readings from before** the day it changed (kept, not
+  deleted) or **It's placed right**.
+
+Before a change the card says what it does: how many test spots over the whole house PadSpan puts in
+the right room now and with the change, and how many of the robot's readings nearby are matched. If it
+makes things worse it says so. A point you placed by hand is asked about twice. Calibration or the map
+is backed up first (no backup, no change), and **Undo** under **Your changes** puts it back exactly as
+it was.
 
 On a wall screen the card shows the robot's controls, its cleaning presets, its map and its own settings, larger;
 nothing of its setup or its results.
@@ -803,12 +836,22 @@ The card shows, under **Beacon improvement program**:
 These scores are for the tag riding on the robot, about 10 cm off the floor and standing still, not
 for a phone someone carries.
 
+**If the tag falls off:** when the tag's readings stop changing while the robot drives on, or read at
+the dock as they never did before, the robot's card shows **Beacon fell off on last run**, the robot
+button on the Atlas flashes, and the phones your alerts go to are told once. That clean's readings are
+left out, and no more stops are made until the tag is back: press **It's back on**, or PadSpan sees for
+itself on the next clean that it is riding again.
+
+**What it adds to calibration:** with **Calibration from the robot** set to Light, Medium or Heavy on
+the slider, readings proven on the robot add points by the slider's rules, after a backup, never at a
+survey spot. The card lists what each clean added, with **Undo**.
+
 What it records, and where: the readings at each stop; a 2-minute reading at the dock at 03:00 each
 night, only after the robot has charged there for 30 minutes, without moving it; a minute at the
 dock after a clean; the robot's track and the moments it stood still on its own during a clean.
 Everything is kept only on this Home Assistant (up to 50 MB; the oldest months go first, after 24
 months at most), and **Download the readings** saves it as one file. Nothing is sent anywhere, and
-nothing goes into calibration. With the opt-in usage report on, it counts readings made, resumed,
+nothing goes into calibration unless the slider says so. With the opt-in usage report on, it counts readings made, resumed,
 skipped and bypassed, why a clean made none, and each clean's added time in ranges: counts only.
 
 #### Tighten PadSpan's guesses
@@ -834,7 +877,9 @@ One line per room says how many readings, spots and cleans it has, and whether i
 corrected, waiting (and for what) or left alone. The corrections are worked out again after each
 clean, and each new set is judged on the readings that came after it: the card says how much closer
 PadSpan's guesses got on readings the corrections had never seen, or that there are too few yet. A
-room whose new readings got worse is held back by itself until they recover.
+room whose new readings got worse is held back by itself until they recover. When a receiver is moved,
+a wall is drawn or the radio model changes ([chapter 11](11-calibration.md)), PadSpan's guesses change,
+so the old corrections stop at once and new ones are learnt from the readings after it.
 
 **Go back to the previous corrections** returns to the set before the newest one. **Undo** turns
 both switches off and puts every correction away (kept on this Home Assistant, not deleted); new
@@ -848,18 +893,16 @@ While the Beacon improvement program is on, **What the robot found** on the robo
 where the robot really was while it cleaned with what each receiver heard there and with your map,
 and lists what looks wrong in plain words, each with how sure it is (**How sure: high**, medium or
 low). A finding needs enough readings before it is shown; until then the card says the robot needs
-a few cleans with the program on. Nothing changes unless you choose it, and calibration is never
-changed here.
+a few cleans with the program on. Nothing changes unless you choose it.
 
-- **Receivers**: one placed in another room than its readings put it in (**Move it there on the
-  map**), or on another floor; one far weaker than its distance allows, everywhere or on one side
+- **Receivers**: one that seems placed in the wrong spot, or changed since calibration (**Open Cleanup**:
+  it is the Cleanup card's own list, changed there); one far weaker than its distance allows, everywhere or on one side
   (a wall, an appliance or the way its antenna faces); one that never hears the robot's tag near
   where it is drawn, or catches few of its packets.
 - **Floor with no room**: floor the robot drives that no room covers (draw a room, or extend one
   over it), or floor just past a room's edge (its wall is probably drawn too far in).
-- **Calibration points**: points named for another room than the one they lie in, or matching the
-  robot's readings far away (or on another floor) better than where it stood. They are listed by id
-  only, to check in Calibration, never changed.
+- **Calibration points**: points named for another room than the one they lie in, listed to check in
+  Calibration; and the points the Cleanup card suspects (**Open Cleanup**).
 - **Doors and openings**: where the robot crosses between two rooms, the card asks what is there:
   **Door, usually open**, **Door, usually closed**, **Open space**, **A wall, leave it** or **Not
   sure, ask later**. It also asks where the robot goes through a wall PadSpan has, and where it never
@@ -871,7 +914,8 @@ changed here.
   line between them as a wall. Rooms are never merged by themselves: Merge is noted, and you merge
   them in Mapping.
 
-Each finding has **Show me** (to the place to fix it) and **Ignore**. What you applied or answered is
+Each finding has **Show me** (to the place to fix it) and **Ignore**; ignoring a receiver or a suspected
+point takes it off the Cleanup card too. What you applied or answered is
 listed under **Changed from here**, each with **Undo**; two answers that changed the same wall are
 undone newest first.
 

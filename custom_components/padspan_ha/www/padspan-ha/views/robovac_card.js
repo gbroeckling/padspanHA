@@ -554,13 +554,12 @@ export function openRobovacCard(api, info){
     // Not for a robot its Home Assistant integration cannot send to a spot (robovac_works.js says why), unless
     // earlier runs are still listed, each with its Undo.
     // What the robot found (robovac_found.js): an administrator's too, only while the Beacon program is on.
+    if (CU && !st.cleanup) st.cleanup = CU.createCleanupCard({ callWS: (m) => hass.callWS(m), toast: kit.toast, ask: kit.ask, errorText: sayErr });
+    kit.openCleanup = CU ? doing(async () => { st.cleanup.node.scrollIntoView?.({ behavior: "smooth", block: "start" }); await st.cleanup.open(); return null; }) : null;
     if (F) { const fp = F.foundPart(kit, s, st); if (fp) sheet.appendChild(fp); }
     // The Cleanup card (cleanup_card.js, the owner, 2026-12-11: "Put that card in both locations"): suspected bad points
     // and receivers, each change careful and undoable. One card kept across redraws, so an open list stays open.
-    if (CU) {
-      if (!st.cleanup) st.cleanup = CU.createCleanupCard({ callWS: (m) => hass.callWS(m), toast: kit.toast, ask: kit.ask, errorText: sayErr });
-      sheet.appendChild(st.cleanup.node);
-    }
+    if (CU) sheet.appendChild(st.cleanup.node);
     // The Beacon improvement program's block (robovac_beacon.js): an administrator's, never on a wall (returned above).
     if (B && s.beacon) { const bp = B.beaconPart(kit, s, st); if (bp) sheet.appendChild(bp); }
     if (drv && !drv.can_run && !(s.runs || []).length) return;

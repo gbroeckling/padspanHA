@@ -206,7 +206,7 @@ def _cal(pid, x, y, room, fp, floor="main"):
             "scanner_readings": [{"source": s, "mean_rssi": v} for s, v in fp.items()]}
 
 
-def test_a_point_named_for_another_room_and_one_that_pulls_from_far_away_are_listed():
+def test_a_point_named_for_another_room_is_listed_and_bad_points_are_the_cleanup_cards():
     recs = _records()
     here = {s: _rssi(s, 1.5, 1.5) for s in RX}
     cal = [_cal("cp_label1", 1.4, 1.6, "Den", {s: v - 9 for s, v in here.items()}),
@@ -217,7 +217,8 @@ def test_a_point_named_for_another_room_and_one_that_pulls_from_far_away_are_lis
     out = vf.found(cal, PLACED, ROOMS, recs, [], cal)
     by = {f["kind"]: f for f in out["found"] if f["group"] == "calibration"}
     assert by["cal_label"]["points"] == ["cp_label1"] and by["cal_label"]["drawn_room"] == "Kitchen"
-    assert by["cal_pull"]["points"] == ["cp_far1", "cp_far2"] and by["cal_pull"]["evidence"]["away_m"] >= vf.PULL_M
+    assert set(by) == {"cal_label"}                          # the two far ones: Cleanup's list, one check for every card
+    assert {i for p in vf.cleanup_points(cal, vf.beacon_points(recs))["points"] for i in p["ids"]} == {"cp_far1", "cp_far2"}
 
 
 # ── ranking, ids, and nothing changed ─────────────────────────────────────────────────────────────────────────────
@@ -382,18 +383,46 @@ def test_ignore_hides_a_finding_for_good(monkeypatch):
     assert again.error[0] == "not_found"
 
 
-def test_apply_moves_a_receiver_after_a_backup_and_undo_moves_it_back(monkeypatch):
-    moved = {"id": "f_x", "kind": "moved", "group": "placement", "source": "AA:00:00:00:00:01", "confidence": "high",
-             "found": {"x_m": 3.0, "y_m": 2.0, "floor_id": "main", "room": "Kitchen", "distance_m": 2.2}}
-    monkeypatch.setattr(vf, "found", lambda *a: {"findings": [], "fine": [], "thin": [], "points": 0, "runs": 0, "found": [moved]})
+def _named(monkeypatch):
+    from custom_components.padspan_ha import radio_check as rc
+    r = {"source": "AA:00:00:00:00:01", "name": "Hall", "kind": "misplaced", "agree": ["fits"], "placed": {"room": "Den"},
+         "found": {"x_m": 3.0, "y_m": 2.0, "floor_id": "main", "room": "Kitchen", "distance_m": 2.2}, "since": None, "tests": {}}
+    # Named only while it stands where it was placed.
+    monkeypatch.setattr(rc, "check", lambda pts, pos, *a, **k: {"radios": [dict(r)] if pos[r["source"]]["x_m"] != 3.0 else [], "spots": {}})
+
+
+def test_a_receiver_named_here_is_the_cleanup_cards_with_its_backup_and_its_undo(monkeypatch):
+    from custom_components.padspan_ha import cleanup as cu
+    _named(monkeypatch)
     h, vs, mdl, counted, backups, _s = _house(monkeypatch, [])
-    r = asyncio.run(_ws(wsv.ws_vacuum_found_act, h, finding_id="f_x", action="apply")).result
+    (f,) = asyncio.run(_ws(wsv.ws_vacuum_findings, h)).result["found"]
+    assert f["id"] == "cu_AA:00:00:00:00:01" and f["kind"] == "moved" and f["group"] == "placement"
+    r = asyncio.run(_ws(wsv.ws_vacuum_found_act, h, finding_id=f["id"], action="apply")).result
     assert mdl.placed["AA:00:00:00:00:01"] == {"x_m": 3.0, "y_m": 2.0, "z_m": 2.2, "floor_id": "main"}
-    assert backups == [["padspan_ha.fabric"]] and r["found"] == [] and r["done"][0]["undo"] is True
+    assert backups == [["padspan_ha.fabric"]] and r["found"] == [] and r["done"] == []
     assert "robot_found:placement_applied" in counted
-    asyncio.run(_ws(wsv.ws_vacuum_found_act, h, finding_id="f_x", action="undo"))
+    (u,) = asyncio.run(cu.async_check(h))["undo"]                      # one list of changes, one Undo
+    asyncio.run(cu.async_undo(h, u["id"]))
     assert mdl.placed["AA:00:00:00:00:01"] == PLACED["AA:00:00:00:00:01"]
-    assert "robot_found:placement_undone" in counted and "f_x" not in vs.data["robot"]["found"]["done"]
+
+
+def test_ignoring_a_receiver_here_is_its_placed_right_on_every_card(monkeypatch):
+    from custom_components.padspan_ha import cleanup as cu
+    _named(monkeypatch)
+    h, vs, mdl, counted, _b, _s = _house(monkeypatch, [])
+    r = asyncio.run(_ws(wsv.ws_vacuum_found_act, h, finding_id="cu_AA:00:00:00:00:01", action="ignore")).result
+    assert r["found"] == [] and "robot_found:placement_ignored" in counted and mdl.placed == PLACED
+    assert asyncio.run(cu.async_check(h))["radios"] == []
+
+
+def test_a_move_made_before_the_cards_were_one_is_still_undone_here(monkeypatch):
+    h, vs, mdl, counted, _b, _s = _house(monkeypatch, [])
+    was = dict(mdl.placed["AA:00:00:00:00:01"])
+    vs.data["robot"].setdefault("found", {})["done"] = {"f_x": {"kind": "moved", "group": "placement", "action": "apply", "ts": 1.0,
+        "label": "AA:00:00:00:00:01", "undo": {"scanner": {"source": "AA:00:00:00:00:01", "from": was}}}}
+    mdl.placed["AA:00:00:00:00:01"] = {**was, "x_m": 3.0}
+    asyncio.run(_ws(wsv.ws_vacuum_found_act, h, finding_id="f_x", action="undo"))
+    assert mdl.placed["AA:00:00:00:00:01"] == was and "robot_found:placement_undone" in counted
 
 
 def test_a_door_answer_changes_the_walls_and_undo_puts_them_back(monkeypatch):
@@ -475,7 +504,7 @@ def test_acting_never_reaches_calibration():
     src = (CC / "ws_vacuum.py").read_text(encoding="utf-8")
     body = src[src.index("async def ws_vacuum_found_act"):src.index("@websocket_api.websocket_command({\"type\": \"padspan_ha/robot_wifi_readings\"")]
     assert "CALIBRATION_STORE_KEY" not in body and "add_point" not in body and "delete_point" not in body
-    assert "cal." not in body and body.count("_auto_backup(") == 3
+    assert "cal." not in body and body.count("_auto_backup(") == 2
 
 
 def test_no_command_takes_a_field_called_id():
@@ -493,7 +522,7 @@ def test_no_command_takes_a_field_called_id():
                         bad.append(f.name)
     assert bad == []
     src = (CC / "www" / "padspan-ha" / "views" / "robovac_found.js").read_text(encoding="utf-8")
-    assert "act({ id:" not in src and src.count("act({ finding_id:") == 4
+    assert "act({ id:" not in src and src.count("act({ finding_id:") == 3
 
 
 # ── counters: counts only, one literal each ───────────────────────────────────────────────────────────────────────

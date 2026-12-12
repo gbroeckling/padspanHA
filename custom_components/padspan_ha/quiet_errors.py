@@ -217,6 +217,10 @@ cleanup:knn
 cleanup:records
 cleanup:schedule
 cleanup:schedule_task
+fabric_judge:rooms
+fabric_refresh:make
+fabric_refresh:readings
+fabric_refresh:watch
 capture_store:build_header
 capture_store:retention_days
 device_tracker:guest_attrs
@@ -332,6 +336,7 @@ power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
 presence:beacon_cal_settings
+presence:beacon_away
 presence:excluded_sources
 presence:follow_notify_guest
 presence:follow_notify_service
@@ -459,6 +464,7 @@ robot_lineup:after_mapping
 robot_lineup:read
 robot_progress:read
 robot_tighten:build
+robot_tighten:fabric
 robot_tighten:load
 robot_tighten:start
 robot_valetudo_names:refresh

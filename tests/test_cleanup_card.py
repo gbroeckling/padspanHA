@@ -48,7 +48,8 @@ def test_it_is_mounted_in_both_places_for_an_administrator_only():
     assert "cleanup_card.js" in cal and "CU.createCleanupCard(" in cal
     assert re.search(r"if \(CU && ctx\.hass && ctx\.hass\.user && ctx\.hass\.user\.is_admin\)", cal)
     # On the robot's card it sits after What the robot found, which is drawn only for an administrator off a wall.
-    assert card.index("F.foundPart(") < card.index("CU.createCleanupCard(") < card.index("B.beaconPart(")
+    assert card.index("F.foundPart(") < card.index("sheet.appendChild(st.cleanup.node)") < card.index("B.beaconPart(")
+    assert "kit.openCleanup" in card                          # What the robot found opens it
 
 
 def test_it_sends_only_the_cleanup_commands():

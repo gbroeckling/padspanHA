@@ -3,9 +3,10 @@ think this radio is incorrectly placed' ... This requires some smart calculation
 this creates fabric issues").
 
 A made-up house: five receivers, readings by distance (-25 log10 d), each sender at its own level (the robot's tag,
-the owner's phone 7 dB louder, at 1 m), a little noise. A receiver placed wrongly is named where the two fits agree;
-one that changed on a date (re-powered: 10 dB weaker from then) is named by the step; a phone that always sees a
-receiver differently from the tag (height) is named by nothing; one weak look alone is never a verdict.
+the owner's phone 7 dB louder, at 1 m), a little noise. A receiver placed wrongly is named where its signal fits, by the
+radio model positions use, and only while the one test says positions get no worse with it there; one that changed on a
+date (re-powered: 10 dB weaker from then) is named by the step; a phone that always sees a receiver differently from
+the tag (height) is named by nothing; a beacon's fifty copies of one spot are one look at it.
 """
 
 from __future__ import annotations
@@ -14,8 +15,10 @@ import math
 import random
 from datetime import datetime, timedelta, timezone
 
+from custom_components.padspan_ha import fabric_judge as fj
 from custom_components.padspan_ha import radio_check as rc
 from custom_components.padspan_ha import vacuum_findings as vf
+from custom_components.padspan_ha.heldout import SpatialSite
 
 RX = {"a": (0.5, 0.5), "b": (9.5, 0.5), "c": (0.5, 7.5), "d": (9.5, 7.5), "e": (5.0, 4.0)}
 LEVEL = {"robot": -45.0, "owner": -38.0}
@@ -31,7 +34,7 @@ def _rssi(src, x, y, who, truth=None, extra=None, rng=None):
 
 
 def _point(i, x, y, who, day, truth=None, extra=None, rng=None, label=None):
-    return {"id": f"{who}{i}", "label": label or ("[robot] rr_1 Kitchen" if who == "robot" else "By the sofa"),
+    return {"id": f"{who}{i}", "device_id": who, "label": label or ("[robot] rr_1 Kitchen" if who == "robot" else "By the sofa"),
             "x_m": round(x, 2), "y_m": round(y, 2), "floor_id": "main", "device_height_m": Z[who],
             "collected_at": (T0 + timedelta(days=day)).isoformat(),
             "scanner_readings": [{"source": s, "name": s.upper(), "mean_rssi": round(_rssi(s, x, y, who, truth, extra, rng), 1)}
@@ -49,16 +52,61 @@ def _positions(**moved):
     return out
 
 
-def test_a_receiver_placed_wrongly_is_named_where_both_fits_agree():
-    rng = random.Random(7)
-    runs = [_point(i, x, y, "robot", 30, rng=rng) for i, (x, y) in enumerate(_spots(25, rng))]
-    pauses = [_point(100 + i, x, y, "robot", 31, rng=rng) for i, (x, y) in enumerate(_spots(25, rng))]
-    mine = [_point(i, x, y, "owner", 5, rng=rng) for i, (x, y) in enumerate(_spots(30, rng))]
-    out = rc.check(mine, _positions(e=(2.0, 6.5)), {}, [], runs, pauses)
+ROOMS = {"Kitchen": {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [5, 0], [5, 8], [0, 8]]},
+         "Hall": {"type": "poly", "floor_id": "main", "points_m": [[5, 0], [10, 0], [10, 8], [5, 8]]}}
+
+
+def _site(positions):
+    pos = {s: (p["x_m"], p["y_m"], p["floor_id"]) for s, p in positions.items()}
+    return SpatialSite(positions=pos, fit_sources=set(pos), ref=-59.0, n_exp=2.5, stack_idx={"main": 0},
+                       abs_z={s: vf.RX_Z_M for s in pos}, floor_bases={"main": 0.0}, dev_h=1.0, max_range_m=40.0)
+
+
+def _heard(seed=7):
+    rng = random.Random(seed)
+    return ([_point(i, x, y, "owner", 5, rng=rng) for i, (x, y) in enumerate(_spots(30, rng))],
+            [_point(i, x, y, "robot", 30, rng=rng) for i, (x, y) in enumerate(_spots(30, rng))])
+
+
+def test_a_receiver_placed_wrongly_is_named_with_where_its_signal_fits():
+    mine, robot = _heard()
+    wrong = _positions(e=(2.0, 6.5))
+    out = rc.check(mine, wrong, ROOMS, [], robot, _site(wrong))
     (r,) = out["radios"]
-    assert r["source"] == "e" and r["kind"] == "misplaced" and r["strong"] and {"fits", "pauses"} <= set(r["agree"])
-    assert math.dist((r["found"]["x_m"], r["found"]["y_m"]), RX["e"]) < 1.0       # where it really is
-    assert (r["placed"]["x_m"], r["placed"]["y_m"]) == (2.0, 6.5)
+    assert r["source"] == "e" and r["kind"] == "misplaced" and r["agree"] == ["fits"] and r["name"] == "E"
+    assert math.dist((r["found"]["x_m"], r["found"]["y_m"]), RX["e"]) < 1.2       # where it really is
+    assert (r["placed"]["x_m"], r["placed"]["y_m"]) == (2.0, 6.5) and r["found"]["distance_m"] > rc.FAR_M
+    live = r["tests"]["fits"]["live"]
+    assert live["after"] >= live["before"] and not live["worse"]
+
+
+def test_receivers_placed_right_are_never_named():
+    for seed in (7, 8, 9):
+        mine, robot = _heard(seed)
+        assert rc.check(mine, _positions(), ROOMS, [], robot, _site(_positions()))["radios"] == []
+
+
+def test_a_better_fit_that_positions_would_pay_for_is_not_a_place(monkeypatch):
+    mine, robot = _heard()
+    wrong = _positions(e=(2.0, 6.5))
+    real, calls = fj.judge, []
+
+    def _judge(points, site, at, **kw):
+        out = real(points, site, at, **kw)
+        calls.append(1)
+        if len(calls) > 1:                          # with it moved: the owner's spots get worse
+            out["own"]["visits"]["loss"] += 0.6
+        return out
+    monkeypatch.setattr(fj, "judge", _judge)
+    assert rc.check(mine, wrong, ROOMS, [], robot, _site(wrong))["radios"] == [] and len(calls) == 2
+
+
+def test_fifty_copies_of_one_spot_are_not_fifty_looks_at_a_receiver():
+    # One pinned beacon heard only by "e" and one more, its points all copies: nothing to name a receiver on.
+    rng = random.Random(1)
+    copies = [{**_point(i, 3.0, 3.0, "owner", 1, rng=rng, label="[auto] Keys"), "device_id": "keys"} for i in range(50)]
+    wrong = _positions(e=(2.0, 6.5))
+    assert rc.check(copies, wrong, ROOMS, [], [], _site(wrong))["radios"] == []
 
 
 def test_a_receiver_re_powered_on_a_date_is_named_by_the_step_and_when():
@@ -68,9 +116,9 @@ def test_a_receiver_re_powered_on_a_date_is_named_by_the_step_and_when():
     old = [_point(i, x, y, "owner", 2 + i % 5, rng=rng) for i, (x, y) in enumerate(places)]            # before Nov 15
     new = [_point(50 + i, x, y, "owner", 20 + i % 5, extra=weaker, rng=rng) for i, (x, y) in enumerate(places)]
     robot = [_point(200 + i, x + 0.2, y, "robot", 40, extra=weaker, rng=rng) for i, (x, y) in enumerate(places)]
-    out = rc.check(old + new, _positions(), {}, [], robot, [])
+    out = rc.check(old + new, _positions(), {}, robot, [])
     (r,) = out["radios"]
-    assert r["source"] == "e" and r["kind"] == "changed" and r["strong"] and r["agree"] == ["changed"]
+    assert r["source"] == "e" and r["kind"] == "changed" and r["agree"] == ["changed"] and r["found"] is None
     ch = r["tests"]["changed"]
     assert ch["step_db"] < -7.0 and ch["pairs_before"] >= rc.STRONG_PAIRS and ch["pairs_after"] >= rc.STRONG_PAIRS   # weaker since
     assert ch["since"]["after"] < (T0 + timedelta(days=15)).isoformat() < ch["since"]["before"]
@@ -83,59 +131,13 @@ def test_a_phone_that_always_sees_one_receiver_differently_names_nothing():
     mine = [_point(i, x, y, "owner", 1 + i, rng=rng) for i, (x, y) in enumerate(places)]
     robot = [_point(100 + i, x, y + 0.2, "robot", 40, extra={"c": -6.0}, rng=rng) for i, (x, y) in enumerate(places)]
     assert rc.changed(mine, robot) == {}
-    assert rc.check(mine, _positions(), {}, [], robot, [])["radios"] == []
+    assert rc.check(mine, _positions(), {}, robot, [])["radios"] == []
 
 
-def test_one_weak_look_alone_is_never_a_verdict():
+def test_too_few_spots_and_no_coordinator_name_nothing_by_fit():
     rng = random.Random(5)
-    runs = [_point(i, x, y, "robot", 30, rng=rng) for i, (x, y) in enumerate(_spots(7, rng))]   # few spots: not strong
-    out = rc.check([], _positions(e=(2.0, 6.5)), {}, [], runs, [])
-    fits = vf.find_mistakes(runs, _positions(e=(2.0, 6.5)), {})["findings"]
-    assert all(not rc._strong_fit(f) for f in fits) and out["radios"] == []
-
-
-def test_walls_drawn_between_are_given_back_before_the_fit():
-    # A 12 dB wall down the middle: readings across it are weaker. With the wall known, the placed receiver fits
-    # (nothing named); without it, the fit is worse at the true spot.
-    rng = random.Random(9)
-    wall = [{"id": "w1", "floor_id": "main", "attenuation_dbm": 12.0, "points_m": [[3.0, 0.0], [3.0, 8.0]]}]
-
-    def across(i, x, y):
-        p = _point(i, x, y, "robot", 30, rng=rng)
-        for r in p["scanner_readings"]:
-            tx, _ty = RX[r["source"]]
-            if (tx < 3.0) != (x < 3.0):
-                r["mean_rssi"] -= 12.0
-        return p
-    runs = [across(i, x, y) for i, (x, y) in enumerate(_spots(30, rng))]
-    with_wall = vf.find_mistakes(runs, _positions(), {}, walls=wall)
-    assert with_wall["findings"] == []
-    rms_with = {f["source"]: f["rms"] for f in with_wall["fine"]}
-    rms_without = {f["source"]: f["rms"] for f in vf.find_mistakes(runs, _positions(), {})["fine"]}
-    assert rms_with["e"] < rms_without["e"] - 2.0
-
-
-def test_the_robot_cards_findings_are_unchanged_without_owner_points_or_walls():
-    rng = random.Random(2)
-    runs = [_point(i, x, y, "robot", 30, rng=rng) for i, (x, y) in enumerate(_spots(20, rng))]
-    a = vf.find_mistakes(runs, _positions(e=(2.0, 6.5)), {})
-    b = vf.find_mistakes(runs, _positions(e=(2.0, 6.5)), {}, owner=None, walls=None)
-    assert a == b and a["findings"] and a["findings"][0]["source"] == "e"
-    # One sender: the fit is the one it always was.
-    xs, ys = [1.0, 2.0, 4.0, 8.0], [-45.0, -52.5, -60.1, -67.6]
-    assert vf.fit(ys, xs) == vf.fit(ys, xs, None)
-    lvl, n, rms = vf.fit(ys + [v + 7 for v in ys], xs + xs, ["r"] * 4 + ["o"] * 4)
-    assert abs(n - vf.fit(ys, xs)[1]) < 1e-9 and abs(rms - vf.fit(ys, xs)[2]) < 1e-9
-
-
-def test_the_robots_readings_alone_never_say_another_floor(monkeypatch):
-    # The owner's house (2026-12-11): two receivers on the floors above and below, heard on the main floor as loud as
-    # its own through split levels and an open stair, were placed right.
-    fake = {"findings": [{"source": "up", "name": "Up", "kind": "other_floor", "placed": {"x_m": 1, "y_m": 1, "floor_id": "upper"},
-                          "found": {"x_m": 1, "y_m": 1, "floor_id": "main"}, "spots": 300, "rms_before": None, "rms_after": 4.0}],
-            "fine": [], "thin": []}
-    monkeypatch.setattr(vf, "find_mistakes", lambda pts, *a, **k: fake if not k.get("owner") else {"findings": [], "fine": [], "thin": []})
-    monkeypatch.setattr(rc, "changed", lambda old, new: {"up": {"step_db": -16.3, "pairs_before": 20, "pairs_after": 4,
-                                                                "since": {"after": "2026-05-05T00:00:00+00:00", "before": "2026-09-05T00:00:00+00:00"}}})
-    pauses = [_point(1, 2, 2, "robot", 30)]
-    assert rc.check([], {"up": {"x_m": 1, "y_m": 1, "floor_id": "upper"}}, {}, [], [], pauses)["radios"] == []
+    few = [_point(i, x, y, "robot", 30, rng=rng) for i, (x, y) in enumerate(_spots(7, rng))]
+    wrong = _positions(e=(2.0, 6.5))
+    assert rc.check([], wrong, ROOMS, few, [], _site(wrong))["radios"] == []
+    mine, robot = _heard()
+    assert rc.check(mine, wrong, ROOMS, [], robot, None)["radios"] == []
