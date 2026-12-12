@@ -80,7 +80,7 @@ await tryCase("machine", async () => {
   check("machine", simple.join() === "height_m,build,colour:skin,hair,colour:hair,colour:top,colour:bottom,glasses,hat", simple);
   old.set("style", "lifelike");
   const life = keysOf(old.rows());
-  check("machine", old.dirty() && life.join() === "height_m,build,colour:skin,hair,colour:hair,beard,top,colour:top,bottom,colour:bottom,colour:shoes,glasses,hat"
+  check("machine", old.dirty() && life.join() === "height_m,build,colour:skin,colour:eyes,hair,colour:hair,beard,top,colour:top,bottom,colour:bottom,colour:shoes,glasses,hat"
     && old.rows().map(r => r.title).join() === "Body and skin,Hair,Clothes,Extras", { life, titles: old.rows().map(r => r.title) });
   // Every setting and colour the builders have is on the card: nothing of FIGURE is left under "More".
   check("machine", !old.rows().some(r => r.title === "More"), old.rows().map(r => r.title));

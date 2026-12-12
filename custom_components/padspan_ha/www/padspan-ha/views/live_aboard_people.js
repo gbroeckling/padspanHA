@@ -126,8 +126,9 @@ export function figureShows(F, params, key, colour = false){
 
 /** A photo's figure with what a photo never says (FIGURE's ai: false: how it is drawn, a beard) kept from `base`. */
 export function withUnread(F, fromPhoto, base){
-  const out = { ...fromPhoto };
+  const out = { ...fromPhoto, colors: { ...(fromPhoto.colors || {}) } };
   for (const s of F.FIGURE.params) if (s.ai === false) out[s.key] = base[s.key];
+  for (const k of F.FIGURE.colorNoAi || []) out.colors[k] = (base.colors || {})[k];
   return out;
 }
 
@@ -401,8 +402,9 @@ const CSS = `
 `;
 
 /** A small three.js preview, drawn only when what it shows changes (or when tick moves it: a figure's walk).
- *  w × h: its size in px (the editor's 220 × 260 unless given: a figure's card shows it larger). */
-export function makePreview(F, w = 220, h = 260){
+ *  w × h: its size in px (the editor's 220 × 260 unless given: a figure's card shows it larger). tall: framed by its
+ *  height alone, from nearer the front (a figure in a tall frame fills it, instead of being fitted as a ball). */
+export function makePreview(F, w = 220, h = 260, tall = false){
   const wrap = el("div", { class: "prev" }, el("span", { class: "muted" }, t("Loading the preview…")));
   let THREE = null, R = null, scene = null, camera = null, model = null, want = null, dead = false;
   const draw = () => {
@@ -417,8 +419,14 @@ export function makePreview(F, w = 220, h = 260){
       const sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());
       const half = Math.min(THREE.MathUtils.degToRad(camera.fov / 2),
                             Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect));
-      const dist = Math.max(sphere.radius, 0.005) / Math.sin(half) * 1.08;
-      camera.position.copy(sphere.center).addScaledVector(new THREE.Vector3(0.45, 0.35, 1).normalize(), dist);
+      let dist = Math.max(sphere.radius, 0.005) / Math.sin(half) * 1.08, from = new THREE.Vector3(0.45, 0.35, 1);
+      if (tall) {
+        const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3());
+        box.getCenter(sphere.center);
+        dist = Math.max(size.y / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), Math.max(size.x, size.z) / 2 / Math.tan(half)) * 1.16;
+        from = new THREE.Vector3(0.42, 0.16, 1);
+      }
+      camera.position.copy(sphere.center).addScaledVector(from.normalize(), dist);
       camera.near = dist / 100; camera.far = dist * 10;
       camera.updateProjectionMatrix();
       camera.lookAt(sphere.center);

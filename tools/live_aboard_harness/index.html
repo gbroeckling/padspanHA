@@ -16,6 +16,13 @@ const q = new URLSearchParams(location.search);
 const { MODEL, STATES } = q.get("dump")
   ? { MODEL: await (await fetch(q.get("dump") + "/model_get.json")).json(), STATES: Object.fromEntries((await (await fetch(q.get("dump") + "/states.json")).json()).map(st => [st.entity_id, st])) }
   : (await import("../demo/fixture.js")).harnessFixture(q);
+// With dump=: night=1 or sunel=N put that house's sun there, and lightson=1 switches every light it has on (to look at
+// a lit house at night without waiting for one).
+if (q.get("dump")) {
+  if (q.get("night") || q.get("sunel")) { const el = q.get("sunel") ? Number(q.get("sunel")) : -18;
+    STATES["sun.sun"] = { entity_id: "sun.sun", state: el > 0 ? "above_horizon" : "below_horizon", attributes: { elevation: el, azimuth: 240, rising: false } }; }
+  if (q.get("lightson")) for (const st of Object.values(STATES)) if (st.entity_id.startsWith("light.")) { st.state = "on"; st.attributes = { ...st.attributes, brightness: 220 }; }
+}
 const tier = q.get("tier") || "pro";
 const LIGHTS = LM.gatherLights(STATES, {}, {}, tier, {}, {}, {}, {}, Date.now());
 const LBE = Object.fromEntries(LIGHTS.map(l => [l.entity_id, l]));

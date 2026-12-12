@@ -2702,7 +2702,9 @@
      "none",
      "short",
      "long",
-     "bun"
+     "bun",
+     "ponytail",
+     "curly"
     ],
     "def": "short"
    },
@@ -2757,17 +2759,23 @@
    "skin": "Skin",
    "top": "Top",
    "bottom": "Bottom",
-   "shoes": "Shoes"
+   "shoes": "Shoes",
+   "eyes": "Eyes"
   },
   "colors": {
    "hair": "#3a2a1a",
    "skin": "#c8956d",
    "top": "#224466",
    "bottom": "#333333",
-   "shoes": "#2b2b2f"
+   "shoes": "#2b2b2f",
+   "eyes": "#5b3a26"
   },
   "colorOnly": {
-   "shoes": "lifelike"
-  }
+   "shoes": "lifelike",
+   "eyes": "lifelike"
+  },
+  "colorNoAi": [
+   "eyes"
+  ]
  }
 }

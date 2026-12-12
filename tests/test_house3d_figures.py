@@ -118,7 +118,7 @@ _BAD_FIGURES = {
     "an extra key": {"person.alex": {"params": {}, "origin": "build", "shared": True}},
     "params not an object": {"person.alex": {"params": [], "origin": "build"}},
     "a setting FIGURE does not have": {"person.alex": {"params": {"likeness": "exact"}, "origin": "build"}},
-    "a colour for a part FIGURE does not have": {"person.alex": {"params": {"colors": {"eyes": "#000000"}},
+    "a colour for a part FIGURE does not have": {"person.alex": {"params": {"colors": {"nails": "#000000"}},
                                                                   "origin": "build"}},
     "a colour that is not #rrggbb": {"person.alex": {"params": {"colors": {"top": "navy"}}, "origin": "build"}},
 }

@@ -44,15 +44,15 @@ const { t } = await import(`./i18n.js${_q}`).catch(() => ({ t: _fill }));
 const WORDS = {
   style: { simple: () => t("Simple"), lifelike: () => t("Lifelike") },
   build: { slim: () => t("Slim"), medium: () => t("Medium"), broad: () => t("Broad") },
-  hair: { none: () => t("None"), short: () => t("Short"), long: () => t("Long"), bun: () => t("Bun") },
+  hair: { none: () => t("None"), short: () => t("Short"), long: () => t("Long"), bun: () => t("Bun"), ponytail: () => t("Ponytail"), curly: () => t("Curly") },
   top: { tee: () => t("T-shirt"), long: () => t("Long sleeves"), hoodie: () => t("Hoodie"), jacket: () => t("Jacket") },
   bottom: { trousers: () => t("Trousers"), shorts: () => t("Shorts"), skirt: () => t("Skirt") },
 };
 const COLOUR = { skin: () => t("Skin colour"), hair: () => t("Hair colour"), top: () => t("Top colour"), bottom: () => t("Bottom colour"),
-                 shoes: () => t("Shoe colour") };
+                 shoes: () => t("Shoe colour"), eyes: () => t("Eye colour") };
 /** The card's parts, in order: a setting by its key, a colour as "colour:<name>". */
 export const LAYOUT = [
-  [() => t("Body and skin"), ["height_m", "build", "colour:skin"]],
+  [() => t("Body and skin"), ["height_m", "build", "colour:skin", "colour:eyes"]],
   [() => t("Hair"), ["hair", "colour:hair", "beard"]],
   [() => t("Clothes"), ["top", "colour:top", "bottom", "colour:bottom", "colour:shoes"]],
   [() => t("Extras"), ["glasses", "hat"]],
@@ -151,7 +151,7 @@ export function openFigureCard(o){
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeFigureCard(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
   const PW = 230, PH = 330;
-  const preview = PE.makePreview(F, PW, PH);
+  const preview = PE.makePreview(F, PW, PH, true);
   // The editor's own frame for it (live_aboard_people.js .prev), which this card's page does not carry.
   preview.el.style.cssText = `width:${PW}px;height:${PH}px;border-radius:10px;background:linear-gradient(#69727c,#3b4148);display:flex;align-items:center;justify-content:center`;
   const still = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -159,17 +159,19 @@ export function openFigureCard(o){
                esc: (e) => { if (e.key === "Escape") closeFigureCard(); } };
   _open = st;
 
-  // The figure as it will be, walking on the spot while Walk is on (one whole turn every WALK_TURN_MS).
+  // The figure as it will be: walking on the spot while Walk is on (one whole turn every WALK_TURN_MS), standing and
+  // breathing while it is off. A screen that asks for less motion shows it still.
   const show = () => { preview.show((T) => F.buildFigure(T, m.params, { quality: "high" })); pace(); };
   const step = (now) => {
     st.raf = 0;
-    if (_open !== st || !st.walk || m.params.style !== "lifelike") return;
+    if (_open !== st || still || m.params.style !== "lifelike") return;
     if (!st.t0) st.t0 = now;
-    preview.tick((g) => F.poseFigure(g, 2 * Math.PI * (now - st.t0) / WALK_TURN_MS, 1));
+    const s = (now - st.t0) / 1000;
+    preview.tick((g) => (st.walk ? F.poseFigure(g, 2 * Math.PI * s * 1000 / WALK_TURN_MS, 1) : F.poseFigure(g, 0, 0, s * 1.7)));
     st.raf = requestAnimationFrame(step);
   };
   function pace(){
-    const on = st.walk && m.params.style === "lifelike" && typeof requestAnimationFrame === "function";
+    const on = !still && m.params.style === "lifelike" && typeof requestAnimationFrame === "function";
     if (on && !st.raf) st.raf = requestAnimationFrame(step);
     if (!on) preview.tick((g) => F.poseFigure(g, 0, 0));
   }
@@ -213,8 +215,8 @@ export function openFigureCard(o){
     for (const tag of ["input", "select"]) for (const n of grid.querySelectorAll(tag)) n.disabled = locked;
     foot();
   }
-  // Save, Cancel and Remove, and what stands in their way.
-  const footEl = el("div", {});
+  // Save, Cancel and Remove, and what stands in their way: kept in sight at the card's foot however long the card is.
+  const footEl = el("div", { style: "position:sticky;bottom:-18px;padding:2px 0 14px;background:linear-gradient(180deg,rgba(11,23,16,0),#0b1710 30%)" });
   function foot(){
     const kids = [];
     if (why) kids.push(el("div", { style: C.warn }, why));

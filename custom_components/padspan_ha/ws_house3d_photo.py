@@ -405,6 +405,13 @@ def _read_off_a_photo(p: Any) -> bool:
     return isinstance(p, dict) and isinstance(p.get("key"), str) and p.get("ai") is not False
 
 
+def _colours_off_a_photo() -> list[str]:
+    """The figure's colours the AI Task is asked for: not FIGURE's colorNoAi (the eyes: a face's, which the prompt
+    keeps out). Those keep what the figure had (the panel's withUnread)."""
+    never = set(_figure_spec().get("colorNoAi") or [])
+    return [n for n in B.figure_colour_names() if n not in never]
+
+
 def _figure_structure() -> dict[str, dict]:
     fig = _figure_spec()
     s: dict[str, dict] = {}
@@ -412,7 +419,7 @@ def _figure_structure() -> dict[str, dict]:
         f = _param_field(p, "the figure") if _read_off_a_photo(p) else None
         if f:
             s[f"param_{p['key']}"] = f
-    for name in B.figure_colour_names():
+    for name in _colours_off_a_photo():
         s[f"color_{name}"] = _field(f"The {name.replace('_', ' ')} colour, #rrggbb", {"text": {}}, required=True)
     return s
 
@@ -590,7 +597,7 @@ def _parse_figure(a: dict | None) -> dict[str, Any]:
             used = used or _readable(p, v)
             raw[p["key"]] = v
     colours = {}
-    for name in B.figure_colour_names():
+    for name in _colours_off_a_photo():
         c = _colour(a.get(f"color_{name}"))
         if c:
             colours[name] = c

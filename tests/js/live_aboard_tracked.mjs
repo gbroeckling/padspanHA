@@ -180,7 +180,7 @@ await tryCase("walk: a lifelike figure walks on its legs, a stride per step, and
   const end = item("person.alex"), back = end.legs;
   check("walk: a lifelike figure walks on its legs, a stride per step, and stands again",
     !!rest && !start.marker && start.walking && liveMs === TR.WALK_MS.low && mid.walked > 0.2 && Math.abs(mid.walked - (mid.at[0] - 6)) < 0.05
-    && Math.abs(turned.hips[0]) > 0.05 && turned.hips[0] * turned.hips[1] < 0 && turned.y < rest.y
+    && Math.abs(turned.hips[0] - turned.hips[1]) > 0.05 && turned.y < rest.y
     && !end.walking && end.at[0] === 8 && Math.abs(end.walked - 2) < 0.3 && JSON.stringify(back) === JSON.stringify(rest) && st().liveMs === 0,
     { start, mid, end, rest, turned, back });
   FILE.figures["person.alex"] = was;

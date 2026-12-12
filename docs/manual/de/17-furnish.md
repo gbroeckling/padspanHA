@@ -178,11 +178,15 @@ bleibt, wo es ist.
   Person einverstanden ist, und schickt nichts, bis das angehakt ist. Er empfiehlt einen lokalen AI
   Task.
 - **Einfach oder lebensecht.** Eine Figur mit **Simple** ist ein glatter Körper mit Kopf. Eine mit
-  **Lifelike** hat Arme und Beine, trägt, was du wählst (T-Shirt, Langarm, Kapuzenpulli oder Jacke;
-  Hose, kurze Hose oder Rock; die Farbe der Schuhe; einen Bart), und geht auf ihren Beinen, wenn die
-  Person sich bewegt. Eine neue Figur beginnt lebensecht. Eine Figur, die du früher gemacht hast,
-  bleibt einfach, bis du sie änderst. Ein Foto füllt Kleidung und Farben aus, nie den Körper und
-  nie einen Bart.
+  **Lifelike** ist ein geformter Körper mit modelliertem Kopf und gemaltem Gesicht (Augen in der
+  Farbe, die du wählst, Brauen, Nase, Mund), Haaren in einem von sechs Schnitten (keine, kurz, lang,
+  Dutt, Pferdeschwanz, lockig), Händen und Schuhen. Sie trägt, was du wählst (T-Shirt, Langarm,
+  Kapuzenpulli oder Jacke; Hose, kurze Hose oder Rock; die Farbe der Schuhe; einen Bart; eine
+  Brille; eine Kappe), und geht auf ihren Beinen, wenn die Person sich bewegt: Jeder Fuß bleibt, wo
+  er aufgesetzt wurde, während der Körper darüber hinweggeht, und die Arme schwingen gegen die
+  Beine. Eine neue Figur beginnt lebensecht. Eine Figur, die du früher gemacht hast, bleibt einfach,
+  bis du sie änderst. Ein Foto füllt Kleidung und Farben aus, nie den Körper, einen Bart oder die
+  Augenfarbe.
 - **Halte eine Person in Live Aboard gedrückt**, um ihre Figur dort zu ändern, wo sie steht: Die
   Karte zeigt die gehende Figur neben ihren Einstellungen, und **Save** behält sie. Wer noch keine
   Figur hat, bekommt dort eine neue. Ein Tippen zeigt weiter die kleine Karte der Person. Auf einem

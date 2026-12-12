@@ -59,7 +59,7 @@ def test_no_house_changes_by_itself():
     assert B.clamp_figure({})["style"] == "simple"
     # What only the lifelike body has is marked so, for the card and the editor to leave out on a simple one.
     assert {k for k, p in spec.items() if p.get("only") == "lifelike"} == {"beard", "top", "bottom"}
-    assert B.data()["figure"]["colorOnly"] == {"shoes": "lifelike"}
+    assert B.data()["figure"]["colorOnly"] == {"shoes": "lifelike", "eyes": "lifelike"}
 
 
 def test_a_hold_on_a_person_opens_it_and_a_wall_never_does():

@@ -59,6 +59,7 @@ export { roomStagger };
 export const WALK_MS = { high: 40, low: 100 };
 const WALK_SPEED = 1.3;                    // m/s: a stroll across a room
 const JUMP_M = 8;                          // further than this (or another floor): there at once
+const TURN_RAD_S = 7;                      // a lifelike figure turns this fast (rad/s): about a quarter turn in a fifth of a second
 const WALK_EASE_M = 0.35;                  // a lifelike figure's walk grows from standing, and ends in it, over this far
 const CARRY_H = 0.9;                       // a beacon's height above its floor: in a pocket, on keys
 const SCANNER_Z = 2.2;                     // a scanner with no height: the map's own default
@@ -412,7 +413,17 @@ export function createTrackedLayer(ctx){
   const { THREE } = ctx;
   const items = new Map();                  // key -> what is drawn for it
   const since = new Map();                  // person -> {room, t (null: the room they were in when first seen)}
-  let quality = "low", last = null, markerRes = null, tagRes = null;
+  let quality = "low", last = null, markerRes = null, tagRes = null, blobRes = null;
+  // A soft round shadow on the floor under each person's figure (the furniture's own blob: ctx.blobTex), so they
+  // stand on the floor rather than over it, on Low (which casts no shadows) and under the cast shadow on High.
+  function blob(){
+    if (!ctx.blobTex) return null;
+    if (!blobRes) blobRes = { geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      mat: new THREE.MeshBasicMaterial({ map: ctx.blobTex, color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false }) };
+    const m = new THREE.Mesh(blobRes.geo, blobRes.mat);
+    m.position.y = 0.014; m.renderOrder = 2; m.name = "blob";
+    return m;
+  }
   // Trails: the ribbons drawn, their one material, and what they were drawn from.
   let trailMeshes = [], trailMat = null, trailSig = null, trailSrc = null;
   const _vp = new THREE.Vector4(), _wp = new THREE.Vector3();
@@ -702,6 +713,9 @@ export function createTrackedLayer(ctx){
           if (w.dim) dim(I.body);
           I.body.g.traverse((o) => { if (o.isMesh) { o.castShadow = quality === "high" && !I.body.plain && !w.dim; o.receiveShadow = false; } });
           I.root.add(I.body.g);
+          // Under a figure (not the soft marker, which is its own disc): its shadow, as wide as it is.
+          if (I.blob) { I.root.remove(I.blob); I.blob = null; }
+          if (w.kind === "person" && !I.body.own && S && (I.blob = blob())) { I.blob.scale.set(S.w * 1.25, 1, S.w * 1.05); I.root.add(I.blob); }
           I.look = look; I.marker = I.body.own && w.kind === "person"; I.plain = !!I.body.plain; I.dim = !!w.dim;
           changed = true;
         }
@@ -740,7 +754,14 @@ export function createTrackedLayer(ctx){
       last = t;
       for (const I of now) {
         const dx = I.to.x - I.at.x, dy = I.to.y - I.at.y, dz = I.to.z - I.at.z, d = Math.hypot(dx, dy, dz), stepM = WALK_SPEED * dt;
-        if (Math.hypot(dx, dz) > 0.01) I.yaw = Math.atan2(dx, dz);              // faces where it goes (+z is its front)
+        if (Math.hypot(dx, dz) > 0.01) {
+          // Faces where it goes (+z is its front); a lifelike figure turns to it rather than snapping round.
+          const want = Math.atan2(dx, dz);
+          if (I.body && I.body.g.userData && I.body.g.userData.parts && I.body.g.userData.parts.joints && dt > 0) {
+            const d = Math.atan2(Math.sin(want - I.yaw), Math.cos(want - I.yaw)), step = TURN_RAD_S * dt;
+            I.yaw = Math.abs(d) <= step ? want : I.yaw + Math.sign(d) * step;
+          } else I.yaw = want;
+        }
         if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; }
         else { I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM); I.walked += stepM; }
         pose(I, t);
@@ -843,8 +864,8 @@ export function createTrackedLayer(ctx){
     dispose(){
       dropTrails(); if (trailMat) trailMat.dispose(); trailMat = null;
       for (const k of [...items.keys()]) drop(k);
-      for (const R of [markerRes, tagRes]) if (R) for (const v of Object.values(R)) v.dispose();
-      markerRes = null; tagRes = null; since.clear();
+      for (const R of [markerRes, tagRes, blobRes]) if (R) for (const v of Object.values(R)) v.dispose();
+      markerRes = null; tagRes = null; blobRes = null; since.clear();
     },
   };
 }
