@@ -637,6 +637,7 @@ const W_FEATURE = {
   beacon_auto_calibrate: "Calibrates itself from pinned beacons",
   ha_entity_scanner_distance_enabled: "Home Assistant: distance to each receiver",
   lights_panel_enabled: "Atlas in the Home Assistant sidebar",
+  panels_admin_only: "Only administrators see PadSpan",
   onboarding_completed: "Finished the first-run setup",
   apple_auto_classify: "Sorts Apple devices by type",
   radio_map_enabled: "Radio Map tab",

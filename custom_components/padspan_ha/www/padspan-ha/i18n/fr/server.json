@@ -187,6 +187,7 @@
 "This radio's name matches more than one HA device ({devices}). Rename them so none is contained in another, then try again.": "Le nom de cette radio correspond à plus d’un appareil HA ({devices}). Renommez-les pour qu’aucun ne soit contenu dans un autre, puis réessayez.",
 "There's no area called {area} in Home Assistant.": "Il n’y a pas de pièce nommée {area} dans Home Assistant.",
 "North must be a finite number of degrees": "Le nord doit être un nombre fini de degrés",
+"Only an administrator can choose who sees PadSpan in the sidebar": "Seul un administrateur peut choisir qui voit PadSpan dans la barre latérale",
 "Only an administrator can change Enhanced security": "Seul un administrateur peut modifier la sécurité renforcée",
 "The data mode is \"live\" (your own house) or \"sample\" (the sample house)": "Le mode de données est \"live\" (votre maison) ou \"sample\" (la maison d’exemple)",
 "Only an administrator can change the usage report": "Seul un administrateur peut modifier le rapport d’utilisation",

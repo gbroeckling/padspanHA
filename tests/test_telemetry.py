@@ -289,7 +289,9 @@ def test_nothing_from_the_house_is_in_the_report():
     # Raised 4970 -> 5070 (2026-11-25) for the top-level addons (~95 bytes
     # here): the licence as a word, the add-ons used, and what the house has
     # that an add-on is for (addon_report.py). Words and counts only.
-    assert len(text) < 5070
+    # Raised 5070 -> 5110 (2026-12-12) for features.panels_admin_only (~27 bytes):
+    # whether PadSpan is kept to administrators (#114). On or off, nothing more.
+    assert len(text) < 5110
 
 
 def test_presets_are_capped_at_ten_per_report():

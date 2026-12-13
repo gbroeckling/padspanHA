@@ -76,6 +76,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Enhanced security (ws_common.require_admin_if_enhanced): off = every
     # command as before; on = only an admin changes the home's shared setup.
     # Only an admin turns it on or off.
+    # PadSpan HA and the Atlas in the sidebar for administrators only (#114): panel.py hands it to Home Assistant, which
+    # then neither lists them for anyone else nor opens them at their address. An administrator's choice, always.
+    "panels_admin_only": False,
     "enhanced_security": False,    # ON for a brand-new install (async_load); an existing home keeps what it has
     "update_check_enabled": True,  # daily version ping to padspan.traks.ca (see README)
     # Opt-in usage report (telemetry.py). OFF until a person turns it on;

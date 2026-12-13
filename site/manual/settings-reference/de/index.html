@@ -85,7 +85,7 @@ Entität braucht ein Neuladen von PadSpan).</li>
 <li><b>Mit eingeschalteter erweiterter Sicherheit</b> (bei einer neuen Installation an) kann nur ein
 Administrator von Home Assistant PadSpans gemeinsame Einrichtung ändern. Ein paar Einstellungen
 ändert immer nur ein Administrator, egal wie die erweiterte Sicherheit steht: die erweiterte
-Sicherheit selbst, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame
+Sicherheit selbst, wer PadSpan sieht, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame
 Möbelbibliothek, wer in Live Aboard zu sehen ist, und die Adresse von ESPresense Companion.</li>
 <li><b>Jede Einstellung ist in PadSpans Backups</b>, und ein Zurücksetzen auf Werkseinstellungen setzt
 sie auf diese Standardwerte zurück (dein Lizenzschlüssel bleibt). Siehe
@@ -215,6 +215,7 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><th>Card: control</th><th>Default</th><th>Range or choices</th><th>What it does</th><th>Key</th></tr>
   <tr><td>Update Check</td><td>on</td><td>on or off</td><td>The daily check for a new version (<a href="/manual/install-update-uninstall/de/">chapter 3</a>).</td><td><code>update_check_enabled</code></td></tr>
   <tr><td>Enhanced security</td><td>off</td><td>on or off</td><td>Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had.</td><td><code>enhanced_security</code></td></tr>
+  <tr><td>Who sees PadSpan: Administrators only</td><td>off</td><td>on or off</td><td>PadSpan HA and the Atlas in the sidebar for administrators only, at once (<a href="/manual/users-and-security/de/">chapter 21</a>). An administrator's choice, always.</td><td><code>panels_admin_only</code></td></tr>
   <tr><td>Help improve PadSpan</td><td>off</td><td>on or off</td><td>The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends.</td><td><code>telemetry_enabled</code></td></tr>
   <tr><td>Help improve PadSpan: Where you heard of PadSpan</td><td>empty</td><td></td><td>Your answer, one word from a fixed list, sent with the report. Empty: not said.</td><td><code>telemetry_heard</code></td></tr>
 </table>

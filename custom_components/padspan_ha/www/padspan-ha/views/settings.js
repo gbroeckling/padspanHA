@@ -1558,6 +1558,39 @@ function _settingsPresence(ctx, el){
     ),
   ]));
 
+  // ── Who sees PadSpan (#114) ────────────────────────────────────────────────
+  // OFF by default; only an administrator changes it (ws_settings). On, Home Assistant itself keeps both panels from
+  // everyone else (panel.py require_admin), and every open sidebar follows at once.
+  const seeOn = settings.panels_admin_only === true;
+  const seeBtn = el("button", { class: "btn inline", "data-admin-only": "1", style: seeOn
+    ? "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700"
+    : "color:#94a3b8" }, seeOn ? t("On") : t("Off"));
+  if (!secAdmin) { seeBtn.disabled = true; seeBtn.title = t("Only an administrator can change this"); }
+  seeBtn.addEventListener("click", async () => {
+    try {
+      // Home Assistant draws this page afresh when its panel changes: the address brings it back to this card.
+      const u = new URL(window.location.href);
+      for (const [k, v] of [["view", "settings"], ["tab", "presence"], ["part", "who_sees"]]) u.searchParams.set(k, v);
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      await ctx.actions.settingsSet({ panels_admin_only: !seeOn });
+      ctx.toast(!seeOn ? t("Only administrators see PadSpan now") : t("Everyone sees PadSpan now"));
+      ctx.actions.renderRooms();
+    } catch(e) { ctx.toast(t("Failed to save setting: {error}", { error: ctx.helpers.errorText(e) }), true); }
+  });
+  put("privacy", el("div", { class: "card", "data-focus-part": "who_sees" }, [
+    el("div", { class: "h2" }, t("Who sees PadSpan")),
+    el("div", { class: "muted", style: "font-size:12px;margin-bottom:12px;line-height:1.55" },
+      t("Everyone who can sign in to this Home Assistant finds PadSpan HA and the Atlas in the sidebar. Turn this on to keep both for administrators: nobody else finds them there or can open them. A wall screen signed in as someone who isn't an administrator loses the Atlas too. The room sensors PadSpan makes are ordinary Home Assistant entities, so everyone signed in can still see those.")
+    ),
+    el("div", { style: rowStyle }, [
+      el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Administrators only")),
+      seeBtn,
+    ]),
+    el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
+      secAdmin ? t("Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+    ),
+  ]));
+
   // ── Help improve PadSpan (opt-in usage report) ─────────────────────────────
   // OFF by default. The Preview shows the exact JSON that would go, before or
   // after opting in; the backend refuses to send anything identifier-shaped

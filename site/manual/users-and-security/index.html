@@ -70,7 +70,8 @@ footer p{margin:4px 0}
 <p>PadSpan uses Home Assistant's own users. There are no PadSpan accounts or passwords: what someone
 may do in PadSpan follows from whether their Home Assistant user is an <b>administrator</b>.</p>
 <h2 id="who-can-open-padspan">Who can open PadSpan</h2>
-<p>Every Home Assistant user can open PadSpan and the sidebar Atlas, and see everything on them.
+<p>Every Home Assistant user can open PadSpan and the sidebar Atlas, and see everything on them, unless an
+administrator keeps both for administrators (<a href="#padspan-for-administrators-only">below</a>).
 Household members can always use the lights, the emergency lighting test, the house alarm on the
 emergency button (as far as their Home Assistant login can use the alarm) and Follow's test
 notification, change the theme, and change the choices kept in their own browser (Map or 3D, what the
@@ -104,9 +105,20 @@ a free-Pro invite;</li>
 <li>WLED: change a light's own settings, its matrix, who runs it, teams, and remembered looks;</li>
 <li>set the ESPresense Companion address and import from it;</li>
 <li>reload PadSpan, and read its quiet-error counts;</li>
-<li>turn Enhanced security on or off.</li>
+<li>turn Enhanced security on or off, and choose who sees PadSpan.</li>
 </ul>
 <p>Someone who isn't an administrator is told so when they try.</p>
+<h2 id="padspan-for-administrators-only">PadSpan for administrators only</h2>
+<p><b>Settings → Tracking → Privacy, updates and feedback → Who sees PadSpan → Administrators only.</b> Off in
+every home until an administrator turns it on. While it is on, PadSpan HA and the Atlas are in the sidebar
+for administrators only: nobody else finds them there, and their addresses don't open for anyone else. It
+takes effect at once, in both directions, without a restart.</p>
+<ul>
+<li>A wall screen or tablet signed in as someone who isn't an administrator loses the Atlas too. Leave this
+off in a house with one.</li>
+<li>It covers PadSpan's own two pages. The room sensors, trackers and lights PadSpan makes are ordinary Home
+Assistant entities, so everyone signed in can still see those on dashboards and in Home Assistant itself.</li>
+</ul>
 <h2 id="enhanced-security">Enhanced security</h2>
 <p>For homes where other people have Home Assistant accounts.
 <b>Settings → Tracking → Privacy, updates and feedback → Enhanced security.</b> A new install starts with

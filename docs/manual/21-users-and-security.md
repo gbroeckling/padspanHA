@@ -7,7 +7,8 @@ may do in PadSpan follows from whether their Home Assistant user is an **adminis
 
 ## Who can open PadSpan
 
-Every Home Assistant user can open PadSpan and the sidebar Atlas, and see everything on them.
+Every Home Assistant user can open PadSpan and the sidebar Atlas, and see everything on them, unless an
+administrator keeps both for administrators ([below](#padspan-for-administrators-only)).
 Household members can always use the lights, the emergency lighting test, the house alarm on the
 emergency button (as far as their Home Assistant login can use the alarm) and Follow's test
 notification, change the theme, and change the choices kept in their own browser (Map or 3D, what the
@@ -43,9 +44,21 @@ Whatever the settings, only an administrator can:
 - WLED: change a light's own settings, its matrix, who runs it, teams, and remembered looks;
 - set the ESPresense Companion address and import from it;
 - reload PadSpan, and read its quiet-error counts;
-- turn Enhanced security on or off.
+- turn Enhanced security on or off, and choose who sees PadSpan.
 
 Someone who isn't an administrator is told so when they try.
+
+## PadSpan for administrators only
+
+**Settings → Tracking → Privacy, updates and feedback → Who sees PadSpan → Administrators only.** Off in
+every home until an administrator turns it on. While it is on, PadSpan HA and the Atlas are in the sidebar
+for administrators only: nobody else finds them there, and their addresses don't open for anyone else. It
+takes effect at once, in both directions, without a restart.
+
+- A wall screen or tablet signed in as someone who isn't an administrator loses the Atlas too. Leave this
+  off in a house with one.
+- It covers PadSpan's own two pages. The room sensors, trackers and lights PadSpan makes are ordinary Home
+  Assistant entities, so everyone signed in can still see those on dashboards and in Home Assistant itself.
 
 ## Enhanced security
 

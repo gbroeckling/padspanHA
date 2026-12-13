@@ -2039,7 +2039,7 @@ _FEATURE_FLAGS: tuple[str, ...] = (
     "quiet_mode", "lights_showcase", "lights_fit_rooms", "lights_hide_untouched",
     "lights_hide_device_codes", "lights_isolux", "lights_automorph_enabled",
     "lights_show_beacons",
-    "lights_panel_enabled", "radio_map_enabled", "distortion_map_enabled",
+    "lights_panel_enabled", "panels_admin_only", "radio_map_enabled", "distortion_map_enabled",
     "occupancy_hybrid_enabled", "rssi_capture_enabled", "forensics_enabled",
     "mac_rotation_bridging", "beacon_auto_calibrate", "beacon_profiling_enabled",
     "espresense_mqtt_enabled", "tasmota_ble_enabled", "mqtt_publish_enabled", "bermuda_ignore",

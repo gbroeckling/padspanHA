@@ -81,7 +81,7 @@ need more say so on their card (the Atlas's sidebar entry needs a Home Assistant
 ticked kind of entity needs PadSpan to reload).</li>
 <li><b>With Enhanced security on</b> (on for a new install), only a Home Assistant administrator can change
 PadSpan's shared setup. A few settings are an administrator's whatever it says: Enhanced security
-itself, the usage report, Vacation Mode, guest tags, the AI and the shared furniture library, who
+itself, who sees PadSpan, the usage report, Vacation Mode, guest tags, the AI and the shared furniture library, who
 shows in Live Aboard, and ESPresense Companion's address.</li>
 <li><b>Every setting is in PadSpan's backups</b>, and a Factory Reset puts them back to these defaults
 (keeping your licence key). See <a href="/manual/backup-restore-moving/">chapter 22</a>.</li>
@@ -207,6 +207,7 @@ folding heading on that tab.</p>
   <tr><th>Card: control</th><th>Default</th><th>Range or choices</th><th>What it does</th><th>Key</th></tr>
   <tr><td>Update Check</td><td>on</td><td>on or off</td><td>The daily check for a new version (<a href="/manual/install-update-uninstall/">chapter 3</a>).</td><td><code>update_check_enabled</code></td></tr>
   <tr><td>Enhanced security</td><td>off</td><td>on or off</td><td>Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had.</td><td><code>enhanced_security</code></td></tr>
+  <tr><td>Who sees PadSpan: Administrators only</td><td>off</td><td>on or off</td><td>PadSpan HA and the Atlas in the sidebar for administrators only, at once (<a href="/manual/users-and-security/">chapter 21</a>). An administrator's choice, always.</td><td><code>panels_admin_only</code></td></tr>
   <tr><td>Help improve PadSpan</td><td>off</td><td>on or off</td><td>The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends.</td><td><code>telemetry_enabled</code></td></tr>
   <tr><td>Help improve PadSpan: Where you heard of PadSpan</td><td>empty</td><td></td><td>Your answer, one word from a fixed list, sent with the report. Empty: not said.</td><td><code>telemetry_heard</code></td></tr>
 </table>

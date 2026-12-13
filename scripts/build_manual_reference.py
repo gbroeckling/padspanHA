@@ -1403,6 +1403,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "ripple_enabled": (T + "Home Assistant and integrations", "Ripple", "Read Ripple's rooms, switches and links", "Shown only with the Ripple integration. Each Ripple room in a Home Assistant area is that room's motion; Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room. Off: they are motion sensors like any other. Needs Pro or the add-on named on its card."),
     "update_check_enabled": (T + "Privacy, updates and feedback", "Update Check", "Update check", "The daily check for a new version ([chapter 3](03-install-update-uninstall.md))."),
     "enhanced_security": (T + "Privacy, updates and feedback", "Enhanced security", "", "Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had."),
+    "panels_admin_only": (T + "Privacy, updates and feedback", "Who sees PadSpan", "Administrators only", "PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always."),
     "telemetry_enabled": (T + "Privacy, updates and feedback", "Help improve PadSpan", "", "The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends."),
     "telemetry_heard": (T + "Privacy, updates and feedback", "Help improve PadSpan", "Where you heard of PadSpan", "Your answer, one word from a fixed list, sent with the report. Empty: not said."),
     # Settings → Features

@@ -20,7 +20,7 @@ der Code nicht übereinstimmen.
 - **Mit eingeschalteter erweiterter Sicherheit** (bei einer neuen Installation an) kann nur ein
   Administrator von Home Assistant PadSpans gemeinsame Einrichtung ändern. Ein paar Einstellungen
   ändert immer nur ein Administrator, egal wie die erweiterte Sicherheit steht: die erweiterte
-  Sicherheit selbst, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame
+  Sicherheit selbst, wer PadSpan sieht, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame
   Möbelbibliothek, wer in Live Aboard zu sehen ist, und die Adresse von ESPresense Companion.
 - **Jede Einstellung ist in PadSpans Backups**, und ein Zurücksetzen auf Werkseinstellungen setzt
   sie auf diese Standardwerte zurück (dein Lizenzschlüssel bleibt). Siehe

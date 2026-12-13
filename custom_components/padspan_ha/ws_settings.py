@@ -851,6 +851,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("presence_poll_interval_s"): vol.Coerce(int),
         vol.Optional("ble_reseed_interval_s"): vol.Coerce(int),
         vol.Optional("lights_panel_enabled"): bool,
+        vol.Optional("panels_admin_only"): bool,              # #114, an administrator's choice
         vol.Optional("bermuda_ignore"): bool,
         vol.Optional("ripple_enabled"): bool,                 # ripple.py, off by default; read only with its add-on
         vol.Optional("tags_room_events_enabled"): bool,
@@ -953,6 +954,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             _user = getattr(connection, "user", None)
             if _user is not None and getattr(_user, "is_admin", True) is False:
                 connection.send_error(msg["id"], "unauthorized", "Only an administrator can change Enhanced security")
+                return
+        if "panels_admin_only" in msg:
+            # Who sees PadSpan in the sidebar is an administrator's, always (#114).
+            _user = getattr(connection, "user", None)
+            if _user is not None and getattr(_user, "is_admin", True) is False:
+                connection.send_error(msg["id"], "unauthorized", "Only an administrator can choose who sees PadSpan in the sidebar")
                 return
         if "leak_sensor_choice" in msg:
             # Which sensors are leak sensors silences or raises alarms: an administrator's, always (issue #112).
@@ -1754,7 +1761,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "ha_entity_distance_enabled", "ha_entity_scanner_distance_enabled",
                     "mqtt_publish_enabled", "espresense_mqtt_enabled", "tasmota_ble_enabled", "aggressive_ble_reseed",
                     "ha_entity_occupancy_enabled", "subzones_enabled", "screens_remote_enabled",
-                    "overview_atlas", "lights_panel_enabled", "atlas_emergency_button", "atlas_live_colours", "bermuda_ignore", "bright_reveal_presence",
+                    "overview_atlas", "lights_panel_enabled", "panels_admin_only", "atlas_emergency_button", "atlas_live_colours", "bermuda_ignore", "bright_reveal_presence",
                     "atlas_weather_enabled", "atlas_alert_pulse", "emergency_notify", "atlas_heatmap_enabled", "atlas_audio_enabled", "atlas_shades_enabled", "atlas_thermostats_enabled",
                     "atlas_3d_enabled", "atlas_3d_people", "atlas_3d_tags", "atlas_3d_library",
                     "atlas_3d_weather", "atlas_3d_showcase", "ai_photos_enabled", "ai_stairs_enabled", "ai_plans_enabled", "ai_plan_build_enabled",
@@ -1935,6 +1942,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             if inspect.isawaitable(_stepped):
                 await _stepped
         _tel_before = bool(st.data.get("telemetry_enabled"))
+        _admins_before = bool(st.data.get("panels_admin_only"))
         await st.async_set(**payload)
 
         # ── Live Aboard turned on → its heights join the placement records
@@ -1942,6 +1950,15 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if msg.get("atlas_3d_enabled") is True:
             from .house3d_heights import async_move_heights  # noqa: PLC0415
             hass.async_create_task(async_move_heights(hass))
+
+        # ── PadSpan for administrators only, switched → both panels are handed to Home Assistant again with it, so
+        # every open sidebar follows now, without a restart (#114).
+        if bool(st.data.get("panels_admin_only")) != _admins_before:
+            from .panel import async_setup_panel  # noqa: PLC0415
+            try:
+                await async_setup_panel(hass)
+            except Exception as err:
+                _LOGGER.warning("The sidebar could not be changed: %s. Restart Home Assistant for the new choice to take effect", err)
 
         # ── A leak choice saved: "Not a leak sensor" ends its alarm at once,
         # quietly; a sensor now counted while wet latches (flood_latch.py). The

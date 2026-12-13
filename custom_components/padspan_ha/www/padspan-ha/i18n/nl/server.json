@@ -187,6 +187,7 @@
 "This radio's name matches more than one HA device ({devices}). Rename them so none is contained in another, then try again.": "De naam van deze radio past bij meer dan één HA-apparaat ({devices}). Hernoem ze zodat geen enkele in een andere zit, en probeer het opnieuw.",
 "There's no area called {area} in Home Assistant.": "Er is geen ruimte met de naam {area} in Home Assistant.",
 "North must be a finite number of degrees": "Noord moet een eindig aantal graden zijn",
+"Only an administrator can choose who sees PadSpan in the sidebar": "Alleen een beheerder kan kiezen wie PadSpan in de zijbalk ziet",
 "Only an administrator can change Enhanced security": "Alleen een beheerder kan de uitgebreide beveiliging wijzigen",
 "The data mode is \"live\" (your own house) or \"sample\" (the sample house)": "De gegevensmodus is \"live\" (je eigen huis) of \"sample\" (het voorbeeldhuis)",
 "Only an administrator can change the usage report": "Alleen een beheerder kan het gebruiksrapport wijzigen",

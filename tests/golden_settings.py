@@ -223,6 +223,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "presence_poll_interval_s": one(10),
     "ble_reseed_interval_s": one(15),
     "lights_panel_enabled": BOOL,
+    "panels_admin_only": BOOL,
     "bermuda_ignore": BOOL,
     "ripple_enabled": BOOL,
     "tags_room_events_enabled": BOOL,
