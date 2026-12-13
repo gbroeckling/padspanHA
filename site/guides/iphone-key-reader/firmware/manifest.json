@@ -1,0 +1,24 @@
+{
+  "name": "IRK Capture (irk-capture 1.7.12, ESPHome 2026.11.2)",
+  "version": "1.7.12",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [{"path": "esp32/firmware.factory.bin", "offset": 0}]
+    },
+    {
+      "chipFamily": "ESP32-C3",
+      "parts": [{"path": "esp32c3/firmware.factory.bin", "offset": 0}]
+    },
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [{"path": "esp32s3/firmware.factory.bin", "offset": 0}]
+    },
+    {
+      "chipFamily": "ESP32-C6",
+      "parts": [{"path": "esp32c6/firmware.factory.bin", "offset": 0}]
+    }
+  ]
+}
