@@ -92,6 +92,123 @@ def mobile_app_notify_service(hass: HomeAssistant, device: Any) -> str | None:
         if _alnum(s[len("mobile_app_"):]) in want:
             return s
     return None
+
+
+# ── Whose phone, and its key ──────────────────────────────────────────────────
+# A key saved for a phone (views/iphone_irk.js linkKey) is labelled with the
+# name typed and added to what the person picked carries (atlas_3d_carries).
+# The Overview's phone row reads it back from there: the Home Assistant person
+# whose device_trackers include this phone's own tracker, and the key that
+# person carries or that is labelled with this phone's name. The old match of
+# the phone's name inside a key's name stays as the fallback, as it was.
+
+def person_for_trackers(trackers: set[str] | list[str], persons: dict[str, list[str]]) -> str:
+    """The person (person.*) whose device_trackers include one of `trackers`;
+    "" when none does, or when more than one does (no guess)."""
+    mine = set(trackers or ())
+    hits = sorted(p for p, dts in (persons or {}).items() if mine & set(dts or ()))
+    return hits[0] if len(hits) == 1 else ""
+
+
+def linked_key(person: str, device_name: str, carries: dict, labels: dict[str, str],
+               known: set[str]) -> tuple[str, str]:
+    """(canonical id, "person" | "label") of the key held for this phone, or ("", "").
+    carries: settings.atlas_3d_carries; labels: irk:… object -> its label;
+    known: the canonical ids the resolver holds now (a removed key is no key).
+    Of a person's keys, the one labelled with this phone's name comes first."""
+    want = _alnum(device_name)
+    if person:
+        mine = [str(k).lower() for k in ((carries or {}).get(person) or [])]
+        mine = [k for k in mine if k.startswith("irk:") and k in known]
+        named = [k for k in mine if want and _alnum(labels.get(k)) == want]
+        if named or mine:
+            return (named or mine)[0], "person"
+    if want:
+        same = sorted(k for k, lab in (labels or {}).items() if k in known and _alnum(lab) == want)
+        if len(same) == 1:
+            return same[0], "label"
+    return "", ""
+
+
+def _name_matched_key(devices: list[dict], device_name: str) -> str:
+    """The first key whose name holds the phone's name or is held by it (the
+    rule companion_discover always had)."""
+    dn = str(device_name or "").lower()
+    for d in devices or []:
+        n = str(d.get("name") or "").lower()
+        if dn in n or n in dn:
+            return str(d.get("canonical_id") or "")
+    return ""
+
+
+async def _link_phone_keys(hass: HomeAssistant, ent_reg: Any, phones: list[dict[str, Any]]) -> None:
+    """Add `person` and `key_via` to each phone, and its key where one is linked."""
+    try:
+        devs = list((await _get_ble_resolver(hass))._devices)
+    except Exception:
+        _quiet_error("ws_companion:link_resolver")
+        devs = []
+    known = {str(d.get("canonical_id") or "").lower() for d in devs}
+    try:
+        persons = {s.entity_id: list((s.attributes or {}).get("device_trackers") or [])
+                   for s in hass.states.async_all("person")}
+    except Exception:
+        _quiet_error("ws_companion:link_persons")
+        persons = {}
+    trackers: dict[str, set[str]] = {}
+    for e in ent_reg.entities.values():
+        if str(e.entity_id).startswith("device_tracker.") and getattr(e, "device_id", None):
+            trackers.setdefault(e.device_id, set()).add(e.entity_id)
+    carries = _get_settings(hass).get("atlas_3d_carries") or {}
+    labels: dict[str, str] = {}
+    obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
+    if obj_store:
+        try:
+            labels = {str(k).lower(): str((v or {}).get("label") or "") for k, v in (obj_store.all() or {}).items()
+                      if str(k).lower().startswith("irk:")}
+        except Exception:
+            _quiet_error("ws_companion:link_labels")
+    for p in phones:
+        p["person"] = person_for_trackers(trackers.get(p.get("device_id") or "", set()), persons)
+        key, via = linked_key(p["person"], p.get("device_name") or "", carries, labels, known)
+        if key:
+            p["has_irk"], p["irk_canonical"], p["key_via"] = True, key, via
+            continue
+        if not p.get("has_irk"):
+            cid = _name_matched_key(devs, p.get("device_name") or "")
+            if cid:
+                p["has_irk"], p["irk_canonical"] = True, cid
+        p["key_via"] = "name" if p.get("has_irk") else ""
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/my_apple_devices"})
+@websocket_api.async_response
+async def ws_my_apple_devices(hass: HomeAssistant, connection, msg) -> None:
+    """The signed-in user's own iPhones and iPads, from the Companion app
+    registrations they made (each mobile_app entry holds the user_id that
+    registered it), with whether each has LiDAR (apple_models.lidar: True,
+    False, or None when not known). Only this user's devices, only their name
+    and model: the room-scan walk-through says up front which can scan."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    from .apple_models import is_apple_handheld, lidar, marketing_name  # noqa: PLC0415
+    uid = getattr(getattr(connection, "user", None), "id", None)
+    out: list[dict[str, Any]] = []
+    try:
+        dev_reg = dr.async_get(hass)
+        for entry in hass.config_entries.async_entries("mobile_app"):
+            data = entry.data or {}
+            if not uid or data.get("user_id") != uid:
+                continue
+            models = [(d.name_by_user or d.name or "", d.model or "")
+                      for d in dr.async_entries_for_config_entry(dev_reg, entry.entry_id)]
+            for name, model in models or [(str(data.get("device_name") or ""), str(data.get("model") or ""))]:
+                if not is_apple_handheld(model):
+                    continue
+                out.append({"name": name or str(data.get("device_name") or ""), "model": model,
+                            "model_name": marketing_name(model), "lidar": lidar(model)})
+    except Exception:
+        _quiet_error("ws_companion:my_apple_devices")
+    connection.send_result(msg["id"], {"devices": out})
 from .private_ble_resolver import PrivateBLEResolver, get_resolver as _get_ble_resolver
 from .util import ha_device_config_entries, ha_devices
 from .ws_common import admin_if_enhanced_security, _get_settings, _is_rpa_addr, id_text, name_text
@@ -260,6 +377,7 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                     "existing_label": "",
                     "state": "disabled",
                     "attributes": {},
+                    "device_id": entity.device_id or "",
                     "has_irk": False,
                     "irk_canonical": "",
                 })
@@ -317,12 +435,8 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
 
                 # First check: does the resolver have an IRK device matching
                 # this phone's name?  This works even without any live ads.
-                for _dev in _irk_resolver._devices:
-                    _dev_name = (_dev.get("name") or "").lower()
-                    if device_name.lower() in _dev_name or _dev_name in device_name.lower():
-                        has_irk = True
-                        irk_canonical = _dev["canonical_id"]
-                        break
+                irk_canonical = _name_matched_key(_irk_resolver._devices, device_name)
+                has_irk = bool(irk_canonical)
 
                 # Scan all BLE advertisements for this phone
                 _irk_match_cid = irk_canonical  # canonical_id to match for IRK visibility
@@ -369,6 +483,7 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                 "existing_label": existing_label,
                 "state": state_obj.state,
                 "attributes": {k: str(v) for k, v in attrs.items()},
+                "device_id": entity.device_id or "",
                 "has_irk": has_irk,
                 "irk_canonical": irk_canonical,
             })
@@ -403,16 +518,10 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                     # No BLE transmitter entity — phone is registered but sensor
                     # is not enabled.  Show it so the UI can prompt the user.
                     # Check if phone has IRK by name match
-                    _fb_has_irk = False
                     _fb_irk_cid = ""
                     try:
                         _fb_resolver = await _get_ble_resolver(hass)
-                        for _fb_dev in _fb_resolver._devices:
-                            _fb_n = (_fb_dev.get("name") or "").lower()
-                            if device_name.lower() in _fb_n or _fb_n in device_name.lower():
-                                _fb_has_irk = True
-                                _fb_irk_cid = _fb_dev["canonical_id"]
-                                break
+                        _fb_irk_cid = _name_matched_key(_fb_resolver._devices, device_name)
                     except Exception:
                         _quiet_error("ws_companion:discover_resolver")
                         pass
@@ -434,7 +543,7 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                         "device_id": device.id,
                         "model": device.model or "",
                         "manufacturer": device.manufacturer or "",
-                        "has_irk": _fb_has_irk,
+                        "has_irk": bool(_fb_irk_cid),
                         "irk_canonical": _fb_irk_cid,
                     })
         except Exception as e:
@@ -692,6 +801,9 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
             except Exception as e:
                 _quiet_error("ws_companion:discover_ibeacons")
                 _LOGGER.debug("companion_discover iBeacon scan: %s", e)
+
+        # Whose phone each is, and the key PadSpan holds for it (every tier alike).
+        await _link_phone_keys(hass, ent_reg, phones)
 
         connection.send_result(msg["id"], {
             "phones": phones,

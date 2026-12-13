@@ -30,6 +30,9 @@ const WALLCARD = await import(`./wall_card.js${new URL(import.meta.url).search}`
 const SCREENSCARD = await import(`./screens_card.js${new URL(import.meta.url).search}`).catch(() => null);
 // Basic's focused views: a link opens one card of a tab (views/focus.js).
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// A saved key's name and whose it is (Phone Tracking's Add IRK and Auto-detect): the one way every save does it.
+const { personPicker, keyFields, linkKey } = await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ personPicker: () => document.createElement("select"), keyFields: null, linkKey: async () => [] }));
 // The first-run question's answers, changed later here (views/first_question.js). Optional like the cards above.
 const FQ = await import(`./first_question.js${new URL(import.meta.url).search}`).catch(() => null);
 // Optional: why Build from plans isn't offered, in the rooms helper's words (Settings → AI).
@@ -1945,12 +1948,18 @@ function _settingsPresence(ctx, el){
             const srcLbl = el("span", { style: "font-size:11px;color:#64748b" }, item.source === "bluetooth_bond" ? t("System BT bond") : item.source);
             const matchLbl = el("span", { style: "font-size:11px;color:#94a3b8" },
               item.matched_count > 0 ? tn(item.matched_count, "{n} RPA match", "{n} RPA matches") : "");
+            // Saved under the name typed, never the ESP32's own (an irk-capture key is named after the board), and
+            // given to the person picked: a bond's own name is offered, a key reader's is left for them to type.
+            const keyF = keyFields ? keyFields(ctx, { name: item.source === "irk_capture" ? "" : (item.name || ""), style: "font-size:11px;padding:2px 6px" }) : null;
             const addIrkBtn = el("button", { class: "btn inline", style: "margin-left:auto;font-size:11px;padding:2px 10px" }, t("Add"));
             addIrkBtn.addEventListener("click", async () => {
+              const name = keyF ? keyF.name() : (item.name || "Phone");
+              if (!name) { autoMsg.style.color = "#fbbf24"; autoMsg.textContent = t("Type its name first."); return; }
               addIrkBtn.disabled = true;
               addIrkBtn.textContent = t("Adding...");
               try {
-                await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk: item.irk_hex, name: item.name || "Phone" });
+                const res = await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk: item.irk_hex, name });
+                if (keyF && res && res.canonical_id && !res.duplicate) await linkKey(ctx, res.canonical_id, name, keyF.person(), "settings_found");
                 addIrkBtn.textContent = t("Added");
                 addIrkBtn.style.color = "#52b788";
                 await _refreshIrkStatus();
@@ -1965,6 +1974,7 @@ function _settingsPresence(ctx, el){
             row.appendChild(nameLbl);
             row.appendChild(srcLbl);
             row.appendChild(matchLbl);
+            if (keyF) row.appendChild(keyF.node);
             row.appendChild(addIrkBtn);
             autoResults.appendChild(row);
           }
@@ -2053,6 +2063,8 @@ function _settingsPresence(ctx, el){
       style: "flex:1;min-width:160px;background:#0a150e;border:1px solid #2d5a3d;border-radius:6px;color:#e2e8f0;padding:4px 8px;font-size:13px",
     });
     const addBtn = el("button", { class: "btn" }, t("Add IRK"));
+    // Whose it is: the key goes to that person's things (iphone_irk.js linkKey), as every save does.
+    const personSel = personPicker(ctx, "", { "data-irk-add": "person", style: "background:#0a150e;border:1px solid #2d5a3d;border-radius:6px;color:#e2e8f0;padding:4px 8px;font-size:13px" });
     // Progress bar container — hidden until validation starts
     const irkProgress = el("div", { style: "display:none;margin-top:6px" });
     const irkMsg = el("div", { style: "font-size:11px;margin-top:6px;min-height:16px" });
@@ -2062,7 +2074,9 @@ function _settingsPresence(ctx, el){
     // Helper: commit the IRK to HA (shared by both validated and override paths)
     const _commitIrk = async (irk, name) => {
       try {
+        const person = personSel.value || "";
         const res = await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk, name: name || "PadSpan Device" });
+        if (!res.duplicate && res.canonical_id) await linkKey(ctx, res.canonical_id, name, person, "settings");
         if (res.duplicate) {
           irkMsg.style.color = "#fbbf24";
           irkMsg.textContent = res.message || t("Already registered");
@@ -2071,6 +2085,7 @@ function _settingsPresence(ctx, el){
           irkMsg.textContent = res.message || t("IRK added successfully");
           irkInp.value = "";
           nameInp.value = "";
+          personSel.value = "";
         }
         await _refreshIrkStatus();
       } catch(e) {
@@ -2088,6 +2103,7 @@ function _settingsPresence(ctx, el){
       const irk = irkInp.value.trim();
       const name = nameInp.value.trim();
       if (!irk) { irkMsg.textContent = t("Please paste an IRK"); irkMsg.style.color = "#f87171"; return; }
+      if (!name) { irkMsg.textContent = t("Type its name first."); irkMsg.style.color = "#fbbf24"; return; }
 
       // Reset UI state
       addBtn.disabled = true;
@@ -2219,7 +2235,7 @@ function _settingsPresence(ctx, el){
     });
 
     irkCard.appendChild(el("div", { style: rowStyle }, [irkInp]));
-    irkCard.appendChild(el("div", { style: rowStyle + ";margin-top:4px" }, [nameInp, addBtn]));
+    irkCard.appendChild(el("div", { style: rowStyle + ";margin-top:4px" }, [nameInp, personSel, addBtn]));
     irkCard.appendChild(irkProgress);
     irkCard.appendChild(irkMsg);
     irkCard.appendChild(irkOverrideRow);
@@ -2251,7 +2267,7 @@ function _settingsPresence(ctx, el){
   ${md(t("The **IRK (Identity Resolving Key)** is a secret 128-bit key stored on the device. Anyone who knows the IRK can mathematically verify that a rotating MAC belongs to that specific device. By giving PadSpan your device's IRK, it can resolve all those rotating addresses back to one identity — enabling reliable room-level tracking."))}
 </p>
 <p style="margin:0 0 16px">
-  ${md(t("PadSpan uses Home Assistant's **Private BLE Device** integration under the hood. You just paste the IRK here and PadSpan creates the integration entry automatically — no manual HA configuration needed."))}
+  ${md(t("A key added on this card becomes a Home Assistant **Private BLE Device** entry, made for you: no manual HA configuration needed. PadSpan resolves every key itself, these and the ones kept in its own list (Bluetooth → IRK Manager)."))}
 </p>
 
 <div style="font-size:14px;font-weight:700;color:#e2e8f0;margin-bottom:8px;border-top:1px solid #1e3a2a;padding-top:12px">
@@ -2285,12 +2301,12 @@ function _settingsPresence(ctx, el){
     <li>${t("Paste either format — PadSpan accepts both hex and base64.")}</li>
   </ol>
 
-  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: ESP32 BLE IRK Sniffer")}</div>
+  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: an ESP32 key reader (irk-capture)")}</div>
   <ol style="margin:0 0 8px;padding-left:20px">
-    <li>${t("If you don't have a Mac, use an ESP32 running a BLE bond/pairing sketch.")}</li>
-    <li>${md(t("Flash the ESP32 with a BLE pairing firmware (search for **\"ESP32 IRK capture\"** — several open-source tools exist)."))}</li>
-    <li>${t("Put your phone in Bluetooth pairing mode and pair it with the ESP32.")}</li>
-    <li>${t("After pairing completes, the ESP32 serial output shows the exchanged keys including the IRK.")}</li>
+    <li>${t("Without a Mac, use an ESP32 running irk-capture (github.com/DerekSeaman/irk-capture). Bluetooth → ESPHome Configs has a ready-made config for it.")}</li>
+    <li>${md(t("Add it to Home Assistant (Settings → Devices & services → ESPHome) and set its **BLE Profile** to **Heart Sensor**."))}</li>
+    <li>${t("On the iPhone, open Settings → Bluetooth and tap “IRK Capture” to pair.")}</li>
+    <li>${t("After pairing, the key shows in Home Assistant as the ESP32's IRK sensor. Bluetooth → IRK Manager → Track your phone finds it for you.")}</li>
     <li>${t("Copy the 32-hex-character IRK and paste it above.")}</li>
   </ol>
 
@@ -2309,7 +2325,7 @@ function _settingsPresence(ctx, el){
   <div style="background:#0a1a2a;border:1px solid #2563eb;border-radius:6px;padding:8px 10px;margin-bottom:10px">
     <div style="font-weight:600;color:#60a5fa;font-size:11px;margin-bottom:2px">${t("Do you need an IRK for Android?")}</div>
     <div style="font-size:11px;color:#a5c8d4">
-      ${md(t("If the HA Companion App's **BLE Transmitter** sensor is enabled, your phone already broadcasts an **iBeacon signal** that PadSpan tracks automatically — no IRK needed. Check the **Overview → Track My Phone** section: if your phone shows as \"visible\" or \"BLE active\", it's already being tracked. IRK adds enhanced tracking when iBeacon is not broadcasting (screen off for extended periods, app killed, etc.)."))}
+      ${md(t("If the HA Companion App's **BLE Transmitter** sensor is enabled, your phone already broadcasts an **iBeacon signal** that PadSpan tracks automatically — no IRK needed. Check the **Overview → Track Your Phone** section: if your phone shows as \"visible\" or \"BLE active\", it's already being tracked. IRK adds enhanced tracking when iBeacon is not broadcasting (screen off for extended periods, app killed, etc.)."))}
     </div>
   </div>
 
@@ -2337,7 +2353,7 @@ function _settingsPresence(ctx, el){
   </ol>
 
   <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: ESP32 Pairing (same as iPhone method)")}</div>
-  <p style="margin:0 0 8px;padding-left:20px">${t("Pair the Android phone with an ESP32 running BLE pairing firmware. The IRK is exchanged during pairing and shown in the serial output.")}</p>
+  <p style="margin:0 0 8px;padding-left:20px">${t("Pair the Android phone with an ESP32 running irk-capture (its Keyboard profile). The key is exchanged during pairing and shows in Home Assistant as the ESP32's IRK sensor.")}</p>
 </div>
 
 <!-- ── Wear OS / Samsung Galaxy Watch ── -->
@@ -4127,7 +4143,7 @@ function _settingsFeatures(ctx, el){
     {
       key: "iphone_irk_guide",
       label: t("iPhone Setup Path"),
-      desc: t("iPhones have no BLE Transmitter (that sensor is in the Android Companion App only). With this on, an iPhone in Overview's phone list and the IRK Manager's phone wizard (shown while this is on) walk through getting its IRK, adding it with Private BLE Device and checking it resolves. Android phones see the same steps as before."),
+      desc: t("iPhones have no BLE Transmitter (that sensor is in the Android Companion App only). With this on, the IRK Manager's phone wizard (shown while this is on) has an iPhone path: getting its IRK, adding it to Home Assistant as a Private BLE Device and checking it resolves. An iPhone's row on the Overview opens the key reader's steps whether this is on or not. Android phones see the same steps as before."),
     },
     {
       key: "mac_rotation_bridging",

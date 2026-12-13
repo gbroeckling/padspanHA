@@ -31,15 +31,32 @@ function _drawRoomsBtn(ctx) {
   return ctx.helpers.el("button", { class: "btn inline", "data-draw-rooms": "", style: "font-size:11px;padding:2px 10px",
     onclick: () => ctx.actions.openSetupStep("rooms") }, t("Draw the rooms"));
 }
-// The iPhone setup path (#69): with iphone_irk_guide on, an iPhone is told
-// about its IRK, never the Android-only BLE Transmitter.
+// The iPhone setup path (#69): an iPhone's row is told about its key, never the Android-only BLE Transmitter, and
+// its Setup opens the key reader's steps (iphoneRowButton); with iphone_irk_guide on, the card's own lines say so too.
+// keyFields and linkKey: a key saved from a row gets a name and a person, as every save does.
 // If it can't load, the Overview goes on as it always was (the guide reads as off).
 // transmitterAdvice: an Android phone's row says when its BLE Transmitter is
 // set too weak to be heard well.
-const { iphoneGuideOn, isApplePhone, iphoneSetupAlert, iphoneMeta, noPhonesText, helpNoteText, transmitterAdvice } =
+const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, noPhonesText, helpNoteText, transmitterAdvice } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneSetupAlert: () => "",
-                    iphoneMeta: () => "", noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
+    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
+                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [],
+                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
+// The Android row's key help (both cards): where Settings keeps the key steps.
+const androidKeyHelp = () => t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Tracking → Phones and guest tags → Phone Tracking (Private BLE) for extraction methods.");
+// A key typed on a phone's row (both cards): its name and whose it is, saved and linked as every save is.
+function _rowKeyFields(ctx, phone) {
+  if (!keyFields) return null;
+  const f = keyFields(ctx, { name: phone.device_name || "", person: phone.person || "", style: "font-size:10px;padding:2px 6px" });
+  f.node.style.display = "none";
+  return f;
+}
+async function _rowKeySave(ctx, phone, f, irk, force) {
+  const name = (f && f.name()) || phone.device_name || "Phone";
+  const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force });
+  if (f && r && r.canonical_id) await linkKey(ctx, r.canonical_id, name, f.person(), "overview");
+  return r;
+}
 // The panel's words in its language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // An Android phone's Setup button (both Track Your Phone cards): the Companion app's steps.
@@ -3291,11 +3308,13 @@ export function renderClassic(ctx){
               irkSaveBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #16a34a;background:#052e16;color:#4ade80;display:none";
               irkSaveBtn.textContent = t("Save");
 
+              const keyF = _rowKeyFields(ctx, phone);
               addIrkBtn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 addIrkBtn.style.display = "none";
                 irkInput.style.display = "inline";
                 irkSaveBtn.style.display = "inline";
+                if (keyF) keyF.node.style.display = "inline-flex";
                 irkInput.focus();
               });
 
@@ -3306,11 +3325,7 @@ export function renderClassic(ctx){
                 irkSaveBtn.textContent = t("Saving...");
                 irkSaveBtn.disabled = true;
                 try {
-                  await ctx.actions.wsCall("padspan_ha/irk_add", {
-                    name: phone.device_name || "Phone",
-                    irk_hex: irk,
-                    force: irkSaveBtn._force === true,
-                  });
+                  await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
                   irkRow.innerHTML = "";
                   const ok = document.createElement("span");
                   ok.style.cssText = "font-size:10px;color:#4ade80";
@@ -3334,13 +3349,14 @@ export function renderClassic(ctx){
               });
 
               irkRow.appendChild(addIrkBtn);
+              if (keyF) irkRow.appendChild(keyF.node);
               irkRow.appendChild(irkInput);
               irkRow.appendChild(irkSaveBtn);
 
-              // Help text
+              // Help text: an iPhone is followed by its key alone, so never "already tracked via iBeacon".
               const helpText = document.createElement("div");
               helpText.style.cssText = "font-size:10px;color:#64748b;width:100%;margin-top:2px;display:none";
-              helpText.textContent = t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
+              helpText.textContent = isApplePhone(phone) ? iphoneKeyHelp() : androidKeyHelp();
               irkRow.appendChild(helpText);
               addIrkBtn.addEventListener("click", () => { helpText.style.display = "block"; });
 
@@ -3416,13 +3432,10 @@ export function renderClassic(ctx){
               };
             };
 
-            if (phone.state === "sensor_not_registered" && iphoneGuideOn(ctx.state.settings) && isApplePhone(phone)) {
-              // An iPhone: no BLE Transmitter exists for it, so the IRK steps.
-              meta.textContent = (phone.model ? phone.model + " · " : "") + iphoneMeta();
-              btn.textContent = t("Setup");
-              btn.style.color = "#f59e0b";
-              btn.style.borderColor = "#92400e";
-              btn.addEventListener("click", () => alert(iphoneSetupAlert()));
+            if (phone.state === "sensor_not_registered" && isApplePhone(phone)) {
+              // An iPhone: no BLE Transmitter exists for it, so the key reader's steps, or done once its key is linked.
+              meta.textContent = iphoneRowMeta(ctx, phone);
+              iphoneRowButton(ctx, phone, btn);
             } else if (phone.state === "sensor_not_registered") {
               // Phone is registered with HA but BLE Transmitter sensor isn't enabled
               meta.textContent = (phone.model ? phone.model + " · " : "") + t("BLE Transmitter sensor not enabled");
@@ -3664,7 +3677,9 @@ export function renderClassic(ctx){
           return;
         }
 
-        _aLoadMsg.textContent = iphoneGuideOn(ctx.state.settings) ? t("Phones running the HA Companion App. Click to track; an iPhone shows Setup.")
+        // An iPhone in the list is told about whatever the setting says (its row shows Setup, never BLE Transmitter).
+        const _anyIphone = phones.some(p => isApplePhone(p));
+        _aLoadMsg.textContent = (iphoneGuideOn(ctx.state.settings) || _anyIphone) ? t("Phones running the HA Companion App. Click to track; an iPhone shows Setup.")
           : t("Phones running the HA Companion App with BLE Transmitter. Click to track.");
 
         for (const phone of phones) {
@@ -3708,6 +3723,7 @@ export function renderClassic(ctx){
             const addIrkBtn = document.createElement("button");
             addIrkBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #2563eb;background:#1e3a5f;color:#93c5fd";
             addIrkBtn.textContent = t("Add IRK");
+            const keyF = _rowKeyFields(ctx, phone);
             const irkInput = document.createElement("input");
             irkInput.type = "text";
             irkInput.placeholder = t("Paste IRK (hex or base64)");
@@ -3722,6 +3738,7 @@ export function renderClassic(ctx){
               addIrkBtn.style.display = "none";
               irkInput.style.display = "inline";
               irkSaveBtn.style.display = "inline";
+              if (keyF) keyF.node.style.display = "inline-flex";
               irkHelp.style.display = "block";
               irkInput.focus();
             });
@@ -3732,11 +3749,7 @@ export function renderClassic(ctx){
               irkSaveBtn.textContent = t("Saving...");
               irkSaveBtn.disabled = true;
               try {
-                await ctx.actions.wsCall("padspan_ha/irk_add", {
-                  name: phone.device_name || "Phone",
-                  irk_hex: irk,
-                  force: irkSaveBtn._force === true,
-                });
+                await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
                 irkRow.innerHTML = "";
                 const ok = document.createElement("span");
                 ok.style.cssText = "font-size:10px;color:#4ade80";
@@ -3758,11 +3771,12 @@ export function renderClassic(ctx){
               }
             });
             irkRow.appendChild(addIrkBtn);
+            if (keyF) irkRow.appendChild(keyF.node);
             irkRow.appendChild(irkInput);
             irkRow.appendChild(irkSaveBtn);
             const irkHelp = document.createElement("div");
             irkHelp.style.cssText = "font-size:10px;color:#64748b;width:100%;margin-top:2px;display:none";
-            irkHelp.textContent = t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
+            irkHelp.textContent = isApplePhone(phone) ? iphoneKeyHelp() : androidKeyHelp();
             irkRow.appendChild(irkHelp);
             info.appendChild(irkRow);
           }
@@ -3770,15 +3784,15 @@ export function renderClassic(ctx){
 
           // Phone registered but BLE sensor not enabled (common on Android)
           if (phone.state === "sensor_not_registered") {
-            // An iPhone (with the iPhone setup path on) gets the IRK steps instead.
-            const _iphone = iphoneGuideOn(ctx.state.settings) && isApplePhone(phone);
-            meta.textContent = (phone.model ? phone.model + " · " : "") + (_iphone ? iphoneMeta() : t("BLE Transmitter sensor not enabled in Companion App"));
+            // An iPhone gets the key reader's steps instead (or done, once its key is linked).
+            const _iphone = isApplePhone(phone);
+            meta.textContent = _iphone ? iphoneRowMeta(ctx, phone) : (phone.model ? phone.model + " · " : "") + t("BLE Transmitter sensor not enabled in Companion App");
             const setupBtn = document.createElement("button");
             setupBtn.className = "btn inline";
             setupBtn.style.cssText = "font-size:12px;padding:4px 14px;color:#f59e0b;border-color:#92400e;font-weight:600;white-space:nowrap";
             setupBtn.textContent = t("Setup");
-            setupBtn.addEventListener("click", () => {
-              if (_iphone) { alert(iphoneSetupAlert()); return; }
+            if (_iphone) iphoneRowButton(ctx, phone, setupBtn);
+            else setupBtn.addEventListener("click", () => {
               alert(androidSetupAlert());
             });
             row.appendChild(setupBtn);
@@ -3925,7 +3939,7 @@ export function renderClassic(ctx){
 
         // Help note
         const helpNote = el("div",{style:"font-size:11px;color:#64748b;margin-top:8px"},
-          iphoneGuideOn(ctx.state.settings) ? helpNoteText() :
+          (iphoneGuideOn(ctx.state.settings) || _anyIphone) ? helpNoteText() :
           t("Not seeing your phone? Open Companion App \u2192 Settings \u2192 Companion App \u2192 Manage Sensors \u2192 BLE Transmitter \u2192 Enable. The phone will appear here once the transmitter is active."));
         _aPhoneBody.appendChild(helpNote);
       } catch (e) {

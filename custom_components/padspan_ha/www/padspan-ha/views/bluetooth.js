@@ -17,10 +17,12 @@
 // our own module URL so the ?b= cache-buster propagates.
 // If it can't load, the page goes on as it always was (the guide reads as off).
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
-// renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard.
-const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent } =
+// renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard. personPicker and linkKey: a saved key's
+// name and whose it is, the one way every save does it.
+const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "" }));
+    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "",
+                    personPicker: () => document.createElement("select"), linkKey: async () => [] }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
 // the phone wizard ("Track your phone"), one of the first-run screens.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
@@ -387,9 +389,10 @@ export function render(ctx) {
     } else {
       // ── Integration status ──
       const intRow = el("div", { class: "bt-chips", style: "margin-bottom:10px;gap:5px" }, [
+        // has_private_ble_integration is whether Home Assistant has any Private BLE Device entry, not whether it is installed.
         chip(el, st.has_private_ble_integration
-              ? t("Private BLE Device integration installed")
-              : t("Private BLE Device integration not installed"),
+              ? t("Private BLE Device entries in Home Assistant")
+              : t("No Private BLE Device entries in Home Assistant"),
              st.has_private_ble_integration ? "good" : "bad"),
         chip(el, t("{n} BLE addresses seen", { n: st.total_ble_addresses || 0 }), "quiet"),
         chip(el, t("{n} rotating (RPA)", { n: st.rpa_count || 0 }), st.rpa_count ? "info" : "quiet"),
@@ -1908,7 +1911,8 @@ function renderVisualization(ctx, radios, ads, objIndex) {
 // Static array of optimized ESPHome YAML configurations for each ESP32 variant.
 // Each entry has: full standalone YAML, a "minimal" snippet for adding to existing
 // configs, chip/connection metadata, and human-readable notes.
-// Ordered by recommendation: S3 Ethernet (best) → C6 WiFi → S3 WiFi → Minimal → C3 (budget, with an external antenna).
+// Ordered by recommendation: S3 Ethernet (best) → C6 WiFi → S3 WiFi → Minimal → C3 (budget, with an external antenna),
+// then the key reader for iPhones (irk-capture), which is not a scanner.
 
 const ESPHOME_CONFIGS = [
   {
@@ -2434,6 +2438,72 @@ text_sensor:
     mac_address:
       name: "MAC Address"`,
   },
+  // The key reader (2026-12-13): not a scanner. An iPhone or Apple Watch hands
+  // over its key once, when it pairs with an ESP32 running Derek Seaman's
+  // irk-capture (MIT licence). Pinned to a release, as the package and the
+  // component it pulls must match (its README: both refs together).
+  {
+    id: "irk_capture",
+    get chip() { return t("Any ESP32"); },
+    get connection() { return t("Key reader for iPhones"); },
+    get badge() { return t("Not a scanner"); },
+    badgeColor: "#c4b5fd",
+    get description() { return t("Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.7.12 release."); },
+    get notes() {
+      return [
+        t("It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards"),
+        t("Apple devices pair with its Heart Sensor profile (BLE Profile, on its page in Home Assistant). On the iPhone it shows up as “IRK Capture”"),
+        t("The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Bluetooth → IRK Manager → Track your phone → I have an IRK Capture ESP32"),
+        t("Needs ESPHome 2026.9.0 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
+      ];
+    },
+    link: { href: "https://github.com/DerekSeaman/irk-capture", get text() { return t("irk-capture on GitHub (Derek Seaman, MIT licence) →"); } },
+    yaml: `# PadSpan — key reader for iPhones and Apple Watches (not a scanner)
+# Built on irk-capture by Derek Seaman, MIT licence:
+#   https://github.com/DerekSeaman/irk-capture
+# Pinned to v1.7.12: the package and the component it pulls must match,
+# so change both v1.7.12 lines together.
+# It can't be a Bluetooth proxy at the same time. On the iPhone it shows
+# up as "IRK Capture" (Heart Sensor profile, the one Apple devices pair with).
+
+esphome:
+  name: padspan-key-reader
+  friendly_name: "PadSpan Key Reader"
+  min_version: 2026.9.0
+
+esp32:
+  board: esp32dev               # or esp32-c3-devkitm-1, esp32-s3-devkitc-1, esp32-c6-devkitc-1
+  framework:
+    type: esp-idf
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "PadSpan Key Reader"
+    password: !secret ap_password
+
+captive_portal:
+
+# No esp32_ble_tracker:, bluetooth_proxy: or esp32_improv: here:
+# irk_capture runs Bluetooth itself.
+packages:
+  device:
+    url: https://github.com/DerekSeaman/irk-capture
+    ref: v1.7.12
+    file: ESPHome Devices/irk-capture-base.yaml
+
+substitutions:
+  irk_component_ref: v1.7.12`,
+  },
 ];
 
 // ── IRK Manager Panel ────────────────────────────────────────────────────────
@@ -2497,8 +2567,8 @@ function renderIrkPanel(ctx, snap) {
     el("span", { class: "bt-notice-mark" }, ""),
     el("div", { class: "bt-notice-body" }, [
       el("div", { class: "bt-notice-title" }, hasIntegration
-        ? t("Private BLE Device integration installed")
-        : t("Private BLE Device integration not installed")),
+        ? t("Private BLE Device entries in Home Assistant")
+        : t("No Private BLE Device entries in Home Assistant")),
       mobileApps.length
         ? el("div", { class: "bt-notice-sub" }, t("Companion apps: {list}", { list: mobileApps.join(", ") }))
         : null,
@@ -2578,13 +2648,17 @@ function renderIrkPanel(ctx, snap) {
     el("div", { class: "bt-panel-sub" },
       t("Paste the key of an iPhone or Apple Watch — hex, base64, colon-separated or irk:-prefixed all work. PadSpan checks it against live traffic before saving it. Android phones need no key.")),
   ]));
-  addCard.appendChild(el("div", { class: "bt-note", style: "margin-bottom:10px" },
-    t("Capturing an IRK from a phone or watch needs the ESPHome IRK Capture tool — github.com/DerekSeaman/irk-capture")));
+  addCard.appendChild(el("div", { class: "bt-note", style: "margin-bottom:10px" }, [
+    t("Capturing an IRK from a phone or watch needs the ESPHome IRK Capture tool:") + " ",
+    el("a", { href: "https://github.com/DerekSeaman/irk-capture", target: "_blank", rel: "noopener noreferrer", class: "bt-link" }, "github.com/DerekSeaman/irk-capture"),
+  ]));
 
   const nameInp = el("input", {
     class: "input", type: "text", placeholder: t("Device name \u2014 e.g. Alice's Pixel"),
     style: "width:100%;box-sizing:border-box",
   });
+  // Whose it is: the key goes to that person's things, as the phone wizard's does (iphone_irk.js linkKey).
+  const personSel = personPicker(ctx, "", { "data-irk-add": "person", style: "margin-top:6px" });
   const irkInp = el("input", {
     class: "input", type: "text", placeholder: t("IRK (hex, base64 or colon-separated)"),
     style: "width:100%;box-sizing:border-box;margin-top:6px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace",
@@ -2607,11 +2681,14 @@ function renderIrkPanel(ctx, snap) {
   // legitimate override (the phone is not here).
   addBtn.addEventListener("click", async () => {
     const irk = irkInp.value.trim();
-    const name = nameInp.value.trim() || "PadSpan Device";
+    const name = nameInp.value.trim();
+    const person = personSel.value || "";
     if (!irk) { addMsg.textContent = t("Paste an IRK first"); addMsg.style.color = "var(--bt-bad)"; return; }
+    if (!name) { addMsg.textContent = t("Type its name first."); addMsg.style.color = "var(--bt-ok)"; return; }
     addBtn.disabled = true; addBtn.textContent = t("Checking\u2026");
-    await _addIrk(ctx, name, irk, addMsg, () => {
-      nameInp.value = ""; irkInp.value = "";
+    await _addIrk(ctx, name, irk, addMsg, async (r) => {
+      nameInp.value = ""; irkInp.value = ""; personSel.value = "";
+      if (r && r.canonical_id) await linkKey(ctx, r.canonical_id, name, person, "manager");
       ctx.state._irkPanelStatus = null;
       setTimeout(() => ctx.actions.renderRooms(), 500);
     }, false, captureKeys.has(irk.toLowerCase()) ? "irk_capture" : "");
@@ -2654,7 +2731,9 @@ function renderIrkPanel(ctx, snap) {
       captureKeys = new Set(found.filter(f => f.source === "irk_capture").map(f => String(f.irk_hex || "").toLowerCase()));
       if (found.length === 0) {
         addMsg.style.color = "var(--bt-ok)";
-        addMsg.textContent = t("No system Bluetooth bonds found ({bonds} bonds scanned, {rpas} RPAs tested).", { bonds: res.system_bond_count || 0, rpas: res.rpa_count || 0 });
+        // Both places were looked in: the irk-capture ESP32s in Home Assistant, and this Home Assistant's own bonds.
+        addMsg.textContent = t("No keys found: no irk-capture ESP32 in Home Assistant holds one ({boards} looked at), and this Home Assistant has no Bluetooth bonds with one ({rpas} rotating addresses tested).",
+          { boards: (res.capture_devices || []).length, rpas: res.rpa_count || 0 });
       } else {
         // Show found IRKs
         addMsg.style.color = "var(--bt-good)";
@@ -2701,6 +2780,7 @@ function renderIrkPanel(ctx, snap) {
   btnRow.appendChild(validateBtn);
   btnRow.appendChild(autoDetectBtn);
   addCard.appendChild(nameInp);
+  addCard.appendChild(personSel);
   addCard.appendChild(irkInp);
   addCard.appendChild(btnRow);
   addCard.appendChild(addMsg);
@@ -2710,7 +2790,8 @@ function renderIrkPanel(ctx, snap) {
   // Guided setup flow for adding phones. Only shows when phone_wizard_enabled setting is on.
   const _wizSettings = ctx.state.settings || {};
   const _iphoneOn = iphoneGuideOn(_wizSettings);
-  if (_wizSettings.phone_wizard_enabled || _iphoneOn) {
+  // ctx.state._iphoneSetup: an iPhone row's Setup on the Overview sent them here (iphone_irk.js openIphoneSetup).
+  if (_wizSettings.phone_wizard_enabled || _iphoneOn || ctx.state._iphoneSetup) {
     const wizCard = el("div", { class: "bt-panel", style: "margin-bottom:12px", "data-focus-part": "phone_wizard" });
     wizCard.appendChild(el("div", { class: "bt-panel-head" }, [
       el("div", { class: "bt-panel-title" }, t("Track your phone")),
@@ -2731,8 +2812,13 @@ function renderIrkPanel(ctx, snap) {
     // (iphone_irk.js renderCaptureSteps). Saved through _addIrk, so the same
     // live check as Add & validate.
     const pathA = _path(t("I have an IRK Capture ESP32"), "info");
+    pathA.setAttribute("data-focus-part", "iphone_capture");     // Basic: an iPhone row's Setup shows only this (focus.js)
     renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via) => _addIrk(ctx, name, irk, msgEl, after, false, via));
     wizCard.appendChild(pathA);
+    if (ctx.state._iphoneSetupScroll) {
+      ctx.state._iphoneSetupScroll = false;
+      setTimeout(() => { if (pathA.scrollIntoView) pathA.scrollIntoView({ block: "start", behavior: "smooth" }); }, 0);
+    }
 
     // Path B — Android
     const pathB = _path(t("I have an Android phone"), "good");
@@ -2807,7 +2893,7 @@ function renderIrkPanel(ctx, snap) {
     issues.push({ tone: "ok", text: t("{n} rotating addresses are being heard and no IRK is registered. Those are phones and watches, and without their key they cannot be told apart.", { n: rpaCount }) });
   }
   if (!hasIntegration) {
-    issues.push({ tone: "", text: t("The Private BLE Device integration is not installed. PadSpan resolves IRKs on its own regardless; installing it adds HA device entities you can automate on.") });
+    issues.push({ tone: "", text: t("Home Assistant has no Private BLE Device entries. PadSpan resolves the keys it holds on its own; a Private BLE Device entry adds a Home Assistant device you can automate on.") });
   }
   if (devices.length > 0 && rpaCount === 0) {
     issues.push({ tone: "ok", text: t("IRKs are registered but nothing rotating is being heard. Check that the scanners are online and the devices are in range.") });
@@ -2832,7 +2918,7 @@ function renderIrkPanel(ctx, snap) {
       el("dt", {}, t("Linux bonds")),
       el("dd", {}, t("Found for you by Auto-detect, above")),
       el("dt", {}, t("Anything else")),
-      el("dd", {}, t("Pair with an ESP32 running BLE pairing firmware; the key is printed on the serial output")),
+      el("dd", {}, t("Pair it with an ESP32 running irk-capture; the key shows in Home Assistant as that ESP32's IRK sensor")),
     ]),
   ]));
   wrap.appendChild(troubleCard);
@@ -3175,6 +3261,9 @@ button:
 
     const notesList = el("div", { class: "bt-notes" },
       cfg.notes.map(n => el("div", { class: "bt-note" }, n)));
+    // A config built on someone else's project links to it and says whose it is.
+    if (cfg.link) notesList.appendChild(el("div", { class: "bt-note" },
+      el("a", { href: cfg.link.href, target: "_blank", rel: "noopener noreferrer", class: "bt-link", "data-esphome-config-link": cfg.id }, cfg.link.text)));
 
     const yamlPre = document.createElement("pre");
     yamlPre.className = "pre";

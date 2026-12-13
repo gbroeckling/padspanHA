@@ -696,10 +696,15 @@ async def ws_private_ble_add_irk(hass: HomeAssistant, connection, msg) -> None:
             entry = created.get("result")
             if entry and device_name:
                 hass.config_entries.async_update_entry(entry, title=device_name)
-            # Force resolver refresh
+            # Force resolver refresh. The key's id as the resolver holds it
+            # (whichever byte order the entry took), so the panel can name
+            # it and give it to a person (views/iphone_irk.js linkKey).
+            canonical_id = ""
             try:
                 resolver = await _get_ble_resolver(hass)
                 await resolver.async_load()
+                canonical_id = next((str(d["canonical_id"]) for d in resolver._devices
+                                     if d.get("irk_bytes") in (irk_bytes, irk_bytes_reversed)), "")
             except Exception:
                 _quiet_error("ws_irk:add_irk_resolver")
                 pass
@@ -707,6 +712,7 @@ async def ws_private_ble_add_irk(hass: HomeAssistant, connection, msg) -> None:
                 "ok": True, "duplicate": False,
                 "message": f"IRK registered as '{device_name}'",
                 "entry_id": entry.entry_id if entry else None,
+                "canonical_id": canonical_id,
             })
         else:
             # Determine the most helpful error message

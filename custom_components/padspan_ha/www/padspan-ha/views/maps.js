@@ -176,7 +176,8 @@ export function render(ctx){
     if (ctx.state._dataModeKnown === false) { root.appendChild(el("div",{class:"card muted","data-rough":"walk-wait"}, t("One moment…"))); return root; }
     if (ctx.state.dataMode === "live" && ctx.hass?.user?.is_admin !== false && !ctx.state.kioskMode) {
       root.appendChild(ROUGH.walk(ctx, { toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()), floors: _houseFloors(ctx),
-        onMade: (m) => _roughMade(ctx, m), onClose: () => ctx.actions.renderRooms() }));
+        onMade: (m) => _roughMade(ctx, m), onClose: () => ctx.actions.renderRooms(),
+        onOtherWays: () => { if (ctx.actions.setMapsTab) ctx.actions.setMapsTab("upload"); } }));
       return root;
     }
     // Only an administrator, on the house's own data, can add a plan: said, with a way out (the person holding the

@@ -298,5 +298,11 @@
 "Only for a file with no unit (Easy Floorplan, some DXF): the drawing's width, outside wall to outside wall. Leave it empty otherwise.": "Nur für eine Datei ohne Einheit (Easy Floorplan, manche DXF): die Breite der Zeichnung, Außenwand bis Außenwand. Sonst leer lassen.",
 "Reading the file…": "Datei wird gelesen…",
 "The plan file (.yaml, .dxf, .fml or .zip):": "Die Plandatei (.yaml, .dxf, .fml oder .zip):",
-"This file has several floors. Which one is the floor chosen above?": "Diese Datei hat mehrere Etagen. Welche ist die oben gewählte Etage?"
+"This file has several floors. Which one is the floor chosen above?": "Diese Datei hat mehrere Etagen. Welche ist die oben gewählte Etage?",
+"Borrow an iPhone or iPad Pro that has LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer), or get a plan another way.": "Leih dir ein iPhone oder iPad Pro mit LiDAR (iPhone 12 Pro oder ein neueres Pro, iPad Pro ab 2020) oder besorge den Plan auf einem anderen Weg.",
+"Other ways to get a plan": "Andere Wege zu einem Plan",
+"This phone can't scan a room": "Dieses Handy kann keinen Raum scannen",
+"{name} ({model})": "{name} ({model})",
+"{phone} has LiDAR: it can scan the floor.": "{phone} hat LiDAR: Damit lässt sich das Stockwerk scannen.",
+"{phone} has no LiDAR, so it can't scan a room.": "{phone} hat kein LiDAR und kann daher keinen Raum scannen."
 }

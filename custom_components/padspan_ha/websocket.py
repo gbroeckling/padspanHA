@@ -234,6 +234,7 @@ from .ws_companion import (  # noqa: F401  (re-exported: registration, tests, ca
     ws_companion_discover,
     ws_companion_follow,
     ws_companion_unfollow,
+    ws_my_apple_devices,
 )
 from .ws_factory_reset import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_factory_reset,
@@ -540,6 +541,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_companion_discover)
     websocket_api.async_register_command(hass, ws_companion_follow)
     websocket_api.async_register_command(hass, ws_companion_unfollow)
+    websocket_api.async_register_command(hass, ws_my_apple_devices)
     websocket_api.async_register_command(hass, ws_tags_status)
     websocket_api.async_register_command(hass, ws_factory_reset)
     websocket_api.async_register_command(hass, ws_bright_import_status)

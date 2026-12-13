@@ -337,9 +337,34 @@ export const walkSteps = () => [
     t("Then come back to this page.")]],
   [t("Give the scan to PadSpan"), [t("Choose which floor you scanned, then press the button below and pick the file you just saved.")]],
 ];
+// The first screen names the phone (2026-12-13, the owner: "say it up front"): the signed-in person's own iPhones and
+// iPads, from the Companion app registrations they made (padspan_ha/my_apple_devices; apple_models.py is the one table
+// of which have LiDAR). Only a model known either way is named; one PadSpan can't tell keeps today's question.
+/** The first screen's lines for `devs` [{name, model, model_name, lidar}]: {lines, none} (none: all known, none has it). */
+export function lidarLines(devs) {
+  const known = (devs || []).filter(d => d && (d.lidar === true || d.lidar === false));
+  const named = (d) => {
+    const model = d.model_name || d.model || "";
+    return d.name && model && d.name !== model ? t("{name} ({model})", { name: d.name, model }) : (d.name || model);
+  };
+  const lines = known.map(d => d.lidar ? t("{phone} has LiDAR: it can scan the floor.", { phone: named(d) })
+    : t("{phone} has no LiDAR, so it can't scan a room.", { phone: named(d) }));
+  return { lines, none: known.length > 0 && known.length === (devs || []).length && known.every(d => d.lidar === false), anyNo: known.some(d => d.lidar === false) };
+}
+function _myDevices(ctx, s) {
+  if (s.apple !== undefined || ctx.state.dataMode !== "live" || !ctx.actions.wsCall) return;
+  s.apple = null;                                   // asked once a walk-through
+  Promise.resolve().then(() => ctx.actions.wsCall("padspan_ha/my_apple_devices", {})).then((r) => {
+    s.apple = (r && Array.isArray(r.devices)) ? r.devices : [];
+    if (s.apple.some(d => d.lidar === true)) once(ctx, "walk_lidar_yes");
+    if (s.apple.some(d => d.lidar === false)) once(ctx, "walk_lidar_no");
+    if (s.apple.some(d => d.lidar !== true && d.lidar !== false)) once(ctx, "walk_lidar_unknown");
+    if (walking(ctx) && s.walk === 0 && s.apple.length) redraw(ctx);
+  }).catch(() => { s.apple = []; });
+}
 export const walking = (ctx) => { const s = ctx.state._roughPlan; return !!s && typeof s.walk === "number"; };
 export const walkLink = () => `${(typeof location !== "undefined" && location.origin) || ""}/padspan-ha?view=maps&guide=scan`;
-export function startWalk(ctx) { const s = st(ctx); Object.assign(s, { walk: 0, msg: "", made: null }); tel(ctx, "walk"); redraw(ctx); }
+export function startWalk(ctx) { const s = st(ctx); Object.assign(s, { walk: 0, msg: "", made: null, apple: undefined }); tel(ctx, "walk"); redraw(ctx); }
 const BIG = "font-size:16px;padding:12px 18px;min-height:48px";
 
 /** The walk-through's screen. `opts`: toBase64(file), floors [[id, name]], onMade(map) (see the plan), onClose(). */
@@ -360,10 +385,23 @@ export function walk(ctx, opts) {
       btn(ctx, t("Scan another floor"), () => { tel(ctx, "walk_again"); _once.delete("walk_done"); Object.assign(s, { walk: 2, made: null, msg: "" }); redraw(ctx); }, { attrs: { "data-rough": "walk-again", style: BIG } })]));
     return card;
   }
-  const [title, lines] = steps[s.walk];
+  let [title, lines] = steps[s.walk];
+  let otherWays = false;
+  if (s.walk === 0) {
+    _myDevices(ctx, s);
+    const mine = lidarLines(s.apple);
+    // None of this person's phones has LiDAR: said plainly, with the other ways. Some has, or can't be told: named,
+    // above today's question.
+    if (mine.none) { title = t("This phone can't scan a room"); lines = [...mine.lines, t("Borrow an iPhone or iPad Pro that has LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer), or get a plan another way.")]; }
+    else if (mine.lines.length) lines = [...mine.lines, ...lines];
+    otherWays = mine.anyNo;
+  }
   card.appendChild(el("div", { style: "font-size:13px;color:#52b788;font-weight:700;margin-bottom:4px", "data-rough": "walk-step" }, t("Scan a floor with an iPhone or iPad · step {i} of {n}", { i: s.walk + 1, n })));
-  card.appendChild(el("div", { class: "h2", style: "font-size:20px" }, title));
+  card.appendChild(el("div", { class: "h2", style: "font-size:20px", "data-rough": "walk-title" }, title));
   for (const line of lines) card.appendChild(P(ctx, line, "font-size:16px;line-height:1.6"));
+  if (otherWays) card.appendChild(row(ctx, [btn(ctx, t("Other ways to get a plan"), () => {
+    tel(ctx, "walk_other_ways"); s.open = true; s.kind = null; close(); if (opts.onOtherWays) opts.onOtherWays();
+  }, { attrs: { "data-rough": "walk-other-ways", style: BIG } })]));
   if (s.walk === n - 1) {
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true)]));
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));

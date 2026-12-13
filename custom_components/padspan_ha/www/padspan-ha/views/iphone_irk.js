@@ -6,9 +6,10 @@
 // The iPhone setup path (GitHub #69). "BLE Transmitter" is a sensor in the
 // Android Companion App only; an iPhone owner looking for it finds nothing.
 // An iPhone is followed by its IRK, added through HA's Private BLE Device
-// integration. Behind Settings → Features → Experimental Features → "iPhone Setup Path"
-// (iphone_irk_guide, off by default): with it off, nothing here is drawn and
-// every screen reads as it did.
+// integration. The phone wizard's iPhone path is behind Settings → Features →
+// Experimental Features → "iPhone Setup Path" (iphone_irk_guide, off by
+// default). An iPhone's row on the Overview is not (2026-12-13): it never
+// gets the Android steps, and its Setup opens the key reader's steps.
 //
 // The ways of getting the key are the ones PadSpan already documents: the
 // IRK Capture ESP32 (its steps, renderCaptureSteps, are the phone wizard's
@@ -25,6 +26,8 @@
 // Every text is a function (or a getter) so it is read when drawn, in the
 // panel's language then (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// Basic's focused views: an iPhone row's Setup opens just the key reader's steps.
+const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 
 /** Consent (the owner, 2026-11-26): said wherever a phone is added for tracking. */
 export const phoneConsent = () => t("Only add the phones of people who've agreed.");
@@ -54,13 +57,121 @@ export function iphoneIrkSteps() {
   ];
 }
 
-/** The text the Overview's Setup button shows for an iPhone. */
-export function iphoneSetupAlert() {
-  return t("To track this iPhone:") + "\n\n" +
-    iphoneIrkSteps().map((s, i) => `${i + 1}. ${s}`).join("\n\n") + "\n\n" + phoneConsent();
+export const iphoneMeta = () => t("iPhone · tracked by its IRK, press Setup");
+
+// ── An iPhone's row on the Overview (both Track Your Phone cards) ──────────
+// Whatever iphone_irk_guide says, an iPhone never gets the Android steps: its
+// Setup opens the key reader's steps (renderCaptureSteps, Bluetooth → IRK
+// Manager), named and given to its person already (companion_discover's
+// `person`: the Home Assistant person whose trackers include this phone's).
+// In Basic only those steps (views/focus.js), Advanced the IRK Manager
+// scrolled to them. A key linked to its person, or labelled with its name
+// (`key_via`), shows the row as done, with the room it is in now.
+
+/** Whether the row's key is one saved for this phone (not only a name that looks alike). */
+export const keyLinked = (phone) => !!phone && (phone.key_via === "person" || phone.key_via === "label");
+
+/** The room the key's device is in now, from the live snapshot, or "". */
+export function keyRoom(ctx, canonical) {
+  const want = String(canonical || "").toLowerCase();
+  const list = (((ctx.state.live || {}).snapshot || {}).objects || {}).list || [];
+  if (!want) return "";
+  const o = list.find(x => x && (String(x.address || "").toLowerCase() === want
+    || (x.all_addresses || []).some(a => String(a).toLowerCase() === want)));
+  const room = o && o.room;
+  return room && room !== "unknown" && room !== "not_home" ? String(room) : "";
 }
 
-export const iphoneMeta = () => t("iPhone · tracked by its IRK, press Setup");
+/** The done row's line: "Tracked by its key", with the room where it is heard. */
+export function trackedText(ctx, phone) {
+  const room = keyRoom(ctx, phone && phone.irk_canonical);
+  return room ? t("Tracked by its key · in {room}", { room }) : t("Tracked by its key");
+}
+
+/** What the Add IRK help says on an iPhone's row (never "already tracked via iBeacon"). */
+export const iphoneKeyHelp = () =>
+  t("An iPhone is followed by its key alone. Setup takes you through reading it once with a key reader (an ESP32 running irk-capture).");
+
+// Counted in the usage report (telemetry.EVENTS), live only; each name written out where it is sent.
+const _once = new Set();
+function tel(ctx, send, once = "") {
+  if (once) { if (_once.has(once)) return; _once.add(once); }
+  if (ctx.state.dataMode === "live" && ctx.actions.telemetryEvent) send(ctx.actions);
+}
+const SAVED = {
+  capture: (a) => a.telemetryEvent("phone_key_saved_capture"),
+  manager: (a) => a.telemetryEvent("phone_key_saved_manager"),
+  overview: (a) => a.telemetryEvent("phone_key_saved_overview"),
+  settings: (a) => a.telemetryEvent("phone_key_saved_settings"),
+  settings_found: (a) => a.telemetryEvent("phone_key_saved_settings_found"),
+};
+
+/** The key reader's steps for this phone: named and given to its person already. */
+export function openIphoneSetup(ctx, phone) {
+  const p = phone || {};
+  ctx.state._irkCapture = { name: String(p.device_name || ""), person: String(p.person || ""), kind: "iphone", found: null, devices: [], done: "" };
+  ctx.state._iphoneSetup = true;          // the IRK Manager draws its phone wizard, whatever its switches say
+  ctx.state._iphoneSetupScroll = true;    // Advanced: scrolled to the steps once they are drawn
+  tel(ctx, (a) => a.telemetryEvent("phone_key_row_setup"));
+  FOCUS.openFocus(ctx, FOCUS.part("iphoneCapture", { title: t("Track {name}", { name: p.device_name || "iPhone" }) }));
+}
+
+/** An iPhone row's button: Setup, or the done look when its key is linked. */
+export function iphoneRowButton(ctx, phone, btn) {
+  if (keyLinked(phone)) {
+    btn.textContent = "\u2713 " + t("Tracked by its key");
+    btn.disabled = true;
+    btn.setAttribute("data-phone-key", "done");
+    btn.style.color = "#4ade80";
+    btn.style.borderColor = "#065f46";
+    tel(ctx, (a) => a.telemetryEvent("phone_key_row_done"), "row_done");
+    return btn;
+  }
+  btn.textContent = t("Setup");
+  btn.setAttribute("data-phone-key", "setup");
+  btn.style.color = "#f59e0b";
+  btn.style.borderColor = "#92400e";
+  btn.addEventListener("click", () => openIphoneSetup(ctx, phone));
+  return btn;
+}
+
+/** An iPhone row's line under its name. */
+export const iphoneRowMeta = (ctx, phone) =>
+  ((phone && phone.model) ? phone.model + " · " : "") + (keyLinked(phone) ? trackedText(ctx, phone) : iphoneMeta());
+
+// ── A key's name and whose it is, wherever a key is saved ───────────────────
+
+/** The Home Assistant people, [[person.x, their name]], sorted. */
+export function peopleOf(ctx) {
+  const states = (ctx.hass && ctx.hass.states) || {};
+  return Object.keys(states).filter(e => e.startsWith("person.")).sort()
+    .map(e => [e, String(((states[e] || {}).attributes || {}).friendly_name || e)]);
+}
+
+/** The "whose is it" picker: nobody in particular, or one of the people. */
+export function personPicker(ctx, value, attrs = {}) {
+  const { el } = ctx.helpers;
+  const sel = el("select", { class: "input", ...attrs });
+  for (const [v, label] of [["", t("Nobody in particular")], ...peopleOf(ctx)]) {
+    const o = el("option", { value: v }, label);
+    if (v === (value || "")) o.setAttribute("selected", "");
+    sel.appendChild(o);
+  }
+  sel.value = value || "";
+  return sel;
+}
+
+/** A name box and the person picker, for a save that had neither: {node, name(), person()}. */
+export function keyFields(ctx, { name = "", person = "", style = "" } = {}) {
+  const { el } = ctx.helpers;
+  const nameInp = el("input", { class: "input", type: "text", "data-key-field": "name", placeholder: t("Name, e.g. Sam's iPhone"), style: "flex:1;min-width:140px;" + style });
+  nameInp.value = name || "";
+  const sel = personPicker(ctx, person, { "data-key-field": "person", style });
+  const node = el("span", { "data-key-fields": "", style: "display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center" });
+  node.appendChild(nameInp);
+  node.appendChild(sel);
+  return { node, name: () => String(nameInp.value || "").trim(), person: () => sel.value || "" };
+}
 
 export const noPhonesText = () =>
   t("No phones detected. Android: enable the HA Companion App with BLE Transmitter. iPhone: add its IRK instead (Bluetooth → IRK Manager).");
@@ -155,7 +266,7 @@ export const captureAndroid = () =>
   t("For an iPhone or Apple Watch. Android phones can't be added this way: they don't keep sending this key in the background. Track an Android phone with the Companion app's BLE Transmitter instead.");
 
 export const CAPTURE_PAIR = {
-  get iphone() { return t("On the iPhone, open Settings → Bluetooth and tap the ESP32 under Other Devices to pair. Not listed? Switch the ESP32's profile in Home Assistant (Keyboard or Heart Sensor) and look again."); },
+  get iphone() { return t("On the iPhone, open Settings → Bluetooth and tap “IRK Capture” (“IRK HR …” after a refresh) to pair. Its BLE Profile in Home Assistant needs to be Heart Sensor. Not listed? Turn Bluetooth off and on again on the iPhone."); },
   get watch() { return t("On the watch, open Settings → Bluetooth and tap the ESP32 under Health Devices to pair. Its profile in Home Assistant needs to be Heart Sensor."); },
 };
 
@@ -186,9 +297,16 @@ export function captureFindings(found, devices) {
   return { keys: [], note: t("No irk-capture ESP32 found in Home Assistant. Add it there (Settings → Devices & services → ESPHome), or paste the key from its IRK sensor below.") };
 }
 
-// A saved key's device gets its name, and goes to the person picked.
+// A saved key's device gets its name, and goes to the person picked: every
+// way of saving a key ends here (the key reader's steps, the IRK Manager's
+// Add & validate, the Overview's Add IRK, Settings' Add IRK and Auto-detect).
+// `where` is counted with whether a person was given (the usage report).
 // Returns what could not be saved, in words.
-async function _linkKey(ctx, key, name, person) {
+export async function linkKey(ctx, key, name, person, where = "") {
+  if (SAVED[where]) {
+    tel(ctx, SAVED[where]);
+    tel(ctx, person ? (a) => a.telemetryEvent("phone_key_person") : (a) => a.telemetryEvent("phone_key_nobody"));
+  }
   const failed = [];
   try { await ctx.actions.wsCall("padspan_ha/object_label_set", { address: key, label: name }); }
   catch (_) { failed.push(t("its name")); }
@@ -213,9 +331,6 @@ async function _linkKey(ctx, key, name, person) {
 export function renderCaptureSteps(ctx, pathEl, save) {
   const { el } = ctx.helpers;
   const S = ctx.state._irkCapture || (ctx.state._irkCapture = { name: "", person: "", kind: "iphone", found: null, devices: [], done: "" });
-  const states = (ctx.hass && ctx.hass.states) || {};
-  const people = Object.keys(states).filter(e => e.startsWith("person.")).sort()
-    .map(e => [e, String(((states[e] || {}).attributes || {}).friendly_name || e)]);
   const small = "font-size:12px;line-height:1.55";
   const step = (n, text) => el("div", { style: "font-weight:700;font-size:12px;margin:12px 0 5px" }, `${n}. ${text}`);
 
@@ -228,12 +343,7 @@ export function renderCaptureSteps(ctx, pathEl, save) {
   const nameInp = el("input", { class: "input", type: "text", "data-capture": "name", placeholder: t("Name, e.g. Sam's iPhone"), style: "flex:1;min-width:160px" });
   nameInp.value = S.name;
   nameInp.addEventListener("input", () => { S.name = nameInp.value; });
-  const sel = el("select", { class: "input", "data-capture": "person" });
-  for (const [v, label] of [["", t("Nobody in particular")], ...people]) {
-    const o = el("option", { value: v }, label);
-    if (v === S.person) o.setAttribute("selected", "");
-    sel.appendChild(o);
-  }
+  const sel = personPicker(ctx, S.person, { "data-capture": "person" });
   sel.addEventListener("change", () => { S.person = sel.value; });
   who.appendChild(nameInp);
   who.appendChild(sel);
@@ -260,7 +370,7 @@ export function renderCaptureSteps(ctx, pathEl, save) {
     if (!name) { outEl.style.color = "var(--bt-ok)"; outEl.textContent = t("Type its name first (step 1)."); return; }
     const person = S.person;
     save(name, irk, outEl, async (r) => {
-      const failed = r && r.canonical_id ? await _linkKey(ctx, r.canonical_id, name, person) : [];
+      const failed = r && r.canonical_id ? await linkKey(ctx, r.canonical_id, name, person, "capture") : [];
       S.done = "✓ " + t("Saved “{name}”.", { name }) + (failed.length ? " " + t("Could not save {what}.", { what: failed.length > 1 ? t("{a} or {b}", { a: failed[0], b: failed[1] }) : failed[0] }) : "")
         + " " + t("Now do steps 4 and 5.");
       S.name = ""; S.person = "";
