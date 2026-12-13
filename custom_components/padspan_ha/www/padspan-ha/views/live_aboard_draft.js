@@ -658,60 +658,36 @@ export function spliceOpening(pieces, id, o){
 // ── Doorways and openings from the robot vacuum's map ───────────────────────
 // A Dreame or MOVA robot's map data names each passage it found between two of
 // its rooms (robovac_link.js parseMapData: doors). Through the link (toM, robot
-// units to the floor's metres) each lands on the floor's wall it is in, the
-// plain wall piece along it nearest its middle (ROBOT_SNAP_M out at most, the
-// link's own error), moved onto that wall's line. Up to ROBOT_DOORWAY_MAX_M wide
-// it is a doorway (a door's height); wider, an opening, a doorway as high as the
-// room (ROBOT_OPENING_HEAD_M: no wall over it, wallElements). One narrower than
-// ROBOT_PASS_MIN_M is a speck of the map; one where a door, doorway, opening or
-// window already is on that wall is left out, and so is a second on one spot.
-export const ROBOT_PASS_MIN_M = 0.4, ROBOT_DOORWAY_MAX_M = 1.15, ROBOT_SNAP_M = 0.45, ROBOT_OPENING_HEAD_M = 10;
-const ROBOT_COS = Math.cos(15 * Math.PI / 180);            // a robot's door this near a wall's direction is along it (the link turns a little)
-/** [{kind: "doorway" | "opening", a_m, b_m, width_m}] for doors [[x0, y0, x1, y1]] (robot units), toM (6 numbers)
- *  and the floor's wall pieces as drawn (pieces: {x0, y0, x1, y1, kind, thick}). Pure. */
-export function robotOpenings(doors, toM, pieces){
+// units to the floor's metres) each is a stretch of the floor; placed on a wall
+// the way a file's door is (live_aboard_import.js placeOpening: the nearest
+// wall about along it, stopping at corners and at what is there already). One
+// narrower than ROBOT_PASS_MIN_M is a speck of the map; one under a door's width
+// is widened to it, about its middle (the robot measures the gap it fits
+// through, not the frame). Up to ROBOT_DOORWAY_MAX_M wide it is a doorway (a
+// door's height); wider, an opening: a doorway as high as ROBOT_OPENING_HEAD_M,
+// which draws no wall over it (wallElements) and the editor calls an opening.
+export const ROBOT_PASS_MIN_M = 0.4, ROBOT_DOORWAY_MAX_M = 1.15, ROBOT_OPENING_HEAD_M = 10;
+/** The robot's doors [[x0, y0, x1, y1]] (robot units) in the floor's metres through toM (6 numbers), each at least a
+ *  door wide: [{a_m, b_m, width_m}]. Pure. */
+export function robotDoorsIn(doors, toM){
   if (!Array.isArray(toM) || toM.length !== 6 || !toM.every(v => num(v) !== null)) return [];
   const at = (x, y) => [toM[0] * x + toM[1] * y + toM[2], toM[3] * x + toM[4] * y + toM[5]];
-  const walls = (pieces || []).filter(W => W && Math.hypot(W.x1 - W.x0, W.y1 - W.y0) >= 0.03);
-  const along = (W) => { const L = Math.hypot(W.x1 - W.x0, W.y1 - W.y0); return { L, wx: (W.x1 - W.x0) / L, wy: (W.y1 - W.y0) / L }; };
   const out = [];
   for (const dr of doors || []) {
     if (!Array.isArray(dr) || dr.length < 4 || !dr.slice(0, 4).every(v => num(v) !== null)) continue;
-    const a = at(dr[0], dr[1]), b = at(dr[2], dr[3]), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let a = at(dr[0], dr[1]), b = at(dr[2], dr[3]);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (L < ROBOT_PASS_MIN_M) continue;
-    const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-    let best = null;
-    for (const W of walls) {
-      if (W.kind !== "wall") continue;
-      const { L: WL, wx, wy } = along(W);
-      if (Math.abs(ux * wx + uy * wy) < ROBOT_COS) continue;
-      const off = Math.abs((mx - W.x0) * -wy + (my - W.y0) * wx);
-      if (off > (num(W.thick) ?? 0.12) / 2 + ROBOT_SNAP_M) continue;
-      const ta = (a[0] - W.x0) * wx + (a[1] - W.y0) * wy, tb = (b[0] - W.x0) * wx + (b[1] - W.y0) * wy;
-      if (Math.min(WL, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) < 0.05) continue;
-      if (!best || off < best.off) best = { W, off, wx, wy, t0: Math.min(ta, tb), t1: Math.max(ta, tb) };
+    if (L < DOOR_MIN_M) {
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, h = DOOR_MIN_M / 2 + 0.002;
+      a = [mx - ux * h, my - uy * h]; b = [mx + ux * h, my + uy * h];
     }
-    if (!best) continue;
-    const { W, wx, wy, t0, t1 } = best, P0 = [W.x0 + wx * t0, W.y0 + wy * t0], P1 = [W.x0 + wx * t1, W.y0 + wy * t1];
-    // Its stretch of that wall's line, against anything already on it (a door, a window...) and those found before it.
-    const overlaps = (Q) => {
-      const { L: QL, wx: qx, wy: qy } = along(Q);
-      if (Math.abs(qx * wx + qy * wy) < ROBOT_COS) return false;
-      const qm = [(Q.x0 + Q.x1) / 2, (Q.y0 + Q.y1) / 2];
-      if (Math.abs((qm[0] - W.x0) * -wy + (qm[1] - W.y0) * wx) > (num(W.thick) ?? 0.12) / 2 + 0.15) return false;
-      const qa = (Q.x0 - W.x0) * wx + (Q.y0 - W.y0) * wy, qb = qa + QL * (qx * wx + qy * wy);
-      return Math.min(t1, Math.max(qa, qb)) - Math.max(t0, Math.min(qa, qb)) > 0.1;
-    };
-    if (walls.some(Q => Q.kind !== "wall" && Q.kind !== "rail" && overlaps(Q))) continue;
-    if (out.some(o => overlaps({ x0: o.a_m[0], y0: o.a_m[1], x1: o.b_m[0], y1: o.b_m[1] }))) continue;
-    out.push({ kind: t1 - t0 <= ROBOT_DOORWAY_MAX_M ? "doorway" : "opening", a_m: [mm(P0[0]), mm(P0[1])], b_m: [mm(P1[0]), mm(P1[1])], width_m: mm(t1 - t0) });
+    out.push({ a_m: a, b_m: b, width_m: mm(Math.hypot(b[0] - a[0], b[1] - a[1])) });
   }
   return out;
 }
-/** The 3D file's entry for one (robotOpenings): a doorway, as high as a door or (an opening) as the room. */
-export function robotOpeningEntry(o, floorId){
-  return { kind: "doorway", floor_id: floorId, a_m: o.a_m.slice(), b_m: o.b_m.slice(), head_m: o.kind === "opening" ? ROBOT_OPENING_HEAD_M : DOOR_HEAD_M };
-}
+/** Is this doorway of the 3D file an opening (as high as the room or higher: no wall over it)? */
+export const isOpening = (o) => !!o && o.kind === "doorway" && (num(o.head_m) ?? 0) >= ROBOT_OPENING_HEAD_M - EPS;
 /** A map door or window as the 3D file has it (o: its openings[<barrier
  *  id>]): hinge and swing (pc.override), and a window's sill and head. */
 export function overrideOpening(pc, o){

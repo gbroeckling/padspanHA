@@ -490,6 +490,7 @@ export function createTrackedLayer(ctx){
   const items = new Map();                  // key -> what is drawn for it
   const since = new Map();                  // person -> {room, t (null: the room they were in when first seen)}
   let quality = "low", last = null, markerRes = null, tagRes = null, blobRes = null;
+  let lastSnap = null, readNew = false;     // the live map's read last synced, and whether this sync brought a new one
   // A soft round shadow on the floor under each person's figure (the furniture's own blob: ctx.blobTex), so they
   // stand on the floor rather than over it, on Low (which casts no shadows) and under the cast shadow on High.
   function blob(){
@@ -647,16 +648,24 @@ export function createTrackedLayer(ctx){
     if (far) { I.at.copy(I.to); I.walking = false; I.placed = true; I.way = []; }
     else I.walking = I.at.distanceTo(I.to) > 0.02;
     if (I.walking && !was) I.walked = 0;                      // a new walk starts from standing
-    // Seated (or on the way to a seat), placed near it still: they stay. Placed further off: they get up first (tick).
+    // No longer a lifelike figure (changed on its card, or gone): on its feet, no seat, no moment.
+    if (!lifelike(I) && (I.seat || I.mode !== "stand" || I.idle)) {
+      I.seat = null; I.mode = "stand"; I.sitK = 0; I.idle = null; I.seatDue = false; I.idleDue = false;
+    }
+    // Seated (or on the way to a seat), placed near it still: they stay, while the seat is still there. Placed further
+    // off, or the seat moved or gone: they get up first (tick), and keep getting up through every update meanwhile.
     if (I.seat) {
-      if (!far && Math.hypot(I.to.x - I.seat.x, I.to.z - I.seat.wz) <= SIT_KEEP_M) I.walking = I.mode === "toSeat";
-      else if (far) { I.seat = null; I.mode = "stand"; I.sitK = 0; }
+      const there = seatThere(I);
+      if (far) { I.seat = null; I.mode = "stand"; I.sitK = 0; }
+      else if (there && Math.hypot(I.to.x - I.seat.x, I.to.z - I.seat.wz) <= SIT_KEEP_M) I.walking = I.mode === "toSeat";
       else if (I.mode === "toSeat") { I.seat = null; I.mode = "stand"; }
-      else { I.mode = "rising"; I.modeAt = null; I.walking = false; }
+      else if (I.mode !== "rising") { I.mode = "rising"; I.modeAt = null; I.walking = false; }
+      else I.walking = false;
     }
     if (I.walking || far) { I.stillReads = 0; I.idle = null; I.noSeat = false; I.seatDue = false; I.idleDue = false; }
-    else if (I.kind === "person" && !I.seat) {
-      // Placed where they stand again: a seat looked for once they have stood a while, an idle moment now and then (High).
+    else if (I.kind === "person" && !I.seat && readNew) {
+      // Placed where they stand again by a new read of the live map: a seat looked for once they have stood a while,
+      // an idle moment now and then (High). A view update with the same read counts for nothing.
       I.stillReads = (I.stillReads || 0) + 1;
       if (I.stillReads >= SIT_AFTER_READS && !I.noSeat) I.seatDue = true;
       if (quality === "high" && I.stillReads % IDLE_EVERY_READS === (hashOf(I.key) % IDLE_EVERY_READS)) I.idleDue = true;
@@ -835,12 +844,20 @@ export function createTrackedLayer(ctx){
   function seatNear(I){
     const list = ctx.seats ? ctx.seats(I.F) || [] : [];
     const taken = new Set([...items.values()].filter(J => J !== I && J.seat && J.F === I.F).map(J => J.seat.key));
+    // Only a seat in the room they stand in: never one through a wall.
+    const rooms = (I.F && I.F.rooms) || [], roomOf = (x, y) => (ctx.inPoly ? rooms.findIndex(r => r && Array.isArray(r.pts) && r.pts.length >= 3 && ctx.inPoly(x, y, r.pts)) : -1);
+    const mine = roomOf(I.at.x, I.at.z);
     let best = null, bd = SIT_REACH_M;
     for (const s of list) {
       const d = Math.hypot(s.x - I.at.x, s.y - I.at.z);
-      if (d <= bd && !taken.has(s.key)) { best = s; bd = d; }
+      if (d <= bd && !taken.has(s.key) && roomOf(s.x, s.y) === mine) { best = s; bd = d; }
     }
     return best ? { key: best.key, x: best.x, wz: best.y, fx: best.fx, fz: best.fy, h: best.z } : null;
+  }
+  /** Is the seat someone has still where it was (the piece not moved, turned or deleted)? */
+  function seatThere(I){
+    const list = ctx.seats && I.F ? ctx.seats(I.F) || [] : [];
+    return list.some(s => s.key === I.seat.key && Math.hypot(s.x - I.seat.x, s.y - I.seat.wz) < 0.05 && Math.abs(s.fx - I.seat.fx) < 1e-3 && Math.abs(s.fy - I.seat.fz) < 1e-3);
   }
   /** How far someone still has to walk: through the doors on their way, then to where they are going. */
   function wayLeft(I){
@@ -856,6 +873,8 @@ export function createTrackedLayer(ctx){
      *  floors were made afresh. True when anything drawn changed. */
     sync(d, rebuilt = false){
       quality = ctx.quality() === "high" ? "high" : "low";
+      readNew = !!(d && d.snapshot) && d.snapshot !== lastSnap;
+      lastSnap = d ? d.snapshot || null : null;
       const want = wantedOf(d || {}), keys = new Set(want.map(w => w.key));
       let changed = false;
       for (const k of [...items.keys()]) if (!keys.has(k)) { drop(k); changed = true; }

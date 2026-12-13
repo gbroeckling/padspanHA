@@ -43,6 +43,7 @@ const PC = await import(url("views", "live_aboard_pieces.js"));
 const FU = await import(url("views", "live_aboard_furniture.js"));
 const FIN = await import(url("views", "live_aboard_finish.js"));
 const RL = await import(url("views", "robovac_link.js"));
+const IM = await import(url("views", "live_aboard_import.js"));
 
 const failures = [];
 const cases = {};
@@ -101,23 +102,28 @@ await tryCase("doors: through the door between two rooms; a shared wall's middle
 });
 
 // ── robot ───────────────────────────────────────────────────────────────────
-await tryCase("robot: its doors land on the walls as doorways and openings; specks, doubles and drawn ones left out", async () => {
+await tryCase("robot: its doors placed as a file's are; a narrow one a door wide, a wide one an opening; specks and doubles left out", async () => {
   const toM = [0.001, 0, 0, 0, 0.001, 0];
-  const walls = [{ x0: 0, y0: 0, x1: 6, y1: 0, kind: "wall", thick: 0.12 }, { x0: 6, y0: 0, x1: 6, y1: 4, kind: "wall", thick: 0.12 },
-    { x0: 2, y0: 4, x1: 3, y1: 4, kind: "door", thick: 0.12 }, { x0: 0, y0: 4, x1: 2, y1: 4, kind: "wall", thick: 0.12 }, { x0: 3, y0: 4, x1: 6, y1: 4, kind: "wall", thick: 0.12 }];
-  const doors = [[1000, 150, 1850, 150], [6200, 500, 6200, 3500], [2100, 4000, 2900, 4000], [4000, 0, 4150, 0], [1020, 140, 1840, 140], [3000, 2000, 3800, 2000]];
-  const got = D.robotOpenings(doors, toM, walls);
-  const e0 = D.robotOpeningEntry(got[0], "main"), e1 = D.robotOpeningEntry(got[1], "main");
+  const rm = (x0, y0, x1, y1) => ({ type: "poly", floor_id: "main", points_m: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] });
+  const model = { floors: [{ id: "main", name: "Main" }], room_geometry_m: { A: rm(0, 0, 5, 4), B: rm(5, 0, 10, 4), C: rm(0, 4, 10, 8) }, rf_barriers_m: [] };
+  const W = IM.wallsOf(IM.readingOf(model, { data: {} }), "main"), taken = new Map();
+  // A 0.5 m gap (widened to a door), a door 0.15 m off its wall, a 3 m opening, a 0.1 m speck, the first one again.
+  const doors = [[5000, 1000, 5000, 1500], [5150, 2000, 5150, 2850], [1000, 4100, 4000, 4100], [7000, 4000, 7100, 4000], [5010, 1020, 5010, 1480]];
+  const ins = D.robotDoorsIn(doors, toM);
+  const placed = ins.map(dr => IM.placeOpening({ kind: "doorway", a_m: dr.a_m, b_m: dr.b_m, head_m: D.DOOR_HEAD_M }, W, taken)).filter(r => r && r.rec);
+  const widths = placed.map(r => Math.round(r.width * 100) / 100);
+  const opening = { ...placed[2].rec, head_m: D.ROBOT_OPENING_HEAD_M };
   // Drawn: a doorway as high as a door has the wall over it; an opening none (wallElements).
   const pc = (head) => ({ x0: 0, y0: 0, x1: 2, y1: 0, kind: "doorway", head_m: head, thick: 0.12, cls: "int" });
   const over = (els) => els.filter(e => e.z0 > 1).length;
   const parsed = RL.parseMapData({ size: [0, 0, 0, 0, 10, 10, 50], data: { 1: [0, 0, 1] }, doors: [[1, 2, 3, 4, 1, 2, 3, 4, 0, 9, 0], ["x"]] });
-  check("robot: its doors land on the walls as doorways and openings; specks, doubles and drawn ones left out",
-    got.length === 2 && got[0].kind === "doorway" && JSON.stringify(got[0].a_m) === "[1,0]" && got[1].kind === "opening" && got[1].width_m === 3
-    && e0.head_m === D.DOOR_HEAD_M && e1.head_m === D.ROBOT_OPENING_HEAD_M && D.addedOf(D.newOpeningId("doorway"), e1).kind === "doorway"
+  check("robot: its doors placed as a file's are; a narrow one a door wide, a wide one an opening; specks and doubles left out",
+    ins.length === 4 && Math.abs(ins[0].width_m - D.DOOR_MIN_M) < 0.01 && placed.length === 3 && widths[0] >= D.DOOR_MIN_M && Math.abs(widths[1] - 0.85) < 0.01
+    && Math.abs(widths[2] - 3) < 0.01 && placed.every(r => r.rec.a_m[0] === r.rec.b_m[0] ? r.rec.a_m[0] === 5 : r.rec.a_m[1] === 4)
+    && D.isOpening(opening) && !D.isOpening(placed[0].rec) && D.addedOf(D.newOpeningId("doorway"), opening).kind === "doorway"
     && over(H.wallElements(pc(D.DOOR_HEAD_M), 2.65)) === 1 && over(H.wallElements(pc(D.ROBOT_OPENING_HEAD_M), 2.65)) === 0
-    && D.robotOpenings(doors, null, walls).length === 0 && parsed && JSON.stringify(parsed.doors) === "[[1,2,3,4]]",
-    { got, parsed: parsed && parsed.doors });
+    && D.robotDoorsIn(doors, null).length === 0 && parsed && JSON.stringify(parsed.doors) === "[[1,2,3,4]]",
+    { ins, widths, recs: placed.map(r => [r.rec.a_m, r.rec.b_m]) });
 });
 
 // ── seats ───────────────────────────────────────────────────────────────────
@@ -159,8 +165,9 @@ const FILE = { schema: 1, lights: {}, devices: {}, rooms: {}, floors: {},
     recipe: { kind: "sofa", params: { seats: 2 }, colors: ["#666666"], width_m: 1.6, depth_m: 0.9, height_m: 0.85 } } },
   figures: { "person.alex": { params: { style: "lifelike", height_m: 1.75 }, origin: "build" } } };
 const STATES = { "person.alex": { state: "home", attributes: { friendly_name: "Alex", device_trackers: ["device_tracker.pixel"] } } };
-let at = [2, 1];
-const snap = () => ({ objects: { list: [{ key: "irk:pixel", kind: "private_ble", x_m: at[0], y_m: at[1], floor_id: "main", linked_entities: ["device_tracker.pixel"] }] } });
+let at = [2, 1], held = null;
+// A new read of the live map each time, or (held) the same read handed over again, as a view update between reads does.
+const snap = () => held || ({ objects: { list: [{ key: "irk:pixel", kind: "private_ble", x_m: at[0], y_m: at[1], floor_id: "main", linked_entities: ["device_tracker.pixel"] }] } });
 const P = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: new Set(), topFloorIds: null, quality: "low",
   telemetry: () => {}, onTouch: () => {}, states: STATES, config: {}, bearing: 0, saveNorth: null, useApi: () => null,
   haStartedMs: 0, load: async () => ({ data: JSON.parse(JSON.stringify(FILE)) }), edit: null, people: { snapshot: snap }, tags: null });
@@ -192,6 +199,51 @@ await tryCase("walk: into the next room through its door; two reads by a sofa an
     && there && !there.walking && there.at[0] === 8 && seated.mode === "seated" && seated.seat && seated.sitK === 1 && liveSeated === 0
     && Math.abs(seated.yaw) < 1e-6 && rising.mode === "rising" && back.mode === "stand" && back.at[0] === 2 && !back.walking,
     { going, there, seated, rising, back, liveSeated });
+});
+await tryCase("still: updates between reads count for nothing; a seat through a wall is never taken", async () => {
+  at = [8, 2.3]; held = null;
+  poll(); await settle(6);
+  for (let i = 0; i < 40 && me().walking; i++) await later(100, 3);
+  held = snap();                                          // the same read, handed over five times
+  for (let i = 0; i < 5; i++) { poll(); await settle(4); }
+  const same = me();
+  held = null;
+  // West of the wall, 1 m from the sofa's seat on the other side of it: no seat for them.
+  at = [4.6, 1.4];
+  poll(); await settle(6);
+  for (let i = 0; i < 80 && me().walking; i++) await later(100, 3);
+  poll(); await settle(6); poll(); await settle(6); poll(); await settle(6);
+  for (let i = 0; i < 20; i++) await later(100, 3);
+  const west = me();
+  check("still: updates between reads count for nothing; a seat through a wall is never taken",
+    same.stillReads <= 1 && same.mode === "stand" && !same.seat && west.mode === "stand" && !west.seat && west.noSeat === true,
+    { same, west });
+});
+await tryCase("still: the sofa taken away, or the figure made simple, and they are on their feet", async () => {
+  held = null; at = [8, 2.3];
+  poll(); await settle(6);
+  for (let i = 0; i < 80 && me().walking; i++) await later(100, 3);
+  poll(); await settle(6); poll(); await settle(6);
+  for (let i = 0; i < 40 && me().mode !== "seated"; i++) await later(100, 3);
+  const sat = me();
+  const sofa = FILE.pieces.fur_0000000b;
+  delete FILE.pieces.fur_0000000b;                        // the sofa deleted
+  slot.detach(); poll(); await settle(10);
+  for (let i = 0; i < 60 && (me().mode !== "stand" || me().walking); i++) await later(100, 3);   // up, and back to their spot
+  const up = me(), live = slot._state().liveMs;
+  FILE.pieces.fur_0000000b = sofa;
+  slot.detach(); poll(); await settle(10); poll(); await settle(6); poll(); await settle(6);
+  for (let i = 0; i < 40 && me().mode !== "seated"; i++) await later(100, 3);
+  const again = me();
+  FILE.figures["person.alex"] = { params: { style: "simple", height_m: 1.75 }, origin: "build" };
+  slot.detach(); poll(); await settle(10);
+  const simple0 = me();
+  for (let i = 0; i < 60 && me().walking; i++) await later(100, 3);
+  const simple = me(), live2 = slot._state().liveMs;
+  check("still: the sofa taken away, or the figure made simple, and they are on their feet",
+    sat.mode === "seated" && up.mode === "stand" && !up.seat && !up.walking && live === 0 && again.mode === "seated"
+    && simple0.mode === "stand" && !simple0.seat && simple.mode === "stand" && !simple.walking && live2 === 0,
+    { sat: sat.mode, up, live, again: again.mode, simple, live2 });
 });
 LA.releaseLiveAboardSlot("gfx4");
 await settle();

@@ -92,12 +92,18 @@ Robot Vacuum Import on), Furnish can read it:
   that the robot's map names: a **doorway** where it is about a door's width, an **opening** (no wall
   over it, floor to ceiling) where it is wider. One where a door, window or doorway is drawn already
   is left out. Today this needs a Dreame or MOVA robot, whose map lists them.
-- **Floors from the robot**, under **Build ▾**, gives each room its floor: the floor type the robot's
-  app keeps for the room (tile or wood), and, where the robot keeps photos of what it finds on the
-  floor (its obstacle pictures, switched on in its app or in Home Assistant), the material and colour
-  those photos show, read by the AI you chose in **Settings → AI**. Up to eight photos, two a room,
-  are read; with a local AI that can take a few minutes. A cloud AI is paid per photo by your own
-  account.
+- **Floors from the robot**, under **Build ▾**, gives each room that has no floor chosen yet the floor
+  type the robot's app keeps for it (tile or wood; a room a carpet of the robot's nearly covers is
+  carpet). A floor you chose yourself is never changed. If the robot says the same for every room, the
+  message says so: that is often only the robot's default. Where the robot keeps photos of what it finds
+  on the floor (its obstacle pictures, switched on in its app or in Home Assistant), the message says how
+  many and which AI would read them (the one in **Settings → AI**); nothing is sent until you press
+  **Floors from the robot** again within a minute. They can show people or pets, and a cloud AI is paid
+  per photo by your own account. Up to eight photos, two a room, are read, five minutes at most, and it
+  stops at the AI's first failure and says why.
+- A doorway the robot measured narrower than a door is drawn a door wide. An opening is a doorway with
+  no wall over it: tap it in **Edit** and **Over it** switches between **Wall** and **Nothing: an
+  opening**.
 
 Nothing is kept until you press **Save**. PadSpan reads the robot's map after each clean and keeps
 only the shapes it found and one coarse copy of the latest map to draw under the house. A house

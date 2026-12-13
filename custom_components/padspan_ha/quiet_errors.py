@@ -457,6 +457,7 @@ robot_fleet:restore_load
 robot_fleet:restore_stop
 robot_fleet:stop
 robot_fleet:tighten
+robot_floors:photo
 robot_floors:read
 robot_furnish:read
 robot_ha:registry

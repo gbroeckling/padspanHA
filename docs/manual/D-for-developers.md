@@ -249,7 +249,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/house3d_library_search` | `text` (optional), `filters` (optional), `sort` (optional), `offset` (optional), `limit` (optional) | – | `ws_house3d_library.py` |  |
 | `padspan_ha/house3d_library_share` | `recipe`, `submission_id` (optional) | with Enhanced security | `ws_house3d_library.py` | Share a piece's recipe and details sheet (nothing else of the piece), or send new details for one this house shared. |
 | `padspan_ha/house3d_library_withdraw` | – | always | `ws_house3d_library.py` | Take every piece this house shared out of the library: {withdrawn, left}. |
-| `padspan_ha/house3d_robot_floors` | `stills` (optional) | with Enhanced security | `robot_floors.py` | The linked robot's floors, offered: {types: {room: material}, stills: {room: {floor, colour, n}}, photos (its photos there were), read (rea… |
+| `padspan_ha/house3d_robot_floors` | `stills` (optional) | with Enhanced security | `robot_floors.py` | The linked robot's floors, offered, in two steps; stores nothing. |
 | `padspan_ha/house3d_stairs_plans` | – | with Enhanced security | `ws_house3d_stairs.py` | The placed floor plans there are to read: [{map_id, name, floor_id}], and whether the AI Task runs on this home's own computer (local: True… |
 | `padspan_ha/house3d_stairs_read` | `map_id` | with Enhanced security | `ws_house3d_stairs.py` | One floor plan's stairs, read by the chosen AI Task. |
 | `padspan_ha/house3d_terms_accept` | `version` | with Enhanced security | `ws_house3d_library.py` | Accept the library's terms (the version the screen showed). |

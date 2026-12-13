@@ -44,7 +44,10 @@ _LOGGER = logging.getLogger(__name__)
 STILLS_MAX = 8            # photos read in one go (a cloud AI's cost, a local one's minutes)
 STILLS_PER_ROOM = 2
 STILL_BYTES_MAX = 4_000_000
-_TYPES = {"tile": "tile", "wood": "wood"}
+STILLS_BUDGET_S = 300.0   # all of them, however slow the AI: what is read by then counts, the rest is left
+CARPET_ROOM_SHARE = 0.6   # a carpet covering this much of a room or more is the room's floor (fitted carpet)
+_TYPES = {"tile": "tile", "wood": "wood", "1": "tile", "2": "wood"}   # its word, or the integration's number for it
+_BUSY = "robot_floors_busy"
 _INDEX = re.compile(r"[?&]index=([0-9]+)")
 
 
@@ -55,10 +58,25 @@ def _room_of(rooms: list[dict], x: float, y: float) -> str | None:
     return None
 
 
+def _area(pts: list) -> float:
+    return abs(sum(pts[i - 1][0] * pts[i][1] - pts[i][0] * pts[i - 1][1] for i in range(len(pts)))) / 2.0
+
+
 def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> dict[str, str]:
-    """{PadSpan room: "tile" | "wood"} from the robot's rooms' floor type (its camera's `rooms`: x, y its middle in
-    its units, floor_material its word), each through to_m into the PadSpan room it lands in. Pure."""
+    """{PadSpan room: "tile" | "wood" | "carpet"} from the robot's rooms' floor type (its camera's `rooms`: x, y its
+    middle in its units, floor_material its word or number), each through to_m into the PadSpan room it lands in; and a
+    room a carpet of the robot's covers CARPET_ROOM_SHARE of or more (fitted carpet: too big for a rug) is carpet. Pure."""
+    from .robot_furnish import _carpet_corners  # noqa: PLC0415
     out: dict[str, str] = {}
+    for c in _carpets(attrs.get("detected_carpets")) + _carpets(attrs.get("carpets")):
+        cc = _carpet_corners(c)
+        if not cc:
+            continue
+        pts = [apply(to_m, x, y) for x, y in cc]
+        name = _room_of(rooms, sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4)
+        room = next((r for r in rooms if r["name"] == name), None)
+        if room and _area(pts) >= CARPET_ROOM_SHARE * max(_area(room["pts"]), 1e-6):
+            out[name] = "carpet"
     rr = attrs.get("rooms")
     for v in (rr.values() if isinstance(rr, dict) else rr or []):
         if not isinstance(v, dict):
@@ -72,6 +90,20 @@ def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> 
         if name and name not in out:
             out[name] = kind
     return out
+
+
+def _carpets(v: Any) -> list:
+    """A carpet list as Tasshack gives it: a list, or a dict keyed by each carpet's id."""
+    return list(v.values()) if isinstance(v, dict) else list(v) if isinstance(v, (list, tuple)) else []
+
+
+def looks_dreame(attrs: dict[str, Any]) -> bool:
+    """Is this the Dreame integration's map camera (Tasshack's dreame_vacuum, a Dreame or MOVA robot)? Its rooms carry a
+    floor type, or it lists carpets or obstacle pictures: then its map data names the doors too."""
+    rr = attrs.get("rooms")
+    rooms = rr.values() if isinstance(rr, dict) else rr or []
+    return any(isinstance(v, dict) and "floor_material" in v for v in rooms) or any(
+        k in attrs for k in ("detected_carpets", "obstacle_picture", "furnitures"))
 
 
 def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> list[dict[str, Any]]:
@@ -103,23 +135,28 @@ def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> li
 
 
 def merged(reads: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Per room, from its photos' reads ([{room, floor, colour}]): the material most of them say (the first said on a
-    tie) and the middle of their colours, channel by channel. {room: {floor, colour, n}}. Pure."""
+    """Per room, from its photos' reads ([{room, floor, colour}]): the material most of them say (wood and light wood
+    one vote: the same boards, lit differently; the first said on a tie), the middle of their colours channel by
+    channel, and wood light or not by that colour. {room: {floor, colour, n}}. Pure."""
+    from .ws_house3d_photo import FLOOR_LIGHT_WOOD  # noqa: PLC0415
+    base = lambda f: "wood" if f == "light_wood" else f  # noqa: E731
     by: dict[str, list[dict[str, Any]]] = {}
     for r in reads:
         if r.get("floor"):
             by.setdefault(r["room"], []).append(r)
     out: dict[str, dict[str, Any]] = {}
     for room, rs in by.items():
-        count: dict[str, int] = {}
-        for r in rs:
-            count[r["floor"]] = count.get(r["floor"], 0) + 1
-        floor = max(count, key=lambda k: (count[k], -[r["floor"] for r in rs].index(k)))
-        cols = [r["colour"] for r in rs if r["floor"] == floor and isinstance(r.get("colour"), str)]
+        said = [base(r["floor"]) for r in rs]
+        floor = max(dict.fromkeys(said), key=lambda k: (said.count(k), -said.index(k)))
+        cols = [r["colour"] for r in rs if base(r["floor"]) == floor and isinstance(r.get("colour"), str)]
         colour = None
         if cols:
             ch = [sorted(int(c[i:i + 2], 16) for c in cols) for i in (1, 3, 5)]
             colour = "#" + "".join(f"{v[len(v) // 2]:02x}" for v in ch)
+        if floor == "wood":
+            light = (max(int(colour[i:i + 2], 16) for i in (1, 3, 5)) + min(int(colour[i:i + 2], 16) for i in (1, 3, 5))) / 510 \
+                if colour else 0.0
+            floor = "light_wood" if light >= FLOOR_LIGHT_WOOD or (colour is None and "light_wood" in [r["floor"] for r in rs]) else "wood"
         out[room] = {"floor": floor, "colour": colour, "n": len(rs)}
     return out
 
@@ -142,9 +179,12 @@ async def _still_bytes(hass: HomeAssistant, cam: str, index: str) -> bytes | Non
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_house3d_robot_floors(hass: HomeAssistant, connection, msg) -> None:
-    """The linked robot's floors, offered: {types: {room: material}, stills: {room: {floor, colour, n}}, photos (its
-    photos there were), read (read well), ai_task, why ("no_robot", "no_photos", "no_ai", "photos_off" or None)}.
-    stills false: the types only, no AI. Stores nothing."""
+    """The linked robot's floors, offered, in two steps; stores nothing. Without stills true: {types: {room: material},
+    photos (how many of its photos could be read), ai_task, ai_name, ai_local (the AI that would read them), why
+    ("no_robot", "no_photos", "no_ai", "photos_off" or None)}, and nothing is sent anywhere. With stills true (Furnish
+    asks first): those photos read by that AI, at most STILLS_BUDGET_S in all and one read at a time in the house,
+    stopping at the AI's first failure: also stills {room: {floor, colour, n}}, read, secs, and why "busy", "ai_failed"
+    or "photo_failed" with a message."""
     from . import robot_furnish as RF  # noqa: PLC0415
     from . import ws_house3d_photo as P  # noqa: PLC0415
     from .const import DATA_SETTINGS, DOMAIN  # noqa: PLC0415
@@ -162,9 +202,6 @@ async def ws_house3d_robot_floors(hass: HomeAssistant, connection, msg) -> None:
     rooms = RF.rooms_for(hass, str(lk.get("floor_id") or ""))
     to_m = [float(v) for v in lk["to_m"]]
     out["types"] = floor_types(attrs, to_m, rooms)
-    if msg.get("stills") is False:
-        connection.send_result(msg["id"], out)
-        return
     shots = stills_of(attrs, to_m, rooms)
     out["photos"] = len(shots)
     settings = getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
@@ -175,32 +212,51 @@ async def ws_house3d_robot_floors(hass: HomeAssistant, connection, msg) -> None:
         out["why"] = "photos_off"
     elif not ai.get("ready"):
         out["why"] = "no_ai"
-    if out["why"]:
+    else:
+        out.update(ai_task=ai["ai_task"], ai_name=ai.get("name"), ai_local=ai.get("local"))
+    # The first step sends nothing: Furnish asks before any photo goes to the AI (they can show people and pets).
+    if msg.get("stills") is not True or out["why"]:
         connection.send_result(msg["id"], out)
         return
-    out["ai_task"] = ai["ai_task"]
-    instructions, structure = P.request("floor", None)
-    reads = []
-    t0 = time.monotonic()
-    for s in shots:
-        try:
-            raw = await _still_bytes(hass, ref, s["index"])
+    dom = hass.data.setdefault(DOMAIN, {})
+    if dom.get(_BUSY):
+        connection.send_result(msg["id"], {**out, "why": "busy"})
+        return
+    dom[_BUSY] = True
+    try:
+        instructions, structure = P.request("floor", None)
+        reads, t0 = [], time.monotonic()
+        for s in shots:
+            left = STILLS_BUDGET_S - (time.monotonic() - t0)
+            if left <= 5:
+                break
+            try:
+                raw = await _still_bytes(hass, ref, s["index"])
+            except Exception as err:  # noqa: BLE001 — its camera can't give its photos: the rest would fail the same way
+                _quiet_error("robot_floors:photo")
+                out.update(why="photo_failed", message=f"{type(err).__name__}: {str(err)[:120]}")
+                break
             if raw is None:
                 continue
             mime = "image/png" if raw[:4] == b"\x89PNG" else "image/jpeg"
             P._bump(hass, "photo_subject:floor")
-            answer, _by = await P.ask_ai(hass, ai, instructions, structure, raw, mime, "PadSpan robot floor photo")
+            try:
+                answer, _by = await P.ask_ai(hass, ai, instructions, structure, raw, mime, "PadSpan robot floor photo",
+                                             timeout_s=min(P.PHOTO_TIMEOUT_S, left))
+            except Exception as err:  # noqa: BLE001 — the AI itself failed: the rest would too, so stop and say why
+                P._bump(hass, "photo_read:error")
+                _quiet_error("robot_floors:read")
+                out.update(why="ai_failed", message=P._why(err))
+                break
             got = P.parse("floor", None, answer)
             P._bump(hass, "photo_read:ok" if got.get("ok") else "photo_read:bad_answer")
             if got.get("ok"):
                 reads.append({"room": s["room"], "floor": got["floor"], "colour": got.get("colour")})
-        except Exception as err:  # noqa: BLE001 — one photo that cannot be read is skipped
-            P._bump(hass, "photo_read:error")
-            _quiet_error("robot_floors:read")
-            _LOGGER.debug("PadSpan: a robot floor photo could not be read: %s", P._why(err))
-    out["read"] = len(reads)
-    out["stills"] = merged(reads)
-    out["secs"] = round(time.monotonic() - t0, 1)
+        out["read"] = len(reads)
+        out["stills"] = merged(reads)
+        out["secs"] = round(time.monotonic() - t0, 1)
+    finally:
+        dom.pop(_BUSY, None)
     connection.send_result(msg["id"], out)
 
 

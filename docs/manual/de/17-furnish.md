@@ -105,12 +105,19 @@ Saugroboter-Import an), kann Furnish sie lesen:
   ist, eine **Öffnung** (ohne Wand darüber, vom Boden bis zur Decke), wo er breiter ist. Wo schon eine
   Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Heute braucht das einen
   Dreame- oder MOVA-Roboter, dessen Karte sie auflistet.
-- **Böden vom Roboter**, unter **Bauen ▾**, gibt jedem Raum seinen Boden: die Bodenart, die die App des
-  Roboters für den Raum kennt (Fliesen oder Holz), und wo der Roboter Fotos von dem behält, was er auf
-  dem Boden findet (seine Hindernisbilder, in seiner App oder in Home Assistant eingeschaltet), das
-  Material und die Farbe, die diese Fotos zeigen, gelesen von der KI, die du unter **Einstellungen →
-  KI** gewählt hast. Bis zu acht Fotos, zwei pro Raum, werden gelesen; mit einer lokalen KI kann das
-  einige Minuten dauern. Eine Cloud-KI wird pro Foto über dein eigenes Konto bezahlt.
+- **Böden vom Roboter**, unter **Bauen ▾**, gibt jedem Raum, der noch keinen Boden hat, die Bodenart,
+  die die App des Roboters für ihn kennt (Fliesen oder Holz; ein Raum, den ein Teppich des Roboters fast
+  ganz bedeckt, ist Teppich). Einen Boden, den du selbst gewählt hast, ändert es nie. Sagt der Roboter
+  für jeden Raum dasselbe, sagt die Meldung das: oft ist es nur seine Voreinstellung. Wo der Roboter
+  Fotos von dem behält, was er auf dem Boden findet (seine Hindernisbilder, in seiner App oder in Home
+  Assistant eingeschaltet), sagt die Meldung, wie viele und welche KI sie lesen würde (die unter
+  **Einstellungen → KI**); nichts wird gesendet, bis du innerhalb einer Minute noch einmal **Böden vom
+  Roboter** drückst. Sie können Menschen oder Haustiere zeigen, und eine Cloud-KI wird pro Foto über
+  dein eigenes Konto bezahlt. Bis zu acht Fotos, zwei pro Raum, werden gelesen, höchstens fünf
+  Minuten lang, und beim ersten Fehler der KI hört es auf und sagt, warum.
+- Ein Durchgang, den der Roboter schmaler als eine Tür gemessen hat, wird türbreit gezeichnet. Eine
+  Öffnung ist ein Durchgang ohne Wand darüber: tippe sie in **Bearbeiten** an, und **Darüber** wechselt
+  zwischen **Wand** und **Nichts: eine Öffnung**.
 
 Nichts bleibt, bis du **Speichern** drückst. PadSpan liest die Karte des Roboters nach jeder
 Reinigung und behält nur die gefundenen Formen und eine grobe Kopie der neuesten Karte, um sie unter

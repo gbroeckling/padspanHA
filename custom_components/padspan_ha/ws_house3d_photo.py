@@ -357,15 +357,16 @@ def request(target: str, kind: str | None) -> tuple[str, dict[str, dict]]:
 # ── a floor (2026-12-13): its material and colour, from a phone's photo or a robot's still ─────
 # Two answers, both checked here: a material from the 3D file's list (house3d_store.FLOOR_MATERIALS) and a
 # colour. A model that answers in its own words instead ("oak laminate", "grey porcelain") is read by its words
-# (FLOOR_WORDS, the first that matches), so a small local model and a cloud one end the same way. Wood that is
-# light (FLOOR_LIGHT_WOOD: the colour's lightness) is light wood.
+# (FLOOR_WORDS: the one that comes first in its answer; one said with "no", "not" or "without" before it is not the
+# floor, and a rug or a mat lying on it never is), so a small local model and a cloud one end the same way. Wood that
+# is light (FLOOR_LIGHT_WOOD: the colour's lightness) is light wood.
 FLOOR_STRUCTURE = {
     "material": _field("What the floor is made of", _sel_select(("wood", "tile", "stone", "carpet", "concrete")), required=True),
     "colour": _field("The floor's main colour, #rrggbb", {"text": {}}, required=True),
     "what_it_is": _field("The floor in two or three plain words", {"text": {}}),
 }
 FLOOR_WORDS: tuple[tuple[str, str], ...] = (
-    ("carpet", "carpet"), ("rug", "carpet"), ("berber", "carpet"),
+    ("carpet", "carpet"), ("berber", "carpet"),
     ("concrete", "concrete"), ("cement", "concrete"), ("epoxy", "concrete"), ("screed", "concrete"),
     ("marble", "stone"), ("granite", "stone"), ("slate", "stone"), ("travertine", "stone"), ("limestone", "stone"),
     ("terrazzo", "stone"), ("stone", "stone"), ("flagstone", "stone"),
@@ -375,6 +376,21 @@ FLOOR_WORDS: tuple[tuple[str, str], ...] = (
     ("plank", "wood"), ("board", "wood"), ("vinyl", "wood"), ("hardwood", "wood"),
 )
 FLOOR_LIGHT_WOOD = 0.55
+
+
+def _floor_word(text: str) -> str | None:
+    """The material of the FLOOR_WORDS word that comes first in text, not said as absent ("no carpet", "not tile")."""
+    best: tuple[int, str] | None = None
+    for w, m in FLOOR_WORDS:
+        for hit in re.finditer(rf"\b{w}", text):
+            if re.search(r"\b(no|not|without|non)[\s-]+(\w+[\s-]+)?$", text[max(0, hit.start() - 20):hit.start()]):
+                continue
+            if w == "vinyl" and re.match(r"vinyl[\s-]+til", text[hit.start():]):
+                continue                       # vinyl tiles are tile; vinyl planks, wood
+            if best is None or hit.start() < best[0]:
+                best = (hit.start(), m)
+            break
+    return best[1] if best else None
 
 
 def parse_floor(a: Any) -> dict[str, Any]:
@@ -391,7 +407,7 @@ def parse_floor(a: Any) -> dict[str, Any]:
     words = " ".join(str(v) for v in (said, d.get("what_it_is") or "", text) if v).lower()
     material = said if said in ("wood", "tile", "stone", "carpet", "concrete") else None
     if material is None:
-        material = next((m for w, m in FLOOR_WORDS if re.search(rf"\b{w}", words)), None)
+        material = _floor_word(words)
     if material is None:
         return bad
     if material == "wood" and colour is not None:

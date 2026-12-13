@@ -759,6 +759,8 @@ def link_sig(lk: dict[str, Any]) -> str:
 def _same_shape(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """The same piece in two renders: centres near and long sides alike. Legs drift more (a chair pushed in or out
     moves a table's cluster): LEG_GROUP_M and half the size."""
+    if (a.get("kind") == "rug") != (b.get("kind") == "rug"):
+        return False                   # a rug lies under furniture: never the same piece as what stands on it
     legs = a.get("src") == "legs" and b.get("src") == "legs"
     return (math.dist((a["cx"], a["cy"]), (b["cx"], b["cy"])) <= (LEG_GROUP_M if legs else MATCH_M)
             and abs(a["long"] - b["long"]) <= (0.5 if legs else MATCH_SIZE) * max(a["long"], b["long"]))
@@ -991,7 +993,7 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
 def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """Two guide pieces are one piece of furniture: the same floor, and either's centre inside the other's footprint
     (its larger side as a radius, at least SAME_PIECE_M)."""
-    if a.get("floor_id") != b.get("floor_id"):
+    if a.get("floor_id") != b.get("floor_id") or (a["recipe"].get("kind") == "rug") != (b["recipe"].get("kind") == "rug"):
         return False
     ra = max(float(a["recipe"].get("width_m") or 0), float(a["recipe"].get("depth_m") or 0)) / 2.0
     rb = max(float(b["recipe"].get("width_m") or 0), float(b["recipe"].get("depth_m") or 0)) / 2.0
@@ -1012,6 +1014,13 @@ def robot_map(hass) -> dict[str, Any] | None:
             if lk.get("read") in ("camera_png", "camera_attrs") and str(lk.get("ref") or "").startswith("camera."):
                 out["camera"] = str(lk["ref"])
                 out["robot_to_m"] = [float(v) for v in lk["to_m"]]
+                # The Dreame integration's camera (a Dreame or MOVA robot): its map data names doors, its rooms their
+                # floor type. Only then does Furnish offer Doorways and openings and Floors from the robot.
+                from .robot_floors import looks_dreame  # noqa: PLC0415
+                from .vacuum_import import plain_attrs  # noqa: PLC0415
+                states = getattr(hass, "states", None)
+                st = states.get(out["camera"]) if states is not None else None
+                out["dreame"] = bool(st is not None and looks_dreame(plain_attrs(st.attributes)[0]))
             return out
     return None
 

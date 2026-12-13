@@ -521,7 +521,7 @@ export function createFurnish(ctx){
     // The robot vacuum's map (2026-11-30): its shapes on this floor, and the clear-cut ones in one step; and
     // (2026-12-13) the doorways and openings its map data names, on the floor it is linked to.
     const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null, rDoors = robotDoorsHere();
-    const rFloors = !!(ctx.robotMap && ctx.robotMap() && ctx.FIN && floorById(ctx.robotMap().floor_id));
+    const rFloors = !!(ctx.robotMap && ctx.robotMap() && ctx.robotMap().dreame && ctx.FIN && floorById(ctx.robotMap().floor_id));
     if (rLeft.length || rDoors || rFloors) {
       menu.appendChild(d("h5", null, t("From the robot's map")));
     }
@@ -936,6 +936,7 @@ export function createFurnish(ctx){
     if (ok) { if (word) tele(word); ctx.redraw(); ctx.hint(t("Changed. Nothing is kept until Save.")); }
     sheet();
     return ok;
+    return ok;
   }
   /** A colour box and its "As drawn" button: `now` the colour chosen (null: none, `shown` drawn), set(colour | null). */
   function colourRow(label, now, shown, set, name){
@@ -1043,11 +1044,12 @@ export function createFurnish(ctx){
       return;
     }
     if (!r || !r.ok || !FIN_FLOORS().includes(r.floor)) { ctx.hint((r && r.message) || t("The AI could not tell what the floor is. Try a photo with more of the floor in it."), true); return; }
-    finishEdit((rooms) => {
+    const ok = finishEdit((rooms) => {
       const q = { ...(rooms[name] || {}), floor: r.floor };
       if (r.colour) q.floor_colour = r.colour; else delete q.floor_colour;
       rooms[name] = q;
     }, `house3d_finish:floor:${r.floor}`);
+    if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
     tele("house3d_finish:photo");
     ctx.hint(t("Read as {what}: {material}{colour}. Undo puts it back; nothing is kept until Save.", { what: r.what || MATERIAL_WORDS[r.floor](),
       material: MATERIAL_WORDS[r.floor](), colour: r.colour ? `, ${r.colour}` : "" }));
@@ -1503,6 +1505,10 @@ export function createFurnish(ctx){
   /** A placed piece (its box b) stands on guide q: b's middle on one of q's parts, or the middle of q's first part (a
    *  rectangle's middle; a sectional's run) inside b. A coffee table in an L's empty corner stands on nothing. */
   const standsOn = (b, q) => { const parts = partsOfQ(q); return parts.some(x => inBox(b.c, x)) || inBox(parts[0].c, b); };
+  // A rug lies under furniture: a placed rug never hides the sofa or bed on it, nor a placed sofa the rug under it.
+  const isRug = (q) => !!(q && q.recipe && q.recipe.kind === "rug");
+  const placedOn = (c, fid) => Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === fid).map(q => ({ b: PIECES.boxOf(q), rug: isRug(q) }));
+  const covered = (placed, q) => placed.some(x => x.rug === isRug(q) && standsOn(x.b, q));
   /** A guide ({id: piece} beside the file, never in it or the draft): src "scan" a phone scan's furniture, "robot" the
    *  robot vacuum map's, less the shapes this browser was told to forget. Null when there is none. */
   function guides(src = "scan"){
@@ -1535,11 +1541,11 @@ export function createFurnish(ctx){
     const fid = String(p ? (p.floor_id || "main") : floorId), F = floorById(fid);
     // With a piece picked: its room. From the Build menu, nothing picked: the whole floor showing.
     const room = p && F && F.rooms.find(r => !r.outdoor && Array.isArray(r.pts) && r.pts.length >= 3 && ctx.HOUSE.inPoly(num(p.x_m) ?? 0, num(p.y_m) ?? 0, r.pts));
-    const placed = Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === fid).map(q => PIECES.boxOf(q));
+    const placed = placedOn(c, fid);
     const list = Object.values(all).filter(q => q && q.recipe && String(q.floor_id || "main") === fid
       && (src !== "robot" || (q.robot && q.robot.plain))
       && (!room || ctx.HOUSE.inPoly(num(q.x_m) ?? 0, num(q.y_m) ?? 0, room.pts))
-      && !placed.some(b => standsOn(b, q)));
+      && !covered(placed, q));
     return { list, where: room && room.name ? String(room.name) : t("this floor") };
   }
   /** A guess into the draft, as pieces of their own (new ids, "Imported"), one step: a scan's as it saw them, the
@@ -1581,69 +1587,110 @@ export function createFurnish(ctx){
     try { const v = JSON.parse((ctx.pref && ctx.pref.get(ROBOT_GONE_KEY)) || "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); }
     catch (_) { return new Set(); }
   }
-  /** Each room's floor from the robot (robot_floors.py: its floor types, its photos read by the house's AI Task), into
-   *  the draft as one step: a room its photos say something about takes their material and colour, any other room
-   *  the robot's floor type. Reading photos can take minutes on a local AI: the hint says so while it runs. */
+  /** Each room's floor from the robot (robot_floors.py), in two steps, each one Undo. The first takes the floor type
+   *  the robot's app keeps for each room (no AI), for rooms with no floor chosen yet, and says how many of the robot's
+   *  photos could give the floors their colours and which AI would read them. Only a second press within
+   *  PHOTOS_ASK_MS sends those photos (they can show people and pets; a cloud AI is paid per photo): their material
+   *  and colour go to the rooms that still have no floor of their own, or the robot's type from the first step. */
+  const PHOTOS_ASK_MS = 60000;
+  let photosAsked = 0, robotTyped = new Set();
   async function robotFloors(){
     const host = ctx.host() || {}, call = typeof host.callWS === "function" ? host.callWS : null, map = ctx.robotMap ? ctx.robotMap() : null;
     if (!call || !map) { ctx.hint(t("No connection to Home Assistant."), true); return; }
-    ctx.hint(t("Reading the robot's floors… with its photos and a local AI this can take a few minutes."));
+    const photos = Date.now() - photosAsked < PHOTOS_ASK_MS;
+    photosAsked = 0;
+    if (photos) ctx.hint(t("Reading the robot's photos… with a local AI this can take a few minutes."));
     let r = null;
-    try { r = await call({ type: "padspan_ha/house3d_robot_floors" }); } catch (e) { ctx.hint(String((e && (e.message || e.code)) || t("The robot's floors could not be read.")), true); return; }
-    const mats = (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [];
-    const stills = (r && r.stills) || {}, types = (r && r.types) || {}, names = new Set([...Object.keys(types), ...Object.keys(stills)]);
-    const fromPhotos = Object.keys(stills).filter(n => mats.includes(stills[n].floor)).length;
-    const why = r && r.why === "no_photos" ? t("The robot keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours come from them.")
-      : r && r.why === "no_ai" ? t("Choose an AI in Settings → AI and the robot's photos give each floor its colour too.")
-      : r && r.why === "photos_off" ? t("Reading photos is switched off in Settings → AI.") : "";
-    if (!names.size) { ctx.hint(why || t("The robot's map says nothing about the floors yet."), !why); return; }
-    finishEdit((rooms) => {
-      for (const n of names) {
-        const s = stills[n], ty = types[n], floor = s && mats.includes(s.floor) ? s.floor : mats.includes(ty) ? ty : null;
-        if (!floor) continue;
-        const q = { ...(rooms[n] || {}), floor };
-        if (s && s.floor === floor && s.colour) q.floor_colour = s.colour;
-        rooms[n] = q;
+    try { r = await call({ type: "padspan_ha/house3d_robot_floors", stills: photos }); }
+    catch (e) { ctx.hint(String((e && (e.message || e.code)) || t("The robot's floors could not be read.")), true); return; }
+    r = r || {};
+    const mats = (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [], base = cur() || {}, mine = (n) => !!(base.rooms && base.rooms[n] && base.rooms[n].floor);
+    if (photos) {
+      const stills = r.stills || {}, names = Object.keys(stills).filter(n => mats.includes(stills[n].floor) && (!mine(n) || robotTyped.has(n)));
+      if (!names.length) { ctx.hint(WHY_STILLS[r.why] ? WHY_STILLS[r.why](r) : t("None of the robot's photos could be read."), true); return; }
+      const ok = finishEdit((rooms) => {
+        for (const n of names) {
+          const q = { ...(rooms[n] || {}), floor: stills[n].floor };
+          if (stills[n].colour) q.floor_colour = stills[n].colour; else delete q.floor_colour;
+          rooms[n] = q;
+        }
+      }, null);
+      if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
+      tele("house3d_finish:robot");
+      ctx.hint(t("From the robot's photos: {n} rooms' floors and colours ({read} of {of} photos read). One Undo takes them back; nothing is kept until Save.",
+        { n: names.length, read: r.read || 0, of: r.photos || 0 }));
+      return;
+    }
+    const types = r.types || {}, names = Object.keys(types).filter(n => mats.includes(types[n]) && !mine(n));
+    let said = "";
+    if (names.length) {
+      const ok = finishEdit((rooms) => { for (const n of names) { const q = { ...(rooms[n] || {}), floor: types[n] }; delete q.floor_colour; rooms[n] = q; } }, null);
+      if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
+      robotTyped = new Set(names);
+      tele("house3d_finish:robot");
+      said = t("From the robot: {n} rooms' floors, where none was chosen yet. One Undo takes them back; nothing is kept until Save.", { n: names.length });
+      const kinds = new Set(Object.values(types));
+      if (Object.keys(types).length > 2 && kinds.size === 1 && MATERIAL_WORDS[[...kinds][0]]) {
+        said += " " + t("The robot says {floor} for every room: if that is only its default, set each room's floor in its app, or here by tapping the floor.", { floor: MATERIAL_WORDS[[...kinds][0]]() });
       }
-    }, null);
-    tele("house3d_finish:robot");
-    // Every room the same type and no photo to back it: most likely only the robot's default, never set in its app.
-    const kinds = new Set(Object.values(types)), same = !fromPhotos && names.size > 2 && kinds.size === 1 && MATERIAL_WORDS[[...kinds][0]]
-      ? t("The robot says {floor} for every room: if that is only its default, set each room's floor in its app, or here by tapping the floor.", { floor: MATERIAL_WORDS[[...kinds][0]]() }) : "";
-    ctx.hint([t("From the robot: {n} rooms' floors, {p} of them from its photos. One Undo takes them back; nothing is kept until Save.", { n: names.size, p: fromPhotos }), same, why].filter(Boolean).join(" "));
+    } else said = Object.keys(types).length ? t("Every room the robot knows already has a floor chosen: nothing was changed.") : t("The robot's app keeps no floor type for its rooms.");
+    // Its photos: never sent without a second press.
+    if ((r.photos || 0) > 0 && r.ai_task) {
+      photosAsked = Date.now();
+      said += " " + t("{n} of the robot's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}. To send them, press Floors from the robot again within a minute.",
+        { n: r.photos, ai: r.ai_name || r.ai_task, cloud: r.ai_local === true ? "" : t(", and a cloud AI is paid per photo") });
+    } else if (WHY_STILLS[r.why]) said += " " + WHY_STILLS[r.why](r);
+    ctx.hint(said);
   }
-  /** Can the robot's doorways and openings be read: its link reads a camera, Home Assistant is here, its floor is drawn? */
+  // Why the robot's photos can't give the floors their colours (robot_floors.py why).
+  const WHY_STILLS = {
+    no_photos: () => t("The robot keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours can come from them."),
+    no_ai: () => t("Choose an AI in Settings → AI and the robot's photos can give each floor its colour too."),
+    photos_off: () => t("Reading photos is switched off in Settings → AI."),
+    busy: () => t("The robot's photos are being read already."),
+    ai_failed: (r) => t("The AI could not read the robot's photos: {why}", { why: r.message || "?" }),
+    photo_failed: (r) => t("The robot's photos could not be had from its integration: {why}", { why: r.message || "?" }),
+    no_robot: () => t("No robot is linked to this floor."),
+  };
+  /** Can the robot's doorways and openings be read: a Dreame or MOVA robot's camera (robot_map's dreame: its map data
+   *  names them), Home Assistant is here, its floor is drawn? */
   function robotDoorsHere(){
     const map = ctx.robotMap ? ctx.robotMap() : null;
-    return !!(map && map.camera && Array.isArray(map.robot_to_m) && ctx.DRAFT && ctx.hass && ctx.hass() && floorById(map.floor_id));
+    return !!(map && map.dreame && map.camera && Array.isArray(map.robot_to_m) && ctx.DRAFT && ctx.hass && ctx.hass() && floorById(map.floor_id));
   }
-  /** The doorways and openings the robot's map data names (robovac_link.js readMapData: doors), on its floor's walls
-   *  (DRAFT.robotOpenings), into the draft as one step: only those where nothing is drawn yet. */
+  /** The doorways and openings the robot's map data names (robovac_link.js readMapData: doors), placed on the floor's
+   *  walls as a file's doors are (live_aboard_import.js placeOpening), into the draft as one step: only where nothing
+   *  is drawn yet. */
   async function robotDoors(){
-    const map = ctx.robotMap ? ctx.robotMap() : null, hass = ctx.hass ? ctx.hass() : null, F = map ? floorById(map.floor_id) : null;
-    if (!map || !hass || !F || !ctx.DRAFT) return;
+    const map = ctx.robotMap ? ctx.robotMap() : null, hass = ctx.hass ? ctx.hass() : null, F = map ? floorById(map.floor_id) : null, D = ctx.DRAFT;
+    if (!map || !hass || !F || !D) return;
     let md = null;
-    try {
-      const RL = await modOf("robovac_link.js");
-      md = RL ? await RL.readMapData(hass, map.camera) : null;
-    } catch (_) { md = null; }
-    if (!md) { ctx.hint(t("The robot's map could not be read just now. Try again once it is back on its dock."), true); return; }
-    const list = ctx.DRAFT.robotOpenings(md.doors, map.robot_to_m, (F.pieces || []).map(P => P.pc).filter(Boolean));
+    const [RL, IM] = await Promise.all([modOf("robovac_link.js"), modOf("live_aboard_import.js")]);
+    try { md = RL ? await RL.readMapData(hass, map.camera) : null; } catch (_) { md = null; }
+    if (!md || !IM || !IM.placeOpening || !IM.wallsOfPieces) { ctx.hint(t("The robot's map could not be read just now. Try again once it is back on its dock."), true); return; }
+    const W = IM.wallsOfPieces(F.fl, (F.pieces || []).map(P => P.pc).filter(Boolean)), taken = new Map(), list = [];
+    for (const dr of D.robotDoorsIn(md.doors, map.robot_to_m)) {
+      const got = IM.placeOpening({ kind: "doorway", a_m: dr.a_m, b_m: dr.b_m, head_m: D.DOOR_HEAD_M }, W, taken);
+      if (!got || !got.rec) continue;
+      const opening = got.width > D.ROBOT_DOORWAY_MAX_M;
+      list.push({ rec: opening ? { ...got.rec, head_m: D.ROBOT_OPENING_HEAD_M } : got.rec, opening });
+    }
     if (!list.length) { ctx.hint(t("The robot's map shows no doorway or opening that is not drawn already.")); return; }
-    const fid = String(map.floor_id);
-    if (!ctx.change((c) => { for (const o of list) c.openings[ctx.DRAFT.newOpeningId("doorway")] = ctx.DRAFT.robotOpeningEntry(o, fid); })) return;
+    if (!ctx.change((c) => { for (const o of list) c.openings[D.newOpeningId("doorway")] = o.rec; })) {
+      ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return;
+    }
     tele("house3d_robot:openings");
     ctx.redraw();
-    const doorways = list.filter(o => o.kind === "doorway").length;
-    ctx.hint(t("From the robot's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.", { d: doorways, o: list.length - doorways }));
+    const openings = list.filter(o => o.opening).length;
+    ctx.hint(t("From the robot's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.", { d: list.length - openings, o: openings }));
   }
   /** The robot's shapes on a floor, less those forgotten and those a placed piece already stands on. */
   function robotLeft(fid){
     const all = guides("robot"), c = cur();
     if (!all || !c) return [];
-    const placed = Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === String(fid)).map(q => PIECES.boxOf(q));
+    const placed = placedOn(c, String(fid));
     return Object.values(all).filter(q => q && q.recipe && q.robot && String(q.floor_id || "main") === String(fid)
-      && !placed.some(b => standsOn(b, q)));
+      && !covered(placed, q));
   }
   /** A robot shape as a piece of kind entry.kind ({kind, label?, params?}): the kind's own recipe at the shape's size (a
    *  bed's length its depth; an L sofa its sectional's), its front to the floor the robot reached; "import", source

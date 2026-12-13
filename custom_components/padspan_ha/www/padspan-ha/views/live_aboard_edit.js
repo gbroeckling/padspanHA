@@ -489,7 +489,8 @@ export function createEditor(ctx){
         // (A split level's gap for a door on its floor is no opening of its own.)
         if (!id || (pc.barrier && pc.barrier.split_of) || (pc.kind !== "door" && pc.kind !== "window" && pc.kind !== "doorway")) continue;
         // A doorway has no leaf: its opening, floor to head, is what a tap finds.
-        const leaf = P.els.find(e => e.leaf) || (pc.kind === "doorway" ? { z0: 0, z1: typeof pc.head_m === "number" ? pc.head_m : HOUSE.DOOR_H } : null);
+        // An opening (a doorway as high as the room) is found up to its ceiling, not its stored height.
+        const leaf = P.els.find(e => e.leaf) || (pc.kind === "doorway" ? { z0: 0, z1: Math.min(typeof pc.head_m === "number" ? pc.head_m : HOUSE.DOOR_H, ceilOf(F)) } : null);
         if (!leaf) continue;
         const z0 = Math.max(0, leaf.z0), z1 = P.cut ? Math.min(leaf.z1, HOUSE.CUT_H) : leaf.z1;
         const q = [[pc.x0, pc.y0, z0], [pc.x1, pc.y1, z0], [pc.x1, pc.y1, z1], [pc.x0, pc.y0, z1]].map(([px, py, z]) => screenAt(F, px, py, z));
@@ -831,7 +832,8 @@ export function createEditor(ctx){
     if (!rec) { sel = null; return; }
     const F = floorOf(rec.floor_id), ceil = F ? ceilOf(F) : 2.65, lim = DRAFT.heightLimits(ceil);
     const w = Math.hypot(rec.b_m[0] - rec.a_m[0], rec.b_m[1] - rec.a_m[1]);
-    head(`${NAME[rec.kind] || t("Window")} · ${DRAFT.metres(w)}`, t("Drawn in Live Aboard. Drag either end to change its width."));
+    const opening = DRAFT.isOpening && DRAFT.isOpening(rec);
+    head(`${opening ? t("Opening") : NAME[rec.kind] || t("Window")} · ${DRAFT.metres(w)}`, t("Drawn in Live Aboard. Drag either end to change its width."));
     choice(t("Is a"), [["door", t("Door")], ["window", t("Window")], ["doorway", t("Doorway")]], rec.kind, (k) => {
       if (k === rec.kind) return;
       const sw = DRAFT.switchKind(o.id, rec, ceil, k);
@@ -849,7 +851,15 @@ export function createEditor(ctx){
       slider(t("Sill"), 0, DRAFT.mm(lim.sill), rec.sill_m, (v, g) => set({ sill_m: v }, g), { opening: o.id });
       slider(t("Head"), DRAFT.GAP_MIN_M, DRAFT.mm(lim.head), rec.head_m, (v, g) => set({ head_m: v }, g), { opening: o.id });
     } else {
-      slider(t("Height"), DRAFT.mm(lim.doorLow), DRAFT.mm(lim.doorHigh), rec.head_m, (v, g) => set({ head_m: v }, g), { opening: o.id });
+      // A doorway: wall over it, or none (an opening, floor to ceiling: the robot's wide ones come in so).
+      if (rec.kind === "doorway" && DRAFT.ROBOT_OPENING_HEAD_M) {
+        choice(t("Over it"), [["wall", t("Wall")], ["open", t("Nothing: an opening")]], opening ? "open" : "wall", (v) => {
+          if ((v === "open") === opening) return;
+          change((c) => { const e = c.openings[o.id]; if (e) e.head_m = v === "open" ? DRAFT.ROBOT_OPENING_HEAD_M : DRAFT.mm(Math.min(DRAFT.DOOR_HEAD_M, lim.doorHigh)); });
+          sheetFor();
+        });
+      }
+      if (!opening) slider(t("Height"), DRAFT.mm(lim.doorLow), DRAFT.mm(lim.doorHigh), rec.head_m, (v, g) => set({ head_m: v }, g), { opening: o.id });
       const pick = (k, v) => { change((c) => { if (c.openings[o.id]) c.openings[o.id][k] = v; }); sheetFor(); };
       if (rec.kind === "door") {
         typeRows(addedNow(o.id), rec, (patch) => {
@@ -1106,7 +1116,7 @@ export function createEditor(ctx){
       const rec = draft.cur.openings[sel.opening.id], at = rec ? addedNow(sel.opening.id) : null;
       const F = rec ? ((at && at.F) || floorOf(rec.floor_id)) : null;
       if (!rec || !F) return null;
-      return { F, a: rec.a_m, b: rec.b_m, z: rec.kind === "window" ? [rec.sill_m, rec.head_m] : [0, rec.head_m], kind: rec.kind,
+      return { F, a: rec.a_m, b: rec.b_m, z: rec.kind === "window" ? [rec.sill_m, rec.head_m] : [0, Math.min(rec.head_m, ceilOf(F))], kind: rec.kind,
                thick: at ? at.P.pc.thick : 0.14, len: Math.hypot(rec.b_m[0] - rec.a_m[0], rec.b_m[1] - rec.a_m[1]),
                stop: null, short: false, handles: true };
     }

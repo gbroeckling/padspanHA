@@ -83,4 +83,7 @@ def test_furnish_hides_a_robot_piece_by_where_a_placed_piece_stands_not_by_its_i
     furnish = _src("live_aboard_furnish.js")
     left = furnish[furnish.index("function robotLeft(fid){"):]
     left = left[:left.index("\n  }\n")]
-    assert "!placed.some(b => standsOn(b, q))" in left and "PIECES.boxOf(q)" in left
+    # By place, through the rug-aware rule (2026-12-13): a rug never hides what stands on it, nor that its rug.
+    assert "!covered(placed, q)" in left and "placedOn(c, String(fid))" in left
+    assert ("const covered = (placed, q) => placed.some(x => x.rug === isRug(q) && standsOn(x.b, q));" in furnish
+            and "map(q => ({ b: PIECES.boxOf(q), rug: isRug(q) }))" in furnish)

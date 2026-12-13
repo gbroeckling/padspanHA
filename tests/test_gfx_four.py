@@ -37,7 +37,7 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["tone:", "gloss:", "doors:", "robot:", "seats:", "walk:", "floor:"])
+@pytest.mark.parametrize("prefix", ["tone:", "gloss:", "doors:", "robot:", "seats:", "walk:", "still:", "floor:"])
 def test_each_part_runs_and_passes(run, prefix) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(run['cases'])}"
@@ -131,3 +131,86 @@ def test_a_robot_photo_is_asked_of_its_cameras_own_method() -> None:
     assert calls == [("3", False, False, None)], "the whole picture: no box drawn round what it found, not cropped"
     assert asyncio.run(RFL._still_bytes(hass, "camera.other", "3")) is None
     assert asyncio.run(RFL._still_bytes(SimpleNamespace(data={}), "camera.r", "3")) is None
+
+
+def _robot_ws(monkeypatch, *, ai_ready=True, photos=True, answers=None, fail=None):
+    """robot_floors' command against a stand-in house: a linked robot whose camera lists two obstacle photos in the
+    Kitchen and one in the Den, the AI Task chosen, its answers (or an error) given."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    rooms = [{"name": "Kitchen", "pts": [[0, 0], [4, 0], [4, 4], [0, 4]], "indoor": True},
+             {"name": "Den", "pts": [[4, 0], [8, 0], [8, 4], [4, 4]], "indoor": True}]
+    attrs = {"rooms": {"1": {"x": 2000, "y": 2000, "floor_material": "Tile"}, "2": {"x": 6000, "y": 2000, "floor_material": 2}}}
+    if photos:
+        attrs["obstacle_picture"] = {f"{i}: Sock": f"/api/camera_map_obstacle_proxy/camera.r?token=t&index={i}&v=1" for i in (1, 2, 3)}
+        attrs["obstacles"] = {"1": {"x": 1000, "y": 1000}, "2": {"x": 2000, "y": 2000}, "3": {"x": 6000, "y": 1000}}
+    vs = SimpleNamespace(data={"link": {"read": "camera_attrs", "ref": "camera.r", "floor_id": "main", "to_m": [0.001, 0, 0, 0, 0.001, 0]}})
+    hass = SimpleNamespace(data={}, states=SimpleNamespace(get=lambda eid: SimpleNamespace(attributes=attrs) if eid == "camera.r" else None))
+    monkeypatch.setattr(RF, "_stores", lambda h: [vs])
+    monkeypatch.setattr(RF, "rooms_for", lambda h, fid: rooms)
+    monkeypatch.setattr(P, "ai_task", lambda h, with_backup=False: {"ready": ai_ready, "ai_task": "ai_task.cloud", "name": "Cloud AI", "local": False}
+                        if ai_ready else {"ready": False, "message": "none"})
+    sent = []
+
+    async def ask_ai(h, ai, instr, structure, raw, mime, task_name="", *, count=True, timeout_s=None):
+        sent.append(raw)
+        if fail:
+            raise fail
+        return (answers or {}).get(len(sent), {"material": "wood", "colour": "#c9a77c"}), ai["ai_task"]
+
+    async def still(h, cam, index):
+        return f"photo{index}".encode()
+
+    monkeypatch.setattr(P, "ask_ai", ask_ai)
+    monkeypatch.setattr(RFL, "_still_bytes", still)
+
+    def run(**kw):
+        conn = MagicMock()
+        asyncio.run(RFL.ws_house3d_robot_floors(hass, conn, {"id": 1, "type": "padspan_ha/house3d_robot_floors", **kw}))
+        return conn.send_result.call_args[0][1]
+    return run, sent, hass
+
+
+def test_the_robots_photos_go_to_the_ai_only_when_asked(monkeypatch) -> None:
+    run, sent, _hass = _robot_ws(monkeypatch)
+    first = run()
+    assert first["types"] == {"Kitchen": "tile", "Den": "wood"} and first["photos"] == 3 and sent == []
+    assert first["ai_name"] == "Cloud AI" and first["ai_local"] is False and first["why"] is None
+    second = run(stills=True)
+    assert len(sent) == 3 and second["read"] == 3 and second["stills"]["Kitchen"]["floor"] == "light_wood"
+
+
+def test_the_robots_photos_stop_at_the_first_ai_failure_and_one_read_at_a_time(monkeypatch) -> None:
+    run, sent, hass = _robot_ws(monkeypatch, fail=TimeoutError("the AI took too long"))
+    got = run(stills=True)
+    assert len(sent) == 1 and got["why"] == "ai_failed" and got["read"] == 0 and got["message"]   # the AI's own words for it
+    run2, sent2, hass2 = _robot_ws(monkeypatch)
+    from custom_components.padspan_ha.const import DOMAIN
+    hass2.data.setdefault(DOMAIN, {})[RFL._BUSY] = True
+    assert run2(stills=True)["why"] == "busy" and sent2 == []
+    no_ai, sent3, _ = _robot_ws(monkeypatch, ai_ready=False)
+    assert no_ai(stills=True)["why"] == "no_ai" and sent3 == []
+    no_pics, sent4, _ = _robot_ws(monkeypatch, photos=False)
+    assert no_pics(stills=True)["why"] == "no_photos" and sent4 == []
+
+
+def test_fitted_carpet_the_robots_number_for_a_floor_and_whether_its_the_dreame_integration() -> None:
+    to_m = [0.001, 0.0, 0.0, 0.0, 0.001, 0.0]
+    rooms = [{"name": "Den", "pts": [[0, 0], [4, 0], [4, 4], [0, 4]], "indoor": True}]
+    fitted = {"detected_carpets": {"7": {"x0": 100, "y0": 100, "x1": 3900, "y1": 100, "x2": 3900, "y2": 3900, "x3": 100, "y3": 3900}}}
+    assert RFL.floor_types(fitted, to_m, rooms) == {"Den": "carpet"}
+    assert RFL.floor_types({"rooms": [{"x": 2000, "y": 2000, "floor_material": 1}]}, to_m, rooms) == {"Den": "tile"}
+    assert RFL.looks_dreame({"rooms": {"1": {"floor_material": "Tile"}}}) and RFL.looks_dreame({"detected_carpets": []})
+    assert not RFL.looks_dreame({"rooms": {"1": {"name": "Den"}}, "calibration_points": []})
+    # One oak floor, read light in one photo and dark in another: one material, light or not by their middle colour.
+    m = RFL.merged([{"room": "Den", "floor": "light_wood", "colour": "#c9a77c"}, {"room": "Den", "floor": "wood", "colour": "#b08a60"},
+                    {"room": "Den", "floor": "tile", "colour": "#ffffff"}])
+    assert m["Den"]["floor"] in ("wood", "light_wood") and m["Den"]["n"] == 3
+
+
+def test_free_text_floors_the_word_said_first_never_a_rug_or_one_said_as_absent() -> None:
+    for text, want in (("oak floor with a grey rug", "wood"), ("no carpet, porcelain tile", "tile"), ("not wood but vinyl tile", "tile"),
+                       ("vinyl plank flooring", "wood"), ("light oak boards under a rug", "wood"), ("without carpet: polished concrete", "concrete")):
+        assert P.parse("floor", None, text)["floor"] in (want, "light_" + want), text
+    assert P.parse("floor", None, "a grey rug")["ok"] is False
