@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.342",
+  "title": "PadSpan for administrators only",
+  "date": "2026-12-12",
+  "body_markdown": "### New\n- **PadSpan for administrators only.** In a home where other people sign in to Home Assistant too, an administrator can now keep PadSpan HA and the Atlas to administrators: nobody else finds them in the sidebar or can open them. It is off until you turn it on, under Settings → Tracking → Privacy, updates and feedback → **Who sees PadSpan**, and it takes effect at once, without a restart. The room sensors PadSpan makes are ordinary Home Assistant entities, so everyone signed in can still see those. A wall screen signed in as someone who isn't an administrator loses the Atlas too. With Help improve PadSpan on, the report says whether it is on. Thanks @benjestoserver-wq (#114)."
+ },
+ {
   "version": "0.38.341",
   "title": "Vacuum first, then mop",
   "date": "2026-12-12",
@@ -76,11 +82,5 @@
   "title": "Vacuum or mop, at the top of the robot card",
   "date": "2026-12-08",
   "body_markdown": "### New\n- **Vacuum, Mop or Vacuum + mop, at the top of both robot cards.** The robot's own Cleaning mode decides whether it mops, but it sat under Cleaning settings while \"Mop extend: on\" under Mopping read as mopping, so a room meant for the mop got vacuumed. Now both robot cards start with three chips, the one the robot is set to filled with a ✓; a tap sets it. For robots whose Home Assistant integration has such a setting: Dreame (and MOVA, Mijia, Trouver), Ecovacs, Valetudo over MQTT.\n\n### Changed\n- **Cleaning mode leads the Mopping group** of the robot's own settings, and every setting's options read in words (\"Sweeping and mopping\", in Home Assistant's own language where it has one) instead of their codes."
- },
- {
-  "version": "0.38.327",
-  "title": "Puzzle pieces with a slant",
-  "date": "2026-12-08",
-  "body_markdown": "### Changed\n- **Every puzzle piece is slanted, and every piece leans.** A floor turned 45° from its walls drew as a flat plan seen from straight above, out of place beside the slanted pieces round it. Now every piece keeps the 3D map's slant, none is drawn square to the screen, and each leans a few degrees its own way, like a card laid on a table, with its name tab leaning with it. The tab stands on the piece's top corner instead of floating at the corner of its box.\n- **A small piece moves to the biggest hole it fits.** The packing left a small floor where it slid in while there was room for it at twice the size elsewhere; it now moves there and grows.\n- **No room under the screen's round buttons.** The alarm's dial and the robot's button stand over the map's right-hand corners; the pieces are fitted clear of them.\n\n### Fixed\n- **A wall worked its puzzle out again at every start.** While it opens, a screen draws at two sizes, and it kept only the last arrangement, so the other was worked out again each time. It now keeps up to four."
  }
 ]
