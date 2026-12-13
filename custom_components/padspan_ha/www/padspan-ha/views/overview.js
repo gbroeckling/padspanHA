@@ -921,7 +921,16 @@ export function renderClassic(ctx){
     // replaces a projection that took world coordinates derived from where
     // someone had dragged a picture — which is why deleting a plan used to
     // move the house, and why an unmeasured install drew nothing at all.
-    const _fabF = fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    //
+    // The projection holds the Gap and L/R it was made with, so the sliders
+    // make it again (_regap). With one made per mount, moving Gap changed only
+    // the slab depth and the frame while every floor stayed put; the next full
+    // render (Outdoor's settings write, Save) then jumped to wherever Gap had
+    // got to — a low Gap left the floors piled on one another — and the
+    // slider again did nothing. Same rooms and storeys for any gap: only
+    // where they land moves.
+    const _frameAtGaps = () => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    let _fabF = _frameAtGaps();
     const _fabOK = !!(_fabF && !_fabF.empty && _fabF.levels && _fabF.levels.length);
     // ── Fabric helpers ──────────────────────────────────────────────────────
     // The storey a floor is drawn at; undefined for a floor the fabric has no
@@ -1189,6 +1198,11 @@ export function renderClassic(ctx){
       // knows how far stitched-map geometry actually reaches.  Union of both
       // — framing never shrinks, content can no longer be clipped.
       _isoBB = {minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+      // Frozen per BUILD, once the building is drawn (below). Left frozen from
+      // the first build, every rebuild in place (Outdoor, Gap, L/R, a floor)
+      // tracked nothing and fell back to the heuristic box, which cut the top
+      // floor off.
+      _isoBBFrozen = false;
       // The frame. Content decides, both axes: the tracked extent of what was
       // drawn plus a pad, the heuristic box only as the fallback for a build
       // that drew nothing. The legend is laid out from _isoBB.minX and sits
@@ -1213,7 +1227,11 @@ export function renderClassic(ctx){
           const PAD = Math.max(12, Math.min(60, FRAME_PAD_F * (_isoBB.maxX - _isoBB.minX)));
           const x0=_isoBB.minX-PAD;
           const x1=_isoBB.maxX+PAD;
-          const y0=Math.min(vy, _isoBB.minY-PAD);
+          // The top is the drawing's too. min() with the heuristic's y, which
+          // never rises above 0, kept the frame's top at 0 whatever was drawn:
+          // the lower the Gap, the more empty band above the house, so Gap
+          // slid the whole map down the screen instead of closing the stack.
+          const y0=_isoBB.minY-PAD;
           const y1=_isoBB.maxY + 24 + LEGEND_H + 20;
           vx=x0; vy=y0; vw=x1-x0; vh=y1-y0;
         }
@@ -2386,11 +2404,18 @@ export function renderClassic(ctx){
     // reached fade-back-in — the map stayed near-invisible for the whole
     // drag. Same 150ms debounce the heat/contrast sliders already use
     // below, for the identical reason.
+    // The projection follows the spacing sliders: a new frame at the current
+    // Gap and L/R, and every room's middle placed in it again.
+    const _regap = () => {
+      _ovFG = ctx.state._overviewFloorGap;
+      _ovHG = ctx.state._overviewHorizGap;
+      _fabF = _frameAtGaps();
+      _rebuildPositions();
+    };
     ovGapSlider.addEventListener("input",()=>{
       ctx.state._overviewFloorGap = parseInt(ovGapSlider.value, 10);
-      _ovFG = ctx.state._overviewFloorGap;
       ovGapLbl.textContent = String(ctx.state._overviewFloorGap);
-      _rebuildPositions();
+      _regap();
       if (_ovGapDebounce) clearTimeout(_ovGapDebounce);
       _ovGapDebounce = setTimeout(() => { _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx)); }, 150);  // _overviewIsoFocus was never set: every floor drew unfocused, at 10%
     });
@@ -2405,9 +2430,8 @@ export function renderClassic(ctx){
     ovHorizSlider.value = String(ctx.state._overviewHorizGap);
     ovHorizSlider.addEventListener("input",()=>{
       ctx.state._overviewHorizGap = parseInt(ovHorizSlider.value, 10);
-      _ovHG = ctx.state._overviewHorizGap;
       ovHorizLbl.textContent = String(ctx.state._overviewHorizGap);
-      _rebuildPositions();
+      _regap();
       if (_ovGapDebounce) clearTimeout(_ovGapDebounce);
       _ovGapDebounce = setTimeout(() => { _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx)); }, 150);  // _overviewIsoFocus was never set: every floor drew unfocused, at 10%
     });
@@ -2523,13 +2547,13 @@ export function renderClassic(ctx){
     ovResetBtn.title = t("Reset sliders to default values and clear the saved layout");
     ovResetBtn.textContent = t("Reset");
     ovResetBtn.addEventListener("click", async ()=>{
-      ctx.state._overviewFloorGap = 150; _ovFG = 150;
-      ctx.state._overviewHorizGap = 0;   _ovHG = 0;
+      ctx.state._overviewFloorGap = 150;
+      ctx.state._overviewHorizGap = 0;
       ctx.state._overviewIsoFocusIdx = 0;
       ovGapSlider.value   = "150"; ovGapLbl.textContent   = "150";
       ovHorizSlider.value = "0";   ovHorizLbl.textContent = "0";
       focusSlider.value   = "0";   focusLbl.textContent   = t("All floors");
-      _rebuildPositions();
+      _regap();
       _rebuildIso(null);
       ovResetBtn.disabled = true;
       try{
