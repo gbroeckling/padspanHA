@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.341",
+  "title": "Vacuum first, then mop",
+  "date": "2026-12-12",
+  "body_markdown": "### Fixed\n- **Vacuum, then mop, at the top of both robot cards.** Robots that can vacuum a room first and mop it after (Dreame, MOVA, Ecovacs, Valetudo with a mop) have a mode for it, but PadSpan took it for the one that does both in a single pass and never offered it. It has its own button now: **Vacuum**, **Mop**, **Vacuum, then mop** and **Both at once**. Some robots offer it only while they are not cleaning, so pick it before the clean starts."
+ },
+ {
   "version": "0.38.340",
   "title": "A Go button that looks like one",
   "date": "2026-12-12",
@@ -76,11 +82,5 @@
   "title": "Puzzle pieces with a slant",
   "date": "2026-12-08",
   "body_markdown": "### Changed\n- **Every puzzle piece is slanted, and every piece leans.** A floor turned 45° from its walls drew as a flat plan seen from straight above, out of place beside the slanted pieces round it. Now every piece keeps the 3D map's slant, none is drawn square to the screen, and each leans a few degrees its own way, like a card laid on a table, with its name tab leaning with it. The tab stands on the piece's top corner instead of floating at the corner of its box.\n- **A small piece moves to the biggest hole it fits.** The packing left a small floor where it slid in while there was room for it at twice the size elsewhere; it now moves there and grows.\n- **No room under the screen's round buttons.** The alarm's dial and the robot's button stand over the map's right-hand corners; the pieces are fitted clear of them.\n\n### Fixed\n- **A wall worked its puzzle out again at every start.** While it opens, a screen draws at two sizes, and it kept only the last arrangement, so the other was worked out again each time. It now keeps up to four."
- },
- {
-  "version": "0.38.326",
-  "title": "Puzzle pieces: the floors fitted together to fill the screen",
-  "date": "2026-12-07",
-  "body_markdown": "### New\n- **Puzzle pieces, a new layout for the flat map (⋯ \"Show on this screen\", off until ticked).** Every floor becomes a piece the shape of its own rooms, and a floor whose rooms stand in separate parts becomes one piece a part. Each piece is turned in its own plane and sized on its own, the pieces are fitted together and then grow into the room left round them, so the whole house fills the screen with every room in sight and no piece covering another. The pieces float over the map with a soft shadow, a glow in their floor's colour, and their floor's name on a tab, so no key row is needed. A screen works it out in a few seconds in the background the first time and keeps it; taps, lights and positions land where they always did. Per screen; the 3D look and the builder are unchanged."
  }
 ]
