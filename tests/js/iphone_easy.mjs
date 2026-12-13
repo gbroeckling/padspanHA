@@ -47,9 +47,11 @@ const KEY = "irk:00112233445566778899aabbccddeeff";
 const PEOPLE = { "person.sam": { attributes: { friendly_name: "Sam" } }, "person.alex": { attributes: { friendly_name: "Alex" } } };
 const PHONES = [
   { entity_id: "", device_name: "Pixel", model: "Pixel 8", manufacturer: "Google", state: "sensor_not_registered", attributes: {}, person: "" },
-  { entity_id: "", device_name: "Sam's iPhone", model: "iPhone18,3", manufacturer: "Apple", state: "sensor_not_registered", attributes: {}, person: "person.sam", key_via: "" },
+  { entity_id: "", device_name: "Sam's iPhone", model: "iPhone18,3", manufacturer: "Apple", state: "sensor_not_registered", attributes: {}, person: "person.sam", key_via: "", device_id: "dev-sam" },
   { entity_id: "", device_name: "Alex's iPhone", model: "iPhone16,1", manufacturer: "Apple", state: "sensor_not_registered", attributes: {},
-    person: "person.alex", has_irk: true, irk_canonical: KEY, key_via: "person" },
+    person: "person.alex", has_irk: true, irk_canonical: KEY, key_via: "phone", device_id: "dev-alex" },
+  // A Mac running the Companion app: no phone, its row as it always was.
+  { entity_id: "", device_name: "Sam's Mac", model: "MacBookPro18,3", manufacturer: "Apple", state: "sensor_not_registered", attributes: {}, person: "", key_via: "" },
 ];
 
 function makeCtx(over = {}) {
@@ -57,7 +59,7 @@ function makeCtx(over = {}) {
   const state = { view: "overview", dataMode: "live", _dataModeKnown: true, complexity: "basic", settings: {}, maps: { list: [] }, model: {},
     followedAddrs: new Set(),
     live: { snapshot: { source: "live", rooms: [], ble: { radios: [], advertisements: [], diag: { ok: true, errors: [] } },
-      objects: { list: [{ address: KEY, room: "Kitchen" }], summary: {} } } }, ...over };
+      objects: { list: [{ key: KEY, canonical_id: KEY, address: "5A:11:22:33:44:55", all_addresses: ["5A:11:22:33:44:55"], kind: "private_ble", room: "Kitchen" }], summary: {} } } }, ...over };
   const helpers = new Proxy({ el, esc: s => String(s ?? ""), helpBtn: () => el("button", {}, "?"), radioShortId: s => String(s || ""),
     roomColor: () => "#fff", isAway: () => false, awayTimeoutS: () => 120, scannerAddrs: () => new Set(), isScanner: () => false,
     scannerStatus: () => "ok", mapImageUrl: () => "", errorText: e => String(e && e.message || e) }, { get: (t, k) => k in t ? t[k] : quiet() });
@@ -67,7 +69,7 @@ function makeCtx(over = {}) {
       calls.push([type, msg]);
       if (type === "padspan_ha/companion_discover") return { phones: PHONES };
       if (type === "padspan_ha/irk_add") return { ok: true, canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: true, matched_count: 1 };
-      if (type === "padspan_ha/settings_set") return { settings: { atlas_3d_carries: msg.atlas_3d_carries } };
+      if (type === "padspan_ha/settings_set") return { settings: { atlas_3d_carries: over._carriesFull ? {} : msg.atlas_3d_carries } };
       return {};
     } }, { get: (t, k) => k in t ? t[k] : quiet() });
   return { ctx: { hass: { states: PEOPLE, user: { is_admin: true } }, state, helpers, actions, toast: () => {} }, calls, events };
@@ -79,10 +81,12 @@ for (const mode of ["basic", "advanced"]) {
   const root = OV.render(ctx);
   for (let i = 0; i < 12; i++) await wait();
   const rowOf = (name) => { const n = find(root, x => x.children && x.children[0] && x.children[0].children && x.children[0].children[0] && x.children[0].children[0].textContent === name); return n; };
-  const sam = rowOf("Sam's iPhone"), alex = rowOf("Alex's iPhone"), pixel = rowOf("Pixel");
+  const sam = rowOf("Sam's iPhone"), alex = rowOf("Alex's iPhone"), pixel = rowOf("Pixel"), mac = rowOf("Sam's Mac");
   check(`row: ${mode}: the three phones are drawn`, !!sam && !!alex && !!pixel);
   check(`row: ${mode}: an iPhone is never told about BLE Transmitter`, sam && !/Transmitter/i.test(sam.textContent) && !/already tracked via iBeacon/.test(sam.textContent), sam && sam.textContent);
   check(`row: ${mode}: an Android phone still is`, pixel && /BLE Transmitter sensor not enabled/.test(pixel.textContent), pixel && pixel.textContent);
+  check(`row: ${mode}: a Mac is no phone`, mac && /BLE Transmitter sensor not enabled/.test(mac.textContent) && !find(mac, n => attr(n, "data-phone-key")), mac && mac.textContent);
+  check(`row: ${mode}: an Android row has no name or person boxes`, pixel && !find(pixel, n => attr(n, "data-key-fields") === ""));
   const setup = find(sam, n => attr(n, "data-phone-key") === "setup");
   check(`row: ${mode}: the iPhone's Setup`, !!setup && setup.textContent === "Setup");
   const done = find(alex, n => attr(n, "data-phone-key") === "done");
@@ -92,7 +96,7 @@ for (const mode of ["basic", "advanced"]) {
   globalThis.alert = () => { throw new Error("an alert"); };
   setup.click();
   const S = ctx.state._irkCapture || {};
-  check(`row: ${mode}: Setup fills in its name and person`, S.name === "Sam's iPhone" && S.person === "person.sam" && S.kind === "iphone", S);
+  check(`row: ${mode}: Setup fills in its name, person and phone`, S.name === "Sam's iPhone" && S.person === "person.sam" && S.kind === "iphone" && S.deviceId === "dev-sam", S);
   check(`row: ${mode}: Setup opens the IRK Manager`, ctx.state.view === "bluetooth" && ctx.state.btTab === "irk_panel" && ctx.state._iphoneSetup === true);
   check(`row: ${mode}: Basic shows only the steps, Advanced the tab`, mode === "basic"
     ? (ctx.state._focus && ctx.state._focus.part === "iphone_capture" && /Sam's iPhone/.test(ctx.state._focus.title))
@@ -101,7 +105,7 @@ for (const mode of ["basic", "advanced"]) {
   // The help under Add IRK: an iPhone's own, an Android phone's with the menu that exists.
   const helps = all(root, n => n.localName === "div" && /IRK is optional|followed by its key alone/.test(n.textContent || "") && !(n.children || []).length);
   check(`row: ${mode}: each row's own help`, helps.some(n => /followed by its key alone/.test(n.textContent)) &&
-    helps.some(n => /Settings → Tracking → Phones and guest tags → Phone Tracking \(Private BLE\)/.test(n.textContent)), helps.map(n => n.textContent));
+    helps.some(n => n.textContent === "IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods."), helps.map(n => n.textContent));
 
   // save: a key typed on Sam's row is named and given to Sam.
   const fields = find(sam, n => attr(n, "data-key-fields") === "");
@@ -119,10 +123,19 @@ for (const mode of ["basic", "advanced"]) {
   const add = calls.find(c => c[0] === "padspan_ha/irk_add");
   const label = calls.find(c => c[0] === "padspan_ha/object_label_set");
   const carry = calls.find(c => c[0] === "padspan_ha/settings_set");
-  check(`save: ${mode}: saved under the name typed`, add && add[1].name === "Sam's phone", add);
+  check(`save: ${mode}: saved under the name typed, tied to this phone`, add && add[1].name === "Sam's phone" && add[1].device_id === "dev-sam", add);
   check(`save: ${mode}: labelled and given to its person`, label && label[1].label === "Sam's phone" && label[1].address === "irk:ffeeddccbbaa99887766554433221100"
     && carry && (carry[1].atlas_3d_carries["person.sam"] || []).includes("irk:ffeeddccbbaa99887766554433221100"), [label, carry]);
   check(`save: ${mode}: counted where, and with a person`, events.includes("phone_key_saved_overview") && events.includes("phone_key_person"), events);
+  // An Android row saves exactly as it always did: its own name, no tie, no label, no person.
+  const pInput = all(pixel, n => n.localName === "input" && /Paste IRK/.test(n.placeholder || attr(n, "placeholder") || ""))[0];
+  const pSave = find(pixel, n => n.localName === "button" && n.textContent === "Save");
+  const before = calls.length;
+  pInput.value = "aabbccddeeff00112233445566778899"; pSave.click();
+  for (let i = 0; i < 8; i++) await wait();
+  const after = calls.slice(before);
+  check(`save: ${mode}: an Android row saves as before`, after.length === 1 && after[0][0] === "padspan_ha/irk_add"
+    && JSON.stringify(after[0][1]) === JSON.stringify({ name: "Pixel", irk_hex: "aabbccddeeff00112233445566778899", force: false }), after);
 }
 
 // ── manager: the IRK Manager after an iPhone row's Setup, both switches off ──────────────────────────────────────
@@ -136,7 +149,8 @@ for (const mode of ["basic", "advanced"]) {
   ctx.state._irkCapture = { name: "Sam's iPhone", person: "person.sam", kind: "iphone", found: null, devices: [], done: "" };
   const after = BT.render(ctx);
   const steps = find(after, n => attr(n, "data-focus-part") === "iphone_capture");
-  check("manager: the key reader's steps are drawn", !!steps && /Heart Sensor/.test(steps.textContent) && /IRK Capture/.test(steps.textContent) && !/Other Devices/.test(steps.textContent));
+  check("manager: the key reader's steps are drawn", !!steps && /First, on the ESP32's page in Home Assistant, set BLE Profile to Heart Sensor/.test(steps.textContent) && /IRK Capture/.test(steps.textContent) && !/Other Devices/.test(steps.textContent));
+  check("manager: a house with no key reader is sent to its page", !!steps && !!find(steps, n => n.localName === "a" && attr(n, "href") === "https://padspan.traks.ca/guides/iphone-key-reader/"));
   const nm = steps && find(steps, n => attr(n, "data-capture") === "name"), pp = steps && find(steps, n => attr(n, "data-capture") === "person");
   check("manager: named and given to its person already", nm && nm.value === "Sam's iPhone" && pp && pp.value === "person.sam");
   const link = find(after, n => n.localName === "a" && attr(n, "href") === "https://github.com/DerekSeaman/irk-capture");
@@ -160,7 +174,10 @@ for (const mode of ["basic", "advanced"]) {
   check("save: manager: the add form has whose it is", !!person && person.children.length === 3);
   irk.value = "ffeeddccbbaa99887766554433221100";
   addBtn.click(); for (let i = 0; i < 4; i++) await wait();
-  check("save: manager: no name, nothing saved", !calls.some(c => c[0] === "padspan_ha/irk_add"));
+  check("save: manager: no name, saved under the old default, nobody's", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "PadSpan Device" && !c[1].device_id)
+    && !calls.some(c => c[0] === "padspan_ha/settings_set"), calls);
+  calls.length = 0;
+  irk.value = "ffeeddccbbaa99887766554433221100";
   name.value = "Alex's watch"; person.value = "person.alex";
   addBtn.click(); for (let i = 0; i < 8; i++) await wait();
   const carry = calls.find(c => c[0] === "padspan_ha/settings_set");
@@ -168,6 +185,25 @@ for (const mode of ["basic", "advanced"]) {
     && calls.some(c => c[0] === "padspan_ha/object_label_set" && c[1].label === "Alex's watch")
     && carry && (carry[1].atlas_3d_carries["person.alex"] || []).length === 1, calls);
   check("save: manager: counted", events.includes("phone_key_saved_manager"));
+}
+
+// ── save: the Private BLE card's Add form, and a person whose things are full ─────────────────────────────────────
+{
+  const { ctx, calls, events } = makeCtx({ view: "bluetooth", btTab: "visualization", complexity: "advanced", _pbleExpanded: true,
+    _pbleStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true }, _carriesFull: true });
+  const root = BT.render(ctx);
+  const person = find(root, n => attr(n, "data-irk-card") === "person");
+  check("save: card: the Private BLE card asks whose it is", !!person);
+  if (person) {
+    const row = person.parentNode;
+    const ins = all(row, n => n.localName === "input");
+    ins[0].value = "Sam's iPad"; ins[1].value = "ffeeddccbbaa99887766554433221100"; person.value = "person.sam";
+    find(row, n => n.localName === "button" && n.textContent === "Add").click();
+    for (let i = 0; i < 8; i++) await wait();
+    check("save: card: saved and given to its person", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "Sam's iPad") && calls.some(c => c[0] === "padspan_ha/settings_set")
+      && events.includes("phone_key_saved_card"), calls);
+    check("save: card: things full, it says whose-it-is wasn't saved", /Could not save whose it is\./.test(row.textContent), row.textContent);
+  }
 }
 
 // ── config: the key reader in Bluetooth → ESPHome Configs ─────────────────────────────────────────────────────────
@@ -181,7 +217,8 @@ for (const mode of ["basic", "advanced"]) {
   check("config: secrets as placeholders", /key: !secret api_key/.test(pre) && /ssid: !secret wifi_ssid/.test(pre) && /password: !secret ota_password/.test(pre));
   check("config: nothing else runs Bluetooth", !/^\s*(esp32_ble_tracker|bluetooth_proxy|esp32_improv|esp32_ble):/m.test(pre), pre);
   check("config: credited and linked", /Derek Seaman/.test(pre) && /MIT/.test(pre) && !!find(root, n => attr(n, "data-esphome-config-link") === "irk_capture"));
-  check("config: its notes", /Bluetooth proxy at the same time/.test(root.textContent) && /Heart Sensor/.test(root.textContent) && /“IRK Capture”/.test(root.textContent));
+  check("config: its notes", /Bluetooth proxy at the same time/.test(root.textContent) && /set its BLE Profile to Heart Sensor/.test(root.textContent) && /“Logitech K380”/.test(root.textContent)
+    && /Overview → Track Your Phone → Setup on the iPhone's row/.test(root.textContent) && !/IRK Manager → Track your phone/.test(root.textContent));
 }
 
 // ── lidar: the walk-through's first screen ────────────────────────────────────────────────────────────────────────
@@ -209,7 +246,9 @@ for (const mode of ["basic", "advanced"]) {
   const a = await draw([{ name: "Sam's iPhone", model: "iPhone18,3", model_name: "iPhone 17", lidar: false }]);
   const title = find(a.card, n => attr(n, "data-rough") === "walk-title");
   check("lidar: walk: asked once", a.calls.filter(c => c[0] === "padspan_ha/my_apple_devices").length === 1);
-  check("lidar: walk: none has it, said as the title", title && title.textContent === "This phone can't scan a room" && /iPhone 17\) has no LiDAR/.test(a.card.textContent), a.card.textContent);
+  check("lidar: walk: none has it, the title names the device", title && title.textContent === "Sam's iPhone (iPhone 17) can't scan a room" && /iPhone 17\) has no LiDAR/.test(a.card.textContent), a.card.textContent);
+  const two = L([{ name: "A", model: "iPhone18,3", model_name: "iPhone 17", lidar: false }, { name: "B", model: "iPhone17,3", model_name: "iPhone 16", lidar: false }]);
+  check("lidar: several without, counted in the title", two.none && two.title === "None of your 2 iPhones and iPads can scan a room", two);
   const ow = find(a.card, n => attr(n, "data-rough") === "walk-other-ways");
   ow.click();
   check("lidar: walk: the other ways open", a.other() && a.ctx.state._roughPlan.open === true && a.ctx.state._roughPlan.walk === null

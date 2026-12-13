@@ -384,7 +384,6 @@
 "one": "{n} Companion-app zonder: {list}",
 "other": "{n} Companion-apps zonder: {list}"
 },
-"Apple devices pair with its Heart Sensor profile (BLE Profile, on its page in Home Assistant). On the iPhone it shows up as “IRK Capture”": "Apple-apparaten koppelen met zijn profiel Heart Sensor (BLE Profile, op zijn pagina in Home Assistant). Op de iPhone verschijnt hij als “IRK Capture”",
 "Capturing an IRK from a phone or watch needs the ESPHome IRK Capture tool:": "Om de IRK van een telefoon of horloge uit te lezen heb je de ESPHome-tool IRK Capture nodig:",
 "Home Assistant has no Private BLE Device entries. PadSpan resolves the keys it holds on its own; a Private BLE Device entry adds a Home Assistant device you can automate on.": "Home Assistant heeft geen Private BLE Device-items. PadSpan lost de sleutels die het heeft zelf op; een Private BLE Device-item voegt een Home Assistant-apparaat toe waarmee je kunt automatiseren.",
 "It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards": "Hij kan niet tegelijk een Bluetooth-proxy zijn: gebruik een los bordje, of flash er even een mee en zet daarna zijn proxyconfiguratie terug",
@@ -395,8 +394,8 @@
 "Not a scanner": "Geen scanner",
 "Pair it with an ESP32 running irk-capture; the key shows in Home Assistant as that ESP32's IRK sensor": "Koppel hem met een ESP32 met irk-capture; de sleutel verschijnt in Home Assistant als de IRK-sensor van die ESP32",
 "Private BLE Device entries in Home Assistant": "Private BLE Device-items in Home Assistant",
-"The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Bluetooth → IRK Manager → Track your phone → I have an IRK Capture ESP32": "De sleutel verschijnt in Home Assistant als zijn IRK-sensor. Daarna in PadSpan: Bluetooth → IRK-beheer → Je telefoon volgen → Ik heb een IRK Capture ESP32",
 "Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.7.12 release.": "Maakt van een losse ESP32 de sleutellezer waarmee een iPhone of Apple Watch één keer koppelt, zodat PadSpan hem door zijn wisselende adressen heen kan volgen. Gebouwd op irk-capture van Derek Seaman (MIT-licentie), vastgezet op versie v1.7.12.",
-"Type its name first.": "Typ eerst de naam.",
-"irk-capture on GitHub (Derek Seaman, MIT licence) →": "irk-capture op GitHub (Derek Seaman, MIT-licentie) →"
+"irk-capture on GitHub (Derek Seaman, MIT licence) →": "irk-capture op GitHub (Derek Seaman, MIT-licentie) →",
+"It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”": "Hij start als toetsenbord (“Logitech K380”). Zet vóór het koppelen van een iPhone of Apple Watch zijn BLE Profile op zijn pagina in Home Assistant op Heart Sensor; dan toont de iPhone hem als “IRK Capture”",
+"The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row": "De sleutel verschijnt in Home Assistant als zijn IRK-sensor. Daarna in PadSpan: Overzicht → Je telefoon volgen → Instellen in de rij van de iPhone"
 }

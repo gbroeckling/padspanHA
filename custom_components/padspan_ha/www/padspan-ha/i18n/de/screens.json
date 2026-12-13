@@ -634,5 +634,5 @@
 "Presence insights": "Präsenz-Auswertungen",
 "{feature} needs PadSpan Pro or the {addon} add-on ({price})": "{feature} braucht PadSpan Pro oder das Add-on „{addon}“ ({price})",
 "The {addon} add-on unlocks Busy Times and Locate; a PadSpan Pro key unlocks them and everything else gated.": "Das Add-on „{addon}“ schaltet Stoßzeiten und Finden frei; ein Schlüssel für PadSpan Pro schaltet sie und alles andere Gesperrte frei.",
-"IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Tracking → Phones and guest tags → Phone Tracking (Private BLE) for extraction methods.": "Der IRK ist optional — dein Handy wird schon über iBeacon verfolgt. Wie du den IRK (für besseres Verfolgen) ausliest, steht unter „Einstellungen → Ortung → Handys und Gast-Tags → Handy-Ortung (Private BLE)“."
+"IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods.": "Der IRK ist optional — dein Handy wird schon über iBeacon verfolgt. Wie du den IRK (für besseres Verfolgen) ausliest, steht unter „Einstellungen → Phone Tracking“."
 }

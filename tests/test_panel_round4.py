@@ -74,9 +74,7 @@ def test_the_phone_wizard_can_save_an_irk_unverified():
     """irk_add answers code 'unverified' for a phone that isn't advertising;
     the wizard had no way to save it anyway, and Retry sent the same call."""
     s = _src("views/overview.js")
-    # 2026-12-13: both rows save through _rowKeySave (named and given to a person), with the same force.
-    assert s.count("_rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true)") == 2
-    assert 'wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force })' in s
+    assert s.count("force: irkSaveBtn._force === true,") == 2
     # Through t() (views/i18n.js), the English source.
     assert s.count('if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }') == 2
 

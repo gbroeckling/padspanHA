@@ -301,8 +301,9 @@
 "This file has several floors. Which one is the floor chosen above?": "Dit bestand heeft meerdere verdiepingen. Welke is de verdieping die hierboven gekozen is?",
 "Borrow an iPhone or iPad Pro that has LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer), or get a plan another way.": "Leen een iPhone of iPad Pro met LiDAR (iPhone 12 Pro of een nieuwer Pro-model, iPad Pro uit 2020 of later), of kom op een andere manier aan een plattegrond.",
 "Other ways to get a plan": "Andere manieren om aan een plattegrond te komen",
-"This phone can't scan a room": "Deze telefoon kan geen kamer scannen",
 "{name} ({model})": "{name} ({model})",
 "{phone} has LiDAR: it can scan the floor.": "{phone} heeft LiDAR: daarmee kun je de verdieping scannen.",
-"{phone} has no LiDAR, so it can't scan a room.": "{phone} heeft geen LiDAR en kan dus geen kamer scannen."
+"{phone} has no LiDAR, so it can't scan a room.": "{phone} heeft geen LiDAR en kan dus geen kamer scannen.",
+"None of your {n} iPhones and iPads can scan a room": "Geen van je {n} iPhones en iPads kan een kamer scannen",
+"{phone} can't scan a room": "{phone} kan geen kamer scannen"
 }

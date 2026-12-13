@@ -349,7 +349,11 @@ export function lidarLines(devs) {
   };
   const lines = known.map(d => d.lidar ? t("{phone} has LiDAR: it can scan the floor.", { phone: named(d) })
     : t("{phone} has no LiDAR, so it can't scan a room.", { phone: named(d) }));
-  return { lines, none: known.length > 0 && known.length === (devs || []).length && known.every(d => d.lidar === false), anyNo: known.some(d => d.lidar === false) };
+  const none = known.length > 0 && known.length === (devs || []).length && known.every(d => d.lidar === false);
+  // The title names what it means: PadSpan knows the devices this person signed in with, not the one in their hand.
+  const title = !none ? "" : known.length === 1 ? t("{phone} can't scan a room", { phone: named(known[0]) })
+    : t("None of your {n} iPhones and iPads can scan a room", { n: known.length });
+  return { lines, none, title, anyNo: known.some(d => d.lidar === false) };
 }
 function _myDevices(ctx, s) {
   if (s.apple !== undefined || ctx.state.dataMode !== "live" || !ctx.actions.wsCall) return;
@@ -392,7 +396,7 @@ export function walk(ctx, opts) {
     const mine = lidarLines(s.apple);
     // None of this person's phones has LiDAR: said plainly, with the other ways. Some has, or can't be told: named,
     // above today's question.
-    if (mine.none) { title = t("This phone can't scan a room"); lines = [...mine.lines, t("Borrow an iPhone or iPad Pro that has LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer), or get a plan another way.")]; }
+    if (mine.none) { title = mine.title; lines = [...mine.lines, t("Borrow an iPhone or iPad Pro that has LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer), or get a plan another way.")]; }
     else if (mine.lines.length) lines = [...mine.lines, ...lines];
     otherWays = mine.anyNo;
   }

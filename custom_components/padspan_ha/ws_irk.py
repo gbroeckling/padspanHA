@@ -19,6 +19,7 @@ from .bluetooth_live import get_bluetooth_live
 from .private_ble_resolver import get_resolver as _get_ble_resolver
 from .telemetry import bump as _bump
 from .quiet_errors import note as _quiet_error
+from .ws_common import id_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -130,6 +131,10 @@ async def ws_private_ble_status(hass: HomeAssistant, connection, msg) -> None:
         # A key from an irk-capture ESP32 (the phone wizard's irk-capture path,
         # or the IRK Manager's Auto-detect) says so; nothing else sends it.
         vol.Optional("via"): vol.In(["irk_capture"]),
+        # The phone it is for, by its Home Assistant device id: sent only when
+        # saved from that phone's own row on the Overview, or from the key
+        # reader's steps its Setup opened. Its row then reads tracked by its key.
+        vol.Optional("device_id"): id_text,
     }
 )
 @websocket_api.require_admin
@@ -203,6 +208,8 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
     rec = {"name": name, "irk_hex": irk_clean}
     if msg.get("via") == "irk_capture":
         rec["via"] = "irk_capture"
+    if msg.get("device_id"):
+        rec["device_id"] = str(msg["device_id"])
     irk_list.append(rec)
     await st.async_set(irk_devices=irk_list)
     _bump(hass, "irk_added")

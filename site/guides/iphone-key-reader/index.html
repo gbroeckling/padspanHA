@@ -94,8 +94,9 @@ footer p{margin:4px 0}
 <p>Home Assistant finds the board by itself. Open <b>Settings → Devices &amp; services</b>, where it waits under <b>Discovered</b> as <b>IRK Capture</b> with a short code after it. Select <b>Add</b>.</p>
 
 <h2>Read the key in PadSpan</h2>
-<p>In PadSpan, open <b>Bluetooth → IRK Manager → Track your phone</b> and choose <b>I have an IRK Capture ESP32</b>. Or press <b>Setup</b> on the iPhone's row on the <b>Overview</b>. PadSpan takes you through the rest: pair the iPhone with the board, find the key and save it.</p>
-<p>On the iPhone, the board shows up in <b>Settings → Bluetooth</b> as <b>IRK Capture</b>. After you press its <b>Refresh BLE Identity</b> button in Home Assistant, it's called <b>IRK HR</b> followed by four letters and numbers. An Apple Watch pairs from its own <b>Settings → Bluetooth</b>, where the board is listed under <b>Health Devices</b>.</p>
+<p>First, on the board's page in Home Assistant, set <b>BLE Profile</b> to <b>Heart Sensor</b>. The board starts out as a keyboard called <b>Logitech K380</b>, which an iPhone won't pair with; it restarts when you change it.</p>
+<p>In PadSpan, open the <b>Overview</b>, then <b>Track Your Phone</b>, and press <b>Setup</b> on the iPhone's row. PadSpan takes you through the rest: pair the iPhone with the board, find the key and save it.</p>
+<p>On the iPhone, the board then shows up in <b>Settings → Bluetooth</b> as <b>IRK Capture</b>. After you press its <b>Refresh BLE Identity</b> button in Home Assistant, it's called <b>IRK HR</b> followed by four letters and numbers. An Apple Watch pairs from its own <b>Settings → Bluetooth</b>, where the board is listed under <b>Health Devices</b>.</p>
 
 <h2>Good to know</h2>
 <ul>
@@ -133,6 +134,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre>
+<p>The firmware is also built from <a href="https://github.com/esphome/esphome/tree/2026.11.2">ESPHome 2026.11.2</a>, whose part that runs on the board is under the GNU GPL version 3, and <a href="https://github.com/espressif/esp-idf/tree/v5.5.6">ESP-IDF v5.5.6</a> with its <a href="https://github.com/espressif/esp-idf/tree/v5.5.6/components/bt/host/nimble">NimBLE Bluetooth stack</a>, under the Apache License 2.0. Their source, at exactly those versions, is at those links.</p>
 <p style="font-size:13px;color:var(--mut)">Something here out of date? <a href="https://github.com/gbroeckling/padspanHA/issues">Open an issue</a> and it gets fixed.</p>
 
 <div class="cta">

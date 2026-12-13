@@ -19,10 +19,10 @@
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
 // renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard. personPicker and linkKey: a saved key's
 // name and whose it is, the one way every save does it.
-const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey } =
+const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
     .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "",
-                    personPicker: () => document.createElement("select"), linkKey: async () => [] }));
+                    personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "" }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
 // the phone wizard ("Track your phone"), one of the first-run screens.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
@@ -153,12 +153,13 @@ function emptyState(el, mark, title, hint) {
 //   after() — called once something was saved
 //   via     — "irk_capture" for a key from an irk-capture ESP32 (kept on the
 //             key, so the usage report counts those apart)
-async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "") {
+// deviceId: the phone this key is for, when saved from its own row's Setup (iphone_irk.js), so its row reads tracked.
+async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "", deviceId = "") {
   const { el } = ctx.helpers;
   msgEl.textContent = force ? t("Saving unverified…") : t("Checking against live traffic…");
   msgEl.style.color = "var(--bt-dim)";
   try {
-    const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force, ...(via ? { via } : {}) });
+    const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force, ...(via ? { via } : {}), ...(deviceId ? { device_id: deviceId } : {}) });
     msgEl.style.color = "var(--bt-good)";
     msgEl.textContent = r.verified
       ? tn(r.matched_count, "✓ Saved “{name}” — it resolves 1 rotating address right now.", "✓ Saved “{name}” — it resolves {n} rotating addresses right now.", { name })
@@ -172,7 +173,7 @@ async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "") {
       msgEl.style.color = "var(--bt-ok)";
       msgEl.appendChild(document.createTextNode((e.message || t("No live match.")) + " "));
       const btn = el("button", { class: "btn tiny bt-btn-accent", style: "margin-left:6px" }, t("Save unverified"));
-      btn.addEventListener("click", (ev) => { ev.stopPropagation(); btn.disabled = true; _addIrk(ctx, name, irk, msgEl, after, true, via); });
+      btn.addEventListener("click", (ev) => { ev.stopPropagation(); btn.disabled = true; _addIrk(ctx, name, irk, msgEl, after, true, via, deviceId); });
       msgEl.appendChild(btn);
     } else {
       // not_an_irk, duplicate, invalid, \u2026 \u2014 the message says what and why
@@ -446,6 +447,8 @@ export function render(ctx) {
         class: "input", type: "text", placeholder: t("IRK (hex or base64)"),
         style: "width:270px;box-sizing:content-box;font-family:ui-monospace,SFMono-Regular,Consolas,monospace",
       });
+      // Whose it is (optional): the key goes to that person's things, as every save does (iphone_irk.js linkKey).
+      const irkPersonSel = personPicker(ctx, "", { "data-irk-card": "person" });
       const irkAddBtn = el("button", { class: "btn inline" }, t("Add"));
       const irkMsg = el("div", { style: "font-size:12px;margin-top:5px;min-height:16px;width:100%" });
 
@@ -455,9 +458,12 @@ export function render(ctx) {
         const name = irkNameInput.value.trim();
         const irk = irkValueInput.value.trim();
         if (!name || !irk) { irkMsg.textContent = t("Enter both a name and an IRK"); irkMsg.style.color = "var(--bt-ok)"; return; }
+        const person = irkPersonSel.value || "";
         irkAddBtn.disabled = true; irkAddBtn.textContent = t("Adding\u2026");
-        await _addIrk(ctx, name, irk, irkMsg, () => {
-          irkNameInput.value = ""; irkValueInput.value = "";
+        await _addIrk(ctx, name, irk, irkMsg, async (r) => {
+          irkNameInput.value = ""; irkValueInput.value = ""; irkPersonSel.value = "";
+          const why = r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, person, "card")) : "";
+          if (why) irkMsg.textContent += " " + why;
           // Refresh status after a short delay to let the backend register the new IRK
           ctx.state._pbleStatus = null;
           setTimeout(() => {
@@ -472,6 +478,7 @@ export function render(ctx) {
 
       irkInputRow.appendChild(irkNameInput);
       irkInputRow.appendChild(irkValueInput);
+      irkInputRow.appendChild(irkPersonSel);
       irkInputRow.appendChild(irkAddBtn);
       irkInputRow.appendChild(irkMsg);
       irkForm.appendChild(irkInputRow);
@@ -2452,8 +2459,8 @@ text_sensor:
     get notes() {
       return [
         t("It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards"),
-        t("Apple devices pair with its Heart Sensor profile (BLE Profile, on its page in Home Assistant). On the iPhone it shows up as “IRK Capture”"),
-        t("The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Bluetooth → IRK Manager → Track your phone → I have an IRK Capture ESP32"),
+        t("It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”"),
+        t("The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row"),
         t("Needs ESPHome 2026.9.0 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
       ];
     },
@@ -2463,8 +2470,10 @@ text_sensor:
 #   https://github.com/DerekSeaman/irk-capture
 # Pinned to v1.7.12: the package and the component it pulls must match,
 # so change both v1.7.12 lines together.
-# It can't be a Bluetooth proxy at the same time. On the iPhone it shows
-# up as "IRK Capture" (Heart Sensor profile, the one Apple devices pair with).
+# It can't be a Bluetooth proxy at the same time. It starts as a keyboard
+# ("Logitech K380"): before pairing an iPhone or Apple Watch, set its
+# BLE Profile to Heart Sensor in Home Assistant; then it shows up as
+# "IRK Capture".
 
 esphome:
   name: padspan-key-reader
@@ -2681,14 +2690,14 @@ function renderIrkPanel(ctx, snap) {
   // legitimate override (the phone is not here).
   addBtn.addEventListener("click", async () => {
     const irk = irkInp.value.trim();
-    const name = nameInp.value.trim();
+    const name = nameInp.value.trim() || "PadSpan Device";
     const person = personSel.value || "";
     if (!irk) { addMsg.textContent = t("Paste an IRK first"); addMsg.style.color = "var(--bt-bad)"; return; }
-    if (!name) { addMsg.textContent = t("Type its name first."); addMsg.style.color = "var(--bt-ok)"; return; }
     addBtn.disabled = true; addBtn.textContent = t("Checking\u2026");
     await _addIrk(ctx, name, irk, addMsg, async (r) => {
       nameInp.value = ""; irkInp.value = ""; personSel.value = "";
-      if (r && r.canonical_id) await linkKey(ctx, r.canonical_id, name, person, "manager");
+      const why = r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, person, "manager")) : "";
+      if (why) addMsg.textContent += " " + why;
       ctx.state._irkPanelStatus = null;
       setTimeout(() => ctx.actions.renderRooms(), 500);
     }, false, captureKeys.has(irk.toLowerCase()) ? "irk_capture" : "");
@@ -2813,7 +2822,7 @@ function renderIrkPanel(ctx, snap) {
     // live check as Add & validate.
     const pathA = _path(t("I have an IRK Capture ESP32"), "info");
     pathA.setAttribute("data-focus-part", "iphone_capture");     // Basic: an iPhone row's Setup shows only this (focus.js)
-    renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via) => _addIrk(ctx, name, irk, msgEl, after, false, via));
+    renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via, deviceId) => _addIrk(ctx, name, irk, msgEl, after, false, via, deviceId));
     wizCard.appendChild(pathA);
     if (ctx.state._iphoneSetupScroll) {
       ctx.state._iphoneSetupScroll = false;

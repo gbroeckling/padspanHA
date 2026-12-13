@@ -37,25 +37,23 @@ function _drawRoomsBtn(ctx) {
 // If it can't load, the Overview goes on as it always was (the guide reads as off).
 // transmitterAdvice: an Android phone's row says when its BLE Transmitter is
 // set too weak to be heard well.
-const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, noPhonesText, helpNoteText, transmitterAdvice } =
+const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, noPhonesText, helpNoteText, transmitterAdvice } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
     .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
-                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [],
+                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "",
                     noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
-// The Android row's key help (both cards): where Settings keeps the key steps.
-const androidKeyHelp = () => t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Tracking → Phones and guest tags → Phone Tracking (Private BLE) for extraction methods.");
-// A key typed on a phone's row (both cards): its name and whose it is, saved and linked as every save is.
+// A key typed on an Apple row (both cards): its name and whose it is, saved and linked as every save is, and tied to
+// this phone (irk_add device_id) so its row reads tracked by its key. Any other row saves exactly as it always did.
 function _rowKeyFields(ctx, phone) {
-  if (!keyFields) return null;
+  if (!keyFields || !isApplePhone(phone)) return null;
   const f = keyFields(ctx, { name: phone.device_name || "", person: phone.person || "", style: "font-size:10px;padding:2px 6px" });
   f.node.style.display = "none";
   return f;
 }
 async function _rowKeySave(ctx, phone, f, irk, force) {
-  const name = (f && f.name()) || phone.device_name || "Phone";
-  const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force });
-  if (f && r && r.canonical_id) await linkKey(ctx, r.canonical_id, name, f.person(), "overview");
-  return r;
+  const name = f.name() || phone.device_name || "Phone";
+  const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force, ...(phone.device_id ? { device_id: phone.device_id } : {}) });
+  return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
 // The panel's words in its language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
@@ -3325,11 +3323,17 @@ export function renderClassic(ctx){
                 irkSaveBtn.textContent = t("Saving...");
                 irkSaveBtn.disabled = true;
                 try {
-                  await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
+                  let why = "";
+                  if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
+                  else await ctx.actions.wsCall("padspan_ha/irk_add", {
+                    name: phone.device_name || "Phone",
+                    irk_hex: irk,
+                    force: irkSaveBtn._force === true,
+                  });
                   irkRow.innerHTML = "";
                   const ok = document.createElement("span");
                   ok.style.cssText = "font-size:10px;color:#4ade80";
-                  ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds");
+                  ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds") + (why ? " " + why : "");
                   irkRow.appendChild(ok);
                 } catch (err) {
                   irkSaveBtn.textContent = t("Error");
@@ -3356,7 +3360,7 @@ export function renderClassic(ctx){
               // Help text: an iPhone is followed by its key alone, so never "already tracked via iBeacon".
               const helpText = document.createElement("div");
               helpText.style.cssText = "font-size:10px;color:#64748b;width:100%;margin-top:2px;display:none";
-              helpText.textContent = isApplePhone(phone) ? iphoneKeyHelp() : androidKeyHelp();
+              helpText.textContent = isApplePhone(phone) ? iphoneKeyHelp() : t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
               irkRow.appendChild(helpText);
               addIrkBtn.addEventListener("click", () => { helpText.style.display = "block"; });
 
@@ -3749,11 +3753,17 @@ export function renderClassic(ctx){
               irkSaveBtn.textContent = t("Saving...");
               irkSaveBtn.disabled = true;
               try {
-                await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
+                let why = "";
+                if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
+                else await ctx.actions.wsCall("padspan_ha/irk_add", {
+                  name: phone.device_name || "Phone",
+                  irk_hex: irk,
+                  force: irkSaveBtn._force === true,
+                });
                 irkRow.innerHTML = "";
                 const ok = document.createElement("span");
                 ok.style.cssText = "font-size:10px;color:#4ade80";
-                ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds");
+                ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds") + (why ? " " + why : "");
                 irkRow.appendChild(ok);
               } catch (err) {
                 irkSaveBtn.textContent = t("Error");
@@ -3776,7 +3786,7 @@ export function renderClassic(ctx){
             irkRow.appendChild(irkSaveBtn);
             const irkHelp = document.createElement("div");
             irkHelp.style.cssText = "font-size:10px;color:#64748b;width:100%;margin-top:2px;display:none";
-            irkHelp.textContent = isApplePhone(phone) ? iphoneKeyHelp() : androidKeyHelp();
+            irkHelp.textContent = isApplePhone(phone) ? iphoneKeyHelp() : t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
             irkRow.appendChild(irkHelp);
             info.appendChild(irkRow);
           }

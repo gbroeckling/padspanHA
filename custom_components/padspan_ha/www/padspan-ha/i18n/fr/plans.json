@@ -301,8 +301,9 @@
 "This file has several floors. Which one is the floor chosen above?": "Ce fichier a plusieurs étages. Lequel est l’étage choisi ci-dessus ?",
 "Borrow an iPhone or iPad Pro that has LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer), or get a plan another way.": "Empruntez un iPhone ou un iPad Pro doté du LiDAR (iPhone 12 Pro ou un Pro plus récent, iPad Pro de 2020 ou plus récent), ou obtenez un plan autrement.",
 "Other ways to get a plan": "Autres façons d’obtenir un plan",
-"This phone can't scan a room": "Ce téléphone ne peut pas scanner une pièce",
 "{name} ({model})": "{name} ({model})",
 "{phone} has LiDAR: it can scan the floor.": "{phone} a le LiDAR : il peut scanner l’étage.",
-"{phone} has no LiDAR, so it can't scan a room.": "{phone} n’a pas de LiDAR, il ne peut donc pas scanner une pièce."
+"{phone} has no LiDAR, so it can't scan a room.": "{phone} n’a pas de LiDAR, il ne peut donc pas scanner une pièce.",
+"None of your {n} iPhones and iPads can scan a room": "Aucun de vos {n} iPhone et iPad ne peut scanner une pièce",
+"{phone} can't scan a room": "{phone} ne peut pas scanner une pièce"
 }

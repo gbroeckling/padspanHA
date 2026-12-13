@@ -95,8 +95,9 @@ footer p{margin:4px 0}
 <p>Home Assistant findet das Board von selbst. Öffne <b>Einstellungen → Geräte &amp; Dienste</b>, dort wartet es unter <b>Entdeckt</b> als <b>IRK Capture</b> mit einem kurzen Code dahinter. Wähl <b>Hinzufügen</b>.</p>
 
 <h2>Den Schlüssel in PadSpan auslesen</h2>
-<p>Öffne in PadSpan <b>Bluetooth → IRK-Verwaltung → Dein Handy verfolgen</b> und wähl <b>Ich habe einen IRK-Capture-ESP32</b>. Oder drück in der <b>Übersicht</b> in der Zeile des iPhones auf <b>Einrichtung</b>. PadSpan führt dich durch den Rest: das iPhone mit dem Board koppeln, den Schlüssel suchen und speichern.</p>
-<p>Auf dem iPhone erscheint das Board unter <b>Einstellungen → Bluetooth</b> als <b>IRK Capture</b>. Nachdem du in Home Assistant seinen Knopf <b>Refresh BLE Identity</b> gedrückt hast, heißt es <b>IRK HR</b> mit vier Buchstaben und Ziffern dahinter. Eine Apple Watch koppelst du in ihren eigenen <b>Einstellungen → Bluetooth</b>, wo das Board unter <b>Gesundheitsgeräte</b> steht.</p>
+<p>Stell zuerst auf der Seite des Boards in Home Assistant <b>BLE Profile</b> auf <b>Heart Sensor</b>. Das Board startet als Tastatur namens <b>Logitech K380</b>, mit der sich ein iPhone nicht koppelt; nach der Änderung startet es neu.</p>
+<p>Öffne in PadSpan die <b>Übersicht</b>, dann <b>Dein Handy verfolgen</b>, und drück in der Zeile des iPhones auf <b>Einrichtung</b>. PadSpan führt dich durch den Rest: das iPhone mit dem Board koppeln, den Schlüssel suchen und speichern.</p>
+<p>Auf dem iPhone erscheint das Board dann unter <b>Einstellungen → Bluetooth</b> als <b>IRK Capture</b>. Nachdem du in Home Assistant seinen Knopf <b>Refresh BLE Identity</b> gedrückt hast, heißt es <b>IRK HR</b> mit vier Buchstaben und Ziffern dahinter. Eine Apple Watch koppelst du in ihren eigenen <b>Einstellungen → Bluetooth</b>, wo das Board unter <b>Gesundheitsgeräte</b> steht.</p>
 
 <h2>Gut zu wissen</h2>
 <ul>
@@ -134,6 +135,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre>
+<p>Die Firmware wird außerdem aus <a href="https://github.com/esphome/esphome/tree/2026.11.2">ESPHome 2026.11.2</a> gebaut, dessen Teil, der auf dem Board läuft, unter der GNU GPL Version 3 steht, und aus <a href="https://github.com/espressif/esp-idf/tree/v5.5.6">ESP-IDF v5.5.6</a> mit seinem <a href="https://github.com/espressif/esp-idf/tree/v5.5.6/components/bt/host/nimble">Bluetooth-Stack NimBLE</a>, unter der Apache License 2.0. Ihr Quellcode in genau diesen Versionen liegt hinter diesen Links.</p>
 <p style="font-size:13px;color:var(--mut)">Ist hier etwas veraltet? <a href="https://github.com/gbroeckling/padspanHA/issues">Eröffne ein Issue</a>, dann wird es korrigiert.</p>
 
 <div class="cta">

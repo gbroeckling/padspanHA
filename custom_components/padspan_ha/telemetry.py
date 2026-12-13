@@ -528,10 +528,11 @@ EVENTS: frozenset[str] = frozenset({
     "hold_near_started", "hold_near_found", "hold_near_tagged",
     # A phone's key (2026-12-13): an iPhone row's Setup on the Overview opened the key reader's steps, an iPhone row
     # shown as tracked by its key (once a page), a key saved where (the key reader's steps, the IRK Manager's Add,
-    # the Overview's row, Settings' Add, Settings' Auto-detect), and whether it was given to a person. Never a key or a name.
+    # the Overview's row, Settings' Add, Settings' Auto-detect, Bluetooth's Private BLE card), and whether it was given to
+    # a person. Never a key or a name.
     "phone_key_row_setup", "phone_key_row_done",
     "phone_key_saved_capture", "phone_key_saved_manager", "phone_key_saved_overview", "phone_key_saved_settings",
-    "phone_key_saved_settings_found", "phone_key_person", "phone_key_nobody",
+    "phone_key_saved_settings_found", "phone_key_saved_card", "phone_key_person", "phone_key_nobody",
     # Walk-to-Identify (objects.js): "Who's here?" pressed, and Tag pressed on
     # one of its candidates — the switch is on at a third of installs.
     "wti_who", "wti_tag",

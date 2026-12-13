@@ -95,12 +95,15 @@ def mobile_app_notify_service(hass: HomeAssistant, device: Any) -> str | None:
 
 
 # ── Whose phone, and its key ──────────────────────────────────────────────────
-# A key saved for a phone (views/iphone_irk.js linkKey) is labelled with the
-# name typed and added to what the person picked carries (atlas_3d_carries).
-# The Overview's phone row reads it back from there: the Home Assistant person
-# whose device_trackers include this phone's own tracker, and the key that
-# person carries or that is labelled with this phone's name. The old match of
-# the phone's name inside a key's name stays as the fallback, as it was.
+# A phone row counts as tracked by its key only through a key tied to THAT
+# phone: one saved from its own row on the Overview, or from the key reader's
+# steps its Setup opened. irk_add keeps the phone's Home Assistant device id on
+# the key's own record (settings.irk_devices, `device_id`), so the tie goes
+# when the key is removed. Never a person's carries alone, never a label
+# alone (an iPhone and its owner's Watch; two phones both called "iPhone").
+# Keys saved before have no tie, and those rows read exactly as they always
+# did (the name match in the first two tiers, nothing more). `person` is only
+# what the key reader's steps fill in for whose it is.
 
 def person_for_trackers(trackers: set[str] | list[str], persons: dict[str, list[str]]) -> str:
     """The person (person.*) whose device_trackers include one of `trackers`;
@@ -110,29 +113,22 @@ def person_for_trackers(trackers: set[str] | list[str], persons: dict[str, list[
     return hits[0] if len(hits) == 1 else ""
 
 
-def linked_key(person: str, device_name: str, carries: dict, labels: dict[str, str],
-               known: set[str]) -> tuple[str, str]:
-    """(canonical id, "person" | "label") of the key held for this phone, or ("", "").
-    carries: settings.atlas_3d_carries; labels: irk:… object -> its label;
-    known: the canonical ids the resolver holds now (a removed key is no key).
-    Of a person's keys, the one labelled with this phone's name comes first."""
-    want = _alnum(device_name)
-    if person:
-        mine = [str(k).lower() for k in ((carries or {}).get(person) or [])]
-        mine = [k for k in mine if k.startswith("irk:") and k in known]
-        named = [k for k in mine if want and _alnum(labels.get(k)) == want]
-        if named or mine:
-            return (named or mine)[0], "person"
-    if want:
-        same = sorted(k for k, lab in (labels or {}).items() if k in known and _alnum(lab) == want)
-        if len(same) == 1:
-            return same[0], "label"
-    return "", ""
+def phone_key(device_id: str, irk_devices: list[dict], known: set[str]) -> str:
+    """The canonical id of the key saved for this phone (its record's
+    device_id), while the resolver still holds it; else ""."""
+    if not device_id:
+        return ""
+    for rec in irk_devices or []:
+        if isinstance(rec, dict) and rec.get("device_id") == device_id:
+            cid = "irk:" + str(rec.get("irk_hex") or "").lower()
+            if cid in known:
+                return cid
+    return ""
 
 
 def _name_matched_key(devices: list[dict], device_name: str) -> str:
     """The first key whose name holds the phone's name or is held by it (the
-    rule companion_discover always had)."""
+    rule the first two discovery tiers always had)."""
     dn = str(device_name or "").lower()
     for d in devices or []:
         n = str(d.get("name") or "").lower()
@@ -142,43 +138,34 @@ def _name_matched_key(devices: list[dict], device_name: str) -> str:
 
 
 async def _link_phone_keys(hass: HomeAssistant, ent_reg: Any, phones: list[dict[str, Any]]) -> None:
-    """Add `person` and `key_via` to each phone, and its key where one is linked."""
+    """Add `person` and `key_via` to each phone; a key tied to it marks it tracked.
+    Never raises: the phone list goes out as it is whatever happens here."""
     try:
-        devs = list((await _get_ble_resolver(hass))._devices)
-    except Exception:
-        _quiet_error("ws_companion:link_resolver")
-        devs = []
-    known = {str(d.get("canonical_id") or "").lower() for d in devs}
-    try:
-        persons = {s.entity_id: list((s.attributes or {}).get("device_trackers") or [])
-                   for s in hass.states.async_all("person")}
-    except Exception:
-        _quiet_error("ws_companion:link_persons")
-        persons = {}
-    trackers: dict[str, set[str]] = {}
-    for e in ent_reg.entities.values():
-        if str(e.entity_id).startswith("device_tracker.") and getattr(e, "device_id", None):
-            trackers.setdefault(e.device_id, set()).add(e.entity_id)
-    carries = _get_settings(hass).get("atlas_3d_carries") or {}
-    labels: dict[str, str] = {}
-    obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
-    if obj_store:
         try:
-            labels = {str(k).lower(): str((v or {}).get("label") or "") for k, v in (obj_store.all() or {}).items()
-                      if str(k).lower().startswith("irk:")}
+            known = {str(d.get("canonical_id") or "").lower() for d in (await _get_ble_resolver(hass))._devices}
         except Exception:
-            _quiet_error("ws_companion:link_labels")
-    for p in phones:
-        p["person"] = person_for_trackers(trackers.get(p.get("device_id") or "", set()), persons)
-        key, via = linked_key(p["person"], p.get("device_name") or "", carries, labels, known)
-        if key:
-            p["has_irk"], p["irk_canonical"], p["key_via"] = True, key, via
-            continue
-        if not p.get("has_irk"):
-            cid = _name_matched_key(devs, p.get("device_name") or "")
+            _quiet_error("ws_companion:link_resolver")
+            known = set()
+        try:
+            persons = {s.entity_id: list((s.attributes or {}).get("device_trackers") or [])
+                       for s in hass.states.async_all("person")}
+        except Exception:
+            _quiet_error("ws_companion:link_persons")
+            persons = {}
+        trackers: dict[str, set[str]] = {}
+        for e in ent_reg.entities.values():
+            if str(e.entity_id).startswith("device_tracker.") and getattr(e, "device_id", None):
+                trackers.setdefault(e.device_id, set()).add(e.entity_id)
+        irk_devices = _get_settings(hass).get("irk_devices") or []
+        for p in phones:
+            p["person"] = person_for_trackers(trackers.get(p.get("device_id") or "", set()), persons)
+            cid = phone_key(p.get("device_id") or "", irk_devices, known)
             if cid:
-                p["has_irk"], p["irk_canonical"] = True, cid
-        p["key_via"] = "name" if p.get("has_irk") else ""
+                p["has_irk"], p["irk_canonical"], p["key_via"] = True, cid, "phone"
+            else:
+                p["key_via"] = ""
+    except Exception:
+        _quiet_error("ws_companion:link_phone_keys")
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/my_apple_devices"})

@@ -61,9 +61,8 @@ def test_overview_falls_back_to_todays_text_when_off():
     assert "Not seeing your phone? Open Companion App" in js
     assert 'phone.state === "sensor_not_registered" && isApplePhone(phone)' in js
     assert "alert(iphoneSetupAlert" not in js and js.count("iphoneRowButton(ctx, phone,") == 2
-    # Neither card tells an iPhone it is "already tracked via iBeacon", nor names a menu that doesn't exist.
-    assert js.count("isApplePhone(phone) ? iphoneKeyHelp() : androidKeyHelp()") == 2
-    assert "Settings \\u2192 Phone Tracking for" not in js and "Settings → Phone Tracking for" not in js
+    # Neither card tells an iPhone it is "already tracked via iBeacon"; an Android row keeps its own help word for word.
+    assert js.count('isApplePhone(phone) ? iphoneKeyHelp() : t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \\u2192 Phone Tracking for extraction methods.");') == 2
 
 
 def test_iphone_path_renders_and_android_path_does_not_move():

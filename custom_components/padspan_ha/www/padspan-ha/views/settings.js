@@ -31,8 +31,8 @@ const SCREENSCARD = await import(`./screens_card.js${new URL(import.meta.url).se
 // Basic's focused views: a link opens one card of a tab (views/focus.js).
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 // A saved key's name and whose it is (Phone Tracking's Add IRK and Auto-detect): the one way every save does it.
-const { personPicker, keyFields, linkKey } = await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-  .catch(() => ({ personPicker: () => document.createElement("select"), keyFields: null, linkKey: async () => [] }));
+const { personPicker, keyFields, linkKey, linkFailedText } = await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ personPicker: () => document.createElement("select"), keyFields: null, linkKey: async () => [], linkFailedText: () => "" }));
 // The first-run question's answers, changed later here (views/first_question.js). Optional like the cards above.
 const FQ = await import(`./first_question.js${new URL(import.meta.url).search}`).catch(() => null);
 // Optional: why Build from plans isn't offered, in the rooms helper's words (Settings → AI).
@@ -1948,18 +1948,18 @@ function _settingsPresence(ctx, el){
             const srcLbl = el("span", { style: "font-size:11px;color:#64748b" }, item.source === "bluetooth_bond" ? t("System BT bond") : item.source);
             const matchLbl = el("span", { style: "font-size:11px;color:#94a3b8" },
               item.matched_count > 0 ? tn(item.matched_count, "{n} RPA match", "{n} RPA matches") : "");
-            // Saved under the name typed, never the ESP32's own (an irk-capture key is named after the board), and
-            // given to the person picked: a bond's own name is offered, a key reader's is left for them to type.
+            // Saved under the name typed (a key reader's is left for them to type: it is named after the board), and given
+            // to the person picked, if one is. Left blank, it is saved under the name it always was.
             const keyF = keyFields ? keyFields(ctx, { name: item.source === "irk_capture" ? "" : (item.name || ""), style: "font-size:11px;padding:2px 6px" }) : null;
             const addIrkBtn = el("button", { class: "btn inline", style: "margin-left:auto;font-size:11px;padding:2px 10px" }, t("Add"));
             addIrkBtn.addEventListener("click", async () => {
-              const name = keyF ? keyF.name() : (item.name || "Phone");
-              if (!name) { autoMsg.style.color = "#fbbf24"; autoMsg.textContent = t("Type its name first."); return; }
+              const name = (keyF && keyF.name()) || item.name || "Phone";
               addIrkBtn.disabled = true;
               addIrkBtn.textContent = t("Adding...");
               try {
                 const res = await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk: item.irk_hex, name });
-                if (keyF && res && res.canonical_id && !res.duplicate) await linkKey(ctx, res.canonical_id, name, keyF.person(), "settings_found");
+                const why = keyF && res && res.canonical_id && !res.duplicate ? linkFailedText(await linkKey(ctx, res.canonical_id, name, keyF.person(), "settings_found")) : "";
+                if (why) { autoMsg.style.color = "#fbbf24"; autoMsg.textContent = why; }
                 addIrkBtn.textContent = t("Added");
                 addIrkBtn.style.color = "#52b788";
                 await _refreshIrkStatus();
@@ -2076,13 +2076,13 @@ function _settingsPresence(ctx, el){
       try {
         const person = personSel.value || "";
         const res = await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk, name: name || "PadSpan Device" });
-        if (!res.duplicate && res.canonical_id) await linkKey(ctx, res.canonical_id, name, person, "settings");
+        const why = !res.duplicate && res.canonical_id ? linkFailedText(await linkKey(ctx, res.canonical_id, name || "PadSpan Device", person, "settings")) : "";
         if (res.duplicate) {
           irkMsg.style.color = "#fbbf24";
           irkMsg.textContent = res.message || t("Already registered");
         } else {
           irkMsg.style.color = "#52b788";
-          irkMsg.textContent = res.message || t("IRK added successfully");
+          irkMsg.textContent = (res.message || t("IRK added successfully")) + (why ? " " + why : "");
           irkInp.value = "";
           nameInp.value = "";
           personSel.value = "";
@@ -2103,7 +2103,6 @@ function _settingsPresence(ctx, el){
       const irk = irkInp.value.trim();
       const name = nameInp.value.trim();
       if (!irk) { irkMsg.textContent = t("Please paste an IRK"); irkMsg.style.color = "#f87171"; return; }
-      if (!name) { irkMsg.textContent = t("Type its name first."); irkMsg.style.color = "#fbbf24"; return; }
 
       // Reset UI state
       addBtn.disabled = true;
@@ -2306,7 +2305,7 @@ function _settingsPresence(ctx, el){
     <li>${t("Without a Mac, use an ESP32 running irk-capture (github.com/DerekSeaman/irk-capture). Bluetooth → ESPHome Configs has a ready-made config for it.")}</li>
     <li>${md(t("Add it to Home Assistant (Settings → Devices & services → ESPHome) and set its **BLE Profile** to **Heart Sensor**."))}</li>
     <li>${t("On the iPhone, open Settings → Bluetooth and tap “IRK Capture” to pair.")}</li>
-    <li>${t("After pairing, the key shows in Home Assistant as the ESP32's IRK sensor. Bluetooth → IRK Manager → Track your phone finds it for you.")}</li>
+    <li>${t("After pairing, the key shows in Home Assistant as the ESP32's IRK sensor. Setup on the iPhone's row (Overview → Track Your Phone) finds it for you.")}</li>
     <li>${t("Copy the 32-hex-character IRK and paste it above.")}</li>
   </ol>
 

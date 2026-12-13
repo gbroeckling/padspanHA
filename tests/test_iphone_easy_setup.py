@@ -118,22 +118,23 @@ def test_the_person_is_the_one_whose_trackers_include_the_phones():
     assert WC.person_for_trackers({"device_tracker.x"}, {"person.a": ["device_tracker.x"], "person.b": ["device_tracker.x"]}) == ""
 
 
-def test_the_key_linked_to_the_phone():
+def _rec(key, device_id=""):
+    r = {"name": "x", "irk_hex": key[4:]}
+    if device_id:
+        r["device_id"] = device_id
+    return r
+
+
+def test_only_a_key_saved_for_that_phone_marks_it():
     known = {_KEY, _KEY2}
-    labels = {_KEY: "Sam's Watch", _KEY2: "Sam's iPhone"}
-    # Of a person's keys, the one labelled for this phone.
-    assert WC.linked_key("person.sam", "Sam's iPhone", {"person.sam": [_KEY, _KEY2]}, labels, known) == (_KEY2, "person")
-    # A person's one key.
-    assert WC.linked_key("person.sam", "Sam's iPhone", {"person.sam": [_KEY]}, {}, known) == (_KEY, "person")
-    # A key no longer held is no key; nor is something carried that isn't a key.
-    assert WC.linked_key("person.sam", "Phone", {"person.sam": ["irk:gone", "ibeacon:x:1:2"]}, {}, known) == ("", "")
-    # No person: the key labelled with this phone's name (letters and digits compared), and only one.
-    assert WC.linked_key("", "Sams iPhone", {}, labels, known) == (_KEY2, "label")
-    assert WC.linked_key("", "Sam's iPhone", {}, {_KEY: "Sam's iPhone", _KEY2: "Sam's iPhone"}, known) == ("", "")
-    assert WC.linked_key("", "", {}, labels, known) == ("", "")
+    assert WC.phone_key("iphone", [_rec(_KEY, "iphone")], known) == _KEY
+    assert WC.phone_key("iphone", [_rec(_KEY, "watch")], known) == ""
+    assert WC.phone_key("iphone", [_rec(_KEY)], known) == ""                  # saved before: no tie
+    assert WC.phone_key("iphone", [_rec(_KEY, "iphone")], {_KEY2}) == ""     # removed from the resolver: no key
+    assert WC.phone_key("", [_rec(_KEY, "")], known) == ""
 
 
-async def _link(phones, *, persons=None, carries=None, labels=None, devices=(), trackers=()):
+async def _link(phones, *, persons=None, irk_devices=(), devices=(), trackers=(), carries=None, labels=None):
     hass = MagicMock()
     hass.states.async_all.return_value = [SimpleNamespace(entity_id=p, attributes={"device_trackers": dts}) for p, dts in (persons or {}).items()]
     store = SimpleNamespace(all=lambda: {k: {"label": v} for k, v in (labels or {}).items()})
@@ -144,7 +145,8 @@ async def _link(phones, *, persons=None, carries=None, labels=None, devices=(), 
 
     async def _res(h):
         return resolver
-    WC._get_ble_resolver, WC._get_settings = _res, (lambda h: {"atlas_3d_carries": carries or {}})
+    WC._get_ble_resolver = _res
+    WC._get_settings = lambda h: {"irk_devices": list(irk_devices), "atlas_3d_carries": carries or {}}
     try:
         await WC._link_phone_keys(hass, ent_reg, phones)
     finally:
@@ -152,24 +154,61 @@ async def _link(phones, *, persons=None, carries=None, labels=None, devices=(), 
     return phones
 
 
-def test_every_tier_gets_its_person_and_key():
-    phones = [{"device_name": "Sam's iPhone", "device_id": "d1", "has_irk": False, "irk_canonical": "", "found_via": "notify_service"},
-              {"device_name": "Pixel", "device_id": "d2", "has_irk": False, "irk_canonical": ""}]
-    asyncio.new_event_loop().run_until_complete(_link(
-        phones, persons={"person.sam": ["device_tracker.sams_iphone"]}, carries={"person.sam": [_KEY]},
-        devices=[(_KEY, "Garage ESP32")], trackers=[("device_tracker.sams_iphone", "d1"), ("device_tracker.pixel", "d2")]))
-    assert phones[0]["person"] == "person.sam" and phones[0]["has_irk"] and phones[0]["irk_canonical"] == _KEY
-    assert phones[0]["key_via"] == "person"
-    assert phones[1]["person"] == "" and not phones[1]["has_irk"] and phones[1]["key_via"] == ""
+def _row(name, device_id, **kw):
+    return {"device_name": name, "device_id": device_id, "has_irk": False, "irk_canonical": "", **kw}
 
 
-def test_the_old_name_match_stays_the_fallback():
-    phones = [{"device_name": "Sam's iPhone", "device_id": "", "has_irk": False, "irk_canonical": ""},
-              {"device_name": "Kept", "device_id": "", "has_irk": True, "irk_canonical": _KEY2}]
-    asyncio.new_event_loop().run_until_complete(_link(phones, devices=[(_KEY, "sam's iphone 15")]))
-    assert phones[0]["has_irk"] and phones[0]["irk_canonical"] == _KEY and phones[0]["key_via"] == "name"
-    # A row that already had its key keeps it.
-    assert phones[1]["has_irk"] and phones[1]["irk_canonical"] == _KEY2 and phones[1]["key_via"] == "name"
+def _run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+def test_a_watch_key_alone_leaves_the_iphone_untracked():
+    """The person carries only their Apple Watch's key (labelled, given to them): their iPhone is not tracked by it."""
+    phones = [_row("Sam's iPhone", "d1")]
+    _run(_link(phones, persons={"person.sam": ["device_tracker.sams_iphone"]}, trackers=[("device_tracker.sams_iphone", "d1")],
+               irk_devices=[_rec(_KEY)], devices=[(_KEY, "Sam's Watch")], carries={"person.sam": [_KEY]}, labels={_KEY: "Sam's Watch"}))
+    assert phones[0]["person"] == "person.sam" and not phones[0]["has_irk"] and phones[0]["key_via"] == ""
+
+
+def test_two_phones_called_iphone_only_the_saved_one_is_tracked():
+    """Since iOS 16 two iPhones may both be called "iPhone": a label or a name can't tell them apart, the tie can."""
+    phones = [_row("iPhone", "a"), _row("iPhone", "b")]
+    _run(_link(phones, persons={"person.sam": ["device_tracker.a"], "person.alex": ["device_tracker.b"]},
+               trackers=[("device_tracker.a", "a"), ("device_tracker.b", "b")],
+               irk_devices=[_rec(_KEY, "a")], devices=[(_KEY, "iPhone")], carries={"person.alex": [_KEY]}, labels={_KEY: "iPhone"}))
+    assert phones[0]["has_irk"] and phones[0]["irk_canonical"] == _KEY and phones[0]["key_via"] == "phone"
+    assert not phones[1]["has_irk"] and phones[1]["key_via"] == ""
+
+
+def test_an_ipads_key_does_not_track_the_same_persons_pixel():
+    phones = [_row("Pixel", "p"), _row("Sam's iPad", "i")]
+    _run(_link(phones, persons={"person.sam": ["device_tracker.p", "device_tracker.i"]},
+               trackers=[("device_tracker.p", "p"), ("device_tracker.i", "i")],
+               irk_devices=[_rec(_KEY, "i")], devices=[(_KEY, "Sam's iPad")], carries={"person.sam": [_KEY]}))
+    assert not phones[0]["has_irk"] and phones[0]["key_via"] == ""
+    assert phones[1]["has_irk"] and phones[1]["key_via"] == "phone"
+
+
+def test_rows_from_before_read_as_they_did():
+    """No tie: what the first two tiers found by name stays; the later tiers stay "no IRK", whatever the names say."""
+    phones = [_row("Kept", "", has_irk=True, irk_canonical=_KEY2), _row("Sam's iPhone", "", found_via="notify_service")]
+    _run(_link(phones, devices=[(_KEY, "sam's iphone 15"), (_KEY2, "Kept")], irk_devices=[_rec(_KEY), _rec(_KEY2)]))
+    assert phones[0]["has_irk"] and phones[0]["irk_canonical"] == _KEY2
+    assert not phones[1]["has_irk"] and phones[1]["irk_canonical"] == ""
+
+
+def test_a_failure_never_empties_the_list():
+    phones = [_row("Sam's iPhone", "d1")]
+    hass = MagicMock()
+    hass.states.async_all.side_effect = RuntimeError("boom")
+    ent_reg = SimpleNamespace(entities=None)          # .values() raises
+    _run(WC._link_phone_keys(hass, ent_reg, phones))
+    assert phones[0]["device_name"] == "Sam's iPhone"
+
+
+def test_irk_add_keeps_the_phone_on_the_keys_own_record():
+    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_irk.py").read_text(encoding="utf-8")
+    assert 'vol.Optional("device_id"): id_text,' in src and 'rec["device_id"] = str(msg["device_id"])' in src
 
 
 def test_discover_links_after_every_tier():
@@ -177,8 +216,10 @@ def test_discover_links_after_every_tier():
     body = src[src.index("async def ws_companion_discover"):src.index("async def ws_companion_follow")]
     assert body.count("await _link_phone_keys(hass, ent_reg, phones)") == 1
     assert body.index("await _link_phone_keys") > body.index("# ── Broad device search")
-    # The name rule is one helper now, used where it always was.
+    # The name rule is one helper, used where it always was (the first two tiers) and nowhere else.
     assert body.count("_name_matched_key(") == 2 and "_dev_name in device_name.lower()" not in body
+    link = src[src.index("async def _link_phone_keys"):src.index("async def ws_my_apple_devices")]
+    assert "_name_matched_key(" not in link and "atlas_3d_carries" not in link
 
 
 # ── Saving a key: a name and a person, the one way ─────────────────────────────
@@ -186,20 +227,41 @@ def test_discover_links_after_every_tier():
 def test_every_save_links_its_key_the_one_way():
     ip = (_VIEWS / "iphone_irk.js").read_text(encoding="utf-8")
     assert "export async function linkKey(ctx, key, name, person, where" in ip and "_linkKey" not in ip
-    where = {"capture": "iphone_irk.js", "manager": "bluetooth.js", "overview": "overview.js", "settings": "settings.js",
-             "settings_found": "settings.js"}
+    where = {"capture": "iphone_irk.js", "manager": "bluetooth.js", "card": "bluetooth.js", "overview": "overview.js",
+             "settings": "settings.js", "settings_found": "settings.js"}
     for w, f in where.items():
-        assert f'"{w}")' in (_VIEWS / f).read_text(encoding="utf-8"), (w, f)
-        assert f"phone_key_saved_{w}" in T.EVENTS
+        assert f'"{w}"))' in (_VIEWS / f).read_text(encoding="utf-8") or f'"{w}")' in (_VIEWS / f).read_text(encoding="utf-8"), (w, f)
+        assert f"phone_key_saved_{w}" in T.EVENTS and f'a.telemetryEvent("phone_key_saved_{w}")' in ip
     assert {"phone_key_person", "phone_key_nobody", "phone_key_row_setup", "phone_key_row_done"} <= T.EVENTS
     st = (_VIEWS / "settings.js").read_text(encoding="utf-8")
-    # Auto-detect saves under the name typed, never the ESP32's (item.name only offered for a system bond).
-    assert '{ irk: item.irk_hex, name: item.name || "Phone" }' not in st
-    assert 'item.source === "irk_capture" ? "" : (item.name || "")' in st
+    # Auto-detect saves under the name typed; left blank, under the name it always did (no refusal).
+    assert 'const name = (keyF && keyF.name()) || item.name || "Phone";' in st and "Type its name first." not in st
+    # The generic forms keep their old default name; the person is optional.
+    bt = (_VIEWS / "bluetooth.js").read_text(encoding="utf-8")
+    assert 'const name = nameInp.value.trim() || "PadSpan Device";' in bt and "Type its name first." not in bt
+    # Auto-detect's silent save of this Home Assistant's own Bluetooth bonds is as it was.
+    assert 'await ctx.actions.wsCall("padspan_ha/irk_add", { name: f.name || "Auto-detected", irk_hex: f.irk_hex });' in bt
     # Where keys are stored is unchanged: Settings' card still makes Private BLE Device entries, the IRK Manager
     # and the rows still keep them in PadSpan's own list.
     assert st.count('"padspan_ha/private_ble_add_irk"') == 2
     assert '"padspan_ha/irk_add"' in (_VIEWS / "overview.js").read_text(encoding="utf-8")
+
+
+def test_android_rows_are_as_they_were():
+    """The owner was told nothing changes for Android phones: their rows save exactly as on origin/main."""
+    ov = (_VIEWS / "overview.js").read_text(encoding="utf-8")
+    assert ov.count("""else await ctx.actions.wsCall("padspan_ha/irk_add", {""") == 2
+    assert "if (!keyFields || !isApplePhone(phone)) return null;" in ov
+
+
+def test_the_steps_an_iphone_row_opened_close_with_it():
+    panel = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
+    assert panel.count("this.state._iphoneSetup = false") == 3
+
+
+def test_a_mac_is_no_phone():
+    ip = (_VIEWS / "iphone_irk.js").read_text(encoding="utf-8")
+    assert "if (/^\\s*(mac|imac)/i.test(p.model || \"\")" in ip
 
 
 def test_private_ble_add_irk_says_the_keys_id():
@@ -216,6 +278,9 @@ def test_the_out_of_date_words_are_gone():
     assert "Private BLE Device integration not installed" not in bt
     assert "No system Bluetooth bonds found" not in bt
     assert "Track My Phone" not in st
+    # Every "go here" names a path that always exists: the iPhone's row on the Overview, not a card behind switches.
+    for js in (bt, st):
+        assert "IRK Manager → Track your phone" not in js
     assert "under Other Devices" not in ip and "Keyboard or Heart Sensor" not in ip
 
 
