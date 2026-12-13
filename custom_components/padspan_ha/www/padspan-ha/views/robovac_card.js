@@ -512,7 +512,8 @@ export function openRobovacCard(api, info){
     if (reach) sheet.appendChild(W.reachPart(kit, st.robots, addressBoxes, st.draft));
     if (W && drv) sheet.appendChild(W.worksPart(kit, s));
     // In 3D: where its map goes in Furnish, and its photos' switch for each floor's colour (robovac_own.js).
-    const in3d = O && O.floorsPart ? O.floorsPart(kit, s) : null;
+    const in3d = O && O.floorsPart ? O.floorsPart(kit, s, W && W.goTo && W.BUILD_PATH
+      ? { build: () => { closeRobovacCard(); W.goTo(W.BUILD_PATH); } } : null) : null;
     if (in3d) sheet.appendChild(in3d);
     // Set up without the maker's app (robovac_setup.js): only where the robot can (its driver block's setup block).
     if (S && drv && drv.setup) sheet.appendChild(S.setupPart(kit, s, st));

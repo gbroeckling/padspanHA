@@ -7025,6 +7025,7 @@ function createSlot(slotKey){
         prefs = p.prefs && typeof p.prefs.get === "function" && typeof p.prefs.set === "function" ? p.prefs : null;
         update(p);
         if (editor) editor.setFurnish(!!furnishP);           // after update: a file read needs the card's data
+        if (editor && editor.furnish && editor.furnish.robotBuild) editor.furnish.robotBuild();   // the robot card's Build furniture
         if (editor) editor.setPlans(plansP);                 // the Plans tool only while the host hands it
         // A tool asked for on the way in (the setup wizard's "Open Live
         // Aboard (Edit → Heights)"), taken once: {tool, eid}. Taken even with

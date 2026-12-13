@@ -422,5 +422,10 @@
 "In 3D": "In 3D",
 "In the 3D house, Mapping → Furnish → Build ▾ → From the robot's map has its furniture, rugs, doorways and openings, and each room's floor.": "Im 3D-Haus hat Karten → Einrichten → Bauen ▾ → Aus der Roboterkarte seine Möbel, Teppiche, Durchgänge und Öffnungen und den Boden jedes Raums.",
 "Photos of what it finds, for each floor's colour": "Fotos von dem, was er findet, für die Farbe jedes Bodens",
-"Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you ask for them, in Furnish's Floors from the robot.": "Seine Fotos laufen über die Cloud des Roboterherstellers und können Menschen oder Haustiere zeigen. PadSpan schickt sie nur dann an die KI unter Einstellungen → KI, wenn du in Einrichten bei Böden vom Roboter danach fragst."
+"Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you ask for them, in Furnish's Floors from the robot.": "Seine Fotos laufen über die Cloud des Roboterherstellers und können Menschen oder Haustiere zeigen. PadSpan schickt sie nur dann an die KI unter Einstellungen → KI, wenn du in Einrichten bei Böden vom Roboter danach fragst.",
+"Build furniture from its map ({n})": "Möbel aus seiner Karte bauen ({n})",
+"Build furniture from its map": "Möbel aus seiner Karte bauen",
+"Opens Mapping → Furnish with its map under the house and places the beds, sofas, tables, counters and rugs it found, to drag and change. One Undo takes them back; nothing is kept until Save.": "Öffnet Karten → Einrichten mit seiner Karte unter dem Haus und stellt die Betten, Sofas, Tische, Arbeitsflächen und Teppiche hinein, die er gefunden hat, zum Verschieben und Ändern. Ein Rückgängig nimmt sie zurück; erst Speichern behält sie.",
+"Opens Mapping → Furnish with its map under the house: tap each shape it found to say what it is.": "Öffnet Karten → Einrichten mit seiner Karte unter dem Haus: tippe jede Form an, die er gefunden hat, und sag, was sie ist.",
+"Opens Mapping → Furnish with its map under the house. What it drove round shows there after two cleans, its rugs after one.": "Öffnet Karten → Einrichten mit seiner Karte unter dem Haus. Was er umfahren hat, zeigt sich dort nach zwei Reinigungen, seine Teppiche nach einer."
 }

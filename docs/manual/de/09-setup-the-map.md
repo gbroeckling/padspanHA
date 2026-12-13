@@ -878,6 +878,10 @@ Wandbildschirmen:
 Unter **Einrichtung und Ergebnisse** sagt **In 3D**, wohin die Karte des Roboters im 3D-Haus geht
 (**Karten → Einrichten → Bauen ▾ → Aus der Roboterkarte**: seine Möbel, Teppiche, Durchgänge und
 Öffnungen und der Boden jedes Raums, [Kapitel 17](17-furnish.md#möbel-aus-der-karte-des-saugroboters)).
+**Möbel aus seiner Karte bauen** (mit PadSpan Pro und eingeschaltetem Live Aboard) öffnet Karten → Einrichten mit
+der Karte des Roboters unter dem Haus und stellt die Betten, Sofas, Tische, Arbeitsflächen und Teppiche hinein, die
+er gefunden hat, in einem Schritt: verschieben und ändern, ein **Rückgängig** nimmt sie zurück, und erst
+**Speichern** behält sie. Die Zahl sagt, wie viele es hineinstellen würde.
 Bei einem Roboter, der Fotos von dem behält, was er auf dem Boden findet (in der Dreame-Integration
 **AI obstacle picture**), schaltet **Fotos von dem, was er findet, für die Farbe jedes Bodens** sie am
 Roboter selbst ein oder aus. Sie laufen über die Cloud des Roboterherstellers und können Menschen oder

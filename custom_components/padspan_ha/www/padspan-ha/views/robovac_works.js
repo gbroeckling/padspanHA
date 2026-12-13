@@ -49,6 +49,8 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
 // from a screen that is not the Mapping tab.
 export const IMPORT_LINK = "padspan:import";
 export const IMPORT_PATH = "/padspan-ha?view=maps&tab=rooms";
+// The card's Build furniture from its map (robovac_own.js floorsPart): Mapping → Furnish, building it (panel.js _robotBuildLink).
+export const BUILD_PATH = "/padspan-ha?view=maps&tab=furnish&robot=build";
 const LINK = "color:#52b788;font-size:12px;text-decoration:underline;cursor:pointer";
 
 // Each row's feature (robot_ha.py HaVacuumDriver.rows).
@@ -179,7 +181,7 @@ export function refitLine(kit) {
 }
 
 /** Home Assistant's own router, as the panel opens one of its pages (rooms.js _haLink), else a plain load. */
-function goTo(path) {
+export function goTo(path) {
   try { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
   catch (_) { try { window.location.assign(path); } catch (__) { /* stays here */ } }
 }

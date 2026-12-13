@@ -768,7 +768,10 @@ these right under its controls and presets, for an administrator, wall screens i
 
 Under **Setup and results**, **In 3D** says where the robot's map goes in the 3D house (**Mapping →
 Furnish → Build ▾ → From the robot's map**: its furniture, rugs, doorways and openings, and each room's
-floor, [chapter 17](17-furnish.md#furniture-from-the-robot-vacuums-map)). For a robot that keeps photos
+floor, [chapter 17](17-furnish.md#furniture-from-the-robot-vacuums-map)). **Build furniture from its map**
+(with PadSpan Pro and Live Aboard on) opens Mapping → Furnish with the robot's map under the house and places
+the beds, sofas, tables, counters and rugs it found, as one step: drag and change them, one **Undo** takes them
+back, and nothing is kept until **Save**. Its number is how many it would place. For a robot that keeps photos
 of what it finds on the floor (the Dreame integration's **AI obstacle picture**), **Photos of what it
 finds, for each floor's colour** switches them on or off on the robot itself. They go through the
 robot maker's cloud and can show people or pets; PadSpan sends them to your AI only when you ask, in

@@ -1651,6 +1651,23 @@ export function createFurnish(ctx){
     photo_failed: (r) => t("The robot's photos could not be had from its integration: {why}", { why: r.message || "?" }),
     no_robot: () => t("No robot is linked to this floor."),
   };
+  /** The robot card's Build furniture from its map (the host's robotBuild: the panel's ?robot=build stamp), done once
+   *  each: as soon as Furnish is open with the robot's map read, that map shown under the house on its floor, and the
+   *  plain pieces it found (beds, sofas, tables, counters, rugs: Place all plain ones) placed as one step, one Undo,
+   *  kept only by Save. Nothing plain to place: the map shown, and the message says what comes when. */
+  let robotBuilt = 0;
+  function robotBuild(){
+    const want = Number((ctx.host() || {}).robotBuild) || 0, map = ctx.robotMap ? ctx.robotMap() : null;
+    if (!want || want === robotBuilt || !shownNow || !map || !floorById(map.floor_id) || !cur()) return;
+    robotBuilt = want;
+    if (typeof ctx.setTopFloor === "function") ctx.setTopFloor(map.floor_id);
+    if (!robotOn) setRobot(true);
+    const g = guessOf(null, String(map.floor_id), "robot");
+    if (g && g.list.length) { placeGuess(g, "robot"); tele("house3d_robot:built"); }
+    else ctx.hint(robotLeft(map.floor_id).length
+      ? t("The robot's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.")
+      : t("The robot's map shows no furniture yet: what it drove round shows after two cleans, its rugs and what it names itself after one."));
+  }
   /** Can the robot's doorways and openings be had: a Dreame or MOVA robot's map data names them (robot_map's dreame),
    *  or, any robot, the passages its map shows it drove through between two rooms (robot_map's passages); and the
    *  floor is drawn? */
@@ -2038,12 +2055,13 @@ export function createFurnish(ctx){
       shownNow = !!on;
       bar.style.display = on ? "" : "none";
       keys(!!on);
-      if (on) loadFlows().catch(() => {});
+      if (on) { loadFlows().catch(() => {}); robotBuild(); }
       else { closeMenu(); closeFlow(); sel = null; roomSel = null; wallMark = null; gesture = null; picker = null; measure = false; robotPick = null; paint3d(); }
     },
     sheet, down, move, up, tap, cancel, hover, paint3d, select,
     /** After Undo, Redo, Discard or a Save: the selection only if it is still there. */
-    refresh(){ if (sel && !pieceOf(sel)) sel = null; if (roomSel && !roomOf(roomSel)) { roomSel = null; wallMark = null; } picker = null; measure = false; burst = null; paint3d(); },
+    refresh(){ if (sel && !pieceOf(sel)) sel = null; if (roomSel && !roomOf(roomSel)) { roomSel = null; wallMark = null; } picker = null; measure = false; burst = null; paint3d(); robotBuild(); },
+    robotBuild,
     /** A Save went in (the editor's): the report counts one that kept a piece placed from the robot's map. */
     saved(changes){
       const ps = changes && changes.pieces && typeof changes.pieces === "object" ? Object.values(changes.pieces) : [];

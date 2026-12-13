@@ -275,3 +275,21 @@ def test_a_carpet_is_fitted_only_where_it_covers_nearly_all_of_its_room() -> Non
     assert RFL.floor_types(mat, to_m, bath) == {}, "a bath mat over half the floor is a rug (the owner's house, 52 %)"
     wall_to_wall = {"detected_carpets": [{"x0": 0, "y0": 0, "x1": 2000, "y1": 0, "x2": 2000, "y2": 1650, "x3": 0, "y3": 1650}]}
     assert RFL.floor_types(wall_to_wall, to_m, bath) == {"Bath": "carpet"}
+
+
+def test_the_robot_cards_build_counts_what_furnish_would_place(monkeypatch) -> None:
+    from types import SimpleNamespace
+    lk = {"floor_id": "main", "to_m": [0.001, 0, 0, 0, 0.001, 0], "read": "camera_attrs", "ref": "camera.r"}
+    shape = lambda kind, conf, src: {"cx": 1.0, "cy": 1.0, "long": 2.0, "short": 1.0, "kinds": [{"kind": kind}], "confidence": conf, "src": src}  # noqa: E731
+    hist = {"link": RF.link_sig(lk), "floor_id": "main", "renders": [{"ts": 1.0, "sig": "a"}], "read_at": 1.0, "underlay": None,
+            "tracks": [{"id": "rb_1", "seen": [1.0], "shape": shape("rug", "named", "robot")},
+                       {"id": "rb_2", "seen": [1.0, 2.0], "shape": shape("bed", "likely", "hole")},
+                       {"id": "rb_3", "seen": [1.0, 2.0], "shape": shape("nightstand", "maybe", "hole")},
+                       {"id": "rb_4", "seen": [1.0], "shape": shape("table", "likely", "legs")}]}       # once only: not offered yet
+    vs = SimpleNamespace(data={"link": lk, "furnish": {"main": hist}})
+    monkeypatch.setattr(RF, "allowed", lambda hass, v=None: True)
+    assert RF.furnish_block(None, vs) == {"allowed": True, "pieces": 3, "plain": 2}
+    monkeypatch.setattr(RF, "allowed", lambda hass, v=None: False)
+    assert RF.furnish_block(None, vs) == {"allowed": False, "pieces": 0, "plain": 0}
+    src = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
+    assert 'q.get("robot") !== "build"' in src and "this.state._robotBuild = Date.now();" in src

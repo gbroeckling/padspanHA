@@ -654,6 +654,19 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   await open(DREAME({ link: { map: false, on: false, vacuum_entity: "vacuum.mova_p10" } }), home());
   check("in-3d", !all(sheet(), "div").some(d => d.getAttribute("data-robovac") === "in-3d"), "unlinked");
   RC.closeRobovacCard();
+  // Build furniture from its map: only where Furnish can show its map (the status's furnish block), with how many plain
+  // pieces wait; a press closes the card and opens Mapping → Furnish asking to build (panel.js ?robot=build).
+  const pushed = [], realHistory = globalThis.history;
+  globalThis.history = { pushState: (a, b, u) => pushed.push(u), replaceState() {}, state: null };
+  await open(DREAME({ furnish: { allowed: true, pieces: 7, plain: 5 } }), home());
+  const bb = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "build-furniture");
+  const said = bb && bb.textContent;
+  await press(bb);
+  check("in-3d", said === "Build furniture from its map (5)" && pushed.at(-1) === "/padspan-ha?view=maps&tab=furnish&robot=build" && !sheet(), { said, pushed });
+  await open(DREAME({ furnish: { allowed: false, pieces: 0, plain: 0 } }), home());
+  check("in-3d", !all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "build-furniture"), "not allowed: no button");
+  RC.closeRobovacCard();
+  globalThis.history = realHistory;
   localStorage.clear();
 }
 

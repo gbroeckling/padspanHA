@@ -1050,12 +1050,13 @@ HOUSE3D_WALK_WAYS: tuple[str, ...] = ("start", "keys", "stick", "drag", "stairs"
 # ROBOT_EVENTS, the same words), each time: Furnish's Robot map shown (house3d_robot:shown), a shape placed as a kind
 # (:picked:<kind>, an island its own word, any kind not listed "other"), the plain ones placed in one step (:plain), a
 # shape forgotten (:dismissed), a piece sized to one (:sized), a Save that kept a piece from it (:saved), and the
-# doorways and openings its map names put in in one step (:openings, 2026-12-13). Never where, which room or what size.
+# doorways and openings its map names put in in one step (:openings, 2026-12-13), and its plain pieces placed from the
+# robot's card's Build furniture from its map (:built, 2026-12-13). Never where, which room or what size.
 HOUSE3D_ROBOT_KINDS: tuple[str, ...] = ("bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf",
                                         "base_cabinet", "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman",
                                         "island", "rug", "other")
 HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
-    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved", "openings")}
+    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved", "openings", "built")}
     | {f"house3d_robot:picked:{k}" for k in HOUSE3D_ROBOT_KINDS}
 )
 HOUSE3D_EVENTS: frozenset[str] = frozenset(

@@ -98,7 +98,7 @@ export const WALK_WAYS = ["start", "keys", "stick", "drag", "stairs"];
 // plain ones placed in one step, a shape forgotten, a piece sized to one, and a Save that kept one. Never where.
 export const ROBOT_KINDS = ["bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf", "base_cabinet",
   "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman", "island", "rug", "other"];
-export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved", "openings"].map(w => `house3d_robot:${w}`),
+export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved", "openings", "built"].map(w => `house3d_robot:${w}`),
   ...ROBOT_KINDS.map(k => `house3d_robot:picked:${k}`)];
 export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),

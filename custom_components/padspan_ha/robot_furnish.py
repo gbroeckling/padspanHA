@@ -1085,6 +1085,21 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
     return out
 
 
+def furnish_block(hass, vs) -> dict[str, Any]:
+    """For the robot's card (ws_vacuum robot status), its Build furniture from its map: {allowed (Furnish can show
+    this robot's map: allowed()), pieces (the shapes offered on its floor now), plain (the clear-cut ones it would
+    place in one step: a bed, a sofa, a table, a counter, a rug, named by the robot or likely)}. Reads only what the
+    last read of its map recorded."""
+    ok = vs is not None and allowed(hass, vs)
+    if not ok:
+        return {"allowed": False, "pieces": 0, "plain": 0}
+    lk = vs.data["link"]
+    hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
+    shapes = [t["shape"] for t in offered(hist)] if isinstance(hist, dict) and hist.get("link") == link_sig(lk) else []
+    plain = [s for s in shapes if s.get("confidence") in ("named", "likely") and (s.get("kinds") or [{}])[0].get("kind") in PLAIN_KINDS]
+    return {"allowed": True, "pieces": len(shapes), "plain": len(plain)}
+
+
 def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """Two guide pieces are one piece of furniture: the same floor, and either's centre inside the other's footprint
     (its larger side as a radius, at least SAME_PIECE_M)."""

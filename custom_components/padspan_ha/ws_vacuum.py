@@ -802,8 +802,13 @@ async def ws_vacuum_robot_status(hass: HomeAssistant, connection, msg) -> None:
     Valetudo at its address also sends its map's drawing (map_data) without the rooms' read."""
     if _refused(hass, connection, msg):
         return
-    connection.send_result(msg["id"], await _robot_status(hass, await _store(hass, msg), msg.get("rooms", False),
-                                                          msg.get("map", False)))
+    vs = await _store(hass, msg)
+    st = await _robot_status(hass, vs, msg.get("rooms", False), msg.get("map", False))
+    # Its furniture for the 3D house (robot_furnish.furnish_block): the card's Build furniture from its map.
+    from .robot_furnish import furnish_block  # noqa: PLC0415
+    if isinstance(st, dict) and "error" not in st:
+        st["furnish"] = furnish_block(hass, vs)
+    connection.send_result(msg["id"], st)
 
 
 def _pick(hass: HomeAssistant, vs: vi.VacuumStore, eid: str) -> None:

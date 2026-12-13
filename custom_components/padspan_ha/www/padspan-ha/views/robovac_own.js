@@ -360,7 +360,7 @@ export function photoSwitchOf(h, vacuum) {
  *  house (Furnish's From the robot's map: furniture, rugs, doorways and openings, floors), and where the robot keeps
  *  photos of what it finds, their switch, for each room's floor colour. A tap sets the robot's own setting through its
  *  Home Assistant integration, as its settings below do. Null on a wall, or for a robot with neither. */
-export function floorsPart(kit, s) {
+export function floorsPart(kit, s, opts) {
   const { mk, C } = kit;
   if (kit.api && kit.api.kiosk) return null;
   const vacuum = vacuumOf(s), h = liveHass(kit.api), sw = photoSwitchOf(h, vacuum);
@@ -368,6 +368,21 @@ export function floorsPart(kit, s) {
   const box = mk("div", "margin-top:12px");
   box.setAttribute("data-robovac", "in-3d");
   box.appendChild(mk("div", "font-weight:700;font-size:14px", t("In 3D")));
+  // Build furniture from its map (2026-12-13, the owner): straight to Furnish, its map under the house and the plain
+  // pieces it found placed as one step to keep with Save (live_aboard_furnish.js robotBuild). Only where Furnish can
+  // show this robot's map (the status's furnish block: PadSpan Pro, Live Aboard on, its map linked).
+  const fb = s.furnish || {};
+  if (fb.allowed && opts && typeof opts.build === "function") {
+    const b = kit.button(fb.plain ? t("Build furniture from its map ({n})", { n: fb.plain }) : t("Build furniture from its map"), () => opts.build(), true);
+    b.setAttribute("data-robovac", "build-furniture");
+    b.style.cssText += ";margin-top:6px";
+    box.appendChild(b);
+    box.appendChild(mk("div", C.muted, fb.plain
+      ? t("Opens Mapping → Furnish with its map under the house and places the beds, sofas, tables, counters and rugs it found, to drag and change. One Undo takes them back; nothing is kept until Save.")
+      : fb.pieces
+        ? t("Opens Mapping → Furnish with its map under the house: tap each shape it found to say what it is.")
+        : t("Opens Mapping → Furnish with its map under the house. What it drove round shows there after two cleans, its rugs after one.")));
+  }
   box.appendChild(mk("div", C.muted, t("In the 3D house, Mapping → Furnish → Build ▾ → From the robot's map has its furniture, rugs, doorways and openings, and each room's floor.")));
   if (!sw) return box;
   const on = sw.st.state === "on";

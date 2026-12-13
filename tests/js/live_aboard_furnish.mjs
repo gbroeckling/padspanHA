@@ -984,6 +984,38 @@ await tryCase("robot: no Robot map without a robot; Place all plain ones is one 
   ROBOT = null; ROBOT_MAP = null; slot.reload(); await settle(20);
 });
 
+// The robot's card's Build furniture from its map (2026-12-13): Mapping → Furnish with the card's stamp shows the
+// robot's map on its floor and places its plain pieces once, as one Undo, kept only by Save; the same stamp again
+// places nothing more; without the robot's map read yet, it waits for it.
+await tryCase("robot-build: the card's Build furniture shows its map and places the plain ones once, one Undo", async () => {
+  const name = "robot-build: the card's Build furniture shows its map and places the plain ones once, one Undo";
+  removeAll(); await settle(30);
+  const mk = (id, kind, x, y, w, d, plain) => ({ id, recipe: { kind, params: {}, colors: [], width_m: w, depth_m: d, height_m: 0.7 },
+    origin: "robot", label: "", library_id: null, submission_id: null, floor_id: "main", x_m: x, y_m: y, z_m: 0, rotation: 0,
+    entity_id: null, entity_reg_id: null,
+    robot: { kinds: [{ kind }, { kind: "other" }], confidence: plain ? "named" : "maybe", plain, src: plain ? "robot" : "hole", room: "Den", seen: 1,
+             long: Math.max(w, d), short: Math.min(w, d), rot_long: 0, rot_short: 0 } });
+  ROBOT = { rb_000000b1: mk("rb_000000b1", "bed", 7.5, 2.0, 1.6, 2.1, true), rb_000000b2: mk("rb_000000b2", "rug", 3.0, 3.0, 2.4, 1.7, true),
+            rb_000000b3: mk("rb_000000b3", "nightstand", 5.3, 0.5, 0.45, 0.45, false) };
+  ROBOT_MAP = { floor_id: "main", png_base64: "iVBORw0KGgo=", w: 4, h: 4, to_m: [2.5, 0, 0, 0, 2, 0] };
+  slot.reload(); await settle(30);
+  const before = Object.keys(draftPieces()).length, words0 = SENT_F.length;
+  over = { furnish: { ...P0().furnish, robotBuild: 1111 } };
+  poll(); await settle(20);
+  const placed = Object.values(draftPieces()).filter(q => q.source === "robot");
+  const shownMap = fur().robot.bar === true || !!fur().robot.on || (fur().robot.drawn || []).length > 0;
+  poll(); await settle(20);                                         // the same stamp again: nothing more
+  const again = Object.values(draftPieces()).filter(q => q.source === "robot").length;
+  click("Undo", "la3d-tools"); await settle();
+  const undone = Object.keys(draftPieces()).length === before;
+  check(name, placed.length === 2 && placed.some(q => q.recipe.kind === "bed") && placed.some(q => q.recipe.kind === "rug") && again === 2
+    && undone && SENT_F.slice(words0).includes("house3d_robot:built") && !Object.keys(server.file.pieces).some(k => /^rb_/.test(k)),
+    { placed: placed.map(q => q.recipe.kind), shownMap, robot: clone(fur().robot), again, undone, words: SENT_F.slice(words0) });
+  over = {};
+  slot._furnish().robotShow(false);
+  ROBOT = null; ROBOT_MAP = null; slot.reload(); await settle(20);
+});
+
 // Review fixes (2026-11-30): a piece standing in an L's empty corner leaves the L shape offered; a sectional's size is
 // kept when its seats change and when its L turns the other way; a straight sofa's seats still set its width.
 await tryCase("robot+sectional: a piece in an L's empty corner hides no shape; seats never reset a sectional; an L turned keeps its size", async () => {

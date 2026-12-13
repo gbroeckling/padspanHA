@@ -1001,6 +1001,7 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const panel = { state: { view: "overview", mapsTab: "lights" }, _urlLinksSeen: loc.search,
     _openCountedView(id) { this.state.view = id; opened.push(id); }, _openUrlTargets() {}, _tracebackWindow() { return false; } };
   panel._robotRefitLink = new Function("q", lift("_robotRefitLink(q)"));
+  panel._robotBuildLink = new Function("q", lift("_robotBuildLink(q)"));
   panel._urlLinks = new Function(lift("_urlLinks()"));
   globalThis.dispatchEvent = (e) => { if (e && e.type === "location-changed") panel._urlLinks(); return true; };
   for (const round of [1, 2]) {
