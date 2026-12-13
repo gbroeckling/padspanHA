@@ -163,7 +163,7 @@ def _dump(cases: dict) -> str:
 # is linked onto (floor_map, views/robovac_own.js, 2026-11-30), read from PadSpan's own rooms, no request either.
 # The robot card's parity with a robot through Home Assistant (2026-12-01): own_entity, and map_data from the map the
 # answer read already, no request either.
-ADDED = {"beacon", "floor_map", "own_entity", "map_data"}
+ADDED = {"beacon", "floor_map", "own_entity", "map_data", "furnish"}   # furnish: the card's Build furniture (2026-12-13)
 
 
 def _base_answer(name: str, ended):

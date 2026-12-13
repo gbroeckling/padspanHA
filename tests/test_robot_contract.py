@@ -24,7 +24,7 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "robot"
 # Added by later packages (contracts §5.7-§5.8): the robot's Wi-Fi scan (WP12), the right-room score (WP13) and the
 # Beacon improvement program's block (§21.7.1). Each package takes its key out of here (RL took link.kept_rooms; WP11
 # the presets and the robot's segments).
-LATER = {"wifi_scan", "room_score", "beacon"}
+LATER = {"wifi_scan", "room_score", "beacon", "furnish"}   # furnish: Build furniture from its map (2026-12-13)
 LATER_LINK: set = set()
 
 
