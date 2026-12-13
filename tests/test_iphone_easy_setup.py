@@ -1,5 +1,5 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
-# Copyright (C) 2026 Garry Broeckling
+# Copyright (C) 2026 Alex Broeckling
 # Licensed under the GNU General Public License v3.0
 """An ordinary household gets its iPhone tracked without outside help (2026-12-13).
 
@@ -127,6 +127,8 @@ def _rec(key, device_id=""):
 
 def test_only_a_key_saved_for_that_phone_marks_it():
     known = {_KEY, _KEY2}
+    # Captured again: the last saved wins.
+    assert WC.phone_key("iphone", [_rec(_KEY, "iphone"), _rec(_KEY2, "iphone")], known) == _KEY2
     assert WC.phone_key("iphone", [_rec(_KEY, "iphone")], known) == _KEY
     assert WC.phone_key("iphone", [_rec(_KEY, "watch")], known) == ""
     assert WC.phone_key("iphone", [_rec(_KEY)], known) == ""                  # saved before: no tie
@@ -138,19 +140,20 @@ async def _link(phones, *, persons=None, irk_devices=(), devices=(), trackers=()
     hass = MagicMock()
     hass.states.async_all.return_value = [SimpleNamespace(entity_id=p, attributes={"device_trackers": dts}) for p, dts in (persons or {}).items()]
     store = SimpleNamespace(all=lambda: {k: {"label": v} for k, v in (labels or {}).items()})
-    hass.data = {WC.DOMAIN: {WC.DATA_OBJECTS: store}}
+    # The settings store as it is, keys and all: _link_phone_keys reads it, not _get_settings (which leaves keys out).
+    settings = SimpleNamespace(data={"irk_devices": [dict(r) for r in irk_devices], "atlas_3d_carries": carries or {}})
+    hass.data = {WC.DOMAIN: {WC.DATA_OBJECTS: store, WC.DATA_SETTINGS: settings}}
     resolver = SimpleNamespace(_devices=[{"canonical_id": c, "name": n} for c, n in devices])
     ent_reg = SimpleNamespace(entities={e: SimpleNamespace(entity_id=e, device_id=d) for e, d in trackers})
-    orig_r, orig_s = WC._get_ble_resolver, WC._get_settings
+    orig_r = WC._get_ble_resolver
 
     async def _res(h):
         return resolver
     WC._get_ble_resolver = _res
-    WC._get_settings = lambda h: {"irk_devices": list(irk_devices), "atlas_3d_carries": carries or {}}
     try:
         await WC._link_phone_keys(hass, ent_reg, phones)
     finally:
-        WC._get_ble_resolver, WC._get_settings = orig_r, orig_s
+        WC._get_ble_resolver = orig_r
     return phones
 
 
@@ -206,6 +209,25 @@ def test_a_failure_never_empties_the_list():
     assert phones[0]["device_name"] == "Sam's iPhone"
 
 
+def test_the_tie_is_read_from_the_store_not_the_callers_settings():
+    """_get_settings (what a caller gets) leaves each key out of irk_devices; the tie must not go through it."""
+    from custom_components.padspan_ha import ws_common
+    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_companion.py").read_text(encoding="utf-8")
+    link = src[src.index("async def _link_phone_keys"):src.index("async def ws_my_apple_devices")]
+    assert "_get_settings(" not in link and '.get("irk_devices")' in link
+    hass = MagicMock()
+    hass.data = {ws_common.DOMAIN: {ws_common.DATA_SETTINGS: SimpleNamespace(data={"irk_devices": [_rec(_KEY, "dev-sam")]})}}
+    try:
+        redacted = ws_common._get_settings(hass).get("irk_devices") or []
+    except Exception:
+        redacted = None
+    if redacted is not None:
+        assert all("irk_hex" not in r for r in redacted)          # why: through it, the key is gone
+    phones = [_row("Sam's iPhone", "dev-sam")]
+    _run(_link(phones, irk_devices=[_rec(_KEY, "dev-sam")], devices=[(_KEY, "Sam's iPhone")]))
+    assert phones[0]["key_via"] == "phone" and phones[0]["irk_canonical"] == _KEY
+
+
 def test_irk_add_keeps_the_phone_on_the_keys_own_record():
     src = (_ROOT / "custom_components" / "padspan_ha" / "ws_irk.py").read_text(encoding="utf-8")
     assert 'vol.Optional("device_id"): id_text,' in src and 'rec["device_id"] = str(msg["device_id"])' in src
@@ -251,7 +273,7 @@ def test_android_rows_are_as_they_were():
     """The owner was told nothing changes for Android phones: their rows save exactly as on origin/main."""
     ov = (_VIEWS / "overview.js").read_text(encoding="utf-8")
     assert ov.count("""else await ctx.actions.wsCall("padspan_ha/irk_add", {""") == 2
-    assert "if (!keyFields || !isApplePhone(phone)) return null;" in ov
+    assert "if (!keyFields || !irkAdd || !isApplePhone(phone)) return null;" in ov
 
 
 def test_the_steps_an_iphone_row_opened_close_with_it():
@@ -305,9 +327,82 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("row:", 22), ("save:", 10), ("manager:", 6), ("config:", 7), ("lidar:", 10)])
+@pytest.mark.parametrize("prefix,least", [("row:", 22), ("save:", 20), ("manager:", 6), ("config:", 7), ("lidar:", 10)])
 def test_the_panel(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
     assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(run['cases'])}"
     bad = [f for f in run["failures"] if f["name"].startswith(prefix)]
     assert all(got.values()) and not bad, json.dumps(bad[:4], indent=2, ensure_ascii=False)
+
+
+# ── irk_add: a key from before gets its phone; a phone's key is followed ─────
+
+def _store(irk_devices=(), followed=()):
+    st = SimpleNamespace(data={"irk_devices": [dict(r) for r in irk_devices], "followed_addrs": list(followed)})
+
+    async def _set(**kw):
+        st.data.update(kw)
+    st.async_set = _set
+    return st
+
+
+def _irk_add(monkeypatch, st, **msg):
+    from custom_components.padspan_ha import ws_irk
+    hass = MagicMock()
+    hass.data = {ws_irk.DOMAIN: {ws_irk.DATA_SETTINGS: st}}
+    resolver = SimpleNamespace(device_count=1)
+
+    async def _load():
+        return None
+    resolver.async_load = _load
+
+    async def _get(h):
+        return resolver
+    monkeypatch.setattr(ws_irk, "_get_ble_resolver", _get)
+    monkeypatch.setattr(ws_irk, "_looks_like_a_beacon_uuid", lambda h, b: "")
+    monkeypatch.setattr(ws_irk, "_live_matches", lambda h, b: ([], 0))
+    conn = MagicMock()
+    _run(ws_irk.ws_irk_add(hass, conn, {"id": 1, "name": "Jordan's iPhone", "irk_hex": _KEY[4:], "force": True, **msg}))
+    return conn
+
+
+def test_a_key_saved_before_gets_its_phone(monkeypatch):
+    st = _store([_rec(_KEY)])
+    conn = _irk_add(monkeypatch, st, device_id="dev-jordan")
+    conn.send_error.assert_not_called()
+    res = conn.send_result.call_args.args[1]
+    assert res["ok"] and res["already"] and res["canonical_id"] == _KEY
+    assert st.data["irk_devices"] == [{**_rec(_KEY), "device_id": "dev-jordan"}]
+
+
+def test_a_key_tied_to_another_phone_keeps_its_tie(monkeypatch):
+    st = _store([_rec(_KEY, "dev-alex")])
+    conn = _irk_add(monkeypatch, st, device_id="dev-jordan")
+    assert conn.send_error.call_args.args[1] == "duplicate"
+    assert st.data["irk_devices"][0]["device_id"] == "dev-alex"
+
+
+def test_without_a_phone_a_key_saved_before_is_still_a_duplicate(monkeypatch):
+    st = _store([_rec(_KEY)])
+    conn = _irk_add(monkeypatch, st)
+    assert conn.send_error.call_args.args[1] == "duplicate" and "device_id" not in st.data["irk_devices"][0]
+
+
+def test_a_phones_key_is_followed_on_the_server(monkeypatch):
+    st = _store(followed=["IBEACON:X:1:2"])
+    bumps = []
+    from custom_components.padspan_ha import ws_irk
+    monkeypatch.setattr(ws_irk, "_bump", lambda h, e, *a: bumps.append(e))
+    conn = _irk_add(monkeypatch, st, device_id="dev-jordan", follow=True)
+    res = conn.send_result.call_args.args[1]
+    assert res["followed"] is True and st.data["followed_addrs"] == ["IBEACON:X:1:2", _KEY.upper()]
+    assert "phone_key_followed" in bumps and st.data["irk_devices"][0]["device_id"] == "dev-jordan"
+    # Again (already followed): added once only.
+    _irk_add(monkeypatch, st, device_id="dev-jordan", follow=True)
+    assert st.data["followed_addrs"] == ["IBEACON:X:1:2", _KEY.upper()]
+
+
+def test_a_generic_save_is_not_followed(monkeypatch):
+    st = _store()
+    conn = _irk_add(monkeypatch, st)
+    assert conn.send_result.call_args.args[1]["followed"] is False and st.data["followed_addrs"] == []

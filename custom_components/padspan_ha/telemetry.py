@@ -533,6 +533,8 @@ EVENTS: frozenset[str] = frozenset({
     "phone_key_row_setup", "phone_key_row_done",
     "phone_key_saved_capture", "phone_key_saved_manager", "phone_key_saved_overview", "phone_key_saved_settings",
     "phone_key_saved_settings_found", "phone_key_saved_card", "phone_key_person", "phone_key_nobody",
+    # ...and a phone's key followed on the map when it was saved (ws_irk._follow_key), as an Android phone's beacon is.
+    "phone_key_followed",
     # Walk-to-Identify (objects.js): "Who's here?" pressed, and Tag pressed on
     # one of its candidates — the switch is on at a third of installs.
     "wti_who", "wti_tag",

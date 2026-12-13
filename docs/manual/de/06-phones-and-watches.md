@@ -56,11 +56,14 @@ Schlüssel holst du einmal, auf einem von zwei Wegen.
 such den Bluetooth-Eintrag des iPhones und kopier seinen Remote IRK. Die Seite zu Private BLE Device
 bei Home Assistant hat die Schritte, und wie du erkennst, welcher Eintrag das iPhone ist.
 
-**Mit einem irk-capture-ESP32**: irk-capture ist ein ESPHome-Paket für einen freien ESP32. Öffne in
-PadSpan **Bluetooth → IRK-Verwaltung** und wähl **Ich habe einen IRK-Capture-ESP32**. Es führt dich
-Gerät für Gerät hindurch: Gib seinen Namen ein und wem es gehört, kopple das iPhone unter
-**Einstellungen → Bluetooth** des iPhones mit dem ESP32, dann **Schlüssel suchen** und
-**Speichern**. Entferne danach die Kopplung vom iPhone, und gib dem ESP32 vor dem nächsten Gerät
+**Mit einem irk-capture-ESP32**: irk-capture ist ein ESPHome-Paket für einen freien ESP32
+([die Seite zum Schlüsselleser](https://padspan.traks.ca/guides/iphone-key-reader/) spielt es dir aus
+dem Browser auf). Stell zuerst auf der Seite des ESP32 in Home Assistant **BLE Profile** auf
+**Heart Sensor**: Er startet im Profil Keyboard (**Logitech K380**), dem für Android-Handys. Öffne dann
+in PadSpan die **Übersicht**, **Dein Handy verfolgen**, und drück in der Zeile des iPhones auf
+**Einrichtung**. Es führt dich Gerät für Gerät hindurch: Gib seinen Namen ein und wem es gehört,
+kopple das iPhone unter **Einstellungen → Bluetooth** des iPhones mit dem ESP32 (er erscheint als
+**IRK Capture**), dann **Schlüssel suchen** und **Speichern**. Entferne danach die Kopplung vom iPhone, und gib dem ESP32 vor dem nächsten Gerät
 eine neue Bluetooth-Identität (sein Knopf **Refresh BLE Identity** in Home Assistant), damit sich
 das letzte Gerät nicht wieder mit ihm verbindet. Dieser ESP32 kann nicht gleichzeitig ein Empfänger
 sein.

@@ -4161,7 +4161,8 @@ class PadSpanHaApp extends HTMLElement {
       // A link's focused part in Basic (views/focus.js): the menu's Settings
       // is Appearance again, its Mapping Library.
       this.state._focus = null;
-      this.state._iphoneSetup = false;  // and the key reader's steps an iPhone row's Setup opened (views/iphone_irk.js)
+      this.state._iphoneSetup = false;  // and the key reader's steps an iPhone row's Setup opened (views/iphone_irk.js),
+      if (this.state._irkCapture) this.state._irkCapture.deviceId = "";   // with the phone they were for
       this.state.view = id;
       this.state._setupReturn = null;   // a menu pick leaves the guided Setup's step
       this._logEvent("view_change", id);
@@ -4409,6 +4410,7 @@ class PadSpanHaApp extends HTMLElement {
   _openCountedView(id){
     this.state._focus = null;   // views/focus.js
     this.state._iphoneSetup = false;
+    if (this.state._irkCapture) this.state._irkCapture.deviceId = "";
     this.state.view = id;
     this._telemetryEvent("tab:" + id);
     this._renderNav();
@@ -4687,7 +4689,10 @@ class PadSpanHaApp extends HTMLElement {
           // Another screen: a link's focused part is left (views/focus.js),
           // unless focus.js opens the screen on that part (opts.keepFocus).
           // The key reader's steps an iPhone row's Setup opened close with it (views/iphone_irk.js).
-          if (!(opts && opts.keepFocus)) { this.state._focus = null; this.state._iphoneSetup = false; }
+          if (!(opts && opts.keepFocus)) {
+            this.state._focus = null; this.state._iphoneSetup = false;
+            if (this.state._irkCapture) this.state._irkCapture.deviceId = "";
+          }
           this.state.view = id;
           this._renderNav();
           if (!VIEWS[id] && _VIEW_PATHS[id]) _loadView(id).then(() => this._scheduleRender());

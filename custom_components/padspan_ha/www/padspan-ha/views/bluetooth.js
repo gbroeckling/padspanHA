@@ -19,10 +19,11 @@
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
 // renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard. personPicker and linkKey: a saved key's
 // name and whose it is, the one way every save does it.
-const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText } =
+const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
     .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "",
-                    personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "" }));
+                    personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "",
+                    irkAdd: (ctx, msg) => ctx.actions.wsCall("padspan_ha/irk_add", msg) }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
 // the phone wizard ("Track your phone"), one of the first-run screens.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
@@ -153,18 +154,19 @@ function emptyState(el, mark, title, hint) {
 //   after() — called once something was saved
 //   via     — "irk_capture" for a key from an irk-capture ESP32 (kept on the
 //             key, so the usage report counts those apart)
-// deviceId: the phone this key is for, when saved from its own row's Setup (iphone_irk.js), so its row reads tracked.
-async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "", deviceId = "") {
+// extra: { device_id, follow } for a phone's own key, from the steps its row's Setup opened (iphone_irk.js), so its row
+// reads tracked and the map follows it. after(r) is awaited: the button comes back once the name and person are saved.
+async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "", extra = {}) {
   const { el } = ctx.helpers;
   msgEl.textContent = force ? t("Saving unverified…") : t("Checking against live traffic…");
   msgEl.style.color = "var(--bt-dim)";
   try {
-    const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force, ...(via ? { via } : {}), ...(deviceId ? { device_id: deviceId } : {}) });
+    const r = await irkAdd(ctx, { name, irk_hex: irk, force, ...(via ? { via } : {}), ...(extra || {}) });
     msgEl.style.color = "var(--bt-good)";
-    msgEl.textContent = r.verified
+    msgEl.textContent = r.already ? t("✓ PadSpan already had this key, as “{name}”: it is now this phone's.", { name: r.name || name }) : r.verified
       ? tn(r.matched_count, "✓ Saved “{name}” — it resolves 1 rotating address right now.", "✓ Saved “{name}” — it resolves {n} rotating addresses right now.", { name })
       : t("✓ Saved “{name}” unverified — it will resolve when the phone is here and awake.", { name });
-    after && after(r);
+    if (after) await after(r);
     return true;
   } catch (e) {
     const code = e && e.code;
@@ -173,7 +175,7 @@ async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "", de
       msgEl.style.color = "var(--bt-ok)";
       msgEl.appendChild(document.createTextNode((e.message || t("No live match.")) + " "));
       const btn = el("button", { class: "btn tiny bt-btn-accent", style: "margin-left:6px" }, t("Save unverified"));
-      btn.addEventListener("click", (ev) => { ev.stopPropagation(); btn.disabled = true; _addIrk(ctx, name, irk, msgEl, after, true, via, deviceId); });
+      btn.addEventListener("click", (ev) => { ev.stopPropagation(); btn.disabled = true; _addIrk(ctx, name, irk, msgEl, after, true, via, extra); });
       msgEl.appendChild(btn);
     } else {
       // not_an_irk, duplicate, invalid, \u2026 \u2014 the message says what and why
@@ -450,7 +452,8 @@ export function render(ctx) {
       // Whose it is (optional): the key goes to that person's things, as every save does (iphone_irk.js linkKey).
       const irkPersonSel = personPicker(ctx, "", { "data-irk-card": "person" });
       const irkAddBtn = el("button", { class: "btn inline" }, t("Add"));
-      const irkMsg = el("div", { style: "font-size:12px;margin-top:5px;min-height:16px;width:100%" });
+      const irkMsg = el("div", { "data-irk-card": "msg", style: "font-size:12px;margin-top:5px;min-height:16px;width:100%" });
+      if (ctx.state._pbleAddNote) { irkMsg.textContent = ctx.state._pbleAddNote; irkMsg.style.color = "var(--bt-good)"; }
 
       // Submit IRK to backend — accepts hex (32 chars), base64, or colon-separated
       irkAddBtn.addEventListener("click", async (e) => {
@@ -459,11 +462,13 @@ export function render(ctx) {
         const irk = irkValueInput.value.trim();
         if (!name || !irk) { irkMsg.textContent = t("Enter both a name and an IRK"); irkMsg.style.color = "var(--bt-ok)"; return; }
         const person = irkPersonSel.value || "";
+        ctx.state._pbleAddNote = "";
         irkAddBtn.disabled = true; irkAddBtn.textContent = t("Adding\u2026");
         await _addIrk(ctx, name, irk, irkMsg, async (r) => {
           irkNameInput.value = ""; irkValueInput.value = ""; irkPersonSel.value = "";
           const why = r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, person, "card")) : "";
           if (why) irkMsg.textContent += " " + why;
+          ctx.state._pbleAddNote = irkMsg.textContent;      // the redraw a second later keeps it
           // Refresh status after a short delay to let the backend register the new IRK
           ctx.state._pbleStatus = null;
           setTimeout(() => {
@@ -2672,7 +2677,8 @@ function renderIrkPanel(ctx, snap) {
     class: "input", type: "text", placeholder: t("IRK (hex, base64 or colon-separated)"),
     style: "width:100%;box-sizing:border-box;margin-top:6px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace",
   });
-  const addMsg = el("div", { style: "font-size:12px;margin-top:7px;min-height:16px" });
+  const addMsg = el("div", { "data-irk-add": "msg", style: "font-size:12px;margin-top:7px;min-height:16px" });
+  if (ctx.state._irkAddNote) { addMsg.textContent = ctx.state._irkAddNote; addMsg.style.color = "var(--bt-good)"; }
 
   const btnRow = el("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center" });
   // "Add & Validate" was full width because .btn is; it is one action among
@@ -2693,11 +2699,13 @@ function renderIrkPanel(ctx, snap) {
     const name = nameInp.value.trim() || "PadSpan Device";
     const person = personSel.value || "";
     if (!irk) { addMsg.textContent = t("Paste an IRK first"); addMsg.style.color = "var(--bt-bad)"; return; }
+    ctx.state._irkAddNote = "";
     addBtn.disabled = true; addBtn.textContent = t("Checking\u2026");
     await _addIrk(ctx, name, irk, addMsg, async (r) => {
       nameInp.value = ""; irkInp.value = ""; personSel.value = "";
       const why = r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, person, "manager")) : "";
       if (why) addMsg.textContent += " " + why;
+      ctx.state._irkAddNote = addMsg.textContent;      // the redraw below keeps it (a new Add clears it)
       ctx.state._irkPanelStatus = null;
       setTimeout(() => ctx.actions.renderRooms(), 500);
     }, false, captureKeys.has(irk.toLowerCase()) ? "irk_capture" : "");
@@ -2822,7 +2830,7 @@ function renderIrkPanel(ctx, snap) {
     // live check as Add & validate.
     const pathA = _path(t("I have an IRK Capture ESP32"), "info");
     pathA.setAttribute("data-focus-part", "iphone_capture");     // Basic: an iPhone row's Setup shows only this (focus.js)
-    renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via, deviceId) => _addIrk(ctx, name, irk, msgEl, after, false, via, deviceId));
+    renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via, extra) => _addIrk(ctx, name, irk, msgEl, after, false, via, extra));
     wizCard.appendChild(pathA);
     if (ctx.state._iphoneSetupScroll) {
       ctx.state._iphoneSetupScroll = false;

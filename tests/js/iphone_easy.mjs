@@ -1,5 +1,5 @@
 // PadSpan HA — BLE Room-Presence Tracking for Home Assistant
-// Copyright (C) 2026 Garry Broeckling
+// Copyright (C) 2026 Alex Broeckling
 // Licensed under the GNU General Public License v3.0
 //
 // An iPhone tracked without outside help (2026-12-13), run for real on the shipped views:
@@ -68,7 +68,11 @@ function makeCtx(over = {}) {
     wsCall: async (type, msg) => {
       calls.push([type, msg]);
       if (type === "padspan_ha/companion_discover") return { phones: PHONES };
-      if (type === "padspan_ha/irk_add") return { ok: true, canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: true, matched_count: 1 };
+      if (type === "padspan_ha/irk_add") {
+        // A backend from before device_id and follow refuses them, as voluptuous does.
+        if (over._oldBackend && ("device_id" in msg || "follow" in msg)) { const e = new Error("extra keys not allowed"); e.code = "invalid_format"; throw e; }
+        return { ok: true, canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: true, matched_count: 1, followed: !!msg.follow };
+      }
       if (type === "padspan_ha/settings_set") return { settings: { atlas_3d_carries: over._carriesFull ? {} : msg.atlas_3d_carries } };
       return {};
     } }, { get: (t, k) => k in t ? t[k] : quiet() });
@@ -123,7 +127,8 @@ for (const mode of ["basic", "advanced"]) {
   const add = calls.find(c => c[0] === "padspan_ha/irk_add");
   const label = calls.find(c => c[0] === "padspan_ha/object_label_set");
   const carry = calls.find(c => c[0] === "padspan_ha/settings_set");
-  check(`save: ${mode}: saved under the name typed, tied to this phone`, add && add[1].name === "Sam's phone" && add[1].device_id === "dev-sam", add);
+  check(`save: ${mode}: saved under the name typed, tied to this phone and followed`, add && add[1].name === "Sam's phone" && add[1].device_id === "dev-sam" && add[1].follow === true
+    && ctx.state.followedAddrs.has("IRK:FFEEDDCCBBAA99887766554433221100"), add);
   check(`save: ${mode}: labelled and given to its person`, label && label[1].label === "Sam's phone" && label[1].address === "irk:ffeeddccbbaa99887766554433221100"
     && carry && (carry[1].atlas_3d_carries["person.sam"] || []).includes("irk:ffeeddccbbaa99887766554433221100"), [label, carry]);
   check(`save: ${mode}: counted where, and with a person`, events.includes("phone_key_saved_overview") && events.includes("phone_key_person"), events);
@@ -136,6 +141,37 @@ for (const mode of ["basic", "advanced"]) {
   const after = calls.slice(before);
   check(`save: ${mode}: an Android row saves as before`, after.length === 1 && after[0][0] === "padspan_ha/irk_add"
     && JSON.stringify(after[0][1]) === JSON.stringify({ name: "Pixel", irk_hex: "aabbccddeeff00112233445566778899", force: false }), after);
+}
+
+// ── save: a panel newer than its backend (before Home Assistant restarted) still saves the key, untied ────────────
+{
+  const { ctx, calls } = makeCtx({ complexity: "advanced", _oldBackend: true });
+  const root = OV.render(ctx);
+  for (let i = 0; i < 12; i++) await wait();
+  const sam = find(root, x => x.children && x.children[0] && x.children[0].children && x.children[0].children[0] && x.children[0].children[0].textContent === "Sam's iPhone");
+  const inp = all(sam, n => n.localName === "input" && /Paste IRK/.test(n.placeholder || attr(n, "placeholder") || ""))[0];
+  inp.value = "ffeeddccbbaa99887766554433221100";
+  find(sam, n => n.localName === "button" && n.textContent === "Save").click();
+  for (let i = 0; i < 8; i++) await wait();
+  const adds = calls.filter(c => c[0] === "padspan_ha/irk_add");
+  check("save: old backend: tried once more without the new fields, and saved", adds.length === 2 && adds[0][1].device_id === "dev-sam"
+    && !("device_id" in adds[1][1]) && !("follow" in adds[1][1]) && /IRK saved/.test(sam.textContent), [adds, sam.textContent]);
+}
+
+// ── save: the steps send their phone only while they are open from its row ───────────────────────────────────────
+for (const open of [true, false]) {
+  const { ctx, calls } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
+    _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
+  ctx.state._iphoneSetup = open;
+  ctx.state._irkCapture = { name: "Jordan's iPhone", person: "person.sam", deviceId: "dev-alex", kind: "iphone", found: null, devices: [], done: "" };
+  const root = BT.render(ctx);
+  const steps = find(root, n => attr(n, "data-focus-part") === "iphone_capture");
+  find(steps, n => attr(n, "data-capture") === "paste").value = "ffeeddccbbaa99887766554433221100";
+  find(steps, n => attr(n, "data-capture") === "paste-save").click();
+  for (let i = 0; i < 8; i++) await wait();
+  const add = calls.find(c => c[0] === "padspan_ha/irk_add");
+  check(`save: steps ${open ? "open from the row" : "left"}: ${open ? "tied to that phone" : "no leftover phone"}`,
+    add && (open ? add[1].device_id === "dev-alex" : !("device_id" in add[1])) && add[1].follow === true, add);
 }
 
 // ── manager: the IRK Manager after an iPhone row's Setup, both switches off ──────────────────────────────────────
@@ -185,6 +221,10 @@ for (const mode of ["basic", "advanced"]) {
     && calls.some(c => c[0] === "padspan_ha/object_label_set" && c[1].label === "Alex's watch")
     && carry && (carry[1].atlas_3d_carries["person.alex"] || []).length === 1, calls);
   check("save: manager: counted", events.includes("phone_key_saved_manager"));
+  ctx.state._irkPanelStatus = { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true };
+  const note = find(BT.render(ctx), n => attr(n, "data-irk-add") === "msg");
+  check("save: manager: what it said outlasts the redraw", !!note && /Saved “Alex's watch”/.test(note.textContent), note && note.textContent);
+  check("save: manager: a generic save is not followed", calls.filter(c => c[0] === "padspan_ha/irk_add").every(c => !c[1].follow && !c[1].device_id));
 }
 
 // ── save: the Private BLE card's Add form, and a person whose things are full ─────────────────────────────────────
@@ -203,6 +243,10 @@ for (const mode of ["basic", "advanced"]) {
     check("save: card: saved and given to its person", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "Sam's iPad") && calls.some(c => c[0] === "padspan_ha/settings_set")
       && events.includes("phone_key_saved_card"), calls);
     check("save: card: things full, it says whose-it-is wasn't saved", /Could not save whose it is\./.test(row.textContent), row.textContent);
+    ctx.state._pbleStatus = { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true };   // the status came back
+    const again = BT.render(ctx);
+    const msg = find(again, n => attr(n, "data-irk-card") === "msg");
+    check("save: card: the note outlasts the redraw", !!msg && /Could not save whose it is\./.test(msg.textContent), msg && msg.textContent);
   }
 }
 

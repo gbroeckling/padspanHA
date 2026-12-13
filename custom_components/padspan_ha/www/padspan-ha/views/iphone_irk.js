@@ -273,7 +273,8 @@ export const captureAndroid = () =>
   t("For an iPhone or Apple Watch. Android phones can't be added this way: they don't keep sending this key in the background. Track an Android phone with the Companion app's BLE Transmitter instead.");
 
 export const CAPTURE_PAIR = {
-  // irk-capture v1.7.12 starts as a keyboard ("Logitech K380"); an Apple device pairs only with its Heart Sensor profile.
+  // irk-capture v1.7.12 starts in its Keyboard profile ("Logitech K380"), its profile for Android phones; Heart Sensor
+  // is its profile for Apple devices (its README), so the steps say to set it first.
   get iphone() { return t("First, on the ESP32's page in Home Assistant, set BLE Profile to Heart Sensor: it starts as a keyboard (“Logitech K380”) and restarts when changed. Then on the iPhone, open Settings → Bluetooth and tap “IRK Capture” (“IRK HR …” after a refresh) to pair. Not listed? Turn Bluetooth off and on again on the iPhone."); },
   get watch() { return t("First, on the ESP32's page in Home Assistant, set BLE Profile to Heart Sensor: it starts as a keyboard (“Logitech K380”) and restarts when changed. Then on the watch, open Settings → Bluetooth and tap the ESP32 under Health Devices to pair."); },
 };
@@ -290,11 +291,13 @@ export function captureNextText(refresh) {
 }
 
 /** A scan's keys that can be saved, or why there are none.
- *  found, devices: irk_auto_detect's found and capture_devices. */
-export function captureFindings(found, devices) {
+ *  found, devices: irk_auto_detect's found and capture_devices. retie: the steps were opened from a phone's row, so
+ *  a key PadSpan already has from before is offered too: saving it gives it that phone (irk_add device_id). */
+export function captureFindings(found, devices, retie = false) {
   const fresh = (found || []).filter(f => !f.already_registered);
   if (fresh.length) return { keys: fresh, note: "" };
   const known = (found || []).find(f => f.already_registered && f.source === "irk_capture");
+  if (known && retie) return { keys: [known], note: "" };
   if (known) {
     return { keys: [], note: known.registered_as
       ? t("The key on “{device}” is one PadSpan already has (“{name}”). Do step 5, pair the next device, then look again.", { device: known.name, name: known.registered_as })
@@ -333,6 +336,22 @@ export async function linkKey(ctx, key, name, person, where = "") {
   return failed;
 }
 
+/** padspan_ha/irk_add, the one way the panel sends it. A backend from before device_id and follow (a panel updated
+ *  before Home Assistant restarted) refuses fields it doesn't know (invalid_format): then once more without them, so
+ *  the key is still saved, only not tied to its phone. A key followed on the server is followed here too, at once. */
+export async function irkAdd(ctx, msg) {
+  let r;
+  try {
+    r = await ctx.actions.wsCall("padspan_ha/irk_add", msg);
+  } catch (e) {
+    if (!(e && e.code === "invalid_format" && ("device_id" in msg || "follow" in msg))) throw e;
+    const { device_id: _d, follow: _f, ...older } = msg;
+    r = await ctx.actions.wsCall("padspan_ha/irk_add", older);
+  }
+  if (r && r.followed && r.canonical_id && ctx.state.followedAddrs && ctx.state.followedAddrs.add) ctx.state.followedAddrs.add(String(r.canonical_id).toUpperCase());
+  return r;
+}
+
 /** "Could not save its name or whose it is.", from what linkKey could not save; "" when it saved all. */
 export const linkFailedText = (failed) => (failed && failed.length)
   ? t("Could not save {what}.", { what: failed.length > 1 ? t("{a} or {b}", { a: failed[0], b: failed[1] }) : failed[0] }) : "";
@@ -340,7 +359,7 @@ export const linkFailedText = (failed) => (failed && failed.length)
 /** Where a house with no key reader yet gets one: the installer page (site/guides/iphone-key-reader). */
 export const KEY_READER_PAGE = "https://padspan.traks.ca/guides/iphone-key-reader/";
 
-/** The five steps, drawn into pathEl. save(name, irk, msgEl, after, via, deviceId) is
+/** The five steps, drawn into pathEl. save(name, irk, msgEl, after, via, extra) is
  *  bluetooth.js's _addIrk: saved only if the key resolves something on the
  *  air, or the person saves it unverified; after(result) once saved. via is
  *  "irk_capture" for a key from the ESP32 (found on it, or pasted from its
@@ -392,8 +411,10 @@ export function renderCaptureSteps(ctx, pathEl, save) {
     const name = String(S.name || "").trim();
     if (!name) { outEl.style.color = "var(--bt-ok)"; outEl.textContent = t("Type its name first (step 1)."); return; }
     const person = S.person;
-    // Tied to the phone whose row's Setup opened these steps, when it is that phone being paired (not a watch).
-    const deviceId = S.kind === "iphone" ? (S.deviceId || "") : "";
+    // Tied to the phone whose row's Setup opened these steps, while they are open (panel.js clears both on leaving),
+    // and only when it is that phone being paired (not a watch). Followed on the map when it is someone's phone.
+    const deviceId = ctx.state._iphoneSetup && S.kind === "iphone" ? (S.deviceId || "") : "";
+    const extra = { ...(deviceId ? { device_id: deviceId } : {}), ...(deviceId || person ? { follow: true } : {}) };
     save(name, irk, outEl, async (r) => {
       const failed = r && r.canonical_id ? await linkKey(ctx, r.canonical_id, name, person, "capture") : [];
       const why = linkFailedText(failed);
@@ -402,14 +423,14 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       S.found = (S.found || []).filter(f => f.irk_hex !== irk);
       ctx.state._irkPanelStatus = null;
       ctx.actions.renderRooms();
-    }, via, deviceId);
+    }, via, extra);
   };
   const draw = () => {
     keys.textContent = "";
     msg.style.color = "var(--bt-good)";
     msg.textContent = S.done || "";
     if (S.found === null) return;
-    const { keys: fresh, note } = captureFindings(S.found, S.devices);
+    const { keys: fresh, note } = captureFindings(S.found, S.devices, !!(ctx.state._iphoneSetup && S.deviceId && S.kind === "iphone"));
     if (note) { msg.style.color = S.done ? "var(--bt-good)" : "var(--bt-ok)"; msg.textContent = (S.done ? S.done + " " : "") + note; }
     for (const f of fresh) {
       const row = el("div", { "data-capture-key": f.source || "", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px" });

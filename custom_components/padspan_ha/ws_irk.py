@@ -122,6 +122,24 @@ async def ws_private_ble_status(hass: HomeAssistant, connection, msg) -> None:
         })
 
 
+def _clean_hex(raw: Any) -> str:
+    return str(raw or "").lower().replace(":", "").replace("-", "").replace(" ", "")
+
+
+async def _follow_key(hass: HomeAssistant, st: Any, canonical_id: str) -> bool:
+    """Follow a phone's key on the map: its canonical id added to
+    followed_addrs as the store keeps them (uppercase, once), as
+    companion_follow does an Android phone's. Only this one is added; the list
+    is never replaced. Whether it was followed (already or now)."""
+    key = canonical_id.upper()
+    followed = [str(x) for x in (st.data.get("followed_addrs") or [])]
+    if key in {x.upper() for x in followed}:
+        return True
+    await st.async_set(followed_addrs=[*followed, key])
+    _bump(hass, "phone_key_followed")
+    return True
+
+
 @websocket_api.websocket_command(
     {
         "type": "padspan_ha/irk_add",
@@ -135,6 +153,10 @@ async def ws_private_ble_status(hass: HomeAssistant, connection, msg) -> None:
         # saved from that phone's own row on the Overview, or from the key
         # reader's steps its Setup opened. Its row then reads tracked by its key.
         vol.Optional("device_id"): id_text,
+        # Follow it on the map, as companion_follow does an Android phone's
+        # beacon: sent with a phone's own key (its row, the steps its Setup
+        # opened, or the key reader's steps with a person picked).
+        vol.Optional("follow"): bool,
     }
 )
 @websocket_api.require_admin
@@ -184,6 +206,29 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_an_irk", beacon_reason)
         return
 
+    # A key PadSpan already has, sent with the phone it belongs to (its row, or
+    # the steps its Setup opened): a key saved before phones were tied gets its
+    # phone now, instead of the duplicate refusal below. One already tied to
+    # another phone keeps its tie and is refused as a duplicate.
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    device_id = str(msg.get("device_id") or "")
+    if device_id and st:
+        irk_list = list(st.data.get("irk_devices") or [])
+        for i, existing in enumerate(irk_list):
+            if not (isinstance(existing, dict) and _clean_hex(existing.get("irk_hex")) == irk_clean):
+                continue
+            if existing.get("device_id") not in (None, "", device_id):
+                break
+            if existing.get("device_id") != device_id:
+                irk_list[i] = {**existing, "device_id": device_id}
+                await st.async_set(irk_devices=irk_list)
+            followed = await _follow_key(hass, st, f"irk:{irk_clean}") if msg.get("follow") else False
+            connection.send_result(msg["id"], {
+                "ok": True, "already": True, "name": existing.get("name") or name,
+                "canonical_id": f"irk:{irk_clean}", "verified": True, "matched_count": 0, "followed": followed,
+            })
+            return
+
     # Does it resolve anything, right now?
     matched, rpa_count = _live_matches(hass, irk_bytes)
     if not matched and not msg.get("force"):
@@ -193,7 +238,6 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
         return
 
     # Store in settings
-    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
@@ -201,7 +245,7 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
     irk_list = list(st.data.get("irk_devices") or [])
     # Check for duplicates
     for existing in irk_list:
-        if (existing.get("irk_hex") or "").lower().replace(":", "").replace("-", "").replace(" ", "") == irk_clean:
+        if _clean_hex(existing.get("irk_hex")) == irk_clean:
             connection.send_error(msg["id"], "duplicate", **refusal("IRK already registered for '{name}'", name=existing.get("name")))
             return
 
@@ -213,6 +257,7 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
     irk_list.append(rec)
     await st.async_set(irk_devices=irk_list)
     _bump(hass, "irk_added")
+    followed = await _follow_key(hass, st, f"irk:{irk_clean}") if msg.get("follow") else False
 
     # Reload the resolver so it picks up the new IRK immediately
     try:
@@ -226,6 +271,7 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
         "ok": True,
         "name": name,
         "canonical_id": f"irk:{irk_clean}",
+        "followed": followed,
         "device_count": resolver.device_count if resolver else 0,
         "verified": bool(matched),
         "matched_count": len(matched),

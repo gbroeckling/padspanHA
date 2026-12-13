@@ -225,7 +225,9 @@ The step opens the phone wizard, **Track your phone** (in Advanced, on
   hears now are this iPhone.
 - **I have an IRK Capture ESP32**: type the device's name and whose it is, pair the iPhone or Apple
   Watch with the ESP32, and save the key PadSpan finds. Then remove the pairing before the next
-  device.
+  device. Set the ESP32's **BLE Profile** to **Heart Sensor** in Home Assistant first. The same steps
+  open, whatever the switches say, from **Setup** on the iPhone's row on the Overview's
+  **Track Your Phone** card.
 
 On an older install with both phone switches off (**Phone Setup Wizard** and **iPhone Setup Path**,
 in **Settings → Features**), the step opens the Overview's **Track Your Phone** card instead.

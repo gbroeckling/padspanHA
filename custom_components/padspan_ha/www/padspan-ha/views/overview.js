@@ -37,22 +37,23 @@ function _drawRoomsBtn(ctx) {
 // If it can't load, the Overview goes on as it always was (the guide reads as off).
 // transmitterAdvice: an Android phone's row says when its BLE Transmitter is
 // set too weak to be heard well.
-const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, noPhonesText, helpNoteText, transmitterAdvice } =
+const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
     .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
-                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "",
+                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
                     noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
 // A key typed on an Apple row (both cards): its name and whose it is, saved and linked as every save is, and tied to
-// this phone (irk_add device_id) so its row reads tracked by its key. Any other row saves exactly as it always did.
+// this phone (irk_add device_id) so its row reads tracked by its key, and followed on the map. Any other row saves
+// exactly as it always did.
 function _rowKeyFields(ctx, phone) {
-  if (!keyFields || !isApplePhone(phone)) return null;
+  if (!keyFields || !irkAdd || !isApplePhone(phone)) return null;
   const f = keyFields(ctx, { name: phone.device_name || "", person: phone.person || "", style: "font-size:10px;padding:2px 6px" });
   f.node.style.display = "none";
   return f;
 }
 async function _rowKeySave(ctx, phone, f, irk, force) {
   const name = f.name() || phone.device_name || "Phone";
-  const r = await ctx.actions.wsCall("padspan_ha/irk_add", { name, irk_hex: irk, force, ...(phone.device_id ? { device_id: phone.device_id } : {}) });
+  const r = await irkAdd(ctx, { name, irk_hex: irk, force, follow: true, ...(phone.device_id ? { device_id: phone.device_id } : {}) });
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
 // The panel's words in its language (views/i18n.js; English is the key).

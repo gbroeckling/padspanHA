@@ -115,10 +115,11 @@ def person_for_trackers(trackers: set[str] | list[str], persons: dict[str, list[
 
 def phone_key(device_id: str, irk_devices: list[dict], known: set[str]) -> str:
     """The canonical id of the key saved for this phone (its record's
-    device_id), while the resolver still holds it; else ""."""
+    device_id), while the resolver still holds it; else "". Of several (the
+    phone captured again), the last saved."""
     if not device_id:
         return ""
-    for rec in irk_devices or []:
+    for rec in reversed(list(irk_devices or [])):
         if isinstance(rec, dict) and rec.get("device_id") == device_id:
             cid = "irk:" + str(rec.get("irk_hex") or "").lower()
             if cid in known:
@@ -156,7 +157,9 @@ async def _link_phone_keys(hass: HomeAssistant, ent_reg: Any, phones: list[dict[
         for e in ent_reg.entities.values():
             if str(e.entity_id).startswith("device_tracker.") and getattr(e, "device_id", None):
                 trackers.setdefault(e.device_id, set()).add(e.entity_id)
-        irk_devices = _get_settings(hass).get("irk_devices") or []
+        # The store itself: _get_settings (for a caller) leaves the keys out of irk_devices.
+        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        irk_devices = list(((_st.data if _st else None) or {}).get("irk_devices") or [])
         for p in phones:
             p["person"] = person_for_trackers(trackers.get(p.get("device_id") or "", set()), persons)
             cid = phone_key(p.get("device_id") or "", irk_devices, known)
