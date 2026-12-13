@@ -51,6 +51,10 @@ MIN_BLOCK_M2 = 0.25       # so is a never-reached block smaller than this...
 MIN_BLOCK_SHORT_M = 0.25  # ...or thinner (a robot wall line drawn inside a PadSpan room's edge)
 MAX_LONG_M = 7.5          # longer than a counter run: not furniture
 MAX_AREA_M2 = 12.0
+# The robot's rugs (its carpet sensor's, or drawn in its app): a big area rug is larger than any furniture (the
+# owner's house, 2026-12-13: 14 and 16 m² rugs, and no fitted carpet anywhere), so a rug has caps of its own; one
+# smaller than RUG_MIN_M2 is a speck of the sensor.
+RUG_MAX_AREA_M2, RUG_MAX_LONG_M, RUG_MIN_M2 = 40.0, 9.0, 0.3
 LEG_SPAN_M = 0.30         # a speck under this each way is a leg
 LEG_GROUP_M = 0.9         # legs this near each other are one piece's (and its chairs')
 LEG_MIN = 3
@@ -550,7 +554,10 @@ def extract(grid: dict[str, Any], to_world: list[float], rooms: list[dict], legs
     # Each shape's room, its sides' outsides, and the shapes no furniture is.
     out = []
     for s in found:
-        if s["long"] > MAX_LONG_M or s["fill"] * s["long"] * s["short"] > MAX_AREA_M2:
+        rug = s.get("kind") == "rug"
+        area = s["fill"] * s["long"] * s["short"]
+        if (s["long"] > (RUG_MAX_LONG_M if rug else MAX_LONG_M) or area > (RUG_MAX_AREA_M2 if rug else MAX_AREA_M2)
+                or (rug and area < RUG_MIN_M2)):
             continue
         k = s.pop("room_k", -1)
         if k < 0 or not ok_room[k]:
@@ -662,6 +669,81 @@ def ranked(shapes: list[dict[str, Any]], rooms: list[dict]) -> list[dict[str, An
     for s in shapes:
         s.pop("_top", None)
     return shapes
+
+
+# ── the ways it drove from room to room ─────────────────────────────────────────────────────────────────────────────
+# Any robot whose map PadSpan reads (2026-12-13, the owner: "the whole list"; a Dreame or MOVA robot's map data names
+# its doors itself, other robots' don't): along each wall two of the floor's rooms share, the stretches where the
+# robot's map has floor it reached right across the wall line (PASS_ACROSS_M each side, no wall cell, most of it floor)
+# are passages it drove through, PASS_MIN_M long at least: a doorway, or an opening where long.
+PASS_ACROSS_M = 0.3       # looked at this far each side of a shared wall (the link's error, a wall's thickness)
+PASS_FLOOR = 0.6          # this share of those cells reached floor, and none a wall: open there
+PASS_MIN_M = 0.45         # a robot fits through 35 cm: shorter is a gap in the map, not a way through
+PASS_PARALLEL = math.cos(math.radians(10))
+PASS_NEAR_M = 0.3         # two rooms' edges this near, running the same way, are one wall between them
+
+
+def passages(grid: dict[str, Any], to_world: list[float], rooms: list[dict]) -> list[list[float]]:
+    """The passages the robot drove through between two of the floor's indoor rooms: [[ax, ay, bx, by]] in metres,
+    each on the wall the two share. Pure."""
+    back = invert(to_world)
+    if back is None:
+        return []
+    w, h, cells = grid["w"], grid["h"], grid["cells"]
+    cell_m = max(math.hypot(to_world[0], to_world[3]), 0.01)
+
+    def at(x: float, y: float) -> int:
+        i, j = apply(back, x, y)
+        i, j = int(math.floor(i)), int(math.floor(j))
+        return cells[j * w + i] if 0 <= i < w and 0 <= j < h else UNK
+
+    edges = []
+    for k, r in enumerate(x for x in rooms if x.get("indoor", True) and len(x.get("pts") or []) >= 3):
+        P = r["pts"]
+        for n in range(len(P)):
+            a, b = P[n - 1][:2], P[n][:2]
+            L = math.dist(a, b)
+            if L >= PASS_MIN_M:
+                edges.append((k, a, b, L))
+    out: list[list[float]] = []
+    for e1 in range(len(edges)):
+        k1, a1, b1, L1 = edges[e1]
+        ux, uy = (b1[0] - a1[0]) / L1, (b1[1] - a1[1]) / L1
+        for e2 in range(e1 + 1, len(edges)):
+            k2, a2, b2, L2 = edges[e2]
+            if k2 == k1:
+                continue
+            vx, vy = (b2[0] - a2[0]) / L2, (b2[1] - a2[1]) / L2
+            if abs(ux * vx + uy * vy) < PASS_PARALLEL:
+                continue
+            off = lambda p: (p[0] - a1[0]) * -uy + (p[1] - a1[1]) * ux  # noqa: E731
+            if abs(off(a2)) > PASS_NEAR_M or abs(off(b2)) > PASS_NEAR_M:
+                continue
+            ta, tb = sorted(((a2[0] - a1[0]) * ux + (a2[1] - a1[1]) * uy, (b2[0] - a1[0]) * ux + (b2[1] - a1[1]) * uy))
+            t0, t1 = max(0.0, ta), min(L1, tb)
+            if t1 - t0 < PASS_MIN_M:
+                continue
+            mid = (off(a2) + off(b2)) / 4          # half way between the two edges
+            nx, ny = -uy, ux
+            run: list[float] = []
+            steps = int((t1 - t0) / cell_m) + 1
+            for q in range(steps + 1):
+                t = min(t1, t0 + q * cell_m)
+                cx, cy = a1[0] + ux * t + nx * mid, a1[1] + uy * t + ny * mid
+                reach = int(PASS_ACROSS_M / cell_m)
+                seen = [at(cx + nx * i * cell_m, cy + ny * i * cell_m) for i in range(-reach, reach + 1)]
+                # Open: no wall across, most of it reached floor, and the wall line itself reached (it drove there).
+                open_ = (WALL not in seen and seen.count(FLOOR) >= PASS_FLOOR * len(seen)
+                         and all(v == FLOOR for v in seen[reach - 1:reach + 2]))
+                if open_:
+                    run.append(t)
+                if (not open_ or q == steps) and run:
+                    if run[-1] - run[0] >= PASS_MIN_M:
+                        s0, s1 = run[0], run[-1]
+                        out.append([round(a1[0] + ux * s0 + nx * mid, 3), round(a1[1] + uy * s0 + ny * mid, 3),
+                                    round(a1[0] + ux * s1 + nx * mid, 3), round(a1[1] + uy * s1 + ny * mid, 3)])
+                    run = []
+    return out
 
 
 def robot_named(attrs: dict[str, Any], to_world: list[float]) -> tuple[list[dict], list[tuple[float, float]]]:
@@ -777,6 +859,15 @@ def record(hist: dict[str, Any] | None, lk: dict[str, Any], sig: str, shapes: li
         hist = {"link": ls, "floor_id": lk.get("floor_id"), "renders": [], "tracks": [], "read_at": 0.0, "underlay": None}
     hist["read_at"] = now
     if hist["renders"] and hist["renders"][-1].get("sig") == sig:
+        # The same picture: no new render, but what the robot names itself (its furniture, its rugs) comes in at once,
+        # as seen in the last render, so a rug it found shows without waiting for the map to change.
+        last = hist["renders"][-1]["ts"]
+        if under is not None:
+            hist["underlay"] = under            # the same picture, read now: its passages too (Furnish's doorways)
+        for s in shapes:
+            if s.get("src") == "robot" and not any(_same_shape(t["shape"], s) for t in hist["tracks"]):
+                tid = "rb_" + hashlib.sha1(f"{ls}|{last}|{s['cx']}|{s['cy']}".encode()).hexdigest()[:8]
+                hist["tracks"].append({"id": tid, "seen": [last], "shape": s})
         return hist
     hist["renders"] = (hist["renders"] + [{"ts": now, "sig": sig}])[-RENDERS_KEPT:]
     kept = {r["ts"] for r in hist["renders"]}
@@ -813,11 +904,13 @@ def record(hist: dict[str, Any] | None, lk: dict[str, Any], sig: str, shapes: li
 
 
 def offered(hist: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The tracks seen in SEEN_MIN renders or more ({id, seen: how many, shape})."""
+    """The tracks seen in SEEN_MIN renders or more ({id, seen: how many, shape}), and the robot's own named pieces and
+    rugs from their first render: the robot said what they are, so a second clean adds nothing (and a map that comes
+    out the same after a clean is no new render)."""
     if not isinstance(hist, dict):
         return []
     return [{"id": t["id"], "seen": len(t["seen"]), "shape": t["shape"]} for t in hist.get("tracks") or []
-            if len(t.get("seen") or []) >= SEEN_MIN]
+            if len(t.get("seen") or []) >= SEEN_MIN or (t.get("shape") or {}).get("src") == "robot"]
 
 
 def piece_of(tid: str, shape: dict[str, Any], floor_id: str, seen: int, defaults) -> dict[str, Any]:
@@ -900,7 +993,9 @@ def render_shapes(cand: dict[str, Any], attrs: dict[str, Any], lk: dict[str, Any
     to_world = compose(lk["to_m"], compose(back, [px, 0.0, 0.0, 0.0, px, 0.0]))
     named, legs = robot_named(attrs or {}, lk["to_m"])
     shapes = ranked(extract(grid, to_world, rooms, legs, named), rooms)
-    return signature(grid), shapes, underlay(grid, to_world)
+    under = underlay(grid, to_world)
+    under["passages"] = passages(grid, to_world, rooms)      # the ways it drove from room to room (Furnish's doorways)
+    return signature(grid), shapes, under
 
 
 async def async_read(hass, vs=None, force: bool = False) -> bool:

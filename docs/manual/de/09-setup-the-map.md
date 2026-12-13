@@ -875,6 +875,14 @@ Wandbildschirmen:
   einer anderen Karte des Roboters: Das trennt PadSpans Verknüpfung mit der Etage und seine Presets,
   bis er neu verknüpft ist.
 
+Unter **Einrichtung und Ergebnisse** sagt **In 3D**, wohin die Karte des Roboters im 3D-Haus geht
+(**Karten → Einrichten → Bauen ▾ → Aus der Roboterkarte**: seine Möbel, Teppiche, Durchgänge und
+Öffnungen und der Boden jedes Raums, [Kapitel 17](17-furnish.md#möbel-aus-der-karte-des-saugroboters)).
+Bei einem Roboter, der Fotos von dem behält, was er auf dem Boden findet (in der Dreame-Integration
+**AI obstacle picture**), schaltet **Fotos von dem, was er findet, für die Farbe jedes Bodens** sie am
+Roboter selbst ein oder aus. Sie laufen über die Cloud des Roboterherstellers und können Menschen oder
+Haustiere zeigen; PadSpan schickt sie nur dann an deine KI, wenn du in Einrichten danach fragst.
+
 ### Das Beacon-Verbesserungsprogramm
 
 Mit dem Beacon-Verbesserungsprogramm prüft ein Saugroboter bei seinen gewöhnlichen Reinigungen, wo

@@ -45,7 +45,8 @@ STILLS_MAX = 8            # photos read in one go (a cloud AI's cost, a local on
 STILLS_PER_ROOM = 2
 STILL_BYTES_MAX = 4_000_000
 STILLS_BUDGET_S = 300.0   # all of them, however slow the AI: what is read by then counts, the rest is left
-CARPET_ROOM_SHARE = 0.6   # a carpet covering this much of a room or more is the room's floor (fitted carpet)
+CARPET_ROOM_SHARE = 0.85  # a carpet covering this much of a room or more is the room's floor (fitted carpet); less is
+                          # a rug (the owner's house, 2026-12-13, rugs only: a bath mat 52 % of its room, a bedroom rug 51 %)
 _TYPES = {"tile": "tile", "wood": "wood", "1": "tile", "2": "wood"}   # its word, or the integration's number for it
 _BUSY = "robot_floors_busy"
 _INDEX = re.compile(r"[?&]index=([0-9]+)")

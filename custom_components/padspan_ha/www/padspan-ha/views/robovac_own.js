@@ -351,6 +351,37 @@ export function settingsPart(kit, s, st) {
   return box;
 }
 
+/** The robot's obstacle photos switch (the Dreame integration's "AI obstacle picture", on the robot's device), or
+ *  null where it has none. */
+export function photoSwitchOf(h, vacuum) {
+  return ownSettings(h, vacuum).find(x => x.dom === "switch" && (x.tk === "ai_obstacle_picture" || /_ai_obstacle_picture$/.test(x.eid))) || null;
+}
+/** In 3D (2026-12-13, the owner: "setup control to turn this on in the card"): where the robot's map goes in the 3D
+ *  house (Furnish's From the robot's map: furniture, rugs, doorways and openings, floors), and where the robot keeps
+ *  photos of what it finds, their switch, for each room's floor colour. A tap sets the robot's own setting through its
+ *  Home Assistant integration, as its settings below do. Null on a wall, or for a robot with neither. */
+export function floorsPart(kit, s) {
+  const { mk, C } = kit;
+  if (kit.api && kit.api.kiosk) return null;
+  const vacuum = vacuumOf(s), h = liveHass(kit.api), sw = photoSwitchOf(h, vacuum);
+  if (!vacuum || !(s && s.link && s.link.map && s.link.on !== false)) return null;      // its map linked onto a floor
+  const box = mk("div", "margin-top:12px");
+  box.setAttribute("data-robovac", "in-3d");
+  box.appendChild(mk("div", "font-weight:700;font-size:14px", t("In 3D")));
+  box.appendChild(mk("div", C.muted, t("In the 3D house, Mapping → Furnish → Build ▾ → From the robot's map has its furniture, rugs, doorways and openings, and each room's floor.")));
+  if (!sw) return box;
+  const on = sw.st.state === "on";
+  const row = mk("div", C.row);
+  const b = kit.button(on ? t("On") : t("Off"), () => kit.doing(() => h.callService("switch", on ? "turn_off" : "turn_on", { entity_id: sw.eid }))(), on);
+  b.setAttribute("role", "switch");
+  b.setAttribute("aria-checked", on ? "true" : "false");
+  b.setAttribute("data-robovac", "floor-photos");
+  row.append(mk("span", "font-size:12px;flex:1 1 160px", t("Photos of what it finds, for each floor's colour")), b);
+  box.appendChild(row);
+  box.appendChild(mk("div", C.muted, t("Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you ask for them, in Furnish's Floors from the robot.")));
+  return box;
+}
+
 /** The groups' buttons, then the picked group's settings, each with its control. */
 function groups(kit, box, list, fill) {
   const { mk, C } = kit;

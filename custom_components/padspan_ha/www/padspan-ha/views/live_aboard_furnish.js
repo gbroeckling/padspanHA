@@ -1651,24 +1651,30 @@ export function createFurnish(ctx){
     photo_failed: (r) => t("The robot's photos could not be had from its integration: {why}", { why: r.message || "?" }),
     no_robot: () => t("No robot is linked to this floor."),
   };
-  /** Can the robot's doorways and openings be read: a Dreame or MOVA robot's camera (robot_map's dreame: its map data
-   *  names them), Home Assistant is here, its floor is drawn? */
+  /** Can the robot's doorways and openings be had: a Dreame or MOVA robot's map data names them (robot_map's dreame),
+   *  or, any robot, the passages its map shows it drove through between two rooms (robot_map's passages); and the
+   *  floor is drawn? */
   function robotDoorsHere(){
     const map = ctx.robotMap ? ctx.robotMap() : null;
-    return !!(map && map.dreame && map.camera && Array.isArray(map.robot_to_m) && ctx.DRAFT && ctx.hass && ctx.hass() && floorById(map.floor_id));
+    if (!map || !ctx.DRAFT || !floorById(map.floor_id)) return false;
+    const named = !!(map.dreame && map.camera && Array.isArray(map.robot_to_m) && ctx.hass && ctx.hass());
+    return named || (Array.isArray(map.passages) && map.passages.length > 0);
   }
   /** The doorways and openings the robot's map data names (robovac_link.js readMapData: doors), placed on the floor's
    *  walls as a file's doors are (live_aboard_import.js placeOpening), into the draft as one step: only where nothing
    *  is drawn yet. */
   async function robotDoors(){
     const map = ctx.robotMap ? ctx.robotMap() : null, hass = ctx.hass ? ctx.hass() : null, F = map ? floorById(map.floor_id) : null, D = ctx.DRAFT;
-    if (!map || !hass || !F || !D) return;
-    let md = null;
-    const [RL, IM] = await Promise.all([modOf("robovac_link.js"), modOf("live_aboard_import.js")]);
-    try { md = RL ? await RL.readMapData(hass, map.camera) : null; } catch (_) { md = null; }
-    if (!md || !IM || !IM.placeOpening || !IM.wallsOfPieces) { ctx.hint(t("The robot's map could not be read just now. Try again once it is back on its dock."), true); return; }
+    if (!map || !F || !D) return;
+    // The robot's own list of its doors (a Dreame or MOVA robot's map data, in its units), else the passages its map
+    // shows it drove through (robot_furnish.passages, in the floor's metres already).
+    let doors = null, toM = map.robot_to_m;
+    const [RL, IM] = await Promise.all([map.dreame && hass ? modOf("robovac_link.js") : null, modOf("live_aboard_import.js")]);
+    if (RL) { try { const md = await RL.readMapData(hass, map.camera); doors = md && md.doors && md.doors.length ? md.doors : null; } catch (_) { doors = null; } }
+    if (!doors && Array.isArray(map.passages) && map.passages.length) { doors = map.passages; toM = [1, 0, 0, 0, 1, 0]; }
+    if (!doors || !IM || !IM.placeOpening || !IM.wallsOfPieces) { ctx.hint(t("The robot's map could not be read just now. Try again once it is back on its dock."), true); return; }
     const W = IM.wallsOfPieces(F.fl, (F.pieces || []).map(P => P.pc).filter(Boolean)), taken = new Map(), list = [];
-    for (const dr of D.robotDoorsIn(md.doors, map.robot_to_m)) {
+    for (const dr of D.robotDoorsIn(doors, toM)) {
       const got = IM.placeOpening({ kind: "doorway", a_m: dr.a_m, b_m: dr.b_m, head_m: D.DOOR_HEAD_M }, W, taken);
       if (!got || !got.rec) continue;
       const opening = got.width > D.ROBOT_DOORWAY_MAX_M;

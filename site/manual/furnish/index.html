@@ -143,12 +143,17 @@ in at once; one <b>Undo</b> takes them all back.</li>
 shape's width and depth; it keeps its own height.</li>
 <li><b>Not furniture</b> forgets a shape (a bag, a box, a pet's bed) on this browser.</li>
 <li><b>Rugs.</b> A robot whose carpet sensor found rugs (a Dreame or MOVA robot through its Home
-Assistant integration) offers each as a rug where it lies, named by the robot, so the floor shows
-where it is carpet and where it is hard. A carpet deleted in the robot's app is left out.</li>
+Assistant integration) offers each as a rug where it lies, named by the robot, from the first time
+PadSpan reads its map, so the floor shows where it is carpet and where it is hard. A rug can be as
+big as the room; one under 0.3 m² is a speck of the sensor and left out, and so is a carpet deleted
+in the robot's app. Only a carpet covering nearly all of its room (85 % or more) is that room's
+fitted carpet; anything less is a rug.</li>
 <li><b>Doorways and openings</b>, under <b>Build ▾</b>, cuts into the walls each way from one room to the next
 that the robot's map names: a <b>doorway</b> where it is about a door's width, an <b>opening</b> (no wall
 over it, floor to ceiling) where it is wider. One where a door, window or doorway is drawn already
-is left out. Today this needs a Dreame or MOVA robot, whose map lists them.</li>
+is left out. A Dreame or MOVA robot's map lists them; for any other robot, PadSpan finds them on its
+map: along each wall two rooms share, where the robot reached floor right across the wall line, it
+drove through.</li>
 <li><b>Floors from the robot</b>, under <b>Build ▾</b>, gives each room that has no floor chosen yet the floor
 type the robot's app keeps for it (tile or wood; a room a carpet of the robot's nearly covers is
 carpet). A floor you chose yourself is never changed. If the robot says the same for every room, the

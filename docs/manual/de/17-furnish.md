@@ -98,13 +98,17 @@ Saugroboter-Import an), kann Furnish sie lesen:
 - **Kein Möbelstück** vergisst eine Form (eine Tasche, eine Kiste, ein Hundebett) in diesem Browser.
 - **Teppiche.** Ein Roboter, dessen Teppichsensor Teppiche gefunden hat (ein Dreame- oder MOVA-Roboter
   über seine Home-Assistant-Integration), bietet jeden als Teppich an der Stelle an, wo er liegt, vom
-  Roboter benannt, so zeigt der Boden, wo er Teppich ist und wo hart. Ein in der App des Roboters
-  gelöschter Teppich bleibt weg.
+  Roboter benannt, schon beim ersten Lesen seiner Karte, so zeigt der Boden, wo er Teppich ist und wo
+  hart. Ein Teppich darf so groß wie der Raum sein; einer unter 0,3 m² ist ein Fleck des Sensors und
+  bleibt weg, ebenso ein in der App des Roboters gelöschter. Nur ein Teppich, der fast den ganzen Raum
+  bedeckt (85 % oder mehr), ist dessen Teppichboden; alles darunter ist ein Teppich.
 - **Durchgänge und Öffnungen**, unter **Bauen ▾**, schneidet jeden Weg von einem Raum in den nächsten,
   den die Karte des Roboters nennt, in die Wände: einen **Durchgang**, wo er etwa so breit wie eine Tür
   ist, eine **Öffnung** (ohne Wand darüber, vom Boden bis zur Decke), wo er breiter ist. Wo schon eine
-  Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Heute braucht das einen
-  Dreame- oder MOVA-Roboter, dessen Karte sie auflistet.
+  Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Die Karte eines Dreame- oder
+  MOVA-Roboters listet sie auf; bei jedem anderen Roboter findet PadSpan sie auf seiner Karte: entlang
+  jeder Wand, die zwei Räume teilen, wo der Roboter Boden quer über die Wandlinie erreicht hat, ist er
+  hindurchgefahren.
 - **Böden vom Roboter**, unter **Bauen ▾**, gibt jedem Raum, der noch keinen Boden hat, die Bodenart,
   die die App des Roboters für ihn kennt (Fliesen oder Holz; ein Raum, den ein Teppich des Roboters fast
   ganz bedeckt, ist Teppich). Einen Boden, den du selbst gewählt hast, ändert es nie. Sagt der Roboter

@@ -214,3 +214,64 @@ def test_free_text_floors_the_word_said_first_never_a_rug_or_one_said_as_absent(
                        ("vinyl plank flooring", "wood"), ("light oak boards under a rug", "wood"), ("without carpet: polished concrete", "concrete")):
         assert P.parse("floor", None, text)["floor"] in (want, "light_" + want), text
     assert P.parse("floor", None, "a grey rug")["ok"] is False
+
+
+def _grid(w, h, fill):
+    """A robot map grid w x h cells of 0.1 m (cell (i, j) at metres (i/10, j/10)), each cell fill(i, j)."""
+    cells = bytearray(w * h)
+    for j in range(h):
+        for i in range(w):
+            cells[j * w + i] = fill(i, j)
+    return {"w": w, "h": h, "cells": cells, "cell_px": 1}
+
+
+def test_any_robot_its_passages_where_it_drove_through_a_shared_wall() -> None:
+    """Two rooms side by side, the wall at x = 4 m: a wall all along but a 0.9 m door (y 1.0 to 1.9) and a 2.5 m
+    opening (y 5.0 to 7.5) where the robot's map has floor right across; a 0.2 m gap is a speck; floor it never reached
+    (unknown) is no way through."""
+    to_world = [0.1, 0.0, 0.0, 0.0, 0.1, 0.0]
+    rooms = [{"name": "West", "pts": [[0, 0], [4, 0], [4, 9], [0, 9]], "indoor": True},
+             {"name": "East", "pts": [[4, 0], [8, 0], [8, 9], [4, 9]], "indoor": True}]
+
+    def fill(i, j):
+        x, y = (i + 0.5) / 10, (j + 0.5) / 10
+        if abs(x - 4) < 0.1:
+            if 1.0 <= y <= 1.9 or 5.0 <= y <= 7.5 or 3.0 <= y <= 3.2:
+                return RF.FLOOR
+            if 8.0 <= y <= 9.0:
+                return RF.UNK
+            return RF.WALL
+        return RF.FLOOR
+    got = RF.passages(_grid(80, 90, fill), to_world, rooms)
+    spans = sorted(round(abs(p[3] - p[1]), 1) for p in got)
+    assert len(got) == 2 and all(abs(p[0] - 4) < 0.05 and abs(p[2] - 4) < 0.05 for p in got), got
+    assert spans[0] >= 0.8 and spans[0] <= 1.0 and spans[1] >= 2.3, spans
+    assert RF.passages(_grid(80, 90, lambda i, j: RF.WALL if abs((i + 0.5) / 10 - 4) < 0.1 else RF.FLOOR), to_world, rooms) == []
+
+
+def test_rugs_any_size_a_room_has_a_speck_left_out_and_named_ones_offered_at_once() -> None:
+    to_world = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    rug = lambda x0, y0, x1, y1: {"kind": "rug", "corners": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]}  # noqa: E731
+    big, speck = rug(1, 1, 5.2, 5.1), rug(7, 7, 7.4, 7.4)
+    grid = _grid(10, 10, lambda i, j: RF.FLOOR)
+    rooms = [{"name": "Living Room", "pts": [[0, 0], [10, 0], [10, 10], [0, 10]], "indoor": True}]
+    shapes = RF.extract(grid, to_world, rooms, [], [big, speck])
+    rugs = [s for s in shapes if s.get("kind") == "rug"]
+    assert len(rugs) == 1 and rugs[0]["long"] > 4 and rugs[0]["short"] > 3.9, "a 4.2 x 4.1 m rug stays; the speck goes"
+    lk = {"floor_id": "main", "to_m": [0.001, 0, 0, 0, 0.001, 0], "read": "camera_attrs", "ref": "camera.r"}
+    ranked = RF.ranked(shapes, rooms)
+    hist = RF.record(None, lk, "sig1", ranked, 100.0)
+    assert any(t["shape"].get("kind") == "rug" for t in RF.offered(hist)), "the robot's own rug is offered on its first render"
+    # The same picture read again with a rug it found since: no new render, the rug comes in all the same.
+    later = RF.ranked(RF.extract(grid, to_world, rooms, [], [big, rug(6, 1, 8, 2)]), rooms)
+    hist = RF.record(hist, lk, "sig1", later, 200.0)
+    assert len(hist["renders"]) == 1 and sum(1 for t in RF.offered(hist) if t["shape"].get("kind") == "rug") == 2
+
+
+def test_a_carpet_is_fitted_only_where_it_covers_nearly_all_of_its_room() -> None:
+    to_m = [0.001, 0.0, 0.0, 0.0, 0.001, 0.0]
+    bath = [{"name": "Bath", "pts": [[0, 0], [2, 0], [2, 1.7], [0, 1.7]], "indoor": True}]
+    mat = {"detected_carpets": [{"x0": 200, "y0": 200, "x1": 1500, "y1": 200, "x2": 1500, "y2": 1600, "x3": 200, "y3": 1600}]}
+    assert RFL.floor_types(mat, to_m, bath) == {}, "a bath mat over half the floor is a rug (the owner's house, 52 %)"
+    wall_to_wall = {"detected_carpets": [{"x0": 0, "y0": 0, "x1": 2000, "y1": 0, "x2": 2000, "y2": 1650, "x3": 0, "y3": 1650}]}
+    assert RFL.floor_types(wall_to_wall, to_m, bath) == {"Bath": "carpet"}

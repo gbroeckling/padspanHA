@@ -418,5 +418,9 @@
 "Put the tag back on the robot, then press It's back on.": "Setz den Tag wieder auf den Roboter und drück dann „Er ist wieder drauf“.",
 "The robot's readings on another floor match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.": "Messungen des Roboters auf einem anderen Stockwerk passen besser zu diesen Punkten als die Punkte, an denen er stand ({spots} Stellen). Sie entstanden vielleicht, als der Beacon woanders war.",
 "The robot's readings {away} m away match its points better than the points where it stood ({spots} spots). They may have been taken while it was somewhere else.": "Messungen des Roboters in {away} m Entfernung passen besser zu diesen Punkten als die Punkte, an denen er stand ({spots} Stellen). Sie entstanden vielleicht, als der Beacon woanders war.",
-"Open Cleanup": "Aufräumen öffnen"
+"Open Cleanup": "Aufräumen öffnen",
+"In 3D": "In 3D",
+"In the 3D house, Mapping → Furnish → Build ▾ → From the robot's map has its furniture, rugs, doorways and openings, and each room's floor.": "Im 3D-Haus hat Karten → Einrichten → Bauen ▾ → Aus der Roboterkarte seine Möbel, Teppiche, Durchgänge und Öffnungen und den Boden jedes Raums.",
+"Photos of what it finds, for each floor's colour": "Fotos von dem, was er findet, für die Farbe jedes Bodens",
+"Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you ask for them, in Furnish's Floors from the robot.": "Seine Fotos laufen über die Cloud des Roboterherstellers und können Menschen oder Haustiere zeigen. PadSpan schickt sie nur dann an die KI unter Einstellungen → KI, wenn du in Einrichten bei Böden vom Roboter danach fragst."
 }

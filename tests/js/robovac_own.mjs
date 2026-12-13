@@ -632,4 +632,29 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   localStorage.clear();
 }
 
+// In 3D (2026-12-13): where the robot's map goes in Furnish, and the switch for its obstacle photos (each floor's
+// colour), a tap setting the robot's own switch; without the switch, the pointer alone; without a linked map, nothing.
+{
+  localStorage.clear();
+  const ha = home();
+  ha.entities["switch.mova_p10_ai_obstacle_picture"] = ent("d1", { translation_key: "ai_obstacle_picture" });
+  ha.states["switch.mova_p10_ai_obstacle_picture"] = state("off", { friendly_name: `${P} AI obstacle picture` });
+  const hass = await open(DREAME(), ha);
+  const box = all(sheet(), "div").find(d => d.getAttribute("data-robovac") === "in-3d");
+  const sw = box ? all(box, "button").find(b => b.getAttribute("data-robovac") === "floor-photos") : null;
+  check("in-3d", !!box && !!sw && sw.getAttribute("aria-checked") === "false" && box.textContent.includes("From the robot's map"), box && box.textContent);
+  const before = hass.services.length;
+  await press(sw);
+  check("in-3d", JSON.stringify(hass.services.slice(before)) === JSON.stringify([{ domain: "switch", service: "turn_on", data: { entity_id: "switch.mova_p10_ai_obstacle_picture" } }]), hass.services.slice(before));
+  RC.closeRobovacCard();
+  await open(DREAME(), home());
+  const plain = all(sheet(), "div").find(d => d.getAttribute("data-robovac") === "in-3d");
+  check("in-3d", !!plain && !all(plain, "button").some(b => b.getAttribute("data-robovac") === "floor-photos"), plain && plain.textContent);
+  RC.closeRobovacCard();
+  await open(DREAME({ link: { map: false, on: false, vacuum_entity: "vacuum.mova_p10" } }), home());
+  check("in-3d", !all(sheet(), "div").some(d => d.getAttribute("data-robovac") === "in-3d"), "unlinked");
+  RC.closeRobovacCard();
+  localStorage.clear();
+}
+
 console.log(JSON.stringify({ cases, failures }));

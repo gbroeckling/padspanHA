@@ -156,13 +156,17 @@ gibt ihm deren Breite und Tiefe; seine eigene Höhe behält es.</li>
 <li><b>Kein Möbelstück</b> vergisst eine Form (eine Tasche, eine Kiste, ein Hundebett) in diesem Browser.</li>
 <li><b>Teppiche.</b> Ein Roboter, dessen Teppichsensor Teppiche gefunden hat (ein Dreame- oder MOVA-Roboter
 über seine Home-Assistant-Integration), bietet jeden als Teppich an der Stelle an, wo er liegt, vom
-Roboter benannt, so zeigt der Boden, wo er Teppich ist und wo hart. Ein in der App des Roboters
-gelöschter Teppich bleibt weg.</li>
+Roboter benannt, schon beim ersten Lesen seiner Karte, so zeigt der Boden, wo er Teppich ist und wo
+hart. Ein Teppich darf so groß wie der Raum sein; einer unter 0,3 m² ist ein Fleck des Sensors und
+bleibt weg, ebenso ein in der App des Roboters gelöschter. Nur ein Teppich, der fast den ganzen Raum
+bedeckt (85 % oder mehr), ist dessen Teppichboden; alles darunter ist ein Teppich.</li>
 <li><b>Durchgänge und Öffnungen</b>, unter <b>Bauen ▾</b>, schneidet jeden Weg von einem Raum in den nächsten,
 den die Karte des Roboters nennt, in die Wände: einen <b>Durchgang</b>, wo er etwa so breit wie eine Tür
 ist, eine <b>Öffnung</b> (ohne Wand darüber, vom Boden bis zur Decke), wo er breiter ist. Wo schon eine
-Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Heute braucht das einen
-Dreame- oder MOVA-Roboter, dessen Karte sie auflistet.</li>
+Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Die Karte eines Dreame- oder
+MOVA-Roboters listet sie auf; bei jedem anderen Roboter findet PadSpan sie auf seiner Karte: entlang
+jeder Wand, die zwei Räume teilen, wo der Roboter Boden quer über die Wandlinie erreicht hat, ist er
+hindurchgefahren.</li>
 <li><b>Böden vom Roboter</b>, unter <b>Bauen ▾</b>, gibt jedem Raum, der noch keinen Boden hat, die Bodenart,
 die die App des Roboters für ihn kennt (Fliesen oder Holz; ein Raum, den ein Teppich des Roboters fast
 ganz bedeckt, ist Teppich). Einen Boden, den du selbst gewählt hast, ändert es nie. Sagt der Roboter

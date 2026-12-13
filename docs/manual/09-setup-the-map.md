@@ -766,6 +766,14 @@ these right under its controls and presets, for an administrator, wall screens i
   button that resets or deletes something asks first, and so does choosing another of the robot's
   maps: that breaks PadSpan's link to the floor and its presets until it is linked again.
 
+Under **Setup and results**, **In 3D** says where the robot's map goes in the 3D house (**Mapping →
+Furnish → Build ▾ → From the robot's map**: its furniture, rugs, doorways and openings, and each room's
+floor, [chapter 17](17-furnish.md#furniture-from-the-robot-vacuums-map)). For a robot that keeps photos
+of what it finds on the floor (the Dreame integration's **AI obstacle picture**), **Photos of what it
+finds, for each floor's colour** switches them on or off on the robot itself. They go through the
+robot maker's cloud and can show people or pets; PadSpan sends them to your AI only when you ask, in
+Furnish.
+
 ### The Beacon improvement program
 
 The Beacon improvement program lets a robot vacuum check, during its ordinary cleans, where PadSpan
