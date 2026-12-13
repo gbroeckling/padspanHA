@@ -936,7 +936,6 @@ export function createFurnish(ctx){
     if (ok) { if (word) tele(word); ctx.redraw(); ctx.hint(t("Changed. Nothing is kept until Save.")); }
     sheet();
     return ok;
-    return ok;
   }
   /** A colour box and its "As drawn" button: `now` the colour chosen (null: none, `shown` drawn), set(colour | null). */
   function colourRow(label, now, shown, set, name){
