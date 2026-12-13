@@ -142,6 +142,19 @@ in at once; one <b>Undo</b> takes them all back.</li>
 <li><b>Size to the robot map</b>, on a piece you already placed over one of the shapes, gives it the
 shape's width and depth; it keeps its own height.</li>
 <li><b>Not furniture</b> forgets a shape (a bag, a box, a pet's bed) on this browser.</li>
+<li><b>Rugs.</b> A robot whose carpet sensor found rugs (a Dreame or MOVA robot through its Home
+Assistant integration) offers each as a rug where it lies, named by the robot, so the floor shows
+where it is carpet and where it is hard. A carpet deleted in the robot's app is left out.</li>
+<li><b>Doorways and openings</b>, under <b>Build ▾</b>, cuts into the walls each way from one room to the next
+that the robot's map names: a <b>doorway</b> where it is about a door's width, an <b>opening</b> (no wall
+over it, floor to ceiling) where it is wider. One where a door, window or doorway is drawn already
+is left out. Today this needs a Dreame or MOVA robot, whose map lists them.</li>
+<li><b>Floors from the robot</b>, under <b>Build ▾</b>, gives each room its floor: the floor type the robot's
+app keeps for the room (tile or wood), and, where the robot keeps photos of what it finds on the
+floor (its obstacle pictures, switched on in its app or in Home Assistant), the material and colour
+those photos show, read by the AI you chose in <b>Settings → AI</b>. Up to eight photos, two a room,
+are read; with a local AI that can take a few minutes. A cloud AI is paid per photo by your own
+account.</li>
 </ul>
 <p>Nothing is kept until you press <b>Save</b>. PadSpan reads the robot's map after each clean and keeps
 only the shapes it found and one coarse copy of the latest map to draw under the house. A house
@@ -154,7 +167,14 @@ another room to switch to it; tap outside the house to close it.</p>
 <ul>
 <li><b>Floor</b>: <b>As drawn</b> (the room's colour, as before), or a material: <b>Wood</b>, <b>Light wood</b>,
 <b>Tile</b>, <b>Stone</b>, <b>Carpet</b> or <b>Concrete</b>. Each is drawn with its own colour and its planks or
-joints, laid square to the room's longest wall.</li>
+joints, laid square to the room's longest wall. On <b>High</b>, wood, tile, stone and concrete have a
+sheen: the lamps and the sun show in them as soft reflections that move with the view (tile the
+most, carpet none); a room with no material has a little.</li>
+<li><b>Its colour</b>: the floor's own colour, instead of the material's.</li>
+<li><b>Read the floor from a photo</b>: take or pick a photo of the room's floor, and the AI you chose in
+<b>Settings → AI</b> says what it is made of and its colour, and sets both. Any AI Task Home Assistant
+has works: a local one (Ollama) or a cloud one (OpenAI, Google, Anthropic). The photo is made small
+first, sent once, and kept nowhere.</li>
 <li><b>Walls</b>: the colour of the room's walls on the inside. The other side of a wall it shares keeps the
 next room's colour.</li>
 <li><b>One wall a colour of its own</b>: lists the room's walls by number and length; pointing at a row
@@ -164,9 +184,9 @@ outlines that wall. Give one an accent colour.</li>
 </ul>
 <p>Each change is one <b>Undo</b>, and nothing is kept until <b>Save</b>. The floors and walls are in Live
 Aboard's own file, so a PadSpan backup carries them and a restore brings them back.</p>
-<p>They show in Live Aboard's own looks, <b>Classic</b> and <b>Studio</b> (<b>Views ▾ → Look</b>). A Showcase
-theme, and the Atlas's look, keep their own colours: there the house looks as it did. Until you pick
-something, nothing changes anywhere.</p>
+<p>They show in Live Aboard's own looks, <b>Classic</b> and <b>Studio</b> (<b>Views ▾ → Look</b>), and in the
+Atlas's look with Showcase off (Classic's colours). A Showcase theme keeps its own colours: there the
+house looks as it did. Until you pick something, nothing changes anywhere.</p>
 <h2 id="moving-and-setting-a-piece">Moving and setting a piece</h2>
 <ul>
 <li><b>Drag</b> a piece across the floor. Its back snaps to the walls, and two short lines show how far it
@@ -214,6 +234,12 @@ skirt; its shoes' colour; a beard; glasses; a cap) and walks on its legs when th
 each foot stays where it is put down while the body passes over it, and the arms swing against
 the legs. A new figure starts lifelike. A figure you made before stays simple until you change
 it. A photo fills in the clothes and colours, never which body, a beard or the eyes' colour.</li>
+<li><b>Doors, seats and standing still.</b> Going into another room, a person walks through the door,
+doorway or opening between the two, not through the wall; with none drawn, they cross square to the
+middle of the wall the rooms share. Someone who stays in one spot by a sofa, a chair or a bench (two
+reads of the live map in a row, a few seconds apart) walks to it and sits, and gets up before going
+anywhere else. On <b>High</b>, someone standing shifts their weight or looks round now and then. A
+person standing or seated costs no drawing at all between those moments.</li>
 <li><b>Hold a person in Live Aboard</b> to change their figure where they stand: the card shows the
 figure walking beside its settings, and <b>Save</b> keeps it. Someone with no figure yet gets a new
 one there. A tap still shows their small card. The card does not open on a wall screen.</li>

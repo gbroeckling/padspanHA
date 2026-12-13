@@ -429,3 +429,54 @@ export function gaitPose(J, phase = 0, amount = 0, breath = null){
   }
   return true;
 }
+
+/**
+ * Sitting (k 1) on a seat seatH metres over the floor, from standing (k 0):
+ * the hips come down over the spot the figure stands on to just above the
+ * seat, the feet go forward and stay flat on the floor (the knees bend as the
+ * hips come down), the back leans a little into the seat and the hands come
+ * to rest on the thighs. k between: sitting down or getting up.
+ */
+export function sitPose(J, seatH, k = 1){
+  const a = clamp(Number(k) || 0, 0, 1), e = a * a * (3 - 2 * a);
+  gaitPose(J, 0, 0);
+  const ys = clamp((Number(seatH) || 0.45) + 0.08 * J.y0, J.ah + 0.25 * J.L2, J.y0);   // the hip joint over the seat
+  const y = J.y0 + (ys - J.y0) * e, zf = J.L1 * 0.92 * e;
+  J.body.position.set(0, y, 0);
+  J.body.rotation.set(0, 0, 0);
+  for (const g of J.legs) {
+    const q = legIk(zf, J.ah - y, J.L1, J.L2);
+    g.hip.rotation.x = q.hip; g.knee.rotation.x = q.knee; g.ankle.rotation.x = -q.hip - q.knee;
+    g.hip.rotation.z = g.s * 0.07 * e;                                      // the knees a little apart
+  }
+  if (J.spine) { J.spine.rotation.set(-0.1 * e, 0, 0); J.spine.scale.set(1, 1, 1); }
+  if (J.head) J.head.rotation.set(0.07 * e, 0, 0);
+  for (const g of J.arms) {
+    g.shoulder.rotation.x = 0.03 - 0.17 * e;
+    g.shoulder.rotation.z = g.s * (0.085 + 0.1 * e);
+    g.elbow.rotation.x = -0.16 - 0.72 * e;
+  }
+  return true;
+}
+/** Standing, one of its idle moments at p (0 to 1 and back to standing):
+ *  "shift_l" / "shift_r" the weight onto one leg, the other knee easing;
+ *  "look_l" / "look_r" a look round over a shoulder. */
+export function idlePose(J, kind, p){
+  gaitPose(J, 0, 0);
+  const s = Math.sin(Math.PI * clamp(Number(p) || 0, 0, 1)), side = /_r$/.test(String(kind)) ? 1 : -1;
+  if (/^shift/.test(String(kind))) {
+    J.body.position.x = 0.022 * J.y0 * s * side;
+    J.body.rotation.z = -0.035 * s * side;
+    for (const g of J.legs) {
+      const free = g.s === -side;                                           // the leg the weight comes off
+      g.hip.rotation.x = free ? -0.05 * s : 0; g.knee.rotation.x = free ? 0.14 * s : 0; g.ankle.rotation.x = free ? -0.09 * s : 0;
+      g.hip.rotation.z = -J.body.rotation.z;
+    }
+    if (J.spine) J.spine.rotation.z = 0.05 * s * side;
+    if (J.head) J.head.rotation.z = -0.03 * s * side;
+  } else {
+    if (J.spine) J.spine.rotation.y = 0.16 * s * side;
+    if (J.head) { J.head.rotation.y = 0.55 * s * side; J.head.rotation.x = -0.04 * s; }
+  }
+  return true;
+}

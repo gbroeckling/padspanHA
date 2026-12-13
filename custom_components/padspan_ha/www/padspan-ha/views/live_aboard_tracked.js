@@ -61,6 +61,24 @@ const WALK_SPEED = 1.3;                    // m/s: a stroll across a room
 const JUMP_M = 8;                          // further than this (or another floor): there at once
 const TURN_RAD_S = 7;                      // a lifelike figure turns this fast (rad/s): about a quarter turn in a fifth of a second
 const WALK_EASE_M = 0.35;                  // a lifelike figure's walk grows from standing, and ends in it, over this far
+// Into another room someone walks through a door (a door, doorway or open
+// edge of the walls), not through the wall: to a point this far before it on
+// their side, through, and on (doorRoute). Two rooms with no door drawn
+// between them but a wall they share are crossed at its middle, square to it,
+// counted this much longer, so a real door a little further on wins.
+export const DOOR_STEP_M = 0.4, NO_DOOR_COST_M = 3;
+// Standing still: a lifelike figure placed in the same spot by SIT_AFTER_READS
+// reads of the live snapshot in a row (one every few seconds) within
+// SIT_REACH_M of a free seat (ctx.seats: a sofa's, a chair's, a bench's) walks
+// to it and sits, over SIT_MS; they stay seated while PadSpan places them
+// within SIT_KEEP_M of it, and get up (SIT_MS) before walking anywhere else.
+// On High, one standing has an idle moment (a weight shift, a look round) of
+// IDLE_MS at every IDLE_EVERY_READS-th read. Decided at a read, run on the
+// view's clock: between moments nothing is drawn, as before.
+export const SIT_AFTER_READS = 2, SIT_REACH_M = 1.3, SIT_KEEP_M = 1.6, SIT_MS = 900;
+export const IDLE_MS = 1800, IDLE_EVERY_READS = 2;
+const IDLE_KINDS = ["shift_l", "look_r", "shift_r", "look_l"];
+const PASSES = new Set(["door", "doorway", "open"]);
 const CARRY_H = 0.9;                       // a beacon's height above its floor: in a pocket, on keys
 const SCANNER_Z = 2.2;                     // a scanner with no height: the map's own default
 const MARKER = "#7dd3fc";                  // someone with no figure: a soft marker
@@ -404,10 +422,68 @@ export function trailOwners(want){
   return out.sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/** The ways from room to room on one floor: rooms [{pts}] (plan metres),
+ *  walls [{x0, y0, x1, y1, nx, ny, kind, shared}] (the floor's wall pieces),
+ *  inPoly(x, y, P). Each door, doorway or open edge with a room either side;
+ *  then for each two rooms that share a wall but have no door between them,
+ *  the middle of the longest stretch of it they share (at least a door wide).
+ *  [{a, b (room indices), pa, pb (a point DOOR_STEP_M into each), cost}]. Pure. */
+export function doorLinks(rooms, walls, inPoly){
+  const roomOf = (x, y) => rooms.findIndex(r => r && Array.isArray(r.pts) && r.pts.length >= 3 && inPoly(x, y, r.pts));
+  const out = [], plain = new Map(), linked = new Set();
+  for (const w of walls || []) {
+    if (!w) continue;
+    const L = Math.hypot(w.x1 - w.x0, w.y1 - w.y0), door = PASSES.has(w.kind);
+    if (L < (door ? 0.3 : 0.8) || (!door && (w.kind !== "wall" || !w.shared))) continue;
+    const nl = Math.hypot(w.nx, w.ny) || 1, nx = w.nx / nl, ny = w.ny / nl, mx = (w.x0 + w.x1) / 2, my = (w.y0 + w.y1) / 2;
+    const pa = [mx + nx * DOOR_STEP_M, my + ny * DOOR_STEP_M], pb = [mx - nx * DOOR_STEP_M, my - ny * DOOR_STEP_M];
+    const a = roomOf(pa[0], pa[1]), b = roomOf(pb[0], pb[1]);
+    if (a < 0 || b < 0 || a === b) continue;
+    const pair = a < b ? `${a}:${b}` : `${b}:${a}`;
+    if (door) { out.push({ a, b, pa, pb, cost: 2 * DOOR_STEP_M }); linked.add(pair); }
+    else if (!plain.has(pair) || plain.get(pair).L < L) plain.set(pair, { a, b, pa, pb, cost: 2 * DOOR_STEP_M + NO_DOOR_COST_M, L });
+  }
+  for (const [pair, l] of plain) if (!linked.has(pair)) out.push({ a: l.a, b: l.b, pa: l.pa, pb: l.pb, cost: l.cost });
+  return out;
+}
+/** The way from `from` to `to` ([x, y], plan metres) through the doors
+ *  (doorLinks): the points to walk through before `to`, or [] (the same room,
+ *  either outside every room, or no way through: straight, as before). Pure. */
+export function doorRoute(rooms, links, from, to, inPoly){
+  const roomOf = (p) => rooms.findIndex(r => r && Array.isArray(r.pts) && r.pts.length >= 3 && inPoly(p[0], p[1], r.pts));
+  const ra = roomOf(from), rb = roomOf(to);
+  if (ra < 0 || rb < 0 || ra === rb || !links || !links.length) return [];
+  // The points: from (0), to (1), then each link's two sides; in one room any two are a straight walk apart.
+  const P = [{ p: from, r: ra }, { p: to, r: rb }];
+  for (const l of links) P.push({ p: l.pa, r: l.a, l }, { p: l.pb, r: l.b, l });
+  const n = P.length, dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
+  const d2 = (u, v) => Math.hypot(P[u].p[0] - P[v].p[0], P[u].p[1] - P[v].p[1]);
+  dist[0] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < n; i++) if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || dist[u] === Infinity || u === 1) break;
+    done[u] = true;
+    for (let v = 0; v < n; v++) {
+      if (done[v] || v === u) continue;
+      // Through a door: its two sides (2 + 2k and 3 + 2k), at its cost; otherwise a walk in the room they share.
+      const across = u >= 2 && v >= 2 && P[u].l === P[v].l;
+      const w = across ? P[u].l.cost : P[u].r === P[v].r ? d2(u, v) : Infinity;
+      if (dist[u] + w < dist[v]) { dist[v] = dist[u] + w; prev[v] = u; }
+    }
+  }
+  if (dist[1] === Infinity) return [];
+  const way = [];
+  for (let v = prev[1]; v > 0; v = prev[v]) way.unshift(P[v].p.slice());
+  return way;
+}
+
 /**
  * ctx = {THREE, FURN() (the builders, or null), floors() (the view's floors:
- *        {fl, group}), canon(fid), quality() ("low" | "high"), and for
- *        trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
+ *        {fl, group, rooms, pieces}), canon(fid), quality() ("low" | "high"),
+ *        inPoly(x, y, P) (the house module's: without it, walks are straight),
+ *        seats(F) (the seats on that floor, the pieces module's seatSpots: without it, nobody sits),
+ *        and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
  */
 export function createTrackedLayer(ctx){
   const { THREE } = ctx;
@@ -568,9 +644,30 @@ export function createTrackedLayer(ctx){
     const far = I.F !== F || I.at.distanceTo(I.to) > JUMP_M || !I.placed;
     if (I.F !== F) { if (I.root.parent) I.root.parent.remove(I.root); F.group.add(I.root); I.F = F; }
     const was = I.walking;
-    if (far) { I.at.copy(I.to); I.walking = false; I.placed = true; }
+    if (far) { I.at.copy(I.to); I.walking = false; I.placed = true; I.way = []; }
     else I.walking = I.at.distanceTo(I.to) > 0.02;
     if (I.walking && !was) I.walked = 0;                      // a new walk starts from standing
+    // Seated (or on the way to a seat), placed near it still: they stay. Placed further off: they get up first (tick).
+    if (I.seat) {
+      if (!far && Math.hypot(I.to.x - I.seat.x, I.to.z - I.seat.wz) <= SIT_KEEP_M) I.walking = I.mode === "toSeat";
+      else if (far) { I.seat = null; I.mode = "stand"; I.sitK = 0; }
+      else if (I.mode === "toSeat") { I.seat = null; I.mode = "stand"; }
+      else { I.mode = "rising"; I.modeAt = null; I.walking = false; }
+    }
+    if (I.walking || far) { I.stillReads = 0; I.idle = null; I.noSeat = false; I.seatDue = false; I.idleDue = false; }
+    else if (I.kind === "person" && !I.seat) {
+      // Placed where they stand again: a seat looked for once they have stood a while, an idle moment now and then (High).
+      I.stillReads = (I.stillReads || 0) + 1;
+      if (I.stillReads >= SIT_AFTER_READS && !I.noSeat) I.seatDue = true;
+      if (quality === "high" && I.stillReads % IDLE_EVERY_READS === (hashOf(I.key) % IDLE_EVERY_READS)) I.idleDue = true;
+    }
+    // Someone walking into another room goes through a door, not the wall (doorRoute), worked out
+    // again only when where they are going moved.
+    if (I.walking && I.kind === "person" && I.mode !== "toSeat" && (!I.wayTo || I.wayTo.distanceTo(I.to) > 0.05)) {
+      I.wayTo = I.to.clone();
+      const pts = ctx.inPoly ? doorRoute(F.rooms || [], linksOf(F), [I.at.x, I.at.z], [I.to.x, I.to.z], ctx.inPoly) : [];
+      I.way = pts.map(p => new THREE.Vector3(p[0], I.to.y, p[1]));
+    } else if (!I.walking) { I.way = []; I.wayTo = null; }
     // A tag's ring lies on its floor and its stem stands on it; its name is
     // over it (the root is at the tag, its floor below it).
     I.down = F.fl.elev - y;
@@ -598,7 +695,10 @@ export function createTrackedLayer(ctx){
       // not slide, easing out of standing over its first steps and back into it over its last.
       const FURN = !I.body.own && ctx.FURN ? ctx.FURN() : null, stride = FURN && FURN.figureStride ? FURN.figureStride(I.body.g) : 0;
       if (stride > 0) {
-        const k = I.walking ? Math.min(1, I.walked / WALK_EASE_M, I.at.distanceTo(I.to) / WALK_EASE_M) : 0;
+        // Sitting down, seated or getting up (I.sitK), or an idle moment (I.idle), when not on the move.
+        if (I.seat && I.mode !== "toSeat" && FURN.poseFigureSit) { FURN.poseFigureSit(I.body.g, I.seat.h, I.sitK); return; }
+        if (!I.walking && I.idle && FURN.poseFigureIdle) { FURN.poseFigureIdle(I.body.g, I.idle.kind, I.idle.p); return; }
+        const k = I.walking ? Math.min(1, I.walked / WALK_EASE_M, wayLeft(I) / WALK_EASE_M) : 0;
         FURN.poseFigure(I.body.g, 2 * Math.PI * I.walked / stride, k);
         return;
       }
@@ -683,6 +783,71 @@ export function createTrackedLayer(ctx){
     return true;
   }
   const drawnKey = (I) => I.to.toArray().join() + (I.F && I.F.fl.id) + (I.name ? I.name.text : "") + (I.halo ? I.halo.scale.x : "");
+  // Each floor's ways from room to room (doorLinks), worked out once per floor as built (a floor built again is a new F).
+  const links = new WeakMap();
+  function linksOf(F){
+    if (!links.has(F)) links.set(F, ctx.inPoly ? doorLinks(F.rooms || [], (F.pieces || []).map(P => P.pc).filter(Boolean), ctx.inPoly) : []);
+    return links.get(F);
+  }
+  const hashOf = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  const lifelike = (I) => I.kind === "person" && !!I.F && !!I.body && !I.body.own && !!(I.body.g.userData && I.body.g.userData.parts && I.body.g.userData.parts.joints);
+  /** Someone lifelike not walking, on the clock (t: ms): getting up, sitting down, finding a seat, an idle moment. */
+  function still(I, t){
+    if (I.mode === "rising" || I.mode === "sitting") {
+      if (I.modeAt === null) I.modeAt = t;
+      const k = Math.min(1, (t - I.modeAt) / SIT_MS);
+      if (I.mode === "sitting") {
+        // Turning to face the seat's front as they sit.
+        const want = Math.atan2(I.seat.fx, I.seat.fz), dy = Math.atan2(Math.sin(want - I.yaw), Math.cos(want - I.yaw));
+        I.yaw += dy * Math.min(1, k * 2.5);
+        I.sitK = k;
+        if (k >= 1) { I.mode = "seated"; I.yaw = want; }
+      } else {
+        I.sitK = 1 - k;
+        if (k >= 1) {
+          // Up: on to where they were placed, through the doors (place's way, worked out again).
+          I.seat = null; I.mode = "stand"; I.sitK = 0; I.stillReads = 0; I.wayTo = null;
+          if (I.at.distanceTo(I.to) > 0.02) { I.walking = true; I.walked = 0; place(I, { x: I.to.x, y: I.to.z, z: Math.max(0, I.to.y - I.F.fl.elev) }, I.F); }
+        }
+      }
+      pose(I, t);
+      return;
+    }
+    if (I.mode === "seated") return;
+    if (I.seatDue) {
+      I.seatDue = false;
+      const seat = seatNear(I);
+      if (seat) { I.seat = seat; I.mode = "toSeat"; I.walking = true; I.walked = 0; I.idle = null; I.idleDue = false; return; }
+      I.noSeat = true;                                         // none near: not looked for again until they move
+    }
+    if (I.idleDue && !I.idle) {
+      I.idleDue = false;
+      I.idleN = (I.idleN || 0) + 1;
+      I.idle = { kind: IDLE_KINDS[(hashOf(I.key) + I.idleN) % IDLE_KINDS.length], t0: t, p: 0 };
+    }
+    if (I.idle) {
+      I.idle.p = Math.min(1, (t - I.idle.t0) / IDLE_MS);
+      pose(I, t);
+      if (I.idle.p >= 1) { I.idle = null; pose(I, t); }
+    }
+  }
+  /** The nearest free seat on their floor within SIT_REACH_M (ctx.seats), in the floor's world frame, or null. */
+  function seatNear(I){
+    const list = ctx.seats ? ctx.seats(I.F) || [] : [];
+    const taken = new Set([...items.values()].filter(J => J !== I && J.seat && J.F === I.F).map(J => J.seat.key));
+    let best = null, bd = SIT_REACH_M;
+    for (const s of list) {
+      const d = Math.hypot(s.x - I.at.x, s.y - I.at.z);
+      if (d <= bd && !taken.has(s.key)) { best = s; bd = d; }
+    }
+    return best ? { key: best.key, x: best.x, wz: best.y, fx: best.fx, fz: best.fy, h: best.z } : null;
+  }
+  /** How far someone still has to walk: through the doors on their way, then to where they are going. */
+  function wayLeft(I){
+    let d = 0, from = I.at;
+    for (const p of I.way || []) { d += from.distanceTo(p); from = p; }
+    return d + from.distanceTo(I.to);
+  }
 
   return {
     /** d = {model, looks (the 3D file's devices), figures, snapshot (the live
@@ -700,7 +865,8 @@ export function createTrackedLayer(ctx){
         let I = items.get(w.key);
         if (!I) {
           I = { key: w.key, kind: w.kind, root: new THREE.Group(), body: null, look: null, F: null, at: new THREE.Vector3(), to: new THREE.Vector3(),
-                yaw: 0, walking: false, walked: 0, placed: false, halo: null, stem: null, name: null, card: null, lift: new THREE.Vector3(), down: 0 };
+                yaw: 0, walking: false, walked: 0, placed: false, halo: null, stem: null, name: null, card: null, lift: new THREE.Vector3(), down: 0,
+                way: [], wayTo: null, mode: "stand", seat: null, sitK: 0, modeAt: null, stillReads: 0, idle: null, noSeat: false, seatDue: false, idleDue: false };
           I.root.name = "tracked:" + w.key; I.root.visible = !quietKinds.has(w.kind); items.set(w.key, I); changed = true;
         }
         if (rebuilt) { I.F = null; if (I.root.parent) I.root.parent.remove(I.root); }
@@ -733,6 +899,7 @@ export function createTrackedLayer(ctx){
         I.card = w.card || null;
         place(I, w, F);
         if (before !== drawnKey(I)) changed = true;
+        if (lifelike(I) && (I.seatDue || I.idleDue)) changed = true;   // a seat to look for, a moment to start: the view's clock runs
       }
       if (syncTrails(want, (d && d.trails) || null, rebuilt)) changed = true;
       return changed;
@@ -748,12 +915,17 @@ export function createTrackedLayer(ctx){
     },
     /** The live clock (t: performance.now()): whoever walks, a step on. */
     tick(t){
+      for (const I of items.values()) if (!I.walking && lifelike(I)) still(I, t);
       const now = [...items.values()].filter(I => I.walking);
       if (!now.length) { last = null; return; }
       const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (t - last) / 1000));
       last = t;
       for (const I of now) {
-        const dx = I.to.x - I.at.x, dy = I.to.y - I.at.y, dz = I.to.z - I.at.z, d = Math.hypot(dx, dy, dz), stepM = WALK_SPEED * dt;
+        // To a seat (still), or through each door on the way first (place: I.way), then to where they are going.
+        while (I.way && I.way.length && I.at.distanceTo(I.way[0]) < 0.02) I.way.shift();
+        const seatGo = I.mode === "toSeat" && I.seat ? new THREE.Vector3(I.seat.x, I.at.y, I.seat.wz) : null;
+        const goal = seatGo || (I.way && I.way.length ? I.way[0] : I.to);
+        const dx = goal.x - I.at.x, dy = goal.y - I.at.y, dz = goal.z - I.at.z, d = Math.hypot(dx, dy, dz), stepM = WALK_SPEED * dt;
         if (Math.hypot(dx, dz) > 0.01) {
           // Faces where it goes (+z is its front); a lifelike figure turns to it rather than snapping round.
           const want = Math.atan2(dx, dz);
@@ -762,14 +934,19 @@ export function createTrackedLayer(ctx){
             I.yaw = Math.abs(d) <= step ? want : I.yaw + Math.sign(d) * step;
           } else I.yaw = want;
         }
-        if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; }
+        if (seatGo && (d <= stepM || d < 0.02)) { I.at.copy(seatGo); I.walking = false; I.mode = "sitting"; I.modeAt = t; I.sitK = 0; }
+        else if (goal !== I.to && d <= stepM) { I.at.copy(goal); I.walked += d; I.way.shift(); }
+        else if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; I.way = []; I.wayTo = null; }
         else { I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM); I.walked += stepM; }
         pose(I, t);
       }
     },
     /** How often to draw while someone walks on a floor that shows (ms), or 0. */
     rate(){
-      for (const I of items.values()) if (I.walking && shown(I)) return WALK_MS[quality];
+      for (const I of items.values()) {
+        if (!shown(I)) continue;
+        if (I.walking || I.mode === "sitting" || I.mode === "rising" || I.idle || (lifelike(I) && (I.seatDue || I.idleDue))) return WALK_MS[quality];
+      }
       return 0;
     },
     /** Is a tag on its stem drawn at all? */
@@ -846,7 +1023,9 @@ export function createTrackedLayer(ctx){
       const legs = (I) => { const J = I.body && I.body.g.userData && I.body.g.userData.parts && I.body.g.userData.parts.joints;
         return J ? { hips: J.legs.map(L => r(L.hip.rotation.x)), knees: J.legs.map(L => r(L.knee.rotation.x)), y: r(J.body.position.y) } : null; };
       return [...items.values()].map(I => ({ key: I.key, kind: I.kind, legs: legs(I), floor: I.F ? I.F.fl.id : null, at: [r(I.at.x), r(I.at.y), r(I.at.z)],
-        to: [r(I.to.x), r(I.to.y), r(I.to.z)], yaw: r(I.yaw), walking: I.walking, walked: r(I.walked), marker: !!I.marker, plain: !!I.plain, shown: shown(I),
+        to: [r(I.to.x), r(I.to.y), r(I.to.z)], way: (I.way || []).map(p => [r(p.x), r(p.z)]), mode: I.mode, seat: I.seat ? I.seat.key : null, sitK: r(I.sitK || 0), idle: I.idle ? I.idle.kind : null,
+        stillReads: I.stillReads || 0, noSeat: !!I.noSeat,
+        yaw: r(I.yaw), walking: I.walking, walked: r(I.walked), marker: !!I.marker, plain: !!I.plain, shown: shown(I),
         name: I.name ? I.name.text : null, halo: I.halo ? r(I.halo.scale.x) : null, ground: I.halo ? r(I.at.y + I.lift.y + I.halo.position.y) : null,
         dim: !!I.dim, opacity: I.body ? Math.max(...(I.body.dimMats && I.body.dimMats.length ? I.body.dimMats.map(m => m.opacity) : [1])) : null,
         pinned: !!I.pinned, card: I.card ? { title: I.card.title, lines: I.card.lines.slice() } : null }));

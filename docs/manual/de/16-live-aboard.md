@@ -67,7 +67,10 @@ Etage für ihr Blatt.
 **Set as home** macht die aktuelle Ansicht zu der, mit der die Seitenleiste öffnet und zu der sie
 zurückgeht. **Views ▾ → Look** wählt die Farben dieses Bildschirms: **Same as Settings**,
 **Classic**, **Studio** oder ein Showcase-Thema. Hak **By the sun** an für einen Look am Tag und
-einen anderen nach Sonnenuntergang.
+einen anderen nach Sonnenuntergang. In den Farben von Classic (Classic oder der Look des Atlas bei
+ausgeschaltetem Showcase) wird eine hell beleuchtete Fläche (eine weiße Wand in voller Sonne, ein
+Boden unter einer Lampe) sanft weißer statt flach weiß, und das Dunkle ist etwas tiefer: Das Haus
+wirkt kontrastreicher. Namen, Chips und Leuchten behalten ihre genauen Farben.
 
 **Rooms ▾** listet jeden Raum unter seiner Etage. Wähl einen: Die Ansicht fliegt zu ihm, und sein
 Feld öffnet sich, mit den Geräten und Knöpfen des Raums (jeder Schalter mit **Undo**), seinen Szenen

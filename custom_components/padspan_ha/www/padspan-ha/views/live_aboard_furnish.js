@@ -518,10 +518,28 @@ export function createFurnish(ctx){
       gb.setAttribute("data-la3d-scan-fill", "menu");
       menu.appendChild(gb);
     }
-    // The robot vacuum's map (2026-11-30): its shapes on this floor, and the clear-cut ones in one step.
-    const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null;
-    if (rLeft.length) {
+    // The robot vacuum's map (2026-11-30): its shapes on this floor, and the clear-cut ones in one step; and
+    // (2026-12-13) the doorways and openings its map data names, on the floor it is linked to.
+    const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null, rDoors = robotDoorsHere();
+    const rFloors = !!(ctx.robotMap && ctx.robotMap() && ctx.FIN && floorById(ctx.robotMap().floor_id));
+    if (rLeft.length || rDoors || rFloors) {
       menu.appendChild(d("h5", null, t("From the robot's map")));
+    }
+    if (rFloors) {
+      const fb = btn(t("Floors from the robot"),
+        t("Each room's floor from the robot: the floor type its app keeps for the room, and what its camera's photos show, read by the AI chosen in Settings → AI. One Undo takes them all back"),
+        () => { closeMenu(); robotFloors(); });
+      fb.setAttribute("data-la3d-robot", "floors");
+      menu.appendChild(fb);
+    }
+    if (rDoors) {
+      const ob = btn(t("Doorways and openings"),
+        t("Where the robot's map shows a way from one room to the next: a doorway where it is a door's width, an opening where it is wider, cut into the walls. One Undo takes them all back"),
+        () => { closeMenu(); robotDoors(); });
+      ob.setAttribute("data-la3d-robot", "doors");
+      menu.appendChild(ob);
+    }
+    if (rLeft.length) {
       const sb = btn(robotOn ? t("Hide the robot's map") : tn(rLeft.length, "Show the robot's map ({n} shape)", "Show the robot's map ({n} shapes)"),
         t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
       sb.setAttribute("data-la3d-robot", "show");
@@ -608,12 +626,17 @@ export function createFurnish(ctx){
   }
 
   // ── the flows (contracts §4) ──────────────────────────────────────────────
+  /** One of its optional modules (a flow's; the photo's shrinking, the robot link's map data), or null when it
+   *  cannot be loaded: only its button does nothing then. */
+  async function modOf(file){
+    const base = ctx.base || "";
+    return await import(`./${file}${base}`).catch(() => null);
+  }
   async function loadFlows(){
     if (mods) return mods;
-    const base = ctx.base || "";
     mods = {};
     await Promise.all(FLOWS.map(async ([k, , file, fn]) => {
-      const m = await import(`./${file}${base}`).catch(() => null);
+      const m = await modOf(file);
       mods[k] = m && typeof m[fn] === "function" ? m[fn] : null;
       // Share only once the shared library's server is live (live_aboard_library.js).
       if (k === "library" && m && typeof m.shareFlow === "function" && m.LIBRARY_SERVER_LIVE !== false) share = m.shareFlow;
@@ -939,7 +962,7 @@ export function createFurnish(ctx){
     const h = d("h4");
     h.append(d("span", null, t("{room}: floor and walls", { room: name })), btn("✕", t("Close"), () => closeRoom(), "la3d-x"));
     el.appendChild(h);
-    el.appendChild(d("p", "la3d-sub", t("They show in the Classic and Studio looks. A Showcase theme keeps its own look.")));
+    el.appendChild(d("p", "la3d-sub", t("They show in the Classic and Studio looks, and the Atlas's look with Showcase off. A Showcase theme keeps its own look.")));
     // The floor: as drawn (the room's colour), or a material.
     el.appendChild(d("div", "la3d-sec", t("Floor")));
     const pick = d("select", "la3d-fin");
@@ -953,6 +976,19 @@ export function createFurnish(ctx){
       finishEdit((rooms) => { const q = { ...(rooms[name] || {}) }; if (v) q.floor = v; else delete q.floor; rooms[name] = q; }, v ? `house3d_finish:floor:${v}` : null);
     }));
     el.appendChild(pick);
+    // Its own colour (with a material, instead of the material's), and both read off a photo of the floor by the
+    // AI Task chosen in Settings → AI (house3d_from_photo, target floor): whatever AI the house has, local or not.
+    el.appendChild(colourRow(t("Its colour"), e.floor_colour || null, e.floor && FIN.MATERIALS[e.floor] ? FIN.MATERIALS[e.floor].base : "#8b8274",
+      (v) => finishEdit((rooms) => { const q = { ...(rooms[name] || {}) }; if (v) q.floor_colour = v; else delete q.floor_colour; rooms[name] = q; }, null),
+      t("The floor's own colour")));
+    const shot = d("input");
+    shot.type = "file"; shot.accept = "image/*"; shot.hidden = true;
+    shot.addEventListener("change", guard(() => { const f = shot.files && shot.files[0]; shot.value = ""; if (f) floorFromPhoto(name, f); }));
+    const fb = btn(t("Read the floor from a photo"), t("Take or pick a photo of this room's floor: the AI chosen in Settings → AI says what it is and its colour"), () => shot.click());
+    fb.setAttribute("data-la3d-floor-photo", "1");
+    const fr = d("div", "la3d-acts");
+    fr.append(seg(fb), shot);
+    el.appendChild(fr);
     if (!r.outdoor) {
       // Its walls inside, and one wall a colour of its own.
       el.appendChild(d("div", "la3d-sec", t("Walls")));
@@ -990,6 +1026,33 @@ export function createFurnish(ctx){
     el.classList.add("on");
     return true;
   }
+  /** A photo of a room's floor read by the house's AI Task (house3d_from_photo, target "floor"): its material and
+   *  colour into the draft as one step. The photo is made small first and kept nowhere. */
+  async function floorFromPhoto(name, file){
+    const host = ctx.host() || {}, call = typeof host.callWS === "function" ? host.callWS : null;
+    if (!call) { ctx.hint(t("No connection to Home Assistant."), true); return; }
+    ctx.hint(t("Reading the floor in the photo…"));
+    let r = null;
+    try {
+      const PH = await modOf("live_aboard_photo.js");
+      if (!PH) throw new Error(t("The photo could not be read."));
+      const small = await PH.shrinkPhoto(file);
+      r = await call({ type: "padspan_ha/house3d_from_photo", target: "floor", photo: small.b64 });
+    } catch (e) {
+      ctx.hint(String((e && (e.message || e.code)) || t("The photo could not be read.")), true);
+      return;
+    }
+    if (!r || !r.ok || !FIN_FLOORS().includes(r.floor)) { ctx.hint((r && r.message) || t("The AI could not tell what the floor is. Try a photo with more of the floor in it."), true); return; }
+    finishEdit((rooms) => {
+      const q = { ...(rooms[name] || {}), floor: r.floor };
+      if (r.colour) q.floor_colour = r.colour; else delete q.floor_colour;
+      rooms[name] = q;
+    }, `house3d_finish:floor:${r.floor}`);
+    tele("house3d_finish:photo");
+    ctx.hint(t("Read as {what}: {material}{colour}. Undo puts it back; nothing is kept until Save.", { what: r.what || MATERIAL_WORDS[r.floor](),
+      material: MATERIAL_WORDS[r.floor](), colour: r.colour ? `, ${r.colour}` : "" }));
+  }
+  const FIN_FLOORS = () => (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [];
   /** The wall a row points at, outlined on its floor while no piece is picked. */
   function markWall(){
     const got = !sel && wallMark && eachWall && ctx.active() && ctx.FIN ? roomOf(wallMark) : null;
@@ -1517,6 +1580,59 @@ export function createFurnish(ctx){
   function dismissed(){
     try { const v = JSON.parse((ctx.pref && ctx.pref.get(ROBOT_GONE_KEY)) || "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); }
     catch (_) { return new Set(); }
+  }
+  /** Each room's floor from the robot (robot_floors.py: its floor types, its photos read by the house's AI Task), into
+   *  the draft as one step: a room its photos say something about takes their material and colour, any other room
+   *  the robot's floor type. Reading photos can take minutes on a local AI: the hint says so while it runs. */
+  async function robotFloors(){
+    const host = ctx.host() || {}, call = typeof host.callWS === "function" ? host.callWS : null, map = ctx.robotMap ? ctx.robotMap() : null;
+    if (!call || !map) { ctx.hint(t("No connection to Home Assistant."), true); return; }
+    ctx.hint(t("Reading the robot's floors… with its photos and a local AI this can take a few minutes."));
+    let r = null;
+    try { r = await call({ type: "padspan_ha/house3d_robot_floors" }); } catch (e) { ctx.hint(String((e && (e.message || e.code)) || t("The robot's floors could not be read.")), true); return; }
+    const mats = (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [];
+    const stills = (r && r.stills) || {}, types = (r && r.types) || {}, names = new Set([...Object.keys(types), ...Object.keys(stills)]);
+    const fromPhotos = Object.keys(stills).filter(n => mats.includes(stills[n].floor)).length;
+    const why = r && r.why === "no_photos" ? t("The robot keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours come from them.")
+      : r && r.why === "no_ai" ? t("Choose an AI in Settings → AI and the robot's photos give each floor its colour too.")
+      : r && r.why === "photos_off" ? t("Reading photos is switched off in Settings → AI.") : "";
+    if (!names.size) { ctx.hint(why || t("The robot's map says nothing about the floors yet."), !why); return; }
+    finishEdit((rooms) => {
+      for (const n of names) {
+        const s = stills[n], ty = types[n], floor = s && mats.includes(s.floor) ? s.floor : mats.includes(ty) ? ty : null;
+        if (!floor) continue;
+        const q = { ...(rooms[n] || {}), floor };
+        if (s && s.floor === floor && s.colour) q.floor_colour = s.colour;
+        rooms[n] = q;
+      }
+    }, null);
+    tele("house3d_finish:robot");
+    ctx.hint([t("From the robot: {n} rooms' floors, {p} of them from its photos. One Undo takes them back; nothing is kept until Save.", { n: names.size, p: fromPhotos }), why].filter(Boolean).join(" "));
+  }
+  /** Can the robot's doorways and openings be read: its link reads a camera, Home Assistant is here, its floor is drawn? */
+  function robotDoorsHere(){
+    const map = ctx.robotMap ? ctx.robotMap() : null;
+    return !!(map && map.camera && Array.isArray(map.robot_to_m) && ctx.DRAFT && ctx.hass && ctx.hass() && floorById(map.floor_id));
+  }
+  /** The doorways and openings the robot's map data names (robovac_link.js readMapData: doors), on its floor's walls
+   *  (DRAFT.robotOpenings), into the draft as one step: only those where nothing is drawn yet. */
+  async function robotDoors(){
+    const map = ctx.robotMap ? ctx.robotMap() : null, hass = ctx.hass ? ctx.hass() : null, F = map ? floorById(map.floor_id) : null;
+    if (!map || !hass || !F || !ctx.DRAFT) return;
+    let md = null;
+    try {
+      const RL = await modOf("robovac_link.js");
+      md = RL ? await RL.readMapData(hass, map.camera) : null;
+    } catch (_) { md = null; }
+    if (!md) { ctx.hint(t("The robot's map could not be read just now. Try again once it is back on its dock."), true); return; }
+    const list = ctx.DRAFT.robotOpenings(md.doors, map.robot_to_m, (F.pieces || []).map(P => P.pc).filter(Boolean));
+    if (!list.length) { ctx.hint(t("The robot's map shows no doorway or opening that is not drawn already.")); return; }
+    const fid = String(map.floor_id);
+    if (!ctx.change((c) => { for (const o of list) c.openings[ctx.DRAFT.newOpeningId("doorway")] = ctx.DRAFT.robotOpeningEntry(o, fid); })) return;
+    tele("house3d_robot:openings");
+    ctx.redraw();
+    const doorways = list.filter(o => o.kind === "doorway").length;
+    ctx.hint(t("From the robot's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.", { d: doorways, o: list.length - doorways }));
   }
   /** The robot's shapes on a floor, less those forgotten and those a placed piece already stands on. */
   function robotLeft(fid){

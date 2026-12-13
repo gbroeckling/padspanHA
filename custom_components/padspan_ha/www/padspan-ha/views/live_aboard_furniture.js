@@ -3212,6 +3212,17 @@ export function poseFigure(group, phase = 0, amount = 0, breath = null){
   return J ? BODY.gaitPose(J, phase, amount, breath) : false;
 }
 
+/** A lifelike figure sitting on a seat seatH m high (k 0 standing to 1 seated: BODY.sitPose); false for any other. */
+export function poseFigureSit(group, seatH, k = 1){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? BODY.sitPose(J, seatH, k) : false;
+}
+/** A lifelike figure in one of its idle moments (BODY.idlePose: kind, p 0..1); false for any other. */
+export function poseFigureIdle(group, kind, p){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? BODY.idlePose(J, kind, p) : false;
+}
+
 /** How far a lifelike figure goes on one whole turn of its walk (m), or 0. */
 export function figureStride(group){
   const J = group && group.userData && group.userData.parts && group.userData.parts.joints;

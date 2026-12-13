@@ -96,6 +96,21 @@ Saugroboter-Import an), kann Furnish sie lesen:
 - **An die Roboterkarte anpassen**, bei einem Stück, das du schon über eine der Formen gestellt hast,
   gibt ihm deren Breite und Tiefe; seine eigene Höhe behält es.
 - **Kein Möbelstück** vergisst eine Form (eine Tasche, eine Kiste, ein Hundebett) in diesem Browser.
+- **Teppiche.** Ein Roboter, dessen Teppichsensor Teppiche gefunden hat (ein Dreame- oder MOVA-Roboter
+  über seine Home-Assistant-Integration), bietet jeden als Teppich an der Stelle an, wo er liegt, vom
+  Roboter benannt, so zeigt der Boden, wo er Teppich ist und wo hart. Ein in der App des Roboters
+  gelöschter Teppich bleibt weg.
+- **Durchgänge und Öffnungen**, unter **Bauen ▾**, schneidet jeden Weg von einem Raum in den nächsten,
+  den die Karte des Roboters nennt, in die Wände: einen **Durchgang**, wo er etwa so breit wie eine Tür
+  ist, eine **Öffnung** (ohne Wand darüber, vom Boden bis zur Decke), wo er breiter ist. Wo schon eine
+  Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Heute braucht das einen
+  Dreame- oder MOVA-Roboter, dessen Karte sie auflistet.
+- **Böden vom Roboter**, unter **Bauen ▾**, gibt jedem Raum seinen Boden: die Bodenart, die die App des
+  Roboters für den Raum kennt (Fliesen oder Holz), und wo der Roboter Fotos von dem behält, was er auf
+  dem Boden findet (seine Hindernisbilder, in seiner App oder in Home Assistant eingeschaltet), das
+  Material und die Farbe, die diese Fotos zeigen, gelesen von der KI, die du unter **Einstellungen →
+  KI** gewählt hast. Bis zu acht Fotos, zwei pro Raum, werden gelesen; mit einer lokalen KI kann das
+  einige Minuten dauern. Eine Cloud-KI wird pro Foto über dein eigenes Konto bezahlt.
 
 Nichts bleibt, bis du **Speichern** drückst. PadSpan liest die Karte des Roboters nach jeder
 Reinigung und behält nur die gefundenen Formen und eine grobe Kopie der neuesten Karte, um sie unter
@@ -111,7 +126,15 @@ Hauses, um ihn zu schließen.
 
 - **Boden**: **Wie gezeichnet** (die Farbe des Raums, wie bisher) oder ein Material: **Holz**,
   **Helles Holz**, **Fliesen**, **Stein**, **Teppich** oder **Beton**. Jedes wird in seiner eigenen
-  Farbe mit seinen Dielen oder Fugen gezeichnet, rechtwinklig zur längsten Wand des Raums verlegt.
+  Farbe mit seinen Dielen oder Fugen gezeichnet, rechtwinklig zur längsten Wand des Raums verlegt. Auf
+  **High** glänzen Holz, Fliesen, Stein und Beton: Lampen und Sonne zeigen sich darin als weiche
+  Spiegelungen, die mit der Ansicht wandern (Fliesen am meisten, Teppich gar nicht); ein Raum ohne
+  Material glänzt ein wenig.
+- **Seine Farbe**: die eigene Farbe des Bodens, statt der des Materials.
+- **Boden aus einem Foto lesen**: nimm oder wähle ein Foto vom Boden des Raums, und die KI, die du
+  unter **Einstellungen → KI** gewählt hast, sagt, woraus er ist und welche Farbe er hat, und setzt
+  beides. Jede KI-Aufgabe, die Home Assistant hat, geht: eine lokale (Ollama) oder eine aus der Cloud
+  (OpenAI, Google, Anthropic). Das Foto wird erst verkleinert, einmal gesendet und nirgends behalten.
 - **Wände**: die Farbe der Wände des Raums innen. Die andere Seite einer gemeinsamen Wand behält die
   Farbe des Nachbarraums.
 - **Eine Wand in eigener Farbe**: listet die Wände des Raums mit Nummer und Länge auf; zeigst du auf
@@ -123,9 +146,10 @@ Jede Änderung ist ein **Undo**, und nichts wird behalten bis **Save**. Böden u
 Aboards eigener Datei, also nimmt ein PadSpan-Backup sie mit, und eine Wiederherstellung bringt sie
 zurück.
 
-Sie erscheinen in Live Aboards eigenen Looks, **Classic** und **Studio** (**Views ▾ → Look**). Ein
-Showcase-Theme und der Look des Atlas behalten ihre eigenen Farben: Dort sieht das Haus aus wie
-vorher. Solange du nichts wählst, ändert sich nirgends etwas.
+Sie erscheinen in Live Aboards eigenen Looks, **Classic** und **Studio** (**Views ▾ → Look**), und im
+Look des Atlas bei ausgeschaltetem Showcase (die Farben von Classic). Ein Showcase-Theme behält seine
+eigenen Farben: Dort sieht das Haus aus wie vorher. Solange du nichts wählst, ändert sich nirgends
+etwas.
 
 ## Ein Stück bewegen und einstellen
 
@@ -187,6 +211,13 @@ bleibt, wo es ist.
   Beine. Eine neue Figur beginnt lebensecht. Eine Figur, die du früher gemacht hast, bleibt einfach,
   bis du sie änderst. Ein Foto füllt Kleidung und Farben aus, nie den Körper, einen Bart oder die
   Augenfarbe.
+- **Türen, Sitze und Stillstehen.** Geht eine Person in einen anderen Raum, geht sie durch die Tür,
+  den Durchgang oder die Öffnung dazwischen, nicht durch die Wand; ist keine eingezeichnet, quert sie
+  rechtwinklig die Mitte der Wand, die die Räume teilen. Wer an einer Stelle bei einem Sofa, einem
+  Stuhl oder einer Bank bleibt (zwei Lesungen der Live-Karte hintereinander, ein paar Sekunden
+  auseinander), geht hin und setzt sich, und steht auf, bevor er woanders hingeht. Auf **High**
+  verlagert jemand, der steht, ab und zu sein Gewicht oder schaut sich um. Zwischen diesen Momenten
+  kostet eine stehende oder sitzende Person kein Zeichnen.
 - **Halte eine Person in Live Aboard gedrückt**, um ihre Figur dort zu ändern, wo sie steht: Die
   Karte zeigt die gehende Figur neben ihren Einstellungen, und **Save** behält sie. Wer noch keine
   Figur hat, bekommt dort eine neue. Ein Tippen zeigt weiter die kleine Karte der Person. Auf einem

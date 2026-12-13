@@ -352,7 +352,6 @@
 "As drawn": "Wie gezeichnet",
 "Back to the colour it had": "Zurück zur Farbe, die es hatte",
 "{room}: floor and walls": "{room}: Boden und Wände",
-"They show in the Classic and Studio looks. A Showcase theme keeps its own look.": "Sie erscheinen in den Looks Classic und Studio. Ein Showcase-Theme behält seinen eigenen Look.",
 "Floor": "Boden",
 "As drawn (the room's colour)": "Wie gezeichnet (die Farbe des Raums)",
 "Walls": "Wände",
@@ -361,7 +360,10 @@
 "One wall a colour of its own ▴": "Eine Wand in eigener Farbe ▴",
 "One wall a colour of its own ▾": "Eine Wand in eigener Farbe ▾",
 "List its walls, each with a colour": "Seine Wände auflisten, jede mit einer Farbe",
-"{n} walls have their own": {"one": "1 Wand hat ihre eigene", "other": "{n} Wände haben ihre eigene"},
+"{n} walls have their own": {
+"one": "1 Wand hat ihre eigene",
+"other": "{n} Wände haben ihre eigene"
+},
 "Wall {n}, {len}": "Wand {n}, {len}",
 "Outside walls": "Außenwände",
 "The colour of the outside walls on {floor}": "Die Farbe der Außenwände auf {floor}",
@@ -399,5 +401,29 @@
 "seen in {n} cleans": {
 "one": "bei {n} Reinigung gesehen",
 "other": "bei {n} Reinigungen gesehen"
-}
+},
+"Choose an AI in Settings → AI and the robot's photos give each floor its colour too.": "Wähle unter Einstellungen → KI eine KI, dann geben die Fotos des Roboters jedem Boden auch seine Farbe.",
+"Doorways and openings": "Durchgänge und Öffnungen",
+"Each room's floor from the robot: the floor type its app keeps for the room, and what its camera's photos show, read by the AI chosen in Settings → AI. One Undo takes them all back": "Der Boden jedes Raums vom Roboter: die Bodenart, die seine App für den Raum kennt, und was die Fotos seiner Kamera zeigen, gelesen von der unter Einstellungen → KI gewählten KI. Ein Rückgängig nimmt alle zurück",
+"Floors from the robot": "Böden vom Roboter",
+"From the robot's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.": "Aus der Karte des Roboters: {d} Durchgänge, {o} Öffnungen. Ein Rückgängig nimmt sie zurück; erst Speichern behält sie.",
+"From the robot: {n} rooms' floors, {p} of them from its photos. One Undo takes them back; nothing is kept until Save.": "Vom Roboter: die Böden von {n} Räumen, {p} davon aus seinen Fotos. Ein Rückgängig nimmt sie zurück; erst Speichern behält sie.",
+"Its colour": "Seine Farbe",
+"No connection to Home Assistant.": "Keine Verbindung zu Home Assistant.",
+"Read as {what}: {material}{colour}. Undo puts it back; nothing is kept until Save.": "Gelesen als {what}: {material}{colour}. Rückgängig stellt es wieder her; erst Speichern behält es.",
+"Read the floor from a photo": "Boden aus einem Foto lesen",
+"Reading photos is switched off in Settings → AI.": "Das Lesen von Fotos ist unter Einstellungen → KI ausgeschaltet.",
+"Reading the floor in the photo…": "Der Boden im Foto wird gelesen …",
+"Reading the robot's floors… with its photos and a local AI this can take a few minutes.": "Die Böden des Roboters werden gelesen … mit seinen Fotos und einer lokalen KI kann das einige Minuten dauern.",
+"Take or pick a photo of this room's floor: the AI chosen in Settings → AI says what it is and its colour": "Nimm oder wähle ein Foto vom Boden dieses Raums: die unter Einstellungen → KI gewählte KI sagt, was es ist und welche Farbe er hat",
+"The AI could not tell what the floor is. Try a photo with more of the floor in it.": "Die KI konnte nicht erkennen, was für ein Boden das ist. Versuche ein Foto, auf dem mehr Boden zu sehen ist.",
+"The floor's own colour": "Die eigene Farbe des Bodens",
+"The photo could not be read.": "Das Foto konnte nicht gelesen werden.",
+"The robot keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours come from them.": "Der Roboter behält noch keine Fotos: schalte in seiner App oder in Home Assistant seine Hindernisbilder ein, lass ihn reinigen, dann kommen die Farben der Böden aus ihnen.",
+"The robot's floors could not be read.": "Die Böden des Roboters konnten nicht gelesen werden.",
+"The robot's map could not be read just now. Try again once it is back on its dock.": "Die Karte des Roboters konnte gerade nicht gelesen werden. Versuche es wieder, wenn er an seiner Station ist.",
+"The robot's map says nothing about the floors yet.": "Die Karte des Roboters sagt noch nichts über die Böden.",
+"The robot's map shows no doorway or opening that is not drawn already.": "Die Karte des Roboters zeigt keinen Durchgang und keine Öffnung, die nicht schon eingezeichnet ist.",
+"They show in the Classic and Studio looks, and the Atlas's look with Showcase off. A Showcase theme keeps its own look.": "Sie erscheinen in den Ansichten Klassisch und Studio sowie in der Ansicht des Atlas bei ausgeschaltetem Showcase. Ein Showcase-Thema behält sein eigenes Aussehen.",
+"Where the robot's map shows a way from one room to the next: a doorway where it is a door's width, an opening where it is wider, cut into the walls. One Undo takes them all back": "Wo die Karte des Roboters einen Weg von einem Raum in den nächsten zeigt: ein Durchgang, wo er so breit wie eine Tür ist, eine Öffnung, wo er breiter ist, in die Wände geschnitten. Ein Rückgängig nimmt alle zurück"
 }

@@ -85,6 +85,19 @@ Robot Vacuum Import on), Furnish can read it:
 - **Size to the robot map**, on a piece you already placed over one of the shapes, gives it the
   shape's width and depth; it keeps its own height.
 - **Not furniture** forgets a shape (a bag, a box, a pet's bed) on this browser.
+- **Rugs.** A robot whose carpet sensor found rugs (a Dreame or MOVA robot through its Home
+  Assistant integration) offers each as a rug where it lies, named by the robot, so the floor shows
+  where it is carpet and where it is hard. A carpet deleted in the robot's app is left out.
+- **Doorways and openings**, under **Build ▾**, cuts into the walls each way from one room to the next
+  that the robot's map names: a **doorway** where it is about a door's width, an **opening** (no wall
+  over it, floor to ceiling) where it is wider. One where a door, window or doorway is drawn already
+  is left out. Today this needs a Dreame or MOVA robot, whose map lists them.
+- **Floors from the robot**, under **Build ▾**, gives each room its floor: the floor type the robot's
+  app keeps for the room (tile or wood), and, where the robot keeps photos of what it finds on the
+  floor (its obstacle pictures, switched on in its app or in Home Assistant), the material and colour
+  those photos show, read by the AI you chose in **Settings → AI**. Up to eight photos, two a room,
+  are read; with a local AI that can take a few minutes. A cloud AI is paid per photo by your own
+  account.
 
 Nothing is kept until you press **Save**. PadSpan reads the robot's map after each clean and keeps
 only the shapes it found and one coarse copy of the latest map to draw under the house. A house
@@ -99,7 +112,14 @@ another room to switch to it; tap outside the house to close it.
 
 - **Floor**: **As drawn** (the room's colour, as before), or a material: **Wood**, **Light wood**,
   **Tile**, **Stone**, **Carpet** or **Concrete**. Each is drawn with its own colour and its planks or
-  joints, laid square to the room's longest wall.
+  joints, laid square to the room's longest wall. On **High**, wood, tile, stone and concrete have a
+  sheen: the lamps and the sun show in them as soft reflections that move with the view (tile the
+  most, carpet none); a room with no material has a little.
+- **Its colour**: the floor's own colour, instead of the material's.
+- **Read the floor from a photo**: take or pick a photo of the room's floor, and the AI you chose in
+  **Settings → AI** says what it is made of and its colour, and sets both. Any AI Task Home Assistant
+  has works: a local one (Ollama) or a cloud one (OpenAI, Google, Anthropic). The photo is made small
+  first, sent once, and kept nowhere.
 - **Walls**: the colour of the room's walls on the inside. The other side of a wall it shares keeps the
   next room's colour.
 - **One wall a colour of its own**: lists the room's walls by number and length; pointing at a row
@@ -110,9 +130,9 @@ another room to switch to it; tap outside the house to close it.
 Each change is one **Undo**, and nothing is kept until **Save**. The floors and walls are in Live
 Aboard's own file, so a PadSpan backup carries them and a restore brings them back.
 
-They show in Live Aboard's own looks, **Classic** and **Studio** (**Views ▾ → Look**). A Showcase
-theme, and the Atlas's look, keep their own colours: there the house looks as it did. Until you pick
-something, nothing changes anywhere.
+They show in Live Aboard's own looks, **Classic** and **Studio** (**Views ▾ → Look**), and in the
+Atlas's look with Showcase off (Classic's colours). A Showcase theme keeps its own colours: there the
+house looks as it did. Until you pick something, nothing changes anywhere.
 
 ## Moving and setting a piece
 
@@ -165,6 +185,12 @@ renamed, the piece follows it; if it is deleted, the piece shows **Unlinked** an
   each foot stays where it is put down while the body passes over it, and the arms swing against
   the legs. A new figure starts lifelike. A figure you made before stays simple until you change
   it. A photo fills in the clothes and colours, never which body, a beard or the eyes' colour.
+- **Doors, seats and standing still.** Going into another room, a person walks through the door,
+  doorway or opening between the two, not through the wall; with none drawn, they cross square to the
+  middle of the wall the rooms share. Someone who stays in one spot by a sofa, a chair or a bench (two
+  reads of the live map in a row, a few seconds apart) walks to it and sits, and gets up before going
+  anywhere else. On **High**, someone standing shifts their weight or looks round now and then. A
+  person standing or seated costs no drawing at all between those moments.
 - **Hold a person in Live Aboard** to change their figure where they stand: the card shows the
   figure walking beside its settings, and **Save** keeps it. Someone with no figure yet gets a new
   one there. A tap still shows their small card. The card does not open on a wall screen.

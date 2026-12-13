@@ -430,6 +430,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_house3d_photo import WS_COMMANDS as _house3d_photo_commands
     for _cmd in _house3d_photo_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # Floors from the robot vacuum (robot_floors.py): its floor types, and its photos read by the same AI Task; stores nothing.
+    from .robot_floors import WS_COMMANDS as _robot_floors_commands
+    for _cmd in _robot_floors_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Stairs read off a floor plan by the same AI Task (ws_house3d_stairs.py, Settings → AI); stores nothing.
     from .ws_house3d_stairs import WS_COMMANDS as _house3d_stairs_commands
     for _cmd in _house3d_stairs_commands:

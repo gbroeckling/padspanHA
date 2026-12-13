@@ -783,6 +783,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
     "figure_card",                                  # a person's figure card: a hold on them in 3D
     "figure_body",                                  # the lifelike figure's shapes and walk (the builders use them)
+    "view_tone",                                    # the 3D house's tone mapping: Studio's, and Classic's roll-off
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
     "robovac_found",                                # What the robot found: the card's section of findings and questions
     "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
@@ -1038,7 +1039,7 @@ HOUSE3D_ROOM_WAYS: tuple[str, ...] = ("list", "chip")
 # drawn with any of them showing (:drawn). Never which room, floor or colour.
 HOUSE3D_FLOOR_MATERIALS: tuple[str, ...] = ("wood", "light_wood", "tile", "stone", "carpet", "concrete")
 HOUSE3D_FINISH_EVENTS: frozenset[str] = frozenset(
-    {f"house3d_finish:{w}" for w in ("drawn", "wall", "one_wall", "outside")}
+    {f"house3d_finish:{w}" for w in ("drawn", "wall", "one_wall", "outside", "photo", "robot")}
     | {f"house3d_finish:floor:{m}" for m in HOUSE3D_FLOOR_MATERIALS}
 )
 # Walk-through (2026-11-24, views/live_aboard_house.js WALK_WAYS, the same words): a walk at eye height started
@@ -1048,13 +1049,13 @@ HOUSE3D_WALK_WAYS: tuple[str, ...] = ("start", "keys", "stick", "drag", "stairs"
 # Furniture from the robot vacuum's map (2026-11-30, robot_furnish.py; views/live_aboard_house.js ROBOT_KINDS and
 # ROBOT_EVENTS, the same words), each time: Furnish's Robot map shown (house3d_robot:shown), a shape placed as a kind
 # (:picked:<kind>, an island its own word, any kind not listed "other"), the plain ones placed in one step (:plain), a
-# shape forgotten (:dismissed), a piece sized to one (:sized), and a Save that kept a piece from it (:saved). Never
-# where, which room or what size.
+# shape forgotten (:dismissed), a piece sized to one (:sized), a Save that kept a piece from it (:saved), and the
+# doorways and openings its map names put in in one step (:openings, 2026-12-13). Never where, which room or what size.
 HOUSE3D_ROBOT_KINDS: tuple[str, ...] = ("bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf",
                                         "base_cabinet", "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman",
-                                        "island", "other")
+                                        "island", "rug", "other")
 HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
-    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved")}
+    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved", "openings")}
     | {f"house3d_robot:picked:{k}" for k in HOUSE3D_ROBOT_KINDS}
 )
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
@@ -1082,7 +1083,7 @@ PHOTO_READ_OUTCOMES: tuple[str, ...] = ("ok", "no_ai_task", "bad_answer", "error
 # And (0.38.187) what each photo sent to the AI Task was of (photo_subject:
 # furniture, tag, scanner or person) and how long the AI took to answer
 # (photo_secs:<band>, answered or failed). Never the photo or the answer.
-PHOTO_SUBJECTS: tuple[str, ...] = ("furniture", "tag", "scanner", "person")
+PHOTO_SUBJECTS: tuple[str, ...] = ("furniture", "tag", "scanner", "person", "floor")
 PHOTO_SECS: tuple[str, ...] = ("lt5", "5_15", "15_45", "gt45")
 # And (2026-10-31) how a furniture photo with no kind picked was read: the
 # quick look named its kind and that kind's own read answered (photo_quick:ok),

@@ -97,8 +97,8 @@ export const WALK_WAYS = ["start", "keys", "stick", "drag", "stairs"];
 // Robot map shown, a shape placed as a kind (by its kind only; an island its own word, any other kind "other"), the
 // plain ones placed in one step, a shape forgotten, a piece sized to one, and a Save that kept one. Never where.
 export const ROBOT_KINDS = ["bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf", "base_cabinet",
-  "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman", "island", "other"];
-export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved"].map(w => `house3d_robot:${w}`),
+  "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman", "island", "rug", "other"];
+export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved", "openings"].map(w => `house3d_robot:${w}`),
   ...ROBOT_KINDS.map(k => `house3d_robot:picked:${k}`)];
 export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),
@@ -1057,12 +1057,13 @@ export function wallElements(pc, floorH, sides = null){
       // lower floor (splitBarriers, openingPlaces) runs from that door's sill
       // (foot_m, below this floor: down a raised level's stem) to its top
       // (head_m, which may be under this floor: then no gap above it at all).
+      // One as high as the room or higher (an opening from the robot's map, DRAFT.robotOpeningEntry) has no wall over it.
       const low = -SLAB_T - stem;
       const foot = Math.max(low, Math.min(num(pc.foot_m) ?? 0, 0));
-      const head = Math.max(low, Math.min(num(pc.head_m) ?? DOOR_H, lim.head));
+      const head = (num(pc.head_m) ?? 0) >= top ? top : Math.max(low, Math.min(num(pc.head_m) ?? DOOR_H, lim.head));
       if (head <= foot + 1e-6) { solid(low, top, base); break; }
       if (foot > low + 1e-6) solid(low, foot, base);
-      solid(head, top, base);
+      if (head < top - 1e-6) solid(head, top, base);
       break;
     }
     default: solid(-SLAB_T, top, tint);

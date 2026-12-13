@@ -85,7 +85,7 @@ def test_the_rules_are_plain_numbers_and_the_lists_match_the_servers() -> None:
     # The draft owns the two sections (and imports nothing for them).
     draft = _js(_VIEWS / "live_aboard_draft.js")
     assert 'export const SECTIONS = ["openings", "lights", "devices", "pieces", "figures", "rooms", "floors"];' in draft
-    assert 'const FINISH_KEYS = { rooms: ["floor", "wall", "walls"], floors: ["outside"] };' in draft
+    assert 'const FINISH_KEYS = { rooms: ["floor", "floor_colour", "wall", "walls"], floors: ["outside"] };' in draft
 
 
 def test_materials_are_drawn_in_code_and_only_in_live_aboards_own_looks() -> None:
@@ -95,8 +95,10 @@ def test_materials_are_drawn_in_code_and_only_in_live_aboards_own_looks() -> Non
     body = la[at:at + 2500]
     assert "document.createElement(\"canvas\")" in body and "TextureLoader" not in la and ".jpg" not in body and ".png" not in body
     # The theme wins: they show only with Live Aboard's own colours (Classic, Studio).
-    assert "const finishShown = () => !atlas && (!LOOKS || theme3d === LOOKS.SHOWCASE_LOOKS.classic);" in la
-    assert "const fm = finishShown() ? FIN.floorOf(finNow, r.name) : null;" in la
+    assert ("const finishShown = () => (!atlas && (!LOOKS || theme3d === LOOKS.SHOWCASE_LOOKS.classic)) || (!!atlas && !atlas.on);"
+            in la), "Classic, Studio and the Atlas's look with Showcase off (Classic's colours)"
+    assert ("const fm = finishShown() ? FIN.floorOf(finNow, r.name) : null, fc = finishShown() && FIN.floorColourOf ? "
+            "FIN.floorColourOf(finNow, r.name) : null;") in la, "a floor colour of its own shows where a material does"
     assert "const fin = finishShown() && FIN.hasFinish(finNow) ? finNow : null;" in la
     # Nothing chosen: the walls' program and geometry are the ones from before.
     assert 'm.customProgramCacheKey = () => (spec.two ? "la3d-walltop-two" : "la3d-walltop");' in la

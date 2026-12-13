@@ -238,8 +238,9 @@ const pair = (p) => (Array.isArray(p) && Number.isFinite(Number(p[0])) && Number
 export const WALLS = "255";
 export const CARPET = "512";
 
-/** Its answer as {left, top, grid, w, h, layers: {id: [x, y, n, ...]}, names: [{x, y, name}], dock, robot} (robot
- *  units), or null when it is not map data (dreame_map.py get_data: size is [left, top, ., ., width, height, grid]). */
+/** Its answer as {left, top, grid, w, h, layers: {id: [x, y, n, ...]}, names: [{x, y, name}], dock, robot, doors:
+ *  [[x0, y0, x1, y1]] (the passages it found between two of its rooms, a doorway's or a whole opening's width)}
+ *  (robot units), or null when it is not map data (dreame_map.py get_data: size is [left, top, ., ., width, height, grid]). */
 export function parseMapData(d) {
   const sz = d && Array.isArray(d.size) ? d.size.slice(0, 7).map(Number) : null;
   if (!sz || !d.data || typeof d.data !== "object") return null;
@@ -251,7 +252,9 @@ export function parseMapData(d) {
   const names = (Array.isArray(d.segments) ? d.segments : [])
     .map(s => ({ x: Number(s[1]), y: Number(s[2]), name: b64(s[4]) }))
     .filter(n => Number.isFinite(n.x) && Number.isFinite(n.y) && n.name);
-  return { left, top, grid, w, h, layers, names, dock: pair(d.charger_position), robot: pair(d.robot_position) };
+  const doors = (Array.isArray(d.doors) ? d.doors : []).map(x => (Array.isArray(x) ? x.slice(0, 4).map(Number) : []))
+    .filter(x => x.length === 4 && x.every(Number.isFinite));
+  return { left, top, grid, w, h, layers, names, dock: pair(d.charger_position), robot: pair(d.robot_position), doors };
 }
 
 /** A grid pixel (x, y) in robot units, x right and y up (checked on the owner's robot, 2026-11-30: 92 % of its rooms'

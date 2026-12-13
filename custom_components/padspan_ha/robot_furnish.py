@@ -73,7 +73,7 @@ L_CELLS_MAX = 3000        # an L is looked for on at most this many of a shape's
 UNDERLAY_M = 0.10         # the robot map drawn under Furnish's plan: cells this big
 
 # The clear-cut ones "Place all plain ones" places (the owner's decision 3): these kinds, named or likely.
-PLAIN_KINDS = ("bed", "sofa", "table", "base_cabinet")
+PLAIN_KINDS = ("bed", "sofa", "table", "base_cabinet", "rug")
 
 _ROOM_WORDS = {
     "kitchen": ("kitchen", "küche", "kuche", "cuisine", "keuken", "cocina", "cucina"),
@@ -87,7 +87,7 @@ _ROOM_WORDS = {
     "laundry": ("laundry", "utility", "wasch", "buanderie", "wasruimte"),
 }
 # Tasshack's furniture types (dreame types.py FurnitureType, as its English names read) and the kind each is.
-_ROBOT_TYPES = (("bed", "bed"), ("sofa", "sofa"), ("arm chair", "chair"), ("armchair", "chair"), ("nightst", "nightstand"),
+_ROBOT_TYPES = (("rug", "rug"), ("carpet", "rug"), ("bed", "bed"), ("sofa", "sofa"), ("arm chair", "chair"), ("armchair", "chair"), ("nightst", "nightstand"),
                 ("dining table", "table"), ("coffee table", "table"), ("table", "table"), ("toilet", "wc"),
                 ("refrigerator", "fridge"), ("washing machine", "washer"), ("tv cabinet", "tv"), ("bookshelf", "shelf"),
                 ("shoe cabinet", "dresser"), ("wardrobe", "wardrobe"), ("greenery", "plant"))
@@ -686,6 +686,17 @@ def robot_named(attrs: dict[str, Any], to_world: list[float]) -> tuple[list[dict
         corners = [apply(to_world, x + c * dx - s * dy, y + s * dx + c * dy)
                    for dx, dy in ((-fw / 2, -fh / 2), (fw / 2, -fh / 2), (fw / 2, fh / 2), (-fw / 2, fh / 2))]
         named.append({"kind": kind, "corners": corners})
+    # Its carpets (2026-12-13): the ones its carpet sensor found (`detected_carpets`) and the ones drawn in its app
+    # (`carpets`), less those deleted there, each a rug where it lies: the floor that is carpet, not hard.
+    gone = [c for c in (_carpet_corners(v) for v in attrs.get("deleted_carpets") or []) if c]
+    for v in list(attrs.get("detected_carpets") or []) + list(attrs.get("carpets") or []):
+        c = _carpet_corners(v)
+        if not c:
+            continue
+        mx, my = sum(p[0] for p in c) / 4, sum(p[1] for p in c) / 4
+        if any(_in_poly(mx, my, g) for g in gone):
+            continue
+        named.append({"kind": "rug", "corners": [apply(to_world, x, y) for x, y in c]})
     legs = []
     obs = attrs.get("obstacles")
     for o in (obs.values() if isinstance(obs, dict) else obs or []):
@@ -695,6 +706,22 @@ def robot_named(attrs: dict[str, Any], to_world: list[float]) -> tuple[list[dict
             except (KeyError, TypeError, ValueError):
                 continue
     return named, legs
+
+
+def _carpet_corners(v: Any) -> list[tuple[float, float]] | None:
+    """A carpet's four corners in the robot's units: Tasshack's attribute {x0, y0, ..., x3, y3}, or its map data's
+    list (the corners first); None for anything else."""
+    try:
+        if isinstance(v, dict):
+            pts = [(float(v[f"x{i}"]), float(v[f"y{i}"])) for i in range(4)]
+        elif isinstance(v, (list, tuple)) and len(v) >= 8:
+            pts = [(float(v[2 * i]), float(v[2 * i + 1])) for i in range(4)]
+        else:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return pts if max(xs) - min(xs) > 0 and max(ys) - min(ys) > 0 else None
 
 
 def underlay(grid: dict[str, Any], to_world: list[float]) -> dict[str, Any]:
@@ -974,12 +1001,18 @@ def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 def robot_map(hass) -> dict[str, Any] | None:
     """The latest render's underlay ({floor_id, png_base64, w, h, to_m}) where robot_pieces would offer anything: the
-    first robot's that has one (robot 1 first)."""
+    first robot's that has one (robot 1 first). A link that reads a camera adds it (camera) and the link itself
+    (robot_to_m: the robot's units to the floor's metres), for Furnish's doorways and openings from the robot's map
+    data (live_aboard_draft.js robotOpenings), read by the browser from the camera the way the link's own preview is."""
     for vs in _stores(hass):
         lk = vs.data["link"]
         hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
         if isinstance(hist, dict) and hist.get("link") == link_sig(lk) and hist.get("underlay"):
-            return {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
+            out = {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
+            if lk.get("read") in ("camera_png", "camera_attrs") and str(lk.get("ref") or "").startswith("camera."):
+                out["camera"] = str(lk["ref"])
+                out["robot_to_m"] = [float(v) for v in lk["to_m"]]
+            return out
     return None
 
 

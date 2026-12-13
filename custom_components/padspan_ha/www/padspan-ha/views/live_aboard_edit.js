@@ -280,6 +280,7 @@ export function createEditor(ctx){
     scan: () => (typeof ctx.scan === "function" ? ctx.scan() : null),   // a scanned plan's furniture: "Size to the scan"
     // The robot vacuum's map: its furniture shapes and its picture (Furnish's Robot map).
     robot: () => (typeof ctx.robot === "function" ? ctx.robot() : null), robotMap: () => (typeof ctx.robotMap === "function" ? ctx.robotMap() : null),
+    DRAFT, hass: () => (typeof ctx.hass === "function" ? ctx.hass() : null),   // the robot's doorways and openings
     pref: ctx.pref || null,                                  // this browser's store (the robot's shapes forgotten here)
     count: (name) => { if (typeof ctx.count === "function") ctx.count(name); },
   }) : null;
