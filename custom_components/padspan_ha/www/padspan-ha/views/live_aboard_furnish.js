@@ -1607,7 +1607,10 @@ export function createFurnish(ctx){
       }
     }, null);
     tele("house3d_finish:robot");
-    ctx.hint([t("From the robot: {n} rooms' floors, {p} of them from its photos. One Undo takes them back; nothing is kept until Save.", { n: names.size, p: fromPhotos }), why].filter(Boolean).join(" "));
+    // Every room the same type and no photo to back it: most likely only the robot's default, never set in its app.
+    const kinds = new Set(Object.values(types)), same = !fromPhotos && names.size > 2 && kinds.size === 1 && MATERIAL_WORDS[[...kinds][0]]
+      ? t("The robot says {floor} for every room: if that is only its default, set each room's floor in its app, or here by tapping the floor.", { floor: MATERIAL_WORDS[[...kinds][0]]() }) : "";
+    ctx.hint([t("From the robot: {n} rooms' floors, {p} of them from its photos. One Undo takes them back; nothing is kept until Save.", { n: names.size, p: fromPhotos }), same, why].filter(Boolean).join(" "));
   }
   /** Can the robot's doorways and openings be read: its link reads a camera, Home Assistant is here, its floor is drawn? */
   function robotDoorsHere(){

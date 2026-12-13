@@ -80,7 +80,7 @@ def test_the_robots_floor_types_photos_and_carpets() -> None:
              "deleted_carpets": [{"x0": 400, "y0": 400, "x1": 1600, "y1": 400, "x2": 1600, "y2": 1600, "x3": 400, "y3": 1600}]}
     assert RFL.floor_types(attrs, to_m, rooms) == {"Kitchen": "tile", "Den": "wood"}
     shots = RFL.stills_of(attrs, to_m, rooms)
-    assert [s["room"] for s in shots] == ["Kitchen", "Kitchen", "Den"] and all(s["url"].startswith("/api/") for s in shots)
+    assert [s["room"] for s in shots] == ["Kitchen", "Kitchen", "Den"] and [s["index"] for s in shots] == ["1", "2", "4"]
     assert RFL.merged([{"room": "Den", "floor": "wood", "colour": "#806040"}, {"room": "Den", "floor": "wood", "colour": "#a08060"},
                        {"room": "Den", "floor": "tile", "colour": "#ffffff"}]) == {"Den": {"floor": "wood", "colour": "#a08060", "n": 3}}
     named, _legs = RF.robot_named(attrs, to_m)
@@ -107,7 +107,27 @@ def test_the_floor_reads_go_through_the_houses_own_ai_task() -> None:
     """Never a model of PadSpan's own: the photo and the robot's photos are read by the AI Task chosen in Settings → AI."""
     src = (_ROOT / "custom_components" / "padspan_ha" / "robot_floors.py").read_text(encoding="utf-8")
     assert "P.ai_task(hass, with_backup=True)" in src and "P.ask_ai(hass, ai," in src
+    # The robot's photos come from its integration's own camera: PadSpan fetches no address for them.
+    assert 'getattr(ent, "obstacle_image", None)' in src and "aiohttp" not in src and "get_url" not in src
     for bad in ("ollama", "openai", "anthropic", "gemini", "11434", "192.168."):
         assert bad not in src.lower(), bad
     fur = (_VIEWS / "live_aboard_furnish.js").read_text(encoding="utf-8")
     assert 'type: "padspan_ha/house3d_from_photo", target: "floor"' in fur and 'type: "padspan_ha/house3d_robot_floors"' in fur
+
+
+def test_a_robot_photo_is_asked_of_its_cameras_own_method() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def obstacle_image(index, box, crop, color):
+        calls.append((index, box, crop, color))
+        return b"\xff\xd8jpeg", "obj.jpg"
+
+    cam = SimpleNamespace(obstacle_image=obstacle_image)
+    hass = SimpleNamespace(data={"camera": SimpleNamespace(get_entity=lambda eid: cam if eid == "camera.r" else None)})
+    assert asyncio.run(RFL._still_bytes(hass, "camera.r", "3")) == b"\xff\xd8jpeg"
+    assert calls == [("3", False, False, None)], "the whole picture: no box drawn round what it found, not cropped"
+    assert asyncio.run(RFL._still_bytes(hass, "camera.other", "3")) is None
+    assert asyncio.run(RFL._still_bytes(SimpleNamespace(data={}), "camera.r", "3")) is None

@@ -134,8 +134,9 @@ footer p{margin:4px 0}
 </figure>
 
 <h2>5. The robot's full card</h2>
-<p>The round button, or a press and hold on the robot, opens its full card: centred on a computer, from the bottom on a phone, larger on a wall. It's an administrator's. From the top: what the robot is doing and its battery, <b>Start</b>, <b>Pause</b> and <b>Dock</b> (<b>Start</b> asks first on a wall), <b>Full house</b>, your rooms and your presets under <b>Clean</b> (only <b>Full house</b> asks first; tap rooms, then <b>Go</b>), then:</p>
+<p>The round button, or a press and hold on the robot, opens its full card: centred on a computer, from the bottom on a phone, larger on a wall. It's an administrator's. From the top: what the robot is doing and its battery, <b>Start</b>, <b>Pause</b> and <b>Dock</b> (<b>Start</b> asks first on a wall), <b>Full house</b>, your rooms and your presets under <b>Clean</b> (only <b>Full house</b> asks first; tap rooms, then <b>Go</b>, the tall amber button with a play mark), then:</p>
 <ul>
+  <li><b>Cleaning mode.</b> Where the robot's integration has one: <b>Vacuum</b>, <b>Mop</b> or <b>Vacuum + mop</b>, the robot's current one ticked. A robot that can vacuum first and mop after also has <b>Vacuum, then mop</b>, and <b>Both at once</b> for the single pass that does the two together. A tap sets the robot's own setting, which every clean goes by, whoever starts it.</li>
   <li><b>The robot's map.</b> PadSpan draws the map the robot made from the map data its Home Assistant integration serves (the Dreame integration does): its floor and walls, without the room bubbles, icons, numbers and furniture of the integration's map picture. <b>Robot</b> shows its rooms in soft colours with small names, its dock and where it is now. Once its map is linked onto a floor, <b>House</b> shows your rooms with where the robot is now, and <b>Both</b> shows the robot's floor and walls under your rooms, lined up the way the link fits them, with your room names only. It updates every 10 seconds while the card is open, and each browser remembers your choice. A robot whose integration serves no map data shows its map camera's picture instead; a robot running Valetudo at its own address is drawn from the map PadSpan reads from it, as one through the Dreame integration is.</li>
   <li><b>The robot's own settings.</b> Open, so you see them all (its heading folds them away): every setting its Home Assistant integration has for it, grouped under <b>Cleaning settings</b>, <b>Sound</b>, <b>Do not disturb</b>, <b>Maintenance</b> and <b>Other</b>. Cleaning mode, suction, volume, do not disturb, maintenance resets: each with a control that works, showing its state in Home Assistant now. Nothing changes until you use a control. A button that resets or deletes something asks first, and so does switching the robot to another of its maps, since that breaks the link to your floor until it's linked again.</li>
 </ul>
@@ -166,7 +167,7 @@ footer p{margin:4px 0}
   <li><b>Never left paused.</b> If the robot doesn't carry on after a reading, the card and the Atlas say so, with <b>Resume</b>.</li>
   <li><b>Results.</b> <b>The robot's tag at rest</b> on the card scores the readings room by room, and <b>Show the results map</b> puts them on the floor. These scores are for the tag riding on the robot, not for a phone someone carries. Where PadSpan can't prove the tag was still on the robot, the readings wait for your answer, with <b>Yes</b> and <b>No</b>.</li>
 </ul>
-<p>Everything it records stays on your Home Assistant (<b>Download the readings</b> saves it as one file), nothing is sent anywhere, and nothing goes into your calibration.</p>
+<p>Everything it records stays on your Home Assistant (<b>Download the readings</b> saves it as one file) and nothing is sent anywhere. Nothing goes into your calibration unless you set <b>Calibration from the robot</b> (section 7) to Light, Medium or Heavy.</p>
 <figure>
   <img src="/demo/media/robot-vacuum-robot-card-beacon.jpg" alt="The Beacon improvement program on the robot's card: the switch, this clean's readings, Bypass beacon improvement program, and The robot's tag at rest" loading="lazy">
   <figcaption>The Beacon improvement program on the robot's card.</figcaption>
@@ -179,6 +180,15 @@ footer p{margin:4px 0}
   <li><b>Correct guesses room by room.</b> Where the robot's readings agree that PadSpan's guesses in a room sit off to one side, later guesses there are moved back by that much. A room waits until it has readings from a few spots over more than one clean, and one whose readings disagree is left alone. It moves every device placed in that room, not only the robot's tag.</li>
 </ul>
 <p>One line per room says where it stands. After each clean, the card says how much closer the guesses got on readings the corrections had never seen, or that there are too few yet to say. <b>Go back to the previous corrections</b> returns to the set before the newest. <b>Undo</b> turns both off and puts the corrections away.</p>
+<h3>Calibration from the robot</h3>
+<p>The robot can also add points to your calibration from where it really stood, by a slider on its card, <b>Calibration from the robot</b>. Nothing is picked for you, and you can change it any time:</p>
+<ul>
+  <li><b>Off</b>: nothing goes into calibration.</li>
+  <li><b>Light</b>: a point at a quarter of your own points' weight, only where a room has few points, or where PadSpan placed the robot more than 1 m off.</li>
+  <li><b>Medium</b>: a point at half weight wherever no point lies within 1 m.</li>
+  <li><b>Heavy</b>: a point at full weight wherever the robot has none within 0.5 m.</li>
+</ul>
+<p>A new point never changes one already there, every addition is backed up first, and each clean's additions have their own <b>Undo</b>. When you move the slider, the card says what it would change for earlier cleans and lets you apply it or leave them be. If the tag falls off the robot, the card says <b>Beacon fell off on last run</b>, the robot button on the Atlas flashes, and nothing more is added until it's back on. The <b>Cleanup</b> card, on the robot's card and in Calibration, compares your older calibration with what the robot heard where it stood, and lists receivers that seem moved and points the robot's readings contradict, one change at a time and only when you press it.</p>
 
 <h2>8. What the robot found</h2>
 <p>While the program is on, the card's <b>What the robot found</b> compares where the robot really was with what each receiver heard there and with your map, and lists what looks wrong, each with how sure it is. Nothing changes unless you choose it.</p>
@@ -194,7 +204,7 @@ footer p{margin:4px 0}
   <figcaption>What the robot found: receivers to check, floor no room covers, and a door to answer.</figcaption>
 </figure>
 
-<h2>9. Furniture from the robot's map</h2>
+<h2>9. Furniture, rugs, doorways and floors from the robot's map</h2>
 <p>The robot drives round your furniture, so its map has the furniture's footprint in it. With PadSpan Pro and the robot linked to a floor, open <b>Mapping → Furnish</b> and select <b>Robot map</b>. The robot's map shows faintly under the house, and the shapes it drove round show as dashed outlines.</p>
 <ul>
   <li><b>Only what it saw more than once.</b> A shape is offered once two or more of the robot's maps, after different cleans, show it, so a chair pulled out for a day or a bag on the floor isn't. If your robot names furniture on its map itself, those come first, by name.</li>
@@ -202,6 +212,10 @@ footer p{margin:4px 0}
   <li><b>Place all plain ones</b>, under <b>Build ▾</b>, puts the clear-cut beds, sofas, tables and counters in at once. One <b>Undo</b> takes them all back.</li>
   <li><b>Size to the robot map</b> gives a piece you already placed over one of the shapes its width and depth. It keeps its own height.</li>
   <li><b>Not furniture</b> forgets a shape (a box, a pet's bed) on this browser.</li>
+  <li><b>Rugs.</b> A robot whose carpet sensor found rugs (a Dreame or MOVA robot) offers each one as a rug where it lies, so the 3D floor shows what is carpet and what is hard. A carpet you deleted in the robot's app is left out.</li>
+  <li><b>Doorways and openings</b>, under <b>Build ▾</b>, cuts into the walls each way from one room to the next that the robot's map names: a doorway where it is about a door's width, an opening with no wall over it where it is wider. One where something is drawn already is left alone, and people in the 3D house walk through them. Today this needs a Dreame or MOVA robot, whose map lists them.</li>
+  <li><b>Floors from the robot</b>, under <b>Build ▾</b>, gives each room the floor type the robot's app keeps for it (tile or wood). If you switch on the robot's obstacle pictures, in its app or in Home Assistant, its photos of the floor are read by the AI you chose in <b>Settings → AI</b> for each room's material and colour: any AI Home Assistant can use, on your own computer or in the cloud. Those pictures go through the robot maker's cloud, so switching them on is your choice.</li>
+  <li><b>No robot camera?</b> Tap a room's floor in Furnish and use <b>Read the floor from a photo</b> with a photo from your phone.</li>
 </ul>
 <p>Furnish has pieces to match: a sofa's <b>Sectional</b> makes it an L (to the left or the right) or a U, a base cabinet can be a whole counter run or an island, and <b>Build ▾</b> has a nightstand, a bench and an ottoman. Nothing is kept until you select <b>Save</b>.</p>
 <figure>
@@ -220,7 +234,7 @@ footer p{margin:4px 0}
 
 <h2>More</h2>
 <p>Every switch and message is in the manual: <a href="/manual/setup-the-map/">Setup: your house on a map</a> has the robot's sections, and <a href="/manual/furnish/">Furnish</a> the furniture. The robot's map as a floor plan on a new house is in <a href="/guides/robot-vacuum-floor-plan/">Your robot vacuum already drew your floor plan</a>.</p>
-<p style="font-size:13px;color:var(--mut)">Written for PadSpan's beta releases 0.38.310 to 0.38.319: the round robot button and the full card come in 0.38.310, the robot's saved map kept, backed up and restored in 0.38.311 and 0.38.312, and the guided setup on its card and its map drawn by PadSpan in 0.38.313. What changed is in the <a href="https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md">changelog</a>. Something here out of date? <a href="https://github.com/gbroeckling/padspanHA/issues">Open an issue</a> and it gets fixed.</p>
+<p style="font-size:13px;color:var(--mut)">Written for PadSpan's beta releases 0.38.310 to 0.38.319: the round robot button and the full card come in 0.38.310, the robot's saved map kept, backed up and restored in 0.38.311 and 0.38.312, and the guided setup on its card and its map drawn by PadSpan in 0.38.313. Brought up to date for 0.38.343: <b>Calibration from the robot</b> came in 0.38.333, <b>Vacuum, then mop</b> in 0.38.341, and rugs, doorways and openings, and floors from the robot in 0.38.343. What changed is in the <a href="https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md">changelog</a>. Something here out of date? <a href="https://github.com/gbroeckling/padspanHA/issues">Open an issue</a> and it gets fixed.</p>
 
 <div class="cta">
   <a class="btn primary" href="/demo/">Try the demo in your browser</a>

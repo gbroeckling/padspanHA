@@ -13,7 +13,8 @@ written here: Furnish puts them in its draft, kept only by Save.
            each room's `floor_material`, "Tile" or "Wood"; "None" or nothing: nothing), each robot room's middle
            through the link into the PadSpan room it lands in. No AI.
   stills   the photos its camera keeps of what it found on the floor (its obstacle pictures, there only while they are
-           switched on in its app or Home Assistant), each with the spot it was taken at: up to STILLS_PER_ROOM a
+           switched on in its app or Home Assistant), each with the spot it was taken at, asked of its integration's
+           own camera (PadSpan fetches nothing itself): up to STILLS_PER_ROOM a
            room and STILLS_MAX in all, each read by the AI Task chosen in Settings → AI (ws_house3d_photo's floor
            read: whatever AI the house has, local or not), then per room the material most of its photos say and
            their middle colour.
@@ -75,7 +76,7 @@ def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> 
 
 def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> list[dict[str, Any]]:
     """The robot's obstacle photos it serves (Tasshack's `obstacle_picture`: {words: url}, the url's index its key in
-    `obstacles`, which holds x and y), each in the PadSpan room it was taken in: [{url, room}], at most STILLS_PER_ROOM
+    `obstacles`, which holds x and y), each in the PadSpan room it was taken in: [{index, room}], at most STILLS_PER_ROOM
     a room and STILLS_MAX in all, the newest first. Pure."""
     pics = attrs.get("obstacle_picture")
     obs = attrs.get("obstacles")
@@ -86,7 +87,7 @@ def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> li
     for url in pics.values():
         m = _INDEX.search(str(url or ""))
         o = obs.get(m.group(1)) if m else None
-        if not isinstance(o, dict) or not str(url).startswith("/api/"):
+        if not isinstance(o, dict):
             continue
         try:
             room = _room_of(rooms, *apply(to_m, float(o["x"]), float(o["y"])))
@@ -95,7 +96,7 @@ def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> li
         if room is None or per.get(room, 0) >= STILLS_PER_ROOM:
             continue
         per[room] = per.get(room, 0) + 1
-        out.append({"url": str(url), "room": room})
+        out.append({"index": m.group(1), "room": room})
         if len(out) >= STILLS_MAX:
             break
     return out
@@ -123,21 +124,18 @@ def merged(reads: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
-async def _still_bytes(hass: HomeAssistant, url: str) -> bytes | None:
-    """One of the robot's photos from Home Assistant itself (its camera's own address with its own token)."""
-    import aiohttp  # noqa: PLC0415
-    from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
-    from homeassistant.helpers.network import NoURLAvailableError, get_url  # noqa: PLC0415
-    try:
-        base = get_url(hass, allow_external=False, allow_cloud=False, prefer_external=False)
-    except NoURLAvailableError:
+async def _still_bytes(hass: HomeAssistant, cam: str, index: str) -> bytes | None:
+    """One of the robot's photos, from its integration's own camera (Tasshack's obstacle_image(index, box, crop,
+    color): the picture itself, with no box drawn round what it found and not cropped to it), or None where the
+    camera has no such thing. No address is fetched here."""
+    comp = hass.data.get("camera")
+    ent = comp.get_entity(cam) if comp is not None and hasattr(comp, "get_entity") else None
+    fn = getattr(ent, "obstacle_image", None)
+    if not callable(fn):
         return None
-    async with async_get_clientsession(hass, verify_ssl=False).get(base.rstrip("/") + url, allow_redirects=False,
-                                                                   timeout=aiohttp.ClientTimeout(total=30)) as resp:
-        if resp.status != 200:
-            return None
-        raw = await resp.read()
-    return raw if 0 < len(raw) <= STILL_BYTES_MAX else None
+    got = await fn(index, False, False, None)
+    raw = got[0] if isinstance(got, tuple) and got else None
+    return raw if isinstance(raw, (bytes, bytearray)) and 0 < len(raw) <= STILL_BYTES_MAX else None
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/house3d_robot_floors", vol.Optional("stills"): bool})
@@ -186,7 +184,7 @@ async def ws_house3d_robot_floors(hass: HomeAssistant, connection, msg) -> None:
     t0 = time.monotonic()
     for s in shots:
         try:
-            raw = await _still_bytes(hass, s["url"])
+            raw = await _still_bytes(hass, ref, s["index"])
             if raw is None:
                 continue
             mime = "image/png" if raw[:4] == b"\x89PNG" else "image/jpeg"
