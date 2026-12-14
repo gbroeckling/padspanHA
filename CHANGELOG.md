@@ -4,6 +4,13 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.349 — Visitors on the Atlas (2026-12-13)
+
+### New
+- **The Atlas lists your visitors.** On a house that uses Guests, the Atlas's lower left corner shows each visitor in the house now and the room they are in ("in the house" until their tag is placed in a room), whether Show people is on or not. It shows on the Atlas's new layout (PadSpan Pro's, and every wall screen's), and nothing while no one is visiting. With Enhanced security on, only an administrator's screen shows the names.
+
+---
+
 ## 0.38.348 — An iPhone tracked without outside help; The Overview's floors follow Gap, and open screens follow each other; the Overview's maps are the Tilted map and the Flat map (2026-12-13)
 
 ### New

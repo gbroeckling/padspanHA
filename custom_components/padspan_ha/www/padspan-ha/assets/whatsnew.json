@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.349",
+  "title": "Visitors on the Atlas",
+  "date": "2026-12-13",
+  "body_markdown": "### New\n- **The Atlas lists your visitors.** On a house that uses Guests, the Atlas's lower left corner shows each visitor in the house now and the room they are in (\"in the house\" until their tag is placed in a room), whether Show people is on or not. It shows on the Atlas's new layout (PadSpan Pro's, and every wall screen's), and nothing while no one is visiting. With Enhanced security on, only an administrator's screen shows the names."
+ },
+ {
   "version": "0.38.348",
   "title": "An iPhone tracked without outside help; The Overview's floors follow Gap, and open screens follow each other; the Overview's maps are the Tilted map and the Flat map",
   "date": "2026-12-13",
@@ -76,11 +82,5 @@
   "title": "Automatic points go with their pin",
   "date": "2026-12-12",
   "body_markdown": "### Changed\n- **The carried-off guess from 0.38.333 is gone.** PadSpan no longer judges from a pinned beacon's signal whether it was carried off, and Cleanup no longer lists a pinned beacon's automatic points.\n- **Keep it and It's placed right on the Cleanup card have an Undo**, under Your changes, like every other change there.\n\n### Fixed\n- **A beacon's automatic points stayed for good after it was unpinned.** A pinned beacon adds calibration points by itself, at the spot where it is pinned. When you unpinned it, those points stayed and PadSpan kept using them, though nothing said the beacon was still there. Now unpinning a beacon removes its automatic points with it, after a backup.\n- **Points left by beacons unpinned earlier.** Calibration → Model shows how many there are, with **Remove them** (calibration is backed up first). Nothing is removed until you press it, and the points you collected yourself are never touched.\n- **A point moved on the Cleanup card was still drawn at its old place** on Calibration's maps. It is drawn where it now is, and so is one put back with Undo.\n- **Cleanup's fingerprint check before a change** now matches points the way live matching does.\n- **A robot reading that became a calibration point was counted twice** in PadSpan's own test, on the Cleanup card and in the receiver check.\n- **A receiver with no calibration reading yet** is read at your house's usual signal strength, like the other receivers.\n- **In a house with too few spots to test**, the signal lines are worked out again when its points change."
- },
- {
-  "version": "0.38.335",
-  "title": "Withdrawn",
-  "date": "2026-12-11",
-  "body_markdown": "### Changed\n- **This beta was withdrawn the evening it came out, and its change is undone.** It stopped using every pinned beacon's automatic calibration points unless the beacon was a TV, in every house and without asking. Nothing was deleted: a house that installed it has all its points counting again with the next version."
  }
 ]
