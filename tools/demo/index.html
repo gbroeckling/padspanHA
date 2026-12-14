@@ -158,7 +158,9 @@ const de = document.getElementById("demo-bar").lang === "de";
 const who = (o) => o.guest && o.guest.name ? `${o.guest.name} (${de ? "Besucher" : "visitor"})` : String(o.name || "");
 // Things and visitor tags only: the household's own phones are left out (the owner, 2026-12-10: tracking the
 // people who live there was never the point, and it reads as creepy).
-const shown = (o) => !String(o.name || "").endsWith("'s phone");
+// ?people=0 (the map without people or tags, fake_hass.js): no visitor here either.
+const noPeople = new URLSearchParams(location.search).get("people") === "0";
+const shown = (o) => !String(o.name || "").endsWith("'s phone") && !(noPeople && o.guest);
 // In German the rooms keep the names the panel shows: "Alex – Kitchen".
 const where = (o) => de ? `${who(o)} – ${o.room || "zwischen zwei Räumen"}` : o.room ? `${who(o)} in the ${o.room}` : `${who(o)} between rooms`;
 const tick = () => {
