@@ -244,6 +244,12 @@ export function renderClassic(ctx){
   // Before any room is drawn, who is where comes first; the card registers
   // its own updater for the panel's poll (cleared here when it isn't shown).
   ctx.state._whosWhereUpdate = null;
+  // The map's and the People card's poll updaters too: each part registers
+  // its own below when it is drawn. A flat map left the stacked map's
+  // updater from an earlier draw, so the poll moved markers on a map no
+  // longer on screen and never redrew the one that was.
+  ctx.state._isoUpdateObjects = null;
+  ctx.state._occupancyUpdate = null;
   const _noRoomsDrawn = !Object.keys((ctx.state.model || {}).room_geometry_m || {}).length;
   const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;
   // The demo house says so, with the way back, where it can't be missed.
@@ -4059,15 +4065,27 @@ export function renderClassic(ctx){
       occWhy.textContent = why.join(" · ") || (res.hybrid_enabled === false ? t("phones only — hybrid off") : t("no sensors active"));
     };
 
-    // Async load
-    (async () => {
+    // Async load, then again with the poll (panel.js _overviewPolled): who
+    // came in, a phone given to someone, a guest, without a reload. At most
+    // every 30 s, as the Atlas's room sheet asks it (occupancy_estimate does
+    // real work); a failed refresh keeps what the card shows.
+    let _occAt = 0, _occBusy = false;
+    const _occLoad = async (first) => {
+      _occBusy = true; _occAt = Date.now();
       try {
         _fill(await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"}));
       } catch(e) {
-        occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
-        occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
-      }
-    })();
+        if (first) {
+          occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
+          occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
+        }
+      } finally { _occBusy = false; }
+    };
+    _occLoad(true);
+    ctx.state._occupancyUpdate = () => {
+      if (occCard.isConnected === false || _occBusy || Date.now() - _occAt < 30000) return;
+      _occLoad(false);
+    };
 
     // Click → detail modal
     occCard.addEventListener("click", async () => {

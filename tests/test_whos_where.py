@@ -58,8 +58,12 @@ def test_the_overview_shows_it_only_before_any_room_is_drawn() -> None:
 
 def test_the_poll_keeps_it_current() -> None:
     panel = _src(_WWW / "panel.js")
-    # Wherever the poll moves the Overview's dots, it updates the card too.
-    assert panel.count("this.state._isoUpdateObjects();") == panel.count("this.state._whosWhereUpdate();") == 3
+    # Wherever the poll moves the Overview's dots, it updates the card too:
+    # one helper does both (and People in building), at every poll site.
+    helper = panel[panel.index("  _overviewPolled(){"):]
+    helper = helper[:helper.index("\n  }\n")]
+    assert '"_isoUpdateObjects", "_whosWhereUpdate", "_occupancyUpdate"' in helper
+    assert panel.count("this._overviewPolled();") == 4
 
 
 def test_the_demo_house_has_a_way_back_and_a_way_in() -> None:

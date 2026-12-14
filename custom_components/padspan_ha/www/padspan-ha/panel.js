@@ -2368,6 +2368,14 @@ class PadSpanHaApp extends HTMLElement {
     });
   }
 
+  /** The Overview's parts that follow the poll in place: the map's markers
+   *  (_isoUpdateObjects), Who's where and People in building. */
+  _overviewPolled(){
+    for (const k of ["_isoUpdateObjects", "_whosWhereUpdate", "_occupancyUpdate"]) {
+      if (typeof this.state[k] === "function") { try { this.state[k](); } catch(e) {} }
+    }
+  }
+
   // Unified wake-up handler — called by all recovery triggers
   _wakeUp(source){
     if(!this._hass || !this.isConnected) return;
@@ -2927,13 +2935,47 @@ class PadSpanHaApp extends HTMLElement {
     try { list = JSON.parse(kept.followed || "[]"); } catch (_) { list = []; }
     this.state.followedAddrs = new Set(Array.isArray(list) ? list : []);
     this.state.followAddr = kept.addr || "";
-    // The server's list is read again with the next settings (Live).
-    this._followedLoadedFromServer = false;
+    // The server's list comes back with the next settings read (Live, _fetchSettings).
+  }
+
+  /**
+   * The server's followed list, taken as this screen's (Live only: Sample
+   * mode keeps the real one aside, _keepLiveFollow), with its localStorage
+   * copy. Not while one of this screen's own Follow clicks is on its way, or
+   * when one was sent after the list was read: that list is older than the
+   * click.
+   */
+  _takeServerFollows(list, sentBefore){
+    if(this.state.dataMode !== "live" || !Array.isArray(list)) return;
+    if(this._followWrites || (this._followSent || 0) !== sentBefore) return;
+    this.state.followedAddrs = new Set(list.map(a => String(a).toUpperCase()));
+    try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+  }
+
+  /**
+   * Follow or unfollow one device on this screen and, in Live mode, on the
+   * server: only that key joins or leaves the list the server holds
+   * (follow_add / follow_remove), so a device followed from another screen
+   * is never dropped by this one's older copy. The answer is the server's
+   * whole list, taken as this screen's.
+   */
+  _followSet(key, on){
+    if(!key) return;
+    key = String(key).toUpperCase();
+    if(on) this.state.followedAddrs.add(key); else this.state.followedAddrs.delete(key);
+    try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+    if(this.state.dataMode !== "live") return;
+    const sent = this._followSent = (this._followSent || 0) + 1;
+    this._followWrites = (this._followWrites || 0) + 1;
+    this._callWS(Object.assign({ type: "padspan_ha/settings_set" }, on ? { follow_add: [key] } : { follow_remove: [key] }))
+      .then(res => { this._followWrites--; this._takeServerFollows(res?.settings?.followed_addrs, sent); },
+            () => { this._followWrites--; });
   }
 
   // Fetch settings and store quietly (no re-render, no toast) — called from _refreshAll
   async _fetchSettings(){
     const attempt = async () => {
+      const followSent = this._followSent || 0;
       const res = await this._callWS({ type: "padspan_ha/settings_get" });
       if(res?.settings){
         this.state.settings = res.settings;
@@ -2951,13 +2993,11 @@ class PadSpanHaApp extends HTMLElement {
         // that opens in Sample mode sends none of them (_sampleKind "drop").
         this._applyDataMode(res.settings.data_mode);
         this._telemetryFlush();
-        // Load followed addrs from server ONCE on boot (not on every poll,
-        // which would race with local toggles and revert user clicks); in
-        // Live mode only (Sample mode keeps the real ones aside, _keepLiveFollow).
-        if(!this._followedLoadedFromServer && this.state.dataMode === "live" && Array.isArray(res.settings.followed_addrs)){
-          this.state.followedAddrs = new Set(res.settings.followed_addrs);
-          this._followedLoadedFromServer = true;
-        }
+        // The server's followed list on every read, so a device followed
+        // from another screen shows on this one without a reload. Read only
+        // once per page, this screen's older copy went back whole with its
+        // next Follow click and dropped it.
+        this._takeServerFollows(res.settings.followed_addrs, followSent);
       }
     };
     try{
@@ -4593,8 +4633,6 @@ class PadSpanHaApp extends HTMLElement {
             // Reset in-memory followed state immediately
             this.state.followedAddrs = new Set();
             this.state.followAddr = "";
-            // Allow _fetchSettings to overwrite followedAddrs from server on next refresh
-            this._followedLoadedFromServer = false;
             // Clear cached snapshot so stale objects with labels/followed don't linger
             this.state.live = { snapshot: null, error: null };
             return res;
@@ -4699,18 +4737,8 @@ class PadSpanHaApp extends HTMLElement {
         followedToggle: (addr) => {
           if(!addr) return;
           const key = String(addr).toUpperCase();
-          if(this.state.followedAddrs.has(key)){
-            this.state.followedAddrs.delete(key);
-          } else {
-            this.state.followedAddrs.add(key);
-          }
-          // Persist to server (fire-and-forget); not from Sample mode (_keepLiveFollow)
-          if(this.state.dataMode === "live") this._callWS({
-            type: "padspan_ha/settings_set",
-            followed_addrs: [...this.state.followedAddrs],
-          }).catch(()=>{});
-          // Also mirror to localStorage as fallback
-          try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+          // This one key to the server (not from Sample mode: _keepLiveFollow), and localStorage.
+          this._followSet(key, !this.state.followedAddrs.has(key));
           this._scheduleRender();
         },
       },
@@ -5257,15 +5285,7 @@ class PadSpanHaApp extends HTMLElement {
         style: _isFollowed ? "background:#1a3a2a;border-color:#52b788;color:#52b788" : "",
       }, _isFollowed ? t("Following") : t("Follow"));
       followBtn.addEventListener("click", ()=>{
-        const wasFollowed = this.state.followedAddrs.has(_followKey);
-        if(wasFollowed) this.state.followedAddrs.delete(_followKey);
-        else this.state.followedAddrs.add(_followKey);
-        // Persist to server (not from Sample mode: _keepLiveFollow)
-        if(this.state.dataMode === "live") this._callWS({
-          type: "padspan_ha/settings_set",
-          followed_addrs: [...this.state.followedAddrs],
-        }).catch(()=>{});
-        try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+        this._followSet(_followKey, !this.state.followedAddrs.has(_followKey));
         const nowFollowed = this.state.followedAddrs.has(_followKey);
         followBtn.textContent = nowFollowed ? t("Following") : t("Follow");
         followBtn.style.cssText = nowFollowed
@@ -5305,14 +5325,7 @@ class PadSpanHaApp extends HTMLElement {
       }, t("Delete"));
       deleteBtn.addEventListener("click", async()=>{
         // Unfollow
-        if(_followKey && this.state.followedAddrs.has(_followKey)){
-          this.state.followedAddrs.delete(_followKey);
-          if(this.state.dataMode === "live") this._callWS({
-            type: "padspan_ha/settings_set",
-            followed_addrs: [...this.state.followedAddrs],
-          }).catch(()=>{});
-          try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
-        }
+        if(_followKey && this.state.followedAddrs.has(_followKey)) this._followSet(_followKey, false);
         // Remove label
         if(canRename && tagAddr){
           try { await this._callWS({ type:"padspan_ha/object_label_delete", address: tagAddr }); } catch(e){}
@@ -5747,12 +5760,16 @@ class PadSpanHaApp extends HTMLElement {
         // done, or the banner stays up for good (round 6). The dots keep
         // moving meanwhile: a guard can hold the rebuild back for minutes
         // (a focused slider), and they used to freeze with it (round 7).
-        if (typeof this.state._isoUpdateObjects === "function") {
-          try { this.state._isoUpdateObjects(); } catch(e) {}
-        }
-        if (typeof this.state._whosWhereUpdate === "function") {
-          try { this.state._whosWhereUpdate(); } catch(e) {}
-        }
+        this._overviewPolled();
+      } else if (typeof this.state._isoUpdateObjects !== "function"
+                 && !(VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx()))
+                 && performance.now() - (this._ovFullPollAt || 0) >= 20_000) {
+        // No map that updates in place (the flat map, the room grid; the
+        // Atlas follows on its own): it is drawn again on the poll, every
+        // ~20 s like Follow and Monitor, under the same guards. It never was,
+        // so nothing new showed on it until a click or a reload.
+        this._ovFullPollAt = performance.now();
+        this._overviewPolled();
       } else {
         // Update suspend countdown in-place (no full rebuild)
         if(_curSusp) {
@@ -5763,12 +5780,7 @@ class PadSpanHaApp extends HTMLElement {
             _bEl.textContent = _r > 0 ? t("Raw radio only · {time} remaining", { time: `${_m}:${String(_s).padStart(2,"0")}` }) : t("Raw radio only · ending soon");
           }
         }
-        if (typeof this.state._isoUpdateObjects === "function") {
-          try { this.state._isoUpdateObjects(); } catch(e) {}
-        }
-        if (typeof this.state._whosWhereUpdate === "function") {
-          try { this.state._whosWhereUpdate(); } catch(e) {}
-        }
+        this._overviewPolled();
         this._lastGoodRender = performance.now();
         return;
       }
@@ -5779,12 +5791,7 @@ class PadSpanHaApp extends HTMLElement {
     // moves its dots, as on the Overview tab, instead of rebuilding it.
     if(fromPoll && this.state.view === "purelive" && this.state._liveClassic && VIEWS.overview
        && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx())) {
-      if (typeof this.state._isoUpdateObjects === "function") {
-        try { this.state._isoUpdateObjects(); } catch(e) {}
-      }
-      if (typeof this.state._whosWhereUpdate === "function") {
-        try { this.state._whosWhereUpdate(); } catch(e) {}
-      }
+      this._overviewPolled();
       this._lastGoodRender = performance.now();
       return;
     }
