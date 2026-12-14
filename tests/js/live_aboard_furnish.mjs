@@ -1000,7 +1000,7 @@ await tryCase("robot-build: the card's Build furniture shows its map and places 
   ROBOT_MAP = { floor_id: "main", png_base64: "iVBORw0KGgo=", w: 4, h: 4, to_m: [2.5, 0, 0, 0, 2, 0] };
   slot.reload(); await settle(30);
   const before = Object.keys(draftPieces()).length, words0 = SENT_F.length;
-  over = { furnish: { ...P0().furnish, robotBuild: 1111 } };
+  over = { furnish: { ...P0().furnish, robotBuild: { at: 1111, what: "build" } } };
   poll(); await settle(20);
   const placed = Object.values(draftPieces()).filter(q => q.source === "robot");
   const shownMap = fur().robot.bar === true || !!fur().robot.on || (fur().robot.drawn || []).length > 0;

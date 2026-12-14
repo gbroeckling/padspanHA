@@ -437,9 +437,9 @@ const text = () => sheet().textContent;
   check("tag_off", a && a.tagOff === true && a.headline === "Beacon fell off on last run" && a.first[0].act.action === "beacon_tag_back", a);
 }
 
-// In German: the robot group's words.
+// In German: the robot2 group's words (the robot group's until 2026-12-13), loaded with the rest as the panel does.
 {
-  const lang = await I.useLanguage({ language: "de" }, ["aboard2", "robot"]);
+  const lang = await I.useLanguage({ language: "de" }, ["aboard2", "robot", "robot2"]);
   await open(status(BK("beacon_docked")));
   const de = text();
   check("german", lang === "de" && de.includes("Beacon-Verbesserungsprogramm") && de.includes("Letzte Reinigung: 3 Beacon-Messungen, +4 Min. 51 Sek. (16 % der Reinigung)")
@@ -458,7 +458,7 @@ const text = () => sheet().textContent;
   const a = L.atlasBeacon(FIX("beacon/atlas_beacon_reading").beacon);
   check("german", a.headline === "Beacon-Messung" && a.first[0].text === "Überspringen" && a.line === "noch 45 s · Kitchen", a);
   RC.closeRobovacCard();
-  await I.useLanguage({ language: "en" }, ["aboard2", "robot"]);
+  await I.useLanguage({ language: "en" }, ["aboard2", "robot", "robot2"]);
 }
 
 RC.closeRobovacCard();

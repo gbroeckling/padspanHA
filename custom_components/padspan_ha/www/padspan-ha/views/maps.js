@@ -11409,8 +11409,9 @@ function _lightsTab(ctx, maps, active) {
       // Mapping → Furnish (P2): the Furnish tool open, and what its flows and
       // "This is a device…" need: the connection, a toast, the entity registry.
       furnish, entities: ctx.hass?.entities || null, toast: (t, bad) => ctx.toast(t, bad),
-      // The robot's card's Build furniture from its map (panel.js _robotBuildLink): its stamp, done once each by Furnish.
-      robotBuild: furnish ? ctx.state._robotBuild || 0 : 0,
+      // The robot's card's Build furniture from its map or Floors from the robot (panel.js _robotBuildLink): its
+      // stamp {at, what}, done once each by Furnish.
+      robotBuild: furnish ? ctx.state._robotBuild || null : null,
       // A piece linked to a device follows it through a rename (P5): the registry already read.
       regIds: ctx.state._lightsRegStore?.reg?.regIds || null,
       // Show people (P6): this page does not poll the live snapshot (the

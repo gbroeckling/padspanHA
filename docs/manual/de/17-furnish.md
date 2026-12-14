@@ -114,10 +114,10 @@ Saugroboter-Import an), kann Furnish sie lesen:
   ganz bedeckt, ist Teppich). Einen Boden, den du selbst gewählt hast, ändert es nie. Sagt der Roboter
   für jeden Raum dasselbe, sagt die Meldung das: oft ist es nur seine Voreinstellung. Wo der Roboter
   Fotos von dem behält, was er auf dem Boden findet (seine Hindernisbilder, in seiner App oder in Home
-  Assistant eingeschaltet), sagt die Meldung, wie viele und welche KI sie lesen würde (die unter
-  **Einstellungen → KI**); nichts wird gesendet, bis du innerhalb einer Minute noch einmal **Böden vom
-  Roboter** drückst. Sie können Menschen oder Haustiere zeigen, und eine Cloud-KI wird pro Foto über
-  dein eigenes Konto bezahlt. Bis zu acht Fotos, zwei pro Raum, werden gelesen, höchstens fünf
+  Assistant eingeschaltet), sagt ein Feld, wie viele und welche KI sie lesen würde (die unter
+  **Einstellungen → KI**); nichts wird gesendet, bis du dort auf **Senden** drückst. Sie können Menschen
+  oder Haustiere zeigen, und eine Cloud-KI wird pro Foto über dein eigenes Konto bezahlt. Die Karte des
+  Roboters hat **Böden vom Roboter** auch, unter **In 3D**: sie öffnet Einrichten und drückt es dort. Bis zu acht Fotos, zwei pro Raum, werden gelesen, höchstens fünf
   Minuten lang, und beim ersten Fehler der KI hört es auf und sagt, warum.
 - Ein Durchgang, den der Roboter schmaler als eine Tür gemessen hat, wird türbreit gezeichnet. Eine
   Öffnung ist ein Durchgang ohne Wand darüber: tippe sie in **Bearbeiten** an, und **Darüber** wechselt

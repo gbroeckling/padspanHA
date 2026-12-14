@@ -101,10 +101,10 @@ Robot Vacuum Import on), Furnish can read it:
   type the robot's app keeps for it (tile or wood; a room a carpet of the robot's nearly covers is
   carpet). A floor you chose yourself is never changed. If the robot says the same for every room, the
   message says so: that is often only the robot's default. Where the robot keeps photos of what it finds
-  on the floor (its obstacle pictures, switched on in its app or in Home Assistant), the message says how
-  many and which AI would read them (the one in **Settings → AI**); nothing is sent until you press
-  **Floors from the robot** again within a minute. They can show people or pets, and a cloud AI is paid
-  per photo by your own account. Up to eight photos, two a room, are read, five minutes at most, and it
+  on the floor (its obstacle pictures, switched on in its app or in Home Assistant), a panel says how
+  many and which AI would read them (the one in **Settings → AI**); nothing is sent until you press its
+  **Send** button. They can show people or pets, and a cloud AI is paid per photo by your own account.
+  The robot's card has **Floors from the robot** too, under **In 3D**: it opens Furnish and presses it. Up to eight photos, two a room, are read, five minutes at most, and it
   stops at the AI's first failure and says why.
 - A doorway the robot measured narrower than a door is drawn a door wide. An opening is a doorway with
   no wall over it: tap it in **Edit** and **Over it** switches between **Wall** and **Nothing: an

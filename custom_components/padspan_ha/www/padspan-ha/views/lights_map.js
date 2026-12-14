@@ -4623,7 +4623,7 @@ export function buildLightsMapCard(hostIn){
           // moved up or down a floor takes along.
           furnish: h3.furnish === true ? { callWS: typeof h3.callWS === "function" ? h3.callWS : null,
             toast: typeof h3.toast === "function" ? h3.toast : null, settings: h3.settings, entities: h3.entities || null, twins: TW,
-            robotBuild: Number(h3.robotBuild) || 0 } : null,
+            robotBuild: h3.robotBuild || null } : null,
           // Add data via plans (experimental, 2026-11): the Plans tool in Edit, only with Settings → AI's
           // master switch on, an AI Task chosen, where Edit itself is offered, never on Sample mode's house, and
           // only for an administrator (every plan_ai_ command is one's).

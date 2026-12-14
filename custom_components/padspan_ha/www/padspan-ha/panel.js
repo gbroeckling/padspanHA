@@ -1212,7 +1212,8 @@ class PadSpanHaApp extends HTMLElement {
       // ?view=maps&tab=rooms&robot=refit: the robot's card saw its map moved (robovac_works.js refitLine); the robot
       // vacuum block opens and reads the robot's map again for its floor (vacuum_import.js, robovac_link.js refitPart).
       this._robotRefitLink(q);
-      // ?view=maps&tab=furnish&robot=build: the robot's card's Build furniture from its map (robovac_own.js floorsPart).
+      // ?view=maps&tab=furnish&robot=build (or =floors): the robot's card's Build furniture from its map, or its Floors
+      // from the robot (robovac_own.js floorsPart).
       if (this._robotBuildLink(q)) this.state.mapsTab = "furnish";
       // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
       if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;
@@ -5615,7 +5616,7 @@ class PadSpanHaApp extends HTMLElement {
       this._urlPinnedView = "traceback";
       this._openCountedView("traceback");
     }
-    // The robot's card on the Atlas shown in this panel asks to build its furniture: Mapping → Furnish, as a page load with the link does.
+    // The robot's card on the Atlas shown in this panel asks to build its furniture or its floors: Mapping → Furnish, as a page load with the link does.
     if(this._robotBuildLink(q)){
       this.state.mapsTab = "furnish";
       this._urlPinnedView = "maps";
@@ -5631,13 +5632,14 @@ class PadSpanHaApp extends HTMLElement {
     }
   }
 
-  /** ?view=maps&tab=furnish&robot=build (the robot's card, robovac_own.js floorsPart: Build furniture from its map):
-   *  Mapping → Furnish, where the 3D house shows the robot's map and places the plain pieces it found, once
-   *  (state._robotBuild, a new stamp each time: live_aboard_furnish.js robotBuild). Read once, as ?robot=refit is.
-   *  True when the link asked. */
+  /** ?view=maps&tab=furnish&robot=build or =floors (the robot's card, robovac_own.js floorsPart: Build furniture from
+   *  its map, Floors from the robot): Mapping → Furnish, where the 3D house shows the robot's map and places the plain
+   *  pieces it found, or presses Floors from the robot, once (state._robotBuild {at, what}, a new stamp each time:
+   *  live_aboard_furnish.js robotBuild). Read once, as ?robot=refit is. True when the link asked. */
   _robotBuildLink(q){
-    if(q.get("view") !== "maps" || q.get("robot") !== "build") return false;
-    this.state._robotBuild = Date.now();
+    const what = q.get("robot");
+    if(q.get("view") !== "maps" || (what !== "build" && what !== "floors")) return false;
+    this.state._robotBuild = { at: Date.now(), what };
     try {
       const u = new URL(window.location.href);
       u.searchParams.delete("robot");

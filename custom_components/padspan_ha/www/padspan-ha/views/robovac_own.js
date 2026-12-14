@@ -357,9 +357,10 @@ export function photoSwitchOf(h, vacuum) {
   return ownSettings(h, vacuum).find(x => x.dom === "switch" && (x.tk === "ai_obstacle_picture" || /_ai_obstacle_picture$/.test(x.eid))) || null;
 }
 /** In 3D (2026-12-13, the owner: "setup control to turn this on in the card"): where the robot's map goes in the 3D
- *  house (Furnish's From the robot's map: furniture, rugs, doorways and openings, floors), and where the robot keeps
- *  photos of what it finds, their switch, for each room's floor colour. A tap sets the robot's own setting through its
- *  Home Assistant integration, as its settings below do. Null on a wall, or for a robot with neither. */
+ *  house (Furnish's From the robot's map: furniture, rugs, doorways and openings, floors; its furniture and floors one
+ *  press away), and where the robot keeps photos of what it finds, their switch, for each room's floor colour. A tap
+ *  sets the robot's own setting through its Home Assistant integration, as its settings below do. Null on a wall, or
+ *  for a robot with neither. */
 export function floorsPart(kit, s, opts) {
   const { mk, C } = kit;
   if (kit.api && kit.api.kiosk) return null;
@@ -383,6 +384,16 @@ export function floorsPart(kit, s, opts) {
         ? t("Opens Mapping → Furnish with its map under the house: tap each shape it found to say what it is.")
         : t("Opens Mapping → Furnish with its map under the house. What it drove round shows there after two cleans, its rugs after one.")));
   }
+  // Floors from the robot (2026-12-13, the owner: "need a shortcut to there from robovac card"): straight to Furnish,
+  // its Build ▾ → Floors from the robot pressed there (live_aboard_furnish.js robotBuild → robotFloors). Only where
+  // Furnish offers it for this robot (the furnish block's floors).
+  if (fb.allowed && fb.floors && opts && typeof opts.build === "function") {
+    const f = kit.button(t("Floors from the robot"), () => opts.build("floors"), true);
+    f.setAttribute("data-robovac", "build-floors");
+    f.style.cssText += ";margin-top:6px";
+    box.appendChild(f);
+    box.appendChild(mk("div", C.muted, t("Opens Mapping → Furnish and gives each room with no floor chosen yet the floor type the robot's app keeps for it. Where it has photos of what it found, Send there gives the floors their colours too. One Undo takes them back; nothing is kept until Save.")));
+  }
   box.appendChild(mk("div", C.muted, t("In the 3D house, Mapping → Furnish → Build ▾ → From the robot's map has its furniture, rugs, doorways and openings, and each room's floor.")));
   if (!sw) return box;
   const on = sw.st.state === "on";
@@ -393,7 +404,7 @@ export function floorsPart(kit, s, opts) {
   b.setAttribute("data-robovac", "floor-photos");
   row.append(mk("span", "font-size:12px;flex:1 1 160px", t("Photos of what it finds, for each floor's colour")), b);
   box.appendChild(row);
-  box.appendChild(mk("div", C.muted, t("Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you ask for them, in Furnish's Floors from the robot.")));
+  box.appendChild(mk("div", C.muted, t("Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robot.")));
   return box;
 }
 

@@ -108,14 +108,16 @@ def test_the_card_has_exactly_the_three_hooks():
     assert "robot_beacon" not in card and "beacon_skip" not in card
 
 
-def test_the_words_are_group_robot_and_the_helpers_report_their_errors():
+def test_the_words_are_group_robot2_and_the_helpers_report_their_errors():
     import importlib.util
     spec = importlib.util.spec_from_file_location("i18n_coverage", _ROOT / "scripts" / "i18n_coverage.py")
     cov = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cov)
-    assert cov.GROUPS["robot"][-2:] == ("views/robovac_beacon.js", "views/robovac_beacon_line.js")
+    # robot2 since 2026-12-13 (the robot card's Floors from the robot took robot to its budget).
+    assert cov.GROUPS["robot2"][-2:] == ("views/robovac_beacon.js", "views/robovac_beacon_line.js")
+    assert "views/robovac_beacon.js" not in cov.GROUPS["robot"]
     keys = cov.keys_in([cov._part("views/robovac_beacon.js"), cov._part("views/robovac_beacon_line.js")])
-    de = json.loads((_WWW / "i18n" / "de" / "robot.json").read_text(encoding="utf-8"))
+    de = json.loads((_WWW / "i18n" / "de" / "robot2.json").read_text(encoding="utf-8"))
     assert not [k for k in keys if k not in de]
     assert de["Bypass beacon improvement program"] == "Beacon-Verbesserungsprogramm umgehen"
     assert de["This clean so far: {n} beacon readings, +{time} ({pct} %)"]["one"].startswith("Diese Reinigung bisher: 1 ")

@@ -49,8 +49,10 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
 // from a screen that is not the Mapping tab.
 export const IMPORT_LINK = "padspan:import";
 export const IMPORT_PATH = "/padspan-ha?view=maps&tab=rooms";
-// The card's Build furniture from its map (robovac_own.js floorsPart): Mapping → Furnish, building it (panel.js _robotBuildLink).
+// The card's Build furniture from its map and Floors from the robot (robovac_own.js floorsPart): Mapping → Furnish,
+// building them (panel.js _robotBuildLink).
 export const BUILD_PATH = "/padspan-ha?view=maps&tab=furnish&robot=build";
+export const FLOORS_PATH = "/padspan-ha?view=maps&tab=furnish&robot=floors";
 const LINK = "color:#52b788;font-size:12px;text-decoration:underline;cursor:pointer";
 
 // Each row's feature (robot_ha.py HaVacuumDriver.rows).

@@ -288,8 +288,21 @@ def test_the_robot_cards_build_counts_what_furnish_would_place(monkeypatch) -> N
                        {"id": "rb_4", "seen": [1.0], "shape": shape("table", "likely", "legs")}]}       # once only: not offered yet
     vs = SimpleNamespace(data={"link": lk, "furnish": {"main": hist}})
     monkeypatch.setattr(RF, "allowed", lambda hass, v=None: True)
-    assert RF.furnish_block(None, vs) == {"allowed": True, "pieces": 3, "plain": 2}
+    assert RF.furnish_block(None, vs) == {"allowed": True, "pieces": 3, "plain": 2, "floors": False}
+    # Floors from the robot: its map read (an underlay) through the Dreame integration's camera, as Furnish offers it.
+    hist["underlay"] = {"png_base64": "x", "w": 1, "h": 1, "to_m": [1, 0, 0, 0, 1, 0]}
+    cams = {"camera.r": SimpleNamespace(attributes={})}
+    hass = SimpleNamespace(states=SimpleNamespace(get=cams.get))
+    monkeypatch.setattr(RFL, "looks_dreame", lambda a: True)
+    monkeypatch.setattr(RF, "_stores", lambda h: [vs])
+    assert RF.furnish_block(hass, vs)["floors"] is True
+    # A second robot's card: Furnish and robot_floors read the house's first robot, so it offers no floors.
+    monkeypatch.setattr(RF, "_stores", lambda h: [SimpleNamespace(data={}), vs])
+    assert RF.furnish_block(hass, vs)["floors"] is False
+    monkeypatch.setattr(RF, "_stores", lambda h: [vs])
+    monkeypatch.setattr(RFL, "looks_dreame", lambda a: False)
+    assert RF.furnish_block(hass, vs)["floors"] is False
     monkeypatch.setattr(RF, "allowed", lambda hass, v=None: False)
-    assert RF.furnish_block(None, vs) == {"allowed": False, "pieces": 0, "plain": 0}
+    assert RF.furnish_block(None, vs) == {"allowed": False, "pieces": 0, "plain": 0, "floors": False}
     src = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
-    assert 'q.get("robot") !== "build"' in src and "this.state._robotBuild = Date.now();" in src
+    assert '(what !== "build" && what !== "floors")' in src and "this.state._robotBuild = { at: Date.now(), what };" in src

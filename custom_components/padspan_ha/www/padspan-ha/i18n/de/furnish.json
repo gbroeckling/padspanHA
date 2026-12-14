@@ -436,10 +436,14 @@
 "The robot's app keeps no floor type for its rooms.": "Die App des Roboters kennt keine Bodenart für seine Räume.",
 "The robot's photos are being read already.": "Die Fotos des Roboters werden schon gelesen.",
 "The robot's photos could not be had from its integration: {why}": "Die Fotos des Roboters waren von seiner Integration nicht zu bekommen: {why}",
-"{n} of the robot's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}. To send them, press Floors from the robot again within a minute.": "{n} Fotos des Roboters könnten den Böden ihre Farben geben, gelesen von {ai}. Sie können Menschen oder Haustiere zeigen{cloud}. Um sie zu senden, drücke innerhalb einer Minute noch einmal Böden vom Roboter.",
 "Over it": "Darüber",
 "Nothing: an opening": "Nichts: eine Öffnung",
 "Wall": "Wand",
 "Opening": "Öffnung",
-"The robot's map shows no furniture yet: what it drove round shows after two cleans, its rugs and what it names itself after one.": "Die Karte des Roboters zeigt noch keine Möbel: was er umfahren hat, zeigt sich nach zwei Reinigungen, seine Teppiche und was er selbst benennt nach einer."
+"The robot's map shows no furniture yet: what it drove round shows after two cleans, its rugs and what it names itself after one.": "Die Karte des Roboters zeigt noch keine Möbel: was er umfahren hat, zeigt sich nach zwei Reinigungen, seine Teppiche und was er selbst benennt nach einer.",
+"Colours from its photos": "Farben aus seinen Fotos",
+"{n} of the robot's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}.": "{n} Fotos des Roboters könnten den Böden ihre Farben geben, gelesen von {ai}. Sie können Menschen oder Haustiere zeigen{cloud}.",
+"Reading…": "Wird gelesen…",
+"Send them to the AI chosen in Settings → AI: each room's floor and its colour. One Undo takes them back": "Schickt sie an die unter Einstellungen → KI gewählte KI: der Boden jedes Raums und seine Farbe. Ein Rückgängig nimmt sie zurück",
+"Send {n} photos": {"one": "{n} Foto senden", "other": "{n} Fotos senden"}
 }

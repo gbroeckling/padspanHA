@@ -66,7 +66,7 @@ def test_the_block_loads_the_link_part_only_where_used_and_reads_every_preview_f
     # the block is still English only).
     assert "const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)" in vi
     cov = (_ROOT / "scripts" / "i18n_coverage.py").read_text(encoding="utf-8")
-    assert '"views/vacuum_import.js",' in cov[cov.index('"robot": ('):cov.index("SERVER = ")]
+    assert '"views/vacuum_import.js"' in cov[cov.index('"robot": ('):cov.index('"robot2": (')]
 
 
 def test_the_link_part_calls_only_the_commit_and_imports_only_its_words():

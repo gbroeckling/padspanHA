@@ -666,6 +666,16 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   await open(DREAME({ furnish: { allowed: false, pieces: 0, plain: 0 } }), home());
   check("in-3d", !all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "build-furniture"), "not allowed: no button");
   RC.closeRobovacCard();
+  // Floors from the robot: only where Furnish offers it for this robot (the furnish block's floors); a press closes the
+  // card and opens Mapping → Furnish pressing it there (panel.js ?robot=floors).
+  await open(DREAME({ furnish: { allowed: true, pieces: 0, plain: 0, floors: true } }), home());
+  const fl = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "build-floors");
+  const flSaid = fl && fl.textContent;
+  await press(fl);
+  check("in-3d", flSaid === "Floors from the robot" && pushed.at(-1) === "/padspan-ha?view=maps&tab=furnish&robot=floors" && !sheet(), { flSaid, pushed });
+  await open(DREAME({ furnish: { allowed: true, pieces: 0, plain: 0, floors: false } }), home());
+  check("in-3d", !all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "build-floors"), "no floors: no button");
+  RC.closeRobovacCard();
   globalThis.history = realHistory;
   localStorage.clear();
 }

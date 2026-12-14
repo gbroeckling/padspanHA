@@ -1086,18 +1086,23 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
 
 
 def furnish_block(hass, vs) -> dict[str, Any]:
-    """For the robot's card (ws_vacuum robot status), its Build furniture from its map: {allowed (Furnish can show
-    this robot's map: allowed()), pieces (the shapes offered on its floor now), plain (the clear-cut ones it would
-    place in one step: a bed, a sofa, a table, a counter, a rug, named by the robot or likely)}. Reads only what the
-    last read of its map recorded."""
+    """For the robot's card (ws_vacuum robot status), its Build furniture from its map and Floors from the robot:
+    {allowed (Furnish can show this robot's map: allowed()), pieces (the shapes offered on its floor now), plain (the
+    clear-cut ones it would place in one step: a bed, a sofa, a table, a counter, a rug, named by the robot or likely),
+    floors (Furnish offers Floors from the robot for it: its map read and its link the Dreame integration's camera, as
+    robot_map's dreame; and it is the house's first robot Furnish can show, the one robot_map and robot_floors read, so
+    a second robot's card never offers another robot's floors)}. Reads only what the last read of its map recorded."""
     ok = vs is not None and allowed(hass, vs)
     if not ok:
-        return {"allowed": False, "pieces": 0, "plain": 0}
+        return {"allowed": False, "pieces": 0, "plain": 0, "floors": False}
     lk = vs.data["link"]
     hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
-    shapes = [t["shape"] for t in offered(hist)] if isinstance(hist, dict) and hist.get("link") == link_sig(lk) else []
+    fresh = isinstance(hist, dict) and hist.get("link") == link_sig(lk)
+    shapes = [t["shape"] for t in offered(hist)] if fresh else []
     plain = [s for s in shapes if s.get("confidence") in ("named", "likely") and (s.get("kinds") or [{}])[0].get("kind") in PLAIN_KINDS]
-    return {"allowed": True, "pieces": len(shapes), "plain": len(plain)}
+    return {"allowed": True, "pieces": len(shapes), "plain": len(plain),
+            "floors": bool(fresh and hist.get("underlay") and _link_camera(lk) and (_stores(hass) or [None])[0] is vs
+                           and _dreame(hass, _link_camera(lk)))}
 
 
 def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
@@ -1121,18 +1126,30 @@ def robot_map(hass) -> dict[str, Any] | None:
         hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
         if isinstance(hist, dict) and hist.get("link") == link_sig(lk) and hist.get("underlay"):
             out = {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
-            if lk.get("read") in ("camera_png", "camera_attrs") and str(lk.get("ref") or "").startswith("camera."):
-                out["camera"] = str(lk["ref"])
+            cam = _link_camera(lk)
+            if cam:
+                out["camera"] = cam
                 out["robot_to_m"] = [float(v) for v in lk["to_m"]]
-                # The Dreame integration's camera (a Dreame or MOVA robot): its map data names doors, its rooms their
-                # floor type. Only then does Furnish offer Doorways and openings and Floors from the robot.
-                from .robot_floors import looks_dreame  # noqa: PLC0415
-                from .vacuum_import import plain_attrs  # noqa: PLC0415
-                states = getattr(hass, "states", None)
-                st = states.get(out["camera"]) if states is not None else None
-                out["dreame"] = bool(st is not None and looks_dreame(plain_attrs(st.attributes)[0]))
+                out["dreame"] = _dreame(hass, cam)
             return out
     return None
+
+
+def _link_camera(lk: dict[str, Any]) -> str | None:
+    """The camera a link reads its map from, or None (an image, a file)."""
+    if lk.get("read") in ("camera_png", "camera_attrs") and str(lk.get("ref") or "").startswith("camera."):
+        return str(lk["ref"])
+    return None
+
+
+def _dreame(hass, camera: str) -> bool:
+    """The Dreame integration's camera (a Dreame or MOVA robot): its map data names doors, its rooms their floor type.
+    Only then does Furnish offer Doorways and openings and Floors from the robot."""
+    from .robot_floors import looks_dreame  # noqa: PLC0415
+    from .vacuum_import import plain_attrs  # noqa: PLC0415
+    states = getattr(hass, "states", None)
+    st = states.get(camera) if states is not None else None
+    return bool(st is not None and looks_dreame(plain_attrs(st.attributes)[0]))
 
 
 async def async_read_all(hass) -> None:
