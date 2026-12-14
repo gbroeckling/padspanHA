@@ -2376,10 +2376,13 @@ class PadSpanHaApp extends HTMLElement {
    *  (_mapRedraw: not within 3 s of a click or a drag on it), Who's where
    *  and People in building. Never the whole Overview. */
   _overviewPolled(){
-    const busy = this._lastUserInteraction && (performance.now() - this._lastUserInteraction) < 3000;
+    // How long since the last press, drag, type or scroll: _mapRedraw holds off
+    // while something on the map keeps the focus only if that was lately.
+    const quiet = this._lastUserInteraction ? performance.now() - this._lastUserInteraction : Infinity;
+    const busy = quiet < 3000;
     for (const k of ["_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"]) {
       if (k === "_mapRedraw" && busy) continue;
-      if (typeof this.state[k] === "function") { try { this.state[k](); } catch(e) {} }
+      if (typeof this.state[k] === "function") { try { if (k === "_mapRedraw") this.state[k](quiet); else this.state[k](); } catch(e) {} }
     }
   }
 
@@ -2886,6 +2889,7 @@ class PadSpanHaApp extends HTMLElement {
     st.diag = null;
     st.status = null;
     st._occLast = null;   // People in building's last answer (overview.js) was the other house's
+    st._heatGain = undefined; st._heatContrast = undefined;   // the heatmap sliders moved, not saved: the other house's
     st.savedRoomTagMap = {};
     st.roomTagMap = {};
     if (st._calib) st._calib._resultsTips = null;

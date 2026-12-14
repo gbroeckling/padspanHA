@@ -1411,7 +1411,7 @@ export function renderClassic(ctx){
       let _ovRange = null;
       if (_heatOn || _warpOn) {
         const M = _isoRadioMapMod;
-        M.setUserGainContrast(ctx.state._heatGain || ctx.state.settings?.heatmap_gain || 0, ctx.state._heatContrast || ctx.state.settings?.heatmap_contrast || 0);
+        M.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         M.setSourceBlend(ctx.state._heatSource ?? ctx.state.settings?.heatmap_source ?? 0);
         M.setAdaptiveData(ctx.state._adaptiveFps || null);
         M.setDistortionIntensity(ctx.state._distIntensity ?? ctx.state.settings?.distortion_intensity ?? 50);
@@ -3068,11 +3068,16 @@ export function renderClassic(ctx){
   // nothing new showed on it until a click or a reload.
   if (mapEl && typeof ctx.state._isoUpdateObjects !== "function") {
     let shown = mapEl, drawnAt = Date.now();
-    ctx.state._mapRedraw = () => {
+    ctx.state._mapRedraw = (quietMs = Infinity) => {
       if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
-      // Not while something on it has the focus (a slider let go, a box typed in).
-      const focused = typeof document !== "undefined" ? document.activeElement : null;
-      if (focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
+      // Not while something on it has the focus (a slider let go, a box typed
+      // in), as long as it was used in the last 2 minutes (quietMs: panel.js
+      // _overviewPolled): a browser leaves the focus on what was tapped, and a
+      // wall screen tapped once must not stop showing new devices for good. The
+      // panel is in a shadow root, so its own activeElement, not the document's.
+      const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
+      const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
+      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
       drawnAt = Date.now();
       liveSnap = ctx.state.live?.snapshot || null;
       radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
@@ -3365,7 +3370,7 @@ export function renderClassic(ctx){
               irkInput.type = "text";
               irkInput.placeholder = t("Paste IRK (hex or base64)");
               // "Save unverified" is for the key it was offered for: an edited key is checked again.
-              irkInput.addEventListener("input", () => { if (irkSaveBtn._force) { irkSaveBtn._force = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
+              irkInput.addEventListener("input", () => { if (irkSaveBtn._force || irkSaveBtn._tie || irkSaveBtn._dead) { irkSaveBtn._force = false; irkSaveBtn._tie = false; irkSaveBtn._dead = false; irkSaveBtn.disabled = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
               irkInput.style.cssText = "font-size:10px;padding:2px 6px;background:#071008;color:#e2e8f0;border:1px solid #2d4a38;border-radius:3px;width:220px;box-sizing:content-box;display:none;font-family:monospace";
 
               const irkSaveBtn = document.createElement("button");
@@ -3416,6 +3421,8 @@ export function renderClassic(ctx){
                   if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }
                   // A key PadSpan already has: this row's phone's only by the person's say (the steps' own button).
                   else if (err && err.code === "duplicate" && keyF && phone.device_id) { irkSaveBtn._tie = true; irkSaveBtn.textContent = t("It's this phone's key"); }
+                  // Another phone's key: it stays that phone's, so nothing to press again until another key is typed.
+                  else if (err && err.code === "tied_elsewhere") { irkSaveBtn._tie = false; irkSaveBtn._dead = true; irkSaveBtn.disabled = true; irkSaveBtn.textContent = t("Save"); }
                   else irkSaveBtn.textContent = t("Retry");
                 }
               });
@@ -3800,7 +3807,7 @@ export function renderClassic(ctx){
             irkInput.type = "text";
             irkInput.placeholder = t("Paste IRK (hex or base64)");
             // "Save unverified" is for the key it was offered for: an edited key is checked again.
-            irkInput.addEventListener("input", () => { if (irkSaveBtn._force) { irkSaveBtn._force = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
+            irkInput.addEventListener("input", () => { if (irkSaveBtn._force || irkSaveBtn._tie || irkSaveBtn._dead) { irkSaveBtn._force = false; irkSaveBtn._tie = false; irkSaveBtn._dead = false; irkSaveBtn.disabled = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
             irkInput.style.cssText = "font-size:10px;padding:2px 6px;background:#071008;color:#e2e8f0;border:1px solid #2d4a38;border-radius:3px;width:220px;box-sizing:content-box;display:none;font-family:monospace";
             const irkSaveBtn = document.createElement("button");
             irkSaveBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #16a34a;background:#052e16;color:#4ade80;display:none";
@@ -3847,6 +3854,8 @@ export function renderClassic(ctx){
                   if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }
                   // A key PadSpan already has: this row's phone's only by the person's say (the steps' own button).
                   else if (err && err.code === "duplicate" && keyF && phone.device_id) { irkSaveBtn._tie = true; irkSaveBtn.textContent = t("It's this phone's key"); }
+                  // Another phone's key: it stays that phone's, so nothing to press again until another key is typed.
+                  else if (err && err.code === "tied_elsewhere") { irkSaveBtn._tie = false; irkSaveBtn._dead = true; irkSaveBtn.disabled = true; irkSaveBtn.textContent = t("Save"); }
                   else irkSaveBtn.textContent = t("Retry");
               }
             });

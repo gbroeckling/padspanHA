@@ -130,6 +130,22 @@ try {
     !!map1 && map1 !== map0 && text(map1).includes("Wallet") && !text(map0).includes("Wallet") && !nodes().includes(map0), { has: map1 && text(map1).includes("Wallet") });
   check("cards: the open Track Your Phone card is the same node and still open",
     nodes().includes(card) && card.children[1] === body && body.style.display === "block", { display: body && body.style.display });
+  // Something on the map keeps the focus: the swap waits while it was used lately (panel.js passes how long since
+  // the last press), and goes ahead once it has been left 2 minutes (a wall screen tapped once still updates).
+  {
+    const m = mapOf(), knob = document.createElement("input");
+    m.appendChild(knob);
+    const was = document.activeElement;
+    document.activeElement = knob;
+    state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Wallet", "Den"), OBJ(3, "Bag", "Den")]);
+    now += 21_000;
+    state._mapRedraw(5_000); await flush();
+    const held = mapOf() === m;
+    state._mapRedraw(130_000); await flush();
+    const went = mapOf() !== m && text(mapOf()).includes("Bag");
+    document.activeElement = was;
+    check("map: focus on it, used in the last 2 minutes: the swap waits; left longer: it goes ahead", held && went, { held, went });
+  }
   check("calls: the poll asked neither occupancy_estimate nor companion_discover",
     count("padspan_ha/occupancy_estimate") === occ0 && count("padspan_ha/companion_discover") === disc0, calls);
 

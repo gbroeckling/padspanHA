@@ -406,6 +406,32 @@ for (const open of [true, false]) {
     && /as “Sam's Watch”: it is now this phone's\. Now named “Sam's iPhone 15”\./.test(m.textContent), m && [m.style.color, m.textContent]);
 }
 {
+  // Another phone's key, pressed as this phone's: refused, and nothing to press again until another key is typed.
+  const { ctx, calls } = makeCtx({ complexity: "advanced" });
+  const base = ctx.actions.wsCall;
+  ctx.actions.wsCall = async (type, msg) => {
+    if (type === "padspan_ha/irk_add") {
+      calls.push([type, msg]);
+      const e = new Error(msg.tie ? "PadSpan already has this key as 'Alex's iPhone', for another phone. It stays that phone's." : "IRK already registered for 'Alex's iPhone'");
+      e.code = msg.tie ? "tied_elsewhere" : "duplicate"; throw e;
+    }
+    return base(type, msg);
+  };
+  const root = OV.render(ctx);
+  for (let i = 0; i < 12; i++) await wait();
+  const sam = find(root, x => x.children && x.children[0] && x.children[0].children && x.children[0].children[0] && x.children[0].children[0].textContent === "Sam's iPhone");
+  const input = all(sam, n => n.localName === "input" && /Paste IRK/.test(n.placeholder || attr(n, "placeholder") || ""))[0];
+  const saveBtn = find(sam, n => n.localName === "button" && n.textContent === "Save");
+  input.value = "00112233445566778899aabbccddeeff"; saveBtn.click();
+  for (let i = 0; i < 8; i++) await wait();
+  saveBtn.click();
+  for (let i = 0; i < 8; i++) await wait();
+  const parked = saveBtn.disabled === true && saveBtn.textContent === "Save" && /It stays that phone's/.test(sam.textContent);
+  input.value = "ffeeddccbbaa99887766554433221100"; input.dispatchEvent({ type: "input" });
+  check("nits: row: another phone's key is refused and parked until a different key is typed, which sends no tie",
+    parked && saveBtn.disabled === false && saveBtn._tie === false && calls.filter(c => c[0] === "padspan_ha/irk_add").length === 2, { parked, dis: saveBtn.disabled, tie: saveBtn._tie });
+}
+{
   const { ctx } = makeCtx({});
   ctx.actions.wsCall = async (type, msg) => {
     if (type === "padspan_ha/irk_add" && "tie" in msg) { const e = new Error("extra keys not allowed"); e.code = "invalid_format"; throw e; }
@@ -414,7 +440,7 @@ for (const open of [true, false]) {
   };
   let err = null;
   try { await IP.irkAdd(ctx, { name: "x", irk_hex: "ffeeddccbbaa99887766554433221100", device_id: "dev-sam", tie: true, follow: true }); } catch (e) { err = e; }
-  check("nits: old backend: its tie says to restart Home Assistant", err && err.code === "needs_restart" && /restart it, then press “It's this phone's key” again/.test(err.message), err && [err.code, err.message]);
+  check("nits: old backend: its tie says to restart Home Assistant", err && err.code === "needs_restart" && /restart it, then try again/.test(err.message), err && [err.code, err.message]);
 }
 
 console.log(JSON.stringify({ cases, failures }));

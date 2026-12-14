@@ -353,7 +353,7 @@ export async function irkAdd(ctx, msg) {
     } catch (e2) {
       // A key it already has can only be made this phone's by the updated backend: Home Assistant's restart.
       if (_t && e2 && e2.code === "duplicate") {
-        throw Object.assign(new Error(t("Home Assistant has not restarted since PadSpan's update: restart it, then press “It's this phone's key” again.")), { code: "needs_restart" });
+        throw Object.assign(new Error(t("Home Assistant has not restarted since PadSpan's update: restart it, then try again.")), { code: "needs_restart" });
       }
       throw e2;
     }

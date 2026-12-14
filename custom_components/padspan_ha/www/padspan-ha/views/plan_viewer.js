@@ -235,7 +235,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       if (F.radioMap && _radioMapMod && _calPoints && _calPoints.length && _radioMapMod.floorHeatmapSVG) {
         // Apply user gain/contrast before rendering
         if (_radioMapMod.setUserGainContrast) {
-          _radioMapMod.setUserGainContrast(ctx.state._heatGain || ctx.state.settings?.heatmap_gain || 0, ctx.state._heatContrast || ctx.state.settings?.heatmap_contrast || 0);
+          _radioMapMod.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         }
         // Prefer model-based heatmap (scanner positions + physics)
         let floorSvg = "";
@@ -253,7 +253,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       // Replaces the heatmap when active — same colors, grid geometry shows distortion
       if (F.distortion && !F.radioMap && _radioMapMod && _calPoints && _calPoints.length) {
         if (_radioMapMod.setUserGainContrast) {
-          _radioMapMod.setUserGainContrast(ctx.state._heatGain || ctx.state.settings?.heatmap_gain || 0, ctx.state._heatContrast || ctx.state.settings?.heatmap_contrast || 0);
+          _radioMapMod.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         }
         const dmSvg = _radioMapMod.floorDistortionSVG(_calPoints, renderMaps, _mapPts, w2v, wBB, visible, ctx.state.model);
         if (dmSvg) s += dmSvg;

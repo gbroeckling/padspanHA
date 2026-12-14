@@ -157,6 +157,6 @@
 "PadSpan already has this key as “{name}”.": "PadSpan a déjà cette clé sous « {name} ».",
 "✓ PadSpan already had this key, as “{name}”: it is now this phone's.": "✓ PadSpan avait déjà cette clé, sous « {name} » : elle est maintenant celle de ce téléphone.",
 "✓ This key was already this phone's (“{name}”).": "✓ Cette clé était déjà celle de ce téléphone (« {name} »).",
-"Home Assistant has not restarted since PadSpan's update: restart it, then press “It's this phone's key” again.": "Home Assistant n’a pas redémarré depuis la mise à jour de PadSpan : redémarrez-le, puis appuyez de nouveau sur « C’est la clé de ce téléphone ».",
+"Home Assistant has not restarted since PadSpan's update: restart it, then try again.": "Home Assistant n’a pas redémarré depuis la mise à jour de PadSpan : redémarrez-le, puis réessayez.",
 "Now named “{name}”.": "Désormais nommée « {name} »."
 }
