@@ -544,6 +544,19 @@ export function createFurnish(ctx){
         t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
       sb.setAttribute("data-la3d-robot", "show");
       menu.appendChild(sb);
+      // Rugs and Furniture: what Place all plain ones (and the robot card's Build) lays out.
+      const rk = robotKinds(), kr = d("div");
+      kr.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+      kr.setAttribute("data-la3d-robot", "kinds");
+      for (const [key, on, name] of [["robot_build_rugs", rk.rugs, t("Rugs")], ["robot_build_furniture", rk.furniture, t("Furniture")]]) {
+        const kb = btn(`${on ? "✓ " : ""}${name}`, t("Lay out the robot map's {what} too, or not", { what: name.toLowerCase() }),
+          () => setRobotKind(key, !on));
+        kb.setAttribute("role", "switch");
+        kb.setAttribute("aria-checked", on ? "true" : "false");
+        kb.setAttribute("data-la3d-robot", key);
+        kr.appendChild(kb);
+      }
+      menu.appendChild(kr);
       if (rGuess && rGuess.list.length) {
         const pb = btn(t("Place all plain ones ({n})", { n: rGuess.list.length }),
           t("The beds, sofas, tables and counters the robot's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back"),
@@ -1535,6 +1548,23 @@ export function createFurnish(ctx){
   /** A guide's pieces for the room this piece stands in (its whole floor when it is in no room, or nothing is picked),
    *  less whatever a placed piece already stands on: {list: [guide pieces], where: the room's name, or "this floor"}.
    *  The robot's: only its plain ones (the clear-cut beds, sofas, tables and counters). */
+  /** What the robot's map lays out, by the house's two switches (settings robot_build_rugs / robot_build_furniture,
+   *  the robot card's too; the owner, 2026-12-14: "Add a switch to import rugs in the robovac card and furniture
+   *  page"): {rugs, furniture}, each on unless set off. */
+  function robotKinds(){
+    const hs = (ctx.host() || {}).settings || {};
+    return { rugs: hs.robot_build_rugs !== false, furniture: hs.robot_build_furniture !== false };
+  }
+  /** One of the two switches set, saved for the house, and the menu drawn again with it. */
+  async function setRobotKind(key, on){
+    const host = ctx.host() || {}, hs = host.settings;
+    if (typeof host.callWS !== "function") return;
+    try {
+      await host.callWS({ type: "padspan_ha/settings_set", [key]: !!on });
+      if (hs && typeof hs === "object") hs[key] = !!on;
+    } catch (e) { ctx.hint(t("Not saved: {why}", { why: (e && e.message) || String(e) }), true); }
+    ctx.render();
+  }
   function guessOf(p, floorId = null, src = "scan"){
     const all = guides(src), c = cur();
     if (!all || (!p && !floorId) || !c) return null;
@@ -1542,8 +1572,11 @@ export function createFurnish(ctx){
     // With a piece picked: its room. From the Build menu, nothing picked: the whole floor showing.
     const room = p && F && F.rooms.find(r => !r.outdoor && Array.isArray(r.pts) && r.pts.length >= 3 && ctx.HOUSE.inPoly(num(p.x_m) ?? 0, num(p.y_m) ?? 0, r.pts));
     const placed = placedOn(c, fid);
+    // The robot's: only the kinds its Rugs and Furniture switches take (robotKinds; both on by default).
+    const kinds = src === "robot" ? robotKinds() : null;
     const list = Object.values(all).filter(q => q && q.recipe && String(q.floor_id || "main") === fid
-      && (src !== "robot" || (q.robot && q.robot.plain))
+      && (src !== "robot" || (q.robot && q.robot.plain
+        && (String(q.recipe.kind) === "rug" ? kinds.rugs : kinds.furniture)))
       && (!room || ctx.HOUSE.inPoly(num(q.x_m) ?? 0, num(q.y_m) ?? 0, room.pts))
       && !covered(placed, q));
     return { list, where: room && room.name ? String(room.name) : t("this floor") };

@@ -206,6 +206,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # floor and receivers; the room, and so the floor shown, is named on each floor's loudest receiver, a floor
     # taken only on a clear lead held for two polls. Fixes a stairwell's floor above taking the room below.
     "positioning_room_floor": False,
+    # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
+    # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
+    # "Add a switch to import rugs in the robovac card and furniture page".
+    "robot_build_rugs": True,
+    "robot_build_furniture": True,
     # Walk a room (0.38.167): a "Walk a room" tab on Calibration
     # (room_walk.py), and Setup's calibration step offers the walk first.
     # On by default from 2026-11-22 (owner). Off, Calibration is exactly what

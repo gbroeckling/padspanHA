@@ -98,6 +98,8 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "positioning_unsure": BOOL,
     "positioning_sensor_fusion": BOOL,
     "positioning_room_floor": BOOL,
+    "robot_build_rugs": BOOL,
+    "robot_build_furniture": BOOL,
     "calibration_room_walk": BOOL,
     "assumed_device_height_m": one(1.2),
     "fabric_origin_lat": one(50.0),

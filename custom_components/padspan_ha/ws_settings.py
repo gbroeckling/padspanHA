@@ -736,6 +736,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_unsure"): bool,             # hold + flag a room on thin evidence
         vol.Optional("positioning_sensor_fusion"): bool,      # motion sensors + usual moves as a tie-breaker
         vol.Optional("positioning_room_floor"): bool,         # the room's floor decided on its own
+        vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
+        vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
         vol.Optional("assumed_device_height_m"): vol.Coerce(float),
         vol.Optional("fabric_origin_lat"): vol.Any(vol.Coerce(float), None),
@@ -1159,6 +1161,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload[_hk] = bool(msg.get(_hk))
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
+        for _rk in ("robot_build_rugs", "robot_build_furniture"):
+            if _rk in msg:
+                payload[_rk] = bool(msg.get(_rk))
         if "calibration_room_walk" in msg:
             payload["calibration_room_walk"] = bool(msg.get("calibration_room_walk"))
         if "assumed_device_height_m" in msg:

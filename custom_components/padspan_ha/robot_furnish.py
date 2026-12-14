@@ -1092,15 +1092,21 @@ def furnish_block(hass, vs) -> dict[str, Any]:
     floors (Furnish offers Floors from the robot for it: its map read and its link the Dreame integration's camera, as
     robot_map's dreame; and it is the house's first robot Furnish can show, the one robot_map and robot_floors read, so
     a second robot's card never offers another robot's floors)}. Reads only what the last read of its map recorded."""
+    # The card's Rugs and Furniture switches (settings robot_build_rugs / robot_build_furniture, both on by default):
+    # what Build lays out; plain_rugs, how many of the plain ones are rugs.
+    from .const import DATA_SETTINGS, DOMAIN  # noqa: PLC0415
+    _sd = getattr((getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
+    pick = {"rugs": _sd.get("robot_build_rugs") is not False, "furniture": _sd.get("robot_build_furniture") is not False}
     ok = vs is not None and allowed(hass, vs)
     if not ok:
-        return {"allowed": False, "pieces": 0, "plain": 0, "floors": False}
+        return {"allowed": False, "pieces": 0, "plain": 0, "plain_rugs": 0, "floors": False, **pick}
     lk = vs.data["link"]
     hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
     fresh = isinstance(hist, dict) and hist.get("link") == link_sig(lk)
     shapes = [t["shape"] for t in offered(hist)] if fresh else []
     plain = [s for s in shapes if s.get("confidence") in ("named", "likely") and (s.get("kinds") or [{}])[0].get("kind") in PLAIN_KINDS]
-    return {"allowed": True, "pieces": len(shapes), "plain": len(plain),
+    return {"allowed": True, "pieces": len(shapes), "plain": len(plain), **pick,
+            "plain_rugs": sum(1 for s in plain if (s.get("kinds") or [{}])[0].get("kind") == "rug"),
             "floors": bool(fresh and hist.get("underlay") and _link_camera(lk) and (_stores(hass) or [None])[0] is vs
                            and _dreame(hass, _link_camera(lk)))}
 

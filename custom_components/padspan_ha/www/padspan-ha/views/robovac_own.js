@@ -374,10 +374,29 @@ export function floorsPart(kit, s, opts) {
   // show this robot's map (the status's furnish block: PadSpan Pro, Live Aboard on, its map linked).
   const fb = s.furnish || {};
   if (fb.allowed && opts && typeof opts.build === "function") {
-    const b = kit.button(fb.plain ? t("Build furniture from its map ({n})", { n: fb.plain }) : t("Build furniture from its map"), () => opts.build(), true);
+    // Rugs and Furniture (the owner, 2026-12-14: "Add a switch to import rugs in the robovac card and furniture page"):
+    // what Build lays out, one house setting each (robot_build_rugs / robot_build_furniture, both on by default),
+    // the same two switches as Furnish's. Rugs alone: Build lays out just its rugs.
+    const rugsOn = fb.rugs !== false, furnOn = fb.furniture !== false;
+    const nRugs = Number(fb.plain_rugs) || 0, nFurn = Math.max(0, (Number(fb.plain) || 0) - nRugs);
+    const n = (rugsOn ? nRugs : 0) + (furnOn ? nFurn : 0);
+    const label = furnOn ? (n ? t("Build furniture from its map ({n})", { n }) : t("Build furniture from its map"))
+      : (n ? t("Lay out its rugs ({n})", { n }) : t("Lay out its rugs"));
+    const b = kit.button(label, () => opts.build(), true, !rugsOn && !furnOn);
     b.setAttribute("data-robovac", "build-furniture");
     b.style.cssText += ";margin-top:6px";
     box.appendChild(b);
+    const picks = mk("div", C.row);
+    picks.setAttribute("data-robovac", "build-kinds");
+    const setPick = (key, on) => (typeof opts.setKind === "function" ? kit.doing(() => opts.setKind(key, on))() : null);
+    for (const [key, on, name] of [["robot_build_rugs", rugsOn, t("Rugs")], ["robot_build_furniture", furnOn, t("Furniture")]]) {
+      const pb = kit.button(`${on ? "✓ " : ""}${name}`, () => setPick(key, !on), on);
+      pb.setAttribute("role", "switch");
+      pb.setAttribute("aria-checked", on ? "true" : "false");
+      pb.setAttribute("data-robovac", key);
+      picks.appendChild(pb);
+    }
+    box.appendChild(picks);
     box.appendChild(mk("div", C.muted, fb.plain
       ? t("Opens Mapping → Furnish with its map under the house and places the beds, sofas, tables, counters and rugs it found, to drag and change. One Undo takes them back; nothing is kept until Save.")
       : fb.pieces

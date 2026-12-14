@@ -663,6 +663,30 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const said = bb && bb.textContent;
   await press(bb);
   check("in-3d", said === "Build furniture from its map (5)" && pushed.at(-1) === "/padspan-ha?view=maps&tab=furnish&robot=build" && !sheet(), { said, pushed });
+  // Rugs and Furniture (the owner, 2026-12-14: "Add a switch to import rugs in the robovac card and furniture page"):
+  // two switches under Build, the house's settings; rugs alone: Build lays out just its rugs, with their count; a
+  // press saves the setting (settings_set, never the robot's own services); both off: Build can't be pressed.
+  {
+    const h1 = await open(DREAME({ furnish: { allowed: true, pieces: 7, plain: 5, plain_rugs: 2, rugs: true, furniture: false } }), home());
+    const b1 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "build-furniture");
+    const fsw = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "robot_build_furniture");
+    const rsw = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "robot_build_rugs");
+    check("in-3d", b1 && b1.textContent === "Lay out its rugs (2)" && rsw && rsw.getAttribute("aria-checked") === "true"
+      && fsw && fsw.getAttribute("aria-checked") === "false", { said: b1 && b1.textContent });
+    const svc0 = h1.services.length;
+    await press(fsw);
+    check("in-3d", h1.sent.some(m => m.type === "padspan_ha/settings_set" && m.robot_build_furniture === true && !("robot" in m))
+      && h1.services.length === svc0, h1.sent.map(m => m.type));
+    RC.closeRobovacCard();
+    await open(DREAME({ furnish: { allowed: true, pieces: 7, plain: 5, plain_rugs: 2, rugs: false, furniture: true } }), home());
+    const b2 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "build-furniture");
+    check("in-3d", b2 && b2.textContent === "Build furniture from its map (3)", b2 && b2.textContent);
+    RC.closeRobovacCard();
+    await open(DREAME({ furnish: { allowed: true, pieces: 7, plain: 5, plain_rugs: 2, rugs: false, furniture: false } }), home());
+    const b3 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "build-furniture");
+    check("in-3d", b3 && b3.disabled === true, "both off: Build can't be pressed");
+    RC.closeRobovacCard();
+  }
   await open(DREAME({ furnish: { allowed: false, pieces: 0, plain: 0 } }), home());
   check("in-3d", !all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "build-furniture"), "not allowed: no button");
   RC.closeRobovacCard();
