@@ -83,6 +83,9 @@ const { whosWhereCard } =
 // Aboard's own rule): inside the room, and apart from the others there.
 const { middleOf, spotIn } =
   await import(`./room_spot.js${new URL(import.meta.url).search}`);
+// One device's marker never hides another's (marker_groups.js): markers that would
+// touch become one group with every name on one plate.
+const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 
 // What the Overview tab actually drew, for the opt-in report (telemetry.py
 // OVERVIEW_SHOWN, held equal by tests/test_telemetry.py): the classic screen
@@ -1777,14 +1780,35 @@ export function renderClassic(ctx){
       const BEACON_F = 0.70;
       const _bf = (n) => Math.round(n * BEACON_F * 100) / 100;
       const _awayTimeoutS2 = ctx.helpers.awayTimeoutS(ctx.state.settings);
-      for(const o of followedObjects){
-        // Skip objects positioned on a hidden floor/map
+      // ── Every marker placed first, then drawn: one never hides another ──
+      // (the owner, 2026-12-14: "One beacon should never hide another, put
+      // both in the label"). Each marker used to be drawn where it stood,
+      // one after another, so two on one spot stacked and the later one's
+      // plate covered the first one's name (MaschineBOX's sat on Nicole's
+      // iPhone in Nicole's Office). Now every marker with a name is placed
+      // first; markers whose boxes would touch on screen become one group
+      // (views/marker_groups.js, the same rule as the Flat map and the
+      // Atlas): one dot with a count and one plate listing every name,
+      // present ones first, each line its own click and hover. A marker
+      // alone is drawn exactly as before.
+      //
+      // Away is the one rule the rest of PadSpan uses (helpers.isAway: not
+      // heard for longer than the away timeout). This map had its own, which
+      // also wanted the server to have flagged the device stale with no
+      // signal left: a device last heard 18 hours earlier still drew bright,
+      // on top of whatever stood where it was last seen.
+      const _isAwayO = (o) => ctx.helpers.isAway(o, _awayTimeoutS2);
+      const _keyOf = (o) => o.key || o.address || o.entity_id || "";
+      // The longest name a plate shows: a share of the map, not a fixed size
+      // (the plate's own reasoning is at _plateMax below).
+      const _plateMax = _bf(Math.max(48, Math.min(140, 0.16 * _isoFrame().vw)));
+      const _plateChars = Math.max(4, Math.floor((_plateMax - 10) / (7*BEACON_F)));
+      const _marks = [];
 
-        _renderedObjKeys.add(o.key || o.address || o.entity_id || "");
-        const isGhost = o._ghost || o._stale;
-        const ageS = typeof o.age_s === "number" ? o.age_s : 0;
-        const isAway = isGhost && (o.rssi == null) && (ageS > _awayTimeoutS2);
-        const lbl = (_guestName(o)||deviceName(o, "?")).substring(0,14);
+      // Followed devices: the server's position on its storey, else a spot
+      // inside its room, else not on the map.
+      for(const o of followedObjects){
+        _renderedObjKeys.add(_keyOf(o));
         let bx, by;
         let posConf = 0;  // confidence for dashed circle
 
@@ -1806,7 +1830,7 @@ export function renderClassic(ctx){
             // actual movement rather than layout noise. Gated on the same
             // toggle as trailSvg above — off by default, so nothing is
             // recorded until it is actually asked for.
-            if(ctx.state._overviewShowTrails) trailPush(_trails, o.key || o.address || o.entity_id || "", bx, by, _trailNow);
+            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
           }
         }
         if(bx == null && o.room && roomIsoPos[o.room]){
@@ -1818,16 +1842,89 @@ export function renderClassic(ctx){
         // cannot set the zoom for the whole map. Marked with a blue ring.
         const _t = _tetherOutside(bx, by);
         if(_t.outside){ bx = _t.x; by = _t.y; }
-
-        // Confidence badge — always visible, color-coded by quality
+        const isAway = _isAwayO(o);
+        const name = _guestName(o) || deviceName(o, "?");
+        const fullLbl = name + (isAway ? " " + t("(Away)") : "");
+        const shownLbl = MG.shortName(fullLbl, _plateChars);
+        const lblW = Math.min(shownLbl.length * (7*BEACON_F) + 10, _plateMax);
         const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
         const confPct = hasKnn ? Math.round((o.knn_confidence || 0) * 100) : 0;
-        // Color: green > 60%, amber 30-60%, red < 30%, gray = no data
-        const confColor = !hasKnn ? "#64748b" : confPct >= 60 ? "#52b788" : confPct >= 30 ? "#f59e0b" : "#f87171";
         const confLabel = !hasKnn ? t("Room only") : confPct + "%";
+        const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 65));
+        const half = Math.max(lblW / 2, cW / 2, _bf(16));
+        _marks.push({ key: _keyOf(o), o, layer: "followed", x: Math.round(bx), y: Math.round(by), outside: _t.outside,
+                      posConf, isAway, name, hasKnn, confPct, confLabel, shownLbl, lblW, cW,
+                      box: { l: -half, r: half, t: -_bf(32), b: isAway ? _bf(16) : _bf(31) } });
+      }
 
-        const _ok = _esc(o.key||o.address||o.entity_id||"");
-        // Dim away/ghost objects
+      // Persistent pins + unlabeled objects with known room positions.
+      // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
+      // When persistent OFF: only unlabeled objects shown as dim amber dots.
+      // Show objects that are currently present (have a position and are not stale)
+      const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
+      const _mapObjs = allObjects.filter(o => {
+        if (_renderedObjKeys.has(_keyOf(o))) return false;
+        // Stale/ghost objects don't belong on the map
+        if (o._stale || o._ghost) return false;
+        const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
+        const hasRoom = o.room && o.room !== "unknown" && o.room !== "not_home" && roomIsoPos[o.room];
+        if (!hasKnn && !hasRoom) return false;
+
+        // Quiet mode: only show labeled/identified objects
+        if (_quietMode && !o.user_label && !o.identified) return false;
+        // Only show labeled/identified objects (not random BLE noise)
+        if (!o.user_label && !o.identified) return false;
+        return true;
+      });
+      const _dimDots = [];
+      for(const obj of _mapObjs){
+        const oKey = _keyOf(obj);
+        _renderedObjKeys.add(oKey);
+        // The server's position, else a spot inside its room (_roomSpot),
+        // so several room-only objects do not stack on one point.
+        let px, py;
+        const _oz = (typeof obj.x_m === "number" && typeof obj.y_m === "number") ? _objZ(obj) : undefined;
+        if(_oz !== undefined){
+          const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
+          [px,py]=[Math.round(ix), Math.round(iy)];
+          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
+        } else if (obj.room && roomIsoPos[obj.room]) {
+          const [ix,iy] = _roomSpot(obj.room);
+          [px,py] = [Math.round(ix), Math.round(iy)];
+        }
+        // Skip if no position could be determined
+        if(px == null || py == null) continue;
+
+        // Outside the building: draw it at the edge with a blue ring rather
+        // than at its true distance, so a truck in the driveway cannot set
+        // the zoom for the whole map.
+        const _teth = _tetherOutside(px, py);
+        px = _teth.x; py = _teth.y;
+        if(ctx.state._overviewPersistentPins){
+          const isAway = _isAwayO(obj);
+          const name = _guestName(obj) || deviceName(obj, "");
+          const w = name ? name.length * 6 / 2 : 0;
+          _marks.push({ key: oKey, o: obj, layer: "pin", x: px, y: py, outside: _teth.outside, isAway, name,
+                        box: isAway ? { l: -Math.max(27, w), r: Math.max(27, w), t: -27, b: 42 }
+                                    : { l: -Math.max(13, w), r: Math.max(13, w), t: -13, b: 26 } });
+        } else if(!obj.user_label){
+          _dimDots.push({ key: oKey, o: obj, x: px, y: py, outside: _teth.outside });
+        }
+      }
+
+      // The ring that says "outside the building, drawn at the edge". It goes
+      // INSIDE the marker's group: it scales with the marker, and it is only
+      // drawn when a marker is. Emitted on its own it stayed full size while
+      // the dot shrank, and for a labelled object with persistent pins off it
+      // was a ring around nothing.
+      const _outRing = (x, y, r) =>
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.85">`
+        + `<title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`;
+
+      // A followed device alone: drawn as it always was.
+      const _followedSvg = (m) => {
+        const o = m.o, bx = m.x, by = m.y, isAway = m.isAway, posConf = m.posConf;
+        const confColor = !m.hasKnn ? "#64748b" : m.confPct >= 60 ? "#52b788" : m.confPct >= 30 ? "#f59e0b" : "#f87171";
         const dotOp = isAway ? "0.35" : "0.97";
         const glowOp = isAway ? "0.08" : "0.18";
         const lblColor = isAway ? "#a0845c" : BEACON_CLR;
@@ -1835,33 +1932,27 @@ export function renderClassic(ctx){
         // in ONE group so it scales as a unit about the object's anchor. A
         // ring drawn outside the group kept its full size while the dot
         // shrank: dashed circles floating around markers a third their size.
-        s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(o))}" style="cursor:pointer" `
-           + `${_annT(Math.round(bx), Math.round(by))}>`;
-        if(_t.outside){
-          s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="17" fill="none" `
-             + `stroke="#38bdf8" stroke-width="2" opacity="0.85"><title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`;
-        }
+        let g = `<g data-obj-key="${_esc(m.key)}" data-tip="${_esc(_objTip(o))}" style="cursor:pointer" `
+           + `${_annT(bx, by)}>`;
+        if(m.outside) g += _outRing(bx, by, 17);
         // Confidence circle (only when we have a real positioned match)
         if(posConf > 0){
           const cr = Math.round(_bf(10 + (1-posConf)*24));
           const op = (0.3 + posConf*0.55).toFixed(2);
-          s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${cr}" fill="none" stroke="${BEACON_CLR}" stroke-width="1.5" stroke-dasharray="5,3" opacity="${op}"/>`;
+          g += `<circle cx="${bx}" cy="${by}" r="${cr}" fill="none" stroke="${BEACON_CLR}" stroke-width="1.5" stroke-dasharray="5,3" opacity="${op}"/>`;
         }
         // Confidence badge below the dot (skip for away)
         if(!isAway){
-          const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 65));
-          s += `<rect x="${Math.round(bx)-cW/2}" y="${Math.round(by)+_bf(18)}" width="${cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
-          s += `<text x="${Math.round(bx)}" y="${Math.round(by)+_bf(28)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(confLabel)}</text>`;
+          g += `<rect x="${bx-m.cW/2}" y="${by+_bf(18)}" width="${m.cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
+          g += `<text x="${bx}" y="${by+_bf(28)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(m.confLabel)}</text>`;
           // Red warning ring only when truly bad (< 30% or no data)
-          if(confPct < 30){
-            s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(20)}" fill="none" stroke="${confColor}" stroke-width="1.5" stroke-dasharray="6,3" opacity="0.5"/>`;
+          if(m.confPct < 30){
+            g += `<circle cx="${bx}" cy="${by}" r="${_bf(20)}" fill="none" stroke="${confColor}" stroke-width="1.5" stroke-dasharray="6,3" opacity="0.5"/>`;
           }
         }
-        s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(16)}" fill="${BEACON_CLR}" opacity="${glowOp}"/>`;
-        s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(11)}" fill="${BEACON_CLR}" stroke="#071008" stroke-width="1.5" opacity="${dotOp}"/>`;
-        s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(3.5)}" fill="#071008" opacity="0.7"/>`;
-        const awayTag = isAway ? " " + t("(Away)") : "";
-        const fullLbl = lbl + awayTag;
+        g += `<circle cx="${bx}" cy="${by}" r="${_bf(16)}" fill="${BEACON_CLR}" opacity="${glowOp}"/>`;
+        g += `<circle cx="${bx}" cy="${by}" r="${_bf(11)}" fill="${BEACON_CLR}" stroke="#071008" stroke-width="1.5" opacity="${dotOp}"/>`;
+        g += `<circle cx="${bx}" cy="${by}" r="${_bf(3.5)}" fill="#071008" opacity="0.7"/>`;
         // The name plate is a share of the MAP, not a fixed 140 units.
         //
         // 140 is a constant; the map's width is not. A compact layout projects
@@ -1882,117 +1973,114 @@ export function renderClassic(ctx){
         // width and puts blank bars down the sides — see 1f31908, which
         // removed exactly that after five attempts had failed to fit the
         // drawing any other way.
-        const _plateMax = _bf(Math.max(48, Math.min(140, 0.16 * _isoFrame().vw)));
-        const _plateChars = Math.max(4, Math.floor((_plateMax - 10) / (7*BEACON_F)));
-        const shownLbl = fullLbl.length > _plateChars
-          ? fullLbl.slice(0, _plateChars - 1) + "…"
-          : fullLbl;
-        const lblW = Math.min(shownLbl.length * (7*BEACON_F) + 10, _plateMax);
-        s += `<rect x="${Math.round(bx)-lblW/2}" y="${Math.round(by)-_bf(32)}" width="${lblW}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
-        s += `<text x="${Math.round(bx)}" y="${Math.round(by)-_bf(20)}" text-anchor="middle" fill="${lblColor}" font-size="${_bf(12)}" font-weight="700">${_esc(shownLbl)}</text>`;
-        if(_guestName(o)) s += _guestPillSvg(Math.round(bx), Math.round(by)-_bf(32)-9);
+        g += `<rect x="${bx-m.lblW/2}" y="${by-_bf(32)}" width="${m.lblW}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
+        g += `<text x="${bx}" y="${by-_bf(20)}" text-anchor="middle" fill="${lblColor}" font-size="${_bf(12)}" font-weight="700">${_esc(m.shownLbl)}</text>`;
+        if(_guestName(o)) g += _guestPillSvg(bx, by-_bf(32)-9);
         // Locate flash (gap #10) — inside the marker's own <g> so it
         // inherits the same counter-scale transform as everything else
         // drawn at this anchor.
-        if (_isLocated(o.key || o.address || o.entity_id || "")) s += _locateRingSvg(bx, by);
+        if (_isLocated(m.key)) g += _locateRingSvg(bx, by);
+        return g + `</g>`;
+      };
+      // A persistent pin alone: drawn as it always was.
+      const _pinSvg = (m) => {
+        const obj = m.o, px = m.x, py = m.y, _ok = _esc(m.key), objLabel = m.name;
+        const _ring = m.outside ? _outRing(px, py, 17) : "";
+        let g;
+        if(m.isAway){
+          // Red crosshair for away objects (persistent mode)
+          g = `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.92" ${_annT(px, py)}>`;
+          g += _ring;
+          g += `<circle cx="${px}" cy="${py}" r="22" fill="none" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="12" fill="none" stroke="#ef4444" stroke-width="2"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="4.5" fill="#ef4444"/>`;
+          g += `<line x1="${px-27}" y1="${py}" x2="${px-14}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<line x1="${px+14}" y1="${py}" x2="${px+27}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<line x1="${px}" y1="${py-27}" x2="${px}" y2="${py-14}" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<line x1="${px}" y1="${py+14}" x2="${px}" y2="${py+27}" stroke="#ef4444" stroke-width="1.5"/>`;
+          if(objLabel) g += `<text x="${px}" y="${py+38}" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
+          if(_guestName(obj)) g += _guestPillSvg(px, py+50);
+        } else {
+          // Teal dot for active objects (persistent mode)
+          g = `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.88" ${_annT(px, py)}>`;
+          g += _ring;
+          g += `<circle cx="${px}" cy="${py}" r="13" fill="#5eead4" opacity="0.15"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="9" fill="#5eead4" stroke="#071008" stroke-width="1.5" opacity="0.95"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="2.5" fill="#071008" opacity="0.7"/>`;
+          if(objLabel) g += `<text x="${px}" y="${py+22}" text-anchor="middle" fill="#5eead4" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
+          if(_guestName(obj)) g += _guestPillSvg(px, py+34);
+        }
+        if(_isLocated(m.key)) g += _locateRingSvg(px, py);
+        return g + `</g>`;
+      };
+      // Markers that touch: ONE dot with how many there are, ONE plate with
+      // every name. Each plate line is its own marker for clicks and hovers
+      // (data-obj-key, data-tip): the dot's count says there is more than
+      // one, the plate says who. The group carries its members' keys as its
+      // own (MG.groupKey), so the 5-second glide keeps a group in place and
+      // swaps it whole when someone joins or leaves.
+      const _LH = _bf(16);
+      const _groupLines = (members) => members.map(m => {
+        const away = m.isAway;
+        const pct = m.layer === "followed" && !away && m.hasKnn ? m.confPct + "%" : "";
+        const name = MG.shortName(m.name || "?", _plateChars) + (away ? " " + t("(Away)") : "")
+          + (_guestName(m.o) ? " · " + t("Guest") : "");
+        const color = away ? "#a0845c" : m.layer === "followed" ? BEACON_CLR : "#5eead4";
+        const pctColor = m.confPct >= 60 ? "#52b788" : m.confPct >= 30 ? "#f59e0b" : "#f87171";
+        const w = name.length * (7*BEACON_F) + (pct ? pct.length * (6.5*BEACON_F) + 8 : 0) + 12;
+        return { m, name, pct, color, pctColor, w };
+      });
+      const _groupBox = (members) => {
+        const lines = _groupLines(members);
+        const W = Math.max(_bf(40), ...lines.map(l => l.w));
+        return { l: -W/2, r: W/2, t: -(_bf(24) + lines.length * _LH), b: _bf(16) };
+      };
+      const _groupSvg = (grp) => {
+        const members = MG.orderMembers(grp.members, (m) => m.isAway, (m) => m.name);
+        const cx = Math.round(grp.cx), cy = Math.round(grp.cy);
+        const lines = _groupLines(members);
+        const W = Math.max(_bf(40), ...lines.map(l => l.w));
+        const allAway = members.every(m => m.isAway);
+        const anyFollowed = members.some(m => m.layer === "followed");
+        const clr = anyFollowed ? BEACON_CLR : "#5eead4";
+        let g = `<g data-obj-key="${_esc(MG.groupKey(members.map(m => m.key)))}" data-group="${members.length}" ${_annT(cx, cy)}>`;
+        if(members.some(m => m.outside)) g += _outRing(cx, cy, 17);
+        g += `<circle cx="${cx}" cy="${cy}" r="${_bf(16)}" fill="${clr}" opacity="${allAway ? "0.08" : "0.18"}"/>`;
+        g += `<circle cx="${cx}" cy="${cy}" r="${_bf(11)}" fill="${clr}" stroke="#071008" stroke-width="1.5" opacity="${allAway ? "0.35" : "0.97"}"/>`;
+        g += `<text x="${cx}" y="${cy+_bf(4)}" text-anchor="middle" fill="#071008" font-size="${_bf(11)}" font-weight="800">${members.length}</text>`;
+        const top = cy - _bf(24) - lines.length * _LH;
+        g += `<rect x="${cx-W/2}" y="${top-_bf(2)}" width="${W}" height="${lines.length * _LH + _bf(4)}" rx="3" fill="#071008" opacity="0.78"/>`;
+        lines.forEach((l, i) => {
+          const y = top + i * _LH;
+          g += `<g data-obj-key="${_esc(l.m.key)}" data-tip="${_esc(_objTip(l.m.o))}" style="cursor:pointer">`;
+          g += `<rect x="${cx-W/2}" y="${y}" width="${W}" height="${_LH}" fill="#071008" opacity="0.01"/>`;
+          g += `<text x="${cx-W/2+_bf(6)}" y="${y+_LH-_bf(4)}" fill="${l.color}" font-size="${_bf(12)}" font-weight="700">${_esc(l.name)}</text>`;
+          if(l.pct) g += `<text x="${cx+W/2-_bf(6)}" y="${y+_LH-_bf(4)}" text-anchor="end" fill="${l.pctColor}" font-size="${_bf(9)}" font-weight="600">${_esc(l.pct)}</text>`;
+          g += `</g>`;
+        });
+        if(members.some(m => _isLocated(m.key))) g += _locateRingSvg(cx, cy);
+        return g + `</g>`;
+      };
+
+      // Small dim amber dots for unlabeled objects: nameless, so they never
+      // cover a name; drawn first, under everything that has one.
+      for(const d of _dimDots){
+        s += `<g data-obj-key="${_esc(d.key)}" data-tip="${_esc(_objTip(d.o))}" style="cursor:pointer" opacity="0.6" ${_annT(d.x, d.y)}>`;
+        if(d.outside) s += _outRing(d.x, d.y, 17);
+        s += `<circle cx="${d.x}" cy="${d.y}" r="6" fill="#f59e0b" stroke="#071008" stroke-width="1" opacity="0.7"/>`;
+        if(_isLocated(d.key)) s += _locateRingSvg(d.x, d.y);
         s += `</g>`;
       }
-
-      // Persistent pins + unlabeled objects with known room positions.
-      // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
-      // When persistent OFF: only unlabeled objects shown as dim amber dots.
-      {
-        const _isFollowed = (o) => ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.entity_id || "") || ctx.actions.followedHas(o.key || "");
-        const _mapAwayM = ctx.helpers.awayTimeoutS(ctx.state.settings);
-        // Show objects that are currently present (have a position and are not stale)
-        const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
-        const _mapObjs = allObjects.filter(o => {
-          if (_renderedObjKeys.has(o.key || o.address || o.entity_id || "")) return false;
-          // Stale/ghost objects don't belong on the map
-          if (o._stale || o._ghost) return false;
-          const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
-          const hasRoom = o.room && o.room !== "unknown" && o.room !== "not_home" && roomIsoPos[o.room];
-          if (!hasKnn && !hasRoom) return false;
-
-          // Quiet mode: only show labeled/identified objects
-          if (_quietMode && !o.user_label && !o.identified) return false;
-          // Only show labeled/identified objects (not random BLE noise)
-          if (!o.user_label && !o.identified) return false;
-          return true;
-        });
-        for(const obj of _mapObjs){
-          const oKey = obj.key || obj.address || obj.entity_id || "";
-          _renderedObjKeys.add(oKey);
-          const _ok = _esc(oKey);
-          const isAway = ctx.helpers.isAway(obj, ctx.helpers.awayTimeoutS(ctx.state.settings));
-          const objLabel = _guestName(obj) || deviceName(obj, "");
-
-          // The server's position, else a spot inside its room (_roomSpot),
-          // so several room-only objects do not stack on one point.
-          let px, py;
-          const _oz = (typeof obj.x_m === "number" && typeof obj.y_m === "number") ? _objZ(obj) : undefined;
-          if(_oz !== undefined){
-            const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
-            [px,py]=[Math.round(ix), Math.round(iy)];
-            if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
-          } else if (obj.room && roomIsoPos[obj.room]) {
-            const [ix,iy] = _roomSpot(obj.room);
-            [px,py] = [Math.round(ix), Math.round(iy)];
-          }
-          // Skip if no position could be determined
-          if(px == null || py == null) continue;
-
-          // Outside the building: draw it at the edge with a blue ring rather
-          // than at its true distance, so a truck in the driveway cannot set
-          // the zoom for the whole map.
-          const _teth = _tetherOutside(px, py);
-          px = _teth.x; py = _teth.y;
-          // The ring goes INSIDE the marker's group: it scales with the
-          // marker, and it is only drawn when a marker is. Emitted on its
-          // own it stayed full size while the dot shrank, and for a labelled
-          // object with persistent pins off it was a ring around nothing.
-          const _ring = _teth.outside
-            ? `<circle cx="${px}" cy="${py}" r="17" fill="none" stroke="#38bdf8" `
-              + `stroke-width="2" opacity="0.85"><title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`
-            : "";
-
-          if(ctx.state._overviewPersistentPins){
-            if(isAway){
-              // Red crosshair for away objects (persistent mode)
-              s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.92" ${_annT(Math.round(px), Math.round(py))}>`;
-              s += _ring;
-              s += `<circle cx="${px}" cy="${py}" r="22" fill="none" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="12" fill="none" stroke="#ef4444" stroke-width="2"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="4.5" fill="#ef4444"/>`;
-              s += `<line x1="${px-27}" y1="${py}" x2="${px-14}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<line x1="${px+14}" y1="${py}" x2="${px+27}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<line x1="${px}" y1="${py-27}" x2="${px}" y2="${py-14}" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<line x1="${px}" y1="${py+14}" x2="${px}" y2="${py+27}" stroke="#ef4444" stroke-width="1.5"/>`;
-              if(objLabel) s += `<text x="${px}" y="${py+38}" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
-              if(_guestName(obj)) s += _guestPillSvg(px, py+50);
-              if(_isLocated(oKey)) s += _locateRingSvg(px, py);
-              s += `</g>`;
-            } else {
-              // Teal dot for active objects (persistent mode)
-              s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.88" ${_annT(Math.round(px), Math.round(py))}>`;
-              s += _ring;
-              s += `<circle cx="${px}" cy="${py}" r="13" fill="#5eead4" opacity="0.15"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="9" fill="#5eead4" stroke="#071008" stroke-width="1.5" opacity="0.95"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="2.5" fill="#071008" opacity="0.7"/>`;
-              if(objLabel) s += `<text x="${px}" y="${py+22}" text-anchor="middle" fill="#5eead4" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
-              if(_guestName(obj)) s += _guestPillSvg(px, py+34);
-              if(_isLocated(oKey)) s += _locateRingSvg(px, py);
-              s += `</g>`;
-            }
-          } else if(!obj.user_label){
-            // Small dim amber dot for unlabeled objects
-            s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.6" ${_annT(Math.round(px), Math.round(py))}>`;
-            s += _ring;
-            s += `<circle cx="${px}" cy="${py}" r="6" fill="#f59e0b" stroke="#071008" stroke-width="1" opacity="0.7"/>`;
-            if(_isLocated(oKey)) s += _locateRingSvg(px, py);
-            s += `</g>`;
-          }
-        }
+      // The scale annotations will be drawn at (_annT): what one marker unit
+      // measures on this map, so "would touch" is judged as the screen shows it.
+      const _annKNow = _annScaleFor(_annHostW(), _isoFrame().vw);
+      const _groups = MG.groupUntilApart(_marks, _annKNow, (members) => members.length > 1 ? _groupBox(members) : members[0].box);
+      // Away ones first, so a present marker is never under one.
+      _groups.sort((a, b) => (a.members.every(m => m.isAway) ? 0 : 1) - (b.members.every(m => m.isAway) ? 0 : 1));
+      for(const grp of _groups){
+        if(grp.members.length > 1){ s += _groupSvg(grp); continue; }
+        const m = grp.members[0];
+        s += m.layer === "followed" ? _followedSvg(m) : _pinSvg(m);
       }
 
       // Legend at bottom — compact single row, BELOW THE DRAWING.

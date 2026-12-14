@@ -11,9 +11,10 @@
 //   placed    one named device the server placed, at the room's middle
 //
 // Each room-only marker must stand inside the room as the map draws it (its
-// polygon in the svg), no two on one point and none on the placed one. They
-// used to sit on the mean of the room's corners, all five on one point, in
-// the notch outside the room.
+// polygon in the svg), no two separate markers on one point. They used to sit
+// on the mean of the room's corners, all five on one point, in the notch
+// outside the room. Since 2026-12-14 markers close enough to touch on screen are
+// one group (marker_groups.js), its members at the group's anchor.
 //
 // Traceback's playback (house_activity.js beaconsForFrame): a record with a
 // room and no position stands at the room's middle, inside the L too.
@@ -124,7 +125,14 @@ try {
 
 // ── what the map drew ───────────────────────────────────────────────────────
 const markers = {};
-for (const m of svg.matchAll(/<g data-obj-key="([^"]+)"[^>]*?data-ann="(-?\d+) (-?\d+)"/g)) markers[m[1]] = [Number(m[2]), Number(m[3])];
+// Markers that would touch on screen are drawn as one group (marker_groups.js): each member stands at its group's
+// anchor. units: every separate thing the map drew (a group, or a marker alone), by its anchor.
+const units = [];
+for (const m of svg.matchAll(/<g data-obj-key="([^"]+)"[^>]*?data-ann="(-?\d+) (-?\d+)"/g)) {
+  const p = [Number(m[2]), Number(m[3])];
+  units.push(p.join());
+  for (const k of m[1].startsWith("grp:") ? m[1].slice(4).split("|") : [m[1]]) markers[k] = p;
+}
 const roomM = /<g [^>]*data-room="Ell"[^>]*><polygon points="([^"]+)"/.exec(svg);
 const room = roomM ? roomM[1].trim().split(/\s+/).map(p => p.split(",").map(Number)) : null;
 const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
@@ -136,7 +144,10 @@ check("drawn: the map has the L and all six devices", !!svg && !!room && room.le
       { room, markers, svgLen: svg.length });
 check("inside: every device known only by its room stands inside the L as drawn",
       !!room && at.every(p => p && inPoly(p[0], p[1], room)), { room, at });
-check("apart: no two on one point, none on the device the server placed", new Set(all).size === 6, { all });
+// Apart: no two separate markers on one point. Devices close enough to touch on screen are one group, drawn once
+// with every name on its plate (marker_groups.js): that is one marker, not two stacked.
+check("apart: no two separate markers on one point, every device drawn (alone or in its group)",
+      new Set(units).size === units.length && all.length === 6, { units, all });
 // The room's name, at the room's middle: inside the L as drawn.
 const labelM = /<text x="(-?\d+)" y="(-?\d+)"[^>]*>Ell<\/text>/.exec(svg);
 const label = labelM ? [Number(labelM[1]), Number(labelM[2])] : null;
