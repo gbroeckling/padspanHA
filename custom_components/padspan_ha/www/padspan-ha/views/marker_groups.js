@@ -6,7 +6,7 @@
 // One device's marker never hides another's (the owner, 2026-12-14: "One beacon should never hide another, put both
 // in the label, or find a better solution"). Every map that draws devices (the Overview's Tilted map, the Flat map,
 // the Atlas's beacons) used to draw each marker on its own, so two devices on one spot stacked and the one drawn
-// last covered the other's name: MaschineBOX's plate sat on Nicole's iPhone in Nicole's Office.
+// last covered the other's name: MaschineBOX's plate sat on Alex's iPhone in the Office.
 //
 // What maps do about it (Google's and Leaflet's marker spiderfier, a count on a stack): markers that would touch
 // become one GROUP, drawn as one thing at their spot:

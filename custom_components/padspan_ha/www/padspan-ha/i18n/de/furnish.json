@@ -445,5 +445,7 @@
 "{n} of the robot's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}.": "{n} Fotos des Roboters könnten den Böden ihre Farben geben, gelesen von {ai}. Sie können Menschen oder Haustiere zeigen{cloud}.",
 "Reading…": "Wird gelesen…",
 "Send them to the AI chosen in Settings → AI: each room's floor and its colour. One Undo takes them back": "Schickt sie an die unter Einstellungen → KI gewählte KI: der Boden jedes Raums und seine Farbe. Ein Rückgängig nimmt sie zurück",
-"Send {n} photos": {"one": "{n} Foto senden", "other": "{n} Fotos senden"}
+"Send {n} photos": {"one": "{n} Foto senden", "other": "{n} Fotos senden"},
+"Rugs": "Teppiche",
+"Lay out the robot map's {what} too, or not": "Die {what} aus der Roboterkarte mit auslegen oder nicht"
 }

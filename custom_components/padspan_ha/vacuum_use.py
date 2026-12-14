@@ -258,6 +258,12 @@ def _stats(stop: dict) -> dict[str, tuple[float, float]]:
     return out
 
 
+def _heard(stop: dict) -> set[str]:
+    """Every receiver that heard the tag at this stop at all, however few times."""
+    return {str(r["source"]) for r in stop.get("readings") or []
+            if r.get("source") and (r.get("n") or r.get("rssi_samples"))}
+
+
 def _widened(a: dict, b: dict) -> float:
     """How far noise widens "within" past FROZEN_DB for two stops (1: not at all), by their noisiest receiver's
     combined standard error (the typical one let 3 to 4 riding runs in 100 end as a fall)."""
@@ -274,10 +280,14 @@ def few_samples(stop: dict) -> int:
 
 def _pairs(a: dict, b: dict) -> list[tuple[float, float]] | None:
     """(|difference|, combined standard error) for each receiver both stops can compare, or None when they
-    cannot be compared: fewer than two such receivers, or under half of those that heard either."""
+    cannot be compared: fewer than two such receivers, or fewer than are missing. A receiver one stop compares on
+    is missing only when the other did not hear it at all (2026-12-14: one the other heard too few times to compare
+    on is a short stop, not another place; counting it left a 13 s still, with 3 to 6 receivers heard N_MIN times,
+    against a 90 s pause's 10 to 12 out of 42 of 54 comparisons on the owner's clean)."""
     ma, mb = _stats(a), _stats(b)
     both = ma.keys() & mb.keys()
-    if len(both) < 2 or 2 * len(both) < len(ma.keys() | mb.keys()):
+    missing = len(ma.keys() - mb.keys() - _heard(b)) + len(mb.keys() - ma.keys() - _heard(a))
+    if len(both) < 2 or len(both) < missing:
         return None
     return [(abs(ma[s][0] - mb[s][0]), math.hypot(ma[s][1], mb[s][1])) for s in sorted(both)]
 
@@ -288,7 +298,13 @@ def compare(a: dict, b: dict) -> tuple[str | None, int, int]:
     fewer than two receivers heard both, or they are under half of those that heard either; a lying tag at
     the edge of a receiver's range comes and goes, so a receiver heard at one stop only is left out). With
     FROZEN_MIN_RX or more, one receiver in each OUTLIER_PER may be off for UNCHANGED, and MOVED needs two
-    more than that off. With two, both stayed (UNCHANGED, suspect) or both moved (MOVED)."""
+    more than that off. With two, both stayed (UNCHANGED, suspect) or both moved (MOVED).
+
+    UNCHANGED is said only on receivers that could have shown a change (2026-12-14, the owner's tag, which "has
+    never fallen off", was called fallen off): a receiver whose readings are too noisy to have shown FROZEN_DB
+    (WITHIN_SE x their combined standard error at FROZEN_DB or more) and that did not move is blind, no sign either
+    way. Before, noise widened "within", so two 13 s stills 9 m apart, one receiver 4 dB and another 3 dB apart,
+    read as a tag lying still. UNCHANGED needs FROZEN_MIN_RX receivers that could tell (with two, both)."""
     pairs = _pairs(a, b)
     if pairs is None:
         return None, len(_stats(a).keys() & _stats(b).keys()), 0
@@ -297,10 +313,28 @@ def compare(a: dict, b: dict) -> tuple[str | None, int, int]:
     # within, it made riding runs with three receivers end "come off" eight times as often; fourth review).
     off = sum(1 for d, sec in pairs if d >= FROZEN_DB and d > WITHIN_SE * sec)
     moved = sum(1 for d, sec in pairs if d > max(MOVED_DB, MOVED_SE * sec))
+    told = sum(1 for d, sec in pairs if WITHIN_SE * sec < FROZEN_DB or (d >= FROZEN_DB and d > WITHIN_SE * sec))
     if n < FROZEN_MIN_RX:
-        return (MOVED if moved == n else UNCHANGED if off == 0 else UNSURE), n, off
-    allow = n // OUTLIER_PER
-    return (UNCHANGED if off <= allow else MOVED if moved > allow + 1 else UNSURE), n, off
+        return (MOVED if moved == n else UNCHANGED if off == 0 and told == n else UNSURE), n, off
+    allow = told // OUTLIER_PER
+    if off <= allow:
+        return (UNCHANGED if told >= FROZEN_MIN_RX else UNSURE), n, off
+    return (MOVED if moved > n // OUTLIER_PER + 1 else UNSURE), n, off
+
+
+# The fell-off check at the dock after a clean (robot_beacon._dock_check) against the dock's own nightly reading: the
+# owner's tag, on the robot every time, read up to 8 dB off its 03:00 reading at the dock in the day (people, the
+# station; 17 cleans to 2026-12-14), and "apart" called one of them fallen off. A tag left lying elsewhere loses far
+# more at the receivers by the dock: a fall only when DROP_RX of them lost DROP_DB or more, past the noise.
+DROP_DB = 12.0
+DROP_RX = 2
+
+
+def dropped(ref: dict, after: dict) -> bool:
+    """The tag's readings at the dock after a clean far off its nightly reading there (DROP_RX receivers DROP_DB
+    or more apart, each past CLEAR_SE of their combined standard error)."""
+    pairs = _pairs(ref, after)
+    return pairs is not None and sum(1 for d, sec in pairs if d >= DROP_DB and d > CLEAR_SE * sec) >= DROP_RX
 
 
 def apart(a: dict, b: dict) -> bool:
@@ -330,6 +364,8 @@ class TagWatch:
         self._tried: set[int] = set()                # compared with something
         self._seen: set[int] = set()                 # compared, and enough receivers heard both to tell
         self._place: dict[int, tuple[float, float]] = {}
+        self._ok: set[int] = set()                   # confirmed: two later readings moved from it, apart from each other
+        self._vouched = 0                            # every stop up to this serial taken with the tag on (vouch)
         self._n = 0
 
     def _new(self, stop: dict) -> int:
@@ -348,13 +384,19 @@ class TagWatch:
             self._answer[key] = compare(self._stops[key[0]], self._stops[key[1]])
         return self._answer[key]
 
+    def _far(self, a: int, b: int) -> bool:
+        """Two stops far enough apart that readings of a tag riding the robot would have changed between them."""
+        return math.dist(self._place[a], self._place[b]) >= MOVED_M * _widened(self._stops[a], self._stops[b])
+
     def _meet(self, k: int, stop: dict, others: list[tuple[int, dict]]) -> None:
         for j, p in others:
             answer, n, off = self._full(j, k)
             self._tried.update((j, k))
             if answer is not None:
                 self._seen.update((j, k))
-            if answer == UNCHANGED:
+            # Unchanged readings at two spots close together are what a tag riding the robot gives too: no link
+            # (2026-12-14: a still beside a pause chained it and left it out for good). Only far apart is it a sign.
+            if answer == UNCHANGED and self._far(j, k):
                 self._linked.update((j, k))
                 # Only a link with no receiver off can end a run (third review: with five receivers the one in
                 # five allowed off chained a tag still on the robot into a false "come off").
@@ -362,6 +404,9 @@ class TagWatch:
                     self._strong[j].add(k)
                     self._strong[k].add(j)
             elif answer == MOVED:
+                # CONFIRM is 2: j is confirmed once a second reading moved from it clearly apart from an earlier one.
+                if j not in self._ok and any(self._apart(c, k) for c in self._confirm[j]):
+                    self._ok.add(j)
                 self._confirm[j].add(k)
 
     def _came_off(self, k: int) -> bool:
@@ -374,8 +419,7 @@ class TagWatch:
                 if j in alive and j not in chain:
                     chain.add(j)
                     todo.append(j)
-        far = [(a, b) for a, b in itertools.combinations(sorted(chain), 2)
-               if math.dist(self._place[a], self._place[b]) >= MOVED_M * _widened(self._stops[a], self._stops[b])]
+        far = [(a, b) for a, b in itertools.combinations(sorted(chain), 2) if self._far(a, b)]
         if not far or any(self._cmp(a, b) == MOVED for a, b in itertools.combinations(sorted(chain), 2)):
             return False
         # And every two of them MOVED_M apart unchanged directly, every receiver within (noise-aware "within" links
@@ -391,15 +435,40 @@ class TagWatch:
     def _confirmed(self, j: int) -> bool:
         """CONFIRM later readings moved from j, and clearly apart from each other, pairwise (third review: two
         confirmers only "unsure" about each other, not comparable, or apart by noise alone, are not two pieces of
-        evidence: both may be the lying tag)."""
-        return any(all(self._apart(a, b) for a, b in itertools.combinations(group, 2))
-                   for group in itertools.combinations(sorted(self._confirm[j]), CONFIRM))
+        evidence: both may be the lying tag). Kept as they come (_meet), so a long clean stays cheap."""
+        return j in self._ok
+
+    def on_until(self) -> int:
+        """The newest stop taken with the tag on the robot: confirmed and in no chain, or vouched for. A tag can fall
+        off but never climb back on by itself (2026-12-14, the owner: his tag "has never fallen off"): every stop
+        before it, probes and stills included, was taken with the tag on too. 0: none yet."""
+        return max([self._vouched, *(j for j in self._ok if j not in self._linked)])
+
+    def vouch(self, upto: int | None = None) -> None:
+        """The tag shown on the robot when the stop of serial `upto` had been made (None: now), by the caller's own
+        evidence (LiveWatch.rode): every stop up to it was taken with it on."""
+        self._vouched = max(self._vouched, self._n if upto is None else min(int(upto), self._n))
+
+    def exclude(self, lo: int, hi: int) -> None:
+        """Every stop after serial lo up to hi stays out for good, proven or not (a live "fell off" undone: they may
+        have been read with the tag lying still)."""
+        self._linked.update(j for j in self._stops if lo < j <= hi)
+
+    def serial(self) -> int:
+        """How many stops and probes so far (a stop's place in the run's order)."""
+        return self._n
+
+    def riding(self) -> list[dict]:
+        """Every stop and probe taken with the tag on (on_until), in no chain, oldest first."""
+        on = self.on_until()
+        return [self._stops[j] for j in sorted(self._stops) if j <= on and j not in self._linked]
 
     def _decide(self) -> tuple[list[dict], list[dict]]:
         good: list[dict] = []
         out: list[dict] = []
+        on = self.on_until()
         for j, s in list(self.pending):
-            if self._confirmed(j):
+            if self._confirmed(j) or (j <= on and j not in self._linked):
                 (out if j in self._linked else good).append(s)
                 self.pending = [(i, x) for i, x in self.pending if i != j]
         return good, out
@@ -455,7 +524,10 @@ class TagWatch:
 
 
 LIVE_WINDOW_S = 20.0         # the live check's window while the robot cleans
-LIVE_FROZEN = 2              # far windows in a row that stayed put: the tag came off
+# Far windows in a row that stayed put: the tag came off. Two (40 s) told the owner's phone his tag fell off when it
+# never had (2026-12-14, "it has never fallen off"): six, about two minutes of the robot cleaning well away from where
+# the readings stood still, each measured on receivers that could have shown a change (compare).
+LIVE_FROZEN = 6
 LIVE_MOVED = 2               # windows in a row that moved with the robot: the tag rides it
 LIVE_ROOM_M = 1.0            # "into another room" counts from this far
 
@@ -472,12 +544,20 @@ class LiveWatch:
     then "unchanged" with every receiver within, on FROZEN_MIN_RX receivers or more (a link that could end a run in
     TagWatch), counts frozen, and LIVE_FROZEN in a row say "off"; "moved" moves the anchor there, and LIVE_MOVED in a
     row say "on" (a "tag off" alarm proven wrong, or the tag put back). Anything else starts again from that window.
-    Pure: no clock, no Home Assistant."""
+    Pure: no clock, no Home Assistant.
+
+    rode (2026-12-14): LIVE_MOVED windows in a row clearly apart from their anchors (apart(), not only "moved") show
+    the tag rode the robot through the window between them (rode_upto: that window's "serial", which the caller puts on
+    each window); the caller vouches up to it (TagWatch.vouch: a tag never climbs back on by itself) and sets rode back
+    to False."""
 
     def __init__(self) -> None:
         self.anchor: dict | None = None
         self.frozen = 0
         self.moved = 0
+        self.clear = 0
+        self.rode = False
+        self.rode_upto: int | None = None
 
     def step(self, win: dict) -> str | None:
         """One window: "off", "on" or None."""
@@ -493,12 +573,15 @@ class LiveWatch:
             return None
         answer, n, off = compare(a, win)
         if answer == UNCHANGED and n >= FROZEN_MIN_RX and off == 0:
-            self.frozen, self.moved = self.frozen + 1, 0
+            self.frozen, self.moved, self.clear = self.frozen + 1, 0, 0
             return "off" if self.frozen >= LIVE_FROZEN else None
         if answer == MOVED:
+            self.clear = self.clear + 1 if apart(a, win) else 0
+            if self.clear >= LIVE_MOVED and a.get("serial") is not None:
+                self.rode, self.rode_upto = True, int(a["serial"])
             self.anchor, self.frozen, self.moved = win, 0, self.moved + 1
             return "on" if self.moved >= LIVE_MOVED else None
-        self.anchor, self.frozen, self.moved = win, 0, 0
+        self.anchor, self.frozen, self.moved, self.clear = win, 0, 0, 0
         return None
 
 

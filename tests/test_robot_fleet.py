@@ -181,9 +181,9 @@ def _robot_commands():
     return [*wsv.HANDLERS, *wra.WS_COMMANDS, *wrb.WS_COMMANDS, *wrt.WS_COMMANDS, *wrs.WS_COMMANDS, *wrr.WS_COMMANDS]
 
 
-def test_all_thirty_two_robot_commands_take_an_optional_robot():
+def test_all_thirty_three_robot_commands_take_an_optional_robot():
     cmds = _robot_commands()
-    assert len(cmds) == 32                       # robot_beacon_undo (2026-12-11)
+    assert len(cmds) == 33                       # vacuum_robot_start_mode_set (2026-12-14)
     for h in cmds:
         keys = {str(k): k for k in h.ws_schema}
         assert "robot" in keys, h.__name__

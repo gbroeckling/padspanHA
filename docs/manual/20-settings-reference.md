@@ -315,6 +315,8 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Mapping → Line up floors | Tilted map preview: All floors | not set |  | The one floor shown; empty: all floors. | `maps_iso_focus` |
 | Mapping → Line up floors | Floor Assignment & Ceiling Heights | empty | a list | Floor plans with Show unticked: left out of the maps and Compare Maps. | `hidden_map_ids` |
 | Live Aboard → Furnish | People & devices | empty |  | Who carries which phone or tag. Kept in this home only. | `atlas_3d_carries` |
+| Live Aboard → Furnish | From the robot's map: Rugs | on | on or off | What **Build furniture from its map** (the robot's card) and Furnish's **Place all plain ones** lay out from a robot's map: its rugs. On by default; the same switch on the robot's card. | `robot_build_rugs` |
+| Live Aboard → Furnish | From the robot's map: Furniture | on | on or off | The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robot's card says **Lay out its rugs**. | `robot_build_furniture` |
 <!-- /generated:elsewhere -->
 
 ## Not in the panel

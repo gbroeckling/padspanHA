@@ -120,13 +120,15 @@ def test_a_riding_tag_never_says_off_and_proves_itself_on():
     assert "off" not in said and "on" in said
 
 
-def test_a_tag_lying_still_says_off_once_the_robot_is_far_twice_in_a_row():
+def test_a_tag_lying_still_says_off_once_the_robot_is_far_six_times_in_a_row():
     lie = TRACK[0]
     lw = vu.LiveWatch()
     assert lw.step(_win(*lie)) is None                                      # the anchor
     assert lw.step(_win(lie[0] + 0.5, lie[1], tag=lie, jitter=0.4)) is None  # not far yet: nothing said
-    assert lw.step(_win(lie[0] + 2.5, lie[1], tag=lie, jitter=0.4)) is None  # far, frozen: one
-    assert lw.step(_win(lie[0] + 4.0, lie[1] + 1.0, tag=lie, jitter=0.4)) == "off"   # two in a row
+    # Far and frozen, window after window: "off" only on the LIVE_FROZEN-th (2026-12-14: two in a row, 40 s, told the
+    # owner's phone his tag fell off when it never had).
+    said = [lw.step(_win(lie[0] + 2.5 + 0.5 * k, lie[1] + (k % 2), tag=lie, jitter=0.4)) for k in range(vu.LIVE_FROZEN)]
+    assert said == [None] * (vu.LIVE_FROZEN - 1) + ["off"]
 
 
 def test_too_few_samples_or_a_doubtful_window_says_nothing_and_starts_again():
@@ -273,9 +275,11 @@ async def test_a_tag_lying_still_raises_the_alarm_once_stops_the_pauses_and_tell
     rig.mark()
     rig.begin()
     rig.lying = TRACK[0]                                                     # it fell off at once
-    for _ in range(40):
+    for _ in range(400):
         await rig.tick()
         await rig.drain()
+        if rig.cfg.get("tag_off"):
+            break
     off = rig.cfg.get("tag_off")
     assert isinstance(off, dict) and off["how"] in ("live", "watch") and "robot_dwell:tag_off_live" in rig.counted
     n = len(rig.sent("pause"))
@@ -340,3 +344,105 @@ async def test_a_night_reading_taken_while_the_alarm_stood_is_never_the_fingerpr
     await rig.store.async_append(night)
     await _one_clean(rig)
     assert "tag_off" not in rig.cfg
+
+
+async def _until(rig, cond, limit=600):
+    for _ in range(limit):
+        await rig.tick()
+        await rig.drain()
+        if cond():
+            return True
+    return False
+
+
+async def test_a_fell_off_the_same_clean_proves_wrong_is_undone(house, monkeypatch):
+    """2026-12-14, the owner: his tag "has never fallen off", yet a clean said so and every reading of it was thrown
+    away. A tag never climbs back on by itself: once the same clean's readings clearly follow the robot again and
+    nobody pressed "It's back on", the "fell off" was wrong; the clean's readings count and its pauses go on."""
+    rig, _cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    monkeypatch.setattr(rb, "LIVE_UNDO_S", 600.0)                           # the rig's windows are twice as long
+    rig.vs.data["robot"]["level"] = "heavy"
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    rig.lying = TRACK[0]
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    o = rig.eng.o
+    assert o["came_off_how"] == "live" and o["stopped"] == "tag_off"
+    serial_at_alarm = o["watch"].serial()
+    rig.lying = None                                                         # it was riding after all
+    assert await _until(rig, lambda: not o["came_off"])
+    assert o["stopped"] is None and "robot_dwell:tag_off_wrong" in rig.counted
+    assert "tag_off" not in rig.cfg                                          # the alarm standing cleared too
+    # Nothing read before the proof that was not proven when the alarm went is ever let in.
+    assert all(j <= o["gap_lo"] or j > serial_at_alarm for j in o["watch"]._stops if j not in o["watch"]._linked)
+
+
+async def test_a_fell_off_proven_wrong_too_late_stands(house, monkeypatch):
+    """Proven wrong only after LIVE_UNDO_S: someone may have put the tag back on by then. The alarm standing clears
+    (the readings follow the robot), but that clean's readings stay out."""
+    rig, _cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    rig.lying = TRACK[0]
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    o = rig.eng.o
+    rig.lying = None
+    await _until(rig, lambda: False, limit=200)
+    assert o["came_off"] and "robot_dwell:tag_off_wrong" not in rig.counted and "tag_off" not in rig.cfg
+
+
+async def test_a_fell_off_stands_once_the_owner_pressed_its_back_on(house, monkeypatch):
+    rig, _cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    rig.lying = TRACK[0]
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    o = rig.eng.o
+    await rig.eng.async_act("beacon_tag_back")                              # put back on: the readings before were wrong
+    rig.lying = None
+    await _until(rig, lambda: False, limit=200)
+    assert o["came_off"] and "robot_dwell:tag_off_wrong" not in rig.counted
+
+
+async def _clean_with_stills(rig, stills=4):
+    """A clean with a reading, then the robot standing still on its own a few times along its track."""
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    await rig.until_reading()
+    await rig.drain()
+    for _ in range(stills):
+        for _ in range(4):
+            await rig.tick()
+            await rig.drain()
+        for _ in range(3):                                                   # 30 s standing still, cleaning
+            await rig.tick(move=False)
+            await rig.drain()
+    for _ in range(12):
+        await rig.tick()
+        await rig.drain()
+    await rig.dock()
+    await rig.drain()
+    return (await rig.records("outing"))[-1]
+
+
+@pytest.mark.parametrize("level, stills_in", [("heavy", True), ("medium", False)])
+async def test_on_heavy_the_stills_the_clean_proved_become_points(house, level, stills_in):
+    """2026-12-14: the owner's clean of 101 minutes stood still 54 times and added nothing. On Heavy a still taken
+    with the tag on (TagWatch.riding) becomes a point by the slider's own rule; Medium adds its pauses only."""
+    rig, cal, _b, _told = house
+    rig.vs.data["robot"]["level"] = level
+    from tests.robot_beacon_rig import RX, rssi_at
+    # A still heard 10 times a receiver (the owner's stills: 3 to 25), so it can be compared at all.
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    out = await _clean_with_stills(rig)
+    stills = await rig.records("still")
+    assert stills and any(out["tag"].get(s["id"]) == "proven" for s in stills), out["tag"]
+    short = [p for p in cal.points if p.get("duration_s", 90) < rb.PAUSE_S]
+    assert bool(short) is stills_in, [(p.get("duration_s"), p.get("label")) for p in cal.points]

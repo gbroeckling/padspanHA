@@ -59,7 +59,11 @@ RECENT_M = 0.75              # "a different spot every time": not this near a pa
 RECENT_OUTINGS = 3
 REFERENCE_DAYS = 14          # the stairwell reference cell, revisited this often
 CAP_ROOMS = 3                # pauses at most in a room or zone clean
-CAP_HOUSE = 8                # and in a whole-house clean
+CAP_HOUSE = 8                # and in a whole-house clean (Light, Medium, Off; Heavy has no cap: cap_of)
+# Heavy (the owner, 2026-12-14: "I say 30 percent? ... way more than 3x90 seconds"): the 30 % budget alone decides
+# how many pauses a clean gets. His 101-min clean: 0.30 x 6060 s / 105 s = 17 pauses, where the cap allowed 3.
+SURVEY_EVERY_HEAVY = 4       # on Heavy one pause in this many is the survey's (its readings never become points)
+SURVEY_EVERY = 2             # elsewhere: every other pause, as before
 M2_PER_MIN = 1.5             # the forecast when a preset has no history
 LATE_SHARE = 0.70            # no pause yet with this share of the forecast gone: the next eligible cell will do
 PAUSE_S = 90.0
@@ -402,11 +406,20 @@ def budget_ok(pauses_s: float, cleaning_s: float) -> bool:
     return float(pauses_s) + PAUSE_S + RESUME_ALLOW_S <= BUDGET_SHARE * float(cleaning_s)
 
 
-def planned(forecast_s: float | None, cap: int) -> int:
-    """The pauses the forecast fits (the "of" in "2 of 3"); 0 with no forecast."""
+def cap_of(scope: str | None, level: str | None) -> int | None:
+    """The most pauses a clean may have: none on Heavy (the 30 % budget decides), else CAP_HOUSE for a whole-house
+    clean and CAP_ROOMS for a room or zone clean."""
+    if level == "heavy":
+        return None
+    return CAP_HOUSE if scope == "house" else CAP_ROOMS
+
+
+def planned(forecast_s: float | None, cap: int | None) -> int:
+    """The pauses the forecast fits (the "of" in "2 of 3"); 0 with no forecast. cap None: the budget alone."""
     if forecast_s is None:
         return 0
-    return max(0, min(int(cap), int(math.floor(BUDGET_SHARE * float(forecast_s) / (PAUSE_S + RESUME_ALLOW_S)))))
+    fits = int(math.floor(BUDGET_SHARE * float(forecast_s) / (PAUSE_S + RESUME_ALLOW_S)))
+    return max(0, fits if cap is None else min(int(cap), fits))
 
 
 def forecast_s(history: list[float], area_m2: float | None) -> float | None:
@@ -457,6 +470,7 @@ def pick(here: dict | None, st: dict) -> dict:
     the engine:
 
         {"scope": "house" | "rooms",
+         "level": the slider's level (vacuum_use.level_picked): Heavy has no cap and a survey turn 1 in 4,
          "now": epoch s, "cleaning_s": float, "forecast_s": float | None,
          "pauses": [{"x_m", "y_m", "stream", "new": bool}]   this outing's, in order
          "recent": [[x, y], ...]          pauses of the last RECENT_OUTINGS outings,
@@ -479,8 +493,8 @@ def pick(here: dict | None, st: dict) -> dict:
     hx, hy = float(here["x_m"]), float(here["y_m"])
     if any(math.hypot(hx - float(p["x_m"]), hy - float(p["y_m"])) < APART_M for p in pauses):
         return {"stream": None, "why": "apart"}
-    cap = CAP_HOUSE if st.get("scope") == "house" else CAP_ROOMS
-    if len(pauses) >= cap:
+    cap = cap_of(st.get("scope"), st.get("level"))
+    if cap is not None and len(pauses) >= cap:
         return {"stream": None, "why": "cap"}
     survey = list(st.get("survey") or ())
     survey_ids = {c["id"] for c in survey}
@@ -513,7 +527,8 @@ def pick(here: dict | None, st: dict) -> dict:
     if late:
         return out
     slot = len(pauses) + 1
-    wanted = ("survey", "reference") if slot % 2 == 1 else ("probe", "revisit")
+    every = SURVEY_EVERY_HEAVY if st.get("level") == "heavy" else SURVEY_EVERY
+    wanted = ("survey", "reference") if slot % every == 1 else ("probe", "revisit")
     if stream not in wanted and any(s in wanted for cid, s in avail.items() if cid != here["id"]):
         return {"stream": None, "why": "wait_survey" if slot == 1 else "wait_turn"}
     if slot == 1:

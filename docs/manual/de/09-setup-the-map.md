@@ -934,7 +934,8 @@ Der Roboter bleibt nie angehalten:
   worum er nicht gebeten wurde) lässt das Programm los, und diese Reinigung hält nicht mehr an;
 - macht der Roboter nach einem Halt nicht weiter, sagen die Karte und der Atlas das, mit
   **Fortsetzen**, und ebenso, wenn PadSpan nicht sagen kann, ob er angehalten hat (er lässt sich
-  nicht lesen, oder er wurde bewegt, während er angehalten stand). Ein Halt, der nach einem Neustart
+  nicht lesen). Ein Roboter, dessen gemeldete Position wandert, während er in PadSpans Halt steht
+  (seine eigene Karte wackelt), wird fortgesetzt, und diese Messung bleibt weg. Ein Halt, der nach einem Neustart
   erst mehr als 3 Minuten zu spät gefunden wird oder dessen Roboter sich danach 10 Minuten lang
   nicht lesen lässt, wird genauso erfragt („Vor dem Neustart von Home Assistant für eine
   Beacon-Messung angehalten: fortsetzen?“) statt von selbst fortgesetzt. Jeder am Bildschirm kann
@@ -943,7 +944,7 @@ Der Roboter bleibt nie angehalten:
   reinigt er weiter, verschwindet die Zeile von selbst;
 - nach seinem ersten Halt prüft PadSpan, dass der Roboter dieselbe Reinigung fortgesetzt hat und
   keine neue. Wenn nicht, schaltet es das Programm in diesem Haus aus und sagt auf der Karte, warum;
-  ebenso nach zwei Halten, nach denen der Roboter nicht weitergemacht hat. Wieder einschalten
+  ebenso nach zwei Halten in Folge, nach denen der Roboter nicht weitergemacht hat. Wieder einschalten
   versucht es noch einmal. Hat der Roboter stattdessen eine neue Reinigung begonnen, reinigt er
   weiter.
 - Ein Problem, das der Roboter meldet, beendet die Halte dieser Reinigung.
@@ -971,17 +972,31 @@ Die Karte zeigt unter **Beacon-Verbesserungsprogramm**:
 Diese Ergebnisse gelten für den Tag auf dem Roboter, etwa 10 cm über dem Boden und im Stillstand,
 nicht für ein Handy, das jemand trägt.
 
-**Wenn der Tag abfällt:** Ändern sich die Messwerte des Tags nicht mehr, während der Roboter
-weiterfährt, oder klingen sie in der Station wie nie zuvor, zeigt die Karte des Roboters **Beacon bei
-der letzten Reinigung abgefallen**, die Robotertaste auf dem Atlas blinkt, und die Handys, an die deine
-Benachrichtigungen gehen, erfahren es einmal. Die Messungen dieser Reinigung bleiben weg, und es gibt
-keine Halte mehr, bis der Tag zurück ist: Drück **Er ist wieder drauf**, oder PadSpan sieht bei der
-nächsten Reinigung selbst, dass er wieder mitfährt.
+**Wenn der Tag abfällt:** Bleiben die Messwerte des Tags etwa zwei Minuten lang stehen, während der
+Roboter weit weg davon reinigt, gemessen an Empfängern, die nah genug sind, um eine Änderung zu zeigen,
+oder liegen sie in der Station weit unter der nächtlichen Messung dort, zeigt die Karte des Roboters
+**Beacon bei der letzten Reinigung abgefallen**, die Robotertaste auf dem Atlas blinkt, und die Handys,
+an die deine Benachrichtigungen gehen, erfahren es einmal. Die Messungen dieser Reinigung bleiben weg,
+und es gibt keine Halte mehr, bis der Tag zurück ist: Drück **Er ist wieder drauf**, oder PadSpan sieht
+bei der nächsten Reinigung selbst, dass er wieder mitfährt. Ein Tag steigt nie von selbst wieder auf:
+Folgen die Messwerte derselben Reinigung dem Roboter wieder deutlich und hat niemand **Er ist wieder
+drauf** gedrückt, war der Alarm falsch, er erlischt, und die Messungen der Reinigung zählen, und ihre
+Halte gehen weiter.
+
+PadSpan beweist aus den Messwerten selbst, dass der Tag auf dem Roboter mitfuhr: Eine Messung ist
+bewiesen, wenn zwei spätere, deutlich verschieden voneinander, beide von ihr abweichen, und jede frühere
+Messung dieser Reinigung ist mit ihr bewiesen, denn ein abgefallener Tag kann später nicht wieder drauf
+sein.
 
 **Was es zur Kalibrierung hinzufügt:** Steht der Regler **Kalibrierung vom Roboter** auf Leicht, Mittel
 oder Stark, fügen Messungen, die nachweislich auf dem Roboter waren, nach den Regeln des Reglers Punkte
-hinzu, nach einer Sicherung, nie an einer Prüfstelle. Die Karte listet auf, was jede Reinigung
-hinzugefügt hat, mit **Rückgängig**.
+hinzu, nach einer Sicherung, nie an einer Prüfstelle. Auf Stark fügen auch die Momente Punkte hinzu,
+in denen der Roboter während einer Reinigung von selbst stillstand, sobald sie bewiesen sind, eine
+Reinigung hat so viele Halte, wie ihre 30 % erlauben (Leicht und Mittel: höchstens 3 bei einer
+Raumreinigung und 8 bei einer ganzen Wohnung), und jeder vierte Halt geht an eine Prüfstelle. Wie still
+der Roboter beim Messen stehen muss, richtet sich nach seinem eigenen gemessenen Wackeln. Die Karte
+listet für jede Reinigung die Messungen auf, wie viele davon Punkte wurden und warum die anderen nicht,
+mit **Rückgängig**.
 
 Was es aufzeichnet, und wo: die Messwerte an jedem Halt; jede Nacht um 03:00 eine Messung von 2
 Minuten an der Station, nur nachdem der Roboter dort 30 Minuten geladen hat, ohne ihn zu bewegen;

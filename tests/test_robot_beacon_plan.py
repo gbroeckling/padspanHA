@@ -328,6 +328,28 @@ def test_caps_3_for_a_room_clean_and_8_for_the_house(scope, made, why):
     assert got.get("why") == why
 
 
+@pytest.mark.parametrize("scope", ["rooms", "house"])
+def test_heavy_has_no_cap_the_30_percent_decides(scope):
+    far = [{"x_m": 100.0 + 10 * i, "y_m": 0.0, "stream": "probe", "new": True} for i in range(20)]
+    assert P.pick(S1, _st(scope=scope, level="heavy", survey=[S1], area=[S1], pauses=far)).get("why") != "cap"
+    assert P.pick(S1, _st(scope=scope, level="medium", survey=[S1], area=[S1], pauses=far)).get("why") == "cap"
+
+
+def test_heavy_planned_on_the_owners_101_minute_clean():
+    # 2026-12-14: 101 min of cleaning; 30 % of 6060 s = 1818 s; one pause = 90 s + 15 s resume = 105 s -> 17.
+    assert P.planned(6060.0, P.cap_of("house", "heavy")) == 17
+    assert P.planned(6060.0, P.cap_of("house", "medium")) == 8 and P.planned(6060.0, P.cap_of("rooms", None)) == 3
+
+
+@pytest.mark.parametrize("made, wanted", [(0, "survey"), (1, "probe"), (2, "probe"), (3, "probe"), (4, "survey")])
+def test_heavy_gives_the_survey_one_pause_in_four(made, wanted):
+    far = [{"x_m": 100.0 + 10 * i, "y_m": 0.0, "stream": "probe", "new": True} for i in range(made)]
+    st = _st(level="heavy", survey=[S1], area=[S1, PR], pauses=far, values={S1["id"]: 1.0, PR["id"]: 1.0})
+    other = PR if wanted == "survey" else S1
+    assert P.pick(other, st)["stream"] is None, "the other stream waits its turn"
+    assert P.pick(S1 if wanted == "survey" else PR, st)["stream"] == wanted
+
+
 def test_slot_one_is_a_survey_cell():
     st = _st(survey=[S1], area=[S1, PR])
     assert P.pick(S1, st)["stream"] == "survey"

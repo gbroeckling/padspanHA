@@ -1784,8 +1784,8 @@ export function renderClassic(ctx){
       // (the owner, 2026-12-14: "One beacon should never hide another, put
       // both in the label"). Each marker used to be drawn where it stood,
       // one after another, so two on one spot stacked and the later one's
-      // plate covered the first one's name (MaschineBOX's sat on Nicole's
-      // iPhone in Nicole's Office). Now every marker with a name is placed
+      // plate covered the first one's name (MaschineBOX's sat on Alex's
+      // iPhone in the Office). Now every marker with a name is placed
       // first; markers whose boxes would touch on screen become one group
       // (views/marker_groups.js, the same rule as the Flat map and the
       // Atlas): one dot with a count and one plate listing every name,

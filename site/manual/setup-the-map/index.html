@@ -804,15 +804,16 @@ stops);</li>
 <li>a command from anyone else (the card, the Atlas, Home Assistant, or the robot doing something it
 was not asked to) lets the program go, and that clean makes no more stops;</li>
 <li>if the robot does not carry on after a stop, the card and the Atlas say so, with <b>Resume</b>, and
-so they do when PadSpan can't tell whether it paused (it can't be read, or it was moved while it
-stood paused). A stop found more than 3 minutes late after a restart, or whose robot can't be read
+so they do when PadSpan can't tell whether it paused (it can't be read). A robot whose reported
+position moves while it stands in PadSpan's pause (its own map wobbles) is resumed, and that
+reading is left out. A stop found more than 3 minutes late after a restart, or whose robot can't be read
 for 10 minutes after it, is asked about the same way ("Paused for a beacon reading before Home
 Assistant restarted: resume it?") rather than resumed by itself. Anyone at the screen can press
 <b>Resume</b>, also once the program has turned itself off. It sends the robot's Start only while the
 robot is still paused: once it has docked, gone idle or carried on, the line goes by itself;</li>
 <li>after its first stop, PadSpan checks that the robot carried on with the same clean, not a new
 one. If not, it turns the program off on that house and says why on the card; it does the same
-after two stops the robot did not carry on from. Turning it on again tries once more. If the robot
+after two stops in a row the robot did not carry on from. Turning it on again tries once more. If the robot
 started a new clean instead, it is left cleaning.</li>
 <li>A problem the robot reports ends that clean's stops.</li>
 </ul>
@@ -835,14 +836,24 @@ the dot, the bigger the error.</li>
 </ul>
 <p>These scores are for the tag riding on the robot, about 10 cm off the floor and standing still, not
 for a phone someone carries.</p>
-<p><b>If the tag falls off:</b> when the tag's readings stop changing while the robot drives on, or read at
-the dock as they never did before, the robot's card shows <b>Beacon fell off on last run</b>, the robot
-button on the Atlas flashes, and the phones your alerts go to are told once. That clean's readings are
-left out, and no more stops are made until the tag is back: press <b>It's back on</b>, or PadSpan sees for
-itself on the next clean that it is riding again.</p>
+<p><b>If the tag falls off:</b> when the tag's readings stay put for about two minutes while the robot
+cleans well away from that spot, measured on receivers close enough to have shown a change, or read
+at the dock far below the dock's own nightly reading, the robot's card shows <b>Beacon fell off on last
+run</b>, the robot button on the Atlas flashes, and the phones your alerts go to are told once. That
+clean's readings are left out, and no more stops are made until the tag is back: press <b>It's back
+on</b>, or PadSpan sees for itself on the next clean that it is riding again. A tag never climbs back on
+by itself: when the same clean's readings clearly follow the robot again and nobody pressed <b>It's
+back on</b>, the alarm was wrong, it clears, and the clean's readings count and its stops go on.</p>
+<p>PadSpan proves the tag rode on the robot from the readings themselves: a reading is proven when two
+later ones, clearly apart from each other, both differ from it, and every earlier reading of that clean
+is proven with it, since a tag that fell off can't be back on later.</p>
 <p><b>What it adds to calibration:</b> with <b>Calibration from the robot</b> set to Light, Medium or Heavy on
 the slider, readings proven on the robot add points by the slider's rules, after a backup, never at a
-survey spot. The card lists what each clean added, with <b>Undo</b>.</p>
+survey spot. On Heavy, the moments the robot stood still on its own during a clean add points too once
+proven, a clean has as many stops as its 30 % allows (Light and Medium: at most 3 in a room clean and 8
+in a whole-house clean), and one stop in four goes to a survey spot. How still the robot must stand
+while it is read follows its own measured wobble. The card lists each clean's readings, how many
+became points and why the others did not, with <b>Undo</b>.</p>
 <p>What it records, and where: the readings at each stop; a 2-minute reading at the dock at 03:00 each
 night, only after the robot has charged there for 30 minutes, without moving it; a minute at the
 dock after a clean; the robot's track and the moments it stood still on its own during a clean.

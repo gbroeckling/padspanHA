@@ -1837,6 +1837,10 @@ def test_two_stops_compare_three_ways():
     assert cmp(two, {"a": -64.0, "b": -70.5}) == vu.UNSURE
     assert cmp(two, {"a": -60.0}) is None                                   # one receiver in common: no comparison
     assert cmp({**two, "c": -70.0, "d": -71.0}, {**two, "x": -70.0, "y": -71.0}) is None   # two of six: not comparable
+    # A short stop: receivers it heard too few times to compare on are no sign of another place (2026-12-14).
+    short = _stop(4, 1, two)
+    short["readings"] += [{"source": s, "rssi_samples": [-70.0] * 3, "median": -70.0, "se": 1.0, "n": 3} for s in "cd"]
+    assert vu.compare(_stop(1, 1, {**two, "c": -70.0, "d": -71.0}), short)[0] == vu.UNCHANGED
     assert vu.compare(_stop(1, 1, BASE), _stop(4, 1, near))[1] == 4
 
 
@@ -1879,11 +1883,12 @@ def test_one_shadowed_receiver_never_confirms_and_one_chain_confirms_once():
 
 
 def test_a_chain_once_seen_never_goes_in():
+    five = {**BASE, "e": -78.0}
     w = vu.TagWatch()
-    a, b = _stop(1.0, 1.0, BASE), _stop(2.5, 1.0, BASE)                     # the same readings 1.5 m apart
+    a, b = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})    # 2.5 m apart, one in five off: a chain
     w.add(a)
     w.add(b)
-    c, d = _stop(1.0, 4.0, _moved(3)), _stop(2.5, 4.0, _moved(5))
+    c, d = _stop(1.0, 4.0, {**_moved(3), "e": -66.0}), _stop(3.5, 4.0, {**_moved(5), "e": -90.0})
     assert w.add(c) == ([], [], False)
     assert w.add(d) == ([], [a, b], False)                                  # two chains moved from them: left out
     w = vu.TagWatch()
@@ -1893,10 +1898,22 @@ def test_a_chain_once_seen_never_goes_in():
     good, out, off = w.add(_stop(3.1, 1.0, BASE))                           # 2 m: the tag came off
     assert off and good == [] and len(out) == 3 and out[0] is first and w.pending == []
     w = vu.TagWatch()
-    a, b = _stop(1.0, 1.0, BASE), _stop(2.5, 1.0, BASE)
+    a, b = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})
     w.add(a)
     w.add(b)
     assert w.rest() == ([], [], [a, b], 0)                                  # a chain: left out, not held
+
+
+def test_the_same_readings_close_together_are_no_chain():
+    """2026-12-14: a tag riding the robot reads alike at two spots close together; a still beside a pause chained it
+    and left it out for good. Only far apart is "unchanged" a sign of a tag lying still."""
+    w = vu.TagWatch()
+    a, b = _stop(1.0, 1.0, BASE), _stop(2.5, 1.0, BASE)                     # 1.5 m apart
+    w.add(a)
+    w.add(b)
+    c, d = _stop(1.0, 4.0, _moved(3)), _stop(2.5, 4.0, _moved(5))
+    assert w.add(c) == ([], [], False)
+    assert w.add(d) == ([a, b], [], False)                                  # two later stops moved from both: in
 
 
 def test_a_receiver_drifting_never_lets_a_lying_tag_in():
@@ -1918,10 +1935,10 @@ def test_a_receiver_drifting_never_lets_a_lying_tag_in():
         left += out
         if off:
             break
-    # A slow drift no longer ends the run (stops 3 m apart differ 2.2 dB: not unchanged directly), but every stop
-    # of the chain stays out.
+    # A slow drift no longer ends the run (stops 3 m apart differ 2.2 dB: not unchanged directly), and stops 1.5 m
+    # apart are no chain (2026-12-14): nothing proves the tag on, so none goes in; each waits, never let in.
     good, held, out, _u = w.rest()
-    assert let_in == [] and good == [] and held == [] and len(left + out) == 6
+    assert let_in == [] and good == [] and len(held + left + out) == 6
 
 
 def test_confirmation_spots_are_far_heard_well_and_not_one_chain():
@@ -2750,7 +2767,9 @@ def test_each_receiver_keeps_its_median_and_standard_error_and_few_samples_sit_o
     lo, hi = {"a": -60.0, "b": -70.0, "c": -75.0}, {"a": -63.0, "b": -73.0, "c": -78.0}
     st = lambda r: vu.stop_record(1, 1, "main", "K", "", "", r, map_id="m1")                  # noqa: E731
     assert vu.compare(st(clean(lo)), st(clean(hi)))[0] == vu.MOVED
-    assert vu.compare(st(noisy(lo)), st(noisy(hi)))[0] == vu.UNCHANGED
+    # Too noisy to have shown the change: no sign either way, never "unchanged" (2026-12-14, the owner's tag called
+    # fallen off on readings like these).
+    assert vu.compare(st(noisy(lo)), st(noisy(hi)))[0] == vu.UNSURE
     # 11 dB on every receiver (past twice the noisy pair's combined error, short of three times): moved and clearly
     # apart between clean stops; neither between noisy ones.
     far = {k: v - 11.0 for k, v in lo.items()}
@@ -2994,3 +3013,63 @@ def test_a_yes_racing_a_start_never_leaves_a_point_no_run_lists(monkeypatch, fas
     assert yes.error is None or yes.error[0] in ("busy", "not_found")
     assert run in vs.data["runs"] or yes.error is not None
 
+
+
+# ── the tag proven from the readings themselves (2026-12-14) ─────────────────
+
+def test_a_tag_never_climbs_back_on_so_a_later_proof_proves_every_stop_before_it():
+    """The owner: his tag "has never fallen off". A stop confirmed later shows the tag rode the robot then, so it rode
+    for every stop before it too, the ones no two later stops happened to confirm among them."""
+    w = vu.TagWatch()
+    first = _stop(0.0, 1.0, _moved(0))
+    w.add(first)
+    lone = {"a": -60.0, "b": -70.0, "x": -80.0}                              # shares too little with what follows
+    lonely = _stop(1.5, 6.0, lone)
+    w.add(lonely)
+    good = []
+    for k in range(1, 4):
+        good += w.probe(_stop(3.0 * k, 1.0, _moved(k)))[0]
+    # first: two later readings moved from it, apart; lonely, never comparable with any: proven once the reading
+    # after it was confirmed too.
+    assert good == [first, lonely]
+    assert w.rest() == ([], [], [], 0)
+    assert {id(s) for s in w.riding()} >= {id(first), id(lonely)}
+
+
+def test_vouch_proves_every_stop_so_far_and_a_chain_still_stays_out():
+    w = vu.TagWatch()
+    a = _stop(0.0, 1.0, BASE)
+    w.add(a)
+    w.vouch()
+    assert w.on_until() == w.serial() == 1
+    good, held, out, _u = w.rest()
+    assert good == [a] and held == []
+    five = {**BASE, "e": -78.0}
+    w = vu.TagWatch()
+    c1, c2 = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})  # a chain: never in, vouched or not
+    w.add(c1)
+    w.add(c2)
+    w.vouch()
+    assert w.rest()[0] == [] and w.riding() == []
+
+
+def test_the_dock_check_needs_a_drop_no_day_at_the_dock_explains():
+    """The owner's tag, on the robot every time, read up to 8 dB off its nightly dock reading after a clean."""
+    night = _stop(0.0, 0.0, {"a": -72.0, "b": -81.0, "c": -90.0, "d": -90.0})
+    day = _stop(0.0, 0.0, {"a": -67.5, "b": -74.0, "c": -82.0, "d": -89.0})   # 4.5, 7 and 8 dB: still on
+    gone = _stop(0.0, 0.0, {"a": -88.0, "b": -95.0, "c": -91.0, "d": -90.0})  # 16 and 14 dB: lying elsewhere
+    assert vu.apart(night, day) and not vu.dropped(night, day)
+    assert vu.dropped(night, gone)
+
+
+def test_the_live_check_proves_the_tag_riding_once_windows_are_clearly_apart_twice():
+    lw = vu.LiveWatch()
+    for k in range(3):
+        lw.step({**_stop(3.0 * k, 1.0, _moved(k)), "serial": 10 * k})
+    # W1 differs clearly from W0 before it and W2 after it: the tag rode through W1, so up to its serial, not W2's
+    # (the tag may have fallen between W1 and W2).
+    assert lw.rode and lw.rode_upto == 10
+    lw = vu.LiveWatch()
+    for k in range(4):                                                       # moved, but never clearly apart
+        lw.step(_stop(3.0 * k, 1.0, {"a": -60.0 - 2.5 * k, "b": -70.0 + 2.5 * k, "c": -75.0, "d": -82.0}))
+    assert not lw.rode

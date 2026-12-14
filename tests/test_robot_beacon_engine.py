@@ -793,6 +793,23 @@ async def test_two_resume_failures_turn_the_program_off(rig):
     assert rig.cfg["on"] is True and rig.cfg["off_why"] is None and rig.cfg["resume_failed"] == 0
 
 
+async def test_a_good_resume_between_two_failures_keeps_the_program_on(rig):
+    """2026-12-14, the owner: Heavy "stays on unless changed by user": two failures in a row turn it off, not two ever."""
+    rig.robot.resume_effect = "ignore"
+    await _reading(rig)
+    assert rig.cfg["resume_failed"] == 1
+    rig.robot.resume_effect = "resume"
+    rig.robot.status = "cleaning"
+    await rig.tick()
+    await _home(rig)
+    await _reading(rig, start=False)                                   # this one carries on: the count starts again
+    assert rig.cfg["resume_failed"] == 0
+    await _home(rig)
+    rig.robot.resume_effect = "ignore"
+    await _reading(rig, start=False)
+    assert rig.cfg["on"] is True and rig.cfg["resume_failed"] == 1
+
+
 async def test_f1_failure_turns_the_program_off_and_leaves_the_robot_cleaning(rig):
     rig.robot.resume_effect = "new_job"
     await _reading(rig)
@@ -831,6 +848,16 @@ async def _let_go(rig: Rig, act, after: float = 30) -> dict:
     return rec
 
 
+async def _first_reading(rig: Rig, act, after: float = 30) -> dict:
+    """As _let_go, for a reading the program resumes and carries on after: the first pause's record."""
+    rig.robot.on_pause = lambda: rig.at(after, act)
+    await _reading(rig)
+    for _ in range(200):
+        await rig.tick()
+        await rig.drain()
+    return min(await rig.records("pause"), key=lambda r: float(r.get("ts") or 0))
+
+
 async def test_padspans_own_pause_button_lets_go_and_sends_nothing(rig):
     rec = await _let_go(rig, lambda: rb.note_sent(rig.hass, rig.vs, "pause"))
     assert rec["robot"]["cut"] == "owner" and rig.sent("resume") == [] and _pauses(rig) == 1
@@ -856,7 +883,8 @@ async def test_the_position_catching_up_just_after_the_pause_is_no_move(monkeypa
     (Home Assistant's Dreame integration reports one every ~3 s); the first one after it, 0.41 m on, read as moved two
     seconds in, nothing was sent and the clean stood paused for 40 minutes. The first position reported within
     POSE_CATCHUP_S of the Pause showing is where it stopped: the reading goes on and the robot is resumed. A move from
-    there still lets go, and a first position reported later than that is measured from before."""
+    there still cuts the reading, and a first position reported later than that is measured from before; the robot,
+    still in PadSpan's pause, is resumed either way (2026-12-14: never left standing paused)."""
     async def report(rig, dx):
         r = rig.robot
         r.x += dx
@@ -873,19 +901,19 @@ async def test_the_position_catching_up_just_after_the_pause_is_no_move(monkeypa
     assert recs and all(x["robot"]["cut"] is None for x in recs), [x["robot"]["cut"] for x in recs]
     assert len(rig.sent("resume")) == _pauses(rig) == len(recs) and rig.eng.stuck is None
 
-    # Caught up, then moved 0.4 m more: someone has it.
+    # Caught up, then moved 0.4 m more: the reading is cut, and the robot resumed.
     rig = Rig(monkeypatch, tmp_path / "b")
 
     async def both():
         await report(rig, 0.41)
         rig.at(20, lambda: report(rig, 0.4))
-    rec = await _let_go(rig, both, after=3)
-    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") == [], rec["robot"]
+    rec = await _first_reading(rig, both, after=3)
+    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") and rig.eng.stuck is None, rec["robot"]
 
     # The first position after the Pause comes late (past POSE_CATCHUP_S): a jump then is still a move.
     rig = Rig(monkeypatch, tmp_path / "c")
-    rec = await _let_go(rig, lambda: report(rig, 0.41), after=rb.POSE_CATCHUP_S + 10)
-    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") == [], rec["robot"]
+    rec = await _first_reading(rig, lambda: report(rig, 0.41), after=rb.POSE_CATCHUP_S + 10)
+    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") and rig.eng.stuck is None, rec["robot"]
 
 
 async def test_an_unasked_move_or_status_change_lets_go(monkeypatch, tmp_path):
@@ -894,14 +922,11 @@ async def test_an_unasked_move_or_status_change_lets_go(monkeypatch, tmp_path):
     async def moved():
         rig.robot.x += 1.0
         await rig.tick(move=False)
-    rec = await _let_go(rig, moved)
-    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") == [] and _pauses(rig) == 1
-    # Still paused: the stuck line asks (B2), open kept until the robot is seen not paused.
-    assert rig.robot.status == "paused" and rig.eng.stuck["why"] == "no_resume" and rig.cfg["open"] is not None
-    rig.robot.status = "cleaning"
-    await rig.tick()
-    await rig.drain()
-    assert rig.eng.stuck is None and rig.cfg["open"] is None
+    # Its position moved while its status still says paused: the reading is cut (no point from it) and the robot, still
+    # in PadSpan's pause, is resumed (2026-12-14: the owner's P10 left standing paused by its own map's wobble).
+    rec = await _first_reading(rig, moved)
+    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") and rig.eng.stuck is None and rig.cfg["open"] is None
+    assert not S.scorable(rec, {}, {})
     rig = Rig(monkeypatch, tmp_path / "b")
 
     def started():
@@ -1188,7 +1213,7 @@ async def test_the_outings_tags_are_proven_held_and_left_out(rig):
     o = rig.eng.o
     o["pauses"] = ["bp_1", "bp_2", "bp_3"]
     o["watch"] = SimpleNamespace(rest=lambda: ([{"rec": "bp_1"}], [{"rec": "bp_2"}], [{"rec": "bp_3"}], 0),
-                                 probe=lambda s: ([], [], False))
+                                 probe=lambda s: ([], [], False), riding=lambda: [], on_until=lambda: 0, serial=lambda: 0)
     out = await _home(rig)
     assert out["tag"] == {"bp_1": "proven", "bp_2": "held", "bp_3": "left_out"}
     assert rig.store.data["held"][out["id"]]["n"] == 1 and rig.counted.count("robot_dwell:held_for_owner") == 1
@@ -1306,7 +1331,8 @@ async def test_nothing_writes_calibration(rig):
         for word in ("async_add_point", "async_delete_points", "async_set_weights", "take_pending", '["pending"]',
                      'get("pending")'):
             assert word not in src, (p.name, word)
-        for word, home in (("vu.async_add_stop(", "async def _add_points("), ("vu.async_take_out(", "async def async_undo_points(")):
+        for word, home in (("vu.async_add_stop(", "async def _points_in("), ("vu.async_take_out(", "async def async_undo_points("),
+                           ("self._points_in(", "async def _add_points(")):
             sites = [m.start() for m in re.finditer(re.escape(word), src)]
             assert all(src.rfind("async def ", 0, i) == src.index(home) for i in sites), (p.name, word)
             assert p.name == "robot_beacon.py" or not sites
@@ -1550,3 +1576,35 @@ async def test_recovery_that_cannot_read_the_robot_in_10_minutes_asks(monkeypatc
     await rig.tick(move=False)
     await rig.drain()
     assert rig.eng.stuck is None and rig.cfg["open"] is None and not rig.eng.holding()
+
+
+async def test_a_move_while_paused_is_never_resumed_over_someone_elses_command(monkeypatch, tmp_path):
+    """Review, 2026-12-14: a move while paused may be someone's Home in the maker's app, which never passes through Home
+    Assistant. The robot is read again MOVED_RECHECK_S later; resumed only if still paused."""
+    rig = Rig(monkeypatch, tmp_path / "a")
+
+    async def moved_then_home():
+        rig.robot.x += 1.0
+        # Home shows in its status 2 s after the move is seen (a tick is 10 s), within the re-check's MOVED_RECHECK_S.
+        rig.at(rb.vi.TICK_S + 2, lambda: setattr(rig.robot, "status", "returning"))
+        await rig.tick(move=False)
+    rec = await _first_reading(rig, moved_then_home)
+    assert rec["robot"]["cut"] == "moved" and rig.sent("resume") == [], rec["robot"]
+
+
+def test_cleans_with_no_point_never_push_out_the_ones_with_points():
+    added = {f"bo_p{i:02d}": {"n": 2, "at": f"2026-12-{1 + i % 28:02d}T{i:02d}:00:00"} for i in range(rb.ADDED_KEPT + 3)}
+    added.update({f"bo_z{i:02d}": {"n": 0, "readings": 9, "at": "2026-12-30T00:00:00"} for i in range(rb.ZERO_KEPT + 4)})
+    kept = rb._kept(added)
+    assert sum(1 for v in kept.values() if v["n"]) == rb.ADDED_KEPT
+    assert sum(1 for v in kept.values() if not v["n"]) == rb.ZERO_KEPT
+
+
+def test_a_still_becomes_a_point_only_by_its_own_proof():
+    """Review, 2026-12-14: a still not proven itself passed on any other proven reading of its clean (tag_ok's fallback
+    for cleans from before), so stills after an unnoticed fall could go in."""
+    still = {"kind": "still", "id": "bs_1", "outing": "bo_1", "truth": {"x_m": 1.0, "y_m": 1.0}}
+    o = {"id": "bo_1", "frame": "ok", "tag": {"bp_1": "proven"}}
+    assert rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, {}, []) == "tag"
+    o2 = {**o, "tag": {"bp_1": "proven", "bs_1": "left_out"}}
+    assert rb.BeaconEngine._point_why(still, "heavy", o2, {"bo_1": o2}, {}, []) == "tag"

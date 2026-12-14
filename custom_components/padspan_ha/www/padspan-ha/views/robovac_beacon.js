@@ -132,6 +132,18 @@ export function mapSvg(res){
 
 /** The slider's steps in words (vacuum_use.LEVELS). */
 const LEVEL_NAME = { off: () => t("Off"), light: () => t("Light"), medium: () => t("Medium"), heavy: () => t("Heavy") };
+// Why a reading of a clean did not become a point (robot_beacon.POINT_WHY), each with its count.
+const POINT_WHY = {
+  covered: (n) => tn(n, "{n} where a point already lies close", "{n} where a point already lies close"),
+  survey: (n) => tn(n, "{n} at a test spot, kept for the scores", "{n} at test spots, kept for the scores"),
+  fell_off: (n) => tn(n, "{n} from a clean marked tag fell off", "{n} from a clean marked tag fell off"),
+  tag: (n) => tn(n, "{n} not proven taken with the tag on", "{n} not proven taken with the tag on"),
+  level: (n) => tn(n, "{n} still (only Heavy adds stills)", "{n} stills (only Heavy adds stills)"),
+  waiting: (n) => tn(n, "{n} waiting for a backup of calibration", "{n} waiting for a backup of calibration"),
+  drift: (n) => tn(n, "{n} where the robot moved while it was read", "{n} where the robot moved while it was read"),
+  rx3: (n) => tn(n, "{n} heard by too few receivers", "{n} heard by too few receivers"),
+  checks: (n) => tn(n, "{n} failed another check", "{n} failed other checks"),
+};
 const when = (iso) => {
   const d = new Date(iso);
   return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " "
@@ -241,15 +253,19 @@ export function beaconPart(kit, s, st){
   }
   if ((o || last) && q && BEACON_QUIET[q]) line(BEACON_QUIET[q](), C.muted);
 
-  // 4b. The last cleans that added calibration points, each with its Undo (exactly that clean's points).
+  // 4b. The last cleans with readings: how many became calibration points, why the others did not (2026-12-14: a clean
+  // of 57 readings that added none showed nothing), and Undo for exactly that clean's points.
   for (const c of pts.cleans || []) {
     const row = mk("div", C.row);
     row.setAttribute("data-robovac", "beacon-points-" + c.outing);
     row.appendChild(mk("span", "font-size:12px", c.undone
       ? tn(c.n || 0, "{when}: {n} point added, taken out again", "{when}: {n} points added, taken out again", { when: when(c.at) })
-      : tn(c.n || 0, "{when}: {n} calibration point added ({level})", "{when}: {n} calibration points added ({level})",
-        { when: when(c.at), level: (LEVEL_NAME[c.level] || (() => c.level || ""))() })));
-    if (!c.undone) {
+      : c.readings
+        ? tn(c.readings, "{when}: {n} reading, {added} became calibration points", "{when}: {n} readings, {added} became calibration points",
+          { when: when(c.at), added: c.n || 0 })
+        : tn(c.n || 0, "{when}: {n} calibration point added ({level})", "{when}: {n} calibration points added ({level})",
+          { when: when(c.at), level: (LEVEL_NAME[c.level] || (() => c.level || ""))() })));
+    if (!c.undone && c.n > 0) {
       const u = button(t("Undo"), doing(async () => {
         if (!(await kit.ask(t("Take this clean's calibration points out again? Nothing else in calibration changes."), t("Undo")))) return null;
         return ask("robot_beacon_undo", { outing: c.outing });
@@ -258,6 +274,10 @@ export function beaconPart(kit, s, st){
       row.appendChild(u);
     }
     box.appendChild(row);
+    const whyNot = Object.entries(c.why || {}).filter(([w, n]) => w !== "added" && n > 0 && POINT_WHY[w]);
+    if (!c.undone && whyNot.length) {
+      line(t("Not added: {list}", { list: whyNot.map(([w, n]) => POINT_WHY[w](n)).join(", ") }), C.muted);
+    }
   }
 
   // 5. The readings that wait for "is the tag still on the robot?": Yes lets them count in the scores, No leaves them out.

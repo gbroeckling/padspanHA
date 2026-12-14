@@ -337,5 +337,9 @@
 "Opens Mapping → Furnish with its map under the house. What it drove round shows there after two cleans, its rugs after one.": "Öffnet Karten → Einrichten mit seiner Karte unter dem Haus. Was er umfahren hat, zeigt sich dort nach zwei Reinigungen, seine Teppiche nach einer.",
 "Floors from the robot": "Böden vom Roboter",
 "Opens Mapping → Furnish and gives each room with no floor chosen yet the floor type the robot's app keeps for it. Where it has photos of what it found, Send there gives the floors their colours too. One Undo takes them back; nothing is kept until Save.": "Öffnet Karten → Einrichten und gibt jedem Raum, für den noch kein Boden gewählt ist, die Bodenart, die die App des Roboters für ihn kennt. Hat er Fotos von dem, was er gefunden hat, gibt Senden dort den Böden auch ihre Farben. Ein Rückgängig nimmt sie zurück; erst Speichern behält sie.",
-"Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robot.": "Seine Fotos laufen über die Cloud des Roboterherstellers und können Menschen oder Haustiere zeigen. PadSpan schickt sie nur dann an die KI unter Einstellungen → KI, wenn du in Einrichten bei Böden vom Roboter auf Senden drückst."
+"Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robot.": "Seine Fotos laufen über die Cloud des Roboterherstellers und können Menschen oder Haustiere zeigen. PadSpan schickt sie nur dann an die KI unter Einstellungen → KI, wenn du in Einrichten bei Böden vom Roboter auf Senden drückst.",
+"Lay out its rugs ({n})": "Seine Teppiche auslegen ({n})",
+"Lay out its rugs": "Seine Teppiche auslegen",
+"Rugs": "Teppiche",
+"Furniture": "Möbel"
 }

@@ -64,7 +64,7 @@ const MODEL = {
   room_meta: { Office: {}, Garage: {} }, room_adjacency: {}, rf_barriers_m: [], light_positions_m: {}, beacon_positions_m: {},
   scanner_positions_m: {}, scanners: {}, map_transforms: {}, floor_elevations: { main: 0 },
 };
-const PHONE = { key: "irk:aa11", address: "7D:9E:B3:F2:39:94", kind: "private_ble", name: "Nicole's iPhone", user_label: "Nicole's iPhone",
+const PHONE = { key: "irk:aa11", address: "7D:9E:B3:F2:39:94", kind: "private_ble", name: "Alex's iPhone", user_label: "Alex's iPhone",
                 room: "Office", x_m: 2.5, y_m: 2.0, floor_id: "main", knn_confidence: 0.98, age_s: 1, rssi: -61, sources: [] };
 const BOX = { key: "ble:48:87:2D:9D:D1:DB", address: "48:87:2D:9D:D1:DB", kind: "ble", name: "MaschineBOX", user_label: "MaschineBOX",
               room: "", last_room: "Office", x_m: 2.55, y_m: 2.05, floor_id: "main", knn_confidence: 0.69, age_s: 66000, rssi: -91, sources: [] };
@@ -123,12 +123,12 @@ check("drawn: the map has its object layer", !!svg && objLayer.length > 0, { svg
 check("group: the phone and the box are ONE group of two", !!groupM && groupM[2] === "2"
       && groupM[1] === MG.groupKey([PHONE.key, BOX.key]), { group: groupM && groupM.slice(1, 3) });
 check("plate: one plate lists both names, the present phone first, the box marked away",
-      lineNames.length === 2 && lineNames[0] === "Nicole's iPhone" && /^MaschineBOX \(Away\)$/.test(lineNames[1]), { lineNames });
+      lineNames.length === 2 && lineNames[0] === "Alex's iPhone" && /^MaschineBOX \(Away\)$/.test(lineNames[1]), { lineNames });
 check("lines: each plate line is its own marker for clicks", lineKeys.length === 2 && lineKeys[0] === PHONE.key && lineKeys[1] === BOX.key,
       { lineKeys });
 check("alone: the car is drawn on its own, with its own plate", carAlone && texts.includes("Tesla"), { carAlone });
 check("never hidden: every followed device's name is on the map",
-      ["Nicole's iPhone", "Tesla"].every(n => texts.includes(n)) && texts.some(t => t.startsWith("MaschineBOX")), { texts });
+      ["Alex's iPhone", "Tesla"].every(n => texts.includes(n)) && texts.some(t => t.startsWith("MaschineBOX")), { texts });
 
 // ── the rule itself ─────────────────────────────────────────────────────────
 const B = { l: -10, r: 10, t: -5, b: 5 };
@@ -148,6 +148,6 @@ const ord = MG.orderMembers([{ key: "z", x: 0, away: true, n: "Z" }, { key: "y",
                             (m) => m.away, (m) => m.n);
 check("rule: present before away, then left to right", ord.map(m => m.key).join() === "x,y,z", ord.map(m => m.key));
 check("rule: a long name is cut with an ellipsis, a short one never",
-      MG.shortName("Nicole's iPhone", 20) === "Nicole's iPhone" && MG.shortName("A very long device name here", 10) === "A very lo…");
+      MG.shortName("Alex's iPhone", 20) === "Alex's iPhone" && MG.shortName("A very long device name here", 10) === "A very lo…");
 
 console.log(JSON.stringify({ cases, failures }));

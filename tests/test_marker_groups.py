@@ -4,7 +4,7 @@
 """One device's marker never hides another's (views/marker_groups.js; the owner, 2026-12-14: "One beacon should never
 hide another, put both in the label, or find a better solution").
 
-On the owner's Overview MaschineBOX, last heard 18 hours earlier, was drawn bright on top of Nicole's iPhone in Nicole's
+On the owner's Overview MaschineBOX, last heard 18 hours earlier, was drawn bright on top of Alex's iPhone in the
 Office: each marker was drawn on its own, the later one's plate covering the first one's name, and the Tilted map used
 its own away test instead of the one the rest of PadSpan uses.
 

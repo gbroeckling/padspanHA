@@ -47,7 +47,14 @@ SHARED_MIN = 3               # receivers two fingerprints must share
 EXCLUDE_M = 0.5              # a reference record this near the query is never its neighbour
 
 PAUSE_S = 90.0               # robot_beacon_plan.PAUSE_S: a pause's listen
-DRIFT_M = 0.1                # the "drift" gate: the robot moved at most this while it was read
+DRIFT_M = 0.1                # the "drift" gate: the robot moved at most this while it was read (its least)
+# The robot's own wobble (2026-12-14): a robot's reported position moves while it stands still. The owner's P10 (its
+# position from the cloud map) wobbled 0.016 to 0.274 m in pauses that stayed paused, and the fixed 0.1 m failed 7 of
+# its 12 pauses and 364 of its 402 stills: the gate is the WOBBLE_Q quantile of its own pauses' wobble once it has
+# WOBBLE_MIN_N of them, between DRIFT_M and STILL_MAX_M (robot_beacon.MOVED_IN_PAUSE_M: more is a move).
+WOBBLE_Q = 0.9
+WOBBLE_MIN_N = 5
+STILL_MAX_M = 0.3
 DOCK_CLEAR_M = 1.5           # the "dock" gate (robot_beacon_plan.DOCK_CLEAR_M)
 RX_MIN_N = 8                 # the "rx3" gate: receivers with this many packets...
 RX_MIN = 3                   # ...at least this many
@@ -121,11 +128,41 @@ def _rx_ok(rec: dict) -> bool:
     return heard >= RX_MIN
 
 
-def gates(rec: dict) -> dict[str, bool]:
+def wobble_m(records: list[dict]) -> dict[str, float]:
+    """Each robot's wobble (its "robot_id", robot 1 without one), from its pauses that stayed paused (settled, no
+    cut): the WOBBLE_Q quantile of the larger of their drift and spread. Robots with fewer than WOBBLE_MIN_N such
+    pauses are not in it."""
+    by: dict[str, list[float]] = {}
+    for r in records or ():
+        if r.get("kind") != "pause":
+            continue
+        rb, tr = r.get("robot") or {}, r.get("truth") or {}
+        if rb.get("settled") is None or rb.get("cut") or int(tr.get("positions") or 0) < 2:
+            continue
+        w = [v for v in (_num(tr.get("drift_m")), _num(tr.get("spread_m"))) if v is not None]
+        if w:
+            by.setdefault(str(r.get("robot_id") or "1"), []).append(max(w))
+    return {k: float(quantile(v, WOBBLE_Q)) for k, v in by.items() if len(v) >= WOBBLE_MIN_N}
+
+
+def still_m(wobble: float | None) -> float:
+    """The drift gate for a robot with this wobble (None: not known yet, DRIFT_M)."""
+    return DRIFT_M if wobble is None else min(STILL_MAX_M, max(DRIFT_M, float(wobble)))
+
+
+def _drift_ok(rec: dict, limit: float) -> bool:
+    tr = rec.get("truth") or {}
+    drift, spread = _num(tr.get("drift_m")), _num(tr.get("spread_m"))
+    if rec.get("kind") == "dock" and drift is None:
+        return True
+    return drift is not None and drift <= limit and (spread is None or spread <= limit)
+
+
+def gates(rec: dict, still: float = DRIFT_M) -> dict[str, bool]:
     """DWELL_PLAN §2.6's quality gates, each named, worked out from the record
     itself (the engine writes them into its "gates" when it writes the record):
     fresh (two or more fresh positions while it was read), drift (it moved at
-    most 0.1 m), dock (1.5 m or more from the dock), frame (the outing's frame
+    most `still`: DRIFT_M, or the robot's own wobble, still_m), dock (1.5 m or more from the dock), frame (the outing's frame
     check passed), rx3 (3 or more receivers with 8 or more packets from 5 s),
     paused (the status stayed paused), no_error. A dock reading is at the dock
     by design: its fresh, drift and dock gates hold."""
@@ -133,13 +170,11 @@ def gates(rec: dict) -> dict[str, bool]:
     tr = rec.get("truth") or {}
     rb = rec.get("robot") or {}
     dock = kind == "dock"
-    drift, spread = _num(tr.get("drift_m")), _num(tr.get("spread_m"))
     dock_m = _num(tr.get("dock_m"))
     cut = rb.get("cut")
     return {
         "fresh": dock or int(tr.get("positions") or 0) >= 2,
-        "drift": dock and drift is None or (drift is not None and drift <= DRIFT_M
-                                            and (spread is None or spread <= DRIFT_M)),
+        "drift": _drift_ok(rec, still),
         "dock": dock or (dock_m is not None and dock_m >= DOCK_CLEAR_M),
         "frame": tr.get("frame") == "ok",
         "rx3": _rx_ok(rec),
@@ -168,7 +203,11 @@ def tag_ok(rec: dict, outings: dict, answers: dict) -> bool:
 
     if rec.get("kind") == "pause":
         return _ok(tags.get(rec.get("id")))
-    return not o.get("came_off") and any(_ok(w) for w in tags.values())
+    if o.get("came_off"):
+        return False
+    if rec.get("id") in tags:
+        return _ok(tags.get(rec.get("id")))       # a still the clean proved taken with the tag on (2026-12-14)
+    return any(_ok(w) for w in tags.values())
 
 
 def scorable(rec: dict, outings: dict, answers: dict) -> bool:
@@ -176,15 +215,27 @@ def scorable(rec: dict, outings: dict, answers: dict) -> bool:
     whose outing ended with its frame other than ok is never scored, whatever the reading itself says: a still can
     be logged before a mapping run's frame was settled (the owner, 2026-11-30: readings count only with the map
     check passed)."""
+    return why_not(rec, outings, answers) is None
+
+
+def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
+    """Why a reading is not scorable (scorable), or None: "frame" (its outing's frame check), the first gate of GATES
+    that fails, or "tag" (the tag not proven on the robot)."""
     g = rec.get("gates") if isinstance(rec.get("gates"), dict) else gates(rec)
     o = (outings or {}).get(rec.get("outing") or "")
     if isinstance(o, dict) and o.get("frame") != "ok":
-        return False
-    return all(bool(g.get(k)) for k in GATES) and tag_ok(rec, outings, answers)
+        return "frame"
+    if isinstance(o, dict) and _num(o.get("still_m")) is not None:
+        g = {**g, "drift": _drift_ok(rec, float(o["still_m"]))}      # the robot's own wobble (split)
+    bad = next((k for k in GATES if not g.get(k)), None)
+    if bad is not None:
+        return bad
+    return None if tag_ok(rec, outings, answers) else "tag"
 
 
 def split(records: list[dict]) -> tuple[list[dict], dict[str, dict], dict[str, dict]]:
-    """(the readings, the outings by id, each outing's latest answer)."""
+    """(the readings, the outings by id, each outing's latest answer). Each outing of a robot whose wobble is known
+    (wobble_m) carries its drift gate as "still_m" (a copy: the stored record is left as it is)."""
     data, outings, answers = [], {}, {}
     for r in records or ():
         kind = r.get("kind")
@@ -196,6 +247,11 @@ def split(records: list[dict]) -> tuple[list[dict], dict[str, dict], dict[str, d
                 answers[r.get("outing")] = r
         elif kind in ("pause", "dock", "still"):
             data.append(r)
+    wob = wobble_m(data)
+    for k, o in list(outings.items()):
+        w = wob.get(str(o.get("robot_id") or "1"))
+        if w is not None and isinstance(o, dict):
+            outings[k] = {**o, "still_m": still_m(w)}
     return data, outings, answers
 
 

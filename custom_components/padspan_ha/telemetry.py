@@ -1905,7 +1905,8 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # that became a calibration point, points_not_backed_up a clean's points not added for a failed backup, points_undone
 # a clean's points taken out by its Undo; tag_off_live the live check through a clean found the tag lying still,
 # tag_off_dock the after-clean dock reading did not match the tag at the dock, tag_back_on a later clean proved it back
-# on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean.
+# on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean. 2026-12-14: tag_off_wrong
+# a clean's own live "fell off" undone by the same clean proving the tag rode the robot (nobody pressed "It's back on").
 # Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
@@ -1920,7 +1921,7 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus",
     # The calibration slider's points and the fell-off alarm (2026-12-11).
     "point_added", "points_not_backed_up", "points_undone",
-    "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified")
+    "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified", "tag_off_wrong")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one

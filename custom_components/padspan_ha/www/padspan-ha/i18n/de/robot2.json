@@ -301,5 +301,16 @@
 "{when}: {n} points added, taken out again": {"one": "{when}: 1 Punkt hinzugefügt, wieder entfernt", "other": "{when}: {n} Punkte hinzugefügt, wieder entfernt"},
 "{when}: {n} calibration points added ({level})": {"one": "{when}: 1 Kalibrierpunkt hinzugefügt ({level})", "other": "{when}: {n} Kalibrierpunkte hinzugefügt ({level})"},
 "{n} points taken out": {"one": "1 Punkt entfernt", "other": "{n} Punkte entfernt"},
-"Put the tag back on the robot, then press It's back on.": "Setz den Tag wieder auf den Roboter und drück dann „Er ist wieder drauf“."
+"Put the tag back on the robot, then press It's back on.": "Setz den Tag wieder auf den Roboter und drück dann „Er ist wieder drauf“.",
+"{when}: {n} readings, {added} became calibration points": {"one": "{when}: 1 Messung, {added} davon wurden Kalibrierpunkte", "other": "{when}: {n} Messungen, {added} davon wurden Kalibrierpunkte"},
+"Not added: {list}": "Nicht hinzugefügt: {list}",
+"{n} where a point already lies close": {"one": "1, wo schon ein Punkt nahe liegt", "other": "{n}, wo schon ein Punkt nahe liegt"},
+"{n} at test spots, kept for the scores": {"one": "1 an einer Prüfstelle, für die Ergebnisse aufgehoben", "other": "{n} an Prüfstellen, für die Ergebnisse aufgehoben"},
+"{n} from a clean marked tag fell off": {"one": "1 aus einer Reinigung mit „Tag abgefallen“", "other": "{n} aus einer Reinigung mit „Tag abgefallen“"},
+"{n} not proven taken with the tag on": {"one": "1 nicht nachweislich mit dem Tag auf dem Roboter gemessen", "other": "{n} nicht nachweislich mit dem Tag auf dem Roboter gemessen"},
+"{n} stills (only Heavy adds stills)": {"one": "1 Stillstand (nur Stark fügt Stillstände hinzu)", "other": "{n} Stillstände (nur Stark fügt Stillstände hinzu)"},
+"{n} waiting for a backup of calibration": {"one": "1 wartet auf eine Sicherung der Kalibrierung", "other": "{n} warten auf eine Sicherung der Kalibrierung"},
+"{n} where the robot moved while it was read": {"one": "1, wo sich der Roboter beim Messen bewegt hat", "other": "{n}, wo sich der Roboter beim Messen bewegt hat"},
+"{n} heard by too few receivers": {"one": "1 von zu wenigen Empfängern gehört", "other": "{n} von zu wenigen Empfängern gehört"},
+"{n} failed other checks": {"one": "1 hat eine andere Prüfung nicht bestanden", "other": "{n} haben andere Prüfungen nicht bestanden"}
 }

@@ -827,6 +827,7 @@ def _command_schema(fn) -> ast.Dict | None:
 # missing. Every other command keeps its first sentence. A line here for a
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
+    "padspan_ha/vacuum_robot_start_mode_set": "The robot card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robot to first.",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
     "padspan_ha/area_add": "Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.",
     "padspan_ha/bright_import_status": "Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.",
@@ -1556,6 +1557,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "maps_iso_focus": ("Mapping → Line up floors", "Tilted map preview", "All floors", "The one floor shown; empty: all floors."),
     "hidden_map_ids": ("Mapping → Line up floors", "Floor Assignment & Ceiling Heights", "", "Floor plans with Show unticked: left out of the maps and Compare Maps."),
     "atlas_3d_carries": ("Live Aboard → Furnish", "People & devices", "", "Who carries which phone or tag. Kept in this home only."),
+    "robot_build_rugs": ("Live Aboard → Furnish", "From the robot's map", "Rugs", "What **Build furniture from its map** (the robot's card) and Furnish's **Place all plain ones** lay out from a robot's map: its rugs. On by default; the same switch on the robot's card."),
+    "robot_build_furniture": ("Live Aboard → Furnish", "From the robot's map", "Furniture", "The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robot's card says **Lay out its rugs**."),
     # Not in the panel: changed by a service or command, or kept by PadSpan itself.
     "room_tag_map": (None, "service", "", "The objects that belong in each room: set by `padspan_ha.set_room_tag_map`."),
     "leak_sensor_choice": (None, "command", "", "One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists."),
