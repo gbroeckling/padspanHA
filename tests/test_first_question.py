@@ -273,9 +273,10 @@ def test_the_overview_asks_it_first_and_settings_has_it():
     assert "ctx.state._fqSampleLineShown ? null : (() => {" in banner
     assert panel.index("let _fqDue = false;") < panel.index("node = mod.render(this._ctx());")
     card = panel[panel.index("// ── Onboarding wizard"):panel.index("// Last line: the 90-day trial")]
-    assert '!this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue) {' in card
+    # (and never on a wall: the Overview as a wall screen shows no cards, 2026-12-13)
+    assert '!this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue && !this.state._ovWall) {' in card
     assert "FQ.nextCard(this._ctx())" in card and "FQ.askCard" not in card
-    assert '} else if (this.state.view === "overview" && !_fqDue) {' in panel
+    assert '} else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {' in panel
     # the sample house lets the answers through, as it does the report's question
     kinds = panel[panel.index("function _sampleKind(payload){"):panel.index("// ── Sidebar Menu Definition")]
     assert '"purpose", "purpose_ask"' in kinds
