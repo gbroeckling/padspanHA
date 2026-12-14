@@ -2409,7 +2409,7 @@ export function renderClassic(ctx){
 
     const roomToggleBtn = document.createElement("button");
     roomToggleBtn.className = "btn inline";
-    roomToggleBtn.style.cssText = "padding:1px 6px;font-size:10px";
+    roomToggleBtn.style.cssText = "padding:1px 6px;font-size:11px";
     roomToggleBtn.textContent = ctx.state._overviewShowRoomList ? t("Rooms") + " \u25BC" : t("Rooms");
     roomToggleBtn.addEventListener("click", ()=>{
       ctx.state._overviewShowRoomList = !ctx.state._overviewShowRoomList;
@@ -2422,10 +2422,11 @@ export function renderClassic(ctx){
     let _ovGapDebounce = null;
     // Spacing slider
     const ovGapLbl = document.createElement("span");
-    ovGapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
+    ovGapLbl.style.cssText = "font-size:11px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
     ovGapLbl.textContent = String(ctx.state._overviewFloorGap);
     const ovGapSlider = document.createElement("input");
-    ovGapSlider.type="range"; ovGapSlider.min="60"; ovGapSlider.max="340"; ovGapSlider.step="10";
+    // The same spacings as the Atlas's fit (atlas_fit.js SPACING and SIDEWAYS), so Fit to screen's answer is a slider value.
+    ovGapSlider.type="range"; ovGapSlider.min="60"; ovGapSlider.max="420"; ovGapSlider.step="10";
     ovGapSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
     ovGapSlider.value = String(ctx.state._overviewFloorGap);
     // Debounced, not called on every tick (2026-09-09: "the screen
@@ -2454,10 +2455,10 @@ export function renderClassic(ctx){
 
     // L/R horizontal offset slider
     const ovHorizLbl = document.createElement("span");
-    ovHorizLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
+    ovHorizLbl.style.cssText = "font-size:11px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
     ovHorizLbl.textContent = String(ctx.state._overviewHorizGap);
     const ovHorizSlider = document.createElement("input");
-    ovHorizSlider.type="range"; ovHorizSlider.min="-120"; ovHorizSlider.max="120"; ovHorizSlider.step="10";
+    ovHorizSlider.type="range"; ovHorizSlider.min="-520"; ovHorizSlider.max="520"; ovHorizSlider.step="10";
     ovHorizSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
     ovHorizSlider.value = String(ctx.state._overviewHorizGap);
     ovHorizSlider.addEventListener("input",()=>{
@@ -2469,7 +2470,9 @@ export function renderClassic(ctx){
     });
 
     const ctrlRow = document.createElement("div");
-    ctrlRow.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:10px";
+    // One text size for the whole row (2026-12-13 review: labels and buttons were 10 px, the values 12 px): 11 px,
+    // whole px, as the Atlas's own buttons.
+    ctrlRow.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px";
     // A label, its slider and its value are one unit: when the row wraps (a
     // phone) the whole unit moves to the next line, never the slider alone.
     // Same 4px gap as the row, so an unwrapped row is spaced as it always was.
@@ -2501,7 +2504,7 @@ export function renderClassic(ctx){
     };
     const floorPrevBtn = document.createElement("button");
     floorPrevBtn.className = "btn inline";
-    floorPrevBtn.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
+    floorPrevBtn.style.cssText = "padding:1px 6px;font-size:11px;color:#94a3b8";
     floorPrevBtn.textContent = "◀";
     floorPrevBtn.title = t("Previous floor");
     floorPrevBtn.addEventListener("click", () => _stepFloor(-1));
@@ -2511,7 +2514,7 @@ export function renderClassic(ctx){
     floorUnit.appendChild(focusSlider);
     const floorNextBtn = document.createElement("button");
     floorNextBtn.className = "btn inline";
-    floorNextBtn.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
+    floorNextBtn.style.cssText = "padding:1px 6px;font-size:11px;color:#94a3b8";
     floorNextBtn.textContent = "▶";
     floorNextBtn.title = t("Next floor");
     floorNextBtn.addEventListener("click", () => _stepFloor(1));
@@ -2521,7 +2524,7 @@ export function renderClassic(ctx){
     // areas that are not a storey of the building.
     const ovOutBtn = document.createElement("button");
     ovOutBtn.className = "btn inline";
-    const _outStyle = (on) => `padding:1px 6px;font-size:10px;margin-left:4px;${on ? "background:#0f2a1a;border-color:#4ade80;color:#a7f3d0;font-weight:700" : "color:#94a3b8"}`;
+    const _outStyle = (on) => `padding:1px 6px;font-size:11px;margin-left:4px;${on ? "background:#0f2a1a;border-color:#4ade80;color:#a7f3d0;font-weight:700" : "color:#94a3b8"}`;
     const _outLabel = (on) => on ? t("Outdoor ON") : t("Outdoor");
     ovOutBtn.style.cssText = _outStyle(ctx.state._overviewShowOutdoor);
     ovOutBtn.textContent = _outLabel(ctx.state._overviewShowOutdoor);
@@ -2557,7 +2560,7 @@ export function renderClassic(ctx){
     ovSaveLbl.style.cssText = "color:#94a3b8;min-width:40px";
     const ovSaveBtn = document.createElement("button");
     ovSaveBtn.className = "btn inline";
-    ovSaveBtn.style.cssText = "padding:1px 6px;font-size:10px";
+    ovSaveBtn.style.cssText = "padding:1px 6px;font-size:11px";
     ovSaveBtn.title = t("Save these slider positions so the view reopens with the same layout");
     ovSaveBtn.textContent = t("Save");
     ovSaveBtn.addEventListener("click", async ()=>{
@@ -2575,7 +2578,7 @@ export function renderClassic(ctx){
     });
     const ovResetBtn = document.createElement("button");
     ovResetBtn.className = "btn inline";
-    ovResetBtn.style.cssText = "padding:1px 6px;font-size:10px";
+    ovResetBtn.style.cssText = "padding:1px 6px;font-size:11px";
     ovResetBtn.title = t("Reset sliders to default values and clear the saved layout");
     ovResetBtn.textContent = t("Reset");
     ovResetBtn.addEventListener("click", async ()=>{
@@ -2595,15 +2598,42 @@ export function renderClassic(ctx){
       }catch(e){ ovSaveLbl.textContent = t("Error"); }
       ovResetBtn.disabled = false;
     });
+    // Fit to screen (2026-12-13 review: the empty bands beside the map came from the arrangement, a saved Gap and L/R
+    // that stack the floors into a tall tower, not from padding): the Gap and L/R that draw this house largest in the
+    // map's width and the screen's height under its top (atlas_fit.bestLayout, the Atlas wall's own rule). The two
+    // sliders move as a hand would move them; Save keeps it, Reset undoes it. The projection and its angles stay.
+    const ovFitBtn = document.createElement("button");
+    ovFitBtn.className = "btn inline";
+    ovFitBtn.style.cssText = "padding:1px 6px;font-size:11px";
+    ovFitBtn.setAttribute("data-ov-fit", "");
+    ovFitBtn.title = t("Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it");
+    ovFitBtn.textContent = t("Fit to screen");
+    ovFitBtn.addEventListener("click", async ()=>{
+      let FIT = null;
+      try { FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`); } catch (_) { FIT = null; }
+      if (!FIT) return;
+      const shapes = FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0);
+      const r = isoDiv.getBoundingClientRect();
+      const w = _annHostW() || r.width;
+      const h = Math.max(300, (window.innerHeight || 0) - Math.max(0, r.top) - 20);
+      const best = FIT.bestLayout(shapes, w, h);
+      ctx.state._overviewFloorGap = best.floorGap;
+      ctx.state._overviewHorizGap = best.horizGap;
+      ovGapSlider.value = String(best.floorGap); ovGapLbl.textContent = String(best.floorGap);
+      ovHorizSlider.value = String(best.horizGap); ovHorizLbl.textContent = String(best.horizGap);
+      _regap();
+      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
+    });
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
+    ctrlRow.appendChild(ovFitBtn);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 
     // View-mode toggle — flip to the top-down overhead (2D) map.
     const ovTo2d = document.createElement("button");
     ovTo2d.className = "btn inline";
-    ovTo2d.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
+    ovTo2d.style.cssText = "padding:1px 6px;font-size:11px;color:#94a3b8";
     ovTo2d.textContent = "▣ " + t("Flat map");
     ovTo2d.title = t("Switch to the Flat map, seen from straight above");
     ovTo2d.addEventListener("click", async ()=>{
@@ -2615,7 +2645,7 @@ export function renderClassic(ctx){
 
     const ovPersistentBtn = document.createElement("button");
     ovPersistentBtn.className = "btn inline";
-    const _pinStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#7f1d1d;border-color:#ef4444;color:#fca5a5;font-weight:700" : "color:#94a3b8"}`;
+    const _pinStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#7f1d1d;border-color:#ef4444;color:#fca5a5;font-weight:700" : "color:#94a3b8"}`;
     ovPersistentBtn.style.cssText = _pinStyle(ctx.state._overviewPersistentPins);
     ovPersistentBtn.textContent = ctx.state._overviewPersistentPins ? t("Pins ON") : t("Pins");
     ovPersistentBtn.addEventListener("click", ()=>{
@@ -2630,7 +2660,7 @@ export function renderClassic(ctx){
 
     const ovWallsBtn = document.createElement("button");
     ovWallsBtn.className = "btn inline";
-    const _wallStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#1a1a2e;border-color:#6366f1;color:#a5b4fc;font-weight:700" : "color:#94a3b8"}`;
+    const _wallStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#1a1a2e;border-color:#6366f1;color:#a5b4fc;font-weight:700" : "color:#94a3b8"}`;
     ovWallsBtn.style.cssText = _wallStyle(ctx.state._overviewShowWalls);
     ovWallsBtn.textContent = ctx.state._overviewShowWalls ? t("Walls ON") : t("Walls");
     ovWallsBtn.addEventListener("click", ()=>{
@@ -2646,7 +2676,7 @@ export function renderClassic(ctx){
     // tracking line" reads as clutter until asked for.
     const ovTrailsBtn = document.createElement("button");
     ovTrailsBtn.className = "btn inline";
-    const _trailStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#422006;border-color:#fbbf24;color:#fde68a;font-weight:700" : "color:#94a3b8"}`;
+    const _trailStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#422006;border-color:#fbbf24;color:#fde68a;font-weight:700" : "color:#94a3b8"}`;
     ovTrailsBtn.style.cssText = _trailStyle(ctx.state._overviewShowTrails);
     ovTrailsBtn.textContent = ctx.state._overviewShowTrails ? t("Trails ON") : t("Trails");
     ovTrailsBtn.addEventListener("click", ()=>{
@@ -2659,8 +2689,8 @@ export function renderClassic(ctx){
     ctrlRow.appendChild(ovTrailsBtn);
 
     // ── Radio Map + Distortion toggles (mutually exclusive) ────────────────
-    const _heatStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#2d1b4e;border-color:#a855f7;color:#d8b4fe;font-weight:700" : "color:#94a3b8"}`;
-    const _distStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#431407;border-color:#f97316;color:#fdba74;font-weight:700" : "color:#94a3b8"}`;
+    const _heatStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#2d1b4e;border-color:#a855f7;color:#d8b4fe;font-weight:700" : "color:#94a3b8"}`;
+    const _distStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#431407;border-color:#f97316;color:#fdba74;font-weight:700" : "color:#94a3b8"}`;
     let _ovHeatBtn = null, _ovDistBtn = null;
     let _isoOverlayCtrl = null; // slider bar — toggled by _syncOverlayBtns
     let _heatLegendRefresh = null; // dBm legend in that bar — set once it exists
@@ -3606,9 +3636,11 @@ export function renderClassic(ctx){
   }
 
   // ---------- Advanced mode layout ----------
-  const grid = el("div",{class:"grid"},[
+  // The stat cards (2026-12-13 review: their labels were drawn as big as their numbers, two .kpi rules meeting):
+  // their own classes, ov-stats and ov-kpi (styles.css), the label like People in building's, the row filled.
+  const grid = el("div",{class:"grid ov-stats"},[
     el("div",{class:"card"},[
-      el("div",{class:"kpi"},[
+      el("div",{class:"ov-kpi"},[
         el("div",{class:"k"}, t("Rooms")),
         el("div",{class:"v"}, liveLoading ? "--" : String(roomsCount)),
       ]),
@@ -3617,7 +3649,7 @@ export function renderClassic(ctx){
       ])
     ]),
     el("div",{class:"card"},[
-      el("div",{class:"kpi"},[
+      el("div",{class:"ov-kpi"},[
         el("div",{class:"k"}, t("Objects")),
         el("div",{class:"v"}, liveLoading ? "--" : String(objectsTotal)),
       ]),
@@ -3639,7 +3671,7 @@ export function renderClassic(ctx){
       ]) : null,
     ]),
     el("div",{class:"card"},[
-      el("div",{class:"kpi"},[
+      el("div",{class:"ov-kpi"},[
         el("div",{class:"k"}, t("Bluetooth radios")),
         el("div",{class:"v"}, liveLoading ? "--" : String(radiosCount)),
       ]),
@@ -3674,7 +3706,7 @@ export function renderClassic(ctx){
       if (cs.auto_points > 0) parts.push(t("{n} auto", { n: cs.auto_points }));
       if (empty > 0) parts.push(t("{n} empty (no RSSI)", { n: empty }));
       return el("div",{class:"card"},[
-        el("div",{class:"kpi"},[
+        el("div",{class:"ov-kpi"},[
           el("div",{class:"k"}, t("Calibration")),
           el("div",{class:"v",style:`color:${color}`}, t("{n} pts", { n: usable })),
         ]),
@@ -4056,19 +4088,21 @@ export function renderClassic(ctx){
   ]);
   quietRow.addEventListener("click", (e)=>{ if(e.target !== quietToggle){ quietToggle.checked = !quietToggle.checked; quietToggle.dispatchEvent(new Event("change")); } });
 
+  // The top of the page (2026-12-13 review: 41 % of the screen came before the map): the Mode line small on the
+  // title row, and Positioning Diagnostics beside People in building, over Track Your Phone (_topRow below).
+  const diagPanel = _buildDiagPanel();
   const section = el("section",{},[
     _buildSuspendBanner(),
-    el("div",{style:"display:flex;align-items:center;justify-content:space-between"},[
-      el("div",{class:"row",style:"align-items:center;gap:8px"},[
+    el("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"},[
+      el("div",{class:"row",style:"align-items:baseline;gap:8px;min-width:0"},[
         el("h2",{style:"margin:0"}, t("Overview")),
         helpBtn("overview"),
+        el("span",{"data-ov-mode":"",style:"font-size:11px;color:#64748b;margin-left:4px"}, t("Mode: {mode}", { mode: modeKnown ? (dataMode === "live" ? t("Live") : t("Sample")).toUpperCase() : "…" }) + ` · ${ctx.state.versionInfo?.version || ""} (${ctx.state.versionInfo?.build_id || ""})`),
       ]),
       quietRow,
     ]),
-    el("div",{style:"color:#94a3b8;margin-top:2px;margin-bottom:10px"}, t("Mode: {mode}", { mode: modeKnown ? (dataMode === "live" ? t("Live") : t("Sample")).toUpperCase() : "…" }) + ` · ${ctx.state.versionInfo?.version || ""} (${ctx.state.versionInfo?.build_id || ""})`),
     sampleBanner,
     whosWhere,
-    _buildDiagPanel(),
   ].filter(Boolean));
   // Migration banner — show on overview if fabric is empty but maps have data
   {
@@ -4292,13 +4326,16 @@ export function renderClassic(ctx){
     });
   }
 
-  // Put occupancy + companion on the same row to save vertical space
+  // Put occupancy + companion on the same row to save vertical space; Positioning Diagnostics stacked over Track Your
+  // Phone in its right cell (it had a row of its own above, with no gap under it).
   const _topRow = el("div",{class:"grid-2",style:"margin-bottom:10px"});
   // occCard was already appended to section — remove and re-add to row
   if (occCard.parentNode) occCard.parentNode.removeChild(occCard);
   _topRow.appendChild(occCard);
   companionCard.style.marginBottom = "0";
-  _topRow.appendChild(companionCard);
+  diagPanel.style.marginBottom = "0";
+  companionCard.style.flex = "1 1 auto";
+  _topRow.appendChild(el("div",{"data-ov-side":"",style:"display:flex;flex-direction:column;gap:8px;min-width:0"},[diagPanel, companionCard]));
   section.appendChild(_topRow);
   if(mapEl) section.appendChild(mapEl);
   section.appendChild(grid);

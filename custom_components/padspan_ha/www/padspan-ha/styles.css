@@ -13,6 +13,13 @@
 .nav button:hover{border-color:var(--accent);background:linear-gradient(180deg,#1e3d2a,#112918)}
 .main{padding:16px 16px 80px;overflow-y:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+/* The Overview's stat cards (views/overview.js): a small label over the number, as People in building's, and the
+   row filled whatever its width. Not .kpi, which is the Devices page's boxed tile and the number size elsewhere. */
+.grid.ov-stats{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.ov-kpi{margin:0 0 8px;min-width:0}
+.ov-kpi > .k{font-size:10px;font-weight:400;text-transform:uppercase;letter-spacing:.04em;color:#94a3b8}
+.ov-kpi > .v{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.grid.ov-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Cards with tables or bars in them: at 220 px they clip. A few cards share the row. */
 .grid-wide{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
 .card{background:#0f1a12;border:1px solid var(--line);border-radius:12px;padding:12px}

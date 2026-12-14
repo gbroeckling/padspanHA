@@ -86,9 +86,10 @@ def test_only_the_screens_that_clipped_get_wide_cards() -> None:
     assert ".grid-wide{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}" in _CSS
     for name, count in (("qa", 1), ("sandbox", 1), ("health", 1), ("diagnostics", 1), ("monitor", 3)):
         assert _read(f"views/{name}.js").count('class:"grid grid-wide"') == count, name
-    # Zones' room tiles and Overview's counts were fine as they were.
+    # Zones' room tiles were fine as they were. Overview's counts have their own row since 2026-12-13 (ov-stats: the
+    # row filled, styles.css), never the wide cards.
     assert _read("views/monitor.js").count('class:"grid"') == 2
-    assert 'class:"grid"' in _read("views/overview.js") and "grid-wide" not in _read("views/overview.js")
+    assert 'class:"grid ov-stats"' in _read("views/overview.js") and "grid-wide" not in _read("views/overview.js")
 
 
 def test_sandbox_floors_share_the_card() -> None:

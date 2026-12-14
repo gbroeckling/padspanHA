@@ -102,7 +102,7 @@ svg text, svg tspan { letter-spacing: normal; }
   flex:1 1 auto;min-width:0;margin-top:0;padding:0 8px;height:28px;
   display:flex;align-items:center;justify-content:center;
   background:transparent;border:1px solid var(--line);color:var(--ps-tx2);
-  border-radius:var(--ps-r);font-size:11.5px;white-space:nowrap;
+  border-radius:var(--ps-r);font-size:11px;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;
 }
 .left .toolbar .btn.inline:hover{background:var(--ps-s3);color:var(--ps-tx);border-color:var(--line-strong)}
@@ -293,7 +293,7 @@ svg text, svg tspan { letter-spacing: normal; }
   background:var(--ps-s2);
   border:1px solid var(--line);
   color:var(--ps-tx2);
-  font-size:11.5px;
+  font-size:11px;   /* whole px (the owner's rule for text sizes; 2026-12-13 Overview review) */
 }
 .pill.good{border-color:var(--ps-ac-ln);background:var(--ps-ac-bg);color:var(--ps-tx)}
 .pill.ok{border-color:rgba(242,181,68,.45);background:rgba(242,181,68,.11);color:var(--ps-tx)}
@@ -318,7 +318,7 @@ svg text, svg tspan { letter-spacing: normal; }
   outline:2px solid var(--ps-ac-ln);outline-offset:1px;
 }
 .btn.inline{height:30px;padding:0 11px;display:inline-flex;align-items:center}
-.btn.tiny{height:24px;padding:0 8px;font-size:11.5px;display:inline-flex;align-items:center}
+.btn.tiny{height:24px;padding:0 8px;font-size:11px;display:inline-flex;align-items:center}
 .btn.primary{
   background:var(--ps-ac-bg);
   border-color:var(--ps-ac-ln);

@@ -45,7 +45,7 @@ def ov() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["found:", "load:", "gap:", "lr:", "outdoor:", "same:", "frame:"])
+@pytest.mark.parametrize("prefix", ["found:", "load:", "gap:", "lr:", "outdoor:", "same:", "frame:", "cleanup:", "fit:"])
 def test_the_overview_gap_harness_covers_each_part(ov, prefix) -> None:
     got = {k: v for k, v in ov["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(ov['cases'])}"

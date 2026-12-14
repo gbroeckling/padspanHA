@@ -636,5 +636,7 @@
 "{feature} needs PadSpan Pro or the {addon} add-on ({price})": "{feature} braucht PadSpan Pro oder das Add-on „{addon}“ ({price})",
 "The {addon} add-on unlocks Busy Times and Locate; a PadSpan Pro key unlocks them and everything else gated.": "Das Add-on „{addon}“ schaltet Stoßzeiten und Finden frei; ein Schlüssel für PadSpan Pro schaltet sie und alles andere Gesperrte frei.",
 "IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods.": "Der IRK ist optional — dein Handy wird schon über iBeacon verfolgt. Wie du den IRK (für besseres Verfolgen) ausliest, steht unter „Einstellungen → Phone Tracking“.",
-"It's this phone's key": "Es ist der Schlüssel dieses Handys"
+"It's this phone's key": "Es ist der Schlüssel dieses Handys",
+"Fit to screen": "An Bildschirm anpassen",
+"Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it": "Abstand und L/R so setzen, dass das ganze Haus so groß gezeichnet wird, wie dieser Bildschirm es erlaubt; Speichern behält es"
 }

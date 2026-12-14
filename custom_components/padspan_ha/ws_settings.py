@@ -439,9 +439,9 @@ def _sanitize_showcase_presets(presets_in: Any) -> list[dict[str, Any]]:
             # must keep applying as a pure look, never snap the camera to a
             # default it never asked for. Same clamps as the live setters.
             if vals.get("overview_iso_floor_gap") is not None:
-                values["overview_iso_floor_gap"] = max(60, min(340, int(vals["overview_iso_floor_gap"])))
+                values["overview_iso_floor_gap"] = max(60, min(420, int(vals["overview_iso_floor_gap"])))
             if vals.get("overview_iso_horiz_gap") is not None:
-                values["overview_iso_horiz_gap"] = max(-120, min(120, int(vals["overview_iso_horiz_gap"])))
+                values["overview_iso_horiz_gap"] = max(-520, min(520, int(vals["overview_iso_horiz_gap"])))
             if "overview_iso_focus" in vals:
                 f = vals["overview_iso_focus"]
                 values["overview_iso_focus"] = int(f) if f is not None else None
