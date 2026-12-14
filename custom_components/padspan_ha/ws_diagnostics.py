@@ -676,7 +676,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
                         ),
                         "action": (
                             "Measure one distance you know on it, such as a doorway, or line "
-                            "it up over a plan that is already measured (Mapping → 3D Stack, "
+                            "it up over a plan that is already measured (Mapping → Line up floors, "
                             "then Save Alignment)."
                         ),
                         "detail": "No placement is stored for this plan.",

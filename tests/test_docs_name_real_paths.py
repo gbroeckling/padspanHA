@@ -376,13 +376,13 @@ def test_the_labels_are_read_from_the_panel() -> None:
     assert "Wall screens" in tabs["Atlas"] and "Wall screens" not in tabs["UI Structure"]
     assert "PadSpan licence" in tabs["Features"] and "Theme" in tabs["Appearance"]
     assert _basic_buttons() == ["Usage report", "Guest tags"]
-    assert {"Library", "Layout", "3D Stack", "Atlas builder"} <= set(_mapping_tabs()) and "Rooms" not in _mapping_tabs()
+    assert {"Library", "Layout", "Line up floors", "Atlas builder"} <= set(_mapping_tabs()) and "Rooms" not in _mapping_tabs()
     names = [n for n, _ in _sources(True)]
     assert "site/guides/get-started/de/index.html" in names and "help_content.js" in names
     assert "docs/manual/README.md" in names and "docs/manual/03-install-update-uninstall.md" in names
     # The German names, read from i18n/de: if a translation goes, the check below says so.
     assert _german("Tracking") == "Ortung" and "Ortung" in _german_tab_texts() and "Leistung" in _german_tab_texts()["Ortung"]
-    assert "Gast-Tags" in _basic_buttons(german=True) and {"Aufteilung", "3D-Stapel", "Atlas-Editor"} <= {_german(t) for t in _mapping_tabs()}
+    assert "Gast-Tags" in _basic_buttons(german=True) and {"Aufteilung", "Etagen ausrichten", "Atlas-Editor"} <= {_german(t) for t in _mapping_tabs()}
     assert "Wall screens" in _german_tab_texts()["Atlas"]   # still English there
     de_names = [n for n, _ in _german_sources()]
     assert "site/guides/get-started/de/index.html" in de_names and "docs/manual/de/README.md" in de_names
@@ -454,7 +454,7 @@ def test_the_german_check_catches_a_wrong_name(sentence: str) -> None:
     "Schalte unter <b>Einstellungen → Ortung → Leistung</b> den <b>Speichersparmodus</b> ein.",
     "Wähl in <b>Einstellungen → Atlas → 📺 Wall screens</b> die Option Size for my room.",
     "Du kannst Pro unter <b>Einstellungen → Funktionen → PadSpan-Lizenz</b> testen.",
-    "Leg sie unter <b>Karten → Aufteilung</b> an und richte sie unter <b>Karten → 3D-Stapel</b> aus.",
+    "Leg sie unter <b>Karten → Aufteilung</b> an und richte sie unter <b>Karten → Etagen ausrichten</b> aus.",
     "Prüf unter <b>Einstellungen → Bereiche, Labels &amp; Zonen</b>, ob sein Bereich stimmt.",
     "in der Doku der App, auf Englisch: <b>Settings → Companion app → Manage sensors</b>",
 ])

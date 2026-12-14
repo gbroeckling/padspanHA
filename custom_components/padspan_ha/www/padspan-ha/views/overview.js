@@ -2224,7 +2224,7 @@ export function renderClassic(ctx){
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes
     ctx.state._isoBuildPending = true;
-    isoDiv.innerHTML = `<div style="text-align:center;padding:60px 0;color:#52b788;font-size:13px">Building 3D map\u2026</div>`;
+    isoDiv.innerHTML = `<div style="text-align:center;padding:60px 0;color:#52b788;font-size:13px">${t("Drawing the tilted map…")}</div>`;
     _isoProgressFill.style.transition = "none";
     _isoProgressFill.style.width = "40%";
     _isoProgressFill.style.background = "#a855f7";
@@ -2578,8 +2578,8 @@ export function renderClassic(ctx){
     const ovTo2d = document.createElement("button");
     ovTo2d.className = "btn inline";
     ovTo2d.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
-    ovTo2d.textContent = "▣ " + t("Overhead");
-    ovTo2d.title = t("Switch to the large top-down overhead map");
+    ovTo2d.textContent = "▣ " + t("Flat map");
+    ovTo2d.title = t("Switch to the Flat map, seen from straight above");
     ovTo2d.addEventListener("click", async ()=>{
       ovTo2d.disabled = true;
       try { await ctx.actions.settingsSet({ overview_2d_mode: true }); }

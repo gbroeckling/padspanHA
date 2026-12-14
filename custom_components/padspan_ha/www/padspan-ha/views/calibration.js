@@ -2688,7 +2688,7 @@ function _tuneTab(ctx, el, cs, calData) {
   wrap.appendChild(el("div", { class: "card", style: "border-color:#52b788" }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px;color:#52b788" }, t("Receiver Position Tuning")),
     el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5" },
-      t("Drag BLE receiver markers to match their real-world positions. The 3D view matches the Overview map. Saves go to the room and receiver layout.")),
+      t("Drag BLE receiver markers to match their real-world positions. This tilted map is the Overview's. Saves go to the room and receiver layout.")),
   ]));
 
   // ── Constants & state ─────────────────────────────────────────────────────
@@ -3703,7 +3703,7 @@ function _tuneTab(ctx, el, cs, calData) {
   function _refreshPlaceBanner() {
     if (ts.pendingPlace) {
       const nm = ts.pendingPlace.shown || ts.pendingPlace.name || ts.pendingPlace.source || t("radio");
-      placeBanner.innerHTML = `<b style="color:#52b788">${_esc(t("Double-click"))}</b> ${_esc(t("on the 3D map to place {name}")).replace("{name}", `<b style="color:#fbbf24">${_esc(nm)}</b>`)} &nbsp; <span role="button" tabindex="0" style="color:#94a3b8;cursor:pointer;text-decoration:underline" id="_cancelPlace">${_esc(t("Cancel"))}</span>`;
+      placeBanner.innerHTML = `<b style="color:#52b788">${_esc(t("Double-click"))}</b> ${_esc(t("on the tilted map to place {name}")).replace("{name}", `<b style="color:#fbbf24">${_esc(nm)}</b>`)} &nbsp; <span role="button" tabindex="0" style="color:#94a3b8;cursor:pointer;text-decoration:underline" id="_cancelPlace">${_esc(t("Cancel"))}</span>`;
       placeBanner.style.display = "block";
       const cancelEl = placeBanner.querySelector("#_cancelPlace");
       if (cancelEl) cancelEl.addEventListener("keydown", ctx.helpers.asButton.onkeydown);
@@ -3742,7 +3742,7 @@ function _tuneTab(ctx, el, cs, calData) {
 
     const hint = document.createElement("div");
     hint.style.cssText = "font-size:11px;color:#94a3b8;margin-bottom:8px";
-    hint.textContent = t("Click an unplaced radio, then double-click on the 3D map to place it. Click a placed radio to select it in the 3D view.");
+    hint.textContent = t("Click an unplaced radio, then double-click on the tilted map to place it. Click a placed radio on the map to select it.");
     radiosCard.appendChild(hint);
 
     // Build lookup: which map(s) each radio is placed on
@@ -3951,13 +3951,13 @@ function _showPosHelp(ctx) {
     <ul style="margin:0 0 12px;padding-left:20px">
       <li><b>${E(t("Calibration reference"))}</b> &mdash; ${E(t("PadSpan records which Bluetooth scanners can see this beacon at this position, and how strong the signal is. Over time, this builds a radio fingerprint database that maps signal strengths to physical locations."))}</li>
       <li><b>${E(t("Matching to calibration points"))}</b> &mdash; ${E(t("When PadSpan sees a device with similar signal readings to a known calibration point, it estimates the device's position using k-Nearest Neighbors (k-NN). More pinned beacons at accurate positions = better positioning accuracy."))}</li>
-      <li><b>${E(t("Sub-room tracking"))}</b> &mdash; ${E(t("Unlike room-level presence which only knows \"Kitchen\" or \"Living Room\", these positions enable within-room tracking on the 3D map — showing exactly where in the room a device is, not just which room."))}</li>
+      <li><b>${E(t("Sub-room tracking"))}</b> &mdash; ${E(t("Unlike room-level presence which only knows \"Kitchen\" or \"Living Room\", these positions enable within-room tracking on the map — showing exactly where in the room a device is, not just which room."))}</li>
     </ul>
     <p style="margin:0 0 12px;border-top:1px solid #1b3526;padding-top:10px">
       <b style="color:#60a5fa">${E(t("How to set accurate positions:"))}</b>
     </p>
     <ol style="margin:0 0 12px;padding-left:20px">
-      <li>${E(t("Drag the beacon diamond on the 3D map to where the physical device actually is in your home."))}</li>
+      <li>${E(t("Drag the beacon diamond on the tilted map to where the physical device actually is in your home."))}</li>
       <li>${E(t("Use room boundaries as visual guides — the detected room updates in real time as you drag."))}</li>
       <li>${E(t("Multiple beacons spread across different rooms and positions give PadSpan more reference points, dramatically improving positioning accuracy."))}</li>
       <li>${E(t("After placing, PadSpan automatically collects calibration data every 10 minutes by recording RSSI readings at the pinned position."))}</li>
@@ -4066,7 +4066,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       ctx.helpers.helpBtn("calibration_beacon"),
     ]),
     el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5" },
-      t("Mark where beacons (AirTags, Tiles, key fobs) are right now on the 3D floor stack. Drag a beacon to reposition it — a 60-second capture of what the receivers hear starts automatically. After the timer finishes, calibration data is saved. A beacon you place from the list is pinned there as a fixed beacon, unless PadSpan knows it moves (a phone with its IRK, a Find My tag it has followed across an address change, anything you follow): that one goes back to live tracking after the capture, as does a labelled device shown at its room's centre. Moving a beacon that is already pinned moves its pin. Follow a tag that moves before placing it. Green circles show scanner positions for reference.")),
+      t("Mark where beacons (AirTags, Tiles, key fobs) are right now on the tilted map. Drag a beacon to reposition it — a 60-second capture of what the receivers hear starts automatically. After the timer finishes, calibration data is saved. A beacon you place from the list is pinned there as a fixed beacon, unless PadSpan knows it moves (a phone with its IRK, a Find My tag it has followed across an address change, anything you follow): that one goes back to live tracking after the capture, as does a labelled device shown at its room's centre. Moving a beacon that is already pinned moves its pin. Follow a tag that moves before placing it. Green circles show scanner positions for reference.")),
   ]));
 
   // ── Constants & state ─────────────────────────────────────────────────────
@@ -5660,7 +5660,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   function _refreshPlaceBanner() {
     if (bs.pendingPlace) {
       const nm = bs.pendingPlace.label || bs.pendingPlace.key || t("beacon");
-      const say = bs._relocating ? t("on the 3D map to relocate {name}") : t("on the 3D map to mark the current location of {name}");
+      const say = bs._relocating ? t("on the tilted map to relocate {name}") : t("on the tilted map to mark the current location of {name}");
       placeBanner.innerHTML = `<b style="color:#f59e0b">${_esc(t("Double-click"))}</b> ${_esc(say).replace("{name}", `<b style="color:#5eead4">${_esc(nm)}</b>`)} &nbsp; <span role="button" tabindex="0" style="color:#94a3b8;cursor:pointer;text-decoration:underline" id="_cancelBkPlace">${_esc(t("Cancel"))}</span>`;
       placeBanner.style.display = "block";
       const cancelEl = placeBanner.querySelector("#_cancelBkPlace");
@@ -5945,7 +5945,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
 
     const hint0 = document.createElement("div");
     hint0.style.cssText = "font-size:11px;color:#94a3b8;margin-bottom:8px";
-    hint0.textContent = t("Click to select for placement, then double-click on the 3D map. Hide irrelevant objects with ×.");
+    hint0.textContent = t("Click to select for placement, then double-click on the tilted map. Hide irrelevant objects with ×.");
     availCard.appendChild(hint0);
 
     // Build lookup: which objects are already pinned

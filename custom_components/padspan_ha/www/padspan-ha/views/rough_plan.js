@@ -153,7 +153,7 @@ const sizeOff = (p) => { const a = [...(p.size_scan_m || [])].sort((x, y) => x -
 /** What came of placing the scan among the floor's rooms (the server's `placed`), in words; "" where the floor has none. */
 export function placedWords(ctx, p) {
   if (!p) return "";
-  if (!p.fit) return " " + t("It couldn't be matched to this floor's rooms, so it starts where every new plan does: line it up in Mapping → 3D Stack.");
+  if (!p.fit) return " " + t("It couldn't be matched to this floor's rooms, so it starts where every new plan does: line it up in Mapping → Line up floors.");
   const L = (m) => PM.lengthText(m, PM.feetOn(ctx)), where = p.room || t("this floor's rooms");
   let say;
   if (p.room && p.size_scan_m && p.size_room_m) {
@@ -164,7 +164,7 @@ export function placedWords(ctx, p) {
   } else {
     say = " " + t("It was placed over {where}.", { where });
   }
-  if (p.fits_both_ways) say += " " + t("Its outline fits both ways round: check its doors are on the right walls, and turn it in Mapping → 3D Stack if not.");
+  if (p.fits_both_ways) say += " " + t("Its outline fits both ways round: check its doors are on the right walls, and turn it in Mapping → Line up floors if not.");
   return say;
 }
 

@@ -153,7 +153,7 @@ Nur in einem Haus mit zwei oder mehr Etagen innen (Außen zählt nicht). Der Sch
 hoch jede Etage ist, damit es die Etagen auseinanderhalten kann. Bis du sie festlegst, nimmt es eine
 übliche Geschosshöhe, 2,8 m.
 
-Der Schritt öffnet die Karte **Etagenhöhen** (im Modus Erweitert unter **Karten → 3D-Stapel**):
+Der Schritt öffnet die Karte **Etagenhöhen** (im Modus Erweitert unter **Karten → Etagen ausrichten**):
 
 - **Etage↕ (m)**: von einem fertigen Fußboden bis zum nächsten, Raumhöhe und Geschossdecke
   zusammen. Leer heißt 2,8 m.
@@ -1096,11 +1096,11 @@ Mit einem Roboter ändert sich nichts: keine Reiter, und der Roboter heißt weit
 
 Jeder Grundriss behält seinen eigenen Platz in Metern. Mit zwei oder mehr Etagen richtest du sie so
 aus, dass ein Treppenhaus auf der einen über dem Treppenhaus auf der anderen liegt. Das geht unter
-**Karten → 3D-Stapel** (Erweitert):
+**Karten → Etagen ausrichten** (Erweitert):
 
 1. **Etagenhöhen**: wie in Schritt 4.
 2. **Etagen-Zuordnung und Deckenhöhen**: eine Zeile pro Grundriss, mit seiner **HA-Etage** und
-   **Stapelebene**. **Speichern** in einer Zeile behält sie. Nimm den Haken bei **Zeigen** weg, um
+   **Etagenebene**. **Speichern** in einer Zeile behält sie. Nimm den Haken bei **Zeigen** weg, um
    einen Grundriss auszublenden.
 3. **Ausrichtung überlagern**: Wähle eine **Referenz** (fest und vermessen) und ein **Ziel** (den
    Grundriss, den du bewegst). Zieh das Ziel, bis Treppenhäuser und Außenwände übereinanderliegen.
@@ -1116,7 +1116,7 @@ PadSpan lehnt eine Ausrichtung ab, die mehr als die Hälfte der Kalibrierpunkte 
 der Karte schieben würde. **Compare Maps** in der Bibliothek bewertet, wie gut deine Etagen
 übereinanderliegen, wenn du fertig bist.
 
-Der Modus Einfach hat keinen Reiter 3D-Stapel: Stell den Modus-Knopf auf Erweitert, um Etagen
+Der Modus Einfach hat keinen Reiter „Etagen ausrichten“: Stell den Modus-Knopf auf Erweitert, um Etagen
 auszurichten.
 
 ## Später ändern

@@ -276,7 +276,7 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
     } }, drawn ? t("Add the picture only, without linking the robot, on {floor}", { floor: floorName(ctx, floorId) })
       : t("Add as a new map on {floor}", { floor: floorName(ctx, floorId) })));
     info.appendChild(el("span", { class: "muted", style: "font-size:11px" },
-      "It is placed at the house's origin — line it up with your other plans in 3D Stack if you have them."));
+      "It is placed at the house's origin — line it up with your other plans in Mapping → Line up floors if you have them."));
     pv.appendChild(info);
     box.appendChild(pv);
     // A floor that already has rooms: the robot's map lined up with them, to link it keeping them (robovac_link.js

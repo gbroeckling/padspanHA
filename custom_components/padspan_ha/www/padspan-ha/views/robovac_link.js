@@ -345,9 +345,9 @@ function draw(ctx, F) {
     const needs = p.fit_needs || {}, mine = (p.rooms || []).length;
     // A robot map with rooms of its own is lined up by them; one with none (an unsaved map) by the floor it covers.
     box.appendChild(muted(mine
-      ? t("No fit to suggest: it needs two or more rooms on the robot's map ({robot} here) and three or more on this floor ({floor} here), and one clear best place. Add the map picture only and line it up in 3D Stack.",
+      ? t("No fit to suggest: it needs two or more rooms on the robot's map ({robot} here) and three or more on this floor ({floor} here), and one clear best place. Add the map picture only and line it up in Mapping → Line up floors.",
         { robot: needs.robot_rooms ?? mine, floor: needs.floor_rooms ?? rooms.length })
-      : t("No fit to suggest: the robot's map has no rooms, and the floor it covers did not line up with this floor's rooms ({floor} here) in one clear place. Add the map picture only and line it up in 3D Stack.",
+      : t("No fit to suggest: the robot's map has no rooms, and the floor it covers did not line up with this floor's rooms ({floor} here) in one clear place. Add the map picture only and line it up in Mapping → Line up floors.",
         { floor: needs.floor_rooms ?? rooms.length })));
     if (linkable) box.appendChild(row([el("span", { class: "muted", style: "font-size:11px" }, t("To link the robot anyway, place its map by hand:")),
       btn(t("Place it by hand"), () => { F.adj = startPlace(rooms, p); draw(ctx, F); }, { "data-robovac": "fit-by-hand" })]));

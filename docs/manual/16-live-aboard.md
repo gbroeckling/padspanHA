@@ -125,7 +125,7 @@ banner.
   while unlocked.
 
 **Mezzanines and galleries**: make one a floor of its own in Home Assistant. In
-**Mapping → 3D Stack → Floor Heights**, give the hall under it its full height and the mezzanine its
+**Mapping → Line up floors → Floor Heights**, give the hall under it its full height and the mezzanine its
 real base elevation; Live Aboard then draws it inside the hall. Mark an open edge in
 **Mapping → Edit → Signal walls** (**Open edge: tap a room edge**) and press **Railing** on its row
 for a railing ([chapter 10](10-walls-and-signal-loss.md#open-edges-rooms-with-no-wall-between-them)).

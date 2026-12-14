@@ -80,7 +80,7 @@ async def _store(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore
 
 
 FLOOR_NOT_EMPTY = ("This floor already has maps or rooms, and the robot's rooms would not line up with them. "
-                   "Untick \"Add its rooms\" to import the map picture only, then line it up in 3D Stack.")
+                   "Untick \"Add its rooms\" to import the map picture only, then line it up in Mapping → Line up floors.")
 
 
 def _floor_is_empty(ms, fab, floor_id: str) -> bool:

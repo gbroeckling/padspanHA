@@ -1348,7 +1348,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "theme_follow_sun": ("Settings → Appearance", "Theme", "Follow the sun", "Day (Light without Pro or the Looks pack) from sunrise to sunset, the theme you picked at night."),
     "units_feet": ("Settings → Appearance", "Units", "Show lengths in feet and inches", "Mapping's measuring and the rooms helper show feet and inches. Lengths are kept in metres either way."),
     "tips_enabled": ("Settings → Appearance", "Tips", "Show a tip now and then", "A tip about a feature this house has and doesn't use yet: at most one a day, none in an install's first week, never one seen before, never on a wall screen. No more tips on any tip turns it off."),
-    "overview_2d_mode": ("Settings → Appearance", "2D Map Mode", "Replace 3D isometric view with flat 2D map", "Experimental: the Overview shows the floor plan flat, with zoom and pan."),
+    "overview_2d_mode": ("Settings → Appearance", "Overview map", "Show the Flat map instead of the Tilted map", "Experimental: the Overview shows the Flat map, the floor plan seen from above, with zoom and pan, instead of the Tilted map."),
     # Settings → Tracking
     "room_change_delay_s": (T + "Rooms and timing", "Room Change Delay", "Room change delay", "Seconds a receiver must stay ahead before a device moves to its room. A clear move next door needs half."),
     "hold_last_room_s": (T + "Rooms and timing", "Hold Room Through Short Gaps", "Hold last room", "Seconds a device's room stays shown through a signal gap. Display only: rooms are decided as before."),
@@ -1549,10 +1549,10 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "overview_iso_horiz_gap": ("Mapping → Atlas builder", "Save view", "", "Sideways offset between floors."),
     "overview_iso_focus": ("Mapping → Atlas builder", "Save view", "", "The one floor shown; empty: all floors."),
     "overview_iso_zoom": ("Mapping → Atlas builder", "Save view", "", "The Atlas's zoom."),
-    "maps_iso_floor_gap": ("Mapping → 3D Stack", "3D Isometric Preview", "", "Space between floors in the preview."),
-    "maps_iso_horiz_gap": ("Mapping → 3D Stack", "3D Isometric Preview", "", "Sideways offset between floors in the preview."),
-    "maps_iso_focus": ("Mapping → 3D Stack", "3D Isometric Preview", "All floors", "The one floor shown; empty: all floors."),
-    "hidden_map_ids": ("Mapping → 3D Stack", "Floor Assignment & Ceiling Heights", "", "Floor plans hidden from the 3D stack."),
+    "maps_iso_floor_gap": ("Mapping → Line up floors", "Tilted map preview", "", "Space between floors in the preview."),
+    "maps_iso_horiz_gap": ("Mapping → Line up floors", "Tilted map preview", "", "Sideways offset between floors in the preview."),
+    "maps_iso_focus": ("Mapping → Line up floors", "Tilted map preview", "All floors", "The one floor shown; empty: all floors."),
+    "hidden_map_ids": ("Mapping → Line up floors", "Floor Assignment & Ceiling Heights", "", "Floor plans with Show unticked: left out of the maps and Compare Maps."),
     "atlas_3d_carries": ("Live Aboard → Furnish", "People & devices", "", "Who carries which phone or tag. Kept in this home only."),
     # Not in the panel: changed by a service or command, or kept by PadSpan itself.
     "room_tag_map": (None, "service", "", "The objects that belong in each room: set by `padspan_ha.set_room_tag_map`."),

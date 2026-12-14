@@ -191,7 +191,7 @@ Visitors and contractors get a small Bluetooth tag while they're here, so PadSpa
 
 - Every way in is free (from December 1, 2026, a LiDAR scan needs Pro or the Advanced map creation add-on, and a robot vacuum's map Pro, the Robot vacuum add-on or a Bright Pro key): a picture (PNG, JPG, GIF, BMP, WebP or SVG; a photo of a sketch works), a PDF (you pick the page), a blank floor you type the size of, the rough house from your Home Assistant areas, a plan file from another app (Easy Floorplan YAML, DXF or Floorplanner FML), an iPhone or iPad Pro LiDAR room scan (drawn to scale, with room outlines suggested), a Sweet Home 3D file, or a robot vacuum's map (experimental).
 - Set the scale with a two-point measure (a doorway works; a long wall is more exact), then trace each room over the plan.
-- Floors come from Home Assistant's floors and line up in **Mapping → 3D Stack**, each with its own height. Each room can have its own ceiling height and a split level (the 3D house, which is Pro until December 1, 2026 and free from then, draws them).
+- Floors come from Home Assistant's floors and line up in **Mapping → Line up floors**, each with its own height. Each room can have its own ceiling height and a split level (the 3D house, which is Pro until December 1, 2026 and free from then, draws them).
 - Walls carry their material (metal, concrete, brick or your own figure), which PadSpan counts as signal loss between rooms, and an open edge for a loft. Doors and windows sit on a wall, linked to their sensors.
 - **Sub-zones** mark a bed, a couch or a desk inside a room, each with its own sensor (off by default).
 - Renaming an area in Home Assistant renames it in PadSpan too.

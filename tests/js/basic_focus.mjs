@@ -370,8 +370,8 @@ for (const from of ["overview", "calibration"]) {
   const ur = MAPS.render(u); await flush();
   const ua = makeCtx({ view: "maps", complexity: "advanced", mapsTab: "upload", maps: { list: [] } });
   const uar = MAPS.render(ua); await flush();
-  check("upload: Basic's first-plan tip names no 3D Stack (Advanced's does)", /First map tip/.test(text(ur)) && !/3D Stack/.test(text(ur))
-    && /line up your other floors in 3D Stack/.test(text(uar)), text(ur).slice(0, 300));
+  check("upload: Basic's first-plan tip names no Line up floors (Advanced's does)", /First map tip/.test(text(ur)) && !/Line up floors/.test(text(ur))
+    && /line up your other floors in Mapping → Line up floors/.test(text(uar)), text(ur).slice(0, 300));
 }
 
 // ── expert: links to expert screens are not shown in Basic ──────────────────
@@ -394,7 +394,7 @@ for (const from of ["overview", "calibration"]) {
   const tools = attrs(root, "data-edit-tool");
   check("advanced: Edit outline opens the whole Edit tab, every tool, the tab bar, no focus bar",
     !ctx.state._focus && ctx.state.mapsTab === "edit" && ["receivers", "rooms", "barriers", "measure"].every(t => tools.includes(t))
-    && tabsOf(root).includes("3D Stack") && !attr(root, "data-focus-bar") && /Trim Image/.test(text(root)), [tools, tabsOf(root)]);
+    && tabsOf(root).includes("Line up floors") && !attr(root, "data-focus-bar") && /Trim Image/.test(text(root)), [tools, tabsOf(root)]);
   const s = makeCtx({ view: "settings", complexity: "advanced", _settingsTab: "presence",
     _focus: { view: "settings", tab: "presence", part: "guest_tags", back: { view: "settings" } } });
   const sr = SET.render(s);
@@ -403,7 +403,7 @@ for (const from of ["overview", "calibration"]) {
   const h = makeCtx({ view: "overview", complexity: "development" });
   FOCUS.openFocus(h, FOCUS.part("floorHeights"));
   const hr = MAPS.render(h); await flush();
-  check("advanced: floor heights in Development opens the whole 3D Stack tab", !h.state._focus && h.state.mapsTab === "stack" && tabsOf(hr).includes("3D Stack") && !attr(hr, "data-focus-bar"), tabsOf(hr));
+  check("advanced: floor heights in Development opens the whole 3D Stack tab", !h.state._focus && h.state.mapsTab === "stack" && tabsOf(hr).includes("Line up floors") && !attr(hr, "data-focus-bar"), tabsOf(hr));
 }
 
 // ── phone: Setup's "Track your phone or watch" (2026-11-21): the phone wizard alone ─────────────────────────────

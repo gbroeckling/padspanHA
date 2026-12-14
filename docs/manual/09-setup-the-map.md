@@ -135,7 +135,7 @@ Only in a house with two indoor floors or more (Outside doesn't count). It tells
 each floor is, so it can tell the floors apart. Until you set them, it uses an ordinary storey
 height, 2.8 m.
 
-The step opens the **Floor Heights** card (in Advanced, on **Mapping → 3D Stack**):
+The step opens the **Floor Heights** card (in Advanced, on **Mapping → Line up floors**):
 
 - **Floor↕ (m)**: from one finished floor to the next, ceiling and slab together. Blank means
   2.8 m.
@@ -962,11 +962,11 @@ With one robot nothing changes: no tabs, and the robot is still called "Robot va
 ## More than one floor: lining them up
 
 Each plan keeps its own place in metres. With two floors or more, line them up so a stairwell on
-one sits over the stairwell on the other. This is on **Mapping → 3D Stack** (Advanced):
+one sits over the stairwell on the other. This is on **Mapping → Line up floors** (Advanced):
 
 1. **Floor Heights**: as in step 4.
-2. **Floor Assignment & Ceiling Heights**: one row per plan, with its **HA Floor** and **Stack
-   Level**. **Save** on a row keeps it. Untick **Show** to hide a plan.
+2. **Floor Assignment & Ceiling Heights**: one row per plan, with its **HA Floor** and **Floor
+   level**. **Save** on a row keeps it. Untick **Show** to hide a plan.
 3. **Alignment Overlay**: choose a **Reference** (fixed, and measured) and a **Target** (the plan
    you move). Drag the Target until the stairwells and outside walls line up. **Scale +** and
    **Scale −** resize it, **−15°**, **﹢15°** and **0°** turn it, and **Opacity** helps you see both.
@@ -978,7 +978,7 @@ one sits over the stairwell on the other. This is on **Mapping → 3D Stack** (A
 PadSpan refuses an alignment that would put more than half of a plan's calibration points off the
 map. **Compare Maps**, in the Library, rates how well your floors line up once you're done.
 
-Basic mode has no 3D Stack tab: switch the mode button to Advanced to line floors up.
+Basic mode has no Line up floors tab: switch the mode button to Advanced to line floors up.
 
 ## Changing it later
 

@@ -136,7 +136,7 @@ bis er über das Banner zurückgesetzt wird.
   Schloss, das mit einer Tür verknüpft ist, leuchtet rot, solange es offen ist.
 
 **Mezzanine und Galerien**: Mach eine davon in Home Assistant zu einer eigenen Etage. Gib in
-**Karten → 3D-Stapel → Etagenhöhen** der Halle darunter ihre volle Höhe und dem Mezzanin seine echte
+**Karten → Etagen ausrichten → Etagenhöhen** der Halle darunter ihre volle Höhe und dem Mezzanin seine echte
 Grundhöhe; Live Aboard zeichnet es dann in der Halle. Markier eine offene Kante in
 **Karten → Bearbeiten → Signalwände** (**Offene Kante: Raumkante antippen**) und drück **Geländer**
 in ihrer Zeile für ein Geländer

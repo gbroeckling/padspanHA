@@ -142,7 +142,7 @@ for (const [name, go, offered] of [["the helper offered", true, true], ["the hel
   await click(chip);
   const t = text(M.sheet);
   check(`no scale, ${name}: said plainly, nothing to start`, t.includes("Upper: the plans on this floor have no scale yet, so their rooms can't be read.")
-    && !button(M.sheet, "Read rooms on Upper (experimental)") && !t.includes("3D Stack"), t);
+    && !button(M.sheet, "Read rooms on Upper (experimental)") && !t.includes("Line up floors"), t);
   check(`no scale, ${name}: still counted as the wall it was`, M.tel.includes("plan_build_stop_ui:s2_not_placed"), M.tel);
   const ms = button(M.sheet, "Measure Upper scan in Mapping");
   check(`no scale, ${name}: Measure only where it can navigate`, go ? !!ms : (!ms && t.includes("From another screen: Mapping → Edit, open Upper scan, then")), t);
