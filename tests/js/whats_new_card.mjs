@@ -633,7 +633,7 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
   // Most houses saw the December 15 card (lifetime_card_done); its flag is not this card's.
   const BFREE = { ...FREE, lifetime_card_done: true, boxing_day_card_done: false };
   const TITLE = "Boxing Day: Pro for life $99";
-  const TEXT = "Today only: PadSpan Pro for life, $99 CAD, once. It ends at the end of December 26 (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.";
+  const TEXT = "Today only: PadSpan Pro for life, $99 CAD (about €64 / US$69), once. It ends at the end of December 26 (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.";
   const KINDS = {
     nokey: BFREE,
     trial: { ...BFREE, tier: "pro", pro_has_key: true, pro_active: true, license_is_trial: true, pro_days_left: 40 },

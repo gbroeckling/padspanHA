@@ -16,7 +16,7 @@
  *
  * Uses a "draft" copy of the model so edits don't take effect until Save.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, PRO_LIFETIME_BOXING_PRICE, boxingDayOpen, boxingDayAhead, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
+const { BUY_URL, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, PRO_LIFETIME_BOXING_PRICE, boxingDayOpen, boxingDayAhead, withAbout, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
         addonBuyUrl, vacuumAllowed } =
@@ -72,7 +72,9 @@ const TIPS = await import(`./tips.js${new URL(import.meta.url).search}`)
 
 // Its words in the panel's language (views/i18n.js; English is the key). So far the frame, Appearance, Scanner Map
 // and Tracking; the other tabs are still English.
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// A Pro price with about what it is in euros and US dollars after it, in the panel's language (editions.js withAbout).
+const aboutPrice = (price) => withAbout(price, currentLanguage());
 
 export function render(ctx){
   const { el, esc, roomColor, helpBtn } = ctx.helpers;
@@ -3397,7 +3399,7 @@ function _tiersWizardLadder(ctx, w, isBright){
     wrap.appendChild(row(t("PadSpan Bright (free)"), null,
       t("Place lights on a map, control them. No key, no time limit.")));
     // Bright Pro is retired from the end of December 15; Pro's key does the same here (editions.js).
-    wrap.appendChild(row(brightProOpen() ? "PadSpan Bright Pro" : "PadSpan Pro", brightProOpen() ? BRIGHT_PRICE : proPrice(),
+    wrap.appendChild(row(brightProOpen() ? "PadSpan Bright Pro" : "PadSpan Pro", brightProOpen() ? BRIGHT_PRICE : aboutPrice(proPrice()),
       fb ? t("Fixture shapes and sizes, WLED, Showcase, Fit room — how each light looks; placing it is free. Forensics needs presence tracking to report on, so it isn't part of this edition.")
          : t("Fixture shapes and sizes, WLED, Showcase, Fit room — light placement exactly where it hangs. Forensics needs presence tracking to report on, so it isn't part of this edition.")));
     wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:6px;line-height:1.5"},
@@ -3405,7 +3407,7 @@ function _tiersWizardLadder(ctx, w, isBright){
   } else {
     wrap.appendChild(row(t("PadSpan HA (free)"), null,
       t("Presence tracking and everything else in this app except the paid features below. No key, no time limit.")));
-    wrap.appendChild(row("PadSpan Pro", proPrice(),
+    wrap.appendChild(row("PadSpan Pro", aboutPrice(proPrice()),
       fb ? t("Adds the lights' looks (fixture shapes and sizes, WLED, Showcase, Fit room), the 3D editor, Furnish and people in 3D, the wall screen's night dimming and burn-in protection, Forensics, Locate and Busy Times to this install.")
          : t("Adds light placement (fixture shapes and sizes, WLED, Showcase, Fit room), the 3D house, the wall screen, Forensics, Locate and Busy Times to this install.")));
     wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:6px;line-height:1.5"},
@@ -3424,7 +3426,7 @@ function _tiersWizardUpgrade(ctx, w, isBright){
   const brightPro = isBright && brightProOpen();
   row.appendChild(el("a",{class:"btn inline", href: brightPro ? EDITIONS_URL : BUY_URL, target:"_blank", rel:"noopener",
     style:"border-color:#52b788;color:#a7f3d0;text-decoration:none"},
-    brightPro ? t("Buy PadSpan Bright Pro — {price}", { price: BRIGHT_PRICE }) : t("Buy PadSpan Pro — {price}", { price: proPrice() })));
+    brightPro ? t("Buy PadSpan Bright Pro — {price}", { price: BRIGHT_PRICE }) : t("Buy PadSpan Pro — {price}", { price: aboutPrice(proPrice()) })));
   wrap.appendChild(row);
   if (brightPro) {
     wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;line-height:1.5"},
@@ -3816,7 +3818,7 @@ function _settingsLicence(ctx, el){
   if (canBuy) {
     row.appendChild(el("a", { class: "btn inline", href: BUY_URL, target: "_blank", rel: "noopener",
       style: "font-size:12px;border-color:#52b788;color:#a7f3d0;text-decoration:none" },
-      (lapsed && !isAddons ? t("Renew PadSpan Pro — {price}", { price: proPrice() }) : t("Buy PadSpan Pro — {price}", { price: proPrice() }))));
+      (lapsed && !isAddons ? t("Renew PadSpan Pro — {price}", { price: aboutPrice(proPrice()) }) : t("Buy PadSpan Pro — {price}", { price: aboutPrice(proPrice()) }))));
   }
 
   if (hasKey) {
@@ -3846,16 +3848,16 @@ function _settingsLicence(ctx, el){
       el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
         proLifetimeOpen() && !boxingDayOpen() ? (proLifetimeLaunch()
           ? t("Or PadSpan Pro for life — {price}, once, until November 30 (then {full} until December 15).", { price: PRO_LIFETIME_LAUNCH_PRICE, full: PRO_LIFETIME_FULL_PRICE.replace(/ CAD$/, "") })
-          : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: PRO_LIFETIME_FULL_PRICE }))
-                          : t("Or two years for {price}.", { price: PRO_PASS_PRICE }))));
+          : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: aboutPrice(PRO_LIFETIME_FULL_PRICE) }))
+                          : t("Or two years for {price}.", { price: aboutPrice(PRO_PASS_PRICE) }))));
     if (boxingDayOpen()) {
       card.appendChild(el("div", { "data-boxing-day": "today", style: "font-size:12px;margin-top:4px" },
         el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
-          t("Or PadSpan Pro for life — {price}, once, today only.", { price: PRO_LIFETIME_BOXING_PRICE }))));
+          t("Or PadSpan Pro for life — {price}, once, today only.", { price: aboutPrice(PRO_LIFETIME_BOXING_PRICE) }))));
     }
     if (boxingDayAhead()) {
       card.appendChild(el("div", { "data-boxing-day": "ahead", style: "font-size:12px;margin-top:4px;color:#cbd5e1" },
-        t("Pro for life comes back for one day: Boxing Day (December 26), {price}, once.", { price: PRO_LIFETIME_BOXING_PRICE })));
+        t("Pro for life comes back for one day: Boxing Day (December 26), {price}, once.", { price: aboutPrice(PRO_LIFETIME_BOXING_PRICE) })));
     }
   }
   // The add-ons, in one list beside Pro, to an install without Pro: the ones

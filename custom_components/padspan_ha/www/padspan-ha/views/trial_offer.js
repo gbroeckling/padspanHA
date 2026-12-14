@@ -30,7 +30,7 @@
  * card takes a small host object: trialOfferFromCtx builds one from a panel
  * ctx. tests/js/trial_offer.mjs drives it.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, boxingDayOpen, proPassOpen, tierAtLeast, currentTier, currentEdition, freeBasics } =
+const { BUY_URL, proPrice, PRO_PASS_PRICE, withAbout, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, boxingDayOpen, proPassOpen, tierAtLeast, currentTier, currentEdition, freeBasics } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 
 export const TRIAL_DAYS = 90;
@@ -330,9 +330,10 @@ export function trialOfferCard(host, surface, opts = {}) {
     // keep the amber line.
     const quiet = _QUIET_SURFACES.includes(surface);
     // The two-year pass while it is sold (from December 16), and lifetime while it is (until then, and on Boxing Day
-    // beside the pass).
-    const buyText = "Or buy PadSpan Pro — " + proPrice()
-      + (proPassOpen() ? ", or " + PRO_PASS_PRICE + " for two years" : "")
+    // beside the pass). Each price with about what it is in euros and US dollars (editions.js withAbout; English,
+    // as the line is; proLifetimeWords has its own).
+    const buyText = "Or buy PadSpan Pro — " + withAbout(proPrice())
+      + (proPassOpen() ? ", or " + withAbout(PRO_PASS_PRICE) + " for two years" : "")
       + (proLifetimeOpen() ? ", or for life " + proLifetimeWords() : "");
     const buyStyle = quiet ? "color:#94a3b8;text-decoration:underline" : "color:#fbbf24;font-weight:600;text-decoration:none";
     card.appendChild(el("div", { style: "font-size:11px;margin-top:6px" }, [

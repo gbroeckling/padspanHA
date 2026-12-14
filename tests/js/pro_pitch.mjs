@@ -137,7 +137,7 @@ for (const st of [{ tier: "free" }, { tier: "bright" }, { tier: "free", pro_has_
     E.lifetimeCardText(before) + " | " + E.lifetimeCardText(dec1));
   check("prices by date: lifetime $89, $168, then none; the year $45, then $49; the pass $85",
     E.proLifetimeWords(before) === "$89 CAD, once, until November 30 (then $168 until December 15)"
-    && E.proLifetimeWords(dec1) === "$168 CAD, once, until December 15" && E.proLifetimeWords(end) === ""
+    && E.proLifetimeWords(dec1) === "$168 CAD (about €108 / US$117), once, until December 15" && E.proLifetimeWords(end) === ""
     && E.proLifetimeOpen(lastMinute) && !E.proLifetimeOpen(end) && !E.proPassOpen(lastMinute) && E.proPassOpen(end)
     && E.proPrice(lastMinute) === "$45 CAD/year" && E.proPrice(end) === "$49 CAD/year" && E.PRO_PASS_PRICE === "$85 CAD",
     [E.proLifetimeWords(before), E.proLifetimeWords(dec1), E.proPrice(end)].join(" | "));

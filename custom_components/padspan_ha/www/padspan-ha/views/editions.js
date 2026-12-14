@@ -51,6 +51,30 @@ export const PRO_PASS_FROM = "2026-12-16T08:00:00Z";
 export function proPassOpen(now = Date.now()) { return now >= Date.parse(PRO_PASS_FROM); }
 /** What a year of Pro costs now: "$45 CAD/year", or "$49 CAD/year" from PRO_PASS_FROM. */
 export function proPrice(now = Date.now()) { return proPassOpen(now) ? PRO_PRICE_FROM_PASS : PRO_PRICE; }
+// About what a PadSpan Pro price is in euros and US dollars (2026-12-14): many buyers are in Europe, and every price
+// was said in CAD only. PayPal still charges CAD, so the CAD amount stays the price and comes first; a bracket follows
+// it, in whole euros and dollars: "$99 CAD (about €64 / US$69)". Fixed rates, written only here (the site hard-codes
+// the same numbers): the ECB's reference rates via Frankfurter (frankfurter.app), 2026-12-14. To update them, change
+// the date and both rates together. Pro's prices only, never an add-on's.
+export const ABOUT_RATES_DATE = "2026-12-14";
+export const CAD_TO_EUR = 0.64487;
+export const CAD_TO_USD = 0.69349;
+// The bracket in each language the panel speaks, each amount where that language writes it; English for any other.
+const _ABOUT = Object.freeze({
+  en: (eur, usd) => `about €${eur} / US$${usd}`,
+  de: (eur, usd) => `etwa ${eur} € / ${usd} US$`,
+  fr: (eur, usd) => `environ ${eur} € / ${usd} $ US`,
+  nl: (eur, usd) => `ongeveer € ${eur} / US$ ${usd}`,
+});
+/** A Pro price with about what it is in euros and US dollars after it, in `lang`: "$99 CAD" -> "$99 CAD (about €64 /
+ *  US$69)", "$49 CAD/year" -> "$49 CAD/year (about €32 / US$34)", German "$49 CAD im Jahr (etwa 32 € / 34 US$)". The
+ *  price itself is unchanged; anything that doesn't start "$<amount> CAD" comes back as it was. */
+export function withAbout(price, lang = "en") {
+  const m = /^\$(\d+(?:\.\d+)?) CAD\b/.exec(String(price));
+  if (!m) return price;
+  const cad = Number(m[1]), say = _ABOUT[lang] || _ABOUT.en;
+  return `${price} (${say(Math.round(cad * CAD_TO_EUR), Math.round(cad * CAD_TO_USD))})`;
+}
 // The other two SKUs padspan.traks.ca#editions actually sells — pinned exactly
 // against the site's own PayPal forms by tests/test_site_claims.py. Added so
 // anything quoting the Bright ladder (the tiers help card, the onboarding
@@ -85,14 +109,14 @@ export function boxingDayOpen(now = Date.now()) {
   return now >= Date.parse(BOXING_DAY_FROM) && now < Date.parse(BOXING_DAY_UNTIL);
 }
 export function boxingDayAhead(now = Date.now()) { return proPassOpen(now) && now < Date.parse(BOXING_DAY_FROM); }
-/** What lifetime costs now, said one way everywhere: "$89 CAD, once, until
- *  November 30 (then $168 until December 15)", "$168 CAD, once, until
- *  December 15", "$99 CAD, once, today only" on Boxing Day, or "" while it's
- *  not sold. */
+/** What lifetime costs now, said one way everywhere (in English): "$89 CAD,
+ *  once, until November 30 (then $168 until December 15)", "$168 CAD (about
+ *  €108 / US$117), once, until December 15", "$99 CAD (about €64 / US$69),
+ *  once, today only" on Boxing Day, or "" while it's not sold. */
 export function proLifetimeWords(now = Date.now()) {
   if (proLifetimeLaunch(now)) return PRO_LIFETIME_LAUNCH_PRICE + ", once, until November 30 (then $168 until December 15)";
-  if (boxingDayOpen(now)) return PRO_LIFETIME_BOXING_PRICE + ", once, today only";
-  return proPassOpen(now) ? "" : PRO_LIFETIME_FULL_PRICE + ", once, until December 15";
+  if (boxingDayOpen(now)) return withAbout(PRO_LIFETIME_BOXING_PRICE) + ", once, today only";
+  return proPassOpen(now) ? "" : withAbout(PRO_LIFETIME_FULL_PRICE) + ", once, until December 15";
 }
 // Lifetime is on sale until PRO_PASS_FROM, and again on Boxing Day, then never again.
 export function proLifetimeOpen(now = Date.now()) { return !proPassOpen(now) || boxingDayOpen(now); }
@@ -359,7 +383,7 @@ export function lifetimeCardDue(settings, now = Date.now()) {
 // as the December 15 card is.
 export const BOXING_DAY_CARD_TITLE = "Boxing Day: Pro for life " + PRO_LIFETIME_BOXING_PRICE.replace(/ CAD$/, "");
 export function boxingDayCardText() {
-  return "Today only: PadSpan Pro for life, " + PRO_LIFETIME_BOXING_PRICE + ", once. It ends at the end of December 26"
+  return "Today only: PadSpan Pro for life, " + withAbout(PRO_LIFETIME_BOXING_PRICE) + ", once. It ends at the end of December 26"
     + " (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.";
 }
 export function boxingDayCardDue(settings, now = Date.now()) {
@@ -461,7 +485,7 @@ export function proPitch(settings) {
       kind: "lapsed",
       text: "Your licence has lapsed, so " + off
           + "Everything you set up is still here and comes back as you left it when you renew. ",
-      cta: `Renew PadSpan Pro — ${proPrice()}`,
+      cta: `Renew PadSpan Pro — ${withAbout(proPrice())}`,
       url: BUY_URL,
     };
   }
@@ -476,7 +500,7 @@ export function proPitch(settings) {
         : "Your key covers the lighting half. PadSpan Pro adds the 3D house (Live Aboard), the wall "
           + "screen and Forensics — which Bluetooth devices were near a given scanner in any time window, "
           + "with dwell time and CSV export. ",
-      cta: `PadSpan Pro — ${proPrice()}`,
+      cta: `PadSpan Pro — ${withAbout(proPrice())}`,
       url: BUY_URL,
     };
   }
@@ -490,7 +514,7 @@ export function proPitch(settings) {
         + "light exactly where it hangs instead of clustered in the middle of its room; the 3D house "
         + "(Live Aboard); the wall screen; and Forensics, which answers which Bluetooth devices were "
         + "near a scanner in any time window. ",
-    cta: `PadSpan Pro — ${proPrice()}`,
+    cta: `PadSpan Pro — ${withAbout(proPrice())}`,
     url: BUY_URL,
   };
 }

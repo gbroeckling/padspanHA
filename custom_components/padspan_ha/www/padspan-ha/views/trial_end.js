@@ -157,12 +157,14 @@ export function yearPrice(now) {
 }
 
 /** The price, from editions.js: until December 15 a year or Pro for life, from December 16 the two-year pass or a year,
- *  with Boxing Day's lifetime said ahead until it comes (boxingDayAhead), and on the day itself (boxingDayOpen). */
+ *  with Boxing Day's lifetime said ahead until it comes (boxingDayAhead), and on the day itself (boxingDayOpen). Each
+ *  price with about what it is in euros and US dollars, in the card's language (editions.js withAbout). */
 export function priceText(now) {
-  const pass = ED.PRO_PASS_PRICE, year = yearPrice(now), boxing = ED.PRO_LIFETIME_BOXING_PRICE;
+  const about = (p) => ED.withAbout(p, cardLanguage());
+  const pass = about(ED.PRO_PASS_PRICE), year = about(yearPrice(now)), boxing = about(ED.PRO_LIFETIME_BOXING_PRICE);
   if (ED.boxingDayOpen(now)) return t("PadSpan Pro is {pass} for two years, or {year}. Pro for life: {life}, once, today only.", { pass, year, life: boxing });
   if (ED.proLifetimeOpen(now)) {
-    const life = ED.proLifetimeLaunch(now) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE;
+    const life = about(ED.proLifetimeLaunch(now) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE);
     return t("PadSpan Pro is {year}, or {life} once for life (sold until December 15).", { year, life });
   }
   const base = t("PadSpan Pro is {pass} for two years, or {year}.", { pass, year });

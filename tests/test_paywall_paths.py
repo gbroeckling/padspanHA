@@ -98,8 +98,8 @@ def test_the_licence_card_names_the_lifetime_offer_while_it_lasts() -> None:
     assert not out["failures"] and res.returncode == 0, out["failures"]
     cases = out["cases"]
     line = "Or PadSpan Pro for life — $89 CAD, once, until November 30 (then $168 until December 15)."
-    after = "Or PadSpan Pro for life — $168 CAD, once, until December 15."
-    passed = "Or two years for $85 CAD."
+    after = "Or PadSpan Pro for life — $168 CAD (about €108 / US$117), once, until December 15."
+    passed = "Or two years for $85 CAD (about €55 / US$59)."
     for kind in ("nokey", "trial", "lapsed"):
         assert cases[f"{kind}_during"]["buy"], kind
         assert cases[f"{kind}_during"]["lifetime"] == {"text": line, "href": BUY_URL}, (kind, cases[f"{kind}_during"])

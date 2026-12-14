@@ -141,16 +141,16 @@ const clock = (ms) => new Date(ms).toLocaleTimeString("en", { hour: "numeric", m
   out.price_before = TE.priceText(before);
   out.price_after = TE.priceText(after);
   check("until December 15: a year or Pro for life, from editions.js",
-    out.price_before === `PadSpan Pro is ${ED.proPrice(before)}, or ${ED.PRO_LIFETIME_FULL_PRICE} once for life (sold until December 15).`
-    && out.price_before === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).", out.price_before);
+    out.price_before === `PadSpan Pro is ${ED.withAbout(ED.proPrice(before))}, or ${ED.withAbout(ED.PRO_LIFETIME_FULL_PRICE)} once for life (sold until December 15).`
+    && out.price_before === "PadSpan Pro is $45 CAD/year (about €29 / US$31), or $168 CAD (about €108 / US$117) once for life (sold until December 15).", out.price_before);
   // From December 16 until Boxing Day: two years or a year, and Boxing Day's lifetime said ahead (the owner, 2026-12-03).
   check("from December 16: two years or a year, Boxing Day said ahead",
-    out.price_after === `PadSpan Pro is ${ED.PRO_PASS_PRICE} for two years, or ${ED.proPrice(after)}. Pro for life comes back for one day: Boxing Day (December 26), ${ED.PRO_LIFETIME_BOXING_PRICE}, once.`
-    && out.price_after === "PadSpan Pro is $85 CAD for two years, or $49 CAD/year. Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once.", out.price_after);
+    out.price_after === `PadSpan Pro is ${ED.withAbout(ED.PRO_PASS_PRICE)} for two years, or ${ED.withAbout(ED.proPrice(after))}. Pro for life comes back for one day: Boxing Day (December 26), ${ED.withAbout(ED.PRO_LIFETIME_BOXING_PRICE)}, once.`
+    && out.price_after === "PadSpan Pro is $85 CAD (about €55 / US$59) for two years, or $49 CAD/year (about €32 / US$34). Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.", out.price_after);
   const PASS = Date.parse(ED.PRO_PASS_FROM);
   check("the switch is editions.js's moment", /sold until December 15/.test(TE.priceText(PASS - 1)) && !/sold until/.test(TE.priceText(PASS)));
   const AFTER = Date.parse(ED.BOXING_DAY_UNTIL);
-  check("after Boxing Day: two years or a year, no lifetime", TE.priceText(AFTER) === "PadSpan Pro is $85 CAD for two years, or $49 CAD/year."
+  check("after Boxing Day: two years or a year, no lifetime", TE.priceText(AFTER) === "PadSpan Pro is $85 CAD (about €55 / US$59) for two years, or $49 CAD/year (about €32 / US$34)."
     && !/life/.test(TE.priceText(AFTER)), TE.priceText(AFTER));
 }
 
@@ -339,10 +339,10 @@ check("the counters are the four words", JSON.stringify(TE.TRIAL_END_EVENTS) ===
   const k = ctx(T);
   TE._reset();
   const week = TE.overviewCard(k.c, at(10, 12));      // Dec 10: lifetime still sold
-  check("a card shown December 10: a year or Pro for life", text(find(week, "price")) === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).");
+  check("a card shown December 10: a year or Pro for life", text(find(week, "price")) === "PadSpan Pro is $45 CAD/year (about €29 / US$31), or $168 CAD (about €108 / US$117) once for life (sold until December 15).");
   TE._reset();
   const day = TE.overviewCard(ctx({ ...T, trial_end_week_done: true }).c, at(20, 12));   // Dec 20, in the grace days
-  check("a card shown December 20: two years or a year, Boxing Day said ahead", text(find(day, "price")) === "PadSpan Pro is $85 CAD for two years, or $49 CAD/year. Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once.");
+  check("a card shown December 20: two years or a year, Boxing Day said ahead", text(find(day, "price")) === "PadSpan Pro is $85 CAD (about €55 / US$59) for two years, or $49 CAD/year (about €32 / US$34). Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.");
 }
 
 // Every sentence of the three cards, for the owner's approval (tests/test_trial_end.py holds them).
@@ -433,8 +433,8 @@ check("a 'forensics' word from the backend names nothing of its own", JSON.strin
   check("German loads", lang === "de", lang);
   const before = TE.priceText(Date.parse("2026-12-10T20:00:00Z")), after = TE.priceText(Date.parse("2026-12-20T20:00:00Z"));
   out.de_price_before = before; out.de_price_after = after;
-  check("German price until December 15: no English year", before === "PadSpan Pro kostet $45 CAD im Jahr oder einmalig $168 CAD für immer (erhältlich bis 15. Dezember).", before);
-  check("German price from December 16: no English year", after === "PadSpan Pro kostet $85 CAD für zwei Jahre oder $49 CAD im Jahr. Pro auf Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), $99 CAD, einmalig.", after);
+  check("German price until December 15: no English year", before === "PadSpan Pro kostet $45 CAD im Jahr (etwa 29 € / 31 US$) oder einmalig $168 CAD (etwa 108 € / 117 US$) für immer (erhältlich bis 15. Dezember).", before);
+  check("German price from December 16: no English year", after === "PadSpan Pro kostet $85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder $49 CAD im Jahr (etwa 32 € / 34 US$). Pro auf Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), $99 CAD (etwa 64 € / 69 US$), einmalig.", after);
   const de = [TE.cardTexts(T, USED, at(10, 12)), TE.cardTexts(T, USED, at(13, 12)), TE.cardTexts(T, {}, at(20, 12)), TE.cardTexts(T, USED, at(27, 9))];
   out.de = de;
   const all = de.map(x => Object.values(x).join(" ")).join(" ");
@@ -462,7 +462,7 @@ check("a 'forensics' word from the backend names nothing of its own", JSON.strin
     out[code] = TE.cardTexts(T, MIX, at(10, 12));
     check(`${code}: English throughout, the list, its "and" and the dates too`, out[code].stops === MIX_EN
       && out[code].title === `Your PadSpan Pro trial ends on ${fmt(END)}` && out[code].no === "No thanks" && out[code].buy === "Keep PadSpan Pro"
-      && out[code].kept.startsWith("Nothing is lost") && out[code].price === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).", JSON.stringify(out[code]));
+      && out[code].kept.startsWith("Nothing is lost") && out[code].price === "PadSpan Pro is $45 CAD/year (about €29 / US$31), or $168 CAD (about €108 / US$117) once for life (sold until December 15).", JSON.stringify(out[code]));
     TE._reset();
     const k = ctx(T, { used: MIX.used });
     TE.overviewCard(k.c, at(10, 12));
@@ -477,7 +477,7 @@ check("a 'forensics' word from the backend names nothing of its own", JSON.strin
     globalThis.screen = old.screen; globalThis.innerWidth = old.w; globalThis.innerHeight = old.h;
   }
   await I.useLanguage({ locale: { language: "en" } }, GROUPS);
-  check("back in English: the price exactly editions.js's", TE.priceText(Date.parse("2026-12-10T20:00:00Z")) === "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).");
+  check("back in English: the price exactly editions.js's", TE.priceText(Date.parse("2026-12-10T20:00:00Z")) === "PadSpan Pro is $45 CAD/year (about €29 / US$31), or $168 CAD (about €108 / US$117) once for life (sold until December 15).");
   globalThis.fetch = realFetch;
 }
 

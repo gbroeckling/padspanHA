@@ -69,8 +69,9 @@ def test_every_sentence_of_the_three_cards(run) -> None:
     key, stop, time = o["dates"]["key"], o["dates"]["stop"], o["dates"]["stop_time"]
     mine = "Furnish (23 pieces of furniture), fixture shapes on 12 lights, Audio and Showcase"
     kept = "Nothing is lost: everything you set up stays here and comes back as you left it when you buy. Presence tracking stays free."
-    before = "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15)."
-    after = "PadSpan Pro is $85 CAD for two years, or $49 CAD/year. Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once."
+    before = "PadSpan Pro is $45 CAD/year (about €29 / US$31), or $168 CAD (about €108 / US$117) once for life (sold until December 15)."
+    after = ("PadSpan Pro is $85 CAD (about €55 / US$59) for two years, or $49 CAD/year (about €32 / US$34). Pro for life comes back for one day: "
+             "Boxing Day (December 26), $99 CAD (about €64 / US$69), once.")
     assert o["texts_week"] == {"title": f"Your PadSpan Pro trial ends on {key}",
                                "stops": f"Pro keeps working until {stop}. Then these stop: {mine}.",
                                "kept": kept, "price": before, "buy": "Keep PadSpan Pro", "no": "No thanks"}
@@ -87,9 +88,11 @@ def test_every_sentence_of_the_three_cards(run) -> None:
 
 def test_the_german_price_is_said_in_german(run) -> None:
     o = run["out"]
-    assert o["de_price_before"] == "PadSpan Pro kostet $45 CAD im Jahr oder einmalig $168 CAD für immer (erhältlich bis 15. Dezember)."
-    assert o["de_price_after"] == ("PadSpan Pro kostet $85 CAD für zwei Jahre oder $49 CAD im Jahr. Pro auf Lebenszeit gibt es noch "
-                                   "einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), $99 CAD, einmalig.")
+    assert o["de_price_before"] == ("PadSpan Pro kostet $45 CAD im Jahr (etwa 29 € / 31 US$) oder einmalig $168 CAD (etwa 108 € / 117 US$) für immer "
+                                    "(erhältlich bis 15. Dezember).")
+    assert o["de_price_after"] == ("PadSpan Pro kostet $85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder $49 CAD im Jahr (etwa 32 € / 34 US$). Pro auf "
+                                   "Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), "
+                                   "$99 CAD (etwa 64 € / 69 US$), einmalig.")
     assert not any("/year" in v for card in o["de"] for v in card.values())
     de = json.loads(_src(_WWW / "i18n" / "de" / "tips.json"))
     assert de["{amount}/year"] == "{amount} im Jahr"

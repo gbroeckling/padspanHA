@@ -73,7 +73,7 @@ check("the window is editions.js's two moments", ED.boxingDayOpen(Date.parse(ED.
 check("told ahead from PRO_PASS_FROM until the window", !ED.boxingDayAhead(Date.parse(ED.PRO_PASS_FROM) - 1)
   && ED.boxingDayAhead(Date.parse(ED.PRO_PASS_FROM)) && !ED.boxingDayAhead(Date.parse(ED.BOXING_DAY_FROM)));
 check("the card's words", ED.BOXING_DAY_CARD_TITLE === "Boxing Day: Pro for life $99"
-  && ED.boxingDayCardText() === "Today only: PadSpan Pro for life, $99 CAD, once. It ends at the end of December 26 (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.",
+  && ED.boxingDayCardText() === "Today only: PadSpan Pro for life, $99 CAD (about €64 / US$69), once. It ends at the end of December 26 (Pacific time). After that, Pro is $85 for two years or $49 a year. Keys already sold stay lifetime.",
   ED.BOXING_DAY_CARD_TITLE + " | " + ED.boxingDayCardText());
 
 // Who the card is due to, at each moment: the Boxing Day card and the December 15 card.

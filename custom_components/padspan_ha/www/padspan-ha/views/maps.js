@@ -9,7 +9,7 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 // Escape, Tab and the focus for the builder's guide and the Point Align
 // window (dialog_keys.js). Optional: missing, they close as they did.
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
-const { BUY_URL: _LIC_BUY_URL, proPrice: _licPrice, brightProOpen: _brightProOpen, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
+const { BUY_URL: _LIC_BUY_URL, proPrice: _licPrice, withAbout: _licAbout, brightProOpen: _brightProOpen, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
         surfacesForEdition: _surfacesForEdition, addonAllowed: _addonAllowed, addonPrice: _addonPrice, addonGate: _addonGate, vacuumAllowed: _vacuumAllowed,
         placementTier: _placementTier, freeBasics: _freeBasics, addonOfferSeen: _addonOfferSeen } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -10522,7 +10522,7 @@ function _lightsTab(ctx, maps, active) {
           : t("Showcase needs PadSpan Pro or the Looks pack add-on ({price}).", { price: _addonPrice("looks") }) + " ")
         + t("A key goes in Settings → Features → PadSpan licence once you have one.") + " "),
       el("a", { href: _LIC_BUY_URL, target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
-        "Get PadSpan Pro — " + _licPrice()),
+        "Get PadSpan Pro — " + _licAbout(_licPrice())),
       trialOfferFromCtx(ctx, "maps", { buy: false }),
     ]));
   }
@@ -10540,7 +10540,7 @@ function _lightsTab(ctx, maps, active) {
           : "Showcase needs PadSpan Pro or the Looks pack add-on (" + _addonPrice("looks") + "). ")
         + "Already have a key? Enter it in " + _LIC_PATH + ". "),
       el("a", { href: _LIC_BUY_URL, target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
-        "Get PadSpan Pro \u2014 " + _licPrice()),
+        "Get PadSpan Pro \u2014 " + _licAbout(_licPrice())),
       // Want to see it on your own house first? The trial, right here. The
       // banner keeps its own Buy link above, so the card's is off. Counted
       // as "placement" when a save was just refused for want of a key (see

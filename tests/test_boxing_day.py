@@ -43,8 +43,13 @@ _TIMES = ("dec15_2359", "dec16_0000", "dec20", "dec25_2359", "dec26_0000", "dec2
 _AHEAD = ("dec16_0000", "dec20", "dec25_2359")
 _DAY = ("dec26_0000", "dec26_2359")
 
-_AHEAD_EN = "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once."
-_AHEAD_DE = "Pro auf Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), $99 CAD, einmalig."
+_AHEAD_EN = "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once."
+_AHEAD_DE = "Pro auf Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), $99 CAD (etwa 64 € / 69 US$), einmalig."
+# The year's price on the licence card's buy button, with about what it is in euros and US dollars (editions.js withAbout).
+_YEAR = {"en": ("$45 CAD/year (about €29 / US$31)", "$49 CAD/year (about €32 / US$34)"),
+         "de": ("$45 CAD/year (etwa 29 € / 31 US$)", "$49 CAD/year (etwa 32 € / 34 US$)"),
+         "fr": ("$45 CAD/year (environ 29 € / 31 $ US)", "$49 CAD/year (environ 32 € / 34 $ US)"),
+         "nl": ("$45 CAD/year (ongeveer € 29 / US$ 31)", "$49 CAD/year (ongeveer € 32 / US$ 34)")}
 
 
 def _src(p: Path) -> str:
@@ -100,8 +105,8 @@ def test_editions_rules_at_each_moment(run) -> None:
         assert r[t]["ahead"] == (t in _AHEAD), t
         assert r[t]["lifetime_open"] == (t in _DAY or t == "dec15_2359"), t
         assert r[t]["year"] == ("$45 CAD/year" if t == "dec15_2359" else "$49 CAD/year"), t
-    assert r["dec15_2359"]["words"] == "$168 CAD, once, until December 15"
-    assert all(r[t]["words"] == "$99 CAD, once, today only" for t in _DAY)
+    assert r["dec15_2359"]["words"] == "$168 CAD (about €108 / US$117), once, until December 15"
+    assert all(r[t]["words"] == "$99 CAD (about €64 / US$69), once, today only" for t in _DAY)
     assert all(r[t]["words"] == "" for t in _AHEAD + ("dec27_0000",))
 
 
@@ -124,16 +129,20 @@ def test_who_the_cards_are_due_to_at_each_moment(run) -> None:
 def test_the_licence_card_at_each_moment(run) -> None:
     lic = run["out"]["licence"]
     words = {
-        "en": ("Or PadSpan Pro for life — $168 CAD, once, until December 15.", "Or two years for $85 CAD.",
-               "Or PadSpan Pro for life — $99 CAD, once, today only.", _AHEAD_EN),
-        "de": ("Oder PadSpan Pro auf Lebenszeit — $168 CAD, einmalig, bis 15. Dezember.", "Oder zwei Jahre für $85 CAD.",
-               "Oder PadSpan Pro auf Lebenszeit — $99 CAD, einmalig, nur heute.", _AHEAD_DE),
-        "fr": ("Ou PadSpan Pro à vie — $168 CAD, une seule fois, jusqu’au 15 décembre.", "Ou deux ans pour $85 CAD.",
-               "Ou PadSpan Pro à vie — $99 CAD, une seule fois, aujourd’hui seulement.",
-               "Pro à vie revient pour un seul jour : le Boxing Day (26 décembre), $99 CAD, une seule fois."),
-        "nl": ("Of PadSpan Pro voor het leven — $168 CAD, eenmalig, tot en met 15 december.", "Of twee jaar voor $85 CAD.",
-               "Of PadSpan Pro voor het leven — $99 CAD, eenmalig, alleen vandaag.",
-               "Pro voor het leven komt één dag terug: op Tweede Kerstdag (26 december), $99 CAD, eenmalig."),
+        "en": ("Or PadSpan Pro for life — $168 CAD (about €108 / US$117), once, until December 15.",
+               "Or two years for $85 CAD (about €55 / US$59).",
+               "Or PadSpan Pro for life — $99 CAD (about €64 / US$69), once, today only.", _AHEAD_EN),
+        "de": ("Oder PadSpan Pro auf Lebenszeit — $168 CAD (etwa 108 € / 117 US$), einmalig, bis 15. Dezember.",
+               "Oder zwei Jahre für $85 CAD (etwa 55 € / 59 US$).",
+               "Oder PadSpan Pro auf Lebenszeit — $99 CAD (etwa 64 € / 69 US$), einmalig, nur heute.", _AHEAD_DE),
+        "fr": ("Ou PadSpan Pro à vie — $168 CAD (environ 108 € / 117 $ US), une seule fois, jusqu’au 15 décembre.",
+               "Ou deux ans pour $85 CAD (environ 55 € / 59 $ US).",
+               "Ou PadSpan Pro à vie — $99 CAD (environ 64 € / 69 $ US), une seule fois, aujourd’hui seulement.",
+               "Pro à vie revient pour un seul jour : le Boxing Day (26 décembre), $99 CAD (environ 64 € / 69 $ US), une seule fois."),
+        "nl": ("Of PadSpan Pro voor het leven — $168 CAD (ongeveer € 108 / US$ 117), eenmalig, tot en met 15 december.",
+               "Of twee jaar voor $85 CAD (ongeveer € 55 / US$ 59).",
+               "Of PadSpan Pro voor het leven — $99 CAD (ongeveer € 64 / US$ 69), eenmalig, alleen vandaag.",
+               "Pro voor het leven komt één dag terug: op Tweede Kerstdag (26 december), $99 CAD (ongeveer € 64 / US$ 69), eenmalig."),
     }
     for lang, (dec15, two_years, today, ahead) in words.items():
         for t in _TIMES:
@@ -143,7 +152,7 @@ def test_the_licence_card_at_each_moment(run) -> None:
                 assert got["life"] == (dec15 if t == "dec15_2359" else two_years), (lang, t, kind, got)
                 assert got["today"] == (today if t in _DAY else None), (lang, t, kind, got)
                 assert got["ahead"] == (ahead if t in _AHEAD else None), (lang, t, kind, got)
-                year = "$45 CAD/year" if t == "dec15_2359" else "$49 CAD/year"
+                year = _YEAR[lang][0] if t == "dec15_2359" else _YEAR[lang][1]
                 assert got["buy"] is not None and got["buy"].endswith(" — " + year), (lang, t, kind, got)
             for kind in ("annual", "lifetime"):
                 got = lic[lang][t][kind]
@@ -160,13 +169,14 @@ def test_the_paywall_buy_line_at_each_moment(run) -> None:
     """views/trial_offer.js: the pass while it is sold, lifetime while it is; on Boxing Day both, beside the year.
     English in every language (that card is not translated), so German reads the same."""
     pw = run["out"]["paywall"]
-    lead = "Or buy PadSpan Pro — $49 CAD/year, or $85 CAD for two years"
-    want = {"dec15_2359": "Or buy PadSpan Pro — $45 CAD/year, or for life $168 CAD, once, until December 15",
+    lead = "Or buy PadSpan Pro — $49 CAD/year (about €32 / US$34), or $85 CAD (about €55 / US$59) for two years"
+    want = {"dec15_2359": "Or buy PadSpan Pro — $45 CAD/year (about €29 / US$31), or for life $168 CAD (about €108 / US$117), once, "
+                          "until December 15",
             "dec27_0000": lead}
     for t in _AHEAD:
         want[t] = lead
     for t in _DAY:
-        want[t] = lead + ", or for life $99 CAD, once, today only"
+        want[t] = lead + ", or for life $99 CAD (about €64 / US$69), once, today only"
     for lang in ("en", "de"):
         for t in _TIMES:
             assert pw[lang][t] == want[t], (lang, t, pw[lang][t])
@@ -175,15 +185,18 @@ def test_the_paywall_buy_line_at_each_moment(run) -> None:
 def test_the_trial_end_cards_price_line_at_each_moment(run) -> None:
     """In English and German; French and Dutch: that card is not translated yet, so English in every word."""
     te = run["out"]["trial_end"]
-    en_pass, de_pass = "PadSpan Pro is $85 CAD for two years, or $49 CAD/year.", "PadSpan Pro kostet $85 CAD für zwei Jahre oder $49 CAD im Jahr."
+    en_pass = "PadSpan Pro is $85 CAD (about €55 / US$59) for two years, or $49 CAD/year (about €32 / US$34)."
+    de_pass = "PadSpan Pro kostet $85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder $49 CAD im Jahr (etwa 32 € / 34 US$)."
     want = {
-        "en": {"dec15_2359": "PadSpan Pro is $45 CAD/year, or $168 CAD once for life (sold until December 15).",
+        "en": {"dec15_2359": "PadSpan Pro is $45 CAD/year (about €29 / US$31), or $168 CAD (about €108 / US$117) once for life "
+                             "(sold until December 15).",
                "ahead": f"{en_pass} {_AHEAD_EN}",
-               "day": "PadSpan Pro is $85 CAD for two years, or $49 CAD/year. Pro for life: $99 CAD, once, today only.",
+               "day": f"{en_pass} Pro for life: $99 CAD (about €64 / US$69), once, today only.",
                "dec27_0000": en_pass},
-        "de": {"dec15_2359": "PadSpan Pro kostet $45 CAD im Jahr oder einmalig $168 CAD für immer (erhältlich bis 15. Dezember).",
+        "de": {"dec15_2359": "PadSpan Pro kostet $45 CAD im Jahr (etwa 29 € / 31 US$) oder einmalig $168 CAD (etwa 108 € / 117 US$) "
+                             "für immer (erhältlich bis 15. Dezember).",
                "ahead": f"{de_pass} {_AHEAD_DE}",
-               "day": "PadSpan Pro kostet $85 CAD für zwei Jahre oder $49 CAD im Jahr. Pro auf Lebenszeit: $99 CAD, einmalig, nur heute.",
+               "day": f"{de_pass} Pro auf Lebenszeit: $99 CAD (etwa 64 € / 69 US$), einmalig, nur heute.",
                "dec27_0000": de_pass},
     }
     for lang in ("en", "de"):
@@ -201,7 +214,8 @@ def test_the_trials_price_line_at_each_moment(run) -> None:
     for t in _AHEAD + ("dec16_0000", "dec27_0000"):
         assert line[t] == "PadSpan Pro is $85 for two years or $49 a year." + tail, t
     for t in _DAY:
-        assert line[t] == "PadSpan Pro for life is $99 CAD, once, today only; after that it's $85 for two years or $49 a year." + tail, t
+        assert line[t] == ("PadSpan Pro for life is $99 CAD (about €64 / US$69), once, today only; after that it's $85 for two years "
+                           "or $49 a year." + tail), t
 
 
 def test_the_flag_is_kept_settable_and_survives_a_restore() -> None:
