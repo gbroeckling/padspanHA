@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.351",
+  "title": "The Overview tidied, and the Overview as a wall screen",
+  "date": "2026-12-14",
+  "body_markdown": "### New\n- **The Overview as a wall screen.** Open `/padspan-ha?kiosk=1` and the Overview becomes a wall, as the Atlas does with `/padspan-lights?kiosk=1`: the map fills the screen with its floors arranged for that screen, People in building and the counts in a column beside it, everything scaled for the distance. The buttons over the map fade after 30 seconds, nothing that sets things up is shown, Home Assistant's sidebar is hidden, and night dimming and the burn-in shift from Settings → Atlas → Wall screens apply too. It is a wall at the same tier as the Atlas's plain wall mode.\n- **Fit to screen.** A button beside Reset on the Overview's map sets Gap and L/R so the whole house is drawn as large as your screen allows; Save keeps it. Gap now goes to 420 and L/R to ±520, the Atlas's range.\n\n### Changed\n- **A tidier Overview.** The counts under the map have small labels instead of labels as big as their numbers, and fill the row. Positioning Diagnostics sits beside People in building, over Track Your Phone, and the version line is small on the title row, so the map starts higher. The map's toolbar uses one text size, and the chips and small buttons across PadSpan are a whole 11 px."
+ },
+ {
   "version": "0.38.350",
   "title": "Guests no longer asks whether a stay is over",
   "date": "2026-12-13",
@@ -76,11 +82,5 @@
   "title": "Lifelike people, rebuilt",
   "date": "2026-12-12",
   "body_markdown": "### New\n- **Two more haircuts** (a ponytail, curly) and **eye colour**, on the figure's card (hold a person) and in Furnish → People & devices. Glasses now have rims and arms, and a cap has a crown and a peak.\n- **The card's figure breathes** while it stands, and fills its frame.\n\n### Changed\n- **Lifelike figures are rebuilt from the head down.** The first lifelike figures (0.38.337) were tubes and balls. Now the body is shaped (a chest, a waist, shoulders, calves), the head is sculpted with a jaw, a nose, a brow and ears, and the face is painted on: eyes, brows, a mouth, and a beard where there is one. Hands have thumbs and shoes have soles.\n- **A real walk.** Each foot now stays where it is put down while the body passes over it, the heel rises before the toe leaves, the hips and shoulders turn against each other, and a person turns to face the way they are going instead of snapping round.\n- **Clothes read as clothes.** A collar on a T-shirt, cuffs on long sleeves, a hood, pocket and strings on a hoodie, a zip and collar on a jacket, a belt with tucked-in tops, socks with shorts and skirts.\n- **A soft shadow under each figure**, so people stand on the floor.\n\n### Fixed\n- **The card's Save, Cancel and Remove stay in sight** on a short screen."
- },
- {
-  "version": "0.38.337",
-  "title": "People who walk, and a card to dress them; Unreadable pins remove nothing",
-  "date": "2026-12-12",
-  "body_markdown": "### New\n- **Lifelike people in Live Aboard.** A person's figure can now be **Lifelike**: a body with arms and legs that walks on them when the person moves, turns the way it is going and stands still when they do. Until now a figure was one smooth shape that slid across the floor. Each step is as long as the figure's stride, so its feet do not slide.\n- **Clothes.** A lifelike figure wears what you pick: a T-shirt, long sleeves, a hoodie or a jacket; trousers, shorts or a skirt; each in its own colour, with the shoes' colour and a beard. Height, build, hair, skin, glasses and a cap are as before.\n- **Hold a person to change their figure.** Press and hold someone in Live Aboard and their figure's card opens, with the figure walking beside its settings. **Save** keeps it and the house shows it at once; **Remove figure** takes it away. Someone with no figure yet gets a new one there. A tap still shows their small card. The card does not open on a wall screen.\n\n### Changed\n- **Nothing changes by itself.** A figure you made before stays the simple one it was until you change it to **Lifelike**. A new figure starts lifelike. Furnish → People & devices has the same settings.\n- **A figure from a photo** now reads the clothes too. It never picks which body the figure has, nor a beard.\n\n### Fixed\n- **Calibration → Model → Remove them** does nothing when PadSpan cannot read which beacons are pinned. Before, a failed read counted as \"nothing is pinned\", and the button would have offered every pinned beacon's automatic points for removal. No house is known to have met this."
  }
 ]
