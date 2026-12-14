@@ -398,5 +398,5 @@
 "irk-capture on GitHub (Derek Seaman, MIT licence) →": "irk-capture sur GitHub (Derek Seaman, licence MIT) →",
 "It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”": "Il démarre comme un clavier (« Logitech K380 »). Avant d’associer un iPhone ou une Apple Watch, réglez son BLE Profile sur Heart Sensor sur sa page dans Home Assistant ; l’iPhone l’affiche alors comme « IRK Capture »",
 "The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row": "La clé apparaît dans Home Assistant comme son capteur IRK. Puis dans PadSpan : Aperçu → Suivre votre téléphone → Configuration sur la ligne de l’iPhone",
-"✓ PadSpan already had this key, as “{name}”: it is now this phone's.": "✓ PadSpan avait déjà cette clé, sous « {name} » : elle est maintenant celle de ce téléphone."
+"It's this phone's key": "C’est la clé de ce téléphone"
 }

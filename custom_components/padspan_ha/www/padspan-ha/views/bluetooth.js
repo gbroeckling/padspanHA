@@ -19,11 +19,11 @@
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
 // renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard. personPicker and linkKey: a saved key's
 // name and whose it is, the one way every save does it.
-const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd } =
+const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
     .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "",
                     personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "",
-                    irkAdd: (ctx, msg) => ctx.actions.wsCall("padspan_ha/irk_add", msg) }));
+                    irkAdd: (ctx, msg) => ctx.actions.wsCall("padspan_ha/irk_add", msg), alreadyText: () => "" }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
 // the phone wizard ("Track your phone"), one of the first-run screens.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
@@ -163,7 +163,7 @@ async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "", ex
   try {
     const r = await irkAdd(ctx, { name, irk_hex: irk, force, ...(via ? { via } : {}), ...(extra || {}) });
     msgEl.style.color = "var(--bt-good)";
-    msgEl.textContent = r.already ? t("✓ PadSpan already had this key, as “{name}”: it is now this phone's.", { name: r.name || name }) : r.verified
+    msgEl.textContent = r.already ? alreadyText(r, r.name || name) : r.verified
       ? tn(r.matched_count, "✓ Saved “{name}” — it resolves 1 rotating address right now.", "✓ Saved “{name}” — it resolves {n} rotating addresses right now.", { name })
       : t("✓ Saved “{name}” unverified — it will resolve when the phone is here and awake.", { name });
     if (after) await after(r);
@@ -178,9 +178,15 @@ async function _addIrk(ctx, name, irk, msgEl, after, force = false, via = "", ex
       btn.addEventListener("click", (ev) => { ev.stopPropagation(); btn.disabled = true; _addIrk(ctx, name, irk, msgEl, after, true, via, extra); });
       msgEl.appendChild(btn);
     } else {
-      // not_an_irk, duplicate, invalid, \u2026 \u2014 the message says what and why
+      // not_an_irk, duplicate, tied_elsewhere, invalid, \u2026 \u2014 the message says what and why
       msgEl.style.color = "var(--bt-bad)";
       msgEl.textContent = (e && e.message) || String(e);
+      // A key PadSpan already has, pasted in the steps a phone's row opened: tied only if the person says so.
+      if (code === "duplicate" && extra && extra.device_id && !extra.tie) {
+        const tie = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "tie", style: "margin-left:6px" }, t("It's this phone's key"));
+        tie.addEventListener("click", (ev) => { ev.stopPropagation(); tie.disabled = true; _addIrk(ctx, name, irk, msgEl, after, force, via, { ...extra, tie: true }); });
+        msgEl.appendChild(tie);
+      }
     }
     return false;
   }
@@ -453,7 +459,7 @@ export function render(ctx) {
       const irkPersonSel = personPicker(ctx, "", { "data-irk-card": "person" });
       const irkAddBtn = el("button", { class: "btn inline" }, t("Add"));
       const irkMsg = el("div", { "data-irk-card": "msg", style: "font-size:12px;margin-top:5px;min-height:16px;width:100%" });
-      if (ctx.state._pbleAddNote) { irkMsg.textContent = ctx.state._pbleAddNote; irkMsg.style.color = "var(--bt-good)"; }
+      if (ctx.state._pbleAddNote) { irkMsg.textContent = ctx.state._pbleAddNote.text; irkMsg.style.color = ctx.state._pbleAddNote.bad ? "var(--bt-ok)" : "var(--bt-good)"; }
 
       // Submit IRK to backend — accepts hex (32 chars), base64, or colon-separated
       irkAddBtn.addEventListener("click", async (e) => {
@@ -462,13 +468,13 @@ export function render(ctx) {
         const irk = irkValueInput.value.trim();
         if (!name || !irk) { irkMsg.textContent = t("Enter both a name and an IRK"); irkMsg.style.color = "var(--bt-ok)"; return; }
         const person = irkPersonSel.value || "";
-        ctx.state._pbleAddNote = "";
+        ctx.state._pbleAddNote = null;
         irkAddBtn.disabled = true; irkAddBtn.textContent = t("Adding\u2026");
         await _addIrk(ctx, name, irk, irkMsg, async (r) => {
           irkNameInput.value = ""; irkValueInput.value = ""; irkPersonSel.value = "";
           const why = r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, person, "card")) : "";
-          if (why) irkMsg.textContent += " " + why;
-          ctx.state._pbleAddNote = irkMsg.textContent;      // the redraw a second later keeps it
+          if (why) { irkMsg.textContent += " " + why; irkMsg.style.color = "var(--bt-ok)"; }
+          ctx.state._pbleAddNote = { text: irkMsg.textContent, bad: !!why };      // the redraw a second later keeps it
           // Refresh status after a short delay to let the backend register the new IRK
           ctx.state._pbleStatus = null;
           setTimeout(() => {
@@ -2678,7 +2684,7 @@ function renderIrkPanel(ctx, snap) {
     style: "width:100%;box-sizing:border-box;margin-top:6px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace",
   });
   const addMsg = el("div", { "data-irk-add": "msg", style: "font-size:12px;margin-top:7px;min-height:16px" });
-  if (ctx.state._irkAddNote) { addMsg.textContent = ctx.state._irkAddNote; addMsg.style.color = "var(--bt-good)"; }
+  if (ctx.state._irkAddNote) { addMsg.textContent = ctx.state._irkAddNote.text; addMsg.style.color = ctx.state._irkAddNote.bad ? "var(--bt-ok)" : "var(--bt-good)"; }
 
   const btnRow = el("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center" });
   // "Add & Validate" was full width because .btn is; it is one action among
@@ -2699,13 +2705,14 @@ function renderIrkPanel(ctx, snap) {
     const name = nameInp.value.trim() || "PadSpan Device";
     const person = personSel.value || "";
     if (!irk) { addMsg.textContent = t("Paste an IRK first"); addMsg.style.color = "var(--bt-bad)"; return; }
-    ctx.state._irkAddNote = "";
+    ctx.state._irkAddNote = null;
     addBtn.disabled = true; addBtn.textContent = t("Checking\u2026");
     await _addIrk(ctx, name, irk, addMsg, async (r) => {
       nameInp.value = ""; irkInp.value = ""; personSel.value = "";
       const why = r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, person, "manager")) : "";
-      if (why) addMsg.textContent += " " + why;
-      ctx.state._irkAddNote = addMsg.textContent;      // the redraw below keeps it (a new Add clears it)
+      if (why) { addMsg.textContent += " " + why; addMsg.style.color = "var(--bt-ok)"; }
+      // The redraw below keeps it (a new Add, or another screen, clears it); a part not saved looks like one.
+      ctx.state._irkAddNote = { text: addMsg.textContent, bad: !!why };
       ctx.state._irkPanelStatus = null;
       setTimeout(() => ctx.actions.renderRooms(), 500);
     }, false, captureKeys.has(irk.toLowerCase()) ? "irk_capture" : "");

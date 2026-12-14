@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import time
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
@@ -157,6 +158,9 @@ async def _follow_key(hass: HomeAssistant, st: Any, canonical_id: str) -> bool:
         # beacon: sent with a phone's own key (its row, the steps its Setup
         # opened, or the key reader's steps with a person picked).
         vol.Optional("follow"): bool,
+        # "It's this phone's key": the person's own choice, for a key PadSpan
+        # already has. Only with it does an existing key get this device_id.
+        vol.Optional("tie"): bool,
     }
 )
 @websocket_api.require_admin
@@ -207,9 +211,12 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
         return
 
     # A key PadSpan already has, sent with the phone it belongs to (its row, or
-    # the steps its Setup opened): a key saved before phones were tied gets its
-    # phone now, instead of the duplicate refusal below. One already tied to
-    # another phone keeps its tie and is refused as a duplicate.
+    # the steps its Setup opened), is answered here, before the live check:
+    #   tied to another phone: refused at once, the tie kept;
+    #   untied, or this phone's, with `tie` (the person pressed "It's this
+    #   phone's key"): tied to this phone, and said whether it was already;
+    #   without `tie`: the duplicate refusal, at once. Nothing is tied
+    #   unasked: a Watch's key, or a partner's, still on the ESP32 stays its own.
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     device_id = str(msg.get("device_id") or "")
     if device_id and st:
@@ -217,15 +224,24 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
         for i, existing in enumerate(irk_list):
             if not (isinstance(existing, dict) and _clean_hex(existing.get("irk_hex")) == irk_clean):
                 continue
+            known_as = existing.get("name") or ""
             if existing.get("device_id") not in (None, "", device_id):
-                break
-            if existing.get("device_id") != device_id:
-                irk_list[i] = {**existing, "device_id": device_id}
+                connection.send_error(msg["id"], "tied_elsewhere", **refusal(
+                    "PadSpan already has this key as '{name}', for another phone. It stays that phone's.", name=known_as))
+                return
+            if not msg.get("tie"):
+                connection.send_error(msg["id"], "duplicate", **refusal("IRK already registered for '{name}'", name=known_as))
+                return
+            was_mine = existing.get("device_id") == device_id
+            if not was_mine:
+                irk_list[i] = {**existing, "device_id": device_id, "tied_at": int(time.time())}
                 await st.async_set(irk_devices=irk_list)
             followed = await _follow_key(hass, st, f"irk:{irk_clean}") if msg.get("follow") else False
+            matched, rpa_count = _live_matches(hass, irk_bytes)
             connection.send_result(msg["id"], {
-                "ok": True, "already": True, "name": existing.get("name") or name,
-                "canonical_id": f"irk:{irk_clean}", "verified": True, "matched_count": 0, "followed": followed,
+                "ok": True, "already": True, "tied": "already" if was_mine else "now", "name": known_as or name,
+                "canonical_id": f"irk:{irk_clean}", "verified": bool(matched), "matched_count": len(matched),
+                "rpa_count": rpa_count, "followed": followed,
             })
             return
 
@@ -254,6 +270,7 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
         rec["via"] = "irk_capture"
     if msg.get("device_id"):
         rec["device_id"] = str(msg["device_id"])
+        rec["tied_at"] = int(time.time())
     irk_list.append(rec)
     await st.async_set(irk_devices=irk_list)
     _bump(hass, "irk_added")

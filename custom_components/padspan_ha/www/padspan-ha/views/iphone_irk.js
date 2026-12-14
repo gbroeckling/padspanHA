@@ -114,7 +114,8 @@ const SAVED = {
 export function openIphoneSetup(ctx, phone) {
   const p = phone || {};
   // deviceId: a key saved from these steps is tied to this phone (irk_add device_id).
-  ctx.state._irkCapture = { name: String(p.device_name || ""), person: String(p.person || ""), deviceId: String(p.device_id || ""),
+  // nameTyped: the name is the row's until the person types one; a key PadSpan already has keeps its own name then.
+  ctx.state._irkCapture = { name: String(p.device_name || ""), nameTyped: false, person: String(p.person || ""), deviceId: String(p.device_id || ""),
     kind: "iphone", found: null, devices: [], done: "" };
   ctx.state._iphoneSetup = true;          // the IRK Manager draws its phone wizard, whatever its switches say,
                                           // until another screen is opened (panel.js clears it)
@@ -184,7 +185,7 @@ export const noPhonesText = () =>
   t("No phones detected. Android: enable the HA Companion App with BLE Transmitter. iPhone: add its IRK instead (Bluetooth → IRK Manager).");
 
 export const helpNoteText = () =>
-  t("Not seeing your phone? Android: open the Companion app → Settings → Companion app → Manage sensors → BLE Transmitter → Enable. iPhone: there is no such setting; add its IRK (Bluetooth → IRK Manager).");
+  t("Not seeing your phone? Android: open the Companion app → Settings → Companion app → Manage sensors → BLE Transmitter → Enable. iPhone: there is no such setting; press Setup on its row to read its key.");
 
 // An Android phone's BLE Transmitter reports its own settings as attributes
 // of its sensor, which companion_discover passes on as phone.attributes:
@@ -292,12 +293,13 @@ export function captureNextText(refresh) {
 
 /** A scan's keys that can be saved, or why there are none.
  *  found, devices: irk_auto_detect's found and capture_devices. retie: the steps were opened from a phone's row, so
- *  a key PadSpan already has from before is offered too: saving it gives it that phone (irk_add device_id). */
+ *  a key PadSpan already has comes back as `known`, named, for the person to say whether it is this phone's (it may
+ *  be a Watch's, or someone else's): never saved by a plain Save. */
 export function captureFindings(found, devices, retie = false) {
   const fresh = (found || []).filter(f => !f.already_registered);
   if (fresh.length) return { keys: fresh, note: "" };
   const known = (found || []).find(f => f.already_registered && f.source === "irk_capture");
-  if (known && retie) return { keys: [known], note: "" };
+  if (known && retie) return { keys: [], known, note: "" };
   if (known) {
     return { keys: [], note: known.registered_as
       ? t("The key on “{device}” is one PadSpan already has (“{name}”). Do step 5, pair the next device, then look again.", { device: known.name, name: known.registered_as })
@@ -344,13 +346,18 @@ export async function irkAdd(ctx, msg) {
   try {
     r = await ctx.actions.wsCall("padspan_ha/irk_add", msg);
   } catch (e) {
-    if (!(e && e.code === "invalid_format" && ("device_id" in msg || "follow" in msg))) throw e;
-    const { device_id: _d, follow: _f, ...older } = msg;
+    if (!(e && e.code === "invalid_format" && ("device_id" in msg || "follow" in msg || "tie" in msg))) throw e;
+    const { device_id: _d, follow: _f, tie: _t, ...older } = msg;
     r = await ctx.actions.wsCall("padspan_ha/irk_add", older);
   }
   if (r && r.followed && r.canonical_id && ctx.state.followedAddrs && ctx.state.followedAddrs.add) ctx.state.followedAddrs.add(String(r.canonical_id).toUpperCase());
   return r;
 }
+
+/** What a save says of a key PadSpan already had (irk_add's `already`): now this phone's, or it already was. */
+export const alreadyText = (r, name) => (r && r.tied === "already")
+  ? t("✓ This key was already this phone's (“{name}”).", { name })
+  : t("✓ PadSpan already had this key, as “{name}”: it is now this phone's.", { name });
 
 /** "Could not save its name or whose it is.", from what linkKey could not save; "" when it saved all. */
 export const linkFailedText = (failed) => (failed && failed.length)
@@ -384,7 +391,7 @@ export function renderCaptureSteps(ctx, pathEl, save) {
   const who = el("div", { style: "display:flex;gap:6px;flex-wrap:wrap" });
   const nameInp = el("input", { class: "input", type: "text", "data-capture": "name", placeholder: t("Name, e.g. Sam's iPhone"), style: "flex:1;min-width:160px" });
   nameInp.value = S.name;
-  nameInp.addEventListener("input", () => { S.name = nameInp.value; });
+  nameInp.addEventListener("input", () => { S.name = nameInp.value; S.nameTyped = true; });
   const sel = personPicker(ctx, S.person, { "data-capture": "person" });
   sel.addEventListener("change", () => { S.person = sel.value; });
   who.appendChild(nameInp);
@@ -407,19 +414,23 @@ export function renderCaptureSteps(ctx, pathEl, save) {
   const findBtn = el("button", { class: "btn inline bt-btn-info", "data-capture": "find" }, t("Find the key"));
   const msg = el("div", { "data-capture": "msg", style: "font-size:12px;margin-top:7px;min-height:16px" });
   const keys = el("div", { "data-capture": "keys" });
-  const saveAs = (irk, outEl, via) => {
-    const name = String(S.name || "").trim();
+  // tie: the person said "It's this phone's key" for a key PadSpan already has (its own name is enough then).
+  const saveAs = (irk, outEl, via, tie = "") => {
+    const name = String(S.name || "").trim() || tie;
     if (!name) { outEl.style.color = "var(--bt-ok)"; outEl.textContent = t("Type its name first (step 1)."); return; }
     const person = S.person;
     // Tied to the phone whose row's Setup opened these steps, while they are open (panel.js clears both on leaving),
     // and only when it is that phone being paired (not a watch). Followed on the map when it is someone's phone.
     const deviceId = ctx.state._iphoneSetup && S.kind === "iphone" ? (S.deviceId || "") : "";
-    const extra = { ...(deviceId ? { device_id: deviceId } : {}), ...(deviceId || person ? { follow: true } : {}) };
+    const extra = { ...(deviceId ? { device_id: deviceId } : {}), ...(deviceId || person ? { follow: true } : {}), ...(tie && deviceId ? { tie: true } : {}) };
     save(name, irk, outEl, async (r) => {
-      const failed = r && r.canonical_id ? await linkKey(ctx, r.canonical_id, name, person, "capture") : [];
+      // A key PadSpan already had keeps its own name unless the person typed one.
+      const known = r && r.already ? (r.name || name) : "";
+      const label = known && !S.nameTyped ? known : name;
+      const failed = r && r.canonical_id ? await linkKey(ctx, r.canonical_id, label, person, "capture") : [];
       const why = linkFailedText(failed);
-      S.done = "✓ " + t("Saved “{name}”.", { name }) + (why ? " " + why : "") + " " + t("Now do steps 4 and 5.");
-      S.name = ""; S.person = ""; S.deviceId = "";
+      S.done = (known ? alreadyText(r, known) : "✓ " + t("Saved “{name}”.", { name })) + (why ? " " + why : "") + " " + t("Now do steps 4 and 5.");
+      S.name = ""; S.nameTyped = false; S.person = ""; S.deviceId = "";
       S.found = (S.found || []).filter(f => f.irk_hex !== irk);
       ctx.state._irkPanelStatus = null;
       ctx.actions.renderRooms();
@@ -430,8 +441,21 @@ export function renderCaptureSteps(ctx, pathEl, save) {
     msg.style.color = "var(--bt-good)";
     msg.textContent = S.done || "";
     if (S.found === null) return;
-    const { keys: fresh, note } = captureFindings(S.found, S.devices, !!(ctx.state._iphoneSetup && S.deviceId && S.kind === "iphone"));
+    const { keys: fresh, known, note } = captureFindings(S.found, S.devices, !!(ctx.state._iphoneSetup && S.deviceId && S.kind === "iphone"));
     if (note) { msg.style.color = S.done ? "var(--bt-good)" : "var(--bt-ok)"; msg.textContent = (S.done ? S.done + " " : "") + note; }
+    if (known) {
+      // A key PadSpan already has: named, and tied to this phone only by the person's own choice.
+      const was = known.registered_as || known.name;
+      const row = el("div", { "data-capture-known": "", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px" });
+      row.appendChild(el("span", {}, t("PadSpan already has this key as “{name}”.", { name: was })));
+      const out = el("div", { style: "font-size:12px;width:100%" });
+      const b = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "tie" }, t("It's this phone's key"));
+      b.addEventListener("click", () => saveAs(known.irk_hex, out, "irk_capture", was));
+      row.appendChild(b);
+      row.appendChild(el("span", { class: "muted", style: "width:100%" }, t("Not this phone's? Do step 5, pair the next device, then look again.")));
+      row.appendChild(out);
+      keys.appendChild(row);
+    }
     for (const f of fresh) {
       const row = el("div", { "data-capture-key": f.source || "", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px" });
       row.appendChild(el("span", {}, f.verified ? t("A key from “{device}”, heard right now", { device: f.name }) : t("A key from “{device}”", { device: f.name })));

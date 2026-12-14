@@ -116,15 +116,24 @@ def person_for_trackers(trackers: set[str] | list[str], persons: dict[str, list[
 def phone_key(device_id: str, irk_devices: list[dict], known: set[str]) -> str:
     """The canonical id of the key saved for this phone (its record's
     device_id), while the resolver still holds it; else "". Of several (the
-    phone captured again), the last saved."""
+    phone captured again, or an older key tied later), the most recent tie
+    (`tied_at`), then the later record."""
     if not device_id:
         return ""
-    for rec in reversed(list(irk_devices or [])):
-        if isinstance(rec, dict) and rec.get("device_id") == device_id:
-            cid = "irk:" + str(rec.get("irk_hex") or "").lower()
-            if cid in known:
-                return cid
-    return ""
+    best, best_at = "", None
+    for pos, rec in enumerate(irk_devices or []):
+        if not (isinstance(rec, dict) and rec.get("device_id") == device_id):
+            continue
+        cid = "irk:" + str(rec.get("irk_hex") or "").lower()
+        if cid not in known:
+            continue
+        try:
+            at = (float(rec.get("tied_at") or 0), pos)
+        except (TypeError, ValueError):
+            at = (0.0, pos)
+        if best_at is None or at > best_at:
+            best, best_at = cid, at
+    return best
 
 
 def _name_matched_key(devices: list[dict], device_name: str) -> str:

@@ -1,5 +1,5 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
-# Copyright (C) 2026 Alex Broeckling
+# Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
 """An ordinary household gets its iPhone tracked without outside help (2026-12-13).
 
@@ -127,8 +127,9 @@ def _rec(key, device_id=""):
 
 def test_only_a_key_saved_for_that_phone_marks_it():
     known = {_KEY, _KEY2}
-    # Captured again: the last saved wins.
+    # Captured again: the most recent tie wins, whatever the list order; without a time, the later record.
     assert WC.phone_key("iphone", [_rec(_KEY, "iphone"), _rec(_KEY2, "iphone")], known) == _KEY2
+    assert WC.phone_key("iphone", [{**_rec(_KEY, "iphone"), "tied_at": 200}, {**_rec(_KEY2, "iphone"), "tied_at": 100}], known) == _KEY
     assert WC.phone_key("iphone", [_rec(_KEY, "iphone")], known) == _KEY
     assert WC.phone_key("iphone", [_rec(_KEY, "watch")], known) == ""
     assert WC.phone_key("iphone", [_rec(_KEY)], known) == ""                  # saved before: no tie
@@ -278,7 +279,10 @@ def test_android_rows_are_as_they_were():
 
 def test_the_steps_an_iphone_row_opened_close_with_it():
     panel = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
-    assert panel.count("this.state._iphoneSetup = false") == 3
+    # One place clears them (and the phone they were for, and the Bluetooth view's notes), from every way out.
+    assert panel.count("this.state._iphoneSetup = false") == 1 and panel.count("this._leaveKeySteps()") == 3
+    body = panel[panel.index("_leaveKeySteps(){"):panel.index("_openCountedView(id){")]
+    assert "this.state._irkCapture.deviceId = \"\"" in body and "_irkAddNote = null" in body and "_pbleAddNote = null" in body
 
 
 def test_a_mac_is_no_phone():
@@ -327,7 +331,7 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("row:", 22), ("save:", 20), ("manager:", 6), ("config:", 7), ("lidar:", 10)])
+@pytest.mark.parametrize("prefix,least", [("row:", 22), ("save:", 25), ("manager:", 6), ("config:", 7), ("lidar:", 10)])
 def test_the_panel(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
     assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(run['cases'])}"
@@ -346,7 +350,7 @@ def _store(irk_devices=(), followed=()):
     return st
 
 
-def _irk_add(monkeypatch, st, **msg):
+def _irk_add(monkeypatch, st, live=([], 0), **msg):
     from custom_components.padspan_ha import ws_irk
     hass = MagicMock()
     hass.data = {ws_irk.DOMAIN: {ws_irk.DATA_SETTINGS: st}}
@@ -360,25 +364,35 @@ def _irk_add(monkeypatch, st, **msg):
         return resolver
     monkeypatch.setattr(ws_irk, "_get_ble_resolver", _get)
     monkeypatch.setattr(ws_irk, "_looks_like_a_beacon_uuid", lambda h, b: "")
-    monkeypatch.setattr(ws_irk, "_live_matches", lambda h, b: ([], 0))
+    monkeypatch.setattr(ws_irk, "_live_matches", lambda h, b: live)
     conn = MagicMock()
     _run(ws_irk.ws_irk_add(hass, conn, {"id": 1, "name": "Jordan's iPhone", "irk_hex": _KEY[4:], "force": True, **msg}))
     return conn
 
 
-def test_a_key_saved_before_gets_its_phone(monkeypatch):
+def test_a_key_saved_before_gets_its_phone_only_when_the_person_says_so(monkeypatch):
     st = _store([_rec(_KEY)])
-    conn = _irk_add(monkeypatch, st, device_id="dev-jordan")
+    # A plain save (a Watch's key still on the board, say): refused at once, before the live check, nothing tied.
+    conn = _irk_add(monkeypatch, st, device_id="dev-jordan", follow=True, force=False)
+    assert conn.send_error.call_args.args[1] == "duplicate" and "device_id" not in st.data["irk_devices"][0]
+    assert st.data["followed_addrs"] == []
+    # "It's this phone's key": tied, when, and what it was checked against.
+    conn = _irk_add(monkeypatch, st, live=(["5A:00:00:00:00:01"], 3), device_id="dev-jordan", tie=True, force=False)
     conn.send_error.assert_not_called()
     res = conn.send_result.call_args.args[1]
-    assert res["ok"] and res["already"] and res["canonical_id"] == _KEY
-    assert st.data["irk_devices"] == [{**_rec(_KEY), "device_id": "dev-jordan"}]
+    assert res["ok"] and res["already"] and res["tied"] == "now" and res["canonical_id"] == _KEY
+    assert res["verified"] is True and res["matched_count"] == 1
+    rec = st.data["irk_devices"][0]
+    assert rec["device_id"] == "dev-jordan" and isinstance(rec["tied_at"], int) and rec["name"] == "x"
+    # Again: it already was this phone's, and said so; unverified when nothing resolves now.
+    res = _irk_add(monkeypatch, st, device_id="dev-jordan", tie=True).send_result.call_args.args[1]
+    assert res["tied"] == "already" and res["verified"] is False
 
 
-def test_a_key_tied_to_another_phone_keeps_its_tie(monkeypatch):
+def test_a_key_tied_to_another_phone_keeps_its_tie_and_is_refused_at_once(monkeypatch):
     st = _store([_rec(_KEY, "dev-alex")])
-    conn = _irk_add(monkeypatch, st, device_id="dev-jordan")
-    assert conn.send_error.call_args.args[1] == "duplicate"
+    conn = _irk_add(monkeypatch, st, device_id="dev-jordan", tie=True, force=False)   # no live match, no force
+    assert conn.send_error.call_args.args[1] == "tied_elsewhere"
     assert st.data["irk_devices"][0]["device_id"] == "dev-alex"
 
 

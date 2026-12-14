@@ -1,5 +1,5 @@
 // PadSpan HA — BLE Room-Presence Tracking for Home Assistant
-// Copyright (C) 2026 Alex Broeckling
+// Copyright (C) 2026 Garry Broeckling
 // Licensed under the GNU General Public License v3.0
 //
 // An iPhone tracked without outside help (2026-12-13), run for real on the shipped views:
@@ -172,6 +172,45 @@ for (const open of [true, false]) {
   const add = calls.find(c => c[0] === "padspan_ha/irk_add");
   check(`save: steps ${open ? "open from the row" : "left"}: ${open ? "tied to that phone" : "no leftover phone"}`,
     add && (open ? add[1].device_id === "dev-alex" : !("device_id" in add[1])) && add[1].follow === true, add);
+}
+
+// ── save: a key PadSpan already has, found on the board, is tied only by the person's own choice ─────────────────
+for (const open of [true, false]) {
+  const { ctx, calls } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
+    _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
+  ctx.state._iphoneSetup = open;
+  ctx.state._irkCapture = { name: "Sam's iPhone", nameTyped: false, person: "person.sam", deviceId: open ? "dev-sam" : "", kind: "iphone", found: null, devices: [], done: "" };
+  const base = ctx.actions.wsCall;
+  const sent = [];
+  ctx.actions.wsCall = async (type, msg) => {
+    sent.push([type, msg]);
+    if (type === "padspan_ha/irk_auto_detect") return { found: [{ name: "irk-capture", irk_hex: "ffeeddccbbaa99887766554433221100", source: "irk_capture",
+      already_registered: true, registered_as: "Sam's Watch", verified: true }], capture_devices: [{ name: "irk-capture", has_key: true, refresh: "" }] };
+    if (type === "padspan_ha/irk_add" && msg.tie) return { ok: true, already: true, tied: "now", name: "Sam's Watch", canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: false, followed: true };
+    return base(type, msg);
+  };
+  let root = BT.render(ctx);
+  find(root, n => attr(n, "data-capture") === "find").click();
+  for (let i = 0; i < 6; i++) await wait();
+  root = BT.render(ctx);
+  const steps = find(root, n => attr(n, "data-focus-part") === "iphone_capture");
+  const known = find(steps, n => attr(n, "data-capture-known") === "");
+  const plainSave = all(steps, n => attr(n, "data-capture-key") !== null && attr(n, "data-capture-key") !== undefined);
+  if (open) {
+    check("save: known key: named, with an explicit choice, never a plain Save", !!known && /PadSpan already has this key as “Sam's Watch”/.test(known.textContent)
+      && /Not this phone's\? Do step 5/.test(known.textContent) && !plainSave.length, steps && steps.textContent.slice(0, 600));
+    find(known, n => attr(n, "data-capture") === "tie").click();
+    for (let i = 0; i < 8; i++) await wait();
+    const add = sent.find(c => c[0] === "padspan_ha/irk_add");
+    const label = sent.find(c => c[0] === "padspan_ha/object_label_set");
+    check("save: known key: tied by that press, followed", add && add[1].tie === true && add[1].device_id === "dev-sam" && add[1].follow === true, add);
+    check("save: known key: keeps its own name (nothing typed)", label && label[1].label === "Sam's Watch", label);
+    ctx.state._irkPanelStatus = { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true };
+    root = BT.render(ctx);
+    check("save: known key: what it did outlasts the redraw", /PadSpan already had this key, as “Sam's Watch”: it is now this phone's\./.test(find(root, n => attr(n, "data-capture") === "msg").textContent));
+  } else {
+    check("save: known key, steps not from a row: the old advice, nothing to tie", !known && /one PadSpan already has \(“Sam's Watch”\)/.test(steps.textContent));
+  }
 }
 
 // ── manager: the IRK Manager after an iPhone row's Setup, both switches off ──────────────────────────────────────

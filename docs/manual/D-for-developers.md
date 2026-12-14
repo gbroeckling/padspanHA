@@ -256,7 +256,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/insights_get` | `days` (optional) | – | `websocket.py` | Aggregate TracebackStore frames into time-in-room / entries / occupancy. |
 | `padspan_ha/install_base` | `fresh` (optional) | always | `ws_telemetry.py` | The install-base dashboard: what every opted-in report adds up to, plus the update-check ping count for the installs that did not opt in. |
 | `padspan_ha/integration_reload` | – | always | `websocket.py` | Reload the PadSpan HA config entry. |
-| `padspan_ha/irk_add` | `name`, `irk_hex`, `force` (optional), `via` (optional), `device_id` (optional), `follow` (optional) | always | `ws_irk.py` | Add an IRK directly via PadSpan settings (no private_ble_device integration needed). |
+| `padspan_ha/irk_add` | `name`, `irk_hex`, `force` (optional), `via` (optional), `device_id` (optional), `follow` (optional), `tie` (optional) | always | `ws_irk.py` | Add an IRK directly via PadSpan settings (no private_ble_device integration needed). |
 | `padspan_ha/irk_auto_detect` | – | always | `ws_irk.py` | Scan system Bluetooth bonds and live BLE cache to find IRKs automatically. |
 | `padspan_ha/irk_remove` | `irk_hex` | always | `ws_irk.py` | Remove a PadSpan-managed IRK and reload the resolver. |
 | `padspan_ha/irk_validate` | `irk_hex` | always | `ws_irk.py` | Test an IRK against all currently-visible BLE RPAs. |
