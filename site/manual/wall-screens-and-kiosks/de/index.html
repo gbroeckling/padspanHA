@@ -100,7 +100,7 @@ steht in <a href="/manual/the-atlas/de/">Kapitel 15</a>.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Adresse</th><th>Was sie tut</th></tr>
-  <tr><td><code>/padspan-ha?kiosk=1</code></td><td>Blendet PadSpans eigenes Menü und seine Leisten aus und zeigt nie Angebote für den Testzeitraum oder Einladungen</td></tr>
+  <tr><td><code>/padspan-ha?kiosk=1</code></td><td>Blendet PadSpans eigenes Menü und seine Leisten aus und zeigt nie Angebote für den Testzeitraum oder Einladungen; die Übersicht wird zu einem Wandbildschirm (unten)</td></tr>
   <tr><td><code>/padspan-ha?view=follow</code></td><td>Öffnet einen bestimmten Bildschirm (<code>overview</code>, <code>follow</code>, <code>traceback</code>, <code>maps</code>…), egal, welchen der Browser zuletzt benutzt hat</td></tr>
   <tr><td><code>/padspan-ha?view=maps&amp;tab=lights&amp;light=light.kitchen</code></td><td>Öffnet Karten → Atlas-Editor mit einem gewählten Licht</td></tr>
 </table>
@@ -111,6 +111,23 @@ HACS) oder den Kiosk-Browser des Tablets.</p>
 <p><b>Nach einem Update</b> lädt sich ein Bildschirm, der mit <code>?kiosk=1</code> geöffnet wurde, einmal selbst
 neu, damit er nie alten Code ausführt. Jeder andere Browser zeigt stattdessen eine Leiste mit einem
 Knopf <b>Neu laden</b>.</p>
+<h2 id="die-übersicht-als-wand-padspan-hakiosk1">Die Übersicht als Wand: <code>/padspan-ha?kiosk=1</code></h2>
+<p>Öffne die Übersicht mit <code>?kiosk=1</code>, und sie wird zu einem Wandbildschirm, wie der Atlas:</p>
+<ul>
+<li>die Karte füllt den Bildschirm, ihre Etagen für die Form dieses Bildschirms angeordnet (der
+gespeicherte <b>Abstand</b> und <b>L/R</b> bleiben, wie sie sind), mit <b>Personen im Gebäude</b> und den
+Zahlen der Räume, Geräte, Empfänger und Kalibrierpunkte in einer Spalte daneben;</li>
+<li>die Spalte, die Beschriftungen der Karte und ihre Knöpfe wachsen mit dem Bildschirm, wie die des
+Atlas;</li>
+<li>die Knöpfe über der Karte blenden 30 Sekunden nach der letzten Berührung aus und kommen mit der
+nächsten zurück; was etwas einrichtet (Abstand, L/R, Speichern, Zurücksetzen, An Bildschirm
+anpassen, die Listen, die Hilfe), ist nicht an der Wand, ebenso wenig die Karten und Banner;</li>
+<li>die Seitenleiste von Home Assistant wird in diesem Browser ausgeblendet, und der Bildschirm bleibt
+wach wie an der Wand des Atlas; das nächtliche Abdunkeln und die Pixelverschiebung
+(<b>Einstellungen → Atlas → Wall screens</b>) gelten auch.</li>
+</ul>
+<p>Sie ist eine Wand auf derselben Stufe wie der einfache Wandmodus des Atlas. Ist <b>Den Atlas als
+Übersicht zeigen</b> an, ist die Übersicht der Atlas, und <code>/padspan-lights?kiosk=1</code> ist seine Wand.</p>
 <h2 id="wandmodus-padspan-lightskiosk1">Wandmodus: <code>/padspan-lights?kiosk=1</code></h2>
 <p>Öffne die Atlas-Seite mit <code>?kiosk=1</code>, und sie wird zur Wand:</p>
 <ul>

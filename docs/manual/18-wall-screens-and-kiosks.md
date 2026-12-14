@@ -38,7 +38,7 @@ Add these to the PadSpan HA page's address:
 
 | Address | What it does |
 |---|---|
-| `/padspan-ha?kiosk=1` | Hides PadSpan's own menu and bars, and never shows trial or invite offers |
+| `/padspan-ha?kiosk=1` | Hides PadSpan's own menu and bars, and never shows trial or invite offers; the Overview becomes a wall screen (below) |
 | `/padspan-ha?view=follow` | Opens on one screen (`overview`, `follow`, `traceback`, `maps`…), whatever the browser last used |
 | `/padspan-ha?view=maps&tab=lights&light=light.kitchen` | Opens Mapping → Atlas builder with one light picked |
 
@@ -47,6 +47,23 @@ too, use a kiosk add-on (such as kiosk-mode from HACS) or the tablet's kiosk bro
 
 **After an update**, a screen opened with `?kiosk=1` reloads itself once, so it never runs old code.
 Any other browser shows a bar with a **Reload** button instead.
+
+## The Overview as a wall: `/padspan-ha?kiosk=1`
+
+Open the Overview with `?kiosk=1` and it becomes a wall screen, as the Atlas does:
+
+- the map fills the screen, its floors arranged for that screen's shape (the saved **Gap** and **L/R**
+  are left as they are), with **People in building** and the counts of rooms, devices, receivers and
+  calibration points in a column beside it;
+- the column, the map's labels and its buttons grow with the screen, as the Atlas's do;
+- the buttons over the map fade 30 seconds after the last touch, and come back with the next; what sets
+  things up (Gap, L/R, Save, Reset, Fit to screen, the lists, the help) isn't on a wall, nor are the
+  cards and banners;
+- Home Assistant's sidebar is hidden on that browser, and the screen is kept awake as on the Atlas's
+  wall; night dimming and the burn-in shift (**Settings → Atlas → Wall screens**) apply too.
+
+It is a wall at the same tier as the Atlas's plain wall mode. With **Show the Atlas as Overview** on,
+the Overview is the Atlas, and `/padspan-lights?kiosk=1` is its wall.
 
 ## Wall mode: `/padspan-lights?kiosk=1`
 
