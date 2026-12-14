@@ -106,6 +106,8 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "hidden_map_ids": one(["map_1", "map_2"]),
     "locate_self_key": one(_PHONE),
     "followed_addrs": one([_PHONE.lower(), _IBEACON + ":AA:BB:CC:DD:EE:FF", "device_tracker.phone"]),
+    "follow_add": one([_PHONE.lower()]),
+    "follow_remove": one([_PHONE]),
     "health_reminder_enabled": BOOL,
     "health_reminder_last_ts": one(1_789_999_000.5),
     "maps_iso_floor_gap": one(200),
@@ -339,6 +341,9 @@ FROM_OTHER_SETTINGS: dict[str, list[tuple[str, Any, dict[str, Any]]]] = {
     "locate_self_key": [("with PadSpan Pro", _PHONE, _PRO)],
     "forensics_enabled": [("on, with PadSpan Pro", True, _PRO)],
     "followed_addrs": [("one unfollowed", [_PHONE], {"followed_addrs": [_PHONE, _TAG]})],
+    "follow_add": [("one followed beside two held", [_PHONE.lower()], {"followed_addrs": [_TAG, "DEVICE_TRACKER.PHONE"]})],
+    "follow_remove": [("one unfollowed of three held", [_PHONE],
+                       {"followed_addrs": [_TAG, _PHONE, "DEVICE_TRACKER.PHONE"]})],
     "lights_showcase": [
         ("on, a look already chosen", True, {"lights_showcase_seen": True}),
         ("off, already on", False, {"lights_showcase": True})],

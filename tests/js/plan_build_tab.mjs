@@ -108,7 +108,7 @@ const BASE = { maps_image_urls: { image_urls: { m1: "/signed/m1", m2: "/signed/m
     plan_build_undo: () => { for (const it of Object.values(sess.items)) if (it.state === "committed") it.state = "undone"; sess.rev++; return { ok: true, undone: 2, skipped: [], session: sess }; },
     plan_build_refile: (m) => { sess.items[`refile_${m.map_id}`] = { kind: "refile", map_id: m.map_id, name: "Scan", state: "refused", by_hand: true, proposal: { to_floor_id: m.to_floor_id, why: { title: null, rooms: [] } },
       to_name: "Main", drawn: { rooms: 1, calibration: 1 }, flags: [], others: { n: 0, names: [] } }; sess.rev++;
-      return { ok: false, code: "refile_refused", message: "Line up plans (experimental): This plan shows another floor, but things are drawn on it. Move it by hand in Mapping → 3D Stack if you're sure.", rev: sess.rev, item_id: `refile_${m.map_id}`, session: sess }; },
+      return { ok: false, code: "refile_refused", message: "Line up plans (experimental): This plan shows another floor, but things are drawn on it. Move it by hand in Mapping → Line up floors if you're sure.", rev: sess.rev, item_id: `refile_${m.map_id}`, session: sess }; },
     plan_build_answer: (m) => { sess = { ...sess, questions: sess.questions.map(q => (q.id === m.question_id ? { ...q, state: "answered", answer: m.answer } : q)) }; return { session: sess }; },
     plan_build_resume: { session: "pb_1" } });
   const commits = {};
@@ -184,7 +184,7 @@ const BASE = { maps_image_urls: { image_urls: { m1: "/signed/m1", m2: "/signed/m
   const rf = M.sent("plan_build_refile")[0];
   check("refile by hand: the plan and the floor, to the server", rf && rf.map_id === "m2" && rf.to_floor_id === "main", JSON.stringify(rf));
   check("refile by hand: refused and said", t().includes("This plan shows another floor, but things are drawn on it.") && t().includes("You say it shows Main")
-    && t().includes("are drawn on this plan; move it by hand in Mapping → 3D Stack if you're sure."), t());
+    && t().includes("are drawn on this plan; move it by hand in Mapping → Line up floors if you're sure."), t());
   const parts2 = all(M.sheet).filter(n => attr(n, "data-plan-build") !== undefined && attr(n, "data-plan-build") !== null);
   const quiet2 = parts2.filter(n => !/experimental/i.test(text(n)));
   check("experimental: still every part after saving and undoing", quiet2.length === 0, quiet2.map(n => text(n).slice(0, 80)));

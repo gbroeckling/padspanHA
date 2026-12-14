@@ -45,7 +45,7 @@ folding heading on that tab.
 | Theme: Follow the sun | off | on or off | Day (Light without Pro or the Looks pack) from sunrise to sunset, the theme you picked at night. | `theme_follow_sun` |
 | Units: Show lengths in feet and inches | off | on or off | Mapping's measuring and the rooms helper show feet and inches. Lengths are kept in metres either way. | `units_feet` |
 | Tips: Show a tip now and then | on | on or off | A tip about a feature this house has and doesn't use yet: at most one a day, none in an install's first week, never one seen before, never on a wall screen. No more tips on any tip turns it off. | `tips_enabled` |
-| 2D Map Mode: Replace 3D isometric view with flat 2D map | off | on or off | Experimental: the Overview shows the floor plan flat, with zoom and pan. | `overview_2d_mode` |
+| Overview map: Show the Flat map instead of the Tilted map | off | on or off | Experimental: the Overview shows the Flat map, the floor plan seen from above, with zoom and pan, instead of the Tilted map. | `overview_2d_mode` |
 
 ### Settings → Tracking → Rooms and timing
 
@@ -247,6 +247,8 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Overview | Warp | 50 | 0 to 100 | How strongly the signal distortion map is drawn. | `distortion_intensity` |
 | Overview | Heat: Source | 0 | 0 to 100 | Which readings the Radio Map overlay draws from. | `heatmap_source` |
 | Follow | Follow | empty |  | The devices you follow. Following a device with no name gives it one. | `followed_addrs` |
+| Follow | Follow | not set |  | One device followed: it joins the list as the server holds it, so what other screens follow stays. | `follow_add` |
+| Follow | Follow | not set |  | One device no longer followed: it leaves the list, and the rest stays. | `follow_remove` |
 | Locate | Locate: You | empty |  | Pro or the Presence insights add-on: which device is you, for directions. | `locate_self_key` |
 | Bluetooth | Scanners: Exclude | empty |  | Receivers left out of positioning. Nothing they recorded is deleted. | `excluded_scanners` |
 | Bluetooth | Scanners: Min signal: off | empty |  | For each receiver, readings weaker than this are ignored. | `scanner_min_rssi` |
@@ -308,10 +310,10 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Mapping → Atlas builder | Save view | 0 | -120 to 120 | Sideways offset between floors. | `overview_iso_horiz_gap` |
 | Mapping → Atlas builder | Save view | not set |  | The one floor shown; empty: all floors. | `overview_iso_focus` |
 | Mapping → Atlas builder | Save view | 1 | 0.4 to 2.5 | The Atlas's zoom. | `overview_iso_zoom` |
-| Mapping → 3D Stack | 3D Isometric Preview | 200 | 60 to 340 | Space between floors in the preview. | `maps_iso_floor_gap` |
-| Mapping → 3D Stack | 3D Isometric Preview | 0 | -120 to 120 | Sideways offset between floors in the preview. | `maps_iso_horiz_gap` |
-| Mapping → 3D Stack | 3D Isometric Preview: All floors | not set |  | The one floor shown; empty: all floors. | `maps_iso_focus` |
-| Mapping → 3D Stack | Floor Assignment & Ceiling Heights | empty | a list | Floor plans hidden from the 3D stack. | `hidden_map_ids` |
+| Mapping → Line up floors | Tilted map preview | 200 | 60 to 340 | Space between floors in the preview. | `maps_iso_floor_gap` |
+| Mapping → Line up floors | Tilted map preview | 0 | -120 to 120 | Sideways offset between floors in the preview. | `maps_iso_horiz_gap` |
+| Mapping → Line up floors | Tilted map preview: All floors | not set |  | The one floor shown; empty: all floors. | `maps_iso_focus` |
+| Mapping → Line up floors | Floor Assignment & Ceiling Heights | empty | a list | Floor plans with Show unticked: left out of the maps and Compare Maps. | `hidden_map_ids` |
 | Live Aboard → Furnish | People & devices | empty |  | Who carries which phone or tag. Kept in this home only. | `atlas_3d_carries` |
 <!-- /generated:elsewhere -->
 

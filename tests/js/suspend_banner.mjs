@@ -37,6 +37,8 @@ function extractMethod(name) {
 }
 
 const render = new Function(`const obj = { ${extractMethod("_renderCurrentView")} }; return obj._renderCurrentView;`)();
+// What the poll updates in place (the map's dots among them), as panel.js does it.
+const overviewPolled = new Function(`const obj = { ${extractMethod("_overviewPolled")} }; return obj._overviewPolled;`)();
 let now = 1_000_000;
 globalThis.performance = { now: () => now };
 let dots = 0;                           // round 7: the dots keep moving while the rebuild waits
@@ -52,6 +54,7 @@ const p = {
   _setupInMenu: () => false, _setupMenuShown: false,
   // 2026-11-22: and whether UniFi Utopia's Wi-Fi survey is there (_wifiProbe); not what this test is about.
   _wifiProbe: () => {},
+  _overviewPolled: overviewPolled,
 };
 const poll = () => {
   try { render.call(p, true); return "skipped"; }

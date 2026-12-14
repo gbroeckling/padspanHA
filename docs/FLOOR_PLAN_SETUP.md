@@ -39,7 +39,7 @@ With an AI Task set up, **Let Claude draw your rooms** (PadSpan Pro, or from Dec
 
 ## 4. Floors and their heights
 
-Only for a house with two indoor floors or more: how tall each floor is, so PadSpan can tell the floors apart. Until you set them, PadSpan uses an ordinary storey height (2.8 m). The same card is **Floor Heights** on **Mapping → 3D Stack**.
+Only for a house with two indoor floors or more: how tall each floor is, so PadSpan can tell the floors apart. Until you set them, PadSpan uses an ordinary storey height (2.8 m). The same card is **Floor Heights** on **Mapping → Line up floors**.
 
 ## 5. Place receivers and set their heights
 
@@ -55,11 +55,11 @@ This is the step that's easy to miss. Until you select **Put it on the map**, yo
 
 ## More than one floor
 
-Upload one plan per floor and set each one's scale. There is no master map: each plan has its own place in metres, and lining one up moves only that plan. In **Mapping → 3D Stack**, choose a **Reference** and a **Target**, drag the Target until the stairs and outside walls line up (or use **Point Align**), then select **Save Alignment**. **Compare Maps** in the Library rates how well the floors line up.
+Upload one plan per floor and set each one's scale. There is no master map: each plan has its own place in metres, and lining one up moves only that plan. In **Mapping → Line up floors**, choose a **Reference** and a **Target**, drag the Target until the stairs and outside walls line up (or use **Point Align**), then select **Save Alignment**. **Compare Maps** in the Library rates how well the floors line up.
 
 ## The Mapping tabs
 
-In Basic mode Mapping has **Library** and **Upload**. Advanced and Development mode add **Edit**, **3D Stack**, **Layout**, **Atlas builder**, **Export** and **Help**, plus **Furnish** while Live Aboard is on.
+In Basic mode Mapping has **Library** and **Upload**. Advanced and Development mode add **Edit**, **Line up floors**, **Layout**, **Atlas builder**, **Export** and **Help**, plus **Furnish** while Live Aboard is on.
 
 - **Edit**: the plan's own tools (Measure, Rooms, Receivers and Signal walls) outside the wizard. There, rooms and receivers are drafts until you press **Save Layout**.
 - **Layout**: the rooms and receivers in metres, the way positioning sees them, with no picture behind them. Rooms can be added there with no plan at all (**+ Add room**), and a Sweet Home 3D file imported (**Import floorplan (.sh3d)**). With **Settings → Features → Robot Vacuum Import** on (experimental), a robot vacuum's map can give you a plan and its rooms (from December 1, 2026, with PadSpan Pro or the Robot vacuum add-on). If the Overview says "Room and receiver layout not built yet", switch **Layout** to **Map placements** here and select **Commit this layout** (or use **Put it on the map** at the wizard's **Finish**).

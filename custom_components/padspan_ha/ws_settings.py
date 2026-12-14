@@ -671,6 +671,7 @@ _EVERYONE_KEYS = frozenset({
     "addon_sale_card_done", "house3d_free_card_done", "c4local_offer_done", "tips_state",
     "trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks",
     "onboarding_completed", "setup_progress", "health_reminder_last_ts", "locate_self_key", "followed_addrs",
+    "follow_add", "follow_remove",
     "hidden_map_ids", "lights_hidden", "maps_iso_floor_gap", "maps_iso_horiz_gap", "maps_iso_focus",
     "overview_iso_floor_gap", "overview_iso_horiz_gap", "overview_iso_focus", "overview_iso_zoom",
     "traceback_house_focus", "overview_show_walls", "overview_show_outdoor", "overview_show_trails",
@@ -743,6 +744,10 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("hidden_map_ids"): _LIST,
         vol.Optional("locate_self_key"): id_text,
         vol.Optional("followed_addrs"): _LIST,
+        # One Follow or Unfollow: these keys join or leave the list the server holds, so a screen
+        # opened before another one followed something can't drop it by sending its own whole list.
+        vol.Optional("follow_add"): _LIST,
+        vol.Optional("follow_remove"): _LIST,
         vol.Optional("health_reminder_enabled"): bool,
         # A time in seconds since 1970 (the panel sends Date.now()/1000), before the year 2286.
         vol.Optional("health_reminder_last_ts"): vol.All(vol.Any(float, int, None), vol.Any(None, vol.Range(min=0, max=1e10))),
@@ -1176,8 +1181,24 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             # persisting who "you" are.
             _lsk = str(msg.get("locate_self_key") or "")
             payload["locate_self_key"] = _lsk if _addon_after(hass, st, msg, "insights") else ""
-        if "followed_addrs" in msg:
-            _new_followed = [x.upper() for x in _texts(msg["followed_addrs"])]
+        _follow_merge = None
+        if "followed_addrs" in msg or "follow_add" in msg or "follow_remove" in msg:
+            _follow_add = [x.upper() for x in _texts(msg.get("follow_add"))]
+            _follow_drop = {x.upper() for x in _texts(msg.get("follow_remove"))}
+
+            def _merged_follows(held: Any) -> list[str]:
+                """The list to save: the one sent, else the one held, with the added keys after it and the
+                removed ones out; uppercase, each once, in order; never past SETTINGS_LIST_MAX, the most a whole
+                list sent may hold (a full list keeps every key it has, and one added past it is not)."""
+                base = msg["followed_addrs"] if "followed_addrs" in msg else held
+                out: list[str] = []
+                for _k in [str(x).strip().upper() for x in (base or []) if isinstance(x, str)] + _follow_add:
+                    if _k and _k not in _follow_drop and _k not in out and len(out) < SETTINGS_LIST_MAX:
+                        out.append(_k)
+                return out
+
+            _follow_merge = _merged_follows
+            _new_followed = _follow_merge(st.data.get("followed_addrs") or [])
             payload["followed_addrs"] = _new_followed
             try:
                 _old_followed = set(str(x).upper() for x in (st.data.get("followed_addrs") or []))
@@ -1941,6 +1962,10 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             _stepped = _step()
             if inspect.isawaitable(_stepped):
                 await _stepped
+        # A Follow or Unfollow is merged into the list as it is NOW, after the steps above waited: one
+        # from another screen in between is kept.
+        if _follow_merge is not None and "followed_addrs" not in msg:
+            payload["followed_addrs"] = _follow_merge(st.data.get("followed_addrs") or [])
         _tel_before = bool(st.data.get("telemetry_enabled"))
         _admins_before = bool(st.data.get("panels_admin_only"))
         await st.async_set(**payload)

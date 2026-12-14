@@ -233,7 +233,9 @@ export function renderClassic(ctx){
   };
 
   const dataMode = ctx.state.dataMode || "sample";
-  const liveSnap = ctx.state.live?.snapshot || null;
+  // let, not const: the Flat map and the room grid are drawn again from the
+  // newest snapshot on the poll (_mapRedraw below), without the rest.
+  let liveSnap = ctx.state.live?.snapshot || null;
 
   // When live mode is active but snapshot hasn't arrived yet, show placeholder.
   // Same while the server has not said which mode (#88): the "sample"
@@ -244,6 +246,13 @@ export function renderClassic(ctx){
   // Before any room is drawn, who is where comes first; the card registers
   // its own updater for the panel's poll (cleared here when it isn't shown).
   ctx.state._whosWhereUpdate = null;
+  // The map's and the People card's poll updaters too: each part registers
+  // its own below when it is drawn. A flat map left the stacked map's
+  // updater from an earlier draw, so the poll moved markers on a map no
+  // longer on screen and never redrew the one that was.
+  ctx.state._isoUpdateObjects = null;
+  ctx.state._occupancyUpdate = null;
+  ctx.state._mapRedraw = null;
   const _noRoomsDrawn = !Object.keys((ctx.state.model || {}).room_geometry_m || {}).length;
   const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;
   // The demo house says so, with the way back, where it can't be missed.
@@ -280,7 +289,7 @@ export function renderClassic(ctx){
     : objSummary.total) : tagsCount;
   const unidentifiedCount = objSummary ? objSummary.unidentified : 0;
 
-  const radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
+  let radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
   const radiosCount = radios.length;
   // Active-to-passive split. ACTIVE means the radio TRANSMITS — it sends
   // SCAN_REQ and reads the SCAN_RSP that comes back; PASSIVE only listens.
@@ -921,7 +930,16 @@ export function renderClassic(ctx){
     // replaces a projection that took world coordinates derived from where
     // someone had dragged a picture — which is why deleting a plan used to
     // move the house, and why an unmeasured install drew nothing at all.
-    const _fabF = fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    //
+    // The projection holds the Gap and L/R it was made with, so the sliders
+    // make it again (_regap). With one made per mount, moving Gap changed only
+    // the slab depth and the frame while every floor stayed put; the next full
+    // render (Outdoor's settings write, Save) then jumped to wherever Gap had
+    // got to — a low Gap left the floors piled on one another — and the
+    // slider again did nothing. Same rooms and storeys for any gap: only
+    // where they land moves.
+    const _frameAtGaps = () => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    let _fabF = _frameAtGaps();
     const _fabOK = !!(_fabF && !_fabF.empty && _fabF.levels && _fabF.levels.length);
     // ── Fabric helpers ──────────────────────────────────────────────────────
     // The storey a floor is drawn at; undefined for a floor the fabric has no
@@ -1189,6 +1207,11 @@ export function renderClassic(ctx){
       // knows how far stitched-map geometry actually reaches.  Union of both
       // — framing never shrinks, content can no longer be clipped.
       _isoBB = {minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+      // Frozen per BUILD, once the building is drawn (below). Left frozen from
+      // the first build, every rebuild in place (Outdoor, Gap, L/R, a floor)
+      // tracked nothing and fell back to the heuristic box, which cut the top
+      // floor off.
+      _isoBBFrozen = false;
       // The frame. Content decides, both axes: the tracked extent of what was
       // drawn plus a pad, the heuristic box only as the fallback for a build
       // that drew nothing. The legend is laid out from _isoBB.minX and sits
@@ -1213,7 +1236,17 @@ export function renderClassic(ctx){
           const PAD = Math.max(12, Math.min(60, FRAME_PAD_F * (_isoBB.maxX - _isoBB.minX)));
           const x0=_isoBB.minX-PAD;
           const x1=_isoBB.maxX+PAD;
-          const y0=Math.min(vy, _isoBB.minY-PAD);
+          // The top is the drawing's too. min() with the heuristic's y, which
+          // never rises above 0, kept the frame's top at 0 whatever was drawn:
+          // the lower the Gap, the more empty band above the house, so Gap
+          // slid the whole map down the screen instead of closing the stack.
+          // Above the drawing, room for what an annotation draws over its
+          // anchor at this frame's annotation scale (ANN_ABOVE: an away
+          // crosshair 27 units up, a scanner's name plate 22, a tag's
+          // confidence ring 24), so a scanner or a tag at the top floor's far
+          // corner is not cut off now that the top is the drawing's.
+          const ANN_ABOVE = 28;
+          const y0=_isoBB.minY-Math.max(PAD, Math.ceil(ANN_ABOVE * _annScaleFor(_annHostW(), x1 - x0)));
           const y1=_isoBB.maxY + 24 + LEGEND_H + 20;
           vx=x0; vy=y0; vw=x1-x0; vh=y1-y0;
         }
@@ -2200,7 +2233,7 @@ export function renderClassic(ctx){
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes
     ctx.state._isoBuildPending = true;
-    isoDiv.innerHTML = `<div style="text-align:center;padding:60px 0;color:#52b788;font-size:13px">Building 3D map\u2026</div>`;
+    isoDiv.innerHTML = `<div style="text-align:center;padding:60px 0;color:#52b788;font-size:13px">${t("Drawing the tilted map…")}</div>`;
     _isoProgressFill.style.transition = "none";
     _isoProgressFill.style.width = "40%";
     _isoProgressFill.style.background = "#a855f7";
@@ -2386,11 +2419,18 @@ export function renderClassic(ctx){
     // reached fade-back-in — the map stayed near-invisible for the whole
     // drag. Same 150ms debounce the heat/contrast sliders already use
     // below, for the identical reason.
+    // The projection follows the spacing sliders: a new frame at the current
+    // Gap and L/R, and every room's middle placed in it again.
+    const _regap = () => {
+      _ovFG = ctx.state._overviewFloorGap;
+      _ovHG = ctx.state._overviewHorizGap;
+      _fabF = _frameAtGaps();
+      _rebuildPositions();
+    };
     ovGapSlider.addEventListener("input",()=>{
       ctx.state._overviewFloorGap = parseInt(ovGapSlider.value, 10);
-      _ovFG = ctx.state._overviewFloorGap;
       ovGapLbl.textContent = String(ctx.state._overviewFloorGap);
-      _rebuildPositions();
+      _regap();
       if (_ovGapDebounce) clearTimeout(_ovGapDebounce);
       _ovGapDebounce = setTimeout(() => { _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx)); }, 150);  // _overviewIsoFocus was never set: every floor drew unfocused, at 10%
     });
@@ -2405,9 +2445,8 @@ export function renderClassic(ctx){
     ovHorizSlider.value = String(ctx.state._overviewHorizGap);
     ovHorizSlider.addEventListener("input",()=>{
       ctx.state._overviewHorizGap = parseInt(ovHorizSlider.value, 10);
-      _ovHG = ctx.state._overviewHorizGap;
       ovHorizLbl.textContent = String(ctx.state._overviewHorizGap);
-      _rebuildPositions();
+      _regap();
       if (_ovGapDebounce) clearTimeout(_ovGapDebounce);
       _ovGapDebounce = setTimeout(() => { _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx)); }, 150);  // _overviewIsoFocus was never set: every floor drew unfocused, at 10%
     });
@@ -2523,13 +2562,13 @@ export function renderClassic(ctx){
     ovResetBtn.title = t("Reset sliders to default values and clear the saved layout");
     ovResetBtn.textContent = t("Reset");
     ovResetBtn.addEventListener("click", async ()=>{
-      ctx.state._overviewFloorGap = 150; _ovFG = 150;
-      ctx.state._overviewHorizGap = 0;   _ovHG = 0;
+      ctx.state._overviewFloorGap = 150;
+      ctx.state._overviewHorizGap = 0;
       ctx.state._overviewIsoFocusIdx = 0;
       ovGapSlider.value   = "150"; ovGapLbl.textContent   = "150";
       ovHorizSlider.value = "0";   ovHorizLbl.textContent = "0";
       focusSlider.value   = "0";   focusLbl.textContent   = t("All floors");
-      _rebuildPositions();
+      _regap();
       _rebuildIso(null);
       ovResetBtn.disabled = true;
       try{
@@ -2548,8 +2587,8 @@ export function renderClassic(ctx){
     const ovTo2d = document.createElement("button");
     ovTo2d.className = "btn inline";
     ovTo2d.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
-    ovTo2d.textContent = "▣ " + t("Overhead");
-    ovTo2d.title = t("Switch to the large top-down overhead map");
+    ovTo2d.textContent = "▣ " + t("Flat map");
+    ovTo2d.title = t("Switch to the Flat map, seen from straight above");
     ovTo2d.addEventListener("click", async ()=>{
       ovTo2d.disabled = true;
       try { await ctx.actions.settingsSet({ overview_2d_mode: true }); }
@@ -3004,6 +3043,28 @@ export function renderClassic(ctx){
   // Always try iso floor stack first; falls back to sample floor plan or room grid if no maps
   const mapEl = renderIsoFloorStack();
   if (mapEl) mapEl.setAttribute("data-padspan-map", "true");
+  // A map that does not update in place (the Flat map, the room grid, the
+  // sample floor plan): the poll draws THAT element again from the newest
+  // snapshot, every 20 s at most (panel.js _overviewPolled), and swaps it in.
+  // Nothing else on the Overview is drawn again, so no card reloads, closes
+  // or loses what is typed in it. It was never drawn again at all, so
+  // nothing new showed on it until a click or a reload.
+  if (mapEl && typeof ctx.state._isoUpdateObjects !== "function") {
+    let shown = mapEl, drawnAt = Date.now();
+    ctx.state._mapRedraw = () => {
+      if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+      drawnAt = Date.now();
+      liveSnap = ctx.state.live?.snapshot || null;
+      radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
+      const next = renderIsoFloorStack();
+      if (!next) return;
+      next.setAttribute("data-padspan-map", "true");
+      shown.parentNode.replaceChild(next, shown);
+      shown = next;
+      // The rooms got drawn meanwhile: the tilted map updates itself from here on.
+      if (typeof ctx.state._isoUpdateObjects === "function") ctx.state._mapRedraw = null;
+    };
+  }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
 
   // ── SUSPENDED banner builder (used by both basic + advanced sections) ──
@@ -4035,15 +4096,43 @@ export function renderClassic(ctx){
       occWhy.textContent = why.join(" · ") || (res.hybrid_enabled === false ? t("phones only — hybrid off") : t("no sensors active"));
     };
 
-    // Async load
-    (async () => {
+    // Async load, then again with the poll (panel.js _overviewPolled): who
+    // came in, a phone given to someone, a guest, without a reload. At most
+    // every 30 s, as the Atlas's room sheet asks it (occupancy_estimate does
+    // real work), and the 30 s are the page's, not this drawing's
+    // (ctx.state._occLast): the Overview drawn again within them shows the
+    // last answer at once instead of asking again. A failed refresh keeps
+    // what the card shows.
+    // A call still out after a minute counts as lost.
+    const _occLast = () => {
+      const l = ctx.state._occLast || { at: 0, res: null, busy: false };
+      return (l.busy && Date.now() - l.at > 60000) ? { ...l, busy: false } : l;
+    };
+    const _occLoad = async (first) => {
+      const prev = _occLast();
+      ctx.state._occLast = { at: Date.now(), res: prev.res, busy: true };
       try {
-        _fill(await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"}));
+        const res = await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"});
+        ctx.state._occLast = { at: ctx.state._occLast.at, res, busy: false };
+        if (occCard.isConnected !== false) _fill(res);
       } catch(e) {
-        occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
-        occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
+        ctx.state._occLast = { ..._occLast(), busy: false };
+        if (first && !prev.res) {
+          occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
+          occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
+        }
       }
-    })();
+    };
+    {
+      const last = _occLast();
+      if (last.res) _fill(last.res);
+      if (!last.busy && (!last.res || Date.now() - last.at >= 30000)) _occLoad(true);
+    }
+    ctx.state._occupancyUpdate = () => {
+      const last = _occLast();
+      if (occCard.isConnected === false || last.busy || Date.now() - last.at < 30000) return;
+      _occLoad(false);
+    };
 
     // Click → detail modal
     occCard.addEventListener("click", async () => {

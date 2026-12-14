@@ -403,7 +403,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     // Experimental badge
     const badge2d = document.createElement("div");
     badge2d.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px";
-    badge2d.innerHTML = `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#422006;color:#fbbf24;border:1px solid #92400e;font-weight:700">EXPERIMENTAL</span><span style="font-size:12px;color:#94a3b8">2D Map Mode</span>`;
+    badge2d.innerHTML = `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#422006;color:#fbbf24;border:1px solid #92400e;font-weight:700">EXPERIMENTAL</span><span style="font-size:12px;color:#94a3b8">${t("Flat map")}</span>`;
     outer.appendChild(badge2d);
 
     // Filter toggles
@@ -435,8 +435,8 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const viewTo3d = document.createElement("button");
     viewTo3d.className = "btn inline";
     viewTo3d.style.cssText = "font-size:11px;padding:2px 8px;color:#94a3b8;border-color:#334155";
-    viewTo3d.textContent = "◈ " + t("3D view");
-    viewTo3d.title = t("Switch to the 3D stacked-floor view");
+    viewTo3d.textContent = "◈ " + t("Tilted map");
+    viewTo3d.title = t("Switch to the Tilted map, your floors stacked");
     viewTo3d.addEventListener("click", async () => {
       viewTo3d.disabled = true;
       try { await ctx.actions.settingsSet({ overview_2d_mode: false }); }

@@ -172,7 +172,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const ctx = makeCtx({ answers: { vacuum_import_commit: FIX("commit_relinked") } });
   const { box } = fitBox(ctx, FIX("preview_no_fit"));
   const text = box.textContent;
-  check("no-fit", text.includes("No fit to suggest: it needs two or more rooms on the robot's map (1 here) and three or more on this floor (7 here), and one clear best place. Add the map picture only and line it up in 3D Stack.")
+  check("no-fit", text.includes("No fit to suggest: it needs two or more rooms on the robot's map (1 here) and three or more on this floor (7 here), and one clear best place. Add the map picture only and line it up in Mapping → Line up floors.")
     && !mapOf(box) && text.includes("To link the robot anyway, place its map by hand:"), text);
   await press(btnText(box, "Place it by hand"));
   const svg = mapOf(box) ? mapOf(box).innerHTML : "";

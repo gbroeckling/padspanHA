@@ -63,6 +63,8 @@ _CASES = [
     # review follow-ups
     "a Sample-mode page load sends none of the report's queued counts",
     "following in Sample mode never reaches the real follow list, and Live gets its own back",
+    "an open screen takes the follow list from every settings read, and a click changes only its own key",
+    "a server not yet restarted after the update refuses follow_add: the whole list goes, and the click stays",
     "the preview is per browser: one screen's Sample never turns another, nor the server",
     "no choice yet: the server's Sample from before is kept on load, and only a turn to Live follows later",
     "theme and look changes go through in Sample mode; other settings do not",

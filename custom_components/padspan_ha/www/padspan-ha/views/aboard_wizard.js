@@ -285,7 +285,7 @@ export async function openLiveAboardWizard(ctx, step) {
           note.textContent = "Saved."; note.style.color = "#52b788"; draw();
         } catch (e) { note.textContent = "Could not save: " + String((e && e.message) || e); note.style.color = "#f87171"; }
       }, true), note]));
-      out.push(tip("Measure from one floor's surface to the next one's. Mapping → 3D Stack has the same numbers with the floors drawn stacked."));
+      out.push(tip("Measure from one floor's surface to the next one's. Mapping → Line up floors has the same numbers with the floors drawn stacked."));
       return out;
     },
     rooms(s, c) {

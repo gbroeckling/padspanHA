@@ -1113,7 +1113,7 @@ function _svgAlignReference() {
 
 function _svgAlignDrag() {
   return `<svg viewBox="0 0 400 240" xmlns="http://www.w3.org/2000/svg" width="100%" style="max-height:220px;background:#071008;border-radius:8px;display:block">
-<text x="200" y="18" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="700" font-family="system-ui">${t("Alignment Overlay in Mapping → 3D Stack")}</text>
+<text x="200" y="18" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="700" font-family="system-ui">${t("Alignment Overlay in Mapping → Line up floors")}</text>
 <rect x="30" y="32" width="340" height="36" rx="6" fill="#0a150e" stroke="#1b3526" stroke-width="1"/>
 <text x="46" y="55" fill="#94a3b8" font-size="10" font-family="system-ui">${t("Reference (fixed)")}</text>
 <rect x="200" y="40" width="158" height="20" rx="4" fill="#0a150e" stroke="#fbbf24" stroke-width="0.8"/>
@@ -1178,8 +1178,8 @@ function _svgRotateImage() {
 <text x="100" y="54" text-anchor="middle" fill="#ef4444" font-size="9" font-weight="600" font-family="system-ui">${t("Before rotation")}</text>
 <line x1="50" y1="70" x2="80" y2="120" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,2"/>
 <rect x="55" y="72" width="30" height="20" rx="2" fill="#ef444420" stroke="#ef4444" stroke-width="0.6" transform="rotate(-25 70 82)"/>
-<text x="100" y="90" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("Rooms tilted in")}</text>
-<text x="100" y="102" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("3D stack view")}</text>
+<text x="100" y="90" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("Rooms crooked on")}</text>
+<text x="100" y="102" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("the tilted map")}</text>
 <text x="100" y="128" text-anchor="middle" fill="#ef4444" font-size="8" font-family="system-ui">${t("✗ Walls don't align")}</text>
 <rect x="230" y="34" width="140" height="100" rx="6" fill="#0a150e" stroke="#52b788" stroke-width="1.5"/>
 <text x="300" y="54" text-anchor="middle" fill="#52b788" font-size="9" font-weight="600" font-family="system-ui">${t("After rotation")}</text>
@@ -1188,12 +1188,12 @@ function _svgRotateImage() {
 <rect x="310" y="68" width="40" height="30" rx="2" fill="#52b78815" stroke="#52b788" stroke-width="0.6"/>
 <text x="330" y="87" text-anchor="middle" fill="#52b788" font-size="7" font-family="system-ui">${t("Bath")}</text>
 <text x="300" y="115" text-anchor="middle" fill="#52b788" font-size="8" font-family="system-ui">${t("✓ Clean alignment")}</text>
-<text x="300" y="128" text-anchor="middle" fill="#52b788" font-size="8" font-family="system-ui">${t("✓ Walls straight in 3D")}</text>
+<text x="300" y="128" text-anchor="middle" fill="#52b788" font-size="8" font-family="system-ui">${t("✓ Straight on the tilted map")}</text>
 <g class="ra"><path d="M185 110 A20 20 0 0 1 215 110" fill="none" stroke="#60a5fa" stroke-width="2"/><polygon points="214,106 218,112 212,112" fill="#60a5fa"/></g>
 <rect x="20" y="148" width="360" height="80" rx="6" fill="#0a150e" stroke="#1b3526" stroke-width="1"/>
 <text x="200" y="168" text-anchor="middle" fill="#60a5fa" font-size="9" font-weight="600" font-family="system-ui">${t("Rotate your floor plan image in Edit BEFORE drawing rooms")}</text>
 <text x="200" y="184" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("Most floor plans from estate agents or architects are rotated")}</text>
-<text x="200" y="198" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("so north faces up. But in the 3D stack view, walls should run")}</text>
+<text x="200" y="198" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("so north faces up. But on the tilted map, walls should run")}</text>
 <text x="200" y="212" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("parallel to the screen edges for clean alignment. Use Edit →")}</text>
 <text x="200" y="226" text-anchor="middle" fill="#52b788" font-size="9" font-weight="600" font-family="system-ui">${t("Rotate Image to fix this before placing any room boundaries.")}</text>
 </svg>`;
@@ -1218,14 +1218,14 @@ function _svgFactoryReset() {
 
 function _svg2dMode() {
   return `<svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" width="100%" style="max-height:180px;background:#071008;border-radius:8px;display:block">
-<text x="200" y="18" text-anchor="middle" fill="#60a5fa" font-size="11" font-weight="700" font-family="system-ui">${t("2D Flat Map vs 3D Isometric View")}</text>
+<text x="200" y="18" text-anchor="middle" fill="#60a5fa" font-size="11" font-weight="700" font-family="system-ui">${t("Flat map vs Tilted map")}</text>
 <rect x="20" y="30" width="170" height="110" rx="8" fill="#0a150e" stroke="#1b3526" stroke-width="1.5"/>
-<text x="105" y="50" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="600" font-family="system-ui">${t("3D Isometric (default)")}</text>
+<text x="105" y="50" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="600" font-family="system-ui">${t("Tilted map (default)")}</text>
 <g transform="skewX(-15) translate(55,55)"><rect width="80" height="50" rx="3" fill="#52b78815" stroke="#52b788" stroke-width="0.8"/></g>
 <g transform="skewX(-15) translate(55,35)"><rect width="80" height="50" rx="3" fill="#60a5fa15" stroke="#60a5fa" stroke-width="0.6" opacity="0.5"/></g>
-<text x="105" y="130" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("Stacked floors in 3D")}</text>
+<text x="105" y="130" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("Floors stacked, tilted")}</text>
 <rect x="210" y="30" width="170" height="110" rx="8" fill="#0a150e" stroke="#60a5fa" stroke-width="1.5"/>
-<text x="295" y="50" text-anchor="middle" fill="#60a5fa" font-size="10" font-weight="600" font-family="system-ui">${t("2D Flat Map")}</text>
+<text x="295" y="50" text-anchor="middle" fill="#60a5fa" font-size="10" font-weight="600" font-family="system-ui">${t("Flat map")}</text>
 <rect x="230" y="58" width="130" height="70" rx="4" fill="#52b78815" stroke="#52b788" stroke-width="0.8"/>
 <rect x="238" y="66" width="45" height="25" rx="2" fill="#52b78815" stroke="#52b788" stroke-width="0.5"/>
 <text x="260" y="82" text-anchor="middle" fill="#52b788" font-size="7" font-family="system-ui">${t("Kitchen")}</text>
@@ -1234,8 +1234,8 @@ function _svg2dMode() {
 <circle cx="275" cy="105" r="4" fill="#14b8a6"/><text x="275" y="108" text-anchor="middle" fill="white" font-size="5" font-weight="700" font-family="system-ui">AL</text>
 <text x="295" y="130" text-anchor="middle" fill="#64748b" font-size="8" font-family="system-ui">${t("Zoom + pan, no tilt")}</text>
 <rect x="20" y="150" width="360" height="40" rx="6" fill="#0a150e" stroke="#1b3526" stroke-width="1"/>
-<text x="200" y="168" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("Enable in Settings → Appearance → 2D Flat Map Mode.")}</text>
-<text x="200" y="182" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("Replaces the 3D isometric view with a flat zoomable map.")}</text>
+<text x="200" y="168" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("Turn it on in Settings → Appearance → Overview map.")}</text>
+<text x="200" y="182" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="system-ui">${t("Replaces the tilted map with a flat map you can zoom.")}</text>
 </svg>`;
 }
 
@@ -1599,7 +1599,7 @@ const WALKTHROUGHS = [
     summary: () => t("Upload a floor plan, set its scale, draw the rooms and place your receivers on it."),
     steps: [
       { title: () => t("Upload Your Floor Plan"),                 text: () => t("The easy way is guided: click Setup at the top of Mapping, or Start Setup Wizard in an empty Library, and it takes you through every step below (in Basic mode, Open on a plan starts it too). By hand: go to Mapping → Upload (an administrator's tab), pick the Floor (from HA) the plan belongs to, choose the picture (PNG, JPG, even a photo of a paper plan), crop it if you like and click Upload & Convert."), svg: _svgUpload },
-      { title: () => t("Rotate the Image if Needed"),             text: () => t("If the plan sits at an angle, straighten it before you draw: walls that run along the screen's edges line up best between floors in 3D. In Edit, click Rotate Image, use -90°, -15°, -5°, +5°, +15° or +90° (0° starts again) and click Apply Rotation. Anything already drawn turns with it; if the scale can't be kept, PadSpan asks you to measure again. Once a plan is tied to another in 3D Stack, Rotate Image is hidden."), svg: _svgRotateImage },
+      { title: () => t("Rotate the Image if Needed"),             text: () => t("If the plan sits at an angle, straighten it before you draw: walls that run along the screen's edges line up best between floors. In Edit, click Rotate Image, use -90°, -15°, -5°, +5°, +15° or +90° (0° starts again) and click Apply Rotation. Anything already drawn turns with it; if the scale can't be kept, PadSpan asks you to measure again. Once a plan is tied to another in Line up floors, Rotate Image is hidden."), svg: _svgRotateImage },
       { title: () => t("Set the Scale"),                          text: () => t("In Edit, click 📏 Measure. Click two points you know the real distance between (a wall, a doorway), type it in metres and click Add 1st Measurement. Do the same with two points at a different angle and click Add 2nd Measurement, then Save Scale. The second angle shows whether the picture is stretched. Walls, heights and lining up floors all need the scale."), svg: _svgAlignReference },
       { title: () => t("Draw Room Boundaries"),                   text: () => t("Click Rooms and pick the room in Choose room… (these are your Home Assistant areas). Click its corners on the plan, then double-click or click Finish outline once you have 3 points or more; Undo point takes back a click. A room marked ⚠ is already drawn on another plan, so drawing it here makes a second copy. When the rooms are done, click Save Layout: until then they're only a draft."), svg: _svgDrawRooms },
       { title: () => t("Place Your Receivers"),                   text: () => t("Click Receivers. In Live BLE Receivers, click Add next to a receiver: it appears in the middle of the map, already in its Home Assistant room. Drag it to where it's really mounted. Double-clicking the map adds a blank \"Receiver N\" instead, one that isn't tied to any real receiver."), svg: _svgPlaceScanners },
@@ -1610,19 +1610,19 @@ const WALKTHROUGHS = [
     id: "floor_alignment",
     title: () => t("Lining Up Your Floors"),
     icon: "📐",
-    summary: () => t("Align your floor plans in Mapping → 3D Stack so each floor sits exactly over the one below it."),
+    summary: () => t("Align your floor plans in Mapping → Line up floors so each floor sits exactly over the one below it."),
     steps: [
       { title: () => t("Why Your Floors Need Lining Up"),
-        text: () => t("When your home has several floor plans (ground floor, first floor, basement), PadSpan stacks them in 3D. Each plan carries its own placement in real metres: where it sits, how big it is and which way it faces. Until you line the floors up against each other, the stairwell upstairs won't sit over the stairwell below. There's no master map: aligning one plan moves that plan and nothing else. Set each floor's height first, in Floor Heights at the top of 3D Stack."),
+        text: () => t("When your home has several floor plans (ground floor, first floor, basement), PadSpan stacks them, one floor above the other. Each plan carries its own placement in real metres: where it sits, how big it is and which way it faces. Until you line the floors up against each other, the stairwell upstairs won't sit over the stairwell below. There's no master map: aligning one plan moves that plan and nothing else. Set each floor's height first, in Floor Heights at the top of Line up floors."),
         svg: _svgAlignWhy },
       { title: () => t("Measure Your Reference First"),
         text: () => t("You always align a Target plan onto a Reference plan, and the Reference must be measured: without a scale it has no size in metres to line anything up against. In Edit, click 📏 Measure, take your two measurements and click Save Scale. The Library shows \"not placed\" for a plan that hasn't been measured yet. Pick your most accurate plan as the Reference, usually the ground floor. It also needs to be easy to read with another floor on top: the Target is drawn see-through over it, and a plan with thin, faint lines disappears underneath."),
         svg: _svgAlignReference },
       { title: () => t("Drag the Target Into Place"),
-        text: () => t("Open Mapping → 3D Stack and scroll to Alignment Overlay. Choose the Reference (fixed) and the Target (draggable); ⚠ marks a plan that isn't placed yet. If the Target has never been placed, the readout says Not placed: press Reset to start it on top of the Reference. Then drag the Target until shared features line up: stairwells, outside walls, chimneys. Scale + and Scale − resize it, with Lock AR turned off, X − and X + stretch it left-right only, and −15°, ﹢15° and 0° turn it. Zoom and Opacity change only your view."),
+        text: () => t("Open Mapping → Line up floors and scroll to Alignment Overlay. Choose the Reference (fixed) and the Target (draggable); ⚠ marks a plan that isn't placed yet. If the Target has never been placed, the readout says Not placed: press Reset to start it on top of the Reference. Then drag the Target until shared features line up: stairwells, outside walls, chimneys. Scale + and Scale − resize it, with Lock AR turned off, X − and X + stretch it left-right only, and −15°, ﹢15° and 0° turn it. Zoom and Opacity change only your view."),
         svg: _svgAlignDrag },
       { title: () => t("Save It — or Use Point Align"),
-        text: () => t("Nothing is saved while you drag. Click Save Alignment to keep the Target's new position. If that position would put more than half of the plan's calibration points off the map, PadSpan refuses, changes nothing and tells you why. For a close fit, click Point Align instead: click the same real point on both plans (it switches between them for you) until you have 3 pairs or more, click Compute, check the preview and click Apply. Apply moves the Target on screen; click Save Alignment to keep it. Repeat for each floor, then check the 3D preview further down the tab, or Compare Maps in the Library."),
+        text: () => t("Nothing is saved while you drag. Click Save Alignment to keep the Target's new position. If that position would put more than half of the plan's calibration points off the map, PadSpan refuses, changes nothing and tells you why. For a close fit, click Point Align instead: click the same real point on both plans (it switches between them for you) until you have 3 pairs or more, click Compute, check the preview and click Apply. Apply moves the Target on screen; click Save Alignment to keep it. Repeat for each floor, then check the tilted preview further down the tab, or Compare Maps in the Library."),
         svg: _svgAlignSave },
     ],
   },
@@ -1630,11 +1630,11 @@ const WALKTHROUGHS = [
     id: "dashboard",
     title: () => t("Reading the Dashboard"),
     icon: "📊",
-    summary: () => t("Understand the Overview: its counts, the 3D map, the overhead map, and Follow."),
+    summary: () => t("Understand the Overview: its counts, the Tilted map, the Flat map, and Follow."),
     steps: [
       { title: () => t("Overview — Summary Counts"),              text: () => t("Basic mode shows counts of rooms, objects, scanners and calibration points above the map. Advanced mode shows People in building at the top and, under the map, cards for Rooms, Objects, Bluetooth radios and Calibration; their buttons (View rooms list, All objects, View radios list) open full lists. Click a row for its details."), svg: _svgKpiCards },
-      { title: () => t("The Map — What's Where"),                 text: () => t("Once rooms are drawn, the map is a 3D stack of your floors. Green rings are receivers (a red blinking inner ring means that receiver uses active scanning). Devices you follow are amber markers with a percentage; turn Pins on to show your other named devices too. Before any rooms are drawn, Who's where now lists each room and who is in it instead."), svg: _svgRoomGrid },
-      { title: () => t("2D Overhead Map"),                        text: () => t("Prefer a flat view? Press ▣ Overhead on the 3D map, or turn on Settings → Appearance → 2D Map Mode. The overhead map (marked experimental) zooms with the mouse wheel and pans by dragging; ◈ 3D view goes back."), svg: _svg2dMode },
+      { title: () => t("The Map — What's Where"),                 text: () => t("Once rooms are drawn, the map is a tilted map of your floors, stacked one above the other. Green rings are receivers (a red blinking inner ring means that receiver uses active scanning). Devices you follow are amber markers with a percentage; turn Pins on to show your other named devices too. Before any rooms are drawn, Who's where now lists each room and who is in it instead."), svg: _svgRoomGrid },
+      { title: () => t("The Flat Map"),                        text: () => t("Prefer a flat view? Press ▣ Flat map on the Tilted map, or pick it in Settings → Appearance → Overview map. The Flat map (marked experimental) zooms with the mouse wheel and pans by dragging; ◈ Tilted map goes back."), svg: _svg2dMode },
       { title: () => t("Follow — Track a Specific Tag"),          text: () => t("Open Follow and pick a device in the search box. You'll see its room, its floor and when it was last heard, and a room map with a pulsing dot. Advanced mode adds which receivers hear it and a movement log."), svg: _svgFollowTab },
     ],
   },
@@ -1868,17 +1868,17 @@ const MANUAL_SECTIONS = [
   },
   {
     id: "floor_alignment",
-    title: () => t("Lining Up Floors (3D Stack)"),
+    title: () => t("Lining Up Floors (Mapping → Line up floors)"),
     icon: "📐",
     paragraphs: () => [
-      t("Each floor plan carries its own placement in real metres: where it sits in your home, how big it is, and which way it faces. When PadSpan stacks multiple maps in the 3D isometric view, it uses those placements — so floors only line up once you've aligned them against each other. With a single floor plan there's nothing to align. Either way, set each floor's height in Floor Heights at the top of the tab."),
-      t("There's no master map. Every map owns its placement, and aligning a map moves that map only — nothing else shifts with it. You align a Target onto a Reference, one pair at a time, under Alignment Overlay in Mapping → 3D Stack."),
+      t("Each floor plan carries its own placement in real metres: where it sits in your home, how big it is, and which way it faces. When PadSpan stacks multiple maps on the tilted map, it uses those placements — so floors only line up once you've aligned them against each other. With a single floor plan there's nothing to align. Either way, set each floor's height in Floor Heights at the top of the tab."),
+      t("There's no master map. Every map owns its placement, and aligning a map moves that map only — nothing else shifts with it. You align a Target onto a Reference, one pair at a time, under Alignment Overlay in Mapping → Line up floors."),
       t("Measure first: the Reference needs a scale, or there are no metres to line anything up against. In Edit, click 📏 Measure, take two measurements and click Save Scale. The Library shows \"not placed\" for a map with no scale yet, and a ⚠ marks it in the dropdowns. Until the Reference is measured, Reset and Point Align tell you to measure it first."),
       t("Choosing the Reference: pick the floor plan that (1) covers the largest footprint of your home, (2) is the most dimensionally accurate, and (3) is easy to see with another map laid over it. The last point matters more than you'd expect — the Target is drawn see-through on top, and a Reference with thin lines or low contrast disappears underneath, so you can't check the fit by eye. That's almost always the ground floor."),
       t("Aligning: choose the Reference (fixed) and the Target (draggable). If the Target has never been placed, the readout says Not placed — press Reset to start it on top of the Reference. Drag the Target until shared structural features line up: stairwells, exterior walls, chimneys, load-bearing walls that pass through multiple floors. Scale + and Scale − resize it, with Lock AR turned off, X − and X + stretch it left-right only, −15°, ﹢15° and 0° turn it, and Zoom and Opacity change only your view. Outside plans aren't in the dropdowns — they aren't aligned here."),
       t("Saving: nothing is written while you drag. Click Save Alignment to keep the Target's position. If it would leave more than half of that map's calibration points off the map, PadSpan refuses, changes nothing, and says so. If the new position disagrees with a tie-in saved earlier (+ Tie-in), it shows the conflict and offers Average & Save, Override & Save or Cancel."),
       t("Point Align: for a precise fit, click Point Align next to the Alignment Overlay heading. Click the same real-world point on both maps — a stairwell corner, the corner of an exterior wall — and it alternates between the two for you. With 3 or more pairs, click Compute and check the preview: Apply accepts it, Back returns you to placing points, Discard throws it away. Apply moves the Target on screen only — click Save Alignment to keep it. With Bake ticked (administrators), the button is Bake & Apply instead: it redraws the Target's picture to fit and saves it at once."),
-      t("Afterward, check the 3D preview further down the same tab. It shows the whole building stacked together, so a floor that's off is easy to spot. Compare Maps in the Library gives the fit a rating."),
+      t("Afterward, check the tilted preview further down the same tab. It shows the whole building stacked together, so a floor that's off is easy to spot. Compare Maps in the Library gives the fit a rating."),
     ],
   },
   {
@@ -2022,12 +2022,12 @@ const MANUAL_SECTIONS = [
   },
   {
     id: "view_modes_section",
-    title: () => t("2D Flat Map & View Modes"),
+    title: () => t("Tilted Map and Flat Map"),
     icon: "🗺️",
     paragraphs: () => [
       t("The Overview draws your house in two ways:"),
-      t("3D view (the default) — your floors stacked in a tilted 3D drawing, with rooms, receivers and devices. Its buttons focus one floor, space the floors apart and show outdoor areas: see 3D map controls under Overview Tab."),
-      t("Overhead (2D) view, experimental — a flat top-down map that zooms with the mouse wheel and pans by dragging. Press ▣ Overhead on the 3D map or turn on Settings → Appearance → 2D Map Mode; ◈ 3D view goes back. Handy on small screens or with one floor: see 2D overhead map controls under Overview Tab."),
+      t("Tilted map (the default) — your floors stacked in a tilted drawing, with rooms, receivers and devices. Its buttons focus one floor, space the floors apart and show outdoor areas: see Tilted map controls under Overview Tab."),
+      t("Flat map, experimental — a top-down map that zooms with the mouse wheel and pans by dragging. Press ▣ Flat map on the Tilted map or pick it in Settings → Appearance → Overview map; ◈ Tilted map goes back. Handy on small screens or with one floor: see Flat map controls under Overview Tab."),
     ],
   },
   {
@@ -2053,7 +2053,7 @@ const MANUAL_SECTIONS = [
       t("Email alerts not sending — email is sent through Home Assistant's notify service. Confirm a notification integration (Gmail, SMTP, etc.) is set up in Home Assistant (Settings → Devices & services), then press Test Notification in Manage → Events."),
       t("Too many unknown devices cluttering the view — turn on Quiet mode (the Quiet switch on Overview) to hide unidentified devices, or use 'Clear unidentified' on Overview to remove them. Tagged and followed devices are always kept."),
       t("Sample data lingering — in Manage → Data, use Untag on leftover names, or the Orphan Polygons cleaner, to remove sample-mode leftovers."),
-      t("3D floor alignment looks wrong — after setting alignment in Mapping → 3D Stack, click Save Alignment. The 3D preview will then use the correct reference aspect ratio. Re-open and re-save if alignment was set in an older version."),
+      t("Floors don't line up on the tilted map — after setting alignment in Mapping → Line up floors, click Save Alignment. The tilted preview will then use the correct reference aspect ratio. Re-open and re-save if alignment was set in an older version."),
       t("Asking support for help — open Diagnostics (QA → Go to Diagnostics) or Monitor → Export for support, copy the report and email it to hello@traks.ca, or attach it to a GitHub issue (issues are public: remove personal details first)."),
     ],
   },
@@ -2240,7 +2240,7 @@ const QUICKSTART_SECTIONS = [
     icon: "⚙️",
     paragraphs: () => [
       t("Settings is in the menu in every mode. Basic shows the Appearance settings, with buttons for the usage report and guest tags; Advanced and Development mode have these tabs:"),
-      t("Appearance — room colours, Panel Style, Theme and 2D Map Mode. Floors come from Home Assistant (shown as \"Floor (HA)\" beside each room): add or change them in HA Settings → Areas, labels & zones."),
+      t("Appearance — room colours, Panel Style, Theme and Overview map (Tilted map or Flat map). Floors come from Home Assistant (shown as \"Floor (HA)\" beside each room): add or change them in HA Settings → Areas, labels & zones."),
       t("Scanner Map — where PadSpan estimates each scanner is, from your calibration points. Clear one map's calibration points here if you need to start that map again."),
       t("Tracking — Room Change Delay (how long before PadSpan confirms a room switch), Home/Away Timeout (how long before a missing device is marked away), guest tags, Phone Tracking (Private BLE) for an iPhone's or Apple Watch's IRK, positioning, receivers, performance and privacy."),
       t("Features — your PadSpan licence, the experimental switches and Forensics."),

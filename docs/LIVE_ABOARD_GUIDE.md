@@ -190,7 +190,7 @@ warm from outside.
 **Emergency:** a leak sensor, smoke alarm, gas alarm or CO alarm that goes off sends alarm rings across its room's floor and shows a red word over everything (**WET**, **SMOKE**, **GAS**, **CO**, or **ALARM** while it's still latched), so you see it from anywhere in the house. The banner across the top of every PadSpan page lists it until you reset it.
 
 **Mezzanines and open edges:** draw a mezzanine, gallery or loft as its own floor in Home Assistant.
-In Mapping → 3D Stack → Floor Heights, give the hall underneath its full height (floor to roof) and the
+In Mapping → Line up floors → Floor Heights, give the hall underneath its full height (floor to roof) and the
 mezzanine its real **base elevation**. Live Aboard then draws the mezzanine inside the hall, under
 the hall's roof. Where its edge is open in real life, mark it in Mapping → Edit → Signal walls
 (**Open edge: tap a room edge**, or draw it with the **Open (Loft)** material), and where it has a

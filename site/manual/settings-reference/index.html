@@ -105,7 +105,7 @@ folding heading on that tab.</p>
   <tr><td>Theme: Follow the sun</td><td>off</td><td>on or off</td><td>Day (Light without Pro or the Looks pack) from sunrise to sunset, the theme you picked at night.</td><td><code>theme_follow_sun</code></td></tr>
   <tr><td>Units: Show lengths in feet and inches</td><td>off</td><td>on or off</td><td>Mapping's measuring and the rooms helper show feet and inches. Lengths are kept in metres either way.</td><td><code>units_feet</code></td></tr>
   <tr><td>Tips: Show a tip now and then</td><td>on</td><td>on or off</td><td>A tip about a feature this house has and doesn't use yet: at most one a day, none in an install's first week, never one seen before, never on a wall screen. No more tips on any tip turns it off.</td><td><code>tips_enabled</code></td></tr>
-  <tr><td>2D Map Mode: Replace 3D isometric view with flat 2D map</td><td>off</td><td>on or off</td><td>Experimental: the Overview shows the floor plan flat, with zoom and pan.</td><td><code>overview_2d_mode</code></td></tr>
+  <tr><td>Overview map: Show the Flat map instead of the Tilted map</td><td>off</td><td>on or off</td><td>Experimental: the Overview shows the Flat map, the floor plan seen from above, with zoom and pan, instead of the Tilted map.</td><td><code>overview_2d_mode</code></td></tr>
 </table>
 </div>
 <h3 id="settings--tracking--rooms-and-timing">Settings → Tracking → Rooms and timing</h3>
@@ -317,6 +317,8 @@ folding heading on that tab.</p>
   <tr><td>Overview</td><td>Warp</td><td>50</td><td>0 to 100</td><td>How strongly the signal distortion map is drawn.</td><td><code>distortion_intensity</code></td></tr>
   <tr><td>Overview</td><td>Heat: Source</td><td>0</td><td>0 to 100</td><td>Which readings the Radio Map overlay draws from.</td><td><code>heatmap_source</code></td></tr>
   <tr><td>Follow</td><td>Follow</td><td>empty</td><td></td><td>The devices you follow. Following a device with no name gives it one.</td><td><code>followed_addrs</code></td></tr>
+  <tr><td>Follow</td><td>Follow</td><td>not set</td><td></td><td>One device followed: it joins the list as the server holds it, so what other screens follow stays.</td><td><code>follow_add</code></td></tr>
+  <tr><td>Follow</td><td>Follow</td><td>not set</td><td></td><td>One device no longer followed: it leaves the list, and the rest stays.</td><td><code>follow_remove</code></td></tr>
   <tr><td>Locate</td><td>Locate: You</td><td>empty</td><td></td><td>Pro or the Presence insights add-on: which device is you, for directions.</td><td><code>locate_self_key</code></td></tr>
   <tr><td>Bluetooth</td><td>Scanners: Exclude</td><td>empty</td><td></td><td>Receivers left out of positioning. Nothing they recorded is deleted.</td><td><code>excluded_scanners</code></td></tr>
   <tr><td>Bluetooth</td><td>Scanners: Min signal: off</td><td>empty</td><td></td><td>For each receiver, readings weaker than this are ignored.</td><td><code>scanner_min_rssi</code></td></tr>
@@ -378,10 +380,10 @@ folding heading on that tab.</p>
   <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>0</td><td>-120 to 120</td><td>Sideways offset between floors.</td><td><code>overview_iso_horiz_gap</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>not set</td><td></td><td>The one floor shown; empty: all floors.</td><td><code>overview_iso_focus</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>1</td><td>0.4 to 2.5</td><td>The Atlas's zoom.</td><td><code>overview_iso_zoom</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>3D Isometric Preview</td><td>200</td><td>60 to 340</td><td>Space between floors in the preview.</td><td><code>maps_iso_floor_gap</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>3D Isometric Preview</td><td>0</td><td>-120 to 120</td><td>Sideways offset between floors in the preview.</td><td><code>maps_iso_horiz_gap</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>3D Isometric Preview: All floors</td><td>not set</td><td></td><td>The one floor shown; empty: all floors.</td><td><code>maps_iso_focus</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>Floor Assignment &amp; Ceiling Heights</td><td>empty</td><td>a list</td><td>Floor plans hidden from the 3D stack.</td><td><code>hidden_map_ids</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Tilted map preview</td><td>200</td><td>60 to 340</td><td>Space between floors in the preview.</td><td><code>maps_iso_floor_gap</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Tilted map preview</td><td>0</td><td>-120 to 120</td><td>Sideways offset between floors in the preview.</td><td><code>maps_iso_horiz_gap</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Tilted map preview: All floors</td><td>not set</td><td></td><td>The one floor shown; empty: all floors.</td><td><code>maps_iso_focus</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Floor Assignment &amp; Ceiling Heights</td><td>empty</td><td>a list</td><td>Floor plans with Show unticked: left out of the maps and Compare Maps.</td><td><code>hidden_map_ids</code></td></tr>
   <tr><td>Live Aboard → Furnish</td><td>People &amp; devices</td><td>empty</td><td></td><td>Who carries which phone or tag. Kept in this home only.</td><td><code>atlas_3d_carries</code></td></tr>
 </table>
 </div>

@@ -807,7 +807,7 @@ const W_SHOW_LINE = {
   rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy",
 };
 const W_EVENT = {
-  stale_receivers_listed: "Opened the stale-receiver list (Mapping › 3D Stack)",
+  stale_receivers_listed: "Opened the stale-receiver list (Mapping › Line up floors)",
   status_dot_open: "Opened Health from the top bar's status dot",
   receivers_page_edit: "Saved a height or signal adjustment on the Receivers page",
   preview_open: "Opened Preview a finished house (the sample house)", preview_back: "Went back to their own house from the preview",
@@ -1279,7 +1279,7 @@ function word(kind, k) {
       if (a === "scale_nudge") return `After an upload, "Set this plan's scale now": ${{ shown: "shown", first_end: "the first end tapped", both_ends: "both ends down", typed: "a length typed", refused: "a Save refused", not_to_scale: "\"This picture isn't to scale\" pressed", per_axis: "saved with each direction its own scale (a sketch)", measured_one: "saved with one length", measured_two: "saved with two lengths", later: "Later pressed", reminder_measure: "the \"No scale yet\" line's Measure pressed",
         via_upload: "a first scale saved after an upload", via_setup: "a first scale saved from Setup", via_getting_started: "a first scale saved from Getting started",
         via_wizard: "a first scale saved in the Setup Wizard", via_reminder: "a first scale saved from a \"No scale yet\" line",
-        via_plans: "a first scale saved from the Plans tool", via_stack: "a first scale saved from 3D Stack" }[b] || b}`;
+        via_plans: "a first scale saved from the Plans tool", via_stack: "a first scale saved from Line up floors" }[b] || b}`;
       if (a === "setup_next") return `Setup: "Next" pressed, on to the ${{ rooms: "rooms", floors: "floor heights", receivers: "receivers", phone: "phone or watch", calibration: "calibration" }[b] || b} step`;
       if (a === "setup_receivers_rooms") return `Setup: "Put my receivers in their rooms" ${{ pressed: "pressed", undone: "undone" }[b] || b}`;
       if (a === "setup_receivers_placed") return `Setup: "Put my receivers in their rooms" placed ${W_ROOMS_BAND[b] ? W_ROOMS_BAND[b].replace("room", "receiver") : b}`;

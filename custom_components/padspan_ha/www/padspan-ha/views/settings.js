@@ -132,7 +132,7 @@ export function render(ctx){
   // Tab definitions with help descriptions
   const _tabDefs = [
     ["appearance", t("Appearance"),
-      t("How PadSpan looks: room colours that carry across the Overview map, the Follow tracker and every other drawing, Panel Style (Classic or 2025), Theme (with Follow the sun) and 2D Map Mode. Floors and rooms come from Home Assistant (HA Settings → Areas, labels & zones).")],
+      t("How PadSpan looks: room colours that carry across the Overview map, the Follow tracker and every other drawing, Panel Style (Classic or 2025), Theme (with Follow the sun) and whether the Overview map is the Tilted map or the Flat map. Floors and rooms come from Home Assistant (HA Settings → Areas, labels & zones).")],
     ["scannermap", t("Scanner Map"),
       t("Shows where PadSpan thinks each of your Bluetooth scanners is physically located on the floor plan. The numbered dots are estimated positions based on your calibration data — when you collected fingerprints at known spots, each scanner recorded signal strength. Louder signal = scanner is closer to that spot. PadSpan combines all these readings to triangulate where the scanner must be sitting. The percentage is confidence (more calibration points = more accurate). If a dot is in the wrong place, collect more calibration points near that scanner to fix it. This tab also has Replace Scanner (swap calibration data when hardware is replaced) and Relearn Radio (adjust readings after antenna upgrade/downgrade).")],
     ["presence", t("Tracking"),
@@ -412,22 +412,22 @@ function _settingsAppearance(ctx, el, helpBtn, draft, haFloors, haAreas, roomCol
     mode2dToggle.addEventListener("change", async()=>{
       try {
         await ctx.actions.settingsSet({ overview_2d_mode: mode2dToggle.checked });
-        ctx.toast(mode2dToggle.checked ? t("2D map mode enabled (experimental)") : t("3D isometric map restored"));
+        ctx.toast(mode2dToggle.checked ? t("Flat map on (experimental)") : t("Tilted map back"));
         ctx.actions.renderRooms();
       } catch(e){ ctx.toast(t("Failed to save"), true); }
     });
     wrap.appendChild(el("div",{class:"card",style:"margin-top:12px;border-color:" + (mode2dOn ? "#f59e0b" : "#2d4a38")},[
       el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:4px"},[
-        el("div",{class:"h2",style:"margin:0;color:#f59e0b"}, t("2D Map Mode")),
+        el("div",{class:"h2",style:"margin:0;color:#f59e0b"}, t("Overview map")),
         el("span",{style:"font-size:10px;padding:1px 6px;border-radius:4px;background:#422006;color:#fbbf24;border:1px solid #92400e;font-weight:700"}, t("EXPERIMENTAL")),
       ]),
       el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:10px"},[
         mode2dToggle,
         el("label",{for:"mode2dToggle",style:"font-size:13px;color:#e2e8f0;cursor:pointer;font-weight:600"},
-          t("Replace 3D isometric view with flat 2D map")),
+          t("Show the Flat map instead of the Tilted map")),
       ]),
       el("div",{class:"muted",style:"font-size:12px"},
-        t("Shows your floor plan image as a flat 2D map with zoom/pan (mouse wheel + drag). Includes toggle filters for scanners, tagged objects, unknown devices, and room boundaries. The map fills more screen space and hides multi-floor controls when only one map is uploaded. This is experimental — the 3D view is still available by toggling this off.")),
+        t("Shows your floor plan image as a flat map with zoom/pan (mouse wheel + drag). Includes toggle filters for scanners, tagged objects, unknown devices, and room boundaries. The map fills more screen space and hides multi-floor controls when only one map is uploaded. This is experimental — the Tilted map comes back when you toggle this off.")),
     ]));
   }
 

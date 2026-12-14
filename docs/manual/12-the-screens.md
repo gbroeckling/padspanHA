@@ -97,7 +97,7 @@ What you see depends on how far setup has got:
 - **No room drawn yet**: **Who's where now**, each room and who is in it, from your receivers' Home
   Assistant areas ([chapter 4](04-first-room.md)), and a **Make it a map (optional)** card with
   Setup's steps.
-- **Rooms on the map**: the map, a 3D stack of your floors. Each room has its own colour.
+- **Rooms on the map**: the Tilted map, your floors stacked one above the other. Each room has its own colour.
   Receivers are rings with a short name, green when reporting and grey when offline. Devices you
   follow are amber markers with their name and how sure PadSpan is of the spot ("Room only" when it
   knows the room but not the spot); they dim and say "(Away)" when away. Turn on **Pins** to show

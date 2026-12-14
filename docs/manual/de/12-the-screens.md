@@ -77,7 +77,7 @@ Was du siehst, hängt davon ab, wie weit die Einrichtung ist:
 - **Noch kein Raum gezeichnet**: **Wer ist wo**, jeder Raum und wer darin ist, aus den
   Home-Assistant-Bereichen deiner Empfänger ([Kapitel 4](04-first-room.md)), und eine Karte
   **Karte anlegen (optional)** mit den Schritten der Einrichtung.
-- **Räume auf der Karte**: die Karte, ein 3D-Stapel deiner Etagen. Jeder Raum hat seine eigene
+- **Räume auf der Karte**: die Schrägansicht, deine Etagen übereinander gestapelt. Jeder Raum hat seine eigene
   Farbe. Empfänger sind Ringe mit einem kurzen Namen, grün, wenn sie melden, und grau, wenn sie
   offline sind. Geräte, denen du folgst, sind bernsteinfarbene Markierungen mit ihrem Namen und
   damit, wie sicher PadSpan sich der Stelle ist („Nur Raum“, wenn es den Raum kennt, aber nicht die
