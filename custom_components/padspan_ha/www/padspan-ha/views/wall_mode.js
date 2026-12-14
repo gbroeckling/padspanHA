@@ -119,7 +119,11 @@ export function createWallMode(host, opts){
     // Someone at the wall: its floating controls show for 30 s after the
     // last touch, mouse move or key, then fade (the page's CSS).
     if(!wakeFn){
-      const wake = ()=>{
+      // Only a real touch, mouse or key counts: the panel's keep-alive (panel.js _startKeepAlive) dispatches
+      // synthetic pointer events every 30 s to keep Home Assistant's idle overlay away, and they kept the
+      // Overview's wall awake for good (2026-12-13). Called with no event, it is the wall coming on.
+      const wake = (e)=>{
+        if(e && e.isTrusted === false) return;
         host.setAttribute("data-wall-active", "");
         clearTimeout(idleTimer);
         idleTimer = setTimeout(()=>host.removeAttribute("data-wall-active"), 30000);

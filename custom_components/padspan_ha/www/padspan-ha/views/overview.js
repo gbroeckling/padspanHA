@@ -12,6 +12,9 @@ const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupRows, firs
   await import(`./device_name.js${new URL(import.meta.url).search}`);
 const { fabricFrame, barrierNoReading } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
+// How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
+// arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
+const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null);
 // The plan viewer — the one view whose subject IS the photograph.
 const { render2DMap } =
   await import(`./plan_viewer.js${new URL(import.meta.url).search}`);
@@ -232,7 +235,10 @@ export function render(ctx){
 export function renderClassic(ctx){
   const { el, esc, pill, helpBtn, radioShortId } = ctx.helpers;
   const _sid = (source) => radioShortId ? radioShortId(source || "") : "";
-  const isBasic = ctx.state.complexity === "basic";
+  // The Overview as a wall screen (panel.js _ovWallOn: ?kiosk=1 at the wall's tier): the map with People in building
+  // and the counts beside it, nothing to set up; Basic or not, the wall is one layout.
+  const ovWall = !!(ctx.state.kioskMode && ctx.state._ovWall);
+  const isBasic = ctx.state.complexity === "basic" && !ovWall;
 
   const fmtNum = (n)=>{
     try{ return new Intl.NumberFormat().format(Number(n||0)); }catch(e){ return String(n||0); }
@@ -898,8 +904,10 @@ export function renderClassic(ctx){
     // Two copies would drift, and the symptom of drift here is text that is
     // the wrong size until something forces a rebuild — which is exactly the
     // bug the live update exists to fix.
+    // On a wall, times the wall's scale (--wall-ui): the labels read from across the room, as the Atlas's do.
+    const _annWall = ovWall ? Math.max(1, Number(ctx.state._wallUi) || 1) : 1;
     const _annScaleFor = (hostW, vw) =>
-      (hostW > 0 && vw) ? Math.min(1, _REF_PX_PER_UNIT / (hostW / vw)) : 1;
+      ((hostW > 0 && vw) ? Math.min(1, _REF_PX_PER_UNIT / (hostW / vw)) : 1) * _annWall;
     /** The svg's content width in CSS px — clientWidth minus the 6% padding
      *  each side, or every unit measures 12% too wide. */
     const _annHostW = () => {
@@ -931,6 +939,18 @@ export function renderClassic(ctx){
     if(ctx.state._overviewFloorGap===undefined) ctx.state._overviewFloorGap = ctx.state.settings?.overview_iso_floor_gap ?? 150;
     if(ctx.state._overviewHorizGap===undefined) ctx.state._overviewHorizGap = ctx.state.settings?.overview_iso_horiz_gap ?? 0;
     let _ovFG=ctx.state._overviewFloorGap, _ovHG=ctx.state._overviewHorizGap;
+    // On a wall the floors are arranged for the screen, never by the saved Gap and L/R: atlas_fit.bestLayout for the
+    // map's space, the screen less the side column (styles.css .ov-wall-side: 300 px at the wall's scale), as the
+    // Atlas's wall does (atlas_fit.js THE RULE). Nothing is saved.
+    if (ovWall && FIT) {
+      try {
+        const ui = Number(ctx.state._wallUi) || 1;
+        const W = Math.max(320, (window.innerWidth || 0) - Math.round(300 * ui) - Math.round(34 * ui));
+        const H = Math.max(240, (window.innerHeight || 0) - Math.round(20 * ui));
+        const b = FIT.bestLayout(FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0), W, H);
+        _ovFG = b.floorGap; _ovHG = b.horizGap;
+      } catch (e) { /* the saved arrangement, as before */ }
+    }
     // Track the actual projected extent — stitched maps can extend well past
     // the fixed W×BASE_H canvas (world x beyond the master's unit square),
     // which used to clip the north-east of the layout.  Reset per build.
@@ -2473,6 +2493,9 @@ export function renderClassic(ctx){
     // One text size for the whole row (2026-12-13 review: labels and buttons were 10 px, the values 12 px): 11 px,
     // whole px, as the Atlas's own buttons.
     ctrlRow.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px";
+    // On a wall the row lies over the map's top and fades while nobody is there (views/wall_mode.js, styles.css);
+    // what sets the map up (Gap, L/R, Save, Reset, Fit to screen, the help) is not shown there.
+    ctrlRow.classList.add("ov-ctrl", "ov-wall-fade");
     // A label, its slider and its value are one unit: when the row wraps (a
     // phone) the whole unit moves to the next line, never the slider alone.
     // Same 4px gap as the row, so an unwrapped row is spaced as it always was.
@@ -2608,9 +2631,7 @@ export function renderClassic(ctx){
     ovFitBtn.setAttribute("data-ov-fit", "");
     ovFitBtn.title = t("Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it");
     ovFitBtn.textContent = t("Fit to screen");
-    ovFitBtn.addEventListener("click", async ()=>{
-      let FIT = null;
-      try { FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`); } catch (_) { FIT = null; }
+    ovFitBtn.addEventListener("click", ()=>{
       if (!FIT) return;
       const shapes = FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0);
       const r = isoDiv.getBoundingClientRect();
@@ -2624,6 +2645,7 @@ export function renderClassic(ctx){
       _regap();
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
     ctrlRow.appendChild(ovFitBtn);
@@ -2742,7 +2764,7 @@ export function renderClassic(ctx){
       });
       ctrlRow.appendChild(_ovDistBtn);
     }
-    ctrlRow.appendChild(helpBtn("overview_3d_controls"));
+    { const h = helpBtn("overview_3d_controls"); if (h && h.classList) h.classList.add("ov-wall-hide"); ctrlRow.appendChild(h); }
 
     outer.appendChild(ctrlRow);
 
@@ -2751,6 +2773,7 @@ export function renderClassic(ctx){
     if (_isoRadioMapOn || _isoDistortionOn) {
       _isoOverlayCtrl = document.createElement("div");
       const isoOverlayCtrl = _isoOverlayCtrl;
+      isoOverlayCtrl.classList.add("ov-wall-hide");   // the heatmap's gain and contrast: setting up, not on a wall
       isoOverlayCtrl.style.cssText = (ctx.state._overviewShowHeatmap || ctx.state._overviewShowDistortion)
         ? "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:6px 10px;background:#0a1a12;border:1px solid #1a4228;border-radius:8px"
         : "display:none";
@@ -3270,7 +3293,7 @@ export function renderClassic(ctx){
   };
 
   // ---------- Basic mode layout ----------
-  if(isBasic){
+  if(isBasic){   // never on a wall (ovWall: one layout)
     const summary = el("div",{class:"basic-summary"},[
       el("div",{style:"text-align:center"},[
         el("div",{class:"basic-summary-num"}, liveLoading ? "--" : String(roomsCount)),
@@ -3644,7 +3667,7 @@ export function renderClassic(ctx){
         el("div",{class:"k"}, t("Rooms")),
         el("div",{class:"v"}, liveLoading ? "--" : String(roomsCount)),
       ]),
-      el("div",{class:"row"},[
+      el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: openRoomsList}, t("View rooms list")),
       ])
     ]),
@@ -3653,11 +3676,11 @@ export function renderClassic(ctx){
         el("div",{class:"k"}, t("Objects")),
         el("div",{class:"v"}, liveLoading ? "--" : String(objectsTotal)),
       ]),
-      el("div",{class:"row"},[
+      el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: ()=>openObjectsList("all")}, _quietMode ? t("Tracked objects") : t("All objects")),
         _quietMode ? null : el("button",{class:"btn", style:"width:auto", onclick: ()=>openObjectsList("unidentified")}, t("Unidentified ({n})", { n: liveLoading ? "--" : unidentifiedCount })),
       ].filter(Boolean)),
-      unidentifiedCount > 0 ? el("div",{style:"margin-top:6px"},[
+      unidentifiedCount > 0 ? el("div",{class:"ov-wall-hide",style:"margin-top:6px"},[
         el("button",{class:"btn inline",style:"font-size:11px;color:#f87171;border-color:#7f1d1d", onclick: async function(){
           if(!confirm(t("Clear all unidentified objects? Tagged and followed devices will be kept."))) return;
           this.disabled = true; this.textContent = t("Clearing...");
@@ -3680,7 +3703,7 @@ export function renderClassic(ctx){
              title:t("Active radios transmit scan requests and read the replies. Passive radios only listen. Set per device in Settings → Devices & Services → ESPHome → Configure.")},
             radioModeLabel)
         : null,
-      el("div",{class:"row"},[
+      el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: openRadiosList}, t("View radios list")),
       ]),
       el("div",{style:"margin-top:8px;color:#94a3b8;font-size:12px"}, dataMode==="live" ? t("Live snapshot") : !modeKnown ? t("Connecting to Home Assistant…") : t("Sample data — switch to Live to see your real devices"))
@@ -3720,7 +3743,7 @@ export function renderClassic(ctx){
           tn(empty, "{n} point has no RSSI data — re-calibrate to fix", "{n} points have no RSSI data — re-calibrate to fix")) : null,
         // k-NN diagnostic: collapsible
         cs.source_overlap !== undefined ? (() => {
-          const diagWrap = el("div",{style:"font-size:10px;margin-top:6px;padding:6px;background:#071008;border:1px solid #1b3526;border-radius:4px;color:#94a3b8"});
+          const diagWrap = el("div",{class:"ov-wall-hide",style:"font-size:10px;margin-top:6px;padding:6px;background:#071008;border:1px solid #1b3526;border-radius:4px;color:#94a3b8"});
           const diagHdr = el("div",{style:"display:flex;align-items:center;gap:6px;cursor:pointer"});
           const diagArrow = el("span",{style:"font-size:10px;color:#52b788;transition:transform .2s"}, "\u25B6");
           diagHdr.appendChild(diagArrow);
@@ -4337,6 +4360,16 @@ export function renderClassic(ctx){
   companionCard.style.flex = "1 1 auto";
   _topRow.appendChild(el("div",{"data-ov-side":"",style:"display:flex;flex-direction:column;gap:8px;min-width:0"},[diagPanel, companionCard]));
   section.appendChild(_topRow);
+  if (ovWall) {
+    // The wall (panel.js _ovWallOn): the map as large as the screen allows, People in building and the counts in a
+    // column beside it at the wall's scale (styles.css .ov-wall); the title, the cards that set things up and the
+    // counts' list buttons stay off it.
+    occCard.style.marginBottom = "0";
+    return el("section",{class:"ov-wall"},[
+      mapEl ? el("div",{class:"ov-wall-map"},[mapEl]) : null,
+      el("div",{class:"ov-wall-side"},[whosWhere, occCard, grid].filter(Boolean)),
+    ].filter(Boolean));
+  }
   if(mapEl) section.appendChild(mapEl);
   section.appendChild(grid);
   return section;

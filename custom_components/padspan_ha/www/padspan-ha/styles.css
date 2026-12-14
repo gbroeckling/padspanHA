@@ -20,6 +20,22 @@
 .ov-kpi > .k{font-size:10px;font-weight:400;text-transform:uppercase;letter-spacing:.04em;color:#94a3b8}
 .ov-kpi > .v{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.grid.ov-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The Overview as a wall screen (?kiosk=1 at the wall's tier: panel.js _ovWallOn sets data-wall, views/wall_mode.js
+   the --wall-* scales and data-wall-active while someone is at it). The map fills the screen beside a column of
+   People in building and the counts, scaled for the distance; the toolbar lies over the map's top and fades after
+   30 s; what sets things up is not on a wall. */
+:host([data-wall]) .ov-wall-hide{display:none!important}
+:host([data-wall]) .ov-wall-fade{transition:opacity .6s}
+:host([data-wall]:not([data-wall-active])) .ov-wall-fade{opacity:0;pointer-events:none}
+.ov-wall{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:calc(14px * var(--wall-ui,1));height:100vh;box-sizing:border-box;
+  padding:calc(10px * var(--wall-ui,1));overflow:hidden}
+.ov-wall-map{position:relative;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center}
+.ov-wall-map > div{margin:0!important;width:100%}
+.ov-wall-map .ov-ctrl{position:absolute;top:0;left:0;right:0;z-index:3;padding:4px 6px;border-radius:10px;background:rgba(6,14,9,.82)}
+.ov-wall-map svg[data-ann-k]{max-height:calc(100vh - 20px * var(--wall-ui,1))}
+.ov-wall-side{width:300px;zoom:var(--wall-ui,1);display:flex;flex-direction:column;gap:10px;min-height:0;overflow:hidden}
+.ov-wall-side .card{margin-bottom:0}
+.ov-wall-side .grid.ov-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 /* Cards with tables or bars in them: at 220 px they clip. A few cards share the row. */
 .grid-wide{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
 .card{background:#0f1a12;border:1px solid var(--line);border-radius:12px;padding:12px}

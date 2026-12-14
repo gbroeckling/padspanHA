@@ -50,8 +50,12 @@ let EDITIONS = null;
 // build this page loaded (views/wall_mode.js: one copy for this page and the
 // sidebar Atlas, lights_panel.js). Needed before anything else here: the
 // lines below read how a self-reload went as the page loads.
-const { staleBuildAction, wallScreen, untouchedFor, screenKind, reloadOutcome } =
+const { staleBuildAction, wallScreen, untouchedFor, screenKind, reloadOutcome, createWallMode } =
   await import(`./views/wall_mode.js?b=${BUILD_ID}`);
+// Wall mode's numbers (views/wall_scale.js), for the Overview as a wall screen (?kiosk=1, _ovWallOn): optional, as
+// editions is; until it has loaded (or if it fails), the Overview on a kiosk is drawn as it always was.
+let WALLS = null;
+import(`./views/wall_scale.js?b=${BUILD_ID}`).then(m => { WALLS = m; }).catch(() => {});
 // Read once per page load: this panel's self-reload, if it just made one.
 const _PAGE_START = Date.now();
 let _reloadNote = null, _screenReported = false;
@@ -2001,7 +2005,60 @@ class PadSpanHaApp extends HTMLElement {
   // Called when HA removes the element from the DOM (e.g. user navigates away).
   // Full cleanup: clear ALL timers and event listeners to prevent zombie timers
   // if HA creates a new element instance. connectedCallback will recreate them.
+  /** The Overview as a wall screen (2026-12-13, the owner: "maybe a wall computer version for higher res displays,
+   *  learn or share from atlas"; by form "Both, one beta"): ?kiosk=1 on the Overview, at the plain wall mode's tier
+   *  (editions.js wallTier), as the Atlas's wall is; not while the Atlas stands in for the Overview (an embedded Atlas
+   *  is never a wall). data-wall on this element keys the wall's CSS (styles.css .ov-wall), state._ovWall the
+   *  Overview's wall layout (views/overview.js), and Home Assistant's sidebar goes as on the Atlas's wall. The rest
+   *  is the Atlas's own wall mode (views/wall_mode.js): the scale, the controls' 30 s fade, Wake Lock, night
+   *  dimming, the burn-in shift. Asked at every render, so a tier or a setting changed elsewhere follows. */
+  _ovWallOn(){
+    const st = this.state;
+    let allowed = false;
+    try {
+      allowed = !!(st.kioskMode && st.view === "overview" && EDITIONS && WALLS && createWallMode && st.settings
+        && EDITIONS.tierAtLeast(EDITIONS.currentTier(st.settings), EDITIONS.wallTier(st.settings))
+        && !(VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx())));
+    } catch (e) { allowed = false; }
+    if (!allowed) {
+      if (st._ovWall) {
+        st._ovWall = false;
+        st._wallUi = 1;
+        this.removeAttribute("data-wall");
+        this.removeAttribute("data-wall-rotate");
+        if (this._wallMode) { this._wallMode.off(); this._wallMode.night(); this._wallMode.shift(); this._wallMode.cycle(); }
+      }
+      return;
+    }
+    if (!this._wallMode) {
+      this._wallMode = createWallMode(this, {
+        walls: WALLS,
+        params: () => this._wallParams(),
+        hass: () => this._hass,
+        faded: ".ov-wall-fade",
+        // Showing each floor in turn is the Atlas's (its floor chips); the Overview's wall shows the whole house.
+        view: () => ({ wallStops: [], focusIdx: 0 }),
+        render: () => this._scheduleRender(),
+      });
+    }
+    st._ovWall = true;
+    this.setAttribute("data-wall", "");
+    if (HA_SIDEBAR && this._hass && this.isConnected && !this._wallHidHa && !HA_SIDEBAR.haHidden(this._hass)) {
+      this._wallHidHa = true;
+      HA_SIDEBAR.toggleHaSidebar(this, this._hass);
+    }
+    this._wallMode.on();
+    st._wallUi = this._wallMode.ui || 1;
+  }
+  // The wall's settings and its link's (wall_scale.js wallParams), as the Atlas's: night dimming (Fully Kiosk's with
+  // it) and the burn-in shift are Pro's, so below Pro the plain wall has none of them, whatever is stored.
+  _wallParams(){
+    const p = WALLS.wallParams(location.search, this.state.settings || {});
+    return EDITIONS && EDITIONS.currentTier(this.state.settings) === "pro" ? p : { ...p, dim: 0, shift: false, cycle: 0, fully: false };
+  }
+
   disconnectedCallback(){
+    if (this._wallMode) this._wallMode.disconnect();
     this._stopDataPoll();
     this._stopClientPerf();
     this._pollInFlight = false;
@@ -5848,9 +5905,11 @@ class PadSpanHaApp extends HTMLElement {
     // If the view's render() throws, old content stays visible (no blank screen).
     // Only after successful render do we swap: clear old, append new.
     const frag = document.createDocumentFragment();
+    // The Overview as a wall screen, or not, before anything is drawn (its cards and banners stay off a wall).
+    this._ovWallOn();
 
-    // BLE health banner — show once per session when Bluetooth feed is unhealthy
-    if(!this.state._bleBannerDismissed){
+    // BLE health banner — show once per session when Bluetooth feed is unhealthy (a wall says it with its status dot)
+    if(!this.state._bleBannerDismissed && !this.state._ovWall){
       const snap = this.state.live?.snapshot;
       const bleDiag = snap?.ble?.diag;
       if(bleDiag && (bleDiag.ok === false || (Array.isArray(bleDiag.errors) && bleDiag.errors.length))){
@@ -5969,7 +6028,7 @@ class PadSpanHaApp extends HTMLElement {
       // arrived. A new install still sees the card the moment they settle -
       // an empty maps list is an answer; an unfetched one is not.
       const _setupKnown = this.state._mapsLoaded && this.state._modelLoaded;
-      if (_setupKnown && !_onboardingDone && !_allDone && _posKnown && _ss && !this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue) {
+      if (_setupKnown && !_onboardingDone && !_allDone && _posKnown && _ss && !this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue && !this.state._ovWall) {
         // The trial's end card is the one card that also shows while setup is unfinished (a trial's admin who never
         // finished setup is told too): above Getting started, before it takes the one-card slot, which every other
         // one-time card keeps waiting for.
@@ -6079,7 +6138,7 @@ class PadSpanHaApp extends HTMLElement {
         const _ask = this._telemetryAskCard(true);
         if (_ask) bar.appendChild(_ask);
         frag.appendChild(bar);
-      } else if (this.state.view === "overview" && !_fqDue) {
+      } else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {   // a wall shows no cards
         // Set-up skipped but not finished (Skip setup, or Setup's own Finish): one quiet way back where the card was
         // (review 2026-11-11, item 10), on the house's own data, never on a wall; ✕ hides it in this browser. A
         // finished house has none.

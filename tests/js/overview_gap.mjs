@@ -209,6 +209,27 @@ try {
     !!m2.fit && m2.gap.value === String(best.floorGap) && m2.lr.value === String(best.horizGap) && stacked(r, best.floorGap, best.horizGap)
     && state._overviewFloorGap === best.floorGap && state._overviewHorizGap === best.horizGap,
     { best, gap: m2.gap.value, lr: m2.lr.value, floors: r.floors });
+
+  // The Overview as a wall screen (panel.js _ovWallOn sets kioskMode's _ovWall): the map and a side column of People in
+  // building and the counts, nothing that sets things up; the toolbar fades; Gap and L/R the screen's best, unsaved.
+  state.kioskMode = true; state._ovWall = true; state._wallUi = 2;
+  const gapBefore = state._overviewFloorGap, lrBefore = state._overviewHorizGap;
+  const w = await mount();
+  const wall = w.made.find(n => n.localName === "section" && n.className === "ov-wall");
+  const sideCol = w.made.find(n => n.className === "ov-wall-side");
+  const words = wall ? wall.textContent : "";
+  check("wall: the map beside People in building and the counts, no title, Diagnostics or Track Your Phone",
+    !!wall && !!sideCol && sideCol.parentNode === wall && /People in building/.test(sideCol.textContent) && !!sideCol.querySelector && w.made.some(n => n.className === "grid ov-stats" && sideCol.contains(n))
+    && !/Positioning Diagnostics|Track Your Phone/.test(words) && !w.made.some(n => n.localName === "h2" && wall.contains(n)), words.slice(0, 160));
+  const ctrl = w.made.find(n => n.classList && n.classList.contains("ov-ctrl"));
+  const hidden = w.made.filter(n => n.classList && n.classList.contains("ov-wall-hide"));
+  check("wall: the toolbar fades; Gap, L/R, Save, Reset, Fit to screen, its help and the list buttons are hidden",
+    !!ctrl && ctrl.classList.contains("ov-wall-fade") && hidden.includes(w.fit) && hidden.some(n => n.contains && n.contains(w.gap)) && hidden.some(n => n.contains && n.contains(w.lr))
+    && hidden.some(n => /View rooms list/.test(n.textContent || "")), hidden.length);
+  const rw = read(w.svgHost());
+  check("wall: the floors stand as the screen's best arrangement, the saved Gap and L/R untouched, the labels at the wall's scale",
+    state._overviewFloorGap === gapBefore && state._overviewHorizGap === lrBefore && !stacked(rw, gapBefore, lrBefore) && rw.k > 1, { k: rw.k, floors: rw.floors });
+  state.kioskMode = false; state._ovWall = false; state._wallUi = 1;
 } catch (e) {
   failures.push({ name: "run", detail: String(e && e.stack || e).slice(0, 900) });
 }
