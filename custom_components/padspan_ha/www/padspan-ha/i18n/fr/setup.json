@@ -156,5 +156,7 @@
 "Not this phone's? Do step 5, pair the next device, then look again.": "Ce n’est pas celle de ce téléphone ? Faites l’étape 5, associez l’appareil suivant, puis cherchez à nouveau.",
 "PadSpan already has this key as “{name}”.": "PadSpan a déjà cette clé sous « {name} ».",
 "✓ PadSpan already had this key, as “{name}”: it is now this phone's.": "✓ PadSpan avait déjà cette clé, sous « {name} » : elle est maintenant celle de ce téléphone.",
-"✓ This key was already this phone's (“{name}”).": "✓ Cette clé était déjà celle de ce téléphone (« {name} »)."
+"✓ This key was already this phone's (“{name}”).": "✓ Cette clé était déjà celle de ce téléphone (« {name} »).",
+"Home Assistant has not restarted since PadSpan's update: restart it, then press “It's this phone's key” again.": "Home Assistant n’a pas redémarré depuis la mise à jour de PadSpan : redémarrez-le, puis appuyez de nouveau sur « C’est la clé de ce téléphone ».",
+"Now named “{name}”.": "Désormais nommée « {name} »."
 }

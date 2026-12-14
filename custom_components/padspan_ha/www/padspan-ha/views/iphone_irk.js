@@ -348,16 +348,31 @@ export async function irkAdd(ctx, msg) {
   } catch (e) {
     if (!(e && e.code === "invalid_format" && ("device_id" in msg || "follow" in msg || "tie" in msg))) throw e;
     const { device_id: _d, follow: _f, tie: _t, ...older } = msg;
-    r = await ctx.actions.wsCall("padspan_ha/irk_add", older);
+    try {
+      r = await ctx.actions.wsCall("padspan_ha/irk_add", older);
+    } catch (e2) {
+      // A key it already has can only be made this phone's by the updated backend: Home Assistant's restart.
+      if (_t && e2 && e2.code === "duplicate") {
+        throw Object.assign(new Error(t("Home Assistant has not restarted since PadSpan's update: restart it, then press “It's this phone's key” again.")), { code: "needs_restart" });
+      }
+      throw e2;
+    }
   }
-  if (r && r.followed && r.canonical_id && ctx.state.followedAddrs && ctx.state.followedAddrs.add) ctx.state.followedAddrs.add(String(r.canonical_id).toUpperCase());
+  if (r && r.followed && r.canonical_id) {
+    if (typeof ctx.actions.followedNoted === "function") ctx.actions.followedNoted(r.canonical_id);
+    else if (ctx.state.followedAddrs && ctx.state.followedAddrs.add) ctx.state.followedAddrs.add(String(r.canonical_id).toUpperCase());
+  }
   return r;
 }
 
-/** What a save says of a key PadSpan already had (irk_add's `already`): now this phone's, or it already was. */
-export const alreadyText = (r, name) => (r && r.tied === "already")
-  ? t("✓ This key was already this phone's (“{name}”).", { name })
-  : t("✓ PadSpan already had this key, as “{name}”: it is now this phone's.", { name });
+/** What a save says of a key PadSpan already had (irk_add's `already`): now this phone's, or it already was; and,
+ *  with a name typed for it (renamed), its new name. */
+export const alreadyText = (r, name, renamed = "") => {
+  const said = (r && r.tied === "already")
+    ? t("✓ This key was already this phone's (“{name}”).", { name })
+    : t("✓ PadSpan already had this key, as “{name}”: it is now this phone's.", { name });
+  return renamed && renamed !== name ? said + " " + t("Now named “{name}”.", { name: renamed }) : said;
+};
 
 /** "Could not save its name or whose it is.", from what linkKey could not save; "" when it saved all. */
 export const linkFailedText = (failed) => (failed && failed.length)
@@ -429,7 +444,10 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       const label = known && !S.nameTyped ? known : name;
       const failed = r && r.canonical_id ? await linkKey(ctx, r.canonical_id, label, person, "capture") : [];
       const why = linkFailedText(failed);
-      S.done = (known ? alreadyText(r, known) : "✓ " + t("Saved “{name}”.", { name })) + (why ? " " + why : "") + " " + t("Now do steps 4 and 5.");
+      // Its new name said only once it is saved (linkKey: "its name" is in failed when it wasn't).
+      const renamed = failed.includes(t("its name")) ? "" : label;
+      S.done = (known ? alreadyText(r, known, renamed) : "✓ " + t("Saved “{name}”.", { name })) + (why ? " " + why : "") + " " + t("Now do steps 4 and 5.");
+      S.doneBad = !!why;   // saved, but its name or whose it is wasn't: not green
       S.name = ""; S.nameTyped = false; S.person = ""; S.deviceId = "";
       S.found = (S.found || []).filter(f => f.irk_hex !== irk);
       ctx.state._irkPanelStatus = null;
@@ -438,11 +456,11 @@ export function renderCaptureSteps(ctx, pathEl, save) {
   };
   const draw = () => {
     keys.textContent = "";
-    msg.style.color = "var(--bt-good)";
+    msg.style.color = S.doneBad ? "var(--bt-bad)" : "var(--bt-good)";
     msg.textContent = S.done || "";
     if (S.found === null) return;
     const { keys: fresh, known, note } = captureFindings(S.found, S.devices, !!(ctx.state._iphoneSetup && S.deviceId && S.kind === "iphone"));
-    if (note) { msg.style.color = S.done ? "var(--bt-good)" : "var(--bt-ok)"; msg.textContent = (S.done ? S.done + " " : "") + note; }
+    if (note) { msg.style.color = S.done ? (S.doneBad ? "var(--bt-bad)" : "var(--bt-good)") : "var(--bt-ok)"; msg.textContent = (S.done ? S.done + " " : "") + note; }
     if (known) {
       // A key PadSpan already has: named, and tied to this phone only by the person's own choice.
       const was = known.registered_as || known.name;
@@ -469,7 +487,7 @@ export function renderCaptureSteps(ctx, pathEl, save) {
   };
   findBtn.addEventListener("click", async () => {
     findBtn.disabled = true;
-    S.done = "";
+    S.done = ""; S.doneBad = false;
     msg.style.color = "var(--bt-dim)";
     msg.textContent = t("Looking…");
     try {

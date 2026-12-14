@@ -522,9 +522,11 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const heatCtrlBar = document.createElement("div");
     heatCtrlBar.style.cssText = "display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:6px 10px;background:#0a1a12;border:1px solid #1a4228;border-radius:8px";
     if (_radioMapOn) {
-      // Initialize from settings or defaults
-      const _hGain = ctx.state.settings?.heatmap_gain ?? 0;
-      const _hContrast = ctx.state.settings?.heatmap_contrast ?? 0;
+      // Initialize from what the heatmap draws with now (a slider moved and not
+      // saved yet: the Overview's poll draws this map again every 20 s), else
+      // from settings or defaults.
+      const _hGain = ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0;
+      const _hContrast = ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0;
 
       const gainSlider = document.createElement("input");
       gainSlider.type = "range"; gainSlider.min = "-20"; gainSlider.max = "20"; gainSlider.step = "1";

@@ -344,7 +344,7 @@
 "Reset ✓": "Zurückgesetzt ✓",
 "Flat map": "Flache Karte",
 "Drawing the tilted map…": "Schrägansicht wird gezeichnet…",
-"Switch to the Flat map, seen from straight above": "Zur Flache Karte wechseln, gerade von oben gesehen",
+"Switch to the Flat map, seen from straight above": "Zur Flachen Karte wechseln, gerade von oben gesehen",
 "Failed to switch view": "Ansicht ließ sich nicht wechseln",
 "Pins ON": "Pins AN",
 "Pins": "Pins",
@@ -635,5 +635,6 @@
 "Presence insights": "Präsenz-Auswertungen",
 "{feature} needs PadSpan Pro or the {addon} add-on ({price})": "{feature} braucht PadSpan Pro oder das Add-on „{addon}“ ({price})",
 "The {addon} add-on unlocks Busy Times and Locate; a PadSpan Pro key unlocks them and everything else gated.": "Das Add-on „{addon}“ schaltet Stoßzeiten und Finden frei; ein Schlüssel für PadSpan Pro schaltet sie und alles andere Gesperrte frei.",
-"IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods.": "Der IRK ist optional — dein Handy wird schon über iBeacon verfolgt. Wie du den IRK (für besseres Verfolgen) ausliest, steht unter „Einstellungen → Phone Tracking“."
+"IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods.": "Der IRK ist optional — dein Handy wird schon über iBeacon verfolgt. Wie du den IRK (für besseres Verfolgen) ausliest, steht unter „Einstellungen → Phone Tracking“.",
+"It's this phone's key": "Es ist der Schlüssel dieses Handys"
 }

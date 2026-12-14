@@ -1167,6 +1167,8 @@ class PadSpanHaApp extends HTMLElement {
     this.$content.addEventListener("click", _markInteraction, true);
     this.$content.addEventListener("focusin", _markInteraction, true);
     this.$content.addEventListener("scroll", _markInteraction, true);
+    // A drag held down (a Flat-map pan longer than 3 s): each move with a button pressed counts too.
+    this.$content.addEventListener("pointermove", (e) => { if (e.buttons) _markInteraction(); }, true);
 
     this.$("#dataModeToggle").addEventListener("click", () => this._onDataModeClick());
     this.$("#dataModeHelp").addEventListener("click", () => this._showHelp("data_mode"));
@@ -4770,6 +4772,14 @@ class PadSpanHaApp extends HTMLElement {
           // This one key to the server (not from Sample mode: _keepLiveFollow), and localStorage.
           this._followSet(key, !this.state.followedAddrs.has(key));
           this._scheduleRender();
+        },
+        // A key the server followed itself (irk_add's follow: iphone_irk.js irkAdd): on this screen at once, and a
+        // settings read already out then can't take it back with the list from before (as a click's _followSet).
+        followedNoted: (addr) => {
+          if(!addr) return;
+          this.state.followedAddrs.add(String(addr).toUpperCase());
+          try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+          this._followSent = (this._followSent || 0) + 1;
         },
       },
       toast: (m, isErr=false)=>this._toast(m, isErr),

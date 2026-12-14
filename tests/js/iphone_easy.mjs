@@ -65,6 +65,7 @@ function makeCtx(over = {}) {
     scannerStatus: () => "ok", mapImageUrl: () => "", errorText: e => String(e && e.message || e) }, { get: (t, k) => k in t ? t[k] : quiet() });
   const actions = new Proxy({ renderRooms: () => {}, callWS: async () => ({}), showView: (v) => { state.view = v; }, renderNav: () => {},
     telemetryEvent: (n) => events.push(n), followedHas: () => false,
+    followedNoted: (addr) => state.followedAddrs.add(String(addr).toUpperCase()),   // panel.js's: a key the server followed
     wsCall: async (type, msg) => {
       calls.push([type, msg]);
       if (type === "padspan_ha/companion_discover") return { phones: PHONES };
@@ -341,6 +342,79 @@ for (const open of [true, false]) {
   check("lidar: walk: unknown keeps today's question", tb && tb.textContent === "Is this the right phone?" && !find(b.card, n => attr(n, "data-rough") === "walk-other-ways"));
   const c = await draw([{ name: "Sam's iPhone", model: "iPhone16,1", model_name: "iPhone 15 Pro", lidar: true }]);
   check("lidar: walk: one with LiDAR, named above the question", /iPhone 15 Pro\) has LiDAR/.test(c.card.textContent) && find(c.card, n => attr(n, "data-rough") === "walk-title").textContent === "Is this the right phone?");
+}
+
+// ── nits (2026-12-13 check): the row's tie after a duplicate, the steps' line red and the rename said, the old
+// backend's tie told to restart ─────────────────────────────────────────────────────────────────────────────────
+{
+  const { ctx, calls } = makeCtx({ complexity: "advanced" });
+  const base = ctx.actions.wsCall;
+  ctx.actions.wsCall = async (type, msg) => {
+    if (type === "padspan_ha/irk_add" && !msg.tie) {
+      calls.push([type, msg]);
+      const e = new Error("IRK already registered for 'Sam's Watch'"); e.code = "duplicate"; throw e;
+    }
+    return base(type, msg);
+  };
+  const root = OV.render(ctx);
+  for (let i = 0; i < 12; i++) await wait();
+  const sam = find(root, x => x.children && x.children[0] && x.children[0].children && x.children[0].children[0] && x.children[0].children[0].textContent === "Sam's iPhone");
+  const input = sam && all(sam, n => n.localName === "input" && /Paste IRK/.test(n.placeholder || attr(n, "placeholder") || ""))[0];
+  const saveBtn = sam && find(sam, n => n.localName === "button" && n.textContent === "Save");
+  input.value = "ffeeddccbbaa99887766554433221100"; saveBtn.click();
+  for (let i = 0; i < 8; i++) await wait();
+  check("nits: row: a key PadSpan has already offers this phone's tie, not a Retry", saveBtn.textContent === "It's this phone's key", saveBtn.textContent);
+  saveBtn.click();
+  for (let i = 0; i < 8; i++) await wait();
+  const adds = calls.filter(c => c[0] === "padspan_ha/irk_add");
+  check("nits: row: pressed, the same key goes again tied to this phone", adds.length === 2 && adds[1][1].tie === true && adds[1][1].device_id === "dev-sam"
+    && /IRK saved/.test(sam.textContent), adds.map(c => c[1]));
+}
+{
+  const { ctx } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
+    _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
+  ctx.state._iphoneSetup = true;
+  ctx.state._irkCapture = { name: "Sam's iPhone 15", nameTyped: true, person: "person.sam", deviceId: "dev-sam", kind: "iphone", found: null, devices: [], done: "" };
+  const base = ctx.actions.wsCall;
+  let labelFails = true;
+  ctx.actions.wsCall = async (type, msg) => {
+    if (type === "padspan_ha/irk_auto_detect") return { found: [{ name: "irk-capture", irk_hex: "ffeeddccbbaa99887766554433221100", source: "irk_capture",
+      already_registered: true, registered_as: "Sam's Watch", verified: true }], capture_devices: [{ name: "irk-capture", has_key: true, refresh: "" }] };
+    if (type === "padspan_ha/irk_add" && msg.tie) return { ok: true, already: true, tied: "now", name: "Sam's Watch", canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: false, followed: true };
+    if (type === "padspan_ha/object_label_set" && labelFails) throw new Error("no");
+    return base(type, msg);
+  };
+  const status = () => ({ devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true });
+  const press = async () => {
+    ctx.state._irkPanelStatus = status();     // a save clears it (the manager reads it again): as the case above does
+    let root = BT.render(ctx);
+    find(root, n => attr(n, "data-capture") === "find").click();
+    for (let i = 0; i < 6; i++) await wait();
+    root = BT.render(ctx);
+    find(root, n => attr(n, "data-capture") === "tie").click();
+    for (let i = 0; i < 8; i++) await wait();
+    ctx.state._irkPanelStatus = status();
+    return find(BT.render(ctx), n => attr(n, "data-capture") === "msg");
+  };
+  let m = await press();
+  check("nits: steps: its name not saved: the line is red and says so, no rename claimed", m && m.style.color === "var(--bt-bad)"
+    && /Could not save its name/.test(m.textContent) && !/Now named/.test(m.textContent), m && [m.style.color, m.textContent]);
+  labelFails = false;
+  ctx.state._irkCapture = { name: "Sam's iPhone 15", nameTyped: true, person: "", deviceId: "dev-sam", kind: "iphone", found: null, devices: [], done: "" };
+  m = await press();
+  check("nits: steps: a name typed for a key it had: the rename said, the line green", m && m.style.color === "var(--bt-good)"
+    && /as “Sam's Watch”: it is now this phone's\. Now named “Sam's iPhone 15”\./.test(m.textContent), m && [m.style.color, m.textContent]);
+}
+{
+  const { ctx } = makeCtx({});
+  ctx.actions.wsCall = async (type, msg) => {
+    if (type === "padspan_ha/irk_add" && "tie" in msg) { const e = new Error("extra keys not allowed"); e.code = "invalid_format"; throw e; }
+    if (type === "padspan_ha/irk_add") { const e = new Error("IRK already registered for 'x'"); e.code = "duplicate"; throw e; }
+    return {};
+  };
+  let err = null;
+  try { await IP.irkAdd(ctx, { name: "x", irk_hex: "ffeeddccbbaa99887766554433221100", device_id: "dev-sam", tie: true, follow: true }); } catch (e) { err = e; }
+  check("nits: old backend: its tie says to restart Home Assistant", err && err.code === "needs_restart" && /restart it, then press “It's this phone's key” again/.test(err.message), err && [err.code, err.message]);
 }
 
 console.log(JSON.stringify({ cases, failures }));

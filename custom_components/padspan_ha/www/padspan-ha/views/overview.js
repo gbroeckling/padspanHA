@@ -51,9 +51,10 @@ function _rowKeyFields(ctx, phone) {
   f.node.style.display = "none";
   return f;
 }
-async function _rowKeySave(ctx, phone, f, irk, force) {
+async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
   const name = f.name() || phone.device_name || "Phone";
-  const r = await irkAdd(ctx, { name, irk_hex: irk, force, follow: true, ...(phone.device_id ? { device_id: phone.device_id } : {}) });
+  const r = await irkAdd(ctx, { name, irk_hex: irk, force, follow: true,
+    ...(phone.device_id ? { device_id: phone.device_id, ...(tie ? { tie: true } : {}) } : {}) });
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
 // The panel's words in its language (views/i18n.js; English is the key).
@@ -3069,6 +3070,9 @@ export function renderClassic(ctx){
     let shown = mapEl, drawnAt = Date.now();
     ctx.state._mapRedraw = () => {
       if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+      // Not while something on it has the focus (a slider let go, a box typed in).
+      const focused = typeof document !== "undefined" ? document.activeElement : null;
+      if (focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
       drawnAt = Date.now();
       liveSnap = ctx.state.live?.snapshot || null;
       radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
@@ -3386,7 +3390,7 @@ export function renderClassic(ctx){
                 irkSaveBtn.disabled = true;
                 try {
                   let why = "";
-                  if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
+                  if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true, irkSaveBtn._tie === true);
                   else await ctx.actions.wsCall("padspan_ha/irk_add", {
                     name: phone.device_name || "Phone",
                     irk_hex: irk,
@@ -3410,6 +3414,8 @@ export function renderClassic(ctx){
                   // A phone asleep or away can't be checked against live traffic; the
                   // backend asks for "save unverified", which Retry never sent.
                   if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }
+                  // A key PadSpan already has: this row's phone's only by the person's say (the steps' own button).
+                  else if (err && err.code === "duplicate" && keyF && phone.device_id) { irkSaveBtn._tie = true; irkSaveBtn.textContent = t("It's this phone's key"); }
                   else irkSaveBtn.textContent = t("Retry");
                 }
               });
@@ -3816,7 +3822,7 @@ export function renderClassic(ctx){
               irkSaveBtn.disabled = true;
               try {
                 let why = "";
-                if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true);
+                if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true, irkSaveBtn._tie === true);
                 else await ctx.actions.wsCall("padspan_ha/irk_add", {
                   name: phone.device_name || "Phone",
                   irk_hex: irk,
@@ -3839,6 +3845,8 @@ export function renderClassic(ctx){
                 // A phone asleep or away can't be checked against live traffic; the
                   // backend asks for "save unverified", which Retry never sent.
                   if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }
+                  // A key PadSpan already has: this row's phone's only by the person's say (the steps' own button).
+                  else if (err && err.code === "duplicate" && keyF && phone.device_id) { irkSaveBtn._tie = true; irkSaveBtn.textContent = t("It's this phone's key"); }
                   else irkSaveBtn.textContent = t("Retry");
               }
             });
@@ -4133,19 +4141,30 @@ export function renderClassic(ctx){
       const l = ctx.state._occLast || { at: 0, res: null, busy: false };
       return (l.busy && Date.now() - l.at > 60000) ? { ...l, busy: false } : l;
     };
+    // The answer goes to the card on screen when it comes (ctx.state._occFill:
+    // each drawing puts in its own), not only to the drawing that asked: one
+    // drawn while the call was still out showed "Loading…" until its own 30 s.
+    // A call that is no longer the page's latest (the house switched meanwhile:
+    // panel.js _dropHouseCaches; or lost after a minute and asked again) is dropped.
+    ctx.state._occFill = (res, err) => {
+      if (occCard.isConnected === false) return;
+      if (res) { _fill(res); return; }
+      occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
+      occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(err);
+    };
     const _occLoad = async (first) => {
       const prev = _occLast();
-      ctx.state._occLast = { at: Date.now(), res: prev.res, busy: true };
+      const mine = { at: Date.now(), res: prev.res, busy: true };
+      ctx.state._occLast = mine;
       try {
         const res = await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"});
-        ctx.state._occLast = { at: ctx.state._occLast.at, res, busy: false };
-        if (occCard.isConnected !== false) _fill(res);
+        if (ctx.state._occLast !== mine) return;
+        ctx.state._occLast = { at: mine.at, res, busy: false };
+        if (typeof ctx.state._occFill === "function") ctx.state._occFill(res);
       } catch(e) {
-        ctx.state._occLast = { ..._occLast(), busy: false };
-        if (first && !prev.res) {
-          occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
-          occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
-        }
+        if (ctx.state._occLast !== mine) return;
+        ctx.state._occLast = { ...mine, busy: false };
+        if (first && !prev.res && typeof ctx.state._occFill === "function") ctx.state._occFill(null, e);
       }
     };
     {

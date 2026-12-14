@@ -237,9 +237,9 @@ async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
                 connection.send_error(msg["id"], "duplicate", **refusal("IRK already registered for '{name}'", name=known_as))
                 return
             was_mine = existing.get("device_id") == device_id
-            if not was_mine:
-                irk_list[i] = {**existing, "device_id": device_id, "tied_at": int(time.time())}
-                await st.async_set(irk_devices=irk_list)
+            # tied_at each time it is pressed, its own phone's key again too: the most recent tie wins (phone_key).
+            irk_list[i] = {**existing, "device_id": device_id, "tied_at": int(time.time())}
+            await st.async_set(irk_devices=irk_list)
             followed = await _follow_key(hass, st, f"irk:{irk_clean}") if msg.get("follow") else False
             matched, rpa_count = _live_matches(hass, irk_bytes)
             connection.send_result(msg["id"], {

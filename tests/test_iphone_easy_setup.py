@@ -331,7 +331,7 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("row:", 22), ("save:", 25), ("manager:", 6), ("config:", 7), ("lidar:", 10)])
+@pytest.mark.parametrize("prefix,least", [("row:", 22), ("save:", 25), ("manager:", 6), ("config:", 7), ("lidar:", 10), ("nits:", 5)])
 def test_the_panel(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
     assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(run['cases'])}"
@@ -387,6 +387,18 @@ def test_a_key_saved_before_gets_its_phone_only_when_the_person_says_so(monkeypa
     # Again: it already was this phone's, and said so; unverified when nothing resolves now.
     res = _irk_add(monkeypatch, st, device_id="dev-jordan", tie=True).send_result.call_args.args[1]
     assert res["tied"] == "already" and res["verified"] is False
+
+
+def test_pressing_it_again_on_this_phones_older_key_makes_it_the_phones_key(monkeypatch):
+    """tied_at is set on every "It's this phone's key", its own phone's key too: the most recent tie wins."""
+    from custom_components.padspan_ha.ws_companion import phone_key
+    older, newer = {**_rec(_KEY, "dev-jordan"), "tied_at": 100}, {**_rec(_KEY2, "dev-jordan"), "tied_at": 200}
+    st = _store([older, newer])
+    known = {_KEY, _KEY2}
+    assert phone_key("dev-jordan", st.data["irk_devices"], known) == _KEY2
+    res = _irk_add(monkeypatch, st, device_id="dev-jordan", tie=True, force=True).send_result.call_args.args[1]
+    assert res["tied"] == "already" and st.data["irk_devices"][0]["tied_at"] > 200
+    assert phone_key("dev-jordan", st.data["irk_devices"], known) == _KEY
 
 
 def test_a_key_tied_to_another_phone_keeps_its_tie_and_is_refused_at_once(monkeypatch):

@@ -77,10 +77,15 @@ const state = {
   settings: { data_mode: "live", overview_2d_mode: false, hidden_map_ids: [], followed_addrs: [] },
   roomTagMap: {}, calibration: { points: [] }, _ctx: {},
 };
+let occName = "Sam", occHold = null;              // who People in building names; a promise the call waits on
 const answer = (type) => type === "padspan_ha/occupancy_estimate"
-  ? { total_estimate: 1, total_low: 1, total_high: 1, confidence: "high", people: [{ kind: "known", name: "Sam", room: "Kitchen" }], evidence: {} }
+  ? { total_estimate: 1, total_low: 1, total_high: 1, confidence: "high", people: [{ kind: "known", name: occName, room: "Kitchen" }], evidence: {} }
   : type === "padspan_ha/companion_discover" ? { phones: [] } : {};
-const ws = async (m) => { calls.push(m.type); return answer(m.type); };
+const ws = async (m) => {
+  calls.push(m.type);
+  if (m.type === "padspan_ha/occupancy_estimate" && occHold) await occHold;
+  return answer(m.type);
+};
 const helpers = { el, esc, pill: (t) => el("span", {}, String(t ?? "")), HELP: {}, radioShortId: (s) => String(s || "").slice(-5),
   awayTimeoutS: () => 300, isAway: () => false, radioName: () => "", scannerStatus: () => "ok", roomColor: () => "#52b788",
   helpBtn: () => el("button", {}, "?"), scannerAddrs: () => new Set(), isScanner: () => false, errorText: (e) => String(e) };
@@ -139,6 +144,17 @@ try {
   const people = [again, ...all(again)].find(n => n.className === "card" && text(n).includes("People in building"));
   check("people: the Overview drawn again within its 30 s shows the last answer and does not ask",
     count("padspan_ha/occupancy_estimate") === occ0 + 1 && !!people && text(people).includes("Sam"), { calls, people: !!people });
+
+  // Drawn again while the call is still out: that drawing does not ask again, and shows the answer when it comes.
+  now += 31_000;
+  let release; occHold = new Promise(r => { release = r; }); occName = "Alex";
+  OV.render(ctx); await flush();                                   // its 30 s are up: asks, and the call waits
+  const third = OV.render(ctx); await flush();                     // drawn again meanwhile (a settings save)
+  const asked = count("padspan_ha/occupancy_estimate");
+  release(); occHold = null; await flush(); await flush();
+  const people3 = [third, ...all(third)].find(n => n.className === "card" && text(n).includes("People in building"));
+  check("people: drawn again while the call is out, the new drawing asks nothing and shows the answer when it comes",
+    asked === occ0 + 2 && !!people3 && text(people3).includes("Alex"), { asked, occ0, people: people3 && text(people3).slice(0, 300) });
 } catch (e) {
   failures.push({ name: "run", detail: String(e && e.stack || e).slice(0, 900) });
 }
