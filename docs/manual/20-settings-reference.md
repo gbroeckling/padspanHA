@@ -306,8 +306,8 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Mapping → Atlas builder | Atlas builder | empty |  | Each light's marker shape. | `light_shapes` |
 | Mapping → Atlas builder | Atlas builder | empty |  | Pro or the Advanced smart lighting add-on: a light forced to be drawn as WLED, a partition or plain. | `light_type_overrides` |
 | Mapping → Atlas builder | Atlas builder | not set | a list | Lights hidden from the Atlas. | `lights_hidden` |
-| Mapping → Atlas builder | Save view | 150 | 60 to 340 | Space between floors on the Overview and the Atlas. | `overview_iso_floor_gap` |
-| Mapping → Atlas builder | Save view | 0 | -120 to 120 | Sideways offset between floors. | `overview_iso_horiz_gap` |
+| Mapping → Atlas builder | Save view | 150 | 60 to 420 | Space between floors on the Overview and the Atlas. | `overview_iso_floor_gap` |
+| Mapping → Atlas builder | Save view | 0 | -520 to 520 | Sideways offset between floors. | `overview_iso_horiz_gap` |
 | Mapping → Atlas builder | Save view | not set |  | The one floor shown; empty: all floors. | `overview_iso_focus` |
 | Mapping → Atlas builder | Save view | 1 | 0.4 to 2.5 | The Atlas's zoom. | `overview_iso_zoom` |
 | Mapping → Line up floors | Tilted map preview | 200 | 60 to 340 | Space between floors in the preview. | `maps_iso_floor_gap` |
