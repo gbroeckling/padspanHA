@@ -752,6 +752,29 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.348</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">13 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>A ready-made key reader in Bluetooth → ESPHome Configs.</b> An iPhone or Apple Watch is followed by its Bluetooth key, which it hands over once when it pairs with an ESP32 running irk-capture by Derek Seaman. The new config turns a spare ESP32 into that key reader: pinned to irk-capture v1.7.12, ESP-IDF, your secrets filled in as in the other configs, with a link to the project. It starts as a keyboard, so set its BLE Profile to Heart Sensor in Home Assistant before pairing an iPhone or Apple Watch. It can't be a Bluetooth proxy at the same time.</li>
+          <li><b>The room-scan walk-through says up front when your phone has no LiDAR.</b> Its first screen names the iPhones and iPads you signed in to Home Assistant with and says which of them can scan a room (an iPhone 12 Pro or newer Pro, an iPad Pro from 2020 on). When none can, it says so and offers the other ways to get a plan. A model PadSpan doesn't know keeps the question as before.</li>
+          <li><b>The Overview's maps have plain names: the Tilted map and the Flat map.</b> The stacked floors drawn at a slant, called the 3D map until now, are the Tilted map; the view from straight above, called Overhead or 2D Map Mode, is the Flat map. The toolbar buttons say ▣ Flat map and ◈ Tilted map, Settings → Appearance calls the switch Overview map, and Calibration's Tune and Beacons, the help and the manual use the same words. "3D" is kept for the Atlas's 3D house, Live Aboard. Nothing you set changes.</li>
+          <li><b>Mapping's 3D Stack tab is called Line up floors</b>, and its Stack Level column is Floor level. Every hint that pointed to 3D Stack now points to Line up floors.</li>
+          <li><b>An iPhone on the Overview gets its own Setup.</b> Track Your Phone gave an iPhone the Android steps ("BLE Transmitter sensor not enabled") unless the iPhone Setup Path was turned on, and its key help said it was "already tracked via iBeacon". Now an iPhone's Setup opens the key reader's steps in Bluetooth → IRK Manager, with its name and its person already filled in (the Home Assistant person the phone belongs to). In Basic it opens just those steps, and they link to a page that puts a key reader on any spare ESP32 from your browser. A key saved from the row, or from the steps its Setup opened, belongs to that phone: the row then says <b>Tracked by its key</b> and the room it is in, and the phone is followed on the map, as an Android phone is when you press Track. A key PadSpan already had from before can be given its phone the same way. A Mac running the Companion app is not taken for a phone.</li>
+          <li><b>Saving a key asks its name and whose it is.</b> An iPhone's or iPad's row on the Overview, the IRK Manager's Add &amp; validate, the Bluetooth page's Private BLE card, and Settings' Add IRK and Auto-detect now name the key and can give it to a person, as the phone wizard already did. Left blank, a key is saved under the name it always was. Android phones' rows are unchanged. Keys already saved are untouched, and each key is still kept where that button always kept it.</li>
+          <li><b>Out-of-date words about getting a key.</b> The steps no longer say the key is printed on the ESP32's serial output (irk-capture shows it in Home Assistant), the iPhone pairs with "IRK Capture" under the Heart Sensor profile, "no Private BLE Device entries" is no longer called "not installed", Auto-detect says it looked at the key readers too, and a step that sent you to a card behind a setting now sends you to the iPhone's row on the Overview.</li>
+          <li><b>Gap and L/R move the Overview's floors, with Outdoor on or off.</b> The map kept the spacing it was opened with: moving Gap only thickened the floor slabs and changed the margins, and the floors jumped to the new spacing the next time the screen was drawn again (turning Outdoor on or off, or Save), a low Gap piling them on top of each other. Now the floors move with the slider over its whole range, and the top floor is no longer cut off after a change.</li>
+          <li><b>A device followed on one screen shows on every open screen, and a Follow elsewhere no longer undoes it.</b> Each screen read the followed list once and sent its whole copy back with every Follow, Unfollow or Delete, so a screen opened earlier (a wall screen, a phone) dropped what another had followed. Now each screen takes the list with its settings every 30 seconds, and a click changes only its own device on the server.</li>
+          <li><b>People in building keeps counting on an open Overview.</b> It was read once when the Overview opened; it now follows within 30 seconds.</li>
+          <li><b>The Flat map shows new devices without a reload.</b> It was drawn once and never again until a click; it is now drawn again every 20 seconds.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.347</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">13 December 2026</span>
