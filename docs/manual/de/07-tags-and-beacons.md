@@ -186,6 +186,11 @@ den Verlauf des Tags für den Aufenthalt. In der Übersicht, im Atlas und in Liv
 den Namen des Gastes mit einem Abzeichen **Gast**. Solange ein Tag verliehen ist, bleiben seine
 eigenen Alarme aus Folgen still; der Aufenthalt schickt seine eigenen.
 
+Der Atlas zeigt unten links die Besucher, die gerade im Haus sind, jeweils mit dem Raum, in dem sie
+sind („im Haus“, bis der Tag einem Raum zugeordnet ist), auch auf Wandbildschirmen und unabhängig
+davon, ob **Personen zeigen** an ist. Ist niemand zu Besuch, zeigt er nichts. Solange die erweiterte
+Sicherheit an ist, zeigt nur der Bildschirm eines Admins ihre Namen.
+
 ### Wenn er ihn zurückgibt
 
 Wähle **Tag returned**. Der Aufenthalt wandert mit seinem Bericht zu **Past stays**: wann der Gast

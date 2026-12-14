@@ -112,9 +112,11 @@ def test_the_panel_hands_the_card_only_where_the_house_has_it():
 def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     lm = _src("views/lights_map.js")
     assert 'const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;' in lm
-    assert "ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;" in lm and "la3dPaints.push(robotMount);" in lm
-    # As the card is built, on a kept card's refresh, and when its ⋯ line is ticked.
-    assert lm.count("robotMount();") == 3
+    assert "ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;" in lm and "la3dPaints.push(cornersMount);" in lm
+    # As the card is built and on a kept card's refresh (cornersMount, with the visitors list at the lower left), and
+    # when its ⋯ line is ticked.
+    assert "const cornersMount = () => { robotMount(); visitorsMount(); };" in lm and lm.count("cornersMount();") == 2
+    assert lm.count("robotMount();") == 2
     assert 'if (key === "robot_vacuum" || key === "robot_button" || key === null) robotMount();' in lm
     # Its round button (the owner, 2026-11-30): every display screen, walls included, until its own ⋯ line is unticked.
     assert 'const robotButtonOn = () => !!host.robotCard && DISPLAY && flatShow("robot_button") !== false;' in lm
@@ -122,7 +124,8 @@ def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     # On the map that shows: in 3D the 3D view's own element (it covers the panel when the bars are aside); on the flat
     # map the stage's foot, in the anchor ⛶ sits in, above ⛶, and with ⛶ at the panel's corner while the foot is below.
     assert "if (s && s.element) return s.element;\n    return scr && scr.anchor ? scr.anchor : mapCard;" in lm
-    assert 'return Math.max(robotFull() ? 44 : 0, row);' in lm and 'f.classList.contains("lv-alone-pin")' in lm
+    assert 'return Math.max(right && robotFull() ? 44 : 0, row);' in lm and "const robotFoot = () => cornerFoot(true);" in lm
+    assert 'f.classList.contains("lv-alone-pin")' in lm
     assert 'attributeFilter: ["class"]' in lm and "w.mount = robotMount;" in lm
     # The 3D look's own ⋯ list offers it only where the host does (roomLines), on its own line.
     la = _src("views/live_aboard.js")

@@ -6,6 +6,9 @@
 
 - guests_get: reads. Works while the feature is off (says so) and writes
   nothing; with it off it does not even create the store.
+- guests_here: the visitors in the house now and their rooms, for the Atlas's
+  corner list (views/atlas_visitors.js). Never refuses: with Enhanced security
+  on, a caller who is not an admin gets no names (as guests_get refuses them).
 - guest_tag_mark / guest_tag_unmark / guest_session_start / _update / _end /
   _forget: admin only, refused while settings.guest_tags_enabled is off.
 """
@@ -21,7 +24,7 @@ from homeassistant.core import HomeAssistant
 from .const import DATA_DEVICE_REGISTRY, DOMAIN
 from .guest_tags import (RETENTION_CHOICES, async_get_store, enabled, fire, retention_days, session_out,
                          store_if_loaded, tag_state, valid_quiet)
-from .ws_common import admin_if_enhanced_security, finite_float, name_text, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, enhanced_security_on, finite_float, name_text, ROOMS_MAX
 from .quiet_errors import note as _quiet_error
 
 OFF_CODE = "guest_tags_off"
@@ -260,6 +263,29 @@ async def ws_guest_session_forget(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"forgotten": found})
 
 
-WS_COMMANDS = (ws_guests_get, ws_guest_tag_mark, ws_guest_tag_unmark, ws_guest_session_start,
+@websocket_api.websocket_command({"type": "padspan_ha/guests_here"})
+@websocket_api.async_response
+async def ws_guests_here(hass: HomeAssistant, connection, msg) -> None:
+    """{enabled, here: [{name, room}]}: each stay running now whose tag is here (its live present), by name, with
+    the room it was last placed in (null: here, room not known yet). Guests off: enabled false, nobody. Reads only
+    what the stays hold (guest_tags.async_poll keeps their live), so a screen may ask every few seconds; never creates
+    the store. With Enhanced security on, names go only to an administrator (guests_get is gated for them); anyone
+    else gets nobody, never a refusal, so a screen polling it shows no "admin only" message."""
+    out: dict[str, Any] = {"enabled": enabled(hass), "here": []}
+    st = store_if_loaded(hass) if out["enabled"] else None
+    user = getattr(connection, "user", None)
+    if st is None or (enhanced_security_on(hass) and getattr(user, "is_admin", False) is not True):
+        connection.send_result(msg["id"], out)
+        return
+    for s in st.active():
+        live = s.get("live") or {}
+        if live.get("present"):
+            room = live.get("room")
+            out["here"].append({"name": str(s.get("name") or ""), "room": room if isinstance(room, str) and room else None})
+    out["here"].sort(key=lambda v: v["name"].lower())
+    connection.send_result(msg["id"], out)
+
+
+WS_COMMANDS = (ws_guests_get, ws_guests_here, ws_guest_tag_mark, ws_guest_tag_unmark, ws_guest_session_start,
                ws_guest_session_update, ws_guest_session_end, ws_guest_session_forget)
 __all__ = ["WS_COMMANDS", "RETENTION_CHOICES"]

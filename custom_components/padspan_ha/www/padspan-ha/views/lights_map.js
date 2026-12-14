@@ -4533,13 +4533,15 @@ export function buildLightsMapCard(hostIn){
     return scr && scr.anchor ? scr.anchor : mapCard;
   };
   const robotFull = () => (!la3dOn() && scr && scr.anchor && scr.anchor.querySelector ? scr.anchor.querySelector(".lv-alone-full") : null);
-  // What it keeps clear of at the bottom: Live Aboard's bar in 3D; on the flat map ⛶ below it, and a wall's scene
-  // row, laid across the map's bottom there. Read each time the card is drawn: none of it is laid out as this card is built.
-  const robotFoot = () => {
+  // What a card in a lower corner keeps clear of: Live Aboard's bar in 3D; on the flat map a wall's scene row, laid
+  // across the map's bottom, and on the right ⛶ below it. Read each time the card is drawn: none of it is laid out as
+  // this card is built.
+  const cornerFoot = (right) => {
     if (la3dOn()) return 64;
     const row = WALL && sceneRow && sceneRow.el && sceneRow.el.parentNode === mapCard ? Number(sceneRow.el.offsetHeight) || 0 : 0;
-    return Math.max(robotFull() ? 44 : 0, row);
+    return Math.max(right && robotFull() ? 44 : 0, row);
   };
+  const robotFoot = () => cornerFoot(true);
   // The stage's foot below the screen (a tall house at 100 %): ⛶ waits at the panel's bottom right, and the card above it.
   const robotPin = () => { const f = robotFull(); return !!(f && f.classList && f.classList.contains("lv-alone-pin")); };
   // The card mounted or dropped as it is now: as the map card is built, on each poll's refresh of a kept card, when
@@ -4563,7 +4565,28 @@ export function buildLightsMapCard(hostIn){
       w.mount = robotMount;
     }
   };
-  la3dPaints.push(robotMount);
+  // The visitors in the house now (atlas_visitors.js through host.visitorsCard, handed only where the house has Guests
+  // on: the owner, 2026-12-13): at the map's lower left, flat and in 3D, on a display screen (the Atlas tab, the
+  // sidebar, a wall), whether Show people is on or not; the card draws nothing while no one is visiting. Where the
+  // robot's card sits, on the other side.
+  // The map's rail (☰ ★ ⚙ …) lies over the left edge of where the card sits: it starts past the rail, in px.
+  const railClear = () => {
+    const r = mapCard.querySelector ? mapCard.querySelector(".lv-rail") : null, home = robotHome();
+    if (!r || !home || typeof r.getBoundingClientRect !== "function" || typeof home.getBoundingClientRect !== "function") return 0;
+    const a = r.getBoundingClientRect(), b = home.getBoundingClientRect();
+    return a.width > 0 && a.right > b.left ? Math.round(a.right - b.left) : 0;
+  };
+  let visitorsEl = null;
+  const visitorsMount = () => {
+    const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY, wall: !!host.wall, foot: () => cornerFoot(false), pin: robotPin,
+      left: railClear }) : null;
+    if (visitorsEl && visitorsEl !== vc && visitorsEl.parentNode) visitorsEl.parentNode.removeChild(visitorsEl);
+    if (vc) { const home = robotHome(); if (vc.parentNode !== home) home.appendChild(vc); }
+    visitorsEl = vc;
+  };
+  // Both lower corners, wherever the map is built, drawn again or flipped between flat and 3D.
+  const cornersMount = () => { robotMount(); visitorsMount(); };
+  la3dPaints.push(cornersMount);
   const mount3d = () => {
     if (!h3) return;
     if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
@@ -6188,7 +6211,7 @@ export function buildLightsMapCard(hostIn){
   }
   mapCard.appendChild(isoDiv);
   if (scr) mapCard.appendChild(scr.anchor);
-  robotMount();
+  cornersMount();
   // The scene row under the map (scene_row.js): Live Aboard draws its own.
   if (sceneRow) { mapCard.appendChild(sceneRow.el); sceneRow.update(scenesFlat(host)); }
   // The shapes as drawn: with Live Aboard's kinds once its file has been read,
@@ -6247,7 +6270,7 @@ export function buildLightsMapCard(hostIn){
       }
       if (scr) scr.paint();
       if (sceneRow) sceneRow.update(scenesFlat(host));
-      robotMount();
+      cornersMount();
       // A new drawing (the zoom or the codes changed it whole) empties the
       // stage for a moment, and the browser takes the pan back to 0,0: put
       // it back where it was, as a new card does (view.scrollLeft below).

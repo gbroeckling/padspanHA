@@ -77,7 +77,10 @@ maps_list maps_image_urls notify_services_list object_label_list occupancy_estim
 radio_audit settings_get subzones_list telemetry_preview live_snapshot motion_reconnects emergency_status
 wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get
 setup_tips rooms_overlap setup_phones lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status
+guests_here
 """.split())
+# guests_here (the Atlas's visitors list) never refuses, so a screen polling it shows no "admin only" message: with
+# Enhanced security on, a caller who is not an admin gets nobody (test_guests_here_names_only_an_admin_when_on).
 # Everyday use, open to everyone as Home Assistant's own controls are.
 EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_reset", "wled_power",
             "wled_identify", "wled_live", "notify_test", "telemetry_event",
