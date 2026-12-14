@@ -40,6 +40,7 @@ const consts = [
 ].join("\n");
 const methods = ["_getVisibleTabs", "_setupInMenu", "_getMainTabs", "_moreToolsOpen", "_toggleMoreTools",
                  "_keepsLinkedView", "_renderNav", "_setComplexity", "_tracebackWindow",
+                 "_leaveKeySteps",    // a menu pick leaves the key reader's steps an iPhone row opened (views/iphone_irk.js)
                  // the ?view= block reads ?robot=refit through it (contracts §26.1)
                  "_robotRefitLink"].map(method).join("\n");
 // The constructor's ?view= block, as a method.
