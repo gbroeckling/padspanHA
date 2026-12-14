@@ -242,7 +242,6 @@ Hinweise:
 | **PadSpan: Sam arrived** | Der Tag wird im Haus gehört, wenn **Tell me when they arrive** angehakt ist. |
 | **PadSpan: Sam left** | Der Tag wird nicht mehr gehört, wenn **Tell me when they leave** angehakt ist. Eine schwache Batterie kann genauso aussehen wie Gehen. |
 | **PadSpan: Sam in the Office** | Der Gast ist eine halbe Minute lang in einem Raum, den du gesperrt hast (**Rooms they shouldn't go into**). |
-| **PadSpan: is Sam's stay over?** | Der Tag wurde zwei Tage lang nicht gehört. |
 | **PadSpan: Sam's stay ended** | Zum geplanten Ende des Aufenthalts, oder nach einer Woche, in der der Tag nicht gehört wurde. |
 
 - **Tell me when they arrive** und **Tell me when they leave** sind am Anfang angehakt.

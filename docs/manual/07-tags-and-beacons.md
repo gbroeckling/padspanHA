@@ -180,8 +180,7 @@ Choose **Tag returned**. The stay moves to **Past stays** with its report: first
 times they went out and came back, the time in each room, off-limits visits and the notices sent.
 **Forget** deletes a stay at once, name and all.
 
-Forgot to end one? After two days without the tag being heard, PadSpan asks whether the stay is
-over. After a week unheard, it ends by itself.
+Forgot to end one? After a week without the tag being heard, it ends by itself.
 
 ### For automations
 

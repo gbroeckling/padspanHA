@@ -377,11 +377,11 @@ With **Phone auto-link on NFC scan** on: a phone that scanned an NFC tag is now 
 
 ### `padspan_ha_guest`
 
-With guest tags on: a stay starts or ends, the guest arrives or leaves, stays in a room they were asked to keep out of, or has not been heard for a while.
+With guest tags on: a stay starts or ends, the guest arrives or leaves, or stays in a room they were asked to keep out of.
 
 | Data | What it is |
 |---|---|
-| `type` | `started`, `arrived`, `left`, `off_limits`, `reminder` or `ended`. |
+| `type` | `started`, `arrived`, `left`, `off_limits` or `ended`. |
 | `session` | The stay's id. |
 | `guest` | The guest's name. |
 | `tag` | The tag's name. |

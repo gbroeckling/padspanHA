@@ -565,9 +565,9 @@ EVENTS: dict[str, dict] = {
                  "ibeacon_key": "PadSpan's key for its BLE Transmitter."},
     },
     "padspan_ha_guest": {
-        "when": "With guest tags on: a stay starts or ends, the guest arrives or leaves, stays in a room they were asked "
-                "to keep out of, or has not been heard for a while.",
-        "data": {"type": "`started`, `arrived`, `left`, `off_limits`, `reminder` or `ended`.",
+        "when": "With guest tags on: a stay starts or ends, the guest arrives or leaves, or stays in a room they were "
+                "asked to keep out of.",
+        "data": {"type": "`started`, `arrived`, `left`, `off_limits` or `ended`.",
                  "session": "The stay's id.", "guest": "The guest's name.", "tag": "The tag's name."},
         # Added from the detail passed to guest_tags.fire (its **detail): not seen by the AST.
         "detail": {"room": "For `arrived`, `left` and `off_limits`: the room.",

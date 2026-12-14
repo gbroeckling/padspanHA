@@ -50,7 +50,8 @@ SIGNAL_GUESTS = "padspan_ha_guest_update"
 EVENT_GUEST = "padspan_ha_guest"
 RETENTION_CHOICES = (0, 7, 30, 90)
 OFFLIMITS_DWELL_S = 30          # a room passed through is not a visit
-STALE_REMIND_S = 48 * 3600      # unseen this long: "is the stay over?"
+# No "is the stay over?" notice before that: taken out 2026-12-13, the owner found it annoying
+# for a guest who is away and coming back.
 STALE_END_S = 7 * 86400         # unseen this long: the stay ends itself
 OFFLIMITS_LOG_MAX = 50
 NAME_MAX = 60
@@ -283,7 +284,7 @@ def tag_state(tag: dict, result: dict, present_keys: set[str]) -> tuple[bool, st
 def step(session: dict, present: bool, room: str | None, now: float, at_local: datetime) -> list[tuple[str, dict]]:
     """Advance one stay by one poll. Mutates the stay's live state and
     summary; returns the things that happened, as (kind, detail):
-    arrived, left, off_limits, remind, end_scheduled, end_stale. Pure apart
+    arrived, left, off_limits, end_scheduled, end_stale. Pure apart
     from the session dict it is given."""
     out: list[tuple[str, dict]] = []
     live = session.setdefault("live", {})
@@ -299,7 +300,6 @@ def step(session: dict, present: bool, room: str | None, now: float, at_local: d
         rooms[live["room"]] = round(rooms.get(live["room"], 0) + dt, 1)
     if present:
         summ["last_seen"] = now
-        live.pop("reminded", None)
         if not was:
             summ["arrivals"] = summ.get("arrivals", 0) + (0 if first else 1)
             if summ.get("first_in") is None:
@@ -326,9 +326,6 @@ def step(session: dict, present: bool, room: str | None, now: float, at_local: d
         seen = summ.get("last_seen") or session.get("start") or now
         if now - seen >= STALE_END_S:
             out.append(("end_stale", {}))
-        elif now - seen >= STALE_REMIND_S and not live.get("reminded"):
-            live["reminded"] = True
-            out.append(("remind", {}))
     live["present"] = present
     ep = session.get("end_planned")
     if ep and now >= ep and not any(k == "end_stale" for k, _ in out):
@@ -346,10 +343,6 @@ def notice_text(kind: str, name: str, label: str, detail: dict) -> tuple[str, st
                 + " If the tag's battery is low this can look the same as leaving.")
     if kind == "off_limits":
         return f"PadSpan: {name} in the {room}", f"{name} ({label}) is in the {room}, a room set as off-limits for this stay."
-    if kind == "remind":
-        return (f"PadSpan: is {name}'s stay over?",
-                f"{name}'s tag ({label}) has not been heard for two days. End the stay in PadSpan → Guests when the tag is back; "
-                "after a week unheard it ends by itself.")
     if kind in ("end_scheduled", "end_stale"):
         why = "at its planned end" if kind == "end_scheduled" else "after a week without the tag being heard"
         return f"PadSpan: {name}'s stay ended", f"{name}'s stay with {label} ended {why}. Its report is in PadSpan → Guests."
@@ -426,12 +419,12 @@ async def async_poll(hass: HomeAssistant, result: dict, present_keys: set[str], 
                 fire(hass, "ended", s, tag, {"how": s.get("end_how")})
                 _bump(hass, "guest_session_ended")
             else:
-                fire(hass, {"off_limits": "off_limits", "remind": "reminder"}.get(kind, kind), s, tag, detail)
+                fire(hass, kind, s, tag, detail)
                 if kind == "off_limits":
                     _bump(hass, "guest_offlimits_sent")
             opts = s.get("opts") or {}
             wanted = (kind == "arrived" and opts.get("notify_arrive")) or (kind == "left" and opts.get("notify_leave")) \
-                or kind in ("off_limits", "remind", "end_scheduled", "end_stale")
+                or kind in ("off_limits", "end_scheduled", "end_stale")
             if not wanted:
                 continue
             if kind in ("arrived", "left") and quiet_now(opts.get("quiet") or "", at_local):

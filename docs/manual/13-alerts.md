@@ -239,7 +239,6 @@ When you lend a guest tag (**Guests → Lend to a guest**; guest tags are on in
 | **PadSpan: Sam arrived** | The tag is heard in the house, if **Tell me when they arrive** is ticked. |
 | **PadSpan: Sam left** | The tag is no longer heard, if **Tell me when they leave** is ticked. A low battery can look the same as leaving. |
 | **PadSpan: Sam in the Office** | The guest is in a room you set as off-limits (**Rooms they shouldn't go into**) for half a minute. |
-| **PadSpan: is Sam's stay over?** | The tag hasn't been heard for two days. |
 | **PadSpan: Sam's stay ended** | At the stay's planned end, or after a week without the tag being heard. |
 
 - **Tell me when they arrive** and **Tell me when they leave** start ticked.

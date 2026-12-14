@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.350",
+  "title": "Guests no longer asks whether a stay is over",
+  "date": "2026-12-13",
+  "body_markdown": "### Changed\n- **A guest who is away for a couple of days is left alone.** PadSpan no longer sends \"is Sam's stay over?\" after two days without the guest's tag being heard, because someone who has gone out and is coming back doesn't need it. A stay whose tag isn't heard for a week still ends by itself, and you are told. The `padspan_ha_guest` event no longer fires with `type` `reminder`."
+ },
+ {
   "version": "0.38.349",
   "title": "Visitors on the Atlas",
   "date": "2026-12-13",
@@ -76,11 +82,5 @@
   "title": "People who walk, and a card to dress them; Unreadable pins remove nothing",
   "date": "2026-12-12",
   "body_markdown": "### New\n- **Lifelike people in Live Aboard.** A person's figure can now be **Lifelike**: a body with arms and legs that walks on them when the person moves, turns the way it is going and stands still when they do. Until now a figure was one smooth shape that slid across the floor. Each step is as long as the figure's stride, so its feet do not slide.\n- **Clothes.** A lifelike figure wears what you pick: a T-shirt, long sleeves, a hoodie or a jacket; trousers, shorts or a skirt; each in its own colour, with the shoes' colour and a beard. Height, build, hair, skin, glasses and a cap are as before.\n- **Hold a person to change their figure.** Press and hold someone in Live Aboard and their figure's card opens, with the figure walking beside its settings. **Save** keeps it and the house shows it at once; **Remove figure** takes it away. Someone with no figure yet gets a new one there. A tap still shows their small card. The card does not open on a wall screen.\n\n### Changed\n- **Nothing changes by itself.** A figure you made before stays the simple one it was until you change it to **Lifelike**. A new figure starts lifelike. Furnish → People & devices has the same settings.\n- **A figure from a photo** now reads the clothes too. It never picks which body the figure has, nor a beard.\n\n### Fixed\n- **Calibration → Model → Remove them** does nothing when PadSpan cannot read which beacons are pinned. Before, a failed read counted as \"nothing is pinned\", and the button would have offered every pinned beacon's automatic points for removal. No house is known to have met this."
- },
- {
-  "version": "0.38.336",
-  "title": "Automatic points go with their pin",
-  "date": "2026-12-12",
-  "body_markdown": "### Changed\n- **The carried-off guess from 0.38.333 is gone.** PadSpan no longer judges from a pinned beacon's signal whether it was carried off, and Cleanup no longer lists a pinned beacon's automatic points.\n- **Keep it and It's placed right on the Cleanup card have an Undo**, under Your changes, like every other change there.\n\n### Fixed\n- **A beacon's automatic points stayed for good after it was unpinned.** A pinned beacon adds calibration points by itself, at the spot where it is pinned. When you unpinned it, those points stayed and PadSpan kept using them, though nothing said the beacon was still there. Now unpinning a beacon removes its automatic points with it, after a backup.\n- **Points left by beacons unpinned earlier.** Calibration → Model shows how many there are, with **Remove them** (calibration is backed up first). Nothing is removed until you press it, and the points you collected yourself are never touched.\n- **A point moved on the Cleanup card was still drawn at its old place** on Calibration's maps. It is drawn where it now is, and so is one put back with Undo.\n- **Cleanup's fingerprint check before a change** now matches points the way live matching does.\n- **A robot reading that became a calibration point was counted twice** in PadSpan's own test, on the Cleanup card and in the receiver check.\n- **A receiver with no calibration reading yet** is read at your house's usual signal strength, like the other receivers.\n- **In a house with too few spots to test**, the signal lines are worked out again when its points change."
  }
 ]
