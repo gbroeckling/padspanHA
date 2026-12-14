@@ -80,6 +80,8 @@ const FLOOD_WAVE_PATH = (() => {
 // `export ... from` re-exports without binding the name locally, and this
 // file calls it — so import it and re-export the same binding.
 const { roomColor } = await import(`./room_color.js${new URL(import.meta.url).search}`);
+// One beacon's name never hides another's (marker_groups.js, as on the Overview's maps).
+const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`).catch(() => null);
 // Puzzle pieces' tabs (atlas_fit.pieceTab): drawn where the arrangement kept room for them. Optional: missing, no tab.
 const PIECES = await import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null);
 export { roomColor };
@@ -6640,6 +6642,9 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // this basic pass draws the one thing that actually carries over
     // cleanly: a dot at the same teal Overview uses for a proven beacon,
     // with its name beside it.
+    // Placed first, drawn after: beacons whose names would touch are one group (the owner, 2026-12-14: "One beacon
+    // should never hide another, put both in the label"). A beacon alone is drawn as before.
+    const _bPlaced = [];
     if(BEACONS) for(const b of BEACONS){
       // typeof, not Number(...): Number(null) is 0, a real coordinate — a
       // beacon with no server position at all would silently draw at world
@@ -6647,6 +6652,24 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       if(typeof b.x_m!=="number" || !Number.isFinite(b.x_m) || typeof b.y_m!=="number" || !Number.isFinite(b.y_m)) continue;
       if(frame.levelOf(String(b.floor_id||"main"))!==z) continue;
       const [bx,by]=iso(b.x_m, b.y_m, z);
+      const named = b.color ? !!b.label : (!!b.label && !HIDECODES);
+      const lw = b.color ? Math.min(String(b.label||"").slice(0,16).length*7+14,130)/2 : String(b.label||"").slice(0,20).length*2.7;
+      const rw = b.color && b.room ? Math.min(String(b.room).slice(0,18).length*6+10,120)/2 : 0;
+      _bPlaced.push({ key: String(b.key || b.label || _bPlaced.length), b, x: bx, y: by, named,
+                      box: b.color ? { l: -Math.max(lw, rw, 18), r: Math.max(lw, rw, 18), t: -31, b: b.room ? 28 : 18 }
+                                   : { l: -Math.max(lw, 5), r: Math.max(lw, 5), t: named ? -18 : -5, b: 5 } });
+    }
+    const _bBox = (members) => {
+      const tb = members[0].b.color;
+      const w = Math.max(...members.map(m => (tb ? Math.min(String(m.b.label||"").slice(0,16).length*7+14,130) : String(m.b.label||"").slice(0,20).length*5.4) / 2), tb ? 18 : 5);
+      return tb ? { l: -w, r: w, t: -(14 + members.length * 15), b: 18 } : { l: -w, r: w, t: -(9 + members.length * 11), b: 5 };
+    };
+    const _bGroups = MG ? MG.groupUntilApart(_bPlaced.filter(m => m.named), 1, (ms) => ms.length > 1 ? _bBox(ms) : ms[0].box)
+                        : _bPlaced.filter(m => m.named).map(m => ({ members: [m], cx: m.x, cy: m.y }));
+    const _bGroupOf = new Map();
+    for(const g of _bGroups) if(g.members.length > 1) for(const m of g.members) _bGroupOf.set(m, g);
+    for(const m of _bPlaced){
+      const b = m.b, bx = m.x, by = m.y, inGroup = _bGroupOf.has(m);
       // Traceback's Full house activity (2026-09-23: "same beacon
       // style, but full activity display") hands each beacon its playback
       // colour, recent trail and room: draw Traceback's own marker, not the
@@ -6665,6 +6688,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
               `opacity="${(0.15+0.3*i/Math.max(1,trail.length)).toFixed(2)}" pointer-events="none"/>`;
           });
         }
+        if(inGroup) continue;     // its dot and name go with its group's, below
         s+=`<g pointer-events="none"><circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="18" fill="${col}" opacity="0.14"/>`+
           `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="11" fill="${col}" stroke="#071008" stroke-width="2" opacity="0.95"/>`+
           `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="3.5" fill="#071008" opacity="0.7"/>`;
@@ -6692,12 +6716,48 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       // "Hide codes" also covers beacon names (2026-09-09: "when txt
       // is turned off, should include beacons text") — one declutter switch,
       // not two separate label toggles to remember.
-      if(b.label && !HIDECODES){
+      if(b.label && !HIDECODES && !inGroup){
         s+=`<text x="${bx.toFixed(1)}" y="${(by-9).toFixed(1)}" text-anchor="middle" `+
           `font-family="system-ui,sans-serif" font-size="9" font-weight="600" fill="#5eead4" `+
           `paint-order="stroke" stroke="#0a1a12" stroke-width="2.2" stroke-linejoin="round" `+
           `opacity="0.9" pointer-events="none">${escSVG(String(b.label).slice(0,20))}</text>`;
       }
+    }
+    // Beacons whose names would touch: every name, one above the other over the group, never one on another. Live:
+    // each beacon keeps its own small dot where it stands (above), the names stack. Traceback: one dot with a count,
+    // every name in its own playback colour, the room once when they share it.
+    for(const g of _bGroups){
+      if(g.members.length < 2) continue;
+      const ms = MG.orderMembers(g.members, () => false, (m) => String(m.b.label || ""));
+      const cx = g.cx, cy = g.cy;
+      if(ms[0].b.color){
+        const col0 = escSVG(ms[0].b.color);
+        const w = Math.max(...ms.map(m => Math.min(String(m.b.label).slice(0,16).length*7+14,130)));
+        s+=`<g pointer-events="none" data-group="${ms.length}"><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="18" fill="${col0}" opacity="0.14"/>`+
+          `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="11" fill="${col0}" stroke="#071008" stroke-width="2" opacity="0.95"/>`+
+          `<text x="${cx.toFixed(1)}" y="${(cy+4).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#071008">${ms.length}</text>`;
+        const top = cy - 14 - ms.length * 15;
+        s+=`<rect x="${(cx-w/2).toFixed(1)}" y="${(top-2).toFixed(1)}" width="${w}" height="${ms.length*15+4}" rx="4" fill="#071008" opacity="0.9"/>`;
+        ms.forEach((m, i) => {
+          s+=`<text x="${cx.toFixed(1)}" y="${(top+11.5+i*15).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${escSVG(m.b.color)}">${escSVG(String(m.b.label).slice(0,16))}</text>`;
+        });
+        const rooms = [...new Set(ms.map(m => m.b.room).filter(Boolean))];
+        if(rooms.length === 1){
+          const rl=String(rooms[0]).slice(0,18), rw=Math.min(rl.length*6+10,120);
+          s+=`<rect x="${(cx-rw/2).toFixed(1)}" y="${(cy+14).toFixed(1)}" width="${rw}" height="14" rx="3" fill="#071008" opacity="0.75"/>`+
+            `<text x="${cx.toFixed(1)}" y="${(cy+24.5).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#94a3b8">${escSVG(rl)}</text>`;
+        }
+        s+=`</g>`;
+        continue;
+      }
+      s+=`<g pointer-events="none" data-group="${ms.length}">`;
+      ms.forEach((m, i) => {
+        s+=`<text x="${cx.toFixed(1)}" y="${(cy-9-(ms.length-1-i)*11).toFixed(1)}" text-anchor="middle" `+
+          `font-family="system-ui,sans-serif" font-size="9" font-weight="600" fill="#5eead4" `+
+          `paint-order="stroke" stroke="#0a1a12" stroke-width="2.2" stroke-linejoin="round" `+
+          `opacity="0.9">${escSVG(String(m.b.label).slice(0,20))}</text>`;
+      });
+      s+=`</g>`;
     }
     // ── Automorph auras: the whole floor's, in two tiers, under the labels.
     // Computed HERE — after every room's fill/border above is already in s,
