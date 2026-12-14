@@ -416,6 +416,17 @@ def test_a_phones_key_is_followed_on_the_server(monkeypatch):
     assert st.data["followed_addrs"] == ["IBEACON:X:1:2", _KEY.upper()]
 
 
+def test_a_full_followed_list_is_not_grown_past_its_limit(monkeypatch):
+    """_follow_key holds to SETTINGS_LIST_MAX, as settings_set's follow_add does: the key is saved, not followed."""
+    from custom_components.padspan_ha.ws_common import SETTINGS_LIST_MAX
+    full = [f"IBEACON:X:{i}:0" for i in range(SETTINGS_LIST_MAX)]
+    st = _store(followed=list(full))
+    conn = _irk_add(monkeypatch, st, device_id="dev-jordan", follow=True)
+    res = conn.send_result.call_args.args[1]
+    assert res["ok"] and res["followed"] is False and st.data["followed_addrs"] == full
+    assert st.data["irk_devices"][0]["device_id"] == "dev-jordan"
+
+
 def test_a_generic_save_is_not_followed(monkeypatch):
     st = _store()
     conn = _irk_add(monkeypatch, st)

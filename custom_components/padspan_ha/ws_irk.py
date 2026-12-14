@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN, DATA_SETTINGS, NOT_LOADED_MESSAGE, refusal
 from .bluetooth_live import get_bluetooth_live
 from .private_ble_resolver import get_resolver as _get_ble_resolver
+from .ws_common import SETTINGS_LIST_MAX
 from .telemetry import bump as _bump
 from .quiet_errors import note as _quiet_error
 from .ws_common import id_text
@@ -131,11 +132,14 @@ async def _follow_key(hass: HomeAssistant, st: Any, canonical_id: str) -> bool:
     """Follow a phone's key on the map: its canonical id added to
     followed_addrs as the store keeps them (uppercase, once), as
     companion_follow does an Android phone's. Only this one is added; the list
-    is never replaced. Whether it was followed (already or now)."""
+    is never replaced, and never grown past SETTINGS_LIST_MAX (settings_set's
+    follow_add holds to it too). Whether it was followed (already or now)."""
     key = canonical_id.upper()
     followed = [str(x) for x in (st.data.get("followed_addrs") or [])]
     if key in {x.upper() for x in followed}:
         return True
+    if len(followed) >= SETTINGS_LIST_MAX:
+        return False
     await st.async_set(followed_addrs=[*followed, key])
     _bump(hass, "phone_key_followed")
     return True
