@@ -736,6 +736,7 @@ TAB_EVENTS: frozenset[str] = frozenset(
 # tests/test_telemetry.py holds UI_ERROR_HELPERS to the files in views/.
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
+    "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
     "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
     "pdf_plan",                                     # a PDF floor plan drawn as a picture for Mapping → Upload (vendor/pdfjs)

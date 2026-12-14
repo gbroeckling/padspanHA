@@ -583,7 +583,11 @@ def test_nothing_here_reaches_a_robot_or_writes_calibration_or_writes_to_home_as
     src = (CC / "robot_ha.py").read_text(encoding="utf-8")
     # control()'s buttons, the program's pause and resume (never through control() or start()), and a group of rooms
     # through Home Assistant's own room cleaning (clean_areas, 2026-12-01).
-    assert src.count("services.async_call(") == 1 and src.count("self._service(") == 3
+    # And one more, the robot's own cleaning-mode select before a clean PadSpan starts (set_start_mode, 2026-12-14):
+    # only the select on the picked vacuum's device (prof companions), held in tests/test_never_touches_others.py.
+    assert src.count("services.async_call(") == 2 and src.count("self._service(") == 3
+    assert '"select", "select_option", {"entity_id": sel, "option": opt}' in src
+    assert 'if not opt or not sel or sel not in self.prof["companions"]["entities"]:' in src
     assert 'self._service("vacuum", svc, context=context)' in src
     assert 'self._service("vacuum", service, context=context)' in src
     assert 'self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)' in src
