@@ -83,6 +83,10 @@ Was du siehst, hängt davon ab, wie weit die Einrichtung ist:
   damit, wie sicher PadSpan sich der Stelle ist („Nur Raum“, wenn es den Raum kennt, aber nicht die
   Stelle); sie werden blass und sagen „(weg)“, wenn sie weg sind. Schalte **Pins** ein, um auch
   deine anderen benannten Geräte zu zeigen.
+- **Abstand** und **L/R** über der Karte legen fest, wie weit die Etagen auseinanderstehen und wie
+  weit jede zur Seite versetzt ist. **An Bildschirm anpassen** wählt das Paar, mit dem das ganze Haus
+  im Platz unter der Karte auf diesem Bildschirm am größten gezeichnet wird, wie der Atlas es auf
+  einem Wanddisplay tut; **Speichern** behält es, **Zurücksetzen** geht zurück auf 150 und 0.
 
 **Einfach** hält es kurz: das Häkchen **Ruhig**, die Zahl der Räume, Objekte, Empfänger und
 Kalibrierpunkte, die Karte **Dein Handy verfolgen** und unter **Dein Zuhause** die Karte des Hauses.

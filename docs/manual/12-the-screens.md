@@ -102,6 +102,10 @@ What you see depends on how far setup has got:
   follow are amber markers with their name and how sure PadSpan is of the spot ("Room only" when it
   knows the room but not the spot); they dim and say "(Away)" when away. Turn on **Pins** to show
   your other named devices too.
+- **Gap** and **L/R**, over the map, set how far apart the floors stand and how far each one is set
+  sideways. **Fit to screen** picks the pair that draws the whole house largest in this screen's
+  space under the map, as the Atlas does on a wall screen; **Save** keeps it, **Reset** goes back to
+  150 and 0.
 
 **Basic** keeps it short: the **Quiet** tick, counts of rooms, objects, receivers and calibration
 points, the **Track Your Phone** card, and the map under **Your home**.
