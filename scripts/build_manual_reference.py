@@ -1487,6 +1487,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "distortion_intensity": ("Overview", "Warp", "", "How strongly the signal distortion map is drawn."),
     "heatmap_source": ("Overview", "Heat", "Source", "Which readings the Radio Map overlay draws from."),
     "followed_addrs": ("Follow", "Follow", "", "The devices you follow. Following a device with no name gives it one."),
+    "follow_add": ("Follow", "Follow", "", "One device followed: it joins the list as the server holds it, so what other screens follow stays."),
+    "follow_remove": ("Follow", "Follow", "", "One device no longer followed: it leaves the list, and the rest stays."),
     "locate_self_key": ("Locate", "Locate", "You", "Pro or the Presence insights add-on: which device is you, for directions."),
     "excluded_scanners": ("Bluetooth", "Scanners", "Exclude", "Receivers left out of positioning. Nothing they recorded is deleted."),
     "scanner_min_rssi": ("Bluetooth", "Scanners", "Min signal: off", "For each receiver, readings weaker than this are ignored."),

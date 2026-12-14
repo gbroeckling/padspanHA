@@ -247,6 +247,8 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Overview | Warp | 50 | 0 to 100 | How strongly the signal distortion map is drawn. | `distortion_intensity` |
 | Overview | Heat: Source | 0 | 0 to 100 | Which readings the Radio Map overlay draws from. | `heatmap_source` |
 | Follow | Follow | empty |  | The devices you follow. Following a device with no name gives it one. | `followed_addrs` |
+| Follow | Follow | not set |  | One device followed: it joins the list as the server holds it, so what other screens follow stays. | `follow_add` |
+| Follow | Follow | not set |  | One device no longer followed: it leaves the list, and the rest stays. | `follow_remove` |
 | Locate | Locate: You | empty |  | Pro or the Presence insights add-on: which device is you, for directions. | `locate_self_key` |
 | Bluetooth | Scanners: Exclude | empty |  | Receivers left out of positioning. Nothing they recorded is deleted. | `excluded_scanners` |
 | Bluetooth | Scanners: Min signal: off | empty |  | For each receiver, readings weaker than this are ignored. | `scanner_min_rssi` |

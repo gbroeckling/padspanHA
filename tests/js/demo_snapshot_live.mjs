@@ -79,7 +79,7 @@ const REQUIRED = ["_wsCount", "_logEvent", "_callWS", "_fetchSettings", "_loadSe
 const OPTIONAL = ["_applyDataMode", "_dataModeLabel", "_retryDataMode", "_onDataModeClick", "_paintDataModeLabel",
   // Sample mode's gate in front of Home Assistant (panel.js _sampleCall).
   "_sampleGateOn", "_modeUnknown", "_modeAnswered", "_sampleBlocked", "_sampleCall", "_viewHass", "_syncSampleHass", "_dropHouseCaches",
-  "_keepLiveFollow", "_restoreLiveFollow"];
+  "_keepLiveFollow", "_restoreLiveFollow", "_takeServerFollows", "_followSet"];
 const bodies = [];
 for (const n of REQUIRED) {
   const b = extractMethod(n);
