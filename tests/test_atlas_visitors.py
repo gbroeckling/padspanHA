@@ -93,7 +93,7 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("off:", 1), ("list:", 4), ("empty:", 3), ("poll:", 4), ("fails:", 1),
+@pytest.mark.parametrize("prefix,least", [("off:", 1), ("list:", 4), ("empty:", 3), ("poll:", 4), ("fails:", 1), ("again:", 1),
                                           ("place:", 4), ("german:", 1)])
 def test_the_card(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
@@ -119,7 +119,12 @@ def test_the_map_mounts_it_at_the_lower_left_where_the_robot_card_sits() -> None
     assert ("const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY, wall: !!host.wall, "
             "foot: () => cornerFoot(false), pin: robotPin,\n      left: railClear }) : null;") in lm
     # Past the map's rail (☰ ★ ⚙ …), which lies over that corner's left edge (the owner's wall, 2026-12-13 twin shot).
-    assert 'mapCard.querySelector(".lv-rail")' in lm and "a.width > 0 && a.right > b.left ? Math.round(a.right - b.left) : 0" in lm
+    assert 'mapCard.querySelector(".lv-rail")' in lm and "return column && a.right > b.left ? Math.round(a.right - b.left) : 0;" in lm
+    # Only a rail that is a column reaching the card's foot (on a phone it is a row across the top: review 2026-12-13).
+    assert "const column = a.width > 0 && a.height > a.width && a.bottom >= b.bottom - 80;" in lm
+    # Both corners follow ⛶ pinning, whichever card is there; the list's reads stop with the page.
+    assert "const f = robotEl || visitorsEl ? robotFull() : null;" in lm and "w.mount = cornersMount;" in lm
+    assert "if(this._vcard) this._vcard.stop();" in _src("lights_panel.js").split("disconnectedCallback(){", 1)[1]
     assert "const cornersMount = () => { robotMount(); visitorsMount(); };" in lm and "la3dPaints.push(cornersMount);" in lm
     assert lm.count("cornersMount();") == 2          # as the map card is built, and on a kept card's refresh
     # The left corner keeps clear of a wall's scene row and Live Aboard's bar, not of ⛶ (at the right).

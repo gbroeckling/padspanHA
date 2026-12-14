@@ -126,7 +126,7 @@ def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     assert "if (s && s.element) return s.element;\n    return scr && scr.anchor ? scr.anchor : mapCard;" in lm
     assert 'return Math.max(right && robotFull() ? 44 : 0, row);' in lm and "const robotFoot = () => cornerFoot(true);" in lm
     assert 'f.classList.contains("lv-alone-pin")' in lm
-    assert 'attributeFilter: ["class"]' in lm and "w.mount = robotMount;" in lm
+    assert 'attributeFilter: ["class"]' in lm and "w.mount = cornersMount;" in lm
     # The 3D look's own ⋯ list offers it only where the host does (roomLines), on its own line.
     la = _src("views/live_aboard.js")
     assert ('for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_vacuum" || !!(houseP && Array.isArray(houseP.roomLines)'

@@ -266,7 +266,8 @@ async def ws_guest_session_forget(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.websocket_command({"type": "padspan_ha/guests_here"})
 @websocket_api.async_response
 async def ws_guests_here(hass: HomeAssistant, connection, msg) -> None:
-    """{enabled, here: [{name, room}]}: each stay running now whose tag is here (its live present), by name, with
+    """The visitors in the house now, for the Atlas's corner list: {enabled, here: [{name, room}]}, each stay running
+    now whose tag is here (its live present), by name, with
     the room it was last placed in (null: here, room not known yet). Guests off: enabled false, nobody. Reads only
     what the stays hold (guest_tags.async_poll keeps their live), so a screen may ask every few seconds; never creates
     the store. With Enhanced security on, names go only to an administrator (guests_get is gated for them); anyone

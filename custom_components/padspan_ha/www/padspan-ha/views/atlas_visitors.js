@@ -127,6 +127,7 @@ export function createVisitorsCard(o = {}){
     draw();
     return el;
   }
-  function stop(){ on = false; halt(); el.style.display = "none"; drawn = ""; }
+  // Stopped (Guests off, the page gone): what it last read goes too, so coming back never shows old visitors.
+  function stop(){ on = false; halt(); list = []; fails = 0; el.style.display = "none"; drawn = ""; }
   return { node, stop };
 }

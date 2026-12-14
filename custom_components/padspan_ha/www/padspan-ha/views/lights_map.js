@@ -4553,7 +4553,12 @@ export function buildLightsMapCard(hostIn){
     if (robotEl && robotEl !== rc && robotEl.parentNode) robotEl.parentNode.removeChild(robotEl);
     if (rc) { const home = robotHome(); if (rc.parentNode !== home) home.appendChild(rc); }
     robotEl = rc;
-    const f = rc ? robotFull() : null;
+    pinWatch();
+  };
+  // A lower corner's card follows ⛶ as it pins to the panel's corner and back (the robot's and the visitors'): one
+  // watch per ⛶ button, which places the newest map card's cards.
+  const pinWatch = () => {
+    const f = robotEl || visitorsEl ? robotFull() : null;
     if (f && typeof MutationObserver !== "undefined") {
       let w = _robotPinWatch.get(f);
       if (!w) {
@@ -4562,19 +4567,21 @@ export function buildLightsMapCard(hostIn){
           .observe(f, { attributes: true, attributeFilter: ["class"] });
         _robotPinWatch.set(f, w);
       }
-      w.mount = robotMount;
+      w.mount = cornersMount;
     }
   };
   // The visitors in the house now (atlas_visitors.js through host.visitorsCard, handed only where the house has Guests
   // on: the owner, 2026-12-13): at the map's lower left, flat and in 3D, on a display screen (the Atlas tab, the
   // sidebar, a wall), whether Show people is on or not; the card draws nothing while no one is visiting. Where the
   // robot's card sits, on the other side.
-  // The map's rail (☰ ★ ⚙ …) lies over the left edge of where the card sits: it starts past the rail, in px.
+  // The map's rail (☰ ★ ⚙ …) lies over the left edge of where the card sits: it starts past the rail, in px. Only a
+  // rail that is a column down that side reaching the card's foot counts: on a phone it is a row across the top.
   const railClear = () => {
     const r = mapCard.querySelector ? mapCard.querySelector(".lv-rail") : null, home = robotHome();
     if (!r || !home || typeof r.getBoundingClientRect !== "function" || typeof home.getBoundingClientRect !== "function") return 0;
     const a = r.getBoundingClientRect(), b = home.getBoundingClientRect();
-    return a.width > 0 && a.right > b.left ? Math.round(a.right - b.left) : 0;
+    const column = a.width > 0 && a.height > a.width && a.bottom >= b.bottom - 80;
+    return column && a.right > b.left ? Math.round(a.right - b.left) : 0;
   };
   let visitorsEl = null;
   const visitorsMount = () => {
@@ -4583,6 +4590,11 @@ export function buildLightsMapCard(hostIn){
     if (visitorsEl && visitorsEl !== vc && visitorsEl.parentNode) visitorsEl.parentNode.removeChild(visitorsEl);
     if (vc) { const home = robotHome(); if (vc.parentNode !== home) home.appendChild(vc); }
     visitorsEl = vc;
+    pinWatch();
+    // A map card mounted before it is on the page measures no rail yet: placed again once it is there.
+    if (vc && mapCard.isConnected === false && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => { if (mapCard.isConnected && visitorsEl === vc) visitorsMount(); });
+    }
   };
   // Both lower corners, wherever the map is built, drawn again or flipped between flat and 3D.
   const cornersMount = () => { robotMount(); visitorsMount(); };

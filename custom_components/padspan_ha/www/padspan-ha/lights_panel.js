@@ -2426,6 +2426,7 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._emergCard) this._emergCard.close();
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel
     if(this._rcard) this._rcard.stop();            // the robot's card reads nothing for a page that has gone
+    if(this._vcard) this._vcard.stop();            // nor the visitors list (it starts again when the page comes back)
     clearTimeout(this._emergArmTimer);
   }
 }

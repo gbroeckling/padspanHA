@@ -187,9 +187,10 @@ den Namen des Gastes mit einem Abzeichen **Gast**. Solange ein Tag verliehen ist
 eigenen Alarme aus Folgen still; der Aufenthalt schickt seine eigenen.
 
 Der Atlas zeigt unten links die Besucher, die gerade im Haus sind, jeweils mit dem Raum, in dem sie
-sind („im Haus“, bis der Tag einem Raum zugeordnet ist), auch auf Wandbildschirmen und unabhängig
-davon, ob **Personen zeigen** an ist. Ist niemand zu Besuch, zeigt er nichts. Solange die erweiterte
-Sicherheit an ist, zeigt nur der Bildschirm eines Admins ihre Namen.
+sind („im Haus“, bis der Tag einem Raum zugeordnet ist), unabhängig davon, ob **Personen zeigen** an
+ist. Er zeigt sie im neuen Layout des Atlas, dem von PadSpan Pro und jedes Wanddisplays; ist niemand
+zu Besuch, zeigt er nichts. Solange die erweiterte Sicherheit an ist, zeigt nur der Bildschirm eines
+Admins ihre Namen.
 
 ### Wenn er ihn zurückgibt
 

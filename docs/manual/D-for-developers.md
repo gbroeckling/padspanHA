@@ -238,7 +238,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/guest_tag_mark` | `key` | always | `ws_guests.py` | Make a labelled device a guest tag. |
 | `padspan_ha/guest_tag_unmark` | `pid` | always | `ws_guests.py` |  |
 | `padspan_ha/guests_get` | – | with Enhanced security | `ws_guests.py` | The guest tags, the stays (running and kept), and the labelled devices that could become a guest tag. |
-| `padspan_ha/guests_here` | – | – | `ws_guests.py` | {enabled, here: [{name, room}]}: each stay running now whose tag is here (its live present), by name, with the room it was last placed in (… |
+| `padspan_ha/guests_here` | – | – | `ws_guests.py` | The visitors in the house now, for the Atlas's corner list: {enabled, here: [{name, room}]}, each stay running now whose tag is here (its l… |
 | `padspan_ha/ha_entities_audit` | – | – | `ws_diagnostics.py` | Return every PadSpan entity with live state, health, and automation usage. |
 | `padspan_ha/house3d_clear` | `only` (optional) | always | `ws_house3d.py` |  |
 | `padspan_ha/house3d_edit` | `openings` (optional), `lights` (optional), `devices` (optional), `pieces` (optional), `figures` (optional), `rooms` (optional), `floors` (optional), `heights_set` (optional), `rails_chosen` (optional) | with Enhanced security | `ws_house3d.py` | Save the 3D editor's draft: {openings, lights, devices, pieces, figures, rooms, floors}, each {key: entry to set \| None to remove}, and hei… |

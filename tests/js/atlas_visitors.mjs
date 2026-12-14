@@ -109,6 +109,20 @@ await tryCase("poll", async () => {
   m.card.stop();
 });
 
+await tryCase("again", async () => {
+  reset();
+  const m = make([HERE, { enabled: true, here: [{ name: "Zoe", room: "Den" }] }]);
+  const el = m.card.node({ on: true });
+  await settle();
+  m.card.stop();
+  const back = m.card.node({ on: true });              // Guests on again, hours later: before its first read lands
+  const before = back.style.display === "none";
+  await settle();
+  check("again: on again after it was stopped, the old visitors never show; the new read does",
+    before && JSON.stringify(said(back)) === JSON.stringify(["Zoe · Den"]), { before, now: said(back) });
+  m.card.stop();
+});
+
 await tryCase("fails", async () => {
   reset();
   const m = make([HERE, new Error("x"), new Error("x"), new Error("x")]);

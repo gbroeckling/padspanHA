@@ -170,9 +170,9 @@ for the stay. On the Overview, the Atlas and Live Aboard, the tag shows the gues
 **Guest** badge. While a tag is lent, its own Follow alerts stay quiet; the stay sends its own.
 
 The Atlas lists the visitors in the house now in its lower left corner, each with the room they are
-in ("in the house" until the tag is placed in a room), wall screens included, whether **Show people**
-is on or not. It shows nothing while no one is visiting. With Enhanced security on, only an
-administrator's screen shows their names.
+in ("in the house" until the tag is placed in a room), whether **Show people** is on or not. It shows
+on the Atlas's new layout, PadSpan Pro's and every wall screen's, and nothing while no one is
+visiting. With Enhanced security on, only an administrator's screen shows their names.
 
 ### When they give it back
 
