@@ -1084,6 +1084,35 @@ async def ws_vacuum_robot_level_set(hass: HomeAssistant, connection, msg) -> Non
 
 
 @websocket_api.websocket_command({
+    "type": "padspan_ha/vacuum_robot_start_mode_set",
+    **ROBOT,
+    vol.Required("mode"): vol.In(("vacuum", "mop", "both", "last")),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+@robot_known
+async def ws_vacuum_robot_start_mode_set(hass: HomeAssistant, connection, msg) -> None:
+    """The robot card's "New cleans start as" (robot_ha.START_MODES; the owner, 2026-12-14: "a default mode slider on
+    the robovac card so the user can pick how it starts new runs. Vacuum, mop, both, last"): the mode every clean
+    PadSpan starts sets the robot to first. Kept per robot; "last" leaves the robot as it is."""
+    if _refused(hass, connection, msg):
+        return
+    vs = await _store(hass, msg)
+    vs.data.setdefault("robot", {})["start_mode"] = msg["mode"]
+    await vs.async_save()
+    # One literal each (closed words, telemetry.ROBOT_START_MODE_WORDS): the mode picked, never anything of the house.
+    if msg["mode"] == "vacuum":
+        vi.count_event(hass, "robot_start_mode:vacuum")
+    elif msg["mode"] == "mop":
+        vi.count_event(hass, "robot_start_mode:mop")
+    elif msg["mode"] == "both":
+        vi.count_event(hass, "robot_start_mode:both")
+    else:
+        vi.count_event(hass, "robot_start_mode:last")
+    connection.send_result(msg["id"], await _robot_status(hass, vs, False))
+
+
+@websocket_api.websocket_command({
     "type": "padspan_ha/vacuum_robot_use_apply",
     **ROBOT,
     vol.Optional("leave", default=False): bool,
@@ -1411,5 +1440,5 @@ HANDLERS = (
     ws_vacuum_robot_status, ws_vacuum_robot_set, ws_vacuum_robot_control,
     ws_vacuum_run_start, ws_vacuum_run_stop, ws_vacuum_run_undo, ws_vacuum_run_confirm,
     ws_vacuum_findings, ws_vacuum_found_act, ws_robot_wifi_readings, ws_vacuum_robot_level_set,
-    ws_vacuum_robot_use_apply,
+    ws_vacuum_robot_use_apply, ws_vacuum_robot_start_mode_set,
 )

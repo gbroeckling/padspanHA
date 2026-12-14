@@ -20,7 +20,7 @@
       {"feature": "names", "state": "step", "why": "give_address", "link": null, "note": null}],
     "notes": [],
     "device_url": "/config/devices/device/3c4d5e6f", "suggest_url": "http://valetudo-robot.local", "refresh_s": null,
-    "camera": "camera.valetudo_robot_map_data"},
+    "camera": "camera.valetudo_robot_map_data", "start_mode": "last", "start_modes": []},
   "run": null, "use_change": null, "runs": [], "live": null,
   "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},

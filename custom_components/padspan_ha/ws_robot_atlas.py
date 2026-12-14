@@ -366,6 +366,11 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         bad = drv.clean_refusal(await drv.state())
         if bad:
             raise vr.RunRefused(bad, CLEAN_REFUSED.get(bad, "The robot cannot start a clean now"))
+        # "New cleans start as" (robot_ha.apply_start_mode): the robot set to the mode its owner picked, before any of
+        # the ways below sends it out; refused, the clean is not started (the owner, 2026-12-14: "mopping only when
+        # choosen").
+        from .robot_ha import apply_start_mode  # noqa: PLC0415
+        await apply_start_mode(drv, vs, context=context)
         if preset is None:
             if not drv.can_start():
                 raise vr.RunRefused("not_supported", "This robot can't do that from here")

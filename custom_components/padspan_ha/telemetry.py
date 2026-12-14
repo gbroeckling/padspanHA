@@ -97,6 +97,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         address, a room, a name, a place or a heading
     the robot calibration slider: each time its level is set, off, light,
         medium or heavy (ROBOT_LEVEL_EVENTS); never a room, a point or a weight
+    the robot card's New cleans start as: each time it is set, vacuum, mop,
+        both or last (ROBOT_START_MODE_EVENTS); never a room or a name
     the Cleanup card: each change the owner made, a point kept, counted
         less, moved or deleted, a receiver placed right, moved or its older
         readings set aside, and each Undo (ROBOT_CLEANUP_EVENTS); never a
@@ -1712,6 +1714,10 @@ ROBOT_RUN_EVENTS: frozenset[str] = frozenset(f"robot_run:{w}" for w in ROBOT_RUN
 # time it is set (ws_vacuum.ws_vacuum_robot_level_set). Counts only, never a room, a point or a weight.
 ROBOT_LEVEL_WORDS: tuple[str, ...] = ("off", "light", "medium", "heavy")
 ROBOT_LEVEL_EVENTS: frozenset[str] = frozenset(f"robot_level:{w}" for w in ROBOT_LEVEL_WORDS)
+# The robot card's "New cleans start as" (robot_ha.START_MODES, 2026-12-14): the mode the owner picked, one count each
+# time it is set (ws_vacuum.ws_vacuum_robot_start_mode_set). Counts only, never a room or a robot's name.
+ROBOT_START_MODE_WORDS: tuple[str, ...] = ("vacuum", "mop", "both", "last")
+ROBOT_START_MODE_EVENTS: frozenset[str] = frozenset(f"robot_start_mode:{w}" for w in ROBOT_START_MODE_WORDS)
 # The Cleanup card (cleanup.py, 2026-12-11): each of the owner's changes, one literal each: a suspected bad point kept,
 # counted less, moved or deleted; a receiver said to be placed right, moved where it fits, or its older readings set
 # aside; a change undone. Counts only, never a point, a place, a receiver, a room or a weight.
@@ -1869,7 +1875,9 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "area_sent_matter", "area_sent_electrolux",
                                        "area_map_offered", "area_map_written", "area_stale", "area_unstarted",
                                        "fleet_2", "fleet_3", "fleet_4", "fleet_5", "robot_added", "robot_removed",
-                                       "fleet_full")
+                                       "fleet_full",
+                                       # "New cleans start as" (robot_ha.set_start_mode): set before a clean, refused
+                                       "start_mode_set", "start_mode_failed")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;
@@ -2427,6 +2435,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
             or name in ROBOT_LEVEL_EVENTS
+            or name in ROBOT_START_MODE_EVENTS
             or name in ROBOT_CLEANUP_EVENTS
             or name in RADIO_MODEL_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS

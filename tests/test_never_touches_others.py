@@ -99,6 +99,13 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
         (OWN, 'button not in self.prof["companions"]["entities"]',
          "a robot of the Dreame family (the Robot vacuum add-on): its own \"Start fast mapping\" button, pressed from "
          "its setup by an administrator (ws_robot_setup.py); only a button on the device of the vacuum the owner picked"),
+    # The owner, 2026-12-14: "stop starting this thing on mopping, mopping only when choosen", then "a default mode slider
+    # on the robovac card so the user can pick how it starts new runs. Vacuum, mop, both, last".
+    ("robot_ha.py", "set_start_mode", "services.async_call"):
+        (OWN, 'sel not in self.prof["companions"]["entities"]',
+         "a robot vacuum through Home Assistant (the Robot vacuum add-on): its own cleaning-mode select set to the "
+         "card's \"New cleans start as\" just before a clean someone started from PadSpan; only a select on the device "
+         "of the vacuum the owner picked, never with \"Last used\""),
     # ── OTHER: acts on another integration's object, only on a button press ──
     ("ws_companion.py", "ws_companion_follow", "registry.async_update_entity"):
         (OTHER, "_is_ble_transmitter(ent_entry) and ent_entry.disabled_by is not None",

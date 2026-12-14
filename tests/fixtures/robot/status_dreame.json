@@ -18,7 +18,7 @@
       {"feature": "wifi_moving", "state": "no", "why": "no_wifi_in_ha", "link": null, "note": null}],
     "notes": [{"code": "cloud", "s": 10}, {"code": "schedules", "s": null}],
     "device_url": "/config/devices/device/5f0c1d2e", "suggest_url": null, "refresh_s": 10,
-    "camera": "camera.mova_p10_map"},
+    "camera": "camera.mova_p10_map", "start_mode": "last", "start_modes": []},
   "run": null, "use_change": null, "runs": [],
   "live": {"x_m": 0.42, "y_m": 0.31, "floor_id": "main", "map_id": "m_11aa", "angle": 87.0,
            "entity_id": "vacuum.mova_p10", "ts": 1764267601.0},
