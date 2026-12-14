@@ -1240,7 +1240,13 @@ export function renderClassic(ctx){
           // never rises above 0, kept the frame's top at 0 whatever was drawn:
           // the lower the Gap, the more empty band above the house, so Gap
           // slid the whole map down the screen instead of closing the stack.
-          const y0=_isoBB.minY-PAD;
+          // Above the drawing, room for what an annotation draws over its
+          // anchor at this frame's annotation scale (ANN_ABOVE: an away
+          // crosshair 27 units up, a scanner's name plate 22, a tag's
+          // confidence ring 24), so a scanner or a tag at the top floor's far
+          // corner is not cut off now that the top is the drawing's.
+          const ANN_ABOVE = 28;
+          const y0=_isoBB.minY-Math.max(PAD, Math.ceil(ANN_ABOVE * _annScaleFor(_annHostW(), x1 - x0)));
           const y1=_isoBB.maxY + 24 + LEGEND_H + 20;
           vx=x0; vy=y0; vw=x1-x0; vh=y1-y0;
         }

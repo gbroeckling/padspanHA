@@ -60,6 +60,17 @@ def test_an_unfollow_takes_out_its_key_only() -> None:
     assert f"object state cleared: {_B}" in got["effects"]
 
 
+def test_a_full_list_keeps_every_key_and_takes_no_more() -> None:
+    """The merged list holds to the limit a whole list sent is held to (ws_common.SETTINGS_LIST_MAX)."""
+    full = [f"D0:0D:00:{i // 65536:02X}:{i // 256 % 256:02X}:{i % 256:02X}" for i in range(WS.SETTINGS_LIST_MAX)]
+    assert _A not in full
+    got = send({"follow_add": [_A]}, {"followed_addrs": full})
+    assert got["error"] is None
+    assert got["data"]["followed_addrs"] == full
+    got = send({"follow_remove": [full[0]], "follow_add": [_A]}, {"followed_addrs": full})
+    assert got["data"]["followed_addrs"] == full[1:] + [_A]
+
+
 def test_following_one_already_followed_changes_nothing() -> None:
     got = send({"follow_add": [_A]}, {"followed_addrs": [_A, _B]})
     assert got["data"]["followed_addrs"] == [_A, _B]

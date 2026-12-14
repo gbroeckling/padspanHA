@@ -231,7 +231,7 @@
 "No Maps Uploaded": "Aucun plan téléversé",
 "Upload floor plan images in Mapping first, then return here to fine-tune receiver positions.": "Téléversez d’abord des images de plans dans Plans, puis revenez ici pour affiner la position des récepteurs.",
 "Receiver Position Tuning": "Réglage fin de la position des récepteurs",
-"Drag BLE receiver markers to match their real-world positions. This tilted map is the Overview's. Saves go to the room and receiver layout.": "Faites glisser les repères des récepteurs BLE à leur position réelle. Ce plan en perspective est celui de l’Aperçu. Les enregistrements vont dans la disposition des pièces et des récepteurs.",
+"Drag BLE receiver markers to match their real-world positions. This tilted map stacks the floors with the Overview's saved Gap and L/R. Saves go to the room and receiver layout.": "Faites glisser les repères des récepteurs BLE à leur position réelle. Ce plan en perspective empile les étages avec l’Écart et le G/D enregistrés de l’Aperçu. Les enregistrements vont dans la disposition des pièces et des récepteurs.",
 "All floors": "Tous les étages",
 "All layers hidden": "Tous les calques sont masqués",
 "Cannot drag: map data not loaded. Try Reset.": "Impossible de déplacer : données du plan non chargées. Essayez « Réinitialiser ».",

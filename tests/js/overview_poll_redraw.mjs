@@ -114,7 +114,7 @@ try {
     { map: !!map0, body: body && body.style.display, occ0, disc0, redraw: typeof state._mapRedraw });
 
   // A device new in the snapshot; the poll before 20 s draws nothing again.
-  state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Garden Bag", "Den")]);
+  state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Wallet", "Den")]);
   now += 10_000;
   state._mapRedraw(); state._occupancyUpdate(); await flush();
   check("map: within 20 s the poll leaves the map as it is", mapOf() === map0);
@@ -122,7 +122,7 @@ try {
   state._mapRedraw(); state._occupancyUpdate(); await flush();
   const map1 = mapOf();
   check("map: after 20 s the device new in the snapshot shows, in a new map element where the old one was",
-    !!map1 && map1 !== map0 && text(map1).includes("Garden Bag") && !nodes().includes(map0), { has: map1 && text(map1).includes("Garden Bag") });
+    !!map1 && map1 !== map0 && text(map1).includes("Wallet") && !text(map0).includes("Wallet") && !nodes().includes(map0), { has: map1 && text(map1).includes("Wallet") });
   check("cards: the open Track Your Phone card is the same node and still open",
     nodes().includes(card) && card.children[1] === body && body.style.display === "block", { display: body && body.style.display });
   check("calls: the poll asked neither occupancy_estimate nor companion_discover",

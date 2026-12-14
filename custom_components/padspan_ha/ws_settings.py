@@ -1188,11 +1188,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
 
             def _merged_follows(held: Any) -> list[str]:
                 """The list to save: the one sent, else the one held, with the added keys after it and the
-                removed ones out; uppercase, each once, in order."""
+                removed ones out; uppercase, each once, in order; never past SETTINGS_LIST_MAX, the most a whole
+                list sent may hold (a full list keeps every key it has, and one added past it is not)."""
                 base = msg["followed_addrs"] if "followed_addrs" in msg else held
                 out: list[str] = []
                 for _k in [str(x).strip().upper() for x in (base or []) if isinstance(x, str)] + _follow_add:
-                    if _k and _k not in _follow_drop and _k not in out:
+                    if _k and _k not in _follow_drop and _k not in out and len(out) < SETTINGS_LIST_MAX:
                         out.append(_k)
                 return out
 

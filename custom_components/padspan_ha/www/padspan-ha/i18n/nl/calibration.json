@@ -231,7 +231,7 @@
 "No Maps Uploaded": "Geen kaarten geüpload",
 "Upload floor plan images in Mapping first, then return here to fine-tune receiver positions.": "Upload eerst afbeeldingen van plattegronden bij Kaarten en kom dan hier terug om de posities van ontvangers fijn af te stellen.",
 "Receiver Position Tuning": "Fijnafstelling van ontvangerposities",
-"Drag BLE receiver markers to match their real-world positions. This tilted map is the Overview's. Saves go to the room and receiver layout.": "Sleep de markeringen van BLE-ontvangers naar hun echte posities. Deze schuine kaart is die van het Overzicht. Opslaan gaat naar de indeling van kamers en ontvangers.",
+"Drag BLE receiver markers to match their real-world positions. This tilted map stacks the floors with the Overview's saved Gap and L/R. Saves go to the room and receiver layout.": "Sleep de markeringen van BLE-ontvangers naar hun echte posities. Deze schuine kaart stapelt de verdiepingen met de opgeslagen Afstand en L/R van het Overzicht. Opslaan gaat naar de indeling van kamers en ontvangers.",
 "All floors": "Alle verdiepingen",
 "All layers hidden": "Alle lagen verborgen",
 "Cannot drag: map data not loaded. Try Reset.": "Slepen lukt niet: kaartgegevens niet geladen. Probeer “Herstellen”.",

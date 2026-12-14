@@ -17,7 +17,8 @@
 //   same     the map the slider draws in place is the one a fresh render
 //            draws at that Gap (no jump when the screen is drawn again)
 //   frame    after every rebuild in place the frame holds every room
-//            (the top floor was cut off) and starts at the drawing's top
+//            (the top floor was cut off) and starts at the drawing's top,
+//            with room above it for the annotations of the top floor
 //
 // usage: overview_gap.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -119,16 +120,19 @@ function read(host){
     for (const p of P) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); }
     floors[FLOOR_OF[m[1]] || m[1]] = [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length];
   }
-  return { vb, floors, box: [minX, minY, maxX, maxY] };
+  const k = Number((/data-ann-k="([^"]+)"/.exec(svg) || [, "1"])[1]);
+  return { vb, floors, box: [minX, minY, maxX, maxY], k };
 }
 const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 // One storey above the next: Gap higher, L/R aside (coordinates are rounded to whole units).
 const stacked = (r, gap, lr) => ["basement", "main", "upper"].every(f => r.floors[f])
   && near(r.floors.basement[1] - r.floors.main[1], gap) && near(r.floors.main[1] - r.floors.upper[1], gap)
   && near(r.floors.main[0] - r.floors.basement[0], lr) && near(r.floors.upper[0] - r.floors.main[0], lr);
-// The frame holds every room and starts at the drawing's top (within its padding).
+// The frame holds every room and starts at the drawing's top (within its padding), with room above it for
+// what an annotation draws over its anchor (overview.js ANN_ABOVE, 28 units at the annotation scale).
 const framed = (r) => r.vb.length === 4 && r.vb[1] <= r.box[1] && r.vb[1] + r.vb[3] >= r.box[3]
-  && r.vb[0] <= r.box[0] && r.vb[0] + r.vb[2] >= r.box[2] && r.box[1] - r.vb[1] <= 61;
+  && r.vb[0] <= r.box[0] && r.vb[0] + r.vb[2] >= r.box[2] && r.box[1] - r.vb[1] <= 61
+  && r.box[1] - r.vb[1] >= Math.ceil(28 * r.k);
 const input = async (slider, v) => { slider.value = String(v); slider.dispatchEvent({ type: "input" }); await flush(); };
 const click = async (b) => { b.click(); await flush(); };
 

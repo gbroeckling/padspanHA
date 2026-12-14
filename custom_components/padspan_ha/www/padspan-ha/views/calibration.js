@@ -2688,7 +2688,7 @@ function _tuneTab(ctx, el, cs, calData) {
   wrap.appendChild(el("div", { class: "card", style: "border-color:#52b788" }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px;color:#52b788" }, t("Receiver Position Tuning")),
     el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5" },
-      t("Drag BLE receiver markers to match their real-world positions. This tilted map is the Overview's. Saves go to the room and receiver layout.")),
+      t("Drag BLE receiver markers to match their real-world positions. This tilted map stacks the floors with the Overview's saved Gap and L/R. Saves go to the room and receiver layout.")),
   ]));
 
   // ── Constants & state ─────────────────────────────────────────────────────

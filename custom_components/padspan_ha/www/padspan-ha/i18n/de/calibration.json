@@ -231,7 +231,7 @@
 "No Maps Uploaded": "Keine Karten hochgeladen",
 "Upload floor plan images in Mapping first, then return here to fine-tune receiver positions.": "Lade zuerst unter Karten Grundrissbilder hoch und komm dann hierher zurück, um die Positionen der Empfänger fein abzustimmen.",
 "Receiver Position Tuning": "Feinabgleich der Empfänger-Positionen",
-"Drag BLE receiver markers to match their real-world positions. This tilted map is the Overview's. Saves go to the room and receiver layout.": "Zieh die Markierungen der BLE-Empfänger an ihre echten Positionen. Diese Schrägansicht ist die der Übersicht. Gespeichert wird in der Raum- und Empfänger-Anordnung.",
+"Drag BLE receiver markers to match their real-world positions. This tilted map stacks the floors with the Overview's saved Gap and L/R. Saves go to the room and receiver layout.": "Zieh die Markierungen der BLE-Empfänger an ihre echten Positionen. Diese Schrägansicht stapelt die Etagen mit dem gespeicherten Abstand und L/R der Übersicht. Gespeichert wird in der Raum- und Empfänger-Anordnung.",
 "All floors": "Alle Etagen",
 "All layers hidden": "Alle Ebenen ausgeblendet",
 "Cannot drag: map data not loaded. Try Reset.": "Ziehen nicht möglich: Kartendaten nicht geladen. Versuch „Zurücksetzen“.",
