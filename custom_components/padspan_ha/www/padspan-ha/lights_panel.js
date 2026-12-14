@@ -12,8 +12,8 @@
   BUILD_ID / APP_VERSION updated automatically by scripts/release.py.
 */
 
-const APP_VERSION = "0.38.348";
-const BUILD_ID = "20261214T023431Z";
+const APP_VERSION = "0.38.349";
+const BUILD_ID = "20261214T045359Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's
@@ -70,6 +70,9 @@ const ENERGY = await import(`./views/energy_map.js${STAMP}`)
 // battery and cleaning presets. Optional: without it the line is not offered and the map is as it was.
 const ROBOTCARD = await import(`./views/robovac_atlas.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: robovac_atlas failed to load", err); return null; });
+// The visitors in the house now, at the map's lower left (views/atlas_visitors.js), on a house with Guests on.
+const VISITORS = await import(`./views/atlas_visitors.js${STAMP}`)
+  .catch(err => { console.warn("PadSpan: atlas_visitors failed to load", err); return null; });
 // Escape, Tab and the focus for the emergency card and the page drawn again
 // (views/dialog_keys.js). Optional: without it they work as they did.
 const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
@@ -506,6 +509,9 @@ class PadSpanLightsApp extends HTMLElement {
       // Robot Vacuum Import (the house's robot switch, vacuum_import_enabled): the robot's card on the Atlas is offered
       // only while it is on (_robotCardHouse). A failed fetch keeps the last answer.
       if (s.vacuum_import_enabled !== undefined) this.state._vacuumOn = s.vacuum_import_enabled === true;
+      // Guests (guest_tags.py, guest_tags_enabled): the visitors list at the map's lower left only while it is on
+      // (_visitorsCardNow). A failed fetch keeps the last answer.
+      if (s.guest_tags_enabled !== undefined) this.state._guestsOn = s.guest_tags_enabled === true;
       // Tell a person (tell.py): switched on in Settings, and this licence has it (the backend's own answer, tell_allowed).
       // A failed fetch keeps the last answer.
       if (s.tell_enabled !== undefined) this.state._tellOn = s.tell_enabled === true && s.tell_allowed === true;
@@ -1179,6 +1185,16 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._rcard) this._rcard.stop();
     return null;
   }
+  // The visitors list (views/atlas_visitors.js; the owner, 2026-12-13: "maybe list visitors on atlas in the lower left
+  // corner"): made once, handed to the map only while the house has Guests on; it reads only while a screen shows it.
+  _visitorsCardNow(){
+    if(VISITORS && this.state._guestsOn === true){
+      if(!this._vcard) this._vcard = VISITORS.createVisitorsCard({ read: ()=>this._ws({ type:"padspan_ha/guests_here" }) });
+      return this._vcard;
+    }
+    if(this._vcard) this._vcard.stop();
+    return null;
+  }
   // The covers that open a door or a gate (Alarm & security's), never a room sheet's shades: Devices → Door Openers'
   // marked ones, a wall's linked opener, and a cover a wall follows when nothing says it is a blind or a shutter (no
   // device class, and a door's, a gate's or a garage's name). A window's shutter or blind stays a shade.
@@ -1548,6 +1564,7 @@ class PadSpanLightsApp extends HTMLElement {
       // The robot vacuum's card (views/robovac_atlas.js) where the house has it: drawn at the map's lower right on a
       // screen with its ⋯ line ticked (lights_map.js robotOn).
       robotCard: this._robotCardNow(),
+      visitorsCard: this._visitorsCardNow(),
       // Wall mode (?kiosk=1, _wallOn): the whole house fits the screen.
       wall: this.hasAttribute("data-wall"),
       // The wall's own shape, as it is hung (a turned wall is tall): what its
@@ -2409,6 +2426,7 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._emergCard) this._emergCard.close();
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel
     if(this._rcard) this._rcard.stop();            // the robot's card reads nothing for a page that has gone
+    if(this._vcard) this._vcard.stop();            // nor the visitors list (it starts again when the page comes back)
     clearTimeout(this._emergArmTimer);
   }
 }

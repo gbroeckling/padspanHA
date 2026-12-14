@@ -169,6 +169,11 @@ and the time in each room so far. **Change** edits the stay. **Traceback** opens
 for the stay. On the Overview, the Atlas and Live Aboard, the tag shows the guest's name with a
 **Guest** badge. While a tag is lent, its own Follow alerts stay quiet; the stay sends its own.
 
+The Atlas lists the visitors in the house now in its lower left corner, each with the room they are
+in ("in the house" until the tag is placed in a room), whether **Show people** is on or not. It shows
+on the Atlas's new layout, PadSpan Pro's and every wall screen's, and nothing while no one is
+visiting. With Enhanced security on, only an administrator's screen shows their names.
+
 ### When they give it back
 
 Choose **Tag returned**. The stay moves to **Past stays** with its report: first in, last out, the

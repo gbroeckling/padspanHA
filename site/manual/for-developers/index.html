@@ -179,7 +179,7 @@ Enhanced security is on (<a href="/manual/users-and-security/">chapter 21</a>). 
 a request inside it. These are the panel's own commands, not a stable public interface: they change
 between versions. For automations, use the entities, services and events in
 <a href="/manual/home-assistant-reference/">chapter 14</a>. More: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
-<p>321 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>322 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -292,6 +292,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/guest_tag_mark</code></td><td><code>key</code></td><td>always</td><td><code>ws_guests.py</code></td><td>Make a labelled device a guest tag.</td></tr>
   <tr><td><code>padspan_ha/guest_tag_unmark</code></td><td><code>pid</code></td><td>always</td><td><code>ws_guests.py</code></td><td></td></tr>
   <tr><td><code>padspan_ha/guests_get</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_guests.py</code></td><td>The guest tags, the stays (running and kept), and the labelled devices that could become a guest tag.</td></tr>
+  <tr><td><code>padspan_ha/guests_here</code></td><td>–</td><td>–</td><td><code>ws_guests.py</code></td><td>The visitors in the house now, for the Atlas's corner list: {enabled, here: [{name, room}]}, each stay running now whose tag is here (its l…</td></tr>
   <tr><td><code>padspan_ha/ha_entities_audit</code></td><td>–</td><td>–</td><td><code>ws_diagnostics.py</code></td><td>Return every PadSpan entity with live state, health, and automation usage.</td></tr>
   <tr><td><code>padspan_ha/house3d_clear</code></td><td><code>only</code> (optional)</td><td>always</td><td><code>ws_house3d.py</code></td><td></td></tr>
   <tr><td><code>padspan_ha/house3d_edit</code></td><td><code>openings</code> (optional), <code>lights</code> (optional), <code>devices</code> (optional), <code>pieces</code> (optional), <code>figures</code> (optional), <code>rooms</code> (optional), <code>floors</code> (optional), <code>heights_set</code> (optional), <code>rails_chosen</code> (optional)</td><td>with Enhanced security</td><td><code>ws_house3d.py</code></td><td>Save the 3D editor's draft: {openings, lights, devices, pieces, figures, rooms, floors}, each {key: entry to set | None to remove}, and hei…</td></tr>

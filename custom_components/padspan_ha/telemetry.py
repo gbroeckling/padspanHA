@@ -798,6 +798,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
     "robovac_fleet",                                # several robots in one house: their tabs, adding and removing one
     "robovac_atlas",                                # its card on the Atlas: status, battery and cleaning presets
+    "atlas_visitors",                               # the visitors in the house now, at the Atlas's lower left (Guests)
     "robovac_link",                                 # the Mapping block's link onto a floor with rooms, and the re-fit
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
     "robovac_tighten",                              # its tightening: the robot's readings correcting PadSpan's guesses
