@@ -58,7 +58,8 @@ def test_the_card_is_in_settings_and_saves_the_wall_settings():
     assert 'ctx.actions.wsCall("padspan_ha/settings_set", patch)' in card, "straight to the wire, Settings not rebuilt under the slider"
     assert '["Living-room TV", 55, 3]' in card and "WALLS.wallLink(o, linkOnly)" in card
     lp = _src("lights_panel.js")
-    assert "const WALLS = await import(`./views/wall_scale.js" in lp and "WALLS.wallScale(" in lp, "the wall and the card share the numbers"
+    assert "const WALLS = await import(`./views/wall_scale.js" in lp and "walls: WALLS," in lp, "the wall and the card share the numbers"
+    assert "WALLS.wallScale(" in _src("views/wall_mode.js")
 
 
 def test_auto_is_the_screen_against_1080p_never_under_one():
@@ -96,8 +97,13 @@ def test_kiosk_turns_it_on_and_only_on_the_sidebar_atlas():
     assert 'get("kiosk") === "1"' in on and "this._embedded" in on, "the Atlas as Overview never takes it"
     assert "|| !v2 || !WALLS)" in on and "_atlasLayoutV2" in on, "a classic layout on ?kiosk=1 stays as it was (review: it lost its header for nothing)"
     assert "_buildUI(){\n    this._wallOn();" in src, "asked again at every build: tier and layout come with the settings"
-    assert 'this.setAttribute("data-wall", "")' in on and 'setProperty("--wall-ui"' in on
-    assert 'navigator.wakeLock.request("screen")' in on, "a wall nobody touches stays awake"
+    assert 'this.setAttribute("data-wall", "")' in on and "this._wallMode.on();" in on
+    # The rest of the wall is views/wall_mode.js's (createWallMode), one copy for any page that is a wall.
+    wm = _src("views/wall_mode.js")
+    won = wm[wm.index("  function on(){"):]
+    won = won[:won.index("\n  }\n")]
+    assert "size();" in won and 'setProperty("--wall-ui"' in wm
+    assert 'navigator.wakeLock.request("screen")' in won, "a wall nobody touches stays awake"
     assert "wall: this.hasAttribute(\"data-wall\")," in src
     assert ":host([data-wall]) .lv-hero" in src, "no header on a wall"
 
@@ -137,20 +143,23 @@ def test_flat_map_names_and_key_grow_on_a_sized_wall():
     assert "const LS = Number(opts.labelScale) > 1 ? Math.min(6, Number(opts.labelScale)) : 1;" in iso, "1 everywhere but a wall"
     assert "const rfsBase=(SHOW?5.9:6.7)*LS;" in iso and "const LEGEND_H=PUZZLE ? 0 : 32*LS;" in iso
     assert "labelScale: WALL && host.wallLabel ? host.wallLabel() : 1," in _src("views/lights_map.js")
-    assert "(this._wallUi || 1) / (this._wallPx || 1)" in _src("lights_panel.js"), \
+    assert "(this._wallMode.ui || 1) / (this._wallMode.px || 1)" in _src("lights_panel.js"), \
         "the drawing already grows with the screen: names take only the rest"
 
 
 def test_a_wall_that_stops_being_one_leaves_nothing_behind():
     src = _src("lights_panel.js")
-    off = src[src.index("  _wallOff(){"):]
+    wm = _src("views/wall_mode.js")
+    off = wm[wm.index("  function off(){"):]
     off = off[:off.index("\n  }\n")]
-    for s in ('removeEventListener("resize"', '"visibilitychange"', "this._wakeLock.release()",
+    for s in ('removeEventListener("resize"', '"visibilitychange"', "wakeLock.release()",
               'removeProperty("--wall-ui")', 'removeAttribute("data-wall-active")'):
         assert s in off, s
     on = src[src.index("  _wallOn(){"):]
-    assert 'this.removeAttribute("data-wall");\n      this.removeAttribute("data-wall-rotate");\n      this._wallOff();' in on[:on.index("\n  }\n")]
-    assert "disconnectedCallback(){" in src and "    this._wallOff();\n" in src
+    assert 'this.removeAttribute("data-wall");\n      this.removeAttribute("data-wall-rotate");\n      this._wallMode.off();' in on[:on.index("\n  }\n")]
+    assert "disconnectedCallback(){" in src and "    this._wallMode.disconnect();\n" in src
+    gone = wm[wm.index("  function disconnect(){"):]
+    assert gone[:gone.index("\n  }\n")].endswith("\n    off();")
 
 
 def test_the_server_keeps_the_card_s_smallest_screen():
@@ -193,8 +202,8 @@ def test_buttons_stop_at_finger_size_while_the_text_grows():
     assert got[2] == 2, "no screen size: as the text"
     assert got[3] == 1.2, "never bigger than the text"
     assert got[4] == 1.08
-    lp = _src("lights_panel.js")
-    assert 'setProperty("--wall-ctl", String(WALLS.controlScale(' in lp and 'removeProperty("--wall-ctl")' in lp
+    wm = _src("views/wall_mode.js")
+    assert 'setProperty("--wall-ctl", String(WALLS.controlScale(' in wm and 'removeProperty("--wall-ctl")' in wm
     css = _src("styles.css")
     assert ".lv-mapcard.lv-display.lv-wall .lv-alone-anchor > button{zoom:var(--wall-ctl,var(--wall-ui,1))}" in css
     assert ".lv-wall > .lv-legend{" not in css.replace(".lv-mapcard.lv-display", ""), "the only legend there is stays off a wall"
@@ -209,12 +218,13 @@ def test_buttons_stop_at_finger_size_while_the_text_grows():
 
 def test_the_review_s_wall_fixes():
     lp = _src("lights_panel.js")
-    shift = lp[lp.index("  _wallShift(){"):]
+    wm = _src("views/wall_mode.js")
+    shift = wm[wm.index("  function shift(){"):]
     shift = shift[:shift.index(chr(10) + "  }" + chr(10))]
-    assert "this.shadowRoot.children" in shift and "el.style.translate" in shift, "the 3D full screen moves too"
+    assert "host.shadowRoot.children" in shift and "el.style.translate" in shift, "the 3D full screen moves too"
     assert ":host([data-wall]){overflow:clip}" in lp, "a moved page never scrolls"
-    assert 'window.addEventListener("pointerdown", this._wallTap, true);' in lp and 'removeEventListener("click", this._wallTap, true)' in lp,         "a touch on a faded wall only wakes it"
-    assert 'setProperty("--wall-px"' in lp and "(this._wallUi || 1) / (this._wallPx || 1)" in lp
+    assert 'window.addEventListener("pointerdown", tapFn, true);' in wm and 'removeEventListener("click", tapFn, true)' in wm,         "a touch on a faded wall only wakes it"
+    assert 'setProperty("--wall-px"' in wm and "(this._wallMode.ui || 1) / (this._wallMode.px || 1)" in lp
     assert "calc(${L.w}px * var(--wall-px, 1))" in _src("views/atlas_weather.js"), "rain goes with the drawing, not the text"
     assert "height:100vh;height:100dvh;" in _src("styles.css"), "a tablet's browser bars"
     card = _src("views/wall_card.js")
@@ -228,6 +238,8 @@ def test_a_full_link_says_everything():
                 " wallParams('?kiosk=1&wall_in=0&wall_text=20', {wall_screen_in: 55, wall_distance_m: 3, wall_text_arcmin: 24}).inches]))")
     assert got[0] == "/padspan-lights?kiosk=1&wall_in=0&wall_text=20"
     assert got[1] == "/padspan-lights?kiosk=1&wall_in=11&wall_m=0.5&wall_text=20"
+    # Another page's wall (the panel's Overview) says its own path; the Atlas's is the default.
+    assert _node("console.log(JSON.stringify(wallLink({inches:0, meters:2.5, arcmin:20}, true, '/padspan-ha')))") == "/padspan-ha?kiosk=1&wall_in=0&wall_text=20"
     assert got[2] == 0, "wall_in=0 sizes from the screen whatever the house says"
 
 
@@ -251,25 +263,28 @@ def test_floors_in_turn_all_then_each_floor_off_by_default():
     lm = _src("views/lights_map.js")
     assert "if (host.wall) view.wallStops = isoPos.map((p, i) => (Array.isArray(p) ? -1 : i))" in lm, "only on a wall, pairs left out"
     lp = _src("lights_panel.js")
-    cyc = lp[lp.index("  _wallCycle(){"):]
+    wm = _src("views/wall_mode.js")
+    cyc = wm[wm.index("  function cycle(){"):]
     cyc = cyc[:cyc.index("\n  }\n")]
-    assert 'this.hasAttribute("data-wall-active")' in cyc, "it waits while someone uses the wall"
-    assert 'this.hasAttribute("data-wall") ?' in cyc and "if(!s) return;" in cyc
-    assert "this._wallCycle();" in lp[lp.index("  _wallOn(){"):lp.index("  _wallNight(){")]
-    assert "clearInterval(this._cycleTimer)" in lp[lp.index("disconnectedCallback(){"):]
+    assert 'host.hasAttribute("data-wall-active")' in cyc, "it waits while someone uses the wall"
+    assert 'host.hasAttribute("data-wall") ?' in cyc and "if(!s) return;" in cyc
+    assert "    cycle();\n" in wm[wm.index("  function on(){"):wm.index("  function night(){")]
+    assert "this._wallMode.cycle();" in lp[lp.index("  _wallOn(){"):lp.index("  _wallParams(){")]
+    assert "clearInterval(cycleTimer)" in wm[wm.index("  function disconnect(){"):]
+    assert "this._wallMode.disconnect();" in lp[lp.index("disconnectedCallback(){"):]
 
 
 def test_fully_kiosk_dims_its_own_screen_and_wakes_on_motion_only_when_asked():
     got = _node_mod("console.log(JSON.stringify([W.fullyBrightness(200, 0.5), W.fullyBrightness(0, 0.3), W.fullyBrightness(10, 0.99),"
                     " W.fullyBrightness(255, 0), W.wallParams('', {}).fully, W.wallParams('', {wall_fully: true}).fully]))")
     assert got == [100, 179, 3, 255, False, True], got
-    lp = _src("lights_panel.js")
-    night = lp[lp.index("  _wallNight(){"):]
+    wm = _src("views/wall_mode.js")
+    night = wm[wm.index("  function night(){"):]
     night = night[:night.index("\n  }\n")]
-    assert "const fully = p && p.fully ? this._fully() : null;" in night, "the overlay stays everywhere else"
-    assert "this._fullyRestore();" in night, "day brightness back in the morning or when the wall stops"
-    assert 'fully.bind("onMotion",' in lp and "f.turnScreenOn()" in lp
-    assert "this._fullyRestore();" in lp[lp.index("disconnectedCallback(){"):]
+    assert "const fully = p && p.fully ? fullyOf() : null;" in night, "the overlay stays everywhere else"
+    assert "fullyRestore();" in night, "day brightness back in the morning or when the wall stops"
+    assert 'fully.bind("onMotion",' in wm and "f.turnScreenOn()" in wm
+    assert "fullyRestore();" in wm[wm.index("  function disconnect(){"):]
 
 
 def test_the_card_and_the_server_carry_the_new_wall_settings():
@@ -290,13 +305,13 @@ def test_the_wake_tap_only_eats_a_tap_on_a_hidden_control():
     # Review, 2026-10-21: the rail, drawers and lights stay showing on a faded
     # wall, so a first tap on them must work; only one where a faded control was is eaten.
     lp = _src("lights_panel.js")
-    assert 'const FADED = ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button";' in lp
-    assert "if(!onFaded(e.clientX, e.clientY)) return;" in lp
-    # Review B8: every control the wall fades is in FADED (or a part of it that takes taps is), so a tap where it was only wakes the wall.
+    assert 'faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button",' in lp
+    assert "if(!onFaded(e.clientX, e.clientY)) return;" in _src("views/wall_mode.js")
+    # Review B8: every control the wall fades is in its faded list (or a part of it that takes taps is), so a tap where it was only wakes the wall.
     fade = lp[lp.index(":host([data-wall]:not([data-wall-active])) .la3d-bar"):]
     fade = fade[:fade.index("{opacity:0;pointer-events:none}")]
     faded = [x.strip().replace(":host([data-wall]:not([data-wall-active])) ", "") for x in fade.split(",")]
-    eaten = [x.strip() for x in re.search(r'const FADED = "([^"]+)"', lp).group(1).split(",")]
+    eaten = [x.strip() for x in re.search(r'faded: "([^"]+)"', lp).group(1).split(",")]
     assert ".la3d-mkey" in faded and all(any(f == x or f.startswith(x + " ") for f in eaten) for x in faded), (faded, eaten)
     assert '"translate"];' in _src("views/live_aboard.js"), "leaving full screen clears the wall's shift on the 3D view"
 
@@ -420,8 +435,8 @@ def test_a_portrait_wall_is_sized_like_a_landscape_one_and_can_be_turned():
     assert "s = screenRatio(w, h) * (arcmin / 20);" in src
     assert 'rotate: rotationOf(q.get("wall_rotate")),' in src
     assert "if (rotationOf(o.rotate)) p.push(`wall_rotate=${rotationOf(o.rotate)}`);" in src
+    assert "const W = rot ? window.innerHeight : window.innerWidth, H = rot ? window.innerWidth : window.innerHeight;" in _src("views/wall_mode.js")
     lp = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
-    assert "const W = rot ? window.innerHeight : window.innerWidth, H = rot ? window.innerWidth : window.innerHeight;" in lp
     assert ':host([data-wall][data-wall-rotate="90"]){transform:rotate(90deg) translateY(-100%)}' in lp
     # Its card is as tall as the turned page, not the screen before turning (a band stayed empty).
     assert ":host([data-wall][data-wall-rotate]) .lv-mapcard.lv-display.lv-wall{height:100vw}" in lp

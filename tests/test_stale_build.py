@@ -16,15 +16,15 @@ from pathlib import Path
 import pytest
 
 _PANEL = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js"
+# The one copy of the rules both pages use (panel.js and lights_panel.js import it).
+_WALL_MODE = _PANEL.parent / "views" / "wall_mode.js"
 _NODE = shutil.which("node")
 
 
 def _action(page, backend, kiosk, reloaded_for):
     if _NODE is None:
         pytest.skip("node is not installed")
-    src = _PANEL.read_text(encoding="utf-8")
-    fn = re.search(r"^function staleBuildAction\(.*?^}", src, re.S | re.M).group(0)
-    js = fn + f"\nconsole.log(JSON.stringify(staleBuildAction({json.dumps(page)}, {json.dumps(backend)}, {json.dumps(kiosk)}, {json.dumps(reloaded_for)})));"
+    js = _fn(_WALL_MODE, "staleBuildAction") + f"\nconsole.log(JSON.stringify(staleBuildAction({json.dumps(page)}, {json.dumps(backend)}, {json.dumps(kiosk)}, {json.dumps(reloaded_for)})));"
     res = subprocess.run([_NODE, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
@@ -75,13 +75,28 @@ _ATLAS = _PANEL.parent / "lights_panel.js"
 
 
 def _fn(path: Path, name: str) -> str:
+    """The function `name` in `path`, as a plain function node can run with -e."""
     src = path.read_text(encoding="utf-8")
-    return re.search(rf"^function {name}\(.*?^}}", src, re.S | re.M).group(0)
+    return re.search(rf"^export function {name}\(.*?^}}", src, re.S | re.M).group(0).removeprefix("export ")
+
+
+_SHARED = ("staleBuildAction", "wallScreen", "untouchedFor", "screenKind", "reloadOutcome")
+
+
+def _uses_the_one_copy(page: Path) -> None:
+    """`page` imports every shared rule from views/wall_mode.js and keeps no copy of its own."""
+    src = page.read_text(encoding="utf-8")
+    m = re.search(r"^const \{([^}]*)\} =\n  await import\(`\./views/wall_mode\.js", src.replace("\r\n", "\n"), re.M)
+    assert m, f"{page.name} does not import views/wall_mode.js"
+    names = {n.strip() for n in m.group(1).split(",")}
+    for name in _SHARED:
+        assert name in names, f"{page.name} does not import {name} from views/wall_mode.js"
+        assert not re.search(rf"^\s*function {name}\(", src, re.M), f"{page.name} has its own copy of {name}"
 
 
 def test_the_atlas_has_the_same_build_check():
-    for name in ("staleBuildAction", "wallScreen", "untouchedFor"):
-        assert _fn(_ATLAS, name) == _fn(_PANEL, name), f"{name} differs between panel.js and lights_panel.js"
+    for page in (_PANEL, _ATLAS):
+        _uses_the_one_copy(page)
     atlas = _ATLAS.read_text(encoding="utf-8")
     assert 'type:"padspan_ha/version"' in atlas
     assert "const wall = kiosk || (wallScreen(false) && untouchedFor(120000));" in atlas
@@ -105,7 +120,7 @@ def test_the_main_panel_treats_a_full_screen_window_as_a_wall():
 def test_what_counts_as_a_wall_screen(kiosk, w, h, sw, sh, want):
     if _NODE is None:
         pytest.skip("node is not installed")
-    js = _fn(_PANEL, "wallScreen") + (
+    js = _fn(_WALL_MODE, "wallScreen") + (
         f"\nconsole.log(JSON.stringify(wallScreen({json.dumps(kiosk)}, "
         f"{{innerWidth: {w}, innerHeight: {h}, screen: {{width: {sw}, height: {sh}}}}})));")
     res = subprocess.run([_NODE, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -127,8 +142,8 @@ def _node(js):
 
 
 def test_both_panels_judge_screens_and_reloads_alike():
-    for name in ("screenKind", "reloadOutcome"):
-        assert _fn(_ATLAS, name) == _fn(_PANEL, name), f"{name} differs between panel.js and lights_panel.js"
+    for page in (_PANEL, _ATLAS):
+        _uses_the_one_copy(page)
 
 
 @pytest.mark.parametrize("panel,page,reloaded_for,how,want", [
@@ -140,7 +155,7 @@ def test_both_panels_judge_screens_and_reloads_alike():
     ("atlas", NEW, OLD, "atlas:kiosk", None),              # an older note, nothing to say
 ])
 def test_how_a_self_reload_went(panel, page, reloaded_for, how, want):
-    js = _fn(_PANEL, "reloadOutcome") + (
+    js = _fn(_WALL_MODE, "reloadOutcome") + (
         f"\nconsole.log(JSON.stringify(reloadOutcome({json.dumps(panel)}, {json.dumps(page)}, "
         f"{json.dumps(reloaded_for)}, {json.dumps(how)})));")
     assert _node(js) == want
@@ -154,7 +169,7 @@ def test_how_a_self_reload_went(panel, page, reloaded_for, how, want):
 ])
 def test_what_kind_of_screen(kiosk, w, idle, want):
     stub = f"function untouchedFor(ms){{ return {json.dumps(idle)}; }}\n"
-    js = stub + _fn(_PANEL, "wallScreen") + "\n" + _fn(_PANEL, "screenKind") + (
+    js = stub + _fn(_WALL_MODE, "wallScreen") + "\n" + _fn(_WALL_MODE, "screenKind") + (
         f"\nconsole.log(JSON.stringify(screenKind({json.dumps(kiosk)}, "
         f"{{innerWidth: {w}, innerHeight: 1080, screen: {{width: 1920, height: 1080}}}})));")
     assert _node(js) == want

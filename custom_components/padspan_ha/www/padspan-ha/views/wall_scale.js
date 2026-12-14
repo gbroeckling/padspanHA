@@ -3,7 +3,7 @@
 // Licensed under the GNU General Public License v3.0
 //
 // How big a wall screen draws PadSpan (the sidebar Atlas on ?kiosk=1,
-// lights_panel.js _wallOn; Settings → UI Structure → Wall screens shows the
+// views/wall_mode.js; Settings → UI Structure → Wall screens shows the
 // same numbers). One place, so the card's preview and the wall agree.
 //
 // Without a size for the screen, the scale is the screen against 1080p (a 4K
@@ -100,14 +100,15 @@ export function wallParams(search, house){
 
 /** A screen's own link for these values (the card's "link for one screen").
  *  `full`: it says everything, so nothing of the house's setting gets in
- *  (wall_in=0 is "size from the screen", wall_text even at 20). */
-export function wallLink(o, full = false){
+ *  (wall_in=0 is "size from the screen", wall_text even at 20). `path`: the
+ *  page the wall shows (the sidebar Atlas unless said). */
+export function wallLink(o, full = false, path = "/padspan-lights"){
   const p = ["kiosk=1"];
   if (o.inches > 0) p.push(`wall_in=${Math.round(o.inches)}`, `wall_m=${(Math.round(o.meters * 10) / 10)}`);
   else if (full) p.push("wall_in=0");
   if (o.arcmin && (full || Math.round(o.arcmin) !== 20)) p.push(`wall_text=${Math.round(o.arcmin)}`);
   if (rotationOf(o.rotate)) p.push(`wall_rotate=${rotationOf(o.rotate)}`);
-  return `/padspan-lights?${p.join("&")}`;
+  return `${path}?${p.join("&")}`;
 }
 
 /** The word for a text size (TEXT_STEPS): the nearest step's name. */

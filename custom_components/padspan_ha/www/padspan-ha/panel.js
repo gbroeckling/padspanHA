@@ -46,53 +46,12 @@ const CHANNEL = "beta";
 // cache-buster as everything else; a failure here must not take the panel
 // down, so the fallback is "show everything" — the full edition's answer.
 let EDITIONS = null;
-// What to do when the backend isn't the build this page loaded. An open
-// panel keeps running the JS it loaded, so a wall screen left on through an
-// update ran the old UI against the new backend until someone reloaded it.
-// Build ids are YYYYMMDDTHHMMSSZ, so they compare as times. A newer backend
-// is an update: a kiosk screen reloads itself, once per build (a reload that
-// didn't help must not loop). An older one is a page newer than the running
-// backend: files updated, HA not restarted yet (or a downgrade).
-function staleBuildAction(pageBuild, backendBuild, kiosk, reloadedFor){
-  if(!pageBuild || !backendBuild || pageBuild === backendBuild) return null;
-  const newer = backendBuild > pageBuild;
-  return { newer, reload: newer && !!kiosk && reloadedFor !== backendBuild };
-}
-// A wall screen: ?kiosk=1, or a window that fills the screen (Chrome
-// --kiosk, a full-screen tablet), which nobody is there to press Reload on.
-// The same test trial_offer.js newTabOk makes, the other way round.
-function wallScreen(kiosk, win = globalThis){
-  if(kiosk) return true;
-  try {
-    const s = win.screen;
-    return !!(s && win.innerWidth >= s.width - 1 && win.innerHeight >= s.height - 1);
-  } catch(e) { return false; }
-}
-// The last time anybody touched this screen. A full-screen window may be a
-// tablet somebody is using (or a desktop at F11), so it reloads itself only
-// after two minutes with nobody at it; ?kiosk=1 reloads straight away.
-let _lastInputAt = Date.now();
-for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) {
-  try { globalThis.addEventListener(ev, () => { _lastInputAt = Date.now(); }, { capture: true, passive: true }); } catch(e) {}
-}
-function untouchedFor(ms){
-  return Date.now() - _lastInputAt >= ms;
-}
-// What kind of screen this is, for the opt-in report (wall_screen:*): does
-// the full-screen rule above find real wall screens, or desktops at F11?
-function screenKind(kiosk, win = globalThis){
-  if(kiosk) return "kiosk";
-  if(!wallScreen(false, win)) return "windowed";
-  return untouchedFor(120000) ? "fullscreen_idle" : "fullscreen_used";
-}
-// How a self-reload went, for the opt-in report (wall_reload:*). The page
-// that reloaded wrote "<panel>:<kiosk|fullscreen>" beside padspan_reloaded_for;
-// the page that comes back is the build it went for, or still the old one.
-function reloadOutcome(panel, pageBuild, reloadedFor, how){
-  if(!how || !reloadedFor || !how.startsWith(panel + ":")) return null;
-  if(reloadedFor === pageBuild) return how.slice(panel.length + 1);
-  return reloadedFor > pageBuild ? "stuck" : null;
-}
+// What kind of screen this is, and what to do when the backend isn't the
+// build this page loaded (views/wall_mode.js: one copy for this page and the
+// sidebar Atlas, lights_panel.js). Needed before anything else here: the
+// lines below read how a self-reload went as the page loads.
+const { staleBuildAction, wallScreen, untouchedFor, screenKind, reloadOutcome } =
+  await import(`./views/wall_mode.js?b=${BUILD_ID}`);
 // Read once per page load: this panel's self-reload, if it just made one.
 const _PAGE_START = Date.now();
 let _reloadNote = null, _screenReported = false;
