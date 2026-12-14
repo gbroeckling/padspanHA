@@ -48,8 +48,9 @@ def test_nothing_new_in_the_report():
 
 def test_overview_falls_back_to_todays_text_when_off():
     js = _src(_VIEWS / "overview.js")
-    # Every new branch asks the setting first; the old text is still there.
-    assert js.count("iphoneGuideOn(ctx.state.settings)") == 6
+    # The card's own lines ask the setting (or an iPhone in the list); the old text is still there.
+    # An iPhone's row does not ask it (2026-12-13): it never gets the Android steps.
+    assert js.count("iphoneGuideOn(ctx.state.settings)") == 4
     assert js.count('"No phones detected. Enable the HA Companion App with BLE Transmitter."') == 2
     # 2026-11-21 (panel translations): both cards' Android Setup steps are one function, each step a t() string.
     assert js.count("alert(androidSetupAlert());") == 2 and js.count("function androidSetupAlert(){") == 1
@@ -58,7 +59,10 @@ def test_overview_falls_back_to_todays_text_when_off():
     assert '+ t("BLE Transmitter sensor not enabled");' in js
     assert '"Phones running the HA Companion App with BLE Transmitter. Click to track."' in js
     assert "Not seeing your phone? Open Companion App" in js
-    assert 'phone.state === "sensor_not_registered" && iphoneGuideOn(ctx.state.settings) && isApplePhone(phone)' in js
+    assert 'phone.state === "sensor_not_registered" && isApplePhone(phone)' in js
+    assert "alert(iphoneSetupAlert" not in js and js.count("iphoneRowButton(ctx, phone,") == 2
+    # Neither card tells an iPhone it is "already tracked via iBeacon"; an Android row keeps its own help word for word.
+    assert js.count('isApplePhone(phone) ? iphoneKeyHelp() : t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \\u2192 Phone Tracking for extraction methods.");') == 2
 
 
 def test_iphone_path_renders_and_android_path_does_not_move():
@@ -73,7 +77,7 @@ def test_iphone_path_renders_and_android_path_does_not_move():
         "offSame": True, "noWizSame": True, "noWizHasNoWizard": True,
         "androidSame": True, "androidSaysTransmitter": True, "todayIphoneOld": True,
         "iphoneNoTransmitter": True, "iphoneSteps": True, "detected": True, "checked": True,
-        "onlyGuideShowsPath": True, "alertNoTransmitter": True,
+        "onlyGuideShowsPath": True, "metaNoTransmitter": True,
         "apple": [True, True, True, True, False, False, False],
         "guide": [True, False, False, False],
     }, out

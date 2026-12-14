@@ -253,7 +253,9 @@ Der Schritt öffnet den Handy-Assistenten, **Dein Handy verfolgen** (im Modus Er
   viele der wechselnden Adressen, die es gerade hört, dieses iPhone sind.
 - **Ich habe einen IRK-Capture-ESP32**: Gib den Namen des Geräts ein und wem es gehört, kopple das
   iPhone oder die Apple Watch mit dem ESP32 und speichere den Schlüssel, den PadSpan findet. Entferne
-  dann die Kopplung vor dem nächsten Gerät.
+  dann die Kopplung vor dem nächsten Gerät. Stell vorher **BLE Profile** des ESP32 in Home Assistant
+  auf **Heart Sensor**. Dieselben Schritte öffnet, egal wie die Schalter stehen, **Einrichtung** in der
+  Zeile des iPhones auf der Karte **Dein Handy verfolgen** in der Übersicht.
 
 Bei einer älteren Installation, bei der beide Handy-Schalter aus sind (**Phone Setup Wizard** und
 **iPhone-Einrichtungsweg**, unter **Einstellungen → Funktionen**), öffnet der Schritt stattdessen die

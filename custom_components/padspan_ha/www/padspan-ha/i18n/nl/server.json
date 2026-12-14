@@ -274,5 +274,6 @@
 "That message is being delivered now.": "Dat bericht wordt nu afgeleverd.",
 "Only its sender or an administrator can cancel a message": "Alleen de afzender of een beheerder kan een bericht annuleren",
 "Only an administrator can change Tell a person": "Alleen een beheerder kan Bericht aan een persoon wijzigen",
-"That is not a text-to-speech entity": "Dat is geen tekst-naar-spraak-entiteit"
+"That is not a text-to-speech entity": "Dat is geen tekst-naar-spraak-entiteit",
+"PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan heeft deze sleutel al als “{name}”, voor een andere telefoon. Hij blijft bij die telefoon."
 }

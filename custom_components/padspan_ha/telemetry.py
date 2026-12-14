@@ -526,6 +526,15 @@ EVENTS: frozenset[str] = frozenset({
     # Bluetooth → Scanners → Find the one in your hand (0.38.132): started,
     # something got louder, and Tag was pressed on one of those.
     "hold_near_started", "hold_near_found", "hold_near_tagged",
+    # A phone's key (2026-12-13): an iPhone row's Setup on the Overview opened the key reader's steps, an iPhone row
+    # shown as tracked by its key (once a page), a key saved where (the key reader's steps, the IRK Manager's Add,
+    # the Overview's row, Settings' Add, Settings' Auto-detect, Bluetooth's Private BLE card), and whether it was given to
+    # a person. Never a key or a name.
+    "phone_key_row_setup", "phone_key_row_done",
+    "phone_key_saved_capture", "phone_key_saved_manager", "phone_key_saved_overview", "phone_key_saved_settings",
+    "phone_key_saved_settings_found", "phone_key_saved_card", "phone_key_person", "phone_key_nobody",
+    # ...and a phone's key followed on the map when it was saved (ws_irk._follow_key), as an Android phone's beacon is.
+    "phone_key_followed",
     # Walk-to-Identify (objects.js): "Who's here?" pressed, and Tag pressed on
     # one of its candidates — the switch is on at a third of installs.
     "wti_who", "wti_tag",
@@ -1407,7 +1416,10 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 # its screens reached, closed before the end, finished, and gone round again for another floor; why a scan was refused
 # (too large, not openable, opened but no room scan in it, nothing to draw); and of a scan that was read: the file's
 # kind, how many walls it had as a band, whether the phone named its rooms, and whether it was given from a phone.
-ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again")
+# 2026-12-13: its first screen named the signed-in person's own iPhone or iPad (ws_my_apple_devices): one with LiDAR, one
+# known to have none, one PadSpan can't tell; and "Other ways to get a plan" pressed from it.
+ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
+                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways")
 ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
                                     "scan_usdz", "scan_json", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",

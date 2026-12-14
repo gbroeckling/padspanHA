@@ -766,7 +766,11 @@ ws_companion:discover_resolver
 ws_companion:discover_webhooks
 ws_companion:follow_canonical_id
 ws_companion:follow_enable_entity
+ws_companion:link_persons
+ws_companion:link_phone_keys
+ws_companion:link_resolver
 ws_companion:mobile_app_notify_service
+ws_companion:my_apple_devices
 ws_companion:phone_ids_labels
 ws_companion:phone_ids_resolver
 ws_companion:unfollow

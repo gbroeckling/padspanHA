@@ -4221,6 +4221,7 @@ class PadSpanHaApp extends HTMLElement {
       // A link's focused part in Basic (views/focus.js): the menu's Settings
       // is Appearance again, its Mapping Library.
       this.state._focus = null;
+      this._leaveKeySteps();            // and the key reader's steps an iPhone row's Setup opened
       this.state.view = id;
       this.state._setupReturn = null;   // a menu pick leaves the guided Setup's step
       this._logEvent("view_change", id);
@@ -4465,8 +4466,18 @@ class PadSpanHaApp extends HTMLElement {
   // A screen opened from a link inside another one ("All rooms", "All
   // receivers"): counted as a tab open, highlighted like a menu pick, loaded
   // if the background load has not reached it yet.
+  // Another screen: the key reader's steps an iPhone row's Setup opened close (views/iphone_irk.js), with the phone
+  // they were for, and the Bluetooth view's notes of the last key saved are left behind.
+  _leaveKeySteps(){
+    this.state._iphoneSetup = false;
+    if (this.state._irkCapture) this.state._irkCapture.deviceId = "";
+    this.state._irkAddNote = null;
+    this.state._pbleAddNote = null;
+  }
+
   _openCountedView(id){
     this.state._focus = null;   // views/focus.js
+    this._leaveKeySteps();
     this.state.view = id;
     this._telemetryEvent("tab:" + id);
     this._renderNav();
@@ -4742,7 +4753,8 @@ class PadSpanHaApp extends HTMLElement {
         showView: (id, opts) => {
           // Another screen: a link's focused part is left (views/focus.js),
           // unless focus.js opens the screen on that part (opts.keepFocus).
-          if (!(opts && opts.keepFocus)) this.state._focus = null;
+          // The key reader's steps an iPhone row's Setup opened close with it (views/iphone_irk.js).
+          if (!(opts && opts.keepFocus)) { this.state._focus = null; this._leaveKeySteps(); }
           this.state.view = id;
           this._renderNav();
           if (!VIEWS[id] && _VIEW_PATHS[id]) _loadView(id).then(() => this._scheduleRender());

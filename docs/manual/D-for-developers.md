@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-320 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+321 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -256,7 +256,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/insights_get` | `days` (optional) | – | `websocket.py` | Aggregate TracebackStore frames into time-in-room / entries / occupancy. |
 | `padspan_ha/install_base` | `fresh` (optional) | always | `ws_telemetry.py` | The install-base dashboard: what every opted-in report adds up to, plus the update-check ping count for the installs that did not opt in. |
 | `padspan_ha/integration_reload` | – | always | `websocket.py` | Reload the PadSpan HA config entry. |
-| `padspan_ha/irk_add` | `name`, `irk_hex`, `force` (optional), `via` (optional) | always | `ws_irk.py` | Add an IRK directly via PadSpan settings (no private_ble_device integration needed). |
+| `padspan_ha/irk_add` | `name`, `irk_hex`, `force` (optional), `via` (optional), `device_id` (optional), `follow` (optional), `tie` (optional) | always | `ws_irk.py` | Add an IRK directly via PadSpan settings (no private_ble_device integration needed). |
 | `padspan_ha/irk_auto_detect` | – | always | `ws_irk.py` | Scan system Bluetooth bonds and live BLE cache to find IRKs automatically. |
 | `padspan_ha/irk_remove` | `irk_hex` | always | `ws_irk.py` | Remove a PadSpan-managed IRK and reload the resolver. |
 | `padspan_ha/irk_validate` | `irk_hex` | always | `ws_irk.py` | Test an IRK against all currently-visible BLE RPAs. |
@@ -287,6 +287,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/model_update` | `floors` (optional), `room_meta` (optional) | with Enhanced security | `websocket.py` | Update room_meta (color, floor assignment). |
 | `padspan_ha/motion_reconnects` | – | – | `motion_reconnects.py` | Subscription: {entity_id: {"at", "last_changed"}} now, then on every change. |
 | `padspan_ha/movement_history_get` | `device` (optional), `limit` (optional) | – | `websocket.py` | Return recent movement history entries. |
+| `padspan_ha/my_apple_devices` | – | – | `ws_companion.py` | The signed-in user's own iPhones and iPads, from the Companion app registrations they made (each mobile_app entry holds the user_id that re… |
 | `padspan_ha/notify_services_list` | – | – | `ws_notify.py` | Discover all available HA notification services/entities. |
 | `padspan_ha/notify_test` | `email` (optional), `service` (optional) | – | `ws_notify.py` | Send a test notification exactly as a Follow alert is sent (presence_coordinator.async_send_follow_notify): to the chosen target only, auto… |
 | `padspan_ha/object_evict` | `key` | always | `ws_calibration.py` | Evict a single object from the coordinator's smoothed state cache. |
