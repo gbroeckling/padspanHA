@@ -111,7 +111,9 @@ def test_review_fixes_follow_log_force_flag_and_reset_mode():
     means intersection."""
     f = _src("views/follow.js")
     assert 'if (changed && ctx.state.view === "follow") ctx.actions.renderRooms();' in f
-    assert _src("views/overview.js").count('irkInput.addEventListener("input", () => { if (irkSaveBtn._force)') == 2
+    # An edited key clears "Save unverified" (and, since 2026-12-13, an iPhone row's tie and its parked Save too).
+    assert _src("views/overview.js").count(
+        'irkInput.addEventListener("input", () => { if (irkSaveBtn._force || irkSaveBtn._tie || irkSaveBtn._dead) { irkSaveBtn._force = false;') == 2
     m = _src("views/manage.js")
     assert 'ctx.state.mode = "all";' not in m and 'ctx.state.mode = "live";' in m
 
