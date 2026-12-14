@@ -2368,10 +2368,14 @@ class PadSpanHaApp extends HTMLElement {
     });
   }
 
-  /** The Overview's parts that follow the poll in place: the map's markers
-   *  (_isoUpdateObjects), Who's where and People in building. */
+  /** The Overview's parts that follow the poll in place: the tilted map's
+   *  markers (_isoUpdateObjects), the Flat map or room grid drawn again
+   *  (_mapRedraw: not within 3 s of a click or a drag on it), Who's where
+   *  and People in building. Never the whole Overview. */
   _overviewPolled(){
-    for (const k of ["_isoUpdateObjects", "_whosWhereUpdate", "_occupancyUpdate"]) {
+    const busy = this._lastUserInteraction && (performance.now() - this._lastUserInteraction) < 3000;
+    for (const k of ["_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"]) {
+      if (k === "_mapRedraw" && busy) continue;
       if (typeof this.state[k] === "function") { try { this.state[k](); } catch(e) {} }
     }
   }
@@ -2878,6 +2882,7 @@ class PadSpanHaApp extends HTMLElement {
     st._settingsDraft = null;
     st.diag = null;
     st.status = null;
+    st._occLast = null;   // People in building's last answer (overview.js) was the other house's
     st.savedRoomTagMap = {};
     st.roomTagMap = {};
     if (st._calib) st._calib._resultsTips = null;
@@ -2967,7 +2972,19 @@ class PadSpanHaApp extends HTMLElement {
     if(this.state.dataMode !== "live") return;
     const sent = this._followSent = (this._followSent || 0) + 1;
     this._followWrites = (this._followWrites || 0) + 1;
-    this._callWS(Object.assign({ type: "padspan_ha/settings_set" }, on ? { follow_add: [key] } : { follow_remove: [key] }))
+    // A server from before follow_add (updated, not yet restarted) refuses it
+    // with invalid_format: then this screen's whole list, which it reads, as
+    // before, and so on for this page. Left there, the next settings read
+    // took back the server's list without the key: the click undid itself.
+    const whole = () => ({ followed_addrs: [...this.state.followedAddrs] });
+    const one = on ? { follow_add: [key] } : { follow_remove: [key] };
+    const send = (body) => this._callWS(Object.assign({ type: "padspan_ha/settings_set" }, body));
+    send(this._followWholeList ? whole() : one)
+      .catch(err => {
+        if (!err || err.code !== "invalid_format" || this._followWholeList) throw err;
+        this._followWholeList = true;
+        return send(whole());
+      })
       .then(res => { this._followWrites--; this._takeServerFollows(res?.settings?.followed_addrs, sent); },
             () => { this._followWrites--; });
   }
@@ -5760,15 +5777,6 @@ class PadSpanHaApp extends HTMLElement {
         // done, or the banner stays up for good (round 6). The dots keep
         // moving meanwhile: a guard can hold the rebuild back for minutes
         // (a focused slider), and they used to freeze with it (round 7).
-        this._overviewPolled();
-      } else if (typeof this.state._isoUpdateObjects !== "function"
-                 && !(VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx()))
-                 && performance.now() - (this._ovFullPollAt || 0) >= 20_000) {
-        // No map that updates in place (the flat map, the room grid; the
-        // Atlas follows on its own): it is drawn again on the poll, every
-        // ~20 s like Follow and Monitor, under the same guards. It never was,
-        // so nothing new showed on it until a click or a reload.
-        this._ovFullPollAt = performance.now();
         this._overviewPolled();
       } else {
         // Update suspend countdown in-place (no full rebuild)

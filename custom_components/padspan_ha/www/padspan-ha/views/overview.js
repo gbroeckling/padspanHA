@@ -233,7 +233,9 @@ export function renderClassic(ctx){
   };
 
   const dataMode = ctx.state.dataMode || "sample";
-  const liveSnap = ctx.state.live?.snapshot || null;
+  // let, not const: the Flat map and the room grid are drawn again from the
+  // newest snapshot on the poll (_mapRedraw below), without the rest.
+  let liveSnap = ctx.state.live?.snapshot || null;
 
   // When live mode is active but snapshot hasn't arrived yet, show placeholder.
   // Same while the server has not said which mode (#88): the "sample"
@@ -250,6 +252,7 @@ export function renderClassic(ctx){
   // longer on screen and never redrew the one that was.
   ctx.state._isoUpdateObjects = null;
   ctx.state._occupancyUpdate = null;
+  ctx.state._mapRedraw = null;
   const _noRoomsDrawn = !Object.keys((ctx.state.model || {}).room_geometry_m || {}).length;
   const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;
   // The demo house says so, with the way back, where it can't be missed.
@@ -286,7 +289,7 @@ export function renderClassic(ctx){
     : objSummary.total) : tagsCount;
   const unidentifiedCount = objSummary ? objSummary.unidentified : 0;
 
-  const radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
+  let radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
   const radiosCount = radios.length;
   // Active-to-passive split. ACTIVE means the radio TRANSMITS — it sends
   // SCAN_REQ and reads the SCAN_RSP that comes back; PASSIVE only listens.
@@ -3034,6 +3037,28 @@ export function renderClassic(ctx){
   // Always try iso floor stack first; falls back to sample floor plan or room grid if no maps
   const mapEl = renderIsoFloorStack();
   if (mapEl) mapEl.setAttribute("data-padspan-map", "true");
+  // A map that does not update in place (the Flat map, the room grid, the
+  // sample floor plan): the poll draws THAT element again from the newest
+  // snapshot, every 20 s at most (panel.js _overviewPolled), and swaps it in.
+  // Nothing else on the Overview is drawn again, so no card reloads, closes
+  // or loses what is typed in it. It was never drawn again at all, so
+  // nothing new showed on it until a click or a reload.
+  if (mapEl && typeof ctx.state._isoUpdateObjects !== "function") {
+    let shown = mapEl, drawnAt = Date.now();
+    ctx.state._mapRedraw = () => {
+      if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+      drawnAt = Date.now();
+      liveSnap = ctx.state.live?.snapshot || null;
+      radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
+      const next = renderIsoFloorStack();
+      if (!next) return;
+      next.setAttribute("data-padspan-map", "true");
+      shown.parentNode.replaceChild(next, shown);
+      shown = next;
+      // The rooms got drawn meanwhile: the tilted map updates itself from here on.
+      if (typeof ctx.state._isoUpdateObjects === "function") ctx.state._mapRedraw = null;
+    };
+  }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
 
   // ── SUSPENDED banner builder (used by both basic + advanced sections) ──
@@ -4068,22 +4093,38 @@ export function renderClassic(ctx){
     // Async load, then again with the poll (panel.js _overviewPolled): who
     // came in, a phone given to someone, a guest, without a reload. At most
     // every 30 s, as the Atlas's room sheet asks it (occupancy_estimate does
-    // real work); a failed refresh keeps what the card shows.
-    let _occAt = 0, _occBusy = false;
+    // real work), and the 30 s are the page's, not this drawing's
+    // (ctx.state._occLast): the Overview drawn again within them shows the
+    // last answer at once instead of asking again. A failed refresh keeps
+    // what the card shows.
+    // A call still out after a minute counts as lost.
+    const _occLast = () => {
+      const l = ctx.state._occLast || { at: 0, res: null, busy: false };
+      return (l.busy && Date.now() - l.at > 60000) ? { ...l, busy: false } : l;
+    };
     const _occLoad = async (first) => {
-      _occBusy = true; _occAt = Date.now();
+      const prev = _occLast();
+      ctx.state._occLast = { at: Date.now(), res: prev.res, busy: true };
       try {
-        _fill(await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"}));
+        const res = await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"});
+        ctx.state._occLast = { at: ctx.state._occLast.at, res, busy: false };
+        if (occCard.isConnected !== false) _fill(res);
       } catch(e) {
-        if (first) {
+        ctx.state._occLast = { ..._occLast(), busy: false };
+        if (first && !prev.res) {
           occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
           occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
         }
-      } finally { _occBusy = false; }
+      }
     };
-    _occLoad(true);
+    {
+      const last = _occLast();
+      if (last.res) _fill(last.res);
+      if (!last.busy && (!last.res || Date.now() - last.at >= 30000)) _occLoad(true);
+    }
     ctx.state._occupancyUpdate = () => {
-      if (occCard.isConnected === false || _occBusy || Date.now() - _occAt < 30000) return;
+      const last = _occLast();
+      if (occCard.isConnected === false || last.busy || Date.now() - last.at < 30000) return;
       _occLoad(false);
     };
 

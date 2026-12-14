@@ -899,6 +899,32 @@ await run("an open screen takes the follow list from every settings read, and a 
   expect(wall.state.followedAddrs.has("DEMO:ALEX_PHONE"), "a Sample-mode settings read replaced the sample follows");
 });
 
+await run("a server not yet restarted after the update refuses follow_add: the whole list goes, and the click stays", async () => {
+  const server = { data_mode: "live", followed_addrs: ["IRK:REAL01"] };
+  const hass = realHass(server);
+  const answer = hass.callWS;
+  // The old settings_set schema: an unknown key is refused (voluptuous, invalid_format).
+  hass.callWS = (m) => (m && m.type === "padspan_ha/settings_set" && ("follow_add" in m || "follow_remove" in m))
+    ? (hass.log.push({ kind: "callWS", type: m.type, msg: m, rest: [] }), Promise.reject({ code: "invalid_format", message: "extra keys not allowed @ data['follow_add']" }))
+    : answer(m);
+  const p = new (browser(storage()))();
+  p.setHass(hass);
+  await p._refreshAll(false);
+  p._followSet("aa:bb:cc:dd:ee:ff", true);
+  await flush();
+  expect(JSON.stringify(server.followed_addrs) === '["IRK:REAL01","AA:BB:CC:DD:EE:FF"]', "the old server never got the follow: " + JSON.stringify(server.followed_addrs));
+  await p._fetchSettings();
+  expect(p.state.followedAddrs.has("AA:BB:CC:DD:EE:FF"), "the next settings read undid the follow");
+  // Delete's unfollow, and every click after: the whole list straight away.
+  const before = hass.log.length;
+  p._followSet("IRK:REAL01", false);
+  await flush();
+  const sent = hass.log.slice(before).filter(e => e.type === "padspan_ha/settings_set").map(e => e.msg);
+  expect(sent.length === 1 && JSON.stringify(sent[0].followed_addrs) === '["AA:BB:CC:DD:EE:FF"]', "the unfollow: " + JSON.stringify(sent));
+  await p._fetchSettings();
+  expect(!p.state.followedAddrs.has("IRK:REAL01") && JSON.stringify(server.followed_addrs) === '["AA:BB:CC:DD:EE:FF"]', "the unfollow did not hold");
+});
+
 await run("the preview is per browser: one screen's Sample never turns another, nor the server", async () => {
   const server = { data_mode: "live" };
   const hass = realHass(server);

@@ -62,8 +62,8 @@ def test_the_poll_keeps_it_current() -> None:
     # one helper does both (and People in building), at every poll site.
     helper = panel[panel.index("  _overviewPolled(){"):]
     helper = helper[:helper.index("\n  }\n")]
-    assert '"_isoUpdateObjects", "_whosWhereUpdate", "_occupancyUpdate"' in helper
-    assert panel.count("this._overviewPolled();") == 4
+    assert '"_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"' in helper
+    assert panel.count("this._overviewPolled();") == 3
 
 
 def test_the_demo_house_has_a_way_back_and_a_way_in() -> None:

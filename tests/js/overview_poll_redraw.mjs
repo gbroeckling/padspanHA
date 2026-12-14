@@ -1,0 +1,146 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+//
+// The Overview on the poll, run: a house with no rooms drawn (a new install),
+// so the map is the room grid, which does not update in place. The poll
+// (panel.js _overviewPolled) draws THAT element again from the newest
+// snapshot and touches nothing else on the Overview:
+//
+//   map      a device new in the snapshot shows on the room grid, in a new
+//            map element swapped in where the old one was, after 20 s
+//   cards    the open Track Your Phone card is the same node, still open
+//   calls    neither occupancy_estimate nor companion_discover is asked again
+//   people   People in building asks again only once its 30 s are up, and
+//            the Overview drawn again within them (a settings save) shows
+//            the last answer instead of asking
+//
+// usage: overview_poll_redraw.mjs <www/padspan-ha dir>
+// prints one JSON line: { cases: {name: result}, failures: [...] }
+
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { install, flush } from "./dom_shim.mjs";
+
+const WWW = process.argv[2];
+if (!WWW) { console.error("usage: overview_poll_redraw.mjs <www/padspan-ha dir>"); process.exit(2); }
+install(globalThis);
+
+let now = 1_800_000_000_000;
+Date.now = () => now;
+
+const OV = await import(pathToFileURL(join(WWW, "views", "overview.js")).href);
+
+const failures = [];
+const cases = {};
+const check = (name, ok, detail) => { cases[name] = !!ok; if (!ok) failures.push({ name, detail: detail === undefined ? null : detail }); };
+
+function recorder(){
+  const fn = () => document.createElement("span");
+  return new Proxy(fn, {
+    get(_t, k){ if (k === Symbol.toPrimitive || k === "toString") return () => ""; if (k === "then") return undefined; return recorder(); },
+    apply(){ return fn(); },
+  });
+}
+function el(tag, attrs = {}, children = []){
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v; else if (k === "id") n.id = v;
+    else if (k === "style") { n.setAttribute("style", v); n.style.cssText = v; }
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) n.setAttribute(k, String(v));
+  }
+  for (const c of Array.isArray(children) ? children : [children]) {
+    if (c === null || c === undefined || c === false) continue;
+    n.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+  return n;
+}
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const MODEL = {
+  floors: [{ id: "main", name: "Main", level: 0 }],
+  areas: [{ id: "kitchen", name: "Kitchen", floor_id: "main" }, { id: "den", name: "Den", floor_id: "main" }],
+  room_geometry_m: {}, room_meta: {}, room_adjacency: {}, rf_barriers_m: [], light_positions_m: {}, beacon_positions_m: {},
+  scanner_positions_m: {}, scanners: {}, map_transforms: {}, floor_elevations: {},
+};
+const OBJ = (n, label, room) => ({ key: `ble:AA:00:00:00:00:0${n}`, address: `AA:00:00:00:00:0${n}`, kind: "ble", name: label,
+  user_label: label, identified: true, room, age_s: 2, rssi: -60, all_addresses: [`AA:00:00:00:00:0${n}`], sources: [] });
+const snap = (list) => ({ objects: { list, summary: { total: list.length } }, ble: { radios: [], advertisements: [] }, rooms: [], tags: [], data_mode: "live" });
+
+const calls = [];
+const state = {
+  view: "overview", dataMode: "live", _dataModeKnown: true, complexity: "advanced",
+  timing: {}, buildId: "t", appVersion: "0.0.0-t",
+  live: { snapshot: snap([OBJ(1, "Keys", "Kitchen")]) },
+  model: MODEL, maps: { list: [] },
+  settings: { data_mode: "live", overview_2d_mode: false, hidden_map_ids: [], followed_addrs: [] },
+  roomTagMap: {}, calibration: { points: [] }, _ctx: {},
+};
+const answer = (type) => type === "padspan_ha/occupancy_estimate"
+  ? { total_estimate: 1, total_low: 1, total_high: 1, confidence: "high", people: [{ kind: "known", name: "Sam", room: "Kitchen" }], evidence: {} }
+  : type === "padspan_ha/companion_discover" ? { phones: [] } : {};
+const ws = async (m) => { calls.push(m.type); return answer(m.type); };
+const helpers = { el, esc, pill: (t) => el("span", {}, String(t ?? "")), HELP: {}, radioShortId: (s) => String(s || "").slice(-5),
+  awayTimeoutS: () => 300, isAway: () => false, radioName: () => "", scannerStatus: () => "ok", roomColor: () => "#52b788",
+  helpBtn: () => el("button", {}, "?"), scannerAddrs: () => new Set(), isScanner: () => false, errorText: (e) => String(e) };
+const actions = { renderRooms: () => {}, renderNav: () => {}, callWS: ws, wsCall: (type, data = {}) => ws({ type, ...data }),
+  calibrationGet: async () => ({ points: [] }), followedHas: () => false, settingsSet: async () => ({}) };
+const ctx = new Proxy({
+  hass: { states: {}, connection: { sendMessagePromise: async () => ({}) } }, state,
+  helpers: new Proxy(helpers, { get: (t, k) => (k in t ? t[k] : recorder()) }),
+  actions: new Proxy(actions, { get: (t, k) => (k in t ? t[k] : recorder()) }),
+  toast: () => {},
+}, { get: (t, k) => (k in t ? t[k] : recorder()) });
+
+const all = (n, out = []) => { for (const c of (n.children || [])) { out.push(c); all(c, out); } return out; };
+const text = (n) => (n.textContent || "") + (n.innerHTML || "") + (n.children || []).map(text).join("");
+const count = (type) => calls.filter(c => c === type).length;
+
+try {
+  const root = OV.render(ctx);
+  await flush();
+  const nodes = () => [root, ...all(root)];
+  const mapOf = () => nodes().find(n => n.getAttribute && n.getAttribute("data-padspan-map") === "true");
+  const hdrText = nodes().find(n => n.localName === "span" && n.textContent === "Track Your Phone" && n.parentNode && n.parentNode.parentNode
+    && n.parentNode.parentNode.children.length >= 2);
+  const card = hdrText && hdrText.parentNode.parentNode;
+  const body = card && card.children[1];
+  if (body && body.style.display === "none") hdrText.parentNode.click();
+  const map0 = mapOf();
+  const occ0 = count("padspan_ha/occupancy_estimate"), disc0 = count("padspan_ha/companion_discover");
+  check("found: the room grid as the map, the Track Your Phone card open, People and phones asked once",
+    !!map0 && !!body && body.style.display === "block" && occ0 === 1 && disc0 === 1 && typeof state._mapRedraw === "function",
+    { map: !!map0, body: body && body.style.display, occ0, disc0, redraw: typeof state._mapRedraw });
+
+  // A device new in the snapshot; the poll before 20 s draws nothing again.
+  state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Garden Bag", "Den")]);
+  now += 10_000;
+  state._mapRedraw(); state._occupancyUpdate(); await flush();
+  check("map: within 20 s the poll leaves the map as it is", mapOf() === map0);
+  now += 11_000;
+  state._mapRedraw(); state._occupancyUpdate(); await flush();
+  const map1 = mapOf();
+  check("map: after 20 s the device new in the snapshot shows, in a new map element where the old one was",
+    !!map1 && map1 !== map0 && text(map1).includes("Garden Bag") && !nodes().includes(map0), { has: map1 && text(map1).includes("Garden Bag") });
+  check("cards: the open Track Your Phone card is the same node and still open",
+    nodes().includes(card) && card.children[1] === body && body.style.display === "block", { display: body && body.style.display });
+  check("calls: the poll asked neither occupancy_estimate nor companion_discover",
+    count("padspan_ha/occupancy_estimate") === occ0 && count("padspan_ha/companion_discover") === disc0, calls);
+
+  // People in building's own 30 s.
+  now += 10_000;
+  state._occupancyUpdate(); await flush();
+  check("people: once its 30 s are up, the poll asks People in building again, once",
+    count("padspan_ha/occupancy_estimate") === occ0 + 1, calls);
+  // The whole Overview drawn again within the 30 s (a settings save): the last answer, no new ask.
+  const again = OV.render(ctx);
+  await flush();
+  const people = [again, ...all(again)].find(n => n.className === "card" && text(n).includes("People in building"));
+  check("people: the Overview drawn again within its 30 s shows the last answer and does not ask",
+    count("padspan_ha/occupancy_estimate") === occ0 + 1 && !!people && text(people).includes("Sam"), { calls, people: !!people });
+} catch (e) {
+  failures.push({ name: "run", detail: String(e && e.stack || e).slice(0, 900) });
+}
+
+console.log(JSON.stringify({ cases, failures }));
