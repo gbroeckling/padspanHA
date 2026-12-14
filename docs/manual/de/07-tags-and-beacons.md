@@ -193,8 +193,7 @@ zuerst kam und zuletzt ging, wann er hinausging und wiederkam, die Zeit in jedem
 gesperrten Räumen und die gesendeten Hinweise. **Forget** löscht einen Aufenthalt sofort, mitsamt
 Namen.
 
-Vergessen, einen zu beenden? Wurde der Tag zwei Tage lang nicht gehört, fragt PadSpan, ob der
-Aufenthalt vorbei ist. Nach einer Woche ohne Signal endet er von selbst.
+Vergessen, einen zu beenden? Nach einer Woche ohne Signal endet der Aufenthalt von selbst.
 
 ### Für Automationen
 
