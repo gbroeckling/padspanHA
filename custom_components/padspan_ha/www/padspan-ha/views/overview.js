@@ -855,8 +855,8 @@ export function renderClassic(ctx){
   // Which form the map below took (_ovShown's word).
   let _ovForm = "house";
   function renderIsoFloorStack(){
-    // ── Experimental 2D mode gate ──
-    if(ctx.state.settings && ctx.state.settings.overview_2d_mode){
+    // ── Experimental 2D mode gate ── (never on a wall: the wall is the stacked house fitted to its screen)
+    if(ctx.state.settings && ctx.state.settings.overview_2d_mode && !ovWall){
       _ovForm = "flat";
       return render2DMap(ctx, {
         esc: s2 => String(s2||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"),

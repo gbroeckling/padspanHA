@@ -2001,22 +2001,22 @@ class PadSpanHaApp extends HTMLElement {
     return card;
   }
 
-  // ── disconnectedCallback ────────────────────────────────────────────────────
-  // Called when HA removes the element from the DOM (e.g. user navigates away).
-  // Full cleanup: clear ALL timers and event listeners to prevent zombie timers
-  // if HA creates a new element instance. connectedCallback will recreate them.
   /** The Overview as a wall screen (2026-12-13, the owner: "maybe a wall computer version for higher res displays,
    *  learn or share from atlas"; by form "Both, one beta"): ?kiosk=1 on the Overview, at the plain wall mode's tier
    *  (editions.js wallTier), as the Atlas's wall is; not while the Atlas stands in for the Overview (an embedded Atlas
    *  is never a wall). data-wall on this element keys the wall's CSS (styles.css .ov-wall), state._ovWall the
    *  Overview's wall layout (views/overview.js), and Home Assistant's sidebar goes as on the Atlas's wall. The rest
    *  is the Atlas's own wall mode (views/wall_mode.js): the scale, the controls' 30 s fade, Wake Lock, night
-   *  dimming, the burn-in shift. Asked at every render, so a tier or a setting changed elsewhere follows. */
+   *  dimming, the burn-in shift. Asked at every render and every Overview poll (_overviewPolled), so night dimming
+   *  follows the sun and a tier or a setting changed elsewhere follows. A landscape screen 1024 px wide or more:
+   *  a phone or a tablet held upright on ?kiosk=1 keeps the Overview as it was (review, 2026-12-13); a wall's
+   *  turn (?wall_rotate) is the Atlas's. */
   _ovWallOn(){
     const st = this.state;
     let allowed = false;
+    const wide = (window.innerWidth || 0) >= 1024 && (window.innerWidth || 0) >= (window.innerHeight || 0);
     try {
-      allowed = !!(st.kioskMode && st.view === "overview" && EDITIONS && WALLS && createWallMode && st.settings
+      allowed = !!(st.kioskMode && st.view === "overview" && wide && EDITIONS && WALLS && createWallMode && st.settings
         && EDITIONS.tierAtLeast(EDITIONS.currentTier(st.settings), EDITIONS.wallTier(st.settings))
         && !(VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx())));
     } catch (e) { allowed = false; }
@@ -2043,6 +2043,11 @@ class PadSpanHaApp extends HTMLElement {
     }
     st._ovWall = true;
     this.setAttribute("data-wall", "");
+    // A resize (a window, a screen turned) redraws the wall: its scale and its floors' arrangement follow the screen.
+    if (!this._ovWallResize) {
+      this._ovWallResize = () => { if (this.state._ovWall || this.state.kioskMode) this._scheduleRender(); };
+      window.addEventListener("resize", this._ovWallResize);
+    }
     if (HA_SIDEBAR && this._hass && this.isConnected && !this._wallHidHa && !HA_SIDEBAR.haHidden(this._hass)) {
       this._wallHidHa = true;
       HA_SIDEBAR.toggleHaSidebar(this, this._hass);
@@ -2053,12 +2058,17 @@ class PadSpanHaApp extends HTMLElement {
   // The wall's settings and its link's (wall_scale.js wallParams), as the Atlas's: night dimming (Fully Kiosk's with
   // it) and the burn-in shift are Pro's, so below Pro the plain wall has none of them, whatever is stored.
   _wallParams(){
-    const p = WALLS.wallParams(location.search, this.state.settings || {});
+    const p = { ...WALLS.wallParams(location.search, this.state.settings || {}), rotate: 0 };
     return EDITIONS && EDITIONS.currentTier(this.state.settings) === "pro" ? p : { ...p, dim: 0, shift: false, cycle: 0, fully: false };
   }
 
+  // ── disconnectedCallback ────────────────────────────────────────────────────
+  // Called when HA removes the element from the DOM (e.g. user navigates away).
+  // Full cleanup: clear ALL timers and event listeners to prevent zombie timers
+  // if HA creates a new element instance. connectedCallback will recreate them.
   disconnectedCallback(){
     if (this._wallMode) this._wallMode.disconnect();
+    if (this._ovWallResize) { window.removeEventListener("resize", this._ovWallResize); this._ovWallResize = null; }
     this._stopDataPoll();
     this._stopClientPerf();
     this._pollInFlight = false;
@@ -2392,6 +2402,13 @@ class PadSpanHaApp extends HTMLElement {
    *  (_mapRedraw: not within 3 s of a click or a drag on it), Who's where
    *  and People in building. Never the whole Overview. */
   _overviewPolled(){
+    // A kiosk Overview: the wall asked again (night dimming follows the sun on a wall nobody touches); a change of
+    // wall or not (a tier, a setting) draws the Overview again in the other layout.
+    if (this.state.kioskMode) {
+      const was = !!this.state._ovWall;
+      this._ovWallOn();
+      if (!!this.state._ovWall !== was) this._scheduleRender();
+    }
     // How long since the last press, drag, type or scroll: _mapRedraw holds off
     // while something on the map keeps the focus only if that was lately.
     const quiet = this._lastUserInteraction ? performance.now() - this._lastUserInteraction : Infinity;

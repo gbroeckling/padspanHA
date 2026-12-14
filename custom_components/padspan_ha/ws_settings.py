@@ -1276,9 +1276,11 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             v = msg["maps_iso_focus"]
             payload["maps_iso_focus"] = int(v) if v is not None else None
         if "overview_iso_floor_gap" in msg:
-            payload["overview_iso_floor_gap"] = max(60, min(340, int(msg["overview_iso_floor_gap"])))
+            # The Overview's, Calibration's, the Atlas's, Pure Live's and Traceback's sliders, widened 2026-12-13 to the
+            # Atlas's fit (atlas_fit.js SPACING 60-420, SIDEWAYS ±520): Fit to screen's answer is kept by Save.
+            payload["overview_iso_floor_gap"] = max(60, min(420, int(msg["overview_iso_floor_gap"])))
         if "overview_iso_horiz_gap" in msg:
-            payload["overview_iso_horiz_gap"] = max(-120, min(120, int(msg["overview_iso_horiz_gap"])))
+            payload["overview_iso_horiz_gap"] = max(-520, min(520, int(msg["overview_iso_horiz_gap"])))
         if "overview_iso_focus" in msg:
             v = msg["overview_iso_focus"]
             payload["overview_iso_focus"] = int(v) if v is not None else None

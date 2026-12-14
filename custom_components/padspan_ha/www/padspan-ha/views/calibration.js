@@ -3237,7 +3237,7 @@ function _tuneTab(ctx, el, cs, calData) {
   gapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   gapLbl.textContent = String(ts.fg);
   const gapSlider = document.createElement("input");
-  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "340"; gapSlider.step = "10";
+  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "420"; gapSlider.step = "10";
   gapSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
   gapSlider.value = String(ts.fg);
   gapSlider.addEventListener("input", () => {
@@ -3258,7 +3258,7 @@ function _tuneTab(ctx, el, cs, calData) {
   hgLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   hgLbl.textContent = String(ts.hg);
   const hgSlider = document.createElement("input");
-  hgSlider.type = "range"; hgSlider.min = "-120"; hgSlider.max = "120"; hgSlider.step = "10";
+  hgSlider.type = "range"; hgSlider.min = "-520"; hgSlider.max = "520"; hgSlider.step = "10";
   hgSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
   hgSlider.value = String(ts.hg);
   hgSlider.addEventListener("input", () => {
@@ -4735,7 +4735,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   gapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   gapLbl.textContent = String(bs.fg);
   const gapSlider = document.createElement("input");
-  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "340"; gapSlider.step = "10";
+  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "420"; gapSlider.step = "10";
   gapSlider.style.cssText = "width:110px;accent-color:#5eead4;vertical-align:middle;cursor:pointer";
   gapSlider.value = String(bs.fg);
   gapSlider.addEventListener("input", () => {
@@ -4756,7 +4756,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   hgLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   hgLbl.textContent = String(bs.hg);
   const hgSlider = document.createElement("input");
-  hgSlider.type = "range"; hgSlider.min = "-120"; hgSlider.max = "120"; hgSlider.step = "10";
+  hgSlider.type = "range"; hgSlider.min = "-520"; hgSlider.max = "520"; hgSlider.step = "10";
   hgSlider.style.cssText = "width:110px;accent-color:#5eead4;vertical-align:middle;cursor:pointer";
   hgSlider.value = String(bs.hg);
   hgSlider.addEventListener("input", () => {

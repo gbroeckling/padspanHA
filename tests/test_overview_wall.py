@@ -40,6 +40,21 @@ def test_the_overview_is_a_wall_only_on_a_kiosk_at_the_walls_tier_and_never_unde
     assert "if (this._wallMode) this._wallMode.disconnect();" in p.split("disconnectedCallback(){", 1)[1][:200]
 
 
+def test_the_wall_is_for_a_wide_landscape_screen_follows_the_poll_and_does_not_turn() -> None:
+    """Review 2026-12-13: a phone or an upright tablet on ?kiosk=1 keeps the Overview as it was; night dimming follows
+    the sun on an Overview nobody touches (its poll, not a full render); ?wall_rotate is the Atlas's."""
+    p = _src("panel.js")
+    on = _method(p, "_ovWallOn()")
+    assert "const wide = (window.innerWidth || 0) >= 1024 && (window.innerWidth || 0) >= (window.innerHeight || 0);" in on
+    assert 'st.kioskMode && st.view === "overview" && wide' in on
+    assert 'window.addEventListener("resize", this._ovWallResize);' in on
+    assert "rotate: 0 }" in _method(p, "_wallParams()")
+    polled = _method(p, "_overviewPolled()")
+    assert "this._ovWallOn();" in polled and "if (!!this.state._ovWall !== was) this._scheduleRender();" in polled
+    assert 'window.removeEventListener("resize", this._ovWallResize)' in p.split("disconnectedCallback(){", 1)[1][:400]
+    assert "ctx.state.settings.overview_2d_mode && !ovWall" in _src("views/overview.js"), "a wall draws the stacked house"
+
+
 def test_a_wall_shows_no_cards_or_banners() -> None:
     p = _src("panel.js")
     assert "this._ovWallOn();" in _method(p, "_renderCurrentView(fromPoll)")
@@ -62,3 +77,24 @@ def test_the_walls_css() -> None:
     assert ":host([data-wall]:not([data-wall-active])) .ov-wall-fade{opacity:0;pointer-events:none}" in css
     assert ".ov-wall-side{width:300px;zoom:var(--wall-ui,1);" in css
     assert ".ov-wall-map svg[data-ann-k]{max-height:calc(100vh - 20px * var(--wall-ui,1))}" in css
+
+
+def test_save_keeps_fit_to_screens_arrangement() -> None:
+    """Fit to screen often sets L/R far past the old ±120 (floors side by side): the live setter keeps 60-420 and
+    ±520, the Atlas's fit range, as the sliders now do; beyond that it is clamped (review, 2026-12-13)."""
+    from tests.test_follow_one_key import send
+    got = send({"overview_iso_floor_gap": 420, "overview_iso_horiz_gap": -360}, {})
+    assert got["error"] is None
+    assert got["data"]["overview_iso_floor_gap"] == 420 and got["data"]["overview_iso_horiz_gap"] == -360
+    got = send({"overview_iso_floor_gap": 999, "overview_iso_horiz_gap": -999}, {})
+    assert got["data"]["overview_iso_floor_gap"] == 420 and got["data"]["overview_iso_horiz_gap"] == -520
+
+
+def test_every_slider_of_the_saved_spacing_has_the_same_range() -> None:
+    """The Overview, Calibration (twice), the Atlas, Pure Live and Traceback edit the same saved Gap and L/R."""
+    for rel, n in (("views/overview.js", 1), ("views/calibration.js", 2), ("views/lights_map.js", 1), ("views/traceback.js", 1)):
+        src = _src(rel)
+        assert src.count('max="420"') + src.count('max = "420"') == n, rel
+        assert src.count('min="-520"') + src.count('min = "-520"') == n, rel
+    pl = _src("views/purelive.js")
+    assert 'min="60" max="420" step="10" value=${gap}' in pl and 'min="-520" max="520" step="10" value=${lr}' in pl

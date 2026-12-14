@@ -1020,11 +1020,11 @@ function MapControls({ ctx }) {
              onInput=${e => { ctx.state._overviewIsoFocusIdx=+e.target.value; rebuild(); }} />
       <button title="Next floor" onClick=${() => stepFloor(1)}>▶</button>
       <span>Gap:</span>
-      <input type="range" min="60" max="340" step="10" value=${gap}
+      <input type="range" min="60" max="420" step="10" value=${gap}
              style="width:60px;accent-color:#52b788"
              onInput=${e => { const v=+e.target.value; setGap(v); ctx.state._overviewFloorGap=v; rebuild(); }} />
       <span>L/R:</span>
-      <input type="range" min="-120" max="120" step="10" value=${lr}
+      <input type="range" min="-520" max="520" step="10" value=${lr}
              style="width:50px;accent-color:#52b788"
              onInput=${e => { const v=+e.target.value; setLr(v); ctx.state._overviewHorizGap=v; rebuild(); }} />
       <button className=${walls?"on":""} onClick=${()=>{const v=!walls;setWalls(v);ctx.state._overviewShowWalls=v;rebuild();}}>

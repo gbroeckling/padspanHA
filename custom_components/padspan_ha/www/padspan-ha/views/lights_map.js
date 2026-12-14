@@ -5569,7 +5569,8 @@ export function buildLightsMapCard(hostIn){
   const gapSlider = document.createElement("input");
   // 60–340 matches the backend's clamp exactly. A wider slider silently stored
   // a different spacing than the one on screen.
-  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "340"; gapSlider.step = "10";
+  // The saved Overview spacing's range (ws_settings overview_iso_*: 60-420, ±520 since 2026-12-13, the Atlas's fit).
+  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "420"; gapSlider.step = "10";
   gapSlider.className = "lv-range";
   gapSlider.style.width = "78px";
   gapSlider.value = String(view.floorGap);
@@ -5587,7 +5588,7 @@ export function buildLightsMapCard(hostIn){
   // L/R horizontal offset slider
   const horizLbl = el("span", { class: "lv-val" }, String(view.horizGap));
   const horizSlider = document.createElement("input");
-  horizSlider.type = "range"; horizSlider.min = "-120"; horizSlider.max = "120"; horizSlider.step = "10";
+  horizSlider.type = "range"; horizSlider.min = "-520"; horizSlider.max = "520"; horizSlider.step = "10";
   horizSlider.className = "lv-range";
   horizSlider.style.width = "78px";
   horizSlider.value = String(view.horizGap);

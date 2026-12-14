@@ -954,7 +954,7 @@ tryCase("overlay: the mask follows the Spacing and L/R sliders", () => {
   view.floorGap = 150; view.horizGap = 0;
   const { c } = card({ weather: W({}, RAINING, "gaps") });
   const ranges = c._all().filter(n => n.tagName && String(n.tagName).toLowerCase() === "input" && n.type === "range");
-  const gap = ranges.find(n => n.min === "60"), horiz = ranges.find(n => n.min === "-120");
+  const gap = ranges.find(n => n.min === "60"), horiz = ranges.find(n => n.min === "-520");
   gap.value = "300"; gap.dispatchEvent({ type: "input" });
   horiz.value = "60"; horiz.dispatchEvent({ type: "input" });
   const want = (g, h) => JSON.stringify([...WX.plateOffsets(ISO.fabricFrame(MODEL, FLOORS, g, h))]);
