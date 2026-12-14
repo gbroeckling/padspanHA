@@ -264,7 +264,10 @@ def test_every_moved_gate_asks_its_rung_from_editions() -> None:
     assert "wallTier(!!this.state?._freeBasics)" in lp
     # The wall's extras stay Pro's: below Pro they are stripped, whatever is stored or linked.
     assert re.search(r'=== "pro" \? p : \{ \.\.\.p, dim: 0, shift: false, cycle: 0, fully: false \}', lp)
-    assert lp.count("this._wallParams()") == 4 and "WALLS.wallParams(location.search" in lp
+    assert lp.count("this._wallParams()") == 1 and "params: ()=>this._wallParams()," in lp and "WALLS.wallParams(location.search" in lp
+    # Wall mode (views/wall_mode.js) reads them only through the page: never the stored settings itself.
+    wm = (_VIEWS / "wall_mode.js").read_text(encoding="utf-8")
+    assert wm.count("opts.params()") == 4 and "wallParams(" not in wm
     wc = (_VIEWS / "wall_card.js").read_text(encoding="utf-8")
     assert "pro || tierAtLeast(s.tier, wallTier(s))" in wc
     st = (_VIEWS / "settings.js").read_text(encoding="utf-8")
