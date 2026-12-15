@@ -890,7 +890,8 @@ out.
 the slider, readings proven on the robovac add points by the slider's rules, after a backup, never at a
 survey spot. On Heavy, the moments the robovac stood still on its own during a clean add points too once
 proven. On all three, a clean has as many stops as its 30 % allows, and one stop in four goes to a
-survey spot. How still the robovac must stand
+survey spot. A spot where it stood on
+an earlier clean takes three visits at most. How still the robovac must stand
 while it is read follows its own measured wobble. The card lists each clean's readings, how many
 became points and why the others did not, with **Undo**.
 
