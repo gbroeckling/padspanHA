@@ -128,9 +128,10 @@ def coordinator(house: House, settings: dict[str, Any] | None = None, points: li
 
 def walk(coord: Any, house: House, stays: list[tuple[float, tuple[float, float, str]]], *, seed: int = 1, noise: float = 2.5,
          hears: float = 0.8, off: dict[str, tuple[float, float]] | None = None, swing: dict[int, dict[str, float]] | None = None,
-         quiet: list[tuple[float, float]] | None = None) -> list[SimpleNamespace]:
+         quiet: list[tuple[float, float]] | None = None, others: bool = False) -> list[SimpleNamespace]:
     """stays: [(seconds, (x, y, floor))], one after the other. off: {receiver: (from, to)} it hears nothing. swing:
-    {poll: {receiver: dB more}}. quiet: [(from, to)] nothing hears the device. Returns a row per poll."""
+    {poll: {receiver: dB more}}. quiet: [(from, to)] nothing hears the device. others: every receiver that is on hears
+    something else all the time, as in a house with more than one device. Returns a row per poll."""
     poll_s = coord.update_interval.total_seconds()
     rng, clock, box, out = random.Random(seed), sim.Clock(), [None], []
     loop = asyncio.new_event_loop()
@@ -155,12 +156,17 @@ def walk(coord: Any, house: House, stays: list[tuple[float, tuple[float, float, 
                     if r > -98 and rng.random() < hears and not a <= now < b and not any(x <= now < y for x, y in quiet or ()):
                         last[s] = (float(round(r)), now)
                 ads = [{"address": ADDR, "source": s, "rssi": r, "age_s": now - at, "last_seen": at} for s, (r, at) in last.items()]
+                mine = ads
+                if others:
+                    up = [s for s in house.receivers if not (off or {}).get(s, (1e9, 1e9))[0] <= now < (off or {}).get(s, (1e9, 1e9))[1]]
+                    ads = ads + [{"address": "C0:FF:EE:00:00:99", "source": s, "rssi": -80.0, "age_s": 0.0, "last_seen": now} for s in up]
                 box[0] = {"objects": {"list": [{"key": KEY, "kind": "ibeacon", "address": KEY, "all_addresses": [ADDR], "name": "Tag",
                                                 "user_label": "Tag", "identified": True,
-                                                "age_s": min((a["age_s"] for a in ads), default=1e9)}]},
+                                                "age_s": min((a["age_s"] for a in mine), default=1e9)}]},
                           "ble": {"advertisements": ads, "radios": []}}
                 got = loop.run_until_complete(coord._async_update_data())[KEY]
-                out.append(SimpleNamespace(t=now, room=got.get("room"), floor=got.get("floor_id"), truth=spot[2], x=got.get("x_m")))
+                out.append(SimpleNamespace(t=now, room=got.get("room"), floor=got.get("floor_id"), truth=spot[2], x=got.get("x_m"),
+                                           confidence=got.get("room_confidence")))
         finally:
             coord.shutdown_compute_executor()
             loop.close()

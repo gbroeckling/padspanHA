@@ -99,6 +99,7 @@ STATE_LEFT_OUT = {
     # positioning_floor_choice, which no scenario turns on: made from the calibration store's own test.
     "_floor_house": "floor choice, off", "_floor_house_of": "floor choice, off",
     "_stay_did": "the opt-in report's counts, replaced after each poll",
+    "_heard_now": "stay put, off; which receivers are on, made each poll",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.
     "_known_objs": "recorded as result and stale",

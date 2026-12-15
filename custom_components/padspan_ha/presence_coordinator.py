@@ -1289,6 +1289,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # positioning_stay_put, per device: how long its signal has been the same, and what it said in that time
         # (still_watch.py).
         self._still: dict[str, dict] = {}
+        # ...and the receivers that heard anything new this poll (None: not known, or the choice is off).
+        self._heard_now: set[str] | None = None
         # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
         self._stay_did: list[str] = []
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
@@ -1805,6 +1807,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for (_ua, _us), _seen in self._adverts_used.items():
             if _used_prev.get((_ua, _us)) == _seen:
                 (addr_src_rssi.get(_ua) or {}).pop(_us, None)
+        # positioning_stay_put: a receiver's silence about a device says something only while it hears others.
+        self._heard_now = ({_s for _m in addr_src_rssi.values() for _s in _m}
+                           if self._choice_on("positioning_stay_put") else None)
         if _floors:
             # Readings the receivers' floors kept out this poll (opt-in report).
             record_duration(self.hass, "floor_drop", float(_floor_drops))
@@ -2963,7 +2968,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         _Q = _Q * (_poll_s / 10.0)
 
         # positioning_stay_put: has the signal changed, or is it ordinary noise? None when off.
-        _still = self._still_step(key, live_srcs, vote_window, _R) if self._choice_on("positioning_stay_put") else None
+        # Of the house's own devices only: nobody looks at a passer-by's room.
+        _still = (self._still_step(key, live_srcs, _R)
+                  if self._choice_on("positioning_stay_put") and self.is_identified_object(key) else None)
+        _kept_floor = ""        # the floor a settled device's room is kept on, where this poll judged one
 
         if addr not in self._silence_miss:
             self._silence_miss[addr] = {}
@@ -3236,6 +3244,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _best_floor = self._select_floor(key, _src_list, _fl_sticky)
                     else:
                         _best_floor = self._judged_floor(key, _src_list, _fl_sticky, _still, _weigh)
+                        _kept_floor = _still["floor"] if _still is not None else ""
 
                     # Cross-floor scanners take a slab penalty per SLAB CROSSED
                     # (issue #54), and — the part that matters for accuracy —
@@ -3845,11 +3854,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # ── A settled device's room is on its floor (positioning_stay_put) ──
         # However the room was found: the strongest receiver, a fingerprint, or adaptive learning's tie-break, which
         # learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
-        if _still is not None and _still["floor"] and candidate and not _outside_area \
-                and self._room_floor_of(candidate) not in ("", _still["floor"]):
-            _on_it = [r for r in (_spatial_candidate, _cur_confirmed, *sorted(room_scores, key=lambda r: -room_scores[r]))
-                      if r and self._room_floor_of(r) == _still["floor"]]
-            candidate = _on_it[0] if _on_it else None
+        # With nothing on that floor to name a room by, there is no vote: the room shown does not vote for itself.
+        _said = candidate
+        if _kept_floor and candidate and not _outside_area and self._room_floor_of(candidate) not in ("", _kept_floor):
+            candidate = next((r for r in (_spatial_candidate, *sorted(room_scores, key=lambda r: -room_scores[r]))
+                              if r and self._room_floor_of(r) == _kept_floor), None)
+        if _still is not None and not _kept_floor:
+            _still["floor"] = ""            # too few placed receivers to judge one: none is held
 
         # ── Unsure (positioning_unsure) ─────────────────────────────────
         # Fewer than three scanners heard it, or its nearest fingerprint is a
@@ -4039,6 +4050,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # and reports that change): what the vote says is never a change.
             if (top_count >= vote_threshold or _clear_move) and key not in self._pin_rooms:
                 if top_room != confirmed and confirmed and _still is not None \
+                        and (confirmed in self._room_centroids or confirmed in source_to_area.values()) \
                         and not _still_watch.allows(_still, confirmed, top_room):
                     if _still["held"] != top_room:      # its signal has not changed: one swing is not a move
                         _still["held"] = top_room
@@ -4159,6 +4171,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._device_floor[key] = _new_fl
                         confirmed = top_room
 
+        # positioning_stay_put: while the votes say another room than the one shown, the confidence is the shown one's.
+        if _still is not None and counts and confirmed and top_room != confirmed:
+            confidence = round(counts.get(confirmed, 0) / vote_window, 2)
+        # ...and nothing is learned of a room while what is heard says another.
+        if _still is not None and _said and _said != confirmed:
+            _adaptive_on = False
         self._confirmed_room[key] = confirmed
         self._room_confidence[key] = confidence
         self._rssi_margin_confidence[key] = rssi_margin_confidence
@@ -4486,12 +4504,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.is_identified_object(key):
             self._stay_did.append(what)
 
-    def _still_step(self, key: str, readings: dict[str, float], vote_window: int, noise: float) -> dict[str, Any]:
+    def _still_step(self, key: str, readings: dict[str, float], noise: float) -> dict[str, Any]:
         """This device's state (still_watch.py) with this poll's new adverts in it."""
         st = self._still.get(key)
-        if st is None or st["window"] != max(_still_watch.WINDOW_MIN, vote_window):
-            st = self._still[key] = _still_watch.fresh(vote_window)
-        _still_watch.step(st, readings, noise)
+        window = _still_watch.window_polls(self.update_interval.total_seconds())
+        if st is None or st["window"] != window:
+            st = self._still[key] = _still_watch.fresh(window)
+        _still_watch.step(st, readings, noise, self._heard_now)
         return st
 
     def _still_there(self, key: str, obj: dict, addr_src_rssi: dict[str, dict[str, float]], rpa_map: dict[str, str]) -> bool:
@@ -4559,7 +4578,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if model is None or floors.get("use") is not True or not self._choice_on("positioning_floor_choice"):
             self._floor_house = self._floor_house_of = None
             return
-        of = (radio.get("made"), len(self._room_centroids))
+        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m()))))
         if of == self._floor_house_of:
             return
         self._floor_house_of = of
