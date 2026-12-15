@@ -269,5 +269,12 @@
 "one": "{n} demande votre attention",
 "other": "{n} demandent votre attention"
 },
-"Door Openers needs PadSpan Pro or the Alarm & security add-on ({price}). Enter the key in Settings → Features → PadSpan licence.": "Les ouvre-portes nécessitent PadSpan Pro ou le module « Alarme et sécurité » ({price}). Saisissez la clé dans Paramètres → Fonctions → Licence PadSpan."
+"Door Openers needs PadSpan Pro or the Alarm & security add-on ({price}). Enter the key in Settings → Features → PadSpan licence.": "Les ouvre-portes nécessitent PadSpan Pro ou le module « Alarme et sécurité » ({price}). Saisissez la clé dans Paramètres → Fonctions → Licence PadSpan.",
+"{room} receiver": "Récepteur {room}",
+"{name} has been switched off in PadSpan since {date} and is still working.": "{name} : désactivé dans PadSpan depuis le {date}, et il fonctionne toujours.",
+"{name} has been switched off in PadSpan since at least {date} and is still working.": "{name} : désactivé dans PadSpan depuis au moins le {date}, et il fonctionne toujours.",
+"Turn it back on": "Le réactiver",
+"Keep it off": "Le laisser désactivé",
+"{name} stays off. No more reminders until it is switched off again.": "{name} reste désactivé. Plus de rappel jusqu’à ce qu’il soit désactivé à nouveau.",
+"{name} is back in positioning": "{name} est de retour dans la localisation"
 }

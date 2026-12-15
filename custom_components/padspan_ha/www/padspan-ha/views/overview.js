@@ -86,6 +86,8 @@ const { middleOf, spotIn } =
 // One device's marker never hides another's (marker_groups.js): markers that would
 // touch become one group with every name on one plate.
 const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
+// The reminder that a receiver switched off in PadSpan still works (views/switched_off.js).
+const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
 
 // What the Overview tab actually drew, for the opt-in report (telemetry.py
 // OVERVIEW_SHOWN, held equal by tests/test_telemetry.py): the classic screen
@@ -3734,6 +3736,7 @@ export function renderClassic(ctx){
 
     const section = el("section",{},[
       _buildSuspendBanner(),
+      switchedOffLines(ctx),
       el("div",{style:"display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"},[
         el("div",{class:"row",style:"align-items:center;gap:8px"},[
           el("h2",{style:"margin:0"}, t("Overview")),
@@ -4210,6 +4213,7 @@ export function renderClassic(ctx){
   const diagPanel = _buildDiagPanel();
   const section = el("section",{},[
     _buildSuspendBanner(),
+    switchedOffLines(ctx),
     el("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"},[
       el("div",{class:"row",style:"align-items:baseline;gap:8px;min-width:0"},[
         el("h2",{style:"margin:0"}, t("Overview")),

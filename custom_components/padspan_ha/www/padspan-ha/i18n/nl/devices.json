@@ -269,5 +269,12 @@
 "one": "{n} vraagt aandacht",
 "other": "{n} vragen aandacht"
 },
-"Door Openers needs PadSpan Pro or the Alarm & security add-on ({price}). Enter the key in Settings → Features → PadSpan licence.": "Deuropeners vereisen PadSpan Pro of de add-on “Alarm en beveiliging” ({price}). Vul de sleutel in bij Instellingen → Functies → PadSpan-licentie."
+"Door Openers needs PadSpan Pro or the Alarm & security add-on ({price}). Enter the key in Settings → Features → PadSpan licence.": "Deuropeners vereisen PadSpan Pro of de add-on “Alarm en beveiliging” ({price}). Vul de sleutel in bij Instellingen → Functies → PadSpan-licentie.",
+"{room} receiver": "Ontvanger {room}",
+"{name} has been switched off in PadSpan since {date} and is still working.": "{name} staat in PadSpan uit sinds {date} en werkt nog.",
+"{name} has been switched off in PadSpan since at least {date} and is still working.": "{name} staat in PadSpan uit sinds minstens {date} en werkt nog.",
+"Turn it back on": "Weer inschakelen",
+"Keep it off": "Uit laten",
+"{name} stays off. No more reminders until it is switched off again.": "{name} blijft uit. Geen herinnering meer tot hij opnieuw wordt uitgeschakeld.",
+"{name} is back in positioning": "{name} telt weer mee in de plaatsbepaling"
 }

@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import math
 import re
+import time
 
 import logging
 import voluptuous as vol
@@ -884,6 +885,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("object_history_days"): vol.Coerce(int),
         vol.Optional("scanner_offsets"): _MAP,
         vol.Optional("excluded_scanners"): _LIST,
+        vol.Optional("excluded_keep_off"): id_text,   # a switched-off receiver's reminder: Keep it off
         vol.Optional("scanner_min_rssi"): vol.Any(dict, None),
         vol.Optional("excluded_objects"): _LIST,
         vol.Optional("ingest_rules"): _LIST,
@@ -1446,6 +1448,16 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 sorted({str(x) for x in raw if isinstance(x, str) and x.strip()})
                 if isinstance(raw, list) else []
             )
+            from .settings_store import excluded_since_kept  # noqa: PLC0415
+            payload["excluded_since"] = excluded_since_kept(
+                st.data.get("excluded_since"), payload["excluded_scanners"], time.time())
+        if "excluded_keep_off" in msg:
+            # "Keep it off" on the reminder: that receiver's is silent until it is switched off again. One that is not
+            # switched off has nothing to keep.
+            _since = payload.get("excluded_since", st.data.get("excluded_since")) or {}
+            _src = msg["excluded_keep_off"]
+            if _src in _since:
+                payload["excluded_since"] = {**_since, _src: {**_since[_src], "keep_off": True}}
         if "lights_showcase" in msg:
             payload["lights_showcase"] = bool(msg["lights_showcase"])
             was_on = bool(st.data.get("lights_showcase"))
