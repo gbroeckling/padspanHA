@@ -33,6 +33,8 @@ die Stadt trägst.
   Haustier schaden).
 - **Für Gäste**: ein paar Beacons für den Schlüsselring, in einer Schublade. Mehrfachpacks können mit
   einer gemeinsamen Kennung kommen, also gib jedem in der App des Herstellers sein eigenes Minor.
+  Ohne das zeigt PadSpan sie als ein Gerät, bis es zwei davon zehn Minuten lang gleichzeitig gehört
+  hat oder bis du zwei davon benannt hast. Danach ist jeder Beacon ein eigenes Gerät.
 
 **Wie oft er sendet.** Etwa einmal pro Sekunde ist ein guter Anfang. PadSpan nutzt keinen Messwert,
 der älter als etwa 15 Sekunden ist, um einen Tag zu platzieren, also hält einer, der nur ab und zu

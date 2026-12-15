@@ -25,6 +25,8 @@ from .const import (
 )
 from .device_detail import describe as _describe
 from .telemetry import bump as _bump
+from .beacon_identity import own_address
+from .shared_beacons import is_shared_id, other_names_of
 from .ws_common import admin_if_enhanced_security, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
 from .quiet_errors import note as _quiet_error
 
@@ -98,6 +100,9 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
     # doesn't fire in a particular snapshot cycle.  Fix: find the device
     # in the object history cache and store the label under every key.
     _cross_stored: list[str] = [store_addr]
+    for _other in other_names_of(obj_store, store_addr):
+        await obj_store.async_set(_other, label)
+        _cross_stored.append(_other)
     try:
         _dom = hass.data.get(DOMAIN, {})
         _cache = _dom.get(DATA_OBJECT_HISTORY) or {}
@@ -122,6 +127,8 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
         if not _target:
             addr_upper = addr.upper()
             for _key, _obj in _cache.items():
+                if is_shared_id(hass, _key):
+                    continue   # the pack from before it was told apart: no device, and it claims them all
                 _all = _obj.get("all_addresses") or []
                 if any(str(a).upper() == addr_upper for a in _all):
                     _target = _obj
@@ -271,7 +278,10 @@ async def ws_object_label_delete(hass: HomeAssistant, connection, msg) -> None:
         # Get the label before deleting so we can find cross-stored copies
         _entry = obj_store.get(addr)
         _del_label = (_entry.get("label", "") if _entry else "").strip()
+        _others = other_names_of(obj_store, addr)
         await obj_store.async_delete(addr)
+        for _other in _others:
+            await obj_store.async_delete(_other)
 
         # Also delete cross-stored copies under other identity keys
         _cross_deleted: list[str] = [addr]
@@ -339,8 +349,7 @@ async def ws_object_label_delete(hass: HomeAssistant, connection, msg) -> None:
         from .const import DATA_DEVICE_REGISTRY
         _dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
         if _dev_reg and addr:
-            _pid = _dev_reg.resolve(addr)
-            if _pid:
+            for _pid in {_dev_reg.resolve(_k) for _k in (addr, *_others, own_address(addr)) if _k} - {None}:
                 await _dev_reg.async_delete_label(_pid)
                 _LOGGER.debug("DeviceRegistry: cleared label for %s (padspan_id=%s)", addr, _pid)
     except Exception as _dr_err:

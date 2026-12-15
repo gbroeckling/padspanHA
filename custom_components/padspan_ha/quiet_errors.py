@@ -600,6 +600,9 @@ snapshot:ws_objects_envelope
 snapshot:ws_slim
 snapshot:ws_suspended
 snapshot:ws_vacuum
+shared_beacons:carry
+shared_beacons:load
+shared_beacons:tell_apart
 starter_house:devices
 tag_integration:emit_room_change
 tag_integration:get_phone_room
