@@ -148,7 +148,8 @@ def test_a_mode_refused_starts_nothing(monkeypatch):
     for press in (_start, WAYS["full house"][1]):
         h, _vs = _p10_mode(monkeypatch, "vacuum")
         h.services.handlers[("select", "select_option")] = refuse
-        assert press(h).error[0] == "ha_refused" and _services(h) == ["select_option"]
+        err = press(h).error
+        assert err[0] == "mode_not_set" and "was not started" in err[1] and _services(h) == ["select_option"]
 
 
 @pytest.mark.parametrize("state,options", [("unavailable", OPTIONS), ("mopping", ["mopping"])])
@@ -163,16 +164,32 @@ def test_a_mode_that_cannot_be_set_starts_nothing_and_says_so(monkeypatch, state
 
 def test_a_chip_pressed_before_the_start_is_that_cleans_mode(monkeypatch):
     h, _vs = _p10_mode(monkeypatch, "vacuum")
-    assert asyncio.run(_wsc(wsv.ws_vacuum_robot_control, h, action="start", mode_picked=True)).error is None
+    assert asyncio.run(_wsc(wsv.ws_vacuum_robot_control, h, action="start", mode_picked="mop")).error is None
     assert _services(h) == ["start"] and h.states.get(SEL).state == "mopping"
     h, _vs = _p10_mode(monkeypatch, "vacuum")
-    assert _clean(h, action="preset", preset_id="full", confirm=True, mode_picked=True).error is None
+    assert _clean(h, action="preset", preset_id="full", confirm=True, mode_picked="mop").error is None
     assert _services(h) == ["start"]
+    # Something changed the mode since the press: the one pressed is set, never just left as found.
+    h, _vs = _p10_mode(monkeypatch, "vacuum")
+    assert asyncio.run(_wsc(wsv.ws_vacuum_robot_control, h, action="start", mode_picked="vacuum")).error is None
+    assert _services(h) == ["select_option", "start"] and h.states.get(SEL).state == "sweeping"
+
+
+def test_start_on_its_dock_with_an_error_shown_sets_the_mode_too(monkeypatch):
+    h, _vs = _p10_mode(monkeypatch, "vacuum")
+    st = h.states.get("vacuum.mova_p10")
+    h.states.set("vacuum.mova_p10", "error", {**st.attributes, "docked": True})
+    assert _start(h).error is None and _services(h) == ["select_option", "start"]
+    # Off its dock an error may be a clean it goes on with: left alone.
+    h, _vs = _p10_mode(monkeypatch, "vacuum")
+    h.states.set("vacuum.mova_p10", "error", {**st.attributes, "docked": False})
+    assert _start(h).error is None and _services(h) == ["start"]
 
 
 @pytest.mark.parametrize("key,options,vacuum,both", [
     ("work_mode", ["vacuum_and_mop", "vacuum", "mop", "mop_after_vacuum"], "vacuum", "vacuum_and_mop"),     # Ecovacs
     ("operation_mode", ["vacuum", "mop", "vacuum_then_mop"], "vacuum", "vacuum_then_mop"),                  # Valetudo over MQTT
+    ("cleaning_mode", ["vacuum", "vac_and_mop", "mop", "custom"], "vacuum", "vac_and_mop"),                 # Roborock
 ])
 def test_another_makers_setting_is_found_by_what_it_offers(monkeypatch, key, options, vacuum, both):
     h, vs, _rob = _p10(monkeypatch)
@@ -191,8 +208,33 @@ def test_another_makers_setting_is_found_by_what_it_offers(monkeypatch, key, opt
     assert vr.driver_for(h, vs).start_modes()["both"] == both
 
 
+def test_mop_on_a_roborock_mops_only(monkeypatch):
+    """Its list has vac_and_mop before mop: read as "mop", Mop would vacuum as well."""
+    assert [rh.mode_kind(o) for o in ("vacuum", "vac_and_mop", "mop", "vac_followed_by_mop", "custom")] == [
+        "vacuum", "both", "mop", "then", None]
+    h, _vs = _p10_mode(monkeypatch, "mop")
+    _select(h, now="vacuum", options=["vacuum", "vac_and_mop", "mop", "custom"])
+    assert _start(h).error is None and h.states.get(SEL).state == "mop"
+
+
+def test_a_setting_gone_or_shorter_than_it_was_never_starts_in_the_old_mode(monkeypatch):
+    h, vs, _rob = _p10(monkeypatch)                              # the choice saved, the setting gone (disabled in Home Assistant)
+    vs.data["robot"]["start_mode"] = "vacuum"
+    assert _start(h).error[0] == "mode_not_set" and _services(h) == []
+    d = asyncio.run(_wsc(wsv.ws_vacuum_robot_status, h)).result["driver"]
+    assert d["start_mode"] == "vacuum"                           # the card still shows it, with Last used to get out
+    # Its mop off just now, the list shorter: still found, and set.
+    h, vs, _rob = _p10(monkeypatch)
+    sel, opts = "select.mova_p10_work_mode", ["vacuum", "vacuum_and_mop"]
+    rh.registry(None).add(sel, "x", "5f0c1d2e_work_mode", "5f0c1d2e", translation_key="work_mode")
+    h.states.set(sel, "vacuum_and_mop", {"options": opts})
+    h.services.handlers[("select", "select_option")] = lambda d: h.states.set(d["entity_id"], d["option"], {"options": opts})
+    vs.data["robot"]["start_mode"] = "vacuum"
+    assert _start(h).error is None and h.states.get(sel).state == "vacuum"
+
+
 def test_the_server_and_the_card_read_an_option_the_same_way():
-    options = ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping", "vacuum", "mop", "vacuum_and_mop",
+    options = ["vac_and_mop", "vac_followed_by_mop", "mop_followed_by_vac", "custom", "sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping", "vacuum", "mop", "vacuum_and_mop",
                "vacuum_then_mop", "mop_after_vacuum", "mop_then_vacuum", "low", "", "Vacuuming", "customized_cleaning"]
     if _NODE is None:
         pytest.skip("node is not installed")
@@ -213,7 +255,7 @@ def test_the_atlas_card_is_told_the_standing_choice_only_where_there_is_one(monk
 
 def test_a_robovac_with_no_such_setting_starts_as_before(monkeypatch):
     h, vs, _rob = _p10(monkeypatch)
-    vs.data["robot"]["start_mode"] = "mop"
+    assert "start_mode" not in vs.data["robot"]                  # never offered, so never saved
     assert _start(h).error is None and _services(h) == ["start"]
 
 

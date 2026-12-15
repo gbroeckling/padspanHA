@@ -263,8 +263,8 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
     if isinstance(ent, str) and ent.startswith("vacuum."):
         resp["entity"] = ent
     # "New cleans start as", where the owner picked one: the card says so under its Vacuum and Mop chips.
-    standing = getattr(drv, "start_mode", None)
-    if callable(standing) and (mode := standing()) != "last":
+    from .robot_ha import start_mode_of  # noqa: PLC0415
+    if callable(getattr(drv, "set_start_mode", None)) and (mode := start_mode_of(vs)) != "last":
         resp["start_mode"] = mode
     return resp
 
@@ -376,7 +376,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         # the ways below sends it out; refused, the clean is not started (the owner, 2026-12-14: "mopping only when
         # choosen").
         from .robot_ha import apply_start_mode  # noqa: PLC0415
-        await apply_start_mode(drv, vs, context=context, picked=msg.get("mode_picked") is True)
+        await apply_start_mode(drv, vs, context=context, picked=msg.get("mode_picked"))
         if preset is None:
             if not drv.can_start():
                 raise vr.RunRefused("not_supported", "This robovac can't do that from here")
@@ -497,8 +497,8 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
     vol.Optional("confirm", default=False): bool,
     # The screen's one OK for the first group of rooms cleaned through Home Assistant on this kind of robot.
     vol.Optional("ok_areas", default=False): bool,
-    # Vacuum, Mop or both pressed on this card just before: this clean's mode (robot_ha.apply_start_mode).
-    vol.Optional("mode_picked"): bool,
+    # Vacuum, Mop or both pressed on this card just before: this clean's mode (robot_ha.apply_start_mode, MODE_KINDS).
+    vol.Optional("mode_picked"): vol.In(("vacuum", "mop", "then", "both")),
 })
 @websocket_api.async_response
 @robot_known

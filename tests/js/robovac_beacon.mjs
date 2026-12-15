@@ -407,6 +407,21 @@ const text = () => sheet().textContent;
   }
 }
 
+// Readings that improve nothing are said at the top of the card: the slider never picked, or two cleans in a row with no
+// point for a reason that counts; never for Off picked on purpose, spots already covered, or the program off.
+{
+  const C0 = (n, why, more) => ({ outing: "bo_" + JSON.stringify(why) + n, n, readings: 9, why, at: "2026-12-14T19:00:00+00:00", ...more });
+  const on = (points, more) => ({ ...BK("beacon_docked"), on: true, tag_off: null, points, ...more });
+  const said = (b) => B.pointsAlert(b);
+  check("alert", said(on({ level: null, cleans: [] })).includes("pick Light, Medium or Heavy") && said(on({ level: "off", cleans: [] })) === "", "the slider");
+  check("alert", said(on({ level: "heavy", cleans: [C0(0, { tag: 9 }), C0(0, { drift: 5, covered: 4 })] })) === "The last 2 cleans added no calibration points. Beacon improvement program, below, says why for each.", "two in a row");
+  check("alert", [[C0(0, { tag: 9 })], [C0(0, { tag: 9 }), C0(4, { added: 4 })], [C0(0, { covered: 9 }), C0(0, { covered: 9 })]]
+    .every(cleans => said(on({ level: "heavy", cleans })) === ""), "one, a good one between, or all covered");
+  check("alert", said(on({ level: null, cleans: [] }, { on: false })) === "" && said(null) === "", "the program off");
+  await open(status(on({ level: null, cleans: [] })));
+  check("alert", !!byKey("points-alert") && text().indexOf("improve nothing yet") < text().indexOf("Setup and results"), text());
+}
+
 // The fell-off alarm (2026-12-11): at the top, flashing (steady where motion is reduced), with It's back on; the
 // slider's line; each clean that added points, with its Undo behind a question.
 {

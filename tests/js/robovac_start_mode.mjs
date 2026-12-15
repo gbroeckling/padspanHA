@@ -172,8 +172,8 @@ const ALL = ["vacuum", "mop", "both"];
   const real = Date.now;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), go = { action: "start" };
   check("pick", same(M.withPick("1", go, "vacuum"), go), "nothing pressed");
-  M.notePick("1");
-  check("pick", same(M.withPick("1", go, "vacuum"), { ...go, mode_picked: true }) && same(M.withPick("2", go, "vacuum"), go)
+  M.notePick("1", "mop");
+  check("pick", same(M.withPick("1", go, "vacuum"), { ...go, mode_picked: "mop" }) && same(M.withPick("2", go, "vacuum"), go)
     && same(M.withPick("1", go, "last"), go) && same(M.withPick("1", go, undefined), go), "its own robovac only, and only with a standing choice");
   const mode = { now: "mop", opts: { vacuum: "v", mop: "m", both: "b" } };
   check("pick", M.modeNote(mode, "vacuum", "1") === "For the next clean only. After it, new cleans start as: Vacuum"
@@ -182,7 +182,7 @@ const ALL = ["vacuum", "mop", "both"];
   Date.now = () => real() + M.PICK_MS + 1;
   check("pick", !M.picked("1") && same(M.withPick("1", go, "vacuum"), go), "a chip pressed long ago decides nothing");
   Date.now = real;
-  M.notePick("1"); M.pickUsed("1");
+  M.notePick("1", "mop"); M.pickUsed("1");
   check("pick", !M.picked("1"), "spent once the clean has started");
   // On the card: Mop pressed, then Start, then Start again.
   const h = house({ 1: { start_mode: "vacuum", start_modes: ALL } });
@@ -198,7 +198,16 @@ const ALL = ["vacuum", "mop", "both"];
   check("pick", sheet().textContent.includes("For the next clean only. After it, new cleans start as: Vacuum"), sheet().textContent);
   await press(find("Start")); await press(find("Start"));
   const starts = h.sent.filter(m => m.type === "padspan_ha/vacuum_robot_control");
-  check("pick", starts.length === 2 && starts[0].mode_picked === true && !("mode_picked" in starts[1]), starts);
+  check("pick", starts.length === 2 && starts[0].mode_picked === "mop" && !("mode_picked" in starts[1]), starts);
+  // Left in Mop by that clean: the chip it is set to already, pressed, means the next clean is to mop too.
+  check("pick", chip().textContent === "✓ Mop", chip().textContent);
+  await press(chip());
+  check("pick", sheet().textContent.includes("For the next clean only. After it, new cleans start as: Vacuum"), sheet().textContent);
+  await press(find("Start"));
+  check("pick", h.sent.filter(m => m.type === "padspan_ha/vacuum_robot_control")[2].mode_picked === "mop", h.sent);
+  // A standing choice made after a chip was pressed is the newer word: the chip no longer counts.
+  await press(chip()); await press(seg("both")); await press(find("Start"));
+  check("pick", !("mode_picked" in h.sent.filter(m => m.type === "padspan_ha/vacuum_robot_control")[3]), h.sent);
   RC.closeRobovacCard();
 }
 

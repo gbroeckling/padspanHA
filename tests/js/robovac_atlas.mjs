@@ -819,6 +819,7 @@ await tryCase("mode", async () => {
   // clean goes by; a chip pressed is that one clean's, and its start says so once.
   reset();
   H.states["select.p10_cleaning_mode"] = { state: "sweeping", attributes: H.states["select.p10_cleaning_mode"].attributes };
+  (await import(pathToFileURL(join(WWW, "views", "robovac_mode.js")).href)).pickUsed("1");      // the press of the case above
   H.callService = async (_d, _s, data) => { H.states["select.p10_cleaning_mode"] = { ...H.states["select.p10_cleaning_mode"], state: data.option }; };
   m = make({ answers: [{ ...WITH, start_mode: "vacuum" }], more: { hass: () => H } });
   m.card.node(m.opts()); await settle();
@@ -829,7 +830,7 @@ await tryCase("mode", async () => {
   const full = () => buttons(m.card.node(m.opts())).find(b => b.textContent === "Full house");
   await press(full()); await settle(); await press(full()); await settle();
   const acts = m.log.acts.map(a => (Array.isArray(a) ? a[0] : a)).filter(a => a && a.action === "preset");
-  check("mode", acts.length === 2 && acts[0].mode_picked === true && !("mode_picked" in acts[1]), acts);
+  check("mode", acts.length === 2 && acts[0].mode_picked === "mop" && !("mode_picked" in acts[1]), acts);
   check("mode", note() === "The next clean PadSpan starts: Vacuum (New cleans start as, on the robovac's card)", note());
   m.card.stop();
   // No entity in the answer, no hass, or a room location run: no chips.

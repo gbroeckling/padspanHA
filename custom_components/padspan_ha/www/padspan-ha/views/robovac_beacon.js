@@ -154,6 +154,24 @@ const TAG_OFF_CSS = "@keyframes padspanTagOff{0%,100%{background:#7f1d1d}50%{bac
   + ".padspan-tag-off{animation:padspanTagOff 1.2s ease-in-out infinite}"
   + "@media (prefers-reduced-motion: reduce){.padspan-tag-off{animation:none;background:#991b1b}}";
 
+/** Readings that improve nothing, said at the top of the card (2026-12-14: a house's program read for days with the
+ *  slider never picked, and nothing said so): with the program on and the slider never picked; or its last cleans, two
+ *  or more in a row, added no point for a reason other than "already covered" or "a test spot". "" otherwise. Off
+ *  picked on purpose is left alone. */
+export function pointsAlert(b){
+  if (!b || !b.on || b.tag_off) return "";
+  const pts = b.points || {};
+  if (!pts.level) return t("The robovac's beacon readings improve nothing yet: pick Light, Medium or Heavy at Calibration from the robovac.");
+  if (pts.level === "off") return "";
+  let n = 0;
+  for (const c of pts.cleans || []) {
+    const why = Object.entries(c.why || {}).some(([w, k]) => k > 0 && !["added", "covered", "survey"].includes(w));
+    if (c.undone || c.n > 0 || !c.readings || !why) break;
+    n += 1;
+  }
+  return n > 1 ? t("The last {n} cleans added no calibration points. Beacon improvement program, below, says why for each.", { n }) : "";
+}
+
 /** The program's block on the robovac card, or null with no beacon block. */
 export function beaconPart(kit, s, st){
   const b = s && s.beacon;

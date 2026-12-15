@@ -463,6 +463,8 @@ export function openRobovacCard(api, info){
       const bat = typeof rs.battery === "number" ? " · " + t("battery {n} %", { n: rs.battery }) + (rs.charging ? " " + t("(charging)") : "") : "";
       sheet.appendChild(mk("div", "font-size:14px;font-weight:700;margin-top:8px", said + bat));
       if (B && s.beacon && !s.derived) { const bl = B.statusLine(kit, s.beacon, { wall }); if (bl) sheet.appendChild(bl); }
+      const nothing = !wall && B && !s.derived ? B.pointsAlert(s.beacon) : "";
+      if (nothing) { const n = mk("div", C.warn, nothing); n.setAttribute("data-robovac", "points-alert"); sheet.appendChild(n); }
       // A wall has no Room location below: a run going is said here.
       if (wall && running) sheet.appendChild(mk("div", C.muted, t("Running in {room}: spot {n} of {total}, {added} added, {skipped} skipped",
         { room: s.run.at_room || "…", n: s.run.spot, total: s.run.spots, added: s.run.added, skipped: s.run.skipped })));
@@ -492,8 +494,11 @@ export function openRobovacCard(api, info){
         chipOn: `${C.primary};min-height:40px;font-size:13px;font-weight:700` }, mode, (kind) => doing(async () => {
         await M.pickMode(h, mode, kind);
         // The next clean's mode, over "New cleans start as"; while one goes, only that one's.
-        if (M.notePick && (rs || {}).status !== "cleaning") M.notePick(robot);
-      })());
+        if (M.notePick && (rs || {}).status !== "cleaning") M.notePick(robot, kind);
+      })(), (kind) => {
+        // The one it is set to already: nothing to set, but the next clean is meant to do that.
+        if (M.notePick && (rs || {}).status !== "cleaning") { M.notePick(robot, kind); render(); }
+      });
       if (mr) {
         sheet.appendChild(mr);
         const note = M.modeNote ? M.modeNote(mode, (drv || {}).start_mode, robot) : "";
@@ -512,7 +517,11 @@ export function openRobovacCard(api, info){
       const sr = M.startRow(mk, { box: "margin-top:14px", caption: "font-size:13px;font-weight:700", line: C.muted,
         row: "display:flex;margin:6px 0;border:1px solid rgba(120,190,155,.3);border-radius:8px;overflow:hidden",
         seg: `${seg}background:rgba(255,255,255,.03);color:rgba(226,240,232,.85)`, segOn: `${seg}background:#2d6a4f;color:#e2e8f0` },
-      drv, (mode) => doing(() => call("vacuum_robot_start_mode_set", { mode }))());
+      drv, (mode) => doing(async () => {
+        const got = await call("vacuum_robot_start_mode_set", { mode });
+        if (M.pickUsed) M.pickUsed(robot);                  // the newer choice wins over a chip pressed before it
+        return got;
+      })());
       if (sr) sheet.appendChild(sr);
     }
     if (O) for (const part of [O.mapPart(kit, s, st), O.settingsPart(kit, s, st)]) if (part) sheet.appendChild(part);

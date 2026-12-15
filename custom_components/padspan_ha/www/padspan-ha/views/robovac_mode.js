@@ -33,14 +33,14 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(
 
 export const KINDS = ["vacuum", "mop", "then", "both"];
 const words = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-const VAC = /\b(sweep|sweeps|sweeping|vacuum|vacuums|vacuuming)\b/, MOP = /\b(mop|mops|mopping)\b/;
+const VAC = /\b(sweep|sweeps|sweeping|vac|vacs|vacuum|vacuums|vacuuming)\b/, MOP = /\b(mop|mops|mopping)\b/;
 
 /** An option's kind: "vacuum", "mop", "then" (vacuumed first, mopped after: "mopping_after_sweeping", "vacuum_then_mop"),
  *  "both" (at once: "sweeping_and_mopping") or null. A mode that mops first is none of them: wet dust. */
 export function kindOf(option) {
   const w = words(option), v = VAC.test(w), m = MOP.test(w);
   if (!v || !m) return v ? "vacuum" : m ? "mop" : null;
-  const one = w.split(/\b(?:after|then|before)\b/);          // the words on each side of the one that says the order
+  const one = w.split(/\b(?:after|then|before|followed)\b/);          // the words on each side of the one that says the order
   if (one.length !== 2) return "both";
   const first = /\bafter\b/.test(w) ? one[1] : one[0];
   return VAC.test(first) && !MOP.test(first) ? "then" : null;
@@ -79,8 +79,9 @@ export function kindText(kind, opts) {
 }
 
 /** The chips, or null without a mode. look: {box, caption, row, chip, chipOn} (the card's own styles); pick(kind, chip)
- *  on a press of one not picked. A chip says its kind; the one the robot is set to is filled, with a ✓. */
-export function modeRow(mk, look, mode, pick) {
+ *  on a press of one not picked; keep(kind) on a press of the one it is set to already (nothing to set, but that is
+ *  what the next clean is meant to do). A chip says its kind; the one the robot is set to is filled, with a ✓. */
+export function modeRow(mk, look, mode, pick, keep) {
   if (!mode) return null;
   const box = mk("div", look.box || null);
   box.setAttribute("data-robot-mode", mode.eid);
@@ -96,7 +97,7 @@ export function modeRow(mk, look, mode, pick) {
     b.setAttribute("aria-checked", on ? "true" : "false");
     b.setAttribute("data-mode", kind);
     b.title = String(mode.opts[kind]);
-    b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!on) pick(kind, b); });
+    b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!on) pick(kind, b); else if (keep) keep(kind); });
     row.appendChild(b);
   }
   box.appendChild(row);
@@ -110,25 +111,25 @@ export function pickMode(h, mode, kind) {
 }
 
 // A chip pressed with a standing choice saved (startRow): whoever pressed Mop and then Go means this clean to mop. The
-// start says so (mode_picked), and the one after goes by the standing choice again. Kept in this page only, a while: a
-// chip pressed on a wall yesterday decides nothing today.
+// start says which (mode_picked), the server sets it, and the one after goes by the standing choice again. Kept in this
+// page only, a while: a chip pressed on a wall yesterday decides nothing today.
 export const PICK_MS = 10 * 60 * 1000;
 const picks = new Map();
-export function notePick(robot) { picks.set(String(robot || "1"), Date.now()); }
-export function picked(robot) { const at = picks.get(String(robot || "1")); return at !== undefined && Date.now() - at < PICK_MS; }
+export function notePick(robot, kind) { picks.set(String(robot || "1"), { kind, at: Date.now() }); }
+export function picked(robot) { const p = picks.get(String(robot || "1")); return p && KINDS.includes(p.kind) && Date.now() - p.at < PICK_MS ? p.kind : null; }
 export function pickUsed(robot) { picks.delete(String(robot || "1")); }
 /** A start's request (robot_vacuum_clean, vacuum_robot_control), with mode_picked where a chip was pressed for it. */
-export function withPick(robot, data, start) { return start && start !== "last" && picked(robot) ? { ...data, mode_picked: true } : data; }
+export function withPick(robot, data, start) { return start && start !== "last" && picked(robot) ? { ...data, mode_picked: picked(robot) } : data; }
 
 /** Under the chips, with a standing choice (start) saved: what the next clean PadSpan starts does. "" without one, or
  *  where the robovac is in that mode already. */
 export function modeNote(mode, start, robot) {
   if (!mode || !start || start === "last") return "";
-  const same = mode.now === start || (start === "both" && mode.now === "then" && !mode.opts.both);
-  if (same) return "";
+  const same = (kind) => kind === start || (start === "both" && kind === "then" && !mode.opts.both), p = picked(robot);
+  if (same(p || mode.now)) return "";
   const name = (STARTS.find(([m]) => m === start) || [])[1];
   if (!name) return "";
-  return picked(robot) ? t("For the next clean only. After it, new cleans start as: {mode}", { mode: name() })
+  return p ? t("For the next clean only. After it, new cleans start as: {mode}", { mode: name() })
     : t("The next clean PadSpan starts: {mode} (New cleans start as, on the robovac's card)", { mode: name() });
 }
 

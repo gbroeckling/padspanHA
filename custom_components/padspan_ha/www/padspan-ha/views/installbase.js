@@ -751,6 +751,7 @@ const W_OVERVIEW = {
   "ov_3d:people": "3D house: people shown",
   "ov_3d:tags": "3D house: tags shown",
   "ov_3d:library": "3D house: furniture library",
+  "ov_3d:contrast": "3D house: stronger contrast",
   "ov_3d:no_weather": "3D house: weather off",
   "ov_3d:look_own": "3D house: own colours",
   "ov_3d:look_studio": "3D house: studio look",

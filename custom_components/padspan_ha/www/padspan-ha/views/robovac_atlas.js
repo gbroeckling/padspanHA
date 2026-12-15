@@ -491,7 +491,7 @@ export function createRobotCard(o = {}){
     // Vacuum, Mop or both first (the owner, 2026-12-08: "move basic mop to the top of the card"): the robot's own
     // setting, which every clean goes by; not during a room location run.
     const mode = answer.run ? null : modeNow();
-    const mr = mode ? M.modeRow(mk, { caption: C.title, row: C.modes, chip: C.mode, chipOn: C.modeOn }, mode, (kind) => setMode(mode, kind)) : null;
+    const mr = mode ? M.modeRow(mk, { caption: C.title, row: C.modes, chip: C.mode, chipOn: C.modeOn }, mode, (kind) => setMode(mode, kind), keepMode) : null;
     if (mr) {
       box.appendChild(mr);
       const note = M.modeNote ? M.modeNote(mode, answer.start_mode, robot) : "";
@@ -551,17 +551,24 @@ export function createRobotCard(o = {}){
   // once more when Home Assistant's state has caught up.
   async function setMode(mode, kind){
     if (busy) return;
+    // The robovac the chip was drawn for, and what it was doing: a tab may be picked while Home Assistant answers.
+    const mine = robot, going = ((answer && answer.state) || {}).status === "cleaning";
     busy = true; draw();
     try {
       await M.pickMode(now(o.hass), mode, kind);
       // The next clean's mode, over "New cleans start as" (robovac_mode.js); while one goes, only that one's.
-      if (M.notePick && ((answer && answer.state) || {}).status !== "cleaning") M.notePick(robot);
+      if (M.notePick && !going) M.notePick(mine, kind);
     } catch (e) {
       toast(refusal(e), true);
     } finally {
       busy = false; drawn = ""; draw();
       setTimeout(() => { drawn = ""; draw(); }, 1500);
     }
+  }
+  // The chip it is set to already: nothing to set, but the next clean is meant to do that (over the standing choice).
+  function keepMode(kind){
+    if (busy || !M.notePick || ((answer && answer.state) || {}).status === "cleaning") return;
+    M.notePick(robot, kind); drawn = ""; draw();
   }
   // A clean sent, with the chip pressed for it (robovac_mode.js withPick); the pick is spent once the clean has started.
   const starter = (forRobot) => async (d) => {

@@ -183,7 +183,7 @@ try {
   state.model = { ...MODEL, room_geometry_m: { Kitchen: {}, Den: {}, Bath: {}, Hall: {} } };
   const drawn = await roomsCard();
   check("rooms: the drawn rooms are counted, not the ones with a device in them, which are the line under it",
-    !!drawn && drawn.children[1].textContent === "4" && text(drawn.parentNode).includes("2 with a device in them now"), drawn && text(drawn.parentNode));
+    !!drawn && drawn.children[1].textContent === "4" && text(drawn.parentNode).includes("1 with a device in them now"), drawn && text(drawn.parentNode));
   let modal = null; actions.openModal = (_title, b) => { modal = b; };
   [...all(drawn.parentNode)].find(n => n.localName === "button" && n.textContent === "View rooms list").click();
   const listed = modal ? all(modal).filter(n => n.localName === "tr").length - 1 : 0;

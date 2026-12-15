@@ -28,7 +28,7 @@ _NODE = shutil.which("node")
 
 _CASES = ["off", "on-docked", "reading", "stuck", "restart", "auto-off", "bypassed", "bypass", "no-pause", "outside-switch",
           "scoreboard", "scoreboard-empty", "results-map", "rev-reread", "download", "wall", "not-admin", "atlas-line",
-          "words", "german", "tag_off", "points"]
+          "words", "german", "tag_off", "points", "alert"]
 
 
 @pytest.fixture(scope="module")
@@ -89,15 +89,17 @@ def test_the_block_calls_exactly_its_six_commands():
     assert "mop:" not in src.replace("mop: () =>", "") and '"robot_beacon_set", { mop' not in src
 
 
-def test_the_card_has_exactly_the_three_hooks():
+def test_the_card_has_exactly_the_four_hooks():
     card = _src("robovac_card.js")
-    assert card.count("import(`./robovac_beacon") == 1 and card.count("B.") == 3
+    assert card.count("import(`./robovac_beacon") == 1 and card.count("B.") == 4
     assert "const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);" in card
     assert "      const bh = B && !s.derived ? B.headline(s.beacon) : null;\n" \
            "      const said = bh || (rs.status ? (STATUS[rs.status] ? STATUS[rs.status]() : rs.status) : t(\"Status unknown\"));" in card
     line = '      if (B && s.beacon && !s.derived) { const bl = B.statusLine(kit, s.beacon, { wall }); if (bl) sheet.appendChild(bl); }'
     state = 'sheet.appendChild(mk("div", "font-size:14px;font-weight:700;margin-top:8px", said + bat));\n'
     assert state + line in card
+    # Readings that improve nothing are said right under it (pointsAlert, 2026-12-14), never on a wall.
+    assert 'const nothing = !wall && B && !s.derived ? B.pointsAlert(s.beacon) : "";' in card
     # The line comes with the robot's state, before its buttons and the wall's return; the block after it, right above
     # Room location.
     assert card.index(line) < card.index('if (has("start")) row.append(') < card.index("    if (wall) return;")

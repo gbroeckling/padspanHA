@@ -303,7 +303,7 @@ export function renderClassic(ctx){
   const houseRooms = _drawnRooms.length ? _drawnRooms
     : ((liveSnap && (liveSnap.rooms_discovered || []).length) ? liveSnap.rooms_discovered : Object.keys(roomTagMap));
   const roomsCount = houseRooms.length;
-  const roomsInUse = Object.keys(roomTagMap).filter(r => (roomTagMap[r] || []).length).length;
+  const roomsInUse = houseRooms.filter(r => (roomTagMap[r] || []).length).length;      // of those, never more than them
   const tagsCount = (() => {
     const s = new Set();
     for(const r of Object.keys(roomTagMap)){

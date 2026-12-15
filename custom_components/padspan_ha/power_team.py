@@ -768,13 +768,18 @@ class Team:
 
     def _answered(self, eid: str, follow_only: bool = False) -> bool:
         """Does the bulb show what is wanted? (Its brightness; its colour temperature where it reports one.) While
-        a long fade runs, on is all it can show: it is partway there."""
+        a long fade runs, on is all it can show: it is partway there. A light that is only on or off (a plug) never
+        shows a brightness: on is its answer (2026-12-14: a team of five such plugs, all on, read "5 bulbs have not
+        answered" and was sent on again every minute)."""
         st = self.io.state(eid)
         if not st or st.state != "on":
             return False
         if self.io.now() < self._quiet_until:
             return True
         a = st.attributes or {}
+        modes = a.get("supported_color_modes")
+        if modes and all(str(m) == "onoff" for m in modes):
+            return True
         bri, want = _num(a.get("brightness")), self.want.get("brightness")
         # What was sent is what is checked. Only the minute's look (`follow_only`) leaves alone what was set by hand,
         # perhaps at the bulb itself, which the team never sent.
