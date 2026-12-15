@@ -349,3 +349,43 @@ async def test_every_card_names_the_same_receivers_and_points(home, monkeypatch)
     assert "e" not in [f["source"] for f in (await cu.one_check(home.hass, home.vs, theirs))["findings"]]
     # The Beacon program off: Find mistakes alone, no list of everything.
     assert "found" not in await cu.one_check(home.hass, home.vs, {k: v for k, v in theirs.items() if k != "found"})
+
+
+async def test_one_tests_doubt_is_shown_nowhere_and_only_spares_points(home, monkeypatch):
+    """The owner, 2026-12-11: "speaking only when two agree or one is very strong". A receiver one test doubts is on
+    no card; it is still no reason to blame a point, unless the owner said it is placed right."""
+    from custom_components.padspan_ha import radio_check as rc
+    asked = []
+    real = vf.cleanup_points
+
+    def _points(cal, robot, suspects, dismissed):
+        asked.append(set(suspects))
+        return real(cal, robot, suspects, dismissed)
+    monkeypatch.setattr(vf, "cleanup_points", _points)
+    monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [], "doubted": ["c", "a"], "spots": {}})
+    assert (await cu.async_check(home.hass, force=True))["radios"] == [] and asked[-1] == {"c", "a"}
+    home.vs.data["cleanup"]["radios_ok"]["a"] = "misplaced"
+    out = await cu.async_check(home.hass, force=True)
+    assert out["radios"] == [] and asked[-1] == {"c"} and [p["id"] for p in out["points"]] == ["owner_bad"]
+    found = await cu.one_check(home.hass, home.vs, {"findings": [{"source": "d", "name": "D", "kind": "moved", "spots": 9}], "fine": [], "found": []})
+    assert found["findings"] == [] and [f["kind"] for f in found["found"]] == ["cal_pull"]
+
+
+async def test_the_check_reads_every_reading_of_the_program_apart_from_calibration(home, monkeypatch):
+    """A pause that became a calibration point is told to the check as the program's, so it is never counted twice."""
+    from custom_components.padspan_ha import radio_check as rc
+    from custom_components.padspan_ha import robot_beacon as rb
+    seen = {}
+    monkeypatch.setattr(rb, "clean_owners", lambda h: [{"id": "ou_1", "undone": False, "beacon": True}])
+    monkeypatch.setattr(vf, "beacon_points", lambda records: [{"id": "beacon:1", "outing": "ou_1", "label": "[robot] beacon Hall",
+                                                               "x_m": 1.0, "y_m": 1.0, "floor_id": "main", "scanner_readings": []}])
+    monkeypatch.setattr(rc, "check", lambda *a, **k: seen.update(program=a[4], **k) or {"radios": [], "doubted": [], "spots": {}})
+    await cu.async_check(home.hass, force=True)
+    assert [p["id"] for p in seen["program"]] == ["beacon:1"] and seen["cleans"] == {"ou_1"}
+
+
+def test_leaving_a_receiver_out_is_no_answer_to_a_doubt():
+    assert cu.RADIO_ACTIONS == ("move", "aside", "right")
+    from pathlib import Path
+    card = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "cleanup_card.js").read_text(encoding="utf-8")
+    assert "excluded_scanners" not in card and "settings_set" not in card

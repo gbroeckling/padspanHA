@@ -548,12 +548,9 @@ Die Punkte des Saugroboters zählen als PadSpans eigene, wie die automatischen P
 angehefteten Beacons, nicht als deine. Nur das Rückgängigmachen einer Fahrt entfernt sie: die
 Aufräumarbeiten der Beacons rühren sie nie an.
 
-**Fehler finden** auf der Karte öffnet eine eigene Karte. Aus den Punkten, die die Fahrten schon
-gespeichert haben (ohne weitere Fahrt), berechnet sie, wo jeder Empfänger wirklich steht, und
-listet die auf, die an der falschen Stelle oder auf der falschen Etage platziert scheinen (einer
-oben, der den Saugroboter unten etwa so stark hört wie die Empfänger dort), mit
-der Angabe, wie sicher das ist, und einem Link zur Platzierung dieses Empfängers. Ein Empfänger
-muss an sechs Stellen oder mehr gehört worden sein, über 3 m verteilt und rund um ihn, denn eine
+**Fehler finden** auf der Karte öffnet eine eigene Karte. Aus dem, was schon gespeichert ist (ohne
+weitere Fahrt), listet sie die Empfänger auf, deren Platz auf der Karte einen Blick wert ist, mit einem
+Link zur Platzierung jedes Empfängers. Ein Empfänger muss an sechs Stellen oder mehr gehört worden sein, über 3 m verteilt und rund um ihn, denn eine
 Fahrt durch einen Raum sagt nichts über einen Empfänger im nächsten; die anderen stehen unter zu
 wenigen Messwerten. Sie verschiebt nie etwas. Sie nennt dieselben Empfänger wie die Karte
 **Aufräumen** (unten): eine Prüfung für alle Karten.
@@ -564,20 +561,26 @@ Die Karte **Aufräumen** steht auf der Karte des Saugroboters und in der Kalibri
 Drück **Verdächtige Punkte prüfen**: PadSpan vergleicht deine ältere Kalibrierung mit dem, was der
 Saugroboter an den genauen Stellen gehört hat, an denen er stand, und listet auf:
 
-- **Empfänger**, die an der falschen Stelle platziert scheinen (ihr Signal passt an einen anderen Platz
-  deutlich besser, und die Live-Positionen werden damit nicht schlechter) oder die seit den Punkten in
-  ihrer Nähe bewegt, getauscht oder anders versorgt scheinen. Sie stehen zuerst, denn ein bewegter
-  Empfänger lässt gute Punkte in seiner Nähe falsch aussehen.
+- **Empfänger**, die einen Blick wert sind. PadSpan hat drei Prüfungen, jede mit eigenen Messungen: wo das
+  Signal des Empfängers passt, über die von dir gesammelten Punkte und die Raumortungsfahrten; dasselbe nur über die
+  Pausen des Saugroboters; und ob sich seine Messungen seit der Kalibrierung an einem Datum verändert haben
+  (er wurde bewegt, getauscht oder anders versorgt). **Ein Empfänger steht hier nur, wenn zwei der drei
+  übereinstimmen oder eine allein sehr deutlich ist**, und nur, wenn die Live-Positionen dort nicht
+  schlechter würden. Es ist eine Frage, keine Tatsache: Signale können täuschen, etwa durch eine Wand, die
+  nicht auf der Karte ist, und wo er hängt, weißt du. Empfänger stehen zuerst, denn ein bewegter lässt gute
+  Punkte in seiner Nähe falsch aussehen.
 - **Verdächtige Punkte**: Punkte, denen die Messungen des Saugroboters an mindestens 4 verschiedenen
   Stellen widersprochen haben. Die Punkte, die ein Beacon an einer Stelle hinterlassen hat, sind eine
-  Zeile und eine Änderung. Ein Fernseher steht nie dort: Er war, wo er ist.
+  Zeile und eine Änderung. Die Punkte, die PadSpan selbst von einem gepinnten Beacon genommen hat, stehen
+  nicht dort: Sie gehen mit seinem Pin.
 
 Nichts ändert sich, außer du drückst es, eins nach dem anderen:
 
 - bei einem Punkt **Behalten**, **Weniger zählen** (halbes Gewicht), **Verschieben** (dorthin, wohin er
   nach den Messungen des Saugroboters gehört) oder **Löschen**;
-- bei einem Empfänger **Dorthin verschieben**, **Seine Messungen von vor dem** Tag der Änderung
-  **ignorieren** (aufbewahrt, nicht gelöscht) oder **Er ist richtig platziert**.
+- bei einem Empfänger **Er ist richtig platziert** (dafür steht er nicht wieder hier), **Zeig es mir**,
+  **Seine Messungen von vor dem** Tag der Änderung **ignorieren** (aufbewahrt, nicht gelöscht) oder **Er
+  ist wirklich dort: verschieben**, nur wenn du weißt, dass er dort hängt.
 
 Vor einer Änderung sagt die Karte, was sie bewirkt: wie viele Teststellen im ganzen Haus PadSpan jetzt
 und mit der Änderung in den richtigen Raum setzt und wie viele Messungen des Saugroboters in der Nähe
@@ -1066,8 +1069,8 @@ seiner Sicherheit (**Wie sicher: hoch**, mittel oder gering). Ein Fund braucht g
 bis dahin sagt die Karte, dass der Saugroboter erst ein paar Reinigungen mit dem Programm braucht.
 Nichts ändert sich, außer du wählst es.
 
-- **Empfänger**: einer, der an der falschen Stelle platziert scheint oder sich seit der Kalibrierung
-  verändert hat (**Aufräumen öffnen**: Es ist die Liste der Karte Aufräumen, geändert wird dort); einer, der viel schwächer
+- **Empfänger**: einer, dessen Platz auf der Karte einen Blick wert ist oder der sich seit der Kalibrierung
+  verändert hat (**Aufräumen öffnen**: Es ist die Liste der Karte Aufräumen, beantwortet wird dort); einer, der viel schwächer
   ist, als seine Entfernung zulässt, überall oder zu einer Seite (eine Wand, ein Gerät oder die
   Richtung seiner Antenne); einer, der den Tag des Saugroboters in der Nähe seines gezeichneten Platzes
   nie hört oder nur wenige seiner Pakete auffängt.

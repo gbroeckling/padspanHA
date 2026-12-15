@@ -72,8 +72,9 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   check("closed", c.node.textContent.includes("Cleanup") && byKey(c.node, "open") && h.sent.length === 0, c.node.textContent);
   await press(byKey(c.node, "open"));
   const txt = c.node.textContent;
-  check("list", types(h).join() === "cleanup_get" && txt.includes("Hall plug") && txt.includes("its signal fits 5 m from where it is placed")
-    && txt.includes("Found by: a change since calibration, where its signal fits.") && txt.includes("2 points from this spot") && txt.includes("It explains 3 strikes against your points.")
+  check("list", types(h).join() === "cleanup_get" && txt.includes("Hall plug") && txt.includes("its signal fits better 5 m from where the map has it") && txt.includes("a guess from signal strength, not where it is")
+    && txt.includes("One is listed only when two of three checks agree, or one is very strong.")
+    && txt.includes("Found by: a change since calibration, where its signal fits.") && txt.includes("Found by: a change since calibration. One check alone, and a very strong one.") && txt.includes("2 points from this spot") && txt.includes("It explains 3 strikes against your points.")
     && txt.includes("Office proxy") && txt.includes("Seems moved, swapped or re-powered between") && txt.includes("By the door")
     && txt.includes("matched it better than the points where they stood, 5 times") && txt.includes("placed by you")
     && byKey(c.node, "undo-cu_1"), txt);
@@ -118,9 +119,14 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await press(byKey(c.node, "open"));
   await press(byKey(c.node, "radio-show"));
   check("radio", all(c.node).some(n => n.localName === "svg" || String(n.innerHTML || "").includes("<svg")), "the map");
-  // Move it there: what it does to live positions first, then its own Move it.
+  // What may be answered: it's right, show me, what changed, it is there. Right first; leaving a receiver out never.
+  const rows = all(c.node).filter(n => n.getAttribute && /^radio-(right|show|aside|move)$/.test(n.getAttribute("data-cleanup") || "")).map(n => n.getAttribute("data-cleanup"));
+  check("radio", rows.join() === "radio-right,radio-show,radio-move,radio-right,radio-aside", rows);
+  check("radio", !/leave (it|this receiver) out|switch (it|this receiver) off|exclude|disable|put it in|really is at/i.test(c.node.textContent), c.node.textContent);
+  // Moving it asks whether it really is there, with what it does to live positions, then its own Move it.
   await press(byKey(c.node, "radio-move"));
   const conf = byKey(c.node, "confirm");
+  check("radio", conf && conf.textContent.includes("Does Hall plug really hang there? Move it only if you know it does"), conf && conf.textContent);
   check("radio", conf && conf.textContent.includes("105 of 190 test spots in the right room now, 96 with this change") && conf.textContent.includes("positions worse")
     && !types(h).includes("cleanup_radio_act"), conf && conf.textContent);
   await press(byKey(c.node, "apply"));
