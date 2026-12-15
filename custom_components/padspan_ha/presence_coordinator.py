@@ -112,7 +112,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     DOMAIN, DATA_SETTINGS, DATA_CALIBRATION, DATA_ADAPTIVE, DATA_MODEL,
-    DATA_OBJECTS, DATA_CAPTURE, DATA_TRACEBACK, OUTSIDE_FLOOR_ID,
+    DATA_OBJECTS, DATA_CAPTURE, DATA_TRACEBACK, DATA_LOCATION_TRUTH, OUTSIDE_FLOOR_ID,
     DEFAULT_KALMAN_Q, DEFAULT_KALMAN_R,
     DEFAULT_REF_POWER, DEFAULT_PATH_LOSS_EXP,
 )
@@ -3499,7 +3499,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             _ad_s = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
                             if _ad_s:
                                 _learned_delta = _ad_s.learned_floor_attenuation(_room_fl, _src_fl)
-                                if _learned_delta is not None:
+                                if _learned_delta is not None and self._learned_ok(_room):
                                     _eff_rssi += _learned_delta
                                     _applied_floor_atten = True
                         except Exception as _fl_err:
@@ -3648,7 +3648,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if (_ad_best != candidate
                                 and _ad_best in room_scores
                                 and _ad_scores.get(_ad_best, 0) > 0.7
-                                and _ad_rssi_gap > _ad_max_gap):
+                                and _ad_rssi_gap > _ad_max_gap
+                                and self._learned_ok(_ad_best)):
                             candidate = _ad_best
             except Exception as _ad_err:
                 _LOGGER.warning("Adaptive tie-break error for %s: %s", key[:30], _ad_err, exc_info=True)
@@ -4139,9 +4140,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # device per 5 min to keep data compact.  Beyond that, three quality
         # gates (dwell stability, novelty, ground-truth corroboration) keep
         # self-reinforcing or redundant observations out of the fingerprints
-        # — see _adaptive_obs_quality_ok.
+        # — see _adaptive_obs_quality_ok.  And nothing is learned of a room the
+        # daily location checks find PadSpan often wrong about (_learned_ok).
         _is_identified_device = self.is_identified_object(key)
-        if _adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device:
+        if (_adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device
+                and self._learned_ok(confirmed)):
             try:
                 _now_mono = _t_now
                 _last = self._adaptive_last_obs.get(key, 0.0)
@@ -4336,9 +4339,18 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Corroboration check for %s failed: %s", room, _corr_err)
             return None
 
+    def _learned_ok(self, room: str) -> bool:
+        """Whether what adaptive learning made of this room may count, and more be learned of it: not where the daily
+        location checks find PadSpan often wrong about the room (location_truth.wrong_rooms), because what was learned
+        there was learned from those wrong answers. A room with no checks, or too few, is as it always was."""
+        st = self.hass.data.get(DOMAIN, {}).get(DATA_LOCATION_TRUTH)
+        return st is None or room not in st.wrong
+
     def _usual_move(self, from_room: str, to_room: str) -> bool:
         """A move this house makes often (adaptive learning's transition
         counts, kept only while Adaptive learning is on)."""
+        if not (self._learned_ok(from_room) and self._learned_ok(to_room)):
+            return False
         try:
             _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
             if _ad is None or not hasattr(_ad, "transition_prior"):
@@ -4448,7 +4460,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if len(close) < 2:
             return candidate
         prior: dict[str, float] = {}
-        if confirmed:
+        if confirmed and all(map(self._learned_ok, (confirmed, *close))):   # the prior weighs the rooms against each other
             try:
                 _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
                 if _ad is not None and hasattr(_ad, "transition_prior"):

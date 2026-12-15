@@ -8,6 +8,7 @@
   point PadSpan took by itself, or a thing that merely didn't move.
 - A wrong floor is counted as one, and is never hidden by a place that is right on paper.
 - The days: scored again while a reading can still be proven or taken back, kept a year, their rooms a month.
+- Adaptive learning counts only where PadSpan is right; a room with no checks is exactly as before.
 - The Overview's one thing to do is never a receiver.
 """
 
@@ -18,6 +19,7 @@ import math
 import random
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -28,11 +30,13 @@ from custom_components.padspan_ha import robot_beacon_store as BS
 from custom_components.padspan_ha import ws_diagnostics, ws_factory_reset
 from custom_components.padspan_ha.calibration_store import CalibrationStore
 from custom_components.padspan_ha.const import (
-    DATA_CALIBRATION, DATA_LOCATION_TRUTH, DATA_MODEL, DOMAIN, LOCATION_TRUTH_STORE_KEY,
+    DATA_ADAPTIVE, DATA_CALIBRATION, DATA_LOCATION_TRUTH, DATA_MODEL, DOMAIN, LOCATION_TRUTH_STORE_KEY,
 )
 from custom_components.padspan_ha.heldout import SpatialSite
+from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
 from tests.conftest import MockHass, MockStore
 from tests.robot_beacon_world import DOCK, answer, outing, pause
+from tests.test_room_speed_rules import _Walk, _coord
 
 T0 = datetime(2026, 12, 10, 12, tzinfo=timezone.utc).timestamp()
 DAY_S = 86400.0
@@ -396,6 +400,69 @@ async def test_all_is_well_says_nothing_to_do(house):
     await _looks(house, 2)
     got = await ST.async_health(house.hass)
     assert got["week"]["well"] and got["action"] is None and house.checked == []
+
+
+# ── adaptive learning counts only where PadSpan is right ──────────────────────
+
+def _truth(c: PresenceCoordinator, *wrong: str) -> None:
+    c.hass.data[DOMAIN][DATA_LOCATION_TRUTH] = SimpleNamespace(wrong=frozenset(wrong))
+
+
+def _learned(c: PresenceCoordinator, best: str = "B") -> MagicMock:
+    ad = MagicMock()
+    ad.maturity.return_value = 1.0
+    ad.score_rooms.return_value = {best: 0.95}
+    ad.transition_prior.return_value = {"B": 1.0}
+    ad.learned_floor_attenuation.return_value = None
+    c.hass.data[DOMAIN][DATA_ADAPTIVE] = ad
+    return ad
+
+
+def _shown(*wrong: str) -> list[str | None]:
+    """A still device nearest A, with learning that speaks for B."""
+    c = _coord({"adaptive_learning_enabled": True})
+    _learned(c)
+    if wrong != ("no store",):
+        _truth(c, *wrong)
+    w = _Walk(c)
+    return [w.poll({"sa": -62.0, "sb": -63.0}) for _ in range(20)]
+
+
+def test_the_tie_break_never_speaks_for_a_room_padspan_is_often_wrong_about():
+    as_before = _shown("no store")
+    assert as_before[-1] == "B"                                         # learning as it always worked
+    assert _shown() == as_before and _shown("Z") == as_before           # no checks, or another room's: no difference
+    assert _shown("B")[-1] == "A"
+
+
+def test_the_moves_learned_to_or_from_such_a_room_do_not_count():
+    c = _coord({"adaptive_learning_enabled": True})
+    _learned(c)
+    assert c._usual_move("A", "B")
+    _truth(c, "B")
+    assert not c._usual_move("A", "B") and not c._usual_move("B", "A")
+    _truth(c, "Z")
+    assert c._usual_move("A", "B")
+    close = {"A": -60.0, "B": -61.0}
+    assert c._fusion_nudge("A", "C", close) == "B"
+    _truth(c, "B")
+    assert c._fusion_nudge("A", "C", close) == "A"
+    _truth(c, "C")                                                      # where it left from
+    assert c._fusion_nudge("A", "C", close) == "A"
+
+
+@pytest.mark.parametrize("wrong, learns", [(None, True), ((), True), (("A",), False), (("B",), True)])
+def test_nothing_more_is_learned_of_such_a_room(wrong, learns):
+    c = _coord({"adaptive_learning_enabled": True})
+    ad = _learned(c, best="A")
+    c.is_identified_object = lambda _k: True
+    c._room_corroborated = lambda _r: None
+    if wrong is not None:
+        _truth(c, *wrong)
+    w = _Walk(c)
+    assert w.settle({"sa": -60.0, "sb": -85.0}, polls=40) == "A"
+    assert bool(ad.observe.call_count) is learns
+    assert not ad.async_reset.called, "nothing learned is deleted"
 
 
 # ── the opt-in report ─────────────────────────────────────────────────────────
