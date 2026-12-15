@@ -107,7 +107,7 @@ function makeCtx(state, ws = {}) {
 // ── legend ──────────────────────────────────────────────────────────────────
 {
   const root = MAPS.render(makeCtx({ mapsTab: "stack" })); await flush();
-  const svg = all(root).map(n => n.innerHTML || "").find(h => h.includes("3D Floor Stack Preview")) || "";
+  const svg = all(root).map(n => n.innerHTML || "").find(h => h.includes(">Tilted map</text>")) || "";
   const right = [...svg.matchAll(/text-anchor="end" fill="#94a3b8" font-size="15">([^<]*)</g)].map(m => m[1].split(" · ")[0]);
   check("legend: each level is named from its plans' own floors", JSON.stringify(right) === JSON.stringify(["Basement", "Main", "Upper", "Outside"]), right);
   const left = [...svg.matchAll(/font-size="18" font-weight="500"><title>([^<]*)<\/title>([^<]*)</g)];

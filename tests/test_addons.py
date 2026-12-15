@@ -312,7 +312,10 @@ def test_the_licence_card_lists_the_add_ons_never_pro_and_offers_them_in_one_lis
         assert "Pro" not in a["status"] and a["buy"].startswith("Buy PadSpan Pro"), a
         now = every if day == "during" else [on_sale(i) for i in every_late]
         assert a["offer"]["lead"] == lead and [i["text"] for i in a["offer"]["items"]] == now[1:], ("all but the one it has", day)
-        assert {i["href"] for i in a["offer"]["items"]} == {"https://padspan.traks.ca/#addons"}
+        # Each add-on's own Buy link on the licence server (editions.js addonBuyUrl); this fixture has no key reference.
+        hrefs = [i["href"] for i in a["offer"]["items"]]
+        assert len(set(hrefs)) == len(hrefs) and "https://traks.ca/license/?action=buy&item=padspan-addon-alarm&from=app" in hrefs
+        assert all(re.fullmatch(r"https://traks\.ca/license/\?action=buy&item=padspan-addon-[a-z]+&from=app", h) for h in hrefs), hrefs
         lapsed = out[f"addons_lapsed_{day}"]
         assert lapsed["status"].startswith("⚠ Your PadSpan add-ons ended on 2026-10-01.") and "Pro" not in lapsed["status"]
         assert lapsed["buy"].startswith("Buy PadSpan Pro") and [i["text"] for i in lapsed["offer"]["items"]] == now
@@ -436,7 +439,9 @@ def test_the_kept_add_on_key_comes_back_only_once_the_trial_has_ended(monkeypatc
                       "license_tier": "pro", "license_is_trial": True, "license_addons_kept": kept})
     trial = {"trial": {"valid": True, "status": "active", "plan": "trial", "tier": "pro", "expires_at": trial_ends},
              "pro": {"valid": True, "status": "active", "plan": "pro", "tier": "pro", "expires_at": LATER},
-             "refused": {"valid": False, "status": "revoked", "message": "refunded"}}
+             # A revoked key: its date put in the past, which the licence server answers "expired" (an unknown
+             # status changes nothing: licence.REFUSALS).
+             "refused": {"valid": False, "status": "expired", "message": "License expired — renew to continue."}}
 
     def server(body):
         if said is None:

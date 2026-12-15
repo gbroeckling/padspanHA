@@ -317,7 +317,7 @@ const LONG_DEPTH = new Set(["bed", "wc"]);
 // The labels a robot shape's kind may come with (robot_furnish.rank), in the panel's language.
 const LABEL_WORDS = { Island: () => t("Island") };
 const labelWord = (l) => (LABEL_WORDS[l] ? LABEL_WORDS[l]() : String(l));
-const CONF_WORDS = { named: () => t("The robot named it"), likely: () => t("Likely"), maybe: () => t("Maybe"), unsure: () => t("Not sure") };
+const CONF_WORDS = { named: () => t("The robovac named it"), likely: () => t("Likely"), maybe: () => t("Maybe"), unsure: () => t("Not sure") };
 export function createFurnish(ctx){
   const { THREE, PIECES, root, guard } = ctx;
   let sel = null, gesture = null, menuOpen = false, picker = null, flowEl = null, flowGen = 0, shownNow = false, lastDrag = null;
@@ -359,7 +359,7 @@ export function createFurnish(ctx){
   bBuild.setAttribute("aria-haspopup", "menu");
   const flowBtns = {};
   for (const [k] of FLOWS) { const label = FLOW_WORDS[k](); flowBtns[k] = btn(label, label, () => openFlow(k)); flowBtns[k].style.display = "none"; }
-  const bRobot = btn(t("Robot map"), t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => setRobot(!robotOn));
+  const bRobot = btn(t("Robovac map"), t("The robovac's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => setRobot(!robotOn));
   bRobot.setAttribute("data-la3d-robot", "bar");
   bRobot.style.display = "none";
   const bar = seg(bBuild, ...FLOWS.map(([k]) => flowBtns[k]), bRobot);
@@ -518,17 +518,48 @@ export function createFurnish(ctx){
       gb.setAttribute("data-la3d-scan-fill", "menu");
       menu.appendChild(gb);
     }
-    // The robot vacuum's map (2026-11-30): its shapes on this floor, and the clear-cut ones in one step.
-    const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null;
+    // The robot vacuum's map (2026-11-30): its shapes on this floor, and the clear-cut ones in one step; and
+    // (2026-12-13) the doorways and openings its map data names, on the floor it is linked to.
+    const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null, rDoors = robotDoorsHere();
+    const rFloors = !!(ctx.robotMap && ctx.robotMap() && ctx.robotMap().dreame && ctx.FIN && floorById(ctx.robotMap().floor_id));
+    if (rLeft.length || rDoors || rFloors) {
+      menu.appendChild(d("h5", null, t("From the robovac's map")));
+    }
+    if (rFloors) {
+      const fb = btn(t("Floors from the robovac"),
+        t("Each room's floor from the robovac: the floor type its app keeps for the room, and what its camera's photos show, read by the AI chosen in Settings → AI. One Undo takes them all back"),
+        () => { closeMenu(); robotFloors(); });
+      fb.setAttribute("data-la3d-robot", "floors");
+      menu.appendChild(fb);
+    }
+    if (rDoors) {
+      const ob = btn(t("Doorways and openings"),
+        t("Where the robovac's map shows a way from one room to the next: a doorway where it is a door's width, an opening where it is wider, cut into the walls. One Undo takes them all back"),
+        () => { closeMenu(); robotDoors(); });
+      ob.setAttribute("data-la3d-robot", "doors");
+      menu.appendChild(ob);
+    }
     if (rLeft.length) {
-      menu.appendChild(d("h5", null, t("From the robot's map")));
-      const sb = btn(robotOn ? t("Hide the robot's map") : tn(rLeft.length, "Show the robot's map ({n} shape)", "Show the robot's map ({n} shapes)"),
-        t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
+      const sb = btn(robotOn ? t("Hide the robovac's map") : tn(rLeft.length, "Show the robovac's map ({n} shape)", "Show the robovac's map ({n} shapes)"),
+        t("The robovac's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
       sb.setAttribute("data-la3d-robot", "show");
       menu.appendChild(sb);
+      // Rugs and Furniture: what Place all plain ones (and the robot card's Build) lays out.
+      const rk = robotKinds(), kr = d("div");
+      kr.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+      kr.setAttribute("data-la3d-robot", "kinds");
+      for (const [key, on, name] of [["robot_build_rugs", rk.rugs, t("Rugs")], ["robot_build_furniture", rk.furniture, t("Furniture")]]) {
+        const kb = btn(`${on ? "✓ " : ""}${name}`, t("Lay out the robovac map's {what} too, or not", { what: name.toLowerCase() }),
+          () => setRobotKind(key, !on));
+        kb.setAttribute("role", "switch");
+        kb.setAttribute("aria-checked", on ? "true" : "false");
+        kb.setAttribute("data-la3d-robot", key);
+        kr.appendChild(kb);
+      }
+      menu.appendChild(kr);
       if (rGuess && rGuess.list.length) {
         const pb = btn(t("Place all plain ones ({n})", { n: rGuess.list.length }),
-          t("The beds, sofas, tables and counters the robot's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back"),
+          t("The beds, sofas, tables and counters the robovac's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back"),
           () => { closeMenu(); placeGuess(rGuess, "robot"); });
         pb.setAttribute("data-la3d-robot", "plain");
         menu.appendChild(pb);
@@ -608,12 +639,17 @@ export function createFurnish(ctx){
   }
 
   // ── the flows (contracts §4) ──────────────────────────────────────────────
+  /** One of its optional modules (a flow's; the photo's shrinking, the robot link's map data), or null when it
+   *  cannot be loaded: only its button does nothing then. */
+  async function modOf(file){
+    const base = ctx.base || "";
+    return await import(`./${file}${base}`).catch(() => null);
+  }
   async function loadFlows(){
     if (mods) return mods;
-    const base = ctx.base || "";
     mods = {};
     await Promise.all(FLOWS.map(async ([k, , file, fn]) => {
-      const m = await import(`./${file}${base}`).catch(() => null);
+      const m = await modOf(file);
       mods[k] = m && typeof m[fn] === "function" ? m[fn] : null;
       // Share only once the shared library's server is live (live_aboard_library.js).
       if (k === "library" && m && typeof m.shareFlow === "function" && m.LIBRARY_SERVER_LIVE !== false) share = m.shareFlow;
@@ -682,7 +718,7 @@ export function createFurnish(ctx){
   function select(id){
     if (fitHint && id !== sel) { fitHint = null; ctx.hint(""); }   // that warning was another piece's
     sel = id && pieceOf(id) ? id : null;
-    if (sel) { roomSel = null; wallMark = null; }
+    if (sel) { roomSel = null; wallMark = null; floorsAsk = null; }
     picker = null;
     if (id !== (hangAt && hangAt.id)) hangAt = null;
     measure = false; burst = null;
@@ -715,6 +751,7 @@ export function createFurnish(ctx){
     if (!ctx.active()) return false;                    // the editor's other tools own the panel then
     const p = sel ? pieceOf(sel) : null;
     if (!p && robotPick) { sel = null; return robotSheet(el); }
+    if (!p && floorsAsk) { sel = null; return floorsSheet(el); }
     if (!p && roomSel) { sel = null; return roomSheet(el); }
     if (!p) { sel = null; el.innerHTML = ""; el.classList.remove("on", "fur"); return false; }
     el.innerHTML = "";
@@ -764,9 +801,9 @@ export function createFurnish(ctx){
     const rUnder = stairs ? null : guideUnder(p, "robot");
     if (rUnder) {
       const us = PIECES.sizeOf(rUnder.recipe), row = d("div", "la3d-acts");
-      const b = btn(t("Size to the robot map"), t("Make it the size the robot's map shows here: {w} × {d}", { w: metres(us.w), d: metres(us.d) }), () => sizeTo(rUnder, "robot"));
+      const b = btn(t("Size to the robovac map"), t("Make it the size the robovac's map shows here: {w} × {d}", { w: metres(us.w), d: metres(us.d) }), () => sizeTo(rUnder, "robot"));
       b.setAttribute("data-la3d-robot-size", "1");
-      row.append(seg(b), d("span", "la3d-sub", t("The robot's map shows {w} × {d} here", { w: metres(us.w), d: metres(us.d) })));
+      row.append(seg(b), d("span", "la3d-sub", t("The robovac's map shows {w} × {d} here", { w: metres(us.w), d: metres(us.d) })));
       el.appendChild(row);
     }
     // Place the scan's guess (owner, 2026-11-16): the rest of this room's furniture as the phone's scan saw it, as real
@@ -895,7 +932,7 @@ export function createFurnish(ctx){
     return room ? { F, room } : null;
   }
   function openRoom(F, room){
-    roomSel = { fid: F.fl.id, name: room.name };
+    roomSel = { fid: F.fl.id, name: room.name }; floorsAsk = null;
     if (wallMark && (wallMark.fid !== roomSel.fid || wallMark.name !== roomSel.name)) wallMark = null;
     sheet(); paint3d(); ctx.paintEditor();
   }
@@ -939,7 +976,7 @@ export function createFurnish(ctx){
     const h = d("h4");
     h.append(d("span", null, t("{room}: floor and walls", { room: name })), btn("✕", t("Close"), () => closeRoom(), "la3d-x"));
     el.appendChild(h);
-    el.appendChild(d("p", "la3d-sub", t("They show in the Classic and Studio looks. A Showcase theme keeps its own look.")));
+    el.appendChild(d("p", "la3d-sub", t("They show in the Classic and Studio looks, and the Atlas's look with Showcase off. A Showcase theme keeps its own look.")));
     // The floor: as drawn (the room's colour), or a material.
     el.appendChild(d("div", "la3d-sec", t("Floor")));
     const pick = d("select", "la3d-fin");
@@ -953,6 +990,19 @@ export function createFurnish(ctx){
       finishEdit((rooms) => { const q = { ...(rooms[name] || {}) }; if (v) q.floor = v; else delete q.floor; rooms[name] = q; }, v ? `house3d_finish:floor:${v}` : null);
     }));
     el.appendChild(pick);
+    // Its own colour (with a material, instead of the material's), and both read off a photo of the floor by the
+    // AI Task chosen in Settings → AI (house3d_from_photo, target floor): whatever AI the house has, local or not.
+    el.appendChild(colourRow(t("Its colour"), e.floor_colour || null, e.floor && FIN.MATERIALS[e.floor] ? FIN.MATERIALS[e.floor].base : "#8b8274",
+      (v) => finishEdit((rooms) => { const q = { ...(rooms[name] || {}) }; if (v) q.floor_colour = v; else delete q.floor_colour; rooms[name] = q; }, null),
+      t("The floor's own colour")));
+    const shot = d("input");
+    shot.type = "file"; shot.accept = "image/*"; shot.hidden = true;
+    shot.addEventListener("change", guard(() => { const f = shot.files && shot.files[0]; shot.value = ""; if (f) floorFromPhoto(name, f); }));
+    const fb = btn(t("Read the floor from a photo"), t("Take or pick a photo of this room's floor: the AI chosen in Settings → AI says what it is and its colour"), () => shot.click());
+    fb.setAttribute("data-la3d-floor-photo", "1");
+    const fr = d("div", "la3d-acts");
+    fr.append(seg(fb), shot);
+    el.appendChild(fr);
     if (!r.outdoor) {
       // Its walls inside, and one wall a colour of its own.
       el.appendChild(d("div", "la3d-sec", t("Walls")));
@@ -990,6 +1040,34 @@ export function createFurnish(ctx){
     el.classList.add("on");
     return true;
   }
+  /** A photo of a room's floor read by the house's AI Task (house3d_from_photo, target "floor"): its material and
+   *  colour into the draft as one step. The photo is made small first and kept nowhere. */
+  async function floorFromPhoto(name, file){
+    const host = ctx.host() || {}, call = typeof host.callWS === "function" ? host.callWS : null;
+    if (!call) { ctx.hint(t("No connection to Home Assistant."), true); return; }
+    ctx.hint(t("Reading the floor in the photo…"));
+    let r = null;
+    try {
+      const PH = await modOf("live_aboard_photo.js");
+      if (!PH) throw new Error(t("The photo could not be read."));
+      const small = await PH.shrinkPhoto(file);
+      r = await call({ type: "padspan_ha/house3d_from_photo", target: "floor", photo: small.b64 });
+    } catch (e) {
+      ctx.hint(String((e && (e.message || e.code)) || t("The photo could not be read.")), true);
+      return;
+    }
+    if (!r || !r.ok || !FIN_FLOORS().includes(r.floor)) { ctx.hint((r && r.message) || t("The AI could not tell what the floor is. Try a photo with more of the floor in it."), true); return; }
+    const ok = finishEdit((rooms) => {
+      const q = { ...(rooms[name] || {}), floor: r.floor };
+      if (r.colour) q.floor_colour = r.colour; else delete q.floor_colour;
+      rooms[name] = q;
+    }, `house3d_finish:floor:${r.floor}`);
+    if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
+    tele("house3d_finish:photo");
+    ctx.hint(t("Read as {what}: {material}{colour}. Undo puts it back; nothing is kept until Save.", { what: r.what || MATERIAL_WORDS[r.floor](),
+      material: MATERIAL_WORDS[r.floor](), colour: r.colour ? `, ${r.colour}` : "" }));
+  }
+  const FIN_FLOORS = () => (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [];
   /** The wall a row points at, outlined on its floor while no piece is picked. */
   function markWall(){
     const got = !sel && wallMark && eachWall && ctx.active() && ctx.FIN ? roomOf(wallMark) : null;
@@ -1440,6 +1518,10 @@ export function createFurnish(ctx){
   /** A placed piece (its box b) stands on guide q: b's middle on one of q's parts, or the middle of q's first part (a
    *  rectangle's middle; a sectional's run) inside b. A coffee table in an L's empty corner stands on nothing. */
   const standsOn = (b, q) => { const parts = partsOfQ(q); return parts.some(x => inBox(b.c, x)) || inBox(parts[0].c, b); };
+  // A rug lies under furniture: a placed rug never hides the sofa or bed on it, nor a placed sofa the rug under it.
+  const isRug = (q) => !!(q && q.recipe && q.recipe.kind === "rug");
+  const placedOn = (c, fid) => Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === fid).map(q => ({ b: PIECES.boxOf(q), rug: isRug(q) }));
+  const covered = (placed, q) => placed.some(x => x.rug === isRug(q) && standsOn(x.b, q));
   /** A guide ({id: piece} beside the file, never in it or the draft): src "scan" a phone scan's furniture, "robot" the
    *  robot vacuum map's, less the shapes this browser was told to forget. Null when there is none. */
   function guides(src = "scan"){
@@ -1466,17 +1548,37 @@ export function createFurnish(ctx){
   /** A guide's pieces for the room this piece stands in (its whole floor when it is in no room, or nothing is picked),
    *  less whatever a placed piece already stands on: {list: [guide pieces], where: the room's name, or "this floor"}.
    *  The robot's: only its plain ones (the clear-cut beds, sofas, tables and counters). */
+  /** What the robot's map lays out, by the house's two switches (settings robot_build_rugs / robot_build_furniture,
+   *  the robot card's too; the owner, 2026-12-14: "Add a switch to import rugs in the robovac card and furniture
+   *  page"): {rugs, furniture}, each on unless set off. */
+  function robotKinds(){
+    const hs = (ctx.host() || {}).settings || {};
+    return { rugs: hs.robot_build_rugs !== false, furniture: hs.robot_build_furniture !== false };
+  }
+  /** One of the two switches set, saved for the house, and the menu drawn again with it. */
+  async function setRobotKind(key, on){
+    const host = ctx.host() || {}, hs = host.settings;
+    if (typeof host.callWS !== "function") return;
+    try {
+      await host.callWS({ type: "padspan_ha/settings_set", [key]: !!on });
+      if (hs && typeof hs === "object") hs[key] = !!on;
+    } catch (e) { ctx.hint(t("Not saved: {why}", { why: (e && e.message) || String(e) }), true); }
+    ctx.render();
+  }
   function guessOf(p, floorId = null, src = "scan"){
     const all = guides(src), c = cur();
     if (!all || (!p && !floorId) || !c) return null;
     const fid = String(p ? (p.floor_id || "main") : floorId), F = floorById(fid);
     // With a piece picked: its room. From the Build menu, nothing picked: the whole floor showing.
     const room = p && F && F.rooms.find(r => !r.outdoor && Array.isArray(r.pts) && r.pts.length >= 3 && ctx.HOUSE.inPoly(num(p.x_m) ?? 0, num(p.y_m) ?? 0, r.pts));
-    const placed = Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === fid).map(q => PIECES.boxOf(q));
+    const placed = placedOn(c, fid);
+    // The robot's: only the kinds its Rugs and Furniture switches take (robotKinds; both on by default).
+    const kinds = src === "robot" ? robotKinds() : null;
     const list = Object.values(all).filter(q => q && q.recipe && String(q.floor_id || "main") === fid
-      && (src !== "robot" || (q.robot && q.robot.plain))
+      && (src !== "robot" || (q.robot && q.robot.plain
+        && (String(q.recipe.kind) === "rug" ? kinds.rugs : kinds.furniture)))
       && (!room || ctx.HOUSE.inPoly(num(q.x_m) ?? 0, num(q.y_m) ?? 0, room.pts))
-      && !placed.some(b => standsOn(b, q)));
+      && !covered(placed, q));
     return { list, where: room && room.name ? String(room.name) : t("this floor") };
   }
   /** A guess into the draft, as pieces of their own (new ids, "Imported"), one step: a scan's as it saw them, the
@@ -1487,7 +1589,7 @@ export function createFurnish(ctx){
       : { piece: { ...copy(q), id: PIECES.newPieceId(), origin: "import" } }));
     if (!list.length) return;
     tele(robot ? "house3d_robot:plain" : "house3d_scan_fill");
-    add(list, null, robot ? t("Placed the robot map's plain ones for {where} ({n})", { where: guess.where, n: list.length })
+    add(list, null, robot ? t("Placed the robovac map's plain ones for {where} ({n})", { where: guess.where, n: list.length })
       : t("Placed the scan's guess for {where} ({n})", { where: guess.where, n: list.length }));
   }
   /** This piece's size set from a guide's: across and deep as it measured them, the two swapped where this piece stands
@@ -1508,7 +1610,7 @@ export function createFurnish(ctx){
       if (F) q.z_m = PIECES.clampZ(q.z_m, ceilOf(F), PIECES.sizeOf(q.recipe).h);
     }) !== false) {
       tele(src === "robot" ? "house3d_robot:sized" : "house3d_scan_size");
-      ctx.hint(src === "robot" ? t("Sized to the robot's map. Undo puts it back.") : t("Sized to the scan. Undo puts it back."));
+      ctx.hint(src === "robot" ? t("Sized to the robovac's map. Undo puts it back.") : t("Sized to the scan. Undo puts it back."));
       sheet();
     }
   }
@@ -1518,13 +1620,162 @@ export function createFurnish(ctx){
     try { const v = JSON.parse((ctx.pref && ctx.pref.get(ROBOT_GONE_KEY)) || "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); }
     catch (_) { return new Set(); }
   }
+  /** Each room's floor from the robot (robot_floors.py), in two steps, each one Undo. The first (Floors from the robot)
+   *  takes the floor type the robot's app keeps for each room (no AI), for rooms with no floor chosen yet; where the
+   *  robot has photos and an AI is chosen, it opens a panel that says how many and which AI would read them. Only that
+   *  panel's Send button sends them (photos = true; they can show people and pets, a cloud AI is paid per photo): their
+   *  material and colour go to the rooms that still have no floor of their own, or the robot's type from the first step. */
+  let floorsAsk = null, robotTyped = new Set();     // the panel's offer of the photos: {n, ai, local, busy}
+  async function robotFloors(photos = false){
+    const host = ctx.host() || {}, call = typeof host.callWS === "function" ? host.callWS : null, map = ctx.robotMap ? ctx.robotMap() : null;
+    if (!call || !map) { ctx.hint(t("No connection to Home Assistant."), true); return; }
+    const ask = photos ? floorsAsk : null;           // the panel whose Send this is: closed when its read ends
+    if (photos) {
+      if (!ask || ask.busy) return;
+      ask.busy = true; sheet();
+      ctx.hint(t("Reading the robovac's photos… with a local AI this can take a few minutes."));
+    }
+    const done = () => { if (ask && floorsAsk === ask) closeFloors(); };   // not a panel opened since
+    let r = null;
+    try { r = await call({ type: "padspan_ha/house3d_robot_floors", stills: photos }); }
+    catch (e) { done(); ctx.hint(String((e && (e.message || e.code)) || t("The robovac's floors could not be read.")), true); return; }
+    r = r || {};
+    const mats = (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [], base = cur() || {}, mine = (n) => !!(base.rooms && base.rooms[n] && base.rooms[n].floor);
+    if (photos) {
+      done();
+      const stills = r.stills || {}, names = Object.keys(stills).filter(n => mats.includes(stills[n].floor) && (!mine(n) || robotTyped.has(n)));
+      if (!names.length) { ctx.hint(WHY_STILLS[r.why] ? WHY_STILLS[r.why](r) : t("None of the robovac's photos could be read."), true); return; }
+      const ok = finishEdit((rooms) => {
+        for (const n of names) {
+          const q = { ...(rooms[n] || {}), floor: stills[n].floor };
+          if (stills[n].colour) q.floor_colour = stills[n].colour; else delete q.floor_colour;
+          rooms[n] = q;
+        }
+      }, null);
+      if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
+      tele("house3d_finish:robot");
+      ctx.hint(t("From the robovac's photos: {n} rooms' floors and colours ({read} of {of} photos read). One Undo takes them back; nothing is kept until Save.",
+        { n: names.length, read: r.read || 0, of: r.photos || 0 }));
+      return;
+    }
+    const types = r.types || {}, names = Object.keys(types).filter(n => mats.includes(types[n]) && !mine(n));
+    let said = "";
+    if (names.length) {
+      const ok = finishEdit((rooms) => { for (const n of names) { const q = { ...(rooms[n] || {}), floor: types[n] }; delete q.floor_colour; rooms[n] = q; } }, null);
+      if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
+      robotTyped = new Set(names);
+      tele("house3d_finish:robot");
+      said = t("From the robovac: {n} rooms' floors, where none was chosen yet. One Undo takes them back; nothing is kept until Save.", { n: names.length });
+      const kinds = new Set(Object.values(types));
+      if (Object.keys(types).length > 2 && kinds.size === 1 && MATERIAL_WORDS[[...kinds][0]]) {
+        said += " " + t("The robovac says {floor} for every room: if that is only its default, set each room's floor in its app, or here by tapping the floor.", { floor: MATERIAL_WORDS[[...kinds][0]]() });
+      }
+    } else said = Object.keys(types).length ? t("Every room the robovac knows already has a floor chosen: nothing was changed.") : t("The robovac's app keeps no floor type for its rooms.");
+    // Its photos: never sent without the panel's Send (offered only while Furnish is still open).
+    if ((r.photos || 0) > 0 && r.ai_task && shownNow) {
+      floorsAsk = { n: r.photos, ai: r.ai_name || r.ai_task, local: r.ai_local === true, busy: false };
+      sel = null; robotPick = null; roomSel = null; wallMark = null;
+      sheet(); paint3d(); ctx.paintEditor();
+    } else if (WHY_STILLS[r.why]) said += " " + WHY_STILLS[r.why](r);
+    ctx.hint(said);
+  }
+  function closeFloors(){ if (!floorsAsk) return; floorsAsk = null; sheet(); }
+  /** The robot's photos offered: how many, the AI that would read them, what they can show; Send sends them. */
+  function floorsSheet(el){
+    const a = floorsAsk;
+    el.innerHTML = "";
+    el.classList.add("fur");
+    const h = d("h4");
+    h.append(d("span", null, t("Floors from the robovac")), btn("✕", t("Close"), () => closeFloors(), "la3d-x"));
+    el.appendChild(h);
+    el.appendChild(d("div", "la3d-sec", t("Colours from its photos")));
+    el.appendChild(d("p", "la3d-sub", t("{n} of the robovac's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}.",
+      { n: a.n, ai: a.ai, cloud: a.local ? "" : t(", and a cloud AI is paid per photo") })));
+    const go = btn(a.busy ? t("Reading…") : tn(a.n, "Send {n} photo", "Send {n} photos"), t("Send them to the AI chosen in Settings → AI: each room's floor and its colour. One Undo takes them back"),
+      () => robotFloors(true));
+    go.disabled = a.busy;
+    go.setAttribute("data-la3d-robot", "floor-photos");
+    const acts = d("div", "la3d-acts");
+    acts.append(seg(go));
+    el.appendChild(acts);
+    el.appendChild(d("p", "la3d-keys", t("Nothing is kept until Save.")));
+    el.classList.add("on");
+    return true;
+  }
+  // Why the robot's photos can't give the floors their colours (robot_floors.py why).
+  const WHY_STILLS = {
+    no_photos: () => t("The robovac keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours can come from them."),
+    no_ai: () => t("Choose an AI in Settings → AI and the robovac's photos can give each floor its colour too."),
+    photos_off: () => t("Reading photos is switched off in Settings → AI."),
+    busy: () => t("The robovac's photos are being read already."),
+    ai_failed: (r) => t("The AI could not read the robovac's photos: {why}", { why: r.message || "?" }),
+    photo_failed: (r) => t("The robovac's photos could not be had from its integration: {why}", { why: r.message || "?" }),
+    no_robot: () => t("No robovac is linked to this floor."),
+  };
+  /** The robot card's Build furniture from its map and Floors from the robot (the host's robotBuild: the panel's
+   *  ?robot=build or ?robot=floors, {at, what}), done once each, as soon as Furnish is open with the robot's map read,
+   *  on the robot's floor. Floors: Build ▾'s Floors from the robot pressed. Furniture: that map shown under the house,
+   *  and the plain pieces it found (beds, sofas, tables, counters, rugs: Place all plain ones) placed as one step, one
+   *  Undo, kept only by Save; nothing plain to place: the map shown, and the message says what comes when. */
+  let robotBuilt = 0;
+  function robotBuild(){
+    const want = (ctx.host() || {}).robotBuild || {}, at = Number(want.at) || 0, map = ctx.robotMap ? ctx.robotMap() : null;
+    if (!at || at === robotBuilt || !shownNow || !map || !floorById(map.floor_id) || !cur()) return;
+    robotBuilt = at;
+    if (typeof ctx.setTopFloor === "function") ctx.setTopFloor(map.floor_id);
+    if (want.what === "floors") { robotFloors(); return; }
+    if (!robotOn) setRobot(true);
+    const g = guessOf(null, String(map.floor_id), "robot");
+    if (g && g.list.length) { placeGuess(g, "robot"); tele("house3d_robot:built"); }
+    else ctx.hint(robotLeft(map.floor_id).length
+      ? t("The robovac's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.")
+      : t("The robovac's map shows no furniture yet: what it drove round shows after two cleans, its rugs and what it names itself after one."));
+  }
+  /** Can the robot's doorways and openings be had: a Dreame or MOVA robot's map data names them (robot_map's dreame),
+   *  or, any robot, the passages its map shows it drove through between two rooms (robot_map's passages); and the
+   *  floor is drawn? */
+  function robotDoorsHere(){
+    const map = ctx.robotMap ? ctx.robotMap() : null;
+    if (!map || !ctx.DRAFT || !floorById(map.floor_id)) return false;
+    const named = !!(map.dreame && map.camera && Array.isArray(map.robot_to_m) && ctx.hass && ctx.hass());
+    return named || (Array.isArray(map.passages) && map.passages.length > 0);
+  }
+  /** The doorways and openings the robot's map data names (robovac_link.js readMapData: doors), placed on the floor's
+   *  walls as a file's doors are (live_aboard_import.js placeOpening), into the draft as one step: only where nothing
+   *  is drawn yet. */
+  async function robotDoors(){
+    const map = ctx.robotMap ? ctx.robotMap() : null, hass = ctx.hass ? ctx.hass() : null, F = map ? floorById(map.floor_id) : null, D = ctx.DRAFT;
+    if (!map || !F || !D) return;
+    // The robot's own list of its doors (a Dreame or MOVA robot's map data, in its units), else the passages its map
+    // shows it drove through (robot_furnish.passages, in the floor's metres already).
+    let doors = null, toM = map.robot_to_m;
+    const [RL, IM] = await Promise.all([map.dreame && hass ? modOf("robovac_link.js") : null, modOf("live_aboard_import.js")]);
+    if (RL) { try { const md = await RL.readMapData(hass, map.camera); doors = md && md.doors && md.doors.length ? md.doors : null; } catch (_) { doors = null; } }
+    if (!doors && Array.isArray(map.passages) && map.passages.length) { doors = map.passages; toM = [1, 0, 0, 0, 1, 0]; }
+    if (!doors || !IM || !IM.placeOpening || !IM.wallsOfPieces) { ctx.hint(t("The robovac's map could not be read just now. Try again once it is back on its dock."), true); return; }
+    const W = IM.wallsOfPieces(F.fl, (F.pieces || []).map(P => P.pc).filter(Boolean)), taken = new Map(), list = [];
+    for (const dr of D.robotDoorsIn(doors, toM)) {
+      const got = IM.placeOpening({ kind: "doorway", a_m: dr.a_m, b_m: dr.b_m, head_m: D.DOOR_HEAD_M }, W, taken);
+      if (!got || !got.rec) continue;
+      const opening = got.width > D.ROBOT_DOORWAY_MAX_M;
+      list.push({ rec: opening ? { ...got.rec, head_m: D.ROBOT_OPENING_HEAD_M } : got.rec, opening });
+    }
+    if (!list.length) { ctx.hint(t("The robovac's map shows no doorway or opening that is not drawn already.")); return; }
+    if (!ctx.change((c) => { for (const o of list) c.openings[D.newOpeningId("doorway")] = o.rec; })) {
+      ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return;
+    }
+    tele("house3d_robot:openings");
+    ctx.redraw();
+    const openings = list.filter(o => o.opening).length;
+    ctx.hint(t("From the robovac's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.", { d: list.length - openings, o: openings }));
+  }
   /** The robot's shapes on a floor, less those forgotten and those a placed piece already stands on. */
   function robotLeft(fid){
     const all = guides("robot"), c = cur();
     if (!all || !c) return [];
-    const placed = Object.values(c.pieces || {}).filter(q => q && String(q.floor_id || "main") === String(fid)).map(q => PIECES.boxOf(q));
+    const placed = placedOn(c, String(fid));
     return Object.values(all).filter(q => q && q.recipe && q.robot && String(q.floor_id || "main") === String(fid)
-      && !placed.some(b => standsOn(b, q)));
+      && !covered(placed, q));
   }
   /** A robot shape as a piece of kind entry.kind ({kind, label?, params?}): the kind's own recipe at the shape's size (a
    *  bed's length its depth; an L sofa its sectional's), its front to the floor the robot reached; "import", source
@@ -1546,7 +1797,7 @@ export function createFurnish(ctx){
   function placeRobot(q, entry){
     robotPick = null;
     tele(`house3d_robot:picked:${robotWord(entry)}`);
-    add([{ piece: robotPiece(q, entry), square: true }], null, t("From the robot's map"));
+    add([{ piece: robotPiece(q, entry), square: true }], null, t("From the robovac's map"));
     paintRobot();
   }
   function dismissRobot(id){
@@ -1561,7 +1812,7 @@ export function createFurnish(ctx){
     robotOn = !!on;
     if (!robotOn) robotPick = null;
     if (robotOn) tele("house3d_robot:shown");
-    ctx.hint(robotOn ? t("The robot's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.") : "");
+    ctx.hint(robotOn ? t("The robovac's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.") : "");
     sheet(); paintRobot();
   }
   /** The robot's shape under (x, y) metres on floor fid (the smallest that holds it), or null. */
@@ -1582,7 +1833,7 @@ export function createFurnish(ctx){
     return null;
   }
   function openRobot(id){
-    robotPick = id; sel = null; roomSel = null; wallMark = null;
+    robotPick = id; sel = null; roomSel = null; wallMark = null; floorsAsk = null;
     sheet(); paintRobot(); ctx.paintEditor();
   }
   const kindName = (kind) => { const B = FURN(), b = B && B.FURNITURE && B.FURNITURE[kind]; return (b && b.name) || pieceName({ recipe: { kind } }, null); };
@@ -1599,7 +1850,7 @@ export function createFurnish(ctx){
     el.innerHTML = "";
     el.classList.add("fur");
     const h = d("h4");
-    h.append(d("span", null, t("From the robot's map")), btn("✕", t("Close"), () => { robotPick = null; sheet(); paintRobot(); }, "la3d-x"));
+    h.append(d("span", null, t("From the robovac's map")), btn("✕", t("Close"), () => { robotPick = null; sheet(); paintRobot(); }, "la3d-x"));
     el.appendChild(h);
     const seen = Number(r.seen) || 0;
     const said = [(CONF_WORDS[r.confidence] || CONF_WORDS.unsure)(), r.room || null, `${metres(r.long)} × ${metres(r.short)}`,
@@ -1608,7 +1859,7 @@ export function createFurnish(ctx){
     el.appendChild(d("div", "la3d-sec", t("What is it?")));
     const acts = d("div", "la3d-acts");
     for (const e of Array.isArray(r.kinds) ? r.kinds : []) {
-      const b = btn(entryName(e), t("Place it as this: the robot's size and place, its height the kind's own. Drag and change it after"), () => placeRobot(q, e));
+      const b = btn(entryName(e), t("Place it as this: the robovac's size and place, its height the kind's own. Drag and change it after"), () => placeRobot(q, e));
       b.setAttribute("data-la3d-robot-kind", String(e.kind));
       acts.appendChild(seg(b));
     }
@@ -1806,6 +2057,7 @@ export function createFurnish(ctx){
     const rid = e && robotOn ? robotAtScreen(e.clientX, e.clientY) : null;
     if (rid) { openRobot(rid); return; }
     if (robotPick) { robotPick = null; sheet(); paintRobot(); return; }
+    if (floorsAsk) { closeFloors(); return; }
     const hit = e && ctx.FIN ? roomAt(e.clientX, e.clientY) : null;
     if (hit) openRoom(hit.F, hit.room);
     else if (roomSel) closeRoom();
@@ -1867,12 +2119,13 @@ export function createFurnish(ctx){
       shownNow = !!on;
       bar.style.display = on ? "" : "none";
       keys(!!on);
-      if (on) loadFlows().catch(() => {});
-      else { closeMenu(); closeFlow(); sel = null; roomSel = null; wallMark = null; gesture = null; picker = null; measure = false; robotPick = null; paint3d(); }
+      if (on) { loadFlows().catch(() => {}); robotBuild(); }
+      else { closeMenu(); closeFlow(); sel = null; roomSel = null; wallMark = null; gesture = null; picker = null; measure = false; robotPick = null; floorsAsk = null; paint3d(); }
     },
     sheet, down, move, up, tap, cancel, hover, paint3d, select,
     /** After Undo, Redo, Discard or a Save: the selection only if it is still there. */
-    refresh(){ if (sel && !pieceOf(sel)) sel = null; if (roomSel && !roomOf(roomSel)) { roomSel = null; wallMark = null; } picker = null; measure = false; burst = null; paint3d(); },
+    refresh(){ if (sel && !pieceOf(sel)) sel = null; if (roomSel && !roomOf(roomSel)) { roomSel = null; wallMark = null; } picker = null; measure = false; burst = null; paint3d(); robotBuild(); },
+    robotBuild,
     /** A Save went in (the editor's): the report counts one that kept a piece placed from the robot's map. */
     saved(changes){
       const ps = changes && changes.pieces && typeof changes.pieces === "object" ? Object.values(changes.pieces) : [];

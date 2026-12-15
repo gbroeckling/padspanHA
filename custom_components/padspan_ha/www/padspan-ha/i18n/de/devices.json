@@ -167,7 +167,6 @@
 "Probably {maker}": "Wahrscheinlich {maker}",
 "No signal": "Kein Signal",
 "Waiting": "Warten",
-"Calibrated {pct}%": "Kalibriert {pct} %",
 "Click for details": "Für Details klicken",
 "({n} merged)": "({n} zusammengelegt)",
 "Tracked Objects": "Verfolgte Objekte",
@@ -269,5 +268,12 @@
 "one": "{n} braucht Aufmerksamkeit",
 "other": "{n} brauchen Aufmerksamkeit"
 },
-"Door Openers needs PadSpan Pro or the Alarm & security add-on ({price}). Enter the key in Settings → Features → PadSpan licence.": "Türöffner brauchen PadSpan Pro oder das Add-on „Alarm & Sicherheit“ ({price}). Gib den Schlüssel unter Einstellungen → Funktionen → PadSpan-Lizenz ein."
+"Door Openers needs PadSpan Pro or the Alarm & security add-on ({price}). Enter the key in Settings → Features → PadSpan licence.": "Türöffner brauchen PadSpan Pro oder das Add-on „Alarm & Sicherheit“ ({price}). Gib den Schlüssel unter Einstellungen → Funktionen → PadSpan-Lizenz ein.",
+"{room} receiver": "Empfänger {room}",
+"{name} has been switched off in PadSpan since {date} and is still working.": "{name} ist in PadSpan seit dem {date} ausgeschaltet und arbeitet noch.",
+"{name} has been switched off in PadSpan since at least {date} and is still working.": "{name} ist in PadSpan mindestens seit dem {date} ausgeschaltet und arbeitet noch.",
+"Turn it back on": "Wieder einschalten",
+"Keep it off": "Ausgeschaltet lassen",
+"{name} stays off. No more reminders until it is switched off again.": "{name} bleibt ausgeschaltet. Keine Erinnerung mehr, bis er erneut ausgeschaltet wird.",
+"{name} is back in positioning": "{name} ist wieder in der Ortung"
 }

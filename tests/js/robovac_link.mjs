@@ -113,7 +113,7 @@ function makeCtx({ model = MODEL, status = null, answers = {}, admin = true } = 
   };
   return ctx;
 }
-const fitBox = (ctx, preview, floorId = "main", name = "Robot vacuum map") => {
+const fitBox = (ctx, preview, floorId = "main", name = "Robovac map") => {
   const box = el("div"), done = [];
   L.fitPart(ctx, box, preview, floorId, async (r) => { done.push(r); }, () => name);
   return { box, done };
@@ -131,28 +131,28 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const { box, done } = fitBox(ctx, pv);
   const text = box.textContent, map = mapOf(box), svg = map ? map.innerHTML : "";
   check("fit-shown", text.includes("Line it up with this floor's rooms")
-    && text.includes("This floor already has a plan and rooms. PadSpan lines the robot's map up with them and keeps your rooms as they are.")
-    && text.includes("Suggested fit (score 58 %): check the robot's map against your rooms, then link it."), text);
+    && text.includes("This floor already has a plan and rooms. PadSpan lines the robovac's map up with them and keeps your rooms as they are.")
+    && text.includes("Suggested fit (score 58 %): check the robovac's map against your rooms, then link it."), text);
   check("fit-shown", text.includes("Kitchen → Kitchen") && text.includes("Room 17 → Hall") && text.includes("Study → (between rooms)"), text);
-  check("fit-shown", map && map.getAttribute("role") === "img" && map.getAttribute("aria-label") === "The robot's map over this floor's rooms", map && map.attributes);
+  check("fit-shown", map && map.getAttribute("role") === "img" && map.getAttribute("aria-label") === "The robovac's map over this floor's rooms", map && map.attributes);
   check("fit-shown", svg.includes('<image href="data:image/png;base64,iVBORw0KGgo"') && svg.includes('width="10.15" height="7.55"')
     && svg.includes('data-robot-map="1" transform="translate(-1.62 4.05) rotate(90)"'), svg.slice(0, 900));
   // PadSpan's room names on this floor only; the circle room drawn as one; the robot's own room dashed in its frame.
   check("fit-shown", [">Kitchen<", ">Hall<", ">Nook<"].every(s => svg.includes(s)) && !svg.includes(">Office<")
     && svg.includes('<circle cx="6" cy="6" r="1"') && svg.includes('points="1.02,0.76 4.06,0.76 4.06,3.78"') && svg.includes("stroke-dasharray"), svg);
   check("fit-shown", ctx.sent.length === 0, ctx.sent);
-  const link = btnText(box, "Link the robot to this floor (keeps your rooms)");
+  const link = btnText(box, "Link the robovac to this floor (keeps your rooms)");
   check("fit-shown", link && !btnText(box, "Link it again (keeps your rooms)") && !btnText(box, "Back to the suggested fit"), box.textContent);
   await press(link);
   const c = commits(ctx);
-  check("fit-shown", c.length === 1 && JSON.stringify(c[0]) === JSON.stringify({ type: "padspan_ha/vacuum_import_commit", floor_id: "main", keep_rooms: true, name: "Robot vacuum map" }), c);
-  check("fit-shown", ctx.toasts.length === 1 && ctx.toasts[0][0] === "Linked: the robot's map is lined up with this floor. Your rooms were kept." && !ctx.toasts[0][1], ctx.toasts);
+  check("fit-shown", c.length === 1 && JSON.stringify(c[0]) === JSON.stringify({ type: "padspan_ha/vacuum_import_commit", floor_id: "main", keep_rooms: true, name: "Robovac map" }), c);
+  check("fit-shown", ctx.toasts.length === 1 && ctx.toasts[0][0] === "Linked: the robovac's map is lined up with this floor. Your rooms were kept." && !ctx.toasts[0][1], ctx.toasts);
   check("fit-shown", done.length === 1 && ctx.state._robotLink === null, done);
   // Another floor's preview: drawn for that floor's rooms (none here), and the commit names it.
   const c2 = makeCtx({ answers: { vacuum_import_commit: FIX("commit_relinked") } });
   const b2 = fitBox(c2, FIX("preview_fit"), "upper", "").box;
   check("fit-shown", mapOf(b2).innerHTML.includes(">Office<") && !mapOf(b2).innerHTML.includes(">Kitchen<"), mapOf(b2).innerHTML);
-  await press(btnText(b2, "Link the robot to this floor (keeps your rooms)"));
+  await press(btnText(b2, "Link the robovac to this floor (keeps your rooms)"));
   check("fit-shown", commits(c2)[0].floor_id === "upper" && !("name" in commits(c2)[0]), commits(c2));
 }
 
@@ -162,8 +162,8 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const pv = FIX("preview_fit");
   pv.fit.linkable = false;
   const { box } = fitBox(ctx, pv);
-  check("fit-not-linkable", mapOf(box) && box.textContent.includes("This map came from a file, so it can't link the robot: read it from the robot's address or camera to link it."), box.textContent);
-  check("fit-not-linkable", !btnText(box, "Link the robot to this floor (keeps your rooms)") && !btnText(box, "Link it again (keeps your rooms)")
+  check("fit-not-linkable", mapOf(box) && box.textContent.includes("This map came from a file, so it can't link the robovac: read it from the robovac's address or camera to link it."), box.textContent);
+  check("fit-not-linkable", !btnText(box, "Link the robovac to this floor (keeps your rooms)") && !btnText(box, "Link it again (keeps your rooms)")
     && !btnAria(box, "Move it left") && !(mapOf(box)._listeners.pointerdown || []).length, all(box, "button").map(b => b.textContent));
 }
 
@@ -172,21 +172,21 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const ctx = makeCtx({ answers: { vacuum_import_commit: FIX("commit_relinked") } });
   const { box } = fitBox(ctx, FIX("preview_no_fit"));
   const text = box.textContent;
-  check("no-fit", text.includes("No fit to suggest: it needs two or more rooms on the robot's map (1 here) and three or more on this floor (7 here), and one clear best place. Add the map picture only and line it up in 3D Stack.")
-    && !mapOf(box) && text.includes("To link the robot anyway, place its map by hand:"), text);
+  check("no-fit", text.includes("No fit to suggest: it needs two or more rooms on the robovac's map (1 here) and three or more on this floor (7 here), and one clear best place. Add the map picture only and line it up in Mapping → Line up floors.")
+    && !mapOf(box) && text.includes("To link the robovac anyway, place its map by hand:"), text);
   await press(btnText(box, "Place it by hand"));
   const svg = mapOf(box) ? mapOf(box).innerHTML : "";
   // Unturned, its middle over the middle of the floor's rooms (x -5..7, y 0..9 → 1, 4.5; the map is 5.15 × 4.75 m).
-  check("no-fit", svg.includes('transform="translate(-1.575 2.125) rotate(0)"') && box.textContent.includes("Placed by hand: check the robot's map against your rooms, then link it.")
+  check("no-fit", svg.includes('transform="translate(-1.575 2.125) rotate(0)"') && box.textContent.includes("Placed by hand: check the robovac's map against your rooms, then link it.")
     && !btnText(box, "Back to the suggested fit") && box.textContent.includes("Kitchen → Kitchen"), svg.slice(0, 600) + box.textContent);
-  await press(btnText(box, "Link the robot to this floor (keeps your rooms)"));
+  await press(btnText(box, "Link the robovac to this floor (keeps your rooms)"));
   const c = commits(ctx)[0];
   check("no-fit", c && c.keep_rooms === true && JSON.stringify(c.fit) === JSON.stringify({ origin_x_m: -1.575, origin_y_m: 2.125, rotation_rad: 0 }), c);
   // A file with no fit: nothing to place, the no-link line.
   const pv = FIX("preview_no_fit");
   pv.read = {};
   const b2 = fitBox(makeCtx(), pv).box;
-  check("no-fit", !btnText(b2, "Place it by hand") && b2.textContent.includes("This map came from a file, so it can't link the robot"), b2.textContent);
+  check("no-fit", !btnText(b2, "Place it by hand") && b2.textContent.includes("This map came from a file, so it can't link the robovac"), b2.textContent);
 }
 
 // The owner's P10 shape: a robot map with no rooms of its own, fitted by the floor it covers, turned 180°.
@@ -198,7 +198,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   check("fit-floor", svg.includes('transform="translate(10.645 12.593) rotate(180)"') && svg.includes('<circle data-dock="1" cx="3.525" cy="18.862"')
     && svg.includes('width="11" height="22.75"') && [">Living Room<", ">Kitchen<", ">Laundry<"].every(s => svg.includes(s)), svg.slice(0, 900));
   check("fit-floor", text.includes("Suggested fit (score 68 %)") && !all(box, "div").some(d => d.getAttribute("data-match") !== null)
-    && btnText(box, "Link the robot to this floor (keeps your rooms)"), text);
+    && btnText(box, "Link the robovac to this floor (keeps your rooms)"), text);
   // The field's formula for this robot (plan §16): x_m = 7.12 - x_mm/1000, y_m = y_mm/1000 - 6.27; its dock in the Living Room.
   const m = L.composeFit(pv.to_m, pv.fit);
   check("fit-floor", [[m[0], -0.001], [m[1], 0], [m[2], 7.12], [m[3], 0], [m[4], 0.001], [m[5], -6.27]].every(([a, b]) => near(a, b, 1e-5)), m);
@@ -207,7 +207,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   // No fit for it: said for a map with no rooms (fit_needs counts the floor's).
   const nf = { ...FIX("preview_fit_floor"), fit: null, fit_needs: { robot_rooms: 0, floor_rooms: 5 } };
   const b2 = fitBox(makeCtx({ model: P10_MODEL }), nf).box;
-  check("fit-floor", b2.textContent.includes("No fit to suggest: the robot's map has no rooms, and the floor it covers did not line up with this floor's rooms (5 here) in one clear place.")
+  check("fit-floor", b2.textContent.includes("No fit to suggest: the robovac's map has no rooms, and the floor it covers did not line up with this floor's rooms (5 here) in one clear place.")
     && btnText(b2, "Place it by hand"), b2.textContent);
 }
 
@@ -216,7 +216,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const ctx = makeCtx({ answers: { vacuum_import_commit: FIX("commit_relinked") } });
   const pv = FIX("preview_fit");
   const { box } = fitBox(ctx, pv);
-  check("adjust", box.textContent.includes("Not quite right? Drag the robot's map, or nudge and turn it here.")
+  check("adjust", box.textContent.includes("Not quite right? Drag the robovac's map, or nudge and turn it here.")
     && ["Turn it a quarter left", "Turn it a quarter right", "Move it left", "Move it up", "Move it down", "Move it right"].every(a => btnAria(box, a) && btnAria(box, a).getAttribute("title") === a), box.textContent);
   await press(btnAria(box, "Move it right"));
   let svg = mapOf(box).innerHTML;
@@ -240,7 +240,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
     && near(ctx.state._robotLink.adj.origin_y_m, after.origin_y_m + 40 * k, 1e-3), [ctx.state._robotLink.adj, after, k]);
   await fire("pointerup", 180, 140);
   const dragged = ctx.state._robotLink.adj;
-  await press(btnText(box, "Link the robot to this floor (keeps your rooms)"));
+  await press(btnText(box, "Link the robovac to this floor (keeps your rooms)"));
   const c = commits(ctx)[0];
   check("adjust", c && JSON.stringify(Object.keys(c.fit)) === '["origin_x_m","origin_y_m","rotation_rad"]'
     && near(c.fit.origin_x_m, dragged.origin_x_m, 6e-4) && near(c.fit.origin_y_m, dragged.origin_y_m, 6e-4) && near(c.fit.rotation_rad, dragged.rotation_rad, 1e-6), [c, dragged]);
@@ -251,7 +251,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   check("adjust", mapOf(b2).innerHTML.includes("translate(-1.62 3.95)"), mapOf(b2).innerHTML.slice(0, 400));
   await press(btnText(b2, "Back to the suggested fit"));
   check("adjust", mapOf(b2).innerHTML.includes("translate(-1.62 4.05)") && b2.textContent.includes("Suggested fit (score 58 %)") && b2.textContent.includes("Room 17 → Hall"), b2.textContent);
-  await press(btnText(b2, "Link the robot to this floor (keeps your rooms)"));
+  await press(btnText(b2, "Link the robovac to this floor (keeps your rooms)"));
   check("adjust", commits(c2).length === 1 && !("fit" in commits(c2)[0]), commits(c2));
 }
 
@@ -262,15 +262,15 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const { box } = fitBox(ctx, FIX("preview_fit_floor"));
   const same = all(box, "div").find(d => d.getAttribute("data-robovac") === "fit-same");
   check("relink", same && same.textContent === "Its map still sits where it was linked (within 0.1 m): nothing has moved."
-    && btnText(box, "Link it again (keeps your rooms)") && !btnText(box, "Link the robot to this floor (keeps your rooms)"), box.textContent);
+    && btnText(box, "Link it again (keeps your rooms)") && !btnText(box, "Link the robovac to this floor (keeps your rooms)"), box.textContent);
   await press(btnText(box, "Link it again (keeps your rooms)"));
-  check("relink", ctx.toasts[0][0] === "Linked: the robot's map is lined up with this floor. Your rooms were kept. The robot's earlier map stays on this floor's plans: remove it in Mapping when you no longer need it.", ctx.toasts);
+  check("relink", ctx.toasts[0][0] === "Linked: the robovac's map is lined up with this floor. Your rooms were kept. The robovac's earlier map stays on this floor's plans: remove it in Mapping when you no longer need it.", ctx.toasts);
   // The robot made a new map in another frame: its new map sits 2 m from where the link would put it.
   const moved = FIX("preview_fit_floor");
   moved.fit.origin_x_m += 2;
   const b2 = fitBox(makeCtx({ model: P10_MODEL, status }), moved).box;
   const warn = all(b2, "div").find(d => d.getAttribute("data-robovac") === "fit-moved");
-  check("relink", warn && warn.textContent === "Its map has moved up to 2.0 m since it was linked: the robot made a new map. Link it again so its place and runs land right.", b2.textContent);
+  check("relink", warn && warn.textContent === "Its map has moved up to 2.0 m since it was linked: the robovac made a new map. Link it again so its place and runs land right.", b2.textContent);
   check("relink", near(L.linkMoved(status.link, moved, moved.fit), 2, 1e-3) && L.MOVED_M === 0.5, L.linkMoved(status.link, moved, moved.fit));
   // Another robot's map (or another kind of link), or moved by hand: nothing compared.
   const other = FIX("preview_fit_floor");
@@ -285,13 +285,13 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
 // Refusals: the link part's own codes in words; the rest the server's sentence; the button back.
 {
   const refuse = (code, message) => () => { throw Object.assign(new Error(message), { code }); };
-  for (const [code, words] of [["no_fit", "Read the robot's map again for this floor first: the fit shown is for another floor, or has gone."],
-    ["no_link", "This map came from a file, so it can't link the robot: read it from the robot's address or camera to link it."],
+  for (const [code, words] of [["no_fit", "Read the robovac's map again for this floor first: the fit shown is for another floor, or has gone."],
+    ["no_link", "This map came from a file, so it can't link the robovac: read it from the robovac's address or camera to link it."],
     ["floor_not_empty", "server: This floor already has maps or rooms"]]) {
     const ctx = makeCtx({ answers: { vacuum_import_commit: refuse(code, code === "floor_not_empty" ? "This floor already has maps or rooms" : "English") } });
     const { box, done } = fitBox(ctx, FIX("preview_fit"));
-    await press(btnText(box, "Link the robot to this floor (keeps your rooms)"));
-    const b = btnText(box, "Link the robot to this floor (keeps your rooms)");
+    await press(btnText(box, "Link the robovac to this floor (keeps your rooms)"));
+    const b = btnText(box, "Link the robovac to this floor (keeps your rooms)");
     check("refused", ctx.toasts.length === 1 && ctx.toasts[0][0] === words && ctx.toasts[0][1] === true && done.length === 0
       && b && b.getAttribute("disabled") === null && ctx.state._robotLink, [code, ctx.toasts]);
   }
@@ -306,21 +306,21 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const box = el("div");
   L.refitPart(ctx, box, status.link, (a) => runs.push(a));
   check("refit", box.textContent.includes("Lined up with the rooms of Main, score 68 %.")
-    && box.textContent.includes("If the robot made a new map, read it again and line it up with its floor; your rooms stay.") && runs.length === 0, box.textContent);
-  await press(btnText(box, "Re-fit the robot's map"));
+    && box.textContent.includes("If the robovac made a new map, read it again and line it up with its floor; your rooms stay.") && runs.length === 0, box.textContent);
+  await press(btnText(box, "Re-fit the robovac's map"));
   check("refit", JSON.stringify(runs) === '[{"entity_id":"camera.mova_p10_map","floor_id":"main"}]', runs);
   // A robot running Valetudo, lined up by hand: its address; a link from an empty floor says nothing of a fit.
   const r2 = [], b2 = el("div");
   L.refitPart(ctx, b2, { ...status.link, read: "url", ref: "http://192.168.1.50/api/v2/robot/state/map", floor_id: "upper", fit: { origin_x_m: 1, origin_y_m: 2, rotation_rad: 0, score: null } }, (a) => r2.push(a));
-  await press(btnText(b2, "Re-fit the robot's map"));
+  await press(btnText(b2, "Re-fit the robovac's map"));
   check("refit", b2.textContent.includes("Lined up with the rooms of upper by hand.") && JSON.stringify(r2) === '[{"url":"http://192.168.1.50/api/v2/robot/state/map","floor_id":"upper"}]', [b2.textContent, r2]);
   const b3 = el("div");
   L.refitPart(ctx, b3, { ...status.link, kept_rooms: undefined, fit: undefined }, () => {});
-  check("refit", !b3.textContent.includes("Lined up") && btnText(b3, "Re-fit the robot's map"), b3.textContent);
+  check("refit", !b3.textContent.includes("Lined up") && btnText(b3, "Re-fit the robovac's map"), b3.textContent);
   // A link that reads nothing again (no source): no button.
   const b4 = el("div");
   L.refitPart(ctx, b4, { ...status.link, read: null, ref: null }, () => {});
-  check("refit", !btnText(b4, "Re-fit the robot's map"), b4.textContent);
+  check("refit", !btnText(b4, "Re-fit the robovac's map"), b4.textContent);
   // Asked for by the robot's card: it reads at once, once.
   const r5 = [], c5 = makeCtx({ model: P10_MODEL, status });
   c5.state._vacuumImport.refit = true;
@@ -358,7 +358,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   await ticks(10);
   check("block", reads.length === 1 && reads[0].url === "http://192.168.1.50" && reads[0].floor_id === "main", reads);
   const part = () => all(wrap, "div").find(d => d.getAttribute("data-robovac") === "fit");
-  check("block", part() && part().textContent.includes("Line it up with this floor's rooms") && btnText(wrap, "Add the picture only, without linking the robot, on Main"), wrap.textContent.slice(0, 400));
+  check("block", part() && part().textContent.includes("Line it up with this floor's rooms") && btnText(wrap, "Add the picture only, without linking the robovac, on Main"), wrap.textContent.slice(0, 400));
   // An empty floor: today's import, no fit part.
   ctx.state._vacuumImport.preview = { ...FIX("preview_fit"), floor: { id: "main", empty: true }, fit: undefined };
   ctx.onRender();
@@ -398,7 +398,7 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   await ticks(10);
   const add = () => all(wrap, "button").find(b => b.getAttribute("data-vacuum") === "add-map");
   const roomsBox = () => all(wrap, "input").find(i => i.getAttribute("type") === "checkbox" && i.parentNode && String(i.parentNode.textContent).includes("Add its rooms"));
-  check("block-setup", add() && add().textContent === "Add the picture only, without linking the robot, on Main" && !add().className.includes("primary")
+  check("block-setup", add() && add().textContent === "Add the picture only, without linking the robovac, on Main" && !add().className.includes("primary")
     && roomsBox() && roomsBox().checked === false, [add() && add().className, roomsBox() && roomsBox().checked]);
   ctx.state._vacuumImport.preview = { ...FIX("preview_fit"), floor: { id: "main", empty: true }, fit: undefined };
   ctx.onRender();
@@ -418,8 +418,50 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   check("block-setup", !hint(), "no hint while live is on");
   ctx.state._vacuumImport.status = { ...FIX("vacuum_status_linked"), link: { ...FIX("vacuum_status_linked").link, enabled: false } };
   ctx.onRender();
-  check("block-setup", hint() && hint().textContent === "Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.",
+  check("block-setup", hint() && hint().textContent === "Tick this to see the robovac on the Atlas. The Beacon improvement program on its card needs it too.",
     hint() && hint().textContent);
+}
+
+// Roborock Custom Map's map (an image entity with calibration_points, 2026-12-06): offered with the maps, read like a
+// camera; Roborock's own map image (no calibration_points) is not offered. Linked from it, no live box: its picture
+// never says where the robot is. Its fit preview never asks the cameras' map-data proxy; a camera's still does.
+{
+  let wrap = null;
+  const S0 = FIX("vacuum_status_linked");
+  const lk = { ...S0.link, enabled: false, ref: "image.s7_home_custom", vacuum_entity: "vacuum.s7" };
+  const ctx = makeCtx({ answers: { vacuum_import_preview: null } });
+  ctx.hass.states = { "camera.front_door": { state: "idle", attributes: {} }, "camera.mova_p10_map": { state: "idle" },
+    "image.s7_home_custom": { state: "2026-12-06T09:40:00+00:00", attributes: { calibration_points: [] } },
+    "image.s7_home": { state: "2026-12-06T09:41:00+00:00", attributes: { entity_picture: "/api/image_proxy/image.s7_home" } } };
+  ctx.state._vacuumImport = { open: true, preview: null, status: { ...S0, link: lk, live: null }, pending: [], busy: false,
+    cam: "image.s7_home_custom" };
+  ctx.onRender = () => { wrap = VI.vacuumImportBlock(ctx, "main"); };
+  ctx.onRender();
+  await ticks(10);
+  const opts = all(all(wrap, "select")[0], "option").map(o => o.getAttribute("value"));
+  check("block-image", JSON.stringify(opts) === JSON.stringify(["", "camera.mova_p10_map", "image.s7_home_custom", "camera.front_door"])
+    && all(wrap, "select")[0].value === "image.s7_home_custom", opts);
+  await press(all(wrap, "button").find(b => b.textContent === "Read camera"));
+  const asked = ctx.sent.filter(m => m.type === "padspan_ha/vacuum_import_preview");
+  check("block-image", asked.length === 1 && asked[0].entity_id === "image.s7_home_custom" && asked[0].floor_id === "main", asked);
+  const span = (k) => all(wrap, "span").find(x => x.getAttribute("data-vacuum") === k);
+  const liveBox = all(wrap, "label").find(l => String(l.textContent).includes("Show the robovac live"));
+  check("block-image", span("no-live") && span("no-live").textContent === "Its map picture doesn't say where the robovac is, so it can't be shown live on the maps."
+    && !span("live-hint") && !liveBox, wrap.textContent);
+  // A camera's link keeps its live box, as before.
+  ctx.state._vacuumImport.status = { ...S0, link: { ...S0.link, enabled: false } };
+  ctx.onRender();
+  check("block-image", !span("no-live") && span("live-hint") && all(wrap, "label").some(l => String(l.textContent).includes("Show the robovac live")), wrap.textContent);
+  // The fit preview: the map-data proxy for a camera read from its attributes, never for an image entity.
+  const urls = [];
+  const fctx = makeCtx();
+  fctx.hass.fetchWithAuth = async (u) => { urls.push(u); return { ok: false }; };
+  for (const ref of ["image.s7_home_custom", "camera.mova_p10_map"]) {
+    L.fitPart(fctx, el("div"), { ...FIX("preview_fit"), read: { read: "camera_attrs", ref, format: "attrs" } }, "main", async () => {}, () => "Robovac map");
+    fctx.state._robotLink = null;
+  }
+  await ticks(4);
+  check("block-image", JSON.stringify(urls) === JSON.stringify(["/api/camera_map_data_proxy/camera.mova_p10_map"]), urls);
 }
 
 // In German.
@@ -429,14 +471,14 @@ const viewBoxOf = (html) => (/viewBox="([^"]+)"/.exec(html) || [, ""])[1].split(
   const { box } = fitBox(ctx, FIX("preview_fit"));
   const de = box.textContent;
   check("german", lang === "de" && de.includes("An den Räumen dieser Etage ausrichten") && de.includes("Vorgeschlagene Anpassung (Wert 58 %)")
-    && de.includes("Study → (zwischen Räumen)") && btnText(box, "Roboter mit dieser Etage verknüpfen (deine Räume bleiben)")
+    && de.includes("Study → (zwischen Räumen)") && btnText(box, "Saugroboter mit dieser Etage verknüpfen (deine Räume bleiben)")
     && btnAria(box, "Nach rechts schieben") && !de.includes("Suggested fit"), de);
   const nf = fitBox(makeCtx(), FIX("preview_no_fit")).box.textContent;
   check("german", nf.includes("Keine Anpassung vorzuschlagen") && nf.includes("(hier 1)") && nf.includes("(hier 7)"), nf);
   const b2 = el("div");
   L.refitPart(makeCtx({ model: P10_MODEL }), b2, FIX("vacuum_status_linked").link, () => {});
-  check("german", btnText(b2, "Karte des Roboters neu anpassen") && b2.textContent.includes("An den Räumen von Main ausgerichtet, Wert 68 %."), b2.textContent);
-  check("german", L.LINK_REFUSED.no_fit().startsWith("Lies die Karte des Roboters zuerst noch einmal"), L.LINK_REFUSED.no_fit());
+  check("german", btnText(b2, "Karte des Saugroboters neu anpassen") && b2.textContent.includes("An den Räumen von Main ausgerichtet, Wert 68 %."), b2.textContent);
+  check("german", L.LINK_REFUSED.no_fit().startsWith("Lies die Karte des Saugroboters zuerst noch einmal"), L.LINK_REFUSED.no_fit());
   await I.useLanguage({ language: "en" }, ["robot"]);
 }
 

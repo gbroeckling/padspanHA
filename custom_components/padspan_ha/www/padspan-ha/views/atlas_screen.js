@@ -185,8 +185,13 @@ function paint(st){
     // the panel's bottom right, where Live Aboard's is, until the foot shows.
     const pin = st.below && !alone && shownOf(st);
     c.full.classList.toggle("lv-alone-pin", pin);
-    if (pin) { const r = coverRect(hostOf(st), false); c.card.style.setProperty("--lv-pin-r", `${Math.max(12, Math.round((window.innerWidth || 0) - r.left - r.width + 12))}px`); }
-    else c.card.style.removeProperty("--lv-pin-r");
+    // Where a lower corner's card goes while pinned: the panel's right (the robot's card) and its left (the visitors).
+    if (pin) {
+      const r = coverRect(hostOf(st), false);
+      c.card.style.setProperty("--lv-pin-r", `${Math.max(12, Math.round((window.innerWidth || 0) - r.left - r.width + 12))}px`);
+      c.card.style.setProperty("--lv-pin-l", `${Math.max(12, Math.round(r.left + 12))}px`);
+    }
+    else { c.card.style.removeProperty("--lv-pin-r"); c.card.style.removeProperty("--lv-pin-l"); }
     const t = fullLabel(st.fsOn, canFull(hostOf(st)));
     c.full.title = t;
     c.full.setAttribute("aria-label", t);

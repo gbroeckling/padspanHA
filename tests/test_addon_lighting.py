@@ -343,9 +343,15 @@ def test_needs_update_is_said_and_revokes_nothing(monkeypatch, gates) -> None:
 
 
 def test_needs_update_in_a_valid_answer_keeps_the_key_as_an_add_on_key_never_pro(monkeypatch) -> None:
-    """A valid answer saying needs_update and nothing else (no plan, tier or add-on this PadSpan knows): the key is
-    kept as an add-on key, said on the licence card, at activation and on the daily check alike; never Pro."""
-    answer = {"valid": True, "status": "needs_update", "addons": [], "expires_at": "2028-11-25 10:00:00", "days_left": 730}
+    """A valid answer saying needs_update with no tier or add-on this PadSpan knows: the key is kept as an add-on key,
+    said on the licence card, at activation and on the daily check alike; never Pro. Without its plan the answer is
+    incomplete (R1, tests/test_r1_licence.py): activation stores nothing and says the busy line, the daily check changes
+    nothing; never Pro either."""
+    bare = {"valid": True, "status": "needs_update", "addons": [], "expires_at": "2028-11-25 10:00:00", "days_left": 730}
+    assert licence.answer_tier(bare) == "free"
+    data, result, _sent = _activate(monkeypatch, {}, bare)
+    assert result == {"ok": False, "status": "busy"} and "forensics_license_key" not in data
+    answer = {**bare, "plan": "addons"}
     assert licence.answer_tier(answer) == "free"
     data, result, _sent = _activate(monkeypatch, {}, answer)
     assert result["ok"] is True and result["status"] == "needs_update"

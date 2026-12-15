@@ -241,8 +241,14 @@ def test_a_person_asks_for_the_figure_only():
     text, s = P.request("person", "sofa")
     _well_formed(s)
     fig = B.data()["figure"]
-    assert {k.removeprefix("param_") for k in s if k.startswith("param_")} == {p["key"] for p in fig["params"]}
-    assert {k.removeprefix("color_") for k in s if k.startswith("color_")} == set(fig["colors"])
+    # Every setting a photo can show; never how the figure is drawn (the person's choice) nor a beard (a face): FIGURE's
+    # ai: false, which keep what the figure had.
+    asked = {k.removeprefix("param_") for k in s if k.startswith("param_")}
+    assert asked == {p["key"] for p in fig["params"] if p.get("ai") is not False}
+    assert {"top", "bottom"} <= asked and not {"style", "beard"} & asked
+    assert {p["key"] for p in fig["params"] if p.get("ai") is False} == {"style", "beard"}
+    # Every colour but the eyes' (FIGURE's colorNoAi: a face's).
+    assert {k.removeprefix("color_") for k in s if k.startswith("color_")} == set(fig["colors"]) - {"eyes"} and fig["colorNoAi"] == ["eyes"]
     assert not {"kind", "title", "width_m", "rooms"} & set(s), "a figure has no recipe, no details"
     assert "never a likeness" in text and "do not say who" in text.lower()
 
@@ -317,6 +323,8 @@ def test_tags_and_scanners_are_device_looks():
 def test_a_person_gives_figure_settings_and_nothing_else():
     fig = B.data()["figure"]
     p0 = fig["params"][0]
+    # The first setting a photo is asked for (how the figure is drawn is never read off one).
+    p0 = next(p for p in fig["params"] if p.get("ai") is not False)
     ans = {f"param_{p0['key']}": 99, **{f"color_{n}": "#102030" for n in fig["colors"]}, "name": "Alex"}
     out = P.parse("person", None, ans)
     assert out["ok"] and set(out) == {"ok", "target", "figure"} and out["figure"]["origin"] == "photo"
@@ -324,7 +332,9 @@ def test_a_person_gives_figure_settings_and_nothing_else():
     assert params == B.clamp_figure(params) and "name" not in params
     if p0["type"] in ("int", "num"):
         assert params[p0["key"]] == p0["max"]
-    assert set(params["colors"]) == set(fig["colors"]) and set(params["colors"].values()) == {"#102030"}
+    # Every colour read off the photo; the eyes' (never asked for: an answer for them is not read) is the default.
+    assert set(params["colors"]) == set(fig["colors"]) and {v for k, v in params["colors"].items() if k != "eyes"} == {"#102030"}
+    assert params["colors"]["eyes"] == fig["colors"]["eyes"] and params["style"] == "simple"
     assert P.parse("person", None, {"name": "Alex", "age": 40})["ok"] is False
 
 

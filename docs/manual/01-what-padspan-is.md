@@ -87,6 +87,9 @@ apart gives you rooms.
 - **Yesterday at home** (off until you turn it on): one message each morning about the day before,
   with comings and goings, guests, the rooms empty longest and lights left on in empty rooms
   ([chapter 13](13-alerts.md#yesterday-at-home)).
+- **Tell a person** (off until you turn it on; PadSpan Pro): tap someone on the map and type a
+  message. It is said on a speaker in the room they are in, or sent to their phone, or kept until
+  they are home ([chapter 13](13-alerts.md#tell-a-person)).
 - **Lights follow people**: a room's lights go on when someone with a named phone, watch or tag
   comes in, and off once the room has been empty for its delay. A light turned off by hand stays off
   until everyone has left ([chapter 14](14-home-assistant-reference.md#lights-follow-people)). Three
@@ -106,9 +109,9 @@ These need only Home Assistant.
   what it will make** and **Make the rough house** ([chapter 9](09-setup-the-map.md#start-with-a-rough-house)).
 - **Any plan you have**: a picture or a photo of a sketch, a PDF, a blank floor of a size you type, a
   plan file from Easy Floorplan, a DXF or a Floorplanner file, a Sweet Home 3D file, a room scan from
-  an iPhone or iPad Pro with LiDAR (drawn to scale, nothing to measure), or a robot vacuum's map
+  an iPhone or iPad Pro with LiDAR (drawn to scale, nothing to measure), or a robovac's map
   (experimental). See [chapter 9](09-setup-the-map.md). From December 1, 2026, a LiDAR scan needs Pro
-  or the Advanced map creation add-on, and a robot vacuum's map Pro, the Robot vacuum add-on or a
+  or the Advanced map creation add-on, and a robovac's map Pro, the Robot vacuum add-on or a
   Bright Pro key.
 - **Rooms, floors and heights**: draw each room, set each floor's height, and give a room its
   ceiling height and split level.
@@ -156,7 +159,7 @@ One Pro key covers up to five homes (with more than two, each keeps its usage re
 | **PadSpan Pro** | `pro` | Everything above, plus: exact placement on the Atlas (each light's shape, size and angle, WLED, Automorph, Showcase), Live Aboard (your house in 3D, experimental) with Furnish, wall mode and the new layout, the Atlas as Overview, people on the map, the AI features, and every add-on. From December 1, 2026, placing, the plain wall screen and the 3D house are free; Pro keeps the shapes, Furnish, people, the 3D editor, the director, and the wall screen's night dimming, burn-in shift, floors in turn and Fully Kiosk motion wake. |
 | **Add-ons** | `free`, with add-ons | One feature each, for an install without Pro: Audio, Alarm & security, Wi-Fi coverage, Climate & air quality (listed as Climate map in PadSpan 0.38.300 to 0.38.303), Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301), Vacation Mode & presets, Looks pack, Presence insights (Locate, Busy Times and Forensics) and Advanced smart lighting, and, from December 1, 2026, Advanced map creation and Robot vacuum. Each covers 2 years, on up to three homes ([chapter 25](25-padspan-pro.md#add-ons)). |
 | [**PadSpan Bright**](https://github.com/gbroeckling/padspanBright) | none | A separate, lighter download made from the same code: only the Atlas, for a house that wants its lights on a map and no presence tracking. |
-| **PadSpan Bright Pro** | `bright` | Bright's placement tools (placement, shapes, WLED's Advanced controls, Automorph, Showcase) and the alarm controls, on a Bright install. Sold until December 15, 2026. |
+| **PadSpan Bright Pro** | `bright` | Bright's placement tools (placement, shapes, WLED's Advanced controls, Automorph, Showcase) and the alarm controls, on a Bright install. |
 
 A PadSpan Pro key also opens Bright's tools, if you install Bright instead.
 

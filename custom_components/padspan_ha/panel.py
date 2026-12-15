@@ -134,8 +134,19 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
 
     from homeassistant.components import panel_custom
 
+    # What the settings say about both panels, read once.
+    _lights_on = _admin_only = False
+    try:
+        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        if _st and _st.data:
+            _lights_on = bool(_st.data.get("lights_panel_enabled", False))
+            _admin_only = bool(_st.data.get("panels_admin_only", False))
+    except Exception:
+        _quiet_error("panel:setup_panel")
+        pass
+
     async def _register_panel(**kwargs: Any) -> None:
-        ret = panel_custom.async_register_panel(**kwargs)
+        ret = panel_custom.async_register_panel(require_admin=_admin_only, **kwargs)
         if inspect.isawaitable(ret):
             await ret
 
@@ -147,7 +158,6 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         # Radar for the presence product, a lamp for the lighting one — the
         # only visible difference in a Bright build besides its name.
         sidebar_icon="mdi:radar" if edition() == "full" else "mdi:lightbulb-on-outline",
-        require_admin=False,
         module_url=f"{STATIC_URL}/padspan-ha/panel.js?v={VERSION}&b={ASSET_ID}&cb=full",
         config={
             "title": "PadSpan HA",
@@ -159,14 +169,6 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
 
     # Atlas panel — only register if enabled in settings (on by default since
     # 0.38.85; Settings → UI Structure turns it off)
-    _lights_on = False
-    try:
-        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        if _st and _st.data:
-            _lights_on = bool(_st.data.get("lights_panel_enabled", False))
-    except Exception:
-        _quiet_error("panel:setup_panel")
-        pass
     if _lights_on:
         await _register_panel(
             hass=hass,
@@ -174,7 +176,6 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
             frontend_url_path="padspan-lights",
             sidebar_title="Atlas",
             sidebar_icon="mdi:lightbulb-group",
-            require_admin=False,
             module_url=f"{STATIC_URL}/padspan-ha/lights_panel.js?v={VERSION}&b={ASSET_ID}",
             config={
                 "title": "Atlas",

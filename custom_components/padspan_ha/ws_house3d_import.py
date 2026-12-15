@@ -72,7 +72,7 @@ KIND_PHRASES: tuple[tuple[str, str], ...] = (
     ("night stand", "nightstand"), ("foot stool", "ottoman"), ("chest of drawers", "dresser"),
     ("washing machine", "washer"), ("lave linge", "washer"), ("tumble dryer", "dryer"), ("seche linge", "dryer"),
     ("book case", "shelf"), ("book shelf", "shelf"),
-    ("robot vacuum", "vacuum_dock"), ("charging station", "charger"),
+    ("robot vacuum", "vacuum_dock"), ("robovac", "vacuum_dock"), ("charging station", "charger"),
 )
 KIND_WORDS: dict[str, tuple[str, ...]] = {
     "sofa": ("sofa", "couch", "settee", "loveseat", "sectional", "futon", "divan", "chesterfield", "canape", "divano"),

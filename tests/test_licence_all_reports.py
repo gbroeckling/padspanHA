@@ -64,10 +64,10 @@ def test_a_warning_is_kept_and_an_answer_without_one_clears_it():
 @pytest.mark.asyncio
 async def test_the_daily_check_keeps_the_warning_and_leaves_the_licence(monkeypatch):
     hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01 00:00:00",
-                       "license_homes_warning": {}})
+                       "license_homes_warning": {}, "license_plan": "pro"})
     st = hass.data[DOMAIN][DATA_SETTINGS]
     st.async_set = AsyncMock()
-    _server_says(monkeypatch, {"valid": True, "expires_at": "2027-10-01 00:00:00", **WARN})
+    _server_says(monkeypatch, {"valid": True, "plan": "pro", "expires_at": "2027-10-01 00:00:00", **WARN})
     await _revalidate_license(hass)
     st.async_set.assert_called_once_with(license_homes_warning=LH.homes_warning(WARN))
 
@@ -75,10 +75,10 @@ async def test_the_daily_check_keeps_the_warning_and_leaves_the_licence(monkeypa
 @pytest.mark.asyncio
 async def test_a_two_home_check_writes_nothing_new(monkeypatch):
     hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01 00:00:00",
-                       "license_homes_warning": {}})
+                       "license_homes_warning": {}, "license_plan": "pro"})
     st = hass.data[DOMAIN][DATA_SETTINGS]
     st.async_set = AsyncMock()
-    _server_says(monkeypatch, {"valid": True, "expires_at": "2027-10-01 00:00:00", "homes_used": 2})
+    _server_says(monkeypatch, {"valid": True, "plan": "pro", "expires_at": "2027-10-01 00:00:00", "homes_used": 2})
     await _revalidate_license(hass)
     assert not any("license_homes_warning" in c.kwargs for c in st.async_set.call_args_list)
 
@@ -105,7 +105,7 @@ async def test_needs_all_reports_ends_pro_now_and_names_the_homes(monkeypatch):
     await _revalidate_license(hass)
     assert not any("forensics_license_expires" in c.kwargs for c in st.async_set.call_args_list), "repeats change nothing"
     # Every home's report back on: the next valid answer brings the real date back.
-    _server_says(monkeypatch, {"valid": True, "expires_at": "2027-10-01 00:00:00"})
+    _server_says(monkeypatch, {"valid": True, "plan": "pro", "expires_at": "2027-10-01 00:00:00"})
     await _revalidate_license(hass)
     assert data["forensics_license_expires"] == "2027-10-01 00:00:00" and data["license_home_status"] == ""
     assert _pro_expiry_state(hass)["active"] is True and data["license_homes_warning"] == {}

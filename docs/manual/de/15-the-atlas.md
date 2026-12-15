@@ -33,7 +33,7 @@ kostenlosen Karte: Formen bleiben bei Pro); **Erweiterte smarte Beleuchtung** (P
 Tag folgen, schlafen gehen und dich wecken, die Advanced-Steuerung von WLED, Automorph, Fit room,
 Light spread, Scene, Ripple, Hide untouched, Leuchtenformen mit ihrer Größe und ihrem Winkel und das
 Festlegen der Art; Platzieren bleibt bis zum 1. Dezember 2026 bei Pro); und ab
-dem 1. Dezember 2026 **Saugroboter** (der Roboter auf der Karte und in 3D, mit seiner Karte).
+dem 1. Dezember 2026 **Saugroboter** (der Saugroboter auf der Karte und in 3D, mit seiner Karte).
 
 ## So kommst du hin
 
@@ -189,6 +189,17 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
       Hak einen Raum an, und er spielt, was dieser Raum spielt, mit eigener Lautstärke; nimm den
       Haken weg, oder **Gruppe verlassen**. Die Zeile sagt „mit Küche, Arbeitszimmer“, solange sie
       gruppiert ist.
+    - **Abspielen**: nur bei einem Player von Music Assistant, auch solange er aus ist: Musik im
+      Raum starten. Die Karte hat, von oben nach unten, **Musik hierher holen** (eine Zeile für
+      jeden anderen Raum, dessen Music-Assistant-Player spielt oder pausiert ist: **Hierher holen**
+      bringt die Musik dieses Raums samt Warteschlange in diesen), ein Suchfeld (ab zwei
+      Buchstaben: Playlists, Alben, Titel und Künstler) und, solange das Feld leer ist, **Zuletzt
+      gehört** und **Favoriten** (Playlists, Alben und Titel). Ein Druck, und es läuft im Raum.
+      Das braucht die Integration Music Assistant in Home Assistant (Home Assistant 2025.1 oder
+      neuer) und zeigt, was Music Assistant aus den dort verbundenen Diensten hat, darunter Spotify
+      und SoundCloud; keine Radiosender, Podcasts oder Hörbücher. PadSpan speichert nichts davon
+      und meldet sich bei keinem Musikdienst an. Cover-Bilder lädt dein Browser von der Adresse,
+      die Music Assistant nennt; das kann der Bildserver des Musikdienstes sein.
 
     Was ein Player nicht kann, fehlt oder ist grau. **Alle Audioquellen im Haus aus**, nach den
     Playern und nur, solange im Haus etwas spielt, schaltet nach einer Rückfrage jeden einem Raum
@@ -204,7 +215,8 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
   der Zeile **Audio** im **⋯** (nie auf einem Wandbildschirm) öffnet **Räume zuordnen** (**Control4
   mit HA abgleichen**, wo Control4 das einzige System ist): eine Karte mit jedem Player, nach System,
   und einem Raum für jeden, oder **Nicht auf der Karte**. Beim ersten Mal rät sie nach dem Bereich des
-  Players in Home Assistant, sonst nach seinem Namen, und **Audio** anzuhaken, solange nichts
+  Players in Home Assistant, sonst nach seinem Namen (ein Lautsprecher, der sowohl direkt als auch
+  über Music Assistant erscheint, wird einmal vorgeschlagen, als der von Music Assistant), und **Audio** anzuhaken, solange nichts
   zugeordnet ist, öffnet sie sofort. Mehrere
   Player können sich einen Raum teilen (etwa eine Control4-Zone und eine Denon-Zone): ▲ und ▼ legen
   ihre Reihenfolge fest, und dem ersten folgt der Lautsprecher auf der Karte. Jede Wahl wird sofort
@@ -218,9 +230,13 @@ eines Raums haben in derselben Liste eigene Zeilen: **Beschattung** (kostenlos,
   eingestellt wird: Der Schieberegler behält seine 0 bis 100, markiert den Teil über der Grenze und
   hält dort an, **+** hält dort an, und **Teilen** hält sie ein.
 - **Welche Player**: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-  Triad, Denon, Yamaha und Anthem, nach der Integration in Home Assistant, aus der sie kommen.
-  **Lautsprecher aus Home Assistant einbeziehen** auf der Zuordnungskarte (aus, bis angehakt) nimmt
-  jeden anderen Player mit Lautstärke dazu: Music Assistant, ESPHome, Cast, Fernseher.
+  Triad, Denon, Yamaha und Anthem, nach der Integration in Home Assistant, aus der sie kommen, und
+  Lautsprecher von Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox,
+  Snapcast und Bang & Olufsen (mit Lautstärke und kein Fernseher).
+  **Andere Player aus Home Assistant einbeziehen** auf der Zuordnungskarte (aus, bis angehakt) nimmt
+  jeden anderen Player mit Lautstärke dazu: Fernseher, ESPHome, DLNA. Ein Haus, das zugeordnet
+  wurde, bevor die Lautsprecher ohne diesen Haken angeboten wurden, bleibt genau so, bis ein
+  Administrator die Zuordnungskarte erneut speichert.
 
 Audio braucht PadSpan Pro oder das Add-on Audio. Die **⋯**-Liste gehört zum neuen Layout von
 PadSpan Pro und eines Wanddisplays; auf dem klassischen Layout macht **Einstellungen → Atlas → Atlas — Mapped Light Control
@@ -286,11 +302,23 @@ der Karte.
 - **Follow the day**: kühl und hell am Mittag, warm bei Sonnenaufgang und Sonnenuntergang, gedimmt
   und wärmer durch die Nacht, jede Minute mit einem langsamen Übergang nachgeführt. Wählst du selbst
   eine Farbe oder Helligkeit, hört es auf, bis das Team das nächste Mal eingeschaltet wird oder bis du
-  wieder **Follow the day** wählst. **Sleep** ist eine gedimmte, warme Einstellung. Die Zahlen der
+  wieder **Follow the day** wählst. Soll eine Farbe länger bleiben, hak auf der Karte des Teams unter
+  **Advanced** **A colour set by hand stays for the day** an: Dann kommt sie nach dem Aus- und
+  Einschalten und nach einem Neustart wieder, bis vier Uhr morgens. **Sleep** ist eine gedimmte, warme
+  Einstellung. Die Zahlen der
   Kurve (**Brightest, by day**, **Dimmest, at midnight**, **Coolest, at noon**,
   **Warmest, at sunrise and sunset**, **Sleep: brightness**, **Sleep: colour**) kannst du ändern.
 - **Ein langsames Überblenden** von bis zu 100 Minuten, aus einer Automation: Solange es läuft,
   verändert der Tag das Licht nicht.
+- **Same colour, own on and off**: Lichter im selben Raum, die für sich geschaltet werden, zum
+  Beispiel zwei Uplights an smarten Steckdosen neben den Deckenspots. Hak sie in dieser Liste an
+  statt unter **Its bulbs**. Solange eins an ist, zeigt es die Farbe des Teams (die des Tages, eine
+  von dir gewählte oder Sleep), ob das Team an ist oder nicht, und das Team schaltet es nie. Hängt
+  ein Licht an einer smarten Steckdose oder einem Schalter, wähl ihn unter **Powered by**, dann
+  bekommt es seine Farbe, sobald es wieder angeht. **They follow the day's brightness too** dimmt
+  sie mit dem Tag; eine Helligkeit, die du am Team einstellst, bleibt die des Teams. Eine Farbe, die
+  du an einem dieser Lichter einstellst, gehört nur ihm, bis es das nächste Mal angeht oder du am
+  Team eine wählst. Auf der Karte ist jedes ein eigenes Licht.
 
 **Auf der Karte** ist ein Power-Team ein einziges Ding: Platzier den Dimmer, eine seiner Birnen oder
 das Licht des Teams. Ein Tippen schaltet das Team, Ziehen dimmt es, und Halten öffnet seine Karte.
@@ -304,6 +332,8 @@ in**), mit:
 - **Follow the day** und **Sleep**;
 - dem **Power** des Wanddimmers, mit **Cut power** und **Power on**;
 - jeder Birne, mit **Try again** für eine, die nicht geantwortet hat;
+- **Same colour, own on and off**: was jedes dieser Lichter zeigt. Ein Tippen öffnet die Karte dieses
+  Lichts;
 - **A tap's off**: was ein Tippen auf der Karte tut, wenn das Team an ist;
 - **The day's light**: wann der Tag dieses Lichts beginnt und endet: **Sunrise moved by** und
   **Sunset moved by** einige Minuten, oder **Day starts at a fixed time** und **Day ends at a fixed
@@ -359,7 +389,7 @@ auszuschalten braucht einen Administrator.
 ## Wetter draußen
 
 Wenn es regnet oder schneit, fällt auf dem Atlas zarter Regen oder Schnee rund um das Haus, nie über
-einem Raum. PadSpan Pro oder PadSpan Bright Pro animiert das Wetter; die kostenlose Karte zeigt es
+einem Raum. PadSpan Pro animiert das Wetter; die kostenlose Karte zeigt es
 unbewegt. Richte es ein unter
 **Einstellungen → Atlas → Atlas — Mapped Light Control → Outdoor weather** (Modus Erweitert): der
 Schalter (ab Werk an), ein Regensensor (freiwillig), die Wetter-Entität, der Warnungssensor (wird

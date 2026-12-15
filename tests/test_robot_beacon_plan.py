@@ -282,9 +282,9 @@ def test_pauses_made_by_the_rule_never_pass_30_percent_of_the_cleaning_time(seed
 
 
 def test_planned_and_the_forecast():
-    assert P.planned(None, 3) == 0
-    assert P.planned(1050.0, 8) == 3 and P.planned(10_000.0, 8) == 8 and P.planned(10_000.0, 3) == 3
-    assert P.planned(349.0, 3) == 0
+    assert P.planned(None) == 0
+    assert P.planned(1050.0) == 3 and P.planned(10_000.0) == 28
+    assert P.planned(349.0) == 0
     assert P.forecast_s([900.0, 1200.0, 600.0, 3000.0], 50.0) == 1200.0, "the median of the last 3"
     assert P.forecast_s([], 30.0) == pytest.approx(1200.0), "30 m² at 1.5 m² a minute"
     assert P.forecast_s([], None) is None and P.forecast_s([], 0) is None
@@ -321,11 +321,34 @@ def test_pauses_in_one_outing_are_2_m_apart():
     assert P.pick(S2, st) == {"stream": None, "why": "apart"}                 # 1.75 m
 
 
-@pytest.mark.parametrize("scope, made, why", [("rooms", 3, "cap"), ("house", 3, None), ("house", 8, "cap")])
-def test_caps_3_for_a_room_clean_and_8_for_the_house(scope, made, why):
+@pytest.mark.parametrize("level", [None, "off", "light", "medium", "heavy"])
+@pytest.mark.parametrize("scope", ["rooms", "house"])
+def test_no_fixed_number_of_pauses_on_any_setting(scope, level):
+    """Twenty made already, all far away: the next is still picked. Only the 30 % budget (budget_ok) and the 2 m between
+    pauses say no (the owner, 2026-12-14)."""
+    far = [{"x_m": 100.0 + 10 * i, "y_m": 0.0, "stream": "probe", "new": True} for i in range(20)]
+    assert P.pick(S1, _st(scope=scope, level=level, survey=[S1], area=[S1], pauses=far)).get("stream") == "survey"
+
+
+def test_the_30_percent_is_reached_on_a_101_minute_clean():
+    """The limits worked together, not each alone: pauses taken whenever the budget allows reach what `planned` says and
+    fill the 30 %, to within one pause. (A fixed 3 sat on top of the budget and this clean got 4.5 %.)"""
+    made, cleaning = 0, 6060.0
+    for minute in range(102):
+        while P.budget_ok(made * (P.PAUSE_S + P.RESUME_ALLOW_S), minute * 60.0):
+            made += 1
+    assert made == P.planned(cleaning) == 17
+    assert 0.30 - (P.PAUSE_S + P.RESUME_ALLOW_S) / cleaning <= made * (P.PAUSE_S + P.RESUME_ALLOW_S) / cleaning <= 0.30
+
+
+@pytest.mark.parametrize("level", ["light", "medium", "heavy"])
+@pytest.mark.parametrize("made, wanted", [(0, "survey"), (1, "probe"), (2, "probe"), (3, "probe"), (4, "survey")])
+def test_a_setting_that_adds_points_gives_the_survey_one_pause_in_four(made, wanted, level):
     far = [{"x_m": 100.0 + 10 * i, "y_m": 0.0, "stream": "probe", "new": True} for i in range(made)]
-    got = P.pick(S1, _st(scope=scope, survey=[S1], area=[S1], pauses=far))
-    assert got.get("why") == why
+    st = _st(level=level, survey=[S1], area=[S1, PR], pauses=far, values={S1["id"]: 1.0, PR["id"]: 1.0})
+    other = PR if wanted == "survey" else S1
+    assert P.pick(other, st)["stream"] is None, "the other stream waits its turn"
+    assert P.pick(S1 if wanted == "survey" else PR, st)["stream"] == wanted
 
 
 def test_slot_one_is_a_survey_cell():
@@ -434,7 +457,7 @@ def test_with_nothing_new_left_the_farthest_from_earlier_pauses_go_first():
 
 
 def test_every_why_word_is_in_the_closed_list():
-    assert set(P.WHY) == {"no_cell", "apart", "cap", "spent", "recent", "not_new", "wait_survey", "wait_turn",
+    assert set(P.WHY) == {"no_cell", "apart", "spent", "recent", "not_new", "wait_survey", "wait_turn",
                           "low_value"}
     assert P.STREAMS == ("survey", "probe", "revisit", "reference")
 

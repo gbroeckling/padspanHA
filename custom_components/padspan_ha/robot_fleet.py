@@ -52,7 +52,7 @@ FRESH_POLLS = 3                        # a kept Atlas read says what a robot doe
 # Every robot command's own key (ws_vacuum, ws_robot_*): absent is robot 1.
 ROBOT = {vol.Optional("robot"): vol.In(ROBOT_IDS)}
 UNKNOWN_CODE = "unknown_robot"
-UNKNOWN_MESSAGE = "That robot is no longer set up in PadSpan: close its card and open it again"
+UNKNOWN_MESSAGE = "That robovac is no longer set up in PadSpan: close its card and open it again"
 
 
 class UnknownRobot(Exception):
@@ -208,7 +208,7 @@ def name_of(hass, vs: Any) -> str:
     name = str(((getattr(st, "attributes", None) or {}).get("friendly_name")) or "").strip() if st is not None else ""
     if not name:
         name = next((e["name"] for e in entries(hass) if e["id"] == rid), "")
-    return (name or f"Robot {rid}")[:NAME_MAX]
+    return (name or f"Robovac {rid}")[:NAME_MAX]
 
 
 def _host(url: str) -> str:
@@ -332,7 +332,7 @@ async def _add(hass, eid: str, url: str) -> dict:
     have = entries_of(vs1)
     if 1 + len(have) >= MAX_ROBOTS:
         vi.robot_count(hass, "fleet_full")
-        raise FleetRefused("fleet_full", f"PadSpan takes up to {MAX_ROBOTS} robot vacuums in a house")
+        raise FleetRefused("fleet_full", f"PadSpan takes up to {MAX_ROBOTS} robovacs in a house")
     if bool(eid) == bool(url):
         raise FleetRefused("invalid", "Pick one of Home Assistant's vacuums, or give a Valetudo address")
     stores = loaded(hass)
@@ -340,7 +340,7 @@ async def _add(hass, eid: str, url: str) -> dict:
         if not eid.startswith("vacuum.") or hass.states.get(eid) is None:
             raise FleetRefused("not_vacuum", "Pick one of Home Assistant's vacuum entities")
         if any(entity_of(vs) == eid for vs in stores) or any(e["entity_id"] == eid for e in have):
-            raise FleetRefused("already_added", "That robot is already set up in PadSpan")
+            raise FleetRefused("already_added", "That robovac is already set up in PadSpan")
     else:
         try:
             vi.valetudo_map_url(url)
@@ -349,7 +349,7 @@ async def _add(hass, eid: str, url: str) -> dict:
         if "@" in urlsplit(url).netloc:
             raise FleetRefused("bad_login", "Put the user and password in their own boxes, not in the address")
         if any(same_url(vr.robot_base(vs), url) for vs in stores) or any(same_url(e["url"], url) for e in have):
-            raise FleetRefused("already_added", "That robot is already set up in PadSpan")
+            raise FleetRefused("already_added", "That robovac is already set up in PadSpan")
     free = [i for i in ROBOT_IDS if i != FIRST and i not in {e["id"] for e in have}]
     fleet = hass.data.setdefault(DOMAIN, {}).setdefault(DATA_FLEET, {})
     # This robot's own store, left under a free id: taken back. Else the first free id, emptied.
@@ -443,7 +443,7 @@ async def async_remove(hass, rid: str) -> None:
     (unlinking it is its card's own). Points a run of it put into calibration stay there, as an unlinked robot's do;
     its card's Undo goes with it."""
     if rid == FIRST:
-        raise FleetRefused("first_robot", "The first robot stays: unlink it on its own card instead")
+        raise FleetRefused("first_robot", "The first robovac stays: unlink it on its own card instead")
     async with _lock(hass):
         vs1 = await first(hass)
         if rid not in {e["id"] for e in entries_of(vs1)}:

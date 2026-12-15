@@ -40,7 +40,7 @@ Häng diese an die Adresse der Seite PadSpan HA an:
 
 | Adresse | Was sie tut |
 |---|---|
-| `/padspan-ha?kiosk=1` | Blendet PadSpans eigenes Menü und seine Leisten aus und zeigt nie Angebote für den Testzeitraum oder Einladungen |
+| `/padspan-ha?kiosk=1` | Blendet PadSpans eigenes Menü und seine Leisten aus und zeigt nie Angebote für den Testzeitraum oder Einladungen; die Übersicht wird zu einem Wandbildschirm (unten) |
 | `/padspan-ha?view=follow` | Öffnet einen bestimmten Bildschirm (`overview`, `follow`, `traceback`, `maps`…), egal, welchen der Browser zuletzt benutzt hat |
 | `/padspan-ha?view=maps&tab=lights&light=light.kitchen` | Öffnet Karten → Atlas-Editor mit einem gewählten Licht |
 
@@ -52,12 +52,39 @@ HACS) oder den Kiosk-Browser des Tablets.
 neu, damit er nie alten Code ausführt. Jeder andere Browser zeigt stattdessen eine Leiste mit einem
 Knopf **Neu laden**.
 
+## Die Übersicht als Wand: `/padspan-ha?kiosk=1`
+
+Öffne die Übersicht mit `?kiosk=1`, und sie wird zu einem Wandbildschirm, wie der Atlas:
+
+- die Karte füllt den Bildschirm, ihre Etagen für die Form dieses Bildschirms angeordnet (der
+  gespeicherte **Abstand** und **L/R** bleiben, wie sie sind), mit **Personen im Gebäude** und den
+  Zahlen der Räume, Geräte, Empfänger und Kalibrierpunkte in einer Spalte daneben;
+- die Spalte, die Beschriftungen der Karte und ihre Knöpfe wachsen mit dem Bildschirm, wie die des
+  Atlas;
+- die Knöpfe über der Karte blenden 30 Sekunden nach der letzten Berührung aus und kommen mit der
+  nächsten zurück; was etwas einrichtet (Abstand, L/R, Speichern, Zurücksetzen, An Bildschirm
+  anpassen, die Listen, die Hilfe), ist nicht an der Wand, ebenso wenig die Karten und Banner;
+- die Seitenleiste von Home Assistant wird in diesem Browser ausgeblendet, und der Bildschirm bleibt
+  wach wie an der Wand des Atlas; das nächtliche Abdunkeln und die Pixelverschiebung
+  (**Einstellungen → Atlas → Wall screens**) gelten auch.
+
+Sie ist eine Wand auf derselben Stufe wie der einfache Wandmodus des Atlas. Ist **Den Atlas als
+Übersicht zeigen** an, ist die Übersicht der Atlas, und `/padspan-lights?kiosk=1` ist seine Wand.
+
 ## Wandmodus: `/padspan-lights?kiosk=1`
 
 Öffne die Atlas-Seite mit `?kiosk=1`, und sie wird zur Wand:
 
-- das ganze Haus passt auf den Bildschirm, jede Etage von oben nach unten, und die Kopfzeile
-  verschwindet;
+- das Haus öffnet etwas näher als das ganze Haus, damit es die Breite des Bildschirms nutzt: die
+  oberste und unterste Etage werden ein wenig abgeschnitten, und die Kopfzeile verschwindet. Von Hand
+  gezoomt oder verschoben, behält dieser Bildschirm es, auch über Neustarts (**100%** zeigt das ganze
+  Haus und wird genauso behalten). **Edgecut** in seiner **⋯**-Liste geht weiter und schneidet auch links
+  und rechts ab. **Puzzleteile** in derselben Liste (aus, bis es angehakt wird) zeichnet jede Etage als
+  ein Teil in der Form ihrer Räume, eine Etage aus getrennten Teilen als ein Teil je Teil, jedes für sich
+  schräg gestellt, in seine eigene Richtung geneigt und in der Größe angepasst und so zusammengesetzt,
+  dass es den Bildschirm füllt, jeder Raum sichtbar und frei von den runden Knöpfen des Bildschirms,
+  jedes Teil auf seiner Lasche benannt. Der Bildschirm rechnet es beim ersten Mal in wenigen Sekunden
+  aus und behält es;
 - die Leiste, die Legenden, die Werkzeugleisten und Raumnamen der 3D-Ansicht und der Regen wachsen
   mit dem Bildschirm: ihre übliche Größe bei 1080p, doppelt so groß bei 4K, damit man sie quer
   durch den Raum lesen kann;

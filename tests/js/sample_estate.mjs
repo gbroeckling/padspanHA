@@ -81,7 +81,7 @@ const METHODS = ["_wsCount", "_logEvent", "_callWS", "_fetchSettings", "_loadSet
   "_recomputeDerived", "_getRoomTags", "_getLiveSnapshot", "_refreshAll", "_getMapsList", "_getModel", "_getStatus",
   "_getVersionInfo", "_runAutoDiag", "_loadAlertConfigs", "_getSetupPhones",
   "_retryDataMode", "_sampleGateOn", "_modeUnknown", "_modeAnswered", "_ensureSampleHouse", "_sampleBlocked", "_sampleCall", "_viewHass", "_syncSampleHass", "_dropHouseCaches",
-  "_keepLiveFollow", "_restoreLiveFollow", "_telemetryEvent", "_telemetryFlush", "_sampleSettingsTick", "_updateEmergencyBanner"];
+  "_keepLiveFollow", "_restoreLiveFollow", "_takeServerFollows", "_followSet", "_telemetryEvent", "_telemetryFlush", "_sampleSettingsTick", "_updateEmergencyBanner"];
 let bodies = METHODS.map(method).join("\n\n");
 // The one import of the sample house: counted, and pointed at the file.
 const IMPORT = 'import(`./sample_house.js?b=${BUILD_ID}${fails ? "&retry=" + fails : ""}`)';
@@ -165,7 +165,16 @@ function realHass(server) {
   const answer = (m) => {
     switch (m.type) {
       case "padspan_ha/settings_get": return { settings: { ...server } };
-      case "padspan_ha/settings_set": { const { type, ...rest } = m; Object.assign(server, rest); return { settings: { ...server } }; }
+      case "padspan_ha/settings_set": {
+        // follow_add / follow_remove change one key of the list held (ws_settings.py), as the server does.
+        const { type, follow_add, follow_remove, ...rest } = m;
+        Object.assign(server, rest);
+        if (follow_add || follow_remove) {
+          const drop = new Set((follow_remove || []).map(k => k.toUpperCase()));
+          server.followed_addrs = [...new Set([...(server.followed_addrs || []), ...(follow_add || []).map(k => k.toUpperCase())])].filter(k => !drop.has(k));
+        }
+        return { settings: { ...server } };
+      }
       case "padspan_ha/model_get": return JSON.parse(JSON.stringify(REAL_MODEL));
       case "padspan_ha/maps_list": return { maps: [{ id: "real_plan", name: "Ground.png", floor_id: "ground", image: { filename: "g.png", width: 800, height: 400 }, receivers: [] }],
                                             image_urls: { real_plan: "/api/padspan_ha/maps/real_plan.png?v=1" } };
@@ -842,6 +851,78 @@ await run("following in Sample mode never reaches the real follow list, and Live
     "this browser's follow choices were not given back: " + LS.getItem("padspan_followed") + " / " + LS.getItem("padspan_followAddr"));
   expect([...p.state.followedAddrs].join() === "IRK:REAL01" && p.state.followAddr === "irk:real01", "the panel still follows the sample house");
   expect(LS.getItem("padspan_follow_live") === null, "the kept copy was left behind");
+});
+
+await run("an open screen takes the follow list from every settings read, and a click changes only its own key", async () => {
+  const server = { data_mode: "live", followed_addrs: ["IRK:REAL01"] };
+  const hass = realHass(server);
+  const desk = new (browser(storage()))();      // a desktop, open all day
+  const wall = new (browser(storage()))();      // the wall screen
+  desk.setHass(hass); wall.setHass(hass);
+  await desk._refreshAll(false); await wall._refreshAll(false);
+  // The wall follows a phone: one key to the server, never the wall's whole list.
+  wall._followSet("aa:bb:cc:dd:ee:ff", true);
+  await flush();
+  const sent = hass.log.filter(e => e.type === "padspan_ha/settings_set").map(e => e.msg);
+  expect(sent.length === 1 && JSON.stringify(sent[0].follow_add) === '["AA:BB:CC:DD:EE:FF"]' && !("followed_addrs" in sent[0]),
+    "the click sent more than its key: " + JSON.stringify(sent));
+  expect(JSON.stringify(server.followed_addrs) === '["IRK:REAL01","AA:BB:CC:DD:EE:FF"]', "server list " + JSON.stringify(server.followed_addrs));
+  // The desk, opened before, has it with its next settings read (the poll's 30 s one), no reload.
+  expect(!desk.state.followedAddrs.has("AA:BB:CC:DD:EE:FF"), "the desk had it before reading");
+  await desk._fetchSettings();
+  expect(desk.state.followedAddrs.has("AA:BB:CC:DD:EE:FF") && desk.state.followedAddrs.has("IRK:REAL01"), "the desk did not take the server's list");
+  // The desk unfollows the other one: the wall's phone stays followed on the server.
+  desk._followSet("IRK:REAL01", false);
+  await flush();
+  expect(JSON.stringify(server.followed_addrs) === '["AA:BB:CC:DD:EE:FF"]', "the unfollow dropped another screen's follow: " + JSON.stringify(server.followed_addrs));
+  // A read that left before a click answers with the list from before it: the click is kept.
+  let release;
+  const answer = hass.callWS;
+  hass.callWS = (m) => (m && m.type === "padspan_ha/settings_get")
+    ? (() => { const before = { settings: { ...server } }; return new Promise(r => { release = () => r(before); }); })() : answer(m);
+  const reading = desk._fetchSettings();
+  desk._followSet("11:22:33:44:55:66", true);
+  await flush();
+  release(); await reading;
+  hass.callWS = answer;
+  expect(desk.state.followedAddrs.has("11:22:33:44:55:66"), "an older read undid this screen's click");
+  await desk._fetchSettings();
+  expect(desk.state.followedAddrs.has("11:22:33:44:55:66") && desk.state.followedAddrs.has("AA:BB:CC:DD:EE:FF"), "the next read lost it");
+  // Sample mode on the wall: its clicks stay on the wall, and a settings read leaves its sample follows alone.
+  await wall._setDataMode("sample");
+  await flush();
+  const before = JSON.stringify(server.followed_addrs);
+  wall._followSet("DEMO:ALEX_PHONE", true);
+  await wall._fetchSettings();
+  await flush();
+  expect(JSON.stringify(server.followed_addrs) === before, "a Sample-mode click reached the server");
+  expect(wall.state.followedAddrs.has("DEMO:ALEX_PHONE"), "a Sample-mode settings read replaced the sample follows");
+});
+
+await run("a server not yet restarted after the update refuses follow_add: the whole list goes, and the click stays", async () => {
+  const server = { data_mode: "live", followed_addrs: ["IRK:REAL01"] };
+  const hass = realHass(server);
+  const answer = hass.callWS;
+  // The old settings_set schema: an unknown key is refused (voluptuous, invalid_format).
+  hass.callWS = (m) => (m && m.type === "padspan_ha/settings_set" && ("follow_add" in m || "follow_remove" in m))
+    ? (hass.log.push({ kind: "callWS", type: m.type, msg: m, rest: [] }), Promise.reject({ code: "invalid_format", message: "extra keys not allowed @ data['follow_add']" }))
+    : answer(m);
+  const p = new (browser(storage()))();
+  p.setHass(hass);
+  await p._refreshAll(false);
+  p._followSet("aa:bb:cc:dd:ee:ff", true);
+  await flush();
+  expect(JSON.stringify(server.followed_addrs) === '["IRK:REAL01","AA:BB:CC:DD:EE:FF"]', "the old server never got the follow: " + JSON.stringify(server.followed_addrs));
+  await p._fetchSettings();
+  expect(p.state.followedAddrs.has("AA:BB:CC:DD:EE:FF"), "the next settings read undid the follow");
+  // Delete's unfollow, and every click after: the whole list straight away.
+  const before = hass.log.length;
+  p._followSet("IRK:REAL01", false);
+  await flush();
+  const sent = hass.log.slice(before).filter(e => e.type === "padspan_ha/settings_set").map(e => e.msg);
+  expect(sent.length === 1 && JSON.stringify(sent[0].followed_addrs) === '["AA:BB:CC:DD:EE:FF"]', "the unfollow: " + JSON.stringify(sent));
+  await p._fetchSettings();
+  expect(!p.state.followedAddrs.has("IRK:REAL01") && JSON.stringify(server.followed_addrs) === '["AA:BB:CC:DD:EE:FF"]', "the unfollow did not hold");
 });
 
 await run("the preview is per browser: one screen's Sample never turns another, nor the server", async () => {

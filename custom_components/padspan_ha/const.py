@@ -19,7 +19,7 @@ Organisation:
 
 DOMAIN = "padspan_ha"
 NAME = "PadSpan HA"
-VERSION = "0.38.317"
+VERSION = "0.38.352"
 
 # ── Config-flow option keys ───────────────────────────────────────────────────
 CONF_ENABLE_CLOUD = "enable_cloud"
@@ -56,6 +56,7 @@ DATA_OBJECTS_CACHE = "objects_cache"            # in-memory enrichment cache (no
 # restart, and the decision falls back to address heuristics until the second
 # poll rebuilds it. See beacon_identity.decide_split().
 DATA_BEACON_LAST_MACS = "beacon_last_macs"
+DATA_SHARED_BEACONS = "shared_beacons"         # beacon_identity.SharedBeacons — the iBeacon ids several beacons send
 DATA_CALIBRATION = "calibration"
 DATA_ALERTS = "alerts"
 DATA_MOVEMENT = "movement"
@@ -73,6 +74,7 @@ DATA_WLED_LOOKS = "wled_looks"               # wled_exact.WledLooksStore — eac
 DATA_HOUSE3D = "house3d"                     # house3d_store.House3dStore — Live Aboard (3D house); loaded on first use
 DATA_SUBZONES = "subzones"                   # subzones.SubzoneStore — named areas inside rooms; loaded on first use
 DATA_PLAN_AI = "plan_ai"                     # plan_ai.PlanAiStore — the plan AI's suggestions and verdicts (experimental); loaded on first use
+DATA_LOCATION_TRUTH = "location_truth"       # location_truth_store.LocationTruthStore — how often PadSpan was right, day by day; loaded on first use
 
 # What a refusal says when one of the stores above isn't there (2026-11-21):
 # the integration is still loading it, or it failed to load at start (the log
@@ -101,6 +103,7 @@ MODEL_STORE_KEY = "padspan_ha.model"
 FABRIC_STORE_KEY = "padspan_ha.fabric"
 OBJECT_STORE_KEY = "padspan_ha.objects"
 FINDMY_STORE_KEY = "padspan_ha.findmy_bridge"   # findmy.py — which address each known Find My tag uses now
+SHARED_BEACONS_STORE_KEY = "padspan_ha.shared_beacons"   # shared_beacons.py — the iBeacon ids several beacons send, and which; no file until one is told apart
 LABEL_LINKS_STORE_KEY = "padspan_ha.label_links"   # label_follow.py — which address a named device uses on screen; what it may be, never who it is
 CALIBRATION_STORE_KEY = "padspan_ha.calibration"
 ALERTS_STORE_KEY = "padspan_ha.follow_alerts"
@@ -120,6 +123,7 @@ HOUSE3D_STORE_KEY = "padspan_ha.house3d"         # house3d_store.py — Live Abo
 EMERGENCY_TEST_STORE_KEY = "padspan_ha.emergency_test"   # emergency_test.py — a running test and its kept-on tags
 SUBZONES_STORE_KEY = "padspan_ha.subzones"       # subzones.py — sub-zones (bed, couch, desk); no file until one is added
 PLAN_AI_STORE_KEY = "padspan_ha.plan_ai"         # plan_ai.py — what the plan AI suggested and what was said of it; no file until a session runs
+LOCATION_TRUTH_STORE_KEY = "padspan_ha.location_truth"   # location_truth_store.py — the daily location checks; no file until there is a check to keep
 
 # ── Filesystem / map defaults ─────────────────────────────────────────────────
 DEFAULT_FLOOR_ID = "main"

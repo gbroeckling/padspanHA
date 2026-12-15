@@ -66,12 +66,12 @@ export function tabsRow(mk, styles, robots, current, pick){
   if (!several(robots)) return null;
   const row = mk("div", `${styles.row};margin:4px 0 8px`);
   row.setAttribute("role", "tablist");
-  row.setAttribute("aria-label", t("Robot vacuums"));
+  row.setAttribute("aria-label", t("Robovacs"));
   row.setAttribute("data-robot-tabs", "");
   for (const r of robots) {
     if (!r || !r.id) continue;
     const on = String(r.id) === String(current);
-    const b = mk("button", on ? styles.primary : styles.btn, String(r.name || t("Robot {n}", { n: r.id })));
+    const b = mk("button", on ? styles.primary : styles.btn, String(r.name || t("Robovac {n}", { n: r.id })));
     b.type = "button";
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", on ? "true" : "false");
@@ -84,13 +84,13 @@ export function tabsRow(mk, styles, robots, current, pick){
 
 // Adding or removing refused (robot_fleet.FleetRefused, ws_robot_fleet.py), in words.
 export const FLEET_REFUSED = {
-  fleet_full: () => t("PadSpan takes up to {n} robot vacuums in a house.", { n: MAX_ROBOTS }),
-  already_added: () => t("That robot is already set up in PadSpan."),
+  fleet_full: () => t("PadSpan takes up to {n} robovacs in a house.", { n: MAX_ROBOTS }),
+  already_added: () => t("That robovac is already set up in PadSpan."),
   not_vacuum: () => t("Pick one of Home Assistant's vacuums."),
   invalid: () => t("Pick one of Home Assistant's vacuums, or give a Valetudo address starting with http:// or https://."),
   bad_login: () => t("Put the user and password in their own boxes, not in the address."),
-  first_robot: () => t("The first robot stays: unlink it on its own card instead."),
-  unknown_robot: () => t("That robot is no longer set up in PadSpan."),
+  first_robot: () => t("The first robovac stays: unlink it on its own card instead."),
+  unknown_robot: () => t("That robovac is no longer set up in PadSpan."),
 };
 
 /**
@@ -107,11 +107,11 @@ export function fleetPart(kit, s, robot, open, st){
   const count = Math.max(1, fleet.length);
   const box = mk("div");
   box.setAttribute("data-robovac", "robots");
-  box.appendChild(mk("div", C.h, t("Robots")));
+  box.appendChild(mk("div", C.h, t("Robovacs")));
   const said = (e) => (FLEET_REFUSED[e && e.code] ? FLEET_REFUSED[e.code]() : String((e && e.message) || e || ""));
   const row = mk("div", C.row);
   if (count < MAX_ROBOTS) {
-    row.appendChild(button(st.adding ? t("Close") : t("Add another robot"), async () => {
+    row.appendChild(button(st.adding ? t("Close") : t("Add another robovac"), async () => {
       st.adding = !st.adding;
       if (st.adding && !st.choices) {
         try { st.choices = ((await kit.raw("robot_fleet", { choices: true })) || {}).choices || []; }
@@ -122,17 +122,17 @@ export function fleetPart(kit, s, robot, open, st){
   }
   const me = fleet.find(r => String(r.id) === String(robot));
   if (String(robot) !== FIRST) {
-    row.appendChild(button(t("Remove this robot"), async () => {
-      const name = (me && me.name) || t("Robot {n}", { n: robot });
-      const q = t("Remove {name} from PadSpan? Its link, presets, runs and settings in PadSpan are deleted; points it added to calibration stay. The robot itself is not changed.", { name });
+    row.appendChild(button(t("Remove this robovac"), async () => {
+      const name = (me && me.name) || t("Robovac {n}", { n: robot });
+      const q = t("Remove {name} from PadSpan? Its link, presets, runs and settings in PadSpan are deleted; points it added to calibration stay. The robovac itself is not changed.", { name });
       if ((await kit.ask(q, t("Remove"))) !== true) return;
       try { await kit.raw("robot_fleet_remove", { robot: String(robot) }); kit.toast(t("Removed: {name}", { name })); open(FIRST); }
       catch (e) { kit.toast(said(e), true); }
     }));
   }
   box.appendChild(row);
-  box.appendChild(mk("div", C.muted, count >= MAX_ROBOTS ? t("This house has the most robots PadSpan takes ({n}).", { n: MAX_ROBOTS })
-    : t("Up to {n} robots, each with its own card, presets and settings. One Robot vacuum add-on covers them all.", { n: MAX_ROBOTS })));
+  box.appendChild(mk("div", C.muted, count >= MAX_ROBOTS ? t("This house has the most robovacs PadSpan takes ({n}).", { n: MAX_ROBOTS })
+    : t("Up to {n} robovacs, each with its own card, presets and settings. One Robot vacuum add-on covers them all.", { n: MAX_ROBOTS })));
   if (!st.adding || count >= MAX_ROBOTS) return box;
   const add = async (data) => {
     try {
@@ -156,7 +156,7 @@ export function fleetPart(kit, s, robot, open, st){
   } else if (st.choices) {
     box.appendChild(mk("div", C.muted, t("Home Assistant has no other vacuum.")));
   }
-  box.appendChild(mk("div", "font-size:12px;font-weight:600;margin-top:6px", t("A robot running Valetudo: its address")));
+  box.appendChild(mk("div", "font-size:12px;font-weight:600;margin-top:6px", t("A robovac running Valetudo: its address")));
   const arow = mk("div", C.row), url = mk("input", C.input);
   url.type = "text"; url.placeholder = "http://192.168.1.51";
   url.addEventListener("keydown", (e) => e.stopPropagation());

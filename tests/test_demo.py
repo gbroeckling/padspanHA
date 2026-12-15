@@ -29,7 +29,7 @@ _DEMO_DATA = [_DEMO / "fixture.js", *_ESTATE, _DEMO / "fake_hass.js", _DEMO / "i
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
-_BANNER = "Demo — a sample house, made-up people and devices"
+_BANNER = "Demo — a sample house, made-up devices and visitors"
 
 
 def _text(p: Path) -> str:
@@ -91,8 +91,8 @@ def test_the_bar_shares_this_view_and_speaks_german():
     # shows a language: a shared link carries neither, the sharer's choice stays theirs.
     assert "/^(utm_|fbclid$|gclid$|ref$|lang$|hl$)/" in page
     assert 'String(q.get("hl") || q.get("lang") || (navigator.languages && navigator.languages[0])' in page
-    for de in ("Demo – Beispielhaus, fiktive Personen und Geräte", "Wanddisplay", '"Teilen"', '"Kopiert"',
-               "Kostenlos installieren", '"https://padspan.traks.ca/de/#install"', '"Jetzt: "', '"zwischen zwei Räumen"', '"Gast"'):
+    for de in ("Demo – Beispielhaus, fiktive Geräte und Besucher", "Wanddisplay", '"Teilen"', '"Kopiert"',
+               "Kostenlos installieren", '"https://padspan.traks.ca/de/#install"', '"Jetzt: "', '"zwischen zwei Räumen"', '"Besucher"'):
         assert de in page, de
     # The guides, linked from the page search engines crawl most (Anleitungen in German).
     assert 'id="demo-guides" href="/guides/"' in page and '"Anleitungen"' in page

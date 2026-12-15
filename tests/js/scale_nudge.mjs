@@ -679,7 +679,7 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     ["placed", { fit: true, room: "Kitchen", score: 0.97, fits_both_ways: false, size_scan_m: [4, 3], size_room_m: [4.05, 3] }, ["placed over Kitchen", "4.0 m by 3.0 m", "drawn 4.0 m by 3.0 m"], ["scan_placed"]],
     ["placed, the drawn room off, both ways", { fit: true, room: "Study", score: 0.9, fits_both_ways: true, size_scan_m: [5.3, 4.9], size_room_m: [3.6, 5.1] },
       ["placed over Study", "the drawn room is off", "fits both ways round"], ["scan_placed_both", "scan_size_differs"]],
-    ["not placed", { fit: false }, ["couldn't be matched to this floor's rooms", "3D Stack"], ["scan_unplaced"]]]) {
+    ["not placed", { fit: false }, ["couldn't be matched to this floor's rooms", "Line up floors"], ["scan_unplaced"]]]) {
     const a = house({ tab: "upload", placed });
     let ar = await render(a);
     q(ar, '[data-rough="link"]').click(); ar = await render(a);

@@ -190,11 +190,11 @@ await tryCase("button: ⋯ beside the compass, clear of it, and the list opens g
   // This host hands in no scenes (Mapping's, say): no Scene row line (tests/js/scene_row.mjs has the sidebar's); nor
   // Audio, so no Audio line (its own case below); nor a room sheet's Shades and Thermostats (their own case too); nor
   // Energy, the robot vacuum's card or the Test emergency lighting button (offered through roomLines, as Shades and
-  // Thermostats are).
-  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button"].includes(it.key)).map(it => it.key);
+  // Thermostats are). Nor Puzzle pieces: the flat Map's layout, never in the 3D look's list.
+  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button", "puzzle"].includes(it.key)).map(it => it.key);
   check("button: ⋯ beside the compass, clear of it, and the list opens grouped with the alarms ticked and greyed",
     b && compass && b.parentNode === compass.parentNode && b.textContent === "⋯" && b.getAttribute("aria-expanded") === "true"
-    && S().show.menu.open && groups.length === SHOW.SHOW_GROUPS.length && want.every(k => keys.includes(k)) && !keys.includes("scenes")
+    && S().show.menu.open && groups.length === SHOW.SHOW_GROUPS.length && want.every(k => keys.includes(k)) && !keys.includes("scenes") && !keys.includes("puzzle")
     && alarm && alarm.getAttribute("aria-checked") === "true" && alarm.getAttribute("aria-disabled") === "true"
     && H.sent.includes("house3d_show:opened"),
     { groups, keys, sent: H.sent });
@@ -644,7 +644,7 @@ await tryCase("setup: the robot vacuum's card is listed only where the host hand
   store.delete("show_show-a"); H.roomLines = []; poll(); await settle();
   const item = SHOW.SHOW_ITEMS.find(it => it.key === "robot_vacuum");
   const flat = !!item && item.flat === true && item.dflt === false && SHOW.FLAT_KEYS.includes("robot_vacuum") && SHOW.SHOW_KEYS.includes("robot_vacuum");
-  check(name, none && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum", false]) && kept && flat, { none, said, kept, flat });
+  check(name, none && JSON.stringify(said) === JSON.stringify(["The house", "Robovac", false]) && kept && flat, { none, said, kept, flat });
 });
 
 // ── The robot's round button (the owner, 2026-11-30: "it's the robovac button i wanted to be able to turn off in the
@@ -665,7 +665,7 @@ await tryCase("setup: the robot's round button has its own line, listed where th
   store.delete("show_show-a"); H.roomLines = []; poll(); await settle();
   const item = SHOW.SHOW_ITEMS.find(it => it.key === "robot_button");
   const flat = !!item && item.flat === true && item.dflt === undefined && SHOW.FLAT_KEYS.includes("robot_button") && SHOW.SHOW_KEYS.includes("robot_button");
-  check(name, none && after && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum button", true]) && kept && flat,
+  check(name, none && after && JSON.stringify(said) === JSON.stringify(["The house", "Robovac button", true]) && kept && flat,
     { none, after, keys, said, kept, flat });
 });
 

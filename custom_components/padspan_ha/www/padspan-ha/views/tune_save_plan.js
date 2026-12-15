@@ -443,7 +443,7 @@ export function tuneBeaconHeld(row, obj, followedHas) {
 }
 
 // The toast for the rows tuneBeaconWrites held back: each by name, and why.
-// `capture` false: auto-calibrate is off, so no 60 s capture runs either.
+// `capture` false: the Save button, which starts no 60 s capture.
 const _HELD_WHY = {
   tracked: "is only shown at its room's centre (tracked)",
   phone: "moves with someone (a phone or Find My tag)",

@@ -1,6 +1,6 @@
 {
 "🌧️ Outdoor weather": "🌧️ Buitenweer",
-"Rain or snow drawn around the house on the Atlas, never over a room or between floors, only while it is actually raining or snowing. A rain sensor alone shows light rain, and none while the weather entity says the sky is clear (dew wets a rain sensor too); heavy rain needs a rainfall warning or the weather entity saying “pouring”, heavy snow a snowfall warning. PadSpan Pro or PadSpan Bright Pro animates it; the free map shows it still.": "Regen of sneeuw rond het huis op de Atlas getekend, nooit boven een kamer of tussen verdiepingen, alleen terwijl het echt regent of sneeuwt. Een regensensor alleen toont lichte regen, en geen zolang de weerentiteit een heldere lucht meldt (dauw maakt een regensensor ook nat); zware regen vraagt een regenwaarschuwing of de weerentiteit met „pouring”, zware sneeuw een sneeuwwaarschuwing. PadSpan Pro of PadSpan Bright Pro animeert het; de gratis kaart toont het stil.",
+"Rain or snow drawn around the house on the Atlas, never over a room or between floors, only while it is actually raining or snowing. A rain sensor alone shows light rain, and none while the weather entity says the sky is clear (dew wets a rain sensor too); heavy rain needs a rainfall warning or the weather entity saying “pouring”, heavy snow a snowfall warning. PadSpan Pro animates it; the free map shows it still.": "Regen of sneeuw rond het huis op de Atlas getekend, nooit boven een kamer of tussen verdiepingen, alleen terwijl het echt regent of sneeuwt. Een regensensor alleen toont lichte regen, en geen zolang de weerentiteit een heldere lucht meldt (dauw maakt een regensensor ook nat); zware regen vraagt een regenwaarschuwing of de weerentiteit met „pouring”, zware sneeuw een sneeuwwaarschuwing. PadSpan Pro animeert het; de gratis kaart toont het stil.",
 "Saves as soon as you change it. No restart needed.": "Wordt opgeslagen zodra je het wijzigt. Geen herstart nodig.",
 "Saved — the Atlas shows it at its next refresh.": "Opgeslagen — de Atlas toont het bij de volgende verversing.",
 "Could not save: {why}": "Niet opgeslagen: {why}",
@@ -63,6 +63,8 @@
 "Switch it in Live Aboard: Views ▾ → {name}.": "Zet het om in Live Aboard: Views ▾ → {name}.",
 "On the Atlas's map and in Live Aboard": "Op de kaart van de Atlas en in Live Aboard",
 "Rain and snow": "Regen en sneeuw",
+"Stronger contrast": "Sterker contrast",
+"Deeper shadows and softer highlights in the 3D house. It changes nothing with the Studio look or while Showcase is on.": "Diepere schaduwen en zachtere hooglichten in het 3D-huis. Er verandert niets met het uiterlijk Studio of terwijl Showcase aan staat.",
 "Follows Outdoor weather above, and shows only while that is on too.": "Volgt Buitenweer hierboven, en verschijnt alleen zolang dat ook aan staat.",
 "Show people": "Mensen tonen",
 "Each person where their phone or tag is now: on the map, a round marker with their initial; in Live Aboard, their figure (or a soft marker), walking there. Tap one for where they are and since when. Uses the same live positions as Overview.": "Elke persoon waar zijn telefoon of tag nu is: op de kaart een ronde markering met de beginletter; in Live Aboard het figuur (of een zachte markering) dat erheen loopt. Tik erop voor waar iemand is en sinds wanneer. Gebruikt dezelfde live posities als Overzicht.",

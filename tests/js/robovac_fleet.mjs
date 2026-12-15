@@ -97,9 +97,9 @@ await tryCase("one-robot", async () => {
   check("one-robot", !all(sheet()).some(n => n.getAttribute && n.getAttribute("data-robot-tabs") !== null), "no tabs");
   check("one-robot", h.sent.every(m => !("robot" in m)), h.sent);
   check("one-robot", h.sent.every(m => m.type !== "padspan_ha/robot_fleet"), h.sent.map(m => m.type));
-  check("one-robot", !!btn("Add another robot") && !btn("Remove this robot"), buttons(sheet()).map(b => b.textContent));
+  check("one-robot", !!btn("Add another robovac") && !btn("Remove this robovac"), buttons(sheet()).map(b => b.textContent));
   check("one-robot", !(FL.LAST_KEY in store), store);
-  await press(btn("Add another robot"));
+  await press(btn("Add another robovac"));
   const asked = h.sent.find(m => m.type === "padspan_ha/robot_fleet");
   check("one-robot", asked && asked.choices === true && !("robot" in asked), h.sent);
   check("one-robot", !!buttons(sheet()).find(b => b.getAttribute("data-robot-add") === "vacuum.roomba"), "the choice");
@@ -121,7 +121,7 @@ await tryCase("tabs", async () => {
   check("tabs", tab(s1, "1") && tab(s1, "2") && tab(s1, "1").getAttribute("aria-selected") === "true"
     && tab(s1, "2").textContent === "Roborock S5 Max", buttons(s1).map(b => b.textContent));
   check("tabs", statusCalls(h).every(m => !("robot" in m)), "robot 1 names none");
-  check("tabs", !btn("Remove this robot"), "robot 1 is never removed here");
+  check("tabs", !btn("Remove this robovac"), "robot 1 is never removed here");
   await press(tab(sheet(), "2"));
   check("tabs", statusCalls(h).slice(-1)[0].robot === "2" && store[FL.LAST_KEY] === "2", statusCalls(h));
   check("tabs", tab(sheet(), "2").getAttribute("aria-selected") === "true" && sheet().textContent.includes("Cleaning"), sheet().textContent.slice(0, 200));
@@ -138,12 +138,12 @@ await tryCase("remove", async () => {
   let answer = false;
   RC.openRobovacCard({ hass: h, toast: () => {}, ask: async (q, yes) => { asks.push([q, yes]); return answer; } }, { lines: [], robot: "2" });
   await settle();
-  check("remove", !!btn("Remove this robot"), buttons(sheet()).map(b => b.textContent));
-  await press(btn("Remove this robot"));
+  check("remove", !!btn("Remove this robovac"), buttons(sheet()).map(b => b.textContent));
+  await press(btn("Remove this robovac"));
   check("remove", asks.length === 1 && asks[0][0].startsWith("Remove Roborock S5 Max from PadSpan?") && asks[0][1] === "Remove", asks);
   check("remove", !h.sent.some(m => m.type === "padspan_ha/robot_fleet_remove"), "No: nothing sent");
   answer = true;
-  await press(btn("Remove this robot"));
+  await press(btn("Remove this robovac"));
   const rm = h.sent.find(m => m.type === "padspan_ha/robot_fleet_remove");
   check("remove", rm && rm.robot === "2" && Object.keys(rm).join() === "type,robot", rm);
   check("remove", !("robot" in statusCalls(h).slice(-1)[0]) && store[FL.LAST_KEY] === "1", statusCalls(h).slice(-1));
@@ -155,7 +155,7 @@ await tryCase("wall", async () => {
   const h = fakeHass({ ...BASE, fleet: FLEET });
   RC.openRobovacCard({ hass: h, kiosk: true, toast: () => {} }, { lines: [], robot: "2" });
   await settle();
-  check("wall", !!tab(sheet(), "2") && !btn("Add another robot") && !btn("Remove this robot") && !sheet().textContent.includes("Robots"),
+  check("wall", !!tab(sheet(), "2") && !btn("Add another robovac") && !btn("Remove this robovac") && !sheet().textContent.includes("Robovacs"),
     buttons(sheet()).map(b => b.textContent));
   RC.closeRobovacCard();
 });
@@ -231,8 +231,8 @@ await tryCase("atlas", async () => {
 await tryCase("tracked", async () => {
   const v = (x, extra) => ({ x_m: x, y_m: 1, floor_id: "main", map_id: "m", ts: Date.now() / 1000, ...extra });
   const one = TR.vacuumsOf({ vacuum: v(1) });
-  check("tracked", one.length === 1 && one[0].key === "vacuum" && one[0].name === "Robot vacuum" && !("robot" in one[0])
-    && one[0].card.title === "Robot vacuum", one);
+  check("tracked", one.length === 1 && one[0].key === "vacuum" && one[0].name === "Robovac" && !("robot" in one[0])
+    && one[0].card.title === "Robovac", one);
   check("tracked", JSON.stringify(TR.vacuumOf({ vacuum: v(1) })) === JSON.stringify(one[0]), "vacuumOf as before");
   const two = TR.vacuumsOf({ vacuum: v(1), vacuums: [v(1, { robot: "1", name: "MOVA P10" }), v(4, { robot: "2", name: "Roborock S5 Max", progress: { pct: 40 } })] });
   check("tracked", two.map(w => w.key).join() === "vacuum,vacuum:2" && two.map(w => w.name).join() === "MOVA P10,Roborock S5 Max"
@@ -248,7 +248,7 @@ await tryCase("german", async () => {
   const h = fakeHass({ ...BASE, fleet: FLEET });
   RC.openRobovacCard({ hass: h, toast: () => {} }, { lines: [], robot: "2" });
   await settle();
-  check("german", !!btn("Weiteren Roboter hinzufügen") && !!btn("Diesen Roboter entfernen"), buttons(sheet()).map(b => b.textContent));
+  check("german", !!btn("Weiteren Saugroboter hinzufügen") && !!btn("Diesen Saugroboter entfernen"), buttons(sheet()).map(b => b.textContent));
   RC.closeRobovacCard();
   await I.useLanguage({ language: "en" }, ["robot", "robot2", "aboard2"]);
 });
@@ -297,7 +297,7 @@ await tryCase("mapping", async () => {
   const st = () => ctx.state._vacuumImport;
   delete store[FL.LAST_KEY];
   const row = VI.vacuumImportBlock(ctx, "main", { needs: "" });
-  await press(all(row).find(n => n.localName === "button" && n.textContent.includes("Robot vacuum")));   // opened: read
+  await press(all(row).find(n => n.localName === "button" && n.textContent.includes("Robovac")));   // opened: read
   check("mapping", st().status && st().status.who === "1" && sent.every(m => !("robot" in m)), sent);
   // A card's tab picked robot 2: the block forgets robot 1's data and reads robot 2's before anything can be pressed.
   ctx.state._robotPick = { s: { driver: { entity_id: "vacuum.mova_p10" } }, robot: "1" };
@@ -305,7 +305,7 @@ await tryCase("mapping", async () => {
   gates["2"] = deferred();
   let box = VI.vacuumImportBlock(ctx, "main", { needs: "" });
   check("mapping", st().robot === "2" && st().status === null && ctx.state._robotPick === null, { robot: st().robot, status: st().status, pick: !!ctx.state._robotPick });
-  check("mapping", !all(box).some(n => n.localName === "button" && n.textContent === "Unlink robot"), "nothing to press yet");
+  check("mapping", !all(box).some(n => n.localName === "button" && n.textContent === "Unlink robovac"), "nothing to press yet");
   // Robot 1 picked again while robot 2's read is out: robot 2's answer, landing late, is dropped.
   store[FL.LAST_KEY] = "1";
   VI.vacuumImportBlock(ctx, "main", { needs: "" });
@@ -319,7 +319,7 @@ await tryCase("mapping", async () => {
   await settle();
   box = VI.vacuumImportBlock(ctx, "main", { needs: "" });
   check("mapping", st().status && st().status.who === "2", st().status);
-  const unlink = all(box).find(n => n.localName === "button" && n.textContent === "Unlink robot");
+  const unlink = all(box).find(n => n.localName === "button" && n.textContent === "Unlink robovac");
   await press(unlink);
   const un = sent.filter(m => m.type === "padspan_ha/vacuum_link_set").pop();
   check("mapping", un && un.unlink === true && un.robot === "2", un);
@@ -497,6 +497,55 @@ await tryCase("atlas-confirm", async () => {
   check("atlas-confirm", acts.length === 1 && acts[0].robot === "2" && acts[0].preset_id === "full" && acts[0].confirm === true, acts);
   el = card.node({ on: true, ask });
   check("atlas-confirm", tab(el, "1").getAttribute("aria-selected") === "true", "the card stays on robot 1");
+  card.stop();
+  timerQueue.length = 0;
+  delete store[FL.LAST_KEY];
+});
+
+// Two robots, each with its own rooms (2026-12-03) and its own pick (2026-12-04): a room picked and Go act on the robot
+// they were drawn for only; another robot's tab clears the pick.
+await tryCase("atlas-rooms", async () => {
+  timerQueue.length = 0;
+  const room = (id, name) => ({ id, name, rooms: 1, room: true });
+  const base = { shown: true, kind: "ha_vacuum", run: null, poll_s: 5, beacon: null,
+    state: { status: "docked", battery: 90, charging: true }, can: { start: true, rooms: true, pause: false, home: false } };
+  const mine = { "1": [{ id: "full" }, room("room:Den", "Den"), room("room:Hall", "Hall")],
+    "2": [{ id: "full" }, room("room:Kitchen", "Kitchen"), room("room:Pantry", "Pantry")] };
+  const robots = [{ id: "1", name: "MOVA P10", status: "docked" }, { id: "2", name: "Roborock S5 Max", status: "docked" }];
+  store[FL.LAST_KEY] = "2";
+  const acts = [];
+  const card = RA.createRobotCard({
+    read: async (robot) => ({ ...base, robot, robots, presets: mine[robot] }),
+    act: async (d) => { acts.push(d); return { ok: true, ...base, robot: d.robot || "1", robots, presets: mine[d.robot || "1"] }; },
+    openCard: () => {}, admin: () => true, toast: () => {}, redraw: () => {},
+  });
+  const view = () => card.node({ on: true });
+  card.node({ on: true }); await settle();
+  const names = (n) => buttons(n).filter(b => /^preset-room:/.test(b.getAttribute("data-robot-atlas") || "")).map(b => b.textContent);
+  const goOf = (n) => buttons(n).find(b => b.getAttribute("data-robot-atlas") === "go");
+  check("atlas-rooms", JSON.stringify(names(view())) === JSON.stringify(["Kitchen", "Pantry"]), names(view()));
+  // Robot 2: Pantry then Kitchen picked; its Go drawn.
+  await press(buttons(view()).find(b => b.textContent === "Pantry"));
+  await press(buttons(view()).find(b => b.textContent === "Kitchen"));
+  const staleGo = goOf(view());
+  check("atlas-rooms", staleGo && staleGo.textContent === "Go · 2 rooms", names(view()));
+  // Robot 1's tab: robot 1's rooms, none picked, no Go; robot 2's Go left on screen acts on nobody.
+  await press(tab(view(), "1")); await settle();
+  check("atlas-rooms", JSON.stringify(names(view())) === JSON.stringify(["Den", "Hall"]) && !goOf(view()), names(view()));
+  await press(staleGo);
+  check("atlas-rooms", acts.length === 0, acts);
+  // Robot 1's own pick and Go go to robot 1 (robot 1's request names none).
+  await press(buttons(view()).find(b => b.textContent === "Hall"));
+  await press(goOf(view()));
+  check("atlas-rooms", acts.length === 1 && !("robot" in acts[0]) && acts[0].preset_id === "rooms"
+    && JSON.stringify(acts[0].room_ids) === JSON.stringify(["room:Hall"]) && acts[0].confirm === true, acts);
+  // Back on robot 2: its pick was cleared when the tab changed; picked afresh, Go names robot 2.
+  await press(tab(view(), "2")); await settle();
+  check("atlas-rooms", !goOf(view()) && !names(view()).some(n => n.startsWith("✓")), names(view()));
+  await press(buttons(view()).find(b => b.textContent === "Kitchen"));
+  await press(buttons(view()).find(b => b.textContent === "Pantry"));
+  await press(goOf(view()));
+  check("atlas-rooms", acts.length === 2 && acts[1].robot === "2" && JSON.stringify(acts[1].room_ids) === JSON.stringify(["room:Kitchen", "room:Pantry"]), acts);
   card.stop();
   timerQueue.length = 0;
   delete store[FL.LAST_KEY];

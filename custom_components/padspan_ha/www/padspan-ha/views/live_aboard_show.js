@@ -119,6 +119,10 @@ export const SHOW_ITEMS = [
   // flat Map, lights_map.js and atlas_fit.edgeZoom; the 3D look, live_aboard_edgecut.js, and its Views ▾). Lights and
   // buttons out at an edge are cut with it. Per screen, off unless ticked.
   { key: "edgecut", group: "house", get words() { return t("Edgecut"); }, get hint() { return t("The rooms fill the screen edge to edge: the house's outer edges, and on a stack of floors the top and bottom ones, run off the screen"); }, flat: true, dflt: false },
+  // Puzzle pieces (the owner, 2026-12-07: "takes what you had before you reverted, but to a new level. Use every trick in
+  // the book to use up all the screen space"): on the flat Map (lights_map.js, atlas_fit.puzzleLayout) every floor a piece
+  // the shape of its rooms, the house turned and the pieces fitted together to fill the screen. Per screen, off unless ticked.
+  { key: "puzzle", group: "house", get words() { return t("Puzzle pieces"); }, get hint() { return t("The flat map's floors as pieces the shape of their rooms, turned and fitted together to fill the whole screen, every room in sight"); }, flat: true, dflt: false },
   // Energy (energy_map.js; the owner, 2026-11-26), the Energy add-on's, offered only where the host has it on for the
   // house (roomLines: Settings → Atlas → Energy turned on): on the flat Map a room's watts beside its name and a placed
   // device's watts, and the room's sheet or panel gains its Energy. Per screen, off unless ticked.
@@ -130,15 +134,15 @@ export const SHOW_ITEMS = [
   // matching card over the map, ticked or not (audio_setup, an administrator's).
   { key: "room_controls", group: "house", get words() { return t("Audio"); }, get hint() { return t("Each room's players in its panel: on and off, volume, mute, source, sound mode and tone, play, pause and skip, sharing with other rooms, and Room off; a speaker beside a room's name while one plays"); }, link: "audio_setup", flat: true, dflt: false },
   // The robot vacuum's card at the map's lower right (robovac_atlas.js; the owner, 2026-11-27): its status, battery and
-  // cleaning presets, "Full house" first; anyone at the screen starts one after a confirm. The Robot vacuum add-on's,
-  // offered only where the host hands it (roomLines). Per screen, off unless ticked (the owner, 2026-11-30: "Too
-  // cluttery to have that full card showing all the time"; the round button below it opens the robot's full card).
-  { key: "robot_vacuum", group: "house", get words() { return t("Robot vacuum"); }, get hint() { return t("Its status, battery and cleaning presets in the map's lower right corner; anyone at this screen can start a preset, after a confirm"); }, flat: true, dflt: false },
+  // cleaning presets, "Full house" first; anyone at the screen starts one (only Full house asks, 2026-12-04; rooms picked,
+  // then Go). The Robot vacuum add-on's, offered only where the host hands it (roomLines). Per screen, off unless ticked
+  // (the owner, 2026-11-30: "Too cluttery to have that full card showing all the time"; the round button opens the rest).
+  { key: "robot_vacuum", group: "house", get words() { return t("Robovac"); }, get hint() { return t("Its status, battery, rooms and cleaning presets in the map's lower right corner; anyone at this screen can start a clean (Full house asks first)"); }, flat: true, dflt: false },
   // The robot's round button in the map's lower right corner, as the emergency button is at the top right (the owner,
   // 2026-11-30: "it's the robovac button i wanted to be able to turn off in the pull down"): it opens the robot's full
   // card. Offered where the host hands it (roomLines: the house has the robot, for an administrator). Per screen, shown
   // until a screen unticks it, walls included.
-  { key: "robot_button", group: "house", get words() { return t("Robot vacuum button"); }, get hint() { return t("The round robot button in the map's lower right corner: it opens the robot's full card, with its controls, presets, map and all its settings"); }, flat: true },
+  { key: "robot_button", group: "house", get words() { return t("Robovac button"); }, get hint() { return t("The round robovac button in the map's lower right corner: it opens the robovac's full card, with its controls, presets, map and all its settings"); }, flat: true },
   // Walls: Glass (live_aboard.js): the walls Cut takes away stand as tinted glass, the far ones solid. The same choice
   // as Glass and Cut under Walls on this screen. Off unless a screen ticks it (Cut, as ever).
   { key: "glass_walls", group: "house", get words() { return t("Glass walls"); }, get hint() { return t("The walls between you and the rooms show as see-through glass instead of being cut away (Walls: Glass)"); }, dflt: false },
@@ -230,7 +234,9 @@ export const SHOW_EVENTS = ["house3d_show:opened", "house3d_show:opened:flat", "
   // "Lights as buttons": a tap on one light's button, on a button standing for several, on a room's floor.
   "house3d_show:button_tap:light", "house3d_show:button_tap:several", "house3d_show:button_tap:room",
   // "Rooms as light switches": a room's lights switched on or off by a tap on its floor, or dimmed by a drag.
-  "house3d_show:room_tap:on", "house3d_show:room_tap:off", "house3d_show:room_tap:dim"];
+  "house3d_show:room_tap:on", "house3d_show:room_tap:off", "house3d_show:room_tap:dim",
+  // A hold on a person (2026-12-12, views/figure_card.js): their figure's card opened, and a figure saved or removed from it.
+  "house3d_show:figure_card:open", "house3d_show:figure_card:saved"];
 
 /** The pref this screen keeps its ticks in. */
 export const prefKey = (slotKey) => `show_${slotKey}`;

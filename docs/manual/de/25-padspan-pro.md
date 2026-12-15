@@ -18,10 +18,11 @@ etwas neu installierst:
 - am Wandbildschirm: Nachtdimmung, Einbrennschutz, Etagen nacheinander und das Aufwecken per
   Bewegung in Fully Kiosk ([Kapitel 18](18-wall-screens-and-kiosks.md));
 - Whole house presets und der Urlaubsmodus;
+- Nachricht an eine Person ([Kapitel 13](13-alerts.md#nachricht-an-eine-person));
 - Forensik, Busy Times und Finden ([Kapitel 12](12-the-screens.md));
 - die KI-Funktionen ([Kapitel 19](19-ai-features.md));
 - ab dem 1. Dezember 2026 die Funktionen für den Saugroboter
-  ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-roboter));
+  ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-saugroboter));
 - alles, was später hinter Pro kommt.
 
 Bis zum 1. Dezember 2026 gehören auch das genaue Platzieren, der Wandmodus und das ganze 3D-Haus zu
@@ -93,7 +94,7 @@ Testinstallation):
   wurde.
 
 **Show this key's homes** listet sie auf, lässt dich dieses Zuhause benennen und eines entfernen,
-das du nicht mehr nutzt. Wird ein Zuhause nicht gezählt, sagt die Lizenzkarte, warum.
+das du nicht mehr nutzt. Endet PadSpan Pro in einem Zuhause, sagt die Lizenzkarte, warum und was zu tun ist.
 
 ## Add-ons
 
@@ -113,7 +114,7 @@ zu drei Zuhause. **PadSpan Pro enthält sie alle.** Preise, und wo du eines kauf
 | Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als „Zeitreise“ aufgeführt) | Der Tag noch einmal abgespielt, in Traceback auf der Atlas-Karte (Traceback → Playback) |
 | Präsenz-Auswertungen | Finden, Stoßzeiten und die Aufzeichnung von Forensik (Forensik gab es vorher einzeln; ein Schlüssel mit Forensik hat alle Präsenz-Auswertungen) |
 | Erweiterte Kartenerstellung (ab dem 1. Dezember 2026) | Das Lesen von Plänen mit KI ([Kapitel 19](19-ai-features.md)), die Türen, Fenster, Möbel und Treppen eines LiDAR-Scans im 3D-Haus und Grundrisse aus einem LiDAR-Scan |
-| Saugroboter (ab dem 1. Dezember 2026) | Die Karte deines Saugroboters als Grundriss (**🤖 Import from a robot vacuum** und in der Einrichtung **Die Karte deines Saugroboters nutzen**), der Roboter im Atlas und in 3D mit seiner Karte und seinen Reinigungs-Presets, die Raumortungsfahrten, **Fehler finden**, das WLAN beim Saugen (mit WLAN-Abdeckung), das Beacon-Verbesserungsprogramm, **Schätzungen Raum für Raum korrigieren** und **Was der Roboter gefunden hat** ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-roboter); Schritt für Schritt: [Mehr aus deinem Saugroboter herausholen](https://padspan.traks.ca/guides/robot-vacuum/)). Möbel aus der Karte des Roboters stehen in Furnish, das PadSpan Pro braucht |
+| Saugroboter (ab dem 1. Dezember 2026) | Die Karte deines Saugroboters als Grundriss (**🤖 Import from a robovac** und in der Einrichtung **Die Karte deines Saugroboters nutzen**), der Saugroboter im Atlas und in 3D mit seiner Karte und seinen Reinigungs-Presets, die Raumortungsfahrten, **Fehler finden**, das WLAN beim Saugen (mit WLAN-Abdeckung), das Beacon-Verbesserungsprogramm, **Schätzungen Raum für Raum korrigieren** und **Was der Saugroboter gefunden hat** ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-saugroboter); Schritt für Schritt: [Mehr aus deinem Saugroboter herausholen](https://padspan.traks.ca/guides/robot-vacuum/)). Möbel aus der Karte des Saugroboters stehen in Furnish, das PadSpan Pro braucht |
 
 Erweiterte Kartenerstellung und Saugroboter gibt es ab dem 1. Dezember 2026 zu kaufen. Ein Grundriss
 aus einem LiDAR-Scan und die Funktionen für den Saugroboter sind bis dahin kostenlos; danach brauchen

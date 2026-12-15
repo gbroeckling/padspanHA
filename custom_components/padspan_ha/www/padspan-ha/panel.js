@@ -22,8 +22,8 @@ If UI changes don't show:
 // BUILD_ID (YYYYMMDDTHHMMSSZ) is appended to all JS import URLs as a cache-buster
 // so browsers always load the latest code after a release.
 // CHANNEL controls the sidebar badge and maps to GitHub release types (beta=pre-release).
-const APP_VERSION = "0.38.317";
-const RELEASE_BUILD_ID = "20261203T020105Z";
+const APP_VERSION = "0.38.352";
+const RELEASE_BUILD_ID = "20261214T233640Z";
 // The stamp the views are actually loaded with.
 //
 // This was the release literal above, so every view URL stayed frozen between
@@ -46,53 +46,16 @@ const CHANNEL = "beta";
 // cache-buster as everything else; a failure here must not take the panel
 // down, so the fallback is "show everything" — the full edition's answer.
 let EDITIONS = null;
-// What to do when the backend isn't the build this page loaded. An open
-// panel keeps running the JS it loaded, so a wall screen left on through an
-// update ran the old UI against the new backend until someone reloaded it.
-// Build ids are YYYYMMDDTHHMMSSZ, so they compare as times. A newer backend
-// is an update: a kiosk screen reloads itself, once per build (a reload that
-// didn't help must not loop). An older one is a page newer than the running
-// backend: files updated, HA not restarted yet (or a downgrade).
-function staleBuildAction(pageBuild, backendBuild, kiosk, reloadedFor){
-  if(!pageBuild || !backendBuild || pageBuild === backendBuild) return null;
-  const newer = backendBuild > pageBuild;
-  return { newer, reload: newer && !!kiosk && reloadedFor !== backendBuild };
-}
-// A wall screen: ?kiosk=1, or a window that fills the screen (Chrome
-// --kiosk, a full-screen tablet), which nobody is there to press Reload on.
-// The same test trial_offer.js newTabOk makes, the other way round.
-function wallScreen(kiosk, win = globalThis){
-  if(kiosk) return true;
-  try {
-    const s = win.screen;
-    return !!(s && win.innerWidth >= s.width - 1 && win.innerHeight >= s.height - 1);
-  } catch(e) { return false; }
-}
-// The last time anybody touched this screen. A full-screen window may be a
-// tablet somebody is using (or a desktop at F11), so it reloads itself only
-// after two minutes with nobody at it; ?kiosk=1 reloads straight away.
-let _lastInputAt = Date.now();
-for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) {
-  try { globalThis.addEventListener(ev, () => { _lastInputAt = Date.now(); }, { capture: true, passive: true }); } catch(e) {}
-}
-function untouchedFor(ms){
-  return Date.now() - _lastInputAt >= ms;
-}
-// What kind of screen this is, for the opt-in report (wall_screen:*): does
-// the full-screen rule above find real wall screens, or desktops at F11?
-function screenKind(kiosk, win = globalThis){
-  if(kiosk) return "kiosk";
-  if(!wallScreen(false, win)) return "windowed";
-  return untouchedFor(120000) ? "fullscreen_idle" : "fullscreen_used";
-}
-// How a self-reload went, for the opt-in report (wall_reload:*). The page
-// that reloaded wrote "<panel>:<kiosk|fullscreen>" beside padspan_reloaded_for;
-// the page that comes back is the build it went for, or still the old one.
-function reloadOutcome(panel, pageBuild, reloadedFor, how){
-  if(!how || !reloadedFor || !how.startsWith(panel + ":")) return null;
-  if(reloadedFor === pageBuild) return how.slice(panel.length + 1);
-  return reloadedFor > pageBuild ? "stuck" : null;
-}
+// What kind of screen this is, and what to do when the backend isn't the
+// build this page loaded (views/wall_mode.js: one copy for this page and the
+// sidebar Atlas, lights_panel.js). Needed before anything else here: the
+// lines below read how a self-reload went as the page loads.
+const { staleBuildAction, wallScreen, untouchedFor, screenKind, reloadOutcome, createWallMode } =
+  await import(`./views/wall_mode.js?b=${BUILD_ID}`);
+// Wall mode's numbers (views/wall_scale.js), for the Overview as a wall screen (?kiosk=1, _ovWallOn): optional, as
+// editions is; until it has loaded (or if it fails), the Overview on a kiosk is drawn as it always was.
+let WALLS = null;
+import(`./views/wall_scale.js?b=${BUILD_ID}`).then(m => { WALLS = m; }).catch(() => {});
 // Read once per page load: this panel's self-reload, if it just made one.
 const _PAGE_START = Date.now();
 let _reloadNote = null, _screenReported = false;
@@ -308,6 +271,16 @@ function _loadView(id) {
     .then(m => { VIEWS[id] = m; delete _viewLoading[id]; return m; })
     .catch(err => { console.warn("PadSpan: failed to load view", id, err); delete _viewLoading[id]; return null; });
   return _viewLoading[id];
+}
+
+// Settings → Tracking, where the usage report's card is: the way there when views/focus.js didn't load
+// (panel _openTesterSignup and _openUsageReport).
+function _showTrackingTab(panel) {
+  panel.state.view = "settings";
+  panel.state._settingsTab = "presence";
+  panel._renderNav();
+  if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => panel._scheduleRender());
+  panel._scheduleRender();
 }
 
 // Phase 1: critical modules — just enough for the default view
@@ -726,6 +699,9 @@ function scannerStatus(radio, ads){
 // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
 const { roomColor, roomColorAlpha } =
   await import(`./views/room_color.js?b=${BUILD_ID}`);
+// How a device's spot was found, in words: one for every screen (views/placed.js).
+const { placedLine } =
+  await import(`./views/placed.js?b=${BUILD_ID}`);
 // The object detail modal's "why is it here" evidence diagram (gap #2,
 // best-in-class roadmap) — a pure string builder, see its own header.
 const { buildEvidenceSvg, roomScoreBars } =
@@ -1157,6 +1133,8 @@ class PadSpanHaApp extends HTMLElement {
     this.$content.addEventListener("click", _markInteraction, true);
     this.$content.addEventListener("focusin", _markInteraction, true);
     this.$content.addEventListener("scroll", _markInteraction, true);
+    // A drag held down (a Flat-map pan longer than 3 s): each move with a button pressed counts too.
+    this.$content.addEventListener("pointermove", (e) => { if (e.buttons) _markInteraction(); }, true);
 
     this.$("#dataModeToggle").addEventListener("click", () => this._onDataModeClick());
     this.$("#dataModeHelp").addEventListener("click", () => this._showHelp("data_mode"));
@@ -1202,6 +1180,9 @@ class PadSpanHaApp extends HTMLElement {
       // ?view=maps&tab=rooms&robot=refit: the robot's card saw its map moved (robovac_works.js refitLine); the robot
       // vacuum block opens and reads the robot's map again for its floor (vacuum_import.js, robovac_link.js refitPart).
       this._robotRefitLink(q);
+      // ?view=maps&tab=furnish&robot=build (or =floors): the robot's card's Build furniture from its map, or its Floors
+      // from the robot (robovac_own.js floorsPart).
+      if (this._robotBuildLink(q)) this.state.mapsTab = "furnish";
       // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
       if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;
       // ?view=settings&tab=atlas&part=atlas_weather (Live Aboard's ⋯ list):
@@ -1347,16 +1328,28 @@ class PadSpanHaApp extends HTMLElement {
     try { if (!trialLine && EDITIONS && EDITIONS.proPitch) pitch = EDITIONS.proPitch(st); }
     catch (e) { console.warn("PadSpan: proPitch failed", e); }
     if (pitch) {
-      const line = el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.55;margin-bottom:8px" });
-      line.appendChild(document.createTextNode(pitch.text));
-      // A wall screen (kiosk / full screen) can't close the tab a link
-      // opens, so there it names the site instead of linking to it.
-      let tabOk = true;
-      try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
-      line.appendChild(tabOk
-        ? el("a", { href: pitch.url, target: "_blank", rel: "noopener",
-            style: "color:#52b788;font-weight:600;text-decoration:none" }, pitch.cta)
-        : el("span", { style: "color:#52b788;font-weight:600" }, `${pitch.cta} (padspan.traks.ca)`));
+      const line = el("div", { "data-pitch": pitch.kind, style: "font-size:12px;color:#94a3b8;line-height:1.55;margin-bottom:8px" });
+      if (pitch.kind === "copy_home") {
+        // A home the key doesn't count, past its 14 days (editions.js proPitch has the English): said in the panel's
+        // language, the licence card's words; no Renew, and under the reports rule a button to the report's card.
+        line.appendChild(document.createTextNode(t("PadSpan Pro has stopped on this home.") + " " + t("Your key is still valid.") + " "));
+        if (pitch.open === "usage_report") {
+          const go = el("button", { class: "btn inline", type: "button", "data-pitch-open": "usage_report",
+            style: "font-size:11px;padding:2px 8px;border-color:#52b788;color:#52b788" }, t("Turn on Help improve PadSpan"));
+          go.addEventListener("click", () => this._openUsageReport());
+          line.appendChild(go);
+        }
+      } else {
+        line.appendChild(document.createTextNode(pitch.text));
+        // A wall screen (kiosk / full screen) can't close the tab a link
+        // opens, so there it names the site instead of linking to it.
+        let tabOk = true;
+        try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
+        line.appendChild(tabOk
+          ? el("a", { href: pitch.url, target: "_blank", rel: "noopener",
+              style: "color:#52b788;font-weight:600;text-decoration:none" }, pitch.cta)
+          : el("span", { style: "color:#52b788;font-weight:600" }, `${pitch.cta} (padspan.traks.ca)`));
+      }
       card.appendChild(line);
     }
 
@@ -1586,11 +1579,18 @@ class PadSpanHaApp extends HTMLElement {
     this.state._testerFocus = true;
     _focusPromise.then(F => {
       if (F) { F.openFocus(this._ctx(), F.part("usageReport")); return; }
-      this.state.view = "settings";
-      this.state._settingsTab = "presence";
-      this._renderNav();
-      if (!VIEWS.settings && _VIEW_PATHS.settings) _loadView("settings").then(() => this._scheduleRender());
-      this._scheduleRender();
+      _showTrackingTab(this);
+    });
+  }
+
+  // The usage report's card ("Help improve PadSpan"), where the user turns it
+  // on: in Basic just that card, with a way back; in Advanced Settings →
+  // Tracking, scrolled to it (views/focus.js openUsageReport). The update
+  // banner's button for a home the key doesn't count opens it.
+  _openUsageReport(){
+    _focusPromise.then(F => {
+      if (F) { F.openUsageReport(this._ctx()); return; }
+      _showTrackingTab(this);
     });
   }
 
@@ -1709,7 +1709,7 @@ class PadSpanHaApp extends HTMLElement {
     let tabOk = true;
     try { tabOk = !TRIAL || !TRIAL.newTabOk || TRIAL.newTabOk(this.state.kioskMode); } catch (_) { tabOk = true; }
     const buy = tabOk
-      ? el("a", { class: "btn inline", "data-launch-card": "buy", href: EDITIONS.BUY_URL, target: "_blank", rel: "noopener",
+      ? el("a", { class: "btn inline", "data-launch-card": "buy", href: EDITIONS.buyUrl(st), target: "_blank", rel: "noopener",
           style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700;text-decoration:none" }, "Get Pro for life")
       : el("span", { "data-launch-card": "buy-text", style: "font-size:12px;color:#52b788;font-weight:600;align-self:center" }, "At padspan.traks.ca");
     const no = el("button", { class: "btn inline", "data-launch-card": "no", style: "color:#94a3b8" }, "No thanks");
@@ -2011,11 +2011,74 @@ class PadSpanHaApp extends HTMLElement {
     return card;
   }
 
+  /** The Overview as a wall screen (2026-12-13, the owner: "maybe a wall computer version for higher res displays,
+   *  learn or share from atlas"; by form "Both, one beta"): ?kiosk=1 on the Overview, at the plain wall mode's tier
+   *  (editions.js wallTier), as the Atlas's wall is; not while the Atlas stands in for the Overview (an embedded Atlas
+   *  is never a wall). data-wall on this element keys the wall's CSS (styles.css .ov-wall), state._ovWall the
+   *  Overview's wall layout (views/overview.js), and Home Assistant's sidebar goes as on the Atlas's wall. The rest
+   *  is the Atlas's own wall mode (views/wall_mode.js): the scale, the controls' 30 s fade, Wake Lock, night
+   *  dimming, the burn-in shift. Asked at every render and every Overview poll (_overviewPolled), so night dimming
+   *  follows the sun and a tier or a setting changed elsewhere follows. A landscape screen 1024 px wide or more:
+   *  a phone or a tablet held upright on ?kiosk=1 keeps the Overview as it was (review, 2026-12-13); a wall's
+   *  turn (?wall_rotate) is the Atlas's. */
+  _ovWallOn(){
+    const st = this.state;
+    let allowed = false;
+    const wide = (window.innerWidth || 0) >= 1024 && (window.innerWidth || 0) >= (window.innerHeight || 0);
+    try {
+      allowed = !!(st.kioskMode && st.view === "overview" && wide && EDITIONS && WALLS && createWallMode && st.settings
+        && EDITIONS.tierAtLeast(EDITIONS.currentTier(st.settings), EDITIONS.wallTier(st.settings))
+        && !(VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx())));
+    } catch (e) { allowed = false; }
+    if (!allowed) {
+      if (st._ovWall) {
+        st._ovWall = false;
+        st._wallUi = 1;
+        this.removeAttribute("data-wall");
+        this.removeAttribute("data-wall-rotate");
+        if (this._wallMode) { this._wallMode.off(); this._wallMode.night(); this._wallMode.shift(); this._wallMode.cycle(); }
+      }
+      return;
+    }
+    if (!this._wallMode) {
+      this._wallMode = createWallMode(this, {
+        walls: WALLS,
+        params: () => this._wallParams(),
+        hass: () => this._hass,
+        faded: ".ov-wall-fade",
+        // Showing each floor in turn is the Atlas's (its floor chips); the Overview's wall shows the whole house.
+        view: () => ({ wallStops: [], focusIdx: 0 }),
+        render: () => this._scheduleRender(),
+      });
+    }
+    st._ovWall = true;
+    this.setAttribute("data-wall", "");
+    // A resize (a window, a screen turned) redraws the wall: its scale and its floors' arrangement follow the screen.
+    if (!this._ovWallResize) {
+      this._ovWallResize = () => { if (this.state._ovWall || this.state.kioskMode) this._scheduleRender(); };
+      window.addEventListener("resize", this._ovWallResize);
+    }
+    if (HA_SIDEBAR && this._hass && this.isConnected && !this._wallHidHa && !HA_SIDEBAR.haHidden(this._hass)) {
+      this._wallHidHa = true;
+      HA_SIDEBAR.toggleHaSidebar(this, this._hass);
+    }
+    this._wallMode.on();
+    st._wallUi = this._wallMode.ui || 1;
+  }
+  // The wall's settings and its link's (wall_scale.js wallParams), as the Atlas's: night dimming (Fully Kiosk's with
+  // it) and the burn-in shift are Pro's, so below Pro the plain wall has none of them, whatever is stored.
+  _wallParams(){
+    const p = { ...WALLS.wallParams(location.search, this.state.settings || {}), rotate: 0 };
+    return EDITIONS && EDITIONS.currentTier(this.state.settings) === "pro" ? p : { ...p, dim: 0, shift: false, cycle: 0, fully: false };
+  }
+
   // ── disconnectedCallback ────────────────────────────────────────────────────
   // Called when HA removes the element from the DOM (e.g. user navigates away).
   // Full cleanup: clear ALL timers and event listeners to prevent zombie timers
   // if HA creates a new element instance. connectedCallback will recreate them.
   disconnectedCallback(){
+    if (this._wallMode) this._wallMode.disconnect();
+    if (this._ovWallResize) { window.removeEventListener("resize", this._ovWallResize); this._ovWallResize = null; }
     this._stopDataPoll();
     this._stopClientPerf();
     this._pollInFlight = false;
@@ -2292,6 +2355,17 @@ class PadSpanHaApp extends HTMLElement {
       };
       this.addEventListener("pointerdown", this._interactionHandler);
     }
+    // A buy link carrying this key's reference opened, wherever the panel shows it (editions.js buyLink, buyUrl):
+    // the usage report's addons:buy_ref_opens, a count only (sent only while the report is on: _telemetryEvent).
+    if(!this._buyRefHandler){
+      this._buyRefHandler = (ev)=>{
+        try {
+          const a = (ev.composedPath ? ev.composedPath() : []).find(n => n && n.tagName === "A");
+          if (a && EDITIONS && EDITIONS.buyRefLink && EDITIONS.buyRefLink(a.getAttribute("href"))) this._telemetryEvent("addons:buy_ref_opens");
+        } catch (_) { /* the report is a courtesy */ }
+      };
+      this.addEventListener("click", this._buyRefHandler);
+    }
   }
 
   // ── Render Scheduler ──────────────────────────────────────────────────────
@@ -2331,6 +2405,28 @@ class PadSpanHaApp extends HTMLElement {
       this._renderRAF = null;
       this._renderCurrentView(true);
     });
+  }
+
+  /** The Overview's parts that follow the poll in place: the tilted map's
+   *  markers (_isoUpdateObjects), the Flat map or room grid drawn again
+   *  (_mapRedraw: not within 3 s of a click or a drag on it), Who's where
+   *  and People in building. Never the whole Overview. */
+  _overviewPolled(){
+    // A kiosk Overview: the wall asked again (night dimming follows the sun on a wall nobody touches); a change of
+    // wall or not (a tier, a setting) draws the Overview again in the other layout.
+    if (this.state.kioskMode) {
+      const was = !!this.state._ovWall;
+      this._ovWallOn();
+      if (!!this.state._ovWall !== was) this._scheduleRender();
+    }
+    // How long since the last press, drag, type or scroll: _mapRedraw holds off
+    // while something on the map keeps the focus only if that was lately.
+    const quiet = this._lastUserInteraction ? performance.now() - this._lastUserInteraction : Infinity;
+    const busy = quiet < 3000;
+    for (const k of ["_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"]) {
+      if (k === "_mapRedraw" && busy) continue;
+      if (typeof this.state[k] === "function") { try { if (k === "_mapRedraw") this.state[k](quiet); else this.state[k](); } catch(e) {} }
+    }
   }
 
   // Unified wake-up handler — called by all recovery triggers
@@ -2835,6 +2931,8 @@ class PadSpanHaApp extends HTMLElement {
     st._settingsDraft = null;
     st.diag = null;
     st.status = null;
+    st._occLast = null;   // People in building's last answer (overview.js) was the other house's
+    st._heatGain = undefined; st._heatContrast = undefined;   // the heatmap sliders moved, not saved: the other house's
     st.savedRoomTagMap = {};
     st.roomTagMap = {};
     if (st._calib) st._calib._resultsTips = null;
@@ -2892,13 +2990,59 @@ class PadSpanHaApp extends HTMLElement {
     try { list = JSON.parse(kept.followed || "[]"); } catch (_) { list = []; }
     this.state.followedAddrs = new Set(Array.isArray(list) ? list : []);
     this.state.followAddr = kept.addr || "";
-    // The server's list is read again with the next settings (Live).
-    this._followedLoadedFromServer = false;
+    // The server's list comes back with the next settings read (Live, _fetchSettings).
+  }
+
+  /**
+   * The server's followed list, taken as this screen's (Live only: Sample
+   * mode keeps the real one aside, _keepLiveFollow), with its localStorage
+   * copy. Not while one of this screen's own Follow clicks is on its way, or
+   * when one was sent after the list was read: that list is older than the
+   * click.
+   */
+  _takeServerFollows(list, sentBefore){
+    if(this.state.dataMode !== "live" || !Array.isArray(list)) return;
+    if(this._followWrites || (this._followSent || 0) !== sentBefore) return;
+    this.state.followedAddrs = new Set(list.map(a => String(a).toUpperCase()));
+    try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+  }
+
+  /**
+   * Follow or unfollow one device on this screen and, in Live mode, on the
+   * server: only that key joins or leaves the list the server holds
+   * (follow_add / follow_remove), so a device followed from another screen
+   * is never dropped by this one's older copy. The answer is the server's
+   * whole list, taken as this screen's.
+   */
+  _followSet(key, on){
+    if(!key) return;
+    key = String(key).toUpperCase();
+    if(on) this.state.followedAddrs.add(key); else this.state.followedAddrs.delete(key);
+    try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+    if(this.state.dataMode !== "live") return;
+    const sent = this._followSent = (this._followSent || 0) + 1;
+    this._followWrites = (this._followWrites || 0) + 1;
+    // A server from before follow_add (updated, not yet restarted) refuses it
+    // with invalid_format: then this screen's whole list, which it reads, as
+    // before, and so on for this page. Left there, the next settings read
+    // took back the server's list without the key: the click undid itself.
+    const whole = () => ({ followed_addrs: [...this.state.followedAddrs] });
+    const one = on ? { follow_add: [key] } : { follow_remove: [key] };
+    const send = (body) => this._callWS(Object.assign({ type: "padspan_ha/settings_set" }, body));
+    send(this._followWholeList ? whole() : one)
+      .catch(err => {
+        if (!err || err.code !== "invalid_format" || this._followWholeList) throw err;
+        this._followWholeList = true;
+        return send(whole());
+      })
+      .then(res => { this._followWrites--; this._takeServerFollows(res?.settings?.followed_addrs, sent); },
+            () => { this._followWrites--; });
   }
 
   // Fetch settings and store quietly (no re-render, no toast) — called from _refreshAll
   async _fetchSettings(){
     const attempt = async () => {
+      const followSent = this._followSent || 0;
       const res = await this._callWS({ type: "padspan_ha/settings_get" });
       if(res?.settings){
         this.state.settings = res.settings;
@@ -2916,13 +3060,11 @@ class PadSpanHaApp extends HTMLElement {
         // that opens in Sample mode sends none of them (_sampleKind "drop").
         this._applyDataMode(res.settings.data_mode);
         this._telemetryFlush();
-        // Load followed addrs from server ONCE on boot (not on every poll,
-        // which would race with local toggles and revert user clicks); in
-        // Live mode only (Sample mode keeps the real ones aside, _keepLiveFollow).
-        if(!this._followedLoadedFromServer && this.state.dataMode === "live" && Array.isArray(res.settings.followed_addrs)){
-          this.state.followedAddrs = new Set(res.settings.followed_addrs);
-          this._followedLoadedFromServer = true;
-        }
+        // The server's followed list on every read, so a device followed
+        // from another screen shows on this one without a reload. Read only
+        // once per page, this screen's older copy went back whole with its
+        // next Follow click and dropped it.
+        this._takeServerFollows(res.settings.followed_addrs, followSent);
       }
     };
     try{
@@ -4128,6 +4270,7 @@ class PadSpanHaApp extends HTMLElement {
       // A link's focused part in Basic (views/focus.js): the menu's Settings
       // is Appearance again, its Mapping Library.
       this.state._focus = null;
+      this._leaveKeySteps();            // and the key reader's steps an iPhone row's Setup opened
       this.state.view = id;
       this.state._setupReturn = null;   // a menu pick leaves the guided Setup's step
       this._logEvent("view_change", id);
@@ -4372,8 +4515,18 @@ class PadSpanHaApp extends HTMLElement {
   // A screen opened from a link inside another one ("All rooms", "All
   // receivers"): counted as a tab open, highlighted like a menu pick, loaded
   // if the background load has not reached it yet.
+  // Another screen: the key reader's steps an iPhone row's Setup opened close (views/iphone_irk.js), with the phone
+  // they were for, and the Bluetooth view's notes of the last key saved are left behind.
+  _leaveKeySteps(){
+    this.state._iphoneSetup = false;
+    if (this.state._irkCapture) this.state._irkCapture.deviceId = "";
+    this.state._irkAddNote = null;
+    this.state._pbleAddNote = null;
+  }
+
   _openCountedView(id){
     this.state._focus = null;   // views/focus.js
+    this._leaveKeySteps();
     this.state.view = id;
     this._telemetryEvent("tab:" + id);
     this._renderNav();
@@ -4558,8 +4711,6 @@ class PadSpanHaApp extends HTMLElement {
             // Reset in-memory followed state immediately
             this.state.followedAddrs = new Set();
             this.state.followAddr = "";
-            // Allow _fetchSettings to overwrite followedAddrs from server on next refresh
-            this._followedLoadedFromServer = false;
             // Clear cached snapshot so stale objects with labels/followed don't linger
             this.state.live = { snapshot: null, error: null };
             return res;
@@ -4651,7 +4802,8 @@ class PadSpanHaApp extends HTMLElement {
         showView: (id, opts) => {
           // Another screen: a link's focused part is left (views/focus.js),
           // unless focus.js opens the screen on that part (opts.keepFocus).
-          if (!(opts && opts.keepFocus)) this.state._focus = null;
+          // The key reader's steps an iPhone row's Setup opened close with it (views/iphone_irk.js).
+          if (!(opts && opts.keepFocus)) { this.state._focus = null; this._leaveKeySteps(); }
           this.state.view = id;
           this._renderNav();
           if (!VIEWS[id] && _VIEW_PATHS[id]) _loadView(id).then(() => this._scheduleRender());
@@ -4664,19 +4816,17 @@ class PadSpanHaApp extends HTMLElement {
         followedToggle: (addr) => {
           if(!addr) return;
           const key = String(addr).toUpperCase();
-          if(this.state.followedAddrs.has(key)){
-            this.state.followedAddrs.delete(key);
-          } else {
-            this.state.followedAddrs.add(key);
-          }
-          // Persist to server (fire-and-forget); not from Sample mode (_keepLiveFollow)
-          if(this.state.dataMode === "live") this._callWS({
-            type: "padspan_ha/settings_set",
-            followed_addrs: [...this.state.followedAddrs],
-          }).catch(()=>{});
-          // Also mirror to localStorage as fallback
-          try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+          // This one key to the server (not from Sample mode: _keepLiveFollow), and localStorage.
+          this._followSet(key, !this.state.followedAddrs.has(key));
           this._scheduleRender();
+        },
+        // A key the server followed itself (irk_add's follow: iphone_irk.js irkAdd): on this screen at once, and a
+        // settings read already out then can't take it back with the list from before (as a click's _followSet).
+        followedNoted: (addr) => {
+          if(!addr) return;
+          this.state.followedAddrs.add(String(addr).toUpperCase());
+          try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+          this._followSent = (this._followSent || 0) + 1;
         },
       },
       toast: (m, isErr=false)=>this._toast(m, isErr),
@@ -4979,13 +5129,9 @@ class PadSpanHaApp extends HTMLElement {
         statusItems.push(el("div", {class:"muted", style:"font-size:11px"},
           obj.room_unsure === "few_scanners" ? t("Room unsure: fewer than 3 scanners hear it") : t("Room unsure: no calibration point matches it well")));
       }
-      // KNN calibration confidence
-      if (obj.knn_confidence > 0) {
-        statusItems.push(el("div", {style:"display:flex;align-items:center;gap:8px;margin-top:2px"}, [
-          el("span", {style:"font-weight:600"}, t("Calibrated:")),
-          el("span", {style:"color:#52b788"}, t("{pct}% confidence", { pct: Math.round(obj.knn_confidence * 100) })),
-        ]));
-      }
+      // How its spot was found (views/placed.js)
+      const how = placedLine(obj);
+      if (how.text) statusItems.push(el("div", {style:`margin-top:2px;font-weight:600;color:${how.colour}`}, how.text));
       if (statusItems.length) {
         body.appendChild(el("div", {}, [
           el("div", {style:"font-weight:600;margin-bottom:4px"}, t("Status")),
@@ -5056,7 +5202,7 @@ class PadSpanHaApp extends HTMLElement {
 
     // "Why this room?" — the k-NN/RF room vote normalised to fractions
     // (gap #2, best-in-class roadmap), not just the single winning number
-    // the "Calibrated: X% confidence" line above already showed. A single
+    // the "Matches your calibration points" line above already showed. A single
     // room with 100% of the vote is not a "why" worth a bar chart.
     const roomBars = roomScoreBars(obj.room_scores);
     if (roomBars.length > 1) {
@@ -5222,15 +5368,7 @@ class PadSpanHaApp extends HTMLElement {
         style: _isFollowed ? "background:#1a3a2a;border-color:#52b788;color:#52b788" : "",
       }, _isFollowed ? t("Following") : t("Follow"));
       followBtn.addEventListener("click", ()=>{
-        const wasFollowed = this.state.followedAddrs.has(_followKey);
-        if(wasFollowed) this.state.followedAddrs.delete(_followKey);
-        else this.state.followedAddrs.add(_followKey);
-        // Persist to server (not from Sample mode: _keepLiveFollow)
-        if(this.state.dataMode === "live") this._callWS({
-          type: "padspan_ha/settings_set",
-          followed_addrs: [...this.state.followedAddrs],
-        }).catch(()=>{});
-        try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
+        this._followSet(_followKey, !this.state.followedAddrs.has(_followKey));
         const nowFollowed = this.state.followedAddrs.has(_followKey);
         followBtn.textContent = nowFollowed ? t("Following") : t("Follow");
         followBtn.style.cssText = nowFollowed
@@ -5270,14 +5408,7 @@ class PadSpanHaApp extends HTMLElement {
       }, t("Delete"));
       deleteBtn.addEventListener("click", async()=>{
         // Unfollow
-        if(_followKey && this.state.followedAddrs.has(_followKey)){
-          this.state.followedAddrs.delete(_followKey);
-          if(this.state.dataMode === "live") this._callWS({
-            type: "padspan_ha/settings_set",
-            followed_addrs: [...this.state.followedAddrs],
-          }).catch(()=>{});
-          try { localStorage.setItem("padspan_followed", JSON.stringify([...this.state.followedAddrs])); } catch(e){}
-        }
+        if(_followKey && this.state.followedAddrs.has(_followKey)) this._followSet(_followKey, false);
         // Remove label
         if(canRename && tagAddr){
           try { await this._callWS({ type:"padspan_ha/object_label_delete", address: tagAddr }); } catch(e){}
@@ -5580,6 +5711,12 @@ class PadSpanHaApp extends HTMLElement {
       this._urlPinnedView = "traceback";
       this._openCountedView("traceback");
     }
+    // The robot's card on the Atlas shown in this panel asks to build its furniture or its floors: Mapping → Furnish, as a page load with the link does.
+    if(this._robotBuildLink(q)){
+      this.state.mapsTab = "furnish";
+      this._urlPinnedView = "maps";
+      this._openCountedView("maps");
+    }
     // The robot's card on the Atlas shown in this panel (Overview, or Mapping's Atlas builder) asks for a re-fit: that
     // Mapping tab, its robot vacuum block reading the robot's map again, as a page load with the link does.
     if(this._robotRefitLink(q)){
@@ -5588,6 +5725,23 @@ class PadSpanHaApp extends HTMLElement {
       this._urlPinnedView = "maps";
       this._openCountedView("maps");
     }
+  }
+
+  /** ?view=maps&tab=furnish&robot=build or =floors (the robot's card, robovac_own.js floorsPart: Build furniture from
+   *  its map, Floors from the robot): Mapping → Furnish, where the 3D house shows the robot's map and places the plain
+   *  pieces it found, or presses Floors from the robot, once (state._robotBuild {at, what}, a new stamp each time:
+   *  live_aboard_furnish.js robotBuild). Read once, as ?robot=refit is. True when the link asked. */
+  _robotBuildLink(q){
+    const what = q.get("robot");
+    if(q.get("view") !== "maps" || (what !== "build" && what !== "floors")) return false;
+    this.state._robotBuild = { at: Date.now(), what };
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("robot");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      this._urlLinksSeen = window.location.search;
+    } catch(e) { /* the address keeps it; the build is done once all the same (its stamp) */ }
+    return true;
   }
 
   /** ?view=maps&robot=refit (the robot's card, robovac_works.js refitLine): the robot vacuum block opens and reads
@@ -5690,12 +5844,7 @@ class PadSpanHaApp extends HTMLElement {
         // done, or the banner stays up for good (round 6). The dots keep
         // moving meanwhile: a guard can hold the rebuild back for minutes
         // (a focused slider), and they used to freeze with it (round 7).
-        if (typeof this.state._isoUpdateObjects === "function") {
-          try { this.state._isoUpdateObjects(); } catch(e) {}
-        }
-        if (typeof this.state._whosWhereUpdate === "function") {
-          try { this.state._whosWhereUpdate(); } catch(e) {}
-        }
+        this._overviewPolled();
       } else {
         // Update suspend countdown in-place (no full rebuild)
         if(_curSusp) {
@@ -5706,12 +5855,7 @@ class PadSpanHaApp extends HTMLElement {
             _bEl.textContent = _r > 0 ? t("Raw radio only · {time} remaining", { time: `${_m}:${String(_s).padStart(2,"0")}` }) : t("Raw radio only · ending soon");
           }
         }
-        if (typeof this.state._isoUpdateObjects === "function") {
-          try { this.state._isoUpdateObjects(); } catch(e) {}
-        }
-        if (typeof this.state._whosWhereUpdate === "function") {
-          try { this.state._whosWhereUpdate(); } catch(e) {}
-        }
+        this._overviewPolled();
         this._lastGoodRender = performance.now();
         return;
       }
@@ -5722,12 +5866,7 @@ class PadSpanHaApp extends HTMLElement {
     // moves its dots, as on the Overview tab, instead of rebuilding it.
     if(fromPoll && this.state.view === "purelive" && this.state._liveClassic && VIEWS.overview
        && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn(this._ctx())) {
-      if (typeof this.state._isoUpdateObjects === "function") {
-        try { this.state._isoUpdateObjects(); } catch(e) {}
-      }
-      if (typeof this.state._whosWhereUpdate === "function") {
-        try { this.state._whosWhereUpdate(); } catch(e) {}
-      }
+      this._overviewPolled();
       this._lastGoodRender = performance.now();
       return;
     }
@@ -5789,9 +5928,11 @@ class PadSpanHaApp extends HTMLElement {
     // If the view's render() throws, old content stays visible (no blank screen).
     // Only after successful render do we swap: clear old, append new.
     const frag = document.createDocumentFragment();
+    // The Overview as a wall screen, or not, before anything is drawn (its cards and banners stay off a wall).
+    this._ovWallOn();
 
-    // BLE health banner — show once per session when Bluetooth feed is unhealthy
-    if(!this.state._bleBannerDismissed){
+    // BLE health banner — show once per session when Bluetooth feed is unhealthy (a wall says it with its status dot)
+    if(!this.state._bleBannerDismissed && !this.state._ovWall){
       const snap = this.state.live?.snapshot;
       const bleDiag = snap?.ble?.diag;
       if(bleDiag && (bleDiag.ok === false || (Array.isArray(bleDiag.errors) && bleDiag.errors.length))){
@@ -5910,7 +6051,7 @@ class PadSpanHaApp extends HTMLElement {
       // arrived. A new install still sees the card the moment they settle -
       // an empty maps list is an answer; an unfetched one is not.
       const _setupKnown = this.state._mapsLoaded && this.state._modelLoaded;
-      if (_setupKnown && !_onboardingDone && !_allDone && _posKnown && _ss && !this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue) {
+      if (_setupKnown && !_onboardingDone && !_allDone && _posKnown && _ss && !this.state._onboardingDismissed && this.state.view === "overview" && !_fqDue && !this.state._ovWall) {
         // The trial's end card is the one card that also shows while setup is unfinished (a trial's admin who never
         // finished setup is told too): above Getting started, before it takes the one-card slot, which every other
         // one-time card keeps waiting for.
@@ -6020,7 +6161,7 @@ class PadSpanHaApp extends HTMLElement {
         const _ask = this._telemetryAskCard(true);
         if (_ask) bar.appendChild(_ask);
         frag.appendChild(bar);
-      } else if (this.state.view === "overview" && !_fqDue) {
+      } else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {   // a wall shows no cards
         // Set-up skipped but not finished (Skip setup, or Setup's own Finish): one quiet way back where the card was
         // (review 2026-11-11, item 10), on the house's own data, never on a wall; ✕ hides it in this browser. A
         // finished house has none.

@@ -90,14 +90,14 @@ const btn = (box, label) => all(box, "button").find(b => b.textContent === label
     vacuum_robot_set: () => FIX("status_dreame"),
   });
   let box = draw(ctx);
-  check("pick-mapping", box.textContent.includes("Your robot vacuum") && btn(box, "Pick it from Home Assistant") && btn(box, "Open its card"), box.textContent);
+  check("pick-mapping", box.textContent.includes("Your robovac") && btn(box, "Pick it from Home Assistant") && btn(box, "Open its card"), box.textContent);
   check("pick-mapping", ctx.sent.length === 0, ctx.sent);
   await press(btn(box, "Pick it from Home Assistant"));
   box = ctx.state._robotPick.box;
   check("pick-mapping", ctx.sent.length === 1 && ctx.sent[0].type === "padspan_ha/vacuum_robot_status" && ctx.sent[0].rooms === true, ctx.sent);
   const sel = all(box, "select")[0];
   const opts = sel ? sel.children.map(o => o.textContent) : [];
-  check("pick-mapping", opts.join("|") === "Pick the robot in Home Assistant|Roborock S8 · room location runs|MOVA P10 Pro Ultra · room location runs"
+  check("pick-mapping", opts.join("|") === "Pick the robovac in Home Assistant|Roborock S8 · room location runs|MOVA P10 Pro Ultra · room location runs"
     + "|Valetudo robot · map and live place|Roomba · card only" && !btn(box, "Pick it from Home Assistant"), opts);
   sel.value = "vacuum.mova_p10";
   await press(btn(box, "Use this one"));
@@ -125,11 +125,11 @@ const btn = (box, label) => all(box, "button").find(b => b.textContent === label
   const box = draw(ctx);
   await press(btn(box, "Pick it from Home Assistant"));
   const text = ctx.state._robotPick.box.textContent;
-  check("pick-address", text.includes("A robot running Valetudo: its address http://192.168.1.50") && all(ctx.state._robotPick.box, "select").length === 0, text);
+  check("pick-address", text.includes("A robovac running Valetudo: its address http://192.168.1.50") && all(ctx.state._robotPick.box, "select").length === 0, text);
   const c2 = makeCtx({ vacuum_robot_status: { ...FIX("status_unset"), robots: [] } });
   const b2 = draw(c2);
   await press(btn(b2, "Pick it from Home Assistant"));
-  check("pick-address", c2.state._robotPick.box.textContent.includes("Home Assistant shows no robot vacuum."), c2.state._robotPick.box.textContent);
+  check("pick-address", c2.state._robotPick.box.textContent.includes("Home Assistant shows no robovac."), c2.state._robotPick.box.textContent);
 }
 
 // A refusal: in words (not_vacuum), or the panel's own words for anything else.
@@ -157,7 +157,7 @@ const btn = (box, label) => all(box, "button").find(b => b.textContent === label
   const box = draw(ctx);
   await press(btn(box, "Open its card"));
   const card = all(document.body, "div").find(d => d.className === "ps-robovac-card");
-  check("pick-open-card", card && card.textContent.includes("What works with this robot") && ctx.sent.some(m => m.type === "padspan_ha/vacuum_robot_status"), card && card.textContent);
+  check("pick-open-card", card && card.textContent.includes("What works with this robovac") && ctx.sent.some(m => m.type === "padspan_ha/vacuum_robot_status"), card && card.textContent);
   ctx.state._vacuumImport.open = false;
   const a = all(card, "a").find(x => x.textContent.startsWith("Import its map from"));
   for (const f of (a._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: a });
@@ -196,7 +196,7 @@ const btn = (box, label) => all(box, "button").find(b => b.textContent === label
   await press(btn(box, "Aus Home Assistant wählen"));
   const b = ctx.state._robotPick.box;
   check("pick-german", all(b, "option").some(o => o.textContent === "Roomba · nur Status und Tasten") && btn(b, "Diesen nehmen")
-    && !b.textContent.includes("Pick the robot"), b.textContent);
+    && !b.textContent.includes("Pick the robovac"), b.textContent);
   await I.useLanguage({ language: "en" }, ["robot"]);
 }
 

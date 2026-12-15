@@ -117,7 +117,7 @@ def test_who_the_cards_are_due_to_at_each_moment(run) -> None:
     for t in _TIMES:
         for kind in ("nokey", "trial", "lapsed"):
             assert due[t][kind]["boxing"] == (t in _DAY), (t, kind)
-        for kind in ("annual", "pass", "lifetime", "bright_year", "not_loaded"):
+        for kind in ("annual", "pass", "lifetime", "bright_year", "not_loaded", "refused_home"):
             assert due[t][kind]["boxing"] is False, (t, kind)
         assert due[t]["nokey_saw_dec15"]["boxing"] == (t in _DAY), t
         assert due[t]["nokey_done"]["boxing"] is False, t
@@ -238,7 +238,7 @@ def test_the_card_is_the_lifetime_cards_slot_and_english_in_every_word() -> None
     assert "const _ms = this._trialEndCard() || this._launchPriceCard() || this._proInviteOverviewCard()" in pj
     card = _method(pj, "_launchPriceCard")
     for need in ("EDITIONS.boxingDayOpen()", "EDITIONS.boxingDayCardDue(st)", "boxing_day_card_done: true",
-                 "EDITIONS.BOXING_DAY_CARD_TITLE", "EDITIONS.boxingDayCardText()", "EDITIONS.BUY_URL", "this.state.kioskMode",
+                 "EDITIONS.BOXING_DAY_CARD_TITLE", "EDITIONS.boxingDayCardText()", "EDITIONS.buyUrl(st)", "this.state.kioskMode",
                  "wallScreen(false)",
                  'this.state.dataMode !== "live"', "this._hass.user.is_admin"):
         assert need in card, need

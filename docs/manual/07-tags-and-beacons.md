@@ -28,7 +28,9 @@ That is no worry for the dog, but think about it for something you carry around 
 - **For a collar**: waterproof (IPX7 or IP67), light enough for the animal, and a battery cover that
   is screwed or sealed (a swallowed coin cell can hurt a pet).
 - **For guests**: a few key-ring beacons kept in a drawer. Multi-packs can ship with one shared ID,
-  so give each its own minor in the maker's app.
+  so give each its own minor in the maker's app. Without that, PadSpan shows them as one device until
+  it has heard two of them at the same time for ten minutes, or until you have named two of them.
+  After that, each is its own device.
 
 **How often it sends.** Around once a second is a good start. PadSpan doesn't use a reading older
 than about 15 seconds to place a tag, so one that sends only now and then won't hold its room. A
@@ -169,14 +171,18 @@ and the time in each room so far. **Change** edits the stay. **Traceback** opens
 for the stay. On the Overview, the Atlas and Live Aboard, the tag shows the guest's name with a
 **Guest** badge. While a tag is lent, its own Follow alerts stay quiet; the stay sends its own.
 
+The Atlas lists the visitors in the house now in its lower left corner, each with the room they are
+in ("in the house" until the tag is placed in a room), whether **Show people** is on or not. It shows
+on the Atlas's new layout, PadSpan Pro's and every wall screen's, and nothing while no one is
+visiting. With Enhanced security on, only an administrator's screen shows their names.
+
 ### When they give it back
 
 Choose **Tag returned**. The stay moves to **Past stays** with its report: first in, last out, the
 times they went out and came back, the time in each room, off-limits visits and the notices sent.
 **Forget** deletes a stay at once, name and all.
 
-Forgot to end one? After two days without the tag being heard, PadSpan asks whether the stay is
-over. After a week unheard, it ends by itself.
+Forgot to end one? After a week without the tag being heard, it ends by itself.
 
 ### For automations
 

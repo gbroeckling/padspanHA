@@ -59,6 +59,11 @@ class MergeGuard:
             self._kept = kept
         return self._kept
 
+    @property
+    def ready(self) -> bool:
+        """Whether the stores it reads have loaded (until then it guards everything)."""
+        return self._ready
+
     def __call__(self, obj: dict[str, Any]) -> bool:
         if not self._ready:
             return True

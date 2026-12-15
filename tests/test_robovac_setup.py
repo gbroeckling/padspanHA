@@ -43,7 +43,9 @@ def run():
 @pytest.mark.parametrize("case", ["setup-map", "setup-refused", "setup-progress", "setup-again", "setup-saved",
                                   "setup-name", "setup-moved", "setup-zones", "setup-absent", "setup-german",
                                   "setup-working", "setup-split", "setup-merge", "setup-unsaved", "setup-kept",
-                                  "setup-differs", "setup-anchored", "setup-lineup", "setup-beacon", "setup-steps"])
+                                  "setup-differs", "setup-anchored", "setup-lineup", "setup-beacon", "setup-steps",
+                                  # A robot running Valetudo at its address (brief 2026-12-05 item 2).
+                                  "rest-setup", "rest-gated", "rest-moved", "rest-later", "rest-refused", "rest-german"])
 def test_the_set_up_step(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -137,7 +139,10 @@ def test_its_words_are_group_robot2():
     spec.loader.exec_module(cov)
     # Its own group since the guided line-up (2026-12-01): robot had reached its size budget.
     # ...and, since 2026-12-01, the robots' tabs and adding or removing one (robovac_fleet.js, robot_fleet.py).
-    assert cov.GROUPS["robot2"] == ("views/robovac_setup.js", "views/robovac_fleet.js")         and "views/robovac_setup.js" not in cov.GROUPS["robot"]
+    # ...and, since 2026-12-11, the Cleanup card (cleanup_card.js); since 2026-12-13, the Beacon program's words.
+    assert cov.GROUPS["robot2"] == ("views/robovac_setup.js", "views/robovac_fleet.js", "views/cleanup_card.js",
+                                    "views/robovac_beacon.js", "views/robovac_beacon_line.js") \
+        and "views/robovac_setup.js" not in cov.GROUPS["robot"]
     keys = cov.keys_in([_WWW / "views" / "robovac_setup.js"])
     de = json.loads((_WWW / "i18n" / "de" / "robot2.json").read_text(encoding="utf-8"))
     assert keys and not [k for k in keys if k not in de]

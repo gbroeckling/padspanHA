@@ -16,7 +16,7 @@
 // (tests/js/live_aboard_finish.mjs).
 //
 // In the 3D file:
-//   rooms   {"<room name>": {floor, wall, walls}}: floor one of FLOOR_MATERIALS
+//   rooms   {"<room name>": {floor, floor_colour, wall, walls}}: floor one of FLOOR_MATERIALS
 //           (another short word, a newer version's, is kept and drawn as the
 //           room's colour); wall "#rrggbb", its walls inside; walls {"<n>":
 //           "#rrggbb"}, wall n of its outline (from its first corner, as the
@@ -29,20 +29,21 @@ export const FLOOR_MATERIALS = ["wood", "light_wood", "tile", "stone", "carpet",
 // Each material as drawn: its colour (base), and what is laid over it, one
 // repeat tile_m metres square from the room's longest wall (pattern: planks
 // with their joints and grain, a grid of joints, or nothing), the lines'
-// colour (joint), and flecks (cast stone and concrete).
+// colour (joint), and flecks (cast stone and concrete). gloss: how shiny it
+// is (0 matte .. 1 glazed tile), so lamps and the sun show in it (High only).
 export const MATERIALS = Object.freeze({
-  wood:       Object.freeze({ base: "#8a5d3b", pattern: "planks", tile_m: 1.2, joint: "#2e1d10" }),
-  light_wood: Object.freeze({ base: "#c9a77c", pattern: "planks", tile_m: 1.2, joint: "#6e5134" }),
-  tile:       Object.freeze({ base: "#dcd8cf", pattern: "grid", tile_m: 0.3, joint: "#8c877d" }),
-  stone:      Object.freeze({ base: "#a09a8e", pattern: "grid", tile_m: 0.6, joint: "#4a4640", flecks: true }),
-  carpet:     Object.freeze({ base: "#8b8274", pattern: null }),
-  concrete:   Object.freeze({ base: "#a8a59e", pattern: "grid", tile_m: 1.2, joint: "#5a5751", flecks: true }),
+  wood:       Object.freeze({ base: "#8a5d3b", pattern: "planks", tile_m: 1.2, joint: "#2e1d10", gloss: 0.6 }),
+  light_wood: Object.freeze({ base: "#c9a77c", pattern: "planks", tile_m: 1.2, joint: "#6e5134", gloss: 0.6 }),
+  tile:       Object.freeze({ base: "#dcd8cf", pattern: "grid", tile_m: 0.3, joint: "#8c877d", gloss: 1 }),
+  stone:      Object.freeze({ base: "#a09a8e", pattern: "grid", tile_m: 0.6, joint: "#4a4640", flecks: true, gloss: 0.7 }),
+  carpet:     Object.freeze({ base: "#8b8274", pattern: null, gloss: 0 }),
+  concrete:   Object.freeze({ base: "#a8a59e", pattern: "grid", tile_m: 1.2, joint: "#5a5751", flecks: true, gloss: 0.4 }),
 });
 // The opt-in report's words (telemetry.py HOUSE3D_FINISH_EVENTS holds the
 // same): a floor chosen, by its material only; a room's walls, one wall, a
 // floor's outside walls; and once per page load a house drawn with any of it
 // showing. Never which room, floor or colour.
-export const FINISH_EVENTS = [...["drawn", "wall", "one_wall", "outside"].map(w => `house3d_finish:${w}`),
+export const FINISH_EVENTS = [...["drawn", "wall", "one_wall", "outside", "photo", "robot"].map(w => `house3d_finish:${w}`),
                               ...FLOOR_MATERIALS.map(m => `house3d_finish:floor:${m}`)];
 export const WALLS_MAX = 200;              // the server's too (house3d_store.py)
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -56,6 +57,7 @@ function roomEntry(v){
   const o = {};
   if (typeof v.floor === "string" && WORD.test(v.floor)) o.floor = v.floor;
   if (typeof v.wall === "string" && HEX.test(v.wall)) o.wall = v.wall.toLowerCase();
+  if (typeof v.floor_colour === "string" && HEX.test(v.floor_colour)) o.floor_colour = v.floor_colour.toLowerCase();
   if (obj(v.walls)) {
     const w = {};
     for (const [k, c] of Object.entries(v.walls)) if (/^(0|[1-9][0-9]{0,2})$/.test(k) && Number(k) < WALLS_MAX && typeof c === "string" && HEX.test(c)) w[k] = c.toLowerCase();
@@ -81,6 +83,11 @@ export const hasWalls = (fin) => !!fin && (Object.keys(fin.floors || {}).length 
 export function finishSignature(data){
   const f = readFinish(data);
   return hasFinish(f) ? JSON.stringify([Object.keys(f.rooms).sort().map(k => [k, f.rooms[k]]), Object.keys(f.floors).sort().map(k => [k, f.floors[k]])]) : "";
+}
+/** A room's floor colour of its own (read off a photo of it, or picked), or null: its material's, or the room's. */
+export function floorColourOf(fin, name){
+  const e = fin && fin.rooms ? fin.rooms[name] : null;
+  return e && typeof e.floor_colour === "string" ? e.floor_colour : null;
 }
 /** A room's floor material, when it is one this version draws; else null (the room's colour, as before). */
 export function floorOf(fin, name){

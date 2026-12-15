@@ -14,7 +14,10 @@ fast_mapping_paused). Its map grows as it goes, so its frame is checked again a 
 pauses, and a resume it did not carry on ends that run's pauses only: never F1, never the program's auto-off, which
 are about cleans. The robot is never sent anywhere. At most 30 %
 is added to a clean (robot_beacon_plan.budget_ok), never in a mop job, never during a room location run, never in a
-clean started outside PadSpan unless the owner allows it. Nothing here writes calibration (R10): it measures only.
+clean started outside PadSpan unless the owner allows it. Its readings write calibration only by the slider on the
+robot's card (the owner, 2026-12-11; vacuum_use.place_weight, _add_points): a proven pause that is no survey cell's
+becomes a NEW point at the level's weight, where the level says one is needed (on Heavy and Medium a spot visited
+again shares its weight between the visits, as the room runs' do); a clean's points come out by its Undo. Off, or never set on the slider: it measures only (R10).
 
 The parts (contracts §21.6):
 - an outing is one clean, opened at the first Cleaning observation and ended docked or idle with the job over;
@@ -46,7 +49,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from .const import DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, DOMAIN
+from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, DOMAIN
 from . import robot_beacon_plan as P
 from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
@@ -71,11 +74,17 @@ MARK_TTL_S = 900.0                   # a PadSpan start binds to the first outing
 OUTING_END_S = 600.0                 # docked or idle this long ends an outing when the kind gives no "active"
 FRESH_POSE_S = 10.0                  # gate 12: a new position sample within this
 HEARD_S = 90.0                       # gate 14: the tag heard within this
-DOCK_NEAR_M = 0.6                    # "at the dock" (plan §17)
+DOCK_NEAR_M = S.DOCK_NEAR_M          # "at the dock" (plan §17)
 MOVING_S = 30.0                      # Cleaning: the position changed within this
 PAUSE_SHOW_S = 15.0                  # a Pause shows by then...
 PAUSE_LATE_S = 30.0                  # ...or late by then (resumed at once); none: no pause
-MOVED_IN_PAUSE_M = 0.3               # moved this far while paused: someone else has it
+MOVED_IN_PAUSE_M = 0.3               # moved this far while paused: the reading is cut (no point from it)...
+MOVED_WOBBLE_X = 2.0                 # ...or this many times the robot's own wobble (S.wobble_m), when larger...
+MOVED_MAX_M = 1.0                    # ...up to this (2026-12-14: the owner's P10 wobbled 0.303 m standing paused)
+MOVED_RECHECK_S = 5.0                # moved while paused: the robot read again this much later, resumed only if still paused
+LIVE_UNDO_S = 60.0                   # a live "fell off" proven wrong this soon: before anyone could have put a tag back
+ZERO_KEPT = 5                        # the manifest's "added": cleans that added no point, kept apart from ADDED_KEPT
+POSE_CATCHUP_S = 6.0                 # the first position reported this soon after a Pause shows is where it stopped
 RESUME_SHOW_S = 15.0                 # a resume shows by then, else one retry and as long again
 RECOVER_WAIT_S = 600.0               # a resume refused, or a restart's robot not readable: tried this long
 RECOVER_RETRY_S = 30.0
@@ -107,7 +116,7 @@ FRAME_TRIES = 5                      # ...this many times at most, then its paus
 
 EVENT_CALL_SERVICE = "call_service"              # homeassistant.const.EVENT_CALL_SERVICE
 EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"  # homeassistant.const.EVENT_HOMEASSISTANT_STOP
-ACTS = ("beacon_skip", "beacon_bypass", "beacon_unbypass")
+ACTS = ("beacon_skip", "beacon_bypass", "beacon_unbypass", "beacon_tag_back")
 CUTS = ("skip", "bypass", "off", "owner", "landed_on_return", "late_pause", "battery", "error", "addon", "moved",
         "not_paused", "restart", "unload", "link_off", "no_resume")
 QUIET = ("outside", "mop", "bypassed", "short", "tag_off", "not_heard", "owner", "error", "frame", "resume_failed",
@@ -313,6 +322,88 @@ def _dock_xy(lk: dict | None) -> tuple[float, float] | None:
     return None
 
 
+ADDED_KEPT = 20                      # the manifest's "added": the last this many cleans that added points
+# Why a reading of a clean did or did not become a point, for the robot's card (2026-12-14: a clean of 57 readings that
+# added none showed nothing at all): added, covered (a point already lies close: vacuum_use.decide_stop), survey (a
+# test spot, kept for scoring), fell_off (the clean was marked fell off), tag (not proven on the robot), level (a still
+# on Light or Medium), waiting (the backup before it failed: tried again), drift, rx3, and checks (any other gate).
+POINT_WHY = ("added", "covered", "survey", "fell_off", "tag", "level", "waiting", "drift", "rx3", "checks")
+
+
+def _kept(added_by: dict) -> dict:
+    """The manifest's "added" pruned: the newest ADDED_KEPT cleans that added points (their Undo, and their spots'
+    shares through clean_owners), and apart from them the newest ZERO_KEPT that added none (shown with their reasons)."""
+    def at(k: str) -> str:
+        return str((added_by[k] or {}).get("at") or "")
+    pts = sorted((k for k, v in added_by.items() if isinstance(v, dict) and int(v.get("n") or 0) > 0), key=at)
+    zero = sorted((k for k, v in added_by.items() if isinstance(v, dict) and not int(v.get("n") or 0) > 0), key=at)
+    keep = set(pts[-ADDED_KEPT:]) | set(zero[-ZERO_KEPT:])
+    return {k: v for k, v in added_by.items() if k in keep}
+
+
+def _why_counts(why: dict[str, str]) -> dict[str, int]:
+    """How many readings for each word of POINT_WHY, in its order."""
+    return {w: n for w in POINT_WHY if (n := sum(1 for v in why.values() if v == w))}
+
+
+def clean_owners(hass) -> list[dict]:
+    """The program's cleans that added calibration points, as owners for vacuum_use's spot groups ({"id", "undone",
+    "beacon"} each, from the loaded manifest's "added"; none before it loads): a room run and a clean visiting one
+    spot share it, and an Undo of either weighs the other's visits again. Never raises."""
+    try:
+        st = hass.data.get(DOMAIN, {}).get(DATA_STORE)
+        man = getattr(st, "data", None) or {}
+        return [{"id": str(k), "undone": bool(v.get("undone")), "beacon": True}
+                for k, v in (man.get("added") or {}).items() if isinstance(v, dict) and int(v.get("n") or 0) > 0]
+    except Exception:  # noqa: BLE001
+        _quiet_error("robot_beacon:clean_owners")
+        return []
+
+
+DOCK_REF_DAYS = 7.0                  # the fell-off dock check compares with a night reading at most this old
+
+
+def pause_stop(rec: dict, top: float = PAUSE_S, place: tuple[float, float] | None = None) -> dict | None:
+    """A pause (or dock) record as a stop vacuum_use takes (vacuum_use.stop_record): where the robot stood, and each
+    receiver's readings, one sample a second (its bin's mean) from S.RAW_FROM_S to `top` s; a reading from the sample
+    buffer is its one bin, each packet of it a sample. None without a place (place: one to use instead)."""
+    tr = rec.get("truth") or {}
+    x, y = tr.get("x_m"), tr.get("y_m")
+    if place is not None and (not isinstance(x, (int, float)) or not isinstance(y, (int, float))):
+        x, y = place
+    if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+        return None
+    rd = rec.get("readings") or {}
+    buffer = rd.get("sampler") == "buffer" or rec.get("kind") == "still"      # a still's readings are one bin (S._one_bin)
+    reads = []
+    for src, rows in sorted((rd.get("rx") or {}).items()):
+        ok = [r for r in rows or () if isinstance(r, (list, tuple)) and len(r) >= 3 and r[1]]
+        if buffer:
+            vals = [float(r[2]) for r in ok for _i in range(min(int(r[1]), vu.STOP_SAMPLES_KEPT))]
+        else:
+            vals = [float(r[2]) for r in ok if S.RAW_FROM_S <= float(r[0]) <= top]
+        if vals:
+            reads.append({"source": str(src), "rssi_samples": vals})
+    if not reads:
+        return None
+    rb_ = rec.get("robot") or {}
+    t0 = rb_.get("settled") if isinstance(rb_.get("settled"), (int, float)) else rec.get("ts")
+    return vu.stop_record(float(x), float(y), str(tr.get("floor_id") or ""), str(tr.get("room") or ""),
+                          _iso(float(t0 or 0.0)), _iso(float(rec.get("ts") or 0.0)), reads, tr.get("a0"),
+                          str(tr.get("map_id") or ""))
+
+
+def pause_off_m(rec: dict) -> float | None:
+    """How far PadSpan's own answer for the tag (S.published) was from where the robot stood while it was read:
+    math.inf on another floor, None with no answer."""
+    ans = S.published(rec)
+    if ans is None:
+        return None
+    if ans.get("floor_id") != (rec.get("truth") or {}).get("floor_id"):
+        return math.inf
+    return float(S.score(rec, ans)["err_m"])
+
+
 def beacon_for(vs: vi.VacuumStore) -> BeaconEngine:
     """The store's one engine (as vacuum_moving.moving_for)."""
     bk = getattr(vs, "_beacon", None)
@@ -349,6 +440,7 @@ class BeaconEngine:
         self._payload: Any = None
         self._dock_busy = False
         self._dock_r: dict | None = None
+        self._live: dict | None = None          # the live fell-off check's window going (vacuum_use.LiveWatch)
 
     # ── settings ──────────────────────────────────────────────────────────────
 
@@ -452,6 +544,7 @@ class BeaconEngine:
         try:
             self._unregister()
             self._drop_still()
+            self._live_drop()                                    # the live check's sampler stops with it
             unsub, self._stop_unsub = self._stop_unsub, None     # a reload makes a new engine, with its own
             if callable(unsub):
                 unsub()
@@ -631,7 +724,7 @@ class BeaconEngine:
             o["skips"].remove("outside")
         op = self._cfgw().get("outing_open")
         if isinstance(op, dict) and op.get("id") == o["id"]:
-            op.update({"by": "padspan", "how": how, "preset": preset})
+            op.update({"by": "padspan", "how": how, "preset": preset, "rooms": list(o["rooms"])})
             self._side_task(self.vs.async_save(), "padspan_ha beacon adopt")
 
     def _foreign(self) -> None:
@@ -735,6 +828,7 @@ class BeaconEngine:
             # The reading's own loop reads the robot; during its job check the clean goes on, and so does its clock.
             if self.r.get("phase") == "check" and self.o is not None:
                 self._count_cleaning(now, job, pos, lk)
+            self._live_drop(keep_watch=True)            # a window never spans a pause: the robot stood still
             return
         if self.stuck is not None:
             self._unstick(job)
@@ -751,6 +845,7 @@ class BeaconEngine:
             self._side_task(self._finish_outing(self._close_outing(ended), ended), "padspan_ha beacon outing")
             return
         self._account(now, job, pos, lk, new)
+        self._live_step(now, job, lk)
         await self._decide(now, job, lk, spot)
 
     def _unstick(self, job: dict) -> None:
@@ -824,18 +919,22 @@ class BeaconEngine:
     # ── the outing ───────────────────────────────────────────────────────────
 
     def _preset_rooms(self, preset_id: str | None) -> list[str]:
-        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them through link.room_match."""
-        presets = (self.vs.data.get("robot") or {}).get("presets")
-        p = next((x for x in presets if isinstance(x, dict) and x.get("id") == preset_id), None) \
-            if isinstance(presets, list) and preset_id else None
+        """The preset's PadSpan rooms: a rooms preset names them, a segments one gives them as robot_presets.
+        segment_rooms does (link.room_match, else the room of the same name on the linked floor). A saved preset, or
+        an Atlas room button's (robot_presets.find: the room started last)."""
+        from . import robot_presets as rp  # noqa: PLC0415
+        p = rp.find(self.vs, preset_id) if preset_id else None
         if not p:
             return []
         if isinstance(p.get("rooms"), list):
             return [str(r) for r in p["rooms"]]
-        lk = self.vs.data.get("link") or {}
-        match = {str(m.get("segment_id")): str(m.get("room") or "") for m in lk.get("room_match") or []
-                 if isinstance(m, dict)}
-        return [match[str(s)] for s in p.get("segments") or [] if match.get(str(s))]
+        if isinstance(p.get("padspan_rooms"), list):         # a room button's: the room it was labelled with
+            return [str(r) for r in p["padspan_rooms"]]
+        lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else None
+        fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+        rooms_flat = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+        segs = rp.segment_rooms(p.get("segments"), lk, rooms_flat, self._drv().segment_key, current=False)
+        return list(dict.fromkeys(s["room"] for s in segs if s["room"]))
 
     async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
         mark = getattr(self.vs, "_beacon_mark", None)
@@ -847,6 +946,9 @@ class BeaconEngine:
         by = "padspan" if fresh and job.get("scheduled") is not True else "outside"
         how = mark.get("how") if by == "padspan" else None
         preset = mark.get("preset") if by == "padspan" else None
+        # Its rooms: kept with the mark of a clean resumed after a restart (an Atlas room button's are in memory only,
+        # robot_presets.find), else the preset's.
+        kept = mark.get("rooms") if by == "padspan" and isinstance(mark.get("rooms"), list) else None
         task = str(job.get("task") or "")
         zoneish = task in ZONEISH or task.endswith(("/zone", "/segment"))
         scope = "rooms" if how in ("rooms", "zones") or (by == "outside" and zoneish) else "house"
@@ -858,7 +960,8 @@ class BeaconEngine:
         drv = self._drv()
         self.o = {
             "id": oid, "t_start": now, "started": _iso(now), "by": by, "how": how, "preset": preset, "scope": scope,
-            "rooms": self._preset_rooms(preset) if how in ("rooms", "zones") else [],
+            "rooms": ([str(r) for r in kept] if kept is not None else self._preset_rooms(preset))
+            if how in ("rooms", "zones") else [],
             "floor_id": str(lk.get("floor_id") or ""), "robot_kind": drv.kind or "valetudo_rest", "mode": job.get("mode"),
             "frame": None, "frame2": None, "quiet": None, "stopped": None, "cleaning_s": 0.0, "pauses_s": 0.0,
             "open_since": None, "forecast_s": None, "planned": 0, "pauses": [], "pause_xy": [], "stills": [],
@@ -871,6 +974,7 @@ class BeaconEngine:
         if how == MAPPING:
             vi.count_event(self.hass, "robot_dwell:mapping_outing")
         cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
+                              "rooms": list(self.o["rooms"]),
                               "pauses": [], "pauses_s": 0.0, "cleaning_s": 0.0, "floor_id": self.o["floor_id"]}
         await self.vs.async_save()
         self._prev_clean_t = None
@@ -898,6 +1002,7 @@ class BeaconEngine:
                 u()
         self._outing_unsubs = []
         self._drop_still()
+        self._live_drop()
         o["ended_by"], o["t_end"] = ended_by, now
         return o
 
@@ -911,7 +1016,10 @@ class BeaconEngine:
         hass = self.hass
         if ended_by == "docked" and self.on and self._tag():
             await self._dock_reading("after", o)
+        riding = {s.get("rec") for s in o["watch"].riding()}
         good, held, out, _unchecked = o["watch"].rest()
+        for rid in o["stills"]:
+            o["tag"][rid] = "proven" if rid in riding else "left_out"      # a still counts only by its own proof
         for s in good:
             o["tag"][s["rec"]] = "proven"
         for s in held:
@@ -981,8 +1089,160 @@ class BeaconEngine:
                 vi.count_event(hass, "robot_dwell:secs_120_299")
             else:
                 vi.count_event(hass, "robot_dwell:secs_300_plus")
-        # The robot's room corrections brought up to date with this clean's readings (never raises).
+        # New calibration points from this clean's proven pauses, by the slider (never raises), then the robot's room
+        # corrections brought up to date with this clean's readings (never raises).
+        await self._add_points_safe(o["id"])
         await RT.async_after_records(hass, self.vs)
+        # The Cleanup card's check worked out again with this clean's readings, in the background (cleanup.py).
+        from .cleanup import schedule as _cleanup_soon  # noqa: PLC0415
+        _cleanup_soon(hass)
+
+    # ── new calibration points from the readings (the slider, vacuum_use.py; the owner, 2026-12-11) ──────────────
+
+    async def _add_points_safe(self, outing_id: str) -> int:
+        try:
+            return await self._add_points(outing_id)
+        except Exception:  # noqa: BLE001 — a point not added is a point not added, never a clean disturbed
+            _quiet_error("robot_beacon:add_points")
+            return 0
+
+    async def _add_points(self, outing_id: str) -> int:
+        """Each pause of this clean that counts (S.scorable: every gate, the tag proven or answered Yes), never a
+        survey cell's (the scoreboard's held-out set stays honest), into calibration as a NEW point by the slider
+        (vacuum_use.decide_stop, PadSpan's own error there from S.published): only by a level set on the robot's
+        card itself (vacuum_use.level_picked), never one from before it. Each pause is decided once (the manifest's
+        "added"); nothing already in calibration is changed but the shares at a spot visited again on Heavy or Medium
+        (vacuum_use.decide_stop, async_add_stop). Calibration is backed up before the first point of a
+        clean. On Heavy a natural still the clean proved taken with the tag on goes in the same way (2026-12-14: the
+        owner's clean of 101 minutes stood still 54 times and added nothing), never one within P.PROBE_CLEAR_M of a
+        survey cell. How many went in."""
+        level = vu.level_picked(self.vs)
+        if level in (None, "off"):
+            return 0
+        hass = self.hass
+        cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        if cal is None:
+            return 0
+        store = await BS.store_for(hass)
+        data, outings, answers = S.split(await store.async_records(("pause", "still", "outing", "answer")))
+        o = outings.get(outing_id)
+        if not isinstance(o, dict) or not self._ours(o):
+            return 0
+        man = store.data
+        added_by = man.setdefault("added", {})
+        was = added_by.get(outing_id) if isinstance(added_by.get(outing_id), dict) else {}
+        if was.get("undone"):
+            return 0                                     # its points were taken out: never back by an answer
+        seen, pts = set(was.get("recs") or []), set(was.get("pts") or [])
+        mine = [r for r in data if r.get("outing") == outing_id and r.get("kind") in ("pause", "still")]
+        why: dict[str, str] = {}
+        todo = []
+        survey = (man.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
+        for r in mine:
+            rid = str(r.get("id"))
+            if rid in seen:
+                why[rid] = "added" if rid in pts else "covered"
+                continue
+            w = self._point_why(r, level, o, outings, answers, survey)
+            stop = None
+            if w is None:
+                stop = pause_stop(r, top=math.inf) if r.get("kind") == "still" else pause_stop(r)
+                w = "rx3" if stop is None else "waiting"
+            why[rid] = w
+            if stop is not None:
+                todo.append((r, stop))
+        added = 0
+        try:
+            if todo:
+                added = await self._points_in(todo, level, cal, outing_id, seen, pts, why)
+        finally:
+            # Written even when adding failed part-way: the points already in are never added twice.
+            new = len(pts - set(was.get("pts") or []))
+            if mine and (was.get("why") != _why_counts(why) or new):
+                added_by[outing_id] = {"recs": sorted(seen), "pts": sorted(pts), "n": int(was.get("n") or 0) + new,
+                                       "level": level if new else was.get("level"), "at": _iso(_now()),
+                                       "readings": len(mine), "why": _why_counts(why), **self._mark()}
+                man["added"] = _kept(added_by)
+                await store.async_save_manifest()
+        return added
+
+    @staticmethod
+    def _point_why(r: dict, level: str, o: dict, outings: dict, answers: dict, survey: list) -> str | None:
+        """Why this reading cannot become a point now (POINT_WHY), or None: it can, by the slider."""
+        if o.get("came_off"):
+            return "fell_off"
+        tr = r.get("truth") or {}
+        if r.get("stream") == "survey" or (r.get("kind") == "still" and isinstance(tr.get("x_m"), (int, float)) and any(
+                math.hypot(float(tr["x_m"]) - float(c["x_m"]), float(tr["y_m"]) - float(c["y_m"])) < P.PROBE_CLEAR_M
+                for c in survey)):
+            return "survey"                              # the survey's held-out spots stay untouched
+        if r.get("kind") == "still" and level != "heavy":
+            return "level"
+        if r.get("kind") == "still" and (o.get("tag") or {}).get(str(r.get("id"))) != "proven":
+            return "tag"                                 # never by another reading of the clean (TagWatch.riding)
+        bad = S.why_not(r, outings, answers)
+        if bad is None:
+            return None
+        return bad if bad in ("drift", "rx3", "tag") else "checks"
+
+    async def _points_in(self, todo: list, level: str, cal, outing_id: str, seen: set, pts: set, why: dict) -> int:
+        """The readings that can, into calibration by the slider (decide_stop), after one backup. How many went in."""
+        hass = self.hass
+        rooms = self._rooms_flat()
+        added, backed = 0, False
+        me = {"id": outing_id, "tag": self._tag(), "undone": False, "beacon": True}
+        owners = [o_ for o_ in clean_owners(hass) if o_["id"] != outing_id] + [me]
+        runs = list(self.vs.data.get("runs") or []) + owners
+        for r, stop in todo:
+            w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r))
+            if w is not None:
+                if not backed:
+                    from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
+                    from .ws_backup import _auto_backup  # noqa: PLC0415
+                    if not await _auto_backup(hass, "Before the robovac's beacon readings were added to calibration",
+                                              [CALIBRATION_STORE_KEY], slot="robot_beacon", slot_keep=3):
+                        vi.count_event(hass, "robot_dwell:points_not_backed_up")
+                        break                            # nothing in, nothing marked: the next answer tries again
+                    backed = True
+                dwell = float(r.get("still_s") or 0.0) if r.get("kind") == "still" else PAUSE_S
+                await vu.async_add_stop(cal, runs, me, stop, w, vr.TAG_Z_M, dwell)
+                added += 1
+                pts.add(str(r.get("id")))
+                vi.count_event(hass, "robot_dwell:point_added")
+            seen.add(str(r.get("id")))
+            why[str(r.get("id"))] = "added" if w is not None else "covered"
+        return added
+
+    async def async_undo_points(self, outing_id: str) -> dict:
+        """Undo one clean's points: exactly the calibration points labelled as its own (vacuum_use.async_take_out),
+        the other visits at those spots weighing again without them. Its readings stay in the program's records."""
+        cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        if cal is None:
+            raise vr.RunRefused("not_ready", "PadSpan is still loading")
+        store = await BS.store_for(self.hass)
+        entry = (store.data.get("added") or {}).get(outing_id)
+        if not isinstance(entry, dict) or not self._ours(entry):
+            raise vr.RunRefused("not_found", "That clean is no longer in the list")
+        if entry.get("undone"):
+            raise vr.RunRefused("undone", "That clean's points were taken out already")
+        me = {"id": outing_id, "undone": False, "beacon": True}
+        owners = [o_ for o_ in clean_owners(self.hass) if o_["id"] != outing_id] + [me]
+        removed = await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me)
+        entry["undone"], entry["undone_at"], entry["removed"] = True, _iso(_now()), removed
+        await store.async_save_manifest()
+        vi.count_event(self.hass, "robot_dwell:points_undone")
+        return {"ok": True, "removed": removed}
+
+    def _points_block(self, man: dict) -> dict:
+        """The slider's level and this robot's last cleans with readings, newest first: how many readings, how many
+        became points and why the others did not (POINT_WHY counts), each with points with its Undo."""
+        rows = [{"outing": k, "n": int(v.get("n") or 0), "level": v.get("level"), "at": v.get("at"),
+                 "undone": bool(v.get("undone")), "removed": v.get("removed"),
+                 "readings": int(v.get("readings") or 0), "why": dict(v.get("why") or {})}
+                for k, v in (man.get("added") or {}).items()
+                if isinstance(v, dict) and self._ours(v) and (v.get("n") or v.get("readings"))]
+        rows.sort(key=lambda r: str(r["at"] or ""), reverse=True)
+        return {"level": vu.level_picked(self.vs), "cleans": rows[:5]}
 
     def _frame_track_ok(self, o: dict, lk: dict) -> bool:
         """§21.6.4 point 2: with 20 samples or more, 80 % of them near the floor's reached raster or in a room."""
@@ -1080,6 +1340,8 @@ class BeaconEngine:
         area = [c for c in cands if not o["rooms"] or c["room"] in o["rooms"]]
         survey = (man.get("survey") or {}).get(fl) or []
         data, outings, answers = S.split(await store.async_records())
+        wob = S.wobble_m([r for r in data if self._ours(r)]).get(self._rid())
+        o["moved_m"] = min(MOVED_MAX_M, max(MOVED_IN_PAUSE_M, MOVED_WOBBLE_X * wob)) if wob else MOVED_IN_PAUSE_M
         recs_xy = [[r["truth"]["x_m"], r["truth"]["y_m"]] for r in data
                    if (r.get("truth") or {}).get("floor_id") == fl and r["truth"].get("x_m") is not None]
         loc = _local(_now())
@@ -1094,7 +1356,7 @@ class BeaconEngine:
         areas = P.room_areas(reached, rooms_flat, fl)
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
-        o["planned"] = P.planned(o["forecast_s"], P.CAP_HOUSE if o["scope"] == "house" else P.CAP_ROOMS)
+        o["planned"] = P.planned(o["forecast_s"])
         o["plan"] = {"by_id": {c["id"]: c for c in cands}, "area": area, "survey": survey,
                      "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
                      "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}
@@ -1140,6 +1402,9 @@ class BeaconEngine:
             self._quiet(o, "bypassed")
             return
         if o["stopped"]:                                                            # 6
+            return
+        if isinstance(cfg.get("tag_off"), dict):                                    # 6c: the tag fell off
+            self._quiet(o, "tag_off")
             return
         if o.get("how") == MAPPING and cfg.get("mapping_failed") is True:           # 6b: its F1 failed
             self._quiet(o, "resume_failed")
@@ -1209,7 +1474,8 @@ class BeaconEngine:
         cid = P.cell_of(o["floor_id"], pos[0], pos[1])
         here = plan["by_id"].get(cid)
         here = dict(here, a=self._pose.get("a")) if here else None
-        st = {"scope": o["scope"], "now": now, "cleaning_s": o["cleaning_s"], "forecast_s": o["forecast_s"],
+        st = {"scope": o["scope"], "level": vu.level_picked(self.vs), "now": now, "cleaning_s": o["cleaning_s"],
+              "forecast_s": o["forecast_s"],
               "pauses": o["pause_xy"], "recent": plan["recent"], "survey": plan["survey"], "visits": plan["visits"],
               "reference": plan["reference"], "area": plan["area"], "ctx": plan["ctx"], "values": plan["values"]}
         res = P.pick(here, st)
@@ -1279,9 +1545,9 @@ class BeaconEngine:
             if not self.on and self.o is not None:
                 self._side_task(self._finish_outing(self._close_outing("off"), "off"), "padspan_ha beacon outing")
 
-    async def _job_read(self, r: dict, drv: vr.RobotDriver, stats: bool = False) -> dict | None:
+    async def _job_read(self, r: dict, drv: vr.RobotDriver, stats: bool = False, fresh: bool = False) -> dict | None:
         now = _now()
-        if r["valetudo"] and not stats and now - r.get("read_t", -1e9) < vr.POLL_S and r.get("last_job"):
+        if r["valetudo"] and not stats and not fresh and now - r.get("read_t", -1e9) < vr.POLL_S and r.get("last_job"):
             return r["last_job"]
         try:
             job = await drv.beacon_job(stats=stats)
@@ -1366,6 +1632,12 @@ class BeaconEngine:
         if r["settled"] and not r["cut"]:
             r["phase"] = "listen"
             x0, y0 = (self._pose or {}).get("x", r["x_m"]), (self._pose or {}).get("y", r["y_m"])
+            # Where it stopped: the position reported before the Pause showed can be seconds old (Home Assistant's
+            # Dreame integration reports one every ~3 s), so the first one reported after it shows, within
+            # POSE_CATCHUP_S, is where it stands; only a move from there is someone else's. 2026-12-08, the owner's
+            # P10 in the Bedroom Bath: that catch-up read as 0.41 m moved two seconds in, nothing was sent, and the
+            # clean stood paused for 40 minutes.
+            caught = False
             # The owner's 30 % is never passed: pause time runs from Pause sent, so a slow settle shortens the
             # listen rather than the budget giving way (budget_ok allowed PAUSE_S + RESUME_ALLOW_S from t_send).
             budget_end = t_send + P.BUDGET_SHARE * r["cleaning_s0"] - r["pauses_s0"] - RESUME_ALLOW_S
@@ -1398,11 +1670,26 @@ class BeaconEngine:
                         r["cut"] = "battery"
                         break
                 p = self._pose
-                if p is not None and math.hypot(p["x"] - x0, p["y"] - y0) > MOVED_IN_PAUSE_M:
-                    r["cut"], resume = "moved", False
+                if p is not None and not caught and float(p.get("fresh_t") or 0.0) > r["settled"]:
+                    caught = True
+                    if p["fresh_t"] - r["settled"] <= POSE_CATCHUP_S:
+                        x0, y0 = p["x"], p["y"]
+                if p is not None and math.hypot(p["x"] - x0, p["y"] - y0) > float(o.get("moved_m") or MOVED_IN_PAUSE_M):
+                    # Its position moved while its status still says paused (it says nothing else: someone driving it
+                    # or lifting it changes the status, caught above): its map's own wobble, or the map drawn again.
+                    # The reading is cut, and the robot is resumed: the pause is still PadSpan's (2026-12-14, the
+                    # owner's P10 left standing paused 7 minutes, and 40 minutes on 12-08, by this).
+                    r["cut"] = "moved"
                     break
                 await _sleep(1.0)
             r["sampler"].stop()
+            if r["cut"] == "moved":
+                # Read again a few seconds on: someone's command in the maker's app (Home, say) shows in its status by
+                # then, and is never overruled. Still paused: PadSpan's own pause, resumed. Unreadable: the stuck line.
+                await _sleep(MOVED_RECHECK_S)
+                job = await self._job_read(r, drv, fresh=True)
+                resume = bool(job) and job.get("status") == "paused" and not r["end"]
+                r["moved_unread"] = job is None
         r["phase"] = "resume"
         if r["settled"]:
             r["made"] = True
@@ -1418,9 +1705,8 @@ class BeaconEngine:
             else:
                 self._stop(o, "owner")
                 vi.count_event(hass, "robot_dwell:cut_by_owner")
-            if r["cut"] == "moved":
-                # Moved while its status still says paused: someone may have it, or its map was drawn again in a new
-                # frame (a map made again each run). Nothing is sent; B2: the stuck line asks, and its Resume reads
+            if r["cut"] == "moved" and r.get("moved_unread"):
+                # Not readable: whether it is still paused can't be told. B2: the stuck line asks, and its Resume reads
                 # the robot first. open stays saved until it is seen not paused.
                 self.stuck = {"why": "no_resume", "since": _iso(_now()), "room": r["room"]}
                 await self.vs.async_save()
@@ -1477,6 +1763,9 @@ class BeaconEngine:
                     self._unregister()
             self._auto_off_check(cfg)
             if r["continued"]:
+                # Two failures IN A ROW turn the program off, not two ever (2026-12-14, the owner: Heavy "stays on
+                # unless changed by user"; two cloud hiccups weeks apart must not end it).
+                cfg["resume_failed"] = 0
                 vi.count_event(hass, "robot_dwell:pause_resumed")
         # 7. The record.
         cfg["open"] = None
@@ -1629,10 +1918,172 @@ class BeaconEngine:
         for s in out:
             if s.get("rec") in o["tag"] or s.get("rec") in o["pauses"]:
                 o["tag"][s["rec"]] = "left_out"
+        if came_off:
+            o["came_off_how"] = "watch"                  # the readings' own chain: never undone, even during a live alarm
         if came_off and not o["came_off"]:
             o["came_off"] = True
             self._stop(o, "tag_off")
             vi.count_event(self.hass, "robot_dwell:tag_off")
+            self._raise_tag_off(o, "watch")
+
+    # ── the fell-off alarm (the owner, 2026-12-11: "an emergency sensing routing to detect if the beacon has fallen
+    #    off, and a flashing beacon fell off on last run"; phone and Atlas, by form) ──────────────────────────────
+
+    def _live_drop(self, keep_watch: bool = False) -> None:
+        """The window going given up (its sampler stopped); keep_watch: the check's anchor and counts stay (a pause)."""
+        lv = self._live
+        if lv is None:
+            return
+        self._stop_sampler(lv)
+        lv["sampler"] = None
+        if not keep_watch:
+            self._live = None
+
+    def _live_step(self, now: float, job: dict, lk: dict) -> None:
+        """While the outing cleans: every vu.LIVE_WINDOW_S a window (where the robot was, the tag's samples then)
+        into the outing's LiveWatch. "off" raises the alarm; "on" clears one standing."""
+        o = self.o
+        if o is None or not self._tag():
+            return
+        if job.get("status") != "cleaning" or not self._kind_ok(job):
+            self._live_drop(keep_watch=True)
+            return
+        lv = self._live
+        if lv is None or lv.get("outing") != o["id"]:
+            lv = self._live = {"outing": o["id"], "watch": vu.LiveWatch(), "sampler": None, "t0": now}
+        if lv.get("sampler") is None:
+            lv["sampler"], lv["t0"] = self._still_sampler(), now
+            return
+        self._still_poll(lv)
+        if now - lv["t0"] < vu.LIVE_WINDOW_S:
+            return
+        sm, t0 = lv["sampler"], lv["t0"]
+        lv["sampler"], lv["t0"] = self._still_sampler(), now      # the next window starts now
+        try:
+            got = [{"source": k, "rssi_samples": list(v)} for k, v in sorted((getattr(sm, "samples", None) or {}).items()) if v]
+            if not got:                                          # a sampler keeping (time, RSSI) pairs only
+                got = [{"source": k, "rssi_samples": [rv for _t, rv in v]}
+                       for k, v in sorted((getattr(sm, "timed", None) or {}).items()) if v]
+        finally:
+            self._stop_sampler({"sampler": sm})
+        a, b = t0 - o["t_start"], now - o["t_start"]
+        pts = [(float(p[1]), float(p[2])) for p in o["track"] if a <= float(p[0]) <= b]
+        if len(pts) < 2 or not got:
+            return
+        x, y = statistics.median(p[0] for p in pts), statistics.median(p[1] for p in pts)
+        fl = o["floor_id"]
+        win = vu.stop_record(x, y, fl, vi.room_of(self.hass, fl, x, y), _iso(t0), _iso(now), got)
+        win["serial"] = o["watch"].serial()
+        said = lv["watch"].step(win)
+        if lv["watch"].rode:
+            # The readings clearly follow the robot: the tag rode it through the window before (rode_upto), so for
+            # every stop made by then too.
+            lv["watch"].rode = False
+            upto = lv["watch"].rode_upto
+            self._live_wrong(o, upto, now)
+            if not o.get("came_off"):
+                o["watch"].vouch(upto)
+        if said == "off" and not o["came_off"]:
+            o["came_off"], o["came_off_how"] = True, "live"
+            o["came_off_at"], o["gap_lo"] = now, o["watch"].on_until()
+            self._stop(o, "tag_off")
+            vi.count_event(self.hass, "robot_dwell:tag_off_live")
+            anchor = lv["watch"].anchor or {}
+            self._raise_tag_off(o, "live", str(anchor.get("room") or ""))
+        elif said == "on" and isinstance(self.cfg().get("tag_off"), dict):
+            self._tag_back("on")
+
+    def _live_wrong(self, o: dict, upto: int | None, now: float) -> bool:
+        """The live check's "fell off" for this clean proven wrong by the clean itself (the owner, 2026-12-14: "it has
+        never fallen off"): the readings clearly follow the robot again within LIVE_UNDO_S of the alarm, before anyone
+        could have put a tag back on, and nobody pressed "It's back on". The clean's readings count again and its
+        pauses go on, but never a stop not yet proven when the alarm went, up to the window that proves it riding
+        (TagWatch.exclude): those may have been read with the tag lying still. Whether it was undone."""
+        if not (o.get("came_off") and o.get("came_off_how") == "live" and not o.get("owner_back")):
+            return False
+        if now - float(o.get("came_off_at") or 0.0) > LIVE_UNDO_S or upto is None:
+            return False
+        o["watch"].exclude(int(o.get("gap_lo") or 0), int(upto))
+        o["came_off"], o["came_off_how"] = False, None
+        off = self.cfg().get("tag_off")
+        if isinstance(off, dict) and off.get("outing") == o.get("id"):
+            self._tag_back("on")
+        if o.get("stopped") == "tag_off":
+            o["stopped"] = None
+        if o.get("quiet") == "tag_off":
+            o["quiet"] = None
+        vi.count_event(self.hass, "robot_dwell:tag_off_wrong")
+        return True
+
+    async def _dock_check(self, o: dict, after: dict, store: BS.BeaconStore) -> None:
+        """Docked after a clean: the tag's readings against its fingerprint at the dock, the newest night reading of
+        this robot no older than DOCK_REF_DAYS and taken with no alarm standing. Clearly apart (vu.apart: more
+        receivers than the allowance off by CLEAR_DB or more, past the noise): the tag is not on the robot at the
+        dock, so it fell off somewhere during the clean, and the clean's readings are left out (came_off)."""
+        if o.get("came_off"):
+            return
+        now = _now()
+        nights = [r for r in await store.async_records(("dock",)) if r.get("when") == "night" and self._ours(r)
+                  and not r.get("tag_off") and now - float(r.get("ts") or 0) <= DOCK_REF_DAYS * 86400.0]
+        if not nights:
+            return
+        night = max(nights, key=lambda r: float(r.get("ts") or 0))
+        ref = pause_stop(night, top=math.inf, place=(after["x_m"], after["y_m"]))
+        if ref is None or not vu.dropped(ref, after):
+            return
+        o["came_off"], o["came_off_how"] = True, "dock"
+        self._stop(o, "tag_off")
+        vi.count_event(self.hass, "robot_dwell:tag_off_dock")
+        self._raise_tag_off(o, "dock")
+
+    def _raise_tag_off(self, o: dict | None, how: str, room: str = "") -> None:
+        """The alarm: robot.beacon.tag_off until a clean proves the tag back on or "It's back on" is pressed. No pause
+        is made meanwhile (gate 6c); the outing's readings are left out (its came_off). The phone told once a clean."""
+        cfg = self._cfgw()
+        off = cfg.get("tag_off") if isinstance(cfg.get("tag_off"), dict) else None
+        if off is None:
+            off = cfg["tag_off"] = {"since": _iso(_now()), "how": how, "outing": (o or {}).get("id"), "room": room,
+                                    "told": None}
+        oid = (o or {}).get("id") or off.get("outing")
+        if off.get("told") != oid:
+            off["told"] = oid
+            self._side_task(self._tell_tag_off(room or str(off.get("room") or "")), "padspan_ha beacon tag off")
+        self._side_task(self.vs.async_save(), "padspan_ha beacon tag off save")
+
+    async def _tell_tag_off(self, room: str) -> None:
+        """Every Follow alert target, else Home Assistant's own pick (as the emergency alarm's notice: flood_latch)."""
+        try:
+            from .alert_store import follow_alert_targets  # noqa: PLC0415
+            from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
+            where = f" It was last seen moving near the {room}." if room else ""
+            title = "PadSpan: the robovac's beacon fell off"
+            message = (f"The tag on the robovac seems to have fallen off during its clean.{where} PadSpan left that "
+                       "clean's readings out and makes no beacon pauses until the tag is back on. Put it back, then "
+                       "press \"It's back on\" on the robovac's card.")
+            sent = False
+            for preferred, email in follow_alert_targets(self.hass) or [("", "")]:
+                try:
+                    await async_send_follow_notify(self.hass, preferred, email, title, message)
+                    sent = True
+                except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
+                    _LOGGER.warning("Robot beacon notice not sent via %s: %s", preferred or email or "auto-detect", err)
+            if sent:
+                vi.count_event(self.hass, "robot_dwell:tag_off_notified")
+        except Exception:  # noqa: BLE001 — a notice must never touch the robot or the clean
+            _quiet_error("robot_beacon:tag_off_notice")
+
+    def _tag_back(self, how: str) -> bool:
+        """The alarm cleared: proven back on by a clean ("on"), or "It's back on" pressed ("owner"). Whether one stood."""
+        cfg = self._cfgw()
+        if not isinstance(cfg.get("tag_off"), dict):
+            return False
+        cfg.pop("tag_off", None)
+        if how == "owner":
+            vi.count_event(self.hass, "robot_dwell:tag_back_owner")
+        else:
+            vi.count_event(self.hass, "robot_dwell:tag_back_on")
+        self._side_task(self.vs.async_save(), "padspan_ha beacon tag back")
+        return True
 
     def _context_of(self) -> dict:
         st = self.hass.states.get("zone.home") if hasattr(self.hass, "states") else None
@@ -1658,6 +2109,10 @@ class BeaconEngine:
     async def async_act(self, action: str, *, context=None) -> dict:
         """beacon_skip | beacon_bypass | beacon_unbypass: never refused for the program's state (idempotent). A resume
         that fails raises the driver's RobotError (its code is in the Atlas's closed set)."""
+        if action == "beacon_tag_back":
+            if self.o is not None:
+                self.o["owner_back"] = True
+            return {"done": "tag_back" if self._tag_back("owner") else "nothing"}
         cfg = self._cfgw() if action != "beacon_skip" else self.cfg()
         r = self.r
         going = r is not None and r.get("phase") in ("send", "settle", "listen") and not r.get("end")
@@ -1761,6 +2216,7 @@ class BeaconEngine:
         held.pop(outing_id, None)
         await store.async_save_manifest()
         if on:
+            await self._add_points_safe(outing_id)
             await RT.async_after_records(self.hass, self.vs)
         return {"ok": True, "held": int(entry.get("n") or 0), "on": bool(on)}
 
@@ -1835,10 +2291,12 @@ class BeaconEngine:
                  isinstance(drv, vr.ValetudoRestDriver), "resumed_ev": asyncio.Event(), "retried": False}
             shown = await self._resume(r, drv, None)
             if shown:
+                cfg["resume_failed"] = 0                 # two failures in a row turn it off, not two ever
                 vi.count_event(hass, "robot_dwell:resume_after_restart")
                 if isinstance(oo, dict) and oo.get("by") == "padspan":
                     # The rest of that clean is still PadSpan's: the outing that opens now binds to it (§21.5).
-                    self.vs._beacon_mark = {"how": oo.get("how") or "card", "preset": oo.get("preset"), "at": _now()}
+                    self.vs._beacon_mark = {"how": oo.get("how") or "card", "preset": oo.get("preset"), "at": _now(),
+                                            **({"rooms": oo["rooms"]} if isinstance(oo.get("rooms"), list) else {})}
                 await self._clear_open(cut="restart")
             else:
                 vi.count_event(hass, "robot_dwell:resume_failed")
@@ -1973,7 +2431,8 @@ class BeaconEngine:
                               "stream": None, "ts": rec["ts"]})
             stop = vu.stop_record(tr["x_m"], tr["y_m"], fl, room, _iso(t0), _iso(t1), got, tr["a0"],
                                   str(lk.get("map_id") or ""))
-            self._watch(o, o["watch"].probe(stop))       # a confirmer only, never a point
+            stop["rec"] = rid
+            self._watch(o, o["watch"].probe(stop))       # a confirmer; a point only on Heavy, once proven (_add_points)
             vi.count_event(hass, "robot_dwell:natural_still")
         except Exception:  # noqa: BLE001 — a still not written is a still lost, nothing more
             _quiet_error("robot_beacon:still")
@@ -2058,7 +2517,10 @@ class BeaconEngine:
                                     vi.tag_samples(hass, tag, span + 2)), "silent": []},
                    "polls": r["polls"], "psm": r["psm"], "context": self._context_of(),
                    "versions": {**((o or {}).get("versions") or {"padspan": None}), "adv_ms": _adv_ms(timed)},
-                   "tag": "pending"}
+                   "tag": "pending",
+                   # The fell-off alarm standing while it was read: such a night reading is no fingerprint of the tag
+                   # on the robot at the dock (_dock_check).
+                   "tag_off": isinstance(self.cfg().get("tag_off"), dict)}
             rec["gates"] = S.gates(rec)
             store = await BS.store_for(hass)
             await store.async_append(self._robot_rec(rec))
@@ -2073,6 +2535,7 @@ class BeaconEngine:
                 stop = vu.stop_record(x, y, fl, room, _iso(r["settled"]), _iso(rec["ts"]), readings, None,
                                       str(lk.get("map_id") or ""))
                 self._watch(o, o["watch"].probe(stop))
+                await self._dock_check(o, stop, store)
         except Exception:  # noqa: BLE001 — a dock reading lost is data lost, never a command
             _quiet_error("robot_beacon:dock")
         finally:
@@ -2182,20 +2645,32 @@ class BeaconEngine:
                            "survey_visited": sum(1 for c in survey if visits.get(c["id"])),
                            "survey_total": len(survey), "docks": int(counts.get("docks") or 0),
                            "stills": int(counts.get("stills") or 0)},
-                "rev": int(man.get("rev") or 0), "since": b.get("since")}
+                "rev": int(man.get("rev") or 0), "since": b.get("since"), "points": self._points_block(man),
+                # The fell-off alarm (_raise_tag_off): since when, found how (live, dock, watch), near which room.
+                "tag_off": self._tag_off_block()}
+
+    def _tag_off_block(self) -> dict | None:
+        off = self.cfg().get("tag_off")
+        if not isinstance(off, dict):
+            return None
+        return {"since": off.get("since"), "how": off.get("how"), "room": off.get("room") or ""}
 
     def atlas_block(self) -> dict | None:
-        """Null unless on and able, or a stuck reading waits for its Resume: that is anyone's to press, the program on
-        or off (its second resume failure turns it off, and a restart is asked about whatever the switch says)."""
+        """Null unless on and able, a stuck reading waits for its Resume, or the fell-off alarm stands: each anyone's
+        to see and press, the program on or off (its second resume failure turns it off, a restart is asked about
+        whatever the switch says, and a tag lying somewhere is the house's to hear about)."""
         b = self.cfg()
         can = self._can()
-        if not can or (b.get("on") is not True and not self.stuck):
+        tag_off = isinstance(b.get("tag_off"), dict)
+        if not tag_off and (not can or (b.get("on") is not True and not self.stuck)):
             return None
         bp = b.get("bypass")
         return {"on": b.get("on") is True, "reading": self._reading_block(),
                 "stuck": dict(self.stuck) if self.stuck else None,
                 "bypass": {"on": isinstance(bp, dict), "next": isinstance(bp, dict) and bp.get("outing") is None},
-                "can_bypass": self._why(can) is None, "outing": self.o is not None}
+                "can_bypass": self._why(can) is None, "outing": self.o is not None,
+                # "Beacon fell off on last run" flashes on the Atlas's robot button (steady where motion is reduced).
+                "tag_off": tag_off}
 
 
 # ── the hooks other files call (each safe with the program off, never raising into its caller) ──────────────────
@@ -2369,7 +2844,7 @@ def _off_block() -> dict:
             "bypass": {"on": False, "next": False}, "off_why": None, "f1": None, "reading": None, "stuck": None,
             "outing": None, "last": None, "held": [],
             "counts": {"pauses": 0, "survey_visited": 0, "survey_total": 0, "docks": 0, "stills": 0},
-            "rev": 0, "since": None}
+            "rev": 0, "since": None, "points": {"level": None, "cleans": []}, "tag_off": None}
 
 
 def status_block(hass, vs) -> dict:

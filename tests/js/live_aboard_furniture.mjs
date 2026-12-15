@@ -50,6 +50,7 @@ const PART_KEYS = ["glow", "screen", "spin", "run", "dock", "warm"];
 const STARTERS = ["sofa", "bed", "table", "chair", "desk", "dresser", "tv", "lamp"];
 const DIMS = ["width_m", "depth_m", "height_m"];
 const BUDGET = { low: 1500, high: 5000 };
+const FIGURE_BUDGET = { low: 5200, high: 16000 };
 const EPS = 1e-3;
 
 // ── api ─────────────────────────────────────────────────────────────────────
@@ -667,8 +668,17 @@ tryCase("figure: FIGURE is well-formed", () => {
   check("figure: FIGURE is well-formed", P.params.every(paramOk) && h && h.min === 1 && h.max === 2.1
     && ["build", "hair"].every((k) => P.params.some((s) => s.key === k))
     && JSON.stringify(P.params.find((s) => s.key === "build").choices) === JSON.stringify(["slim", "medium", "broad"])
-    && JSON.stringify(P.params.find((s) => s.key === "hair").choices) === JSON.stringify(["none", "short", "long", "bun"])
+    && JSON.stringify(P.params.find((s) => s.key === "hair").choices) === JSON.stringify(["none", "short", "long", "bun", "ponytail", "curly"])
     && ["hair", "skin", "top", "bottom"].every((k) => /^#[0-9a-f]{6}$/.test(P.colors[k]) && typeof P.colorNames[k] === "string"), P);
+  // The body (2026-12-12): simple unless a figure says lifelike, so one saved before has no word and stays the token; a
+  // new one starts lifelike (fresh). Clothes, a beard and the shoes are the lifelike body's alone.
+  const style = P.params.find((s) => s.key === "style");
+  check("figure: FIGURE is well-formed", style && style.def === "simple" && style.fresh === "lifelike" && style.ai === false
+    && JSON.stringify(style.choices) === JSON.stringify(["simple", "lifelike"])
+    && ["beard", "top", "bottom"].every((k) => P.params.find((s) => s.key === k).only === "lifelike")
+    && P.params.find((s) => s.key === "beard").ai === false && P.colorOnly.shoes === "lifelike" && P.colorOnly.eyes === "lifelike"
+    && JSON.stringify(P.colorNoAi) === JSON.stringify(["eyes"]) && /^#[0-9a-f]{6}$/.test(P.colors.eyes)
+    && /^#[0-9a-f]{6}$/.test(P.colors.shoes) && typeof P.colorNames.shoes === "string", P);
 });
 // A child is not a shrunk adult: the head is a bigger share of the height.
 tryCase("figure: a child's head is bigger for its height", () => {
@@ -690,20 +700,70 @@ tryCase("figure: across its range", () => {
     for (const v of vals) vs.push([`${s.key}=${v}`, { ...base, [s.key]: v }]);
   }
   for (const height_m of [1, 2.1]) for (const hat of [false, true]) for (const hair of ["long", "bun"]) vs.push([`${height_m} ${hat} ${hair}`, { ...base, height_m, hat, hair, glasses: true }]);
-  for (const [label, params] of vs) {
+  // Every one of them as both bodies; the lifelike one in each pair of clothes too.
+  const all = [];
+  for (const [label, params] of vs) for (const style of ["simple", "lifelike"]) all.push([`${style} ${label}`, params && typeof params === "object" ? { ...params, style } : params, style]);
+  for (const top of P.params.find((s) => s.key === "top").choices) for (const bottom of P.params.find((s) => s.key === "bottom").choices) {
+    for (const height_m of [1, 2.1]) all.push([`lifelike ${top} ${bottom} ${height_m}`, { ...base, style: "lifelike", top, bottom, height_m, beard: true, build: "broad" }, "lifelike"]);
+  }
+  const headY = (g) => { g.updateMatrixWorld(true); return g.userData.parts.joints.head.getWorldPosition(new THREE.Vector3()).y; };
+  for (const [label, params, style] of all) {
     for (const quality of ["low", "high"]) {
       const g = F.buildFigure(THREE, params, { quality });
+      const lifelike0 = style === "lifelike" && params && typeof params === "object";
       const H = Number.isFinite(+(params && params.height_m)) && params && typeof params.height_m === "number" ? params.height_m : 1.75;
       const bb = boundsOf(g), tris = trianglesOf(g), inw = inwardFaces(g);
       const eyes = centreOfColour(g, "#1d1d1f");
       check("figure: across its range", Math.abs(bb.min.y) < EPS && bb.max.y <= H + EPS && bb.max.y >= H * 0.95
         && Math.abs(bb.max.x + bb.min.x) < 0.01 && bb.max.x - bb.min.x <= g.userData.size.w + EPS && bb.max.z - bb.min.z <= g.userData.size.d + EPS
-        && eyes && eyes.z > 0 && eyes.y > H * 0.85, { label, quality, min: bb.min, max: bb.max, H });
-      check("figure: across its range", tris <= BUDGET[quality] && inw.bad === 0, { label, quality, tris, inw });
-      check("figure: across its range", g.userData.kind === "figure" && Object.keys(g.userData.parts).length === 0, label);
+        // A simple figure's eyes are two dark dots on its front; a lifelike one's are painted on its face, so its head
+        // (a part of its own) is what is looked for, up where a head is.
+        && (lifelike0 ? headY(g) > H * 0.78 && headY(g) < H * 0.93 : eyes && eyes.z > 0 && eyes.y > H * 0.85), { label, quality, min: bb.min, max: bb.max, H });
+      // A lifelike figure is skinned over sections, its head sculpted: more triangles than a piece of furniture, for the
+      // few people a house has (FIGURE_BUDGET).
+      check("figure: across its range", tris <= (lifelike0 ? FIGURE_BUDGET : BUDGET)[quality] && inw.bad === 0, { label, quality, tris, inw });
+      // A simple figure has no part that moves; a lifelike one its joints (a null or garbage figure is the simple one).
+      const J = g.userData.parts.joints, lifelike = style === "lifelike" && params && typeof params === "object";
+      check("figure: across its range", g.userData.kind === "figure" && (lifelike
+        ? !!J && J.legs.length === 2 && J.arms.length === 2 && J.legs.every((q) => q.hip && q.knee && q.ankle) && !!J.spine && !!J.head
+          && J.stride > 0.4 * H && J.stride < 1.1 * H && F.figureStride(g) === J.stride
+        : Object.keys(g.userData.parts).length === 0 && F.figureStride(g) === 0 && F.poseFigure(g, 1, 1) === false), label);
       stats.figure = { low: Math.max(stats.figure?.low || 0, quality === "low" ? tris : 0), high: Math.max(stats.figure?.high || 0, quality === "high" ? tris : 0) };
       F.disposePiece(g);
     }
+  }
+});
+
+// A lifelike figure walks (poseFigure): standing, its feet are on the floor under it; in full stride one foot is ahead
+// and one behind by about a step, neither foot goes under the floor nor leaves it by more than a lifted step, the
+// arms swing against the legs, and standing again it is exactly as it was built.
+tryCase("figure: a lifelike one walks on its legs", () => {
+  for (const bottom of ["trousers", "skirt"]) for (const H of [1.1, 1.75, 2.05]) {
+    const g = F.buildFigure(THREE, { style: "lifelike", height_m: H, bottom }, { quality: "low" });
+    const J = g.userData.parts.joints;
+    // A lower leg with its foot, as a box in the house: its lowest point is the sole.
+    const sole = (L) => { g.updateMatrixWorld(true); return new THREE.Box3().setFromObject(L.knee); };
+    const still = J.legs.map((L) => sole(L));
+    check("figure: a lifelike one walks on its legs", still.every((b) => Math.abs(b.min.y) < EPS) && F.poseFigure(g, 0, 0) === true, { H, bottom, y: still.map((b) => b.min.y) });
+    let lo = Infinity, hi = -Infinity, spread = 0;
+    for (let i = 0; i < 32; i++) {
+      F.poseFigure(g, i * Math.PI / 16, 1);
+      const bs = J.legs.map((L) => sole(L));
+      lo = Math.min(lo, ...bs.map((b) => b.min.y)); hi = Math.max(hi, Math.min(...bs.map((b) => b.min.y)));
+      spread = Math.max(spread, Math.abs((bs[0].min.z + bs[0].max.z) / 2 - (bs[1].min.z + bs[1].max.z) / 2));
+    }
+    // The lower foot stays within a few centimetres of the floor all the way round; the feet part by about a step.
+    check("figure: a lifelike one walks on its legs", lo > -0.05 * H && hi < 0.05 * H && spread > 0.15 * H && spread < 0.6 * H
+      && Math.abs(spread - J.stride / 2) < 0.12 * H, { H, bottom, lo, hi, spread, stride: J.stride });
+    // Just after a foot is put down ahead: that leg is forward, the other behind, and each arm against its leg.
+    F.poseFigure(g, 0.3, 1);
+    const sw = J.arms.map((A) => A.shoulder.rotation.x - 0.03), fz = J.legs.map((L) => { const b = sole(L); return (b.min.z + b.max.z) / 2; });
+    const lead = fz[0] > fz[1] ? 0 : 1;                     // the leg ahead: the arm on its side is back (turned to +x)
+    check("figure: a lifelike one walks on its legs", sw[0] * sw[1] < 0 && Math.abs(fz[0] - fz[1]) > 0.1 * H && sw[lead] > 0 && J.arms[lead].s === J.legs[lead].s, { sw, fz });
+    F.poseFigure(g, 2.2, 0);
+    const again = J.legs.map((L) => sole(L));
+    check("figure: a lifelike one walks on its legs", again.every((b, i) => Math.abs(b.min.y - still[i].min.y) < 1e-9 && Math.abs(b.max.z - still[i].max.z) < 1e-9), { H, bottom });
+    F.disposePiece(g);
   }
 });
 

@@ -60,14 +60,14 @@ await tryCase("reading", async () => {
   check("reading", JSON.stringify(words(el)) === JSON.stringify(["Skip", "Dock"]), words(el));
   await press(buttons(el)[0]);
   check("reading", JSON.stringify(log.acts) === JSON.stringify([{ action: "beacon_skip" }]) && log.asks.length === 0
-    && log.toasts.some(t => t[0] === "Skipped: the robot carries on cleaning" && !t[1]), log);
+    && log.toasts.some(t => t[0] === "Skipped: the robovac carries on cleaning" && !t[1]), log);
   card.stop();
 });
 
 await tryCase("stuck", async () => {
   const { card, log, el } = await open(STUCK);
   const text = el.textContent;
-  check("stuck", text.includes("Paused · battery 70 %") && text.includes("The beacon reading ended but the robot did not resume: tap Resume.")
+  check("stuck", text.includes("Paused · battery 70 %") && text.includes("The beacon reading ended but the robovac did not resume: tap Resume.")
     && JSON.stringify(words(el)) === JSON.stringify(["Resume", "Dock"]), [text, words(el)]);
   await press(buttons(el)[0]);
   check("stuck", JSON.stringify(log.acts) === JSON.stringify([{ action: "beacon_skip" }]) && log.asks.length === 0, log);

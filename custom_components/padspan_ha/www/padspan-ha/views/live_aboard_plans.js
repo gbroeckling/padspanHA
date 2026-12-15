@@ -2577,7 +2577,7 @@ let luOff = null;                                    // no Line up or Rooms tab:
       const a = d("div", "pl-acts");
       const use = btn("Use these taps", "Line it up from them", () => luAnswer(q, { taps: luTaps.get(q.id) }), "go");
       use.disabled = taps.length !== 4 || luBusy;
-      a.append(use, btn("Clear", "Tap again", () => { luTaps.delete(q.id); redraw(); }), btn("Skip", "Leave this plan out: Mapping → 3D Stack → Alignment Overlay lines it up by hand", () => luAnswer(q, "skip")));
+      a.append(use, btn("Clear", "Tap again", () => { luTaps.delete(q.id); redraw(); }), btn("Skip", "Leave this plan out: Mapping → Line up floors → Alignment Overlay lines it up by hand", () => luAnswer(q, "skip")));
       t.appendChild(a);
     }
     box.appendChild(t);
@@ -2655,7 +2655,7 @@ let luOff = null;                                    // no Line up or Rooms tab:
     } else {
       const why = (it.proposal || {}).why || {};
       lines.push(`${it.by_hand ? "You say it" : "It"} shows ${it.to_name || "another floor"}${why.title ? ` (“${why.title}”)` : ""}${(why.rooms || []).length ? `: ${why.rooms.join(", ")}` : ""}. Then line it up on ${it.to_name || "that floor"}.`);
-      if (it.state === "refused") { const dr = it.drawn || {}; lines.push(`${[dr.rooms ? `${dr.rooms} rooms traced` : "", dr.calibration ? `${dr.calibration} calibration points` : "", (dr.receivers || 0) + (dr.beacons || 0) + (dr.lights || 0) ? "devices" : ""].filter(Boolean).join(" and ")} are drawn on this plan; move it by hand in Mapping → 3D Stack if you're sure.`); }
+      if (it.state === "refused") { const dr = it.drawn || {}; lines.push(`${[dr.rooms ? `${dr.rooms} rooms traced` : "", dr.calibration ? `${dr.calibration} calibration points` : "", (dr.receivers || 0) + (dr.beacons || 0) + (dr.lights || 0) ? "devices" : ""].filter(Boolean).join(" and ")} are drawn on this plan; move it by hand in Mapping → Line up floors if you're sure.`); }
     }
     if (it.state !== "committed") for (const f of it.flags || []) lines.push(flagLine(f));
     if ((it.others || {}).n && it.state !== "committed") lines.push(`${it.others.n} other device${it.others.n === 1 ? "" : "s"} on this floor lie under this plan; check them against the corrected picture.`);

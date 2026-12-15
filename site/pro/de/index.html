@@ -107,35 +107,13 @@ footer p{margin:4px 0}
   <div id="pl-kick" style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro auf Lebenszeit · bis 15. Dezember</div>
   <div style="font-size:30px;font-weight:900;margin:4px 0"><span id="pl-price">168</span> <small style="font-size:14px;font-weight:600">CAD, einmalig</small></div>
   <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id="pl-later">Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Bereits verkaufte Lebenszeit-Lizenzen bleiben lebenslang gültig. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang.</p>
-  <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-    <input type="hidden" name="cmd" value="_xclick">
-    <input type="hidden" name="business" value="garry@bcmail.net">
-    <input type="hidden" name="item_name" value="PadSpan Pro — lifetime">
-    <input type="hidden" name="item_number" value="padspan-pro-lifetime">
-    <input type="hidden" name="amount" value="168.00" id="pl-amount">
-    <input type="hidden" name="currency_code" value="CAD">
-    <input type="hidden" name="no_shipping" value="1">
-    <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-    <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-    <button class="btn primary" type="submit" style="cursor:pointer;border:0">PadSpan Pro auf Lebenszeit mit PayPal kaufen</button>
-  </form>
+  <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site&amp;lang=de" rel="nofollow" style="line-height:normal;text-align:center">PadSpan Pro auf Lebenszeit mit PayPal kaufen</a>
 </div>
 <div id="pro-pass" data-from-pass style="display:none;margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
   <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · zwei Jahre</div>
   <div style="font-size:30px;font-weight:900;margin:4px 0">85 <small style="font-size:14px;font-weight:600">CAD für zwei Jahre · ca. 56 €</small></div>
   <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Zwei Jahre PadSpan Pro, einmal bezahlt. Eine Lebenszeit-Lizenz gibt es nicht mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu.</p>
-  <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-    <input type="hidden" name="cmd" value="_xclick">
-    <input type="hidden" name="business" value="garry@bcmail.net">
-    <input type="hidden" name="item_name" value="PadSpan Pro — 2 years">
-    <input type="hidden" name="item_number" value="padspan-pro-2year">
-    <input type="hidden" name="amount" value="85.00">
-    <input type="hidden" name="currency_code" value="CAD">
-    <input type="hidden" name="no_shipping" value="1">
-    <input type="hidden" name="notify_url" value="https://traks.ca/license/?action=ipn">
-    <input type="hidden" name="return" value="https://padspan.traks.ca/?bought=1">
-    <button class="btn primary" type="submit" style="cursor:pointer;border:0">Zwei Jahre PadSpan Pro mit PayPal kaufen</button>
-  </form>
+  <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-2year&amp;from=site&amp;lang=de" rel="nofollow" style="line-height:normal;text-align:center">Zwei Jahre PadSpan Pro mit PayPal kaufen</a>
 </div>
 <p>Ich habe PadSpan für mein eigenes Haus gebaut, mit drei Etagen, rund 465 m² und einem 4K-Bildschirm an der Wand. Diese Seite geht Funktion für Funktion durch, was Pro zur kostenlosen Version hinzufügt.</p>
 
@@ -304,7 +282,11 @@ footer p{margin:4px 0}
      the Dec 16 tidy (the note in <head>). -->
 <script>(function(){if(Date.now()<Date.parse("2026-12-16T08:00:00Z"))return;
   document.querySelectorAll("[data-until-pass]").forEach(function(e){e.remove();});
-  document.querySelectorAll("[data-from-pass]").forEach(function(e){e.style.display="";});
-  var a=document.getElementById("pro-year-amount");if(a)a.value="49.00";})();</script>
+  document.querySelectorAll("[data-from-pass]").forEach(function(e){e.style.display="";});})();</script>
+<!-- The key reference: a page opened with ?r= and 20 lowercase hex characters (the links PadSpan and its key mails
+     make to this page) hands it to every Buy link on the page (traks.ca/license/?action=buy), so the licence server
+     prices the click for that key. Anything else in r is ignored; without JavaScript the links work as they are. -->
+<script>(function(){var r=new URLSearchParams(location.search).get("r");if(!/^[0-9a-f]{20}$/.test(r||""))return;
+  document.querySelectorAll('a[href^="https://traks.ca/license/?action=buy&"]').forEach(function(a){a.href+="&r="+r;});})();</script>
 </body>
 </html>

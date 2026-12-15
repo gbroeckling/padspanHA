@@ -68,6 +68,24 @@ def test_a_team_is_a_power_source_and_its_bulbs_each_in_one_team_only() -> None:
     assert isinstance(P.sanitize_teams("x"), str)
 
 
+def test_plugs_that_are_only_on_or_off_have_answered_once_they_are_on():
+    """2026-12-14: five plugs in a team, all on, read "5 bulbs have not answered" and were sent on again every minute: an
+    on/off light never shows the brightness the team wants."""
+    sent = []
+    states = {f"light.plug_{i}": SimpleNamespace(state="on", attributes={"supported_color_modes": ["onoff"], "color_mode": "onoff"})
+              for i in range(5)}
+    t = object.__new__(P.Team)
+    t.io = SimpleNamespace(state=states.get, now=lambda: 0.0)
+    t._quiet_until, t.manual_bri, t.manual_colour, t.want = -1e9, False, False, {"brightness": 200, "kelvin": 4000}
+    assert all(t._answered(e) for e in states) and not sent
+    states["light.plug_0"] = SimpleNamespace(state="off", attributes={"supported_color_modes": ["onoff"]})
+    assert not t._answered("light.plug_0")                       # off is still no answer
+    # A bulb that can dim and shows nothing, or one that says nothing of its modes, is checked as before.
+    states["light.plug_1"] = SimpleNamespace(state="on", attributes={"supported_color_modes": ["color_temp"]})
+    states["light.plug_2"] = SimpleNamespace(state="on", attributes={})
+    assert not t._answered("light.plug_1") and not t._answered("light.plug_2")
+
+
 # ── a team, on a fake house ─────────────────────────────────────────────────
 class House:
     """A dimmer and bulbs. A bulb answers only once it has had power for `boot` seconds; until then

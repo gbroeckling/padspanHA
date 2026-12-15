@@ -53,12 +53,12 @@ def test_an_off_limits_room_alerts_once_per_visit_after_the_dwell():
     assert len(s["summary"]["off_limits"]) == 2
 
 
-def test_a_forgotten_stay_reminds_after_two_days_and_ends_after_a_week():
+def test_a_forgotten_stay_ends_after_a_week_without_asking_first():
     s = _session()
     G.step(s, True, "Hall", T0, AT)
     G.step(s, False, None, T0 + 60, AT)
-    assert G.step(s, False, None, T0 + G.STALE_REMIND_S + 60, AT) == [("remind", {})]
-    assert G.step(s, False, None, T0 + G.STALE_REMIND_S + 120, AT) == []  # once
+    assert G.step(s, False, None, T0 + 2 * 86400 + 60, AT) == []          # away two days: nothing asked
+    assert G.step(s, False, None, T0 + G.STALE_END_S - 60, AT) == []
     assert G.step(s, False, None, T0 + G.STALE_END_S + 60, AT) == [("end_stale", {})]
 
 

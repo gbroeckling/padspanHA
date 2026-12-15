@@ -110,6 +110,13 @@ it: [chapter 19](19-ai-features.md).
 - **Device makers**: PadSpan names a device's maker from what the device broadcasts and from lists
   built into PadSpan. Nothing is sent anywhere for it.
 - **Guests' names**: not in the usage report or in a PadSpan backup.
+- **A message for someone** (Tell a person, [chapter 13](13-alerts.md#tell-a-person)): PadSpan keeps
+  its words only while it waits to be delivered, 12 hours at most, and never in the usage report,
+  the log or a PadSpan backup. Home Assistant itself records the call that says or sends it, words
+  included, as it does for any automation that speaks or notifies, for as long as its recorder
+  keeps events (10 days unless you changed it); that record is in Home Assistant's backups. The
+  words go to Home Assistant's text-to-speech and notification services to be said or sent: with a
+  cloud voice, or a notification to a phone, they leave the house through those.
 - **People's figures** in Live Aboard: only in this house's 3D file, never shared.
 - **Diagnostics and Export for support**: made on your machine, and go only where you send them
   ([chapter 27](27-getting-help.md)).

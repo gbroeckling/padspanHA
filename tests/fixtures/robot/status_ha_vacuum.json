@@ -1,5 +1,5 @@
 {
-  "robot": {"url": "", "auth": false, "use": null, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
+  "robot": {"url": "", "auth": false, "level": null, "level_picked": false, "applied": null, "wifi_moving": false, "wifi_moving_n": 0},
   "link": {"map": false, "valetudo": false, "on": false, "vacuum_entity": "", "kept_rooms": false},
   "tag": {"address": "", "receivers": 0, "age_s": null},
   "state": {"status": "docked", "flag": null, "error": null, "error_kind": null, "error_subsystem": null,
@@ -18,7 +18,7 @@
       {"feature": "wifi_moving", "state": "no", "why": "no_wifi_in_ha", "link": null, "note": null}],
     "notes": [],
     "device_url": "/config/devices/device/9a8b7c6d", "suggest_url": null, "refresh_s": null,
-    "camera": null},
+    "camera": null, "start_mode": "last", "start_modes": []},
   "run": null, "use_change": null, "runs": [], "live": null,
   "presets": {"can_start": true, "can_rooms": false, "can_zones": false, "can_areas": false, "list": []},
   "wifi_scan": {"on": false, "can": false, "networks": [], "heard": [], "kept": 0},

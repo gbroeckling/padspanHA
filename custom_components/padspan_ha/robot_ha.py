@@ -14,6 +14,8 @@ nothing here is read, so a house with a robot running Valetudo sees no change.
                            running Valetudo over MQTT, the address its own discovery gives (configuration_url,
                            Valetudo's HassController.js getAutoconfDeviceBoilerplate)
     vacuum_entities(hass)  the picker: every vacuum entity, best supported first
+    ha_segments(hass, eid) the robot's own rooms for Home Assistant's room cleaning, as vacuum/get_segments answers
+                           them, read from its entity (what the owner ties to areas, ws_robot_areas.py)
     driver_for_entity      the driver for the robot picked: HaVacuumDriver unless its integration has its own
     HaVacuumDriver         the universal tier, any Home Assistant vacuum: its status and battery, Start, Pause and
                            Dock through Home Assistant's own vacuum services, and "What works with this robot". It
@@ -34,9 +36,11 @@ websocket's context), and nothing reaches a robot over the network (tests/test_r
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import math
 import re
 import statistics
+import time
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -53,9 +57,28 @@ from .quiet_errors import note as _quiet_error
 START, PAUSE, RETURN_HOME = 8192, 4, 16
 CONTROL = {"start": ("start", START), "pause": ("pause", PAUSE), "home": ("return_to_base", RETURN_HOME)}
 SERVICE_TIMEOUT_S = 30.0          # a vacuum service Home Assistant has not answered by then: refused
+# The mode a clean PadSpan starts is set to first: the robot card's "New cleans start as" (the owner, 2026-12-14:
+# "stop starting this thing on mopping, mopping only when choosen", then "a default mode slider on the robovac card so
+# the user can pick how it starts new runs. Vacuum, mop, both, last"). "last": the robot is left as it is, which is
+# what PadSpan always did, so it is every robot's until its owner picks. Each mode's words in the robot's own
+# cleaning-mode select (Tasshack's dreame_vacuum: sweeping, mopping, sweeping_and_mopping, mopping_after_sweeping),
+# the first one it offers wins.
+START_MODES = ("vacuum", "mop", "both", "last")
+START_MODE_DEFAULT = "last"
+MODE_KINDS = ("vacuum", "mop", "then", "both")     # what one option of its own setting does (mode_kind); a chip pressed sends one
+_VAC = re.compile(r"\b(sweep|sweeps|sweeping|vac|vacs|vacuum|vacuums|vacuuming)\b")
+_MOP = re.compile(r"\b(mop|mops|mopping)\b")
 GONE = ("unavailable", "unknown")
 TIER_RANK = {"runs": 0, "live": 1, "card": 2}   # the picker's order: room location runs, map and live place, card only
 IMPORT_LINK = "padspan:import"    # a row's link to Mapping → Layout → Import from a robot vacuum (contracts §6.2)
+# Roborock Custom Map in HACS (github.com/Python-roborock/RoborockCustomMap, a custom repository there; its README's
+# own HACS link): a Roborock's map as an image entity with its calibration_points and rooms (rcm/image.py:478-482).
+CUSTOM_MAP_LINK = ("https://my.home-assistant.io/redirect/hacs_repository/?owner=Python-roborock"
+                   "&repository=RoborockCustomMap&category=integration")
+# Xiaomi Cloud Map Extractor in HACS (a default repository there): a Xiaomi or Roborock robot's map as a camera with
+# its calibration_points, charger and vacuum_position (robot_zones: its zones and room location runs).
+EXTRACTOR_LINK = ("https://my.home-assistant.io/redirect/hacs_repository/?owner=PiotrMachowski"
+                  "&repository=Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor&category=integration")
 ROOMS_MOVED_M = 1.0               # the robot's rooms' centres moved this far (median): its map is not the one imported
 ROOM_KEEP_M = 0.5                 # a PadSpan room is the robot's when its centre is this near one of the robot's boxes
 PIXEL_CM = 5                      # rooms_vmap's grid
@@ -74,9 +97,23 @@ AREA_UNITS = {"m²": 1.0, "m2": 1.0, "cm²": 1e-4, "cm2": 1e-4, "ft²": 0.092903
 # ecovacs/vacuum.py, mqtt/vacuum.py).
 CLEAN_AREA = 16384
 AREA_SERVICE = "clean_area"
+UNTIED_SHOWN = 8                  # What works' rooms row names at most this many of its rooms not tied to an area
 AREA_ARG = "cleaning_area_id"
-AREA_NOT_MAPPED = ("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, "
-                   "its settings, and match each of its rooms to an area")
+# Home Assistant ties each of the robot's rooms to one area (frontend ha-vacuum-segment-area-mapper.ts _areaChanged),
+# so "tie each of its rooms to an area" can't help a room the robot has no room of its own for (brief 2026-12-05 item
+# 3): what works is tying them where it can, or leaving that room out.
+AREA_NOT_MAPPED = ("One of those rooms has none of the robovac's rooms tied to it in Home Assistant, so the robovac can't "
+                   "clean it: tie them on the robovac's card or in Home Assistant (open the robovac, then Clean areas), "
+                   "or leave that room out")
+# The robot's own rooms for Home Assistant's room cleaning: its vacuum entities (core vacuum/const.py DATA_COMPONENT,
+# HassKey("vacuum")), each entity's async_get_segments as vacuum/get_segments answers it (vacuum/websocket.py).
+VACUUM_COMPONENT = "vacuum"
+SEGMENTS_TIMEOUT_S = 10.0
+# Its integration may ask the robot or its maker's cloud for them (electrolux/vacuum.py async_get_segments: the
+# Electrolux cloud; roborock/vacuum.py, a Q7: its map refreshed from the robot), so the card's reads, every few seconds,
+# ask for them at most this often (HaVacuumDriver.area_segments), as ws_robot_atlas.ROOMS_EVERY_S does a Valetudo
+# robot's.
+SEGMENTS_EVERY_S = 30.0
 
 
 # ── Home Assistant's registries ─────────────────────────────────────────────
@@ -141,6 +178,60 @@ class Registry:
                 "name": d.name_by_user or d.name}
 
 
+def mode_kind(option: Any) -> str | None:
+    """What one option of a robot's mode setting does: "vacuum", "mop", "then" (vacuumed first, mopped after), "both" (at
+    once) or None, by its words, whatever the integration: Tasshack's "sweeping_and_mopping", Ecovacs's
+    "mop_after_vacuum", Valetudo's "vacuum_then_mop", Roborock's "vac_and_mop" and "vac_followed_by_mop". The card's chips read them the same way (views/robovac_mode.js
+    kindOf; tests/test_robot_start_mode.py holds the two together)."""
+    w = " " + re.sub(r"[^a-z0-9]+", " ", str(option or "").lower()).strip() + " "
+    v, m = bool(_VAC.search(w)), bool(_MOP.search(w))
+    if not v or not m:
+        return "vacuum" if v else "mop" if m else None
+    one = re.split(r"\b(?:after|then|before|followed)\b", w)
+    if len(one) != 2:
+        return "both"
+    first = one[1] if re.search(r"\bafter\b", w) else one[0]
+    return "then" if _VAC.search(first) and not _MOP.search(first) else None
+
+
+def start_mode_of(vs: Any) -> str:
+    """The robot's "New cleans start as" (robot.start_mode in its store), START_MODE_DEFAULT until the owner picks."""
+    m = ((getattr(vs, "data", None) or {}).get("robot") or {}).get("start_mode")
+    return m if m in START_MODES else START_MODE_DEFAULT
+
+
+async def apply_start_mode(drv: Any, vs: Any, *, context=None, picked: str | None = None) -> bool:
+    """Before every clean PadSpan starts (ws_robot_atlas._clean, apply_start_mode_to_start): the
+    robot set to its "New cleans start as" mode.
+    A robot with no such switch (a Valetudo robot at its address, one with no cleaning-mode select): nothing.
+    `picked`: the mode (MODE_KINDS) whoever starts it pressed on the card just before (views/robovac_mode.js withPick):
+    that is this clean's, set here as the standing choice would be (something may have changed it since the press), and
+    the standing choice is the next one's."""
+    setter = getattr(drv, "set_start_mode", None)
+    mode = start_mode_of(vs)
+    if mode == "last" or not callable(setter):
+        return False
+    return await setter(picked or mode, context=context)
+
+
+async def apply_start_mode_to_start(drv: Any, vs: Any, *, context=None, picked: str | None = None) -> bool:
+    """The card's Start (ws_vacuum.ws_vacuum_robot_control): a new clean, the robovac docked (with an error shown there
+    too) or idle, starts in its "New cleans start as" mode, as a preset's does. Start on a clean going or held (its state, or Dreame's own `paused` on its
+    dock) goes on with that clean, and one on its way home may too: their mode is left alone. "Last used": nothing is
+    read."""
+    if start_mode_of(vs) == "last" or not drv.can_start():
+        return False
+    try:
+        st = await drv.state()
+        status = st.get("status")
+    except vr.RobotError:                # it stopped answering while on the move: no new clean
+        return False
+    held = (getattr(drv._st(), "attributes", None) or {}).get("paused") is True
+    if held or not (status in ("docked", "idle") or (status == "error" and drv.on_power(st) is True)):
+        return False
+    return await apply_start_mode(drv, vs, context=context, picked=picked)
+
+
 def registry(hass) -> Registry:
     """The registries, read in-process (never over the network). A failure reads as empty registries: the card then
     knows only what the robot's own state says."""
@@ -150,6 +241,36 @@ def registry(hass) -> Registry:
     except Exception:  # noqa: BLE001 — no registry: the robot's state alone
         _quiet_error("robot_ha:registry")
         return Registry()
+
+
+async def ha_segments(hass, entity_id: str) -> list[dict] | None:
+    """The robot's own rooms as Home Assistant has them for its room cleaning, as its vacuum/get_segments command
+    answers them (core vacuum/websocket.py handle_get_segments: the entity's async_get_segments, CLEAN_AREA only):
+    each Segment as a plain dict of its fields ({id, name, group}), as Home Assistant's frontend gets them over its
+    websocket and saves them as last_seen_segments. Read in-process, from the entity; its integration may ask the robot
+    or its maker's cloud for them (SEGMENTS_EVERY_S). None when there are none to read: no such entity, no CLEAN_AREA,
+    or the read failed or took SEGMENTS_TIMEOUT_S."""
+    comp = (getattr(hass, "data", None) or {}).get(VACUUM_COMPONENT)
+    get = getattr(comp, "get_entity", None)
+    ent = get(entity_id) if callable(get) else None
+    try:
+        if ent is None or not int(getattr(ent, "supported_features", 0) or 0) & CLEAN_AREA:
+            return None
+        got = await asyncio.wait_for(ent.async_get_segments(), SEGMENTS_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 — not given: nothing is proposed
+        _quiet_error("robot_ha:segments")
+        return None
+    out: list[dict] = []
+    for s in got or []:
+        if dataclasses.is_dataclass(s) and not isinstance(s, type):
+            d = dataclasses.asdict(s)
+        elif isinstance(s, Mapping):
+            d = dict(s)
+        else:
+            continue
+        if d.get("id") not in (None, ""):
+            out.append(d)
+    return out
 
 
 def _address(url: Any) -> str | None:
@@ -175,11 +296,17 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     For every kind (the owner, 2026-12-01: "make sure my logic and feature set transfers to all supported robovacs"):
     its image entities turned on ("images"), the card's map picture where it has no map camera (Roborock's and
     Ecovacs's maps, roborock/image.py, ecovacs/image.py; matched on the domain, never on "map": Roborock names its
-    image after the map), never a map to import; and the clean's own progress and cleaned-area sensors (job_progress),
+    image after the map), never a map to import. Roborock Custom Map's images turned on ("map_images", by their
+    integration, roborock_custom_map: on the robot's own device, rcm/image.py:114-141) are a map to import where it
+    has no map camera (profile). "roborock_b01": its Roborock's own map image is a Q7's or Q10's (roborock/image.py
+    RoborockMapQ7/Q10, unique id "map_<duid>"), a robot Roborock Custom Map doesn't read (it takes Roborock's V1
+    robots only, rcm/__init__.py:44-45). "status": a sensor of translation key "status" (Roborock's own status word).
+    And the clean's own progress and cleaned-area sensors (job_progress),
     matched by their translation key or unique-id suffix, never by the entity id's words, which Home Assistant forms in
     the house's language: PROGRESS_KEYS and AREA_KEYS."""
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
-                           "fast_mapping": None, "images": [], "progress": None, "area": None,
+                           "fast_mapping": None, "images": [], "map_images": [], "roborock_b01": False,
+                           "progress": None, "area": None, "status": None, "cleaning_mode": None, "mode_selects": [],
                            "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
@@ -194,8 +321,26 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
                 if out[key] is None and any(tk == w or (uid.endswith("_" + w) and not uid.endswith("_total_" + w))
                                              for w in words):
                     out[key] = eid
+        # Its own status word as a sensor (Roborock's, translation key "status": going_to_target on its way to a spot,
+        # which Home Assistant's activity calls cleaning; robot_zones).
+        if dom == "sensor" and on and out["status"] is None and e.get("translation_key") == "status":
+            out["status"] = eid
+        # Its own cleaning-mode select (Tasshack's: unique id "<id>_cleaning_mode"; never a room's own,
+        # "<id>_room_<n>_cleaning_mode"): what "New cleans start as" sets (HaVacuumDriver.set_start_mode).
+        if dom == "select" and on and out["cleaning_mode"] is None and "_room_" not in uid and (
+                e.get("translation_key") == "cleaning_mode" or uid.endswith("_cleaning_mode")):
+            out["cleaning_mode"] = eid
+        # Any other setting of the robot's own that may say vacuum or mop (Ecovacs's work mode, Valetudo's operation mode
+        # over MQTT): told by its options, read when wanted (HaVacuumDriver.mode_select); one named a mode first.
+        elif dom == "select" and on and "_room_" not in uid:
+            named = "mode" in f"{e.get('translation_key') or ''} {uid} {eid}".lower()
+            out["mode_selects"].insert(sum(1 for s in out["mode_selects"] if s[1]) if named else len(out["mode_selects"]), (eid, named))
         if dom == "image" and on:
             out["images"].append(eid)
+            if e.get("platform") == "roborock_custom_map":
+                out["map_images"].append(eid)
+        if dom == "image" and e.get("platform") == "roborock" and uid.startswith("map_"):
+            out["roborock_b01"] = True
         # Its "Start fast mapping" button (Tasshack's button.py key start_fast_mapping, unique id "<mac>_<key>",
         # entity.py:150): a robot maps a floor from PadSpan's setup without its maker's app (plan §15).
         if dom == "button" and on and uid.endswith("_start_fast_mapping"):
@@ -211,6 +356,7 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
         elif on and other is None and "map" in (uid + eid).lower():
             other = eid
     out["camera"] = out["camera"] or other
+    out["mode_selects"] = [eid for eid, _named in out["mode_selects"]]
     return out
 
 
@@ -232,15 +378,19 @@ def profile(hass, entity_id: str, reg: Registry | None = None) -> dict[str, Any]
             "platform": platform, "device_id": dev_id, "manufacturer": manufacturer, "valetudo_mqtt": mqtt,
             "suggest_url": _address(dev.get("configuration_url")) if mqtt else None,
             "companions": _companions(reg.on_device(dev_id) if dev_id else [])}
-    # The card's map picture: its map camera, else the image entity updated last (Roborock has one a saved map, and
-    # updates the one it is on; an image's state is when its picture last changed, ISO, so the newest sorts last).
-    imgs = prof["companions"]["images"]
+    # The image entity updated last (Roborock has one a saved map, and updates the one it is on; an image's state is
+    # when its picture last changed, ISO, so the newest sorts last).
     def _changed(i: str) -> str:
         s = str(getattr(hass.states.get(i), "state", "") or "")
         return s if s[:1].isdigit() else ""               # "unknown" / "unavailable" sort after every date
-    dated = [i for i in imgs if _changed(i)]
-    newest = max(dated, key=_changed, default=None)
-    prof["companions"]["picture"] = prof["companions"]["camera"] or newest
+    def _newest(imgs: list[str]) -> str | None:
+        return max((i for i in imgs if _changed(i)), key=_changed, default=None)
+    c = prof["companions"]
+    # Its map to import where it has no map camera: Roborock Custom Map's, the one updated last. One with no picture
+    # (unknown, or unavailable: left behind by an uninstall, or its integration still starting) never is.
+    c["camera"] = c["camera"] or _newest(c["map_images"])
+    # The card's map picture: its map camera, else the image entity updated last.
+    c["picture"] = c["camera"] or _newest(c["images"])
     cls = driver_class(platform)
     prof["kind"], prof["tier"] = cls.kind_of(prof), cls.tier_of(prof)
     return prof
@@ -260,10 +410,17 @@ def vacuum_entities(hass) -> list[dict[str, Any]]:
 
 def driver_class(platform: str) -> type[HaVacuumDriver]:
     """The driver an integration's robots get. Every integration has the universal tier; one with its own driver
-    gets that here: Tasshack's dreame_vacuum (Dreame, MOVA, Mijia, Trouver), robot_dreame.py."""
+    gets that here: Tasshack's dreame_vacuum (Dreame, MOVA, Mijia, Trouver), robot_dreame.py; xiaomi_miio and
+    Roborock's zones, and Shark's rooms, robot_zones.py (brief 2026-12-05 item 10)."""
     if platform == "dreame_vacuum":
         from .robot_dreame import DreameDriver  # noqa: PLC0415 — robot_dreame builds on this module
         return DreameDriver
+    if platform in ("xiaomi_miio", "roborock"):
+        from .robot_zones import ZoneVacuumDriver  # noqa: PLC0415 — robot_zones builds on this module
+        return ZoneVacuumDriver
+    if platform == "sharkiq":
+        from .robot_zones import SharkDriver  # noqa: PLC0415
+        return SharkDriver
     return HaVacuumDriver
 
 
@@ -321,16 +478,74 @@ class HaVacuumDriver(vr.RobotDriver):
         except (TypeError, ValueError):
             return 0
 
+    # ── "New cleans start as" (START_MODES) ──
+
+    def _mode_kinds(self, sel: str) -> dict[str, str]:
+        """What a setting's options do, {mode_kind: the option}, the first of each. No I/O."""
+        out: dict[str, str] = {}
+        for o in (getattr(self.hass.states.get(sel), "attributes", None) or {}).get("options") or ():
+            if k := mode_kind(o):
+                out.setdefault(k, str(o))
+        return out
+
+    def mode_select(self) -> str | None:
+        """The robot's own setting that says vacuum, mop or both: its cleaning-mode select, else another of its selects
+        with a vacuum option and a mop option (as the card's chips find it), else one with two such modes (a robot whose
+        list is shorter just now, its mop off). None: it has none."""
+        c = self.prof["companions"]
+        if c.get("cleaning_mode"):
+            return c["cleaning_mode"]
+        kinds = {s: set(self._mode_kinds(s)) for s in c.get("mode_selects") or ()}
+        return next((s for s, k in kinds.items() if {"vacuum", "mop"} <= k),
+                    next((s for s, k in kinds.items() if len(k) > 1), None))
+
+    def start_modes(self) -> dict[str, str]:
+        """The modes its own setting offers, {mode: the option that is it}; none of its own: {} (the card then has no
+        switch, and every clean starts as the robot was left). "both" is at once, else one after the other. No I/O."""
+        sel = self.mode_select()
+        k = self._mode_kinds(sel) if sel else {}
+        both = k.get("both") or k.get("then")
+        return {m: o for m, o in (("vacuum", k.get("vacuum")), ("mop", k.get("mop")), ("both", both)) if o}
+
+    async def set_start_mode(self, mode: str, *, context=None) -> bool:
+        """Before a clean PadSpan starts: its own vacuum-or-mop setting set to `mode`'s option ("then": one after the
+        other), as the one who pressed Start. True when it was changed; "last", or the mode it is in already: nothing
+        sent. Only the select on the device of the vacuum the owner picked (tests/test_never_touches_others.py holds this
+        guard). The setting gone or out of reach, the mode not offered now, refused or unanswered: mode_not_set, and the
+        clean is not started (Home Assistant skips an unavailable entity without a word, and it would go out mopping)."""
+        if mode == "last":
+            return False
+        not_set = vr.RunRefused("mode_not_set", "Home Assistant can't set the robovac's cleaning mode right now, so this clean "
+                                                "was not started. Set the mode in the robovac's own app, or pick Last used "
+                                                "under New cleans start as.")
+        sel = self.mode_select()
+        st = self.hass.states.get(sel) if sel else None
+        opt = (self._mode_kinds(sel).get(mode) or self.start_modes().get("both" if mode == "then" else mode)) if sel else None
+        if not sel or sel not in self.prof["companions"]["entities"] or not opt or st is None or st.state == "unavailable":
+            self.count("start_mode_failed")
+            raise not_set
+        if st.state == opt:
+            return False
+        try:
+            await asyncio.wait_for(self.hass.services.async_call(
+                "select", "select_option", {"entity_id": sel, "option": opt}, blocking=True, context=context),
+                SERVICE_TIMEOUT_S)
+        except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
+            self.count("start_mode_failed")
+            raise not_set from exc
+        self.count("start_mode_set")
+        return True
+
     def buttons(self) -> dict[str, bool]:
         f = self.features
         return {a: bool(f & bit) for a, (_svc, bit) in CONTROL.items()}
 
     def ready(self) -> None:
         if not self.entity_id:
-            raise vr.RunRefused("no_entity", "Pick the robot in Home Assistant first")
+            raise vr.RunRefused("no_entity", "Pick the robovac in Home Assistant first")
         st = self._st()
         if st is None or st.state in GONE:
-            raise vr.RunRefused("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RunRefused("unavailable", "Home Assistant says the robovac is unavailable")
 
     def start_refusal(self, st: dict) -> str | None:
         return None if st.get("status") in ("docked", "idle") else "robot_busy"
@@ -369,7 +584,7 @@ class HaVacuumDriver(vr.RobotDriver):
         st = self._st()
         if st is None or st.state in GONE:
             self.count_daily("state_unavailable")
-            raise vr.RobotError("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RobotError("unavailable", "Home Assistant says the robovac is unavailable")
         attrs = st.attributes or {}
         status = str(st.state or "")[:40] or None
         raw = attrs.get("status")
@@ -400,7 +615,7 @@ class HaVacuumDriver(vr.RobotDriver):
             await self._service("vacuum", svc, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
             self.count("control_failed")
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
         if action == "start":
             self.count("control_start")
         elif action == "pause":
@@ -460,7 +675,10 @@ class HaVacuumDriver(vr.RobotDriver):
     # sent as vacuum.clean_area with those areas' ids, and Home Assistant cleans the robot's rooms the owner tied to
     # them in Home Assistant (the vacuum's segment-to-area mapping). A kind that cleans its own rooms or zones from
     # PadSpan (robot_dreame) does that instead. Not yet checked on a real robot, so the first such clean of a kind asks
-    # once (ws_robot_atlas: areas_untested), and every outcome is counted.
+    # once (ws_robot_atlas: areas_untested), and every outcome is counted. Its room buttons and the preset editor's
+    # choices are only the areas that mapping covers (robot_presets.area_rooms, brief 2026-12-05 item 3); where it
+    # leaves rooms of the robot's untied, the card proposes ties by name and writes them once the owner confirms
+    # (ws_robot_areas.py; the owner, 2026-12-06).
 
     def can_areas(self) -> bool:
         return bool(self.features & CLEAN_AREA) and not (self.can_rooms() or self.can_zones())
@@ -473,12 +691,35 @@ class HaVacuumDriver(vr.RobotDriver):
         """Its rooms tied to areas in Home Assistant (Registry.area_mapping): a dict, None (none) or False (not known)."""
         return registry(self.hass).area_mapping(self.entity_id)
 
+    async def area_segments(self, *, kept: bool = False) -> list[dict] | None:
+        """Its own rooms as Home Assistant has them for its room cleaning (ha_segments): what the owner ties to areas,
+        and what Home Assistant's mapping dialog saves as last_seen_segments. None: none to read. Asked now, and kept
+        on its store in memory; the card's reads (kept) take the last answer and ask again at most every
+        SEGMENTS_EVERY_S (a failed read waits too), and a read in flight leaves the last answer to the reads meanwhile,
+        as ws_robot_atlas._segments_kept does. A write asks now (ws_robot_areas.ws_robot_area_map)."""
+        memo = getattr(self.vs, "_ha_segments", None)
+        if not isinstance(memo, dict) or memo.get("entity") != self.entity_id:
+            memo = self.vs._ha_segments = {"entity": self.entity_id, "at": None, "segs": None, "read": None}
+        now = time.monotonic()
+        if kept and (memo["read"] is not None or (memo["at"] is not None and now - memo["at"] < SEGMENTS_EVERY_S)):
+            return memo["segs"]
+        memo["at"], memo["read"] = now, (read := object())
+        try:
+            segs = await ha_segments(self.hass, self.entity_id)
+        finally:
+            mine = memo["read"] is read               # an older read ending after a newer one leaves it as it is
+            if mine:
+                memo["read"] = None
+        if mine:
+            memo["segs"] = segs
+        return segs
+
     async def clean_areas(self, area_ids: list[str], *, context=None) -> None:
         """vacuum.clean_area with the areas' ids, as the one who pressed it (context). Refused by Home Assistant:
         areas_not_mapped (its rooms not tied to those areas: area_mapping_not_configured or areas_not_mapped,
         vacuum/strings.json), areas_no_service (no such action in this Home Assistant), else ha_refused."""
         if not self.can_areas():
-            raise vr.RobotError("not_supported", "This robot can't clean single rooms from here")
+            raise vr.RobotError("not_supported", "This robovac can't clean single rooms from here")
         try:
             await self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
@@ -491,9 +732,10 @@ class HaVacuumDriver(vr.RobotDriver):
                 raise vr.RobotError("areas_no_service", "This Home Assistant has no room cleaning for vacuums yet: "
                                                         "update Home Assistant") from exc
             self.count("area_refused")
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
         self.count("area_sent")
-        # Which integration it went through (review 2026-12-01: "ha_vacuum" alone can't say which works in houses).
+        # Which integration it went through (review 2026-12-01: "ha_vacuum" alone can't say which works in houses;
+        # Matter and Electrolux their own since brief 2026-12-05 item 12).
         plat = str(self.prof.get("platform") or "")
         if plat == "roborock":
             self.count("area_sent_roborock")
@@ -501,6 +743,10 @@ class HaVacuumDriver(vr.RobotDriver):
             self.count("area_sent_ecovacs")
         elif plat == "mqtt":
             self.count("area_sent_mqtt")
+        elif plat == "matter":
+            self.count("area_sent_matter")
+        elif plat == "electrolux":
+            self.count("area_sent_electrolux")
         else:
             self.count("area_sent_other")
 
@@ -522,24 +768,60 @@ class HaVacuumDriver(vr.RobotDriver):
         does the rest at its own address (give_address)."""
         def row(feature, state, why=None, link=None, note=None):
             return {"feature": feature, "state": state, "why": why, "link": link, "note": note}
-        cam, mine, mqtt = self.prof["companions"].get("camera"), self._mine(lk), self.kind == "valetudo_mqtt"
+        c = self.prof["companions"]
+        cam, mine, mqtt = c.get("camera"), self._mine(lk), self.kind == "valetudo_mqtt"
+        # A map that is only a picture (an image entity, Roborock Custom Map's: its calibration and rooms,
+        # rcm/image.py:478-482) never says where the robot is.
+        unplaced = row("live", "no", "no_position_in_ha")
+        picture_only = str((lk.get("ref") if mine else cam) or "").startswith("image.")
         out = [row("controls", "yes" if any(self.buttons().values()) else "no")]
         if mine:
             out.append(row("map", "yes"))
-            out.append(row("live", "yes") if self.vs.link_on() else row("live", "step", "live_off", IMPORT_LINK))
+            out.append(unplaced if picture_only else row("live", "yes") if self.vs.link_on()
+                       else row("live", "step", "live_off", IMPORT_LINK))
         elif cam:
-            out += [row("map", "step", "import_map", IMPORT_LINK), row("live", "step", "import_map", IMPORT_LINK)]
+            out += [row("map", "step", "import_map", IMPORT_LINK),
+                    unplaced if picture_only else row("live", "step", "import_map", IMPORT_LINK)]
+        elif self.prof.get("platform") == "roborock" and not c.get("roborock_b01"):
+            # A Roborock with no map to import: Roborock Custom Map gives it one (never its place).
+            out += [row("map", "step", "needs_custom_map", CUSTOM_MAP_LINK), unplaced]
         else:
-            out += [row("map", "no", "no_map_in_ha"), row("live", "no", "no_position_in_ha")]
+            out += [row("map", "no", "no_map_in_ha"), unplaced]
         for f in ("runs", "find"):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_goto_in_ha"))
         for f in ("wifi_stop", "wifi_moving"):
             out.append(row(f, "step", "give_address") if mqtt else row(f, "no", "no_wifi_in_ha"))
+        # Its rooms in Home Assistant tied to your areas (brief 2026-12-05 item 9): its clean_area cleans only those, and
+        # one not tied is left out without a word. The step links its device page, where Home Assistant ties them.
+        tied = self.rooms_tied()
+        if tied is not None:
+            dev = self.prof.get("device_id")
+            out.append(row("rooms", "yes") if not tied["untied"]
+                       else row("rooms", "step", "rooms_untied", f"/config/devices/device/{dev}" if dev else None))
         if mqtt:
             # The Beacon improvement program pauses and resumes its clean at its own address (robot_beacon.py,
             # ValetudoRestDriver.beacon_pause), as its runs and Wi-Fi go (the owner, 2026-12-01).
             out.append(row("beacon", "step", "give_address"))
+            # Over MQTT Valetudo cleans its rooms but can't split, join or rename them; at its address PadSpan names
+            # them from your floor plan (robot_valetudo_names.py; brief 2026-12-05 item 2).
+            out.append(row("names", "step", "give_address"))
         return out
+
+    def rooms_tied(self) -> dict[str, Any] | None:
+        """What works' rooms row (brief 2026-12-05 item 9): {tied, of, untied: [the first UNTIED_SHOWN names]} of its
+        rooms in Home Assistant (area_segments, as the card's reads kept them: no request here) tied to an area there.
+        None where it cleans no areas, is of the Dreame family (its card's Set up names its rooms), its rooms have not
+        been read yet, or its ties can't be read."""
+        if not self.can_areas() or self.kind == "dreame":
+            return None
+        memo = getattr(self.vs, "_ha_segments", None)
+        segs = memo.get("segs") if isinstance(memo, dict) and memo.get("entity") == self.entity_id else None
+        mapping = self.area_mapping()
+        if not segs or mapping is False:
+            return None
+        tied = {str(x) for v in (mapping or {}).values() for x in v}
+        untied = [str(s.get("name") or s.get("id"))[:60] for s in segs if str(s.get("id")) not in tied]
+        return {"tied": len(segs) - len(untied), "of": len(segs), "untied": untied[:UNTIED_SHOWN]}
 
     def notes(self) -> list[dict[str, Any]]:     # {code, s}: a cloud robot's refresh, the maker's schedules
         return []
@@ -553,9 +835,15 @@ class HaVacuumDriver(vr.RobotDriver):
                 "buttons": self.buttons(), "rows": self.rows(lk), "notes": self.notes(),
                 "device_url": f"/config/devices/device/{dev}" if dev else None,
                 "suggest_url": self.prof.get("suggest_url"), "refresh_s": self.refresh_s,
-                # The card's map picture (views/robovac_own.js cameraOf reads its entity_picture): its map camera, else
-                # an image entity on its device (_companions), which only the card shows; the import takes cameras only.
-                "camera": self.prof["companions"].get("camera") or self.prof["companions"].get("picture")}
+                # The rooms row's numbers and names (rooms_tied), where it has that row.
+                **({"rooms_tied": tied} if (tied := self.rooms_tied()) is not None else {}),
+                # The card's map picture (views/robovac_own.js cameraOf reads its entity_picture): its map camera (or
+                # Roborock Custom Map's image, which the import reads too), else an image entity on its device
+                # (_companions), which only the card shows.
+                "camera": self.prof["companions"].get("camera") or self.prof["companions"].get("picture"),
+                # "New cleans start as": the owner's pick (robot.start_mode, START_MODE_DEFAULT until then) and the
+                # modes this robot offers; none: the card has no switch.
+                "start_mode": start_mode_of(self.vs), "start_modes": list(self.start_modes())}
 
     # ── the Beacon improvement program (robot_beacon.py; contracts §21.4.3) ──
     beacon_pause = False             # the kinds whose resume is checked turn it on (DreameDriver: §21.12 hook 3)
@@ -574,7 +862,7 @@ class HaVacuumDriver(vr.RobotDriver):
         try:
             await self._service("vacuum", service, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
 
     async def pause_job(self, *, context=None) -> None:
         await self._beacon_call("pause", PAUSE, context)
@@ -755,7 +1043,7 @@ def rooms_vmap(rooms_flat: dict, floor_id: str, dock_m: dict | None,
                 continue
         polys.append((str(name), poly))
     if not polys:
-        raise vi.VacuumImportError("No room of this floor to plan the robot's spots on")
+        raise vi.VacuumImportError("No room of this floor to plan the robovac's spots on")
     ps = PIXEL_CM
     xs = [x * 100 for _, poly in polys for x, _y in poly]
     ys = [y * 100 for _, poly in polys for _x, y in poly]
@@ -764,7 +1052,7 @@ def rooms_vmap(rooms_flat: dict, floor_id: str, dock_m: dict | None,
     w = math.ceil((max(xs) - ox) / ps) + MARGIN_PX
     h = math.ceil((max(ys) - oy) / ps) + MARGIN_PX
     if w * h > vi.MAX_MASK_PX:
-        raise vi.VacuumImportError("The rooms are too large to plan the robot's spots on")
+        raise vi.VacuumImportError("The rooms are too large to plan the robovac's spots on")
     layers: list[dict] = []
     walls: set[tuple[int, int]] = set()
     for n, (name, poly) in enumerate(polys):
@@ -792,7 +1080,7 @@ def plan_on_rooms(lk: dict, rooms_flat: dict, room: str | None = None,
     to_m turned round (vi.invert), rounded to whole units. Room names are PadSpan's."""
     inv = vi.invert(lk.get("to_m"))
     if inv is None:
-        raise vi.VacuumImportError("The robot's map link cannot be turned round to the robot's units")
+        raise vi.VacuumImportError("The robovac's map link cannot be turned round to the robovac's units")
     vmap, (ox, oy) = rooms_vmap(rooms_flat, str(lk.get("floor_id") or ""), lk.get("dock"), keep_m)
     res = vr.plan_spots(vmap, room)
     spots = []

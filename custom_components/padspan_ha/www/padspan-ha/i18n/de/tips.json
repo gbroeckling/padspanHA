@@ -56,8 +56,8 @@
 "Automorph throws a soft glow from each light into its room on the map.": "Automorph wirft auf der Karte einen sanften Schein aus jedem Licht in seinen Raum.",
 "Let your AI read your floor plans": "Lass deine KI deine Grundrisse lesen",
 "Your own AI Task can read your plans for stairs and rooms, and you check each find before it's saved.": "Deine eigene KI-Aufgabe kann deine Pläne nach Treppen und Räumen lesen, und du prüfst jeden Fund, bevor er gespeichert wird.",
-"Your robot vacuum's map": "Die Karte deines Saugroboters",
-"Use your robot vacuum's map as a floor plan, and see the robot on the Atlas as it cleans.": "Nutze die Karte deines Saugroboters als Grundriss und sieh den Roboter auf dem Atlas, während er putzt.",
+"Your robovac's map": "Die Karte deines Saugroboters",
+"Use your robovac's map as a floor plan, and see the robovac on the Atlas as it cleans.": "Nutze die Karte deines Saugroboters als Grundriss und sieh den Saugroboter auf dem Atlas, während er putzt.",
 "Tips are off. Settings → Appearance → Tips brings them back.": "Tipps sind aus. Einstellungen → Darstellung → Tipps holt sie zurück.",
 "Show me": "Zeig es mir",
 "No more tips": "Keine Tipps mehr",
@@ -115,5 +115,7 @@
 "When it ends, these stop by {date} at the latest: {list}.": "Wenn sie endet, fällt Folgendes spätestens am {date} weg: {list}.",
 "These can stop at any time now, and by {date} at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens am {date}: {list}.",
 "These can stop at any time now, and by the end of today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens zum Ende des heutigen Tages: {list}.",
-"These can stop at any time now, and by {time} today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens heute um {time}: {list}."
+"These can stop at any time now, and by {time} today at the latest: {list}.": "Das kann jetzt jederzeit wegfallen, spätestens heute um {time}: {list}.",
+"Tell someone, in the room they are in": "Jemandem etwas sagen, in dem Raum, in dem er ist",
+"Tell a person: tap someone on the map and type a message. It is said on a speaker in their room, or sent to their phone.": "Nachricht an eine Person: Tippe auf der Karte auf jemanden und schreibe eine Nachricht. Sie wird auf einem Lautsprecher in seinem Raum gesprochen oder an sein Handy gesendet."
 }

@@ -905,12 +905,14 @@ def _device_entry(key: str, e: Any) -> tuple[frozenset, dict | None, bool]:
 # short lowercase word this version does not know is kept, and drawn as the
 # room's colour, so a newer version's save is never refused); wall, the
 # colour of the room's walls inside; walls, one wall a colour of its own, by
-# its number round the room's outline ({"0": "#rrggbb"}). floors: {"<floor
+# its number round the room's outline ({"0": "#rrggbb"}); floor_colour, the
+# floor's own colour (read off a photo of it, or picked: with a material it
+# replaces the material's, without one the room's). floors: {"<floor
 # id>": {outside}}, the colour of that floor's outside walls. Each entry is the
 # editor's whole: a key it leaves out goes. Nothing set, nothing drawn
 # differently (views/live_aboard_finish.js).
 FLOOR_MATERIALS = ("wood", "light_wood", "tile", "stone", "carpet", "concrete")
-_ROOM_FINISH_OWNED = frozenset(("floor", "wall", "walls"))
+_ROOM_FINISH_OWNED = frozenset(("floor", "wall", "walls", "floor_colour"))
 _FLOOR_FINISH_OWNED = frozenset(("outside",))
 ROOM_NAME_MAX, WALLS_MAX = 100, 200
 
@@ -928,7 +930,7 @@ def _room_finish_entry(key: str, e: Any) -> tuple[frozenset, dict | None, bool]:
     if e is None:
         return _ROOM_FINISH_OWNED, None, False
     if not isinstance(e, dict) or not e or set(e) - _ROOM_FINISH_OWNED:
-        raise EditError(f"{key}: a room's finish has a floor, a wall colour and/or walls")
+        raise EditError(f"{key}: a room's finish has a floor, a floor colour, a wall colour and/or walls")
     out: dict[str, Any] = {}
     if "floor" in e:
         f = e["floor"]
@@ -937,6 +939,8 @@ def _room_finish_entry(key: str, e: Any) -> tuple[frozenset, dict | None, bool]:
         out["floor"] = f
     if "wall" in e:
         out["wall"] = _colour(key, e["wall"], "wall")
+    if "floor_colour" in e:
+        out["floor_colour"] = _colour(key, e["floor_colour"], "floor_colour")
     if "walls" in e:
         w = e["walls"]
         if not isinstance(w, dict) or not w or len(w) > WALLS_MAX:

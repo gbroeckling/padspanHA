@@ -17,10 +17,11 @@ with nothing to reinstall:
 - on a wall screen: night dimming, the burn-in shift, floors in turn and Fully Kiosk motion wake
   ([chapter 18](18-wall-screens-and-kiosks.md));
 - Whole house presets and Vacation Mode;
+- Tell a person ([chapter 13](13-alerts.md#tell-a-person));
 - Forensics, Busy Times and Locate ([chapter 12](12-the-screens.md));
 - the AI features ([chapter 19](19-ai-features.md));
-- from December 1, 2026, the robot vacuum's features
-  ([chapter 9](09-setup-the-map.md#room-location-runs-with-the-robot));
+- from December 1, 2026, the robovac's features
+  ([chapter 9](09-setup-the-map.md#room-location-runs-with-the-robovac));
 - anything gated later.
 
 Until December 1, 2026, exact placement, wall mode and the whole 3D house are Pro's too.
@@ -80,8 +81,8 @@ One key covers up to five Home Assistants (a cabin, a parent's house, a test ins
 - A home that hasn't checked in for 45 days frees its place, and a new or reinstalled Home Assistant
   can take the place of a home not seen for 14 days.
 
-**Show this key's homes** lists them, lets you name this one and remove one you no longer use. If a
-home isn't counted, the licence card says why.
+**Show this key's homes** lists them, lets you name this one and remove one you no longer use. If
+PadSpan Pro stops on a home, the licence card says why and what to do.
 
 ## Add-ons
 
@@ -101,11 +102,11 @@ on up to three homes. **PadSpan Pro includes them all.** Prices, and where to bu
 | Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301) | The day replayed in Traceback on the Atlas map (Traceback → Playback) |
 | Presence insights | Locate, Busy Times and Forensics recording (Forensics was sold on its own before; a key that holds it has all of Presence insights) |
 | Advanced map creation (from December 1, 2026) | AI plan reading ([chapter 19](19-ai-features.md)), a LiDAR scan's doors, windows, furniture and stairs in the 3D house, and floor plans from a LiDAR scan |
-| Robot vacuum (from December 1, 2026) | Your robot vacuum's map as a floor plan (**🤖 Import from a robot vacuum**, and Setup's **Use your robot vacuum's map**), the robot on the Atlas and in 3D with its card and cleaning presets, room location runs, **Find mistakes**, Wi-Fi while it cleans (with Wi-Fi coverage), the Beacon improvement program, **Correct guesses room by room** and **What the robot found** ([chapter 9](09-setup-the-map.md#room-location-runs-with-the-robot); a walk-through: [Get the most out of your robot vacuum](https://padspan.traks.ca/guides/robot-vacuum/)). Furniture from the robot's map is in Furnish, which needs PadSpan Pro |
+| Robot vacuum (from December 1, 2026) | Your robovac's map as a floor plan (**🤖 Import from a robovac**, and Setup's **Use your robovac's map**), the robovac on the Atlas and in 3D with its card and cleaning presets, room location runs, **Find mistakes**, Wi-Fi while it cleans (with Wi-Fi coverage), the Beacon improvement program, **Correct guesses room by room** and **What the robovac found** ([chapter 9](09-setup-the-map.md#room-location-runs-with-the-robovac); a walk-through: [Get the most out of your robovac](https://padspan.traks.ca/guides/robot-vacuum/)). Furniture from the robovac's map is in Furnish, which needs PadSpan Pro |
 
 Advanced map creation and Robot vacuum are on sale from December 1, 2026. A floor plan from a LiDAR
-scan and the robot vacuum's features are free until then; from then they need PadSpan Pro or their
-add-on (a Bright Pro key keeps the robot vacuum's). Whoever holds one of the two pays 30% less for
+scan and the robovac's features are free until then; from then they need PadSpan Pro or their
+add-on (a Bright Pro key keeps the robovac's). Whoever holds one of the two pays 30% less for
 the other: buy it from the licence card, which links to the payment at that price, and pay with the
 email the key was sent to. The better of that and any sale applies, never both.
 

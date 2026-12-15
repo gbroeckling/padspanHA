@@ -43,11 +43,13 @@ def run():
                                   "beacon-off", "map-changed", "averaged", "held", "german",
                                   # a robot through Home Assistant (2026-11-27)
                                   "rest-unchanged", "reach", "ha-vacuum", "dreame-ready", "dreame-not-ready", "mqtt-suggest",
-                                  "ha-map-unknown", "silent", "wall-new", "not-admin-new", "german-ha",
+                                  "ha-map-unknown", "silent", "wall-new", "not-admin-new", "german-ha", "roborock-map",
                                   # its cleaning presets, for the Atlas's robot card (WP11, 2026-11-27)
                                   "presets-edit", "presets-no-rooms", "presets-stale", "presets-zones", "presets-german",
                                   # its full card, in the order of use, walls included (2026-11-30)
                                   "full-order", "presets-start", "presets-areas", "wall-full",
+                                  # the ties of its rooms to Home Assistant's areas, written on a confirm (2026-12-06)
+                                  "presets-area-ties",
                                   # its map moved since it was linked: re-fit it (robovac_link.js, 2026-11-27)
                                   "refit",
                                   # the Beacon improvement program's hooks (2026-11-27; tests/test_robovac_beacon.py has the rest)
@@ -84,7 +86,8 @@ def test_the_robot_parts_load_only_where_used_and_call_only_two_commands():
     assert "await import(`./robovac_card.js${new URL(import.meta.url).search}`)" in open_card
     assert "fetch(" not in works and "XMLHttpRequest" not in works and "/api/v2" not in works
     called = set(__import__("re").findall(r'call\("([a-z_]+)"', works))
-    assert called == {"vacuum_robot_status", "vacuum_robot_set", "vacuum_run_start"}, called   # the run: the OK's resend
+    # the run: the OK's resend; robot_area_map: the ties of its rooms to Home Assistant's areas, confirmed (2026-12-06)
+    assert called == {"vacuum_robot_status", "vacuum_robot_set", "vacuum_run_start", "robot_area_map"}, called
     assert works.count("padspan_ha/") == 1 and "ctx.actions.wsCall(`padspan_ha/${type}`, data || {})" in works
     card = _src("robovac_card.js")
     assert "const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).catch(() => null);" in card
@@ -149,8 +152,9 @@ def test_the_card_calls_only_the_backend_never_the_robot():
     calls = set(__import__("re").findall(r'call\("([a-z_]+)"', src))
     assert calls == {"vacuum_robot_status", "vacuum_robot_control", "vacuum_robot_set", "vacuum_link_set",
                      "vacuum_run_start", "vacuum_run_stop", "vacuum_run_undo",
-                     "vacuum_robot_use_set", "vacuum_robot_use_apply",           # the owner's choice (2026-11-24)
+                     "vacuum_robot_level_set", "vacuum_robot_use_apply",         # the slider (2026-12-11), Apply
                      "vacuum_run_confirm",                                       # "Is the tag still on the robot?" (2026-11-27)
+                     "vacuum_robot_start_mode_set",                              # "New cleans start as" (2026-12-14)
                      "robot_vacuum_atlas", "robot_vacuum_clean"}                 # its presets to start, as the Atlas card's (2026-11-30)
 
 
@@ -202,3 +206,18 @@ def test_the_card_stops_reading_once_it_is_gone_or_hidden():
     card = _src("robovac_card.js")
     assert "if (overlay.isConnected === false) { closeRobovacCard(); return; }" in card
     assert "document.hidden" in card
+
+
+def test_go_looks_like_the_one_button_that_sends_the_robot_off():
+    """2026-12-12, the owner: "a go button that makes sense, different color, size, shape". Go is a tall amber pill
+    with a play mark, on the robot's card and on the Atlas's: not the picked rooms' green chip. Its words are unchanged
+    (the mark is its background)."""
+    atlas = (_WWW / "views" / "robovac_atlas.js").read_text(encoding="utf-8")
+    card = (_WWW / "views" / "robovac_card.js").read_text(encoding="utf-8")
+    look = atlas[atlas.index("export const GO_LOOK ="):atlas.index("/** Go's words:")]
+    assert "border-radius:999px" in look and "min-height:52px" in look and "font:800 16px" in look
+    assert "linear-gradient(180deg,#fcd34d,#f59e0b)" in look and "color:#1b1405" in look and "${GO_MARK}" in look
+    assert "#2d6a4f" not in look and "#52b788" not in look, "never the picked rooms' green"
+    assert 'button(goText(picked.length), true, (r) => go(r), "go", list, `${GO_LOOK};width:100%;margin-top:4px`)' in atlas
+    assert 'if (A.GO_LOOK) b.style.cssText = A.GO_LOOK + (b.disabled ? ";opacity:.45;cursor:default" : "");' in card
+    assert 'tn(n, "Go · {n} room", "Go · {n} rooms")' in atlas

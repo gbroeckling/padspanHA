@@ -74,7 +74,7 @@ from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
 
-TARGETS: tuple[str, ...] = ("furniture", "tag", "scanner", "person")
+TARGETS: tuple[str, ...] = ("furniture", "tag", "scanner", "person", "floor")
 # The builder groups each target reads into (contracts §3).
 _GROUPS = {"furniture": ("furniture", "device"), "tag": ("tag",), "scanner": ("scanner",)}
 MIN_HA = (2025, 8)
@@ -293,11 +293,19 @@ _PROMPT = {
         "depth_m front to back, height_m its thickness. size_confidence: high only when something of known "
         "size is in the photo, otherwise medium or low. A short plain title such as \"Black ESP32 box with "
         "antenna\" (no names of people or places)."),
+    "floor": (
+        "The photo shows part of a floor in a home: from above, from standing height, or from a robot vacuum's "
+        "camera a few centimetres off the floor. Say what the floor itself is made of and its main colour, judged "
+        "from the floor around anything standing on it (ignore furniture, toys, cables, shoes and a loose rug). "
+        "material: one of the words listed; laminate and engineered boards count as wood, vinyl planks as wood, "
+        "porcelain and vinyl tiles as tile, marble and slate as stone, fitted carpet as carpet. colour: the "
+        "floor's main colour as #rrggbb. what_it_is: the floor in two or three plain words, such as \"light oak "
+        "boards\" or \"grey porcelain tile\"."),
     "person": (
         "The photo shows a person. PadSpan draws a simple cartoon figure for them, never a likeness. Fill in "
-        "only the fields: roughly how tall they are in metres, their build, their hair, and the colours as "
-        "#rrggbb, each as listed. Do not describe the face, do not guess age, and do not say who the person "
-        "is."),
+        "only the fields: roughly how tall they are in metres, their build, their hair, what they wear on top "
+        "and below, and the colours as #rrggbb, each as listed. Do not describe the face, do not guess age, "
+        "and do not say who the person is."),
 }
 
 
@@ -306,6 +314,8 @@ def request(target: str, kind: str | None) -> tuple[str, dict[str, dict]]:
     list, flat, from the builders' settings and the details sheet."""
     if target == "person":
         return _PROMPT["person"], _figure_structure()
+    if target == "floor":
+        return _PROMPT["floor"], FLOOR_STRUCTURE
     fur = B.data()["furniture"]
     kinds = B.kinds_of(_GROUPS[target])
     if kind not in kinds and len(kinds) == 1:
@@ -342,6 +352,70 @@ def request(target: str, kind: str | None) -> tuple[str, dict[str, dict]]:
                              "a person), or none", {"text": {}})
     s.update(_details_fields(target, spec))
     return _PROMPT[target].format(kind=said), s
+
+
+# ── a floor (2026-12-13): its material and colour, from a phone's photo or a robot's still ─────
+# Two answers, both checked here: a material from the 3D file's list (house3d_store.FLOOR_MATERIALS) and a
+# colour. A model that answers in its own words instead ("oak laminate", "grey porcelain") is read by its words
+# (FLOOR_WORDS: the one that comes first in its answer; one said with "no", "not" or "without" before it is not the
+# floor, and a rug or a mat lying on it never is), so a small local model and a cloud one end the same way. Wood that
+# is light (FLOOR_LIGHT_WOOD: the colour's lightness) is light wood.
+FLOOR_STRUCTURE = {
+    "material": _field("What the floor is made of", _sel_select(("wood", "tile", "stone", "carpet", "concrete")), required=True),
+    "colour": _field("The floor's main colour, #rrggbb", {"text": {}}, required=True),
+    "what_it_is": _field("The floor in two or three plain words", {"text": {}}),
+}
+FLOOR_WORDS: tuple[tuple[str, str], ...] = (
+    ("carpet", "carpet"), ("berber", "carpet"),
+    ("concrete", "concrete"), ("cement", "concrete"), ("epoxy", "concrete"), ("screed", "concrete"),
+    ("marble", "stone"), ("granite", "stone"), ("slate", "stone"), ("travertine", "stone"), ("limestone", "stone"),
+    ("terrazzo", "stone"), ("stone", "stone"), ("flagstone", "stone"),
+    ("tile", "tile"), ("porcelain", "tile"), ("ceramic", "tile"), ("linoleum", "tile"), ("lino", "tile"),
+    ("wood", "wood"), ("oak", "wood"), ("maple", "wood"), ("walnut", "wood"), ("pine", "wood"), ("birch", "wood"),
+    ("hickory", "wood"), ("cherry", "wood"), ("bamboo", "wood"), ("parquet", "wood"), ("laminate", "wood"),
+    ("plank", "wood"), ("board", "wood"), ("vinyl", "wood"), ("hardwood", "wood"),
+)
+FLOOR_LIGHT_WOOD = 0.55
+
+
+def _floor_word(text: str) -> str | None:
+    """The material of the FLOOR_WORDS word that comes first in text, not said as absent ("no carpet", "not tile")."""
+    best: tuple[int, str] | None = None
+    for w, m in FLOOR_WORDS:
+        for hit in re.finditer(rf"\b{w}", text):
+            if re.search(r"\b(no|not|without|non)[\s-]+(\w+[\s-]+)?$", text[max(0, hit.start() - 20):hit.start()]):
+                continue
+            if w == "vinyl" and re.match(r"vinyl[\s-]+til", text[hit.start():]):
+                continue                       # vinyl tiles are tile; vinyl planks, wood
+            if best is None or hit.start() < best[0]:
+                best = (hit.start(), m)
+            break
+    return best[1] if best else None
+
+
+def parse_floor(a: Any) -> dict[str, Any]:
+    """A floor read: {ok: True, target: "floor", floor (a FLOOR_MATERIALS word), colour (#rrggbb or None),
+    what (its words or None)} or {ok: False, reason: "bad_answer"}. a: the answer's fields, or its text."""
+    bad = {"ok": False, "target": "floor", "reason": "bad_answer", "message": BAD_ANSWER}
+    text = a if isinstance(a, str) else ""
+    d = a if isinstance(a, dict) else {}
+    colour = _colour(d.get("colour") or d.get("color"))
+    if colour is None and text:
+        m = re.search(r"#[0-9a-fA-F]{6}\b", text)
+        colour = m.group(0).lower() if m else None
+    said = str(d.get("material") or "").strip().lower()
+    words = " ".join(str(v) for v in (said, d.get("what_it_is") or "", text) if v).lower()
+    material = said if said in ("wood", "tile", "stone", "carpet", "concrete") else None
+    if material is None:
+        material = _floor_word(words)
+    if material is None:
+        return bad
+    if material == "wood" and colour is not None:
+        r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        if (max(r, g, b) + min(r, g, b)) / 2 >= FLOOR_LIGHT_WOOD:
+            material = "light_wood"
+    what = _title(d.get("what_it_is")) if d.get("what_it_is") else None
+    return {"ok": True, "target": "floor", "floor": material, "colour": colour, "what": what}
 
 
 # ── the quick first look (furniture with no kind picked, 2026-10-31) ─────────
@@ -399,14 +473,27 @@ def _figure_spec() -> dict:
     return B.data()["figure"]
 
 
+def _read_off_a_photo(p: Any) -> bool:
+    """A figure setting the AI Task is asked for: not one marked ai: false (how the figure is drawn is the person's
+    choice; a beard is a face, which the prompt keeps out). Those keep what the figure had (the panel's withUnread)."""
+    return isinstance(p, dict) and isinstance(p.get("key"), str) and p.get("ai") is not False
+
+
+def _colours_off_a_photo() -> list[str]:
+    """The figure's colours the AI Task is asked for: not FIGURE's colorNoAi (the eyes: a face's, which the prompt
+    keeps out). Those keep what the figure had (the panel's withUnread)."""
+    never = set(_figure_spec().get("colorNoAi") or [])
+    return [n for n in B.figure_colour_names() if n not in never]
+
+
 def _figure_structure() -> dict[str, dict]:
     fig = _figure_spec()
     s: dict[str, dict] = {}
     for p in fig.get("params") or []:
-        f = _param_field(p, "the figure") if isinstance(p, dict) and isinstance(p.get("key"), str) else None
+        f = _param_field(p, "the figure") if _read_off_a_photo(p) else None
         if f:
             s[f"param_{p['key']}"] = f
-    for name in B.figure_colour_names():
+    for name in _colours_off_a_photo():
         s[f"color_{name}"] = _field(f"The {name.replace('_', ' ')} colour, #rrggbb", {"text": {}}, required=True)
     return s
 
@@ -507,6 +594,8 @@ def parse(target: str, kind: str | None, answer: Any) -> dict[str, Any]:
     a = _as_dict(answer)
     if target == "person":
         return _parse_figure(a)
+    if target == "floor":
+        return parse_floor(a if a is not None else answer)
     fur = B.data()["furniture"]
     kinds = B.kinds_of(_GROUPS[target])
     bad = {"ok": False, "target": target, "reason": "bad_answer", "message": BAD_ANSWER,
@@ -579,12 +668,12 @@ def _parse_figure(a: dict | None) -> dict[str, Any]:
     raw: dict[str, Any] = {}
     used = False
     for p in fig.get("params") or []:
-        if isinstance(p, dict) and isinstance(p.get("key"), str):
+        if _read_off_a_photo(p):
             v = a.get(f"param_{p['key']}")
             used = used or _readable(p, v)
             raw[p["key"]] = v
     colours = {}
-    for name in B.figure_colour_names():
+    for name in _colours_off_a_photo():
         c = _colour(a.get(f"color_{name}"))
         if c:
             colours[name] = c
@@ -922,7 +1011,7 @@ async def ask_ai(hass: HomeAssistant, ai: dict[str, Any], instructions: str, str
 
 # What a photo sent was of, and how long the AI Task took (telemetry.PHOTO_EVENTS).
 _SUBJECT_EVENT = {"furniture": "photo_subject:furniture", "tag": "photo_subject:tag",
-                  "scanner": "photo_subject:scanner", "person": "photo_subject:person"}
+                  "scanner": "photo_subject:scanner", "person": "photo_subject:person", "floor": "photo_subject:floor"}
 
 
 def _secs_event(s: float) -> str:

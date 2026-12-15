@@ -12,6 +12,9 @@ const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupRows, firs
   await import(`./device_name.js${new URL(import.meta.url).search}`);
 const { fabricFrame, barrierNoReading } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
+// How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
+// arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
+const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null);
 // The plan viewer — the one view whose subject IS the photograph.
 const { render2DMap } =
   await import(`./plan_viewer.js${new URL(import.meta.url).search}`);
@@ -31,15 +34,32 @@ function _drawRoomsBtn(ctx) {
   return ctx.helpers.el("button", { class: "btn inline", "data-draw-rooms": "", style: "font-size:11px;padding:2px 10px",
     onclick: () => ctx.actions.openSetupStep("rooms") }, t("Draw the rooms"));
 }
-// The iPhone setup path (#69): with iphone_irk_guide on, an iPhone is told
-// about its IRK, never the Android-only BLE Transmitter.
+// The iPhone setup path (#69): an iPhone's row is told about its key, never the Android-only BLE Transmitter, and
+// its Setup opens the key reader's steps (iphoneRowButton); with iphone_irk_guide on, the card's own lines say so too.
+// keyFields and linkKey: a key saved from a row gets a name and a person, as every save does.
 // If it can't load, the Overview goes on as it always was (the guide reads as off).
 // transmitterAdvice: an Android phone's row says when its BLE Transmitter is
 // set too weak to be heard well.
-const { iphoneGuideOn, isApplePhone, iphoneSetupAlert, iphoneMeta, noPhonesText, helpNoteText, transmitterAdvice } =
+const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneSetupAlert: () => "",
-                    iphoneMeta: () => "", noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
+    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
+                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
+                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
+// A key typed on an Apple row (both cards): its name and whose it is, saved and linked as every save is, and tied to
+// this phone (irk_add device_id) so its row reads tracked by its key, and followed on the map. Any other row saves
+// exactly as it always did.
+function _rowKeyFields(ctx, phone) {
+  if (!keyFields || !irkAdd || !isApplePhone(phone)) return null;
+  const f = keyFields(ctx, { name: phone.device_name || "", person: phone.person || "", style: "font-size:10px;padding:2px 6px" });
+  f.node.style.display = "none";
+  return f;
+}
+async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
+  const name = f.name() || phone.device_name || "Phone";
+  const r = await irkAdd(ctx, { name, irk_hex: irk, force, follow: true,
+    ...(phone.device_id ? { device_id: phone.device_id, ...(tie ? { tie: true } : {}) } : {}) });
+  return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
+}
 // The panel's words in its language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // An Android phone's Setup button (both Track Your Phone cards): the Companion app's steps.
@@ -59,10 +79,20 @@ function androidSetupAlert(){
 const { whosWhereCard } =
   await import(`./whos_where.js${new URL(import.meta.url).search}`)
     .catch(() => ({ whosWhereCard: () => null }));
+// How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
+const { locationHealthLine } =
+  await import(`./location_health.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ locationHealthLine: () => null }));
 // Where a device known only by its room stands in it (room_spot.js, Live
 // Aboard's own rule): inside the room, and apart from the others there.
 const { middleOf, spotIn } =
   await import(`./room_spot.js${new URL(import.meta.url).search}`);
+// One device's marker never hides another's (marker_groups.js): markers that would
+// touch become one group with every name on one plate.
+const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
+const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
+// The reminder that a receiver switched off in PadSpan still works (views/switched_off.js).
+const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
 
 // What the Overview tab actually drew, for the opt-in report (telemetry.py
 // OVERVIEW_SHOWN, held equal by tests/test_telemetry.py): the classic screen
@@ -215,7 +245,10 @@ export function render(ctx){
 export function renderClassic(ctx){
   const { el, esc, pill, helpBtn, radioShortId } = ctx.helpers;
   const _sid = (source) => radioShortId ? radioShortId(source || "") : "";
-  const isBasic = ctx.state.complexity === "basic";
+  // The Overview as a wall screen (panel.js _ovWallOn: ?kiosk=1 at the wall's tier): the map with People in building
+  // and the counts beside it, nothing to set up; Basic or not, the wall is one layout.
+  const ovWall = !!(ctx.state.kioskMode && ctx.state._ovWall);
+  const isBasic = ctx.state.complexity === "basic" && !ovWall;
 
   const fmtNum = (n)=>{
     try{ return new Intl.NumberFormat().format(Number(n||0)); }catch(e){ return String(n||0); }
@@ -233,7 +266,9 @@ export function renderClassic(ctx){
   };
 
   const dataMode = ctx.state.dataMode || "sample";
-  const liveSnap = ctx.state.live?.snapshot || null;
+  // let, not const: the Flat map and the room grid are drawn again from the
+  // newest snapshot on the poll (_mapRedraw below), without the rest.
+  let liveSnap = ctx.state.live?.snapshot || null;
 
   // When live mode is active but snapshot hasn't arrived yet, show placeholder.
   // Same while the server has not said which mode (#88): the "sample"
@@ -244,6 +279,13 @@ export function renderClassic(ctx){
   // Before any room is drawn, who is where comes first; the card registers
   // its own updater for the panel's poll (cleared here when it isn't shown).
   ctx.state._whosWhereUpdate = null;
+  // The map's and the People card's poll updaters too: each part registers
+  // its own below when it is drawn. A flat map left the stacked map's
+  // updater from an earlier draw, so the poll moved markers on a map no
+  // longer on screen and never redrew the one that was.
+  ctx.state._isoUpdateObjects = null;
+  ctx.state._occupancyUpdate = null;
+  ctx.state._mapRedraw = null;
   const _noRoomsDrawn = !Object.keys((ctx.state.model || {}).room_geometry_m || {}).length;
   const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;
   // The demo house says so, with the way back, where it can't be missed.
@@ -262,7 +304,13 @@ export function renderClassic(ctx){
 
   // Fallback counts based on roomTagMap (works in sample mode too).
   const roomTagMap = liveLoading ? {} : (ctx.state.roomTagMap || {});
-  const roomsCount = Object.keys(roomTagMap).length;
+  // Rooms: the house's own rooms, the drawn ones (or Home Assistant's areas while none is drawn). The room-tag map
+  // holds only the rooms with a device in them now (snapshot_builder leaves away devices out), so its count is its own line.
+  const _drawnRooms = Object.keys((ctx.state.model || {}).room_geometry_m || {});
+  const houseRooms = _drawnRooms.length ? _drawnRooms
+    : ((liveSnap && (liveSnap.rooms_discovered || []).length) ? liveSnap.rooms_discovered : Object.keys(roomTagMap));
+  const roomsCount = houseRooms.length;
+  const roomsInUse = houseRooms.filter(r => (roomTagMap[r] || []).length).length;      // of those, never more than them
   const tagsCount = (() => {
     const s = new Set();
     for(const r of Object.keys(roomTagMap)){
@@ -280,7 +328,7 @@ export function renderClassic(ctx){
     : objSummary.total) : tagsCount;
   const unidentifiedCount = objSummary ? objSummary.unidentified : 0;
 
-  const radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
+  let radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
   const radiosCount = radios.length;
   // Active-to-passive split. ACTIVE means the radio TRANSMITS — it sends
   // SCAN_REQ and reads the SCAN_RSP that comes back; PASSIVE only listens.
@@ -298,16 +346,14 @@ export function renderClassic(ctx){
     : "";
 
   // ---------- Modal helpers ----------
-  // The Rooms KPI's "View rooms list" modal: every room the tag map knows
-  // about (not just ones with a live object in them right now), with a
-  // followed-entity marker and a click-through to the same room detail
-  // view the iso map's own room click opens. Built from roomTagMap rather
-  // than the fabric's room_geometry_m so it still works before any room
-  // has been drawn on a map — a room only needs mapped entities to show up
-  // here, not geometry.
+  // The Rooms KPI's "View rooms list" modal: every room of the house
+  // (houseRooms), empty ones too, and any other room with a device in it
+  // now, with a followed-entity marker and a click-through to the same room
+  // detail view the iso map's own room click opens. It works before any
+  // room has been drawn: houseRooms is then Home Assistant's areas.
   function openRoomsList(){
     const body = el("div",{});
-    const rows = Object.keys(roomTagMap).sort().map((room)=>{
+    const rows = [...new Set([...houseRooms, ...Object.keys(roomTagMap)])].sort().map((room)=>{
       const eids = roomTagMap[room] || [];
       const hasFollowed = eids.some(eid => ctx.actions.followedHas(String(eid)));
       const roomLabel = el("td",{},[
@@ -326,7 +372,8 @@ export function renderClassic(ctx){
     });
 
     body.appendChild(el("div",{class:"controls"},[
-      el("span",{class:"badge"}, tn(roomsCount, "{n} room", "{n} rooms")),
+      el("span",{class:"badge"}, tn(rows.length, "{n} room", "{n} rooms")),
+      el("span",{class:"badge"}, t("{n} with a device in them now", { n: roomsInUse })),
       el("span",{class:"badge"}, tn(tagsCount, "{n} mapped entity", "{n} mapped entities"))
     ]));
 
@@ -823,8 +870,8 @@ export function renderClassic(ctx){
   // Which form the map below took (_ovShown's word).
   let _ovForm = "house";
   function renderIsoFloorStack(){
-    // ── Experimental 2D mode gate ──
-    if(ctx.state.settings && ctx.state.settings.overview_2d_mode){
+    // ── Experimental 2D mode gate ── (never on a wall: the wall is the stacked house fitted to its screen)
+    if(ctx.state.settings && ctx.state.settings.overview_2d_mode && !ovWall){
       _ovForm = "flat";
       return render2DMap(ctx, {
         esc: s2 => String(s2||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"),
@@ -872,8 +919,10 @@ export function renderClassic(ctx){
     // Two copies would drift, and the symptom of drift here is text that is
     // the wrong size until something forces a rebuild — which is exactly the
     // bug the live update exists to fix.
+    // On a wall, times the wall's scale (--wall-ui): the labels read from across the room, as the Atlas's do.
+    const _annWall = ovWall ? Math.max(1, Number(ctx.state._wallUi) || 1) : 1;
     const _annScaleFor = (hostW, vw) =>
-      (hostW > 0 && vw) ? Math.min(1, _REF_PX_PER_UNIT / (hostW / vw)) : 1;
+      ((hostW > 0 && vw) ? Math.min(1, _REF_PX_PER_UNIT / (hostW / vw)) : 1) * _annWall;
     /** The svg's content width in CSS px — clientWidth minus the 6% padding
      *  each side, or every unit measures 12% too wide. */
     const _annHostW = () => {
@@ -905,6 +954,18 @@ export function renderClassic(ctx){
     if(ctx.state._overviewFloorGap===undefined) ctx.state._overviewFloorGap = ctx.state.settings?.overview_iso_floor_gap ?? 150;
     if(ctx.state._overviewHorizGap===undefined) ctx.state._overviewHorizGap = ctx.state.settings?.overview_iso_horiz_gap ?? 0;
     let _ovFG=ctx.state._overviewFloorGap, _ovHG=ctx.state._overviewHorizGap;
+    // On a wall the floors are arranged for the screen, never by the saved Gap and L/R: atlas_fit.bestLayout for the
+    // map's space, the screen less the side column (styles.css .ov-wall-side: 300 px at the wall's scale), as the
+    // Atlas's wall does (atlas_fit.js THE RULE). Nothing is saved.
+    if (ovWall && FIT) {
+      try {
+        const ui = Number(ctx.state._wallUi) || 1;
+        const W = Math.max(320, (window.innerWidth || 0) - Math.round(300 * ui) - Math.round(34 * ui));
+        const H = Math.max(240, (window.innerHeight || 0) - Math.round(20 * ui));
+        const b = FIT.bestLayout(FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0), W, H);
+        _ovFG = b.floorGap; _ovHG = b.horizGap;
+      } catch (e) { /* the saved arrangement, as before */ }
+    }
     // Track the actual projected extent — stitched maps can extend well past
     // the fixed W×BASE_H canvas (world x beyond the master's unit square),
     // which used to clip the north-east of the layout.  Reset per build.
@@ -921,7 +982,16 @@ export function renderClassic(ctx){
     // replaces a projection that took world coordinates derived from where
     // someone had dragged a picture — which is why deleting a plan used to
     // move the house, and why an unmeasured install drew nothing at all.
-    const _fabF = fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    //
+    // The projection holds the Gap and L/R it was made with, so the sliders
+    // make it again (_regap). With one made per mount, moving Gap changed only
+    // the slab depth and the frame while every floor stayed put; the next full
+    // render (Outdoor's settings write, Save) then jumped to wherever Gap had
+    // got to — a low Gap left the floors piled on one another — and the
+    // slider again did nothing. Same rooms and storeys for any gap: only
+    // where they land moves.
+    const _frameAtGaps = () => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    let _fabF = _frameAtGaps();
     const _fabOK = !!(_fabF && !_fabF.empty && _fabF.levels && _fabF.levels.length);
     // ── Fabric helpers ──────────────────────────────────────────────────────
     // The storey a floor is drawn at; undefined for a floor the fabric has no
@@ -1189,6 +1259,11 @@ export function renderClassic(ctx){
       // knows how far stitched-map geometry actually reaches.  Union of both
       // — framing never shrinks, content can no longer be clipped.
       _isoBB = {minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+      // Frozen per BUILD, once the building is drawn (below). Left frozen from
+      // the first build, every rebuild in place (Outdoor, Gap, L/R, a floor)
+      // tracked nothing and fell back to the heuristic box, which cut the top
+      // floor off.
+      _isoBBFrozen = false;
       // The frame. Content decides, both axes: the tracked extent of what was
       // drawn plus a pad, the heuristic box only as the fallback for a build
       // that drew nothing. The legend is laid out from _isoBB.minX and sits
@@ -1213,7 +1288,17 @@ export function renderClassic(ctx){
           const PAD = Math.max(12, Math.min(60, FRAME_PAD_F * (_isoBB.maxX - _isoBB.minX)));
           const x0=_isoBB.minX-PAD;
           const x1=_isoBB.maxX+PAD;
-          const y0=Math.min(vy, _isoBB.minY-PAD);
+          // The top is the drawing's too. min() with the heuristic's y, which
+          // never rises above 0, kept the frame's top at 0 whatever was drawn:
+          // the lower the Gap, the more empty band above the house, so Gap
+          // slid the whole map down the screen instead of closing the stack.
+          // Above the drawing, room for what an annotation draws over its
+          // anchor at this frame's annotation scale (ANN_ABOVE: an away
+          // crosshair 27 units up, a scanner's name plate 22, a tag's
+          // confidence ring 24), so a scanner or a tag at the top floor's far
+          // corner is not cut off now that the top is the drawing's.
+          const ANN_ABOVE = 28;
+          const y0=_isoBB.minY-Math.max(PAD, Math.ceil(ANN_ABOVE * _annScaleFor(_annHostW(), x1 - x0)));
           const y1=_isoBB.maxY + 24 + LEGEND_H + 20;
           vx=x0; vy=y0; vw=x1-x0; vh=y1-y0;
         }
@@ -1361,7 +1446,7 @@ export function renderClassic(ctx){
       let _ovRange = null;
       if (_heatOn || _warpOn) {
         const M = _isoRadioMapMod;
-        M.setUserGainContrast(ctx.state._heatGain || ctx.state.settings?.heatmap_gain || 0, ctx.state._heatContrast || ctx.state.settings?.heatmap_contrast || 0);
+        M.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         M.setSourceBlend(ctx.state._heatSource ?? ctx.state.settings?.heatmap_source ?? 0);
         M.setAdaptiveData(ctx.state._adaptiveFps || null);
         M.setDistortionIntensity(ctx.state._distIntensity ?? ctx.state.settings?.distortion_intensity ?? 50);
@@ -1623,7 +1708,7 @@ export function renderClassic(ctx){
         // enough for it to be inside the covered building. The room named is
         // the nearest scanner's, or the outdoor area that hears it best.
         if(o.outside) parts.push(t("Outside the covered building"));
-        if(o.knn_confidence > 0) parts.push(t("Calibrated: {pct}%", { pct: Math.round(o.knn_confidence * 100) }));
+        if(PL.placedLine(o).text) parts.push(PL.placedLine(o).text);
         if(o.rssi != null) parts.push(`RSSI: ${o.rssi} dBm`);
         if(o.age_s != null){
           const a = Number(o.age_s);
@@ -1707,14 +1792,35 @@ export function renderClassic(ctx){
       const BEACON_F = 0.70;
       const _bf = (n) => Math.round(n * BEACON_F * 100) / 100;
       const _awayTimeoutS2 = ctx.helpers.awayTimeoutS(ctx.state.settings);
-      for(const o of followedObjects){
-        // Skip objects positioned on a hidden floor/map
+      // ── Every marker placed first, then drawn: one never hides another ──
+      // (the owner, 2026-12-14: "One beacon should never hide another, put
+      // both in the label"). Each marker used to be drawn where it stood,
+      // one after another, so two on one spot stacked and the later one's
+      // plate covered the first one's name (MaschineBOX's sat on Alex's
+      // iPhone in the Office). Now every marker with a name is placed
+      // first; markers whose boxes would touch on screen become one group
+      // (views/marker_groups.js, the same rule as the Flat map and the
+      // Atlas): one dot with a count and one plate listing every name,
+      // present ones first, each line its own click and hover. A marker
+      // alone is drawn exactly as before.
+      //
+      // Away is the one rule the rest of PadSpan uses (helpers.isAway: not
+      // heard for longer than the away timeout). This map had its own, which
+      // also wanted the server to have flagged the device stale with no
+      // signal left: a device last heard 18 hours earlier still drew bright,
+      // on top of whatever stood where it was last seen.
+      const _isAwayO = (o) => ctx.helpers.isAway(o, _awayTimeoutS2);
+      const _keyOf = (o) => o.key || o.address || o.entity_id || "";
+      // The longest name a plate shows: a share of the map, not a fixed size
+      // (the plate's own reasoning is at _plateMax below).
+      const _plateMax = _bf(Math.max(48, Math.min(140, 0.16 * _isoFrame().vw)));
+      const _plateChars = Math.max(4, Math.floor((_plateMax - 10) / (7*BEACON_F)));
+      const _marks = [];
 
-        _renderedObjKeys.add(o.key || o.address || o.entity_id || "");
-        const isGhost = o._ghost || o._stale;
-        const ageS = typeof o.age_s === "number" ? o.age_s : 0;
-        const isAway = isGhost && (o.rssi == null) && (ageS > _awayTimeoutS2);
-        const lbl = (_guestName(o)||deviceName(o, "?")).substring(0,14);
+      // Followed devices: the server's position on its storey, else a spot
+      // inside its room, else not on the map.
+      for(const o of followedObjects){
+        _renderedObjKeys.add(_keyOf(o));
         let bx, by;
         let posConf = 0;  // confidence for dashed circle
 
@@ -1736,7 +1842,7 @@ export function renderClassic(ctx){
             // actual movement rather than layout noise. Gated on the same
             // toggle as trailSvg above — off by default, so nothing is
             // recorded until it is actually asked for.
-            if(ctx.state._overviewShowTrails) trailPush(_trails, o.key || o.address || o.entity_id || "", bx, by, _trailNow);
+            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
           }
         }
         if(bx == null && o.room && roomIsoPos[o.room]){
@@ -1748,16 +1854,88 @@ export function renderClassic(ctx){
         // cannot set the zoom for the whole map. Marked with a blue ring.
         const _t = _tetherOutside(bx, by);
         if(_t.outside){ bx = _t.x; by = _t.y; }
-
-        // Confidence badge — always visible, color-coded by quality
+        const isAway = _isAwayO(o);
+        const name = _guestName(o) || deviceName(o, "?");
+        const fullLbl = name + (isAway ? " " + t("(Away)") : "");
+        const shownLbl = MG.shortName(fullLbl, _plateChars);
+        const lblW = Math.min(shownLbl.length * (7*BEACON_F) + 10, _plateMax);
         const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
-        const confPct = hasKnn ? Math.round((o.knn_confidence || 0) * 100) : 0;
-        // Color: green > 60%, amber 30-60%, red < 30%, gray = no data
-        const confColor = !hasKnn ? "#64748b" : confPct >= 60 ? "#52b788" : confPct >= 30 ? "#f59e0b" : "#f87171";
-        const confLabel = !hasKnn ? t("Room only") : confPct + "%";
+        const how = PL.placedWord(o), confLabel = how.text;
+        const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 90));
+        const half = Math.max(lblW / 2, cW / 2, _bf(16));
+        _marks.push({ key: _keyOf(o), o, layer: "followed", x: Math.round(bx), y: Math.round(by), outside: _t.outside,
+                      posConf, isAway, name, hasKnn, how, confLabel, shownLbl, lblW, cW,
+                      box: { l: -half, r: half, t: -_bf(32), b: isAway ? _bf(16) : _bf(31) } });
+      }
 
-        const _ok = _esc(o.key||o.address||o.entity_id||"");
-        // Dim away/ghost objects
+      // Persistent pins + unlabeled objects with known room positions.
+      // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
+      // When persistent OFF: only unlabeled objects shown as dim amber dots.
+      // Show objects that are currently present (have a position and are not stale)
+      const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
+      const _mapObjs = allObjects.filter(o => {
+        if (_renderedObjKeys.has(_keyOf(o))) return false;
+        // Stale/ghost objects don't belong on the map
+        if (o._stale || o._ghost) return false;
+        const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
+        const hasRoom = o.room && o.room !== "unknown" && o.room !== "not_home" && roomIsoPos[o.room];
+        if (!hasKnn && !hasRoom) return false;
+
+        // Quiet mode: only show labeled/identified objects
+        if (_quietMode && !o.user_label && !o.identified) return false;
+        // Only show labeled/identified objects (not random BLE noise)
+        if (!o.user_label && !o.identified) return false;
+        return true;
+      });
+      const _dimDots = [];
+      for(const obj of _mapObjs){
+        const oKey = _keyOf(obj);
+        _renderedObjKeys.add(oKey);
+        // The server's position, else a spot inside its room (_roomSpot),
+        // so several room-only objects do not stack on one point.
+        let px, py;
+        const _oz = (typeof obj.x_m === "number" && typeof obj.y_m === "number") ? _objZ(obj) : undefined;
+        if(_oz !== undefined){
+          const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
+          [px,py]=[Math.round(ix), Math.round(iy)];
+          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
+        } else if (obj.room && roomIsoPos[obj.room]) {
+          const [ix,iy] = _roomSpot(obj.room);
+          [px,py] = [Math.round(ix), Math.round(iy)];
+        }
+        // Skip if no position could be determined
+        if(px == null || py == null) continue;
+
+        // Outside the building: draw it at the edge with a blue ring rather
+        // than at its true distance, so a truck in the driveway cannot set
+        // the zoom for the whole map.
+        const _teth = _tetherOutside(px, py);
+        px = _teth.x; py = _teth.y;
+        if(ctx.state._overviewPersistentPins){
+          const isAway = _isAwayO(obj);
+          const name = _guestName(obj) || deviceName(obj, "");
+          const w = name ? name.length * 6 / 2 : 0;
+          _marks.push({ key: oKey, o: obj, layer: "pin", x: px, y: py, outside: _teth.outside, isAway, name,
+                        box: isAway ? { l: -Math.max(27, w), r: Math.max(27, w), t: -27, b: 42 }
+                                    : { l: -Math.max(13, w), r: Math.max(13, w), t: -13, b: 26 } });
+        } else if(!obj.user_label){
+          _dimDots.push({ key: oKey, o: obj, x: px, y: py, outside: _teth.outside });
+        }
+      }
+
+      // The ring that says "outside the building, drawn at the edge". It goes
+      // INSIDE the marker's group: it scales with the marker, and it is only
+      // drawn when a marker is. Emitted on its own it stayed full size while
+      // the dot shrank, and for a labelled object with persistent pins off it
+      // was a ring around nothing.
+      const _outRing = (x, y, r) =>
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.85">`
+        + `<title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`;
+
+      // A followed device alone: drawn as it always was.
+      const _followedSvg = (m) => {
+        const o = m.o, bx = m.x, by = m.y, isAway = m.isAway, posConf = m.posConf;
+        const confColor = m.how.colour;
         const dotOp = isAway ? "0.35" : "0.97";
         const glowOp = isAway ? "0.08" : "0.18";
         const lblColor = isAway ? "#a0845c" : BEACON_CLR;
@@ -1765,33 +1943,27 @@ export function renderClassic(ctx){
         // in ONE group so it scales as a unit about the object's anchor. A
         // ring drawn outside the group kept its full size while the dot
         // shrank: dashed circles floating around markers a third their size.
-        s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(o))}" style="cursor:pointer" `
-           + `${_annT(Math.round(bx), Math.round(by))}>`;
-        if(_t.outside){
-          s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="17" fill="none" `
-             + `stroke="#38bdf8" stroke-width="2" opacity="0.85"><title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`;
-        }
+        let g = `<g data-obj-key="${_esc(m.key)}" data-tip="${_esc(_objTip(o))}" style="cursor:pointer" `
+           + `${_annT(bx, by)}>`;
+        if(m.outside) g += _outRing(bx, by, 17);
         // Confidence circle (only when we have a real positioned match)
         if(posConf > 0){
           const cr = Math.round(_bf(10 + (1-posConf)*24));
           const op = (0.3 + posConf*0.55).toFixed(2);
-          s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${cr}" fill="none" stroke="${BEACON_CLR}" stroke-width="1.5" stroke-dasharray="5,3" opacity="${op}"/>`;
+          g += `<circle cx="${bx}" cy="${by}" r="${cr}" fill="none" stroke="${BEACON_CLR}" stroke-width="1.5" stroke-dasharray="5,3" opacity="${op}"/>`;
         }
         // Confidence badge below the dot (skip for away)
         if(!isAway){
-          const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 65));
-          s += `<rect x="${Math.round(bx)-cW/2}" y="${Math.round(by)+_bf(18)}" width="${cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
-          s += `<text x="${Math.round(bx)}" y="${Math.round(by)+_bf(28)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(confLabel)}</text>`;
+          g += `<rect x="${bx-m.cW/2}" y="${by+_bf(18)}" width="${m.cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
+          g += `<text x="${bx}" y="${by+_bf(28)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(m.confLabel)}</text>`;
           // Red warning ring only when truly bad (< 30% or no data)
-          if(confPct < 30){
-            s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(20)}" fill="none" stroke="${confColor}" stroke-width="1.5" stroke-dasharray="6,3" opacity="0.5"/>`;
+          if(m.how.poor){
+            g += `<circle cx="${bx}" cy="${by}" r="${_bf(20)}" fill="none" stroke="${confColor}" stroke-width="1.5" stroke-dasharray="6,3" opacity="0.5"/>`;
           }
         }
-        s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(16)}" fill="${BEACON_CLR}" opacity="${glowOp}"/>`;
-        s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(11)}" fill="${BEACON_CLR}" stroke="#071008" stroke-width="1.5" opacity="${dotOp}"/>`;
-        s += `<circle cx="${Math.round(bx)}" cy="${Math.round(by)}" r="${_bf(3.5)}" fill="#071008" opacity="0.7"/>`;
-        const awayTag = isAway ? " " + t("(Away)") : "";
-        const fullLbl = lbl + awayTag;
+        g += `<circle cx="${bx}" cy="${by}" r="${_bf(16)}" fill="${BEACON_CLR}" opacity="${glowOp}"/>`;
+        g += `<circle cx="${bx}" cy="${by}" r="${_bf(11)}" fill="${BEACON_CLR}" stroke="#071008" stroke-width="1.5" opacity="${dotOp}"/>`;
+        g += `<circle cx="${bx}" cy="${by}" r="${_bf(3.5)}" fill="#071008" opacity="0.7"/>`;
         // The name plate is a share of the MAP, not a fixed 140 units.
         //
         // 140 is a constant; the map's width is not. A compact layout projects
@@ -1812,117 +1984,114 @@ export function renderClassic(ctx){
         // width and puts blank bars down the sides — see 1f31908, which
         // removed exactly that after five attempts had failed to fit the
         // drawing any other way.
-        const _plateMax = _bf(Math.max(48, Math.min(140, 0.16 * _isoFrame().vw)));
-        const _plateChars = Math.max(4, Math.floor((_plateMax - 10) / (7*BEACON_F)));
-        const shownLbl = fullLbl.length > _plateChars
-          ? fullLbl.slice(0, _plateChars - 1) + "…"
-          : fullLbl;
-        const lblW = Math.min(shownLbl.length * (7*BEACON_F) + 10, _plateMax);
-        s += `<rect x="${Math.round(bx)-lblW/2}" y="${Math.round(by)-_bf(32)}" width="${lblW}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
-        s += `<text x="${Math.round(bx)}" y="${Math.round(by)-_bf(20)}" text-anchor="middle" fill="${lblColor}" font-size="${_bf(12)}" font-weight="700">${_esc(shownLbl)}</text>`;
-        if(_guestName(o)) s += _guestPillSvg(Math.round(bx), Math.round(by)-_bf(32)-9);
+        g += `<rect x="${bx-m.lblW/2}" y="${by-_bf(32)}" width="${m.lblW}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
+        g += `<text x="${bx}" y="${by-_bf(20)}" text-anchor="middle" fill="${lblColor}" font-size="${_bf(12)}" font-weight="700">${_esc(m.shownLbl)}</text>`;
+        if(_guestName(o)) g += _guestPillSvg(bx, by-_bf(32)-9);
         // Locate flash (gap #10) — inside the marker's own <g> so it
         // inherits the same counter-scale transform as everything else
         // drawn at this anchor.
-        if (_isLocated(o.key || o.address || o.entity_id || "")) s += _locateRingSvg(bx, by);
+        if (_isLocated(m.key)) g += _locateRingSvg(bx, by);
+        return g + `</g>`;
+      };
+      // A persistent pin alone: drawn as it always was.
+      const _pinSvg = (m) => {
+        const obj = m.o, px = m.x, py = m.y, _ok = _esc(m.key), objLabel = m.name;
+        const _ring = m.outside ? _outRing(px, py, 17) : "";
+        let g;
+        if(m.isAway){
+          // Red crosshair for away objects (persistent mode)
+          g = `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.92" ${_annT(px, py)}>`;
+          g += _ring;
+          g += `<circle cx="${px}" cy="${py}" r="22" fill="none" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="12" fill="none" stroke="#ef4444" stroke-width="2"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="4.5" fill="#ef4444"/>`;
+          g += `<line x1="${px-27}" y1="${py}" x2="${px-14}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<line x1="${px+14}" y1="${py}" x2="${px+27}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<line x1="${px}" y1="${py-27}" x2="${px}" y2="${py-14}" stroke="#ef4444" stroke-width="1.5"/>`;
+          g += `<line x1="${px}" y1="${py+14}" x2="${px}" y2="${py+27}" stroke="#ef4444" stroke-width="1.5"/>`;
+          if(objLabel) g += `<text x="${px}" y="${py+38}" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
+          if(_guestName(obj)) g += _guestPillSvg(px, py+50);
+        } else {
+          // Teal dot for active objects (persistent mode)
+          g = `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.88" ${_annT(px, py)}>`;
+          g += _ring;
+          g += `<circle cx="${px}" cy="${py}" r="13" fill="#5eead4" opacity="0.15"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="9" fill="#5eead4" stroke="#071008" stroke-width="1.5" opacity="0.95"/>`;
+          g += `<circle cx="${px}" cy="${py}" r="2.5" fill="#071008" opacity="0.7"/>`;
+          if(objLabel) g += `<text x="${px}" y="${py+22}" text-anchor="middle" fill="#5eead4" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
+          if(_guestName(obj)) g += _guestPillSvg(px, py+34);
+        }
+        if(_isLocated(m.key)) g += _locateRingSvg(px, py);
+        return g + `</g>`;
+      };
+      // Markers that touch: ONE dot with how many there are, ONE plate with
+      // every name. Each plate line is its own marker for clicks and hovers
+      // (data-obj-key, data-tip): the dot's count says there is more than
+      // one, the plate says who. The group carries its members' keys as its
+      // own (MG.groupKey), so the 5-second glide keeps a group in place and
+      // swaps it whole when someone joins or leaves.
+      const _LH = _bf(16);
+      const _groupLines = (members) => members.map(m => {
+        const away = m.isAway;
+        const pct = m.layer === "followed" && !away && m.hasKnn ? m.how.text : "";
+        const name = MG.shortName(m.name || "?", _plateChars) + (away ? " " + t("(Away)") : "")
+          + (_guestName(m.o) ? " · " + t("Guest") : "");
+        const color = away ? "#a0845c" : m.layer === "followed" ? BEACON_CLR : "#5eead4";
+        const pctColor = m.how ? m.how.colour : "#94a3b8";
+        const w = name.length * (7*BEACON_F) + (pct ? pct.length * (6.5*BEACON_F) + 8 : 0) + 12;
+        return { m, name, pct, color, pctColor, w };
+      });
+      const _groupBox = (members) => {
+        const lines = _groupLines(members);
+        const W = Math.max(_bf(40), ...lines.map(l => l.w));
+        return { l: -W/2, r: W/2, t: -(_bf(24) + lines.length * _LH), b: _bf(16) };
+      };
+      const _groupSvg = (grp) => {
+        const members = MG.orderMembers(grp.members, (m) => m.isAway, (m) => m.name);
+        const cx = Math.round(grp.cx), cy = Math.round(grp.cy);
+        const lines = _groupLines(members);
+        const W = Math.max(_bf(40), ...lines.map(l => l.w));
+        const allAway = members.every(m => m.isAway);
+        const anyFollowed = members.some(m => m.layer === "followed");
+        const clr = anyFollowed ? BEACON_CLR : "#5eead4";
+        let g = `<g data-obj-key="${_esc(MG.groupKey(members.map(m => m.key)))}" data-group="${members.length}" ${_annT(cx, cy)}>`;
+        if(members.some(m => m.outside)) g += _outRing(cx, cy, 17);
+        g += `<circle cx="${cx}" cy="${cy}" r="${_bf(16)}" fill="${clr}" opacity="${allAway ? "0.08" : "0.18"}"/>`;
+        g += `<circle cx="${cx}" cy="${cy}" r="${_bf(11)}" fill="${clr}" stroke="#071008" stroke-width="1.5" opacity="${allAway ? "0.35" : "0.97"}"/>`;
+        g += `<text x="${cx}" y="${cy+_bf(4)}" text-anchor="middle" fill="#071008" font-size="${_bf(11)}" font-weight="800">${members.length}</text>`;
+        const top = cy - _bf(24) - lines.length * _LH;
+        g += `<rect x="${cx-W/2}" y="${top-_bf(2)}" width="${W}" height="${lines.length * _LH + _bf(4)}" rx="3" fill="#071008" opacity="0.78"/>`;
+        lines.forEach((l, i) => {
+          const y = top + i * _LH;
+          g += `<g data-obj-key="${_esc(l.m.key)}" data-tip="${_esc(_objTip(l.m.o))}" style="cursor:pointer">`;
+          g += `<rect x="${cx-W/2}" y="${y}" width="${W}" height="${_LH}" fill="#071008" opacity="0.01"/>`;
+          g += `<text x="${cx-W/2+_bf(6)}" y="${y+_LH-_bf(4)}" fill="${l.color}" font-size="${_bf(12)}" font-weight="700">${_esc(l.name)}</text>`;
+          if(l.pct) g += `<text x="${cx+W/2-_bf(6)}" y="${y+_LH-_bf(4)}" text-anchor="end" fill="${l.pctColor}" font-size="${_bf(9)}" font-weight="600">${_esc(l.pct)}</text>`;
+          g += `</g>`;
+        });
+        if(members.some(m => _isLocated(m.key))) g += _locateRingSvg(cx, cy);
+        return g + `</g>`;
+      };
+
+      // Small dim amber dots for unlabeled objects: nameless, so they never
+      // cover a name; drawn first, under everything that has one.
+      for(const d of _dimDots){
+        s += `<g data-obj-key="${_esc(d.key)}" data-tip="${_esc(_objTip(d.o))}" style="cursor:pointer" opacity="0.6" ${_annT(d.x, d.y)}>`;
+        if(d.outside) s += _outRing(d.x, d.y, 17);
+        s += `<circle cx="${d.x}" cy="${d.y}" r="6" fill="#f59e0b" stroke="#071008" stroke-width="1" opacity="0.7"/>`;
+        if(_isLocated(d.key)) s += _locateRingSvg(d.x, d.y);
         s += `</g>`;
       }
-
-      // Persistent pins + unlabeled objects with known room positions.
-      // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
-      // When persistent OFF: only unlabeled objects shown as dim amber dots.
-      {
-        const _isFollowed = (o) => ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.entity_id || "") || ctx.actions.followedHas(o.key || "");
-        const _mapAwayM = ctx.helpers.awayTimeoutS(ctx.state.settings);
-        // Show objects that are currently present (have a position and are not stale)
-        const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
-        const _mapObjs = allObjects.filter(o => {
-          if (_renderedObjKeys.has(o.key || o.address || o.entity_id || "")) return false;
-          // Stale/ghost objects don't belong on the map
-          if (o._stale || o._ghost) return false;
-          const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
-          const hasRoom = o.room && o.room !== "unknown" && o.room !== "not_home" && roomIsoPos[o.room];
-          if (!hasKnn && !hasRoom) return false;
-
-          // Quiet mode: only show labeled/identified objects
-          if (_quietMode && !o.user_label && !o.identified) return false;
-          // Only show labeled/identified objects (not random BLE noise)
-          if (!o.user_label && !o.identified) return false;
-          return true;
-        });
-        for(const obj of _mapObjs){
-          const oKey = obj.key || obj.address || obj.entity_id || "";
-          _renderedObjKeys.add(oKey);
-          const _ok = _esc(oKey);
-          const isAway = ctx.helpers.isAway(obj, ctx.helpers.awayTimeoutS(ctx.state.settings));
-          const objLabel = _guestName(obj) || deviceName(obj, "");
-
-          // The server's position, else a spot inside its room (_roomSpot),
-          // so several room-only objects do not stack on one point.
-          let px, py;
-          const _oz = (typeof obj.x_m === "number" && typeof obj.y_m === "number") ? _objZ(obj) : undefined;
-          if(_oz !== undefined){
-            const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
-            [px,py]=[Math.round(ix), Math.round(iy)];
-            if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
-          } else if (obj.room && roomIsoPos[obj.room]) {
-            const [ix,iy] = _roomSpot(obj.room);
-            [px,py] = [Math.round(ix), Math.round(iy)];
-          }
-          // Skip if no position could be determined
-          if(px == null || py == null) continue;
-
-          // Outside the building: draw it at the edge with a blue ring rather
-          // than at its true distance, so a truck in the driveway cannot set
-          // the zoom for the whole map.
-          const _teth = _tetherOutside(px, py);
-          px = _teth.x; py = _teth.y;
-          // The ring goes INSIDE the marker's group: it scales with the
-          // marker, and it is only drawn when a marker is. Emitted on its
-          // own it stayed full size while the dot shrank, and for a labelled
-          // object with persistent pins off it was a ring around nothing.
-          const _ring = _teth.outside
-            ? `<circle cx="${px}" cy="${py}" r="17" fill="none" stroke="#38bdf8" `
-              + `stroke-width="2" opacity="0.85"><title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`
-            : "";
-
-          if(ctx.state._overviewPersistentPins){
-            if(isAway){
-              // Red crosshair for away objects (persistent mode)
-              s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.92" ${_annT(Math.round(px), Math.round(py))}>`;
-              s += _ring;
-              s += `<circle cx="${px}" cy="${py}" r="22" fill="none" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="12" fill="none" stroke="#ef4444" stroke-width="2"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="4.5" fill="#ef4444"/>`;
-              s += `<line x1="${px-27}" y1="${py}" x2="${px-14}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<line x1="${px+14}" y1="${py}" x2="${px+27}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<line x1="${px}" y1="${py-27}" x2="${px}" y2="${py-14}" stroke="#ef4444" stroke-width="1.5"/>`;
-              s += `<line x1="${px}" y1="${py+14}" x2="${px}" y2="${py+27}" stroke="#ef4444" stroke-width="1.5"/>`;
-              if(objLabel) s += `<text x="${px}" y="${py+38}" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
-              if(_guestName(obj)) s += _guestPillSvg(px, py+50);
-              if(_isLocated(oKey)) s += _locateRingSvg(px, py);
-              s += `</g>`;
-            } else {
-              // Teal dot for active objects (persistent mode)
-              s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.88" ${_annT(Math.round(px), Math.round(py))}>`;
-              s += _ring;
-              s += `<circle cx="${px}" cy="${py}" r="13" fill="#5eead4" opacity="0.15"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="9" fill="#5eead4" stroke="#071008" stroke-width="1.5" opacity="0.95"/>`;
-              s += `<circle cx="${px}" cy="${py}" r="2.5" fill="#071008" opacity="0.7"/>`;
-              if(objLabel) s += `<text x="${px}" y="${py+22}" text-anchor="middle" fill="#5eead4" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
-              if(_guestName(obj)) s += _guestPillSvg(px, py+34);
-              if(_isLocated(oKey)) s += _locateRingSvg(px, py);
-              s += `</g>`;
-            }
-          } else if(!obj.user_label){
-            // Small dim amber dot for unlabeled objects
-            s += `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.6" ${_annT(Math.round(px), Math.round(py))}>`;
-            s += _ring;
-            s += `<circle cx="${px}" cy="${py}" r="6" fill="#f59e0b" stroke="#071008" stroke-width="1" opacity="0.7"/>`;
-            if(_isLocated(oKey)) s += _locateRingSvg(px, py);
-            s += `</g>`;
-          }
-        }
+      // The scale annotations will be drawn at (_annT): what one marker unit
+      // measures on this map, so "would touch" is judged as the screen shows it.
+      const _annKNow = _annScaleFor(_annHostW(), _isoFrame().vw);
+      const _groups = MG.groupUntilApart(_marks, _annKNow, (members) => members.length > 1 ? _groupBox(members) : members[0].box);
+      // Away ones first, so a present marker is never under one.
+      _groups.sort((a, b) => (a.members.every(m => m.isAway) ? 0 : 1) - (b.members.every(m => m.isAway) ? 0 : 1));
+      for(const grp of _groups){
+        if(grp.members.length > 1){ s += _groupSvg(grp); continue; }
+        const m = grp.members[0];
+        s += m.layer === "followed" ? _followedSvg(m) : _pinSvg(m);
       }
 
       // Legend at bottom — compact single row, BELOW THE DRAWING.
@@ -2200,7 +2369,7 @@ export function renderClassic(ctx){
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes
     ctx.state._isoBuildPending = true;
-    isoDiv.innerHTML = `<div style="text-align:center;padding:60px 0;color:#52b788;font-size:13px">Building 3D map\u2026</div>`;
+    isoDiv.innerHTML = `<div style="text-align:center;padding:60px 0;color:#52b788;font-size:13px">${t("Drawing the tilted map…")}</div>`;
     _isoProgressFill.style.transition = "none";
     _isoProgressFill.style.width = "40%";
     _isoProgressFill.style.background = "#a855f7";
@@ -2359,7 +2528,7 @@ export function renderClassic(ctx){
 
     const roomToggleBtn = document.createElement("button");
     roomToggleBtn.className = "btn inline";
-    roomToggleBtn.style.cssText = "padding:1px 6px;font-size:10px";
+    roomToggleBtn.style.cssText = "padding:1px 6px;font-size:11px";
     roomToggleBtn.textContent = ctx.state._overviewShowRoomList ? t("Rooms") + " \u25BC" : t("Rooms");
     roomToggleBtn.addEventListener("click", ()=>{
       ctx.state._overviewShowRoomList = !ctx.state._overviewShowRoomList;
@@ -2372,10 +2541,11 @@ export function renderClassic(ctx){
     let _ovGapDebounce = null;
     // Spacing slider
     const ovGapLbl = document.createElement("span");
-    ovGapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
+    ovGapLbl.style.cssText = "font-size:11px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
     ovGapLbl.textContent = String(ctx.state._overviewFloorGap);
     const ovGapSlider = document.createElement("input");
-    ovGapSlider.type="range"; ovGapSlider.min="60"; ovGapSlider.max="340"; ovGapSlider.step="10";
+    // The same spacings as the Atlas's fit (atlas_fit.js SPACING and SIDEWAYS), so Fit to screen's answer is a slider value.
+    ovGapSlider.type="range"; ovGapSlider.min="60"; ovGapSlider.max="420"; ovGapSlider.step="10";
     ovGapSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
     ovGapSlider.value = String(ctx.state._overviewFloorGap);
     // Debounced, not called on every tick (2026-09-09: "the screen
@@ -2386,34 +2556,45 @@ export function renderClassic(ctx){
     // reached fade-back-in — the map stayed near-invisible for the whole
     // drag. Same 150ms debounce the heat/contrast sliders already use
     // below, for the identical reason.
+    // The projection follows the spacing sliders: a new frame at the current
+    // Gap and L/R, and every room's middle placed in it again.
+    const _regap = () => {
+      _ovFG = ctx.state._overviewFloorGap;
+      _ovHG = ctx.state._overviewHorizGap;
+      _fabF = _frameAtGaps();
+      _rebuildPositions();
+    };
     ovGapSlider.addEventListener("input",()=>{
       ctx.state._overviewFloorGap = parseInt(ovGapSlider.value, 10);
-      _ovFG = ctx.state._overviewFloorGap;
       ovGapLbl.textContent = String(ctx.state._overviewFloorGap);
-      _rebuildPositions();
+      _regap();
       if (_ovGapDebounce) clearTimeout(_ovGapDebounce);
       _ovGapDebounce = setTimeout(() => { _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx)); }, 150);  // _overviewIsoFocus was never set: every floor drew unfocused, at 10%
     });
 
     // L/R horizontal offset slider
     const ovHorizLbl = document.createElement("span");
-    ovHorizLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
+    ovHorizLbl.style.cssText = "font-size:11px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
     ovHorizLbl.textContent = String(ctx.state._overviewHorizGap);
     const ovHorizSlider = document.createElement("input");
-    ovHorizSlider.type="range"; ovHorizSlider.min="-120"; ovHorizSlider.max="120"; ovHorizSlider.step="10";
+    ovHorizSlider.type="range"; ovHorizSlider.min="-520"; ovHorizSlider.max="520"; ovHorizSlider.step="10";
     ovHorizSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
     ovHorizSlider.value = String(ctx.state._overviewHorizGap);
     ovHorizSlider.addEventListener("input",()=>{
       ctx.state._overviewHorizGap = parseInt(ovHorizSlider.value, 10);
-      _ovHG = ctx.state._overviewHorizGap;
       ovHorizLbl.textContent = String(ctx.state._overviewHorizGap);
-      _rebuildPositions();
+      _regap();
       if (_ovGapDebounce) clearTimeout(_ovGapDebounce);
       _ovGapDebounce = setTimeout(() => { _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx)); }, 150);  // _overviewIsoFocus was never set: every floor drew unfocused, at 10%
     });
 
     const ctrlRow = document.createElement("div");
-    ctrlRow.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:10px";
+    // One text size for the whole row (2026-12-13 review: labels and buttons were 10 px, the values 12 px): 11 px,
+    // whole px, as the Atlas's own buttons.
+    ctrlRow.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px";
+    // On a wall the row lies over the map's top and fades while nobody is there (views/wall_mode.js, styles.css);
+    // what sets the map up (Gap, L/R, Save, Reset, Fit to screen, the help) is not shown there.
+    ctrlRow.classList.add("ov-ctrl", "ov-wall-fade");
     // A label, its slider and its value are one unit: when the row wraps (a
     // phone) the whole unit moves to the next line, never the slider alone.
     // Same 4px gap as the row, so an unwrapped row is spaced as it always was.
@@ -2445,7 +2626,7 @@ export function renderClassic(ctx){
     };
     const floorPrevBtn = document.createElement("button");
     floorPrevBtn.className = "btn inline";
-    floorPrevBtn.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
+    floorPrevBtn.style.cssText = "padding:1px 6px;font-size:11px;color:#94a3b8";
     floorPrevBtn.textContent = "◀";
     floorPrevBtn.title = t("Previous floor");
     floorPrevBtn.addEventListener("click", () => _stepFloor(-1));
@@ -2455,7 +2636,7 @@ export function renderClassic(ctx){
     floorUnit.appendChild(focusSlider);
     const floorNextBtn = document.createElement("button");
     floorNextBtn.className = "btn inline";
-    floorNextBtn.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
+    floorNextBtn.style.cssText = "padding:1px 6px;font-size:11px;color:#94a3b8";
     floorNextBtn.textContent = "▶";
     floorNextBtn.title = t("Next floor");
     floorNextBtn.addEventListener("click", () => _stepFloor(1));
@@ -2465,7 +2646,7 @@ export function renderClassic(ctx){
     // areas that are not a storey of the building.
     const ovOutBtn = document.createElement("button");
     ovOutBtn.className = "btn inline";
-    const _outStyle = (on) => `padding:1px 6px;font-size:10px;margin-left:4px;${on ? "background:#0f2a1a;border-color:#4ade80;color:#a7f3d0;font-weight:700" : "color:#94a3b8"}`;
+    const _outStyle = (on) => `padding:1px 6px;font-size:11px;margin-left:4px;${on ? "background:#0f2a1a;border-color:#4ade80;color:#a7f3d0;font-weight:700" : "color:#94a3b8"}`;
     const _outLabel = (on) => on ? t("Outdoor ON") : t("Outdoor");
     ovOutBtn.style.cssText = _outStyle(ctx.state._overviewShowOutdoor);
     ovOutBtn.textContent = _outLabel(ctx.state._overviewShowOutdoor);
@@ -2501,7 +2682,7 @@ export function renderClassic(ctx){
     ovSaveLbl.style.cssText = "color:#94a3b8;min-width:40px";
     const ovSaveBtn = document.createElement("button");
     ovSaveBtn.className = "btn inline";
-    ovSaveBtn.style.cssText = "padding:1px 6px;font-size:10px";
+    ovSaveBtn.style.cssText = "padding:1px 6px;font-size:11px";
     ovSaveBtn.title = t("Save these slider positions so the view reopens with the same layout");
     ovSaveBtn.textContent = t("Save");
     ovSaveBtn.addEventListener("click", async ()=>{
@@ -2519,17 +2700,17 @@ export function renderClassic(ctx){
     });
     const ovResetBtn = document.createElement("button");
     ovResetBtn.className = "btn inline";
-    ovResetBtn.style.cssText = "padding:1px 6px;font-size:10px";
+    ovResetBtn.style.cssText = "padding:1px 6px;font-size:11px";
     ovResetBtn.title = t("Reset sliders to default values and clear the saved layout");
     ovResetBtn.textContent = t("Reset");
     ovResetBtn.addEventListener("click", async ()=>{
-      ctx.state._overviewFloorGap = 150; _ovFG = 150;
-      ctx.state._overviewHorizGap = 0;   _ovHG = 0;
+      ctx.state._overviewFloorGap = 150;
+      ctx.state._overviewHorizGap = 0;
       ctx.state._overviewIsoFocusIdx = 0;
       ovGapSlider.value   = "150"; ovGapLbl.textContent   = "150";
       ovHorizSlider.value = "0";   ovHorizLbl.textContent = "0";
       focusSlider.value   = "0";   focusLbl.textContent   = t("All floors");
-      _rebuildPositions();
+      _regap();
       _rebuildIso(null);
       ovResetBtn.disabled = true;
       try{
@@ -2539,17 +2720,43 @@ export function renderClassic(ctx){
       }catch(e){ ovSaveLbl.textContent = t("Error"); }
       ovResetBtn.disabled = false;
     });
+    // Fit to screen (2026-12-13 review: the empty bands beside the map came from the arrangement, a saved Gap and L/R
+    // that stack the floors into a tall tower, not from padding): the Gap and L/R that draw this house largest in the
+    // map's width and the screen's height under its top (atlas_fit.bestLayout, the Atlas wall's own rule). The two
+    // sliders move as a hand would move them; Save keeps it, Reset undoes it. The projection and its angles stay.
+    const ovFitBtn = document.createElement("button");
+    ovFitBtn.className = "btn inline";
+    ovFitBtn.style.cssText = "padding:1px 6px;font-size:11px";
+    ovFitBtn.setAttribute("data-ov-fit", "");
+    ovFitBtn.title = t("Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it");
+    ovFitBtn.textContent = t("Fit to screen");
+    ovFitBtn.addEventListener("click", ()=>{
+      if (!FIT) return;
+      const shapes = FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0);
+      const r = isoDiv.getBoundingClientRect();
+      const w = _annHostW() || r.width;
+      const h = Math.max(300, (window.innerHeight || 0) - Math.max(0, r.top) - 20);
+      const best = FIT.bestLayout(shapes, w, h);
+      ctx.state._overviewFloorGap = best.floorGap;
+      ctx.state._overviewHorizGap = best.horizGap;
+      ovGapSlider.value = String(best.floorGap); ovGapLbl.textContent = String(best.floorGap);
+      ovHorizSlider.value = String(best.horizGap); ovHorizLbl.textContent = String(best.horizGap);
+      _regap();
+      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
+    });
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
+    ctrlRow.appendChild(ovFitBtn);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 
     // View-mode toggle — flip to the top-down overhead (2D) map.
     const ovTo2d = document.createElement("button");
     ovTo2d.className = "btn inline";
-    ovTo2d.style.cssText = "padding:1px 6px;font-size:10px;color:#94a3b8";
-    ovTo2d.textContent = "▣ " + t("Overhead");
-    ovTo2d.title = t("Switch to the large top-down overhead map");
+    ovTo2d.style.cssText = "padding:1px 6px;font-size:11px;color:#94a3b8";
+    ovTo2d.textContent = "▣ " + t("Flat map");
+    ovTo2d.title = t("Switch to the Flat map, seen from straight above");
     ovTo2d.addEventListener("click", async ()=>{
       ovTo2d.disabled = true;
       try { await ctx.actions.settingsSet({ overview_2d_mode: true }); }
@@ -2559,7 +2766,7 @@ export function renderClassic(ctx){
 
     const ovPersistentBtn = document.createElement("button");
     ovPersistentBtn.className = "btn inline";
-    const _pinStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#7f1d1d;border-color:#ef4444;color:#fca5a5;font-weight:700" : "color:#94a3b8"}`;
+    const _pinStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#7f1d1d;border-color:#ef4444;color:#fca5a5;font-weight:700" : "color:#94a3b8"}`;
     ovPersistentBtn.style.cssText = _pinStyle(ctx.state._overviewPersistentPins);
     ovPersistentBtn.textContent = ctx.state._overviewPersistentPins ? t("Pins ON") : t("Pins");
     ovPersistentBtn.addEventListener("click", ()=>{
@@ -2574,7 +2781,7 @@ export function renderClassic(ctx){
 
     const ovWallsBtn = document.createElement("button");
     ovWallsBtn.className = "btn inline";
-    const _wallStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#1a1a2e;border-color:#6366f1;color:#a5b4fc;font-weight:700" : "color:#94a3b8"}`;
+    const _wallStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#1a1a2e;border-color:#6366f1;color:#a5b4fc;font-weight:700" : "color:#94a3b8"}`;
     ovWallsBtn.style.cssText = _wallStyle(ctx.state._overviewShowWalls);
     ovWallsBtn.textContent = ctx.state._overviewShowWalls ? t("Walls ON") : t("Walls");
     ovWallsBtn.addEventListener("click", ()=>{
@@ -2590,7 +2797,7 @@ export function renderClassic(ctx){
     // tracking line" reads as clutter until asked for.
     const ovTrailsBtn = document.createElement("button");
     ovTrailsBtn.className = "btn inline";
-    const _trailStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#422006;border-color:#fbbf24;color:#fde68a;font-weight:700" : "color:#94a3b8"}`;
+    const _trailStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#422006;border-color:#fbbf24;color:#fde68a;font-weight:700" : "color:#94a3b8"}`;
     ovTrailsBtn.style.cssText = _trailStyle(ctx.state._overviewShowTrails);
     ovTrailsBtn.textContent = ctx.state._overviewShowTrails ? t("Trails ON") : t("Trails");
     ovTrailsBtn.addEventListener("click", ()=>{
@@ -2603,8 +2810,8 @@ export function renderClassic(ctx){
     ctrlRow.appendChild(ovTrailsBtn);
 
     // ── Radio Map + Distortion toggles (mutually exclusive) ────────────────
-    const _heatStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#2d1b4e;border-color:#a855f7;color:#d8b4fe;font-weight:700" : "color:#94a3b8"}`;
-    const _distStyle = (on) => `padding:1px 6px;font-size:10px;${on ? "background:#431407;border-color:#f97316;color:#fdba74;font-weight:700" : "color:#94a3b8"}`;
+    const _heatStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#2d1b4e;border-color:#a855f7;color:#d8b4fe;font-weight:700" : "color:#94a3b8"}`;
+    const _distStyle = (on) => `padding:1px 6px;font-size:11px;${on ? "background:#431407;border-color:#f97316;color:#fdba74;font-weight:700" : "color:#94a3b8"}`;
     let _ovHeatBtn = null, _ovDistBtn = null;
     let _isoOverlayCtrl = null; // slider bar — toggled by _syncOverlayBtns
     let _heatLegendRefresh = null; // dBm legend in that bar — set once it exists
@@ -2656,7 +2863,7 @@ export function renderClassic(ctx){
       });
       ctrlRow.appendChild(_ovDistBtn);
     }
-    ctrlRow.appendChild(helpBtn("overview_3d_controls"));
+    { const h = helpBtn("overview_3d_controls"); if (h && h.classList) h.classList.add("ov-wall-hide"); ctrlRow.appendChild(h); }
 
     outer.appendChild(ctrlRow);
 
@@ -2665,6 +2872,7 @@ export function renderClassic(ctx){
     if (_isoRadioMapOn || _isoDistortionOn) {
       _isoOverlayCtrl = document.createElement("div");
       const isoOverlayCtrl = _isoOverlayCtrl;
+      isoOverlayCtrl.classList.add("ov-wall-hide");   // the heatmap's gain and contrast: setting up, not on a wall
       isoOverlayCtrl.style.cssText = (ctx.state._overviewShowHeatmap || ctx.state._overviewShowDistortion)
         ? "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:6px 10px;background:#0a1a12;border:1px solid #1a4228;border-radius:8px"
         : "display:none";
@@ -3004,6 +3212,36 @@ export function renderClassic(ctx){
   // Always try iso floor stack first; falls back to sample floor plan or room grid if no maps
   const mapEl = renderIsoFloorStack();
   if (mapEl) mapEl.setAttribute("data-padspan-map", "true");
+  // A map that does not update in place (the Flat map, the room grid, the
+  // sample floor plan): the poll draws THAT element again from the newest
+  // snapshot, every 20 s at most (panel.js _overviewPolled), and swaps it in.
+  // Nothing else on the Overview is drawn again, so no card reloads, closes
+  // or loses what is typed in it. It was never drawn again at all, so
+  // nothing new showed on it until a click or a reload.
+  if (mapEl && typeof ctx.state._isoUpdateObjects !== "function") {
+    let shown = mapEl, drawnAt = Date.now();
+    ctx.state._mapRedraw = (quietMs = Infinity) => {
+      if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+      // Not while something on it has the focus (a slider let go, a box typed
+      // in), as long as it was used in the last 2 minutes (quietMs: panel.js
+      // _overviewPolled): a browser leaves the focus on what was tapped, and a
+      // wall screen tapped once must not stop showing new devices for good. The
+      // panel is in a shadow root, so its own activeElement, not the document's.
+      const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
+      const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
+      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
+      drawnAt = Date.now();
+      liveSnap = ctx.state.live?.snapshot || null;
+      radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
+      const next = renderIsoFloorStack();
+      if (!next) return;
+      next.setAttribute("data-padspan-map", "true");
+      shown.parentNode.replaceChild(next, shown);
+      shown = next;
+      // The rooms got drawn meanwhile: the tilted map updates itself from here on.
+      if (typeof ctx.state._isoUpdateObjects === "function") ctx.state._mapRedraw = null;
+    };
+  }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
 
   // ── SUSPENDED banner builder (used by both basic + advanced sections) ──
@@ -3154,7 +3392,7 @@ export function renderClassic(ctx){
   };
 
   // ---------- Basic mode layout ----------
-  if(isBasic){
+  if(isBasic){   // never on a wall (ovWall: one layout)
     const summary = el("div",{class:"basic-summary"},[
       el("div",{style:"text-align:center"},[
         el("div",{class:"basic-summary-num"}, liveLoading ? "--" : String(roomsCount)),
@@ -3284,18 +3522,20 @@ export function renderClassic(ctx){
               irkInput.type = "text";
               irkInput.placeholder = t("Paste IRK (hex or base64)");
               // "Save unverified" is for the key it was offered for: an edited key is checked again.
-              irkInput.addEventListener("input", () => { if (irkSaveBtn._force) { irkSaveBtn._force = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
+              irkInput.addEventListener("input", () => { if (irkSaveBtn._force || irkSaveBtn._tie || irkSaveBtn._dead) { irkSaveBtn._force = false; irkSaveBtn._tie = false; irkSaveBtn._dead = false; irkSaveBtn.disabled = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
               irkInput.style.cssText = "font-size:10px;padding:2px 6px;background:#071008;color:#e2e8f0;border:1px solid #2d4a38;border-radius:3px;width:220px;box-sizing:content-box;display:none;font-family:monospace";
 
               const irkSaveBtn = document.createElement("button");
               irkSaveBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #16a34a;background:#052e16;color:#4ade80;display:none";
               irkSaveBtn.textContent = t("Save");
 
+              const keyF = _rowKeyFields(ctx, phone);
               addIrkBtn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 addIrkBtn.style.display = "none";
                 irkInput.style.display = "inline";
                 irkSaveBtn.style.display = "inline";
+                if (keyF) keyF.node.style.display = "inline-flex";
                 irkInput.focus();
               });
 
@@ -3306,7 +3546,9 @@ export function renderClassic(ctx){
                 irkSaveBtn.textContent = t("Saving...");
                 irkSaveBtn.disabled = true;
                 try {
-                  await ctx.actions.wsCall("padspan_ha/irk_add", {
+                  let why = "";
+                  if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true, irkSaveBtn._tie === true);
+                  else await ctx.actions.wsCall("padspan_ha/irk_add", {
                     name: phone.device_name || "Phone",
                     irk_hex: irk,
                     force: irkSaveBtn._force === true,
@@ -3314,7 +3556,7 @@ export function renderClassic(ctx){
                   irkRow.innerHTML = "";
                   const ok = document.createElement("span");
                   ok.style.cssText = "font-size:10px;color:#4ade80";
-                  ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds");
+                  ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds") + (why ? " " + why : "");
                   irkRow.appendChild(ok);
                 } catch (err) {
                   irkSaveBtn.textContent = t("Error");
@@ -3329,18 +3571,23 @@ export function renderClassic(ctx){
                   // A phone asleep or away can't be checked against live traffic; the
                   // backend asks for "save unverified", which Retry never sent.
                   if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }
+                  // A key PadSpan already has: this row's phone's only by the person's say (the steps' own button).
+                  else if (err && err.code === "duplicate" && keyF && phone.device_id) { irkSaveBtn._tie = true; irkSaveBtn.textContent = t("It's this phone's key"); }
+                  // Another phone's key: it stays that phone's, so nothing to press again until another key is typed.
+                  else if (err && err.code === "tied_elsewhere") { irkSaveBtn._tie = false; irkSaveBtn._dead = true; irkSaveBtn.disabled = true; irkSaveBtn.textContent = t("Save"); }
                   else irkSaveBtn.textContent = t("Retry");
                 }
               });
 
               irkRow.appendChild(addIrkBtn);
+              if (keyF) irkRow.appendChild(keyF.node);
               irkRow.appendChild(irkInput);
               irkRow.appendChild(irkSaveBtn);
 
-              // Help text
+              // Help text: an iPhone is followed by its key alone, so never "already tracked via iBeacon".
               const helpText = document.createElement("div");
               helpText.style.cssText = "font-size:10px;color:#64748b;width:100%;margin-top:2px;display:none";
-              helpText.textContent = t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
+              helpText.textContent = isApplePhone(phone) ? iphoneKeyHelp() : t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
               irkRow.appendChild(helpText);
               addIrkBtn.addEventListener("click", () => { helpText.style.display = "block"; });
 
@@ -3416,13 +3663,10 @@ export function renderClassic(ctx){
               };
             };
 
-            if (phone.state === "sensor_not_registered" && iphoneGuideOn(ctx.state.settings) && isApplePhone(phone)) {
-              // An iPhone: no BLE Transmitter exists for it, so the IRK steps.
-              meta.textContent = (phone.model ? phone.model + " · " : "") + iphoneMeta();
-              btn.textContent = t("Setup");
-              btn.style.color = "#f59e0b";
-              btn.style.borderColor = "#92400e";
-              btn.addEventListener("click", () => alert(iphoneSetupAlert()));
+            if (phone.state === "sensor_not_registered" && isApplePhone(phone)) {
+              // An iPhone: no BLE Transmitter exists for it, so the key reader's steps, or done once its key is linked.
+              meta.textContent = iphoneRowMeta(ctx, phone);
+              iphoneRowButton(ctx, phone, btn);
             } else if (phone.state === "sensor_not_registered") {
               // Phone is registered with HA but BLE Transmitter sensor isn't enabled
               meta.textContent = (phone.model ? phone.model + " · " : "") + t("BLE Transmitter sensor not enabled");
@@ -3496,6 +3740,7 @@ export function renderClassic(ctx){
 
     const section = el("section",{},[
       _buildSuspendBanner(),
+      switchedOffLines(ctx),
       el("div",{style:"display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"},[
         el("div",{class:"row",style:"align-items:center;gap:8px"},[
           el("h2",{style:"margin:0"}, t("Overview")),
@@ -3514,26 +3759,29 @@ export function renderClassic(ctx){
   }
 
   // ---------- Advanced mode layout ----------
-  const grid = el("div",{class:"grid"},[
+  // The stat cards (2026-12-13 review: their labels were drawn as big as their numbers, two .kpi rules meeting):
+  // their own classes, ov-stats and ov-kpi (styles.css), the label like People in building's, the row filled.
+  const grid = el("div",{class:"grid ov-stats"},[
     el("div",{class:"card"},[
-      el("div",{class:"kpi"},[
+      el("div",{class:"ov-kpi"},[
         el("div",{class:"k"}, t("Rooms")),
         el("div",{class:"v"}, liveLoading ? "--" : String(roomsCount)),
       ]),
-      el("div",{class:"row"},[
+      liveLoading ? null : el("div",{style:"margin-top:-2px;color:#94a3b8;font-size:12px"}, t("{n} with a device in them now", { n: roomsInUse })),
+      el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: openRoomsList}, t("View rooms list")),
       ])
     ]),
     el("div",{class:"card"},[
-      el("div",{class:"kpi"},[
+      el("div",{class:"ov-kpi"},[
         el("div",{class:"k"}, t("Objects")),
         el("div",{class:"v"}, liveLoading ? "--" : String(objectsTotal)),
       ]),
-      el("div",{class:"row"},[
+      el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: ()=>openObjectsList("all")}, _quietMode ? t("Tracked objects") : t("All objects")),
         _quietMode ? null : el("button",{class:"btn", style:"width:auto", onclick: ()=>openObjectsList("unidentified")}, t("Unidentified ({n})", { n: liveLoading ? "--" : unidentifiedCount })),
       ].filter(Boolean)),
-      unidentifiedCount > 0 ? el("div",{style:"margin-top:6px"},[
+      unidentifiedCount > 0 ? el("div",{class:"ov-wall-hide",style:"margin-top:6px"},[
         el("button",{class:"btn inline",style:"font-size:11px;color:#f87171;border-color:#7f1d1d", onclick: async function(){
           if(!confirm(t("Clear all unidentified objects? Tagged and followed devices will be kept."))) return;
           this.disabled = true; this.textContent = t("Clearing...");
@@ -3547,7 +3795,7 @@ export function renderClassic(ctx){
       ]) : null,
     ]),
     el("div",{class:"card"},[
-      el("div",{class:"kpi"},[
+      el("div",{class:"ov-kpi"},[
         el("div",{class:"k"}, t("Bluetooth radios")),
         el("div",{class:"v"}, liveLoading ? "--" : String(radiosCount)),
       ]),
@@ -3556,7 +3804,7 @@ export function renderClassic(ctx){
              title:t("Active radios transmit scan requests and read the replies. Passive radios only listen. Set per device in Settings → Devices & Services → ESPHome → Configure.")},
             radioModeLabel)
         : null,
-      el("div",{class:"row"},[
+      el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: openRadiosList}, t("View radios list")),
       ]),
       el("div",{style:"margin-top:8px;color:#94a3b8;font-size:12px"}, dataMode==="live" ? t("Live snapshot") : !modeKnown ? t("Connecting to Home Assistant…") : t("Sample data — switch to Live to see your real devices"))
@@ -3582,7 +3830,7 @@ export function renderClassic(ctx){
       if (cs.auto_points > 0) parts.push(t("{n} auto", { n: cs.auto_points }));
       if (empty > 0) parts.push(t("{n} empty (no RSSI)", { n: empty }));
       return el("div",{class:"card"},[
-        el("div",{class:"kpi"},[
+        el("div",{class:"ov-kpi"},[
           el("div",{class:"k"}, t("Calibration")),
           el("div",{class:"v",style:`color:${color}`}, t("{n} pts", { n: usable })),
         ]),
@@ -3596,7 +3844,7 @@ export function renderClassic(ctx){
           tn(empty, "{n} point has no RSSI data — re-calibrate to fix", "{n} points have no RSSI data — re-calibrate to fix")) : null,
         // k-NN diagnostic: collapsible
         cs.source_overlap !== undefined ? (() => {
-          const diagWrap = el("div",{style:"font-size:10px;margin-top:6px;padding:6px;background:#071008;border:1px solid #1b3526;border-radius:4px;color:#94a3b8"});
+          const diagWrap = el("div",{class:"ov-wall-hide",style:"font-size:10px;margin-top:6px;padding:6px;background:#071008;border:1px solid #1b3526;border-radius:4px;color:#94a3b8"});
           const diagHdr = el("div",{style:"display:flex;align-items:center;gap:6px;cursor:pointer"});
           const diagArrow = el("span",{style:"font-size:10px;color:#52b788;transition:transform .2s"}, "\u25B6");
           diagHdr.appendChild(diagArrow);
@@ -3664,7 +3912,9 @@ export function renderClassic(ctx){
           return;
         }
 
-        _aLoadMsg.textContent = iphoneGuideOn(ctx.state.settings) ? t("Phones running the HA Companion App. Click to track; an iPhone shows Setup.")
+        // An iPhone in the list is told about whatever the setting says (its row shows Setup, never BLE Transmitter).
+        const _anyIphone = phones.some(p => isApplePhone(p));
+        _aLoadMsg.textContent = (iphoneGuideOn(ctx.state.settings) || _anyIphone) ? t("Phones running the HA Companion App. Click to track; an iPhone shows Setup.")
           : t("Phones running the HA Companion App with BLE Transmitter. Click to track.");
 
         for (const phone of phones) {
@@ -3708,11 +3958,12 @@ export function renderClassic(ctx){
             const addIrkBtn = document.createElement("button");
             addIrkBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #2563eb;background:#1e3a5f;color:#93c5fd";
             addIrkBtn.textContent = t("Add IRK");
+            const keyF = _rowKeyFields(ctx, phone);
             const irkInput = document.createElement("input");
             irkInput.type = "text";
             irkInput.placeholder = t("Paste IRK (hex or base64)");
             // "Save unverified" is for the key it was offered for: an edited key is checked again.
-            irkInput.addEventListener("input", () => { if (irkSaveBtn._force) { irkSaveBtn._force = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
+            irkInput.addEventListener("input", () => { if (irkSaveBtn._force || irkSaveBtn._tie || irkSaveBtn._dead) { irkSaveBtn._force = false; irkSaveBtn._tie = false; irkSaveBtn._dead = false; irkSaveBtn.disabled = false; irkSaveBtn.textContent = t("Save"); irkSaveBtn.style.color = "#4ade80"; irkSaveBtn.style.borderColor = "#16a34a"; } });
             irkInput.style.cssText = "font-size:10px;padding:2px 6px;background:#071008;color:#e2e8f0;border:1px solid #2d4a38;border-radius:3px;width:220px;box-sizing:content-box;display:none;font-family:monospace";
             const irkSaveBtn = document.createElement("button");
             irkSaveBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #16a34a;background:#052e16;color:#4ade80;display:none";
@@ -3722,6 +3973,7 @@ export function renderClassic(ctx){
               addIrkBtn.style.display = "none";
               irkInput.style.display = "inline";
               irkSaveBtn.style.display = "inline";
+              if (keyF) keyF.node.style.display = "inline-flex";
               irkHelp.style.display = "block";
               irkInput.focus();
             });
@@ -3732,7 +3984,9 @@ export function renderClassic(ctx){
               irkSaveBtn.textContent = t("Saving...");
               irkSaveBtn.disabled = true;
               try {
-                await ctx.actions.wsCall("padspan_ha/irk_add", {
+                let why = "";
+                if (keyF) why = await _rowKeySave(ctx, phone, keyF, irk, irkSaveBtn._force === true, irkSaveBtn._tie === true);
+                else await ctx.actions.wsCall("padspan_ha/irk_add", {
                   name: phone.device_name || "Phone",
                   irk_hex: irk,
                   force: irkSaveBtn._force === true,
@@ -3740,7 +3994,7 @@ export function renderClassic(ctx){
                 irkRow.innerHTML = "";
                 const ok = document.createElement("span");
                 ok.style.cssText = "font-size:10px;color:#4ade80";
-                ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds");
+                ok.textContent = "\u2713 " + t("IRK saved — tracking will activate within 60 seconds") + (why ? " " + why : "");
                 irkRow.appendChild(ok);
               } catch (err) {
                 irkSaveBtn.textContent = t("Error");
@@ -3754,15 +4008,20 @@ export function renderClassic(ctx){
                 // A phone asleep or away can't be checked against live traffic; the
                   // backend asks for "save unverified", which Retry never sent.
                   if (err && err.code === "unverified") { irkSaveBtn._force = true; irkSaveBtn.textContent = t("Save unverified"); }
+                  // A key PadSpan already has: this row's phone's only by the person's say (the steps' own button).
+                  else if (err && err.code === "duplicate" && keyF && phone.device_id) { irkSaveBtn._tie = true; irkSaveBtn.textContent = t("It's this phone's key"); }
+                  // Another phone's key: it stays that phone's, so nothing to press again until another key is typed.
+                  else if (err && err.code === "tied_elsewhere") { irkSaveBtn._tie = false; irkSaveBtn._dead = true; irkSaveBtn.disabled = true; irkSaveBtn.textContent = t("Save"); }
                   else irkSaveBtn.textContent = t("Retry");
               }
             });
             irkRow.appendChild(addIrkBtn);
+            if (keyF) irkRow.appendChild(keyF.node);
             irkRow.appendChild(irkInput);
             irkRow.appendChild(irkSaveBtn);
             const irkHelp = document.createElement("div");
             irkHelp.style.cssText = "font-size:10px;color:#64748b;width:100%;margin-top:2px;display:none";
-            irkHelp.textContent = t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
+            irkHelp.textContent = isApplePhone(phone) ? iphoneKeyHelp() : t("IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings \u2192 Phone Tracking for extraction methods.");
             irkRow.appendChild(irkHelp);
             info.appendChild(irkRow);
           }
@@ -3770,15 +4029,15 @@ export function renderClassic(ctx){
 
           // Phone registered but BLE sensor not enabled (common on Android)
           if (phone.state === "sensor_not_registered") {
-            // An iPhone (with the iPhone setup path on) gets the IRK steps instead.
-            const _iphone = iphoneGuideOn(ctx.state.settings) && isApplePhone(phone);
-            meta.textContent = (phone.model ? phone.model + " · " : "") + (_iphone ? iphoneMeta() : t("BLE Transmitter sensor not enabled in Companion App"));
+            // An iPhone gets the key reader's steps instead (or done, once its key is linked).
+            const _iphone = isApplePhone(phone);
+            meta.textContent = _iphone ? iphoneRowMeta(ctx, phone) : (phone.model ? phone.model + " · " : "") + t("BLE Transmitter sensor not enabled in Companion App");
             const setupBtn = document.createElement("button");
             setupBtn.className = "btn inline";
             setupBtn.style.cssText = "font-size:12px;padding:4px 14px;color:#f59e0b;border-color:#92400e;font-weight:600;white-space:nowrap";
             setupBtn.textContent = t("Setup");
-            setupBtn.addEventListener("click", () => {
-              if (_iphone) { alert(iphoneSetupAlert()); return; }
+            if (_iphone) iphoneRowButton(ctx, phone, setupBtn);
+            else setupBtn.addEventListener("click", () => {
               alert(androidSetupAlert());
             });
             row.appendChild(setupBtn);
@@ -3925,7 +4184,7 @@ export function renderClassic(ctx){
 
         // Help note
         const helpNote = el("div",{style:"font-size:11px;color:#64748b;margin-top:8px"},
-          iphoneGuideOn(ctx.state.settings) ? helpNoteText() :
+          (iphoneGuideOn(ctx.state.settings) || _anyIphone) ? helpNoteText() :
           t("Not seeing your phone? Open Companion App \u2192 Settings \u2192 Companion App \u2192 Manage Sensors \u2192 BLE Transmitter \u2192 Enable. The phone will appear here once the transmitter is active."));
         _aPhoneBody.appendChild(helpNote);
       } catch (e) {
@@ -3953,19 +4212,23 @@ export function renderClassic(ctx){
   ]);
   quietRow.addEventListener("click", (e)=>{ if(e.target !== quietToggle){ quietToggle.checked = !quietToggle.checked; quietToggle.dispatchEvent(new Event("change")); } });
 
+  // The top of the page (2026-12-13 review: 41 % of the screen came before the map): the Mode line small on the
+  // title row, and Positioning Diagnostics beside People in building, over Track Your Phone (_topRow below).
+  const diagPanel = _buildDiagPanel();
   const section = el("section",{},[
     _buildSuspendBanner(),
-    el("div",{style:"display:flex;align-items:center;justify-content:space-between"},[
-      el("div",{class:"row",style:"align-items:center;gap:8px"},[
+    switchedOffLines(ctx),
+    el("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"},[
+      el("div",{class:"row",style:"align-items:baseline;gap:8px;min-width:0"},[
         el("h2",{style:"margin:0"}, t("Overview")),
         helpBtn("overview"),
+        el("span",{"data-ov-mode":"",style:"font-size:11px;color:#64748b;margin-left:4px"}, t("Mode: {mode}", { mode: modeKnown ? (dataMode === "live" ? t("Live") : t("Sample")).toUpperCase() : "…" }) + ` · ${ctx.state.versionInfo?.version || ""} (${ctx.state.versionInfo?.build_id || ""})`),
       ]),
       quietRow,
     ]),
-    el("div",{style:"color:#94a3b8;margin-top:2px;margin-bottom:10px"}, t("Mode: {mode}", { mode: modeKnown ? (dataMode === "live" ? t("Live") : t("Sample")).toUpperCase() : "…" }) + ` · ${ctx.state.versionInfo?.version || ""} (${ctx.state.versionInfo?.build_id || ""})`),
     sampleBanner,
     whosWhere,
-    _buildDiagPanel(),
+    locationHealthLine(ctx),
   ].filter(Boolean));
   // Migration banner — show on overview if fabric is empty but maps have data
   {
@@ -4035,15 +4298,54 @@ export function renderClassic(ctx){
       occWhy.textContent = why.join(" · ") || (res.hybrid_enabled === false ? t("phones only — hybrid off") : t("no sensors active"));
     };
 
-    // Async load
-    (async () => {
+    // Async load, then again with the poll (panel.js _overviewPolled): who
+    // came in, a phone given to someone, a guest, without a reload. At most
+    // every 30 s, as the Atlas's room sheet asks it (occupancy_estimate does
+    // real work), and the 30 s are the page's, not this drawing's
+    // (ctx.state._occLast): the Overview drawn again within them shows the
+    // last answer at once instead of asking again. A failed refresh keeps
+    // what the card shows.
+    // A call still out after a minute counts as lost.
+    const _occLast = () => {
+      const l = ctx.state._occLast || { at: 0, res: null, busy: false };
+      return (l.busy && Date.now() - l.at > 60000) ? { ...l, busy: false } : l;
+    };
+    // The answer goes to the card on screen when it comes (ctx.state._occFill:
+    // each drawing puts in its own), not only to the drawing that asked: one
+    // drawn while the call was still out showed "Loading…" until its own 30 s.
+    // A call that is no longer the page's latest (the house switched meanwhile:
+    // panel.js _dropHouseCaches; or lost after a minute and asked again) is dropped.
+    ctx.state._occFill = (res, err) => {
+      if (occCard.isConnected === false) return;
+      if (res) { _fill(res); return; }
+      occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
+      occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(err);
+    };
+    const _occLoad = async (first) => {
+      const prev = _occLast();
+      const mine = { at: Date.now(), res: prev.res, busy: true };
+      ctx.state._occLast = mine;
       try {
-        _fill(await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"}));
+        const res = await ctx.actions.callWS({type:"padspan_ha/occupancy_estimate"});
+        if (ctx.state._occLast !== mine) return;
+        ctx.state._occLast = { at: mine.at, res, busy: false };
+        if (typeof ctx.state._occFill === "function") ctx.state._occFill(res);
       } catch(e) {
-        occNum.textContent = "—"; occNum.style.color = "#64748b"; occUnit.textContent = "";
-        occWho.textContent = t("Unavailable"); occWhy.textContent = ctx.helpers.errorText(e);
+        if (ctx.state._occLast !== mine) return;
+        ctx.state._occLast = { ...mine, busy: false };
+        if (first && !prev.res && typeof ctx.state._occFill === "function") ctx.state._occFill(null, e);
       }
-    })();
+    };
+    {
+      const last = _occLast();
+      if (last.res) _fill(last.res);
+      if (!last.busy && (!last.res || Date.now() - last.at >= 30000)) _occLoad(true);
+    }
+    ctx.state._occupancyUpdate = () => {
+      const last = _occLast();
+      if (occCard.isConnected === false || last.busy || Date.now() - last.at < 30000) return;
+      _occLoad(false);
+    };
 
     // Click → detail modal
     occCard.addEventListener("click", async () => {
@@ -4150,14 +4452,27 @@ export function renderClassic(ctx){
     });
   }
 
-  // Put occupancy + companion on the same row to save vertical space
+  // Put occupancy + companion on the same row to save vertical space; Positioning Diagnostics stacked over Track Your
+  // Phone in its right cell (it had a row of its own above, with no gap under it).
   const _topRow = el("div",{class:"grid-2",style:"margin-bottom:10px"});
   // occCard was already appended to section — remove and re-add to row
   if (occCard.parentNode) occCard.parentNode.removeChild(occCard);
   _topRow.appendChild(occCard);
   companionCard.style.marginBottom = "0";
-  _topRow.appendChild(companionCard);
+  diagPanel.style.marginBottom = "0";
+  companionCard.style.flex = "1 1 auto";
+  _topRow.appendChild(el("div",{"data-ov-side":"",style:"display:flex;flex-direction:column;gap:8px;min-width:0"},[diagPanel, companionCard]));
   section.appendChild(_topRow);
+  if (ovWall) {
+    // The wall (panel.js _ovWallOn): the map as large as the screen allows, People in building and the counts in a
+    // column beside it at the wall's scale (styles.css .ov-wall); the title, the cards that set things up and the
+    // counts' list buttons stay off it.
+    occCard.style.marginBottom = "0";
+    return el("section",{class:"ov-wall"},[
+      mapEl ? el("div",{class:"ov-wall-map"},[mapEl]) : null,
+      el("div",{class:"ov-wall-side"},[whosWhere, occCard, grid].filter(Boolean)),
+    ].filter(Boolean));
+  }
   if(mapEl) section.appendChild(mapEl);
   section.appendChild(grid);
   return section;

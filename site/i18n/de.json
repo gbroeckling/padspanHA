@@ -19,8 +19,8 @@
    "de": "Erstelle eine ausgesprochen intuitive Steuerzentrale, mit der du dein Zuhause wirklich im Griff hast. Mach sie so einfach oder so komplex, wie du sie brauchst, doch am Ende wird sie die wirkungsvollste Steuerung mit den wenigsten Klicks sein. Sobald sie ein fester, vertrauter Teil deines Alltags ist, hast du das sichere Gefühl, deine vier Wände in der Hand zu haben. Die Oberfläche von PadSpan ist größtenteils auf Deutsch."
   },
   {
-   "en": "PadSpan is a Home Assistant integration. It puts every light, lock and alarm on a plan of your house, each in its room, and shows which room every phone, watch and tag is in. Tap a light on the map and it switches.",
-   "de": "PadSpan ist eine Integration für Home Assistant. Sie setzt jedes Licht, jedes Schloss und jeden Alarm auf einen Plan deines Hauses, jeweils in seinen Raum, und zeigt, in welchem Raum jedes Handy, jede Uhr und jeder Tracker gerade ist. Tipp auf der Karte auf ein Licht, und es schaltet."
+   "en": "PadSpan is a Home Assistant integration. It puts every light, lock and alarm on a plan of your house, each in its room, and shows which room your keys, equipment and visitor tags are in. Tap a light on the map and it switches.",
+   "de": "PadSpan ist eine Integration für Home Assistant. Sie setzt jedes Licht, jedes Schloss und jeden Alarm auf einen Plan deines Hauses, jeweils in seinen Raum, und zeigt, in welchem Raum deine Schlüssel, deine Geräte und die Besucher-Tags gerade sind. Tipp auf der Karte auf ein Licht, und es schaltet."
   },
   {
    "en": "<span class=\"badge\" data-latest-version></span> <span class=\"badge\">HA 2024.8+</span> <span class=\"badge\">Marketplace and HACS</span> <span class=\"badge\">GPL-3.0</span> <span class=\"badge\">Runs locally</span>",
@@ -75,8 +75,8 @@
    "de": "Wer in welchem Raum ist <span class=\"pill free\">Kostenlos</span>"
   },
   {
-   "en": "<b>You see</b> each phone, watch and tag in its room, on every floor, updated every 5 seconds. Before you draw a plan, Who's where now lists the rooms from your scanners' Home Assistant areas. Traceback replays the last 7 days.",
-   "de": "<b>Du siehst</b> jedes Handy, jede Uhr und jeden Tracker in seinem Raum, auf jeder Etage, alle 5 Sekunden aktualisiert. Bevor du einen Plan zeichnest, listet „Wer ist wo“ die Räume aus den Home-Assistant-Bereichen deiner Scanner. Traceback spielt die letzten 7 Tage ab."
+   "en": "<b>You see</b> which room each tag is in, on your keys, on your equipment or with a visitor, on every floor, updated every 5 seconds. Before you draw a plan, Who's where now lists the rooms from your scanners' Home Assistant areas. Traceback replays the last 7 days.",
+   "de": "<b>Du siehst</b>, in welchem Raum jeder Tracker ist, an deinen Schlüsseln, an deinen Geräten oder bei einem Besucher, auf jeder Etage, alle 5 Sekunden aktualisiert. Bevor du einen Plan zeichnest, listet „Wer ist wo“ die Räume aus den Home-Assistant-Bereichen deiner Scanner. Traceback spielt die letzten 7 Tage ab."
   },
   {
    "en": "<b>You tap</b> Track beside a phone to name it and give it a room in Home Assistant. Follow alerts you through Home Assistant when a device arrives, leaves or changes room.",
@@ -87,8 +87,8 @@
    "de": "<b>Braucht</b> mindestens einen Bluetooth-Scanner, zum Beispiel einen ESPHome-Bluetooth-Proxy, ein Shelly ab Gen2 als Scanner oder das eigene Bluetooth deines Home-Assistant-Rechners. Einer sagt dir „zu Hause“ oder „weg“. Einer in jedem Raum, den du unterscheiden willst, liefert die Räume."
   },
   {
-   "en": "<span class=\"pill pro\">Pro</span> People and tags on the Atlas and in the 3D house. Busy Times and Locate come with Pro or the Presence insights add-on.",
-   "de": "<span class=\"pill pro\">Pro</span> Personen und Tracker auf dem Atlas und im 3D-Haus. Stoßzeiten und Finden gibt es mit Pro oder mit dem Add-on Präsenz-Auswertungen."
+   "en": "<span class=\"pill pro\">Pro</span> Tags on the Atlas and in the 3D house. Busy Times and Locate come with Pro or the Presence insights add-on.",
+   "de": "<span class=\"pill pro\">Pro</span> Tracker auf dem Atlas und im 3D-Haus. Stoßzeiten und Finden gibt es mit Pro oder mit dem Add-on Präsenz-Auswertungen."
   },
   {
    "en": "<a href=\"demo/?page=panel\">Who's where in the demo</a>",
@@ -163,8 +163,8 @@
    "de": "<b>Eine Tür entriegeln</b><span>Tipp auf der Karte auf das Schloss und dann auf „Entriegeln“. Vorher fragt es nach.</span>"
   },
   {
-   "en": "<b>See who's home</b><span>Open PadSpan HA. The first screen shows each room and who is in it.</span>",
-   "de": "<b>Sehen, wer zu Hause ist</b><span>Öffne PadSpan HA. Der erste Bildschirm zeigt jeden Raum und wer darin ist.</span>"
+   "en": "<b>See what's where</b><span>Open PadSpan HA. The first screen shows each room and the tags in it.</span>",
+   "de": "<b>Sehen, was wo ist</b><span>Öffne PadSpan HA. Der erste Bildschirm zeigt jeden Raum und die Tracker darin.</span>"
   },
   {
    "en": "<b>Reset an alarm</b><span>A leak, smoke, gas or CO alarm puts a red banner across every screen, with Reset in it.</span>",
@@ -183,16 +183,16 @@
    "de": "Ein Tag mit PadSpan"
   },
   {
-   "en": "Here's what PadSpan does through a day, and whether each part is free. Morning, Leaving and Guests need a Bluetooth scanner; the others don't. I built PadSpan for my own house: three floors, 5,000 sq ft and a 4K screen on the wall.",
-   "de": "Hier siehst du, was PadSpan im Lauf eines Tages tut und ob der jeweilige Teil kostenlos ist. „Morgens“, „Beim Gehen“ und „Gäste“ brauchen einen Bluetooth-Scanner, die anderen nicht. Ich habe PadSpan für mein eigenes Haus gebaut: drei Etagen, 5.000 Quadratfuß (rund 465 m²) und ein 4K-Bildschirm an der Wand."
+   "en": "Here's what PadSpan does through a day, and whether each part is free. Morning, Leaving and Visitor tags need a Bluetooth scanner; the others don't. I built PadSpan for my own house: three floors, 5,000 sq ft and a 4K screen on the wall.",
+   "de": "Hier siehst du, was PadSpan im Lauf eines Tages tut und ob der jeweilige Teil kostenlos ist. „Morgens“, „Beim Gehen“ und „Besucher-Tags“ brauchen einen Bluetooth-Scanner, die anderen nicht. Ich habe PadSpan für mein eigenes Haus gebaut: drei Etagen, 5.000 Quadratfuß (rund 465 m²) und ein 4K-Bildschirm an der Wand."
   },
   {
    "en": "Morning <span class=\"pill free\">Free</span>",
    "de": "Morgens <span class=\"pill free\">Kostenlos</span>"
   },
   {
-   "en": "Yesterday at home sends one morning message about the day before, with who came and went, guests' visits, and lights left on in empty rooms.",
-   "de": "„Gestern zu Hause“ schickt am Morgen eine Nachricht über den Vortag: wer kam und ging, Besuche von Gästen und Lichter, die in leeren Räumen anblieben."
+   "en": "Yesterday at home sends one morning message about the day before, with the comings and goings, visitor tags' visits, and lights left on in empty rooms.",
+   "de": "„Gestern zu Hause“ schickt am Morgen eine Nachricht über den Vortag: das Kommen und Gehen, Besuche mit Besucher-Tags und Lichter, die in leeren Räumen anblieben."
   },
   {
    "en": "Leaving <span class=\"pill free\">Free</span>",
@@ -211,12 +211,12 @@
    "de": "Sobald ein Administrator die Türklingel in den Einstellungen auswählt, fliegt das 3D-Haus beim Klingeln dorthin, zeigt das Standbild einer Kamera, wenn eine ausgewählt ist, und fliegt nach 20 Sekunden zurück."
   },
   {
-   "en": "Guests <span class=\"pill free\">Free</span>",
-   "de": "Gäste <span class=\"pill free\">Kostenlos</span>"
+   "en": "Visitor tags <span class=\"pill free\">Free</span>",
+   "de": "Besucher-Tags <span class=\"pill free\">Kostenlos</span>"
   },
   {
-   "en": "A guest gets a small Bluetooth tag for their visit, and the screen shows which room they're in. Their stay's report is deleted with their name after 30 days, unless you pick another time.",
-   "de": "Ein Gast bekommt für den Besuch einen kleinen Bluetooth-Tracker, und der Bildschirm zeigt, in welchem Raum der Gast ist. Der Bericht über den Aufenthalt wird nach 30 Tagen samt Namen gelöscht, wenn du keine andere Zeit wählst."
+   "en": "A visitor or contractor gets a small Bluetooth tag while they're here, and the screen shows which room it's in. The visit's report is deleted with their name after 30 days, unless you pick another time.",
+   "de": "Ein Besucher oder Handwerker bekommt für die Zeit vor Ort einen kleinen Bluetooth-Tracker, und der Bildschirm zeigt, in welchem Raum er ist. Der Bericht über den Besuch wird nach 30 Tagen samt Namen gelöscht, wenn du keine andere Zeit wählst."
   },
   {
    "en": "Something's wrong <span class=\"pill free\">Free</span>",
@@ -351,8 +351,8 @@
    "de": "Weiter gehen"
   },
   {
-   "en": "Add a Bluetooth scanner per room for who's where. Three or more placed on a measured plan place people between them.",
-   "de": "Ein Bluetooth-Scanner pro Raum zeigt, wer wo ist. Drei oder mehr auf einem vermessenen Plan platzieren Personen auch zwischen den Scannern."
+   "en": "Add a Bluetooth scanner per room to see which room each tag is in. Three or more placed on a measured plan place tags between them.",
+   "de": "Ein Bluetooth-Scanner pro Raum zeigt, in welchem Raum jeder Tracker ist. Drei oder mehr auf einem vermessenen Plan platzieren Tracker auch zwischen den Scannern."
   },
   {
    "en": "Draw your real rooms on a plan to scale, then carry your phone round each room for 90 seconds with <b>Walk a room</b> to calibrate it.",
@@ -407,12 +407,12 @@
    "de": "Mindestens einen Bluetooth-Scanner, zum Beispiel einen ESPHome-Bluetooth-Proxy, ein Shelly ab Gen2 als Scanner (<a href=\"/guides/shelly-bluetooth-proxy/de/\">eine Einstellung</a>), das eigene Bluetooth deines Home-Assistant-Rechners oder einen USB-Adapter, oder ESPresense-Knoten. Einer sagt dir „zu Hause“ oder „weg“. Einer in jedem Raum, den du unterscheiden willst, liefert die Räume. <a href=\"/guides/bluetooth-proxies/de/\">Wie viele brauche ich?</a>"
   },
   {
-   "en": "Lights follow people, Yesterday at home, Share a replay and guest tags",
-   "de": "„Licht folgt Personen“, „Gestern zu Hause“, „Wiedergabe teilen“ und Gast-Tags"
+   "en": "Lights follow people, Yesterday at home, Share a replay and visitor tags",
+   "de": "„Licht folgt Personen“, „Gestern zu Hause“, „Wiedergabe teilen“ und Besucher-Tags"
   },
   {
-   "en": "The same Bluetooth scanners, because each of them works from who is in which room",
-   "de": "Dieselben Bluetooth-Scanner, denn alle vier stützen sich darauf, wer in welchem Raum ist"
+   "en": "The same Bluetooth scanners, because each of them works from which room each tag is in",
+   "de": "Dieselben Bluetooth-Scanner, denn alle vier stützen sich darauf, in welchem Raum jeder Tracker ist"
   },
   {
    "en": "People placed between scanners",
@@ -515,8 +515,8 @@
    "de": "Im Browser ausprobieren"
   },
   {
-   "en": "The demo is the real PadSpan panel on a sample house with made-up people, and there's nothing to install. It runs as PadSpan Pro, so it shows the paid parts too.",
-   "de": "Die Demo ist das echte Panel von PadSpan auf einem Beispielhaus mit erfundenen Personen, und es gibt nichts zu installieren. Sie läuft als PadSpan Pro, zeigt also auch die bezahlten Teile."
+   "en": "The demo is the real PadSpan panel on a sample house with made-up devices and visitors, and there's nothing to install. It runs as PadSpan Pro, so it shows the paid parts too.",
+   "de": "Die Demo ist das echte Panel von PadSpan auf einem Beispielhaus mit erfundenen Geräten und Besuchern, und es gibt nichts zu installieren. Sie läuft als PadSpan Pro, zeigt also auch die bezahlten Teile."
   },
   {
    "en": "<a class=\"doc\" href=\"demo/?page=panel\"><b>Panel</b><span>Who's where, the Overview and the rest of the panel</span></a> <a class=\"doc\" href=\"demo/?page=atlas\"><b>Atlas</b><span>The lights, locks and sensors on the map. Tap one.</span></a> <a class=\"doc\" href=\"demo/?page=atlas3d\"><b>Live Aboard 3D</b><span>The house in 3D. Turn it, zoom in and tap a light.</span></a> <a class=\"doc\" href=\"demo/?page=atlas3d&amp;kiosk=1\"><b>Wall screen</b><span>The 3D house the way a wall shows it. Make the browser full screen.</span></a>",
@@ -531,8 +531,8 @@
    "de": "PadSpan Pro"
   },
   {
-   "en": "PadSpan Pro adds people in the 3D house, Furnish, the wall screen's extras and every add-on",
-   "de": "PadSpan Pro bringt Personen ins 3D-Haus, „Einrichten“, die Extras des Wanddisplays und jedes Add-on"
+   "en": "PadSpan Pro adds Furnish, the wall screen's extras and every add-on",
+   "de": "PadSpan Pro bringt „Einrichten“, die Extras des Wanddisplays und jedes Add-on"
   },
   {
    "en": "Placing each light, the plain wall screen and the 3D house are free for everyone. Pro is a key you enter in the same integration. It adds everything below, it includes every add-on, and every new PadSpan feature is included while the key runs. PadSpan gets new releases every week, and buying Pro is what keeps them coming. <a href=\"/pro/\">The PadSpan Pro page</a> goes through each feature in detail.",
@@ -543,8 +543,8 @@
    "de": "Nur mit Pro"
   },
   {
-   "en": "<b>People and tags on the Atlas and in the 3D house</b>, where PadSpan places them.",
-   "de": "<b>Personen und Tracker auf dem Atlas und im 3D-Haus</b>, dort, wo PadSpan sie verortet."
+   "en": "<b>Tags on the Atlas and in the 3D house</b>, where PadSpan places them.",
+   "de": "<b>Tracker auf dem Atlas und im 3D-Haus</b>, dort, wo PadSpan sie verortet."
   },
   {
    "en": "<b>The 3D editor</b>, to draw doors, windows and doorways in the 3D house and set each device's height.",
@@ -595,10 +595,6 @@
    "de": "<b>Nichts geht verloren.</b> Ein Schlüssel funktioniert noch 14 Tage über sein Enddatum hinaus. Danach schalten sich die bezahlten Funktionen ab, aber nichts, was du gemacht hast, wird gelöscht, und du kannst alles weiter ansehen und exportieren."
   },
   {
-   "en": "<b>Everything in PadSpan Bright Pro is included.</b> Pro is the whole product; Bright Pro is its lighting half sold separately. Never buy both.",
-   "de": "<b>Alles aus PadSpan Bright Pro ist enthalten.</b> Pro ist das ganze Produkt; Bright Pro ist dessen Licht-Hälfte, einzeln verkauft. Kauf nie beides."
-  },
-  {
    "en": "Or get Pro free",
    "de": "Oder Pro kostenlos bekommen"
   },
@@ -643,10 +639,6 @@
    "de": "Einmalige Zahlung per PayPal in CAD (PayPal rechnet zu seinem Kurs in deine Währung um) · Schlüssel 1 Jahr gültig · kommt nach der Zahlung automatisch per E-Mail"
   },
   {
-   "en": "Buy PadSpan Pro with PayPal",
-   "de": "PadSpan Pro mit PayPal kaufen"
-  },
-  {
    "en": "PadSpan Pro for life · until December 15",
    "de": "PadSpan Pro auf Lebenszeit · bis 15. Dezember"
   },
@@ -657,10 +649,6 @@
   {
    "en": "PadSpan Pro for life. No renewals, ever. <span id=\"pl-later\">After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
    "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
-  },
-  {
-   "en": "Buy PadSpan Pro for life with PayPal",
-   "de": "PadSpan Pro auf Lebenszeit mit PayPal kaufen"
   },
   {
    "en": "PadSpan Pro · two years",
@@ -675,32 +663,12 @@
    "de": "Zwei Jahre PadSpan Pro, einmal bezahlt. Eine Lebenszeit-Lizenz gibt es nicht mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu."
   },
   {
-   "en": "Buy two years of PadSpan Pro with PayPal",
-   "de": "Zwei Jahre PadSpan Pro mit PayPal kaufen"
-  },
-  {
    "en": "Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version></span>. Enter your key under Settings → Features → PadSpan licence.",
    "de": "Benötigt PadSpan HA v0.22.0 oder neuer. Die aktuelle stabile Version ist <span data-latest-version>v0.38.274</span>. Gib deinen Schlüssel unter Einstellungen → Funktionen → PadSpan-Lizenz ein."
   },
   {
-   "en": "Already have PadSpan Bright Pro?",
-   "de": "Du hast schon PadSpan Bright Pro?"
-  },
-  {
-   "en": "Change your existing key over to full PadSpan Pro for the rest of its term — you keep the same key and the same expiry date, and Forensics unlocks.",
-   "de": "Stell deinen Schlüssel für den Rest seiner Laufzeit auf das volle PadSpan Pro um: Du behältst denselben Schlüssel und dasselbe Ablaufdatum, und Forensik wird freigeschaltet."
-  },
-  {
-   "en": "Upgrade to PadSpan Pro — $12",
-   "de": "Upgrade auf PadSpan Pro – 12 CAD"
-  },
-  {
    "en": "Editions",
    "de": "Editionen"
-  },
-  {
-   "en": "Free, Pro, add-ons and Bright Pro",
-   "de": "Kostenlos, Pro, Add-ons und Bright Pro"
   },
   {
    "en": "Free, Pro and add-ons",
@@ -763,8 +731,8 @@
    "de": "Schlösser und Beschattung, und Alarme, die rot bleiben, bis jemand sie zurücksetzt"
   },
   {
-   "en": "Guest tags, Follow alerts and Home Assistant sensors",
-   "de": "Gast-Tags, Meldungen von „Folgen“ und Sensoren für Home Assistant"
+   "en": "Visitor tags, Follow alerts and Home Assistant sensors",
+   "de": "Besucher-Tags, Meldungen von „Folgen“ und Sensoren für Home Assistant"
   },
   {
    "en": "The 3D house",
@@ -801,10 +769,6 @@
   {
    "en": "Each room's players on the map: now playing, volume, source and sound mode, tone and surround, music shared to other rooms, and Room off",
    "de": "Die Player jedes Raums auf der Karte: was gerade läuft, Lautstärke, Quelle und Klangmodus, Klang und Surround, Musik in weiteren Räumen, und Raum aus"
-  },
-  {
-   "en": "Buy",
-   "de": "Kaufen"
   },
   {
    "en": "Alarm &amp; security <span data-addon-price=\"normal\" style=\"color:var(--mut);font-weight:600\">$6.45 CAD</span><span data-addon-price=\"half\" style=\"display:none;color:var(--acc2);font-weight:800\">$3.22 CAD</span>",
@@ -891,38 +855,6 @@
    "de": "Zeichnet das Haus und die Lichter, nur zum Schalten"
   },
   {
-   "en": "PadSpan Bright Pro",
-   "de": "PadSpan Bright Pro"
-  },
-  {
-   "en": "Lighting licence",
-   "de": "Licht-Lizenz"
-  },
-  {
-   "en": "$35 <small style=\"font-size:13px;font-weight:600\">CAD / yr</small>",
-   "de": "35 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr · ca. 23 €</small>"
-  },
-  {
-   "en": "WLED, Showcase, Fit room",
-   "de": "WLED, Showcase, Fit room"
-  },
-  {
-   "en": "Works in PadSpan HA today",
-   "de": "Funktioniert schon heute in PadSpan HA"
-  },
-  {
-   "en": "Forensics — that is PadSpan Pro",
-   "de": "Forensik: Das ist PadSpan Pro"
-  },
-  {
-   "en": "Buy PadSpan Bright Pro",
-   "de": "PadSpan Bright Pro kaufen"
-  },
-  {
-   "en": "<b>PadSpan Pro includes everything PadSpan Bright Pro does.</b> Bright Pro is the lighting half of Pro at a lower price, so there's never a reason to buy both. If you start with Bright Pro and want the rest later, the upgrade is <a href=\"#pro\">$12</a> and keeps your key and its end date. <br><br> <b>PadSpan Bright</b> is a separate, lighting-only download for people who don't want presence tracking. It's on GitHub at <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. A Bright Pro licence works in either download, PadSpan HA or Bright.",
-   "de": "<b>PadSpan Pro enthält alles, was PadSpan Bright Pro kann.</b> Bright Pro ist die Licht-Hälfte von Pro zu einem niedrigeren Preis, es gibt also nie einen Grund, beide zu kaufen. Fängst du mit Bright Pro an und willst später den Rest, kostet das Upgrade <a href=\"#pro\">12 CAD</a> (ca. 8 €), und du behältst deinen Schlüssel und sein Ablaufdatum. <br><br> <b>PadSpan Bright</b> ist ein eigener Download nur für Licht, für alle, die keine Anwesenheitserkennung wollen. Er liegt auf GitHub unter <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. Eine Bright-Pro-Lizenz funktioniert in beiden Downloads, in PadSpan HA und in Bright."
-  },
-  {
    "en": "The lighting half, on its own",
    "de": "Die Licht-Hälfte, für sich allein"
   },
@@ -933,10 +865,6 @@
   {
    "en": "Bright (free)",
    "de": "Bright (kostenlos)"
-  },
-  {
-   "en": "Bright Pro",
-   "de": "Bright Pro"
   },
   {
    "en": "Bright with a Pro key",
@@ -999,8 +927,8 @@
    "de": "Aus dem Marketplace installieren"
   },
   {
-   "en": "You need Home Assistant 2024.8 or newer. The map, the lights and the alarms need nothing else. Who's where needs at least one Bluetooth scanner, and so do Lights follow people, Yesterday at home and guest tags. An ESPHome Bluetooth proxy, a Shelly Gen2 or newer set up as a scanner, or your Home Assistant machine's own Bluetooth will do.",
-   "de": "Du brauchst Home Assistant 2024.8 oder neuer. Die Karte, die Lichter und die Alarme brauchen sonst nichts. „Wer ist wo“ braucht mindestens einen Bluetooth-Scanner, und „Licht folgt Personen“, „Gestern zu Hause“ und Gast-Tags auch. Ein ESPHome-Bluetooth-Proxy, ein Shelly ab Gen2 als Scanner oder das eigene Bluetooth deines Home-Assistant-Rechners reicht."
+   "en": "You need Home Assistant 2024.8 or newer. The map, the lights and the alarms need nothing else. Who's where needs at least one Bluetooth scanner, and so do Lights follow people, Yesterday at home and visitor tags. An ESPHome Bluetooth proxy, a Shelly Gen2 or newer set up as a scanner, or your Home Assistant machine's own Bluetooth will do.",
+   "de": "Du brauchst Home Assistant 2024.8 oder neuer. Die Karte, die Lichter und die Alarme brauchen sonst nichts. „Wer ist wo“ braucht mindestens einen Bluetooth-Scanner, und „Licht folgt Personen“, „Gestern zu Hause“ und Besucher-Tags auch. Ein ESPHome-Bluetooth-Proxy, ein Shelly ab Gen2 als Scanner oder das eigene Bluetooth deines Home-Assistant-Rechners reicht."
   },
   {
    "en": "From the Marketplace (Home Assistant 2026.11+)",
@@ -1075,8 +1003,8 @@
    "de": "Wer PadSpan macht"
   },
   {
-   "en": "I'm <a href=\"https://github.com/gbroeckling\">Garry Broeckling</a>. I designed my house to be automated from the start. Home Assistant could tell me who was home or away, but I wanted to see which room everyone was in, on a plan of the house, with the lights and doors on it too. So I built it.",
-   "de": "Ich bin <a href=\"https://github.com/gbroeckling\">Garry Broeckling</a>. Ich habe mein Haus von Anfang an auf Automatisierung ausgelegt. Home Assistant konnte mir sagen, wer zu Hause oder weg war, aber ich wollte sehen, in welchem Raum jeder ist, auf einem Plan des Hauses, mit den Lichtern und Türen darauf. Also habe ich es gebaut."
+   "en": "I'm <a href=\"https://github.com/gbroeckling\">Garry Broeckling</a>. I designed my house to be automated from the start. Home Assistant could tell me whether a phone was home or away, but I wanted the whole house on a plan: the lights and doors, and which room the keys, the tools or a contractor's tag were in. So I built it.",
+   "de": "Ich bin <a href=\"https://github.com/gbroeckling\">Garry Broeckling</a>. Ich habe mein Haus von Anfang an auf Automatisierung ausgelegt. Home Assistant konnte mir sagen, ob ein Handy zu Hause oder weg war, aber ich wollte das ganze Haus auf einem Plan: die Lichter und Türen, und in welchem Raum die Schlüssel, das Werkzeug oder der Tracker eines Handwerkers war. Also habe ich es gebaut."
   },
   {
    "en": "I love creating and experimenting, and I've spent most of my working life building new solutions to problems, many of them in wireless and radio. I'm a ham, too. That helps, because Bluetooth presence is a radio problem.",
@@ -1235,16 +1163,16 @@
    "de": "Spezial"
   },
   {
-   "en": "For one kind of home · one payment, good for life",
-   "de": "Für eine bestimmte Art von Zuhause · eine Zahlung, gilt lebenslang"
+   "en": "For one kind of home · one payment",
+   "de": "Für eine bestimmte Art von Zuhause · eine Zahlung"
   },
   {
    "en": "OS 2 Local for Control4 <span style=\"color:var(--mut);font-weight:600\">$26 CAD</span>",
    "de": "OS 2 Local for Control4 <span style=\"color:var(--mut);font-weight:600\">26 CAD · ca. 17,25 €</span>"
   },
   {
-   "en": "Once, good for life. PadSpan Pro includes it.",
-   "de": "Einmal zahlen, gilt lebenslang. PadSpan Pro enthält es."
+   "en": "Once. PadSpan Pro includes it.",
+   "de": "Einmal zahlen. PadSpan Pro enthält es."
   },
   {
    "en": "For homes with a Control4 controller on OS 2. Cloud services for Control4 OS 2 ended on November 1, 2026, and Home Assistant's built-in Control4 integration logs in through that cloud, so it stopped working with OS 2 controllers.",
@@ -1267,12 +1195,8 @@
    "de": "Lichter und Geräte genau platzieren"
   },
   {
-   "en": "Fixture shapes, WLED and Showcase — <span data-until-pass>that is Bright Pro</span><span data-from-pass style=\"display:none\">that takes a Pro key</span>",
-   "de": "Leuchtenformen, WLED und Showcase: <span data-until-pass>Das ist Bright Pro</span><span data-from-pass style=\"display:none\">Dafür brauchst du einen Pro-Schlüssel</span>"
-  },
-  {
-   "en": "<b>Fixture shapes and sizes</b>",
-   "de": "<b>Leuchtenformen und -größen</b>"
+   "en": "Fixture shapes, WLED and Showcase — that takes a Pro key",
+   "de": "Leuchtenformen, WLED und Showcase: Dafür brauchst du einen Pro-Schlüssel"
   },
   {
    "en": "<b>PadSpan Bright</b> is a separate, lighting-only download for people who don't want presence tracking. It's on GitHub at <a href=\"https://github.com/gbroeckling/padspanBright\" target=\"_blank\" rel=\"noopener\">gbroeckling/padspanBright</a>. A PadSpan Pro key works there too, for fixture shapes and the other lighting features.",
@@ -1283,27 +1207,31 @@
    "de": "PadSpan Bright ist der Atlas ohne die Anwesenheitserkennung, mit jedem Licht, Ventilator, Sensor, Schloss, jeder Tür und jedem Fenster auf demselben Grundriss wie die Räume. Es kostet nichts, auch das Platzieren, und für Leuchtenformen, WLED und Automorph brauchst du einen Schlüssel. <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright auf GitHub</a>."
   },
   {
-   "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year, or with <a href=\"#editions\">PadSpan Bright Pro</a> at $35 CAD a year for the lighting half alone. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
-   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €) oder, nur für die Licht-Hälfte, mit <a href=\"#editions\">PadSpan Bright Pro</a> für 35 CAD im Jahr (ca. 23 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
+   "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
+   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   }
  ],
  "attrs": {
-  "A sample house's Atlas on a wall screen: three floors, each light where it hangs, and who is in which room": "Der Atlas eines Beispielhauses auf einem Wandbildschirm: drei Etagen, jedes Licht dort, wo es hängt, und wer in welchem Raum ist",
   "Live Aboard: the house in 3D at night with its lights on": "Live Aboard: das Haus nachts in 3D, mit eingeschalteten Lichtern",
   "PadSpan logo": "PadSpan-Logo",
   "PadSpan running on a wall-mounted panel in the great room, showing the multi-floor map with tracked devices": "PadSpan auf einem Wanddisplay im Wohnzimmer, mit der Karte aller Etagen und den erfassten Geräten",
   "PadSpan™ HA – a control panel on your floor plan, with room presence, for Home Assistant": "PadSpan™ HA – eine Steuerzentrale auf deinem Grundriss, mit Anwesenheit pro Raum, für Home Assistant",
-  "Your whole house on one screen in Home Assistant. Lights, locks and alarms on your floor plan and which room everyone is in. PadSpan Pro furnishes the 3D house, puts your people in it and includes every add-on. Free and open source.": "Dein ganzes Haus auf einem Bildschirm in Home Assistant. Lichter, Schlösser und Alarme auf deinem Grundriss und wer in welchem Raum ist. PadSpan Pro richtet das 3D-Haus ein, setzt deine Leute hinein und enthält jedes Add-on. Kostenlos und Open Source.",
   "PadSpan's first screen on a new install: a Make it a map checklist at 0 of 6, and the Who's where now card with the rooms Hall, Kitchen and Living Room and the devices in each": "Der erste Bildschirm von PadSpan bei einer neuen Installation: eine Checkliste Make it a map bei 0 von 6 und die Kachel Who's where now mit den Räumen Hall, Kitchen und Living Room und den Geräten darin",
   "The demo house's rooms on PadSpan's Overview: three floors stacked one above the other, each room outlined in its own colour with its name": "Die Räume des Demo-Hauses auf PadSpans Overview: drei Etagen übereinander, jeder Raum in seiner eigenen Farbe umrandet und mit Namen",
   "PadSpan's demo house in 3D: three floors pulled apart, furnished, with people, keys and a guest's tag in their rooms": "PadSpans Demo-Haus in 3D: drei Etagen auseinandergezogen, möbliert, mit Personen, Schlüsseln und dem Tracker eines Gastes in ihren Räumen",
   "The demo house's main floor in 3D after dark, with the lights that are on glowing in their rooms, a guest's tag and the keys": "Das Hauptgeschoss des Demo-Hauses nachts in 3D, die eingeschalteten Lichter leuchten in ihren Räumen, dazu der Tracker eines Gastes und die Schlüssel",
-  "An eminently intuitive control panel for Home Assistant. Every light, lock and alarm on your floor plan a tap away, plus room presence. PadSpan Pro adds Furnish and people in the 3D house, the wall screen's extras and every add-on.": "Eine ausgesprochen intuitive Steuerzentrale für Home Assistant. Jedes Licht, jedes Schloss und jeder Alarm auf deinem Grundriss, nur einen Fingertipp entfernt, dazu Anwesenheit pro Raum. PadSpan Pro bringt Möbel und Personen ins 3D-Haus, die Extras für den Wandbildschirm und jedes Add-on."
+  "A sample house's Atlas on a wall screen: three floors, each light where it hangs, and which room each tag is in": "Der Atlas eines Beispielhauses auf einem Wandbildschirm: drei Etagen, jedes Licht dort, wo es hängt, und in welchem Raum jeder Tracker ist",
+  "Your whole house on one screen in Home Assistant. Lights, locks and alarms on your floor plan, and which room your keys, equipment and visitor tags are in. PadSpan Pro furnishes the 3D house and includes every add-on. Free and open source.": "Dein ganzes Haus auf einem Bildschirm in Home Assistant. Lichter, Schlösser und Alarme auf deinem Grundriss, und in welchem Raum deine Schlüssel, Geräte und Besucher-Tags sind. PadSpan Pro richtet das 3D-Haus ein und enthält jedes Add-on. Kostenlos und Open Source.",
+  "An eminently intuitive control panel for Home Assistant. Every light, lock and alarm on your floor plan a tap away, plus which room your keys, equipment and visitor tags are in. PadSpan Pro adds Furnish, the wall screen's extras and every add-on.": "Eine ausgesprochen intuitive Steuerzentrale für Home Assistant. Jedes Licht, jedes Schloss und jeder Alarm auf deinem Grundriss, nur einen Fingertipp entfernt, dazu, in welchem Raum deine Schlüssel, Geräte und Besucher-Tags sind. PadSpan Pro bringt Möbel ins 3D-Haus, die Extras für den Wandbildschirm und jedes Add-on."
  },
  "raw": {
   "style=\"margin-top:auto\">Install free</a>": "style=\"margin-top:auto\">Kostenlos installieren</a>",
   "style=\"margin-top:auto\">Get Pro</a>": "style=\"margin-top:auto\">Pro kaufen</a>",
-  ">Donate with PayPal</a>": ">Mit PayPal spenden</a>"
+  ">Donate with PayPal</a>": ">Mit PayPal spenden</a>",
+  ">Buy PadSpan Pro with PayPal</a>": ">PadSpan Pro mit PayPal kaufen</a>",
+  ">Buy PadSpan Pro for life with PayPal</a>": ">PadSpan Pro auf Lebenszeit mit PayPal kaufen</a>",
+  ">Buy two years of PadSpan Pro with PayPal</a>": ">Zwei Jahre PadSpan Pro mit PayPal kaufen</a>",
+  ">Buy</a>": ">Kaufen</a>"
  },
  "whatsnew": "  <div class=\"kick\">Neuigkeiten</div>\n  <h2>Was sich geändert hat</h2>\n  <p class=\"lede\">Die Versionshinweise gibt es nur auf Englisch: <a href=\"/?hl=en#whatsnew\">in einfachen Worten auf der englischen Seite</a>, mit allen Versionen seit v0.21, und jede einzelne Änderung im <a href=\"https://github.com/gbroeckling/padspanHA/blob/main/CHANGELOG.md\">Changelog</a>.</p>"
 }

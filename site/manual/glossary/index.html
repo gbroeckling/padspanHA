@@ -137,7 +137,7 @@ receivers decides the room first (<a href="/manual/calibration/">chapter 11</a>)
 <p><b>Floor.</b> A Home Assistant floor (Settings → Areas, labels &amp; zones). Each floor can have floor plans
 and its own height.</p>
 <p><b>Floor plan.</b> A picture of a floor, uploaded in Mapping (or made from a blank floor, a phone's room
-scan or a robot vacuum's map). Once its <b>scale</b> is set (a measured length on it), things drawn on it
+scan or a robovac's map). Once its <b>scale</b> is set (a measured length on it), things drawn on it
 can go onto the map of the house.</p>
 <p><b>Follow, followed.</b> Following a device (on the Follow screen) watches it more closely: alerts when
 it changes room, arrives or leaves, and, with Room-change tag events on, the <code>padspan_room_change</code>
@@ -147,7 +147,8 @@ Assistant 2026.10 and older.</p>
 <p><b>Health.</b> The screen that gathers PadSpan's checks; the status dot opens it. <b>Problems found</b> is its
 list of things that can put devices in the wrong room.</p>
 <p><b>iBeacon.</b> A beacon format with a fixed UUID, major and minor number. PadSpan follows an iBeacon by
-those, not by its address.</p>
+those, not by its address. Only where several beacons send the same ID does it tell them apart by
+their addresses.</p>
 <p><b>IRK (Identity Resolving Key).</b> A phone's or watch's secret key for its changing Bluetooth
 addresses. With it, PadSpan can tell that all those addresses are the same phone. Added in Bluetooth →
 IRK Manager, or in Home Assistant's Private BLE Device. PadSpan never sends one anywhere and hides

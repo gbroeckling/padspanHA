@@ -658,7 +658,7 @@ def _place(a: dict[str, float], b: dict[str, float]) -> tuple[float | None, int]
 # says who it is: Calibration's capture matches adverts by address and all_addresses.
 _LIVE_FIELDS = ("rssi", "age_s", "last_seen", "sources", "room", "last_room", "away", "room_held", "room_unsure",
                 "x_m", "y_m", "floor_id", "outside", "knn_confidence", "room_confidence", "rssi_margin_confidence",
-                "_smoothed", "_stale")
+                "placed_by", "floor_split", "_smoothed", "_stale")
 
 
 def overlay(objects: list[dict[str, Any]], links: LabelLinks) -> list[dict[str, Any]]:

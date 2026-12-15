@@ -59,10 +59,10 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/ai_wizard_offer.js"),
     "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js"),
     "beacon": ("views/calibration.js#beacon",),
-    "screens": ("views/overview.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",
+    "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",
                 "views/follow.js", "views/locate.js", "views/occupancy.js", "views/plan_viewer.js"),
     "health": ("views/health.js", "views/diagnostics.js"),
-    "devices": ("views/receivers.js", "views/devices.js", "views/objects.js", "views/device_name.js"),
+    "devices": ("views/receivers.js", "views/switched_off.js", "views/devices.js", "views/objects.js", "views/device_name.js"),
     "bluetooth": ("views/bluetooth.js",),
     "settings": ("views/settings.js",),
     "tracking": ("views/settings.js#tracking",),
@@ -80,11 +80,13 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "rooms": ("views/rooms.js", "views/lights_follow.js"),   # Lights follow people: set up room by room
     "traceback": ("views/traceback.js", "views/insights.js", "views/busy_times.js", "views/house_activity.js", "views/share_replay.js"),
     "atlas1": ("lights_panel.js", "views/alarm_panel.js", "views/atlas_aboard.js", "views/atlas_heatmap.js", "views/atlas_screen.js", "views/atlas_heights.js", "views/scene_row.js", "views/light_codes.js", "views/iso_lights.js",
-               "views/room_controls.js", "views/energy_map.js"),
+               "views/room_controls.js", "views/energy_map.js",
+               # Tell a person (2026-12-06): its sheet, opened from a person's card on the map.
+               "views/tell.js"),
     "atlasmap": ("views/lights_map.js",),
     "atlasmap2": ("views/lights_map.js#atlasmap2",),
     "aboard": ("views/live_aboard.js",),
-    "aboard2": ("views/live_aboard_panel.js", "views/live_aboard_people.js", "views/live_aboard_tracked.js", "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_director.js", "views/live_aboard_show.js", "views/live_aboard_motion.js", "views/live_aboard_devices.js", "views/live_aboard_use.js", "views/live_aboard_walk.js", "views/robovac_card.js", "views/robovac_findings.js",
+    "aboard2": ("views/live_aboard_panel.js", "views/live_aboard_people.js", "views/live_aboard_tracked.js", "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_director.js", "views/live_aboard_show.js", "views/live_aboard_motion.js", "views/live_aboard_devices.js", "views/live_aboard_use.js", "views/live_aboard_walk.js", "views/figure_card.js", "views/robovac_card.js", "views/robovac_findings.js",
                 "views/wifi.js"),
     "furnish": ("views/live_aboard_edit.js", "views/live_aboard_furnish.js", "views/live_aboard_house.js"),
     "furnish2": ("views/live_aboard_strip.js", "views/live_aboard_runs.js", "views/live_aboard_photo.js", "views/live_aboard_import.js"),
@@ -103,13 +105,18 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/robovac_tighten.js", "views/robovac_found.js",
               # The robot card's map and the robot's own settings (2026-11-30).
               "views/robovac_own.js",
+              # The vacuum-or-mop chips at the top of both robot cards (2026-12-08).
+              "views/robovac_mode.js",
               # The Mapping block's words written since 2026-11-29 (the rest of it is still English only).
-              "views/vacuum_import.js",
-              "views/robovac_beacon.js", "views/robovac_beacon_line.js"),
+              "views/vacuum_import.js"),
     # The robot card's Set up (2026-12-01: the guided line-up took robot past its budget). German first, like robot.
     "robot2": ("views/robovac_setup.js",
                # Several robots in one house (2026-12-01): their tabs, adding and removing one.
-               "views/robovac_fleet.js"),
+               "views/robovac_fleet.js",
+               # The Cleanup card (2026-12-11), on the robot's card and in Calibration.
+               "views/cleanup_card.js",
+               # The Beacon improvement program (2026-12-13: the card's Floors from the robot took robot to its budget).
+               "views/robovac_beacon.js", "views/robovac_beacon_line.js"),
 }
 SERVER = "server"
 

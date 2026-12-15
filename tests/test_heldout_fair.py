@@ -128,3 +128,15 @@ def test_the_plan_gate_judges_outlines_by_the_spots_own_rooms():
     assert label["knn"]["rooms_right_pc"] < 100
     src = (ROOT_CC / "plan_ai.py").read_text(encoding="utf-8")
     assert src.count('floor_id=floor_id, truth="label")') == 2
+
+
+def test_a_beacon_told_apart_from_its_pack_is_still_one_test_spot():
+    """Its older automatic points are under the id the pack shared, its newer ones under its own (shared_beacons.py).
+    Two beacons of one pack that each have their own stay two."""
+    own = _spread("West", 0.0, 4.0, 8) + _spread("East", 4.5, 9.5, 8)
+    bare, a, b = "ibeacon:u:5:6", "ibeacon:u:5:6:AA:00:00:00:00:01", "ibeacon:u:5:6:AA:00:00:00:00:02"
+    tested = lambda extra: H.evaluate(own + extra, room_at=room_at)["knn"]["spots"]      # noqa: E731
+    alone = tested([_pt(3.0, 9.0, "West", 1, dev=bare)])
+    assert tested([_pt(3.0, 9.0, "West", 1, dev=bare), _pt(3.0, 9.0, "West", 2, dev=a)]) == alone
+    assert tested([_pt(3.0, 9.0, "West", 1, dev=a), _pt(8.0, 9.0, "East", 2, dev=b)]) == alone + 1
+    assert tested([_pt(3.0, 9.0, "West", 0, dev=bare), _pt(3.0, 9.0, "West", 1, dev=a), _pt(8.0, 9.0, "East", 2, dev=b)]) == alone + 1

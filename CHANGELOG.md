@@ -4,6 +4,414 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.352 — One device's name never hides another's; The robot's cleans add calibration points again (2026-12-14)
+
+### New
+- **Rugs and Furniture switches for what is built from a robot's map**, on the robot's card and in Furnish: lay out its rugs, its furniture, or both (both on, as before). With only Rugs on, the robot's card says **Lay out its rugs**.
+
+### Changed
+- **The robot's card lists each clean's readings, how many became calibration points, and why the others did not** (a point already close, too few receivers, a test spot, and so on), including cleans that added none.
+
+### Fixed
+- **On the Tilted map, the Flat map and the Atlas, one device's name never hides another's.** Devices that would be drawn on top of each other are shown as one dot with a count and one label listing every name, the ones here first, each line its own device. A device that is away is greyed by the same rule everywhere in PadSpan, so one last heard hours ago no longer draws bright on top of a phone that is here. On the Atlas this holds in Traceback playback too.
+- **A robot clean on Heavy adds calibration points.** A 101-minute clean could stop only 3 times, two of those went to the survey's test spots, and the one left was thrown out, so it added nothing. Heavy now has no fixed number of stops: your 30 % decides (about 17 in a clean that long), one stop in four goes to a test spot, and the moments the robot stood still on its own become points too once PadSpan has proven the tag was on it. Replayed on a real house: the same clean gives 24 points instead of 0.
+- **"Beacon fell off" no longer goes off when the tag is on.** Readings too noisy to show a change counted as "nothing changed", and two 20-second windows in a row were enough to tell your phone. Now only steady readings on receivers close enough to show a change count, it takes about two minutes of the robot cleaning well away, and if the same clean's readings follow the robot again with nobody pressing **It's back on**, the alarm clears and the clean's readings count. The check at the dock only calls a fall when the tag reads far below its nightly reading there, not the few dB a day at the dock differs from 3 am.
+- **The tag is proven from the readings, not by asking you.** A tag can fall off but can't climb back on, so once a later reading shows it riding the robot, every reading before it in that clean is proven too. A short stop and a long one compare on the receivers both heard, and two readings close together no longer count against each other.
+- **The robot is never left paused by its own map.** A robot whose reported position wobbles while it stands paused was taken for being moved by someone, and stood paused until someone pressed Resume. It is now resumed, and only that reading is left out. How still it must stand to count follows the robot's own measured wobble instead of a fixed 10 cm.
+- **The program turns itself off only after two failed resumes in a row**, not two ever.
+
+---
+
+## 0.38.351 — The Overview tidied, and the Overview as a wall screen (2026-12-14)
+
+### New
+- **The Overview as a wall screen.** Open `/padspan-ha?kiosk=1` and the Overview becomes a wall, as the Atlas does with `/padspan-lights?kiosk=1`: the map fills the screen with its floors arranged for that screen, People in building and the counts in a column beside it, everything scaled for the distance. The buttons over the map fade after 30 seconds, nothing that sets things up is shown, Home Assistant's sidebar is hidden, and night dimming and the burn-in shift from Settings → Atlas → Wall screens apply too. It is a wall at the same tier as the Atlas's plain wall mode.
+- **Fit to screen.** A button beside Reset on the Overview's map sets Gap and L/R so the whole house is drawn as large as your screen allows; Save keeps it. Gap now goes to 420 and L/R to ±520, the Atlas's range.
+
+### Changed
+- **A tidier Overview.** The counts under the map have small labels instead of labels as big as their numbers, and fill the row. Positioning Diagnostics sits beside People in building, over Track Your Phone, and the version line is small on the title row, so the map starts higher. The map's toolbar uses one text size, and the chips and small buttons across PadSpan are a whole 11 px.
+
+---
+
+## 0.38.350 — Guests no longer asks whether a stay is over (2026-12-13)
+
+### Changed
+- **A guest who is away for a couple of days is left alone.** PadSpan no longer sends "is Sam's stay over?" after two days without the guest's tag being heard, because someone who has gone out and is coming back doesn't need it. A stay whose tag isn't heard for a week still ends by itself, and you are told. The `padspan_ha_guest` event no longer fires with `type` `reminder`.
+
+---
+
+## 0.38.349 — Visitors on the Atlas (2026-12-13)
+
+### New
+- **The Atlas lists your visitors.** On a house that uses Guests, the Atlas's lower left corner shows each visitor in the house now and the room they are in ("in the house" until their tag is placed in a room), whether Show people is on or not. It shows on the Atlas's new layout (PadSpan Pro's, and every wall screen's), and nothing while no one is visiting. With Enhanced security on, only an administrator's screen shows the names.
+
+---
+
+## 0.38.348 — An iPhone tracked without outside help; The Overview's floors follow Gap, and open screens follow each other; the Overview's maps are the Tilted map and the Flat map (2026-12-13)
+
+### New
+- **A ready-made key reader in Bluetooth → ESPHome Configs.** An iPhone or Apple Watch is followed by its Bluetooth key, which it hands over once when it pairs with an ESP32 running irk-capture by Derek Seaman. The new config turns a spare ESP32 into that key reader: pinned to irk-capture v1.7.12, ESP-IDF, your secrets filled in as in the other configs, with a link to the project. It starts as a keyboard, so set its BLE Profile to Heart Sensor in Home Assistant before pairing an iPhone or Apple Watch. It can't be a Bluetooth proxy at the same time.
+- **The room-scan walk-through says up front when your phone has no LiDAR.** Its first screen names the iPhones and iPads you signed in to Home Assistant with and says which of them can scan a room (an iPhone 12 Pro or newer Pro, an iPad Pro from 2020 on). When none can, it says so and offers the other ways to get a plan. A model PadSpan doesn't know keeps the question as before.
+
+### Changed
+- **The Overview's maps have plain names: the Tilted map and the Flat map.** The stacked floors drawn at a slant, called the 3D map until now, are the Tilted map; the view from straight above, called Overhead or 2D Map Mode, is the Flat map. The toolbar buttons say ▣ Flat map and ◈ Tilted map, Settings → Appearance calls the switch Overview map, and Calibration's Tune and Beacons, the help and the manual use the same words. "3D" is kept for the Atlas's 3D house, Live Aboard. Nothing you set changes.
+- **Mapping's 3D Stack tab is called Line up floors**, and its Stack Level column is Floor level. Every hint that pointed to 3D Stack now points to Line up floors.
+
+### Fixed
+- **An iPhone on the Overview gets its own Setup.** Track Your Phone gave an iPhone the Android steps ("BLE Transmitter sensor not enabled") unless the iPhone Setup Path was turned on, and its key help said it was "already tracked via iBeacon". Now an iPhone's Setup opens the key reader's steps in Bluetooth → IRK Manager, with its name and its person already filled in (the Home Assistant person the phone belongs to). In Basic it opens just those steps, and they link to a page that puts a key reader on any spare ESP32 from your browser. A key saved from the row, or from the steps its Setup opened, belongs to that phone: the row then says **Tracked by its key** and the room it is in, and the phone is followed on the map, as an Android phone is when you press Track. A key PadSpan already had from before can be given its phone the same way. A Mac running the Companion app is not taken for a phone.
+- **Saving a key asks its name and whose it is.** An iPhone's or iPad's row on the Overview, the IRK Manager's Add & validate, the Bluetooth page's Private BLE card, and Settings' Add IRK and Auto-detect now name the key and can give it to a person, as the phone wizard already did. Left blank, a key is saved under the name it always was. Android phones' rows are unchanged. Keys already saved are untouched, and each key is still kept where that button always kept it.
+- **Out-of-date words about getting a key.** The steps no longer say the key is printed on the ESP32's serial output (irk-capture shows it in Home Assistant), the iPhone pairs with "IRK Capture" under the Heart Sensor profile, "no Private BLE Device entries" is no longer called "not installed", Auto-detect says it looked at the key readers too, and a step that sent you to a card behind a setting now sends you to the iPhone's row on the Overview.
+- **Gap and L/R move the Overview's floors, with Outdoor on or off.** The map kept the spacing it was opened with: moving Gap only thickened the floor slabs and changed the margins, and the floors jumped to the new spacing the next time the screen was drawn again (turning Outdoor on or off, or Save), a low Gap piling them on top of each other. Now the floors move with the slider over its whole range, and the top floor is no longer cut off after a change.
+- **A device followed on one screen shows on every open screen, and a Follow elsewhere no longer undoes it.** Each screen read the followed list once and sent its whole copy back with every Follow, Unfollow or Delete, so a screen opened earlier (a wall screen, a phone) dropped what another had followed. Now each screen takes the list with its settings every 30 seconds, and a click changes only its own device on the server.
+- **People in building keeps counting on an open Overview.** It was read once when the Overview opened; it now follows within 30 seconds.
+- **The Flat map shows new devices without a reload.** It was drawn once and never again until a click; it is now drawn again every 20 seconds.
+
+---
+
+## 0.38.347 — Floors from the robot, one press from its card (2026-12-13)
+
+### New
+- **Floors from the robot on the robot's card.** Under In 3D, beside Build furniture from its map, a Dreame or MOVA robot's card has Floors from the robot. It opens Mapping → Furnish and presses the same button there, so each room with no floor chosen yet gets the floor type the robot's app keeps for it. Shown only where Furnish offers it.
+
+### Changed
+- **The robot's photos go to the AI only when you press Send.** Floors from the robot used to ask you to press it again within a minute to send its photos. Now a panel opens that says how many photos there are, which AI would read them and what they can show, with a Send button. Pressing Floors from the robot again never sends them.
+
+---
+
+## 0.38.346 — Build furniture from the robot's map (2026-12-13)
+
+### New
+- **Build furniture from its map, on the robot vacuum's card.** Under **Setup and results**, one button opens Mapping → Furnish with the robot's map under the house and places the beds, sofas, tables, counters and rugs it found, as one step: drag and change them, one **Undo** takes them back, and nothing is kept until **Save**. Its number is how many it would place. It shows where Furnish can show the robot's map (PadSpan Pro, Live Aboard on, its map linked to a floor).
+
+---
+
+## 0.38.345 — The robot's floors and doorways, for every robot (2026-12-13)
+
+### New
+- **Doorways and openings for any robot vacuum.** A Dreame or MOVA robot's map lists its doors. For any other robot, PadSpan now finds them on its map: along each wall two rooms share, where the robot reached floor right across the wall line, it drove through. **Doorways and openings** in Furnish uses the robot's own list first and these after.
+- **The robot's card says where its map goes in 3D.** Under **Setup and results**, **In 3D** points to Furnish's **From the robot's map**. For a robot that keeps photos of what it finds on the floor, **Photos of what it finds, for each floor's colour** switches them on or off on the robot. Those photos go through the robot maker's cloud; PadSpan sends them to your AI only when you ask, in Furnish.
+
+### Changed
+- **Rugs, tuned on a house with rugs and no carpet.** The robot's rugs show the first time PadSpan reads its map, with no second clean to wait for. A big area rug (14 or 16 m²) is no longer dropped as too big for furniture, and a speck under 0.3 m² is left out. Only a carpet covering nearly all of its room (85 % or more) counts as that room's fitted carpet. A bath mat over half the floor is a rug.
+
+---
+
+## 0.38.344 — Floors, doors and people at rest, published (2026-12-13)
+
+### Fixed
+- **0.38.343 was never published.** One of GitHub's checks stopped it, so it stayed a draft that no install was offered. This release is the same, with that fixed: everything listed under 0.38.343 below (softer Classic highlights, shiny floors, people through doorways and openings and sitting down, floors from a photo, and the robot vacuum's rugs, doorways, openings and floors) comes with it.
+
+---
+
+## 0.38.343 — Floors, doors and people at rest (2026-12-13)
+
+### New
+- **Read a floor from a photo.** Tap a room's floor in Furnish and use **Read the floor from a photo**: the AI you chose in **Settings → AI** says what the floor is made of and its colour, and sets both. It works with whatever AI Task your Home Assistant has, local (Ollama) or cloud (OpenAI, Google, Anthropic). The photo is made small, sent once, and kept nowhere. A room's floor can also have **Its colour** now, instead of the material's.
+- **Floors from the robot vacuum.** Under **Build ▾ → From the robot's map**, **Floors from the robot** gives each room that has no floor yet the floor type the robot's app keeps for it (tile or wood; a room nearly covered by one of its carpets, carpet). Floors you chose are never changed. Where the robot keeps photos of what it finds on the floor (its obstacle pictures), it tells you how many and which AI would read them, and sends nothing until you press it again; then up to eight are read for each room's material and colour, five minutes at most.
+- **Rugs from the robot vacuum.** A robot whose carpet sensor found rugs offers each one in Furnish as a rug where it lies, so the 3D floor shows carpet and hard floor. A carpet deleted in the robot's app is left out.
+- **Doorways and openings from the robot vacuum.** **Doorways and openings** cuts into the walls each passage the robot's map names between two rooms, placed the way a door from a file is: a doorway where it is about a door's width (at least a door wide), an opening with no wall over it where it is wider. Anything already drawn there is left alone. In **Edit**, **Over it** switches a doorway between a wall over it and none. The robot items show only for a Dreame or MOVA robot through its Home Assistant integration; carpets and floor types need no AI.
+- **People use the doors.** Going into another room, a person walks through the door, doorway or opening between the two instead of through the wall. With none drawn, they cross at the middle of the wall the two rooms share.
+- **People sit down.** Someone who stays put by a sofa, a chair or a bench walks over and sits, and gets up before they walk anywhere else. On **High**, someone standing shifts their weight or looks round now and then. A person standing or seated still costs no drawing between those moments.
+
+### Changed
+- **Softer highlights in Classic.** In Classic's colours (Classic, and the Atlas's look with Showcase off), a brightly lit surface eases toward white instead of turning flat white, and the darks are a little deeper, so the house has more contrast. Names, chips and glows keep their exact colours.
+- **Shiny floors on High.** Wood, tile, stone and concrete floors show the lamps and the sun as soft reflections that move with the view. Tile shines most, carpet not at all, and a room with no floor material a little.
+- **Floors and walls in the Atlas's look.** Floor materials and wall colours from Furnish now also show in the Atlas's look with Showcase off, which uses Classic's colours.
+
+---
+
+## 0.38.342 — PadSpan for administrators only (2026-12-12)
+
+### New
+- **PadSpan for administrators only.** In a home where other people sign in to Home Assistant too, an administrator can now keep PadSpan HA and the Atlas to administrators: nobody else finds them in the sidebar or can open them. It is off until you turn it on, under Settings → Tracking → Privacy, updates and feedback → **Who sees PadSpan**, and it takes effect at once, without a restart. The room sensors PadSpan makes are ordinary Home Assistant entities, so everyone signed in can still see those. A wall screen signed in as someone who isn't an administrator loses the Atlas too. With Help improve PadSpan on, the report says whether it is on. Thanks @benjestoserver-wq (#114).
+
+---
+
+## 0.38.341 — Vacuum first, then mop (2026-12-12)
+
+### Fixed
+- **Vacuum, then mop, at the top of both robot cards.** Robots that can vacuum a room first and mop it after (Dreame, MOVA, Ecovacs, Valetudo with a mop) have a mode for it, but PadSpan took it for the one that does both in a single pass and never offered it. It has its own button now: **Vacuum**, **Mop**, **Vacuum, then mop** and **Both at once**. Some robots offer it only while they are not cleaning, so pick it before the clean starts.
+
+---
+
+## 0.38.340 — A Go button that looks like one (2026-12-12)
+
+### Changed
+- **Go on the robot vacuum's card stands out.** After you pick rooms, **Go** is now a tall amber pill with a play mark, on the robot's own card and on the Atlas's robot card. It used to look like one more picked room. What it does is unchanged: it starts the rooms you picked, in the order you picked them.
+
+---
+
+## 0.38.339 — Lamp light that glows (2026-12-12)
+
+### Changed
+- **Lit bulbs glow in Live Aboard.** A light that is on used to be a flat bright disc. It now has a hot middle and a soft bloom round it, wider for bigger fixtures.
+- **A warm bulb warms a wall, it no longer paints it orange.** The light a lamp throws on walls, floors, furniture and people leans to white, so a room lit at night looks lit, with its own colours still showing.
+
+---
+
+## 0.38.338 — Lifelike people, rebuilt (2026-12-12)
+
+### New
+- **Two more haircuts** (a ponytail, curly) and **eye colour**, on the figure's card (hold a person) and in Furnish → People & devices. Glasses now have rims and arms, and a cap has a crown and a peak.
+- **The card's figure breathes** while it stands, and fills its frame.
+
+### Changed
+- **Lifelike figures are rebuilt from the head down.** The first lifelike figures (0.38.337) were tubes and balls. Now the body is shaped (a chest, a waist, shoulders, calves), the head is sculpted with a jaw, a nose, a brow and ears, and the face is painted on: eyes, brows, a mouth, and a beard where there is one. Hands have thumbs and shoes have soles.
+- **A real walk.** Each foot now stays where it is put down while the body passes over it, the heel rises before the toe leaves, the hips and shoulders turn against each other, and a person turns to face the way they are going instead of snapping round.
+- **Clothes read as clothes.** A collar on a T-shirt, cuffs on long sleeves, a hood, pocket and strings on a hoodie, a zip and collar on a jacket, a belt with tucked-in tops, socks with shorts and skirts.
+- **A soft shadow under each figure**, so people stand on the floor.
+
+### Fixed
+- **The card's Save, Cancel and Remove stay in sight** on a short screen.
+
+---
+
+## 0.38.337 — People who walk, and a card to dress them; Unreadable pins remove nothing (2026-12-12)
+
+### New
+- **Lifelike people in Live Aboard.** A person's figure can now be **Lifelike**: a body with arms and legs that walks on them when the person moves, turns the way it is going and stands still when they do. Until now a figure was one smooth shape that slid across the floor. Each step is as long as the figure's stride, so its feet do not slide.
+- **Clothes.** A lifelike figure wears what you pick: a T-shirt, long sleeves, a hoodie or a jacket; trousers, shorts or a skirt; each in its own colour, with the shoes' colour and a beard. Height, build, hair, skin, glasses and a cap are as before.
+- **Hold a person to change their figure.** Press and hold someone in Live Aboard and their figure's card opens, with the figure walking beside its settings. **Save** keeps it and the house shows it at once; **Remove figure** takes it away. Someone with no figure yet gets a new one there. A tap still shows their small card. The card does not open on a wall screen.
+
+### Changed
+- **Nothing changes by itself.** A figure you made before stays the simple one it was until you change it to **Lifelike**. A new figure starts lifelike. Furnish → People & devices has the same settings.
+- **A figure from a photo** now reads the clothes too. It never picks which body the figure has, nor a beard.
+
+### Fixed
+- **Calibration → Model → Remove them** does nothing when PadSpan cannot read which beacons are pinned. Before, a failed read counted as "nothing is pinned", and the button would have offered every pinned beacon's automatic points for removal. No house is known to have met this.
+
+---
+
+## 0.38.336 — Automatic points go with their pin (2026-12-12)
+
+### Changed
+- **The carried-off guess from 0.38.333 is gone.** PadSpan no longer judges from a pinned beacon's signal whether it was carried off, and Cleanup no longer lists a pinned beacon's automatic points.
+- **Keep it and It's placed right on the Cleanup card have an Undo**, under Your changes, like every other change there.
+
+### Fixed
+- **A beacon's automatic points stayed for good after it was unpinned.** A pinned beacon adds calibration points by itself, at the spot where it is pinned. When you unpinned it, those points stayed and PadSpan kept using them, though nothing said the beacon was still there. Now unpinning a beacon removes its automatic points with it, after a backup.
+- **Points left by beacons unpinned earlier.** Calibration → Model shows how many there are, with **Remove them** (calibration is backed up first). Nothing is removed until you press it, and the points you collected yourself are never touched.
+- **A point moved on the Cleanup card was still drawn at its old place** on Calibration's maps. It is drawn where it now is, and so is one put back with Undo.
+- **Cleanup's fingerprint check before a change** now matches points the way live matching does.
+- **A robot reading that became a calibration point was counted twice** in PadSpan's own test, on the Cleanup card and in the receiver check.
+- **A receiver with no calibration reading yet** is read at your house's usual signal strength, like the other receivers.
+- **In a house with too few spots to test**, the signal lines are worked out again when its points change.
+
+---
+
+## 0.38.335 — Withdrawn (2026-12-11)
+
+### Changed
+- **This beta was withdrawn the evening it came out, and its change is undone.** It stopped using every pinned beacon's automatic calibration points unless the beacon was a TV, in every house and without asking. Nothing was deleted: a house that installed it has all its points counting again with the next version.
+
+---
+
+## 0.38.334 — Lights that share a power team's colour and keep their own on and off (2026-12-11)
+
+### New
+- **Same colour, own on and off.** Lamps and uplights that switch by themselves (on a smart plug, say) can be in a power team for its colour alone. While one is on it shows the team's colour: the day's, one you picked, or Sleep. The team never switches it. Find it in Settings → Atlas → Power teams, under **Same colour, own on and off**. Pick the plug that powers the light and its colour is set as soon as it comes back on. The team's card lists these lights, and a tap opens that light's own card.
+- **A colour set by hand can stay for the day.** Tick **A colour set by hand stays for the day** under Advanced on a team's card. The colour then comes back after off and on, and after a restart, until four in the morning. It is off unless you tick it.
+
+### Changed
+- **Lights follow the colour picker while it is open.** On a light's card, the colour was sent only once the picker closed.
+
+### Fixed
+- **A new light in a team follows the day from the start.** A light that reported its brightness and white a moment after coming on was taken as set by hand, and the team stopped following the day.
+- **A colour set on one of a team's bulbs is kept even just after the day has moved it.** For 40 seconds after each step of the day, a change made in Home Assistant was put back a minute later.
+- **A bulb that missed a colour picked for its team is sent it again.**
+- **A bulb that can't go as warm as the day asks is no longer called missing.** One whose warmest white is 2700 K, asked for 2200 K after sunset, was asked again every minute and shown as not answering.
+- **"Off" is only asked of a team that has a power source.** Settings showed it for teams without one too.
+
+---
+
+## 0.38.333 — Calibration, receivers and the robot now work as one: a better radio model, a robot calibration slider, and a Cleanup card (2026-12-11)
+
+### New
+- **A better radio model, tested on your own house.** Live positions depend on how far away each receiver's signal means. PadSpan used to draw one line per receiver through every beacon at once, strong and weak together, and in some houses most receivers ended up with no usable line. Now each beacon has its own strength, and a beacon that sat at a spot counts as one look at it. PadSpan tests both ways on your calibration spots and uses the new one only where it clearly does better in your house. No calibration point is changed.
+- **It keeps itself up to date.** The model is worked out again a minute or two after calibration, a receiver or a wall changes. Before, it waited until somebody pressed Compute Model or opened Health.
+- **Calibration from the robot is a slider: Off, Light, Medium or Heavy.** It decides how much each room location run, and now each Beacon improvement program reading, adds to calibration. Your earlier choice is carried over. Apply to earlier runs is still there, with its backup and Undo.
+- **Cleanup, a new card on the robot's card and in Calibration.** It lists points the robot's readings have contradicted at 4 spots or more, and receivers that seem placed in the wrong spot or changed since you calibrated. You choose what happens, one at a time: the card first says what the change does to positions over the whole house, backs up, and can undo it.
+- **Beacon fell off.** When the tag comes off the robot, its card says so, the robot button on the Atlas flashes, and your alert phones are told once.
+
+### Changed
+- **Portable beacons are used as portable.** A pinned beacon that is carried off adds no calibration points until it is back at its spot. Its points stay good for the place it sat at.
+- **What the robot found, Find mistakes and Cleanup name the same receivers.** They used to have separate checks that could disagree. Receivers and suspected points are now changed in one place, Cleanup.
+- **The robot's room corrections start again when positions change for good** (a receiver moved, a wall drawn, a new radio model), so nothing is corrected twice.
+
+---
+
+## 0.38.332 — Robot vacuum: room location runs on Xiaomi and Roborock (2026-12-09)
+
+### New
+- **Room location runs, and so Find mistakes, on a Xiaomi or Roborock robot.** A Xiaomi robot through the Xiaomi Miio integration, and a Roborock (not a Q7 or Q10), are sent to each spot through Home Assistant once their map is imported from the Xiaomi Cloud Map Extractor camera and lined up with your floor. PadSpan reads where the robot stands from that camera, which reads the robot's map from Xiaomi's cloud about every 5 seconds. A run starts only while the robot is charging on its dock, and PadSpan asks you once before the first one. On its way to a spot Home Assistant calls the robot "cleaning", so PadSpan reads the robot's own status word instead, and a run never takes the trip for someone else's clean. **What works with this robot** links the extractor until its map is imported. Not yet tried on a real Xiaomi or Roborock.
+
+### Changed
+- **Rooms cleaned through Matter or Electrolux are counted under those names** in the opt-in usage report, not as "other", so it shows which integrations clean rooms in real houses.
+
+---
+
+## 0.38.330 — A Roborock's map through Roborock Custom Map; A robot's rooms and your areas in Home Assistant; A saved preset of a robot's rooms notices when a room changed; Name a Valetudo robot's rooms from your floor plan; Rooms on Xiaomi, Roborock and Shark robots (2026-12-09)
+
+### New
+- **Import a Roborock's map from Roborock Custom Map.** Roborock Custom Map (from HACS) gives a Roborock's map as an image entity, not a camera, so **Mapping → Layout → Import from a robot vacuum** never offered it. It's now in the list with the map cameras, and **Read camera** reads its picture, its scale and its rooms (rectangles, named as in the Roborock app) the same way. Its picture doesn't say where the robot is, so the robot isn't shown live on the maps from it, and the import says so instead of offering the live box.
+- **Tie a robot's rooms to your areas from its card.** On a robot that cleans rooms through Home Assistant's own room cleaning (a Roborock, an Ecovacs, a robot running Valetudo over MQTT and the like), Home Assistant cleans one of your rooms only through the robot's rooms tied to it there. Where some of the robot's rooms aren't tied yet, its card now lists them under **Cleaning presets**, each matched to your area of the same name (or, with its map imported, to the room its map puts it in). Untick any that's wrong and press **Tie them in Home Assistant**: it asks once more, listing every tie, and only then saves them in Home Assistant, the same way Home Assistant's own area settings for the robot do. Ties already there are kept. If Home Assistant is already warning that the robot's rooms have changed, that warning stays until you check the ties in Home Assistant.
+- **What works with this robot says how many of its rooms are tied.** On those robots, the card's **What works with this robot** now has a rooms line: how many of the robot's rooms in Home Assistant are tied to your areas, and the names of those that aren't yet, with a link to the robot's page in Home Assistant, where you tie them. Home Assistant leaves an untied room out of every room clean.
+- **Name a Valetudo robot's rooms from its card.** A robot running Valetudo, reached at its own address, now gets the Set up step the Dreame family has. Once its map is lined up with your floor, its card lists each of its rooms with the room of your floor plan it lies in. A room that covers two of yours can be split along your wall, two of its rooms in one of yours can be merged, and then they're named on the robot. It asks once before anything is sent, only with the robot docked, and only offers what the robot's Valetudo can do. Valetudo keeps no backup of the map, so the card says how to undo first: join the two rooms again in Valetudo to undo a split, and change a name back there.
+- **Valetudo over MQTT says where naming is.** Over MQTT Valetudo can't rename rooms, so its card now has a row saying its own address can.
+- **A Xiaomi robot cleans your rooms as zones.** A robot through Home Assistant's Xiaomi Miio integration could only clean the whole house from PadSpan. Once its map is imported from its Xiaomi Cloud Map Extractor camera and lined up with a floor, its presets and room buttons clean your rooms as zones, the same way a Dreame robot's do. Before every clean PadSpan checks that its dock is where it was when the map was lined up; if the robot has made a new map, nothing is sent and the card says to import it again.
+- **The same for a Roborock that Home Assistant can't clean by room.** A Roborock whose Home Assistant has no room cleaning for it yet (an older Home Assistant) gets the same zones, sent through Home Assistant's Roborock integration, up to five at once. A Roborock that already cleans your areas through Home Assistant goes on doing exactly that. The Q7 and Q10 models aren't included.
+- **A Shark robot cleans its own rooms.** A Shark robot through Home Assistant's SharkIQ integration now has its rooms from the Shark app as room buttons and in presets, cleaned by name. Home Assistant's Shark integration only accepts room names in title case ("Living Room", not "TV room"), so a room named otherwise isn't offered: rename it in the Shark app.
+- **Not yet tried on a real robot of any of the three.** These follow each integration's own Home Assistant services. Sending the robot to a spot (room location runs and Find mistakes) still isn't offered on them. Starts are counted in the opt-in usage report, as for every robot, if you have that turned on.
+
+### Fixed
+- **A Roborock's card says what its map needs.** A Roborock through Home Assistant's own integration showed its map picture next to "Its Home Assistant integration has no map PadSpan can read". Its card now says its map needs Roborock Custom Map, with a link to it in HACS, and once that's installed, to import its map from it. Roborock's Q7 and Q10, which Roborock Custom Map doesn't read, still say there's no map PadSpan can read.
+- **Room buttons only for rooms the robot can clean.** On those robots, the room buttons and the preset editor offered every room that's also a Home Assistant area, even one none of the robot's rooms is tied to, and pressing it was refused. They now list only the rooms that are tied.
+- **Advice that can work.** A clean refused because a room has none of the robot's rooms tied to it used to say to match each of the robot's rooms to an area, which can't help a room the robot has no room of its own for. It now says to tie them on the robot's card or in Home Assistant, or to leave that room out.
+- **A room clean Home Assistant would quietly drop is refused instead.** When a robot's map was made again, Home Assistant can still have your area tied to a room the robot no longer has. Home Assistant then leaves that room out of the clean without a word (a Roborock does), and PadSpan said the clean had started. PadSpan now asks Home Assistant for the robot's rooms as you press the preset or room, and if one of the rooms tied to it is gone, it refuses with nothing sent and says to tie its rooms again.
+- **The Atlas card says when the robot never started.** If rooms were sent through Home Assistant and the robot still isn't cleaning a minute later, the robot's card on the Atlas says so for the next ten minutes, and that its integration may have left out rooms no longer on its map.
+- **A preset of the robot's own rooms isn't fooled by a split, a merge or a new map.** A preset made from the robot's rooms was only checked for a room that had gone from its map. But a robot's room keeps its number when it's split or merged, and a new map numbers its rooms the same way again, so a preset could clean half a room, two rooms, or a different room altogether. Presets you save now keep each room's name, and its floor size where the robot's map gives one (a robot running Valetudo at its own address does). If a room loses its name (as a split or a merge leaves it), or its floor grows or shrinks by more than a quarter, pressing the preset is refused with a note to set it up again on the robot's card, and nothing is sent to the robot. A room you only renamed, its floor the same, is still that room. On a robot whose map gives no floor size, any change of name counts. Presets saved before this release work as they always did.
+
+---
+
+## 0.38.329 — A beacon reading no longer leaves the robot paused; Tell a person says why on an older Home Assistant (2026-12-08)
+
+### Fixed
+- **A beacon reading left the robot paused, for good.** When the Beacon program paused a clean for a reading, it took the robot's last reported position as where it stood. On a Dreame robot that position can be a few seconds old, so the first one reported after the robot stopped looked like a move of more than 30 cm, "someone has the robot", and PadSpan let go without resuming it; the clean stood paused until someone pressed Resume. Now the first position reported in the 6 seconds after the pause shows is where the robot stopped, and only a move from there lets go.
+- **On Home Assistant before 2024.10, Tell a person now says it needs 2024.10 or later.** It used to answer "Tell a person is off. Turn it on in Settings", even with the switch on, which sent you to a switch that couldn't help. Tell a person still stays off there, as before: on those versions Home Assistant would run a message's words as a template.
+
+---
+
+## 0.38.328 — Vacuum or mop, at the top of the robot card (2026-12-08)
+
+### New
+- **Vacuum, Mop or Vacuum + mop, at the top of both robot cards.** The robot's own Cleaning mode decides whether it mops, but it sat under Cleaning settings while "Mop extend: on" under Mopping read as mopping, so a room meant for the mop got vacuumed. Now both robot cards start with three chips, the one the robot is set to filled with a ✓; a tap sets it. For robots whose Home Assistant integration has such a setting: Dreame (and MOVA, Mijia, Trouver), Ecovacs, Valetudo over MQTT.
+
+### Changed
+- **Cleaning mode leads the Mopping group** of the robot's own settings, and every setting's options read in words ("Sweeping and mopping", in Home Assistant's own language where it has one) instead of their codes.
+
+---
+
+## 0.38.327 — Puzzle pieces with a slant (2026-12-08)
+
+### Changed
+- **Every puzzle piece is slanted, and every piece leans.** A floor turned 45° from its walls drew as a flat plan seen from straight above, out of place beside the slanted pieces round it. Now every piece keeps the 3D map's slant, none is drawn square to the screen, and each leans a few degrees its own way, like a card laid on a table, with its name tab leaning with it. The tab stands on the piece's top corner instead of floating at the corner of its box.
+- **A small piece moves to the biggest hole it fits.** The packing left a small floor where it slid in while there was room for it at twice the size elsewhere; it now moves there and grows.
+- **No room under the screen's round buttons.** The alarm's dial and the robot's button stand over the map's right-hand corners; the pieces are fitted clear of them.
+
+### Fixed
+- **A wall worked its puzzle out again at every start.** While it opens, a screen draws at two sizes, and it kept only the last arrangement, so the other was worked out again each time. It now keeps up to four.
+
+---
+
+## 0.38.326 — Puzzle pieces: the floors fitted together to fill the screen (2026-12-07)
+
+### New
+- **Puzzle pieces, a new layout for the flat map (⋯ "Show on this screen", off until ticked).** Every floor becomes a piece the shape of its own rooms, and a floor whose rooms stand in separate parts becomes one piece a part. Each piece is turned in its own plane and sized on its own, the pieces are fitted together and then grow into the room left round them, so the whole house fills the screen with every room in sight and no piece covering another. The pieces float over the map with a soft shadow, a glow in their floor's colour, and their floor's name on a tab, so no key row is needed. A screen works it out in a few seconds in the background the first time and keeps it; taps, lights and positions land where they always did. Per screen; the 3D look and the builder are unchanged.
+
+---
+
+## 0.38.325 — A wall keeps the Atlas's look, cuts its top and bottom floors a bit, and remembers its zoom (2026-12-07)
+
+### New
+- **A wall remembers its own zoom.** Zoom or move the map by hand on a wall and that screen opens the same way after a restart; **100%** keeps the whole house the same way. It is kept in that screen's browser only, never in the saved view the other screens share.
+
+### Changed
+- **A wall screen draws its floors as it did before 0.38.324.** The rectangle plates, the usual angle and the saved Spacing and L / R are back; 0.38.324's turned house on floor-shaped plates is gone from walls.
+- **A wall's regular view uses the screen's width.** Edgecut off, a wall opens a little closer than the whole house: the top and bottom floors are cut a bit and the empty bands at the sides shrink. Edgecut still goes further and cuts the left and right too.
+
+---
+
+## 0.38.324 — A wall draws the whole house as large as its screen allows (2026-12-07)
+
+### Changed
+- **A wall screen's floors stand straight on top of each other and fill the screen.** Each floor stands on a plate the shape of its own rooms instead of a rectangle around them, so a floor covers only where it has rooms and the floors stand closer, every room still in sight. The house is turned so it is drawn as large as the screen allows: a long house runs across a wide wall. On a three-floor house the drawing came out about twice as wide, where the saved stack left wide empty bands on both sides. Only wall screens (`?kiosk=1`) change; moving Spacing or L / R by hand on a wall brings its saved stack back, and the saved spacing itself is never changed. Taps, drags and placements land on the same metres as before.
+
+---
+
+## 0.38.323 — Announce from the rail, and by voice (2026-12-07)
+
+### New
+- **📢 in the Atlas's rail opens Announce with the rooms that can speak now as buttons.** Before, the only way in was a room's own sheet, and on a wall a tap on a small room's floor often landed on one of its lights and switched it instead. A screen picks the room it announced in last again. Shown only while Tell a person is on.
+- **🎤 Speak in Announce.** Where the screen's browser may use a microphone, say the message and Home Assistant's own speech-to-text (its preferred Assist pipeline's) writes it into the box; read it, then press Send. Nothing is sent by speaking. A browser allows a microphone only over https: a wall that opens Home Assistant over http needs Chrome started with `--unsafely-treat-insecure-origin-as-secure=http://<Home Assistant address>:8123` (the manual, Alerts → Announce in a room).
+
+---
+
+## 0.38.322 — Announce in a room; This release carries 0.38.321 (2026-12-06)
+
+### New
+- **Announce in a room (with Tell a person on).** Tap a room on the Atlas, on the flat map or in Live Aboard, press **Announce…** on its sheet and type a message. PadSpan says it there, whoever is in the room, with your Home Assistant name first. The same speakers as Tell a person: the room's Assist satellite first, else a matched speaker that gives the music back, else one that is off or idle. A room with nothing that can speak says so at once; nothing goes to a phone and nothing waits. Tell a person's quiet hours, limits and switch apply.
+
+### Fixed
+- **0.38.321 was never published.** One of GitHub's checks found that Tell a person answered a message for a person Home Assistant doesn't have as if the message itself were malformed. It now says that person (or room) is not in Home Assistant. So this release is the first to bring what 0.38.321 had: Audio offers the common speakers without the extra tick, starts music on a Music Assistant speaker (Play), and Tell a person, a message said in the room the person is in (PadSpan Pro, off until you turn it on).
+
+---
+
+## 0.38.321 — Audio starts music on a Music Assistant speaker; Audio offers the common speakers without the extra tick; Tell a person: a message said in the room they are in (2026-12-06)
+
+### New
+- **Play on a Music Assistant speaker, from the room's card.** A Music Assistant player's lines in a room's Audio now have **Play ›**, while it is off too. Its card searches your music (playlists, albums, tracks and artists), lists what was **Recently played** and what is **Liked**, and one press starts it in that room. **Bring the music here** moves what another room's Music Assistant player is playing, with its queue, to this one.
+- **It needs Home Assistant's Music Assistant integration** (Home Assistant 2025.1 or later), and shows what Music Assistant has from the services connected there, such as Spotify and SoundCloud. No radio stations, podcasts or audiobooks. PadSpan itself stores nothing of it and signs in to no music service: every list is asked from Music Assistant when the card shows it. Cover pictures are loaded by your browser from the address Music Assistant gives, which can be the music service's own picture server.
+- **Nothing changes for any other player**, or for a house without Music Assistant: only Music Assistant players get the button.
+- **The opt-in usage report only counts presses**: that the card was opened, that an item was started, that music was brought to a room. Never what was searched for or played. The report is still off unless you turn it on.
+- **Tell a person (PadSpan Pro, off until you turn it on).** Tap someone on the Atlas, on the flat map or in Live Aboard, press **Tell…** on their card and type a message. PadSpan says it only on a speaker in the room that person is in, with your Home Assistant name first ("Sam: dinner is ready"). It is a message for one person, not an announcement to the whole house.
+- **Where the switch is.** **Settings → Tracking → Phones and guest tags → Tell a person**, an administrator's. With it off nothing is drawn, asked, kept or run, and every screen is as it was. It needs **Show people** on, so people are on the map, and Home Assistant 2024.10 or later: on an older one the switch can't be turned on, and its card says so. Once it is on, anyone signed in to Home Assistant can send, a wall screen's user too: one message every 5 seconds each, and at most 6 to one person in a minute from everyone together.
+- **Which speakers can speak without stopping the music.** A Sonos, Music Assistant or Squeezebox player matched to the room in Audio that Home Assistant says can play an announcement, or an Assist satellite in the room's Home Assistant area: these give the music back after the message. A player that can't play an announcement (a Squeezebox player on some Home Assistant versions, 2025.1 among them) is passed over for one that gives the music back. Such a player, or another kind (Google Cast, HEOS, a TV), speaks only while it is off or idle, with no music to stop; while it plays or is paused, the message goes to the phone.
+- **No such speaker near them: their phone.** The message goes to the phone with the Home Assistant app that is one of the person's device trackers, as a notification from you. So does one sent in the quiet hours you set, one whose speech failed, and one for someone still walking from room to room after 45 seconds. Someone at home with neither such a speaker nor a phone can't be reached, and PadSpan says so at once.
+- **Out: held until they are home.** Pick someone who is out in the sheet's **To** list and the message waits, 12 hours at most. Home again, it is said in the first room with a speaker they reach within a minute and a half, or else sent to their phone. A message that waits shows on that person's card with **Cancel** to whoever sent it; an administrator can cancel anyone's. One that is being said or sent at that moment can no longer be cancelled. At most 5 wait for one person and 20 in all; several for one person are said one after the other, the oldest first.
+- **What PadSpan keeps, and what Home Assistant keeps.** PadSpan keeps a message's words only until it is delivered: one said or sent at once is never written to disk by PadSpan, and one that waits is kept in Home Assistant's `.storage` folder until it is delivered or cancelled, or 12 hours have passed, and so it is inside Home Assistant's own full backups until then. It is never in a PadSpan backup, PadSpan writes no message to the log, and turning Tell a person off or a factory reset deletes what waits. Home Assistant keeps a record of its own, which PadSpan can't prevent or delete: its recorder stores the call that says or sends a message, words included, as it does for any automation that speaks or notifies, for as long as it keeps events (10 days unless you changed it), and that record is in Home Assistant's backups. The words themselves are handed to Home Assistant's text-to-speech and notification services: a cloud voice, and any notification to a phone, take them out of the house as those services do.
+- **The opt-in usage report only counts.** How many messages were asked for, said, sent to a phone, held, expired, cancelled or refused, and how many calls failed. Never a name, a room or a word of a message. The report is still off unless you turn it on.
+
+### Changed
+- **Audio's matching card offers the common speakers without the extra tick.** Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang & Olufsen speakers are now listed beside the whole-house systems, each under its own name, so a house with only those no longer opens the card to "No players found". The tick, now **Include other Home Assistant players**, only adds TVs and other players (ESPHome, DLNA and the like); a Chromecast on a TV stays behind it.
+- **A house already set up stays exactly as it is.** Its rooms, its map and the names on its players' rows don't change until an administrator saves the matching card again (any pick in it); from then on the speakers follow the new rule there too.
+- **One speaker, one guess.** Where the same speaker shows both natively and through Music Assistant, the card's first guess puts the Music Assistant one in the room.
+- **The opt-in usage report also counts these speaker systems by name.** Counts only, as for the whole-house systems: how many Sonos, Google Cast or Music Assistant speakers a house has, never which. The report is still off unless you turn it on, and Preview shows exactly what would be sent.
+
+---
+
+## 0.38.320 — Licence fixes (2026-12-06)
+
+### Changed
+- **Buy links go through the licence server.** Each Buy link in Settings → Features → PadSpan licence opens the licence server, which sends you on to PayPal at today's price for your key, or says the item isn't on sale now. PadSpan no longer makes PayPal links itself.
+- **PadSpan Pro stops on a home the key doesn't cover, after 14 days.** A key used on more homes than it allows (a third home or more while Help improve PadSpan is off on one of them, or too many new homes in one month) kept Pro on the extra home for good. That home now gets 14 days, and the licence card says what happened and how to fix it.
+- **The free trial is offered once per home.** A home that had its trial, an add-on key's home included, is not offered or given another.
+- **A trial key typed in by hand needs the usage report on**, as a tester key does, and keeps it on until the trial ends.
+- **The 30% pair price** for Advanced map creation and Robot vacuum is offered only while the other add-on is running, not in the 14 days after it ends.
+- **PadSpan Bright Pro and its changeover to Pro are no longer sold.** A PadSpan Bright install offers PadSpan Pro instead. A Bright Pro key you already have keeps working.
+
+### Fixed
+- **A free licence bought in place lets the usage report go.** A trial or a free year turned into a paid key kept the report locked on for the whole paid term. It is released once the licence server says the key is paid for.
+- **A partial answer from the licence server changes nothing.** Entering a key while the server answered only in part could store an add-on key as Pro with no end date; the card now says the server didn't answer in full and stores nothing. The daily check no longer clears what the licence card says about this home on such an answer.
+- **A home the licence server turned down no longer says the licence expired.** When a key is already on all its homes, is paused for new homes, or a home was removed from it, the licence card said the licence had expired and offered a renewal that would not have helped. It now says PadSpan Pro stops on this home, why, and what to do, for an add-on key too. Such a home is also no longer shown the end-of-trial card or the add-on sale card.
+- **Restoring an older backup never brings back a key the licence server refused.**
+- **An answer PadSpan can't read is treated as no answer**, and a refusal it doesn't recognise changes nothing.
+
+---
+
+## 0.38.319 — Throwaway addresses from ESPresense no longer slow Home Assistant; Pick several rooms on the robot vacuum's card, then Go (2026-12-04)
+
+### New
+- **Pick rooms, then Go.** On the robot vacuum's card, a tap on a room now picks it (it fills in green with a ✓) and a second tap lets it go. Once a room is picked, a **Go** button appears after the rooms ("Go · 3 rooms") and starts one clean of the picked rooms. PadSpan sends them in the order you picked them: a robot running Valetudo follows it, other robots may choose their own order, especially for zones or Home Assistant areas. The pick is kept only on that screen and clears when the clean starts, when the card closes or another robot's tab is picked, after 5 minutes without a tap on the rooms, or when the robot is seen cleaning. Only picked rooms are filled; Full house now has a green outline. If one of the picked rooms is no longer the robot's, nothing is cleaned and the card shows its rooms as they are now. While several rooms are cleaned, the card says "Cleaning Kitchen, Laundry · 42 %" or "Cleaning 3 rooms · 42 %". Works the same on the Atlas's card and the robot's full card, for every kind of robot that cleans rooms from PadSpan.
+
+### Changed
+- **Only Full house asks first.** Full house still asks "Start cleaning the whole house?". Go and your saved presets start on the tap: picking the rooms, or pressing a preset, is the deliberate act.
+
+### Fixed
+- **The slow updates next to a busy street are fixed for ESPresense too.** 0.38.307 dropped a passer-by's throwaway (non-resolvable) Bluetooth address from the list after 15 minutes and kept it out of the object history. With ESPresense receivers it didn't. ESPresense doesn't say what type an address is, so PadSpan guessed from the address itself, and that guess missed about half of them. Those stayed listed and in the object history for a day. And every update still worked through all the addresses ESPresense had reported in the last 4 hours, before hiding all but the last 15 minutes of them. Next to a street that's tens of thousands, and Home Assistant stalled while it ran. PadSpan now reads the type from the ID ESPresense gives a device: an ID starting with `sd:`, `md:`, `ad:` or `msft:` only ever goes to an address that isn't public. PadSpan also lets go of a throwaway address ESPresense reported once it's been quiet for 15 minutes, so each update only handles the last 15 minutes of them. An update now carries at most the 5,000 addresses ESPresense heard most recently (2,000 in low-memory mode), as it already did for Home Assistant's Bluetooth. And on the first start after updating, any throwaway addresses an earlier version saved are cleared out once. Anything you've labelled, followed, pinned, linked or calibrated stays, and public and resolvable addresses are handled as before. With Help improve PadSpan on, the report says how many were let go and cleared, and how many are left. Thanks @SouLLeSS313 (#91).
+
+---
+
+## 0.38.318 — Every room on the robot vacuum's card; A heads-up before a trial ends (2026-12-03)
+
+### New
+- **The robot vacuum's card lists every room.** Under Full house, the Atlas's robot card and the robot's full card now show a button for each room the robot can clean from PadSpan, sorted by name: its own rooms where its map has them, otherwise your rooms on the floor it is linked to, or your rooms that are Home Assistant areas for a robot cleaned through Home Assistant's room cleaning. Nothing to set up. Each room asks first ("Start cleaning Kitchen?") and starts the way a saved preset does, with the same charging-on-its-dock rule. Your saved presets follow the rooms. A preset of just one room, named the same as that room's button, isn't listed twice on the card, but it stays in Cleaning presets; with many rooms, the buttons scroll inside the card. Two of the robot's rooms in one of your rooms show the robot's own names too, such as "Den (Den 2)".
+- **A card before your PadSpan Pro trial ends.** In the week before the trial's date, and once more on that date, the Overview shows an administrator when the trial ends, when Pro really stops (14 days later: the days every key gets), up to four things this house set up or used with Pro that stop then, and the price, with one button and No thanks. An install that missed the week gets the second card during those 14 days. With an add-on key kept aside for the trial, the card leaves out what that key brings back and says the rest stops by that day at the latest. No thanks means the second card doesn't come. Nothing you set up is lost when a trial ends, and the card says so. It never shows on a wall screen or a kiosk, and with the usage report on it counts only that it was shown, the button pressed or No thanks.
+
+### Changed
+- **A room the robot no longer has is refused.** If the robot's map changed since the card was drawn (a room gone, renamed or renumbered, or another of its maps picked), pressing that room says so and cleans nothing, never another room. The card then reads the robot's rooms again at once.
+
+---
+
 ## 0.38.317 — Rain sensors are not leaks; an alarm stays while the sensor is wet (2026-12-02)
 
 ### New

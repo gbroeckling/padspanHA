@@ -163,7 +163,7 @@ def _dump(cases: dict) -> str:
 # is linked onto (floor_map, views/robovac_own.js, 2026-11-30), read from PadSpan's own rooms, no request either.
 # The robot card's parity with a robot through Home Assistant (2026-12-01): own_entity, and map_data from the map the
 # answer read already, no request either.
-ADDED = {"beacon", "floor_map", "own_entity", "map_data"}
+ADDED = {"beacon", "floor_map", "own_entity", "map_data", "furnish"}   # furnish: the card's Build furniture (2026-12-13)
 
 
 def _base_answer(name: str, ended):
@@ -293,7 +293,7 @@ def test_the_driver_is_valetudo_rest_at_the_robots_address(monkeypatch):
     vs.data["robot"].pop("entity")
     with pytest.raises(vr.RunRefused) as e:
         vr.driver_for(h, vs).ready()
-    assert e.value.code == "no_address" and str(e.value) == "Give the robot's address first" and sent == []
+    assert e.value.code == "no_address" and str(e.value) == "Give the robovac's address first" and sent == []
 
 
 def test_each_method_sends_the_one_request_it_holds(monkeypatch):
@@ -332,7 +332,7 @@ def test_a_timer_read_that_fails_says_nothing_and_counts_quietly(monkeypatch):
 
     async def no_timers(hass, base, method, path, body=None, auth=None):
         if path == vr.TIMERS_PATH:
-            raise vr.RobotError("refused", "The robot answered HTTP 404")
+            raise vr.RobotError("refused", "The robovac answered HTTP 404")
         return await real(hass, base, method, path, body, auth)
     rob.call = no_timers
     before = Q.COUNTS["vacuum_run:timers"]

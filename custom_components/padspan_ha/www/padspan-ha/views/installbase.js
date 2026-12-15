@@ -510,7 +510,7 @@ function renderUnlocked(ctx, root) {
     const ovSettings = Object.fromEntries(Object.entries(ovMap).filter(([k]) => !/^screens?(_listed)?:/.test(k)));
     const ovScreens = Object.fromEntries(Object.entries(ovMap).filter(([k]) => /^screens?(_listed)?:/.test(k)));
     // Things people did, things PadSpan did by itself, and what the panel saw of its screen.
-    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
+    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|nrpa_history_(purged|dropped)|nrpa_espresense_pruned|shared_beacon_|beacon_address_change_|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
     const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:)/;
     const usePeople = {}, useAuto = {}, useScreen = {};
     for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : _auto.test(k) ? useAuto : usePeople)[k] = v;
@@ -634,9 +634,13 @@ const W_FEATURE = {
   vendor_lookup_enabled: "Looks up device makers online",
   ha_entity_area_enabled: "Home Assistant: a room sensor per device",
   ha_entity_distance_enabled: "Home Assistant: a distance sensor per device",
-  beacon_auto_calibrate: "Calibrates itself from pinned beacons",
+  "auto_points:kept": "Takes points from pinned beacons (as it always did: nobody chose it)",
+  "auto_points:was_default": "Takes points from pinned beacons (an older version, on by default)",
+  "auto_points:on": "Takes points from pinned beacons (somebody switched it on)",
+  "auto_points:off": "Points from pinned beacons switched off",
   ha_entity_scanner_distance_enabled: "Home Assistant: distance to each receiver",
   lights_panel_enabled: "Atlas in the Home Assistant sidebar",
+  panels_admin_only: "Only administrators see PadSpan",
   onboarding_completed: "Finished the first-run setup",
   apple_auto_classify: "Sorts Apple devices by type",
   radio_map_enabled: "Radio Map tab",
@@ -750,6 +754,7 @@ const W_OVERVIEW = {
   "ov_3d:people": "3D house: people shown",
   "ov_3d:tags": "3D house: tags shown",
   "ov_3d:library": "3D house: furniture library",
+  "ov_3d:contrast": "3D house: stronger contrast",
   "ov_3d:no_weather": "3D house: weather off",
   "ov_3d:look_own": "3D house: own colours",
   "ov_3d:look_studio": "3D house: studio look",
@@ -802,11 +807,11 @@ const W_SHOW_LINE = {
   motion_rooms: "motion in rooms", motion_reach: "motion reach", readouts: "temperature and air", room_climate: "thermostats", doors: "doors", windows: "windows",
   covers: "garage doors and gates", locks: "locks", room_shades: "shades", railings: "railings", radios: "receivers", tags: "beacons and tags", people: "people",
   trails: "trails", codes: "device codes", furniture: "furniture", devices: "devices in furniture", scan_furniture: "furniture from scans", stairs: "stairs",
-  room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", room_controls: "audio", robot_vacuum: "robot vacuum card", robot_button: "robot vacuum button", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
+  room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", puzzle: "Puzzle pieces", room_controls: "audio", robot_vacuum: "robovac card", robot_button: "robovac button", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
   rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy",
 };
 const W_EVENT = {
-  stale_receivers_listed: "Opened the stale-receiver list (Mapping › 3D Stack)",
+  stale_receivers_listed: "Opened the stale-receiver list (Mapping › Line up floors)",
   status_dot_open: "Opened Health from the top bar's status dot",
   receivers_page_edit: "Saved a height or signal adjustment on the Receivers page",
   preview_open: "Opened Preview a finished house (the sample house)", preview_back: "Went back to their own house from the preview",
@@ -820,6 +825,11 @@ const W_EVENT = {
   bermuda_history_purged: "Cleared Bermuda's old history", calibration_point_added: "Added a calibration point",
   merge_addresses_capped: "Kept a merged device to its freshest addresses (a crowd on one name)",
   merge_nrpa_kept_apart: "Kept throwaway (non-resolvable) addresses out of a merge",
+  nrpa_history_purged: "Cleared throwaway (non-resolvable) addresses an earlier version kept in the history",
+  nrpa_history_dropped: "Removed throwaway (non-resolvable) addresses from the history",
+  nrpa_espresense_pruned: "Let go of throwaway (non-resolvable) addresses ESPresense still held",
+  shared_beacon_told_apart: "Told beacons apart that send the same iBeacon id",
+  beacon_address_change_kept_one: "Kept a device one while its address changed",
   poll_skipped_busy: "Skipped an update: the last one was still running",
   poll_loop_moved_off: "Moved the per-device work off Home Assistant's loop after a slow update",
   client_screen_seen: "Screens seen", companion_tx_sent: "Phone app set to broadcast (setup wizard)",
@@ -969,7 +979,7 @@ const W_ADDONS = {
   place: { licence_card: "the licence card", busy_times: "Busy Times", locate: "Locate", door_openers: "the doors and openers card",
     emergency_test: "the emergency lights test", themes: "Themes", showcase: "Showcase", forensics: "Forensics",
     power_teams: "Settings' power teams", team_card: "a power team's card", light_design: "the Atlas builder's light design tools (WLED strips, shapes …)",
-    vacuum_import: "importing the robot vacuum's map", features: "Settings → Features",
+    vacuum_import: "importing the robovac's map", features: "Settings → Features",
     c4local_card: "OS 2 Local for Control4's card (Settings, the Overview)" },
   key: { entered: "a key entered", addon: "an add-on key", pro: "a Pro key", pro_from_addon: "a Pro key where an add-on key was",
     needs_update: "PadSpan too old for the key", invalid: "not a valid key", refused: "refused for another reason" },
@@ -977,12 +987,14 @@ const W_ADDONS = {
     sale_w4: "in the sale's week 4", sale_w5: "in the sale's week 5", sale_w6: "in the sale's week 6", after: "after the sale" },
   card: { shown: "shown", clicked: "its link opened", dismissed: "No thanks" },
   moved: { emergency_test: "The emergency lights test", power_teams: "Power teams", circadian: "Lights following the day",
-    lidar: "A LiDAR room scan", robot_vacuum: "The robot vacuum's features" },
+    lidar: "A LiDAR room scan", robot_vacuum: "The robovac's features" },
   market: { alarm: "alarm panels", garage: "garage openers", gate: "gate openers", emergency: "emergency lights",
     temp: "temperature sensors", humidity: "humidity sensors", co2: "CO₂ sensors", wled: "WLED devices", teams: "power teams",
-    colour_bulbs: "colour bulbs", vacuum: "robot vacuums" },
+    colour_bulbs: "colour bulbs", vacuum: "robovacs" },
   audio: { control4: "Control4", crestron: "Crestron", savant: "Savant", russound: "Russound", nuvo: "NuVo", monoprice: "Monoprice",
-    xantech: "Xantech", triad: "Triad", denon: "Denon", yamaha: "Yamaha", anthem: "Anthem" },
+    xantech: "Xantech", triad: "Triad", denon: "Denon", yamaha: "Yamaha", anthem: "Anthem", sonos: "Sonos", heos: "HEOS",
+    music_assistant: "Music Assistant", cast: "Google Cast", bluesound: "Bluesound", linkplay: "LinkPlay", wiim: "WiiM",
+    squeezebox: "Squeezebox", snapcast: "Snapcast", bang_olufsen: "Bang & Olufsen" },
   c4_os: { 2: "2", 3: "3", other: "another", unknown: "not known" },
   c4_entry: { loaded: "running", setup_error: "failed to set up", setup_retry: "retrying its setup", not_loaded: "not loaded",
     other: "another state" },
@@ -1247,13 +1259,14 @@ function word(kind, k) {
         moved_points: "calibration points moved with it", moved_devices: "lights and sensors moved with it",
         moved_walls: "signal walls moved with it", moved_beacons: "fixed beacons moved with it", moved_zones: "sub-zones moved with it" }[b] || b}`;
       if (a === "rough_plan") return `No floor plan: ${{ opened: "the ways to get one opened", have: "\"a drawing you already have\" opened", scan: "the LiDAR room scan opened",
-        vacuum: "the robot vacuum's map opened", sketch: "\"draw it yourself\" opened", blank: "the blank floor opened", walk: "the phone's walk-through started",
+        vacuum: "the robovac's map opened", sketch: "\"draw it yourself\" opened", blank: "the blank floor opened", walk: "the phone's walk-through started",
         sketch_upload: "\"I have my sketch\" pressed", scan_made: "a plan drawn from a room scan", scan_refused: "a scan file refused",
         blank_made: "a blank floor made", blank_refused: "a blank floor's size refused",
         seen: "the button shown on an upload screen", walk_link: "the walk-through opened from its address", walk_2: "the walk-through's 2nd screen (the app)",
         walk_3: "the walk-through's 3rd screen (the house ready)", walk_4: "the walk-through's 4th screen (scanning)", walk_5: "the walk-through's 5th screen (saving the file)",
         walk_6: "the walk-through's last screen (the file asked for)", walk_closed: "the walk-through closed before the end", walk_done: "the walk-through finished: a plan drawn",
-        walk_again: "the walk-through gone round again for another floor", scan_refused_size: "a scan refused: too large", scan_refused_unreadable: "a scan refused: the file wouldn't open",
+        walk_again: "the walk-through gone round again for another floor", walk_lidar_yes: "the walk-through named a phone with LiDAR", walk_lidar_no: "the walk-through named a phone without LiDAR",
+        walk_lidar_unknown: "the walk-through named a phone it couldn't tell", walk_other_ways: "\"Other ways to get a plan\" pressed in the walk-through", scan_refused_size: "a scan refused: too large", scan_refused_unreadable: "a scan refused: the file wouldn't open",
         scan_refused_not_scan: "a scan refused: it opened, but held no room scan", scan_refused_empty: "a scan refused: no walls to draw",
         scan_usdz: "a scan read from a USDZ", scan_json: "a scan read from RoomPlan JSON", scan_walls_1_4: "a scan of 1 to 4 walls (one room)", scan_walls_5_12: "a scan of 5 to 12 walls",
         scan_walls_13_30: "a scan of 13 to 30 walls (a floor)", scan_walls_gt30: "a scan of over 30 walls", scan_named: "a scan whose rooms the phone had named",
@@ -1273,7 +1286,7 @@ function word(kind, k) {
       if (a === "scale_nudge") return `After an upload, "Set this plan's scale now": ${{ shown: "shown", first_end: "the first end tapped", both_ends: "both ends down", typed: "a length typed", refused: "a Save refused", not_to_scale: "\"This picture isn't to scale\" pressed", per_axis: "saved with each direction its own scale (a sketch)", measured_one: "saved with one length", measured_two: "saved with two lengths", later: "Later pressed", reminder_measure: "the \"No scale yet\" line's Measure pressed",
         via_upload: "a first scale saved after an upload", via_setup: "a first scale saved from Setup", via_getting_started: "a first scale saved from Getting started",
         via_wizard: "a first scale saved in the Setup Wizard", via_reminder: "a first scale saved from a \"No scale yet\" line",
-        via_plans: "a first scale saved from the Plans tool", via_stack: "a first scale saved from 3D Stack" }[b] || b}`;
+        via_plans: "a first scale saved from the Plans tool", via_stack: "a first scale saved from Line up floors" }[b] || b}`;
       if (a === "setup_next") return `Setup: "Next" pressed, on to the ${{ rooms: "rooms", floors: "floor heights", receivers: "receivers", phone: "phone or watch", calibration: "calibration" }[b] || b} step`;
       if (a === "setup_receivers_rooms") return `Setup: "Put my receivers in their rooms" ${{ pressed: "pressed", undone: "undone" }[b] || b}`;
       if (a === "setup_receivers_placed") return `Setup: "Put my receivers in their rooms" placed ${W_ROOMS_BAND[b] ? W_ROOMS_BAND[b].replace("room", "receiver") : b}`;

@@ -289,7 +289,9 @@ def test_nothing_from_the_house_is_in_the_report():
     # Raised 4970 -> 5070 (2026-11-25) for the top-level addons (~95 bytes
     # here): the licence as a word, the add-ons used, and what the house has
     # that an add-on is for (addon_report.py). Words and counts only.
-    assert len(text) < 5070
+    # Raised 5070 -> 5110 (2026-12-12) for features.panels_admin_only (~27 bytes):
+    # whether PadSpan is kept to administrators (#114). On or off, nothing more.
+    assert len(text) < 5110
 
 
 def test_presets_are_capped_at_ten_per_report():
@@ -1326,6 +1328,7 @@ def _busy_day(h, hours: float = 24.0):
                   "occ_wear_more", "occ_wear_fewer"):
             w.add(m, rnd.uniform(0, 40000))
         w.add("type_known_pc", rnd.uniform(0, 100))
+        w.add("nrpa_hist", rnd.uniform(0, 13000))
         for v in ("atlas", "sim", "other", "none"):
             w.add(f"cpu@{v}", rnd.uniform(1, 99.4))
             w.add(f"lag@{v}", rnd.uniform(0.05, 1800))
@@ -1380,7 +1383,9 @@ def test_a_full_load_section_is_small_and_every_word_is_on_the_list():
     # 2700 -> 3000 (device names): what the guessing merges did and held back,
     # how many objects a radio typed, and what the corrected wearable numbers
     # moved, the merges and the wearables only from a house where they happened.
-    assert section < 3000, section
+    # 3000 -> 3050 (#91): the object history's rows on a throwaway address,
+    # only from a house that has any.
+    assert section < 3050, section
     assert len(json.dumps(p)) <= T._MAX_BYTES
 
 

@@ -108,6 +108,34 @@ try {
     nset.length === 1 && nset[0].power === "" && nset[0].bulbs.length === 2
     && nt._all().some(n => n.tagName === "OPTION" && n.textContent === "None: these lights always have power"), nset);
 
+  // Lights that share only its colour (2026-12-11): each in the team one way, with the plug that feeds it.
+  const uns = { id: "a1", name: "Pots", power: "light.dimmer", bulbs: ["light.hue_1"], off: "bulbs", adaptive: true, curve: DEFAULTS, keep_colour: true };
+  const s2 = page(true, [uns]);
+  await settle();
+  const b2 = () => find(s2.box, "data-team")[0];
+  const rowOf = (n) => { while (n && !(n.parentNode && n.parentNode.getAttribute && n.parentNode.getAttribute("data-team") !== null)) n = n.parentNode; return n; };
+  const before = { bulbs: find(b2(), "data-bulb").map(n => n.getAttribute("data-bulb")), only: find(b2(), "data-colour-only").map(n => n.getAttribute("data-colour-only")),
+    asks: rowOf(find(b2(), "data-colour-brightness")[0]).hidden, gone: rowOf(find(b2(), "data-colour-brightness")[0]).style.display === "none" };
+  const c2 = find(b2(), "data-colour-only", "light.hue_2")[0]; c2.checked = true; fire(c2, "change");
+  const after = { bulbs: find(b2(), "data-bulb").map(n => n.getAttribute("data-bulb")), powers: find(b2(), "data-colour-power", "light.hue_2").length,
+    asks: rowOf(find(b2(), "data-colour-brightness")[0]).hidden };
+  const feed = find(b2(), "data-colour-power", "light.hue_2")[0]; feed.value = "switch.wall"; fire(feed, "change");
+  const br = find(b2(), "data-colour-brightness")[0]; br.checked = true; fire(br, "change");
+  find(s2.box, "data-save")[0].click(); await settle();
+  const saved = s2.sent.filter(s => s[0] === "padspan_ha/power_teams_set").pop()[1].teams[0];
+  check("same colour, own on and off: a light not in the team can be one, it leaves the bulbs' list, and its plug and the rest are saved",
+    JSON.stringify(before.bulbs) === JSON.stringify(["light.hue_1", "light.hue_2"]) && JSON.stringify(before.only) === JSON.stringify(["light.hue_2"]) && before.asks === true && before.gone === true
+    && JSON.stringify(after.bulbs) === JSON.stringify(["light.hue_1"]) && after.powers === 1 && after.asks === false
+    && JSON.stringify(saved.colour_only) === JSON.stringify([{ light: "light.hue_2", power: "switch.wall" }]) && saved.colour_brightness === true
+    && saved.keep_colour === true && JSON.stringify(saved.bulbs) === JSON.stringify(["light.hue_1"]), { before, after, saved });
+  const shown = find(find(s2.box, "data-team")[0], "data-colour-power", "light.hue_2")[0];
+  const back = find(find(s2.box, "data-team")[0], "data-colour-only", "light.hue_2")[0]; back.checked = false; fire(back, "change");
+  const again = find(b2(), "data-bulb", "light.hue_2")[0]; again.checked = true; fire(again, "change");
+  find(s2.box, "data-save")[0].click(); await settle();
+  const moved = s2.sent.filter(s => s[0] === "padspan_ha/power_teams_set").pop()[1].teams[0];
+  check("same colour, own on and off: shown as saved, and made one of its bulbs instead",
+    shown && shown.value === "switch.wall" && moved.colour_only.length === 0 && moved.bulbs.length === 2, { shown: shown && shown.value, moved });
+
   find(p.box, "data-remove")[0].click();
   find(p.box, "data-save")[0].click(); await settle();
   check("remove: gone from the list once saved",

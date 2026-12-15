@@ -92,7 +92,9 @@ interval you can set. IP66 or better if it lives in a pocket.</li>
 <li><b>For a collar</b>: waterproof (IPX7 or IP67), light enough for the animal, and a battery cover that
 is screwed or sealed (a swallowed coin cell can hurt a pet).</li>
 <li><b>For guests</b>: a few key-ring beacons kept in a drawer. Multi-packs can ship with one shared ID,
-so give each its own minor in the maker's app.</li>
+so give each its own minor in the maker's app. Without that, PadSpan shows them as one device until
+it has heard two of them at the same time for ten minutes, or until you have named two of them.
+After that, each is its own device.</li>
 </ul>
 <p><b>How often it sends.</b> Around once a second is a good start. PadSpan doesn't use a reading older
 than about 15 seconds to place a tag, so one that sends only now and then won't hold its room. A
@@ -207,12 +209,15 @@ consent is against the law.</p>
 and the time in each room so far. <b>Change</b> edits the stay. <b>Traceback</b> opens the tag's history
 for the stay. On the Overview, the Atlas and Live Aboard, the tag shows the guest's name with a
 <b>Guest</b> badge. While a tag is lent, its own Follow alerts stay quiet; the stay sends its own.</p>
+<p>The Atlas lists the visitors in the house now in its lower left corner, each with the room they are
+in ("in the house" until the tag is placed in a room), whether <b>Show people</b> is on or not. It shows
+on the Atlas's new layout, PadSpan Pro's and every wall screen's, and nothing while no one is
+visiting. With Enhanced security on, only an administrator's screen shows their names.</p>
 <h3 id="when-they-give-it-back">When they give it back</h3>
 <p>Choose <b>Tag returned</b>. The stay moves to <b>Past stays</b> with its report: first in, last out, the
 times they went out and came back, the time in each room, off-limits visits and the notices sent.
 <b>Forget</b> deletes a stay at once, name and all.</p>
-<p>Forgot to end one? After two days without the tag being heard, PadSpan asks whether the stay is
-over. After a week unheard, it ends by itself.</p>
+<p>Forgot to end one? After a week without the tag being heard, it ends by itself.</p>
 <h3 id="for-automations">For automations</h3>
 <p><code>binary_sensor.padspan_guest_home</code>, the guest attributes on the tag's tracker and the
 <code>padspan_ha_guest</code> event are in <a href="/manual/home-assistant-reference/">chapter 14</a>. The notices are in

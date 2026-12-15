@@ -62,7 +62,10 @@ shows them all. Tap a floor's name for its sheet.
 **Views ▾** has every floor, **Whole house**, and views you keep with **Save this view**.
 **Set as home** makes the current view the one the sidebar opens on and goes back to.
 **Views ▾ → Look** picks this screen's colours: **Same as Settings**, **Classic**, **Studio**, or a
-Showcase theme. Tick **By the sun** for one look by day and another after sunset.
+Showcase theme. Tick **By the sun** for one look by day and another after sunset. In Classic's colours
+(Classic, or the Atlas's look with Showcase off), a brightly lit surface (a white wall in full sun, a
+floor under a lamp) eases toward white instead of turning flat white, and the darks are a little
+deeper: the house reads with more contrast. Names, chips and glows keep their exact colours.
 
 **Rooms ▾** lists every room under its floor. Pick one: the view flies to it and its panel opens,
 with the room's devices and buttons (each switch with **Undo**), its scenes, and
@@ -122,7 +125,7 @@ banner.
   while unlocked.
 
 **Mezzanines and galleries**: make one a floor of its own in Home Assistant. In
-**Mapping → 3D Stack → Floor Heights**, give the hall under it its full height and the mezzanine its
+**Mapping → Line up floors → Floor Heights**, give the hall under it its full height and the mezzanine its
 real base elevation; Live Aboard then draws it inside the hall. Mark an open edge in
 **Mapping → Edit → Signal walls** (**Open edge: tap a room edge**) and press **Railing** on its row
 for a railing ([chapter 10](10-walls-and-signal-loss.md#open-edges-rooms-with-no-wall-between-them)).

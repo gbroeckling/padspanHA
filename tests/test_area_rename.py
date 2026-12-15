@@ -70,10 +70,12 @@ def test_alerts() -> None:
 
 
 def test_adaptive() -> None:
-    d = {"room_fingerprints": {"Den": {"s1": -60}}, "transition_counts": {"Den": {"Hall": 3}, "Hall": {"Den": 2}}}
-    assert AR.rename_in_adaptive(d, "Den", "Study") == 3
+    d = {"room_fingerprints": {"Den": {"s1": -60}}, "transition_counts": {"Den": {"Hall": 3}, "Hall": {"Den": 2}},
+         "lately": {"day": "2026-12-15", "bounces": {"Hall": {"Den": 5}}, "moves": {"Den": {"Hall": 1}}}}
+    assert AR.rename_in_adaptive(d, "Den", "Study") == 5
     assert d["room_fingerprints"] == {"Study": {"s1": -60}}
-    assert d["transition_counts"] == {"Study": {"Hall": 3}, "Hall": {"Study": 2}}
+    assert d["transition_counts"] == {"Study": {"Hall": 3}, "Hall": {"Study": 2}} and d["lately"]["bounces"] == {"Hall": {"Study": 5}} \
+        and d["lately"]["moves"] == {"Study": {"Hall": 1}}
 
 
 def test_a_name_already_there_is_never_overwritten() -> None:

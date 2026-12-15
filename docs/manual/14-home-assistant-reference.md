@@ -241,6 +241,7 @@ read them.
 | `fading` | `true` while a wake-up's slow fade is still running. | yes |
 | `brightness_follows` | `true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep). | yes |
 | `going_off` | `true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end. | yes |
+| `colour_only` | The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone). | yes |
 <!-- /generated:entities -->
 
 ## Services
@@ -376,11 +377,11 @@ With **Phone auto-link on NFC scan** on: a phone that scanned an NFC tag is now 
 
 ### `padspan_ha_guest`
 
-With guest tags on: a stay starts or ends, the guest arrives or leaves, stays in a room they were asked to keep out of, or has not been heard for a while.
+With guest tags on: a stay starts or ends, the guest arrives or leaves, or stays in a room they were asked to keep out of.
 
 | Data | What it is |
 |---|---|
-| `type` | `started`, `arrived`, `left`, `off_limits`, `reminder` or `ended`. |
+| `type` | `started`, `arrived`, `left`, `off_limits` or `ended`. |
 | `session` | The stay's id. |
 | `guest` | The guest's name. |
 | `tag` | The tag's name. |

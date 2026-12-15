@@ -9,7 +9,7 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 // Escape, Tab and the focus for the builder's guide and the Point Align
 // window (dialog_keys.js). Optional: missing, they close as they did.
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
-const { BUY_URL: _LIC_BUY_URL, proPrice: _licPrice, withAbout: _licAbout, brightProOpen: _brightProOpen, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
+const { buyUrl: _licBuyUrl, proPrice: _licPrice, withAbout: _licAbout, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
         surfacesForEdition: _surfacesForEdition, addonAllowed: _addonAllowed, addonPrice: _addonPrice, addonGate: _addonGate, vacuumAllowed: _vacuumAllowed,
         placementTier: _placementTier, freeBasics: _freeBasics, addonOfferSeen: _addonOfferSeen } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -176,7 +176,8 @@ export function render(ctx){
     if (ctx.state._dataModeKnown === false) { root.appendChild(el("div",{class:"card muted","data-rough":"walk-wait"}, t("One moment…"))); return root; }
     if (ctx.state.dataMode === "live" && ctx.hass?.user?.is_admin !== false && !ctx.state.kioskMode) {
       root.appendChild(ROUGH.walk(ctx, { toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()), floors: _houseFloors(ctx),
-        onMade: (m) => _roughMade(ctx, m), onClose: () => ctx.actions.renderRooms() }));
+        onMade: (m) => _roughMade(ctx, m), onClose: () => ctx.actions.renderRooms(),
+        onOtherWays: () => { if (ctx.actions.setMapsTab) ctx.actions.setMapsTab("upload"); } }));
       return root;
     }
     // Only an administrator, on the house's own data, can add a plan: said, with a way out (the person holding the
@@ -217,7 +218,7 @@ export function render(ctx){
   // without a key, which left PadSpan Bright's free program with no map at all.
   const tabDefs = isBasic
     ? [["library",t("Library")],["upload",t("Upload")]]
-    : [["library",t("Library")],["upload",t("Upload")],["edit",t("Edit")],["stack",t("3D Stack")],["rooms",t("Layout")],["lights",t("Atlas builder")],["export",t("Export")],["help",t("Help")]];
+    : [["library",t("Library")],["upload",t("Upload")],["edit",t("Edit")],["stack",t("Line up floors")],["rooms",t("Layout")],["lights",t("Atlas builder")],["export",t("Export")],["help",t("Help")]];
 
   // Live Aboard's Furnish (P2), after Atlas: only while Live Aboard shows (the
   // switch on, at Pro or Bright Pro). Otherwise there is no such tab, the way
@@ -369,7 +370,7 @@ function _compareAllMaps(ctx, maps, resultDiv) {
   const visMaps = maps.filter(m => !hiddenIds.has(m.id));
   if (visMaps.length < 2) {
     resultDiv.appendChild(el("div",{style:"padding:10px;font-size:12px;color:#f59e0b"},
-      "Need at least 2 visible maps to compare. Toggle visibility in 3D Stack tab."));
+      "Need at least 2 visible maps to compare. Toggle visibility in the Line up floors tab."));
     return;
   }
 
@@ -489,7 +490,7 @@ function _compareAllMaps(ctx, maps, resultDiv) {
   // Tip
   if (worstPct > 5) {
     const tip = el("div",{style:"margin-top:8px;font-size:11px;color:#f59e0b"});
-    tip.textContent = "Tip: Hide the worst map in 3D Stack → Floor Assignment, then re-run Compare to isolate it. " +
+    tip.textContent = "Tip: Hide the worst map in Line up floors → Floor Assignment, then re-run Compare to isolate it. " +
       "Worst offender: \"" + worstRoom + "\" between " + worstMaps + ".";
     card.appendChild(tip);
   }
@@ -1250,7 +1251,7 @@ function _upload(ctx, helpBtn, isBasic){
       t("💡 First map tip — Upload your most precise, to-scale floor plan first. ") +
       // Basic has no 3D Stack (review 2026-11-11, C5): what the first plan is for, in Basic's terms.
       (isBasic ? t("PadSpan lines your other floors up with it, so accuracy starts here.")
-        : t("It makes the best Reference when you line up your other floors in 3D Stack, so accuracy starts here."))
+        : t("It makes the best Reference when you line up your other floors in Mapping → Line up floors, so accuracy starts here."))
     ));
   }
   card.appendChild(el("div",{class:"muted",style:"margin-bottom:10px"}, isBasic
@@ -5155,8 +5156,8 @@ function _export(ctx, active, maps_list){
 
   // ── 4: Full 3D Building ───────────────────────────────────────────────────
   const sec4 = el("div",{class:"card",style:"margin-top:10px"});
-  sec4.appendChild(el("div",{style:"font-weight:600;margin-bottom:4px"},"4 · Full 3D Building"));
-  sec4.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-bottom:8px"},"Isometric rendering of all floors. Download as scalable SVG or browser-rendered PNG."));
+  sec4.appendChild(el("div",{style:"font-weight:600;margin-bottom:4px"},"4 · Tilted Map of the Whole Building"));
+  sec4.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-bottom:8px"},"Every floor stacked, as on the tilted map. Download as scalable SVG or browser-rendered PNG."));
   const haFloors2 = (ctx.state.model && Array.isArray(ctx.state.model.floors)) ? ctx.state.model.floors : [];
   const lvlOpts2 = haFloors2.length > 0
     ? haFloors2.slice().sort((a,b)=>(a.level??999)-(b.level??999)).map((f,i)=>({value:f.level??i,label:f.name||f.id}))
@@ -5185,7 +5186,7 @@ function _export(ctx, active, maps_list){
   const secJ = el("div",{class:"card",style:"margin-top:10px"});
   secJ.appendChild(el("div",{style:"font-weight:600;margin-bottom:4px"},"5 · Map Data Backup (JSON)"));
   secJ.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-bottom:8px"},
-    "Export a full backup of ALL maps including floor plan images, their 3D stack alignment and their real-world placement in metres. Use Restore to recover mapping data after reinstall."));
+    "Export a full backup of ALL maps including floor plan images, how they are lined up and their real-world placement in metres. Use Restore to recover mapping data after reinstall."));
 
   // ── Backup button
   const backupStatus = el("div",{class:"muted",style:"font-size:12px;min-height:18px"});
@@ -5652,22 +5653,22 @@ const BRIGHT_PRO_MANUAL = [
     ]
   },
   {
-    "heading": "3D Stack, Exporting Your Map, and Health",
-    "intro": "Use 3D Stack to align floors, Export to save or share your maps, and Health to check the installation.",
+    "heading": "Line up floors, Exporting Your Map, and Health",
+    "intro": "Use Line up floors to align floors, Export to save or share your maps, and Health to check the installation.",
     "subsections": [
       {
         "heading": "Stacking Multiple Floors",
-        "body": "If your home has more than one floor, PadSpan needs to know how those floor plans sit on top of each other — which one is upstairs, which is down. That's what the 3D Stack tab is for. Line your floor plans up here so a light on the second floor shows above the right room on the first floor, instead of floating over the wrong spot. If you only have a single floor plan, there's nothing to stack — skip this tab.",
+        "body": "If your home has more than one floor, PadSpan needs to know how those floor plans sit on top of each other — which one is upstairs, which is down. That's what the Line up floors tab is for. Line your floor plans up here so a light on the second floor shows above the right room on the first floor, instead of floating over the wrong spot. If you only have a single floor plan, there's nothing to stack — skip this tab.",
         "steps": [],
         "notes": [
-          "Further down the same tab, a 3D preview shows your whole building stacked together, so you can check the alignment looks right."
+          "Further down the same tab, a tilted preview shows your whole building stacked together, so you can check the alignment looks right."
         ]
       },
       {
         "heading": "Align Two Floor Plans",
         "body": "",
         "steps": [
-          "Open the 3D Stack tab and, under Alignment Overlay, pick a Reference floor plan (the one that stays put) and a Target floor plan (the one you'll move).",
+          "Open the Line up floors tab and, under Alignment Overlay, pick a Reference floor plan (the one that stays put) and a Target floor plan (the one you'll move).",
           "Drag the Target plan — shown see-through, sitting on top of the Reference — until landmarks like stairwells or exterior walls line up between the two.",
           "If the Target is the wrong size or turned the wrong way, use the Scale and Rotate buttons to fix it, then keep dragging until everything lines up.",
           "Click Save Alignment to lock it in."
@@ -5676,7 +5677,7 @@ const BRIGHT_PRO_MANUAL = [
       },
       {
         "heading": "Exporting Your Map",
-        "body": "The Export tab lets you take copies of your work out of PadSpan. Pick a floor plan from the dropdown, then choose what you need: a plain image of the floor plan, a line drawing of your rooms and receivers, a combined picture with the floor plan and rooms together, or a 3D picture of the whole building — any of these are good for sharing or printing. For safekeeping, use Backup All Maps to save everything at once — every floor plan, its alignment in the 3D stack, and its real-world measurements — in one file you can restore from later if you reinstall or need to start over.",
+        "body": "The Export tab lets you take copies of your work out of PadSpan. Pick a floor plan from the dropdown, then choose what you need: a plain image of the floor plan, a line drawing of your rooms and receivers, a combined picture with the floor plan and rooms together, or the tilted map of the whole building — any of these are good for sharing or printing. For safekeeping, use Backup All Maps to save everything at once — every floor plan, how it is lined up with the others, and its real-world measurements — in one file you can restore from later if you reinstall or need to start over.",
         "steps": [],
         "notes": []
       },
@@ -6182,7 +6183,7 @@ function _stack(ctx, maps, helpBtn){
 
   const card = el("div",{class:"card"});
   card.appendChild(el("div",{class:"card-head"},[
-    el("div",{style:"font-weight:700"},t("3D Floor Stack")),
+    el("div",{style:"font-weight:700"},t("Line up floors")),
     helpBtn("maps_stack"),
   ]));
 
@@ -6195,7 +6196,7 @@ function _stack(ctx, maps, helpBtn){
 
   // ── Section 1: Floor Assignment & Ceiling Height Table ───────────────────
   card.appendChild(el("div",{class:"muted",style:"margin-top:16px;font-size:13px;font-weight:600"},t("Floor Assignment & Ceiling Heights")));
-  card.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:2px"},t("Assign each map to an HA floor (auto-sets stack level) and set ceiling height.")));
+  card.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:2px"},t("Assign each map to an HA floor (auto-sets its floor level) and set ceiling height.")));
 
   if(!ctx.state.maps._hiddenMapIds){
     // Prefer HA settings store (persists across restarts); fall back to localStorage
@@ -6218,7 +6219,7 @@ function _stack(ctx, maps, helpBtn){
   thead.innerHTML = `<tr style="border-bottom:1px solid #1b3526">
     <th style="text-align:left;padding:6px 8px;color:#94a3b8;font-weight:500">${esc(t("Map"))}</th>
     <th style="text-align:left;padding:6px 8px;color:#94a3b8;font-weight:500">${esc(t("HA Floor"))}</th>
-    <th style="text-align:left;padding:6px 8px;color:#94a3b8;font-weight:500">${esc(t("Stack Level"))}</th>
+    <th style="text-align:left;padding:6px 8px;color:#94a3b8;font-weight:500">${esc(t("Floor level"))}</th>
     <th style="text-align:left;padding:6px 8px;color:#94a3b8;font-weight:500">${esc(t("Ceiling (m)"))}</th>
     <th style="text-align:center;padding:6px 8px;color:#94a3b8;font-weight:500">${esc(t("Show"))}</th>
     <th style="padding:6px 8px"></th>
@@ -7972,7 +7973,7 @@ function _stack(ctx, maps, helpBtn){
   card.appendChild(recovDetailPanel);
 
   // ── Section 3: 3D Isometric Preview ───────────────────────────────────────
-  card.appendChild(el("div",{class:"muted",style:"margin-top:24px;font-size:13px;font-weight:600"},t("3D Isometric Preview")));
+  card.appendChild(el("div",{class:"muted",style:"margin-top:24px;font-size:13px;font-weight:600"},t("Tilted map preview")));
   card.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:2px"},t("Shows all uploaded floor plans stacked by their assigned level. Use the slider to focus on one floor.")));
 
   // Floor focus slider
@@ -8035,7 +8036,7 @@ function _stack(ctx, maps, helpBtn){
     style: ctx.state.maps._persistentPins
       ? "background:#7f1d1d;border-color:#ef4444;color:#fca5a5;font-weight:700"
       : "color:#94a3b8",
-    title: t("Show last-seen position of away objects as red target pins on the 3D map"),
+    title: t("Show last-seen position of away objects as red target pins on the tilted map"),
     onclick: ()=>{
       ctx.state.maps._persistentPins = !ctx.state.maps._persistentPins;
       persistentBtn.style.cssText = ctx.state.maps._persistentPins
@@ -8396,7 +8397,7 @@ function _stackIsoSVG(maps, ctx, levelOptions, focusLevel=null, floorGap=200, ho
 
   let s = `<svg viewBox="0 0 ${W} ${HTOTAL}" xmlns="http://www.w3.org/2000/svg" width="100%" style="max-height:${HTOTAL}px;display:block;font-family:system-ui,sans-serif">`;
   s += `<rect width="${W}" height="${HTOTAL}" fill="#071008"/>`;
-  s += `<text x="12" y="20" fill="#52b788" font-size="11" font-weight="600">${_escSVG(t("3D Floor Stack Preview"))}</text>`;
+  s += `<text x="12" y="20" fill="#52b788" font-size="11" font-weight="600">${_escSVG(t("Tilted map"))}</text>`;
 
   if(!maps.length){
     s += `<text x="${W/2}" y="${BASE_H/2}" text-anchor="middle" fill="#4a6052" font-size="14">${_escSVG(t("No floor plans uploaded yet."))}</text>`;
@@ -8678,7 +8679,7 @@ function _isPro(ctx) {
 }
 // What the robot vacuum's features need, said once (the Robot vacuum add-on, once it is on sale).
 function _vacuumNeeds() {
-  return t("Your robot vacuum's map, the robot on the map, room location runs and the mistake finder need PadSpan Pro or the Robot vacuum add-on ({price}). Enter a key in Settings → Features → PadSpan licence.",
+  return t("Your robovac's map, the robovac on the map, room location runs and the mistake finder need PadSpan Pro or the Robot vacuum add-on ({price}). Enter a key in Settings → Features → PadSpan licence.",
     { price: _addonPrice("vacuum") });
 }
 // Placement on its own rung (editions.js placementTier): the lighting tier's,
@@ -10153,12 +10154,10 @@ export function _wireTransformHandles(ctx, svg, g, eid, frame, o, toVB) {
 // same mechanism the sidebar's own one-time coach mark already uses for a
 // different surface (padspan_ha_lights_coach_seen, lights_panel.js).
 function _lightsTourSteps(paid, place = paid){
-  // Which key it names: Bright Pro is no longer sold from the end of
-  // December 15, 2026 (editions.js brightProOpen), so from then Pro alone.
-  const brightPro = _brightProOpen();
-  const key = brightPro ? "a PadSpan Bright Pro or PadSpan Pro key" : "a PadSpan Pro key";
+  // Which key it names: Bright Pro is no longer sold (the owner, 2026-12-05), so Pro alone.
+  const key = "a PadSpan Pro key";
   // Placement on the free rung (_canPlace) with the looks still paid: what a key adds is the looks alone.
-  const looksKey = brightPro ? "PadSpan Bright Pro or PadSpan Pro" : "PadSpan Pro";
+  const looksKey = "PadSpan Pro";
   const placeFree = place && !paid;
   const steps = [
     { title: "Welcome to the Atlas builder",
@@ -10192,7 +10191,7 @@ function _lightsTourSteps(paid, place = paid){
       find: null });
   } else {
     steps.push({ title: "What a key adds",
-      body: "Without a key, each light stays at the centre of its room, and you can still switch it from the map. Placing it where it really hangs needs " + (brightPro ? "PadSpan Bright Pro or PadSpan Pro" : "PadSpan Pro") + ". Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need it or the Advanced smart lighting add-on, and Showcase it or the Looks pack add-on. " + _LIC_PATH + " is where a key goes once you have one.",
+      body: "Without a key, each light stays at the centre of its room, and you can still switch it from the map. Placing it where it really hangs needs PadSpan Pro. Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need it or the Advanced smart lighting add-on, and Showcase it or the Looks pack add-on. " + _LIC_PATH + " is where a key goes once you have one.",
       find: null });
   }
   steps.push({ title: "You're set",
@@ -10521,7 +10520,7 @@ function _lightsTab(ctx, maps, active) {
         + (_lit || _addonAllowed(ctx.state.settings, "looks") ? ""
           : t("Showcase needs PadSpan Pro or the Looks pack add-on ({price}).", { price: _addonPrice("looks") }) + " ")
         + t("A key goes in Settings → Features → PadSpan licence once you have one.") + " "),
-      el("a", { href: _LIC_BUY_URL, target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
+      el("a", { href: _licBuyUrl(ctx.state.settings), target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
         "Get PadSpan Pro — " + _licAbout(_licPrice())),
       trialOfferFromCtx(ctx, "maps", { buy: false }),
     ]));
@@ -10530,8 +10529,7 @@ function _lightsTab(ctx, maps, active) {
     wrap.appendChild(el("div", { class: "card lv-tablecard", style: "padding:10px 12px;border:1px solid rgba(251,191,36,.45);box-shadow:0 0 18px rgba(251,191,36,.07);font-size:12px;margin-bottom:12px" }, [
       el("span", { style: "font-weight:700;color:#fbbf24" }, "Free lighting map. "),
       el("span", { class: "muted" },
-        "Placing each light where it really is, with its size and angle, "
-        + (_brightProOpen() ? "needs PadSpan Bright Pro or PadSpan Pro. " : "needs PadSpan Pro. ")
+        "Placing each light where it really is, with its size and angle, needs PadSpan Pro. "
         // The light design tools are Advanced smart lighting's too, Showcase the Looks pack's (lights_map.js lightsHostForTier).
         + (_addonAllowed(ctx.state.settings, "lighting") ? ""
           : "Fixture shapes, WLED's Advanced controls, Automorph, Fit room, Light spread, Scene and Ripple need PadSpan Pro or the Advanced smart lighting add-on ("
@@ -10539,7 +10537,7 @@ function _lightsTab(ctx, maps, active) {
         + (_addonAllowed(ctx.state.settings, "looks") || _addonAllowed(ctx.state.settings, "lighting") ? ""
           : "Showcase needs PadSpan Pro or the Looks pack add-on (" + _addonPrice("looks") + "). ")
         + "Already have a key? Enter it in " + _LIC_PATH + ". "),
-      el("a", { href: _LIC_BUY_URL, target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
+      el("a", { href: _licBuyUrl(ctx.state.settings), target: "_blank", rel: "noopener", style: "color:#fbbf24;font-weight:700" },
         "Get PadSpan Pro \u2014 " + _licAbout(_licPrice())),
       // Want to see it on your own house first? The trial, right here. The
       // banner keeps its own Buy link above, so the card's is off. Counted
@@ -11412,6 +11410,9 @@ function _lightsTab(ctx, maps, active) {
       // Mapping → Furnish (P2): the Furnish tool open, and what its flows and
       // "This is a device…" need: the connection, a toast, the entity registry.
       furnish, entities: ctx.hass?.entities || null, toast: (t, bad) => ctx.toast(t, bad),
+      // The robot's card's Build furniture from its map or Floors from the robot (panel.js _robotBuildLink): its
+      // stamp {at, what}, done once each by Furnish.
+      robotBuild: furnish ? ctx.state._robotBuild || null : null,
       // A piece linked to a device follows it through a rename (P5): the registry already read.
       regIds: ctx.state._lightsRegStore?.reg?.regIds || null,
       // Show people (P6): this page does not poll the live snapshot (the
@@ -12076,8 +12077,7 @@ function _lightsTab(ctx, maps, active) {
       }, "↺ Auto position"));
     } else if (!place) {
       insp.appendChild(el("span", { class: "lv-hint" },
-        "Clustered in its room. Placing it where it really is, with its size and angle, "
-        + (_brightProOpen() ? "needs PadSpan Bright Pro or PadSpan Pro." : "needs PadSpan Pro.")));
+        "Clustered in its room. Placing it where it really is, with its size and angle, needs PadSpan Pro."));
     } else {
       // An outdoor room (shed, garden) is not on the floor stack, so there is
       // no clustered hex to drag — the pin is the way on, same as no room.
@@ -12428,7 +12428,7 @@ function _roomsTab(ctx, maps) {
   ]));
   card.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
     t("The real-world model the positioning engine uses — edited directly, in metres, with no floor plan involved. Green pins are your receivers: drag one to say where it actually is.") + " " +
-    t("Compare the saved layout against the other forms of truth (your hand-tuned stack alignment, or each photo's own calibration), refine, and only then commit the best layout.") + " " +
+    t("Compare the saved layout against the other forms of truth (your hand-tuned alignment in Line up floors, or each photo's own calibration), refine, and only then commit the best layout.") + " " +
     t("Click a room to select it (Shift-click for a group), drag to move, drag a corner to reshape.")));
 
   // ── Floor selector: every HA floor + any floor that has geometry or maps ─

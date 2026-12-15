@@ -113,6 +113,9 @@ export function doorMover(bar){
  *                     puts them back), or a hold then a drag dimmed them ("dim")
  *   openRoom(room)  optional: the view's own room panel for `room` (true: it
  *                     opened); else, or false, the host's room sheet (api.openRoom)
+ *   person(t)       optional: a hold on a person opens their figure's card
+ *                     (figure_card.js; true: it opened). Without it, or false
+ *                     (a wall), a hold is a tap: their small card
  * }
  */
 export function createUseSurface(o){
@@ -302,6 +305,8 @@ export function createUseSurface(o){
     for (const ev of ["pointerdown", "pointerup", "click", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
     o.root.appendChild(el);
     card = { t: tgt, el };
+    // What the card reads as it opens (a message waiting for this person: views/tell.js), added to it when it comes.
+    if (typeof c.opened === "function") c.opened(el);
     { const w = keys(); if (w) w.addEventListener("keydown", onEsc); }
     placeCard();
   }
@@ -412,6 +417,9 @@ export function createUseSurface(o){
         .catch(err => console.warn("PadSpan: robovac_card failed to load", err));
       return;
     }
+    // A person (2026-12-12, the owner: "a card that shows on a long click that allows changes to that sim character"):
+    // a hold opens their figure's card where the view has one (o.person), a tap their small card as ever.
+    if (tgt.kind === "person" && r === "open" && typeof o.person === "function" && o.person(tgt)) return;
     if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }
     // A button standing for several lights: each with its switch, on the Atlas's own sheet.
     if (tgt.kind === "lights") { if (typeof api.openLights === "function") api.openLights(tgt.eids); return; }
@@ -481,6 +489,7 @@ export function createUseSurface(o){
       }
       if (t.kind === "door" && doorMover(t.bar)) holdable = true;   // a door that moves: hold for Home Assistant's own controls
       if (isVacuum(t.key)) holdable = true;                          // a robot vacuum: hold for its robovac card
+      if (t.kind === "person" && typeof o.person === "function") holdable = true;   // a person: hold for their figure's card
       // "Rooms as light switches": a hold is the room's sheet, a hold then a drag dims its dimmable lights.
       let dimEids = null;
       if (t.kind === "room" && t.sw) {

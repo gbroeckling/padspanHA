@@ -288,7 +288,8 @@ def test_the_panel_placements_are_wired() -> None:
     wn = panel[panel.index("  _whatsNewCard(){"):panel.index("  _trialMilestoneCard(")]
     assert 'trialOfferFromCtx(this._ctx(), "update_banner"' in wn
     # 2026-11-26: and not while the first-run question shows (views/first_question.js), the only card then.
-    i = panel.index('} else if (this.state.view === "overview" && !_fqDue) {')
+    # 2026-12-13: and never on a wall (the Overview as a wall screen shows no cards).
+    i = panel.index('} else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {')
     # Changed in review 2026-11-11 (item 10): the skip line back to Setup comes first in this branch, so read further.
     tail = panel[i:i + 4500]
     assert "this._trialMilestoneCard(_hasPositioned)" in tail and "_setupKnown && _posKnown" in tail

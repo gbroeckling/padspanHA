@@ -243,9 +243,11 @@ class BeaconStore:
         page = await self._read(self._read_lines_sync, self._path(month), int(offset), int(limit))
         return page if isinstance(page, dict) else {"lines": [], "offset": int(offset), "total": 0, "eof": True}
 
-    async def async_records(self, kinds: tuple[str, ...] | None = None) -> list[dict]:
-        """Every record of every month (or of these kinds), oldest month first."""
-        out = await self._read(self._records_sync, self.months(), kinds)
+    async def async_records(self, kinds: tuple[str, ...] | None = None, since: float = 0.0) -> list[dict]:
+        """Every record of every month (or of these kinds), oldest month first. since: only the months from this
+        time's on."""
+        months = [m for m in self.months() if m >= month_of(since)] if since else self.months()
+        out = await self._read(self._records_sync, months, kinds)
         return out if isinstance(out, list) else []
 
 

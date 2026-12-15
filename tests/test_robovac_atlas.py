@@ -40,13 +40,21 @@ def run():
 
 @pytest.mark.parametrize("case", ["hidden", "docked-presets", "confirm-start", "confirm-cancel", "cleaning-pause-dock",
                                   "location-run", "refused", "wall", "3d", "wall-foot", "same-node", "poll-stops",
-                                  "addon-on-sale-unlicensed", "german",
+                                  "addon-on-sale-unlicensed", "german", "mode",
                                   # the robot's own card from the Atlas card (2026-11-29)
                                   "open-card",
+                                  # the fell-off alarm flashing on the round button and the card's line (2026-12-11)
+                                  "tag-off",
                                   # how far the clean has got, on the status line (2026-11-29)
                                   "progress",
                                   # a group through Home Assistant's own room cleaning: the one OK (2026-12-01)
-                                  "areas-ok-once"])
+                                  "areas-ok-once",
+                                  # every room the robot cleans from here, a button each (2026-12-03)
+                                  "rooms",
+                                  # rooms picked, then Go; Full house alone asks (2026-12-04)
+                                  "pick-go",
+                                  # review 2026-12-04: the row's scroll kept; the pick let go when idle or cleaning
+                                  "pick-keep"])
 def test_robot_card_on_the_atlas(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -63,13 +71,18 @@ def _code(rel: str) -> str:
 def test_the_card_asks_and_acts_only_through_its_host_and_imports_only_its_words():
     """No message type of its own, no fetch, no navigation (a wall stays where it is): it reads and acts through the
     host's read() and act(), and imports nothing but i18n.js, the Beacon program's line (contracts §21.9.4), which
-    itself holds no type: string (tests/test_robovac_beacon.py), and the robots' shared helper (robot_fleet.py)."""
+    itself holds no type: string (tests/test_robovac_beacon.py), the robots' shared helper (robot_fleet.py), and the
+    vacuum-or-mop chips (robovac_mode.js, 2026-12-08), whose one call is Home Assistant's select_option on a press."""
     src = _code("views/robovac_atlas.js")
     assert "type:" not in src and "fetch(" not in src and "callWS" not in src and "callService" not in src
     for bad in ("location.", "history.", "window.open", "href", "location-changed", "hass-more-info"):
         assert bad not in src, bad
     # ...and, since 2026-12-01, the robots' shared helper (robovac_fleet.js: tabs, which robot), with no request either.
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js"]
+    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js", "robovac_mode.js"]
+    mode = _code("views/robovac_mode.js")
+    assert "type:" not in mode and "fetch(" not in mode and "callWS" not in mode and "location." not in mode
+    assert re.findall(r"callService\(([^)]*)\)", mode) == ['"select", "select_option", { entity_id: mode.eid, option: mode.opts[kind] }']
+    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", mode) == ["i18n.js"]
     fleet = _code("views/robovac_fleet.js")
     assert "type:" not in fleet and "fetch(" not in fleet and "callWS" not in fleet and "location." not in fleet
     assert 'count("cancelled")' in src
@@ -99,9 +112,11 @@ def test_the_panel_hands_the_card_only_where_the_house_has_it():
 def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     lm = _src("views/lights_map.js")
     assert 'const robotOn = () => !!host.robotCard && DISPLAY && flatShow("robot_vacuum") === true;' in lm
-    assert "ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;" in lm and "la3dPaints.push(robotMount);" in lm
-    # As the card is built, on a kept card's refresh, and when its ⋯ line is ticked.
-    assert lm.count("robotMount();") == 3
+    assert "ask: confirmAsk, foot: robotFoot, pin: robotPin }) : null;" in lm and "la3dPaints.push(cornersMount);" in lm
+    # As the card is built and on a kept card's refresh (cornersMount, with the visitors list at the lower left), and
+    # when its ⋯ line is ticked.
+    assert "const cornersMount = () => { robotMount(); visitorsMount(); };" in lm and lm.count("cornersMount();") == 2
+    assert lm.count("robotMount();") == 2
     assert 'if (key === "robot_vacuum" || key === "robot_button" || key === null) robotMount();' in lm
     # Its round button (the owner, 2026-11-30): every display screen, walls included, until its own ⋯ line is unticked.
     assert 'const robotButtonOn = () => !!host.robotCard && DISPLAY && flatShow("robot_button") !== false;' in lm
@@ -109,8 +124,9 @@ def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     # On the map that shows: in 3D the 3D view's own element (it covers the panel when the bars are aside); on the flat
     # map the stage's foot, in the anchor ⛶ sits in, above ⛶, and with ⛶ at the panel's corner while the foot is below.
     assert "if (s && s.element) return s.element;\n    return scr && scr.anchor ? scr.anchor : mapCard;" in lm
-    assert 'return Math.max(robotFull() ? 44 : 0, row);' in lm and 'f.classList.contains("lv-alone-pin")' in lm
-    assert 'attributeFilter: ["class"]' in lm and "w.mount = robotMount;" in lm
+    assert 'return Math.max(right && robotFull() ? 44 : 0, row);' in lm and "const robotFoot = () => cornerFoot(true);" in lm
+    assert 'f.classList.contains("lv-alone-pin")' in lm
+    assert 'attributeFilter: ["class"]' in lm and "w.mount = cornersMount;" in lm
     # The 3D look's own ⋯ list offers it only where the host does (roomLines), on its own line.
     la = _src("views/live_aboard.js")
     assert ('for (const g of groups) g.rows = g.rows.filter(r => r.key !== "robot_vacuum" || !!(houseP && Array.isArray(houseP.roomLines)'
@@ -127,9 +143,18 @@ def test_the_line_is_the_house_s_off_until_ticked_and_counted():
     # its round button has a line of its own, on until unticked.
     show = _src("views/live_aboard_show.js")
     line = re.search(r'\{ key: "robot_vacuum", group: "house",[^\n]*\}', show).group(0)
-    assert line.endswith("flat: true, dflt: false }") and 't("Robot vacuum")' in line
+    assert line.endswith("flat: true, dflt: false }") and 't("Robovac")' in line
     button = re.search(r'\{ key: "robot_button", group: "house",[^\n]*\}', show).group(0)
-    assert button.endswith("flat: true }") and "dflt" not in button and 't("Robot vacuum button")' in button
+    assert button.endswith("flat: true }") and "dflt" not in button and 't("Robovac button")' in button
     lines = show.split("\n")
     i = next(n for n, ln in enumerate(lines) if ln.startswith('  { key: "room_controls",'))
     assert lines[i + 1].startswith("  // The robot vacuum's card") and lines[i + 5].startswith('  { key: "robot_vacuum",')
+
+
+def test_the_room_gone_words_in_german_use_the_robot_words_for_buttons():
+    """The refusal for a room the robot no longer has (2026-12-03): "Taste", as the robot's other German words say
+    a button, and no "Karte" (card or map: ambiguous)."""
+    de = json.loads((_WWW / "i18n" / "de" / "robot.json").read_text(encoding="utf-8"))
+    words = de["That room is no longer one of the robovac's rooms: the card shows its rooms as they are now."]
+    assert "Tasten" in words and "Karte" not in words and "Knöpfe" not in words
+    assert any("Taste" in v for k, v in de.items() if "button" in k.lower())

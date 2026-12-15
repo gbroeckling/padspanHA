@@ -141,9 +141,8 @@ heard: check its Bluetooth is on and it is near a receiver.
 
 ## Beacon Tune
 
-**Beacon Tune** (experimental) is for Bluetooth beacons that stay in one place: a tag on a shelf, a
-key finder by the door, a fixed iBeacon. You mark where each one really is, and PadSpan keeps
-learning from it while it sits there.
+**Beacon Tune** (experimental) takes a calibration point from a Bluetooth beacon where it is: you put
+the beacon somewhere, mark that spot on the plan, and PadSpan reads it there for 60 seconds.
 
 1. Pick the floor, choose the beacon in **select beacon to add** (devices you have named or follow)
    and choose **Add to map**.
@@ -156,9 +155,16 @@ beacon is shown in its pinned room instead of having its room worked out, so pin
 moves. A device PadSpan knows moves (a phone with its key, a tag you follow) is never pinned, even
 ticked. Every beacon you place gets the one capture, then goes back to live tracking.
 
-With **Auto-Cal: ON** (the default), a pinned beacon that sits still adds a fresh calibration point
-now and then, at most once every 10 minutes and 50 points a beacon; they are marked [auto] on the
-Model tab.
+**Auto-Cal** is about the points PadSpan takes by itself. While it is on, PadSpan adds a point from
+every pinned beacon, at most once every 10 minutes and 50 points a beacon, at the spot where the beacon
+is pinned. It doesn't check that the beacon is there. These points are marked [auto] on the Model tab.
+
+PadSpan is moving away from them: a calibration point should be a spot where somebody stood with a
+beacon. A new installation starts with Auto-Cal off. **In a house that already has such points nothing
+changes by itself**: the points stay, positions go on as they are, and Auto-Cal stays as it was.
+Calibration tells an administrator once, in a card, how many there are, with **Stop new ones** and
+**Leave it on**. Where some are from beacons that are no longer pinned, the card has **Remove them** for
+those (backed up first). With Auto-Cal off PadSpan takes none, whether Adaptive Learning is on or not.
 
 Moving a beacon starts another capture. Moving the same beacon three times in a few minutes asks
 about a "hard relocation": **OK** deletes that beacon's earlier Beacon Tune points. Choose OK only if
@@ -202,6 +208,30 @@ line.
 A room can show a higher % than the headline. Each room's figure comes from an older, kinder score
 that keeps nearby points in when it tests a spot. Trust the headline.
 
+## Beacons that move about
+
+Most beacons are portable: you carry one round the house to calibrate, or a tag rides on your keys.
+PadSpan uses them that way:
+
+- **A beacon at a spot is one look at that spot**, however many points it left there, and it stays true
+  of that spot after the beacon has been carried on.
+- **Each beacon has its own strength.** A strong tag and a weak one are never read as the same distance.
+- **A pinned beacon's automatic points go with its pin.** They are PadSpan's own readings of the spot
+  the beacon was pinned at. Unpin a beacon and they are removed with it, after a backup. Points left
+  by beacons you unpinned in an earlier version are listed on **Calibration → Model**, under **Points
+  left by beacons that are no longer pinned**, with **Remove them** (backed up first). The points you
+  collected yourself are never touched.
+
+## The radio model
+
+Live positions come from where your receivers are and from the radio model: how far away each
+receiver's signal means. PadSpan works it out again by itself a minute or two after calibration, a
+receiver or a wall changes. Each time, it tests the ways of working it out on your own calibration
+spots, each hidden while it is tested, and on the robovac's exact spots when you have them, and changes to
+another way only where it clearly does better in your house. A house with too few points to test keeps
+what it had. The Model tab's **Signal vs distance** says what it was worked out from and how it did. No
+calibration point is ever changed by it.
+
 ## The Model tab
 
 - **Compute Model** works the accuracy out again from your points (4 or more). Do it after adding
@@ -210,7 +240,9 @@ that keeps nearby points in when it tests a spot. Trust the headline.
   is a distance, not a percentage, and it reads better than real life.
 - **Per-Room Accuracy**, with the room each is most often **Confused With**.
 - **Receiver Coverage**: how strongly each receiver hears your points.
-- Every calibration point, each with its own Delete.
+- Every calibration point, each with its own Delete. Points marked **taken with other receivers** are
+  from a time when a good part of the receivers were different ones. It is only said: PadSpan uses
+  them as before.
 - **Export JSON** saves all your points to a file. **Import** reads one back, skipping points you
   already have. **Clear All** deletes every point in the house after one more confirmation. It can't
   be undone: export first.
@@ -268,5 +300,6 @@ can't be told from the next room, so calibrate each room first.
 **For experts:** **Settings → Tracking → Positioning and calibration** has the **Positioning
 Algorithm** ("Matched to calibration points", the default, or "Learned model (experimental)"),
 **Pick the better method for this house** (off by default: it uses whichever of the map position
-and the calibration match did better on calibration spots it had not seen), **Adaptive Learning**, which learns from rooms PadSpan is already sure of, and **Calibration
+and the calibration match did better on calibration spots it had not seen), **Adaptive Learning**, which learns from rooms PadSpan is already sure of (and pauses in a room where
+the Overview's [location checks](12-the-screens.md) find it often wrong, until they agree again), and **Calibration
 Accuracy Reminders**. Every setting there is in [chapter 20](20-settings-reference.md).

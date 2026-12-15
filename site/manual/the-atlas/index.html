@@ -91,7 +91,7 @@ thermostats); <b>Vacation Mode &amp; presets</b>; the <b>Looks pack</b> (Showcas
 Coast Forest and look presets, on the free map: shapes stay Pro's); <b>Advanced smart lighting</b>
 (power teams that follow the day, sleep and wake you, WLED's Advanced controls, Automorph, Fit room,
 Light spread, Scene, Ripple, Hide untouched, fixture shapes with their size and angle, and the type
-override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, <b>Robot vacuum</b> (the robot on the map and in 3D, with its card).</p>
+override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, <b>Robot vacuum</b> (the robovac on the map and in 3D, with its card).</p>
 <h2 id="getting-there">Getting there</h2>
 <ul>
 <li><b>Mapping → Atlas builder</b>: where you place and edit devices.</li>
@@ -223,6 +223,17 @@ Control4, Anthem, Monoprice and HEOS players have none, so no <b>Sound</b> butto
 Home Assistant: Sonos, Music Assistant, HEOS, MusicCast, WiiM, Bluesound...). Tick a room and
 it plays what this room plays, with its own volume; untick it, or <b>Leave group</b>. The row
 says "with Kitchen, Den" while it's grouped.</li>
+<li><b>Play</b>: on a Music Assistant player only, and while it is off too: start music in the room.
+Its card has, top to bottom, <b>Bring the music here</b> (a line for each other room whose Music
+Assistant player is playing or paused: <b>Bring here</b> moves that room's music and its queue to
+this one), a search box (from two letters on: playlists, albums, tracks and artists) and,
+while the box is empty, <b>Recently played</b> and <b>Liked</b> (playlists, albums and tracks).
+Press one and it plays in the room. It needs Home Assistant's Music Assistant integration
+(Home Assistant 2025.1 or later) and shows what Music Assistant has from the services
+connected there, Spotify and SoundCloud among them; no radio stations, podcasts or
+audiobooks. PadSpan keeps none of it and signs in to no music service. Cover pictures are
+loaded by your browser from the address Music Assistant gives, which can be the music
+service's own picture server.</li>
 </ul>
 <p>What a player can't do is left out or greyed. <b>Any audio in house off</b>, after the players and
 only while something in the house plays, turns off, after asking, every player matched to a room
@@ -236,7 +247,8 @@ can use them, on a wall screen too. If Home Assistant refuses, it says why in it
 system's zone is in, so an administrator matches them once. <b>Set up ›</b> on the <b>Audio</b> line in
 <b>⋯</b> (never on a wall screen) opens <b>Match rooms</b> (<b>Match Control4 to HA</b> where Control4 is the
 only system): a card with every player, by system, and a room for each, or <b>Not on the map</b>. The
-first time, it guesses from the player's Home Assistant area, else from its name, and ticking
+first time, it guesses from the player's Home Assistant area, else from its name (a speaker that
+shows both natively and through Music Assistant is guessed once, as the Music Assistant one), and ticking
 <b>Audio</b> with nothing matched opens it at once. Several players can share a room (a Control4 zone and a Denon zone, say): ▲ and
 ▼ set their order, and the first is the one the map's speaker follows. Every pick is kept the
 moment it's made (the card's guesses too, the first time it opens), so there is no Save: <b>Done</b>
@@ -247,9 +259,12 @@ source, hide it, move it up or down; Home Assistant keeps its own names) and <b>
 (10 % to 100 %, or none), kept wherever its volume is set: the slider keeps its 0 to 100 with the
 part past the limit marked and stops there, <b>+</b> stops there, and <b>Share</b> keeps it.</p></li>
 <li><p><b>Which players</b>: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from. <b>Include Home
-Assistant speakers</b> on the matching card (off unless ticked) adds every other player with a
-volume: Music Assistant, ESPHome, Cast, TVs.</p></li>
+Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from, and Sonos,
+HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang &amp;
+Olufsen speakers (one with a volume that isn't a TV). <b>Include other Home Assistant players</b> on
+the matching card (off unless ticked) adds every other player with a volume: TVs, ESPHome, DLNA.
+A house matched before the speakers were offered without that tick stays exactly as it is until
+an administrator saves the matching card again.</p></li>
 </ul>
 <p>Audio needs PadSpan Pro or the Audio add-on. The <b>⋯</b> list is part of the new layout, PadSpan
 Pro's and a wall screen's; on the classic layout, <b>Settings → Atlas → Atlas — Mapped Light Control → In the room's card →
@@ -299,11 +314,21 @@ low at the wall sets how bright the bulbs go, while the dimmer itself goes back 
 bulbs need the whole wave.</li>
 <li><b>Follow the day</b>: cool and bright at midday, warm at sunrise and sunset, dim and warmer through
 the night, moved every minute with a slow fade. Choose a colour or brightness yourself and it stops
-until the team is next turned on, or until you choose <b>Follow the day</b> again. <b>Sleep</b> is one
+until the team is next turned on, or until you choose <b>Follow the day</b> again. To keep a colour
+longer, tick <b>A colour set by hand stays for the day</b> under <b>Advanced</b> on the team's card: it
+then comes back after off and on, and after a restart, until four in the morning. <b>Sleep</b> is one
 dim, warm setting. The curve's numbers (<b>Brightest, by day</b>, <b>Dimmest, at midnight</b>,
 <b>Coolest, at noon</b>, <b>Warmest, at sunrise and sunset</b>, <b>Sleep: brightness</b>,
 <b>Sleep: colour</b>) are yours to change.</li>
 <li><b>A fade</b> of up to 100 minutes, from an automation: while it fades, the day doesn't move it.</li>
+<li><b>Same colour, own on and off</b>: lights in the same room that switch by themselves, such as two
+uplights on smart plugs beside the ceiling spots. Tick them in that list instead of <b>Its bulbs</b>.
+While one is on it shows the team's colour (the day's, one you picked, or Sleep), whether or not
+the team is on, and the team never switches it. For a light on a smart plug or switch, pick that
+under <b>Powered by</b>, so its colour is set as soon as it comes back on. <b>They follow the day's
+brightness too</b> dims them with the day; a brightness you set on the team stays the team's. A
+colour you set on one of these lights is its own until it is next turned on, or until you pick one
+on the team. On the map each is a light of its own.</li>
 </ul>
 <p><b>On the map</b>, a power team is one thing: place the dimmer, one of its bulbs or the team's light. A
 tap switches the team, a drag dims it, and a hold opens its card. A dimmer left on with its bulbs off
@@ -314,6 +339,7 @@ at once</b>, <b>Power on: the bulbs are starting</b>, <b>On · set by hand</b>, 
 <li><b>Follow the day</b> and <b>Sleep</b>;</li>
 <li>the wall dimmer's <b>Power</b>, with <b>Cut power</b> and <b>Power on</b>;</li>
 <li>each bulb, with <b>Try again</b> for one that didn't answer;</li>
+<li><b>Same colour, own on and off</b>: what each of those lights shows. A tap opens that light's own card;</li>
 <li><b>A tap's off</b>: what a tap on the map does when the team is on;</li>
 <li><b>The day's light</b>: when this light's day starts and ends: <b>Sunrise moved by</b> and
 <b>Sunset moved by</b> some minutes, or <b>Day starts at a fixed time</b> and <b>Day ends at a fixed time</b>
@@ -361,7 +387,7 @@ until 5 am, moving up to 20 minutes each night), <b>Longest on</b>.</li>
 </ul>
 <h2 id="outdoor-weather">Outdoor weather</h2>
 <p>When it rains or snows, faint rain or snow falls around the house on the Atlas, never over a room.
-PadSpan Pro or PadSpan Bright Pro animates it; the free map shows it still. Set it up in
+PadSpan Pro animates it; the free map shows it still. Set it up in
 <b>Settings → Atlas → Atlas — Mapped Light Control → Outdoor weather</b> (Advanced mode): the switch (on by default), a rain sensor (optional), the
 weather entity, the warnings sensor (found by itself) and <b>Strength</b> (0.5× to 1.5×).</p>
 <ul>

@@ -1835,8 +1835,8 @@ STOPS: dict[str, tuple[str, str]] = {
     "out_of_time": ("The session ran out of time. What was read is kept.", "Resume reads the rest."),
     "no_media": ("Home Assistant's media folder couldn't take the plan for Claude.", "Check the media folder, then Resume."),
     "help_unanswered": ("A question is waiting for you.", "Answer it, or Skip."),
-    "help_limit": ("This plan couldn't be lined up within three questions.", "Mapping → 3D Stack → Alignment Overlay lines it up by hand."),
-    "refile_refused": ("This plan shows another floor, but things are drawn on it.", "Move it by hand in Mapping → 3D Stack if you're sure."),
+    "help_limit": ("This plan couldn't be lined up within three questions.", "Mapping → Line up floors → Alignment Overlay lines it up by hand."),
+    "refile_refused": ("This plan shows another floor, but things are drawn on it.", "Move it by hand in Mapping → Line up floors if you're sure."),
     "measured_plan_protected": ("This is the plan that set your house's scale, so it is never moved here.",
                                 "Measure it again in Mapping → Edit → Measure if it is wrong."),
     "anchor_error": ("The plan the others are lined up to disagrees with its own printed dimensions by 3 % or more.",
@@ -1850,7 +1850,7 @@ STOPS: dict[str, tuple[str, str]] = {
     "abandoned": ("The proposals were left without a verdict.", "Line up the floor again when you're ready."),
     "group_refused": ("Some items change calibration, devices or traced rooms, so they are accepted one by one.", "Accept them one at a time."),   # 1b
     "preflight_blocked": ("Most of this plan's calibration points would fall off its picture, so nothing was saved.",
-                          "Mark it wrong, or line the plan up by hand in Mapping → 3D Stack → Alignment Overlay."),                                                  # 1b
+                          "Mark it wrong, or line the plan up by hand in Mapping → Line up floors → Alignment Overlay."),                                                  # 1b
     "backup_failed": ("The safety backup couldn't be made, so nothing was saved.", "Try again; check Home Assistant's storage."),          # 1b
     "changed_while_saving": ("A plan was changed in Mapping while this save was under way, so nothing of the line-up was written over it.",
                              "Line the floor up again."),                                                                                    # 1b
@@ -1865,9 +1865,9 @@ STOPS: dict[str, tuple[str, str]] = {
     "restart": ("Home Assistant restarted while this session was reading. What was read is kept.",
         "Resume reads the rest."),
     "bad_answer": ("Claude's answers couldn't be used for this floor's plans. What was read is kept.",
-        "Resume tries again; if it keeps happening, line the plans up by hand in Mapping → 3D Stack → Alignment Overlay."),
+        "Resume tries again; if it keeps happening, line the plans up by hand in Mapping → Line up floors → Alignment Overlay."),
     "refusal": ("Claude declined to read this floor's plans. What was read is kept.",
-        "Resume tries again; if it keeps declining, line the plans up by hand in Mapping → 3D Stack → Alignment Overlay."),
+        "Resume tries again; if it keeps declining, line the plans up by hand in Mapping → Line up floors → Alignment Overlay."),
     "error": ("Something went wrong in PadSpan while lining up this floor; nothing in your house was changed. What was read is kept.",
         "Resume tries again; Home Assistant's log says what went wrong."),
     "anchor_after_fit": ("Moving it or changing its scale now would leave them off their drawings, so nothing was saved.",

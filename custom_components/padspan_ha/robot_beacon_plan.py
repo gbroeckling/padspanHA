@@ -58,8 +58,11 @@ APART_M = MOVED_M            # 2.0: pauses in one outing at least this far apart
 RECENT_M = 0.75              # "a different spot every time": not this near a pause of the last RECENT_OUTINGS
 RECENT_OUTINGS = 3
 REFERENCE_DAYS = 14          # the stairwell reference cell, revisited this often
-CAP_ROOMS = 3                # pauses at most in a room or zone clean
-CAP_HOUSE = 8                # and in a whole-house clean
+# How many pauses a clean gets is the 30 % budget's alone, on every setting (the owner, 2026-12-14: "I say 30 percent?
+# ... way more than 3x90 seconds"). A fixed 3 for a room clean and 8 for a whole-house one stood on top of it until then
+# and always won: a 101-min clean has room for 0.30 x 6060 s / 105 s = 17 pauses.
+SURVEY_EVERY_POINTS = 4      # Light, Medium, Heavy: one pause in this many is the survey's (its readings never become points)
+SURVEY_EVERY = 2             # Off, or never picked: nothing becomes a point, so every other pause goes to the scores
 M2_PER_MIN = 1.5             # the forecast when a preset has no history
 LATE_SHARE = 0.70            # no pause yet with this share of the forecast gone: the next eligible cell will do
 PAUSE_S = 90.0
@@ -73,7 +76,7 @@ EDGE_NEAR_M = 1.0            # the "edge" term: this near a room boundary
 GAP_FULL_M = 1.0             # the "gap" term reaches 1 this far from the nearest record
 _BETA_Z90 = 3.29             # two-sided 90 %: 2 x 1.645
 _DAY_S = 86400.0
-WHY = ("no_cell", "apart", "cap", "spent", "recent", "not_new", "wait_survey", "wait_turn", "low_value")
+WHY = ("no_cell", "apart", "spent", "recent", "not_new", "wait_survey", "wait_turn", "low_value")
 
 Cell = tuple[int, int]
 
@@ -402,11 +405,11 @@ def budget_ok(pauses_s: float, cleaning_s: float) -> bool:
     return float(pauses_s) + PAUSE_S + RESUME_ALLOW_S <= BUDGET_SHARE * float(cleaning_s)
 
 
-def planned(forecast_s: float | None, cap: int) -> int:
-    """The pauses the forecast fits (the "of" in "2 of 3"); 0 with no forecast."""
+def planned(forecast_s: float | None) -> int:
+    """The pauses the forecast has room for in the 30 % budget (the "of" in "2 of 3"); 0 with no forecast."""
     if forecast_s is None:
         return 0
-    return max(0, min(int(cap), int(math.floor(BUDGET_SHARE * float(forecast_s) / (PAUSE_S + RESUME_ALLOW_S)))))
+    return max(0, int(math.floor(BUDGET_SHARE * float(forecast_s) / (PAUSE_S + RESUME_ALLOW_S))))
 
 
 def forecast_s(history: list[float], area_m2: float | None) -> float | None:
@@ -457,6 +460,7 @@ def pick(here: dict | None, st: dict) -> dict:
     the engine:
 
         {"scope": "house" | "rooms",
+         "level": the slider's level (vacuum_use.level_picked): Heavy has no cap and a survey turn 1 in 4,
          "now": epoch s, "cleaning_s": float, "forecast_s": float | None,
          "pauses": [{"x_m", "y_m", "stream", "new": bool}]   this outing's, in order
          "recent": [[x, y], ...]          pauses of the last RECENT_OUTINGS outings,
@@ -479,9 +483,6 @@ def pick(here: dict | None, st: dict) -> dict:
     hx, hy = float(here["x_m"]), float(here["y_m"])
     if any(math.hypot(hx - float(p["x_m"]), hy - float(p["y_m"])) < APART_M for p in pauses):
         return {"stream": None, "why": "apart"}
-    cap = CAP_HOUSE if st.get("scope") == "house" else CAP_ROOMS
-    if len(pauses) >= cap:
-        return {"stream": None, "why": "cap"}
     survey = list(st.get("survey") or ())
     survey_ids = {c["id"] for c in survey}
     heading = here.get("a")
@@ -513,7 +514,8 @@ def pick(here: dict | None, st: dict) -> dict:
     if late:
         return out
     slot = len(pauses) + 1
-    wanted = ("survey", "reference") if slot % 2 == 1 else ("probe", "revisit")
+    every = SURVEY_EVERY_POINTS if st.get("level") in ("light", "medium", "heavy") else SURVEY_EVERY
+    wanted = ("survey", "reference") if slot % every == 1 else ("probe", "revisit")
     if stream not in wanted and any(s in wanted for cid, s in avail.items() if cid != here["id"]):
         return {"stream": None, "why": "wait_survey" if slot == 1 else "wait_turn"}
     if slot == 1:

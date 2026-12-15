@@ -555,9 +555,9 @@ def test_the_card_the_overview_and_the_licence_cards_specialty_part() -> None:
     assert run["out"]["published"] is False and len(run["checks"]) >= 10
     assert any(c.startswith("unpublished, Pro:") for c in run["checks"])
     out = run["out"]
-    assert out["c4only"] == {"status": "✓ Your PadSpan add-on key is active.", "specialty": "SpecialtyOS 2 Local for Control4 · for life"}
+    assert out["c4only"] == {"status": "✓ Your PadSpan add-on key is active.", "specialty": "SpecialtyOS 2 Local for Control4"}
     assert out["both"]["status"] == "✓ PadSpan add-ons: Audio until 2028-11-25", "never mixed with the feature add-ons"
-    assert out["both"]["specialty"] == "SpecialtyOS 2 Local for Control4 · for life"
+    assert out["both"]["specialty"] == "SpecialtyOS 2 Local for Control4"
     assert out["nokey"] == {"specialty": None, "offer": ["audio", "alarm", "wifi", "climate", "timetravel", "vacation", "looks",
                                                          "insights", "lighting"]}, "not on sale: offered nowhere"
     assert out["pro"]["specialty"] is None
@@ -582,6 +582,7 @@ def test_once_published_the_cards_their_presses_a_local_control4_and_no_thanks(o
     (settings.c4local_offer_done), never on a wall."""
     run = _node(on_sale_copy, "2026-12-24T12:00:00Z")
     assert run["out"]["published"] is True and len(run["checks"]) >= 45, len(run["checks"])
+    assert run["out"]["buy"] == "OS 2 Local for Control4: $26 CAD, once. PadSpan Pro includes it.", "never \"for life\" (2026-12-05)"
     for name in ("Overview: No thanks is the install's: saved, and away for this page", "Overview: never on a wall",
                  "a local Control4 of its own, Pro: said, no Install and no offer",
                  "published in the panel's table alone (the backend's word not yet): no card"):
@@ -609,7 +610,7 @@ def _offer_at(views: Path, now: str) -> str | None:
 def test_on_sale_by_its_date_the_offer_is_the_full_price_even_in_black_friday(on_sale_copy) -> None:
     assert _offer_at(on_sale_copy, "2026-12-20T07:59:59Z") == {"text": None, "href": None}
     got = _offer_at(on_sale_copy, "2026-12-24T12:00:00Z")   # inside the half-price sale (ADDON_HALF_UNTIL is Jan 2)
-    assert got == {"text": "OS 2 Local for Control4 $26 CAD, once, for life", "href": "https://padspan.traks.ca/#c4local"}
+    assert got == {"text": "OS 2 Local for Control4 $26 CAD, once", "href": "https://padspan.traks.ca/#c4local"}
 
 
 def test_the_licence_cards_offer_is_counted_once_a_page_and_its_link_each_time(on_sale_copy) -> None:
@@ -678,3 +679,16 @@ def test_no_thanks_is_the_installs_kept_settable_and_through_a_restore() -> None
     from tests.test_settings_refusals import send
     got = send({"c4local_offer_done": True})
     assert not got["error"] and got["data"]["c4local_offer_done"] is True
+
+
+def test_the_add_on_is_said_once_never_for_life() -> None:
+    """The owner, 2026-12-05: "{price}, once". The offer's words in every language, and no entry the code no longer asks."""
+    want = {"de": ("{addon}: {price}, einmal. PadSpan Pro enthält es.", "{price}, einmal"),
+            "fr": ("{addon} : {price}, une fois. PadSpan Pro l’inclut.", "{price}, une fois"),
+            "nl": ("{addon}: {price}, eenmalig. PadSpan Pro bevat het.", "{price}, eenmalig")}
+    for lang, (card, part) in want.items():
+        panel = json.loads((_WWW / "i18n" / lang / "panel.json").read_text(encoding="utf-8"))
+        features = json.loads((_WWW / "i18n" / lang / "features.json").read_text(encoding="utf-8"))
+        assert panel["{addon}: {price}, once. PadSpan Pro includes it."] == card and features["{price}, once"] == part, lang
+        assert "{addon}: {price}, once, for life. PadSpan Pro includes it." not in panel, lang
+        assert not {"for life", "{price}, once, for life"} & set(features), lang

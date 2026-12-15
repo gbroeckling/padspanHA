@@ -18,7 +18,8 @@
 //                            left and Skip this reading, or the stuck words and
 //                            Resume; no button on a wall (o.wall)
 //   atlasBeacon(b)           the Atlas's robot card: {headline, line, first,
-//                            last}, each button {key, text, primary, act, ok}
+//                            last, tagOff}, each button {key, text, primary,
+//                            act, ok}; tagOff: the fell-off alarm, flashed
 //   derivedWords(d)          the §17 derived state "beacon_reading" in words
 //
 // b is the "beacon" block of vacuum_robot_status (§21.7.1) or of
@@ -57,17 +58,17 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 
 /** The closed actions of robot_vacuum_clean the program adds (contracts §21.7.7). */
-export const BEACON_ACTS = { skip: "beacon_skip", bypass: "beacon_bypass", unbypass: "beacon_unbypass" };
+export const BEACON_ACTS = { skip: "beacon_skip", bypass: "beacon_bypass", unbypass: "beacon_unbypass", tag_back: "beacon_tag_back" };
 
 /** A reading that did not end in a resume (beacon.stuck.why; beacon_codes.json "stuck"), in words. */
 export const BEACON_STUCK = {
-  no_resume: () => t("The beacon reading ended but the robot did not resume: tap Resume."),
+  no_resume: () => t("The beacon reading ended but the robovac did not resume: tap Resume."),
   restart: () => t("Paused for a beacon reading before Home Assistant restarted: resume it?"),
 };
 const stuckWords = (k) => (BEACON_STUCK[k && k.why] || BEACON_STUCK.no_resume)();
 const left = (s, room) => (room ? t("{s} s left · {room}", { s, room }) : t("{s} s left", { s }));
-const skipped = () => t("Skipped: the robot carries on cleaning");
-const resuming = () => t("Resuming the robot");
+const skipped = () => t("Skipped: the robovac carries on cleaning");
+const resuming = () => t("Resuming the robovac");
 
 /** "Pausing for a beacon reading (2 of 3)" while a reading is going, else null. */
 export function headline(b){
@@ -99,7 +100,15 @@ export function statusLine(kit, b, o){
  *  {key, text, primary, act: {action}, ok}. first goes before Start, last after Dock. A stuck reading keeps its
  *  words and Resume with the program off (its second resume failure turns it off). */
 export function atlasBeacon(b){
-  if (!b || (!b.on && !b.stuck)) return null;
+  if (!b || (!b.on && !b.stuck && !b.tag_off)) return null;
+  // The fell-off alarm (the owner, 2026-12-11: "a flashing beacon fell off on last run"): before anything else, and
+  // "It's back on" anyone at the screen may press once the tag is on the robot again. tagOff: the host flashes it.
+  if (b.tag_off) {
+    return { headline: t("Beacon fell off on last run"), tagOff: true, last: [],
+      line: t("Put the tag back on the robovac, then press It's back on."),
+      first: [{ key: "beacon-tag-back", text: t("It's back on"), primary: true, act: { action: BEACON_ACTS.tag_back },
+        ok: t("Beacon pauses can go on") }] };
+  }
   if (b.reading) {
     return { headline: t("Beacon reading"), line: left(b.reading.left_s, b.reading.room), last: [],
       first: [{ key: "beacon-skip", text: t("Skip"), primary: true, act: { action: BEACON_ACTS.skip }, ok: skipped() }] };

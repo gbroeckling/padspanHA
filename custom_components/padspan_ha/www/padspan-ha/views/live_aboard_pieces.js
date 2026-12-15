@@ -73,6 +73,35 @@ export const rotFacing = (fx, fy) => normRot(Math.atan2(-fx, fy) * 180 / Math.PI
  *  above; the plan's y runs down). */
 export const yawOfRot = (rot) => -normRot(rot) * Math.PI / 180;
 
+// ── where someone sits ──────────────────────────────────────────────────────
+// A sofa, a chair or a bench is somewhere a person drawn in the house can sit
+// (the people the view draws): a sofa a place a seat across its width (its seats,
+// or one each SEAT_W_M), a chair or a bench one each SEAT_W_M (at least one),
+// each a little ahead of the middle, as high as the kind's seat is
+// (SEAT_H: a share of its height, no higher than its max; a stool or a bench
+// its own top), facing its front.
+export const SEAT_KINDS = Object.freeze({ sofa: { share: 0.55, max: 0.48, ahead: 0.12 }, chair: { share: 0.52, max: 0.5, ahead: 0.05 },
+                                          bench: { share: 1, max: 0.6, ahead: 0 } });
+export const SEAT_W_M = 0.65;
+/** [{key, x, y (plan metres), z (the seat's height over its floor), fx, fy (its front)}] for the pieces on floor fid
+ *  (canon(floor_id) === fid). Pure. */
+export function seatSpots(pieces, fid, canon = (f) => String(f)){
+  const out = [];
+  for (const p of Object.values(pieces || {})) {
+    const r = p && p.recipe, K = r && SEAT_KINDS[r.kind];
+    if (!K || canon(p.floor_id || "main") !== String(fid)) continue;
+    const z = sizeOf(r), par = r.params || {}, stool = r.kind === "chair" && par.style === "stool";
+    const seatH = mm((num(p.z_m) ?? 0) + (stool ? z.h : Math.min(K.max, z.h * K.share)));
+    const n = Math.max(1, r.kind === "sofa" && Number.isInteger(par.seats) ? par.seats : Math.floor(z.w / SEAT_W_M + 0.25));
+    const f = frontOf(p.rotation), u = acrossOf(p.rotation), cx = num(p.x_m) ?? 0, cy = num(p.y_m) ?? 0;
+    for (let i = 0; i < n; i++) {
+      const off = (i - (n - 1) / 2) * (z.w / n), ah = z.d * K.ahead;
+      out.push({ key: `${p.id || ""}:${i}`, x: mm(cx + u[0] * off + f[0] * ah), y: mm(cy + u[1] * off + f[1] * ah), z: seatH, fx: f[0], fy: f[1] });
+    }
+  }
+  return out;
+}
+
 // ── size and height ─────────────────────────────────────────────────────────
 /** A recipe's width, depth and height, kept in the server's range. */
 export function sizeOf(recipe){

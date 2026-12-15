@@ -90,7 +90,7 @@ def test_the_flat_lines_are_exactly_what_the_flat_map_reads() -> None:
     # Energy (2026-11-26) is read by both: the flat map draws its chips (energyOn), the panel the sheet's part (_energyOn).
     # The robot vacuum's card (2026-11-27): the map draws it at its lower right, flat and in 3D (robotOn); and its round
     # button (2026-11-30, robotButtonOn), on its own line.
-    assert read | sheet == flat == {"scenes", "light_taps", "other_floors", "scan_furniture", "edgecut", "room_controls", "energy",
+    assert read | sheet == flat == {"scenes", "light_taps", "other_floors", "scan_furniture", "edgecut", "puzzle", "room_controls", "energy",
                                     "robot_vacuum", "robot_button", *sheet}, (read, flat)
     lp = _code(_VIEWS.parent / "lights_panel.js")
     assert 'return { audio: this._roomControlsOn(), shades: on("room_shades", this.state._shadesOn),' in lp
@@ -100,7 +100,7 @@ def test_the_flat_lines_are_exactly_what_the_flat_map_reads() -> None:
     assert 'return this._screenLines() ? screenShowLine("atlas","energy")===true : this.state._energyAtlas === true;' in lp
     assert 'const energyOn = () => !!host.energy && (DISPLAY ? flatShow("energy") === true : host.energyOn === true);' in lm
     # "Furniture from scans" (2026-11-16): listed on the sidebar Atlas, read only once a screen ticks it.
-    assert 'lines: () => ["light_taps", "other_floors", "edgecut", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : [])],' in lm
+    assert 'lines: () => ["light_taps", "other_floors", "edgecut", "puzzle", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : [])],' in lm
     # Room controls (2026-11-25): listed where the host hands its room controls (the Atlas tab), read only once ticked;
     # the classic layout (no ⋯ list) goes by Settings → Atlas → Audio instead (host.audioOn; tests/test_addon_gates.py).
     assert ('const roomControlsOn = () => !!host.roomControls && (DISPLAY ? flatShow("room_controls") === true : '

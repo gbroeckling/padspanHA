@@ -25,6 +25,9 @@
 // the other looks draw exactly as before. Off (dispose), everything it
 // changed is put back.
 
+// Lit surfaces only through tone mapping (view_tone.js, Classic's roll-off uses it too).
+const { createToneKeeper } = await import(`./view_tone.js${new URL(import.meta.url).search}`);
+
 // The sky by the sun's phase: zenith, horizon, the pad under the house, the
 // sun's glow. Day, golden hour (the sun low), night; twilight is between.
 export const STUDIO_SKY = Object.freeze({
@@ -107,15 +110,9 @@ export function createStudio(o){
                    shadowIntensity: sun.shadow.intensity, shadowRadius: sun.shadow.radius,
                    clear: renderer.getClearColor(new THREE.Color()).getHex(), bg: scene.background.getHex(), fog: scene.fog.color.getHex() };
   const res = [];                                            // what it made, let go of on dispose
-  const touched = new Set();                                 // materials it kept out of tone mapping
-  // Whether something may have come into the scene since keepColours last
-  // looked: set by house(), profile() and anything added anywhere in the
-  // scene (three's childadded, watched on every object), so a frame with
-  // nothing new walks nothing.
-  let coloursDue = true;
-  const onAdded = (e) => { coloursDue = true; if (e.child) e.child.traverse(watch); };
-  function watch(ob){ if (!ob.hasEventListener("childadded", onAdded)) ob.addEventListener("childadded", onAdded); }
-  scene.traverse(watch);
+  // Materials kept out of tone mapping: walked again after house(), profile()
+  // and anything added anywhere in the scene, so a frame with nothing new walks nothing.
+  const keeper = createToneKeeper(scene);
   let sky = null, pad = null, contact = null, vig = null, rim = null, front = null, hidden = [], skyNow = skyAt({ night: 0, warm: 0 });
   let parts = studioParts(profile()), lookNow = { night: 0, warm: 0 }, arrived = false, planNow = false;
 
@@ -221,23 +218,6 @@ export function createStudio(o){
     return (padMats[p] = m);
   }
 
-  /** Lit surfaces keep tone mapping; everything else (names, chips, glows,
-   *  rings, the weather) is kept out of it, so its colours are exactly the
-   *  view's own. Seen once per material. */
-  function keepColours(){
-    if (!coloursDue) return;
-    coloursDue = false;
-    scene.traverse((ob) => {
-      const ms = ob.material ? (Array.isArray(ob.material) ? ob.material : [ob.material]) : [];
-      for (const m of ms) {
-        if (!m || touched.has(m)) continue;
-        touched.add(m);
-        if (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) continue;
-        if (m.toneMapped) { m.toneMapped = false; m.needsUpdate = true; m.userData.studioTone = true; }
-      }
-    });
-  }
-
   function paintSky(){
     const s = skyNow, u = skyMat.uniforms;
     u.uZenith.value.set(s.zenith); u.uHorizon.value.set(s.horizon); u.uGlow.value.set(s.glow);
@@ -296,7 +276,7 @@ export function createStudio(o){
       }
       contact.position.set(cx, h.groundY + 0.012, cz);
       contact.scale.set(sx + 2.4, 1, sz + 2.4);
-      touched.clear(); coloursDue = true;
+      keeper.again();
     },
     /** The sun was drawn again (the view's drawSun): the sky follows it,
      *  and the light is the view's own, eased into Studio's. */
@@ -324,7 +304,7 @@ export function createStudio(o){
     /** What falls, for the sky as it is (the weather's colour). */
     rain(){ return rainOf(lookNow); },
     /** The quality profile changed. */
-    profile(){ applyProfileParts(); touched.clear(); coloursDue = true; },
+    profile(){ applyProfileParts(); keeper.again(); },
     /** Just before a draw: the sky round the camera, new materials kept out of tone mapping. */
     prepare(camera){
       // Furnish's plan (its own flat camera) keeps the view's own ground,
@@ -348,7 +328,7 @@ export function createStudio(o){
       _side.set(-_dir.z, 0, _dir.x).normalize();
       front.position.copy(camera.position).addScaledVector(_side, -8).add(_up);
       front.target.updateMatrixWorld();
-      keepColours();
+      keeper.keep();
     },
     state(){
       return { on: true, parts: { ...parts }, sky: { ...skyNow }, tone: renderer.toneMapping === THREE.NeutralToneMapping,
@@ -362,11 +342,7 @@ export function createStudio(o){
       hidden = [];
       for (const ob of [sky, pad, contact, rim, rim && rim.target, front, front && front.target]) if (ob && ob.parent) ob.parent.remove(ob);
       if (vig && vig.parentNode) vig.parentNode.removeChild(vig);
-      scene.traverse((ob) => {
-        ob.removeEventListener("childadded", onAdded);
-        const ms = ob.material ? (Array.isArray(ob.material) ? ob.material : [ob.material]) : [];
-        for (const m of ms) if (m && m.userData && m.userData.studioTone) { m.toneMapped = true; m.needsUpdate = true; delete m.userData.studioTone; }
-      });
+      keeper.dispose();
       if (wallCol && wallOld) { wallCol.array.set(wallOld); wallCol.needsUpdate = true; }
       renderer.toneMapping = before.toneMapping;
       renderer.toneMappingExposure = before.exposure;

@@ -122,7 +122,7 @@ function _offer(el, st, now, ctx) {
   const a = ED.ADDONS.find(x => x.name === NAME);
   const send = (n) => { if (ctx && ctx.actions && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(n); };
   const buy = el("a", { href: a.url, target: "_blank", rel: "noopener", "data-c4local": "buy", style: "color:#a7f3d0;text-decoration:underline" },
-    t("{addon}: {price}, once, for life. PadSpan Pro includes it.", { addon: a.words, price: a.price }));
+    t("{addon}: {price}, once. PadSpan Pro includes it.", { addon: a.words, price: a.price }));
   buy.addEventListener("click", () => send("addon_buy:c4local_card:" + NAME));
   ED.addonOfferSeen(send, "c4local_card", "c4local");
   return el("div", { "data-c4local": "offer", style: "font-size:12px;line-height:1.6" }, [

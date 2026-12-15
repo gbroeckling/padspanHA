@@ -78,15 +78,15 @@ footer p{margin:4px 0}
 
 <h2>How to import it</h2>
 <ol>
-  <li>In PadSpan, turn on <b>Settings → Features → Robot Vacuum Import</b>. It's one of the experimental features there, still under active development, and only administrators can use it.</li>
-  <li>Open <b>Mapping → Layout</b>, pick the floor, and select <b>Import from a robot vacuum</b>.</li>
+  <li>In PadSpan, turn on <b>Settings → Features → Robovac Import</b>. It's one of the experimental features there, still under active development, and only administrators can use it.</li>
+  <li>Open <b>Mapping → Layout</b>, pick the floor, and select <b>Import from a robovac</b>.</li>
   <li>Give it the map: <b>Map file (.json)</b> for a Valetudo map file, the robot's Valetudo address (for example <code>http://valetudo.local</code>) and <b>Read</b>, or the robot's map camera from the list and <b>Read camera</b>.</li>
   <li>Check the preview, name the map, and select <b>Add as a new map</b>.</li>
 </ol>
 <p>Then pin your Bluetooth proxies where they really are under <b>Calibration → Tune</b>, and you have a floor plan to scale with your rooms on it.</p>
 
 <h2>Best on a floor with nothing on it yet</h2>
-<p>The robot's map comes in at the house's starting point, in the robot's own frame. On a floor with no plans or rooms yet, that frame becomes the floor's, so the rooms and the robot land where they really are. On a floor that already has plans they wouldn't line up, so there PadSpan takes the picture only: untick <b>Add its rooms</b>, then line the picture up with your other plans in <b>Mapping → 3D Stack</b>. The robot's live spot and the walker below need a floor with nothing on it yet too.</p>
+<p>The robot's map comes in at the house's starting point, in the robot's own frame. On a floor with no plans or rooms yet, that frame becomes the floor's, so the rooms and the robot land where they really are. On a floor that already has plans they wouldn't line up, so there PadSpan takes the picture only: untick <b>Add its rooms</b>, then line the picture up with your other plans in <b>Mapping → Line up floors</b>. The robot's live spot and the walker below need a floor with nothing on it yet too.</p>
 
 <h2>Let the robot collect calibration points</h2>
 <p>Calibration means standing at a few spots in each room while PadSpan records what your proxies hear. The robot can visit spots for you. This is optional, and both parts stay off until you tick them:</p>

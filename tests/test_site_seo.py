@@ -100,7 +100,6 @@ _LAUNCH_SCRIPT = re.compile(r'<script>\(function\(\)\{var e=document\.getElement
 
 
 _PASS_SWITCH = re.compile(r'<script>\(function\(\)\{if\(Date\.now\(\)<Date\.parse\("([^"]+)"\)\)return;.*?</script>', re.S)
-_FORM = re.compile(r"<form[^>]*paypal\.com/cgi-bin/webscr.*?</form>", re.S)
 
 
 @pytest.fixture(scope="module")
@@ -140,26 +139,6 @@ def test_pro_sells_pro_for_life_exactly_as_the_home_page_does(homes: dict, lang:
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_pros_paypal_forms_are_the_home_pages(homes: dict, lang: str) -> None:
-    """Field for field the home page's lifetime and two-year forms, at the amounts the licence server expects."""
-    from tests.test_site_claims import _SKUS
-
-    def sku(form: str) -> str:
-        return re.search(r'name="item_number" value="([^"]+)"', form).group(1)
-
-    forms = _FORM.findall(_read(_PRO[lang]))
-    home = {sku(f): f for f in _FORM.findall(homes[lang])}
-    assert [sku(f) for f in forms] == ["padspan-pro-lifetime", "padspan-pro-2year"]
-    for form in forms:
-        assert _flat(form) == _flat(home[sku(form)]), sku(form)
-        assert float(re.search(r'name="amount" value="([^"]+)"', form).group(1)) == _SKUS[sku(form)][0]
-        for field, value in (("cmd", "_xclick"), ("business", "garry@bcmail.net"), ("currency_code", "CAD"),
-                             ("notify_url", "https://traks.ca/license/?action=ipn"),
-                             ("return", "https://padspan.traks.ca/?bought=1")):
-            assert f'name="{field}" value="{value}"' in form, (sku(form), field)
-
-
-@pytest.mark.parametrize("lang", ["en", "de"])
 def test_pro_shows_the_lifetime_box_until_december_15_and_the_two_years_after(lang: str) -> None:
     """Without JavaScript the page shows the lifetime box, at $168, until the Dec 16 tidy, as the home page does; the
     switch takes the lifetime box away and shows two years."""
@@ -170,7 +149,6 @@ def test_pro_shows_the_lifetime_box_until_december_15_and_the_two_years_after(la
     later = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-from-pass\b[^<>]*>", page)
     assert len(gone) == 1 and 'id="pro-lifetime"' in gone[0] and "display:none" not in gone[0]
     assert len(later) == 1 and 'id="pro-pass"' in later[0] and 'data-from-pass style="display:none;' in later[0]
-    assert 'name="amount" value="168.00" id="pl-amount"' in pro
     before, after = _without(pro, "data-from-pass"), _without(pro, "data-until-pass")
     assert "padspan-pro-lifetime" in before and "padspan-pro-2year" not in before
     assert "padspan-pro-lifetime" not in after and "padspan-pro-2year" in after
@@ -384,8 +362,8 @@ def test_the_home_page_says_padspan_ha_is_free_software_and_the_german_page_says
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_pros_structured_data_is_pro_for_life_at_the_panels_prices_and_days(lang: str) -> None:
     """$168 from December 1 (PRO_LIFETIME_LAUNCH_UNTIL) until the end of December 15 (PRO_PASS_FROM): the price the
-    page's form charges. The $89 launch offer ended on November 30 and left with the Dec 1 tidy, so search engines
-    never see an expired offer."""
+    page's lifetime box shows. The $89 launch offer ended on November 30 and left with the Dec 1 tidy, so search
+    engines never see an expired offer."""
     pro = _read(_PRO[lang])
     url = re.search(r'<link rel="canonical" href="([^"]+)">', pro).group(1)
     full = f'{float(_dollars("PRO_LIFETIME_FULL_PRICE")):.2f}'
@@ -398,7 +376,7 @@ def test_pros_structured_data_is_pro_for_life_at_the_panels_prices_and_days(lang
          "validFrom": _first_day("PRO_LIFETIME_LAUNCH_UNTIL").isoformat(),
          "priceValidUntil": _last_day("PRO_PASS_FROM").isoformat(), "url": url}]
     assert [o["price"] for o in data["offers"]] == ["168.00"]
-    assert f'name="amount" value="{full}" id="pl-amount"' in pro
+    assert re.search(rf'<span id="pl-price">\$?{int(float(full))}</span>', pro)
     # The Dec 16 tidy is written down beside it.
     head = _flat(pro[:pro.index("</head>")])
     assert "The Dec 16 tidy" in head and _const("PRO_PASS_FROM") in head

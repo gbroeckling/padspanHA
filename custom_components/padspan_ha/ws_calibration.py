@@ -24,15 +24,18 @@ from .const import (
     DEFAULT_FLOOR_ID,
     OUTSIDE_FLOOR_ID,
     DATA_CALIBRATION,
+    NOT_LOADED_MESSAGE,
     CALIBRATION_STORE_KEY,
     MODEL_STORE_KEY,
     FABRIC_STORE_KEY,
 )
+from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
 from .calibration_store import CalibrationStore
 from .snapshot_builder import _live_snapshot
 from .ws_backup import _auto_backup
 from .quiet_errors import note as _quiet_error
+from .shared_beacons import async_shared_beacons
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -210,13 +213,70 @@ async def _get_cal_store(hass: HomeAssistant) -> CalibrationStore:
 async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all calibration points and the cached model stats."""
     cal = await _get_cal_store(hass)
+    await async_shared_beacons(hass)       # whose points are whose: unpinned_auto reads it
     connection.send_result(msg["id"], {
         "points": cal.list_points(),
         "model": cal.data.get("model") or {},
         # Beside the score above, never instead of it: the same estimators
         # tested on spots they have not seen (heldout.py). Read-only.
         "heldout": _heldout(hass),
+        # The radio model positions use, and what the house's own test said (fabric_refresh.py).
+        "radio": fabric_refresh.summary(hass),
+        # Automatic points of beacons that are no longer pinned (CalibrationStore.unpinned_auto): the Model tab offers
+        # to remove them.
+        "unpinned_auto": _unpinned(cal, hass),
+        # Every point PadSpan took by itself from a pinned beacon: Calibration tells their owner once what they are.
+        "auto_points": _auto_points(cal),
     })
+
+
+def _auto_points(cal) -> dict[str, int]:
+    got = cal.unpinned_auto(None)          # no pins named: every beacon's
+    return {"beacons": len(got), "points": sum(got.values())}
+
+
+def _pins(hass: HomeAssistant) -> dict[str, dict] | None:
+    """The pinned beacons; None when they cannot be read. Then no automatic point is called a leftover: an empty
+    answer here would offer every pinned beacon's points for removal."""
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    try:
+        return dict(mdl.beacon_positions_m() or {}) if mdl is not None else None
+    except Exception:
+        _quiet_error("ws_calibration:pins")
+        return None
+
+
+def _unpinned(cal, hass: HomeAssistant) -> dict[str, int]:
+    pins = _pins(hass)
+    left = cal.unpinned_auto(pins) if pins is not None else {}
+    return {"beacons": len(left), "points": sum(left.values())}
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/calibration_unpinned_auto_remove"})
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_calibration_unpinned_auto_remove(hass: HomeAssistant, connection, msg) -> None:
+    """Remove the automatic points of every beacon that is no longer pinned, after a calibration backup (none: nothing
+    is removed). Never a point collected by hand, never the robot's, never a pinned beacon's."""
+    cal = await _get_cal_store(hass)
+    await async_shared_beacons(hass)       # whose points are whose: unpinned_auto reads it
+    pins = _pins(hass)
+    if pins is None:
+        connection.send_error(msg["id"], "no_model", NOT_LOADED_MESSAGE)
+        return
+    left = cal.unpinned_auto(pins)
+    if not left:
+        connection.send_result(msg["id"], {"ok": True, "removed": 0, "unpinned_auto": {"beacons": 0, "points": 0}})
+        return
+    if not await _auto_backup(hass, "Before the automatic points of unpinned beacons were removed", [CALIBRATION_STORE_KEY]):
+        connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
+        return
+    removed = await cal.async_remove_auto(set(left))
+    _bump(hass, "unpinned_auto_removed")
+    coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+    if coord is not None and hasattr(coord, "heldout_rerun"):
+        coord.heldout_rerun()
+    connection.send_result(msg["id"], {"ok": True, "removed": removed, "unpinned_auto": _unpinned(cal, hass)})
 
 
 def _heldout(hass: HomeAssistant) -> dict[str, Any] | None:
@@ -587,6 +647,9 @@ async def ws_calibration_swap_radio(hass: HomeAssistant, connection, msg) -> Non
         sec = model.get(section, {})
         if old_source in sec:
             sec[new_source] = sec.pop(old_source)
+    rx = (cal.data.get("radio") or {}).get("rx")       # and the radio model's (made again from the points anyway)
+    if isinstance(rx, dict) and old_source in rx:
+        rx[new_source] = rx.pop(old_source)
 
     await cal.store.async_save(cal.data)
     # The forest's scanner columns are fixed at training time: out of date

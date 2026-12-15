@@ -406,6 +406,7 @@ ENTITIES: list[dict] = [
             "fading": "`true` while a wake-up's slow fade is still running.",
             "brightness_follows": "`true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep).",
             "going_off": "`true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end.",
+            "colour_only": "The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone).",
         },
     },
 ]
@@ -564,9 +565,9 @@ EVENTS: dict[str, dict] = {
                  "ibeacon_key": "PadSpan's key for its BLE Transmitter."},
     },
     "padspan_ha_guest": {
-        "when": "With guest tags on: a stay starts or ends, the guest arrives or leaves, stays in a room they were asked "
-                "to keep out of, or has not been heard for a while.",
-        "data": {"type": "`started`, `arrived`, `left`, `off_limits`, `reminder` or `ended`.",
+        "when": "With guest tags on: a stay starts or ends, the guest arrives or leaves, or stays in a room they were "
+                "asked to keep out of.",
+        "data": {"type": "`started`, `arrived`, `left`, `off_limits` or `ended`.",
                  "session": "The stay's id.", "guest": "The guest's name.", "tag": "The tag's name."},
         # Added from the detail passed to guest_tags.fire (its **detail): not seen by the AST.
         "detail": {"room": "For `arrived`, `left` and `off_limits`: the room.",
@@ -826,6 +827,7 @@ def _command_schema(fn) -> ast.Dict | None:
 # missing. Every other command keeps its first sentence. A line here for a
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
+    "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
     "padspan_ha/area_add": "Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.",
     "padspan_ha/bright_import_status": "Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.",
@@ -837,6 +839,7 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/plan_build_rooms_read_again": "Reads the plans once more for a room the reads disagreed on; two reads out of three decide it.",
     "padspan_ha/plan_build_scale_undo": "Takes back the helper's scale, while nothing measured in metres has been added since.",
     "padspan_ha/radio_reset": "Clears everything PadSpan holds about one receiver, for a receiver replaced or moved.",
+    "padspan_ha/robot_area_map": "Ties the robovac's rooms to the Home Assistant areas the robovac card proposed, once someone confirms them there.",
     "padspan_ha/rooms_overlap": "Which rooms are drawn over each other, for Mapping's Edit and Layout.",
     "padspan_ha/system_critics": "Health's list of problems, most serious first, with how often rooms are mistaken for each other.",
     "padspan_ha/tester_preview": "What a tester sign-up would send, shown before it is sent.",
@@ -867,6 +870,8 @@ WS_WHAT: dict[str, str] = {
 
 def _first_sentence(doc: str | None) -> str:
     text = " ".join((doc or "").split("\n\n")[0].split())
+    # The code's docstrings say robot; the manual says robovac, as the panel does.
+    text = re.sub(r"\brobot( vacuum)?(?=s?\b)", "robovac", text)
     m = re.match(r"(.+?[.!?])(\s|$)", text)
     text = m.group(1) if m else text
     if len(text) > 140:
@@ -1346,7 +1351,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "theme_follow_sun": ("Settings → Appearance", "Theme", "Follow the sun", "Day (Light without Pro or the Looks pack) from sunrise to sunset, the theme you picked at night."),
     "units_feet": ("Settings → Appearance", "Units", "Show lengths in feet and inches", "Mapping's measuring and the rooms helper show feet and inches. Lengths are kept in metres either way."),
     "tips_enabled": ("Settings → Appearance", "Tips", "Show a tip now and then", "A tip about a feature this house has and doesn't use yet: at most one a day, none in an install's first week, never one seen before, never on a wall screen. No more tips on any tip turns it off."),
-    "overview_2d_mode": ("Settings → Appearance", "2D Map Mode", "Replace 3D isometric view with flat 2D map", "Experimental: the Overview shows the floor plan flat, with zoom and pan."),
+    "overview_2d_mode": ("Settings → Appearance", "Overview map", "Show the Flat map instead of the Tilted map", "Experimental: the Overview shows the Flat map, the floor plan seen from above, with zoom and pan, instead of the Tilted map."),
     # Settings → Tracking
     "room_change_delay_s": (T + "Rooms and timing", "Room Change Delay", "Room change delay", "Seconds a receiver must stay ahead before a device moves to its room. A clear move next door needs half."),
     "hold_last_room_s": (T + "Rooms and timing", "Hold Room Through Short Gaps", "Hold last room", "Seconds a device's room stays shown through a signal gap. Display only: rooms are decided as before."),
@@ -1359,6 +1364,9 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "yesterday_home_time": (T + "Phones and guest tags", "Yesterday at home", "Send it at", "When the message goes, HH:MM in Home Assistant's time."),
     "yesterday_home_target": (T + "Phones and guest tags", "Yesterday at home", "Send it to", "A notify target from the list Follow alerts use; empty: a Home Assistant notification."),
     "yesterday_home_lines": (T + "Phones and guest tags", "Yesterday at home", "What it tells", "The lines it may hold: `comings`, `guests`, `empty_rooms`, `lights`."),
+    "tell_enabled": (T + "Phones and guest tags", "Tell a person", "Send a message to someone, where they are", "Tell a person: a message typed for someone on the Atlas is said on a speaker in the room they are in, else sent to their phone, else kept until they are home ([chapter 13](13-alerts.md)). PadSpan Pro; needs Home Assistant 2024.10 or later."),
+    "tell_tts_entity": (T + "Phones and guest tags", "Tell a person", "Speak with", "The text-to-speech entity that says the message. Empty: the first one Home Assistant has."),
+    "tell_quiet": (T + "Phones and guest tags", "Tell a person", "Quiet hours (the phone instead)", "A time span, `HH:MM-HH:MM`, in which nothing is said aloud: a message goes to the phone. Empty: none."),
     "irk_devices": (T + "Phones and guest tags", "Phone Tracking (Private BLE)", "", "The phones and watches whose key (IRK) you added in PadSpan."),
     "quiet_mode": (T + "What the panel shows", "Quiet Mode", "", "Hides devices nobody has named from the panel's lists and counts. Switched by the Quiet tick at the top of the Overview."),
     "object_history_days": (T + "What the panel shows", "Object History Retention", "Keep unlabelled for", "Days a device nobody named stays in PadSpan's history. Named devices are kept."),
@@ -1368,6 +1376,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "positioning_unsure": (T + "Positioning and calibration", "Positioning Choices", "Mark a room as unsure when the signal is thin", "With fewer than 3 receivers, or no good calibration match, a device keeps its room and is marked unsure."),
     "positioning_sensor_fusion": (T + "Positioning and calibration", "Positioning Choices", "Use motion sensors and usual moves to break ties", "Motion and occupancy sensors, and the moves PadSpan has learned, decide between two rooms that read almost the same."),
     "positioning_room_floor": (T + "Positioning and calibration", "Positioning Choices", "Decide the room's floor on its own", "The position is worked out as before; the room, and the floor shown, follow each floor's loudest receiver, changing floor only on a clear lead held for two readings."),
+    "positioning_stay_put": (T + "Positioning and calibration", "Positioning Choices", "Still things stay where they are", "While a device's signal has not changed, one swing no longer moves it to another room or floor, and its floor is judged on everything heard since."),
+    "positioning_floor_choice": (T + "Positioning and calibration", "Positioning Choices", "Let calibration help pick the floor", "Your calibration and the distances to the receivers help pick the floor, only where PadSpan's own test in this house finds that clearly better than the loudest receivers alone."),
     "calibration_room_walk": (T + "Positioning and calibration", "Walk a Room (Calibration)", 'Add a "Walk a room" tab to Calibration', "Adds Walk a room to Calibration."),
     "ref_power": (T + "Positioning and calibration", "Distance Calibration", "Reference power", "Signal strength in dBm at 1 metre, for the distance sensors."),
     "path_loss_exp": (T + "Positioning and calibration", "Distance Calibration", "Path-loss exponent", "How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors."),
@@ -1398,6 +1408,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "ripple_enabled": (T + "Home Assistant and integrations", "Ripple", "Read Ripple's rooms, switches and links", "Shown only with the Ripple integration. Each Ripple room in a Home Assistant area is that room's motion; Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room. Off: they are motion sensors like any other. Needs Pro or the add-on named on its card."),
     "update_check_enabled": (T + "Privacy, updates and feedback", "Update Check", "Update check", "The daily check for a new version ([chapter 3](03-install-update-uninstall.md))."),
     "enhanced_security": (T + "Privacy, updates and feedback", "Enhanced security", "", "Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had."),
+    "panels_admin_only": (T + "Privacy, updates and feedback", "Who sees PadSpan", "Administrators only", "PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always."),
     "telemetry_enabled": (T + "Privacy, updates and feedback", "Help improve PadSpan", "", "The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends."),
     "telemetry_heard": (T + "Privacy, updates and feedback", "Help improve PadSpan", "Where you heard of PadSpan", "Your answer, one word from a fixed list, sent with the report. Empty: not said."),
     # Settings → Features
@@ -1407,7 +1418,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "radio_map_enabled": ("Settings → Features", "Experimental Features", "Radio Map", "A signal-strength overlay on the floor plans, from calibration."),
     "distortion_map_enabled": ("Settings → Features", "Experimental Features", "Signal distortion map", "Shows where calibration and live readings disagree."),
     "roomplan_import_enabled": ("Settings → Features", "Experimental Features", "RoomPlan Import", "Mapping → Layout can import an Apple RoomPlan scan."),
-    "vacuum_import_enabled": ("Settings → Features", "Experimental Features", "Robot Vacuum Import", "Mapping → Layout can import a robot vacuum's map as a floor plan."),
+    "vacuum_import_enabled": ("Settings → Features", "Experimental Features", "Robovac Import", "Mapping → Layout can import a robovac's map as a floor plan."),
     "phone_wizard_enabled": ("Settings → Features", "Experimental Features", "Phone Setup Wizard", "A guided phone setup in the IRK Manager."),
     "iphone_irk_guide": ("Settings → Features", "Experimental Features", "iPhone Setup Path", "iPhones get the steps for their key (IRK). On for a new install."),
     "mac_rotation_bridging": ("Settings → Features", "Experimental Features", "MAC Rotation Bridging", "Links a device's old and new address when its address changes."),
@@ -1454,6 +1465,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "atlas_3d_home_idle_s": ("Settings → Atlas", "Live Aboard", "Back to home view", "Seconds untouched before the sidebar's Live Aboard goes back to its home view. 0: never."),
     "atlas_3d_people": ("Settings → Atlas", "Live Aboard", "Show people", "People in the 3D house."),
     "atlas_3d_tags": ("Settings → Atlas", "Live Aboard", "Show tags & scanners", "Every placed tag and receiver in the 3D house."),
+    "atlas_3d_contrast": ("Settings → Atlas", "Live Aboard", "Stronger contrast", "Deeper shadows and softer highlights in the 3D house; nothing changes with the Studio look or while Showcase is on."),
     "atlas_3d_weather": ("Settings → Atlas", "Live Aboard", "Rain and snow", "Rain and snow in Live Aboard, while Outdoor weather is on too."),
     "atlas_3d_director": ("Settings → Atlas", "Live Aboard", "Fly to when it goes off", "Doorbells, doors, sensors or alarms the view flies to when they go off."),
     "atlas_3d_director_people": ("Settings → Atlas", "Live Aboard", "Fly to when they arrive", "People and tags the view flies to when they come into a room."),
@@ -1481,10 +1493,12 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "distortion_intensity": ("Overview", "Warp", "", "How strongly the signal distortion map is drawn."),
     "heatmap_source": ("Overview", "Heat", "Source", "Which readings the Radio Map overlay draws from."),
     "followed_addrs": ("Follow", "Follow", "", "The devices you follow. Following a device with no name gives it one."),
+    "follow_add": ("Follow", "Follow", "", "One device followed: it joins the list as the server holds it, so what other screens follow stays."),
+    "follow_remove": ("Follow", "Follow", "", "One device no longer followed: it leaves the list, and the rest stays."),
     "locate_self_key": ("Locate", "Locate", "You", "Pro or the Presence insights add-on: which device is you, for directions."),
     "excluded_scanners": ("Bluetooth", "Scanners", "Exclude", "Receivers left out of positioning. Nothing they recorded is deleted."),
     "scanner_min_rssi": ("Bluetooth", "Scanners", "Min signal: off", "For each receiver, readings weaker than this are ignored."),
-    "beacon_auto_calibrate": ("Calibration", "Beacon Tune", "Auto-Cal", "Pinned beacons add calibration points by themselves."),
+    "beacon_auto_calibrate": ("Calibration", "Beacon Tune", "Auto-Cal", "PadSpan takes calibration points by itself from pinned beacons, about every ten minutes. Off in a new installation; one that already has such points keeps it as it was."),
     "door_opener_ids": ("Devices", "Door Openers", "", "Entities marked as door or window openers."),
     "door_composites": ("Devices", "Door Openers", "", "What each opener built from relays made in Home Assistant, so Remove deletes exactly that."),
     "traceback_house_focus": ("Traceback", "Full house activity", "", "The floor Full house activity opens on."),
@@ -1533,7 +1547,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "vacation_mode_max_lights": ("Mapping → Atlas builder", "Vacation Mode", "Most lights on at once", "Lights on at once, at most."),
     "vacation_mode_anchors": ("Mapping → Atlas builder", "Vacation Mode", "Evening lights", "Up to 10 lights held on through the evenings they were really on."),
     "room_audio_matches": ("Atlas → a room's sheet", "Audio", "Match rooms", "Which media players are in which room, in each room's order (the first is the one the map's speaker follows). An administrator's."),
-    "room_audio_ha_speakers": ("Atlas → a room's sheet", "Audio", "Include Home Assistant speakers (Music Assistant, ESPHome, Cast, TVs)", "Offers every media player with a volume, not only the whole-house systems'. Off unless ticked."),
+    "room_audio_ha_speakers": ("Atlas → a room's sheet", "Audio", "Include other Home Assistant players (TVs, ESPHome, DLNA)", "Offers every other media player with a volume too, beside the whole-house systems' players and the speakers (Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast, Bang & Olufsen). Off unless ticked."),
     "room_audio_sources": ("Atlas → a room's sheet", "Audio", "Sources", "Each player's sources renamed, hidden and put in order, as the room's card offers them. Home Assistant keeps its own names. An administrator's."),
     "room_audio_limits": ("Atlas → a room's sheet", "Audio", "Volume limit", "The highest level each player can be set to from PadSpan, off or 10 to 100 %: the slider stops there and + is greyed. An administrator's."),
     "light_shapes": ("Mapping → Atlas builder", "Atlas builder", "", "Each light's marker shape."),
@@ -1543,14 +1557,17 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "overview_iso_horiz_gap": ("Mapping → Atlas builder", "Save view", "", "Sideways offset between floors."),
     "overview_iso_focus": ("Mapping → Atlas builder", "Save view", "", "The one floor shown; empty: all floors."),
     "overview_iso_zoom": ("Mapping → Atlas builder", "Save view", "", "The Atlas's zoom."),
-    "maps_iso_floor_gap": ("Mapping → 3D Stack", "3D Isometric Preview", "", "Space between floors in the preview."),
-    "maps_iso_horiz_gap": ("Mapping → 3D Stack", "3D Isometric Preview", "", "Sideways offset between floors in the preview."),
-    "maps_iso_focus": ("Mapping → 3D Stack", "3D Isometric Preview", "All floors", "The one floor shown; empty: all floors."),
-    "hidden_map_ids": ("Mapping → 3D Stack", "Floor Assignment & Ceiling Heights", "", "Floor plans hidden from the 3D stack."),
+    "maps_iso_floor_gap": ("Mapping → Line up floors", "Tilted map preview", "", "Space between floors in the preview."),
+    "maps_iso_horiz_gap": ("Mapping → Line up floors", "Tilted map preview", "", "Sideways offset between floors in the preview."),
+    "maps_iso_focus": ("Mapping → Line up floors", "Tilted map preview", "All floors", "The one floor shown; empty: all floors."),
+    "hidden_map_ids": ("Mapping → Line up floors", "Floor Assignment & Ceiling Heights", "", "Floor plans with Show unticked: left out of the maps and Compare Maps."),
     "atlas_3d_carries": ("Live Aboard → Furnish", "People & devices", "", "Who carries which phone or tag. Kept in this home only."),
+    "robot_build_rugs": ("Live Aboard → Furnish", "From the robovac's map", "Rugs", "What **Build furniture from its map** (the robovac's card) and Furnish's **Place all plain ones** lay out from a robovac's map: its rugs. On by default; the same switch on the robovac's card."),
+    "robot_build_furniture": ("Live Aboard → Furnish", "From the robovac's map", "Furniture", "The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robovac's card says **Lay out its rugs**."),
     # Not in the panel: changed by a service or command, or kept by PadSpan itself.
     "room_tag_map": (None, "service", "", "The objects that belong in each room: set by `padspan_ha.set_room_tag_map`."),
     "leak_sensor_choice": (None, "command", "", "One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists."),
+    "excluded_keep_off": (None, "command", "", "One receiver's reminder stopped, as Keep it off does, until it is switched off again."),
     "excluded_objects": (None, "command", "", "Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history."),
     "ingest_rules": (None, "command", "", "Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name."),
     "espresense_room_map": (None, "command", "", "ESPresense room names matched to Home Assistant areas."),
@@ -1581,6 +1598,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "tester_nudge_done": (None, "kept", "", "The tester card was shown."),
     "launch_card_done": (None, "kept", "", "The launch-price card was shown."),
     "room_audio_matched": (None, "kept", "", "Audio's matching card kept its picks once: from then on it makes no guesses, so rooms cleared on purpose stay cleared."),
+    "room_audio_speakers": (None, "kept", "", "Audio's matching card was saved since the speakers are offered without the tick. A house set up before that offers what it did until its card is saved again."),
     "lifetime_card_done": (None, "kept", "", "The \"Pro for life ends Dec 15\" card was shown."),
     "addon_sale_card_done": (None, "kept", "", "The \"Half off every add-on until January 1\" card was shown."),
     "boxing_day_card_done": (None, "kept", "", "The one-day Pro offer card was shown on its day."),
@@ -1596,13 +1614,17 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "server_tips_rank": (None, "kept", "", "The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well."),
     "flood_latches": (None, "kept", "", "Leak alarms the Atlas keeps showing until cleared."),
     "atlas_weather_rain_wet_since": (None, "kept", "", "When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored."),
+    "excluded_since": (None, "kept", "", "When each receiver left out of positioning was switched off, and which ones to keep off without a reminder."),
     "zigbee_twins_told": (None, "kept", "", "The Zigbee devices in two integrations you were told about, once each."),
     "lights_showcase_seen": (None, "kept", "", "Showcase has been on here."),
     "wled_teams": (None, "kept", "", "WLED devices that act as one light."),
+    "power_teams_colour": (None, "kept", "", "A power team's colour set by hand today, when the team keeps one for the day, so a restart keeps it too."),
     "power_teams_woke": (None, "kept", "", "Each power team's last wake-up day, so a restart never wakes it twice."),
     "power_teams_slept": (None, "kept", "", "Each power team's last bedtime day, so a restart never runs it twice."),
     "room_speed_v1_applied": (None, "kept", "", "The November 2026 room-speed defaults were applied once."),
     "atlas_default_v1_applied": (None, "kept", "", "The Atlas's sidebar entry was switched on once, by default."),
+    "beacon_auto_by": (None, "kept", "", "Who turned Auto-Cal (points from pinned beacons) on or off: somebody here, or nobody."),
+    "beacon_auto_told": (None, "kept", "", "Calibration's card about the points PadSpan takes by itself was answered, so it doesn't come back."),
     "room_walk_default_v1_applied": (None, "kept", "", "Walk a room was switched on once, by default, unless a walk was saved."),
     "server_checked_at": (None, "kept", "", "When the update check and licence check last ran."),
     "forensics_license_expires": (None, "kept", "", "When the licence ends, as the licence server last said."),

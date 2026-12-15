@@ -109,7 +109,7 @@ steps, and [Which Bluetooth tag works?](https://padspan.traks.ca/guides/bluetoot
 
 You don't need one to start: rooms come from your receivers' areas. A plan adds the map, and lets
 PadSpan place devices between receivers. Any picture of a floor works, even a photo of a sketch. No
-picture at all? A blank floor of the size you type, a phone's room scan or a robot vacuum's map also
+picture at all? A blank floor of the size you type, a phone's room scan or a robovac's map also
 work. See [chapter 9](09-setup-the-map.md).
 
 ## The internet

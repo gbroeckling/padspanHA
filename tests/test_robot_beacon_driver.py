@@ -41,7 +41,7 @@ class _ValetudoBeacon(_Valetudo):
         if path == vr.STATS_PATH:
             self.log.append((method, path, body))
             if not self.stats:
-                raise vr.RobotError("refused", "The robot answered HTTP 404")
+                raise vr.RobotError("refused", "The robovac answered HTTP 404")
             return [{"__class": "ValetudoDataPoint", "type": "time", "value": self.time_s},
                     {"__class": "ValetudoDataPoint", "type": "area", "value": self.area_cm2}]
         if path == vr.ATTRS_PATH:

@@ -80,14 +80,14 @@ function scene(hostW, padPct = 0) {
   return { isoDiv, svg, anns };
 }
 
-/** The real _applyAnnScale, with only its three collaborators supplied. */
+/** The real _applyAnnScale, with only its collaborators supplied (_annWall: the wall's scale, 1 off a wall). */
 function applyFor(isoDiv) {
-  const fn = new Function("isoDiv", "_REF_PX_PER_UNIT", `
+  const fn = new Function("isoDiv", "_REF_PX_PER_UNIT", "_annWall", `
     const _annScaleFor = ${lift("_annScaleFor")};
     const _annHostW = ${lift("_annHostW")};
     const _applyAnnScale = ${lift("_applyAnnScale")};
     return _applyAnnScale;
-  `)(isoDiv, parseFloat(REF[1]));
+  `)(isoDiv, parseFloat(REF[1]), 1);
   return fn;
 }
 

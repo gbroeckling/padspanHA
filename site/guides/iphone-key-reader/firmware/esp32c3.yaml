@@ -1,0 +1,71 @@
+# IRK Capture, ready-made for the PadSpan key reader page
+# (https://padspan.traks.ca/guides/iphone-key-reader/). The installer there
+# flashes the firmware built from this file, by scripts/build_key_reader.py,
+# with ESPHome 2026.11.2. One file per chip: esp32.yaml, esp32c3.yaml,
+# esp32s3.yaml and esp32c6.yaml differ only in esp32.variant and the
+# dashboard_import address.
+#
+# Everything the board does comes from irk-capture by Derek Seaman,
+# https://github.com/DerekSeaman/irk-capture, pinned to its v1.7.12 tag and
+# used under the MIT License: Copyright (c) 2026 Derek Seaman. The full
+# licence text is in LICENSE-irk-capture.txt beside this file. This file only
+# adds what a ready-made firmware needs, the way ESPHome's own ready-made
+# firmware does it (github.com/esphome/firmware, esphome-web/*.factory.yaml).
+#
+# No secrets here: no Wi-Fi name or password (the installer gives the board
+# your Wi-Fi over USB with Improv, or you pick it from the board's own
+# "IRK Capture Setup" network), no API encryption key and no OTA password.
+# Adopt the board in the ESPHome Device Builder to give it its own key.
+#
+# The only Bluetooth here is irk-capture's own: it starts and runs NimBLE
+# itself, so there is no esp32_ble, esp32_ble_tracker, bluetooth_proxy or
+# esp32_improv (Improv over Bluetooth), and the board can't be a Bluetooth
+# proxy at the same time.
+
+substitutions:
+  # Must match the package ref below: irk-capture-base.yaml pulls its
+  # component with this ref (default main).
+  irk_component_ref: v1.7.12
+
+esphome:
+  name: irk-capture
+  friendly_name: IRK Capture
+  min_version: 2026.9.0
+  name_add_mac_suffix: true
+  project:
+    name: padspan.irk_capture
+    version: "1.7.12"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+
+# No encryption key: Home Assistant can add the board as it is, and the
+# ESPHome Device Builder gives it a key of its own when you adopt it.
+api:
+
+ota:
+  - platform: esphome
+
+# Lets the installer on the web page give the board your Wi-Fi over USB.
+improv_serial:
+
+wifi:
+  # The board's own network, if it can't join yours.
+  ap:
+    ssid: "IRK Capture Setup"
+
+# With the network above: a page to pick your Wi-Fi from.
+captive_portal:
+
+dashboard_import:
+  package_import_url: github://gbroeckling/padspanHA/site/guides/iphone-key-reader/firmware/esp32c3.yaml@main
+
+packages:
+  irk_capture:
+    url: https://github.com/DerekSeaman/irk-capture
+    ref: v1.7.12
+    file: ESPHome Devices/irk-capture-base.yaml

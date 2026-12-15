@@ -47,10 +47,12 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 // The link's drawing and transforms (one path: the Mapping block's fit preview draws the same way).
 const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's vacuum or mop choice (robovac_mode.js): its setting leads the Mopping group. Optional.
+const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
 
 export const MAP_EVERY_MS = 10000;
 export const VIEW_KEY = "padspan_ha.robot_map_view";
-const VIEWS = [["robot", () => t("Robot")], ["house", () => t("House")], ["both", () => t("Both")]];
+const VIEWS = [["robot", () => t("Robovac")], ["house", () => t("House")], ["both", () => t("Both")]];
 
 /** Home Assistant as it is now: the page's own (its states change under the card), else the one the card was opened
  *  with. */
@@ -60,6 +62,20 @@ export function liveHass(api) {
     if (h && h.hass && h.hass.states) return h.hass;
   } catch (_) { /* no page */ }
   return (api && api.hass) || null;
+}
+
+/** The card's robot as a Home Assistant vacuum: through Home Assistant its driver's entity; a robot running Valetudo
+ *  at its address, its vacuum entity where one is known (the status's own_entity), else the link's. "" for none. */
+export function vacuumOf(s) {
+  return (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || (s && s.own_entity) || "";
+}
+
+/** A select's option in words: Home Assistant's own translation where the page has it (formatEntityState), else the
+ *  option with its underscores as spaces ("sweeping_and_mopping": "Sweeping and mopping"). */
+export function optionWords(h, st, option) {
+  try { if (h && typeof h.formatEntityState === "function" && st) { const w = h.formatEntityState(st, option); if (w) return String(w); } } catch (_) { /* its own below */ }
+  const s = String(option).replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** The robot's map camera with a picture: {id, pic, cal}, or null. A robot running Valetudo over MQTT has none: its
@@ -137,11 +153,11 @@ export function mapPart(kit, s, st) {
   // A wall with nothing to draw: no section (the note below is setup guidance, and setup stays off a wall).
   if (!g.views.length && kit.api && kit.api.kiosk) return null;
   const box = mk("div");
-  box.appendChild(mk("div", C.h, t("The robot's map")));
+  box.appendChild(mk("div", C.h, t("The robovac's map")));
   if (!g.views.length) {
     box.appendChild(mk("div", C.muted, s && s.driver
       ? t("Its Home Assistant integration has no map camera for it, and its map isn't linked onto a floor yet.")
-      : t("The robot's map shows here for a robot through Home Assistant with a map camera, or once its map is linked onto a floor.")));
+      : t("The robovac's map shows here for a robovac through Home Assistant with a map camera, or once its map is linked onto a floor.")));
     return box;
   }
   if (g.cam && g.cam.id !== M.cam) Object.assign(M, { cam: g.cam.id, want: "", url: "", err: false, md: null, mdKey: "" });
@@ -156,8 +172,8 @@ export function mapPart(kit, s, st) {
     }
     if (M.view === "robot" || (M.view === "both" && !M.url && !M.md)) {
       n.style.cssText = "margin:6px 0";
-      if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robot's map could not be read just now.") : t("Reading the robot's map…"))); M.html = ""; return; }
-      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;max-height:46vh;object-fit:contain;border-radius:8px;background:#0a140e"); M.img.alt = t("The robot's map"); }
+      if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robovac's map could not be read just now.") : t("Reading the robovac's map…"))); M.html = ""; return; }
+      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;max-height:46vh;object-fit:contain;border-radius:8px;background:#0a140e"); M.img.alt = t("The robovac's map"); }
       if (M.imgUrl !== M.url) { M.imgUrl = M.url; M.img.src = M.url; }
       if (n.firstChild !== M.img || n.children.length !== 1) { n.innerHTML = ""; n.appendChild(M.img); }
       M.html = "";
@@ -296,7 +312,12 @@ export function ownSettings(h, vacuum) {
     label[x.room] = s && !["unknown", "none", ""].includes(s.toLowerCase()) ? s : "";
   }
   for (const x of out) if (x.room) x.roomName = label[x.room] || t("Room {n}", { n: x.room });
-  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.room - b.room || a.name.localeCompare(b.name));
+  // The setting that says vacuum, mop or both (robovac_mode.js) leads Mopping (the owner, 2026-12-08: "Mop extend: on"
+  // there read as mopping while this, under Cleaning settings, said Sweeping).
+  const mode = M ? M.modeOf(h, vacuum) : null;
+  for (const x of out) if (mode && x.eid === mode.eid) { x.group = "mop"; x.lead = true; }
+  return out.sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || (b.lead ? 1 : 0) - (a.lead ? 1 : 0)
+    || a.room - b.room || a.name.localeCompare(b.name));
 }
 
 const storedGroup = () => { try { return localStorage.getItem(GROUP_KEY) || ""; } catch (_) { return ""; } };
@@ -307,9 +328,7 @@ const storeGroup = (v) => { try { if (v) localStorage.setItem(GROUP_KEY, v); els
  *  its count, and the settings of the group picked (the owner, 2026-12-01: there can be 90 and more). */
 export function settingsPart(kit, s, st) {
   const { mk } = kit;
-  // Through Home Assistant: its driver's entity; a robot running Valetudo at its address: its vacuum entity where one
-  // is known (the status's own_entity), else the link's.
-  const vacuum = (s && s.driver && s.driver.entity_id) || (s && s.link && s.link.vacuum_entity) || (s && s.own_entity) || "";
+  const vacuum = vacuumOf(s);
   // On a wall, nothing that changes the robot's map or its rooms' names: that is setup (the card keeps setup off a wall).
   const wallNow = !!(kit.api && kit.api.kiosk);
   const h = liveHass(kit.api), list = ownSettings(h, vacuum).filter(x => !(wallNow && x.setup));
@@ -323,7 +342,7 @@ export function settingsPart(kit, s, st) {
   head.addEventListener("click", (e) => { e.stopPropagation(); st.ownOpen = !open(); fill(); });
   const fill = () => {
     while (box.firstChild) box.removeChild(box.firstChild);
-    head.textContent = `${open() ? "▾" : "▸"} ${t("The robot's own settings ({n})", { n: list.length })}`;
+    head.textContent = `${open() ? "▾" : "▸"} ${t("The robovac's own settings ({n})", { n: list.length })}`;
     head.setAttribute("aria-expanded", open() ? "true" : "false");
     box.appendChild(head);
     if (open()) groups(kit, box, list, fill);
@@ -332,10 +351,96 @@ export function settingsPart(kit, s, st) {
   return box;
 }
 
+/** The robot's obstacle photos switch (the Dreame integration's "AI obstacle picture", on the robot's device), or
+ *  null where it has none. */
+export function photoSwitchOf(h, vacuum) {
+  return ownSettings(h, vacuum).find(x => x.dom === "switch" && (x.tk === "ai_obstacle_picture" || /_ai_obstacle_picture$/.test(x.eid))) || null;
+}
+/** In 3D (2026-12-13, the owner: "setup control to turn this on in the card"): where the robot's map goes in the 3D
+ *  house (Furnish's From the robot's map: furniture, rugs, doorways and openings, floors; its furniture and floors one
+ *  press away), and where the robot keeps photos of what it finds, their switch, for each room's floor colour. A tap
+ *  sets the robot's own setting through its Home Assistant integration, as its settings below do. Null on a wall, or
+ *  for a robot with neither. */
+export function floorsPart(kit, s, opts) {
+  const { mk, C } = kit;
+  if (kit.api && kit.api.kiosk) return null;
+  const vacuum = vacuumOf(s), h = liveHass(kit.api), sw = photoSwitchOf(h, vacuum);
+  if (!vacuum || !(s && s.link && s.link.map && s.link.on !== false)) return null;      // its map linked onto a floor
+  const box = mk("div", "margin-top:12px");
+  box.setAttribute("data-robovac", "in-3d");
+  box.appendChild(mk("div", "font-weight:700;font-size:14px", t("In 3D")));
+  // Build furniture from its map (2026-12-13, the owner): straight to Furnish, its map under the house and the plain
+  // pieces it found placed as one step to keep with Save (live_aboard_furnish.js robotBuild). Only where Furnish can
+  // show this robot's map (the status's furnish block: PadSpan Pro, Live Aboard on, its map linked).
+  const fb = s.furnish || {};
+  // What its map really carries, counted (robot_furnish.arrived): a photo that never came is never left to be guessed.
+  const got = fb.arrived;
+  if (got) {
+    const n = (k) => Number(got[k]) || 0;
+    const line = mk("div", C.muted, t("Its map has sent PadSpan: rooms {rooms}, rugs {rugs}, furniture {furniture}, obstacles {obstacles}, photos {photos}.",
+      { rooms: n("rooms"), rugs: n("rugs"), furniture: n("furniture"), obstacles: n("obstacles"), photos: n("photos") }));
+    line.setAttribute("data-robovac", "arrived");
+    box.appendChild(line);
+    if (!n("photos")) box.appendChild(mk("div", C.muted, t("No photo has come from it yet, so it can't give your floors their colours. A photo from your phone can: Mapping → Furnish, tap a room's floor, Read the floor from a photo.")));
+  }
+  if (fb.allowed && opts && typeof opts.build === "function") {
+    // Rugs and Furniture (the owner, 2026-12-14: "Add a switch to import rugs in the robovac card and furniture page"):
+    // what Build lays out, one house setting each (robot_build_rugs / robot_build_furniture, both on by default),
+    // the same two switches as Furnish's. Rugs alone: Build lays out just its rugs.
+    const rugsOn = fb.rugs !== false, furnOn = fb.furniture !== false;
+    const nRugs = Number(fb.plain_rugs) || 0, nFurn = Math.max(0, (Number(fb.plain) || 0) - nRugs);
+    const n = (rugsOn ? nRugs : 0) + (furnOn ? nFurn : 0);
+    const label = furnOn ? (n ? t("Build furniture from its map ({n})", { n }) : t("Build furniture from its map"))
+      : (n ? t("Lay out its rugs ({n})", { n }) : t("Lay out its rugs"));
+    const b = kit.button(label, () => opts.build(), true, !rugsOn && !furnOn);
+    b.setAttribute("data-robovac", "build-furniture");
+    b.style.cssText += ";margin-top:6px";
+    box.appendChild(b);
+    const picks = mk("div", C.row);
+    picks.setAttribute("data-robovac", "build-kinds");
+    const setPick = (key, on) => (typeof opts.setKind === "function" ? kit.doing(() => opts.setKind(key, on))() : null);
+    for (const [key, on, name] of [["robot_build_rugs", rugsOn, t("Rugs")], ["robot_build_furniture", furnOn, t("Furniture")]]) {
+      const pb = kit.button(`${on ? "✓ " : ""}${name}`, () => setPick(key, !on), on);
+      pb.setAttribute("role", "switch");
+      pb.setAttribute("aria-checked", on ? "true" : "false");
+      pb.setAttribute("data-robovac", key);
+      picks.appendChild(pb);
+    }
+    box.appendChild(picks);
+    box.appendChild(mk("div", C.muted, fb.plain
+      ? t("Opens Mapping → Furnish with its map under the house and places the beds, sofas, tables, counters and rugs it found, to drag and change. One Undo takes them back; nothing is kept until Save.")
+      : fb.pieces
+        ? t("Opens Mapping → Furnish with its map under the house: tap each shape it found to say what it is.")
+        : t("Opens Mapping → Furnish with its map under the house. What it drove round shows there after two cleans, its rugs after one.")));
+  }
+  // Floors from the robot (2026-12-13, the owner: "need a shortcut to there from robovac card"): straight to Furnish,
+  // its Build ▾ → Floors from the robot pressed there (live_aboard_furnish.js robotBuild → robotFloors). Only where
+  // Furnish offers it for this robot (the furnish block's floors).
+  if (fb.allowed && fb.floors && opts && typeof opts.build === "function") {
+    const f = kit.button(t("Floors from the robovac"), () => opts.build("floors"), true);
+    f.setAttribute("data-robovac", "build-floors");
+    f.style.cssText += ";margin-top:6px";
+    box.appendChild(f);
+    box.appendChild(mk("div", C.muted, t("Opens Mapping → Furnish and gives each room with no floor chosen yet the floor type the robovac's app keeps for it. Where it has photos of what it found, Send there gives the floors their colours too. One Undo takes them back; nothing is kept until Save.")));
+  }
+  box.appendChild(mk("div", C.muted, t("In the 3D house, Mapping → Furnish → Build ▾ → From the robovac's map has its furniture, rugs, doorways and openings, and each room's floor.")));
+  if (!sw) return box;
+  const on = sw.st.state === "on";
+  const row = mk("div", C.row);
+  const b = kit.button(on ? t("On") : t("Off"), () => kit.doing(() => h.callService("switch", on ? "turn_off" : "turn_on", { entity_id: sw.eid }))(), on);
+  b.setAttribute("role", "switch");
+  b.setAttribute("aria-checked", on ? "true" : "false");
+  b.setAttribute("data-robovac", "floor-photos");
+  row.append(mk("span", "font-size:12px;flex:1 1 160px", t("Photos of what it finds, for each floor's colour")), b);
+  box.appendChild(row);
+  box.appendChild(mk("div", C.muted, t("Its photos go through the robovac maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robovac.")));
+  return box;
+}
+
 /** The groups' buttons, then the picked group's settings, each with its control. */
 function groups(kit, box, list, fill) {
   const { mk, C } = kit;
-  box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robot.")));
+  box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robovac.")));
   const present = ORDER.filter(g => list.some(x => x.group === g));
   const pick = present.includes(storedGroup()) ? storedGroup() : "";
   const row = mk("div", C.row);
@@ -364,10 +469,10 @@ function controls(kit, box, list) {
   const setupAsk = (x) => ask(x.mapPick
     ? t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name })
     : x.mapping
-      ? t("{name}: the robot starts mapping now, without the checks Map this floor makes first (the robot charging on its dock, with enough battery). Go ahead?", { name: x.name })
+      ? t("{name}: the robovac starts mapping now, without the checks Map this floor makes first (the robovac charging on its dock, with enough battery). Go ahead?", { name: x.name })
       : x.group === "rooms"
-        ? t("{name}: PadSpan's presets and room names go by the robot's rooms as they were named from your floor plan. Go ahead?", { name: x.name })
-        : t("{name}: this changes the robot's map, which PadSpan's link to this floor and its presets go by. Go ahead?", { name: x.name }));
+        ? t("{name}: PadSpan's presets and room names go by the robovac's rooms as they were named from your floor plan. Go ahead?", { name: x.name })
+        : t("{name}: this changes the robovac's map, which PadSpan's link to this floor and its presets go by. Go ahead?", { name: x.name }));
   const keep = (i) => { i.addEventListener("keydown", (e) => e.stopPropagation()); return i; };
   let room = -1;
   for (const x of list) {
@@ -388,7 +493,9 @@ function controls(kit, box, list) {
     const id = { entity_id: x.eid };
     if (x.dom === "select") {
       const sel = keep(mk("select", C.input));
-      for (const o of Array.isArray(a.options) ? a.options : []) { const op = mk("option", null, String(o)); op.value = String(o); sel.appendChild(op); }
+      // Each option in words (2026-12-08: "make the card modes far more clear"), its value the robot's own.
+      const hn = liveHass(kit.api);
+      for (const o of Array.isArray(a.options) ? a.options : []) { const op = mk("option", null, optionWords(hn, x.st, o)); op.value = String(o); sel.appendChild(op); }
       sel.value = x.st.state;
       sel.addEventListener("change", async () => {
         if (sel.blur) sel.blur();
@@ -429,7 +536,7 @@ function controls(kit, box, list) {
       row.appendChild(i);
     } else {
       row.appendChild(kit.button(t("Press"), async () => {
-        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: said })))) return;
+        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robovac. Go ahead?", { name: said })))) return;
         if (!x.resets && x.setup && !(await setupAsk(x))) return;
         await svc("button", "press", id);
       }));

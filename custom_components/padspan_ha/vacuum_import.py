@@ -17,8 +17,9 @@ Three things, every one of them off until the user asks for it:
          map-data-hass camera and Dreame's hidden map-data camera both carry
          it). Centimetres, top-left origin, Y down; room masks as runs.
        - A camera's `calibration_points` attribute (Xiaomi Cloud Map
-         Extractor, Dreame): three vacuum↔picture pairs, an affine. Rooms are
-         the `rooms` bounding boxes.
+         Extractor, Dreame), or an image entity's (Roborock Custom Map's,
+         2026-12-06): three vacuum↔picture pairs, an affine. Rooms are the
+         `rooms` bounding boxes.
      The commit (ws_vacuum.py) goes through the existing writers: a NEW map
      (maps_store.async_add_map), its placement (model.async_set_map_transform)
      and rooms through fabric.async_correct_room as external_import, which
@@ -97,7 +98,7 @@ LIVE_STALE_S = 120                      # a spot older than this is not shown
 # a Bright key, which has had them all along (never demoted). What a refusal says: what brings it back.
 ADDON = "vacuum"
 ADDON_CODE = "addon_required"
-ADDON_MESSAGE = ("The robot vacuum's features need PadSpan Pro or the Robot vacuum add-on. Enter a key in "
+ADDON_MESSAGE = ("The robovac's features need PadSpan Pro or the Robot vacuum add-on. Enter a key in "
                  "Settings → Features → PadSpan licence, or get one at https://padspan.traks.ca/#addons")
 
 
@@ -127,7 +128,7 @@ class MapNotReady(VacuumImportError):
     all fall on one point of the picture (Tasshack's renderer before a map is in, dreame/map.py:7424-7455; the owner's
     new P10, plan §13), so there is nothing to line up. The import preview says so plainly (code map_not_ready)."""
 
-    def __init__(self, text: str = "The robot has no map yet: let it finish a mapping run, then read its camera "
+    def __init__(self, text: str = "The robovac has no map yet: let it finish a mapping run, then read its camera "
                                    "again") -> None:
         super().__init__(text)
 
@@ -1361,6 +1362,25 @@ def tag_samples(hass, tag: str, window_s: float) -> list[dict]:
 
 
 async def camera_image(hass, entity_id: str) -> bytes:
+    """A map entity's picture: a camera's through the camera component; an image entity's (Roborock Custom Map's map,
+    rcm/image.py:392-419) through the image component's async_get_image (Home Assistant 2025.10 on), else, on an older
+    Home Assistant, the entity's own async_image as that helper calls it (image/__init__.py:91-121)."""
+    if entity_id.startswith("image."):
+        try:
+            from homeassistant.components.image import async_get_image as image_get  # noqa: PLC0415
+        except ImportError:
+            image_get = None
+        if image_get is not None:
+            return (await image_get(hass, entity_id, timeout=15)).content
+        comp = hass.data.get("image")
+        ent = comp.get_entity(entity_id) if comp is not None else None
+        if ent is None:
+            raise VacuumImportError(f"{entity_id} is not in Home Assistant")
+        async with asyncio.timeout(15):
+            got = await ent.async_image()
+        if not got:
+            raise VacuumImportError(f"{entity_id} has no picture yet")
+        return got
     from homeassistant.components.camera import async_get_image  # noqa: PLC0415
     img = await async_get_image(hass, entity_id, timeout=15)
     return img.content
@@ -1399,14 +1419,14 @@ async def fetch_url_json(hass, url: str, auth: tuple[str, str] | None = None) ->
     user and password, when the owner turned it on there."""
     from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
     import aiohttp  # noqa: PLC0415
-    await async_check_address(hass, url, "the robot")
+    await async_check_address(hass, url, "the robovac")
     async with async_get_clientsession(hass).get(url, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False,
                                                  auth=aiohttp.BasicAuth(*auth) if auth else None) as resp:
         if 300 <= resp.status < 400:
-            raise VacuumImportError(f"The robot's address sent PadSpan on to another address (HTTP {resp.status}). "
-                                    "Give the robot's own address instead.")
+            raise VacuumImportError(f"The robovac's address sent PadSpan on to another address (HTTP {resp.status}). "
+                                    "Give the robovac's own address instead.")
         if resp.status != 200:
-            raise VacuumImportError(f"The robot answered HTTP {resp.status}")
+            raise VacuumImportError(f"The robovac answered HTTP {resp.status}")
         raw = await read_capped(resp)
     # A few MB of JSON every tick with the link on: parsed off the event loop.
     return await hass.async_add_executor_job(_json_answer, raw)
@@ -1430,7 +1450,7 @@ def _json_answer(raw: bytes) -> Any:
     try:
         return json.loads(raw.decode("utf-8"))
     except Exception as exc:
-        raise VacuumImportError("The robot's answer is not JSON") from exc
+        raise VacuumImportError("The robovac's answer is not JSON") from exc
 
 
 def valetudo_map_url(url: str) -> str:
@@ -1438,7 +1458,7 @@ def valetudo_map_url(url: str) -> str:
     query or fragment in it is dropped, so it cannot take the map's path."""
     u = str(url or "").strip().rstrip("/")
     if not u.lower().startswith(("http://", "https://")):
-        raise VacuumImportError("The robot's address must start with http:// or https://")
+        raise VacuumImportError("The robovac's address must start with http:// or https://")
     return address_url(u, "/api/v2/robot/state/map")
 
 

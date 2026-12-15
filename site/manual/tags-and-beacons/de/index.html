@@ -97,7 +97,9 @@ einer Hosentasche lebt.</li>
 Batteriedeckel, der verschraubt oder versiegelt ist (eine verschluckte Knopfzelle kann einem
 Haustier schaden).</li>
 <li><b>Für Gäste</b>: ein paar Beacons für den Schlüsselring, in einer Schublade. Mehrfachpacks können mit
-einer gemeinsamen Kennung kommen, also gib jedem in der App des Herstellers sein eigenes Minor.</li>
+einer gemeinsamen Kennung kommen, also gib jedem in der App des Herstellers sein eigenes Minor.
+Ohne das zeigt PadSpan sie als ein Gerät, bis es zwei davon zehn Minuten lang gleichzeitig gehört
+hat oder bis du zwei davon benannt hast. Danach ist jeder Beacon ein eigenes Gerät.</li>
 </ul>
 <p><b>Wie oft er sendet.</b> Etwa einmal pro Sekunde ist ein guter Anfang. PadSpan nutzt keinen Messwert,
 der älter als etwa 15 Sekunden ist, um einen Tag zu platzieren, also hält einer, der nur ab und zu
@@ -225,13 +227,17 @@ wann und die bisherige Zeit in jedem Raum. <b>Change</b> bearbeitet den Aufentha
 den Verlauf des Tags für den Aufenthalt. In der Übersicht, im Atlas und in Live Aboard zeigt der Tag
 den Namen des Gastes mit einem Abzeichen <b>Gast</b>. Solange ein Tag verliehen ist, bleiben seine
 eigenen Alarme aus Folgen still; der Aufenthalt schickt seine eigenen.</p>
+<p>Der Atlas zeigt unten links die Besucher, die gerade im Haus sind, jeweils mit dem Raum, in dem sie
+sind („im Haus“, bis der Tag einem Raum zugeordnet ist), unabhängig davon, ob <b>Personen zeigen</b> an
+ist. Er zeigt sie im neuen Layout des Atlas, dem von PadSpan Pro und jedes Wanddisplays; ist niemand
+zu Besuch, zeigt er nichts. Solange die erweiterte Sicherheit an ist, zeigt nur der Bildschirm eines
+Admins ihre Namen.</p>
 <h3 id="wenn-er-ihn-zurückgibt">Wenn er ihn zurückgibt</h3>
 <p>Wähle <b>Tag returned</b>. Der Aufenthalt wandert mit seinem Bericht zu <b>Past stays</b>: wann der Gast
 zuerst kam und zuletzt ging, wann er hinausging und wiederkam, die Zeit in jedem Raum, Besuche in
 gesperrten Räumen und die gesendeten Hinweise. <b>Forget</b> löscht einen Aufenthalt sofort, mitsamt
 Namen.</p>
-<p>Vergessen, einen zu beenden? Wurde der Tag zwei Tage lang nicht gehört, fragt PadSpan, ob der
-Aufenthalt vorbei ist. Nach einer Woche ohne Signal endet er von selbst.</p>
+<p>Vergessen, einen zu beenden? Nach einer Woche ohne Signal endet der Aufenthalt von selbst.</p>
 <h3 id="für-automationen">Für Automationen</h3>
 <p><code>binary_sensor.padspan_guest_home</code>, die Gast-Attribute am Tracker des Tags und das Ereignis
 <code>padspan_ha_guest</code> stehen in <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>. Die Hinweise stehen in

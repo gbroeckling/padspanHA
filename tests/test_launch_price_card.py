@@ -76,7 +76,7 @@ def test_one_launch_date_everywhere() -> None:
     if not (_ROOT / "site" / "index.html").is_file():
         pytest.skip("no site/ in this tree (the Bright derivation carries none)")
     site = _js(_ROOT / "site" / "index.html")
-    assert "data-launch-until" not in site and 'name="amount" value="168.00" id="pl-amount"' in site
+    assert "data-launch-until" not in site and '<span id="pl-price">$168</span>' in site
 
 
 def test_first_in_the_overview_line_and_nothing_counted() -> None:

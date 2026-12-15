@@ -143,7 +143,7 @@ async def _read(hass, drv) -> dict:
     """The robot's live map camera as a candidate (the preview's reader), its refusals in the card's codes."""
     cam = drv.map_camera()
     if not cam:
-        raise vr.RobotError("map_unknown", "PadSpan can't find the robot's map camera in Home Assistant")
+        raise vr.RobotError("map_unknown", "PadSpan can't find the robovac's map camera in Home Assistant")
     try:
         return await wsv.read_camera(hass, cam)
     except vi.MapNotReady as exc:
@@ -152,21 +152,21 @@ async def _read(hass, drv) -> dict:
         raise vr.RobotError("map_unknown", str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 — a camera that cannot be read now says so
         _quiet_error("robot_lineup:read")
-        raise vr.RobotError("map_unknown", "PadSpan couldn't read the robot's map camera: try again in a minute") from exc
+        raise vr.RobotError("map_unknown", "PadSpan couldn't read the robovac's map camera: try again in a minute") from exc
 
 
 async def _free(hass, vs, drv) -> None:
     """Refused while the robot maps or cleans, or the Beacon program's clean is still open (its readings are in the
     link's frame until it ends)."""
     if not hasattr(drv, "saved_map_id"):
-        raise vr.RobotError("not_supported", "This robot has no setup steps through PadSpan")
+        raise vr.RobotError("not_supported", "This robovac has no setup steps through PadSpan")
     if drv.mapping_now() == "mapping":
-        raise vr.RunRefused("robot_busy", "The robot is mapping: let it finish and dock first")
+        raise vr.RunRefused("robot_busy", "The robovac is mapping: let it finish and dock first")
     if (await drv.state()).get("status") not in ("docked", "idle"):
-        raise vr.RunRefused("robot_busy", "The robot is cleaning or on its way: let it finish and dock first")
+        raise vr.RunRefused("robot_busy", "The robovac is cleaning or on its way: let it finish and dock first")
     from .robot_beacon import beacon_for  # noqa: PLC0415 — it imports this module's neighbours
     if getattr(beacon_for(vs), "o", None) is not None:
-        raise vr.RunRefused("robot_busy", "The Beacon improvement program is still finishing the robot's clean: "
+        raise vr.RunRefused("robot_busy", "The Beacon improvement program is still finishing the robovac's clean: "
                                           "try again once it is back on its dock")
 
 
@@ -174,7 +174,7 @@ async def _saved(hass, vs, drv) -> str:
     await _free(hass, vs, drv)
     saved = drv.saved_map_id()
     if not saved:
-        raise vr.RunRefused("map_not_saved", "The robot has no saved map yet: let a mapping run end on its dock first")
+        raise vr.RunRefused("map_not_saved", "The robovac has no saved map yet: let a mapping run end on its dock first")
     return saved
 
 
@@ -222,7 +222,7 @@ async def async_link(hass, vs: vi.VacuumStore, drv) -> dict:
     saved = await _saved(hass, vs, drv)
     sug = getattr(vs, "_lineup", None)
     if not isinstance(sug, dict) or sug.get("map") != saved or not (sug["got"] or {}).get("fit"):
-        raise vr.RunRefused("no_fit", "Line the robot's map up again: the fit shown is for another map, or has gone")
+        raise vr.RunRefused("no_fit", "Line the robovac's map up again: the fit shown is for another map, or has gone")
     await wsv.commit_candidate(hass, vs, sug["cand"], floor_id=sug["got"]["floor_id"], keep=True,
                                vacuum_entity=drv.entity_id, turn_on=True)
     vs._lineup = None
@@ -236,14 +236,14 @@ async def async_make_floor(hass, vs: vi.VacuumStore, drv, floor_id: str | None =
     await _saved(hass, vs, drv)
     floors = [f["id"] for f in _empty_floors(hass)] if not _floors_with_rooms(hass) else []
     if not floors:
-        raise vr.RunRefused("no_fit", "Your house already has rooms or a plan on this floor: line the robot's map up "
+        raise vr.RunRefused("no_fit", "Your house already has rooms or a plan on this floor: line the robovac's map up "
                                       "with them instead")
     if floor_id is None and len(floors) == 1:
         floor_id = floors[0]
     if floor_id not in floors:
-        raise vr.RunRefused("no_floor", "Pick the floor the robot's map is of")
+        raise vr.RunRefused("no_floor", "Pick the floor the robovac's map is of")
     cand = await _read(hass, drv)
-    await wsv.commit_candidate(hass, vs, cand, floor_id=floor_id, keep=False, name="Robot vacuum map",
+    await wsv.commit_candidate(hass, vs, cand, floor_id=floor_id, keep=False, name="Robovac map",
                                include_rooms=True, vacuum_entity=drv.entity_id, turn_on=True)
     vs._lineup = None
     vi.count_event(hass, "robot_link:floor_made")

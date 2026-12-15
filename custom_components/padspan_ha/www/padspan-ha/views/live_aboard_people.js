@@ -109,12 +109,27 @@ export function peopleOf(states){
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** A figure's settings with every default (the builders' FIGURE). */
+/** A new figure's settings (the builders' FIGURE): every default, and what a new one starts with where that differs
+ *  (fresh: a new figure is lifelike; one saved before that choice has no word for it and stays as it was). */
 export function figureDefaults(F){
   const params = {};
-  for (const s of F.FIGURE.params) params[s.key] = s.def;
+  for (const s of F.FIGURE.params) params[s.key] = s.fresh !== undefined ? s.fresh : s.def;
   params.colors = { ...F.FIGURE.colors };
   return params;
+}
+
+/** Whether a setting (or a colour, by its name) shows for these settings: one marked only: "lifelike" on that body alone. */
+export function figureShows(F, params, key, colour = false){
+  const only = colour ? (F.FIGURE.colorOnly || {})[key] : (F.FIGURE.params.find(s => s.key === key) || {}).only;
+  return !only || (params && params.style) === only;
+}
+
+/** A photo's figure with what a photo never says (FIGURE's ai: false: how it is drawn, a beard) kept from `base`. */
+export function withUnread(F, fromPhoto, base){
+  const out = { ...fromPhoto, colors: { ...(fromPhoto.colors || {}) } };
+  for (const s of F.FIGURE.params) if (s.ai === false) out[s.key] = base[s.key];
+  for (const k of F.FIGURE.colorNoAi || []) out.colors[k] = (base.colors || {})[k];
+  return out;
 }
 
 /** One setting read the builders' way (FIGURE's own lists). */
@@ -252,7 +267,9 @@ export function peopleMachine({ F, callWS, hass, draft = null, settings = null }
       try { out = await callWS({ type: CMD, target, photo }); }
       catch (e) { out = { ok: false, message: errText(e) }; }
       if (out && out.ok && back === "figphoto" && out.figure) {
-        m.edit = { ...m.edit, params: clampFigureParams(F, out.figure.params), origin: "photo", byBackup: !!out.by_backup };
+        const had = m.figureOf(m.edit.id);
+        m.edit = { ...m.edit, params: clampFigureParams(F, withUnread(F, out.figure.params, clampFigureParams(F, had ? had.params : figureDefaults(F)))),
+                   origin: "photo", byBackup: !!out.by_backup };
         m.step = "figure";
       } else if (out && out.ok && back === "lookphoto" && out.recipe) {
         m.edit = { ...m.edit, recipe: F.clampRecipe({ ...out.recipe, details: out.details || undefined }), byBackup: !!out.by_backup };
@@ -384,8 +401,10 @@ const CSS = `
 @media (max-width:520px){.la3d-people .edit{grid-template-columns:1fr}.la3d-people .prev{justify-self:center}}
 `;
 
-/** A small three.js preview, drawn only when what it shows changes. */
-function makePreview(F){
+/** A small three.js preview, drawn only when what it shows changes (or when tick moves it: a figure's walk).
+ *  w × h: its size in px (the editor's 220 × 260 unless given: a figure's card shows it larger). tall: framed by its
+ *  height alone, from nearer the front (a figure in a tall frame fills it, instead of being fitted as a ball). */
+export function makePreview(F, w = 220, h = 260, tall = false){
   const wrap = el("div", { class: "prev" }, el("span", { class: "muted" }, t("Loading the preview…")));
   let THREE = null, R = null, scene = null, camera = null, model = null, want = null, dead = false;
   const draw = () => {
@@ -400,8 +419,14 @@ function makePreview(F){
       const sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());
       const half = Math.min(THREE.MathUtils.degToRad(camera.fov / 2),
                             Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect));
-      const dist = Math.max(sphere.radius, 0.005) / Math.sin(half) * 1.08;
-      camera.position.copy(sphere.center).addScaledVector(new THREE.Vector3(0.45, 0.35, 1).normalize(), dist);
+      let dist = Math.max(sphere.radius, 0.005) / Math.sin(half) * 1.08, from = new THREE.Vector3(0.45, 0.35, 1);
+      if (tall) {
+        const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3());
+        box.getCenter(sphere.center);
+        dist = Math.max(size.y / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), Math.max(size.x, size.z) / 2 / Math.tan(half)) * 1.16;
+        from = new THREE.Vector3(0.42, 0.16, 1);
+      }
+      camera.position.copy(sphere.center).addScaledVector(from.normalize(), dist);
       camera.near = dist / 100; camera.far = dist * 10;
       camera.updateProjectionMatrix();
       camera.lookAt(sphere.center);
@@ -412,16 +437,16 @@ function makePreview(F){
     try {
       THREE = await import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`);
       if (dead) return;
-      const canvas = el("canvas", { width: 220, height: 260 });
+      const canvas = el("canvas", { width: w, height: h });
       R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
       R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-      R.setSize(220, 260, false);
+      R.setSize(w, h, false);
       scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f44, 2.4));
       const sun = new THREE.DirectionalLight(0xffffff, 1.8);
       sun.position.set(2, 4, 3);
       scene.add(sun);
-      camera = new THREE.PerspectiveCamera(32, 220 / 260, 0.01, 100);
+      camera = new THREE.PerspectiveCamera(32, w / h, 0.01, 100);
       wrap.replaceChildren(canvas);
       draw();
     } catch { wrap.replaceChildren(el("span", { class: "muted" }, t("No preview on this screen."))); }
@@ -429,6 +454,8 @@ function makePreview(F){
   return {
     el: wrap,
     show(make){ want = make; draw(); },
+    /** Move what is shown (fn(model)) and draw it again as it stands, its framing kept. */
+    tick(fn){ if (R && model) { fn(model); R.render(scene, camera); } },
     dispose(){
       dead = true;
       if (model) { try { F.disposePiece(model); } catch { /* shared parts */ } }
@@ -438,11 +465,12 @@ function makePreview(F){
   };
 }
 
-function control(spec, value, onInput){
+/** One setting's row: its label, its control and its value. wordOf(choice): a choice's own word, where it has one. */
+export function control(spec, value, onInput, wordOf = null){
   const id = `la3d-${spec.key}-${Math.random().toString(36).slice(2, 7)}`;
   const label = el("label", { for: id }, spec.label || spec.key);
   if (spec.type === "choice") {
-    const s = el("select", { id }, spec.choices.map(c => { const o = el("option", { value: c }, c); if (c === value) o.selected = true; return o; }));
+    const s = el("select", { id }, spec.choices.map(c => { const o = el("option", { value: c }, (wordOf && wordOf(c)) || c); if (c === value) o.selected = true; return o; }));
     s.addEventListener("change", () => onInput(s.value));
     return [label, s, el("span")];
   }
@@ -458,7 +486,7 @@ function control(spec, value, onInput){
   return [label, r, out];
 }
 
-function colourControl(key, label, value, onInput){
+export function colourControl(key, label, value, onInput){
   const c = el("input", { type: "color", value, "aria-label": label });
   c.addEventListener("input", () => onInput(c.value));
   return [el("span", {}, label), c, el("span")];
@@ -551,10 +579,17 @@ export async function peopleFlow(ctx){
       if (!preview) preview = makePreview(F);
       const show = () => preview.show((T) => F.buildFigure(T, e.params, { quality: "high" }));
       const grid = el("div", { class: "ctl" });
-      for (const s of F.FIGURE.params) grid.append(...control(s, e.params[s.key], (v) => { m.setFigure(s.key, v); show(); }));
-      for (const [k, c] of Object.entries(e.params.colors)) {
-        grid.append(...colourControl(k, (F.FIGURE.colorNames && F.FIGURE.colorNames[k]) || k, c, (v) => { m.setFigure(`colors.${k}`, v); show(); }));
-      }
+      // The settings its body has (a simple figure has no clothes to pick): drawn again when the body changes.
+      const fill = () => {
+        grid.replaceChildren();
+        for (const s of F.FIGURE.params) {
+          if (figureShows(F, e.params, s.key)) grid.append(...control(s, e.params[s.key], (v) => { m.setFigure(s.key, v); show(); if (s.key === "style") fill(); }));
+        }
+        for (const [k, c] of Object.entries(e.params.colors)) {
+          if (figureShows(F, e.params, k, true)) grid.append(...colourControl(k, (F.FIGURE.colorNames && F.FIGURE.colorNames[k]) || k, c, (v) => { m.setFigure(`colors.${k}`, v); show(); }));
+        }
+      };
+      fill();
       show();
       return [
         el("h3", {}, t("{name}'s figure", { name: e.name })),

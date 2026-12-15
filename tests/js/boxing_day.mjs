@@ -86,6 +86,7 @@ const KIND = {
   lifetime: { tier: "pro", pro_has_key: true, pro_active: true, pro_days_left: 26000 },
   bright_year: { tier: "bright", pro_has_key: true, pro_active: true, pro_days_left: 200 },
   not_loaded: { tier: "free" },
+  refused_home: { tier: "free", pro_has_key: true, pro_active: false, license_home_status: "needs_report" },   // the key is valid
 };
 const FLAGS = { boxing_day_card_done: false, lifetime_card_done: false };
 out.due = {};
@@ -125,7 +126,7 @@ function licenceCard(settings) {
   const all = card._all();
   const life = all.find(n => n.localName === "a" && /for life|two years for|auf Lebenszeit|zwei Jahre für|à vie|deux ans pour|voor het leven|twee jaar voor/.test(n.textContent));
   const ahead = all.find(n => n.getAttribute && n.getAttribute("data-boxing-day") === "ahead");
-  // On Boxing Day: lifetime's line of its own, below the pass's (a link to the site like it).
+  // On Boxing Day: lifetime's line of its own, below the pass's (a Buy link like it).
   const today = all.find(n => n.getAttribute && n.getAttribute("data-boxing-day") === "today");
   const todayA = today ? today._all().find(n => n.localName === "a") : null;
   // The buy button: the year's price.
@@ -174,13 +175,21 @@ for (const lang of ["en", "de", "fr", "nl"]) {
 await I.useLanguage({ locale: { language: "en" } }, GROUPS);
 globalThis.fetch = realFetch;
 
-check("the licence card's lifetime line links to the site in a new tab, every day it shows",
-  Object.values(out.licence.en).every(day => ["nokey", "trial", "lapsed"].every(k => day[k].href === ED.BUY_URL && day[k].target === "_blank")));
+// Each line buys one item: the licence server's Buy link (editions.js buyLink), which charges that moment's price.
+const item = (i) => ED.buyLink({}, i, "en");
+check("the licence card's line buys lifetime until December 15, then the two-year pass, Boxing Day too, in a new tab",
+  Object.entries(out.licence.en).every(([t, day]) => ["nokey", "trial", "lapsed"].every(k => day[k].target === "_blank"
+    && day[k].href === item(t === "dec15_2359" ? ED.PRO_ITEMS.lifetime : ED.PRO_ITEMS.pass))));
 check("a running paid key's card has no lifetime line and no ahead line",
   Object.values(out.licence).every(l => Object.values(l).every(day => ["annual", "lifetime"].every(k => day[k] && day[k].life === null
     && day[k].ahead === null && day[k].today === null))));
-check("Boxing Day's lifetime line links to the site in a new tab",
-  ["dec26_0000", "dec26_2359"].every(t => ["nokey", "trial", "lapsed"].every(k => out.licence.en[t][k].today_href === ED.BUY_URL
+check("Boxing Day's lifetime line buys lifetime in a new tab",
+  ["dec26_0000", "dec26_2359"].every(t => ["nokey", "trial", "lapsed"].every(k => out.licence.en[t][k].today_href === item(ED.PRO_ITEMS.lifetime)
     && out.licence.en[t][k].today_target === "_blank")));
+check("Boxing Day's lifetime line is for this key, and German in a German panel", (() => {
+  const real = Date.now, r = "0123456789abcdef0123"; Date.now = () => TIMES.dec26_0000;
+  try { return licenceCard({ ...LKIND.trial, license_pay_ref: r }).today_href === ED.buyLink({ license_pay_ref: r }, ED.PRO_ITEMS.lifetime, "en"); }
+  finally { Date.now = real; }
+})() && out.licence.de.dec26_0000.nokey.today_href === ED.buyLink({}, ED.PRO_ITEMS.lifetime, "de"));
 
 process.stdout.write(JSON.stringify({ checks, failures, out }) + "\n", () => process.exit(failures.length ? 1 : 0));

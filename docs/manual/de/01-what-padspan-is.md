@@ -96,6 +96,10 @@ in jedem Raum, den du unterscheiden willst, gibt dir Räume.
 - **Gestern zu Hause** (aus, bis du es einschaltest): jeden Morgen eine Nachricht über den Vortag,
   mit Kommen und Gehen, Gästen, den am längsten leeren Räumen und Lichtern, die in leeren Räumen
   brannten ([Kapitel 13](13-alerts.md#gestern-zu-hause)).
+- **Nachricht an eine Person** (aus, bis du es einschaltest; PadSpan Pro): Tippe auf der Karte auf
+  jemanden und schreibe eine Nachricht. Sie wird auf einem Lautsprecher in dem Raum gesprochen, in
+  dem die Person ist, oder an ihr Handy gesendet, oder aufbewahrt, bis sie zu Hause ist
+  ([Kapitel 13](13-alerts.md#nachricht-an-eine-person)).
 - **Licht folgt Personen**: Die Lichter eines Raums gehen an, wenn jemand mit einem benannten Handy,
   einer Uhr oder einem Tag hereinkommt, und aus, wenn der Raum lange genug leer war. Ein Licht, das
   jemand von Hand ausschaltet, bleibt aus, bis alle gegangen sind
@@ -174,7 +178,7 @@ Nutzungsbericht an).
 | **PadSpan Pro** | `pro` | Alles oben, dazu: genaues Platzieren im Atlas (Form, Größe und Winkel jedes Lichts, WLED, Automorph, Showcase), Live Aboard (dein Haus in 3D, experimentell) mit Einrichten, der Wandmodus und das neue Layout, der Atlas als Übersicht, Personen auf der Karte, die KI-Funktionen und jedes Add-on. Ab dem 1. Dezember 2026 sind das Platzieren, der einfache Wandbildschirm und das 3D-Haus kostenlos; Pro behält die Formen, Einrichten, Personen, den 3D-Editor, die Kamerafahrten zu Ereignissen und am Wandbildschirm Nachtdimmung, Einbrennschutz, Etagen nacheinander und das Aufwecken per Bewegung in Fully Kiosk. |
 | **Add-ons** | `free`, mit Add-ons | Je eine Funktion, für eine Installation ohne Pro: Audio, Alarm & Sicherheit, WLAN-Abdeckung, Klima & Luftqualität (in PadSpan 0.38.300 bis 0.38.303 als „Klimakarte“ aufgeführt), Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als „Zeitreise“ aufgeführt), Urlaubsmodus & Voreinstellungen, Looks-Paket, Präsenz-Auswertungen (Finden, Busy Times und Forensik) und Erweiterte smarte Beleuchtung, ab dem 1. Dezember 2026 auch Erweiterte Kartenerstellung und Saugroboter. Jedes gilt 2 Jahre, auf bis zu drei Zuhause ([Kapitel 25](25-padspan-pro.md#add-ons)). |
 | [**PadSpan Bright**](https://github.com/gbroeckling/padspanBright) | keiner | Ein eigener, leichterer Download aus demselben Code: nur der Atlas, für ein Haus, das seine Lichter auf einer Karte will und keine Anwesenheitserkennung. |
-| **PadSpan Bright Pro** | `bright` | Brights Werkzeuge zum Platzieren (Platzieren, Formen, die Advanced-Steuerung für WLED, Automorph, Showcase) und die Alarmsteuerung, auf einer Bright-Installation. Verkauft bis zum 15. Dezember 2026. |
+| **PadSpan Bright Pro** | `bright` | Brights Werkzeuge zum Platzieren (Platzieren, Formen, die Advanced-Steuerung für WLED, Automorph, Showcase) und die Alarmsteuerung, auf einer Bright-Installation. |
 
 Ein PadSpan-Pro-Schlüssel öffnet auch Brights Werkzeuge, wenn du stattdessen Bright installierst.
 

@@ -7,7 +7,8 @@ may do in PadSpan follows from whether their Home Assistant user is an **adminis
 
 ## Who can open PadSpan
 
-Every Home Assistant user can open PadSpan and the sidebar Atlas, and see everything on them.
+Every Home Assistant user can open PadSpan and the sidebar Atlas, and see everything on them, unless an
+administrator keeps both for administrators ([below](#padspan-for-administrators-only)).
 Household members can always use the lights, the emergency lighting test, the house alarm on the
 emergency button (as far as their Home Assistant login can use the alarm) and Follow's test
 notification, change the theme, and change the choices kept in their own browser (Map or 3D, what the
@@ -20,7 +21,7 @@ Whatever the settings, only an administrator can:
 - list, make, restore and delete backups, and factory reset;
 - add, remove, test or look for IRKs (phone keys);
 - add, replace, measure or delete floor plans (an uploaded picture, a blank plan or a scan), and
-  import a Sweet Home 3D or RoomPlan file, a robot vacuum's map or a PadSpan Bright house;
+  import a Sweet Home 3D or RoomPlan file, a robovac's map or a PadSpan Bright house;
 - the house layout's bigger steps: locking or unlocking a floor, re-anchoring or moving a plan,
   moving what was placed on a plan along with it, resetting the receiver and beacon positions, filing
   receivers into rooms, adding or deleting a Home Assistant area, and deleting an entity;
@@ -36,14 +37,28 @@ Whatever the settings, only an administrator can:
   a free-Pro invite;
 - turn the usage report on or off, send it now or reset its id, and sign up as a tester;
 - turn guest tags on, lend a tag and end a stay;
+- turn Tell a person on or off and change its settings, and cancel someone else's waiting message
+  (anyone signed in can send one, and cancel their own);
 - make and change power teams;
 - turn Vacation Mode on or off, and change its options;
 - WLED: change a light's own settings, its matrix, who runs it, teams, and remembered looks;
 - set the ESPresense Companion address and import from it;
 - reload PadSpan, and read its quiet-error counts;
-- turn Enhanced security on or off.
+- turn Enhanced security on or off, and choose who sees PadSpan.
 
 Someone who isn't an administrator is told so when they try.
+
+## PadSpan for administrators only
+
+**Settings → Tracking → Privacy, updates and feedback → Who sees PadSpan → Administrators only.** Off in
+every home until an administrator turns it on. While it is on, PadSpan HA and the Atlas are in the sidebar
+for administrators only: nobody else finds them there, and their addresses don't open for anyone else. It
+takes effect at once, in both directions, without a restart.
+
+- A wall screen or tablet signed in as someone who isn't an administrator loses the Atlas too. Leave this
+  off in a house with one.
+- It covers PadSpan's own two pages. The room sensors, trackers and lights PadSpan makes are ordinary Home
+  Assistant entities, so everyone signed in can still see those on dashboards and in Home Assistant itself.
 
 ## Enhanced security
 

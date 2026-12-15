@@ -17,7 +17,7 @@ screens), and a test fails when they and the code disagree.
   ticked kind of entity needs PadSpan to reload).
 - **With Enhanced security on** (on for a new install), only a Home Assistant administrator can change
   PadSpan's shared setup. A few settings are an administrator's whatever it says: Enhanced security
-  itself, the usage report, Vacation Mode, guest tags, the AI and the shared furniture library, who
+  itself, who sees PadSpan, the usage report, Vacation Mode, guest tags, the AI and the shared furniture library, who
   shows in Live Aboard, and ESPresense Companion's address.
 - **Every setting is in PadSpan's backups**, and a Factory Reset puts them back to these defaults
   (keeping your licence key). See [chapter 22](22-backup-restore-moving.md).
@@ -45,7 +45,7 @@ folding heading on that tab.
 | Theme: Follow the sun | off | on or off | Day (Light without Pro or the Looks pack) from sunrise to sunset, the theme you picked at night. | `theme_follow_sun` |
 | Units: Show lengths in feet and inches | off | on or off | Mapping's measuring and the rooms helper show feet and inches. Lengths are kept in metres either way. | `units_feet` |
 | Tips: Show a tip now and then | on | on or off | A tip about a feature this house has and doesn't use yet: at most one a day, none in an install's first week, never one seen before, never on a wall screen. No more tips on any tip turns it off. | `tips_enabled` |
-| 2D Map Mode: Replace 3D isometric view with flat 2D map | off | on or off | Experimental: the Overview shows the floor plan flat, with zoom and pan. | `overview_2d_mode` |
+| Overview map: Show the Flat map instead of the Tilted map | off | on or off | Experimental: the Overview shows the Flat map, the floor plan seen from above, with zoom and pan, instead of the Tilted map. | `overview_2d_mode` |
 
 ### Settings → Tracking → Rooms and timing
 
@@ -67,6 +67,9 @@ folding heading on that tab.
 | Yesterday at home: Send it at | `08:00` |  | When the message goes, HH:MM in Home Assistant's time. | `yesterday_home_time` |
 | Yesterday at home: Send it to | empty |  | A notify target from the list Follow alerts use; empty: a Home Assistant notification. | `yesterday_home_target` |
 | Yesterday at home: What it tells | `['comings', 'guests', 'empty_rooms', 'lights', 'energy']` |  | The lines it may hold: `comings`, `guests`, `empty_rooms`, `lights`. | `yesterday_home_lines` |
+| Tell a person: Send a message to someone, where they are | off | on or off | Tell a person: a message typed for someone on the Atlas is said on a speaker in the room they are in, else sent to their phone, else kept until they are home ([chapter 13](13-alerts.md)). PadSpan Pro; needs Home Assistant 2024.10 or later. | `tell_enabled` |
+| Tell a person: Speak with | empty |  | The text-to-speech entity that says the message. Empty: the first one Home Assistant has. | `tell_tts_entity` |
+| Tell a person: Quiet hours (the phone instead) | empty |  | A time span, `HH:MM-HH:MM`, in which nothing is said aloud: a message goes to the phone. Empty: none. | `tell_quiet` |
 | Phone Tracking (Private BLE) | empty |  | The phones and watches whose key (IRK) you added in PadSpan. | `irk_devices` |
 
 ### Settings → Tracking → What the panel shows
@@ -86,6 +89,8 @@ folding heading on that tab.
 | Positioning Choices: Mark a room as unsure when the signal is thin | off | on or off | With fewer than 3 receivers, or no good calibration match, a device keeps its room and is marked unsure. | `positioning_unsure` |
 | Positioning Choices: Use motion sensors and usual moves to break ties | off | on or off | Motion and occupancy sensors, and the moves PadSpan has learned, decide between two rooms that read almost the same. | `positioning_sensor_fusion` |
 | Positioning Choices: Decide the room's floor on its own | off | on or off | The position is worked out as before; the room, and the floor shown, follow each floor's loudest receiver, changing floor only on a clear lead held for two readings. | `positioning_room_floor` |
+| Positioning Choices: Still things stay where they are | off | on or off | While a device's signal has not changed, one swing no longer moves it to another room or floor, and its floor is judged on everything heard since. | `positioning_stay_put` |
+| Positioning Choices: Let calibration help pick the floor | off | on or off | Your calibration and the distances to the receivers help pick the floor, only where PadSpan's own test in this house finds that clearly better than the loudest receivers alone. | `positioning_floor_choice` |
 | Walk a Room (Calibration): Add a "Walk a room" tab to Calibration | on | on or off | Adds Walk a room to Calibration. | `calibration_room_walk` |
 | Distance Calibration: Reference power | -59 | -100 to 0 | Signal strength in dBm at 1 metre, for the distance sensors. | `ref_power` |
 | Distance Calibration: Path-loss exponent | 2.5 | 1 to 4 | How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors. | `path_loss_exp` |
@@ -136,6 +141,7 @@ folding heading on that tab.
 |---|---|---|---|---|
 | Update Check | on | on or off | The daily check for a new version ([chapter 3](03-install-update-uninstall.md)). | `update_check_enabled` |
 | Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had. | `enhanced_security` |
+| Who sees PadSpan: Administrators only | off | on or off | PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always. | `panels_admin_only` |
 | Help improve PadSpan | off | on or off | The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends. | `telemetry_enabled` |
 | Help improve PadSpan: Where you heard of PadSpan | empty |  | Your answer, one word from a fixed list, sent with the report. Empty: not said. | `telemetry_heard` |
 
@@ -149,7 +155,7 @@ folding heading on that tab.
 | Experimental Features: Radio Map | off | on or off | A signal-strength overlay on the floor plans, from calibration. | `radio_map_enabled` |
 | Experimental Features: Signal distortion map | off | on or off | Shows where calibration and live readings disagree. | `distortion_map_enabled` |
 | Experimental Features: RoomPlan Import | off | on or off | Mapping → Layout can import an Apple RoomPlan scan. | `roomplan_import_enabled` |
-| Experimental Features: Robot Vacuum Import | off | on or off | Mapping → Layout can import a robot vacuum's map as a floor plan. | `vacuum_import_enabled` |
+| Experimental Features: Robovac Import | off | on or off | Mapping → Layout can import a robovac's map as a floor plan. | `vacuum_import_enabled` |
 | Experimental Features: Phone Setup Wizard | off | on or off | A guided phone setup in the IRK Manager. | `phone_wizard_enabled` |
 | Experimental Features: iPhone Setup Path | off | on or off | iPhones get the steps for their key (IRK). On for a new install. | `iphone_irk_guide` |
 | Experimental Features: MAC Rotation Bridging | off | on or off | Links a device's old and new address when its address changes. | `mac_rotation_bridging` |
@@ -202,6 +208,7 @@ folding heading on that tab.
 | Live Aboard: Back to home view | 60 | `0`, `30`, `60`, `300` | Seconds untouched before the sidebar's Live Aboard goes back to its home view. 0: never. | `atlas_3d_home_idle_s` |
 | Live Aboard: Show people | off | on or off | People in the 3D house. | `atlas_3d_people` |
 | Live Aboard: Show tags & scanners | off | on or off | Every placed tag and receiver in the 3D house. | `atlas_3d_tags` |
+| Live Aboard: Stronger contrast | off | on or off | Deeper shadows and softer highlights in the 3D house; nothing changes with the Studio look or while Showcase is on. | `atlas_3d_contrast` |
 | Live Aboard: Rain and snow | on | on or off | Rain and snow in Live Aboard, while Outdoor weather is on too. | `atlas_3d_weather` |
 | Live Aboard: Fly to when it goes off | empty |  | Doorbells, doors, sensors or alarms the view flies to when they go off. | `atlas_3d_director` |
 | Live Aboard: Fly to when they arrive | empty |  | People and tags the view flies to when they come into a room. | `atlas_3d_director_people` |
@@ -243,10 +250,12 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Overview | Warp | 50 | 0 to 100 | How strongly the signal distortion map is drawn. | `distortion_intensity` |
 | Overview | Heat: Source | 0 | 0 to 100 | Which readings the Radio Map overlay draws from. | `heatmap_source` |
 | Follow | Follow | empty |  | The devices you follow. Following a device with no name gives it one. | `followed_addrs` |
+| Follow | Follow | not set |  | One device followed: it joins the list as the server holds it, so what other screens follow stays. | `follow_add` |
+| Follow | Follow | not set |  | One device no longer followed: it leaves the list, and the rest stays. | `follow_remove` |
 | Locate | Locate: You | empty |  | Pro or the Presence insights add-on: which device is you, for directions. | `locate_self_key` |
 | Bluetooth | Scanners: Exclude | empty |  | Receivers left out of positioning. Nothing they recorded is deleted. | `excluded_scanners` |
 | Bluetooth | Scanners: Min signal: off | empty |  | For each receiver, readings weaker than this are ignored. | `scanner_min_rssi` |
-| Calibration | Beacon Tune: Auto-Cal | on | on or off | Pinned beacons add calibration points by themselves. | `beacon_auto_calibrate` |
+| Calibration | Beacon Tune: Auto-Cal | off | on or off | PadSpan takes calibration points by itself from pinned beacons, about every ten minutes. Off in a new installation; one that already has such points keeps it as it was. | `beacon_auto_calibrate` |
 | Devices | Door Openers | empty |  | Entities marked as door or window openers. | `door_opener_ids` |
 | Devices | Door Openers | empty |  | What each opener built from relays made in Home Assistant, so Remove deletes exactly that. | `door_composites` |
 | Traceback | Full house activity | 0 | 0 to 64 | The floor Full house activity opens on. | `traceback_house_focus` |
@@ -294,21 +303,23 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Mapping → Atlas builder | Vacation Mode: Most lights on at once | 0 | 0 (off), or 1 to 50 | Lights on at once, at most. | `vacation_mode_max_lights` |
 | Mapping → Atlas builder | Vacation Mode: Evening lights | empty |  | Up to 10 lights held on through the evenings they were really on. | `vacation_mode_anchors` |
 | Atlas → a room's sheet | Audio: Match rooms | empty |  | Which media players are in which room, in each room's order (the first is the one the map's speaker follows). An administrator's. | `room_audio_matches` |
-| Atlas → a room's sheet | Audio: Include Home Assistant speakers (Music Assistant, ESPHome, Cast, TVs) | off | on or off | Offers every media player with a volume, not only the whole-house systems'. Off unless ticked. | `room_audio_ha_speakers` |
+| Atlas → a room's sheet | Audio: Include other Home Assistant players (TVs, ESPHome, DLNA) | off | on or off | Offers every other media player with a volume too, beside the whole-house systems' players and the speakers (Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast, Bang & Olufsen). Off unless ticked. | `room_audio_ha_speakers` |
 | Atlas → a room's sheet | Audio: Sources | empty |  | Each player's sources renamed, hidden and put in order, as the room's card offers them. Home Assistant keeps its own names. An administrator's. | `room_audio_sources` |
 | Atlas → a room's sheet | Audio: Volume limit | empty |  | The highest level each player can be set to from PadSpan, off or 10 to 100 %: the slider stops there and + is greyed. An administrator's. | `room_audio_limits` |
 | Mapping → Atlas builder | Atlas builder | empty |  | Each light's marker shape. | `light_shapes` |
 | Mapping → Atlas builder | Atlas builder | empty |  | Pro or the Advanced smart lighting add-on: a light forced to be drawn as WLED, a partition or plain. | `light_type_overrides` |
 | Mapping → Atlas builder | Atlas builder | not set | a list | Lights hidden from the Atlas. | `lights_hidden` |
-| Mapping → Atlas builder | Save view | 150 | 60 to 340 | Space between floors on the Overview and the Atlas. | `overview_iso_floor_gap` |
-| Mapping → Atlas builder | Save view | 0 | -120 to 120 | Sideways offset between floors. | `overview_iso_horiz_gap` |
+| Mapping → Atlas builder | Save view | 150 | 60 to 420 | Space between floors on the Overview and the Atlas. | `overview_iso_floor_gap` |
+| Mapping → Atlas builder | Save view | 0 | -520 to 520 | Sideways offset between floors. | `overview_iso_horiz_gap` |
 | Mapping → Atlas builder | Save view | not set |  | The one floor shown; empty: all floors. | `overview_iso_focus` |
 | Mapping → Atlas builder | Save view | 1 | 0.4 to 2.5 | The Atlas's zoom. | `overview_iso_zoom` |
-| Mapping → 3D Stack | 3D Isometric Preview | 200 | 60 to 340 | Space between floors in the preview. | `maps_iso_floor_gap` |
-| Mapping → 3D Stack | 3D Isometric Preview | 0 | -120 to 120 | Sideways offset between floors in the preview. | `maps_iso_horiz_gap` |
-| Mapping → 3D Stack | 3D Isometric Preview: All floors | not set |  | The one floor shown; empty: all floors. | `maps_iso_focus` |
-| Mapping → 3D Stack | Floor Assignment & Ceiling Heights | empty | a list | Floor plans hidden from the 3D stack. | `hidden_map_ids` |
+| Mapping → Line up floors | Tilted map preview | 200 | 60 to 340 | Space between floors in the preview. | `maps_iso_floor_gap` |
+| Mapping → Line up floors | Tilted map preview | 0 | -120 to 120 | Sideways offset between floors in the preview. | `maps_iso_horiz_gap` |
+| Mapping → Line up floors | Tilted map preview: All floors | not set |  | The one floor shown; empty: all floors. | `maps_iso_focus` |
+| Mapping → Line up floors | Floor Assignment & Ceiling Heights | empty | a list | Floor plans with Show unticked: left out of the maps and Compare Maps. | `hidden_map_ids` |
 | Live Aboard → Furnish | People & devices | empty |  | Who carries which phone or tag. Kept in this home only. | `atlas_3d_carries` |
+| Live Aboard → Furnish | From the robovac's map: Rugs | on | on or off | What **Build furniture from its map** (the robovac's card) and Furnish's **Place all plain ones** lay out from a robovac's map: its rugs. On by default; the same switch on the robovac's card. | `robot_build_rugs` |
+| Live Aboard → Furnish | From the robovac's map: Furniture | on | on or off | The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robovac's card says **Lay out its rugs**. | `robot_build_furniture` |
 <!-- /generated:elsewhere -->
 
 ## Not in the panel
@@ -329,6 +340,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | Key | Default | Range or choices | What it is |
 |---|---|---|---|
 | `leak_sensor_choice` | not set |  | One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists. |
+| `excluded_keep_off` | not set |  | One receiver's reminder stopped, as Keep it off does, until it is switched off again. |
 | `excluded_objects` | empty |  | Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history. |
 | `ingest_rules` | empty |  | Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name. |
 | `espresense_room_map` | empty | a mapping | ESPresense room names matched to Home Assistant areas. |
@@ -364,6 +376,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `tester_nudge_done` | off | on or off | The tester card was shown. |
 | `launch_card_done` | off | on or off | The launch-price card was shown. |
 | `room_audio_matched` | off | on or off | Audio's matching card kept its picks once: from then on it makes no guesses, so rooms cleared on purpose stay cleared. |
+| `room_audio_speakers` | off | on or off | Audio's matching card was saved since the speakers are offered without the tick. A house set up before that offers what it did until its card is saved again. |
 | `lifetime_card_done` | off | on or off | The "Pro for life ends Dec 15" card was shown. |
 | `addon_sale_card_done` | off | on or off | The "Half off every add-on until January 1" card was shown. |
 | `boxing_day_card_done` | off | on or off | The one-day Pro offer card was shown on its day. |
@@ -379,13 +392,17 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `server_tips_rank` | empty |  | The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well. |
 | `flood_latches` | empty |  | Leak alarms the Atlas keeps showing until cleared. |
 | `atlas_weather_rain_wet_since` | 0 |  | When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored. |
+| `excluded_since` | empty |  | When each receiver left out of positioning was switched off, and which ones to keep off without a reminder. |
 | `zigbee_twins_told` | empty |  | The Zigbee devices in two integrations you were told about, once each. |
 | `lights_showcase_seen` | off |  | Showcase has been on here. |
 | `wled_teams` | empty |  | WLED devices that act as one light. |
+| `power_teams_colour` | empty |  | A power team's colour set by hand today, when the team keeps one for the day, so a restart keeps it too. |
 | `power_teams_woke` | empty |  | Each power team's last wake-up day, so a restart never wakes it twice. |
 | `power_teams_slept` | empty |  | Each power team's last bedtime day, so a restart never runs it twice. |
 | `room_speed_v1_applied` | off |  | The November 2026 room-speed defaults were applied once. |
 | `atlas_default_v1_applied` | off |  | The Atlas's sidebar entry was switched on once, by default. |
+| `beacon_auto_by` | `start` |  | Who turned Auto-Cal (points from pinned beacons) on or off: somebody here, or nobody. |
+| `beacon_auto_told` | off | on or off | Calibration's card about the points PadSpan takes by itself was answered, so it doesn't come back. |
 | `room_walk_default_v1_applied` | off |  | Walk a room was switched on once, by default, unless a walk was saved. |
 | `server_checked_at` | 0 |  | When the update check and licence check last ran. |
 | `forensics_license_expires` | empty |  | When the licence ends, as the licence server last said. |

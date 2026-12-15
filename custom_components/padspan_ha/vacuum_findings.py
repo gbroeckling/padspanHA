@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from datetime import datetime, timezone
 from collections import Counter
 from typing import Any
 
@@ -288,6 +289,25 @@ def _fid(kind: str, *key: Any) -> str:
     return "f_" + hashlib.sha1(("|".join([kind, *(str(k) for k in key)])).encode("utf-8")).hexdigest()[:10]
 
 
+SAME_SPOT_M = 0.3            # a reading this near its own clean's calibration point is that point
+
+
+def readings_beside(points: list[dict], readings: list[dict]) -> list[dict]:
+    """The Beacon program's readings (beacon_points) that are not already in calibration: one whose clean added a
+    point at its spot (the slider's new points, robot_beacon.py) is that point, and is left out here. The one way to "the
+    robot's spots beside calibration's points": the fabric's test (fabric_refresh), the Cleanup card and the receiver
+    check each count a spot once."""
+    from .vacuum_use import owner_of  # noqa: PLC0415
+    by: dict[str, list[tuple[str, float, float]]] = {}
+    for p in points or ():
+        if isinstance(p, dict) and is_robot_point(p.get("label")) and isinstance(p.get("x_m"), (int, float)) \
+                and isinstance(p.get("y_m"), (int, float)):
+            by.setdefault(str(owner_of(p) or ""), []).append((str(p.get("floor_id") or ""), float(p["x_m"]), float(p["y_m"])))
+    return [r for r in readings or () if not any(
+        fl == str(r.get("floor_id") or "") and math.dist((x, y), (r["x_m"], r["y_m"])) <= SAME_SPOT_M
+        for fl, x, y in by.get(str(r.get("outing") or "\0"), ()))]
+
+
 def beacon_points(records: list[dict]) -> list[dict]:
     """The Beacon program's readings as robot points: the robot's exact spot, each receiver's mean RSSI and its
     packets over the reading. A reading whose tag its clean's tag watch left out, or whose clean came off, is not
@@ -315,9 +335,14 @@ def beacon_points(records: list[dict]) -> list[dict]:
                           "packets": n})
         if reads:
             timed = (r.get("readings") or {}).get("sampler") in ("every", "poll")
-            out.append({"id": f"beacon:{r.get('id')}", "label": f"{ROBOT_LABEL} beacon {tr.get('room') or ''}".strip(),
+            ts = r.get("ts")
+            out.append({"id": f"beacon:{r.get('id')}", "outing": str(r.get("outing") or ""),
+                        "label": f"{ROBOT_LABEL} beacon {tr.get('room') or ''}".strip(),
                         "x_m": float(tr["x_m"]), "y_m": float(tr["y_m"]), "floor_id": str(tr.get("floor_id") or ""),
-                        "scanner_readings": reads, "span_s": float(top) if timed else None})
+                        "scanner_readings": reads, "span_s": float(top) if timed else None,
+                        # When it was read (radio_check's "changed": a later reading of the same spot).
+                        "collected_at": (datetime.fromtimestamp(float(ts), timezone.utc).replace(microsecond=0).isoformat()
+                                         if isinstance(ts, (int, float)) else None)})
     return out
 
 
@@ -655,12 +680,134 @@ def _fingerprint(p: dict) -> dict[str, float]:
     return out
 
 
+def _match(q: dict[str, float], fps: list[tuple[dict, dict[str, float]]], skip: frozenset = frozenset()) -> list[tuple[float, dict]]:
+    """calibration_store.knn_locate's distance from a spot's readings to each point's (mean-centred per point over the
+    receivers both heard, a penalty for each heard by one only), nearest first. skip: receivers left out of both sides
+    (Cleanup's radio-first test)."""
+    if skip:
+        q = {k: v for k, v in q.items() if k not in skip}
+    scored = []
+    for p, f in fps:
+        if skip:
+            f = {k: v for k, v in f.items() if k not in skip}
+        sh = set(q) & set(f)
+        if not sh:
+            continue
+        qm, pm = sum(q[k] for k in sh) / len(sh), sum(f[k] for k in sh) / len(sh)
+        sq = sum(((q[k] - qm) - (f[k] - pm)) ** 2 for k in sh)
+        miss = (len(q) - len(sh)) + (len(f) - len(sh))
+        scored.append(((sq + miss * MISSING_SCANNER_PENALTY_DB ** 2) / (len(sh) + miss), p))
+    scored.sort(key=lambda t: t[0])
+    return scored
+
+
+def _far(s: dict, p: dict) -> float | None:
+    """How far a point lies from a robot spot (None: on another floor)."""
+    if str(p.get("floor_id") or "") != str(s.get("floor_id") or ""):
+        return None
+    return math.dist((s["x_m"], s["y_m"]), (p["x_m"], p["y_m"]))
+
+
+def _pulls(cal: list[dict], robot: list[dict], skip: frozenset = frozenset()) -> dict[str, list[tuple[dict, float]]]:
+    """point id -> [(the robot spot, how far: -1 another floor)] for each spot where it is very wrong: among the KNN_K
+    best matches, PULL_M or more away or on another floor, and ahead of the best match calibration has within BEATEN_M
+    of the spot: by VERY_BAD_DB, or by anything where it reads almost exactly as the spot does (SAME_DB). A spot with
+    no point near it blames none: the nearest there is had to win."""
+    fps = [(p, _fingerprint(p)) for p in cal]
+    pulled: dict[str, list[tuple[dict, float]]] = {}
+    for s in robot:
+        q = _fingerprint(s)
+        if len(q) < 4:
+            continue
+        ranked = _match(q, fps, skip)
+        near = next((math.sqrt(d) for d, p in ranked if (f := _far(s, p)) is not None and f <= BEATEN_M), None)
+        if near is None:
+            continue
+        for d, p in ranked[:KNN_K]:
+            far = _far(s, p)
+            db = math.sqrt(d)
+            if (far is None or far >= PULL_M) and (db + VERY_BAD_DB < near or db < min(near, SAME_DB)):
+                pulled.setdefault(str(p.get("id")), []).append((s, far if far is not None else -1.0))
+    return pulled
+
+
+# "Very bad" (measured on the owner's house, 2026-12-11): at 3 dB the list was the beacons the owner said are carried
+# about, each once, and none of the points placed by hand; at 2 dB or less it named several of those.
+VERY_BAD_DB = 3.0
+SAME_DB = 5.0
+BEATEN_M = 2.5
+CLEANUP_STRIKES = 4          # the owner, 2026-12-11: "If one calibration the existed before comes up very bad 4 times"
+SPOT_SAME_M = 0.5            # two robot spots this near on one floor are one strike, not two
+
+
+def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str] | frozenset = frozenset(),
+                   dismissed: dict | None = None) -> dict[str, Any]:
+    """Cleanup (the owner, 2026-12-11: "If one calibration the existed before comes up very bad 4 times add it to a
+    list called cleanup, and add a button that allows a review of suspected bad points in old fabric"): the points
+    that are not the robot's which won the fingerprint match for robot spots PULL_M or more away (or on another floor)
+    at CLEANUP_STRIKES different spots or more. A portable beacon's stay at one spot is one row (radio_model.merged). Radio first
+    (radio_check.py): a strike that goes away with the suspect receivers left out of both sides is the radio's, not the
+    point's, and counts for the radio instead. dismissed: row id -> its strikes when the owner said it is fine; listed
+    again only after CLEANUP_STRIKES more.
+    {"points": [{"id", "ids", "label", "room", "floor_id", "x_m", "y_m", "collected_at", "sender", "strikes", "away_m",
+    "other_floor", "spots": [{"x_m", "y_m", "floor_id"}], "to": {"x_m", "y_m", "floor_id"} (where the robot's spots it
+    matched lie: Move it's target, on one floor)}], "by_radio": {source: strikes it explains}}. Pure."""
+    from .radio_check import sender  # noqa: PLC0415
+    from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
+    from .radio_model import merged  # noqa: PLC0415
+    cal = merged([p for p in cal_points or () if isinstance(p, dict) and isinstance(p.get("x_m"), (int, float))
+                  and isinstance(p.get("y_m"), (int, float)) and not is_robot_point(p.get("label"))])
+    sus = frozenset(suspects or ())
+    raw = _pulls(cal, robot)
+    clean = _pulls(cal, robot, sus) if sus else raw
+    # Which suspect explains a strike: the one that, left out alone, takes it away (each its own share, never all).
+    alone = {src: {(k, id(s)) for k, v in _pulls(cal, robot, frozenset({src})).items() for s, _f in v} for src in sus} \
+        if len(sus) > 1 else {src: {(k, id(s)) for k, v in clean.items() for s, _f in v} for src in sus}
+    by_radio: dict[str, int] = {}
+    index = {str(p.get("id")): p for p in cal}
+    out = []
+    for key, hits in raw.items():
+        kept_spots = {id(s) for s, _f in clean.get(key, [])}
+        strikes: list[tuple[dict, float]] = []
+        for s, far in hits:
+            if id(s) not in kept_spots:
+                for src in sus:
+                    if (key, id(s)) not in alone[src]:
+                        by_radio[src] = by_radio.get(src, 0) + 1
+                continue
+            if any(str(s.get("floor_id") or "") == str(t.get("floor_id") or "")
+                   and math.dist((s["x_m"], s["y_m"]), (t["x_m"], t["y_m"])) <= SPOT_SAME_M for t, _f in strikes):
+                continue
+            strikes.append((s, far))
+        base = int(((dismissed or {}).get(key) or 0))
+        if len(strikes) < CLEANUP_STRIKES + base:
+            continue
+        p = index[key]
+        if is_beacon_auto_point(p.get("label")):       # PadSpan's own points of a pinned beacon: never the owner's to be asked about (they go with its pin)
+            continue
+        same = [s for s, f in strikes if f >= 0]
+        to = None
+        if same:
+            to = {"x_m": round(statistics.median(float(s["x_m"]) for s in same), 2),
+                  "y_m": round(statistics.median(float(s["y_m"]) for s in same), 2), "floor_id": str(p.get("floor_id") or "")}
+        ds = [f for _s, f in strikes if f >= 0]
+        out.append({"id": key, "ids": p["ids"], "label": str(p.get("label") or ""), "room": str(p.get("room") or ""),
+                    "floor_id": str(p.get("floor_id") or ""), "x_m": p["x_m"], "y_m": p["y_m"],
+                    "collected_at": p.get("collected_at"), "sender": sender(p), "weight": p.get("weight"),
+                    "strikes": len(strikes), "away_m": round(statistics.median(ds), 1) if ds else None,
+                    "other_floor": any(f < 0 for _s, f in strikes),
+                    "spots": [{"x_m": round(float(s["x_m"]), 2), "y_m": round(float(s["y_m"]), 2),
+                               "floor_id": str(s.get("floor_id") or "")} for s, _f in strikes[:20]], "to": to})
+    out.sort(key=lambda r: (-r["strikes"], r["id"]))
+    return {"points": out, "by_radio": by_radio}
+
+
 def calibration(cal_points: list[dict], robot: list[dict], rooms: dict) -> list[dict]:
-    """Calibration points the robot's spots say are wrong. Listed by id, never changed (calibration is the owner's)."""
+    """Calibration points whose room is not the one drawn where they lie, where the robot stood too. Listed by id, never
+    changed. The points the robot's readings contradict are the Cleanup card's (cleanup_points, cleanup.one_check)."""
     cal = [p for p in cal_points or () if isinstance(p, dict) and isinstance(p.get("x_m"), (int, float))
            and isinstance(p.get("y_m"), (int, float)) and not is_robot_point(p.get("label"))]
     out = []
-    # 1. A room label that is not the room drawn where the point lies, where the robot stood near it.
     groups: dict[tuple, list[str]] = {}
     for p in cal:
         fl, lab = str(p.get("floor_id") or ""), str(p.get("room") or "")
@@ -674,43 +821,6 @@ def calibration(cal_points: list[dict], robot: list[dict], rooms: dict) -> list[
         out.append({"id": _fid("cal_label", fl, lab, drawn), "kind": "cal_label", "group": "calibration", "floor_id": fl,
                     "label_room": lab, "drawn_room": drawn, "points": sorted(ids), "confidence": "high",
                     "evidence": {"points": len(ids)}})
-    # 2. Points that win the fingerprint match (calibration_store.knn_locate's distance) for robot spots far away.
-    fps = [(p, _fingerprint(p)) for p in cal]
-    pulled: dict[str, list[float]] = {}
-    for s in robot:
-        q = _fingerprint(s)
-        if len(q) < 4:
-            continue
-        scored = []
-        for p, f in fps:
-            sh = set(q) & set(f)
-            if not sh:
-                continue
-            qm, pm = sum(q[k] for k in sh) / len(sh), sum(f[k] for k in sh) / len(sh)
-            sq = sum(((q[k] - qm) - (f[k] - pm)) ** 2 for k in sh)
-            miss = (len(q) - len(sh)) + (len(f) - len(sh))
-            scored.append(((sq + miss * MISSING_SCANNER_PENALTY_DB ** 2) / (len(sh) + miss), p))
-        scored.sort(key=lambda t: t[0])
-        for _d, p in scored[:KNN_K]:
-            far = math.dist((s["x_m"], s["y_m"]), (p["x_m"], p["y_m"])) if str(p.get("floor_id") or "") == str(s.get("floor_id") or "") else None
-            if far is None or far >= PULL_M:
-                pulled.setdefault(str(p.get("id")), []).append(far if far is not None else -1.0)
-    by_place: dict[tuple, list[tuple[str, list[float]]]] = {}
-    index = {str(p.get("id")): p for p in cal}
-    for pid, ds in pulled.items():
-        if len(ds) < PULL_SPOTS:
-            continue
-        p = index[pid]
-        by_place.setdefault((str(p.get("floor_id") or ""), round(float(p["x_m"]), 1), round(float(p["y_m"]), 1),
-                             str(p.get("room") or "")), []).append((pid, ds))
-    for (fl, x, y, room), rows in sorted(by_place.items()):
-        ds = [d for _pid, dd in rows for d in dd if d >= 0]
-        out.append({"id": _fid("cal_pull", fl, x, y), "kind": "cal_pull", "group": "calibration", "floor_id": fl,
-                    "at": {"x_m": x, "y_m": y}, "label_room": room, "points": sorted(pid for pid, _d in rows),
-                    "confidence": "medium",
-                    "evidence": {"points": len(rows), "spots": max(len(dd) for _pid, dd in rows),
-                                 "away_m": round(statistics.median(ds), 1) if ds else None,
-                                 "other_floor": any(d < 0 for _pid, dd in rows for d in dd)}})
     return out
 
 
@@ -832,7 +942,7 @@ def plan_answer(f: dict, answer: str, barriers: list[dict], rooms: dict) -> dict
             sets.append({**b, "material": "custom", "attenuation_dbm": 6.0})
     elif answer == "door_closed" and seg:
         if not any(_seg_hit(seg[0], seg[1], b["points_m"]) or _cut(b, seg) is not None for b in here):
-            sets.append({"name": "Door (robot)", "material": "custom", "attenuation_dbm": 6.0, "floor_id": fl,
+            sets.append({"name": "Door (robovac)", "material": "custom", "attenuation_dbm": 6.0, "floor_id": fl,
                          "points_m": [list(seg[0]), list(seg[1])]})
     elif answer == "open_space" and len(f.get("rooms") or []) == 2:
         ga, gb = (rooms or {}).get(f["rooms"][0]), (rooms or {}).get(f["rooms"][1])

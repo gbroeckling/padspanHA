@@ -12,8 +12,8 @@
   BUILD_ID / APP_VERSION updated automatically by scripts/release.py.
 */
 
-const APP_VERSION = "0.38.317";
-const BUILD_ID = "20261203T020105Z";
+const APP_VERSION = "0.38.352";
+const BUILD_ID = "20261214T233640Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's
@@ -58,6 +58,7 @@ const roomAudioOf = (s, was = {}) => {
   return { room_audio_matches: has("room_audio_matches") ? (s.room_audio_matches || {}) : (was.room_audio_matches || {}),
     room_audio_ha_speakers: has("room_audio_ha_speakers") ? s.room_audio_ha_speakers === true : was.room_audio_ha_speakers === true,
     room_audio_matched: has("room_audio_matched") ? s.room_audio_matched === true : was.room_audio_matched === true,
+    room_audio_speakers: has("room_audio_speakers") ? s.room_audio_speakers === true : was.room_audio_speakers === true,
     room_audio_sources: has("room_audio_sources") ? (s.room_audio_sources || {}) : (was.room_audio_sources || {}),
     room_audio_limits: has("room_audio_limits") ? (s.room_audio_limits || {}) : (was.room_audio_limits || {}) };
 };
@@ -69,6 +70,9 @@ const ENERGY = await import(`./views/energy_map.js${STAMP}`)
 // battery and cleaning presets. Optional: without it the line is not offered and the map is as it was.
 const ROBOTCARD = await import(`./views/robovac_atlas.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: robovac_atlas failed to load", err); return null; });
+// The visitors in the house now, at the map's lower left (views/atlas_visitors.js), on a house with Guests on.
+const VISITORS = await import(`./views/atlas_visitors.js${STAMP}`)
+  .catch(err => { console.warn("PadSpan: atlas_visitors failed to load", err); return null; });
 // Escape, Tab and the focus for the emergency card and the page drawn again
 // (views/dialog_keys.js). Optional: without it they work as they did.
 const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
@@ -130,54 +134,15 @@ function el(tag, attrs={}, children=[]){
 // views/lights_map.js, shared with the Mapping → Lights tab.
 
 // ── Persistence keys ─────────────────────────────────────────────────────────
-// What to do when the backend isn't the build this page loaded (the same
-// function as panel.js, held equal by tests/test_stale_build.py). A wall
-// screen left on the Atlas through an update kept running the old Atlas
-// against the new backend until someone reloaded it (2026-10-19): the Atlas
-// had no build check at all. A wall screen reloads itself, once per build.
-function staleBuildAction(pageBuild, backendBuild, kiosk, reloadedFor){
-  if(!pageBuild || !backendBuild || pageBuild === backendBuild) return null;
-  const newer = backendBuild > pageBuild;
-  return { newer, reload: newer && !!kiosk && reloadedFor !== backendBuild };
-}
-// Wall mode (?kiosk=1, 2026-10-21): how big to draw is views/wall_scale.js,
-// shared with Settings → UI Structure → Wall screens.
-
-// A wall screen: ?kiosk=1, or a window that fills the screen (Chrome
-// --kiosk, a full-screen tablet), which nobody is there to press Reload on.
-// The same test trial_offer.js newTabOk makes, the other way round.
-function wallScreen(kiosk, win = globalThis){
-  if(kiosk) return true;
-  try {
-    const s = win.screen;
-    return !!(s && win.innerWidth >= s.width - 1 && win.innerHeight >= s.height - 1);
-  } catch(e) { return false; }
-}
-// The last time anybody touched this screen. A full-screen window may be a
-// tablet somebody is using (or a desktop at F11), so it reloads itself only
-// after two minutes with nobody at it; ?kiosk=1 reloads straight away.
-let _lastInputAt = Date.now();
-for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) {
-  try { globalThis.addEventListener(ev, () => { _lastInputAt = Date.now(); }, { capture: true, passive: true }); } catch(e) {}
-}
-function untouchedFor(ms){
-  return Date.now() - _lastInputAt >= ms;
-}
-// What kind of screen this is, for the opt-in report (wall_screen:*): does
-// the full-screen rule above find real wall screens, or desktops at F11?
-function screenKind(kiosk, win = globalThis){
-  if(kiosk) return "kiosk";
-  if(!wallScreen(false, win)) return "windowed";
-  return untouchedFor(120000) ? "fullscreen_idle" : "fullscreen_used";
-}
-// How a self-reload went, for the opt-in report (wall_reload:*). The page
-// that reloaded wrote "<panel>:<kiosk|fullscreen>" beside padspan_reloaded_for;
-// the page that comes back is the build it went for, or still the old one.
-function reloadOutcome(panel, pageBuild, reloadedFor, how){
-  if(!how || !reloadedFor || !how.startsWith(panel + ":")) return null;
-  if(reloadedFor === pageBuild) return how.slice(panel.length + 1);
-  return reloadedFor > pageBuild ? "stuck" : null;
-}
+// What kind of screen this is, and the build check's rule (views/wall_mode.js,
+// one copy for this page and panel.js). A wall screen left on the Atlas through
+// an update kept running the old Atlas against the new backend until someone
+// reloaded it (2026-10-19): a wall screen reloads itself, once per build.
+// Wall mode itself (?kiosk=1, 2026-10-21) is in there too (createWallMode);
+// how big to draw is views/wall_scale.js, shared with Settings → UI
+// Structure → Wall screens.
+const { staleBuildAction, wallScreen, untouchedFor, screenKind, reloadOutcome, createWallMode } =
+  await import(`./views/wall_mode.js${STAMP}`);
 // Read once per page load: this panel's self-reload, if it just made one.
 const _PAGE_START = Date.now();
 let _reloadNote = null, _screenReported = false;
@@ -220,6 +185,16 @@ class PadSpanLightsApp extends HTMLElement {
     this._regStore = {};
     // Live view settings for the shared map card (persist across renders).
     this._view = { floorGap: 150, horizGap: 0, focusIdx: 0, zoom: 1.0 };
+    // Wall mode (views/wall_mode.js), turned on and off by _wallOn at every
+    // build. What fades while nobody is at the wall is the CSS in _buildUI.
+    this._wallMode = createWallMode(this, {
+      walls: WALLS,
+      params: ()=>this._wallParams(),
+      hass: ()=>this._hass,
+      faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button",
+      view: ()=>this._view,
+      render: ()=>this._render(),
+    });
 
     // Custom-element upgrade race: HA can set .hass on this element before
     // the browser finishes upgrading it to this class (the defining module
@@ -335,10 +310,10 @@ class PadSpanLightsApp extends HTMLElement {
     // Wall mode (_wallOn): the scale it runs at, and whether the screen is
     // kept awake (Wake Lock needs HTTPS or localhost).
     if(this.hasAttribute("data-wall")){
-      const s = this._wallUi || 1;
+      const s = this._wallMode.ui || 1;
       send("wall_ui:" + (s < 1.25 ? "1" : s < 1.75 ? "1.5" : s < 2.5 ? "2" : s < 3.5 ? "3" : s < 5 ? "4" : "6"));
-      send("wall_fit:" + (this._wallFit === "room" ? "room" : "auto"));
-      send("wall_awake:" + (this._wakeLock && !this._wakeLock.released ? "on" : "off"));
+      send("wall_fit:" + (this._wallMode.fit === "room" ? "room" : "auto"));
+      send("wall_awake:" + (this._wallMode.awake ? "on" : "off"));
       // How full the wall's flat map opened (views/atlas_fit.js, read off the
       // stage): fine, far back, or far back and moved in by the wall itself.
       const st = this.shadowRoot ? this.shadowRoot.querySelector(".lv-stage[data-fill-ratio]") : null;
@@ -505,6 +480,12 @@ class PadSpanLightsApp extends HTMLElement {
       // Robot Vacuum Import (the house's robot switch, vacuum_import_enabled): the robot's card on the Atlas is offered
       // only while it is on (_robotCardHouse). A failed fetch keeps the last answer.
       if (s.vacuum_import_enabled !== undefined) this.state._vacuumOn = s.vacuum_import_enabled === true;
+      // Guests (guest_tags.py, guest_tags_enabled): the visitors list at the map's lower left only while it is on
+      // (_visitorsCardNow). A failed fetch keeps the last answer.
+      if (s.guest_tags_enabled !== undefined) this.state._guestsOn = s.guest_tags_enabled === true;
+      // Tell a person (tell.py): switched on in Settings, and this licence has it (the backend's own answer, tell_allowed).
+      // A failed fetch keeps the last answer.
+      if (s.tell_enabled !== undefined) this.state._tellOn = s.tell_enabled === true && s.tell_allowed === true;
       // Devices → Door Openers' marked openers: never a room sheet's shades (_roomCtl openers).
       if (Array.isArray(s.door_opener_ids)) this.state._doorOpeners = s.door_opener_ids;
       // Settings → Atlas → Atlas — Mapped Light Control → Alert pulse, normally off.
@@ -526,7 +507,7 @@ class PadSpanLightsApp extends HTMLElement {
       // off. A failed fetch keeps the last answer; before any, no switch.
       if (s.atlas_3d_enabled !== undefined) {
         this.state._house3d = { atlas_3d_enabled: s.atlas_3d_enabled, atlas_3d_quality: s.atlas_3d_quality,
-          fabric_bearing_deg: s.fabric_bearing_deg, atlas_3d_weather: s.atlas_3d_weather, atlas_3d_showcase: s.atlas_3d_showcase, atlas_3d_look: s.atlas_3d_look,
+          fabric_bearing_deg: s.fabric_bearing_deg, atlas_3d_weather: s.atlas_3d_weather, atlas_3d_showcase: s.atlas_3d_showcase, atlas_3d_look: s.atlas_3d_look, atlas_3d_contrast: s.atlas_3d_contrast,
           atlas_3d_people: s.atlas_3d_people, presence_poll_interval_s: s.presence_poll_interval_s, light_shapes: s.light_shapes,
           atlas_3d_tags: s.atlas_3d_tags, atlas_3d_carries: s.atlas_3d_carries, atlas_3d_home_idle_s: s.atlas_3d_home_idle_s,
           atlas_3d_director_people: s.atlas_3d_director_people,
@@ -580,6 +561,8 @@ class PadSpanLightsApp extends HTMLElement {
       // browser when it is (panel.js _telemetryEvent's rule).
       if (s.pro_has_key !== undefined) {
         this.state._trialSettings = { pro_has_key: s.pro_has_key, addon_key: s.addon_key, tier: s.tier,
+          // A home that had its trial is offered none (one per home, settings_store.trial_had).
+          trial_had: s.trial_had,
           edition: s.edition, bright_reveal_presence: s.bright_reveal_presence,
           // The pitch names what Pro adds on top of the free basics (trial_offer.js trialPitch).
           free_basics: s.free_basics,
@@ -1134,6 +1117,8 @@ class PadSpanLightsApp extends HTMLElement {
       toast: (m, bad)=>this._toast(m, bad),
       errorText: (e)=>this._errorText(e),
       redraw: ()=>this._render(),
+      // The page's Home Assistant: the card's vacuum-or-mop chips read and set the robot's own select (robovac_mode.js).
+      hass: ()=>this._hass,
       // The round button in the corner (2026-11-30): the robot's full card, as a press and hold on the robot opens it;
       // its presets ask in the Atlas's own box (ask), which never freezes a wall.
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
@@ -1146,10 +1131,39 @@ class PadSpanLightsApp extends HTMLElement {
     });
     return this._rcard;
   }
+  // Tell a person (views/tell.js, tell.py) for the people on this page's maps, while the house has it on (_tellOn): a
+  // person's card gains "Tell…" (open) and says what waits for them (card). Off: null, so no button is drawn, nothing is
+  // asked and tell.js is never fetched. Its commands go through this page's own wrapper, as every command here does.
+  _tell(){
+    if(this.state._tellOn !== true) return null;
+    if(!this._tellHost){
+      // hass: Announce's 🎤 streams the mic to Home Assistant's own speech-to-text on its connection (tell.js hear).
+      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e), hass:()=>this._hass };
+      const load = ()=>import(`./views/tell.js${STAMP}`);
+      this._tellHost = {
+        open:(eid)=>load().then(m=>m.openTell(api, eid)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        card:(eid, el)=>load().then(m=>m.cardWaiting(api, eid, el)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        // Announce in a room (the room sheet's "Announce…", the owner 2026-12-06): said there, whoever is in it. No
+        // name (the rail's 📢): the rooms that can speak, to pick from.
+        room:(name)=>load().then(m=>m.openAnnounce(api, name)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+      };
+    }
+    return this._tellHost;
+  }
   // The card while the house has it (_robotCardHouse), else none, and its reads stopped (switched off, or the add-on gone).
   _robotCardNow(){
     if(this._robotCardHouse()) return this._robotCard();
     if(this._rcard) this._rcard.stop();
+    return null;
+  }
+  // The visitors list (views/atlas_visitors.js; the owner, 2026-12-13: "maybe list visitors on atlas in the lower left
+  // corner"): made once, handed to the map only while the house has Guests on; it reads only while a screen shows it.
+  _visitorsCardNow(){
+    if(VISITORS && this.state._guestsOn === true){
+      if(!this._vcard) this._vcard = VISITORS.createVisitorsCard({ read: ()=>this._ws({ type:"padspan_ha/guests_here" }) });
+      return this._vcard;
+    }
+    if(this._vcard) this._vcard.stop();
     return null;
   }
   // The covers that open a door or a gate (Alarm & security's), never a room sheet's shades: Devices → Door Openers'
@@ -1290,6 +1304,8 @@ class PadSpanLightsApp extends HTMLElement {
           .catch((e)=>this._toast(t("Could not reset: {why}", { why: this._errorText(e) }), true));
       },
       onNotLeakSensor: this._isAdmin() ? (eid)=>this._markNotLeakSensor(eid) : null,
+      // Announce in a room, on the room sheet (views/tell.js): null while the house has Tell a person off.
+      tell: this._tell(),
     };
     // The room sheet stays live: _buildUI hands it each newer api and lights.
     api.openRoom=(room, onlyEids)=>{ this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };
@@ -1498,6 +1514,9 @@ class PadSpanLightsApp extends HTMLElement {
       // only while ticked there; on the classic layout, drawn while Settings → Atlas → Audio is on (audioOn).
       roomControls: this._audioAllowed() ? this._roomCtl() : null,
       audioOn: this.state._audioOn === true,
+      // 📢 in the rail while the house has Tell a person on: Announce, its rooms as buttons (views/tell.js openAnnounce).
+      // The owner, 2026-12-07: a room's sheet was the only way in, and taps on a small room's floor switched its lights.
+      railActions: this._tell() ? [{ icon: "📢", title: t("Announce in a room"), onclick: ()=>{ const h=this._tell(); if(h) h.room(null); } }] : [],
       // The ⋯ list's lines for a room sheet's other parts (_roomParts): Shades for everyone, Thermostats with the
       // Climate map add-on.
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),
@@ -1516,6 +1535,7 @@ class PadSpanLightsApp extends HTMLElement {
       // The robot vacuum's card (views/robovac_atlas.js) where the house has it: drawn at the map's lower right on a
       // screen with its ⋯ line ticked (lights_map.js robotOn).
       robotCard: this._robotCardNow(),
+      visitorsCard: this._visitorsCardNow(),
       // Wall mode (?kiosk=1, _wallOn): the whole house fits the screen.
       wall: this.hasAttribute("data-wall"),
       // The wall's own shape, as it is hung (a turned wall is tall): what its
@@ -1525,7 +1545,7 @@ class PadSpanLightsApp extends HTMLElement {
       wallArrange: this._wallArranges(),
       // The drawing already grows with the screen (a 4K wall draws it twice a
       // 1080p one); room names take the rest of the wall's scale.
-      wallLabel: ()=>Math.max(1, (this._wallUi || 1) / (this._wallPx || 1)),
+      wallLabel: ()=>Math.max(1, (this._wallMode.ui || 1) / (this._wallMode.px || 1)),
       showcase: !!this.state._showcase,
       liveColours: !!this.state._liveColours,
       showcaseTheme: this.state._showcaseTheme || "classic",
@@ -1722,6 +1742,8 @@ class PadSpanLightsApp extends HTMLElement {
         },
         // Taps and holds in 3D: this map's own use api, asked for on the press.
         useApi: ()=>this._useApi(lightsByEid, lights),
+        // Tell a person on a person's card, on the flat map and in 3D (null while the house has it off).
+        tell: this._tell(),
         // Show people / Show tags & scanners from inside Live Aboard: an
         // administrator's, as in Settings, saved alone and drawn at once.
         admin: !!this._hass?.user?.is_admin,
@@ -2136,8 +2158,8 @@ class PadSpanLightsApp extends HTMLElement {
       // the tier changed elsewhere): nothing of the wall is left behind.
       this.removeAttribute("data-wall");
       this.removeAttribute("data-wall-rotate");
-      this._wallOff();
-      this._wallNight(); this._wallShift(); this._wallCycle();
+      this._wallMode.off();
+      this._wallMode.night(); this._wallMode.shift(); this._wallMode.cycle();
       return;
     }
     this.setAttribute("data-wall", "");
@@ -2147,73 +2169,9 @@ class PadSpanLightsApp extends HTMLElement {
       this._wallHidHa = true;
       HA_SIDEBAR.toggleHaSidebar(this, this._hass);
     }
-    const size = ()=>{
-      const p = this._wallParams();
-      // A screen hung on its side whose TV can't turn its picture
-      // (?wall_rotate=90|270): the page turns itself, and is sized for the
-      // picture as it hangs (width and height swapped).
-      const rot = p.rotate || 0;
-      if(rot) this.setAttribute("data-wall-rotate", String(rot)); else this.removeAttribute("data-wall-rotate");
-      const W = rot ? window.innerHeight : window.innerWidth, H = rot ? window.innerWidth : window.innerHeight;
-      const s = WALLS.wallScale(W, H, { ...p, dpr: window.devicePixelRatio || 1 });
-      this.style.setProperty("--wall-ui", String(s));
-      // How much bigger the drawing itself is than on 1080p, either way up: the rain goes with it.
-      this._wallPx = Math.max(1, WALLS.screenRatio ? WALLS.screenRatio(W, H) : Math.min(W / 1920, H / 1080));
-      this.style.setProperty("--wall-px", String(Math.round(this._wallPx * 100) / 100));
-      // The buttons stop at finger size (wall_scale.js controlScale).
-      this.style.setProperty("--wall-ctl", String(WALLS.controlScale(s, p.inches, W, H, window.devicePixelRatio || 1)));
-      this._wallUi = s;
-      this._wallFit = p.inches > 0 ? "room" : "auto";
-    };
-    size();
-    this._wallNight();
-    this._wallShift();
-    this._wallCycle();
-    // Someone at the wall: its floating controls show for 30 s after the
-    // last touch, mouse move or key, then fade (the CSS above).
-    if(!this._wallWake){
-      const wake = ()=>{
-        this.setAttribute("data-wall-active", "");
-        clearTimeout(this._wallIdleTimer);
-        this._wallIdleTimer = setTimeout(()=>this.removeAttribute("data-wall-active"), 30000);
-      };
-      this._wallWake = wake;
-      for(const ev of ["pointerdown", "pointermove", "keydown", "wheel"]) window.addEventListener(ev, wake, { passive: true });
-      // The first touch on a faded wall brings the controls back, and where
-      // it lands on one of them (hidden, so it would reach whatever is under
-      // it: a light, the 3D house) it does nothing else. Anywhere else (the
-      // rail, a light, the map, all still showing) it works as a tap. A mouse
-      // has already woken it by moving.
-      const FADED = ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button";
-      const onFaded = (x, y)=>[...(this.shadowRoot ? this.shadowRoot.querySelectorAll(FADED) : [])].some(el=>{
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8;
-      });
-      this._wallTap = (e)=>{
-        if(e.type === "pointerdown"){
-          if(this.hasAttribute("data-wall-active")) return;
-          wake();
-          if(!onFaded(e.clientX, e.clientY)) return;
-          e.stopPropagation(); e.preventDefault();
-          this._wallTapAt = Date.now();
-        } else if(Date.now() - (this._wallTapAt || 0) < 800){
-          e.stopPropagation(); e.preventDefault();
-        }
-      };
-      window.addEventListener("pointerdown", this._wallTap, true);
-      window.addEventListener("click", this._wallTap, true);
-      wake();
-    }
-    if(!this._wallResize){ this._wallResize = size; window.addEventListener("resize", size); }
-    // Keep the screen on (Wake Lock): a wall nobody touches must not go to
-    // sleep. Only on HTTPS or localhost; elsewhere the browser's own setting
-    // decides, as before. Asked again when the page is shown again.
-    const ask = ()=>{
-      if(!navigator.wakeLock || document.visibilityState !== "visible" || (this._wakeLock && !this._wakeLock.released)) return;
-      navigator.wakeLock.request("screen").then(l=>{ this._wakeLock = l; }).catch(()=>{});
-    };
-    ask();
-    if(!this._wakeVis){ this._wakeVis = ask; document.addEventListener("visibilitychange", ask); }
+    // The rest of the wall (views/wall_mode.js): its scale, the controls'
+    // fade, Wake Lock, night dimming, the burn-in shift, the floors in turn.
+    this._wallMode.on();
   }
 
   // The wall's settings and its link's. Night dimming (Fully Kiosk's with it), the burn-in shift and
@@ -2222,147 +2180,14 @@ class PadSpanLightsApp extends HTMLElement {
     const p = WALLS.wallParams(location.search, this.state?._wall);
     return String(this.state?._tier || "").toLowerCase() === "pro" ? p : { ...p, dim: 0, shift: false, cycle: 0, fully: false };
   }
-  // Night dimming on a wall: after sunset the whole picture is that much
-  // darker (an overlay: cheaper than a filter over a 3D view). Asked at every
-  // build, so it follows the sun with the poll.
-  _wallNight(){
-    const r = this.shadowRoot;
-    if(!r) return;
-    const p = this.hasAttribute("data-wall") ? this._wallParams() : null;
-    const dim = p ? p.dim : 0;
-    const night = this._hass?.states?.["sun.sun"]?.state === "below_horizon";
-    let d = r.querySelector("#wallDim");
-    // Inside Fully Kiosk, with "Use Fully Kiosk" on: the screen itself is
-    // turned down (its backlight, darker than any overlay), and its motion
-    // detection turns a sleeping screen back on.
-    const fully = p && p.fully ? this._fully() : null;
-    this._wallFullyMotion(fully);
-    if(fully){
-      if(d) d.remove();
-      try {
-        if(dim > 0 && night){
-          if(this._fullyDay == null) this._fullyDay = Number(fully.getScreenBrightness());
-          const want = WALLS.fullyBrightness(this._fullyDay, dim);
-          if(want !== this._fullyAt){ fully.setScreenBrightness(want); this._fullyAt = want; }
-        } else this._fullyRestore();
-      } catch(_) {}
-      return;
-    }
-    this._fullyRestore();
-    if(!(dim > 0 && night)){ if(d) d.remove(); return; }
-    if(!d){
-      d = document.createElement("div"); d.id = "wallDim";
-      d.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;background:#000;pointer-events:none;z-index:2147483000;transition:opacity 4s";
-      r.appendChild(d);
-    }
-    d.style.opacity = String(dim);
-  }
-  // Fully Kiosk Browser's JavaScript interface, when this page runs in it
-  // (and its "Enable JavaScript Interface" is on); null anywhere else.
-  _fully(){
-    const f = typeof window !== "undefined" ? window.fully : null;
-    return f && typeof f.setScreenBrightness === "function" && typeof f.getScreenBrightness === "function" ? f : null;
-  }
-  // The day's brightness back, after a night turned Fully's screen down.
-  _fullyRestore(){
-    if(this._fullyDay == null) return;
-    const f = this._fully();
-    try { if(f) f.setScreenBrightness(this._fullyDay > 0 ? Math.round(this._fullyDay) : -1); } catch(_) {}
-    this._fullyDay = null; this._fullyAt = null;
-  }
-  // Fully's motion detection (its camera; on in Fully's own settings): motion
-  // in front of a wall whose screen is off turns it back on. Fully keeps a
-  // binding for the page's life, so it is made once and asks this hook.
-  _wallFullyMotion(fully){
-    if(!fully || typeof fully.bind !== "function"){
-      if(window.__padspanWallMotion === this._motionHook) window.__padspanWallMotion = null;
-      return;
-    }
-    if(!this._motionHook){
-      this._motionHook = ()=>{
-        const f = this._fully();
-        try { if(f && typeof f.getScreenOn === "function" && !f.getScreenOn()) f.turnScreenOn(); } catch(_) {}
-      };
-    }
-    window.__padspanWallMotion = this._motionHook;
-    if(!window.__padspanWallMotionBound){
-      try { fully.bind("onMotion", "window.__padspanWallMotion && window.__padspanWallMotion()"); window.__padspanWallMotionBound = true; } catch(_) {}
-    }
-  }
-  // A wall nobody is touching can show its floors in turn, every
-  // wall_floor_cycle_s seconds (off unless set): All, then each floor
-  // (lights_map.js view.wallStops). It waits while someone uses the wall
-  // (its controls are showing) and while the page is hidden.
-  _wallCycle(){
-    const s = this.hasAttribute("data-wall") ? this._wallParams().cycle : 0;
-    if(s === this._cycleS) return;
-    if(this._cycleTimer){ clearInterval(this._cycleTimer); this._cycleTimer = null; }
-    this._cycleS = s;
-    if(!s) return;
-    this._cycleTimer = setInterval(()=>{
-      if(this.hasAttribute("data-wall-active") || document.visibilityState === "hidden") return;
-      const next = WALLS.nextFloorStop(this._view.wallStops, this._view.focusIdx);
-      if(next == null || next === this._view.focusIdx) return;
-      this._view.focusIdx = next;
-      this._render();
-    }, s * 1000);
-  }
-  // Against burn-in on an OLED wall: the picture moves a couple of pixels
-  // round a small square, one step every three minutes, so no edge stays lit
-  // on the same pixels for hours. Off unless asked for.
-  _wallShift(){
-    const on = this.hasAttribute("data-wall") && this._wallParams().shift;
-    // Everything the page draws: #content, and Live Aboard's full screen,
-    // which moves its view out to the top of the page (paintCover). The
-    // `translate` property, not transform: it adds to theirs.
-    const moveAll = (x, y)=>{
-      for(const el of (this.shadowRoot ? this.shadowRoot.children : [])){
-        if(el.tagName !== "STYLE" && el.id !== "wallDim") el.style.translate = x || y ? `${x}px ${y}px` : "";
-      }
-    };
-    if(!on){
-      if(this._shiftTimer){ clearInterval(this._shiftTimer); this._shiftTimer = null; moveAll(0, 0); }
-      return;
-    }
-    if(this._shiftTimer) return;
-    const orbit = [[0,0],[2,0],[2,2],[0,2],[-2,2],[-2,0],[-2,-2],[0,-2],[2,-2]];
-    let i = 0;
-    this._shiftTimer = setInterval(()=>{
-      i = (i + 1) % orbit.length;
-      moveAll(orbit[i][0], orbit[i][1]);
-    }, 180000);
-  }
-
-  // What a wall set up on the window and the host, undone.
   // The heatmap chip: PadSpan Pro or the Climate map add-on, and turned on in Settings → Atlas → Atlas — Mapped Light Control.
   _heatmapPro(){
     return this._addon("climate") && !!this.state._heatmapOn;
   }
 
-  _wallOff(){
-    if(this._wallResize){ window.removeEventListener("resize", this._wallResize); this._wallResize = null; }
-    if(this._wallWake){
-      for(const ev of ["pointerdown", "pointermove", "keydown", "wheel"]) window.removeEventListener(ev, this._wallWake);
-      window.removeEventListener("pointerdown", this._wallTap, true);
-      window.removeEventListener("click", this._wallTap, true);
-      this._wallWake = null; this._wallTap = null; clearTimeout(this._wallIdleTimer);
-    }
-    if(this._wakeVis){ document.removeEventListener("visibilitychange", this._wakeVis); this._wakeVis = null; }
-    if(this._wakeLock){ try { this._wakeLock.release(); } catch(_) {} this._wakeLock = null; }
-    this.style.removeProperty("--wall-ui");
-    this.style.removeProperty("--wall-ctl");
-    this.style.removeProperty("--wall-px");
-    this.removeAttribute("data-wall-active");
-    this._wallUi = 1;
-  }
-
   disconnectedCallback(){
     if(this._pollTimer){ clearInterval(this._pollTimer); this._pollTimer=null; }
-    if(this._shiftTimer){ clearInterval(this._shiftTimer); this._shiftTimer = null; }
-    if(this._cycleTimer){ clearInterval(this._cycleTimer); this._cycleTimer = null; this._cycleS = 0; }
-    this._fullyRestore();
-    if(window.__padspanWallMotion === this._motionHook) window.__padspanWallMotion = null;
-    this._wallOff();
+    this._wallMode.disconnect();
     if(this._clientPerf){ this._clientPerf.stop(); this._clientPerf = null; }
     if(this._uiErrorHandler){
       window.removeEventListener("error", this._uiErrorHandler);
@@ -2375,6 +2200,7 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._emergCard) this._emergCard.close();
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel
     if(this._rcard) this._rcard.stop();            // the robot's card reads nothing for a page that has gone
+    if(this._vcard) this._vcard.stop();            // nor the visitors list (it starts again when the page comes back)
     clearTimeout(this._emergArmTimer);
   }
 }
