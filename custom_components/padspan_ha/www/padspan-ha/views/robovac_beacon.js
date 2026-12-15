@@ -227,8 +227,8 @@ export function beaconPart(kit, s, st){
   // What its readings do to calibration: the card's slider (robovac_card.js), the same one the room runs go by.
   const pts = b.points || {};
   line(pts.level && pts.level !== "off"
-    ? t("Readings proven on the robovac add new calibration points by the slider above ({level}): only where it says one is needed, never at a survey spot.", { level: (LEVEL_NAME[pts.level] || (() => pts.level))() })
-    : t("Nothing goes into calibration: the slider above is Off or not chosen yet."), C.muted);
+    ? t("Readings proven on the robovac add new calibration points by Calibration from the robovac ({level}): only where it says one is needed, never at a survey spot.", { level: (LEVEL_NAME[pts.level] || (() => pts.level))() })
+    : t("Nothing goes into calibration: Calibration from the robovac, below, is Off or not chosen yet."), C.muted);
   if (b.off_why && BEACON_OFF[b.off_why]) line(BEACON_OFF[b.off_why](), C.warn);
 
   // 3. While on: which cleans, the outside switch, sweeping only, what it still needs, and Bypass.

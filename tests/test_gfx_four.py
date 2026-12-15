@@ -323,6 +323,12 @@ def test_the_robot_cards_build_counts_what_furnish_would_place(monkeypatch) -> N
     monkeypatch.setattr(RFL, "looks_dreame", lambda a: True)
     monkeypatch.setattr(RF, "_stores", lambda h: [vs])
     assert RF.furnish_block(hass, vs)["floors"] is True
+    # What really came, counted for the card: no obstacles and no photos in the map's data is said as 0, never left out.
+    cams["camera.r"].attributes = {"rooms": {"1": {}, "2": {}}, "detected_carpets": [{}, {}, {}], "carpets": [], "furnitures": [{}]}
+    assert RF.furnish_block(hass, vs)["arrived"] == {"rooms": 2, "rugs": 3, "furniture": 1, "obstacles": 0, "photos": 0}
+    cams["camera.r"].attributes = {"obstacles": {"0": {}}, "obstacle_picture": {"Shoes": "/x?index=0"}}
+    assert RF.furnish_block(hass, vs)["arrived"] == {"rooms": 0, "rugs": 0, "furniture": 0, "obstacles": 1, "photos": 1}
+    cams["camera.r"].attributes = {}
     # A second robot's card: Furnish and robot_floors read the house's first robot, so it offers no floors.
     monkeypatch.setattr(RF, "_stores", lambda h: [SimpleNamespace(data={}), vs])
     assert RF.furnish_block(hass, vs)["floors"] is False

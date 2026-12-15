@@ -373,6 +373,16 @@ export function floorsPart(kit, s, opts) {
   // pieces it found placed as one step to keep with Save (live_aboard_furnish.js robotBuild). Only where Furnish can
   // show this robot's map (the status's furnish block: PadSpan Pro, Live Aboard on, its map linked).
   const fb = s.furnish || {};
+  // What its map really carries, counted (robot_furnish.arrived): a photo that never came is never left to be guessed.
+  const got = fb.arrived;
+  if (got) {
+    const n = (k) => Number(got[k]) || 0;
+    const line = mk("div", C.muted, t("Its map has sent PadSpan: rooms {rooms}, rugs {rugs}, furniture {furniture}, obstacles {obstacles}, photos {photos}.",
+      { rooms: n("rooms"), rugs: n("rugs"), furniture: n("furniture"), obstacles: n("obstacles"), photos: n("photos") }));
+    line.setAttribute("data-robovac", "arrived");
+    box.appendChild(line);
+    if (!n("photos")) box.appendChild(mk("div", C.muted, t("No photo has come from it yet, so it can't give your floors their colours. A photo from your phone can: Mapping → Furnish, tap a room's floor, Read the floor from a photo.")));
+  }
   if (fb.allowed && opts && typeof opts.build === "function") {
     // Rugs and Furniture (the owner, 2026-12-14: "Add a switch to import rugs in the robovac card and furniture page"):
     // what Build lays out, one house setting each (robot_build_rugs / robot_build_furniture, both on by default),

@@ -348,6 +348,8 @@
 "Opens Mapping → Furnish and gives each room with no floor chosen yet the floor type the robovac's app keeps for it. Where it has photos of what it found, Send there gives the floors their colours too. One Undo takes them back; nothing is kept until Save.": "Öffnet Karten → Einrichten und gibt jedem Raum, für den noch kein Boden gewählt ist, die Bodenart, die die App des Saugroboters für ihn kennt. Hat er Fotos von dem, was er gefunden hat, gibt Senden dort den Böden auch ihre Farben. Ein Rückgängig nimmt sie zurück; erst Speichern behält sie.",
 "Its photos go through the robovac maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robovac.": "Seine Fotos laufen über die Cloud des Saugroboterherstellers und können Menschen oder Haustiere zeigen. PadSpan schickt sie nur dann an die KI unter Einstellungen → KI, wenn du in Einrichten bei Böden vom Saugroboter auf Senden drückst.",
 "Lay out its rugs ({n})": "Seine Teppiche auslegen ({n})",
+"Its map has sent PadSpan: rooms {rooms}, rugs {rugs}, furniture {furniture}, obstacles {obstacles}, photos {photos}.": "Seine Karte hat PadSpan geschickt: Räume {rooms}, Teppiche {rugs}, Möbel {furniture}, Hindernisse {obstacles}, Fotos {photos}.",
+"No photo has come from it yet, so it can't give your floors their colours. A photo from your phone can: Mapping → Furnish, tap a room's floor, Read the floor from a photo.": "Noch ist kein Foto von ihm gekommen, darum kann er deinen Böden keine Farben geben. Ein Foto von deinem Handy kann es: Karten → Einrichten, tippe auf den Boden eines Raums, Boden aus einem Foto lesen.",
 "Lay out its rugs": "Seine Teppiche auslegen",
 "Rugs": "Teppiche",
 "Furniture": "Möbel"
