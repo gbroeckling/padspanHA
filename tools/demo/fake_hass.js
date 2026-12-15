@@ -10,9 +10,17 @@
 // Everything is in memory: a light tapped on, a setting changed, a door drawn
 // in 3D last until the page reloads. Nothing is sent anywhere.
 //
+// The estate also has what PadSpan Pro controls beyond its lights (controls.js):
+// two Whole house presets, a speaker, shades and a thermostat in the Living
+// Room, the left garage door's opener and lock, and an alarm panel.
+// ?people=0 leaves the people and the tags off the map (the house's own Show
+// people and Show tags & scanners, and each screen's People, Beacons and tags
+// and Trails lines), for a picture of the house and its controls alone.
+//
 // startDemo(page) mounts the panel ("panel") or the Atlas ("atlas", "atlas3d").
 
 import { harnessFixture } from "./fixture.js";
+import { estateControls } from "./controls.js";
 
 const WWW = "padspan_ha_static/padspan-ha/";
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -57,6 +65,13 @@ export async function startDemo(page){
   model.areas = Object.keys(model.room_geometry_m).map(name => ({ id: slug(name), name, floor_id: model.room_geometry_m[name].floor_id }));
   model.room_meta = clone(MODEL.room_meta || {});
   let states = clone(STATES);
+  // The estate's controls (controls.js): their states, the garage lock on the map, the garage wall's opener and lock.
+  const controls = classic ? null : estateControls(STATES);
+  if (controls) {
+    Object.assign(states, clone(controls.states));
+    Object.assign(model.light_positions_m, clone(controls.positions));
+    model.rf_barriers_m = controls.linkBarriers(model.rf_barriers_m);
+  }
   const S = (state, attributes) => ({ state, attributes, last_changed: now(), last_updated: now(), last_reported: now() });
   for (const w of WALKERS) if (w.person) {
     const first = w.name.split("'")[0];
@@ -69,7 +84,9 @@ export async function startDemo(page){
     atlas_3d_enabled: true, atlas_3d_people: true, atlas_3d_tags: true, atlas_weather_enabled: true, atlas_layout_v2: true,
     atlas_3d_carries: Object.fromEntries(WALKERS.filter(w => w.person).map(w => [w.person, [w.key]])),
     tier: "pro", edition: "full", pro_active: true, pro_has_key: false, offer_tester: false, offer_invite: false,
-  });
+  }, controls ? clone(controls.settings) : {});
+  const noPeople = q.get("people") === "0";
+  if (noPeople) Object.assign(settings, { atlas_3d_people: false, atlas_3d_tags: false });
   // The flat Atlas opens calm: the rooms, who is where, and the lights. Its
   // device codes start hidden (Mapping → Atlas builder's "Hide device codes")
   // and so do the sensors' markers: motion, temperature, humidity and the lock
@@ -77,7 +94,9 @@ export async function startDemo(page){
   // other pages are as they were: the Panel's Sample mode shows every feature
   // set up. Every page says what it hides: an empty list is "nothing hidden",
   // not this browser's copy from an Atlas visit before.
+  // The controls' own (the garage lock) stay shown.
   settings.lights_hidden = page !== "atlas" ? [] : Object.keys(model.light_positions_m || {})
+    .filter(eid => !(controls && controls.positions[eid]))
     .filter(eid => /^(sensor|lock)\./.test(eid) || (states[eid] && states[eid].attributes.device_class === "motion"));
   if (page === "atlas") settings.lights_hide_device_codes = true;
   // Not on the wall (?kiosk=1), which is as it was: the main floor alone, where
@@ -116,6 +135,13 @@ export async function startDemo(page){
   // The flat Atlas or Live Aboard: the Atlas card's own choice, kept per browser.
   if (page === "atlas") localStorage.setItem("padspan_lv_3d_atlas", "0");
   if (page === "atlas3d") localStorage.setItem("padspan_lv_3d_atlas", "1");
+  // The Atlas's "Show on this screen" (its ⋯ list, kept per browser, lights_map.js _laPrefs): a room's sheet with its
+  // Audio, Shades and Thermostats; with ?people=0 no people, tags or trails. Set at every load, as the settings are,
+  // so a visit before never decides what this one shows.
+  try {
+    localStorage.setItem("padspan_la3d_show_atlas", JSON.stringify({ ...(controls ? controls.shown : {}),
+      ...(noPeople ? { people: false, tags: false, trails: false } : {}) }));
+  } catch (_) { /* no storage */ }
   // Each person's figure, as People & devices would save it: drawn as them, not a marker.
   const figures = Object.fromEntries(WALKERS.filter(w => w.figure).map(w => [w.person, { params: clone(w.figure), origin: "build" }]));
   // The estate comes furnished, with its stairs (Furnish's own pieces).
@@ -223,16 +249,22 @@ export async function startDemo(page){
         return { enabled: true, data: clone(house3d), writable: true, counts: {} };
       }
       case "config/entity_registry/list": case "config/entity_registry/list_for_display":
-        return Object.keys(states).map(eid => {
-          const p = model.light_positions_m[eid], room = p ? roomAt(model, p.floor_id, p.x_m, p.y_m) : "";
-          return { entity_id: eid, platform: "demo", area_id: room ? slug(room) : null, device_id: null, name: null };
-        });
+        return Object.values(registryOf()).map(e => ({ ...e }));
       case "config/device_registry/list": return [];
       case "config/area_registry/list": return model.areas.map(a => ({ area_id: a.id, name: a.name, floor_id: a.floor_id }));
       case "config/floor_registry/list": return model.floors.map(f => ({ floor_id: f.id, name: f.name, level: f.level }));
       default: { const r = finished ? finished.route(m) : undefined; return r === undefined ? {} : r; }
     }
   };
+
+  // The entity registry: each entity's room (where it is placed, or the controls' own) and its integration.
+  const registryOf = () => Object.fromEntries(Object.keys(states).map(eid => {
+    const p = model.light_positions_m[eid], room = p ? roomAt(model, p.floor_id, p.x_m, p.y_m) : "";
+    const own = controls && controls.registry[eid];
+    return [eid, { entity_id: eid, platform: own ? own.platform : "demo", area_id: own ? own.area_id : room ? slug(room) : null,
+                   device_id: null, name: null, hidden: false, labels: [] }];
+  }));
+  const entities = registryOf();
 
   // A service call changes the states in memory; HA would push a new hass.
   const setState = (eid, state, attrs) => {
@@ -243,9 +275,16 @@ export async function startDemo(page){
     const ids = [].concat(data.entity_id || []);
     const { entity_id, ...attrs } = data;
     if (domain === "scene" && service === "apply") {
-      for (const [eid, v] of Object.entries(data.entities || {})) setState(eid, typeof v === "string" ? v : v.state, typeof v === "object" ? v : null);
+      for (const [eid, v] of Object.entries(data.entities || {})) {
+        const { state, ...a } = typeof v === "object" && v ? v : { state: v };
+        setState(eid, state, a);
+      }
     }
+    // The controls' covers, speaker, thermostat and alarm answer for themselves (controls.js); a refusal (the
+    // alarm without its code) is Home Assistant's error.
+    const own = { get: (eid) => states[eid], set: setState, push: () => push() };
     for (const eid of ids) {
+      if (controls && controls.call(own, domain, service, eid, attrs)) continue;
       const cur = states[eid] && states[eid].state;
       if (service === "turn_on") setState(eid, "on", attrs);
       else if (service === "turn_off") setState(eid, "off");
@@ -259,7 +298,7 @@ export async function startDemo(page){
     // padspan_demo: this is the demo's own in-memory house, so the panel's
     // Sample mode asks it rather than answering from its own copy (panel.js _sampleGateOn).
     padspan_demo: true,
-    states, user: { is_admin: true, name: "Demo", id: "demo" }, language: "en", locale: { language: "en" }, themes: { darkMode: true },
+    states, entities, user: { is_admin: true, name: "Demo", id: "demo" }, language: "en", locale: { language: "en" }, themes: { darkMode: true },
     config: { latitude: 0, longitude: 0, time_zone: "UTC", unit_system: { temperature: "°C", length: "km" }, version: "2026.10.0" },
     callWS: (msg) => route(msg), callService, callApi: async () => ({}),
     connection: { subscribeMessage: async () => () => {}, subscribeEvents: async () => () => {}, sendMessagePromise: (msg) => route(msg),

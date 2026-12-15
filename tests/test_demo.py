@@ -25,7 +25,7 @@ _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 # The estate: the panel's own (Sample mode's sample house), which the demo shows too.
 _ESTATE = [_WWW / "estate.js", _WWW / "sample_house.js"]
 # What the demo shows: its own files, and the panel's Sample mode data.
-_DEMO_DATA = [_DEMO / "fixture.js", *_ESTATE, _DEMO / "fake_hass.js", _DEMO / "index.html", _WWW / "sample_data.js"]
+_DEMO_DATA = [_DEMO / "fixture.js", *_ESTATE, _DEMO / "fake_hass.js", _DEMO / "controls.js", _DEMO / "index.html", _WWW / "sample_data.js"]
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
@@ -115,7 +115,7 @@ def test_german_guides_open_the_demo_in_german_without_switching_the_site():
 
 def test_the_build_copies_this_checkout(tmp_path):
     out = demo_build.build(tmp_path / "dist")
-    for name in ("index.html", "fake_hass.js", "fixture.js", "demo_settings.json"):
+    for name in ("index.html", "fake_hass.js", "fixture.js", "controls.js", "demo_settings.json"):
         assert (out / name).is_file(), name
     copied = out / "padspan_ha_static" / "padspan-ha"
     # The estate comes with the panel's files, never as a copy of its own.
