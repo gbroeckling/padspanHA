@@ -41,6 +41,7 @@ PATCHES = [
     ("walltop-lift", "live_aboard.js", "sh.uniforms.uTopGlow = topGlow;", "vertex", "#include <begin_vertex>", ["standard", "lambert"]),
     ("walls-two-colours", "live_aboard.js", "sh.uniforms.uTopGlow = topGlow;", "vertex", "#include <color_vertex>", ["standard", "lambert"]),
     ("walltop-glow", "live_aboard.js", "sh.uniforms.uTopGlow = topGlow;", "fragment", "#include <emissivemap_fragment>", ["standard", "lambert"]),
+    ("floor-gloss", "live_aboard.js", "if (spec.gloss && profileOf().pbr) {", "vertex", "#include <begin_vertex>", ["standard"]),
     ("studio-stage-xz", "live_aboard_studio.js", "function padMat(){", "vertex", "#include <begin_vertex>", ["standard", "lambert"]),
     ("studio-stage-floor", "live_aboard_studio.js", "function padMat(){", "fragment", "#include <color_fragment>", ["standard", "lambert"]),
     ("studio-stage-glow", "live_aboard_studio.js", "function padMat(){", "fragment", "#include <emissivemap_fragment>", ["standard", "lambert"]),
@@ -138,7 +139,7 @@ def test_every_patch_site_is_listed():
             found[p.name] = n
     assert found == per_file, f"patched shader pieces per file {found}, PATCHES lists {per_file}: add the new ones to PATCHES"
     onbc = {name: _views(name).count("onBeforeCompile") for name in per_file}
-    assert onbc == {"live_aboard.js": 2, "live_aboard_studio.js": 1}, f"onBeforeCompile sites changed: {onbc}"
+    assert onbc == {"live_aboard.js": 3, "live_aboard_studio.js": 1}, f"onBeforeCompile sites changed: {onbc}"
 
 
 def test_the_injected_glsl_is_read():

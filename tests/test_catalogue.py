@@ -190,7 +190,7 @@ def _box(link: dict, german: bool) -> list[float]:
 
 def test_the_list_is_padspans_part_of_the_public_one() -> None:
     """The shape ?action=catalogue answers in ({"v":1,"items":{item:{product,name,list,windows:[{from,until,cad,tag}]}}}),
-    PadSpan's items only, each window with its four public fields and no other, and a start before its end."""
+    PadSpan's items only, each window with its four public fields, and a start before its end."""
     data = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     assert data["catalogue"]["v"] == 1 and "Pull it again" in " ".join(data["about"]) and data["source"]
     assert {"padspan-pro-annual", "padspan-pro-2year", "padspan-pro-lifetime"} <= set(_CAT)
@@ -198,7 +198,8 @@ def test_the_list_is_padspans_part_of_the_public_one() -> None:
         assert set(item) == {"product", "name", "list", "windows"}, name
         assert item["product"] == "padspan" and name.startswith("padspan-") and item["name"] and item["list"] > 0, name
         for w in item["windows"]:
-            assert set(w) == {"from", "until", "cad", "tag"} and w["cad"] > 0, (name, w)
+            # public_from: only on one the live list doesn't show yet (pull_catalogue.shown).
+            assert set(w) - {"public_from"} == {"from", "until", "cad", "tag"} and w["cad"] > 0, (name, w)
             assert not (w["from"] and w["until"]) or _ts(w["from"]) < _ts(w["until"]), (name, w)
 
 
@@ -404,7 +405,7 @@ def _deploy(monkeypatch, live=None, health=None, on_main=0, fetch=0, dirty=""):
     asked: list[str] = []
     calls: list[str] = []
     if live is None:
-        live = {"v": 1, "items": {**json.loads(json.dumps(_CAT)),
+        live = {"v": 1, "items": {**cat.shown()["items"],
                                   "other-annual": {"product": "other", "name": "Other", "list": 35, "windows": []}}}
     if health is None:
         health = {"ok": True, "buy": "full", "catalogue": "0123456789ab"}
@@ -449,6 +450,24 @@ def test_the_gates_are_met_beside_the_tested_list_a_full_buy_link_and_a_commit_o
     assert f"status --porcelain --untracked-files=no -- {mod.COMMITTED}" in calls[2]
     assert all(c.startswith(f'git -C "{mod.ROOT}" ') for c in calls)
     assert capsys.readouterr().out.count("    OK   ") == 4
+
+
+def test_a_window_the_live_list_hides_yet_is_no_difference_until_its_day(monkeypatch) -> None:
+    """The Boxing Day price is in the repo's copy before the public list shows it (its public_from, the server's own):
+    until then the live list must be without it, and from then with it. Anything else about it stops the deploy."""
+    cat = _load("pull_catalogue")
+    life = cat.fixture()["items"]["padspan-pro-lifetime"]["windows"]
+    boxing = next(w for w in life if w["tag"] == "boxing")
+    assert (boxing["cad"], boxing["public_from"]) == (99, "2026-12-16T08:00:00Z")
+    tags = lambda at: [w["tag"] for w in cat.shown(_ts(at))["items"]["padspan-pro-lifetime"]["windows"]]  # noqa: E731
+    assert "boxing" not in tags("2026-12-16T07:59:59Z") and "boxing" in tags("2026-12-16T08:00:00Z")
+    assert all(set(w) == {"from", "until", "cad", "tag"} for it in cat.shown(_ts("2026-12-20T00:00:00Z"))["items"].values() for w in it["windows"])
+    for at, live_at, ok in (("2026-12-15T17:00:00Z",) * 2 + (True,), ("2026-12-16T09:00:00Z",) * 2 + (True,),
+                            ("2026-12-16T09:00:00Z", "2026-12-15T17:00:00Z", False), ("2026-12-15T17:00:00Z", "2026-12-16T09:00:00Z", False)):
+        mod, _, _ = _deploy(monkeypatch, live=cat.shown(_ts(live_at)))
+        there, real = mod._pull_catalogue(), cat.shown
+        monkeypatch.setattr(there, "shown", lambda at=at: real(_ts(at)))
+        assert (mod.buy_gates() == []) is ok, (at, live_at)
 
 
 @pytest.mark.parametrize("trouble, said", [

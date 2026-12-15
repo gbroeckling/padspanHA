@@ -188,7 +188,7 @@ def buy_gates(server: bool = True) -> list[str]:
     if server:
         cat = _pull_catalogue()
         try:
-            problem = "" if cat.live() == cat.fixture() else \
+            problem = "" if cat.live() == cat.shown() else \
                 "they differ (python scripts/pull_catalogue.py, run the suite, and get it onto origin/main)"
         except Exception as e:  # noqa: BLE001
             problem = f"the live list could not be read ({type(e).__name__}: {e})"

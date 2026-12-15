@@ -4,9 +4,10 @@
   "scripts/pull_catalogue.py. tests/test_catalogue.py holds the site's Buy links and prices to it, and",
   "scripts/deploy_site.py refuses to deploy while the live list differs from it.",
   "Pull it again from the live server on December 9, 2026 (the day the site's Buy links go live), on December 16, 2026",
-  "after 08:00 UTC (the list then shows the Boxing Day window), and whenever the server's list changes."
+  "after 08:00 UTC (the list then shows the Boxing Day window), and whenever the server's list changes. A window the list",
+  "doesn't show yet carries its public_from here: the live list must be without it until then."
  ],
- "source": "https://traks.ca/license/?action=catalogue at 2026-12-07T02:13:49Z, and Pro for life's Boxing Day window as the licence server's list (traks-license-server feat/step13g 6f745af, cat_items) shows it from 2026-12-16T08:00:00Z, written by hand: pull it from the live list then",
+ "source": "https://traks.ca/license/?action=catalogue at 2026-12-07T02:13:49Z, and Pro for life's Boxing Day window from the code the live server runs (traks-license-server 6f745af, index.php md5 cf7fabe77011, its health's version on 2026-12-15), hidden by the public list until its public_from",
  "catalogue": {
   "v": 1,
   "items": {
@@ -63,7 +64,8 @@
       "from": "2026-12-26T08:00:00Z",
       "until": "2026-12-27T08:00:00Z",
       "cad": 99,
-      "tag": "boxing"
+      "tag": "boxing",
+      "public_from": "2026-12-16T08:00:00Z"
      }
     ]
    },

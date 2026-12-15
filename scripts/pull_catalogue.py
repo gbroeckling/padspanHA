@@ -23,7 +23,8 @@ PULL IT AGAIN from the live server:
   * whenever the server's list changes. Run the suite after each pull; the deploy needs the new file on origin/main.
 
 The public list hides a window until its public_from; --dump does the same for the moment given by --at (now, unless
-given), and keeps the four public fields of each window. The other products the server sells are left out.
+given), and keeps the four public fields of each window. A window added to the fixture ahead of that moment carries its
+public_from there, as the server's own file has it, and shown() leaves it out until then. The other products the server sells are left out.
 """
 from __future__ import annotations
 
@@ -85,6 +86,13 @@ def live() -> dict:
 
 def fixture() -> dict:
     return json.loads(FIXTURE.read_text(encoding="utf-8"))["catalogue"]
+
+
+def shown(at: float | None = None) -> dict:
+    """The repo's copy as the public list shows it at moment `at` (now, unless given): what the live list must be. The copy
+    may hold a window before the list shows it (its public_from still to come), so that the pages selling it are tested,
+    and can go up, ahead of their day (2026-12-15: the Boxing Day pages, the evening before)."""
+    return public(fixture(), datetime.now(timezone.utc).timestamp() if at is None else at)
 
 
 def main() -> None:
