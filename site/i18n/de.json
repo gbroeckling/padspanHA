@@ -1,5 +1,5 @@
 {
- "_about": "German for padspan.traks.ca/de/, built by scripts/build_site_de.py at deploy time. 'units' maps each English text block (inner HTML, whitespace collapsed, version text left out) to its German. A block missing here stays English: run python scripts/build_site_de.py to list them. 'drop' is English that is removed from the German page because it is not true for German readers; 'raw' is exact text replaced everywhere (buttons outside a text block, script strings); 'whatsnew' replaces the release history, which stays in English. Informal 'du'. Prices are CAD; the euros are the ECB rate of 2026-10-23 (1 EUR = 1.5665 CAD) plus about 4% for PayPal's own conversion, rounded and marked 'ca.'.",
+ "_about": "German for padspan.traks.ca/de/, built by scripts/build_site_de.py at deploy time. 'units' maps each English text block (inner HTML, whitespace collapsed, version text left out) to its German. A block missing here stays English: run python scripts/build_site_de.py to list them. 'drop' is English that is removed from the German page because it is not true for German readers; 'raw' is exact text replaced everywhere (buttons outside a text block, script strings); 'whatsnew' replaces the release history, which stays in English. Informal 'du'. Prices are CAD. PadSpan Pro's prices carry a bracket after their CAD amount, '(etwa 32 € / 34 US$)', at the fixed rates of 2026-12-14 in site/index.html's note (the ECB's via Frankfurter, whole units, nothing added for PayPal's conversion; tests/test_site_price_about.py). The add-ons' euros are the ECB rate of 2026-10-23 (1 EUR = 1.5665 CAD) plus about 4% for PayPal's own conversion, rounded and marked 'ca.'.",
  "drop": [],
  "units": [
   {
@@ -627,12 +627,12 @@
    "de": "Pro"
   },
   {
-   "en": "$45 <small style=\"font-size:14px;font-weight:600\">CAD / year</small>",
-   "de": "45 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr · ca. 30 €</small>"
+   "en": "$45 <small style=\"font-size:14px;font-weight:600\">CAD / year (about €29 / US$31)</small>",
+   "de": "45 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr (etwa 29 € / 31 US$)</small>"
   },
   {
-   "en": "$49 <small style=\"font-size:14px;font-weight:600\">CAD / year</small>",
-   "de": "49 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr · ca. 33 €</small>"
+   "en": "$49 <small style=\"font-size:14px;font-weight:600\">CAD / year (about €32 / US$34)</small>",
+   "de": "49 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr (etwa 32 € / 34 US$)</small>"
   },
   {
    "en": "One-time PayPal payment · key valid 1 year · emailed automatically on payment",
@@ -647,12 +647,12 @@
    "de": "PadSpan Pro auf Lebenszeit · bis 15. Dezember"
   },
   {
-   "en": "<span id=\"pl-price\">$168</span> <small style=\"font-size:14px;font-weight:600\">CAD, once</small>",
-   "de": "<span id=\"pl-price\">168</span> <small style=\"font-size:14px;font-weight:600\">CAD, einmalig</small>"
+   "en": "<span id=\"pl-price\">$168</span> <small style=\"font-size:14px;font-weight:600\">CAD (about €108 / US$117), once</small>",
+   "de": "<span id=\"pl-price\">168</span> <small style=\"font-size:14px;font-weight:600\">CAD (etwa 108 € / 117 US$), einmalig</small>"
   },
   {
    "en": "PadSpan Pro for life. No renewals, ever. <span id=\"pl-later\">After December 15 there's no lifetime: PadSpan gets new releases every week, and a one-off price doesn't keep that going, so Pro becomes $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
-   "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (ca. 56 €) für zwei Jahre oder 49 CAD (ca. 33 €) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
+   "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">Nach dem 15. Dezember gibt es keine Lebenszeit-Lizenz mehr: PadSpan bekommt jede Woche neue Versionen, und ein einmaliger Preis trägt das nicht, deshalb wird Pro zu 85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder 49 CAD (etwa 32 € / 34 US$) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
    "en": "Buy PadSpan Pro for life with PayPal",
@@ -663,20 +663,20 @@
    "de": "PadSpan Pro auf Lebenszeit · nur am 26. Dezember"
   },
   {
-   "en": "$99 <small style=\"font-size:14px;font-weight:600\">CAD, once</small>",
-   "de": "99 <small style=\"font-size:14px;font-weight:600\">CAD, einmalig</small>"
+   "en": "$99 <small style=\"font-size:14px;font-weight:600\">CAD (about €64 / US$69), once</small>",
+   "de": "99 <small style=\"font-size:14px;font-weight:600\">CAD (etwa 64 € / 69 US$), einmalig</small>"
   },
   {
-   "en": "PadSpan Pro for life, $99 CAD, once, Boxing Day only. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
-   "de": "PadSpan Pro auf Lebenszeit, 99 CAD, einmalig, nur am 26. Dezember. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
+   "en": "PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
+   "de": "PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
    "en": "PadSpan Pro · two years",
    "de": "PadSpan Pro · zwei Jahre"
   },
   {
-   "en": "$85 <small style=\"font-size:14px;font-weight:600\">CAD, two years</small>",
-   "de": "85 <small style=\"font-size:14px;font-weight:600\">CAD für zwei Jahre · ca. 56 €</small>"
+   "en": "$85 <small style=\"font-size:14px;font-weight:600\">CAD (about €55 / US$59), two years</small>",
+   "de": "85 <small style=\"font-size:14px;font-weight:600\">CAD (etwa 55 € / 59 US$) für zwei Jahre</small>"
   },
   {
    "en": "Two years of PadSpan Pro, paid once. <span data-life-hide>There's no lifetime any more: PadSpan gets new releases every week, and a one-off price doesn't keep that going.</span> Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.",
@@ -687,8 +687,8 @@
    "de": "Zwei Jahre PadSpan Pro mit PayPal kaufen"
   },
   {
-   "en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once.",
-   "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD, einmalig."
+   "en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.",
+   "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD (etwa 64 € / 69 US$), einmalig."
   },
   {
    "en": "Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version></span>. Enter your key under Settings → Features → PadSpan licence.",
@@ -711,12 +711,12 @@
    "de": "Volle Edition · Pro-Schlüssel"
   },
   {
-   "en": "$45 <small style=\"font-size:13px;font-weight:600\">CAD / yr</small>",
-   "de": "45 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr · ca. 30 €</small>"
+   "en": "$45 <small style=\"font-size:13px;font-weight:600\">CAD / yr (about €29 / US$31)</small>",
+   "de": "45 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr (etwa 29 € / 31 US$)</small>"
   },
   {
-   "en": "$49 <small style=\"font-size:13px;font-weight:600\">CAD / yr</small>",
-   "de": "49 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr · ca. 33 €</small>"
+   "en": "$49 <small style=\"font-size:13px;font-weight:600\">CAD / yr (about €32 / US$34)</small>",
+   "de": "49 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr (etwa 32 € / 34 US$)</small>"
   },
   {
    "en": "Everything in PadSpan HA",
@@ -1128,7 +1128,7 @@
   },
   {
    "en": "Placing each light is free. Shapes, WLED and Automorph come with a <a href=\"#pro\">PadSpan Pro</a> key, $49 a year or $85 for two years, in either download. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
-   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit einem <a href=\"#pro\">PadSpan Pro</a>-Schlüssel, für 49 CAD im Jahr (ca. 33 €) oder 85 CAD (ca. 56 €) für zwei Jahre, in beiden Downloads. Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
+   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit einem <a href=\"#pro\">PadSpan Pro</a>-Schlüssel, für 49 CAD im Jahr (etwa 32 € / 34 US$) oder 85 CAD (etwa 55 € / 59 US$) für zwei Jahre, in beiden Downloads. Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   },
   {
    "en": "PadSpan Pro for Furnish, fixture shapes and the wall screen's extras, or one add-on for a single feature.",
@@ -1264,7 +1264,7 @@
   },
   {
    "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
-   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (ca. 30 €). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
+   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (etwa 29 € / 31 US$). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   }
  ],
  "attrs": {

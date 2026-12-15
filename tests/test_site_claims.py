@@ -824,13 +824,15 @@ def test_every_link_padspan_makes_to_the_site_lands_on_an_anchor(html: str) -> N
 # switch: the box's data-life-from and data-life-until, the line's data-ahead-from, #addons' data-week-from.
 _LIFE_DAY = ("2026-12-26T08:00:00Z", "2026-12-27T08:00:00Z")
 _LIFE_DAY_PRICE = "99.00"
-_LIFE_AHEAD = {"en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once.",
-               "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD, einmalig."}
-_LIFE_BOX = {"en": ("PadSpan Pro for life · Boxing Day only", "$99 CAD, once",
-                    "PadSpan Pro for life, $99 CAD, once, Boxing Day only. Already have a PadSpan key? Pay with the "
-                    "same email and that key becomes lifetime.", "Buy PadSpan Pro for life with PayPal"),
-             "de": ("PadSpan Pro auf Lebenszeit · nur am 26. Dezember", "99 CAD, einmalig",
-                    "PadSpan Pro auf Lebenszeit, 99 CAD, einmalig, nur am 26. Dezember. Du hast schon einen "
+# Each price with about what it is in euros and US dollars after it (tests/test_site_price_about.py holds the rates).
+_LIFE_AHEAD = {"en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.",
+               "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD (etwa 64 € / 69 US$), "
+                     "einmalig."}
+_LIFE_BOX = {"en": ("PadSpan Pro for life · Boxing Day only", "$99 CAD (about €64 / US$69), once",
+                    "PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only. Already have a PadSpan key? "
+                    "Pay with the same email and that key becomes lifetime.", "Buy PadSpan Pro for life with PayPal"),
+             "de": ("PadSpan Pro auf Lebenszeit · nur am 26. Dezember", "99 CAD (etwa 64 € / 69 US$), einmalig",
+                    "PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember. Du hast schon einen "
                     "PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang.",
                     "PadSpan Pro auf Lebenszeit mit PayPal kaufen")}
 # The two-year box's sentence that isn't true on the day.

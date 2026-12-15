@@ -190,9 +190,10 @@ def test_pro_quotes_the_offer_by_the_owners_rule() -> None:
     en, de = (_read(_PRO[lang]) for lang in ("en", "de"))
     box_en = _flat(htmllib.unescape(re.sub(r"<[^>]+>", "", _element(en, '<div id="pro-lifetime"'))))
     box_de = _flat(htmllib.unescape(re.sub(r"<[^>]+>", "", _element(de, '<div id="pro-lifetime"'))))
-    assert box_en.startswith(f"PadSpan Pro for life · until {_en(dec15)} ${full} CAD, once ")
+    # The price with about what it is in euros and US dollars after it (tests/test_site_price_about.py).
+    assert box_en.startswith(f"PadSpan Pro for life · until {_en(dec15)} ${full} CAD (about €108 / US$117), once ")
     assert _STAY["en"].strip() in box_en and f"${launch}" not in box_en
-    assert box_de.startswith(f"PadSpan Pro auf Lebenszeit · bis {_de(dec15)} {full} CAD, einmalig ")
+    assert box_de.startswith(f"PadSpan Pro auf Lebenszeit · bis {_de(dec15)} {full} CAD (etwa 108 € / 117 US$), einmalig ")
     assert _STAY["de"].strip() in box_de and f"{launch} CAD" not in box_de
     desc_en, desc_de = _meta(en, "name", "description"), _meta(de, "name", "description")
     assert len(desc_en) <= 160 and len(desc_de) <= 160
