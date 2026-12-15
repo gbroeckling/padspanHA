@@ -1,6 +1,6 @@
 # PadSpan™ HA
 
-### Your house as a Home Assistant control panel: every light on your floor plan, room presence for each phone, watch and tag, and the house in 3D on a wall screen
+### Your house as a Home Assistant control panel for a wall tablet: every light on your floor plan, the house in 3D, and which room your keys, tools and robot vacuum are in
 
 [![PadSpan on a sample house: the whole house in 3D, lit rooms after dark with a visitor tag, tapping lights on the Atlas, then a new install's free Who's where now screen](./images/padspan-tour.webp)](https://padspan.traks.ca/demo/)
 
@@ -26,12 +26,12 @@ Each of these works on its own, and they all share one map of your house.
 
 ### The whole house on one screen
 
-**Free** · Pro adds wall mode and exact placement (both free from December 1, 2026)
+**Free** · Pro adds night dimming on the wall and more to control from each room's card
 
 - **What you see:** the Atlas, a page of its own in the Home Assistant sidebar, with every floor of your house and each light, fan, lock and sensor in its room. A leak, smoke, gas or CO alarm turns its room red, and a red banner stays on every PadSpan screen for two days or until someone presses Reset. A house alarm going off shows in the same banner.
 - **What you tap:** a light to switch it, a room's name for its card with All on, All off and the room's scenes, and a lock to lock or unlock it. Unlocking asks first.
 - **Needs:** Home Assistant 2024.8 or newer and your rooms on a plan (the rough house from your Home Assistant areas takes two presses). No Bluetooth scanner.
-- **With Pro:** wall mode fits every floor to a wall screen, sizes the text for the room and dims at night. From December 1, 2026 the plain wall screen is free, and dimming at night stays Pro. Arming your alarm, the door and garage card, and each room's speakers, shades and thermostat come with Pro or an add-on. [See it in the demo](https://padspan.traks.ca/demo/?page=atlas)
+- **On a wall:** wall mode fits every floor to a wall screen and sizes the text for the room, free. Dimming at night is Pro. Arming your alarm, the door and garage card, and each room's speakers and thermostat come with Pro or an add-on. [See it in the demo](https://padspan.traks.ca/demo/?page=atlas)
 
 ### Who's in which room
 
@@ -44,17 +44,17 @@ Each of these works on its own, and they all share one map of your house.
 
 ### Your floor plan, and the house in 3D
 
-**Free** plan · the 3D house is **Pro** (free from December 1, 2026)
+**Free**, the 3D house too · Pro adds its editor, people and Furnish
 
-- **What you see:** your floors stacked one above the other, each room drawn to scale. With Pro, and free from December 1, 2026, Live Aboard turns the same map into the house in 3D, like looking into a house in The Sims, with split levels, lofts and room heights as they really are.
-- **What you do:** bring in a plan however you have one: a picture or a PDF, a photo of your own sketch, a blank floor you type the size of, a rough house from your Home Assistant areas, a plan file from Easy Floorplan, DXF or Floorplanner, an iPhone or iPad Pro LiDAR room scan, or your robot vacuum's map (experimental). Every one of these is free until December 1, 2026; from then a LiDAR scan needs Pro or the Advanced map creation add-on, and a robot vacuum's map needs Pro, the Robot vacuum add-on or a Bright Pro key. Then trace the rooms and mark the walls, doors and windows.
+- **What you see:** your floors stacked one above the other, each room drawn to scale. Live Aboard turns the same map into the house in 3D, like looking into a house in The Sims, with split levels, lofts and room heights as they really are.
+- **What you do:** bring in a plan however you have one: a picture or a PDF, a photo of your own sketch, a blank floor you type the size of, a rough house from your Home Assistant areas, a plan file from Easy Floorplan, DXF or Floorplanner, an iPhone or iPad Pro LiDAR room scan, or your robot vacuum's map (experimental). All but two are free: a LiDAR scan needs Pro or the Advanced map creation add-on, and a robot vacuum's map needs Pro, the Robot vacuum add-on or a Bright Pro key. Then trace the rooms and mark the walls, doors and windows.
 - **Needs:** Home Assistant. A LiDAR scan needs an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 or later, and a RoomPlan app that shares USDZ. The 3D house needs a browser with WebGL. [See the 3D house in the demo](https://padspan.traks.ca/demo/?page=atlas3d)
 
 ### Every light where it hangs
 
-**Free** · Pro places each light exactly (free from December 1, 2026)
+**Free** · Pro draws each light in its real shape, size and angle
 
-- **What you see:** every light on the map in its room. With Pro, and free from December 1, 2026, each one sits where it really hangs. Pro gives it its real shape, size and angle, from pot lights and pendants to WLED strips, and Automorph draws its glow into the room.
+- **What you see:** every light on the map in its room, placed where it really hangs. Pro gives it its real shape, size and angle, from pot lights and pendants to WLED strips, and Automorph draws its glow into the room.
 - **What you tap:** a light to switch it. A wall dimmer or switch and the smart bulbs it feeds can run as one light, a power team: tap its card to switch it and drag to dim. Its brightness and colour follow the time of day, and it can wake you, wind down for bedtime and keep a night light. Making or changing a team, following the day, Sleep and the wake-up need Pro or the Advanced smart lighting add-on; a team already made keeps switching and dimming without it.
 - **Needs:** your lights in Home Assistant, in the areas that match your rooms. [See it in the demo](https://padspan.traks.ca/demo/?page=atlas)
 
@@ -65,10 +65,10 @@ Each of these works on its own, and they all share one map of your house.
 You can start with the map and the lights and add room presence later.
 
 1. Install PadSpan. With no scanner heard yet, it opens on a sample house. Press **Back to my house** (an administrator's press while Enhanced security is on).
-2. In **Setup**, press **Show what it will make**, then **Make the rough house**. You get one box per Home Assistant area, on a floor for each Home Assistant floor. It leaves everything else alone, and a second press makes nothing new. Or upload a plan, a PDF or a LiDAR scan instead.
+2. In **Setup**, press **Show what it will make**, then **Make the rough house**. You get one box per Home Assistant area, on a floor for each Home Assistant floor. It leaves everything else alone, and a second press makes nothing new. Or upload a plan or a PDF instead.
 3. Open **Atlas** in the Home Assistant sidebar. Your lights are in their rooms. Tap one to switch it.
 
-Without a scanner you still get locks, the leak, smoke, gas and CO alarms with their red banner and notifications, a house alarm going off, Alert pulse, the power teams already made, every way to a plan (from December 1, 2026, all but a LiDAR scan and a robot vacuum's map), and Open screens with announcements. When you want to know who's in which room, add one Bluetooth scanner.
+Without a scanner you still get locks, the leak, smoke, gas and CO alarms with their red banner and notifications, a house alarm going off, Alert pulse, the power teams already made, every way to a plan but a LiDAR scan and a robot vacuum's map, and Open screens with announcements. When you want to know who's in which room, add one Bluetooth scanner.
 
 ---
 
@@ -76,7 +76,7 @@ Without a scanner you still get locks, the leak, smoke, gas and CO alarms with t
 
 ### Free
 
-PadSpan HA is free and open source (GPL-3.0). The free version needs no key and doesn't run out. It covers room presence with a week of replay, every way to a floor plan (from December 1, 2026, all but a LiDAR scan and a robot vacuum's map), every light on the map in its room with a tap to switch it, locks, alarms that turn their room red, and the sensors and events for your automations. From December 1, 2026 it also places each light and device exactly where it is, shows the plain wall screen and builds the house in 3D (Live Aboard); until then those are Pro. Some features need PadSpan Pro or an add-on, and PadSpan says which where you meet them. Pro includes every add-on.
+PadSpan HA is free and open source (GPL-3.0). The free version needs no key and doesn't run out. It covers room presence with a week of replay, every way to a floor plan but a LiDAR scan and a robot vacuum's map, every light on the map where it really is with a tap to switch it, the plain wall screen, the house in 3D (Live Aboard), locks, alarms that turn their room red, and the sensors and events for your automations. Some features need PadSpan Pro or an add-on, and PadSpan says which where you meet them. Pro includes every add-on.
 
 A key turns on the rest in the same install. Enter it in **Settings → Features → PadSpan licence**.
 
@@ -86,12 +86,12 @@ PadSpan Pro is the one purchase. It covers everything below, including every add
 
 With PadSpan Pro you can:
 
-- **Put each light and device exactly where it is.** Drag lights, fans, locks and sensors to their real spot, and give each light its real shape (pot light, pendant, sconce, strip, chandelier), size and angle. WLED strips get live brightness, colour and effects, and **Exact look** brings a WLED light on the same way every time. **Automorph** draws each light's glow into its room, and **Fit room** keeps it inside the walls. From December 1, 2026, placing them is free, drawn as plain markers; the shapes, WLED, Automorph and Fit room stay Pro.
-- **Look into your house in 3D.** Live Aboard builds the house from the map you drew, like looking into a house in The Sims. Lights glow in their real colour, the house darkens with the real sun, lit windows show from outside after dark, and rain and snow fall outside the walls. The **Studio** look puts the house on a stage under a sky that follows the sun. Until December 1, 2026, Live Aboard is experimental and off until you turn it on. From then the 3D house itself is free (turn, pan and zoom, floors, rooms, walls and lights), and a new install starts with it on.
-- **Walk through it.** **Walk** puts you at eye height just inside the front door. Walls and closed doors stop you, a door with a sensor opens when the real one does, and the stairs take you up and down. From December 1, 2026, Walk comes with the free 3D house.
+- **Put each light and device exactly where it is.** Drag lights, fans, locks and sensors to their real spot, and give each light its real shape (pot light, pendant, sconce, strip, chandelier), size and angle. WLED strips get live brightness, colour and effects, and **Exact look** brings a WLED light on the same way every time. **Automorph** draws each light's glow into its room, and **Fit room** keeps it inside the walls. Placing them is free, drawn as plain markers; the shapes, WLED, Automorph and Fit room are Pro.
+- **Look into your house in 3D.** Live Aboard builds the house from the map you drew, like looking into a house in The Sims. Lights glow in their real colour, the house darkens with the real sun, lit windows show from outside after dark, and rain and snow fall outside the walls. The **Studio** look puts the house on a stage under a sky that follows the sun. The 3D house itself is free (turn, pan and zoom, floors, rooms, walls and lights), and a new install starts with it on.
+- **Walk through it.** **Walk** puts you at eye height just inside the front door. Walls and closed doors stop you, a door with a sensor opens when the real one does, and the stairs take you up and down. Walk comes with the free 3D house.
 - **Have the view fly to what just happened.** An administrator picks what to watch in Settings, and on the sidebar and wall screens the 3D view flies to a doorbell that rings, a door that opens or an alarm that goes off, shows its card (with a camera's snapshot if you pick one), and goes back after 20 seconds.
 - **Furnish it.** 33 kinds of furniture with their own sliders, a whole room furnished in one tap, stairs, floors and wall colours. Link a piece to a device and a lamp glows in its light's colour, the TV lights up while it plays and the washer shakes while it runs.
-- **Put the house on the wall.** Wall mode (`/padspan-lights?kiosk=1`) fits every floor to the screen, sizes the text for the screen and how far away people stand, dims at night and fades its controls 30 seconds after the last touch. With the new Atlas layout, each screen picks what it shows. From December 1, 2026, the plain wall screen is free; dimming at night, the burn-in shift, floors in turn and Fully Kiosk motion wake stay Pro.
+- **Put the house on the wall.** Wall mode (`/padspan-lights?kiosk=1`) fits every floor to the screen, sizes the text for the screen and how far away people stand, dims at night and fades its controls 30 seconds after the last touch. With the new Atlas layout, each screen picks what it shows. The plain wall screen is free; dimming at night, the burn-in shift, floors in turn and Fully Kiosk motion wake are Pro.
 - **Make the Atlas your first screen.** Overview shows the Atlas, or the 3D house, in place of the classic map.
 - **See people and tags on the map**, flat or in 3D, each where PadSpan has them.
 - **Use every add-on below** without buying it separately.
@@ -116,9 +116,9 @@ Just want one thing? Each add-on adds one area of PadSpan to an install without 
 | [Vacation Mode & presets](https://padspan.traks.ca/add-ons/#vacation) | Vacation Mode learns each light's routine from Home Assistant's history and keeps it going while you're away. Whole-house presets save how every light and fan is set, and **Apply** puts it all back after asking | A week of light history in Home Assistant's recorder before a trip |
 | [Looks pack](https://padspan.traks.ca/add-ons/#looks) | Day, Graphite, Ocean and Dusk themes for the panel, and Showcase, 20 looks for the whole Atlas, the West Coast Forest among them, with saved look presets. The light glow (Automorph) is Advanced smart lighting's | Nothing more |
 | [Presence insights](https://padspan.traks.ca/add-ons/#insights) | **Locate** gives room-by-room directions from your phone to a tag, such as your keys. **Busy Times** shows which rooms are busiest, hour by hour, over 1, 3 or 7 days. **Forensics** records which Bluetooth devices were near your scanners, searchable by time and exported as CSV, kept 7 to 90 days on your own Home Assistant. Not to be confused with Traceback's free Insights tab | Bluetooth scanners and a tracked phone or tag; for Locate, rooms that touch on the plan |
-| [Advanced smart lighting](https://padspan.traks.ca/add-ons/#lighting) | Power teams that follow the day, sleep and wake you (making, changing and removing a team too; a team already made keeps switching and dimming without it), WLED's Advanced controls, Automorph, Scene, Ripple, Light spread, Fit room, Hide untouched, fixture shapes with their size and angle, and the type override. Placing a light where it really is stays Pro until December 1, 2026, then it is free | Lights in Home Assistant; for a power team, a wall dimmer or switch and the smart bulbs it feeds |
-| [Advanced map creation](https://padspan.traks.ca/add-ons/#maps) (on sale from December 1, 2026) | AI plan reading, reading a photo, a LiDAR scan's doors, windows, furniture and stairs in the 3D house, Furniture from scans, and floor plans from a LiDAR scan. All free until it goes on sale | For a scan, an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 or later |
-| [Robot vacuum](https://padspan.traks.ca/add-ons/#vacuum) (on sale from December 1, 2026) | Your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D with its card, room location runs, the mistake finder and Wi-Fi while it cleans (with Wi-Fi coverage). Free until it goes on sale; a Bright Pro key keeps them | A Valetudo, Dreame or Xiaomi robot; a Valetudo robot for the live robot and its card |
+| [Advanced smart lighting](https://padspan.traks.ca/add-ons/#lighting) | Power teams that follow the day, sleep and wake you (making, changing and removing a team too; a team already made keeps switching and dimming without it), WLED's Advanced controls, Automorph, Scene, Ripple, Light spread, Fit room, Hide untouched, fixture shapes with their size and angle, and the type override. Placing a light where it really is needs none of this: it's free | Lights in Home Assistant; for a power team, a wall dimmer or switch and the smart bulbs it feeds |
+| [Advanced map creation](https://padspan.traks.ca/add-ons/#maps) | AI plan reading, reading a photo, a LiDAR scan's doors, windows, furniture and stairs in the 3D house, Furniture from scans, and floor plans from a LiDAR scan | For a scan, an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 or later |
+| [Robot vacuum](https://padspan.traks.ca/add-ons/#vacuum) | Your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D with its card, room location runs, the mistake finder and Wi-Fi while it cleans (with Wi-Fi coverage). A Bright Pro key has them too | A Valetudo, Dreame or Xiaomi robot; a Valetudo robot for the live robot and its card |
 
 Holding Advanced map creation or Robot vacuum takes 30% off the other, bought from the licence card with the email the key was sent to. The better of that and any sale applies, never both.
 
@@ -189,9 +189,9 @@ Visitors and contractors get a small Bluetooth tag while they're here, so PadSpa
 
 ### Floor plans and rooms
 
-- Every way in is free (from December 1, 2026, a LiDAR scan needs Pro or the Advanced map creation add-on, and a robot vacuum's map Pro, the Robot vacuum add-on or a Bright Pro key): a picture (PNG, JPG, GIF, BMP, WebP or SVG; a photo of a sketch works), a PDF (you pick the page), a blank floor you type the size of, the rough house from your Home Assistant areas, a plan file from another app (Easy Floorplan YAML, DXF or Floorplanner FML), an iPhone or iPad Pro LiDAR room scan (drawn to scale, with room outlines suggested), a Sweet Home 3D file, or a robot vacuum's map (experimental).
+- Every way in is free but two (a LiDAR scan needs Pro or the Advanced map creation add-on, and a robot vacuum's map Pro, the Robot vacuum add-on or a Bright Pro key): a picture (PNG, JPG, GIF, BMP, WebP or SVG; a photo of a sketch works), a PDF (you pick the page), a blank floor you type the size of, the rough house from your Home Assistant areas, a plan file from another app (Easy Floorplan YAML, DXF or Floorplanner FML), an iPhone or iPad Pro LiDAR room scan (drawn to scale, with room outlines suggested), a Sweet Home 3D file, or a robot vacuum's map (experimental).
 - Set the scale with a two-point measure (a doorway works; a long wall is more exact), then trace each room over the plan.
-- Floors come from Home Assistant's floors and line up in **Mapping → Line up floors**, each with its own height. Each room can have its own ceiling height and a split level (the 3D house, which is Pro until December 1, 2026 and free from then, draws them).
+- Floors come from Home Assistant's floors and line up in **Mapping → Line up floors**, each with its own height. Each room can have its own ceiling height and a split level (the 3D house draws them).
 - Walls carry their material (metal, concrete, brick or your own figure), which PadSpan counts as signal loss between rooms, and an open edge for a loft. Doors and windows sit on a wall, linked to their sensors.
 - **Sub-zones** mark a bed, a couch or a desk inside a room, each with its own sensor (off by default).
 - Renaming an area in Home Assistant renames it in PadSpan too.
@@ -211,19 +211,19 @@ The Atlas is the house as a control panel. It has its own page in the Home Assis
 - Hover, or hold a finger, to name what's under it; **Alt+click** steps through markers stacked on one spot. Pinch, drag and tap are tuned for a wall panel or a phone.
 
 **Pro**
-- Each light and device placed exactly (free from December 1, 2026, drawn as a plain marker), in its real shape, size and angle; WLED Advanced and **Exact look**; **Automorph** (16 styles, such as Glow, Blueprint, Nebula and Halo); **Fit room**; **Light spread**; spatial scenes (Sunset, Dusk, Ember, Ocean) across the floor; the scene row, a tile for each Home Assistant scene that sets a placed light; animated rain and snow.
-- The new layout, where each screen ticks what it shows; **Edgecut**, where the rooms fill the screen; wall mode (the plain wall screen is free from December 1, 2026); the Atlas as your Overview; people and tags on the map.
+- Each light and device in its real shape, size and angle (placing it exactly is free, drawn as a plain marker); WLED Advanced and **Exact look**; **Automorph** (16 styles, such as Glow, Blueprint, Nebula and Halo); **Fit room**; **Light spread**; spatial scenes (Sunset, Dusk, Ember, Ocean) across the floor; the scene row, a tile for each Home Assistant scene that sets a placed light; animated rain and snow.
+- The new layout, where each screen ticks what it shows; **Edgecut**, where the rooms fill the screen; dimming at night and the other extras of wall mode (the plain wall screen is free); the Atlas as your Overview; people and tags on the map.
 
 **Pro or an add-on**
 - **Audio:** each room's speakers and Room off, in its card. A room's shades in its card are free.
 - **Alarm & security:** Arm and Disarm in the emergency button, the emergency lights test, the door, garage and gate card with its opener and lock, and **Devices → Door Openers**.
 - **Climate & air quality:** the Heatmap chip and each room's thermostats in its card. **Vacation Mode & presets:** Vacation Mode and Whole house presets. **Looks pack:** Showcase and its 20 looks. **Full house activity:** Traceback's playback of the whole house on the Atlas.
 - **Advanced smart lighting:** making and changing power teams, with their day, Sleep and wake-up, and from the Pro list above the shapes and type override, WLED Advanced, Automorph, Scene, Ripple, Light spread, Fit room and Hide untouched.
-- From December 1, 2026: **Advanced map creation** for AI plan reading, reading a photo and everything from a LiDAR scan, and **Robot vacuum** for everything a robot vacuum does in PadSpan. Both are free until then.
+- **Advanced map creation:** AI plan reading, reading a photo and everything from a LiDAR scan. **Robot vacuum:** everything a robot vacuum does in PadSpan.
 
-### The 3D house (free from December 1, 2026) and Furnish (Pro)
+### The 3D house (free) and Furnish (Pro)
 
-Live Aboard is the Atlas in 3D, built from the map you already drew. Until December 1, 2026 it's Pro, experimental and off until you turn it on in **Settings → Atlas**. From then the 3D house itself is free, with Walk, and a new install starts with it on; people figures, Edit and its wizard, the view flying to an alert, Furnish and the shared library stay Pro. It needs a browser with WebGL.
+Live Aboard is the Atlas in 3D, built from the map you already drew. The 3D house itself is free, with Walk, and a new install starts with it on (**Settings → Atlas** turns it off); people figures, Edit and its wizard, the view flying to an alert, Furnish and the shared library stay Pro. It needs a browser with WebGL.
 
 - **Getting around:** drag, pinch or double-tap a room; Top, Iso, turn 90° and Fit; walls cut away, up, down, as glass or with the roof on; one floor at a time, all of them, or pulled apart. Save views and set a home view, and the view can go back to it by itself after 30 seconds to 5 minutes.
 - **Using it:** tap a light to switch it and hold it for brightness, colour and effects; tap a sensor for its card; tap a room's name for its devices and scenes.
@@ -239,7 +239,7 @@ Guides: [Live Aboard Guide](./docs/LIVE_ABOARD_GUIDE.md) and [Furnish Guide](./d
 
 ### Wall screens
 
-- **Wall mode (Pro; the plain wall screen is free from December 1, 2026)** on `/padspan-lights?kiosk=1` fits every floor to the screen, grows the text with the screen (twice the size on 4K), hides Home Assistant's sidebar, keeps the screen awake over HTTPS and fades its controls 30 seconds after the last touch. **Settings → Atlas → Wall screens** sizes it for the room: give the screen's size and how far away people stand, or tap a preset from desk monitor to big TV. **Dim at night** darkens it between sunset and sunrise, and stays Pro with the burn-in shift, floors in turn and Fully Kiosk motion wake.
+- **Wall mode** (the plain wall screen is free) on `/padspan-lights?kiosk=1` fits every floor to the screen, grows the text with the screen (twice the size on 4K), hides Home Assistant's sidebar, keeps the screen awake over HTTPS and fades its controls 30 seconds after the last touch. **Settings → Atlas → Wall screens** sizes it for the room: give the screen's size and how far away people stand, or tap a preset from desk monitor to big TV. **Dim at night** darkens it between sunset and sunrise, and is Pro, with the burn-in shift, floors in turn and Fully Kiosk motion wake.
 - **Open screens** (free, off by default) lists every PadSpan page that's open in the house, so you can reload one or all and give each a name, and lets `padspan_ha.announce` reach them.
 - Guides: [Wall Screen Guide](./docs/WALL_SCREEN_GUIDE.md), [Which touch screen for a PadSpan wall?](https://padspan.traks.ca/guides/wall-screens/) and [Every floor of a big house on one wall](https://padspan.traks.ca/guides/large-homes/).
 
@@ -254,7 +254,7 @@ Guides: [Live Aboard Guide](./docs/LIVE_ABOARD_GUIDE.md) and [Furnish Guide](./d
 
 ### Robot vacuums and Wi-Fi
 
-- **Robot vacuum (experimental, off by default):** a Valetudo, Dreame or Xiaomi map becomes your floor plan with its rooms. A Valetudo robot also shows live on the map with its card (state, battery, Start, Pause, Dock). With a Bluetooth beacon on top, its room location runs add calibration spots as it drives (a backup first, Undo for each run, and it stops below 20 % battery), and **Find mistakes** lists receivers that look misplaced. Free until December 1, 2026; from then it needs Pro, the Robot vacuum add-on or a Bright Pro key, and nothing stored is deleted.
+- **Robot vacuum (experimental, off by default):** a Valetudo, Dreame or Xiaomi map becomes your floor plan with its rooms. A Valetudo robot also shows live on the map with its card (state, battery, Start, Pause, Dock). With a Bluetooth beacon on top, its room location runs add calibration spots as it drives (a backup first, Undo for each run, and it stops below 20 % battery), and **Find mistakes** lists receivers that look misplaced. It needs Pro, the Robot vacuum add-on or a Bright Pro key; without one, nothing stored is deleted.
 - **UniFi access points** from UniFi Utopia show on the Atlas with your other devices. The coverage map is the Wi-Fi coverage add-on.
 
 ### Experimental (Settings → Features)
@@ -306,7 +306,7 @@ It hangs next to the thermostat and the light switches.
 | Hardware | ESPHome Bluetooth proxies, Shelly Gen2+, HA's own Bluetooth or a USB adapter, or ESPresense over MQTT once switched on | ESPHome Bluetooth proxies, Shelly Gen2+, USB adapters | Its own firmware on ESP32 nodes |
 | Floor plan needed? | No: rooms come from each scanner's HA area; the map is optional | No | No for rooms; Companion's map needs your rooms as coordinates (YAML, or made with MagicPlan or its Floorplan Creator) |
 | Map of your home | ✅ draw rooms on your floor plan | — | ✅ Companion |
-| Multi-floor 3D view | ✅ (the 3D house, Live Aboard: free from December 1, 2026; its editor and Furnish are Pro) | — (has a Floor sensor) | ✅ Companion |
+| Multi-floor 3D view | ✅ (the 3D house, Live Aboard, is free; its editor and Furnish are Pro) | — (has a Floor sensor) | ✅ Companion |
 | Position between scanners | ✅ with 3+ scanners placed on a measured plan | — | ✅ Companion (X/Y/Z) |
 | Calibration | Walk-around fingerprints and per-scanner signal fit | Guided: global, per proxy and per device | Manual on each node; automatic in Companion |
 | Signal smoothing | Kalman filter plus a room vote | Averaging, a speed limit on moving away, and area hysteresis | Filtering on the node, Kalman on position (Companion) |
