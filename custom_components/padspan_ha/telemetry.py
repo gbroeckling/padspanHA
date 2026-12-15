@@ -436,6 +436,12 @@ EVENTS: frozenset[str] = frozenset({
     # running, and once a run the per-object loop moved off the event loop
     # after taking over half a second on it.
     "poll_skipped_busy", "poll_loop_moved_off",
+    # Beacons that send one iBeacon id (shared_beacons.py): an id found to be
+    # shared, once for each, and its beacons told apart for good; and a build
+    # in which a device's old and new address were both in the last minute's
+    # adverts and it stayed one object (it was split at every change before).
+    # One per build: about twelve for each change of a phone's address.
+    "shared_beacon_told_apart", "beacon_address_change_kept_one",
     # The three guided wizards (v0.38.21): which step was REACHED, once per
     # distinct visit to that step (the wizard dedupes against its own last-
     # counted step, the same way a tab-open event never double-counts a
