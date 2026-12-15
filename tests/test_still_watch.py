@@ -1,0 +1,238 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""Still things stay where they are (still_watch.py, positioning_stay_put).
+
+A car parked downstairs was shown upstairs for days: its floor was picked afresh every poll from its two loudest
+receivers, one swing put it upstairs, and the lead a floor needs to be left again kept it there. Its signal had not
+changed all that time.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import replace
+
+import pytest
+
+from custom_components.padspan_ha import still_watch as sw
+from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
+from tests import floor_sim as fs
+
+ON = {"positioning_stay_put": True}
+NOISE = 8.0
+LEVEL = {"a": -62.0, "b": -71.0, "c": -80.0, "d": -88.0}
+
+
+def _feed(st, polls, rng, levels=LEVEL, sd=2.5, miss=0.2):
+    return [sw.step(st, {s: round(rng.gauss(v, sd)) for s, v in levels.items() if rng.random() > miss}, NOISE) for _ in range(polls)]
+
+
+def _changes(v):
+    return sum(a != b for a, b in zip(v, v[1:]))
+
+
+# ── has the signal changed? ──────────────────────────────────────────────────
+
+def test_ordinary_noise_is_not_a_change_and_a_receivers_own_spread_is_what_counts():
+    fired = 0
+    for seed in range(20):
+        st = sw.fresh(4)
+        fired += sum(_feed(st, 400, random.Random(seed)))
+    assert fired < 20 * 400 * 0.02
+    # A receiver that always wobbles by 6 dB: the same wobble goes on being noise.
+    st, rng = sw.fresh(4), random.Random(5)
+    _feed(st, 200, rng, {"a": -70.0, "b": -80.0}, sd=6.0, miss=0.0)
+    assert sum(_feed(st, 200, rng, {"a": -70.0, "b": -80.0}, sd=6.0, miss=0.0)) < 12
+
+
+def test_a_real_move_is_noticed_at_once_and_everything_starts_again():
+    late = []
+    for seed in range(30):
+        rng, st = random.Random(seed), sw.fresh(4)
+        _feed(st, 60, rng)
+        while not sw.settled(st):
+            _feed(st, 1, rng)
+        sw.vote(st, "Den")
+        moved = _feed(st, 6, rng, {"a": -74.0, "b": -62.0, "c": -71.0, "d": -90.0})
+        late.append(moved.index(True))
+        assert not sw.settled(st) and st["votes"] == {} and st["floors"] == {}
+    assert sum(n <= 1 for n in late) >= 27 and max(late) <= 3       # two polls, nearly always
+
+
+def test_a_receiver_that_falls_silent_or_a_poll_with_nothing_new_is_not_a_move():
+    rng, st = random.Random(2), sw.fresh(4)
+    _feed(st, 60, rng)
+    calm = st["calm"]
+    assert sw.step(st, {}, NOISE) is False and st["calm"] == calm
+    assert not any(_feed(st, 60, rng, {k: v for k, v in LEVEL.items() if k != "a"}))
+
+
+def test_nothing_is_kept_of_a_device_but_its_last_few_minutes():
+    rng, st = random.Random(3), sw.fresh(4)
+    for _ in range(3000):
+        _feed(st, 1, rng)
+        sw.floor(st, {"main": -60.0, "upper": -66.0}, "main", 6.0)
+        sw.vote(st, "Den")
+    assert len(st["last"]) <= 4 and set(st["ref"]) == set(LEVEL)
+    assert all(r[0] <= sw.KEEP_READINGS for r in st["ref"].values())
+    assert st["n"] <= sw.KEEP_WINDOWS * 4 and sum(st["votes"].values()) <= sw.KEEP_WINDOWS * 4 + 1
+
+
+# ── what everything since says together ──────────────────────────────────────
+
+def _settled(window=4):
+    st = sw.fresh(window)
+    st["calm"] = sw.SETTLED_WINDOWS * window
+    return st
+
+
+def test_until_it_is_settled_a_device_is_as_it_is_without_this():
+    st = sw.fresh(4)
+    assert sw.floor(st, {"main": -60.0, "upper": -90.0}, "upper", 6.0) is None
+    assert sw.allows(st, "Den", "Loft") is True
+
+
+def test_one_swing_does_not_change_the_floor_and_a_wrong_one_is_put_right():
+    st = _settled()
+    for _ in range(20):
+        assert sw.floor(st, {"main": -70.0, "upper": -73.0}, "main", 6.0) == "main"
+    for _ in range(3):              # three polls far louder upstairs: on their own they would have been a floor change
+        assert sw.floor(st, {"main": -72.0, "upper": -63.0}, "main", 6.0) == "main"
+    # The other way round: shown upstairs by some swing long ago, the main floor 3 dB louder on average. One look would
+    # need 6 dB; all of them together need less the more there are.
+    st, got = _settled(), []
+    for _ in range(60):
+        got.append(sw.floor(st, {"main": -70.0, "upper": -73.0}, "upper", 6.0))
+    assert got[0] == "upper" and got[-1] == "main" and _changes(got) == 1 and got.index("main") >= 8
+    # A floor a hair louder than the one it is on is no reason to change it.
+    st = _settled()
+    assert {sw.floor(st, {"main": -70.0, "upper": -71.5}, "upper", 6.0) for _ in range(500)} == {"upper"}
+
+
+def test_a_new_room_has_to_lead_by_more_than_chance_and_a_new_floors_rooms_start_level():
+    st = _settled()
+    for room in ["Den"] * 12 + ["Hall"] * 12:
+        sw.vote(st, room)
+    assert sw.allows(st, "Den", "Hall") is False            # half and half: a wall it lies beside
+    for _ in range(16):
+        sw.vote(st, "Hall")
+    assert sw.allows(st, "Den", "Hall") is True
+    st = _settled()
+    for _ in range(20):
+        sw.vote(st, "Loft")
+    while sw.floor(st, {"main": -70.0, "upper": -75.0}, "upper", 6.0) != "main":
+        pass
+    for _ in range(4):
+        sw.vote(st, "Den")
+    assert sw.allows(st, "Loft", "Den") is True
+
+
+def test_after_a_gap_the_first_readings_say_whether_it_is_where_it_was():
+    rng, st = random.Random(4), sw.fresh(4)
+    _feed(st, 40, rng)
+    assert sw.same_as_before(st, {"a": -63.0, "b": -70.0}, NOISE) is True
+    assert sw.same_as_before(st, {"a": -85.0, "b": -55.0}, NOISE) is False
+    assert sw.same_as_before(st, {"new": -70.0}, NOISE) is False     # nothing to compare with
+    assert sw.same_as_before(None, {"a": -63.0}, NOISE) is False and sw.same_as_before(sw.fresh(4), {"a": -63.0}, NOISE) is False
+
+
+# ── in a house, through real polls ───────────────────────────────────────────
+
+# A thin floor between: at LEVEL_SPOT the main floor is about 3 dB ahead of the one above, as beside a stairwell.
+THIN_FLOOR = replace(fs.EVEN, slab=3.0)
+LEVEL_SPOT = (4.5, 1.5, "main")
+
+
+def _walks(settings, house, stays, seeds=range(4), **kw):
+    return [fs.walk(fs.coordinator(house, settings), house, stays, seed=s, **kw) for s in seeds]
+
+
+def test_something_put_down_is_shown_on_its_own_floor_within_minutes_and_stays():
+    stays = [(300, (9.0, 6.0, "upper")), (3000, LEVEL_SPOT)]
+    was, now = (_walks(st, THIN_FLOOR, stays, noise=1.5) for st in ({}, ON))
+
+    def late(rows):
+        return next((r.t - 300 for r in rows if r.t >= 300 and r.floor == "main"), 3000.0)
+    assert sum(map(late, now)) < 0.6 * sum(map(late, was))
+    assert max(map(late, now)) <= 480
+    assert all(_changes([r.floor for r in rows[40:]]) <= 1 for rows in now)
+    assert sum(_changes([r.room for r in rows]) for rows in now) < 0.6 * sum(_changes([r.room for r in rows]) for rows in was)
+
+
+@pytest.mark.parametrize("rest", [300, 2400])
+def test_a_real_move_upstairs_shows_as_soon_as_it_did(rest):
+    """After five minutes at rest and after forty: the move is noticed, and then everything is as without this."""
+    stays = [(rest, (3.0, 2.0, "main")), (300, (9.0, 6.0, "upper"))]
+
+    def late(rows):
+        return next(r.t - rest for r in rows if r.t >= rest and r.floor == "upper")
+    assert [late(r) for r in _walks(ON, fs.EVEN, stays)] == [late(r) for r in _walks({}, fs.EVEN, stays)]
+
+
+def test_a_receiver_that_drops_out_moves_nothing_it_did_not_move_before():
+    stays, off = [(3600, (4.0, 0.5, "main"))], {"a": (1200, 2400)}
+    was, now = (_walks(st, THIN_FLOOR, stays, off=off) for st in ({}, ON))
+    for a, b in zip(was, now):
+        assert _changes([r.floor for r in b]) <= _changes([r.floor for r in a])
+        assert _changes([r.room for r in b]) <= _changes([r.room for r in a])
+
+
+def test_one_receiver_a_floor_and_no_calibration_points():
+    for spot in ((3.0, 5.0, "main"), (8.0, 5.0, "upper")):
+        for rows in _walks(ON, fs.ONE_EACH, [(1800, spot)], seeds=range(3)):
+            assert {r.floor for r in rows[6:]} == {spot[2]}
+
+
+def test_a_tag_heard_now_and_then_is_not_placed_afresh_each_time():
+    """A tag outside, silent for a minute and a half every three: every time it was heard again its room was cleared and
+    found again from whichever receiver heard it first."""
+    quiet = [(k * 180 + 200, k * 180 + 290) for k in range(12)]
+    was, now = (_walks(st, THIN_FLOOR, [(2400, (4.0, 0.5, "main"))], quiet=quiet) for st in ({}, ON))
+
+    def cleared(rows):
+        return sum(a.room is not None and b.room is None for a, b in zip(rows, rows[1:]))
+    assert sum(map(cleared, now)) <= 0.4 * sum(map(cleared, was)) and sum(map(cleared, was)) >= 20
+
+
+def test_gone_for_a_minute_and_back_elsewhere_it_is_placed_afresh():
+    stays = [(700, (3.0, 2.0, "main")), (300, (9.0, 6.0, "upper"))]
+    for rows in _walks(ON, fs.EVEN, stays, quiet=[(600, 700)]):
+        assert next(r.t for r in rows if r.t >= 700 and r.floor == "upper") <= 730
+
+
+def test_off_is_the_default_and_leaves_no_trace():
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["positioning_stay_put"] is False
+    coord = fs.coordinator(fs.EVEN)
+    fs.walk(coord, fs.EVEN, [(300, (3.0, 2.0, "main"))])
+    assert coord._still == {} and coord._floor_house is None
+    coord = fs.coordinator(fs.EVEN, ON)
+    fs.walk(coord, fs.EVEN, [(300, (3.0, 2.0, "main"))])
+    assert list(coord._still) == [fs.KEY]
+    coord._evict_object(fs.KEY)
+    assert coord._still == {}
+
+
+def test_the_floor_held_is_the_shown_rooms_own():
+    """A room with no receiver in it: _device_floor still names the floor the device was on before."""
+    coord = fs.coordinator(fs.EVEN, ON)
+    coord._floor_rooms = {"main": {"Garage": {}}, "upper": {"Loft": {}}}
+    coord._confirmed_room["dev"], coord._device_floor["dev"] = "Garage", "upper"
+    src = [("a", 0.0, 0.0, -70.0, "main"), ("b", 0.0, 0.0, -72.0, "main"), ("e", 0.0, 0.0, -68.0, "upper"), ("f", 0.0, 0.0, -70.0, "upper")]
+    assert coord._select_floor("dev", src, "upper") == "upper"
+    assert coord._judged_floor("dev", src, "upper", sw.fresh(4)) == "main"
+
+
+def test_what_it_did_is_counted_for_the_house_s_own_devices_only(monkeypatch):
+    from custom_components.padspan_ha import telemetry as T
+    assert all(T.event_allowed(f"stay_put:{w}") for w in ("held", "corrected", "gap_kept")) and not T.event_allowed("stay_put:Garage")
+    assert T._FEATURE_ON_ONLY["positioning_stay_put"] == "stay_put"
+    got = []
+    monkeypatch.setattr(T, "bump", lambda _h, name, n=1: got.append((name, n)))
+    coord = fs.coordinator(fs.EVEN, ON)
+    monkeypatch.setattr(PresenceCoordinator, "is_identified_object", lambda self, key: key == "mine")
+    coord._stayed("mine", "held")
+    coord._stayed("street", "held")
+    coord._count_stay_put()
+    assert got == [("stay_put:held", 1)] and coord._stay_counts == {}

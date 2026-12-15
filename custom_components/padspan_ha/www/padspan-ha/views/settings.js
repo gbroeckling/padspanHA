@@ -1289,7 +1289,7 @@ function _settingsPresence(ctx, el){
     ]));
   }
 
-  // ── Honest accuracy: three positioning choices, all off by default ─────────
+  // ── Honest accuracy: the positioning choices, all off by default ─────────
   {
     const rows = [
       ["positioning_pick_better", t("Pick the better method for this house"),
@@ -1300,6 +1300,10 @@ function _settingsPresence(ctx, el){
        t("When two rooms read almost the same, a motion, occupancy or presence sensor in one of them, and the room-to-room moves PadSpan has learned, decide between them. It never picks a room no scanner hears. In a busy house a motion sensor may be someone else, so this is off by default.")],
       ["positioning_room_floor", t("Decide the room's floor on its own"),
        t("Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robovac's card has it too.")],
+      ["positioning_stay_put", t("Still things stay where they are"),
+       t("A thing that lies still is heard a little louder or softer all day, and one such swing could put it in another room or on another floor and leave it there. With this on, PadSpan compares each receiver with its own last few minutes. While a device's signal has not changed, one swing no longer moves it, and its floor is judged on everything heard since it last changed, so a wrong floor is put right within minutes. A device that really moves is followed as before. It decides the floor in place of the switch above. Off by default.")],
+      ["positioning_floor_choice", t("Let calibration help pick the floor"),
+       t("PadSpan picks a device's floor by its loudest receivers. With this on, it also tests, on your own calibration points, whether the calibration and the distances to every receiver pick the floor right more often. It uses them only in a house where they clearly do, and asks again when points, receivers or walls change. Calibration → Model says what it found. Until then nothing changes. Off by default.")],
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
     for (const [key, label, help] of rows) {
