@@ -45,7 +45,7 @@ function el(tag, attrs = {}, children = []){
 }
 const WEEK = { source: "robovac", checks: 212, floor_pc: 94, room_pc: 81, well: false };
 function host(answer, over = {}) {
-  const sent = [], went = [];
+  const sent = [], went = [], counted = [];
   const ctx = {
     hass: { user: { is_admin: true } },
     state: { complexity: "advanced", dataMode: "live", view: "overview", maps: { list: [{ id: "m1" }] }, ...over },
@@ -53,9 +53,10 @@ function host(answer, over = {}) {
     actions: {
       callWS: async (m) => { sent.push(m.type); if (answer instanceof Error) throw answer; return answer; },
       showView: (v) => went.push(v), canOpen: () => true,
+      telemetryEvent: (n) => counted.push(n), telemetryOnce: (n) => { if (!counted.includes(n)) counted.push(n); },
     },
   };
-  return { ctx, sent, went };
+  return { ctx, sent, went, counted };
 }
 const settle = async () => { for (let i = 0; i < 8; i++) { await flush(); await new Promise(r => realTimeout(r, 5)); } };
 const find = (n, key) => {
@@ -83,6 +84,7 @@ for (const mode of ["advanced", "development"]) {
 for (const [name, answer] of [["well", { week: { ...WEEK, well: true }, action: null }], ["too few", { week: null, action: null }],
   ["an older backend", new Error("unknown_command")], ["nothing", null]]) {
   const a = await line(answer);
+  check(`quiet:${name}: nothing counted`, a.counted.length === 0, a.counted);
   check(`quiet:${name}`, a.n && a.n.style.display === "none" && !text(a.n), text(a.n || {}));
 }
 
@@ -100,6 +102,10 @@ check("words:plan", V.actionWords({ kind: "plan", title: "The rooms on Main donâ
   const b = find(a.n, "go");
   check("one:cleanup button", b.length === 1 && text(b[0]) === "Review them" && text(a.n).includes("3 calibration points look wrong."), text(a.n));
   b[0].click();
+  check("one:counted", a.counted.join() === "location_line:shown,location_line:go", a.counted);
+  find(a.n, "hide")[0].click();
+  check("one:hidden counted", a.counted[2] === "location_line:hidden", a.counted);
+  localStorage.removeItem("padspan_location_line_until");
   check("one:cleanup place", a.went.join() === "calibration" && a.ctx.state._calibTabRequest === "model" && a.ctx.state._cleanupAsked === true, a.went);
 }
 {

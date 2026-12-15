@@ -124,7 +124,19 @@ def _work(inp: dict, dismissed: dict, radios_ok: dict, site: Any, kind: str, exc
     pts = vf.cleanup_points(inp["points"], inp["runs"] + inp["pauses"], suspects, dismissed)
     for r in shown:
         r["explains"] = pts["by_radio"].get(r["source"], 0)
-    return {"radios": shown, "points": pts["points"], "spots": radios["spots"], "ts": time.time()}
+    return {"radios": shown, "points": pts["points"], "spots": radios["spots"], "ts": time.time(),
+            "one_test": len(set(radios.get("doubted") or ()) - {r["source"] for r in named})}
+
+
+def _count(hass, out: dict) -> None:
+    """What the receivers' check says, for the opt-in report, once a day each."""
+    from .vacuum_import import count_event_daily  # noqa: PLC0415
+    if any(len(r["agree"]) > 1 for r in out["radios"]):
+        count_event_daily(hass, "radio_check:named_two")
+    if any(len(r["agree"]) == 1 for r in out["radios"]):
+        count_event_daily(hass, "radio_check:named_strong")
+    if out["one_test"]:
+        count_event_daily(hass, "radio_check:one_test")
 
 
 async def async_check(hass, force: bool = False) -> dict:
@@ -139,6 +151,7 @@ async def async_check(hass, force: bool = False) -> dict:
     if force or not kept or kept[0] != key:
         out = await hass.async_add_executor_job(_work, inp, dict(st["dismissed"]), dict(st["radios_ok"]), *_site(hass, inp))
         dom[DATA_KEPT] = (key, out)
+        _count(hass, out)
     else:
         out = kept[1]
     return {**out, "undo": [{k: u.get(k) for k in ("id", "at", "kind", "action", "label", "n", "source", "done")}

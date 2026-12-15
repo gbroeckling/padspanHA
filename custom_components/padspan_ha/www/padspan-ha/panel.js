@@ -22,8 +22,8 @@ If UI changes don't show:
 // BUILD_ID (YYYYMMDDTHHMMSSZ) is appended to all JS import URLs as a cache-buster
 // so browsers always load the latest code after a release.
 // CHANNEL controls the sidebar badge and maps to GitHub release types (beta=pre-release).
-const APP_VERSION = "0.38.352";
-const RELEASE_BUILD_ID = "20261214T233640Z";
+const APP_VERSION = "0.38.353";
+const RELEASE_BUILD_ID = "20261215T152124Z";
 // The stamp the views are actually loaded with.
 //
 // This was the release literal above, so every view URL stayed frozen between
@@ -4796,6 +4796,10 @@ class PadSpanHaApp extends HTMLElement {
         // Opt-in usage report: count one allow-listed event. A no-op unless the
         // person turned the report on — no traffic leaves the browser otherwise.
         telemetryEvent: (name, extra) => this._telemetryEvent(name, extra),
+        telemetryOnce: (name) => {          // once a page load: a card drawn again is not shown again
+          const said = this._telemetrySaid || (this._telemetrySaid = new Set());
+          if (!said.has(name)) { said.add(name); this._telemetryEvent(name); }
+        },
         // Open another screen from inside one (the guided Setup's steps):
         // highlighted like a menu pick, loaded if the background load has not
         // reached it yet.

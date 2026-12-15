@@ -51,6 +51,7 @@ export function switchedOffLines(ctx, only = null) {
   const now = Date.now();
   const list = switchedOff(ctx.state, now).filter(x => only === null || x.source === only);
   if (!list.length) return null;
+  if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("switched_off:shown");
   return el("div", { "data-switched-off": "lines", style: "display:flex;flex-direction:column;gap:6px;margin:6px 0" }, list.map(x => {
     const button = (what, label, payload, said) => {
       const b = el("button", { class: "btn tiny", "data-switched-off": what }, label);
@@ -59,6 +60,7 @@ export function switchedOffLines(ctx, only = null) {
         b.disabled = true;
         try {
           await ctx.actions.settingsSet(payload());
+          if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(what === "on" ? "switched_off:back_on" : "switched_off:keep_off");
           ctx.toast(said);
         } catch (e) {
           b.disabled = false;

@@ -1807,6 +1807,7 @@ function _autoPointsCard(ctx, el, cs, calData) {
   if (!a || !a.points || !s || s.beacon_auto_told === true || tuneLivePhase(ctx.state) === "sample") return null;
   if (!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin)) return null;
   const on = s.beacon_auto_calibrate === true;
+  if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("auto_points_card:shown");
   const line = (text) => el("div", { style: "font-size:13px;line-height:1.5;margin-bottom:8px" }, text);
   const card = el("div", { class: "card", "data-auto-points": "card", style: "margin-bottom:14px" }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px" }, t("Points PadSpan took by itself")),
@@ -1822,6 +1823,7 @@ function _autoPointsCard(ctx, el, cs, calData) {
       b.disabled = true;
       try {
         await ctx.actions.settingsSet({ ...payload, beacon_auto_told: true });
+        if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(attr === "stop" ? "auto_points_card:stop" : "auto_points_card:keep");
         if (toast) ctx.toast(toast);
       } catch (e) {
         b.disabled = false;
@@ -2235,6 +2237,9 @@ function _modelTab(ctx, el, cs, calData) {
   const age = ctx.state.dataMode === "live" ? agedPoints(pts, [...(ctx.state.live?.snapshot?.ble?.radios || []),
     // One placed on the map is the house's own, offline just now or not.
     ...(ctx.state.live?.snapshot?.ble?.radios || []).length ? Object.keys(ctx.state.model?.scanner_positions_m || {}).map(source => ({ source })) : []]) : null;
+  if (age && age.total && ctx.actions.telemetryOnce) {
+    ctx.actions.telemetryOnce(!age.aged ? "aged_points:none" : age.aged * 2 < age.total ? "aged_points:some" : "aged_points:half_up");
+  }
   const ageLines = !age ? [] : [
     age.aged ? t("{n} of {total} points were taken when other receivers were in use.", { n: age.aged, total: age.total })
       + (age.auto ? " " + t("The points PadSpan takes by itself at pinned beacons are not counted.") : "") : "",
