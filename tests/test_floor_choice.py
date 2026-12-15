@@ -199,6 +199,27 @@ def test_a_clear_choice_says_so_and_a_close_one_does_not():
     assert coord._floor_lead == {}
 
 
+def test_a_room_drawn_again_or_a_receiver_moved_is_used_at_the_next_poll():
+    """Redrawing a room left the number of rooms as it was, and what the floors are weighed by was made from the old
+    drawing until a restart."""
+    from dataclasses import replace
+    pts = fs.points(fs.THIN)
+    coord = fs.coordinator(fs.THIN, ON, points=pts, radio=_radio(fs.THIN, pts, _judge(fs.THIN, pts)))
+    fs.walk(coord, fs.THIN, [(30, (6.0, 6.0, "main"))])
+    first = coord._floor_house[0]
+    fs.walk(coord, fs.THIN, [(30, (6.0, 6.0, "main"))])
+    assert coord._floor_house[0] is first                   # nothing changed: not made again
+    model = coord.hass.data[DOMAIN]["model"]
+    rooms = {r: {**g, "points_m": [[x, y / 2] for x, y in g["points_m"]]} if r == "upper 00" else g for r, g in fs.THIN.rooms.items()}
+    model.room_geometry_m = lambda: rooms
+    fs.walk(coord, fs.THIN, [(30, (6.0, 6.0, "main"))])
+    second = coord._floor_house[0]
+    assert second is not first
+    model.h = replace(fs.THIN, receivers={**fs.THIN.receivers, "a": (4.0, 2.0, "basement", 2.2)})
+    fs.walk(coord, fs.THIN, [(30, (6.0, 6.0, "main"))])
+    assert coord._floor_house[0] is not second
+
+
 def test_the_refresh_asks_only_while_the_switch_is_on_and_once_it_is_turned_on(monkeypatch):
     pts = fs.points(fs.THIN)
     geo, site = fs.THIN.rooms, fs.THIN.site()
