@@ -45,9 +45,11 @@ from typing import Any
 WINDOW_S = 40.0         # what is looked at together; everything below is counted in these, so in time, not in polls
 WINDOW_MIN = 3          # polls in one, at least
 SETTLED_WINDOWS = 4     # the same signal for this long before a device is judged on all of it
-KEEP_WINDOWS = 10       # what is judged together reaches about this far back
-BACK_WINDOWS = 3        # a signal back to what it was within this long was a swing
-RECENT_WINDOWS = 2      # steady evidence for this long is never held back
+KEEP_WINDOWS = 15       # what is judged together reaches about this far back
+SMALL_AFTER = 5         # a lead smaller than the ordinary one moves a device to another floor only after this long
+BACK_WINDOWS = 1        # a signal back to what it was within this long was a swing
+RECENT_WINDOWS = 2      # steady evidence for this long is never held back: a floor's lead in each of them,
+VOTE_WINDOWS = 2        # ...and a room's votes in these
 REF_WINDOWS = 15        # what a receiver heard before: about this far back
 MIN_READINGS = 3        # readings, or polls, before a receiver has something to compare with
 SPREAD_MIN = 4.0        # dB squared: no receiver is steadier than 2 dB
@@ -64,14 +66,13 @@ def window_polls(poll_s: float) -> int:
 
 
 def fresh(window: int, usual: float = USUAL) -> dict[str, Any]:
-    """window: polls in one. ref: {receiver: [readings, mean, spread, polls it could have heard, polls it did]}, what it
+    """window: polls in one. looks: each window's [polls, {floor: sum of its scores}], newest last. ref: {receiver: [readings, mean, spread, polls it could have heard, polls it did]}, what it
     was before; last: the window's polls; now: {receiver: [sum, readings, polls it could have]} of them."""
     return {"window": window, "calm": 0, "polls": 0.0, "ref": {}, "last": deque(), "now": {}, "usual": usual, "before": None,
-            "votes": deque(maxlen=round(RECENT_WINDOWS * window)), "floors": {}, "n": 0.0,
-            "recent": deque(maxlen=round(RECENT_WINDOWS * window)), "floor": "", "held": ""}
+            "votes": deque(maxlen=VOTE_WINDOWS * window), "looks": deque(maxlen=KEEP_WINDOWS), "floor": "", "held": ""}
 
 
-_JUDGED = ("calm", "polls", "ref", "votes", "floors", "n", "recent", "floor")      # what a false alarm gives back
+_JUDGED = ("calm", "polls", "ref", "votes", "looks", "floor")      # what a false alarm gives back
 
 
 def step(st: dict[str, Any], readings: dict[str, float], noise: float, alive: set[str] | None = None) -> bool:
@@ -196,31 +197,30 @@ def floor(st: dict[str, Any], scores: dict[str, float], shown: str, lead_db: flo
     """The floor all of it together says, or None while the device is not settled (then it is as without this).
     scores: every floor's score this poll, in dB; shown: the floor it is on now; lead_db: the lead another floor needs
     on one look."""
+    looks = st["looks"]
+    if not looks or looks[-1][0] >= st["window"]:
+        looks.append([0, {}])
+    looks[-1][0] += 1
     for f, v in scores.items():
-        st["floors"][f] = st["floors"].get(f, 0.0) + v
-    st["n"] += 1.0
-    keep = float(KEEP_WINDOWS * st["window"])
-    if st["n"] > keep:                      # older polls count less and less
-        for f in st["floors"]:
-            st["floors"][f] *= keep / st["n"]
-        st["n"] = keep
-    st["recent"].append(scores)
+        looks[-1][1][f] = looks[-1][1].get(f, 0.0) + v
     now = st["floor"] or shown
-    if not settled(st) or now not in st["floors"]:
+    if not settled(st) or now not in scores:
         st["floor"] = ""
         return None
-    best = max(st["floors"], key=lambda f: st["floors"][f])
-    if best == now or (st["floors"][best] - st["floors"][now]) / st["n"] < lead_db / math.sqrt(st["n"] / st["window"]):
-        best = now
-        if len(st["recent"]) == st["recent"].maxlen:        # steady for this long: a move the signal did not show
-            late = {f: sum(s.get(f, -math.inf) for s in st["recent"]) / len(st["recent"]) for f in scores}
-            top = max(late, key=lambda f: late[f])
-            if late[top] - late.get(now, -math.inf) >= lead_db:
-                best, st["floors"], st["n"] = top, {}, 0.0
-                for s in st["recent"]:
-                    for f, v in s.items():
-                        st["floors"][f] = st["floors"].get(f, 0.0) + v
-                    st["n"] += 1.0
+    mean = means(st)
+    best = max(scores, key=lambda f: mean[f])
+    if best != now:
+        if mean[best] - mean[now] < lead_db / math.sqrt(max(1, len(looks) - SMALL_AFTER)):
+            best = now
+    if best == now:
+        full = [(n, sums) for n, sums in looks if n >= st["window"]][-RECENT_WINDOWS:]
+        for f in scores:                    # steady for this long: a move the signal did not show
+            if f != now and len(full) == RECENT_WINDOWS and all(
+                    (sums.get(f, -math.inf) - sums.get(now, 0.0)) / n >= lead_db for n, sums in full):
+                best = f
+        if best != now:
+            while len(looks) > RECENT_WINDOWS + 1:
+                looks.popleft()
     if best != now:
         st["votes"].clear()                 # the rooms of the floor it leaves have no say in this one's
     st["floor"] = best
@@ -229,7 +229,8 @@ def floor(st: dict[str, Any], scores: dict[str, float], shown: str, lead_db: flo
 
 def means(st: dict[str, Any]) -> dict[str, float]:
     """Each floor's mean score over what is judged together."""
-    return {f: v / st["n"] for f, v in st["floors"].items()} if st["n"] else {}
+    n = sum(k for k, _s in st["looks"])
+    return {f: sum(s.get(f, 0.0) for _k, s in st["looks"]) / n for f in st["looks"][-1][1]} if n else {}
 
 
 def vote(st: dict[str, Any], room: str) -> None:
