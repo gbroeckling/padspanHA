@@ -738,6 +738,8 @@ class CalibrationStore:
                 del sec[source]
                 model_keys_removed += 1
 
+        # When: a robovac's stored reading from before now never brings this receiver's readings back (robot_beacon._gone).
+        self.data.setdefault("cleared", {})[source] = _now_iso()
         await self.store.async_save(self.data)
         return {
             "readings_removed": readings_removed,

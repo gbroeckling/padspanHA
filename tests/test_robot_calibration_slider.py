@@ -448,7 +448,7 @@ async def test_on_heavy_the_stills_the_clean_proved_become_points(house, level, 
     assert bool(short) is stills_in, [(p.get("duration_s"), p.get("label")) for p in cal.points]
 
 
-# ── earlier cleans judged again (async_points_again; the owner, 2026-12-15) ─────────────────────────────────────
+# ── earlier cleans judged again (async_earlier; the owner, 2026-12-15) ─────────────────────────────────────
 
 async def _an_old_clean(rig, level="heavy"):
     """A clean with stills whose record says what 0.38.351 said of it: its tag fell off (it never did), nothing proven,
@@ -471,35 +471,41 @@ def _points(rig):
     return rb.status_block(rig.hass, rig.vs)["points"]
 
 
-async def test_an_earlier_clean_judged_again_adds_its_points_once_with_its_own_undo(house):
+async def test_an_earlier_clean_is_listed_first_and_added_only_when_picked(house):
     rig, cal, backups, _told = house
     old, store = await _an_old_clean(rig)
     own = {"id": "cp_own", "x_m": 90.0, "y_m": 90.0, "floor_id": "main", "label": "mine", "weight": 1.0}
     cal.points.append(dict(own))
-    assert await rig.eng._add_points(old["id"]) == 0 and len(cal.points) == 1, "what the clean was told: nothing"
+    assert await rig.eng._add_points(old["id"]) == 0, "what the clean was told: nothing"
     assert _points(rig)["again"] is True
-    done = await rig.eng.async_points_again()
+    n_recs = len(await rig.records("outing"))
+    look = await rig.eng.async_earlier()
+    (c,) = look["cleans"]
+    assert look["added"] is None and c["outing"] == old["id"] and c["fell_off"] is True and c["ended"] == old["ended"] and c["n"] > 0
+    assert cal.points == [own] and not backups and len(await rig.records("outing")) == n_recs, "a look writes nothing"
+    done = await rig.eng.async_earlier(old["id"])
     added = [p for p in cal.points if p["id"] != "cp_own"]
-    assert done["ok"] and done["added"] == len(added) > 0 and done["cleans"] == done["judged"] == 1
-    assert own in cal.points and set(backups) == {"robot_beacon"}, "the owner's own point as it was, after a backup"
+    assert done["added"] == len(added) == c["n"], "as many as the list said"
+    assert done["cleans"] == [] and own in cal.points and backups == ["robot_beacon_earlier"], "one backup, the owner's point as it was"
     assert all(p["label"].startswith(f"[robot] {old['id']} ") for p in added)
-    # Taken when the robot stood there, not now: a receiver moved since still marks it as old.
-    stood = {r["truth"]["x_m"] for r in await rig.records("still") + await rig.records("pause")}
-    assert all(p["x_m"] in stood for p in added)
     outs = [o for o in await rig.records("outing") if o["id"] == old["id"]]
     assert outs[-1]["judged"] == rb.JUDGE_V and outs[-1]["came_off"] is False and outs[-2] == old, "appended, not rewritten"
     assert "still_m" not in outs[-1]
     row = _points(rig)
-    assert row["again"] is False and row["cleans"][0]["n"] == len(added) and row["cleans"][0]["at"] == old["ended"]
-    assert any(w.startswith("robot_dwell:again_points_") for w in rig.counted)
-    # Pressed again, nothing more; its Undo takes exactly its points out, and they never come back by the button.
-    assert (await rig.eng.async_points_again())["added"] == 0 and len(cal.points) == len(added) + 1
-    assert (await rig.eng.async_undo_points(old["id"]))["removed"] == len(added) and cal.points == [own]
-    assert (await rig.eng.async_points_again())["added"] == 0 and cal.points == [own]
+    assert row["again"] is False and row["cleans"][0]["n"] == len(added) and row["cleans"][0]["ended"] == old["ended"]
+    assert any(w.startswith("robot_dwell:earlier_points_") for w in rig.counted) and "robot_dwell:earlier_looked" in rig.counted
+    # Once: it is no longer in the list, its Undo takes exactly its points out, and they never come back.
+    for _ in range(2):
+        with pytest.raises(rb.vr.RunRefused) as e:
+            await rig.eng.async_earlier(old["id"])
+        assert e.value.code == "not_found"
+        if len(cal.points) > 1:
+            assert (await rig.eng.async_undo_points(old["id"]))["removed"] == len(added)
+    assert cal.points == [own] and (await rig.eng.async_earlier())["cleans"] == []
 
 
-@pytest.mark.parametrize("why", ["no", "moved", "relinked", "off", "today", "in_already"])
-async def test_an_earlier_clean_that_must_not_count_adds_nothing(house, why):
+@pytest.mark.parametrize("why", ["no", "moved", "relinked", "off", "today"])
+async def test_an_earlier_clean_that_must_not_count_is_not_listed(house, why):
     rig, cal, _b, _told = house
     old, store = await _an_old_clean(rig)
     if why == "no":                                                          # "is the tag still on the robot?": No
@@ -512,10 +518,115 @@ async def test_an_earlier_clean_that_must_not_count_adds_nothing(house, why):
         rig.vs.data["robot"]["level"] = "off"
     elif why == "today":                                                     # told by today's rules already
         await store.async_append({**old, "versions": {"padspan": "0.38.352"}})
-    elif why == "in_already":                                                # points of its own from before a restart lost its row
-        cal.points.append({"id": "cp_1", "label": f"[robot] {old['id']} Kitchen (tag 0.1 m above the floor)", "x_m": 0.0, "y_m": 0.0})
-    n = len(cal.points)
-    assert (await rig.eng.async_points_again())["added"] == 0 and len(cal.points) == n
+    assert (await rig.eng.async_earlier())["cleans"] == [] and cal.points == []
+
+
+async def test_an_earlier_clean_with_no_backup_is_left_for_the_next_press(house, monkeypatch):
+    rig, cal, _b, _told = house
+    old, _store = await _an_old_clean(rig)
+    real = ws_backup._auto_backup
+
+    async def _fail(hass, note, keys, **kw):
+        return None
+    monkeypatch.setattr(ws_backup, "_auto_backup", _fail)
+    with pytest.raises(rb.vr.RunRefused) as e:
+        await rig.eng.async_earlier(old["id"])
+    assert e.value.code == "no_backup" and cal.points == [] and "robot_dwell:points_not_backed_up" in rig.counted
+    monkeypatch.setattr(ws_backup, "_auto_backup", real)
+    assert (await rig.eng.async_earlier(old["id"]))["added"] == len(cal.points) > 0
+
+
+async def test_points_whose_entry_was_lost_get_their_undo_back_and_never_go_in_twice(house):
+    """PadSpan stopped before the manifest was saved, or (until 2026-12-15) a restart dropped the entry: the points are in
+    calibration, and the list knows nothing of them."""
+    rig, cal, _b, _told = house
+    old, store = await _an_old_clean(rig)
+    await rig.eng.async_earlier(old["id"])
+    first = [dict(p) for p in cal.points]
+    store.data["added"].clear()
+    cal.points = cal.points[:1]                                             # stopped after the first point
+    await store.async_append(old)                                           # ...and before the clean was told anew
+    store.data["judged"].clear()
+    look = await rig.eng.async_earlier()
+    assert [c["n"] for c in look["cleans"]] == [len(first) - 1], "the rest of it, and not the one already in"
+    await rig.eng.async_earlier(old["id"])
+    spots = sorted((p["x_m"], p["y_m"]) for p in cal.points)
+    assert spots == sorted((p["x_m"], p["y_m"]) for p in first)
+    assert _points(rig)["cleans"][0]["n"] == len(first)
+    assert (await rig.eng.async_undo_points(old["id"]))["removed"] == len(first) and cal.points == []
+
+
+async def test_an_undo_waits_until_the_cleans_points_are_in(house, monkeypatch):
+    import asyncio
+    rig, cal, _b, _told = house
+    old, _store = await _an_old_clean(rig)
+    real, gate, started = cal.async_add_point, asyncio.Event(), asyncio.Event()
+
+    async def _slow(point, auto_cap=None):
+        started.set()
+        await gate.wait()
+        return await real(point, auto_cap)
+    monkeypatch.setattr(cal, "async_add_point", _slow)
+    adding = asyncio.ensure_future(rig.eng.async_earlier(old["id"]))
+    await asyncio.wait_for(started.wait(), 5)
+    undo = asyncio.ensure_future(rig.eng.async_undo_points(old["id"]))
+    await asyncio.sleep(0)
+    assert not undo.done()
+    gate.set()
+    n = (await adding)["added"]
+    assert (await undo)["removed"] == n > 0 and cal.points == []
+    assert _points(rig)["cleans"][0]["undone"] is True
+
+
+@pytest.mark.parametrize("how", ["aside", "cleared"])
+async def test_an_old_reading_goes_by_the_houses_rooms_and_receivers_of_today(house, monkeypatch, how):
+    """Since the clean a room was renamed, and a receiver was set aside on the Cleanup card or cleared by Radio Reset:
+    its readings from before then never come back from the records, another's from after its own date do."""
+    rig, cal, _b, _told = house
+    old, _store = await _an_old_clean(rig)
+    from tests.robot_beacon_rig import RX
+    rx = sorted(RX)
+    later, before = rb._iso(old["ts"] + 3600), rb._iso(old["ts"] - 86400)
+    from custom_components.padspan_ha import vacuum_import as vi
+    monkeypatch.setattr(vi, "room_of", lambda hass, fl, x, y: "Den")
+    rig.hass.data[DOMAIN][vi.DATA_VACUUM] = rig.vs
+    rig.vs.data["cleanup"] = {"aside": {rx[0]: {"before": later if how == "aside" else before, "readings": {}}}}
+    cal.data = {"cleared": {rx[0]: later} if how == "cleared" else {rx[1]: before}}
+    assert (await rig.eng.async_earlier(old["id"]))["added"] > 0
+    heard = {r["source"] for p in cal.points for r in p["scanner_readings"]}
+    assert heard == set(rx[1:]), "only a reading from before the date is left out"
+    assert {p["room"] for p in cal.points} == {"Den"}
+
+
+def test_every_clean_with_points_in_calibration_keeps_its_undo():
+    def e(i, n, undone=False):
+        return {"n": n, "undone": undone, "at": f"2026-12-{i:03d}"}
+    added = {**{f"live{i}": e(i, 2) for i in range(60)}, **{f"gone{i}": e(i, 2, True) for i in range(60)},
+             **{f"zero{i}": e(i, 0) for i in range(60)}}
+    kept = rb._kept(added)
+    assert sum(k.startswith("live") for k in kept) == 60 and sum(k.startswith("gone") for k in kept) == rb.ADDED_KEPT
+    assert sum(k.startswith("zero") for k in kept) == rb.ZERO_KEPT and "gone59" in kept and "zero59" in kept
+
+
+async def test_the_card_gets_every_clean_whose_points_are_in(house):
+    rig, _cal, _b, _told = house
+    store = await rb.BS.store_for(rig.hass)
+    store.data["added"] = {f"bo_{i:02d}": {"n": i % 2, "readings": 3, "at": f"2026-12-{i + 1:02d}T00:00:00+00:00"} for i in range(20)}
+    rows = _points(rig)["cleans"]
+    assert [r["outing"] for r in rows[:5]] == [f"bo_{i:02d}" for i in range(19, 14, -1)]
+    assert {r["outing"] for r in rows} >= {f"bo_{i:02d}" for i in range(1, 20, 2)}
+
+
+def test_a_robot_forgotten_takes_its_cleans_with_it():
+    man = {"added": {"a": {"n": 1, "robot_id": "2"}, "b": {"n": 1}}, "judged": {"2": 1, "1": 1}}
+    assert rb.forget_robot(man, "2") is True
+    assert man == {"added": {"b": {"n": 1}}, "judged": {"1": 1}} and rb.forget_robot(man, "2") is False
+
+
+def test_a_clean_told_anew_is_still_one_clean_for_the_findings():
+    from custom_components.padspan_ha import vacuum_findings as vf
+    o = {"kind": "outing", "id": "bo_1", "ts": 5.0, "floor_id": "main", "frame": "ok", "track": [[0, 0.0, 0.0], [1, 1.0, 0.0]]}
+    assert len(vf.tracks([o, {**o, "judged": 1}])) == 1
 
 
 def test_no_reading_from_after_a_tag_did_fall_off_counts_when_judged_again():
@@ -530,3 +641,13 @@ def test_no_reading_from_after_a_tag_did_fall_off_counts_when_judged_again():
     third = len(recs) // 3
     tag, _came = rb.judge(recs[:third] + [{**r, "readings": heard} for r in recs[third:]])
     assert [r["id"] for r in recs[third:] if tag[r["id"]] == "proven"] == []
+
+
+async def test_radio_reset_notes_when_for_the_records_kept_elsewhere():
+    from custom_components.padspan_ha import calibration_store as cs
+    from tests.conftest import MockStore
+    st = cs.CalibrationStore.__new__(cs.CalibrationStore)
+    st.store = MockStore()
+    st.data = {"points": [{"id": "cp_1", "scanner_readings": [{"source": "a"}, {"source": "b"}]}], "model": {}}
+    await st.async_remove_scanner("a")
+    assert set(st.data["cleared"]) == {"a"} and rb._iso_ts(st.data["cleared"]["a"]) is not None

@@ -86,7 +86,8 @@ MOVED_RECHECK_S = 5.0                # moved while paused: the robot read again 
 LIVE_UNDO_S = 60.0                   # a live "fell off" proven wrong this soon: before anyone could have put a tag back
 ZERO_KEPT = 5                        # the manifest's "added": cleans that added no point, kept apart from ADDED_KEPT
 JUDGE_V = 1                          # the rules that tell whether the tag rode a clean (TagWatch, the dock check). Up by one
-#                                      when they change: earlier cleans can then be judged again (async_points_again)
+#                                      when they change: earlier cleans can then be judged again (async_earlier)
+EARLIER_BACKUP_S = 3600.0            # earlier cleans added one after another share the backup from before the first
 JUDGED_SINCE = (0, 38, 352)          # rules 1's first version; a clean recorded since carries its number from 0.38.354 on
 POSE_CATCHUP_S = 6.0                 # the first position reported this soon after a Pause shows is where it stopped
 RESUME_SHOW_S = 15.0                 # a resume shows by then, else one retry and as long again
@@ -326,7 +327,9 @@ def _dock_xy(lk: dict | None) -> tuple[float, float] | None:
     return None
 
 
-ADDED_KEPT = 20                      # the manifest's "added": the last this many cleans that added points
+ADDED_KEPT = 20                      # the manifest's "added": this many cleans whose points were taken out again
+LIVE_KEPT = 400                      # ...and this many with points in calibration, so each one's Undo stays
+ROWS_LIVE = 40                       # the card's rows: the newest cleans, and up to this many with points in calibration
 # Why a reading of a clean did or did not become a point, for the robot's card (2026-12-14: a clean of 57 readings that
 # added none showed nothing at all): added, covered (a point already lies close: vacuum_use.decide_stop), survey (a
 # test spot, kept for scoring), fell_off (the clean was marked fell off), tag (not proven on the robot), level (a still
@@ -335,14 +338,32 @@ POINT_WHY = ("added", "covered", "survey", "fell_off", "tag", "level", "waiting"
 
 
 def _kept(added_by: dict) -> dict:
-    """The manifest's "added" pruned: the newest ADDED_KEPT cleans that added points (their Undo, and their spots'
-    shares through clean_owners), and apart from them the newest ZERO_KEPT that added none (shown with their reasons)."""
+    """The manifest's "added" pruned: the newest LIVE_KEPT cleans with points in calibration (their Undo, and their
+    spots' shares through clean_owners), the newest ADDED_KEPT whose points were taken out again, and the newest
+    ZERO_KEPT that added none (shown with their reasons)."""
     def at(k: str) -> str:
         return str((added_by[k] or {}).get("at") or "")
-    pts = sorted((k for k, v in added_by.items() if isinstance(v, dict) and int(v.get("n") or 0) > 0), key=at)
-    zero = sorted((k for k, v in added_by.items() if isinstance(v, dict) and not int(v.get("n") or 0) > 0), key=at)
-    keep = set(pts[-ADDED_KEPT:]) | set(zero[-ZERO_KEPT:])
+    kinds: dict[str, list[str]] = {"live": [], "undone": [], "zero": []}
+    for k in sorted((k for k, v in added_by.items() if isinstance(v, dict)), key=at):
+        v = added_by[k]
+        kinds["zero" if not int(v.get("n") or 0) > 0 else "undone" if v.get("undone") else "live"].append(k)
+    keep = {*kinds["live"][-LIVE_KEPT:], *kinds["undone"][-ADDED_KEPT:], *kinds["zero"][-ZERO_KEPT:]}
     return {k: v for k, v in added_by.items() if k in keep}
+
+
+def _entry(entry: Any, mine: list[dict], labelled: list[dict]) -> dict:
+    """A clean's entry in the manifest's "added", with the points calibration has labelled as its own that the entry
+    does not know: PadSpan stopped before the entry was saved, or a restart dropped it (until 2026-12-15). Each is its
+    reading's, by its place: it never goes in twice, and its Undo is back."""
+    was = dict(entry) if isinstance(entry, dict) else {}
+    if was.get("undone") or not labelled:
+        return was
+    at = [(float(p["x_m"]), float(p["y_m"])) for p in labelled if isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float))]
+    pts = set(was.get("pts") or [])
+    new = {str(r.get("id")) for r in mine if isinstance((r.get("truth") or {}).get("x_m"), (int, float)) and any(
+        math.hypot(x - float(r["truth"]["x_m"]), y - float(r["truth"]["y_m"])) < 0.005 for x, y in at)} - pts
+    return {**was, "pts": sorted(pts | new), "recs": sorted({*(was.get("recs") or []), *new}),
+            "n": int(was.get("n") or 0) + len(new)} if new else was
 
 
 def _why_counts(why: dict[str, str]) -> dict[str, int]:
@@ -493,7 +514,7 @@ class BeaconEngine:
         self._stop_unsub = None
         self._recovered = False
         self._deciding = False
-        self._points_lock = asyncio.Lock()     # readings going into calibration: one clean after another
+        self._earlier_backed = -math.inf       # when calibration was last backed up before an earlier clean's points
         self._own: list = []                   # the program's own context ids, the last OWN_CONTEXTS
         self._pose: dict | None = None
         self._moves: list[tuple[float, float, float]] = []
@@ -1188,20 +1209,21 @@ class BeaconEngine:
 
     async def _add_points_safe(self, outing_id: str) -> int:
         try:
-            async with self._points_lock:                # a clean's end, an answer and the button, one after another
+            async with (await BS.store_for(self.hass)).points_lock:
                 return await self._add_points(outing_id)
         except Exception:  # noqa: BLE001 — a point not added is a point not added, never a clean disturbed
             _quiet_error("robot_beacon:add_points")
             return 0
 
-    async def _add_points(self, outing_id: str) -> int:
+    async def _add_points(self, outing_id: str, told: dict | None = None) -> int:
         """Each pause of this clean that counts (S.scorable: every gate, the tag proven or answered Yes), never a
         survey cell's (the scoreboard's held-out set stays honest), into calibration as a NEW point by the slider
         (vacuum_use.decide_stop, PadSpan's own error there from S.published): only by a level set on the robot's
         card itself (vacuum_use.level_picked), never one from before it. Each pause is decided once (the manifest's
         "added"); nothing already in calibration is changed but the shares at a spot visited again on Heavy or Medium
         (vacuum_use.decide_stop, async_add_stop). Calibration is backed up before the first point of a
-        clean. On Heavy a natural still the clean proved taken with the tag on goes in the same way (2026-12-14: the
+        clean. told: what an earlier clean is told by today's rules (async_earlier, its backup made), not its record
+        yet. On Heavy a natural still the clean proved taken with the tag on goes in the same way (2026-12-14: the
         owner's clean of 101 minutes stood still 54 times and added nothing), never one within P.PROBE_CLEAR_M of a
         survey cell. How many went in."""
         level = vu.level_picked(self.vs)
@@ -1213,19 +1235,42 @@ class BeaconEngine:
             return 0
         store = await BS.store_for(hass)
         data, outings, answers = S.split(await store.async_records(("pause", "still", "outing", "answer")))
+        if told is not None:
+            outings[outing_id] = told
         o = outings.get(outing_id)
         if not isinstance(o, dict) or not self._ours(o):
             return 0
         man = store.data
         added_by = man.setdefault("added", {})
-        was = added_by.get(outing_id) if isinstance(added_by.get(outing_id), dict) else {}
+        mine = [r for r in data if r.get("outing") == outing_id and r.get("kind") in ("pause", "still")]
+        was = _entry(added_by.get(outing_id), mine, vu.labelled(cal.list_points(), outing_id))
         if was.get("undone"):
             return 0                                     # its points were taken out: never back by an answer
         seen, pts = set(was.get("recs") or []), set(was.get("pts") or [])
-        mine = [r for r in data if r.get("outing") == outing_id and r.get("kind") in ("pause", "still")]
+        survey = (man.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
+        why, todo = self._todo(mine, level, o, outings, answers, survey, seen, pts)
+        added = 0
+        try:
+            if todo:
+                added = await self._points_in(todo, level, cal, outing_id, seen, pts, why, backed=told is not None)
+        finally:
+            # Written even when adding failed part-way: the points already in are never added twice.
+            new = len(pts - set(was.get("pts") or []))
+            added_by = man.setdefault("added", {})       # as it is now: another robot's clean may have been written
+            if mine and (was.get("why") != _why_counts(why) or new):
+                added_by[outing_id] = {"recs": sorted(seen), "pts": sorted(pts), "n": int(was.get("n") or 0) + new,
+                                       "level": level if new else was.get("level"), "at": _iso(_now()), "ended": o.get("ended"),
+                                       "readings": len(mine), "why": _why_counts(why), **self._mark()}
+                man["added"] = _kept(added_by)
+                await store.async_save_manifest()
+        return added
+
+    def _todo(self, mine: list, level: str, o: dict, outings: dict, answers: dict, survey: list, seen: set,
+              pts: set) -> tuple[dict[str, str], list]:
+        """A clean's readings: (why each one cannot become a point now, the ones that can, each with its stop)."""
         why: dict[str, str] = {}
         todo = []
-        survey = (man.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
+        gone = self._gone()
         for r in mine:
             rid = str(r.get("id"))
             if rid in seen:
@@ -1235,85 +1280,137 @@ class BeaconEngine:
             stop = None
             if w is None:
                 stop = pause_stop(r, top=math.inf) if r.get("kind") == "still" else pause_stop(r)
+                ts = float(r.get("ts") or 0.0)
+                if stop is not None and any(ts < gone.get(x["source"], 0.0) for x in stop["readings"]):
+                    stop["readings"] = [x for x in stop["readings"] if ts >= gone.get(x["source"], 0.0)]
+                    stop = stop if len(stop["readings"]) >= 3 else None
                 w = "rx3" if stop is None else "waiting"
             why[rid] = w
             if stop is not None:
+                # The room it is in now: one renamed or drawn anew since the reading goes by today's name.
+                stop["room"] = vi.room_of(self.hass, stop["floor_id"], stop["x_m"], stop["y_m"]) or stop["room"]
                 todo.append((r, stop))
-        added = 0
-        try:
-            if todo:
-                added = await self._points_in(todo, level, cal, outing_id, seen, pts, why)
-        finally:
-            # Written even when adding failed part-way: the points already in are never added twice.
-            new = len(pts - set(was.get("pts") or []))
-            if mine and (was.get("why") != _why_counts(why) or new):
-                added_by[outing_id] = {"recs": sorted(seen), "pts": sorted(pts), "n": int(was.get("n") or 0) + new,
-                                       "level": level if new else was.get("level"), "at": o.get("ended") or _iso(_now()),
-                                       "readings": len(mine), "why": _why_counts(why), **self._mark()}
-                man["added"] = _kept(added_by)
-                await store.async_save_manifest()
-        return added
+        return why, todo
 
-    async def async_points_again(self) -> dict:
-        """Earlier cleans judged again by today's rules, and the points their readings are good for added (the owner,
-        2026-12-15: a clean of 57 readings from before 0.38.352 had been told its tag fell off, which it never did, and
-        added none). Only a button on the robot's card does this, and the question before it says the tag must have
-        stayed on. Of this robot's cleans only those judged by older rules, driven on the map as it is linked now, with
-        no "No" to "is the tag still on?", and with no point in calibration from before. What the clean is told now is
-        written as its outing's newer record (split takes the last); the points go in by _add_points, as after a clean,
-        each clean with its own Undo. {"ok", "added", "cleans": that added some, "judged": how many were looked at}."""
-        hass = self.hass
-        cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-        done = {"ok": True, "added": 0, "cleans": 0, "judged": 0}
-        if vu.level_picked(self.vs) in (None, "off") or cal is None:
-            return done
-        store = await BS.store_for(hass)
-        recs = await store.async_records()
-        data, outings, answers = S.split(recs)
+    def _gone(self) -> dict[str, float]:
+        """Receivers whose readings from before a time no longer count: set aside on the Cleanup card ("it was moved"),
+        or cleared by Radio Reset. A reading kept in the records from before then never brings them back."""
+        dom = self.hass.data.get(DOMAIN, {})
+        house = getattr(dom.get(vi.DATA_VACUUM), "data", None) or {}
+        cal = getattr(dom.get(DATA_CALIBRATION), "data", None) or {}
+        dates = [(src, (v or {}).get("before")) for src, v in ((house.get("cleanup") or {}).get("aside") or {}).items()]
+        out: dict[str, float] = {}
+        for src, before in [*dates, *(cal.get("cleared") or {}).items()]:
+            ts = _iso_ts(str(before or "").replace("Z", "+00:00"))
+            if ts is not None:
+                out[str(src)] = max(ts, out.get(str(src), 0.0))
+        return out
+
+    async def _earlier(self, store: BS.BeaconStore, cal, level: str) -> list[dict]:
+        """This robot's earlier cleans that still have calibration points to give, judged by today's rules, newest
+        first: {"outing", "ended", "readings", "n": how many points, "fell_off": it was told its tag fell off, "told":
+        its outing as it is told now}. Never one today's rules judged already, driven on a map lined up otherwise than
+        now, answered "No" to "is the tag still on?", undone, or whose tag came off by today's rules too."""
+        data, outings, answers = S.split(await store.async_records())
         link = _h8((self.vs.data.get("link") or {}).get("to_m"))
+        by: dict[str, list[dict]] = {}
+        for r in data:
+            if r.get("outing"):
+                by.setdefault(str(r["outing"]), []).append(r)
         nights = [r for r in data if r.get("kind") == "dock" and r.get("when") == "night" and not r.get("tag_off")
                   and self._ours(r)]
-        added_by = store.data.get("added") or {}
-        for oid, o in sorted(outings.items(), key=lambda kv: float(kv[1].get("ts") or 0)):
-            mine = [r for r in data if r.get("outing") == oid]
-            if (not self._ours(o) or o.get("frame") != "ok" or judged_by(o) >= JUDGE_V
-                    or (answers.get(oid) or {}).get("on") is False or (added_by.get(oid) or {}).get("undone")
-                    or not any(r.get("kind") in ("pause", "still") for r in mine)
-                    or any((r.get("truth") or {}).get("link") != link for r in mine)
-                    or (oid not in added_by and vu.labelled(cal.list_points(), oid))):
+        out = []
+        for oid, o in outings.items():
+            got = by.get(str(oid)) or []
+            mine = [r for r in got if r.get("kind") in ("pause", "still")]
+            was = _entry((store.data.get("added") or {}).get(oid), mine, vu.labelled(cal.list_points(), str(oid)))
+            if (not mine or not self._ours(o) or o.get("frame") != "ok" or judged_by(o) >= JUDGE_V or was.get("undone")
+                    or (answers.get(oid) or {}).get("on") is False
+                    or any((r.get("truth") or {}).get("link") != link for r in got)):
                 continue
             end = float(o.get("ts") or 0)
             near = [n for n in nights if 0 <= end - float(n.get("ts") or 0) <= DOCK_REF_DAYS * 86400.0]
-            tag, came = await hass.async_add_executor_job(judge, mine, near)
-            done["judged"] += 1
+            tag, came = await self.hass.async_add_executor_job(judge, got, near)
             if came:
-                continue                                 # came off by today's rules too: the clean stays as it was told
+                continue
             # Nothing it had is taken away: a reading proven, or held for the owner's answer, stays at least that.
             had = {k: w for k, w in (o.get("tag") or {}).items() if w in ("proven", "held") and tag.get(k) != "proven"}
-            new = {**{k: v for k, v in o.items() if k != "still_m"}, "tag": {**tag, **had}, "came_off": False,
-                   "judged": JUDGE_V}
-            if not await store.async_append(new):
-                continue
-            n = await self._add_points_safe(oid)
-            done["added"] += n
-            done["cleans"] += 1 if n else 0
-        store.data.setdefault("judged", {})[self._rid()] = JUDGE_V
-        await store.async_save_manifest()
-        if not done["added"]:
-            vi.count_event(hass, "robot_dwell:again_points_0")
-        elif done["added"] < 21:
-            vi.count_event(hass, "robot_dwell:again_points_1_20")
+            told = {**o, "tag": {**tag, **had}, "came_off": False, "judged": JUDGE_V}
+            survey = (store.data.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
+            _why, todo = self._todo(mine, level, told, {**outings, oid: told}, answers, survey,
+                                    set(was.get("recs") or []), set(was.get("pts") or []))
+            n = self._would_add(todo, level, cal, str(oid))
+            if n:
+                out.append({"outing": str(oid), "ended": o.get("ended"), "readings": len(mine), "n": n,
+                            "fell_off": bool(o.get("came_off")), "told": told})
+        return sorted(out, key=lambda c: str(c["ended"] or ""), reverse=True)
+
+    def _would_add(self, todo: list, level: str, cal, outing_id: str) -> int:
+        """How many of these readings would become points (_points_in's own rule, on a copy of the points)."""
+        rooms, points, n = self._rooms_flat(), list(cal.list_points()), 0
+        me, runs = self._owners(outing_id)
+        for r, stop in todo:
+            w = vu.decide_stop(level, stop, points, rooms, runs, me, pause_off_m(r))
+            if w is not None:
+                points.append(vu.stop_point(outing_id, stop, w, "", vr.TAG_Z_M, 0.0))
+                n += 1
+        return n
+
+    async def async_earlier(self, outing_id: str | None = None) -> dict:
+        """Earlier cleans judged again by today's rules (the owner, 2026-12-15: a clean of 57 readings from before
+        0.38.352 had been told its tag fell off, which it never did, and added none). Without an outing: only looks,
+        nothing is written but that there is none left. With one, picked by the owner on the robot's card under the
+        question whether its tag stayed on: its points into calibration by the slider after a backup, as after a clean
+        (_add_points), with its own Undo; then what it is told now, as its outing's newer record (split takes the last).
+        {"ok", "added": None for a look, "cleans": the ones left (_earlier)}."""
+        hass, level = self.hass, vu.level_picked(self.vs)
+        cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        if cal is None:
+            raise vr.RunRefused("not_ready", "PadSpan is still loading")
+        if level in (None, "off"):
+            return {"ok": True, "added": None, "cleans": []}
+        store, added = await BS.store_for(hass), None
+        async with store.points_lock:
+            cleans = await self._earlier(store, cal, level)
+            if outing_id is not None:
+                c = next((x for x in cleans if x["outing"] == outing_id), None)
+                if c is None:
+                    raise vr.RunRefused("not_found", "That clean is no longer in the list")
+                if _now() - self._earlier_backed > EARLIER_BACKUP_S:       # one for a round of presses: its first
+                    from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
+                    from .ws_backup import _auto_backup  # noqa: PLC0415
+                    if not await _auto_backup(hass, "Before points from the robovac's earlier cleans were added",
+                                              [CALIBRATION_STORE_KEY], slot="robot_beacon_earlier", slot_keep=3):
+                        vi.count_event(hass, "robot_dwell:points_not_backed_up")
+                        raise vr.RunRefused("no_backup", "Calibration could not be backed up, so nothing was added")
+                    self._earlier_backed = _now()
+                added = await self._add_points(outing_id, c["told"])
+                await store.async_append({k: v for k, v in c["told"].items() if k != "still_m"})
+                cleans = await self._earlier(store, cal, level)            # its points may cover another clean's spots
+            if not cleans and level == "heavy":
+                store.data.setdefault("judged", {})[self._rid()] = JUDGE_V
+                await store.async_save_manifest()
+        if added is None and cleans:
+            vi.count_event(hass, "robot_dwell:earlier_looked")
+        elif added is None:
+            vi.count_event(hass, "robot_dwell:earlier_none")
         else:
-            vi.count_event(hass, "robot_dwell:again_points_21_up")
-        if done["judged"]:
+            if not added:
+                vi.count_event(hass, "robot_dwell:earlier_points_0")
+            elif added < 6:
+                vi.count_event(hass, "robot_dwell:earlier_points_1_5")
+            elif added < 21:
+                vi.count_event(hass, "robot_dwell:earlier_points_6_20")
+            else:
+                vi.count_event(hass, "robot_dwell:earlier_points_21_up")
             await RT.async_after_records(hass, self.vs)
             from .cleanup import schedule as _cleanup_soon  # noqa: PLC0415
             _cleanup_soon(hass)
-        return done
+        return {"ok": True, "added": added, "cleans": [{k: v for k, v in c.items() if k != "told"} for c in cleans]}
 
     def _can_again(self, man: dict) -> bool:
-        """Whether the card offers it: a level is picked, and one of the robot's last cleans was judged by older rules
-        since the button was last pressed."""
+        """Whether the card offers a look at earlier cleans: a level is picked, one of the robot's last cleans is not
+        known to be judged by today's rules, and no look has found that there is nothing left."""
         if vu.level_picked(self.vs) in (None, "off") or (man.get("judged") or {}).get(self._rid()) == JUDGE_V:
             return False
         return any(isinstance(x, dict) and self._ours(x) and x.get("judged") != JUDGE_V for x in man.get("outings") or [])
@@ -1337,14 +1434,19 @@ class BeaconEngine:
             return None
         return bad if bad in ("drift", "rx3", "tag") else "checks"
 
-    async def _points_in(self, todo: list, level: str, cal, outing_id: str, seen: set, pts: set, why: dict) -> int:
-        """The readings that can, into calibration by the slider (decide_stop), after one backup. How many went in."""
-        hass = self.hass
-        rooms = self._rooms_flat()
-        added, backed = 0, False
+    def _owners(self, outing_id: str) -> tuple[dict, list]:
+        """(this clean as an owner of points, every run and clean that owns some, it last)."""
         me = {"id": outing_id, "tag": self._tag(), "undone": False, "beacon": True}
-        owners = [o_ for o_ in clean_owners(hass) if o_["id"] != outing_id] + [me]
-        runs = list(self.vs.data.get("runs") or []) + owners
+        owners = [o_ for o_ in clean_owners(self.hass) if o_["id"] != outing_id] + [me]
+        return me, list(self.vs.data.get("runs") or []) + owners
+
+    async def _points_in(self, todo: list, level: str, cal, outing_id: str, seen: set, pts: set, why: dict,
+                         backed: bool = False) -> int:
+        """The readings that can, into calibration by the slider (decide_stop), after one backup (backed: made
+        already). How many went in."""
+        hass = self.hass
+        rooms, added = self._rooms_flat(), 0
+        me, runs = self._owners(outing_id)
         for r, stop in todo:
             w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r))
             if w is not None:
@@ -1372,6 +1474,10 @@ class BeaconEngine:
         if cal is None:
             raise vr.RunRefused("not_ready", "PadSpan is still loading")
         store = await BS.store_for(self.hass)
+        async with store.points_lock:                    # never while its points are still going in
+            return await self._undo_points(store, cal, outing_id)
+
+    async def _undo_points(self, store: BS.BeaconStore, cal, outing_id: str) -> dict:
         entry = (store.data.get("added") or {}).get(outing_id)
         if not isinstance(entry, dict) or not self._ours(entry):
             raise vr.RunRefused("not_found", "That clean is no longer in the list")
@@ -1388,13 +1494,14 @@ class BeaconEngine:
     def _points_block(self, man: dict) -> dict:
         """The slider's level and this robot's last cleans with readings, newest first: how many readings, how many
         became points and why the others did not (POINT_WHY counts), each with points with its Undo."""
-        rows = [{"outing": k, "n": int(v.get("n") or 0), "level": v.get("level"), "at": v.get("at"),
+        rows = [{"outing": k, "n": int(v.get("n") or 0), "level": v.get("level"), "at": v.get("at"), "ended": v.get("ended"),
                  "undone": bool(v.get("undone")), "removed": v.get("removed"),
                  "readings": int(v.get("readings") or 0), "why": dict(v.get("why") or {})}
                 for k, v in (man.get("added") or {}).items()
                 if isinstance(v, dict) and self._ours(v) and (v.get("n") or v.get("readings"))]
         rows.sort(key=lambda r: str(r["at"] or ""), reverse=True)
-        return {"level": vu.level_picked(self.vs), "cleans": rows[:5], "again": self._can_again(man)}
+        more = [r for r in rows[5:] if r["n"] > 0 and not r["undone"]][:ROWS_LIVE]        # each with its Undo
+        return {"level": vu.level_picked(self.vs), "cleans": rows[:5] + more, "again": self._can_again(man)}
 
     def _frame_track_ok(self, o: dict, lk: dict) -> bool:
         """§21.6.4 point 2: with 20 samples or more, 80 % of them near the floor's reached raster or in a room."""
@@ -2864,6 +2971,10 @@ def forget_robot(man: dict, rid: str) -> bool:
         man["outings"] = kept
         changed = True
     if (man.get("judged") or {}).pop(rid, None) is not None:
+        changed = True
+    added = man.get("added") or {}
+    for k in [k for k, v in added.items() if isinstance(v, dict) and str(v.get("robot_id") or "1") == rid]:
+        added.pop(k, None)
         changed = True
     mine = (man.get("counts_by") or {}).pop(rid, None)
     if isinstance(mine, dict):

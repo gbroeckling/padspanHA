@@ -347,10 +347,11 @@ def beacon_points(records: list[dict]) -> list[dict]:
 
 
 def tracks(records: list[dict]) -> list[tuple[str, str, list[tuple[float, float]]]]:
-    """(the clean's id, its floor, the robot's track) for each of the last MAX_CLEANS cleans whose frame held."""
+    """(the clean's id, its floor, the robot's track) for each of the last MAX_CLEANS cleans whose frame held. A clean
+    told anew (robot_beacon.py, an earlier clean judged again) has a newer record of itself: one clean, by its last."""
     out = []
-    cleans = sorted((r for r in records or () if isinstance(r, dict) and r.get("kind") == "outing"),
-                    key=lambda r: float(r.get("ts") or 0))[-MAX_CLEANS:]
+    last = {r.get("id") or id(r): r for r in records or () if isinstance(r, dict) and r.get("kind") == "outing"}
+    cleans = sorted(last.values(), key=lambda r: float(r.get("ts") or 0))[-MAX_CLEANS:]
     for r in cleans:
         if r.get("frame") not in (None, "ok"):
             continue

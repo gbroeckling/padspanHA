@@ -30,7 +30,7 @@
 // Drawn by the card only for an administrator and never on a wall (the card
 // returns before it). Its calls, through the card's kit.call:
 // robot_beacon_set, robot_beacon_results, robot_beacon_export,
-// robot_beacon_answer, robot_beacon_undo (a clean's points out), robot_beacon_again (earlier cleans' points), and
+// robot_beacon_answer, robot_beacon_undo (a clean's points out), robot_beacon_earlier (earlier cleans), and
 // robot_vacuum_clean for Bypass, Turn back on and It's back on.
 // The results are read when the block is first drawn, then again only when
 // the status's beacon.rev changes, at most once a minute. The mop setting is
@@ -81,6 +81,7 @@ export const BEACON_REFUSED = {
   nothing_held: () => t("Nothing from that clean waits for an answer."),
   not_found: () => t("That clean is no longer in the list."),
   undone: () => t("That clean's points were taken out already."),
+  no_backup: () => t("Calibration could not be backed up, so nothing was added."),
 };
 /** A survey spot's dot on the results map, by its result (beacon_codes.json "results_cell"). */
 export const DOT = { right: "#52b788", wrong_room: "#fbbf24", wrong_floor: "#f87171", unscored: "#64748b", none: "#64748b" };
@@ -273,16 +274,20 @@ export function beaconPart(kit, s, st){
 
   // 4b. The last cleans with readings: how many became calibration points, why the others did not (2026-12-14: a clean
   // of 57 readings that added none showed nothing), and Undo for exactly that clean's points.
-  for (const c of pts.cleans || []) {
+  // Past the newest five, the ones with points in calibration, folded away: each one's Undo stays in reach.
+  const rows = pts.cleans || [], older = rows.length > 5 ? mk("details", "font-size:12px;margin:4px 0") : null;
+  if (older) older.appendChild(mk("summary", "cursor:pointer", tn(rows.length - 5, "{n} more clean with calibration points", "{n} more cleans with calibration points")));
+  for (const [i, c] of rows.entries()) {
+    const into = i < 5 ? box : older;
     const row = mk("div", C.row);
     row.setAttribute("data-robovac", "beacon-points-" + c.outing);
     row.appendChild(mk("span", "font-size:12px", c.undone
-      ? tn(c.n || 0, "{when}: {n} point added, taken out again", "{when}: {n} points added, taken out again", { when: when(c.at) })
+      ? tn(c.n || 0, "{when}: {n} point added, taken out again", "{when}: {n} points added, taken out again", { when: when(c.ended || c.at) })
       : c.readings
         ? tn(c.readings, "{when}: {n} reading, {added} became calibration points", "{when}: {n} readings, {added} became calibration points",
-          { when: when(c.at), added: c.n || 0 })
+          { when: when(c.ended || c.at), added: c.n || 0 })
         : tn(c.n || 0, "{when}: {n} calibration point added ({level})", "{when}: {n} calibration points added ({level})",
-          { when: when(c.at), level: (LEVEL_NAME[c.level] || (() => c.level || ""))() })));
+          { when: when(c.ended || c.at), level: (LEVEL_NAME[c.level] || (() => c.level || ""))() })));
     if (!c.undone && c.n > 0) {
       const u = button(t("Undo"), doing(async () => {
         if (!(await kit.ask(t("Take this clean's calibration points out again? Nothing else in calibration changes."), t("Undo")))) return null;
@@ -291,23 +296,37 @@ export function beaconPart(kit, s, st){
       u.setAttribute("data-robovac", "beacon-points-undo");
       row.appendChild(u);
     }
-    box.appendChild(row);
+    into.appendChild(row);
     const whyNot = Object.entries(c.why || {}).filter(([w, n]) => w !== "added" && n > 0 && POINT_WHY[w]);
     if (!c.undone && whyNot.length) {
-      line(t("Not added: {list}", { list: whyNot.map(([w, n]) => POINT_WHY[w](n)).join(", ") }), C.muted);
+      into.appendChild(mk("div", C.muted, t("Not added: {list}", { list: whyNot.map(([w, n]) => POINT_WHY[w](n)).join(", ") })));
     }
   }
-  // 4c. Cleans from before today's rules (robot_beacon.async_points_again; 2026-12-15: a clean wrongly told its tag fell
-  // off had added nothing from 57 readings). Offered once, until it is pressed or ten newer cleans have come.
-  if (pts.again) {
-    line(t("PadSpan has got better at telling that the tag rode along. The readings of earlier cleans can be judged again, and the good ones added as calibration points."), "font-size:12px;margin-top:8px");
-    const ag = button(t("Add points from earlier cleans"), doing(async () => {
-      if (!(await kit.ask(t("Judge the readings of earlier cleans again? Only if the tag stayed on the robovac in them. Calibration is backed up first, your own points don't change, and each clean gets its own Undo."), t("Add points")))) return null;
-      return ask("robot_beacon_again", {});
-    }, (r) => (r ? (r.added ? tn(r.added, "{n} calibration point added from earlier cleans", "{n} calibration points added from earlier cleans")
-      : t("The earlier cleans had no more points to give")) : null)));
-    ag.setAttribute("data-robovac", "beacon-points-again");
-    box.appendChild(mk("div", C.row)).appendChild(ag);
+  if (older) box.appendChild(older);
+  // 4c. Cleans from before today's rules (robot_beacon.async_earlier; 2026-12-15: a clean wrongly told its tag fell off
+  // had added nothing from 57 readings). A look lists the ones with points to give; each is added on its own press, since
+  // only the owner knows whether the tag stayed on that day.
+  const look = async (data) => { const r = await ask("robot_beacon_earlier", data); if (r) st.beaconEarlier = r.cleans || []; return r; };
+  const left = st.beaconEarlier;
+  if (left && left.length) {
+    line(t("Earlier cleans whose readings are good by today's rules. Add one only if the tag stayed on the robovac for all of it."), "font-size:12px;margin-top:8px");
+    for (const c of left) {
+      const row = mk("div", C.row);
+      row.setAttribute("data-robovac", "beacon-earlier-" + c.outing);
+      const add = button(t("Add its points"), doing(async () => {
+        if (!(await kit.ask(t("Did the tag stay on the robovac for all of this clean? Then its readings are added to calibration, after a backup. Your own points don't change, and the clean gets its own Undo."), t("Add its points")))) return null;
+        return look({ outing: c.outing });
+      }, (r) => (r ? tn(r.added || 0, "{n} calibration point added", "{n} calibration points added") : null)));
+      add.setAttribute("data-robovac", "beacon-earlier-add");
+      row.append(mk("span", "font-size:12px", tn(c.n, "{when}: {n} calibration point to add", "{when}: {n} calibration points to add", { when: when(c.ended) })
+        + (c.fell_off ? " · " + t("PadSpan said its tag fell off") : "")), add);
+      box.appendChild(row);
+    }
+  } else if (pts.again) {
+    const lk = button(t("Look for points in earlier cleans"), doing(() => look({}), (r) => (r && !(r.cleans || []).length ? t("No earlier clean has more points to give") : null)));
+    lk.setAttribute("data-robovac", "beacon-earlier-look");
+    box.appendChild(mk("div", C.row)).appendChild(lk);
+    line(t("PadSpan has got better at telling that the tag rode along. This judges the readings of earlier cleans again; nothing is added until you pick a clean."), C.muted);
   }
 
   // 5. The readings that wait for "is the tag still on the robot?": Yes lets them count in the scores, No leaves them out.

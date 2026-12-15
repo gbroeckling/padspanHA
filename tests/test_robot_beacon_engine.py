@@ -1331,7 +1331,7 @@ async def test_nothing_writes_calibration(rig):
         for word in ("async_add_point", "async_delete_points", "async_set_weights", "take_pending", '["pending"]',
                      'get("pending")'):
             assert word not in src, (p.name, word)
-        for word, home in (("vu.async_add_stop(", "async def _points_in("), ("vu.async_take_out(", "async def async_undo_points("),
+        for word, home in (("vu.async_add_stop(", "async def _points_in("), ("vu.async_take_out(", "async def _undo_points("),
                            ("self._points_in(", "async def _add_points(")):
             sites = [m.start() for m in re.finditer(re.escape(word), src)]
             assert all(src.rfind("async def ", 0, i) == src.index(home) for i in sites), (p.name, word)
@@ -1596,7 +1596,7 @@ def test_cleans_with_no_point_never_push_out_the_ones_with_points():
     added = {f"bo_p{i:02d}": {"n": 2, "at": f"2026-12-{1 + i % 28:02d}T{i:02d}:00:00"} for i in range(rb.ADDED_KEPT + 3)}
     added.update({f"bo_z{i:02d}": {"n": 0, "readings": 9, "at": "2026-12-30T00:00:00"} for i in range(rb.ZERO_KEPT + 4)})
     kept = rb._kept(added)
-    assert sum(1 for v in kept.values() if v["n"]) == rb.ADDED_KEPT
+    assert sum(1 for v in kept.values() if v["n"]) == rb.ADDED_KEPT + 3, "each with points in calibration keeps its Undo"
     assert sum(1 for v in kept.values() if not v["n"]) == rb.ZERO_KEPT
 
 

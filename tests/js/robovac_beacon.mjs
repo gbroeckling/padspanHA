@@ -445,16 +445,25 @@ const text = () => sheet().textContent;
   await press(byKey("beacon-points-undo"));
   check("points", sentOf(h2, "robot_beacon_undo").length === 0, "No asked: nothing sent");
   globalThis.confirm = () => true;
-  // Points from earlier cleans (2026-12-15): offered only when the server says so, behind a question.
-  check("again", !byKey("beacon-points-again"), "not offered unasked");
-  const older = { ...alarm, points: { ...alarm.points, again: true } };
-  const { hass: h3 } = await open(status(older), { answers: { robot_beacon_again: { ok: true, added: 20, cleans: 1, judged: 3 } } });
+  // Points from earlier cleans (2026-12-15): a look when the server offers one, then each clean on its own press and question.
+  check("earlier", !byKey("beacon-earlier-look"), "not offered unasked");
+  const offer = { ...alarm, points: { ...alarm.points, again: true } };
+  const cl = [{ outing: "bo_9", ended: "2026-12-04T18:00:00+00:00", n: 21, readings: 57, fell_off: true }, { outing: "bo_8", ended: "2026-12-03T18:00:00+00:00", n: 1, readings: 9, fell_off: false }];
+  const { hass: h3 } = await open(status(offer), { answers: { robot_beacon_earlier: { ok: true, added: null, cleans: cl } } });
+  await press(byKey("beacon-earlier-look"));
+  check("earlier", sentOf(h3, "robot_beacon_earlier").length === 1 && !("outing" in sentOf(h3, "robot_beacon_earlier")[0]), h3.sent);
+  check("earlier", text().includes(": 21 calibration points to add · PadSpan said its tag fell off") && text().includes(": 1 calibration point to add")
+    && !byKey("beacon-earlier-look"), text());
   globalThis.confirm = () => false;
-  await press(byKey("beacon-points-again"));
-  check("again", sentOf(h3, "robot_beacon_again").length === 0, "No asked: nothing sent");
+  await press(byKey("beacon-earlier-add"));
+  check("earlier", sentOf(h3, "robot_beacon_earlier").length === 1, "No asked: nothing sent");
   globalThis.confirm = () => true;
-  await press(byKey("beacon-points-again"));
-  check("again", sentOf(h3, "robot_beacon_again").length === 1, h3.sent);
+  await press(byKey("beacon-earlier-add"));
+  check("earlier", sentOf(h3, "robot_beacon_earlier").length === 2 && sentOf(h3, "robot_beacon_earlier")[1].outing === "bo_9", h3.sent);
+  // Past five, the cleans with points stay in reach of their Undo, folded away.
+  const many = Array.from({ length: 8 }, (_, i) => ({ outing: "bo_m" + i, n: 1, readings: 3, why: {}, level: "heavy", at: "2026-12-01T00:00:00+00:00", undone: false }));
+  await open(status({ ...alarm, points: { level: "heavy", cleans: many } }));
+  check("earlier", text().includes("3 more cleans with calibration points") && !!byKey("beacon-points-bo_m7"), text());
   await open(status(BK("beacon_docked")));
   check("tag_off", !byKey("beacon-tag-off") && !byKey("beacon-points-undo") && text().includes("Nothing goes into calibration"), text());
   // The Atlas's line: before everything else, even with the program off.

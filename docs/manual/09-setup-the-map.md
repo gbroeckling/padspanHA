@@ -878,11 +878,13 @@ PadSpan proves the tag rode on the robovac from the readings themselves: a readi
 later ones, clearly apart from each other, both differ from it, and every earlier reading of that clean
 is proven with it, since a tag that fell off can't be back on later.
 
-**Add points from earlier cleans** shows on the card while it holds cleans from before 0.38.352, when
-PadSpan could wrongly decide the tag had fallen off and then use none of the clean's readings. It judges
-those readings again by today's rules and adds the good ones to calibration, after a backup. Press it only
-if the tag stayed on the robovac in those cleans. Your own points don't change, and each clean gets its own
-**Undo**.
+**Look for points in earlier cleans** shows on the card while it may hold cleans from before 0.38.352.
+PadSpan could then wrongly decide the tag had fallen off and use none of a clean's readings. It judges the
+readings of those cleans again by today's rules and lists each clean with how many calibration points it
+has to give. Nothing is added until you press **Add its points** on a clean, and only you know whether the
+tag stayed on that day. Calibration is backed up first, your own points don't change, and each clean gets
+its own **Undo**. Readings of a receiver you set aside on the Cleanup card or cleared with Radio Reset stay
+out.
 
 **What it adds to calibration:** with **Calibration from the robovac** set to Light, Medium or Heavy on
 the slider, readings proven on the robovac add points by the slider's rules, after a backup, never at a

@@ -997,12 +997,14 @@ Folgen die Messwerte derselben Reinigung dem Saugroboter wieder deutlich und hat
 drauf** gedrückt, war der Alarm falsch, er erlischt, und die Messungen der Reinigung zählen, und ihre
 Halte gehen weiter.
 
-**Punkte aus früheren Reinigungen hinzufügen** steht auf der Karte, solange sie Reinigungen von vor
-0.38.352 enthält: Damals konnte PadSpan fälschlich entscheiden, der Tag sei abgefallen, und nutzte dann
-keine Messung dieser Reinigung. Die Taste beurteilt diese Messungen nach den heutigen Regeln neu und fügt
-die guten der Kalibrierung hinzu, nach einer Sicherung. Drück sie nur, wenn der Tag bei diesen Reinigungen
-auf dem Saugroboter blieb. Deine eigenen Punkte ändern sich nicht, und jede Reinigung bekommt ihr eigenes
-**Rückgängig**.
+**In früheren Reinigungen nach Punkten suchen** steht auf der Karte, solange sie Reinigungen von vor
+0.38.352 enthalten kann. Damals konnte PadSpan fälschlich entscheiden, der Tag sei abgefallen, und nutzte
+dann keine Messung dieser Reinigung. Die Taste beurteilt die Messungen dieser Reinigungen nach den heutigen
+Regeln neu und zeigt zu jeder, wie viele Kalibrierpunkte sie zu geben hat. Hinzugefügt wird erst etwas, wenn
+du bei einer Reinigung **Punkte hinzufügen** drückst, denn nur du weißt, ob der Tag an dem Tag oben blieb.
+Die Kalibrierung wird vorher gesichert, deine eigenen Punkte ändern sich nicht, und jede Reinigung bekommt
+ihr eigenes **Rückgängig**. Messungen eines Empfängers, den du auf der Aufräumen-Karte beiseitegelegt oder
+mit Radio Reset geleert hast, bleiben weg.
 
 PadSpan beweist aus den Messwerten selbst, dass der Tag auf dem Saugroboter mitfuhr: Eine Messung ist
 bewiesen, wenn zwei spätere, deutlich verschieden voneinander, beide von ihr abweichen, und jede frühere

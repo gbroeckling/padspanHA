@@ -100,6 +100,7 @@ class BeaconStore:
         self.data: dict[str, Any] = empty_manifest()
         self._seg_dir = Path(hass.config.path(".storage", RECORD_DIR))
         self._lock = asyncio.Lock()
+        self.points_lock = asyncio.Lock()      # readings going into calibration or out: one clean of one robot at a time
 
     # ── disk (executor) ───────────────────────────────────────────────────────
 
