@@ -142,6 +142,9 @@ WITHIN_SE, MOVED_SE, CLEAR_SE = 2.0, 3.0, 4.0
 SIGMA_MIN = 1.0
 N_MIN = 8
 REPEAT_M = 0.5               # a stop this near another run's visit: the same spot, the weight split
+# A clean's stop joins a spot only up to this many visits (2026-12-15): the match takes the KNN_K (3) nearest points, so
+# more copies of one spot crowd out its neighbours. On the owner's own readings 1 to 3 placed the tag alike, 5 worse.
+SPOT_VISITS = 3
 SHARE_MIN = ROBOT_SHARE_MIN  # the least a visit's share of its spot weighs (calibration_store keeps it for robot_spot points)
 UNCHANGED, MOVED, UNSURE = "unchanged", "moved", "unsure"
 
@@ -677,7 +680,7 @@ def _live(runs: list[dict], skip: dict | None = None) -> set[str]:
     return {str(r.get("id")) for r in runs or [] if not r.get("undone") and r is not skip}
 
 
-def _spot_of(points: list[dict], runs: list[dict], run: dict, stop: dict) -> str | None:
+def spot_of(points: list[dict], runs: list[dict], run: dict, stop: dict) -> str | None:
     """The spot group of another run's visit this stop is a repeat of: the nearest whose visits' middle is
     within REPEAT_M, all in the same room on the same floor of the same imported map, none this run's."""
     if not stop.get("map_id"):
@@ -703,14 +706,17 @@ def _spot_of(points: list[dict], runs: list[dict], run: dict, stop: dict) -> str
 def decide_stop(level: str | None, stop: dict, points: list[dict], rooms: dict | None, runs: list[dict], run: dict,
                 off_m: float | None = None) -> float | None:
     """The weight one stop goes into calibration with, by the slider (the module docstring), or None: kept in the
-    record only. A spot another live owner's visit has (_spot_of): Heavy and Medium join it at the level's weight
-    (async_add_stop then shares it), Light and Off add nothing there. Anywhere else place_weight decides. runs: the
+    record only. A spot another live owner's visit has (spot_of): Heavy and Medium join it at the level's weight
+    (async_add_stop then shares it), a clean only up to SPOT_VISITS, Light and Off add nothing there. Anywhere else place_weight decides. runs: the
     room runs and the Beacon program's cleans that own points (robot_beacon.clean_owners), so a run and a clean
     visiting one spot are one group."""
     w = LEVEL_W.get(level or "")
     if w is None or _xy(stop) is None:
         return None
-    if _spot_of(points, runs, run, stop) is not None:
+    spot = spot_of(points, runs, run, stop)
+    if spot is not None:
+        if run.get("beacon") and sum(1 for p in points if p.get("robot_spot") == spot) >= SPOT_VISITS:
+            return None
         return w if level in ("medium", "heavy") else None
     return place_weight(level, stop, points, rooms, off_m)
 
@@ -747,7 +753,7 @@ async def async_add_stop(cal, runs: list[dict], run: dict, stop: dict, weight: f
     """One stop into calibration as a point of its own run. At a spot another run already stood on it joins
     that spot's group (True), and every visit there weighs its run's weight over how many visits it has."""
     points = cal.list_points()
-    spot = _spot_of(points, runs, run, stop)
+    spot = spot_of(points, runs, run, stop)
     joined = spot is not None
     if spot is None and stop.get("map_id"):
         spot = f"{stop['map_id']}#{os.urandom(4).hex()}"

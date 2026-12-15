@@ -460,6 +460,18 @@ const text = () => sheet().textContent;
   globalThis.confirm = () => true;
   await press(byKey("beacon-earlier-add"));
   check("earlier", sentOf(h3, "robot_beacon_earlier").length === 2 && sentOf(h3, "robot_beacon_earlier")[1].outing === "bo_9", h3.sent);
+  // Refused (it is no longer in the list): the list goes, and the look is offered again.
+  await open(status(offer), { answers: { robot_beacon_earlier: (m) => {
+    if (m.outing) throw Object.assign(new Error("gone"), { code: "not_found" });
+    return { ok: true, added: null, cleans: cl };
+  } } });
+  await press(byKey("beacon-earlier-look"));
+  await press(byKey("beacon-earlier-add"));
+  check("earlier", !byKey("beacon-earlier-add") && !!byKey("beacon-earlier-look"), text());
+  // None left: said once, and not offered again on this card.
+  await open(status(offer), { answers: { robot_beacon_earlier: { ok: true, added: null, cleans: [] } } });
+  await press(byKey("beacon-earlier-look"));
+  check("earlier", !byKey("beacon-earlier-look") && !byKey("beacon-earlier-add"), text());
   // Past five, the cleans with points stay in reach of their Undo, folded away.
   const many = Array.from({ length: 8 }, (_, i) => ({ outing: "bo_m" + i, n: 1, readings: 3, why: {}, level: "heavy", at: "2026-12-01T00:00:00+00:00", undone: false }));
   await open(status({ ...alarm, points: { level: "heavy", cleans: many } }));

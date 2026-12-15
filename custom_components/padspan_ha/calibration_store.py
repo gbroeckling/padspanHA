@@ -574,7 +574,8 @@ class CalibrationStore:
 
     async def async_clear_all(self) -> int:
         count = len(self.data.get("points", []))
-        self.data = {"points": [], "model": {}}
+        cleared = self.data.get("cleared")               # Radio Reset's dates: still true of the robovac's records
+        self.data = {"points": [], "model": {}, **({"cleared": cleared} if cleared else {})}
         await self.store.async_save(self.data)
         self._rf = RandomForestLocator()  # reset
         # Nothing left to learn from: the empty forest is up to date, and a

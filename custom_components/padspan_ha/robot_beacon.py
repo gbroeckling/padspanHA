@@ -1319,11 +1319,18 @@ class BeaconEngine:
                 by.setdefault(str(r["outing"]), []).append(r)
         nights = [r for r in data if r.get("kind") == "dock" and r.get("when") == "night" and not r.get("tag_off")
                   and self._ours(r)]
-        out = []
+        out, found = [], False
+        added_by = store.data.setdefault("added", {})
         for oid, o in outings.items():
             got = by.get(str(oid)) or []
             mine = [r for r in got if r.get("kind") in ("pause", "still")]
-            was = _entry((store.data.get("added") or {}).get(oid), mine, vu.labelled(cal.list_points(), str(oid)))
+            had_entry = added_by.get(oid)
+            was = _entry(had_entry, mine, vu.labelled(cal.list_points(), str(oid)))
+            if self._ours(o) and was.get("n") and was != had_entry:
+                # Its points are in, and the list had lost it: back with its Undo.
+                added_by[oid] = {"level": None, "at": o.get("ended"), "ended": o.get("ended"), "readings": len(mine),
+                                 "why": {"added": was["n"]}, **was, **self._mark()}
+                found = True
             if (not mine or not self._ours(o) or o.get("frame") != "ok" or judged_by(o) >= JUDGE_V or was.get("undone")
                     or (answers.get(oid) or {}).get("on") is False
                     or any((r.get("truth") or {}).get("link") != link for r in got)):
@@ -1343,6 +1350,8 @@ class BeaconEngine:
             if n:
                 out.append({"outing": str(oid), "ended": o.get("ended"), "readings": len(mine), "n": n,
                             "fell_off": bool(o.get("came_off")), "told": told})
+        if found:
+            await store.async_save_manifest()
         return sorted(out, key=lambda c: str(c["ended"] or ""), reverse=True)
 
     def _would_add(self, todo: list, level: str, cal, outing_id: str) -> int:
@@ -1352,14 +1361,15 @@ class BeaconEngine:
         for r, stop in todo:
             w = vu.decide_stop(level, stop, points, rooms, runs, me, pause_off_m(r))
             if w is not None:
-                points.append(vu.stop_point(outing_id, stop, w, "", vr.TAG_Z_M, 0.0))
+                points.append({**vu.stop_point(outing_id, stop, w, "", vr.TAG_Z_M, 0.0),
+                               "robot_spot": vu.spot_of(points, runs, me, stop)})
                 n += 1
         return n
 
     async def async_earlier(self, outing_id: str | None = None) -> dict:
         """Earlier cleans judged again by today's rules (the owner, 2026-12-15: a clean of 57 readings from before
         0.38.352 had been told its tag fell off, which it never did, and added none). Without an outing: only looks,
-        nothing is written but that there is none left. With one, picked by the owner on the robot's card under the
+        nothing is written but a lost list entry of points already in, and that there is none left. With one, picked by the owner on the robot's card under the
         question whether its tag stayed on: its points into calibration by the slider after a backup, as after a clean
         (_add_points), with its own Undo; then what it is told now, as its outing's newer record (split takes the last).
         {"ok", "added": None for a look, "cleans": the ones left (_earlier)}."""

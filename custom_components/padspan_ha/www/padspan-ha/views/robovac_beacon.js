@@ -306,7 +306,10 @@ export function beaconPart(kit, s, st){
   // 4c. Cleans from before today's rules (robot_beacon.async_earlier; 2026-12-15: a clean wrongly told its tag fell off
   // had added nothing from 57 readings). A look lists the ones with points to give; each is added on its own press, since
   // only the owner knows whether the tag stayed on that day.
-  const look = async (data) => { const r = await ask("robot_beacon_earlier", data); if (r) st.beaconEarlier = r.cleans || []; return r; };
+  const look = async (data) => {
+    try { const r = await ask("robot_beacon_earlier", data); st.beaconEarlier = (r && r.cleans) || []; return r; }
+    catch (e) { st.beaconEarlier = null; throw e; }          // the list may be out of date: looked up anew
+  };
   const left = st.beaconEarlier;
   if (left && left.length) {
     line(t("Earlier cleans whose readings are good by today's rules. Add one only if the tag stayed on the robovac for all of it."), "font-size:12px;margin-top:8px");
@@ -322,7 +325,7 @@ export function beaconPart(kit, s, st){
         + (c.fell_off ? " · " + t("PadSpan said its tag fell off") : "")), add);
       box.appendChild(row);
     }
-  } else if (pts.again) {
+  } else if (pts.again && !left) {
     const lk = button(t("Look for points in earlier cleans"), doing(() => look({}), (r) => (r && !(r.cleans || []).length ? t("No earlier clean has more points to give") : null)));
     lk.setAttribute("data-robovac", "beacon-earlier-look");
     box.appendChild(mk("div", C.row)).appendChild(lk);

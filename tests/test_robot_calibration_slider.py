@@ -556,6 +556,29 @@ async def test_points_whose_entry_was_lost_get_their_undo_back_and_never_go_in_t
     assert (await rig.eng.async_undo_points(old["id"]))["removed"] == len(first) and cal.points == []
 
 
+async def test_a_look_brings_back_the_undo_a_restart_took_away(house):
+    """All its points are in, so the list has nothing to offer of it: its row and its Undo are back all the same."""
+    rig, cal, _b, _told = house
+    old, store = await _an_old_clean(rig)
+    n = (await rig.eng.async_earlier(old["id"]))["added"]
+    store.data["added"].clear()
+    assert (await rig.eng.async_earlier())["cleans"] == []
+    (row,) = _points(rig)["cleans"]
+    assert row["outing"] == old["id"] and row["n"] == n and not row["undone"]
+    assert (await rig.eng.async_undo_points(old["id"]))["removed"] == n and cal.points == []
+
+
+def test_a_clean_joins_a_spot_only_up_to_three_visits_a_room_run_always():
+    stop = vu.stop_record(1.0, 1.0, "main", "Kitchen", "", "", [{"source": "a", "rssi_samples": [-60.0]}], map_id="m1")
+    for visits, want in ((1, vu.HEAVY_W), (vu.SPOT_VISITS - 1, vu.HEAVY_W), (vu.SPOT_VISITS, None), (9, None)):
+        pts = [{**vu.stop_point(f"bo_{i}", stop, 1.0, "", 0.1, 90.0), "robot_spot": "m1#1"} for i in range(visits)]
+        runs = [{"id": f"bo_{i}", "undone": False, "beacon": True} for i in range(visits)]
+        me = {"id": "bo_me", "undone": False, "beacon": True}
+        assert vu.decide_stop("heavy", stop, pts, {}, [*runs, me], me) == want, visits
+        run = {"id": "vr_me", "undone": False}
+        assert vu.decide_stop("heavy", stop, pts, {}, [*runs, run], run) == vu.HEAVY_W
+
+
 async def test_an_undo_waits_until_the_cleans_points_are_in(house, monkeypatch):
     import asyncio
     rig, cal, _b, _told = house
@@ -650,4 +673,5 @@ async def test_radio_reset_notes_when_for_the_records_kept_elsewhere():
     st.store = MockStore()
     st.data = {"points": [{"id": "cp_1", "scanner_readings": [{"source": "a"}, {"source": "b"}]}], "model": {}}
     await st.async_remove_scanner("a")
-    assert set(st.data["cleared"]) == {"a"} and rb._iso_ts(st.data["cleared"]["a"]) is not None
+    await st.async_clear_all()
+    assert st.data["points"] == [] and set(st.data["cleared"]) == {"a"} and rb._iso_ts(st.data["cleared"]["a"]) is not None
