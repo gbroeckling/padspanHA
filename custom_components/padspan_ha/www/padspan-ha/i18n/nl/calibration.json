@@ -481,5 +481,10 @@
 "{n} automatic points are from {b} beacons that are no longer pinned.": {"one": "1 automatisch punt is van een beacon dat niet meer is vastgezet.", "other": "{n} automatische punten zijn van {b} beacons die niet meer zijn vastgezet."},
 "Remove {n} automatic points? Calibration is backed up first.": {"one": "1 automatisch punt verwijderen? Er wordt eerst een back-up van de kalibratie gemaakt.", "other": "{n} automatische punten verwijderen? Er wordt eerst een back-up van de kalibratie gemaakt."},
 "Removed {n} automatic points. A backup was made first.": {"one": "1 automatisch punt verwijderd. Er is eerst een back-up gemaakt.", "other": "{n} automatische punten verwijderd. Er is eerst een back-up gemaakt."},
-"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Losgemaakt. Het automatische kalibratiepunt ging mee; er is eerst een back-up gemaakt.", "other": "Losgemaakt. De {n} automatische kalibratiepunten gingen mee; er is eerst een back-up gemaakt."}
+"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Losgemaakt. Het automatische kalibratiepunt ging mee; er is eerst een back-up gemaakt.", "other": "Losgemaakt. De {n} automatische kalibratiepunten gingen mee; er is eerst een back-up gemaakt."},
+"{n} of {total} points were taken when other receivers were in use.": "{n} van {total} punten zijn opgenomen toen er andere ontvangers in gebruik waren.",
+"The points PadSpan takes by itself at pinned beacons are not counted.": "De punten die PadSpan zelf bij vastgezette beacons opneemt, zijn niet meegeteld.",
+"{n} points hold no date, so PadSpan can't tell which receivers were in use then.": {"one": "{n} punt heeft geen datum, dus PadSpan kan niet zeggen welke ontvangers toen in gebruik waren.", "other": "{n} punten hebben geen datum, dus PadSpan kan niet zeggen welke ontvangers toen in gebruik waren."},
+"taken with other receivers": "met andere ontvangers opgenomen",
+"Receivers that heard this point: {heard}. Still in the house: {still}. Today's receivers that never heard it: {never}.": "Ontvangers die dit punt hoorden: {heard}. Nog in huis: {still}. Huidige ontvangers die het nooit hoorden: {never}."
 }

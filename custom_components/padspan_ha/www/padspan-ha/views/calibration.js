@@ -93,6 +93,8 @@ tuneSavePlanInit({ mapFracToMetres, metresToMapFrac });
 const { renderResults, calTips } = await import(`./calibration_results.js${new URL(import.meta.url).search}`);
 // Basic's links (views/focus.js): which lead out to an expert screen.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// Which points were taken when other receivers were in use (the points list marks them; display only).
+const { agedPoints } = await import(`./aged_points.js${new URL(import.meta.url).search}`);
 // The Cleanup card (cleanup_card.js; group robot): the same card is on the robot's card. Optional: without it, none here.
 const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 
@@ -2162,10 +2164,22 @@ function _modelTab(ctx, el, cs, calData) {
     el("div", { style: "font-weight:700;font-size:14px" }, t("Calibration Points")),
     el("span", { class: "badge", style: "margin-left:8px" }, pts.length),
   ]));
+  // Points from before the house's receivers changed: said and marked, nothing more (aged_points.js).
+  const age = ctx.state.dataMode === "live" ? agedPoints(pts, ctx.state.live?.snapshot?.ble?.radios) : null;
+  const ageLines = !age ? [] : [
+    age.aged ? t("{n} of {total} points were taken when other receivers were in use.", { n: age.aged, total: age.total })
+      + (age.auto ? " " + t("The points PadSpan takes by itself at pinned beacons are not counted.") : "") : "",
+    age.undated ? tn(age.undated, "{n} point holds no date, so PadSpan can't tell which receivers were in use then.",
+      "{n} points hold no date, so PadSpan can't tell which receivers were in use then.") : "",
+  ].filter(Boolean);
+  if (ageLines.length) {
+    ptsCard.appendChild(el("div", { class: "muted", "data-aged-points": "line", style: "font-size:12px;margin-bottom:10px;line-height:1.5" }, ageLines.join(" ")));
+  }
   const ptsList = el("div", { style: "display:flex;flex-direction:column;gap:4px;max-height:320px;overflow-y:auto" });
   for (const pt of [...pts].reverse()) {
     const mapName = maps.find(m => m.id === pt.map_id)?.name || pt.map_id || "?";
     const sc = pt.scanner_readings?.length || 0;
+    const mark = age && age.marks.get(pt.id);
     const rowWrap = el("div", {
       style: "display:flex;align-items:center;gap:8px;padding:6px 8px;background:#0a150e;border:1px solid #1b3526;border-radius:8px"
     });
@@ -2173,7 +2187,10 @@ function _modelTab(ctx, el, cs, calData) {
       el("div", { style: "font-size:12px;font-weight:600" }, pt.label || pt.room || t("Unlabeled")),
       el("div", { style: "font-size:11px;color:#78909c" },
         `${mapName} · ${tn(sc, "1 receiver", "{n} receivers")} · ${pt.collected_at?.slice(0, 10) || ""}`),
-    ]));
+      mark && mark.aged ? el("div", { "data-aged-points": "mark", style: "font-size:11px;color:#fbbf24",
+        title: t("Receivers that heard this point: {heard}. Still in the house: {still}. Today's receivers that never heard it: {never}.", mark) },
+        t("taken with other receivers")) : null,
+    ].filter(Boolean)));
     const delWrap = el("div");
     const makeDelBtn = () => {
       const b = el("button", { class: "btn tiny" }, t("Delete"));

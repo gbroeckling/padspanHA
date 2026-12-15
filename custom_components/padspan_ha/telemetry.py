@@ -736,6 +736,8 @@ TAB_EVENTS: frozenset[str] = frozenset(
 # tests/test_telemetry.py holds UI_ERROR_HELPERS to the files in views/.
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
+    "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
+    "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
     "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
     "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
