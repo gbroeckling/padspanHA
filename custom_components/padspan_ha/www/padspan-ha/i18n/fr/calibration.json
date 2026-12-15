@@ -481,5 +481,10 @@
 "{n} automatic points are from {b} beacons that are no longer pinned.": {"one": "1 point automatique vient d’une balise qui n’est plus épinglée.", "other": "{n} points automatiques viennent de {b} balises qui ne sont plus épinglées."},
 "Remove {n} automatic points? Calibration is backed up first.": {"one": "Supprimer 1 point automatique ? L’étalonnage est d’abord sauvegardé.", "other": "Supprimer {n} points automatiques ? L’étalonnage est d’abord sauvegardé."},
 "Removed {n} automatic points. A backup was made first.": {"one": "1 point automatique supprimé. Une sauvegarde a d’abord été faite.", "other": "{n} points automatiques supprimés. Une sauvegarde a d’abord été faite."},
-"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Désépinglée. Son point d’étalonnage automatique est parti avec elle ; une sauvegarde a d’abord été faite.", "other": "Désépinglée. Ses {n} points d’étalonnage automatiques sont partis avec elle ; une sauvegarde a d’abord été faite."}
+"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Désépinglée. Son point d’étalonnage automatique est parti avec elle ; une sauvegarde a d’abord été faite.", "other": "Désépinglée. Ses {n} points d’étalonnage automatiques sont partis avec elle ; une sauvegarde a d’abord été faite."},
+"{n} of {total} points were taken when other receivers were in use.": "{n} points sur {total} ont été pris quand d’autres récepteurs étaient en service.",
+"The points PadSpan takes by itself at pinned beacons are not counted.": "Les points que PadSpan prend lui-même aux balises épinglées ne sont pas comptés.",
+"{n} points hold no date, so PadSpan can't tell which receivers were in use then.": {"one": "{n} point n’a pas de date : PadSpan ne peut pas dire quels récepteurs étaient en service.", "other": "{n} points n’ont pas de date : PadSpan ne peut pas dire quels récepteurs étaient en service."},
+"taken with other receivers": "pris avec d’autres récepteurs",
+"Receivers that heard this point: {heard}. Still in the house: {still}. Today's receivers that never heard it: {never}.": "Récepteurs qui ont entendu ce point : {heard}. Encore dans la maison : {still}. Récepteurs d’aujourd’hui qui ne l’ont jamais entendu : {never}."
 }

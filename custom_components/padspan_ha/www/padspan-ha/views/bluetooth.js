@@ -27,6 +27,7 @@ const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phone
 // The panel's words in its language (views/i18n.js; English is the key). So far
 // the phone wizard ("Track your phone"), one of the first-run screens.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
 // Basic's focused views (views/focus.js): Setup's "Track your phone or watch" opens just the phone wizard.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 
@@ -996,6 +997,8 @@ function renderScanners(ctx, radios, sources, adsAll) {
         healthBadge,
         // Line 4: this scanner's own controls
         ctrlRow,
+        // Excluded for days and still heard: the reminder, for an administrator
+        switchedOffLines(ctx, src),
       ].filter(Boolean)),
     ]);
     div.style.cursor = "pointer";

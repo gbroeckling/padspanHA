@@ -253,6 +253,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "object_history_days": one(7),
     "scanner_offsets": one({"AA:00:00:00:00:01": 3, "AA:00:00:00:00:02": "-2.5"}),
     "excluded_scanners": one(["AA:00:00:00:00:02", "AA:00:00:00:00:01", " "]),
+    "excluded_keep_off": [("not switched off: nothing to keep", "AA:00:00:00:00:01")],
     "scanner_min_rssi": one({"AA:00:00:00:00:01": -85.4, "AA:00:00:00:00:02": "loud", "": -80}),
     "excluded_objects": one([" C0:FF:EE:00:00:07 ", "C0:FF:EE:00:00:07", ""]),
     "ingest_rules": one([{"match": {"name": "Tile*"}, "action": "drop"}, {"match": "Tile*"}, 5]),

@@ -144,6 +144,9 @@ The figure beside each box is only a suggestion: it is not applied until you typ
   point to. The **Reliability** figure is only shown: a low one doesn't make that receiver count for
   less.
 - **Health → Scanner → Room Mappings**: every receiver by its Bluetooth address, with its room.
+- **A receiver switched off in PadSpan** (**Exclude** in Bluetooth → Scanners) that still works: after
+  3 days an administrator sees one line about it on the Overview and on the receiver's row, with
+  **Turn it back on** and **Keep it off**. Nothing is turned back on by itself.
 
 A receiver that is silent: [chapter 26](26-troubleshooting.md#a-receiver-is-silent).
 

@@ -161,6 +161,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # so removing a source from this list restores its influence exactly.
     "scanner_min_rssi": {},    # {source: dBm} — opt-in per-receiver minimum signal (presence_rules.scanner_floors)
     "excluded_scanners": [],   # [source_name, ...] — ignored by every matcher
+    # When each of them was switched off (excluded_since_kept below), for the reminder that one still works
+    # (views/switched_off.js): {source: {"since": epoch s, "at_least": True (off already when this was first noted),
+    # "keep_off": True ("Keep it off": no reminder)}}. Written only beside excluded_scanners.
+    "excluded_since": {},
     # Devices masked at INGEST — they never become objects, so they cost no CPU,
     # no cache, no history. A MASK, never a delete: clear the list and the
     # device is back on the next poll with its history intact.
@@ -647,6 +651,33 @@ def room_walk_default_stamp(data: dict, points: Any) -> bool:
     return True
 
 
+def excluded_since_kept(since: Any, excluded: Any, now: float, *, at_least: bool = False) -> dict[str, dict[str, Any]]:
+    """excluded_since for the receivers switched off now: one that was off keeps its entry, a new one is off since
+    `now` (at_least: it was off before anyone noted when), and one that is back on loses its entry, so switching it
+    off again starts afresh, with the reminder."""
+    had = since if isinstance(since, dict) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for src in excluded if isinstance(excluded, list) else []:
+        if not isinstance(src, str):
+            continue
+        e = had.get(src)
+        if isinstance(e, dict) and isinstance(e.get("since"), (int, float)):
+            out[src] = e
+        else:
+            out[src] = {"since": int(now), **({"at_least": True} if at_least else {})}
+    return out
+
+
+def excluded_since_stamp(data: dict) -> bool:
+    """Receivers switched off before excluded_since was kept: since at least today. Called from async_load and from a
+    restore (ws_backup). Returns whether it changed anything."""
+    kept = excluded_since_kept(data.get("excluded_since"), data.get("excluded_scanners"), time.time(), at_least=True)
+    if kept == (data.get("excluded_since") or {}):
+        return False
+    data["excluded_since"] = kept
+    return True
+
+
 def room_parts_stamp(data: dict, loaded: Any) -> bool:
     """Shades and Thermostats were Audio's parts of a room's card until 2026-11-26; now each has its own switch, off by
     default. A house that had Audio on keeps them (the owner's rule: don't take from current users): set only while the
@@ -760,6 +791,8 @@ class SettingsStore:
             _quiet_error("settings_store:load")
             pass
         room_parts_stamp(self.data, loaded)
+        if excluded_since_stamp(self.data):
+            _normalized = True
         # Vacation Mode spans are recorded from this code on. An install
         # that ran Vacation Mode before has unrecorded ones in the recorder
         # until now (vacation_mode.py learned_pattern, round 6).
