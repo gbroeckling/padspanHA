@@ -32,6 +32,7 @@ Assistant administrator can make, restore or delete one.
 - what PadSpan remembers about each WLED device
 - Live Aboard's furniture and heights, sub-zones, the plan AI's suggestions and the robovac link,
   each only if you have used it
+- which beacons send the same ID, once PadSpan has told any apart
 
 Not in a PadSpan backup: guest tags and their stays, a message waiting for someone (Tell a person),
 RSSI recordings, the AI use counter and the usage report's counters. Home Assistant's own areas, floors, entities and automations are never in

@@ -34,6 +34,7 @@ löschen.
 - was PadSpan sich über jedes WLED-Gerät merkt
 - die Möbel und Höhen von Live Aboard, Teilzonen, die Vorschläge der KI zu deinen Plänen und die
   Verknüpfung mit dem Saugroboter, jeweils nur, wenn du es genutzt hast
+- welche Beacons dieselbe Kennung senden, sobald PadSpan welche unterschieden hat
 
 Nicht in einem PadSpan-Backup: Gast-Tags und ihre Aufenthalte, eine Nachricht, die auf jemanden
 wartet (Nachricht an eine Person), RSSI-Aufzeichnungen, der Zähler der KI-Nutzung und die Zähler des
