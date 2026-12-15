@@ -10,4 +10,5 @@
  "stuck": ["no_resume", "restart"],
  "results_cell": ["right", "wrong_room", "wrong_floor", "unscored", "none"],
  "beacon_refused": ["nothing_held", "not_found", "undone"],
- "undo": ["not_found", "undone", "not_ready"]}
+ "undo": ["not_found", "undone", "not_ready"],
+ "again": ["addon_required", "not_ready"]}

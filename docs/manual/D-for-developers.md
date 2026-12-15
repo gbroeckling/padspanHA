@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-324 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+325 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -353,6 +353,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/radio_reset` | `source` | always | `ws_radios.py` | Clears everything PadSpan holds about one receiver, for a receiver replaced or moved. |
 | `padspan_ha/receivers_to_rooms` | `undo` (optional), `dry_run` (optional) | always | `ws_fabric.py` | Every live receiver with a room that has an outline, and no position yet, put inside its room: one backup of the fabric, then one write thr… |
 | `padspan_ha/robot_area_map` | `robot` (optional), `ties`, `confirm` (optional) | always | `ws_robot_areas.py` | Ties the robovac's rooms to the Home Assistant areas the robovac card proposed, once someone confirms them there. |
+| `padspan_ha/robot_beacon_again` | `robot` (optional) | always | `ws_robot_beacon.py` | Earlier cleans judged again by today's rules, and the calibration points their readings are good for added by the slider, each clean with i… |
 | `padspan_ha/robot_beacon_answer` | `robot` (optional), `outing`, `on` | always | `ws_robot_beacon.py` | "Is the tag still on the robovac?" answered for a clean's held readings: Yes lets them count in the scores, No leaves them out. |
 | `padspan_ha/robot_beacon_export` | `robot` (optional), `month` (optional), `offset` (optional), `limit` (optional) | always | `ws_robot_beacon.py` | The readings, a month at a time, within capture_store's page cap. |
 | `padspan_ha/robot_beacon_results` | `robot` (optional), `floor_id` (optional) | always | `ws_robot_beacon.py` | The scoreboard "The robovac's tag at rest" and the results map (robot_beacon_score.results). |

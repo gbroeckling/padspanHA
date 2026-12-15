@@ -13,6 +13,8 @@
                                                              points by the slider (robot_beacon._add_points).
     padspan_ha/robot_beacon_undo     {outing}                one clean's calibration points taken out (never refused
                                                              for the add-on: taking the owner's points out)
+    padspan_ha/robot_beacon_again    {}                      earlier cleans judged again by today's rules, and their
+                                                             points added (robot_beacon.async_points_again)
 
 Every refusal is a closed code (tests/fixtures/robot/beacon/beacon_codes.json). Skip and Bypass are not here: they are
 closed actions of robot_vacuum_clean, open to anyone at an Atlas screen.
@@ -197,5 +199,27 @@ async def ws_robot_beacon_undo(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {**done, "beacon": rb.status_block(hass, vs)})
 
 
+@websocket_api.websocket_command({
+    "type": "padspan_ha/robot_beacon_again",
+    **ROBOT,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+@robot_known
+async def ws_robot_beacon_again(hass: HomeAssistant, connection, msg) -> None:
+    """Earlier cleans judged again by today's rules, and the calibration points their readings are good for added by
+    the slider, each clean with its own Undo (robot_beacon.async_points_again)."""
+    try:
+        _gate(hass)
+        _ready(hass)
+        vs = await _vs(hass, msg)
+        done = await rb.beacon_for(vs).async_points_again()
+    except vr.RunRefused as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    hass.data.get(DOMAIN, {}).pop(RESULTS_CACHE, None)
+    connection.send_result(msg["id"], {**done, "beacon": rb.status_block(hass, vs)})
+
+
 WS_COMMANDS = (ws_robot_beacon_set, ws_robot_beacon_results, ws_robot_beacon_export, ws_robot_beacon_answer,
-               ws_robot_beacon_undo)
+               ws_robot_beacon_undo, ws_robot_beacon_again)

@@ -5,4 +5,4 @@
  "held": [],
  "counts": {"pauses": 1, "survey_visited": 1, "survey_total": 8, "docks": 0, "stills": 3},
  "rev": 4, "since": "2026-11-28T09:00:00+00:00",
- "points": {"level": null, "cleans": []}, "tag_off": null}
+ "points": {"level": null, "cleans": [], "again": false}, "tag_off": null}

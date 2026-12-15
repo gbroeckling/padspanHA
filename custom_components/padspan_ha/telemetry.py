@@ -1977,7 +1977,9 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     # with a level picked that adds nothing is the fault to look for), one of each a clean; clean_no_level: nobody has
     # picked a level, so its readings can add nothing.
     "clean_stops_0", "clean_stops_1_3", "clean_stops_4_8", "clean_stops_9_up",
-    "clean_points_0", "clean_points_1_5", "clean_points_6_20", "clean_points_21_up", "clean_no_level")
+    "clean_points_0", "clean_points_1_5", "clean_points_6_20", "clean_points_21_up", "clean_no_level",
+    # "Add points from earlier cleans" pressed, by how many calibration points it added (2026-12-15).
+    "again_points_0", "again_points_1_20", "again_points_21_up")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one

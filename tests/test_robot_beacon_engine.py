@@ -41,7 +41,7 @@ VERSION_KEYS = {"padspan", "settings", "cal_n", "cal", "offsets", "poll_s", "int
 OUTING_KEYS = {"v", "kind", "id", "ts", "started", "ended", "ended_by", "by", "how", "preset", "scope", "rooms",
                "floor_id", "robot_kind", "mode", "frame", "bypassed", "quiet", "cleaning_s", "pauses_s", "pct",
                "forecast_s", "planned", "pauses", "stills", "docks", "skips", "tag", "came_off", "track", "published",
-               "versions"}
+               "versions", "judged"}
 OPEN_KEYS = {"rec", "outing", "sent", "until", "x_m", "y_m", "floor_id", "room", "job", "asked"}
 
 

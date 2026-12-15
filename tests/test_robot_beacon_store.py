@@ -287,3 +287,21 @@ def test_the_program_writes_no_calibration_and_sends_the_robot_nothing(name):
         n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     assert not used & set(_CAL_WRITERS), f"{name}: R10, nothing writes calibration"
     assert not used & set(_ROBOT), f"{name}: B1, only the driver's methods move a robot"
+
+
+async def test_everything_the_engine_keeps_in_the_manifest_survives_a_restart(tmp_path, now):
+    """2026-12-15: "added" (the cleans whose readings became calibration points, each with its Undo) was written and
+    never read back, so a restart took every clean's Undo away."""
+    src = (_CC / "robot_beacon.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'\b(?:man|store\.data|st\.data)\.(?:get|setdefault)\("([a-z_]+)"', src)) | set(
+        re.findall(r'\bman\["([a-z_]+)"\]', src))
+    assert "added" in used and used <= set(B.empty_manifest()), used - set(B.empty_manifest())
+    st = _store(tmp_path)
+    await st.async_load()
+    st.data["added"] = {"bo_1": {"n": 2, "pts": ["bs_1", "bs_2"], "recs": ["bs_1", "bs_2"]}}
+    st.data["judged"] = {"1": 1}
+    await st.async_save_manifest()
+    again = _store(tmp_path)
+    again.store = st.store
+    await again.async_load()
+    assert again.data["added"]["bo_1"]["n"] == 2 and again.data["judged"] == {"1": 1}

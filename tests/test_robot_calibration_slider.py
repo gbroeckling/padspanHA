@@ -446,3 +446,87 @@ async def test_on_heavy_the_stills_the_clean_proved_become_points(house, level, 
     assert stills and any(out["tag"].get(s["id"]) == "proven" for s in stills), out["tag"]
     short = [p for p in cal.points if p.get("duration_s", 90) < rb.PAUSE_S]
     assert bool(short) is stills_in, [(p.get("duration_s"), p.get("label")) for p in cal.points]
+
+
+# ── earlier cleans judged again (async_points_again; the owner, 2026-12-15) ─────────────────────────────────────
+
+async def _an_old_clean(rig, level="heavy"):
+    """A clean with stills whose record says what 0.38.351 said of it: its tag fell off (it never did), nothing proven,
+    no point. Recorded with the slider off, so the clean itself adds nothing either."""
+    from tests.robot_beacon_rig import RX, rssi_at
+    rig.vs.data["robot"]["level"] = "off"
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    out = await _clean_with_stills(rig)
+    store = await rb.BS.store_for(rig.hass)
+    old = {k: v for k, v in out.items() if k != "judged"}
+    old.update(came_off=True, tag={k: "pending" for k in out["pauses"]}, versions={"padspan": "0.38.351"})
+    assert await store.async_append(old)
+    store.data["outings"][-1].pop("judged")
+    store.data["added"].clear()
+    rig.vs.data["robot"]["level"] = level
+    return old, store
+
+
+def _points(rig):
+    return rb.status_block(rig.hass, rig.vs)["points"]
+
+
+async def test_an_earlier_clean_judged_again_adds_its_points_once_with_its_own_undo(house):
+    rig, cal, backups, _told = house
+    old, store = await _an_old_clean(rig)
+    own = {"id": "cp_own", "x_m": 90.0, "y_m": 90.0, "floor_id": "main", "label": "mine", "weight": 1.0}
+    cal.points.append(dict(own))
+    assert await rig.eng._add_points(old["id"]) == 0 and len(cal.points) == 1, "what the clean was told: nothing"
+    assert _points(rig)["again"] is True
+    done = await rig.eng.async_points_again()
+    added = [p for p in cal.points if p["id"] != "cp_own"]
+    assert done["ok"] and done["added"] == len(added) > 0 and done["cleans"] == done["judged"] == 1
+    assert own in cal.points and set(backups) == {"robot_beacon"}, "the owner's own point as it was, after a backup"
+    assert all(p["label"].startswith(f"[robot] {old['id']} ") for p in added)
+    # Taken when the robot stood there, not now: a receiver moved since still marks it as old.
+    stood = {r["truth"]["x_m"] for r in await rig.records("still") + await rig.records("pause")}
+    assert all(p["x_m"] in stood for p in added)
+    outs = [o for o in await rig.records("outing") if o["id"] == old["id"]]
+    assert outs[-1]["judged"] == rb.JUDGE_V and outs[-1]["came_off"] is False and outs[-2] == old, "appended, not rewritten"
+    assert "still_m" not in outs[-1]
+    row = _points(rig)
+    assert row["again"] is False and row["cleans"][0]["n"] == len(added) and row["cleans"][0]["at"] == old["ended"]
+    assert any(w.startswith("robot_dwell:again_points_") for w in rig.counted)
+    # Pressed again, nothing more; its Undo takes exactly its points out, and they never come back by the button.
+    assert (await rig.eng.async_points_again())["added"] == 0 and len(cal.points) == len(added) + 1
+    assert (await rig.eng.async_undo_points(old["id"]))["removed"] == len(added) and cal.points == [own]
+    assert (await rig.eng.async_points_again())["added"] == 0 and cal.points == [own]
+
+
+@pytest.mark.parametrize("why", ["no", "moved", "relinked", "off", "today", "in_already"])
+async def test_an_earlier_clean_that_must_not_count_adds_nothing(house, why):
+    rig, cal, _b, _told = house
+    old, store = await _an_old_clean(rig)
+    if why == "no":                                                          # "is the tag still on the robot?": No
+        await store.async_append({"v": 1, "kind": "answer", "id": "ba_1", "ts": old["ts"] + 60, "outing": old["id"], "on": False})
+    elif why == "moved":                                                     # its map did not fit that day
+        await store.async_append({**old, "frame": "moved"})
+    elif why == "relinked":                                                  # lined up anew since: its places are not today's
+        rig.vs.data["link"] = {**rig.vs.data["link"], "to_m": [v + 1 for v in rig.vs.data["link"]["to_m"]]}
+    elif why == "off":
+        rig.vs.data["robot"]["level"] = "off"
+    elif why == "today":                                                     # told by today's rules already
+        await store.async_append({**old, "versions": {"padspan": "0.38.352"}})
+    elif why == "in_already":                                                # points of its own from before a restart lost its row
+        cal.points.append({"id": "cp_1", "label": f"[robot] {old['id']} Kitchen (tag 0.1 m above the floor)", "x_m": 0.0, "y_m": 0.0})
+    n = len(cal.points)
+    assert (await rig.eng.async_points_again())["added"] == 0 and len(cal.points) == n
+
+
+def test_no_reading_from_after_a_tag_did_fall_off_counts_when_judged_again():
+    """The recorded clean with the tag lying where it fell after the first third: its later stills all read the same."""
+    import json
+    from pathlib import Path
+    clean = json.loads((Path(__file__).parent / "fixtures" / "robot" / "recorded_clean.json").read_text(encoding="utf-8"))
+    recs = sorted((r for r in clean["records"] if r["kind"] in ("pause", "still")), key=lambda r: r["ts"])
+    tag, came = rb.judge(recs)
+    assert came is False and sum(1 for w in tag.values() if w == "proven") > len(recs) // 2
+    heard = max(recs, key=lambda r: len(r["readings"]["rx"]))["readings"]
+    third = len(recs) // 3
+    tag, _came = rb.judge(recs[:third] + [{**r, "readings": heard} for r in recs[third:]])
+    assert [r["id"] for r in recs[third:] if tag[r["id"]] == "proven"] == []

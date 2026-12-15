@@ -855,6 +855,8 @@ const W_EVENT = {
   "robot_dwell:clean_points_0": "A clean that added no calibration point", "robot_dwell:clean_points_1_5": "A clean that added 1 to 5 calibration points",
   "robot_dwell:clean_points_6_20": "A clean that added 6 to 20 calibration points", "robot_dwell:clean_points_21_up": "A clean that added 21 or more calibration points",
   "robot_dwell:clean_no_level": "A clean whose readings add nothing: no level picked",
+  "robot_dwell:again_points_0": "Points from earlier cleans pressed: none added", "robot_dwell:again_points_1_20": "Points from earlier cleans pressed: 1 to 20 added",
+  "robot_dwell:again_points_21_up": "Points from earlier cleans pressed: 21 or more added",
   poll_skipped_busy: "Skipped an update: the last one was still running",
   poll_loop_moved_off: "Moved the per-device work off Home Assistant's loop after a slow update",
   client_screen_seen: "Screens seen", companion_tx_sent: "Phone app set to broadcast (setup wizard)",

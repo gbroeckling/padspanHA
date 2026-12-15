@@ -27,40 +27,11 @@ from custom_components.padspan_ha import vacuum_use as vu
 _CLEAN = json.loads((Path(__file__).parent / "fixtures" / "robot" / "recorded_clean.json").read_text(encoding="utf-8"))
 
 
-def _stop(r: dict) -> dict | None:
-    """A reading as the engine hands it to the tag watch: its samples. A stand-still's are kept as one bin per receiver
-    (how many, mean, least, most): spread evenly between its least and most here, as many as there were."""
-    if r["kind"] != "still":
-        return RB.pause_stop(r, top=math.inf)
-    reads = []
-    for src, rows in r["readings"]["rx"].items():
-        v = [lo + (hi - lo) * (i + 0.5) / n for _t, n, _mean, lo, hi in rows for i in range(int(n))]
-        if v:
-            reads.append({"source": src, "rssi_samples": v[:vu.STOP_SAMPLES_KEPT]})
-    t = r["truth"]
-    return vu.stop_record(t["x_m"], t["y_m"], t["floor_id"], t["room"], "", "", reads) if reads and "x_m" in t else None
-
-
 def _play(level: str, records: list[dict], points: list[dict] | None = None) -> tuple[int, collections.Counter]:
-    """As robot_beacon does it: each reading through the tag watch as it comes, the clean's tag words at its end, then
-    each reading's reason or its place in calibration. (points added, why the others were not)."""
-    watch, proven, left, came = vu.TagWatch(), set(), set(), False
-    for r in records:
-        stop = _stop(r)
-        if stop is None:
-            continue
-        stop["rec"] = r["id"]
-        good, out, off = watch.add(stop) if r["kind"] == "pause" else watch.probe(stop)
-        proven |= {s["rec"] for s in good}
-        left |= {s["rec"] for s in out}
-        came = came or off
-    riding = {s.get("rec") for s in watch.riding()}
-    good, _held, out, _unsure = watch.rest()
-    proven |= {s["rec"] for s in good}
-    left |= {s["rec"] for s in out}
+    """As robot_beacon does it: the clean's tag words by its own judge (each reading through the tag watch), then each
+    reading's reason or its place in calibration. (points added, why the others were not)."""
     mine = [r for r in records if r["kind"] in ("pause", "still")]
-    tag = {r["id"]: "proven" if r["id"] in proven or r["id"] in riding else "left_out" if r["id"] in left else "held" for r in mine
-           if r["kind"] == "pause" or r["id"] in riding}
+    tag, came = RB.judge(records)
     outing = {**_CLEAN["outing"], "tag": tag, "came_off": came}
     _data, outings, answers = S.split([*_CLEAN["earlier_pauses"], *mine, outing])
     cal, me, why = list(points or []), {"id": outing["id"], "undone": False, "beacon": True}, collections.Counter()

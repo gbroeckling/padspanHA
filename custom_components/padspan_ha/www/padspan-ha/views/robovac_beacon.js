@@ -30,7 +30,7 @@
 // Drawn by the card only for an administrator and never on a wall (the card
 // returns before it). Its calls, through the card's kit.call:
 // robot_beacon_set, robot_beacon_results, robot_beacon_export,
-// robot_beacon_answer, robot_beacon_undo (a clean's points out), and
+// robot_beacon_answer, robot_beacon_undo (a clean's points out), robot_beacon_again (earlier cleans' points), and
 // robot_vacuum_clean for Bypass, Turn back on and It's back on.
 // The results are read when the block is first drawn, then again only when
 // the status's beacon.rev changes, at most once a minute. The mop setting is
@@ -296,6 +296,18 @@ export function beaconPart(kit, s, st){
     if (!c.undone && whyNot.length) {
       line(t("Not added: {list}", { list: whyNot.map(([w, n]) => POINT_WHY[w](n)).join(", ") }), C.muted);
     }
+  }
+  // 4c. Cleans from before today's rules (robot_beacon.async_points_again; 2026-12-15: a clean wrongly told its tag fell
+  // off had added nothing from 57 readings). Offered once, until it is pressed or ten newer cleans have come.
+  if (pts.again) {
+    line(t("PadSpan has got better at telling that the tag rode along. The readings of earlier cleans can be judged again, and the good ones added as calibration points."), "font-size:12px;margin-top:8px");
+    const ag = button(t("Add points from earlier cleans"), doing(async () => {
+      if (!(await kit.ask(t("Judge the readings of earlier cleans again? Only if the tag stayed on the robovac in them. Calibration is backed up first, your own points don't change, and each clean gets its own Undo."), t("Add points")))) return null;
+      return ask("robot_beacon_again", {});
+    }, (r) => (r ? (r.added ? tn(r.added, "{n} calibration point added from earlier cleans", "{n} calibration points added from earlier cleans")
+      : t("The earlier cleans had no more points to give")) : null)));
+    ag.setAttribute("data-robovac", "beacon-points-again");
+    box.appendChild(mk("div", C.row)).appendChild(ag);
   }
 
   // 5. The readings that wait for "is the tag still on the robot?": Yes lets them count in the scores, No leaves them out.

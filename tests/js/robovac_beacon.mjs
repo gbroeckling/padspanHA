@@ -445,6 +445,16 @@ const text = () => sheet().textContent;
   await press(byKey("beacon-points-undo"));
   check("points", sentOf(h2, "robot_beacon_undo").length === 0, "No asked: nothing sent");
   globalThis.confirm = () => true;
+  // Points from earlier cleans (2026-12-15): offered only when the server says so, behind a question.
+  check("again", !byKey("beacon-points-again"), "not offered unasked");
+  const older = { ...alarm, points: { ...alarm.points, again: true } };
+  const { hass: h3 } = await open(status(older), { answers: { robot_beacon_again: { ok: true, added: 20, cleans: 1, judged: 3 } } });
+  globalThis.confirm = () => false;
+  await press(byKey("beacon-points-again"));
+  check("again", sentOf(h3, "robot_beacon_again").length === 0, "No asked: nothing sent");
+  globalThis.confirm = () => true;
+  await press(byKey("beacon-points-again"));
+  check("again", sentOf(h3, "robot_beacon_again").length === 1, h3.sent);
   await open(status(BK("beacon_docked")));
   check("tag_off", !byKey("beacon-tag-off") && !byKey("beacon-points-undo") && text().includes("Nothing goes into calibration"), text());
   // The Atlas's line: before everything else, even with the program off.
