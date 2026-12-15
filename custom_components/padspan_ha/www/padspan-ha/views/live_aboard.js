@@ -714,6 +714,7 @@ function createSlot(slotKey){
   // Classic's highlights rolled off instead of clipped (TONE.createRollOff):
   // made while the colours are Classic's (Studio has its own), let go of otherwise.
   let rollOff = null;
+  let contrast = false;                // Settings → Atlas → Stronger contrast (atlas_3d_contrast), off unless the house ticked it
   // Floors and walls (live_aboard_finish.js), as the house was last built
   // with them (readFinish of the file or the draft). They show in Live
   // Aboard's own looks, Classic and Studio (which share its colours); a
@@ -6358,6 +6359,7 @@ function createSlot(slotKey){
     // page and light (the row above for its theme, Classic's with Showcase
     // off), its rooms, floor numbers and readouts. Otherwise Live Aboard's own.
     let A = null;
+    if (contrast !== (p.contrast3d === true)) { contrast = p.contrast3d === true; requestRender(); }
     try { A = LOOKS && p.look3d === "atlas" ? LOOKS.atlasLook(p.atlasLook) : null; } catch (_) { A = null; }
     // Studio (p.look3d "studio"): Live Aboard's own colours, its sky, stage and light round them.
     let wantStudio = !!STUDIO && p.look3d === "studio" && !studioFailed;
@@ -6383,9 +6385,9 @@ function createSlot(slotKey){
     requestRender();
   }
   /** Classic's roll-off made or let go of, by the look as it is now: Live
-   *  Aboard's Classic, or the Atlas's look with Showcase off (Classic's colours). */
+   *  Aboard's Classic, or the Atlas's look with Showcase off (Classic's colours), where the house ticked Stronger contrast. */
   function syncRollOff(){
-    const want = !!TONE && !!renderer && !studio && (lookKey === "classic" || (!!atlas && !atlas.on));
+    const want = contrast && !!TONE && !!renderer && !studio && (lookKey === "classic" || (!!atlas && !atlas.on));
     if (want === !!rollOff) return;
     try {
       if (want) rollOff = TONE.createRollOff({ THREE, renderer, scene });

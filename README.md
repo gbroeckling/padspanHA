@@ -266,7 +266,7 @@ Guides: [Live Aboard Guide](./docs/LIVE_ABOARD_GUIDE.md) and [Furnish Guide](./d
 - **Signal distortion map**: where positions matched to calibration points (k-NN) disagree with reality.
 - **Walk-to-Identify**: find unknown devices by matching them to your walking.
 - **RoomPlan Import**: import an Apple RoomPlan scan (a `.usdz` file, or RoomPlan JSON) in Mapping → Layout, as rooms to review before anything is saved.
-- **Robot Vacuum Import**: import a robot vacuum's map (Valetudo, Dreame or Xiaomi) in Mapping → Layout as a floor plan with its rooms.
+- **Robovac Import**: import a robot vacuum's map (Valetudo, Dreame or Xiaomi) in Mapping → Layout as a floor plan with its rooms.
 - **iPhone Setup Path**: walks an iPhone through getting its IRK, adding it and checking it resolves (on by default for a new install).
 - **RSSI Vector Capture**: record what every scanner heard, poll by poll, to replay a walk offline against changed settings.
 

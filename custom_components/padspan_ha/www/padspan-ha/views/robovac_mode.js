@@ -19,6 +19,13 @@
 //   modeRow(mk, look, mode, pick)   the chips: Vacuum, Mop, Vacuum then mop, both at once, the robot's own setting picked (✓).
 //   pickMode(h, mode, kind)          Home Assistant's select.select_option, only when a chip is pressed.
 //
+//   startRow(mk, look, drv, pick)    "New cleans start as" (the owner, 2026-12-14: "so the user can pick how it starts new
+//                       runs. Vacuum, mop, both, last"): not the robovac's mode now but the standing choice for the cleans
+//                       PadSpan starts (robot_ha.START_MODES), on the robovac's full card only. It calls nothing: the
+//                       card saves the pick (vacuum_robot_start_mode_set).
+//   notePick, withPick, pickUsed   a chip pressed is the next clean's mode, over the standing choice, once.
+//   modeNote(mode, start, robot)     the line under the chips that says which of the two the next clean goes by.
+//
 // Imports nothing but its words.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
@@ -100,4 +107,66 @@ export function modeRow(mk, look, mode, pick) {
 export function pickMode(h, mode, kind) {
   if (!h || typeof h.callService !== "function" || !mode || !mode.opts[kind]) return Promise.reject(new Error("no mode"));
   return h.callService("select", "select_option", { entity_id: mode.eid, option: mode.opts[kind] });
+}
+
+// A chip pressed with a standing choice saved (startRow): whoever pressed Mop and then Go means this clean to mop. The
+// start says so (mode_picked), and the one after goes by the standing choice again. Kept in this page only, a while: a
+// chip pressed on a wall yesterday decides nothing today.
+export const PICK_MS = 10 * 60 * 1000;
+const picks = new Map();
+export function notePick(robot) { picks.set(String(robot || "1"), Date.now()); }
+export function picked(robot) { const at = picks.get(String(robot || "1")); return at !== undefined && Date.now() - at < PICK_MS; }
+export function pickUsed(robot) { picks.delete(String(robot || "1")); }
+/** A start's request (robot_vacuum_clean, vacuum_robot_control), with mode_picked where a chip was pressed for it. */
+export function withPick(robot, data, start) { return start && start !== "last" && picked(robot) ? { ...data, mode_picked: true } : data; }
+
+/** Under the chips, with a standing choice (start) saved: what the next clean PadSpan starts does. "" without one, or
+ *  where the robovac is in that mode already. */
+export function modeNote(mode, start, robot) {
+  if (!mode || !start || start === "last") return "";
+  const same = mode.now === start || (start === "both" && mode.now === "then" && !mode.opts.both);
+  if (same) return "";
+  const name = (STARTS.find(([m]) => m === start) || [])[1];
+  if (!name) return "";
+  return picked(robot) ? t("For the next clean only. After it, new cleans start as: {mode}", { mode: name() })
+    : t("The next clean PadSpan starts: {mode} (New cleans start as, on the robovac's card)", { mode: name() });
+}
+
+// "New cleans start as": each choice's name, then one line of what it does.
+const STARTS = [
+  ["vacuum", () => t("Vacuum"), () => t("Every clean PadSpan starts vacuums only, whatever mode the robovac was left in.")],
+  ["mop", () => t("Mop"), () => t("Every clean PadSpan starts mops only, whatever mode the robovac was left in.")],
+  ["both", () => t("Vacuum + mop"), () => t("Every clean PadSpan starts vacuums and mops, whatever mode the robovac was left in.")],
+  ["last", () => t("Last used"), () => t("PadSpan leaves the robovac's own mode as it is.")],
+];
+
+/** The standing choice for the cleans PadSpan starts, one row of joined buttons: those the robovac offers (the status's
+ *  driver.start_modes) and Last used; null where it offers none. look: {box, caption, row, seg, segOn, line}; pick(mode)
+ *  on a press of another. A choice saved that it can't be set to now stays marked, with Last used beside it: its cleans
+ *  are not started then, and say so (robot_ha.set_start_mode, mode_not_set). */
+export function startRow(mk, look, drv, pick) {
+  const can = drv && Array.isArray(drv.start_modes) ? drv.start_modes : [];
+  const now = drv && STARTS.some(([mode]) => mode === drv.start_mode) ? drv.start_mode : "last";
+  const list = STARTS.filter(([mode]) => mode === "last" || mode === now || can.includes(mode));
+  if (list.length < 2) return null;
+  const box = mk("div", look.box);
+  box.setAttribute("data-robovac", "start-mode");
+  box.appendChild(mk("div", look.caption, t("New cleans start as")));
+  const row = mk("div", look.row);
+  row.setAttribute("role", "radiogroup");
+  row.setAttribute("aria-label", t("New cleans start as"));
+  list.forEach(([mode, name], i) => {
+    const on = mode === now;
+    const b = mk("button", `${on ? look.segOn : look.seg}${i ? "" : ";border-left:0"}`, (on ? "✓ " : "") + name());
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.setAttribute("data-start-mode", mode);
+    b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!on) pick(mode); });
+    row.appendChild(b);
+  });
+  box.appendChild(row);
+  box.appendChild(mk("div", look.line, list.find(([mode]) => mode === now)[2]()
+    + (now === "last" ? "" : " " + t("PadSpan doesn't change cleans started in the robovac's own app."))));
+  return box;
 }

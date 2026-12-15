@@ -1463,6 +1463,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "atlas_3d_home_idle_s": ("Settings → Atlas", "Live Aboard", "Back to home view", "Seconds untouched before the sidebar's Live Aboard goes back to its home view. 0: never."),
     "atlas_3d_people": ("Settings → Atlas", "Live Aboard", "Show people", "People in the 3D house."),
     "atlas_3d_tags": ("Settings → Atlas", "Live Aboard", "Show tags & scanners", "Every placed tag and receiver in the 3D house."),
+    "atlas_3d_contrast": ("Settings → Atlas", "Live Aboard", "Stronger contrast", "Deeper shadows and softer highlights in the 3D house; nothing changes with the Studio look or while Showcase is on."),
     "atlas_3d_weather": ("Settings → Atlas", "Live Aboard", "Rain and snow", "Rain and snow in Live Aboard, while Outdoor weather is on too."),
     "atlas_3d_director": ("Settings → Atlas", "Live Aboard", "Fly to when it goes off", "Doorbells, doors, sensors or alarms the view flies to when they go off."),
     "atlas_3d_director_people": ("Settings → Atlas", "Live Aboard", "Fly to when they arrive", "People and tags the view flies to when they come into a room."),

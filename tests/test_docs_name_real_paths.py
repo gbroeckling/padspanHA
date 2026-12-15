@@ -90,10 +90,9 @@ HA_PAGES_DE = (
 # The release note that announced the rename names the old tab on purpose.
 RENAME_NOTE = re.compile(r"Presence is (?:now )?Settings")
 # The switch "Robot Vacuum Import" is "Robovac Import" since 2026-12-14. CHANGELOG's old sections keep the name they were
-# written with, and these guides, left as they were that day, still say it: there alone the old name counts as the new.
+# written with: there alone the old name counts as the new.
 OLD_SWITCH, NEW_SWITCH = "Robot Vacuum Import", "Robovac Import"
-OLD_SWITCH_IN = {"CHANGELOG.md (0.38.202 on)", "docs/FLOOR_PLAN_SETUP.md", "site/guides/get-started/index.html",
-                 "site/guides/robot-vacuum/index.html", "site/guides/robot-vacuum-floor-plan/index.html"}
+OLD_SWITCH_IN = {"CHANGELOG.md (0.38.202 on)"}
 # Where CHANGELOG's sections start being checked: the tabs were renamed in 0.38.202.
 FIRST_CHECKED = (0, 38, 202)
 

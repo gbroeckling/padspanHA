@@ -106,6 +106,7 @@ export const REFUSED_MORE = {
   no_runs: () => t("This robovac's Home Assistant integration cannot send it to a spot, so it cannot do room location runs."),
   no_entity: () => t("Pick the robovac in Home Assistant first."),
   unavailable: () => t("Home Assistant says the robovac is unavailable."),
+  mode_not_set: () => t("Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as."),
   robot_busy: () => t("The robovac is busy (cleaning, paused or on its way home): let it finish or dock it first."),
   map_other_robot: () => t("Its map was imported from another robovac's camera: import this robovac's map."),
   map_saved_frame: () => t("That is one of its saved maps: import its live map (the map camera without a number); saved maps are in another frame."),

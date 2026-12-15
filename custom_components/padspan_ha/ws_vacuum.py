@@ -935,6 +935,7 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
     "type": "padspan_ha/vacuum_robot_control",
     **ROBOT,
     vol.Required("action"): vol.In(vr.CONTROL_ACTIONS),
+    vol.Optional("mode_picked"): bool,        # Start just after Vacuum, Mop or both was pressed on the card: its mode stays
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -953,6 +954,10 @@ async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
             drv.ready()
             if vr.engine(hass, vs).running:
                 raise vr.RunRefused("busy", "Stop the run first")
+            if msg["action"] == "start":
+                # "New cleans start as", where this Start begins a new clean; refused, it is not started.
+                from .robot_ha import apply_start_mode_to_start  # noqa: PLC0415
+                await apply_start_mode_to_start(drv, vs, context=connection.context(msg), picked=msg.get("mode_picked") is True)
             await drv.control(msg["action"], context=connection.context(msg))
             _beacon_note(hass, vs, msg["action"], how="card" if msg["action"] == "start" else None)
             connection.send_result(msg["id"], {"ok": True})

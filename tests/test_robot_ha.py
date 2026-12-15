@@ -587,7 +587,7 @@ def test_nothing_here_reaches_a_robot_or_writes_calibration_or_writes_to_home_as
     # only the select on the picked vacuum's device (prof companions), held in tests/test_never_touches_others.py.
     assert src.count("services.async_call(") == 2 and src.count("self._service(") == 3
     assert '"select", "select_option", {"entity_id": sel, "option": opt}' in src
-    assert 'if not opt or not sel or sel not in self.prof["companions"]["entities"]:' in src
+    assert 'if not sel or sel not in self.prof["companions"]["entities"]:' in src
     assert 'self._service("vacuum", svc, context=context)' in src
     assert 'self._service("vacuum", service, context=context)' in src
     assert 'self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)' in src

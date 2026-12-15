@@ -65,9 +65,8 @@ SERVICE_TIMEOUT_S = 30.0          # a vacuum service Home Assistant has not answ
 # the first one it offers wins.
 START_MODES = ("vacuum", "mop", "both", "last")
 START_MODE_DEFAULT = "last"
-_MODE_OPTIONS = {"vacuum": ("sweeping", "vacuum", "vacuuming"),
-                 "mop": ("mopping", "mop"),
-                 "both": ("sweeping_and_mopping", "vacuum_and_mop", "mopping_after_sweeping")}
+_VAC = re.compile(r"\b(sweep|sweeps|sweeping|vacuum|vacuums|vacuuming)\b")
+_MOP = re.compile(r"\b(mop|mops|mopping)\b")
 GONE = ("unavailable", "unknown")
 TIER_RANK = {"runs": 0, "live": 1, "card": 2}   # the picker's order: room location runs, map and live place, card only
 IMPORT_LINK = "padspan:import"    # a row's link to Mapping → Layout → Import from a robot vacuum (contracts §6.2)
@@ -178,20 +177,56 @@ class Registry:
                 "name": d.name_by_user or d.name}
 
 
+def mode_kind(option: Any) -> str | None:
+    """What one option of a robot's mode setting does: "vacuum", "mop", "then" (vacuumed first, mopped after), "both" (at
+    once) or None, by its words, whatever the integration: Tasshack's "sweeping_and_mopping", Ecovacs's
+    "mop_after_vacuum", Valetudo's "vacuum_then_mop". The card's chips read them the same way (views/robovac_mode.js
+    kindOf; tests/test_robot_start_mode.py holds the two together)."""
+    w = " " + re.sub(r"[^a-z0-9]+", " ", str(option or "").lower()).strip() + " "
+    v, m = bool(_VAC.search(w)), bool(_MOP.search(w))
+    if not v or not m:
+        return "vacuum" if v else "mop" if m else None
+    one = re.split(r"\b(?:after|then|before)\b", w)
+    if len(one) != 2:
+        return "both"
+    first = one[1] if re.search(r"\bafter\b", w) else one[0]
+    return "then" if _VAC.search(first) and not _MOP.search(first) else None
+
+
 def start_mode_of(vs: Any) -> str:
     """The robot's "New cleans start as" (robot.start_mode in its store), START_MODE_DEFAULT until the owner picks."""
     m = ((getattr(vs, "data", None) or {}).get("robot") or {}).get("start_mode")
     return m if m in START_MODES else START_MODE_DEFAULT
 
 
-async def apply_start_mode(drv: Any, vs: Any, *, context=None) -> bool:
-    """Before every clean PadSpan starts (ws_robot_atlas._clean): the robot set to its "New cleans start as" mode.
-    A robot with no such switch (a Valetudo robot at its address, one with no cleaning-mode select): nothing."""
+async def apply_start_mode(drv: Any, vs: Any, *, context=None, picked: bool = False) -> bool:
+    """Before every clean PadSpan starts (ws_robot_atlas._clean, apply_start_mode_to_start): the
+    robot set to its "New cleans start as" mode.
+    A robot with no such switch (a Valetudo robot at its address, one with no cleaning-mode select): nothing.
+    `picked`: whoever starts it pressed Vacuum, Mop or both on the card just before (views/robovac_mode.js withPick):
+    that is this clean's mode, the standing choice the next one's."""
     setter = getattr(drv, "set_start_mode", None)
     mode = start_mode_of(vs)
-    if mode == "last" or not callable(setter):
+    if picked or mode == "last" or not callable(setter):
         return False
     return await setter(mode, context=context)
+
+
+async def apply_start_mode_to_start(drv: Any, vs: Any, *, context=None, picked: bool = False) -> bool:
+    """The card's Start (ws_vacuum.ws_vacuum_robot_control): a new clean, the robovac docked or idle, starts in its "New
+    cleans start as" mode, as a preset's does. Start on a clean going or held (its state, or Dreame's own `paused` on its
+    dock) goes on with that clean, and one on its way home may too: their mode is left alone. "Last used": nothing is
+    read."""
+    if picked or start_mode_of(vs) == "last" or not drv.can_start():
+        return False
+    try:
+        status = (await drv.state()).get("status")
+    except vr.RobotError:                # it stopped answering while on the move: no new clean
+        return False
+    held = (getattr(drv._st(), "attributes", None) or {}).get("paused") is True
+    if held or status not in ("docked", "idle"):
+        return False
+    return await apply_start_mode(drv, vs, context=context)
 
 
 def registry(hass) -> Registry:
@@ -268,7 +303,7 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     the house's language: PROGRESS_KEYS and AREA_KEYS."""
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
                            "fast_mapping": None, "images": [], "map_images": [], "roborock_b01": False,
-                           "progress": None, "area": None, "status": None, "cleaning_mode": None,
+                           "progress": None, "area": None, "status": None, "cleaning_mode": None, "mode_selects": [],
                            "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
@@ -292,6 +327,11 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
         if dom == "select" and on and out["cleaning_mode"] is None and "_room_" not in uid and (
                 e.get("translation_key") == "cleaning_mode" or uid.endswith("_cleaning_mode")):
             out["cleaning_mode"] = eid
+        # Any other setting of the robot's own that may say vacuum or mop (Ecovacs's work mode, Valetudo's operation mode
+        # over MQTT): told by its options, read when wanted (HaVacuumDriver.mode_select); one named a mode first.
+        elif dom == "select" and on and "_room_" not in uid:
+            named = "mode" in f"{e.get('translation_key') or ''} {uid} {eid}".lower()
+            out["mode_selects"].insert(sum(1 for s in out["mode_selects"] if s[1]) if named else len(out["mode_selects"]), (eid, named))
         if dom == "image" and on:
             out["images"].append(eid)
             if e.get("platform") == "roborock_custom_map":
@@ -313,6 +353,7 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
         elif on and other is None and "map" in (uid + eid).lower():
             other = eid
     out["camera"] = out["camera"] or other
+    out["mode_selects"] = [eid for eid, _named in out["mode_selects"]]
     return out
 
 
@@ -436,30 +477,51 @@ class HaVacuumDriver(vr.RobotDriver):
 
     # ── "New cleans start as" (START_MODES) ──
 
-    def start_modes(self) -> dict[str, str]:
-        """The modes its own cleaning-mode select offers, {mode: the option that is it}; none of its own: {} (the
-        card then has no switch, and every clean starts as the robot was left). No I/O."""
-        sel = self.prof["companions"].get("cleaning_mode")
-        st = self.hass.states.get(sel) if sel else None
-        opts = [str(o) for o in ((getattr(st, "attributes", None) or {}).get("options") or ())]
+    def _mode_kinds(self, sel: str) -> dict[str, str]:
+        """What a setting's options do, {mode_kind: the option}, the first of each. No I/O."""
         out: dict[str, str] = {}
-        for mode, words in _MODE_OPTIONS.items():
-            hit = next((w for w in words if w in opts), None)
-            if hit:
-                out[mode] = hit
+        for o in (getattr(self.hass.states.get(sel), "attributes", None) or {}).get("options") or ():
+            if k := mode_kind(o):
+                out.setdefault(k, str(o))
         return out
 
+    def mode_select(self) -> str | None:
+        """The robot's own setting that says vacuum, mop or both: its cleaning-mode select, else another of its selects
+        with a vacuum option and a mop option (as the card's chips find it). None: it has none."""
+        c = self.prof["companions"]
+        if c.get("cleaning_mode"):
+            return c["cleaning_mode"]
+        return next((s for s in c.get("mode_selects") or () if {"vacuum", "mop"} <= set(self._mode_kinds(s))), None)
+
+    def start_modes(self) -> dict[str, str]:
+        """The modes its own setting offers, {mode: the option that is it}; none of its own: {} (the card then has no
+        switch, and every clean starts as the robot was left). "both" is at once, else one after the other. No I/O."""
+        sel = self.mode_select()
+        k = self._mode_kinds(sel) if sel else {}
+        both = k.get("both") or k.get("then")
+        return {m: o for m, o in (("vacuum", k.get("vacuum")), ("mop", k.get("mop")), ("both", both)) if o}
+
+    def start_mode(self) -> str:
+        """The owner's standing choice as it stands for this robot: "last" where it has no such setting."""
+        return start_mode_of(self.vs) if self.mode_select() else START_MODE_DEFAULT
+
     async def set_start_mode(self, mode: str, *, context=None) -> bool:
-        """Before a clean PadSpan starts: its own cleaning-mode select set to `mode`'s option, as the one who pressed
-        Start. True when it was changed; "last", a mode it doesn't offer, or the mode it is in already: nothing sent.
+        """Before a clean PadSpan starts: its own vacuum-or-mop setting set to `mode`'s option, as the one who pressed
+        Start. True when it was changed; "last", a robot without one, or the mode it is in already: nothing sent.
         Only the select on the device of the vacuum the owner picked (tests/test_never_touches_others.py holds this
-        guard). Refused or unanswered: ha_refused, and the clean is not started."""
-        opt = self.start_modes().get(mode) if mode != "last" else None
-        sel = self.prof["companions"].get("cleaning_mode")
-        if not opt or not sel or sel not in self.prof["companions"]["entities"]:
+        guard). Refused or unanswered: ha_refused. The setting out of reach, or the mode not offered now: mode_not_set
+        (Home Assistant skips an unavailable entity without a word, and the clean would go out mopping). Either way the
+        clean is not started."""
+        sel = self.mode_select() if mode != "last" else None
+        if not sel or sel not in self.prof["companions"]["entities"]:
             return False
-        st = self.hass.states.get(sel)
-        if st is not None and st.state == opt:
+        opt, st = self.start_modes().get(mode), self.hass.states.get(sel)
+        if not opt or st is None or st.state == "unavailable":
+            self.count("start_mode_failed")
+            raise vr.RunRefused("mode_not_set", "Home Assistant can't set the robovac's cleaning mode right now, so this clean "
+                                                "was not started. Set the mode in the robovac's own app, or pick Last used "
+                                                "under New cleans start as.")
+        if st.state == opt:
             return False
         try:
             await asyncio.wait_for(self.hass.services.async_call(
@@ -778,7 +840,7 @@ class HaVacuumDriver(vr.RobotDriver):
                 "camera": self.prof["companions"].get("camera") or self.prof["companions"].get("picture"),
                 # "New cleans start as": the owner's pick (robot.start_mode, START_MODE_DEFAULT until then) and the
                 # modes this robot offers; none: the card has no switch.
-                "start_mode": start_mode_of(self.vs), "start_modes": list(self.start_modes())}
+                "start_mode": self.start_mode(), "start_modes": list(self.start_modes())}
 
     # ── the Beacon improvement program (robot_beacon.py; contracts §21.4.3) ──
     beacon_pause = False             # the kinds whose resume is checked turn it on (DreameDriver: §21.12 hook 3)

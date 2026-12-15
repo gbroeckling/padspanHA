@@ -4642,6 +4642,7 @@ export function buildLightsMapCard(hostIn){
           // weather inputs with Live Aboard's Rain and snow switch, and the
           // Showcase theme this map shows. The view decides what they draw.
           weather: host.weather && host.weather.settings ? host.weather : null, weather3d: h3.settings.atlas_3d_weather,
+          contrast3d: h3.settings.atlas_3d_contrast === true,
           showcase: { key: host.showcase ? (host.showcaseTheme || "classic") : "classic",
                       theme: (host.showcase && SHOWCASE_THEMES[host.showcaseTheme]) || SHOWCASE_THEMES.classic },
           // Live Aboard's look (atlas_3d_look): the same as this map unless
