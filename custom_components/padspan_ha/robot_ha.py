@@ -102,8 +102,8 @@ AREA_ARG = "cleaning_area_id"
 # Home Assistant ties each of the robot's rooms to one area (frontend ha-vacuum-segment-area-mapper.ts _areaChanged),
 # so "tie each of its rooms to an area" can't help a room the robot has no room of its own for (brief 2026-12-05 item
 # 3): what works is tying them where it can, or leaving that room out.
-AREA_NOT_MAPPED = ("One of those rooms has none of the robot's rooms tied to it in Home Assistant, so the robot can't "
-                   "clean it: tie them on the robot's card or in Home Assistant (open the robot, then Clean areas), "
+AREA_NOT_MAPPED = ("One of those rooms has none of the robovac's rooms tied to it in Home Assistant, so the robovac can't "
+                   "clean it: tie them on the robovac's card or in Home Assistant (open the robovac, then Clean areas), "
                    "or leave that room out")
 # The robot's own rooms for Home Assistant's room cleaning: its vacuum entities (core vacuum/const.py DATA_COMPONENT,
 # HassKey("vacuum")), each entity's async_get_segments as vacuum/get_segments answers it (vacuum/websocket.py).
@@ -467,7 +467,7 @@ class HaVacuumDriver(vr.RobotDriver):
                 SERVICE_TIMEOUT_S)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
             self.count("start_mode_failed")
-            raise vr.RobotError("ha_refused", "The robot could not be set to the mode its cleans start in") from exc
+            raise vr.RobotError("ha_refused", "The robovac could not be set to the mode its cleans start in") from exc
         self.count("start_mode_set")
         return True
 
@@ -477,10 +477,10 @@ class HaVacuumDriver(vr.RobotDriver):
 
     def ready(self) -> None:
         if not self.entity_id:
-            raise vr.RunRefused("no_entity", "Pick the robot in Home Assistant first")
+            raise vr.RunRefused("no_entity", "Pick the robovac in Home Assistant first")
         st = self._st()
         if st is None or st.state in GONE:
-            raise vr.RunRefused("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RunRefused("unavailable", "Home Assistant says the robovac is unavailable")
 
     def start_refusal(self, st: dict) -> str | None:
         return None if st.get("status") in ("docked", "idle") else "robot_busy"
@@ -519,7 +519,7 @@ class HaVacuumDriver(vr.RobotDriver):
         st = self._st()
         if st is None or st.state in GONE:
             self.count_daily("state_unavailable")
-            raise vr.RobotError("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RobotError("unavailable", "Home Assistant says the robovac is unavailable")
         attrs = st.attributes or {}
         status = str(st.state or "")[:40] or None
         raw = attrs.get("status")
@@ -550,7 +550,7 @@ class HaVacuumDriver(vr.RobotDriver):
             await self._service("vacuum", svc, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
             self.count("control_failed")
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
         if action == "start":
             self.count("control_start")
         elif action == "pause":
@@ -654,7 +654,7 @@ class HaVacuumDriver(vr.RobotDriver):
         areas_not_mapped (its rooms not tied to those areas: area_mapping_not_configured or areas_not_mapped,
         vacuum/strings.json), areas_no_service (no such action in this Home Assistant), else ha_refused."""
         if not self.can_areas():
-            raise vr.RobotError("not_supported", "This robot can't clean single rooms from here")
+            raise vr.RobotError("not_supported", "This robovac can't clean single rooms from here")
         try:
             await self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
@@ -667,7 +667,7 @@ class HaVacuumDriver(vr.RobotDriver):
                 raise vr.RobotError("areas_no_service", "This Home Assistant has no room cleaning for vacuums yet: "
                                                         "update Home Assistant") from exc
             self.count("area_refused")
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
         self.count("area_sent")
         # Which integration it went through (review 2026-12-01: "ha_vacuum" alone can't say which works in houses;
         # Matter and Electrolux their own since brief 2026-12-05 item 12).
@@ -797,7 +797,7 @@ class HaVacuumDriver(vr.RobotDriver):
         try:
             await self._service("vacuum", service, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
 
     async def pause_job(self, *, context=None) -> None:
         await self._beacon_call("pause", PAUSE, context)
@@ -978,7 +978,7 @@ def rooms_vmap(rooms_flat: dict, floor_id: str, dock_m: dict | None,
                 continue
         polys.append((str(name), poly))
     if not polys:
-        raise vi.VacuumImportError("No room of this floor to plan the robot's spots on")
+        raise vi.VacuumImportError("No room of this floor to plan the robovac's spots on")
     ps = PIXEL_CM
     xs = [x * 100 for _, poly in polys for x, _y in poly]
     ys = [y * 100 for _, poly in polys for _x, y in poly]
@@ -987,7 +987,7 @@ def rooms_vmap(rooms_flat: dict, floor_id: str, dock_m: dict | None,
     w = math.ceil((max(xs) - ox) / ps) + MARGIN_PX
     h = math.ceil((max(ys) - oy) / ps) + MARGIN_PX
     if w * h > vi.MAX_MASK_PX:
-        raise vi.VacuumImportError("The rooms are too large to plan the robot's spots on")
+        raise vi.VacuumImportError("The rooms are too large to plan the robovac's spots on")
     layers: list[dict] = []
     walls: set[tuple[int, int]] = set()
     for n, (name, poly) in enumerate(polys):
@@ -1015,7 +1015,7 @@ def plan_on_rooms(lk: dict, rooms_flat: dict, room: str | None = None,
     to_m turned round (vi.invert), rounded to whole units. Room names are PadSpan's."""
     inv = vi.invert(lk.get("to_m"))
     if inv is None:
-        raise vi.VacuumImportError("The robot's map link cannot be turned round to the robot's units")
+        raise vi.VacuumImportError("The robovac's map link cannot be turned round to the robovac's units")
     vmap, (ox, oy) = rooms_vmap(rooms_flat, str(lk.get("floor_id") or ""), lk.get("dock"), keep_m)
     res = vr.plan_spots(vmap, room)
     spots = []

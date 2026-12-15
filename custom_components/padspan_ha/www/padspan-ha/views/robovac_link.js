@@ -33,8 +33,8 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
 /** The link commit's refusals this part words (ws_vacuum.ws_vacuum_import_commit with keep_rooms); floor_not_empty
  *  and no_preview show the server's own sentence. */
 export const LINK_REFUSED = {
-  no_fit: () => t("Read the robot's map again for this floor first: the fit shown is for another floor, or has gone."),
-  no_link: () => t("This map came from a file, so it can't link the robot: read it from the robot's address or camera to link it."),
+  no_fit: () => t("Read the robovac's map again for this floor first: the fit shown is for another floor, or has gone."),
+  no_link: () => t("This map came from a file, so it can't link the robovac: read it from the robovac's address or camera to link it."),
 };
 
 // A robot's map that sits this far from where its link puts it has been made again (the robot's frame moved).
@@ -336,7 +336,7 @@ function draw(ctx, F) {
   const row = (kids) => el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" }, kids);
   const btn = (text, onclick, extra = {}) => el("button", { class: "btn inline", ...extra, onclick }, text);
   box.appendChild(el("b", { style: "font-size:12px" }, t("Line it up with this floor's rooms")));
-  box.appendChild(muted(t("This floor already has a plan and rooms. PadSpan lines the robot's map up with them and keeps your rooms as they are.")));
+  box.appendChild(muted(t("This floor already has a plan and rooms. PadSpan lines the robovac's map up with them and keeps your rooms as they are.")));
   const fit = p.fit || null, rooms = floorRooms(ctx, floorId);
   // A pasted map file never links (fit.linkable false; with no fit, its read is empty), so it can't be placed either.
   const linkable = fit ? fit.linkable !== false : !!(p.read && p.read.read);
@@ -345,18 +345,18 @@ function draw(ctx, F) {
     const needs = p.fit_needs || {}, mine = (p.rooms || []).length;
     // A robot map with rooms of its own is lined up by them; one with none (an unsaved map) by the floor it covers.
     box.appendChild(muted(mine
-      ? t("No fit to suggest: it needs two or more rooms on the robot's map ({robot} here) and three or more on this floor ({floor} here), and one clear best place. Add the map picture only and line it up in Mapping → Line up floors.",
+      ? t("No fit to suggest: it needs two or more rooms on the robovac's map ({robot} here) and three or more on this floor ({floor} here), and one clear best place. Add the map picture only and line it up in Mapping → Line up floors.",
         { robot: needs.robot_rooms ?? mine, floor: needs.floor_rooms ?? rooms.length })
-      : t("No fit to suggest: the robot's map has no rooms, and the floor it covers did not line up with this floor's rooms ({floor} here) in one clear place. Add the map picture only and line it up in Mapping → Line up floors.",
+      : t("No fit to suggest: the robovac's map has no rooms, and the floor it covers did not line up with this floor's rooms ({floor} here) in one clear place. Add the map picture only and line it up in Mapping → Line up floors.",
         { floor: needs.floor_rooms ?? rooms.length })));
-    if (linkable) box.appendChild(row([el("span", { class: "muted", style: "font-size:11px" }, t("To link the robot anyway, place its map by hand:")),
+    if (linkable) box.appendChild(row([el("span", { class: "muted", style: "font-size:11px" }, t("To link the robovac anyway, place its map by hand:")),
       btn(t("Place it by hand"), () => { F.adj = startPlace(rooms, p); draw(ctx, F); }, { "data-robovac": "fit-by-hand" })]));
-    else box.appendChild(muted(t("This map came from a file, so it can't link the robot: read it from the robot's address or camera to link it.")));
+    else box.appendChild(muted(t("This map came from a file, so it can't link the robovac: read it from the robovac's address or camera to link it.")));
     return;
   }
 
   // ── the robot's map over the floor's rooms ──
-  const wrap = el("div", { "data-robovac": "fit-map", role: "img", "aria-label": t("The robot's map over this floor's rooms"),
+  const wrap = el("div", { "data-robovac": "fit-map", role: "img", "aria-label": t("The robovac's map over this floor's rooms"),
     style: "width:100%;max-width:520px;height:280px;border-radius:6px;background:#0a140e;border:1px solid rgba(120,190,155,.18)" });
   box.appendChild(wrap);
   // The robot's map from its own data where its camera serves it (its live camera's link, in its millimetres): read
@@ -373,22 +373,22 @@ function draw(ctx, F) {
   wrap.innerHTML = svg(rooms, p, place, F.vb, F.md);
 
   // ── how sure, and where each of the robot's rooms lands ──
-  if (F.adj) box.appendChild(muted(t("Placed by hand: check the robot's map against your rooms, then link it.")));
-  else box.appendChild(muted(t("Suggested fit (score {score} %): check the robot's map against your rooms, then link it.",
+  if (F.adj) box.appendChild(muted(t("Placed by hand: check the robovac's map against your rooms, then link it.")));
+  else box.appendChild(muted(t("Suggested fit (score {score} %): check the robovac's map against your rooms, then link it.",
     { score: Math.round((Number(fit.score) || 0) * 100) })));
   const link = linkOf(ctx);
   // Read again for the robot already linked: has its map moved since (a new map, in a new frame)?
   const moved = !F.adj ? linkMoved(link, p, place) : null;
   if (moved !== null) box.appendChild(el("div", { "data-robovac": moved > MOVED_M ? "fit-moved" : "fit-same",
     style: `font-size:12px;${moved > MOVED_M ? "color:#fbbf24" : ""}` }, moved > MOVED_M
-    ? t("Its map has moved up to {m} m since it was linked: the robot made a new map. Link it again so its place and runs land right.", { m: moved.toFixed(1) })
+    ? t("Its map has moved up to {m} m since it was linked: the robovac made a new map. Link it again so its place and runs land right.", { m: moved.toFixed(1) })
     : t("Its map still sits where it was linked (within {m} m): nothing has moved.", { m: Math.max(moved, 0.1).toFixed(1) })));
   for (const m of matchesFor(rooms, p, place, !!F.adj)) {
     box.appendChild(el("div", { style: "font-size:12px", "data-match": String(m.robot_name || "") },
       t("{robot} → {room}", { robot: m.robot_name || "?", room: m.room || t("(between rooms)") })));
   }
   if (!linkable) {
-    box.appendChild(muted(t("This map came from a file, so it can't link the robot: read it from the robot's address or camera to link it.")));
+    box.appendChild(muted(t("This map came from a file, so it can't link the robovac: read it from the robovac's address or camera to link it.")));
     return;
   }
 
@@ -396,7 +396,7 @@ function draw(ctx, F) {
   const set = (next) => { F.adj = next; draw(ctx, F); };
   const by = (dx, dy) => () => set({ ...place, origin_x_m: place.origin_x_m + dx, origin_y_m: place.origin_y_m + dy });
   const arrow = (text, words, fn) => btn(text, fn, { title: words, "aria-label": words });
-  box.appendChild(muted(t("Not quite right? Drag the robot's map, or nudge and turn it here.")));
+  box.appendChild(muted(t("Not quite right? Drag the robovac's map, or nudge and turn it here.")));
   box.appendChild(row([
     arrow("⟲", t("Turn it a quarter left"), () => set(turned(place, p, -1))),
     arrow("⟳", t("Turn it a quarter right"), () => set(turned(place, p, 1))),
@@ -429,7 +429,7 @@ function draw(ctx, F) {
   // ── link it ──
   box.appendChild(row([el("button", { class: "btn inline primary", "data-robovac": "fit-link", disabled: F.busy ? "" : null,
     onclick: () => commit(ctx, F) },
-  link ? t("Link it again (keeps your rooms)") : t("Link the robot to this floor (keeps your rooms)"))]));
+  link ? t("Link it again (keeps your rooms)") : t("Link the robovac to this floor (keeps your rooms)"))]));
 }
 
 async function commit(ctx, F) {
@@ -453,8 +453,8 @@ async function commit(ctx, F) {
   }
   F.busy = false;
   if (ctx.state._robotLink === F) ctx.state._robotLink = null;
-  ctx.toast(t("Linked: the robot's map is lined up with this floor. Your rooms were kept.")
-    + (r && r.relinked ? " " + t("The robot's earlier map stays on this floor's plans: remove it in Mapping when you no longer need it.") : ""));
+  ctx.toast(t("Linked: the robovac's map is lined up with this floor. Your rooms were kept.")
+    + (r && r.relinked ? " " + t("The robovac's earlier map stays on this floor's plans: remove it in Mapping when you no longer need it.") : ""));
   if (typeof done === "function") await done(r);
 }
 
@@ -490,8 +490,8 @@ export function refitPart(ctx, box, link, run) {
   const go = () => run({ ...src, floor_id: floor });
   box.appendChild(el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" }, [
     el("button", { class: "btn inline" + (st.refit ? " primary" : ""), "data-robovac": "refit-read", onclick: () => { if (!st.busy) go(); } },
-      t("Re-fit the robot's map")),
-    el("span", { class: "muted", style: "font-size:11px" }, t("If the robot made a new map, read it again and line it up with its floor; your rooms stay.")),
+      t("Re-fit the robovac's map")),
+    el("span", { class: "muted", style: "font-size:11px" }, t("If the robovac made a new map, read it again and line it up with its floor; your rooms stay.")),
   ]));
   if (st.refit) { st.refit = false; go(); }
 }

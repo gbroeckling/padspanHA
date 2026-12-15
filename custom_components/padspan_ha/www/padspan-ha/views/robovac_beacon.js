@@ -48,16 +48,16 @@ export const statusLine = (kit, b, o) => L.statusLine(kit, b, o);
 
 /** What the program still needs before it pauses (beacon.why; beacon_codes.json "why"). */
 export const BEACON_WHY = {
-  no_link: () => t("It needs the robot's live position: Mapping → Layout → Import from a robot vacuum."),
-  no_tag: () => t("It needs the tag on the robot named, below."),
-  no_dock: () => t("The robot's map shows no dock: import its map again while it sits on its dock."),
-  no_pause_resume: () => t("PadSpan can't pause this robot and have it carry on with the same clean, so it makes no pauses. It still records where the robot cleaned and where it stood still."),
-  not_heard: () => t("The tag on the robot is not heard right now."),
+  no_link: () => t("It needs the robovac's live position: Mapping → Layout → Import from a robovac."),
+  no_tag: () => t("It needs the tag on the robovac named, below."),
+  no_dock: () => t("The robovac's map shows no dock: import its map again while it sits on its dock."),
+  no_pause_resume: () => t("PadSpan can't pause this robovac and have it carry on with the same clean, so it makes no pauses. It still records where the robovac cleaned and where it stood still."),
+  not_heard: () => t("The tag on the robovac is not heard right now."),
 };
 /** Why the program turned itself off on this house (beacon.off_why). */
 export const BEACON_OFF = {
-  f1_failed: () => t("Turned off: after its first beacon reading the robot did not carry on with the same clean. Turn it on to try once more."),
-  resume_failed: () => t("Turned off: twice the robot did not carry on after a beacon reading. Turn it on to try once more."),
+  f1_failed: () => t("Turned off: after its first beacon reading the robovac did not carry on with the same clean. Turn it on to try once more."),
+  resume_failed: () => t("Turned off: twice the robovac did not carry on after a beacon reading. Turn it on to try once more."),
 };
 /** Why a clean made no more pauses (outing.quiet, last.quiet). */
 export const BEACON_QUIET = {
@@ -65,13 +65,13 @@ export const BEACON_QUIET = {
   mop: () => t("It mopped, so no pauses."),
   bypassed: () => t("Bypassed, so no pauses."),
   short: () => t("Too short for a reading within the 30 %."),
-  tag_off: () => t("The tag seems to have come off the robot, so no more readings were made. Put it back on top of the robot."),
-  not_heard: () => t("The tag on the robot was not heard, so no more readings were made."),
-  owner: () => t("Someone used the robot during the clean, so no more readings were made."),
-  error: () => t("The robot reported a problem, so no more readings were made."),
-  frame: () => t("The robot's map has moved since it was lined up with the floor, so no readings were made."),
-  resume_failed: () => t("The robot did not carry on after a reading, so no more were made."),
-  no_pause: () => t("The robot did not pause when asked, so no readings were made."),
+  tag_off: () => t("The tag seems to have come off the robovac, so no more readings were made. Put it back on top of the robovac."),
+  not_heard: () => t("The tag on the robovac was not heard, so no more readings were made."),
+  owner: () => t("Someone used the robovac during the clean, so no more readings were made."),
+  error: () => t("The robovac reported a problem, so no more readings were made."),
+  frame: () => t("The robovac's map has moved since it was lined up with the floor, so no readings were made."),
+  resume_failed: () => t("The robovac did not carry on after a reading, so no more were made."),
+  no_pause: () => t("The robovac did not pause when asked, so no readings were made."),
   off: () => t("The program was turned off during the clean."),
   no_pause_resume: () => BEACON_WHY.no_pause_resume(),
   learning: () => t("Its first clean on this floor: PadSpan learns where it cleans, and pauses start with the next clean."),
@@ -140,7 +140,7 @@ const POINT_WHY = {
   tag: (n) => tn(n, "{n} not proven taken with the tag on", "{n} not proven taken with the tag on"),
   level: (n) => tn(n, "{n} still (only Heavy adds stills)", "{n} stills (only Heavy adds stills)"),
   waiting: (n) => tn(n, "{n} waiting for a backup of calibration", "{n} waiting for a backup of calibration"),
-  drift: (n) => tn(n, "{n} where the robot moved while it was read", "{n} where the robot moved while it was read"),
+  drift: (n) => tn(n, "{n} where the robovac moved while it was read", "{n} where the robovac moved while it was read"),
   rx3: (n) => tn(n, "{n} heard by too few receivers", "{n} heard by too few receivers"),
   checks: (n) => tn(n, "{n} failed another check", "{n} failed other checks"),
 };
@@ -205,20 +205,20 @@ export function beaconPart(kit, s, st){
     al.appendChild(back);
     box.appendChild(al);
   }
-  line(t("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean."), C.muted);
+  line(t("Pauses the robovac at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean."), C.muted);
   // What its readings do to calibration: the card's slider (robovac_card.js), the same one the room runs go by.
   const pts = b.points || {};
   line(pts.level && pts.level !== "off"
-    ? t("Readings proven on the robot add new calibration points by the slider above ({level}): only where it says one is needed, never at a survey spot.", { level: (LEVEL_NAME[pts.level] || (() => pts.level))() })
+    ? t("Readings proven on the robovac add new calibration points by the slider above ({level}): only where it says one is needed, never at a survey spot.", { level: (LEVEL_NAME[pts.level] || (() => pts.level))() })
     : t("Nothing goes into calibration: the slider above is Off or not chosen yet."), C.muted);
   if (b.off_why && BEACON_OFF[b.off_why]) line(BEACON_OFF[b.off_why](), C.warn);
 
   // 3. While on: which cleans, the outside switch, sweeping only, what it still needs, and Bypass.
   if (on) {
-    line(t("Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card. A clean started in the robot's own app, or by its schedules, runs as it is."), C.muted);
+    line(t("Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card. A clean started in the robovac's own app, or by its schedules, runs as it is."), C.muted);
     box.appendChild(toggle(t("Also pause cleans started outside PadSpan"), !!b.outside, "beacon-outside",
       () => call("robot_beacon_set", { outside: !b.outside })));
-    line(t("Someone who started a clean in the robot's own app may not expect it to stop for a minute and a half."), C.muted);
+    line(t("Someone who started a clean in the robovac's own app may not expect it to stop for a minute and a half."), C.muted);
     line(t("Sweeping only: a clean that mops makes no pauses."), C.muted);
     if (b.why) line(BEACON_WHY[b.why] ? BEACON_WHY[b.why]() : String(b.why), C.warn);
     const bp = b.bypass || {};
@@ -284,7 +284,7 @@ export function beaconPart(kit, s, st){
   const held = b.held || [];
   for (const h of held) {
     box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", tn(h.n || 0,
-      "{n} reading waits for your answer: is the tag still on the robot?", "{n} readings wait for your answer: is the tag still on the robot?")));
+      "{n} reading waits for your answer: is the tag still on the robovac?", "{n} readings wait for your answer: is the tag still on the robovac?")));
     const row = mk("div", C.row);
     row.setAttribute("data-robovac", "beacon-held-" + h.outing);
     row.append(button(t("Yes"), doing(() => ask("robot_beacon_answer", { outing: h.outing, on: true })), true),
@@ -308,7 +308,7 @@ export function beaconPart(kit, s, st){
       return null;
     })();
   }
-  box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:12px", t("The robot's tag at rest")));
+  box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:12px", t("The robovac's tag at rest")));
   const res = mem.results;
   if (!res && !mem.failed) line(t("Reading the results…"), C.muted);
   if (res) {
@@ -326,7 +326,7 @@ export function beaconPart(kit, s, st){
     }
     if ((res.few || []).length) line(t("Too few spots yet: {rooms}", { rooms: res.few.join(", ") }), C.muted);
   }
-  line(t("These scores are for the tag riding on the robot, about 10 cm off the floor and standing still, not for a phone someone carries."), C.muted);
+  line(t("These scores are for the tag riding on the robovac, about 10 cm off the floor and standing still, not for a phone someone carries."), C.muted);
   const rsRooms = (s.room_score && s.room_score.rooms) || [];
   const rsN = rsRooms.reduce((a, r) => a + (r.n || 0), 0);
   if (rsN > 0) line(t("While it cleans: {pc} % right room", { pc: Math.round(rsRooms.reduce((a, r) => a + (r.pc || 0) * (r.n || 0), 0) / rsN) }), C.muted);

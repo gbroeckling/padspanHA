@@ -242,7 +242,7 @@ def test_a_robot_home_assistant_says_is_unavailable(monkeypatch):
             h.states.remove("vacuum.roomba")
         with pytest.raises(vr.RobotError) as e:
             asyncio.run(drv.state())
-        assert e.value.code == "unavailable" and str(e.value) == "Home Assistant says the robot is unavailable"
+        assert e.value.code == "unavailable" and str(e.value) == "Home Assistant says the robovac is unavailable"
         with pytest.raises(vr.RunRefused) as r:
             drv.ready()
         assert r.value.code == "unavailable"
@@ -306,7 +306,7 @@ def test_home_assistant_refusing_or_not_answering_is_ha_refused(monkeypatch):
     for action in ("pause", "start"):
         with pytest.raises(vr.RobotError) as e:
             asyncio.run(drv.control(action))
-        assert e.value.code == "ha_refused" and str(e.value) == "Home Assistant could not pass that on to the robot"
+        assert e.value.code == "ha_refused" and str(e.value) == "Home Assistant could not pass that on to the robovac"
     del h.services.handlers[("vacuum", "return_to_base")]                # an integration with no such action now
     with pytest.raises(vr.RobotError) as e:
         asyncio.run(drv.control("home"))
@@ -493,7 +493,7 @@ def test_the_status_of_a_robot_through_home_assistant(monkeypatch):
     # Unavailable: said in the state, as an unreachable robot's is, and the driver block still there.
     h.states.set("vacuum.roomba", "unavailable")
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
-    assert r["state"] == {"error": "unavailable", "text": "Home Assistant says the robot is unavailable"}
+    assert r["state"] == {"error": "unavailable", "text": "Home Assistant says the robovac is unavailable"}
     assert r["driver"]["entity_id"] == "vacuum.roomba"
     assert rob.log == [] and h.services.calls == []
 

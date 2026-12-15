@@ -104,9 +104,9 @@ class ValetudoEdits(ValetudoAtlas):
         self.log.append((method, path, body))
         assert method == "PUT" and self.status == "docked"
         if self.refuse == 400:
-            raise vr.RobotError("refused", "The robot answered HTTP 400")
+            raise vr.RobotError("refused", "The robovac answered HTTP 400")
         if self.refuse:
-            raise vr.RobotError("refused", "The robot answered HTTP 500", self.refuse)
+            raise vr.RobotError("refused", "The robovac answered HTTP 500", self.refuse)
         if self.unseen:
             return None
         rooms = self.rooms()
@@ -121,14 +121,14 @@ class ValetudoEdits(ValetudoAtlas):
             _n, px = rooms[body["segment_id"]]
             right = {p for p in px if (bx - ax) * ((p[1] + 0.5) * PS - ay) - (by - ay) * ((p[0] + 0.5) * PS - ax) < 0}
             if not right or right == px:
-                raise vr.RobotError("refused", "The robot answered HTTP 500", "Failed to split segment. At least one "
+                raise vr.RobotError("refused", "The robovac answered HTTP 500", "Failed to split segment. At least one "
                                     "of the resulting segments is too small.")
             rooms[body["segment_id"]] = ("", right)
             rooms[str(max(int(k) for k in rooms) + 1)] = ("", px - right)
         else:
             a, b = rooms[body["segment_a_id"]][1], rooms[body["segment_b_id"]][1]
             if not any((x + dx, y + dy) in b for x, y in a for dx in (-2, -1, 0, 1, 2) for dy in (-2, -1, 0, 1, 2)):
-                raise vr.RobotError("refused", "The robot answered HTTP 500", ADJACENT)
+                raise vr.RobotError("refused", "The robovac answered HTTP 500", ADJACENT)
             rooms[body["segment_a_id"]] = ("", a | b)
             del rooms[body["segment_b_id"]]
         self._put_rooms(rooms)
@@ -375,7 +375,7 @@ def test_the_robots_own_sentence_comes_with_a_500_and_is_read_as_a_string_only()
     assert vr.said_of(b'"Segments must be adjacent!"') == "Segments must be adjacent!"
     assert vr.said_of(b'"  "') is None and vr.said_of(b"{}") is None and vr.said_of(b"\xff") is None
     assert vr.said_of(b"not json") is None and len(vr.said_of(('"' + "x" * 900 + '"').encode())) == vr.SAID_MAX
-    e = vr.RobotError("refused", "The robot answered HTTP 500", ADJACENT)
+    e = vr.RobotError("refused", "The robovac answered HTTP 500", ADJACENT)
     assert rvn.refused_as(e).code == "not_adjacent" and vr.RobotError("auth", "x").said is None
     assert rvn.refused_as(vr.RobotError("unreachable", "x")).code == "unreachable"   # not answering stays as it is
     # Only robot_call reads it, inside the REST driver's requests; the edits go through edit_map alone.

@@ -114,44 +114,44 @@ const STATUS = {
 const ENDED = {
   finished: () => t("finished"), stopped: () => t("stopped"), failed: () => t("ended by a problem"),
   time_limit: () => t("stopped at the two-hour limit"), interrupted: () => t("ended when PadSpan restarted"),
-  robot_home: () => t("ended: the robot went back to its dock"), low_battery: () => t("ended: the robot's battery ran low"),
-  taken_over: () => t("ended: someone or a Valetudo timer took the robot over"),
-  beacon_off: () => t("ended: the tag seems to have come off the robot"),
+  robot_home: () => t("ended: the robovac went back to its dock"), low_battery: () => t("ended: the robovac's battery ran low"),
+  taken_over: () => t("ended: someone or a Valetudo timer took the robovac over"),
+  beacon_off: () => t("ended: the tag seems to have come off the robovac"),
   running: () => t("running"),
 };
 // A refusal's code (vacuum_run.py RunRefused, RobotError) in words.
 const REFUSED = {
   busy: () => t("A run is going: stop it first."),
-  no_map: () => t("Import the robot's map from Valetudo first."),
-  no_address: () => t("Give the robot's address first."),
-  no_tag: () => t("Name the tag on the robot first."),
+  no_map: () => t("Import the robovac's map from Valetudo first."),
+  no_address: () => t("Give the robovac's address first."),
+  no_tag: () => t("Name the tag on the robovac first."),
   // 2026-11-29: what was typed holds no Bluetooth address, so the tag would never be heard (ws_vacuum.tag_address).
   bad_tag: () => t("That is not the tag's Bluetooth address. Enter it as six pairs, such as AA:BB:CC:DD:EE:FF, or paste PadSpan's own name for it (ble:… or ibeacon:…, ending in its address)."),
   not_ready: () => t("PadSpan is still loading. Try again in a moment."),
-  no_spots: () => t("No room on the robot's map has a spot clear of its walls."),
+  no_spots: () => t("No room on the robovac's map has a spot clear of its walls."),
   backup_failed: () => t("Calibration could not be backed up, so the run did not start."),
-  auth: () => t("The robot asked for its Valetudo user name and password (HTTP 401). Enter the ones set in Valetudo."),
-  unreachable: () => t("The robot did not answer. Is it on and on the network?"),
-  robot_error: () => t("The robot reported an error."),
+  auth: () => t("The robovac asked for its Valetudo user name and password (HTTP 401). Enter the ones set in Valetudo."),
+  unreachable: () => t("The robovac did not answer. Is it on and on the network?"),
+  robot_error: () => t("The robovac reported an error."),
   not_found: () => t("That run is no longer in the list."),
   undone: () => t("That run was undone already."),
   nothing_held: () => t("Nothing from that run waits for an answer."),
-  low_battery: () => t("The robot's battery is low: let it charge first."),
+  low_battery: () => t("The robovac's battery is low: let it charge first."),
   bad_login: () => t("That address or login cannot be used: put the user and password in their own boxes, without a colon in the user name."),
-  no_use: () => t("Choose how the robot's points are used first."),
+  no_use: () => t("Choose how the robovac's points are used first."),
   // Some firmware wipes the robot's map (2026-11-27): why, and what fixes it. Imported again onto the floor it cleans,
   // its map is lined up with the rooms there and they stay (robovac_link.js).
-  map_changed: () => t("The robot's map has changed since it was imported, so its spots would land in the wrong places. A robot can lose its map and make a new one. Importing its map again fixes it: Mapping → Layout → Import from a robot vacuum, on the floor it cleans; your rooms stay."),
-  no_dock: () => t("The robot's map shows no dock: let it find its dock, then import its map again."),
+  map_changed: () => t("The robovac's map has changed since it was imported, so its spots would land in the wrong places. A robovac can lose its map and make a new one. Importing its map again fixes it: Mapping → Layout → Import from a robovac, on the floor it cleans; your rooms stay."),
+  no_dock: () => t("The robovac's map shows no dock: let it find its dock, then import its map again."),
 };
 // The robot calibration slider (vacuum_use.py; the owner, 2026-12-11: "Add a weight slider on card", "heavy, med,
 // light"): one control for the room location runs and the Beacon program's pauses, each step's name and one plain
 // sentence of what a spot the robot reads at adds. Nothing chosen for the owner: Start waits for a pick.
 const LEVELS = [
   ["off", () => t("Off"), () => t("Nothing goes into calibration; the readings are kept for Find mistakes and the Wi-Fi map.")],
-  ["light", () => t("Light"), () => t("A new point at a quarter of your points' weight, only where none lies within 1 m and the room has fewer than 3 points or PadSpan placed the robot more than 1 m off.")],
-  ["medium", () => t("Medium"), () => t("A new point at half weight wherever none lies within 1 m, or beside the old ones where PadSpan placed the robot more than 1 m off. A spot visited again shares its weight between the visits.")],
-  ["heavy", () => t("Heavy"), () => t("A new point at full weight wherever the robot has none within 0.5 m, and Medium's spots. A spot visited again shares its weight between the visits.")],
+  ["light", () => t("Light"), () => t("A new point at a quarter of your points' weight, only where none lies within 1 m and the room has fewer than 3 points or PadSpan placed the robovac more than 1 m off.")],
+  ["medium", () => t("Medium"), () => t("A new point at half weight wherever none lies within 1 m, or beside the old ones where PadSpan placed the robovac more than 1 m off. A spot visited again shares its weight between the visits.")],
+  ["heavy", () => t("Heavy"), () => t("A new point at full weight wherever the robovac has none within 0.5 m, and Medium's spots. A spot visited again shares its weight between the visits.")],
 ];
 const words = (code, text) => (REFUSED[code] ? REFUSED[code]()
   : W && W.REFUSED_MORE[code] ? W.REFUSED_MORE[code]() : String(text || code || ""));
@@ -208,7 +208,7 @@ export function openRobovacCard(api, info){
   if (wall) { sheet.style.zoom = "1.35"; sheet.style.maxHeight = `calc(${desktop ? 88 : 82}vh / 1.35)`; }
   sheet.className = "ps-robovac-card";
   sheet.setAttribute("role", "dialog");
-  sheet.setAttribute("aria-label", t("Robot vacuum"));
+  sheet.setAttribute("aria-label", t("Robovac"));
   overlay.appendChild(sheet);
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeRobovacCard(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
@@ -427,7 +427,7 @@ export function openRobovacCard(api, info){
   function render(){
     if (_open !== o) return;
     while (sheet.firstChild) sheet.removeChild(sheet.firstChild);
-    const head = mk("div", C.head), name = mk("div", C.title, t("Robot vacuum")), x = mk("button", C.close, "✕");
+    const head = mk("div", C.head), name = mk("div", C.title, t("Robovac")), x = mk("button", C.close, "✕");
     x.type = "button"; x.title = t("Close");
     x.addEventListener("click", (e) => { e.stopPropagation(); closeRobovacCard(); });
     head.append(name, x);
@@ -438,11 +438,11 @@ export function openRobovacCard(api, info){
     // The small card's lines (where its map says it is, when seen); not its "hold it" hint: this is that card.
     for (const l of (info && Array.isArray(info.lines) ? info.lines : [])) if (l !== t("Hold it for its card")) sheet.appendChild(mk("div", C.muted, l));
     if (!admin) {
-      sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, t("Only an administrator can reach the robot from here.")));
+      sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, t("Only an administrator can reach the robovac from here.")));
       return;
     }
     const s = st.status;
-    if (!s) { sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, st.err || t("Reading the robot…"))); return; }
+    if (!s) { sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, st.err || t("Reading the robovac…"))); return; }
     const running = !!s.run;
     // A robot through Home Assistant (robot_ha.py): its driver block; none for a robot running Valetudo.
     const drv = s.driver || null;
@@ -467,7 +467,7 @@ export function openRobovacCard(api, info){
       // the safe direction, ask nothing.
       const startNow = doing(() => call("vacuum_robot_control", { action: "start" }));
       if (has("start")) row.append(button(t("Start"), async () => {
-        if (wall && (await ask(t("Start the robot vacuum?"), t("Start"))) !== true) return;
+        if (wall && (await ask(t("Start the robovac?"), t("Start"))) !== true) return;
         await startNow();
       }, false, running));
       if (has("pause")) row.append(button(t("Pause"), doing(() => call("vacuum_robot_control", { action: "pause" })), false, running));
@@ -548,8 +548,8 @@ export function openRobovacCard(api, info){
       wb.setAttribute("data-robovac", "wifi-moving");
       wrow.append(wb, mk("span", "font-size:12px;font-weight:600", wm ? t("On") : t("Off")));
       sheet.appendChild(wrow);
-      sheet.appendChild(mk("div", C.muted, t("These readings are taken on the move, count far less than its standing-still ones, and add one small request to the robot every few seconds while it cleans.")));
-      if (wm && !(s.link && s.link.on && s.link.valetudo)) sheet.appendChild(mk("div", C.warn, t("It reads only while the robot's live position is on, from its map imported from Valetudo.")));
+      sheet.appendChild(mk("div", C.muted, t("These readings are taken on the move, count far less than its standing-still ones, and add one small request to the robovac every few seconds while it cleans.")));
+      if (wm && !(s.link && s.link.on && s.link.valetudo)) sheet.appendChild(mk("div", C.warn, t("It reads only while the robovac's live position is on, from its map imported from Valetudo.")));
       if (wm && s.robot.wifi_moving_n) sheet.appendChild(mk("div", C.muted, tn(s.robot.wifi_moving_n, "{n} reading kept so far.", "{n} readings kept so far.")));
     }
 
@@ -573,14 +573,14 @@ export function openRobovacCard(api, info){
     if (B && s.beacon) { const bp = B.beaconPart(kit, s, st); if (bp) sheet.appendChild(bp); }
     if (drv && !drv.can_run && !(s.runs || []).length) return;
     sheet.appendChild(mk("div", C.h, t("Room location")));
-    sheet.appendChild(mk("div", C.muted, t("The robot drives to spots in each room and stands still while PadSpan listens to the tag on it. Each spot is used the way you choose below. Calibration is backed up before every run, and a run can be undone.")));
+    sheet.appendChild(mk("div", C.muted, t("The robovac drives to spots in each room and stands still while PadSpan listens to the tag on it. Each spot is used the way you choose below. Calibration is backed up before every run, and a run can be undone.")));
     const need = mk("div", "display:flex;flex-direction:column;gap:6px;margin:8px 0");
     const line = (ok, text) => mk("div", "font-size:12px", `${ok ? "✓" : "✗"} ${text}`);
 
     // The robot's address (and its login, when Valetudo asks for one); its boxes above while nothing is set up.
     // A robot through Home Assistant needs none.
     if (!drv) {
-      need.appendChild(line(!!url, url ? t("The robot's address: {url}", { url }) : t("The robot's address")));
+      need.appendChild(line(!!url, url ? t("The robovac's address: {url}", { url }) : t("The robovac's address")));
       if (!url || st.edit || (rs && rs.error === "auth")) {
         if (!reach) need.appendChild(addressBoxes());
       } else {
@@ -592,17 +592,17 @@ export function openRobovacCard(api, info){
     // Through Home Assistant: imported from its map camera, in either of the link's formats.
     const map = !!(s.link && (drv ? s.link.map : s.link.valetudo)), moved = map && st.mapCheck;
     need.appendChild(line(map && !moved, moved ? say(moved) : drv && W ? (map ? W.HA_LINES.map_ok() : W.HA_LINES.map_missing())
-      : map ? t("Its map, imported from Valetudo") : t("Its map: import it from Valetudo on the Mapping tab (Import from a robot vacuum)")));
+      : map ? t("Its map, imported from Valetudo") : t("Its map: import it from Valetudo on the Mapping tab (Import from a robovac)")));
     // Moved since it was linked (a new map): re-fit it to its floor, on the Mapping tab (robovac_works.js refitLine).
     if (W && (moved === "map_changed" || moved === "map_unknown")) need.appendChild(W.refitLine(kit));
     // The tag stuck on the robot: the walker's tag setting (vacuum_link_set walker_tag).
     const tag = s.tag || {}, heard = tag.address && tag.receivers > 0;
     need.appendChild(line(heard, tag.address
-      ? (heard ? tn(tag.receivers, "The tag on the robot is heard now by {n} receiver", "The tag on the robot is heard now by {n} receivers")
-        : typeof tag.age_s === "number" ? t("The tag on the robot was last heard {s} s ago", { s: tag.age_s }) : t("The tag on the robot is not heard"))
-      : t("The tag on the robot")));
+      ? (heard ? tn(tag.receivers, "The tag on the robovac is heard now by {n} receiver", "The tag on the robovac is heard now by {n} receivers")
+        : typeof tag.age_s === "number" ? t("The tag on the robovac was last heard {s} s ago", { s: tag.age_s }) : t("The tag on the robovac is not heard"))
+      : t("The tag on the robovac")));
     if (!tag.address || !heard) {
-      need.appendChild(mk("div", C.warn, t("It must be a fixed-address beacon (iBeacon or Eddystone) stuck on top of the robot, away from its laser turret. Not an AirTag or a Tile: their addresses keep changing.")));
+      need.appendChild(mk("div", C.warn, t("It must be a fixed-address beacon (iBeacon or Eddystone) stuck on top of the robovac, away from its laser turret. Not an AirTag or a Tile: their addresses keep changing.")));
       const ti = input("tag", tag.address, t("Tag address (AA:BB:…)"));
       const row = mk("div", C.row);
       row.append(ti, button(t("Save"), doing(async () => { await call("vacuum_link_set", { walker_tag: ti.value.trim() }); delete st.draft.tag; return true; }), true));
@@ -615,7 +615,7 @@ export function openRobovacCard(api, info){
     // before the first run, nothing chosen for the owner; changeable any time, earlier runs only by Apply below.
     const level = s.robot && s.robot.level;
     const at = LEVELS.findIndex((l) => l[0] === level);
-    sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:6px", t("Calibration from the robot")));
+    sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:6px", t("Calibration from the robovac")));
     const setLevel = (key) => doing(() => call("vacuum_robot_level_set", { level: key }))();
     const slider = mk("input", "width:100%;max-width:360px;accent-color:#52b788" + (at < 0 ? ";opacity:0.55" : ""));
     slider.type = "range";
@@ -623,7 +623,7 @@ export function openRobovacCard(api, info){
     slider.max = String(LEVELS.length - 1);
     slider.step = "1";
     slider.value = String(at < 0 ? 0 : at);
-    slider.setAttribute("aria-label", t("Calibration from the robot"));
+    slider.setAttribute("aria-label", t("Calibration from the robovac"));
     slider.setAttribute("aria-valuetext", at < 0 ? t("Not chosen yet") : LEVELS[at][1]());
     slider.setAttribute("data-robovac", "level");
     slider.addEventListener("click", (e) => e.stopPropagation());
@@ -653,8 +653,8 @@ export function openRobovacCard(api, info){
       if (ch.by_hand) sheet.appendChild(mk("div", C.muted, tn(ch.by_hand, "{n} spot whose point you deleted by hand stays out.",
         "{n} spots whose points you deleted by hand stay out.")));
       if (ch.legacy) sheet.appendChild(mk("div", C.muted, tn(ch.legacy,
-        "{n} run from an earlier version stays as it is: its spots were never checked for a tag come off the robot, so none of them is added now.",
-        "{n} runs from an earlier version stay as they are: their spots were never checked for a tag come off the robot, so none of them is added now.")));
+        "{n} run from an earlier version stays as it is: its spots were never checked for a tag come off the robovac, so none of them is added now.",
+        "{n} runs from an earlier version stay as they are: their spots were never checked for a tag come off the robovac, so none of them is added now.")));
       const row = mk("div", C.row);
       row.append(button(t("Apply to earlier runs"), doing(async () => {
         if (!confirm(t("Apply this level to the earlier runs? Calibration is backed up first, and you can undo it here."))) return null;
@@ -674,9 +674,9 @@ export function openRobovacCard(api, info){
       const r = s.run;
       sheet.appendChild(mk("div", "font-size:13px;font-weight:700",
         t("Running in {room}: spot {n} of {total}, {added} added, {skipped} skipped", { room: r.at_room || "…", n: r.spot, total: r.spots, added: r.added, skipped: r.skipped })));
-      if (r.timer_soon) sheet.appendChild(mk("div", C.warn, t("A Valetudo timer starts the robot at {time} UTC: the run ends there if it is still going.",
+      if (r.timer_soon) sheet.appendChild(mk("div", C.warn, t("A Valetudo timer starts the robovac at {time} UTC: the run ends there if it is still going.",
         { time: String(r.timer_soon).slice(11, 16) })));
-      sheet.appendChild(button(t("Stop"), doing(() => call("vacuum_run_stop"), t("Stopping: the robot goes back to its dock")), true));
+      sheet.appendChild(button(t("Stop"), doing(() => call("vacuum_run_stop"), t("Stopping: the robovac goes back to its dock")), true));
     } else {
       const row = mk("div", C.row), sel = mk("select", C.input);
       const all = mk("option", null, t("All rooms")); all.value = ""; sel.appendChild(all);
@@ -716,12 +716,12 @@ export function openRobovacCard(api, info){
       // takeover, or what the drives back could not settle); and apart, the ones too few receivers heard to check.
       const unchecked = Math.min(last.unchecked || 0, last.left_out || 0), unsure = (last.left_out || 0) - unchecked;
       if (last.state === "beacon_off") sheet.appendChild(mk("div", C.warn, tn(last.left_out || 0,
-        "The tag seems to have come off the robot: its readings stopped changing while the robot moved. The run ended there. The spot it could not trust was left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robot before the next run.",
-        "The tag seems to have come off the robot: its readings stopped changing while the robot moved. The run ended there. The {n} spots it could not trust were left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robot before the next run.")));
+        "The tag seems to have come off the robovac: its readings stopped changing while the robovac moved. The run ended there. The spot it could not trust was left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robovac before the next run.",
+        "The tag seems to have come off the robovac: its readings stopped changing while the robovac moved. The run ended there. The {n} spots it could not trust were left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robovac before the next run.")));
       else {
         if (unsure > 0) sheet.appendChild(mk("div", C.muted, tn(unsure,
-          "{n} spot was left out: it could not be confirmed that the tag rode on the robot there, so it never reached calibration.",
-          "{n} spots were left out: it could not be confirmed that the tag rode on the robot there, so none of them reached calibration.")));
+          "{n} spot was left out: it could not be confirmed that the tag rode on the robovac there, so it never reached calibration.",
+          "{n} spots were left out: it could not be confirmed that the tag rode on the robovac there, so none of them reached calibration.")));
         if (unchecked > 0) sheet.appendChild(mk("div", C.muted, tn(unchecked,
           "{n} spot could not be checked, so it was left out: too few receivers hear the tag here often enough to check it.",
           "{n} spots could not be checked, so they were left out: too few receivers hear the tag here often enough to check it.")));
@@ -737,10 +737,10 @@ export function openRobovacCard(api, info){
     // record and out of calibration, until an administrator answers here (vacuum_run.RunEngine.async_confirm).
     for (const r of (s.runs || []).filter(x => x.state !== "running" && x.held > 0)) {
       const when = String(r.started || "").slice(0, 16).replace("T", " ");
-      sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", t("Is the tag still on the robot?")));
+      sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", t("Is the tag still on the robovac?")));
       sheet.appendChild(mk("div", "font-size:12px", tn(r.held, "{n} spot from the run of {when} UTC waits for your answer.",
         "{n} spots from the run of {when} UTC wait for your answer.", { when })));
-      sheet.appendChild(mk("div", C.muted, t("PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was still on the robot. Yes adds them to calibration, No leaves them out; unanswered, they are left out after 7 days.")));
+      sheet.appendChild(mk("div", C.muted, t("PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was still on the robovac. Yes adds them to calibration, No leaves them out; unanswered, they are left out after 7 days.")));
       const row = mk("div", C.row);
       row.setAttribute("data-robovac", "held-" + r.id);
       row.append(

@@ -95,7 +95,7 @@ class ScriptDriver(vr.RobotDriver):
 
     def ready(self) -> None:
         if self.robot.unready:
-            raise vr.RunRefused("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RunRefused("unavailable", "Home Assistant says the robovac is unavailable")
 
     def check_link(self, lk: dict) -> str | None:
         return None
@@ -121,7 +121,7 @@ class ScriptDriver(vr.RobotDriver):
     async def beacon_job(self, *, stats: bool = False) -> dict:
         self.robot.calls.append(("job", stats))
         if self.robot.unready:
-            raise vr.RobotError("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RobotError("unavailable", "Home Assistant says the robovac is unavailable")
         return self.robot.job(stats)
 
     async def pause_job(self, *, context=None) -> None:
@@ -130,10 +130,10 @@ class ScriptDriver(vr.RobotDriver):
         if r.on_pause is not None:
             r.on_pause()
         if r.pause_effect == "raise":
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot")
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac")
         if r.pause_effect == "lost":                 # a slow cloud: the wait gave up, the robot paused anyway
             r.status = "paused"
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot")
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac")
         if r.pause_effect == "pause" and r.pause_delay > 0:
             r.late_at = self.rig.t + r.pause_delay
         elif r.pause_effect == "pause":
@@ -147,7 +147,7 @@ class ScriptDriver(vr.RobotDriver):
         r = self.robot
         r.calls.append(("resume", context))
         if r.resume_effect == "raise":
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot")
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac")
         if r.resume_effect == "ignore":
             return
         if r.resume_effect == "new_job" and r.status == "paused":

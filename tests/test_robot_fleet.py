@@ -141,7 +141,7 @@ def _plain(monkeypatch):
     monkeypatch.setattr(vi, "_counted_on", {})
 
     async def _silent(*a, **kw):        # no robot answers in these houses: the card says so (state.error)
-        raise vr.RobotError("unreachable", "The robot did not answer")
+        raise vr.RobotError("unreachable", "The robovac did not answer")
     monkeypatch.setattr(vr, "robot_call", _silent)
     return h
 
@@ -172,7 +172,7 @@ def test_one_robot_shows_nothing_of_the_fleet(monkeypatch, files):
     vs1.data["link"] = {"enabled": True, "map_id": "m"}
     assert rf.entries(h) == [] and not rf.several(h)
     assert rf.snapshot_vacuums(h) is None                      # the snapshot keeps "vacuum" alone
-    assert rf.robots(h) == [{"id": "1", "name": "Robot 1"}]
+    assert rf.robots(h) == [{"id": "1", "name": "Robovac 1"}]
 
 
 # ── every robot command takes "robot" ─────────────────────────────────────────────────────────────────────────────
@@ -423,7 +423,7 @@ def test_the_snapshot_lists_every_robot_with_a_spot(monkeypatch, files):
         stores[rid].data["link"] = {"enabled": True, "map_id": f"m{rid}"}
         stores[rid].live = {"x_m": x, "y_m": 2.0, "floor_id": "main", "map_id": f"m{rid}", "ts": 9e12}
     out = rf.snapshot_vacuums(h)
-    assert [(v["robot"], v["name"], v["x_m"]) for v in out] == [("1", "Robot 1", 1.0), ("2", "robot2.local", 4.0)]
+    assert [(v["robot"], v["name"], v["x_m"]) for v in out] == [("1", "Robovac 1", 1.0), ("2", "robot2.local", 4.0)]
     assert vi.live_position(h)["x_m"] == 1.0                              # "vacuum" stays robot 1's
     assert "robot_drv:fleet_3" in got
 

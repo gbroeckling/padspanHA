@@ -644,7 +644,7 @@ await tryCase("setup: the robot vacuum's card is listed only where the host hand
   store.delete("show_show-a"); H.roomLines = []; poll(); await settle();
   const item = SHOW.SHOW_ITEMS.find(it => it.key === "robot_vacuum");
   const flat = !!item && item.flat === true && item.dflt === false && SHOW.FLAT_KEYS.includes("robot_vacuum") && SHOW.SHOW_KEYS.includes("robot_vacuum");
-  check(name, none && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum", false]) && kept && flat, { none, said, kept, flat });
+  check(name, none && JSON.stringify(said) === JSON.stringify(["The house", "Robovac", false]) && kept && flat, { none, said, kept, flat });
 });
 
 // ── The robot's round button (the owner, 2026-11-30: "it's the robovac button i wanted to be able to turn off in the
@@ -665,7 +665,7 @@ await tryCase("setup: the robot's round button has its own line, listed where th
   store.delete("show_show-a"); H.roomLines = []; poll(); await settle();
   const item = SHOW.SHOW_ITEMS.find(it => it.key === "robot_button");
   const flat = !!item && item.flat === true && item.dflt === undefined && SHOW.FLAT_KEYS.includes("robot_button") && SHOW.SHOW_KEYS.includes("robot_button");
-  check(name, none && after && JSON.stringify(said) === JSON.stringify(["The house", "Robot vacuum button", true]) && kept && flat,
+  check(name, none && after && JSON.stringify(said) === JSON.stringify(["The house", "Robovac button", true]) && kept && flat,
     { none, after, keys, said, kept, flat });
 });
 

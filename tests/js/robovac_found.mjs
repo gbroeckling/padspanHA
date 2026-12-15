@@ -90,13 +90,13 @@ function kitFor(answer){
   const box = F.foundPart(kit, { beacon: { rev: 1, on: true } }, st);
   check("read-once", sent.filter(m => m.type === "vacuum_findings").length === 1, sent);
   const text = box ? box.textContent : "";
-  check("words", box && text.includes("What the robot found") && !/\{[a-z_]+\}/.test(text), text);
+  check("words", box && text.includes("What the robovac found") && !/\{[a-z_]+\}/.test(text), text);
   for (const f of FOUND) {
     const [title, words] = F.words(f);
     check("words", title && words && !/\{[a-z_]+\}/.test(words) && text.includes(words), { kind: f.kind, words });
   }
-  check("words", text.includes("Placed in Kitchen. The robot's readings put it in Hall, 3.2 m away.")
-    && text.includes("The robot goes through here between Hall and Kitchen (6 times). Is this a door, an open space, or a wall?")
+  check("words", text.includes("Placed in Kitchen. The robovac's readings put it in Hall, 3.2 m away.")
+    && text.includes("The robovac goes through here between Hall and Kitchen (6 times). Is this a door, an open space, or a wall?")
     && text.includes("2 calibration points are named Den but lie in Kitchen"), text);
   const buttons = all(box, "button");
   const card = (id) => all(box, "div").find(d => d.getAttribute && d.getAttribute("data-found") === id);
@@ -144,9 +144,9 @@ function kitFor(answer){
   const st = {};
   F.foundPart(kit, { beacon: { rev: 1, on: true } }, st); await tick();
   const de = F.foundPart(kit, { beacon: { rev: 1, on: true } }, st).textContent;
-  check("german", lang === "de" && de.includes("Was der Roboter gefunden hat") && de.includes("Wie sicher: hoch")
-    && de.includes("Der Roboter fährt hier zwischen Hall und Kitchen durch (6-mal).") && de.includes("2 Kalibrierpunkte heißen Den"), de);
-  check("german", !de.includes("What the robot found") && !de.includes("The robot goes through") && !de.includes("How sure"), de);
+  check("german", lang === "de" && de.includes("Was der Saugroboter gefunden hat") && de.includes("Wie sicher: hoch")
+    && de.includes("Der Saugroboter fährt hier zwischen Hall und Kitchen durch (6-mal).") && de.includes("2 Kalibrierpunkte heißen Den"), de);
+  check("german", !de.includes("What the robovac found") && !de.includes("The robovac goes through") && !de.includes("How sure"), de);
 }
 
 console.log(JSON.stringify({ cases, failures }));

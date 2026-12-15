@@ -62,13 +62,13 @@ export const BEACON_ACTS = { skip: "beacon_skip", bypass: "beacon_bypass", unbyp
 
 /** A reading that did not end in a resume (beacon.stuck.why; beacon_codes.json "stuck"), in words. */
 export const BEACON_STUCK = {
-  no_resume: () => t("The beacon reading ended but the robot did not resume: tap Resume."),
+  no_resume: () => t("The beacon reading ended but the robovac did not resume: tap Resume."),
   restart: () => t("Paused for a beacon reading before Home Assistant restarted: resume it?"),
 };
 const stuckWords = (k) => (BEACON_STUCK[k && k.why] || BEACON_STUCK.no_resume)();
 const left = (s, room) => (room ? t("{s} s left · {room}", { s, room }) : t("{s} s left", { s }));
-const skipped = () => t("Skipped: the robot carries on cleaning");
-const resuming = () => t("Resuming the robot");
+const skipped = () => t("Skipped: the robovac carries on cleaning");
+const resuming = () => t("Resuming the robovac");
 
 /** "Pausing for a beacon reading (2 of 3)" while a reading is going, else null. */
 export function headline(b){
@@ -105,7 +105,7 @@ export function atlasBeacon(b){
   // "It's back on" anyone at the screen may press once the tag is on the robot again. tagOff: the host flashes it.
   if (b.tag_off) {
     return { headline: t("Beacon fell off on last run"), tagOff: true, last: [],
-      line: t("Put the tag back on the robot, then press It's back on."),
+      line: t("Put the tag back on the robovac, then press It's back on."),
       first: [{ key: "beacon-tag-back", text: t("It's back on"), primary: true, act: { action: BEACON_ACTS.tag_back },
         ok: t("Beacon pauses can go on") }] };
   }

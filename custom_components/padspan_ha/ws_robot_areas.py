@@ -116,29 +116,29 @@ async def ws_robot_area_map(hass: HomeAssistant, connection, msg) -> None:
     drv = vr.driver_for(hass, vs)
     try:
         if not proposes(drv):
-            raise vr.RobotError("not_supported", "This robot doesn't clean rooms through Home Assistant's areas")
+            raise vr.RobotError("not_supported", "This robovac doesn't clean rooms through Home Assistant's areas")
         # Never written without the owner's confirm on the card (the owner, 2026-12-06).
         if msg.get("confirm") is not True:
-            raise vr.RunRefused("not_confirmed", "Tying the robot's rooms to your areas needs the card's confirm first")
+            raise vr.RunRefused("not_confirmed", "Tying the robovac's rooms to your areas needs the card's confirm first")
         segs, proposed = await _proposed(drv, wra._link(vs), wra._rooms_flat(hass), kept=False)
         if not segs:
-            raise vr.RobotError("ha_refused", "Home Assistant gives no rooms for this robot")
+            raise vr.RobotError("ha_refused", "Home Assistant gives no rooms for this robovac")
         want = list(dict.fromkeys((str(t["segment_id"]), str(t["area_id"])) for t in msg["ties"]))
         if not set(want) <= {(t["segment_id"], t["area_id"]) for t in proposed}:
-            raise vr.RunRefused("rooms_changed", "The robot's rooms or your areas have changed since the card showed "
+            raise vr.RunRefused("rooms_changed", "The robovac's rooms or your areas have changed since the card showed "
                                                  "them: check the list again")
         # Nothing awaited from the read above to the write: the registry entry is the one just read.
         ents = er.async_get(hass)
         entry = ents.async_get(drv.entity_id)
         if entry is None:
-            raise vr.RobotError("ha_refused", "Home Assistant has no registry entry for this robot")
+            raise vr.RobotError("ha_refused", "Home Assistant has no registry entry for this robovac")
         opts = (getattr(entry, "options", None) or {}).get(OPTIONS_DOMAIN) or {}
         try:
             if not isinstance(opts, Mapping):
                 raise ValueError("vacuum options of a shape not known")
             mapping = rp.add_ties(opts.get("area_mapping"), want)
         except ValueError as exc:
-            raise vr.RunRefused("rooms_changed", "The robot's rooms in Home Assistant are kept in a way PadSpan "
+            raise vr.RunRefused("rooms_changed", "The robovac's rooms in Home Assistant are kept in a way PadSpan "
                                                  "doesn't know: tie them in Home Assistant") from exc
         new = {**opts, "area_mapping": mapping}
         # A robot whose rooms have changed since they were last tied keeps Home Assistant's repair (review 2026-12-06):

@@ -164,7 +164,7 @@ function vacuumItem(v, robot, name){
   const lines = [t("Where its own map says it is"), seenText(fin(v.ts) !== null ? Date.now() / 1000 - v.ts : null) || t("Seen just now"),
                  t("Hold it for its card")];
   if (pct !== null) lines.splice(1, 0, t("{n} % of this clean done", { n: pct }));
-  const label = name || t("Robot vacuum");
+  const label = name || t("Robovac");
   return { key: robot === "1" ? "vacuum" : `vacuum:${robot}`, kind: "beacon", recipe: null, floor_id: v.floor_id || null, x, y, z: 0.05, centre: true,
            name: label, halo: haloOf(1), pct, badge: pct === null ? null : `${pct} %`,
            ...(robot !== "1" ? { robot } : {}), card: { title: label, lines } };

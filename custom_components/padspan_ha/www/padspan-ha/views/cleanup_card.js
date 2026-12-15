@@ -45,7 +45,7 @@ const day = (v) => {
 /** A pinned beacon's point without PadSpan's own mark: the row says whose it is. */
 const plain = (label) => String(label || "").replace(/^\[auto\]\s*/, "");
 const num = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : 0);
-const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robot's") };
+const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robovac's") };
 const KIND = {
   misplaced: (r) => r.found
     ? t("Seems placed in the wrong spot: its signal fits {m} m from where it is placed.", { m: num(Math.hypot((r.found.x_m || 0) - ((r.placed || {}).x_m || 0), (r.found.y_m || 0) - ((r.placed || {}).y_m || 0))) })
@@ -141,12 +141,12 @@ export function createCleanupCard(host){
     c.setAttribute("data-cleanup", "confirm");
     const what = pend.action === "delete" ? tn(pv.n || 1, "This point is deleted from calibration.", "These {n} points are deleted from calibration.")
       : pend.action === "less" ? t("Its weight goes from {a} to {b}: it counts less in positioning.", { a: num((pv.point || {}).weight ?? 1), b: num(pv.weight_to) })
-      : t("It moves to where the robot's readings say it belongs ({m} m).", { m: num(Math.hypot((pv.to || {}).x_m - pv.point.x_m, (pv.to || {}).y_m - pv.point.y_m)) });
+      : t("It moves to where the robovac's readings say it belongs ({m} m).", { m: num(Math.hypot((pv.to || {}).x_m - pv.point.x_m, (pv.to || {}).y_m - pv.point.y_m)) });
     c.appendChild(mk("div", "font-size:12px;font-weight:600", what));
     if (liveLine(pv.live)) c.appendChild(mk("div", S.muted, liveLine(pv.live)));
     c.appendChild(mk("div", S.muted, pv.checked
-      ? t("Fingerprints: of the robot's {n} readings near it, {b} are matched within 1.5 m now, and {a} with this change.", { n: pv.checked, b: pv.before.right, a: pv.after.right })
-      : t("No robot readings near it to check this change against.")));
+      ? t("Fingerprints: of the robovac's {n} readings near it, {b} are matched within 1.5 m now, and {a} with this change.", { n: pv.checked, b: pv.before.right, a: pv.after.right })
+      : t("No robovac readings near it to check this change against.")));
     if (pv.worse) c.appendChild(mk("div", S.bad, t("This change makes PadSpan's positions worse. You can still apply it.")));
     if (pv.owner) c.appendChild(mk("div", S.warn, t("You placed this point by hand.")));
     c.appendChild(mk("div", S.muted, t("Calibration is backed up first, and you can undo it below.")));
@@ -202,8 +202,8 @@ export function createCleanupCard(host){
     box.appendChild(mk("div", S.muted, [p.room, day(p.collected_at), (SENDER[p.sender] || (() => ""))(),
       (p.ids || []).length > 1 ? tn(p.ids.length, "{n} point from this spot", "{n} points from this spot") : ""].filter(Boolean).join(" · ")));
     box.appendChild(mk("div", "font-size:12px", p.other_floor
-      ? tn(p.strikes, "The robot's readings on another floor matched it better than the points where it stood, {n} time.", "The robot's readings on another floor matched it better than the points where they stood, {n} times.")
-      : tn(p.strikes, "The robot's readings {m} m away matched it better than the points where it stood, {n} time.", "The robot's readings {m} m away matched it better than the points where they stood, {n} times.", { m: num(p.away_m) })));
+      ? tn(p.strikes, "The robovac's readings on another floor matched it better than the points where it stood, {n} time.", "The robovac's readings on another floor matched it better than the points where they stood, {n} times.")
+      : tn(p.strikes, "The robovac's readings {m} m away matched it better than the points where it stood, {n} time.", "The robovac's readings {m} m away matched it better than the points where they stood, {n} times.", { m: num(p.away_m) })));
     const row = mk("div", S.row);
     row.append(
       button(t("Keep it"), S.btn, async () => { await call("cleanup_act", { point: p.id, action: "keep" }); await load(false); }, "keep"),
@@ -219,14 +219,14 @@ export function createCleanupCard(host){
     while (node.firstChild) node.removeChild(node.firstChild);
     node.appendChild(mk("div", S.h, t("Cleanup")));
     if (!st.open) {
-      node.appendChild(mk("div", S.muted, t("Points in your older calibration that the robot's readings keep contradicting, and receivers that seem placed wrongly. Nothing changes unless you choose it.")));
+      node.appendChild(mk("div", S.muted, t("Points in your older calibration that the robovac's readings keep contradicting, and receivers that seem placed wrongly. Nothing changes unless you choose it.")));
       node.appendChild(button(t("Review suspected bad points"), S.primary, async () => { st.open = true; await load(false); }, "open"));
       return;
     }
     const d = st.data;
     if (!d) { node.appendChild(mk("div", S.muted, st.failed ? t("The list could not be worked out. Try again.") : t("Working out the list…"))); return; }
     const radios = d.radios || [], points = d.points || [];
-    if (!radios.length && !points.length) node.appendChild(mk("div", S.muted, t("Nothing suspected: no point has been contradicted by the robot's readings 4 times, and no receiver seems placed wrongly.")));
+    if (!radios.length && !points.length) node.appendChild(mk("div", S.muted, t("Nothing suspected: no point has been contradicted by the robovac's readings 4 times, and no receiver seems placed wrongly.")));
     if (radios.length) {
       node.appendChild(mk("div", S.sub, t("Receivers")));
       node.appendChild(mk("div", S.muted, t("Checked first: a receiver that moved makes good points near it look wrong.")));
@@ -247,7 +247,7 @@ export function createCleanupCard(host){
         node.appendChild(row);
       }
     }
-    node.appendChild(mk("div", S.muted, t("Each change is backed up first and can be undone here. Points are listed after the robot's readings contradict them 4 times.")));
+    node.appendChild(mk("div", S.muted, t("Each change is backed up first and can be undone here. Points are listed after the robovac's readings contradict them 4 times.")));
     const row = mk("div", S.row);
     row.append(button(t("Check again"), S.btn, () => load(true), "again"), button(t("Close"), S.btn, async () => { st.open = false; st.pending = null; }, "close"));
     node.appendChild(row);

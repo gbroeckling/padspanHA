@@ -59,10 +59,10 @@ SAID = (("adjacent", "not_adjacent"),
         ("connected with a wall", "split_not_at_wall"),
         ("too small", "split_too_small"))
 WORDS = {
-    "not_adjacent": "Those rooms don't touch on the robot's map, so it can't merge them",
-    "split_not_at_wall": "The robot refused the split: both ends of the line have to meet the walls around that room",
-    "split_too_small": "The robot refused the split: one of the two parts would be too small",
-    "map_edit_failed": "The robot refused that change to its map",
+    "not_adjacent": "Those rooms don't touch on the robovac's map, so it can't merge them",
+    "split_not_at_wall": "The robovac refused the split: both ends of the line have to meet the walls around that room",
+    "split_too_small": "The robovac refused the split: one of the two parts would be too small",
+    "map_edit_failed": "The robovac refused that change to its map",
 }
 
 
@@ -159,7 +159,7 @@ async def setup_block(drv: vr.ValetudoRestDriver, lk: Any, vmap: Any, moved: str
 
 async def _docked(drv: vr.ValetudoRestDriver) -> None:
     if (await drv.state()).get("status") != "docked":
-        raise vr.RunRefused("robot_busy", "The robot is busy: Valetudo changes its rooms only while it is docked")
+        raise vr.RunRefused("robot_busy", "The robovac is busy: Valetudo changes its rooms only while it is docked")
 
 
 async def _put(drv: vr.ValetudoRestDriver, path: str, body: dict) -> None:
@@ -180,14 +180,14 @@ async def _edited(drv: vr.ValetudoRestDriver, before: set[str], grew: int) -> di
             return vmap
         if waited >= EDIT_WAIT_S:
             drv.count("map_edit_unseen")
-            raise vr.RunRefused("map_edit_unseen", "The robot has not shown that change on its map: read its rooms "
+            raise vr.RunRefused("map_edit_unseen", "The robovac has not shown that change on its map: read its rooms "
                                                    "again in a minute, or make it in Valetudo")
         await asyncio.sleep(EDIT_POLL_S)
         waited += EDIT_POLL_S
 
 
 def _changed() -> vr.RunRefused:
-    return vr.RunRefused("rooms_changed", "The robot's rooms no longer match as shown: read its rooms again")
+    return vr.RunRefused("rooms_changed", "The robovac's rooms no longer match as shown: read its rooms again")
 
 
 async def rename_segments(drv: vr.ValetudoRestDriver, names: list[dict], *, splits=(), merges=()) -> None:
@@ -203,23 +203,23 @@ async def rename_segments(drv: vr.ValetudoRestDriver, names: list[dict], *, spli
     segment_renamed, map_edit_unseen. The link's rooms are made the robot's rooms now after any change sent."""
     hass, lk = drv.hass, drv.vs.data.get("link")
     if not linked(lk):
-        raise vr.RunRefused("no_map", "Import the robot's map from Valetudo first")
+        raise vr.RunRefused("no_map", "Import the robovac's map from Valetudo first")
     await drv.capabilities()
     can = can_of(drv._caps()) or {"split": False, "join": False, "rename": False}
     splits, merges = [str(i) for i in splits], [[str(i) for i in g] for g in merges]
     touched = set(splits) | {i for g in merges for i in g}
     named = {str(n["segment_id"]): str(n["name"]) for n in names if str(n["segment_id"]) not in touched}
     if (splits and not can["split"]) or (merges and not can["join"]) or (named and not can["rename"]):
-        raise vr.RunRefused("not_supported", "The robot's Valetudo can't make that change to its rooms")
+        raise vr.RunRefused("not_supported", "The robovac's Valetudo can't make that change to its rooms")
     await _docked(drv)
     vmap = await drv.plan_map()
     floors = _floors(vmap)
     if not floors:
-        raise vr.RunRefused("map_not_saved", "The robot's map has no rooms yet, so they cannot be named: let it finish "
+        raise vr.RunRefused("map_not_saved", "The robovac's map has no rooms yet, so they cannot be named: let it finish "
                                              "mapping on its dock")
     asked = [str(n.get("segment_id")) for n in names] + sorted(touched)
     if not asked or any(i not in floors for i in asked):
-        raise vr.RunRefused("segment_gone", "That room is no longer on the robot's map: read its rooms again")
+        raise vr.RunRefused("segment_gone", "That room is no longer on the robovac's map: read its rooms again")
     moved = vr.map_check(lk, vmap) or await vr.frame_moved(hass, lk, vmap)
     if moved:
         raise vr.RunRefused(moved, vr.MAP_REFUSED.get(moved, vr.MAP_AGAIN))

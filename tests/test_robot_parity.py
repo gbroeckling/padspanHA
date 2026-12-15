@@ -171,7 +171,7 @@ def test_what_home_assistant_lacks_is_said_before_anything_is_sent(monkeypatch, 
     if code == "areas_not_mapped":
         # Advice that can work (brief 2026-12-05 item 3): Home Assistant ties each of its rooms to one area, so the
         # way is to tie them where it can, or leave the room out; never "match each of its rooms to an area".
-        assert "has none of the robot's rooms tied to it in Home Assistant" in conn.error[1]
+        assert "has none of the robovac's rooms tied to it in Home Assistant" in conn.error[1]
         assert "or leave that room out" in conn.error[1] and "settings" not in conn.error[1]
 
 
@@ -520,7 +520,7 @@ def test_a_failed_statistics_read_never_hides_the_atlas_card(monkeypatch):
 
     async def refuse(hass, base, method, path, **kw):
         if path == vr.STATS_PATH:
-            raise vr.RobotError("refused", "The robot answered HTTP 404")
+            raise vr.RobotError("refused", "The robovac answered HTTP 404")
         return await real(hass, base, method, path, **kw)
     real = vr.robot_call
     monkeypatch.setattr(vr, "robot_call", refuse)

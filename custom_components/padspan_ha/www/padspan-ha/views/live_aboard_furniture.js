@@ -300,10 +300,10 @@ export const FURNITURE = {
     sz([0.45, 0.8, 0.6], [0.4, 0.85, 0.62], [0.6, 1.1, 0.85]), [
       choice("door", () => t("Door"), ["glass", "solid"], "glass"),
     ]),
-  vacuum_dock: kind(() => t("Robot vacuum dock"), "device", "appliance", "dock", [() => t("Dock"), () => t("Robot")], ["#2b2d31", "#e9e9e6"],
+  vacuum_dock: kind(() => t("Robovac dock"), "device", "appliance", "dock", [() => t("Dock"), () => t("Robovac")], ["#2b2d31", "#e9e9e6"],
     sz([0.2, 0.6, 0.38], [0.3, 0.9, 0.55], [0.06, 0.6, 0.12]), [
       choice("dock", () => t("Dock"), ["small", "tower"], "small", { sizes: { small: { height_m: 0.12 }, tower: { height_m: 0.45 } } }),
-      choice("robot", () => t("Robot"), ["round", "d-shape"], "round"),
+      choice("robot", () => t("Robovac"), ["round", "d-shape"], "round"),
     ]),
   mower_dock: kind(() => t("Mower dock"), "device", "outdoor", "dock", [() => t("Dock"), () => t("Mower")], ["#3a3d40", "#e2611a"],
     sz([0.4, 1.2, 0.65], [0.6, 1.6, 1.0], [0.2, 1.0, 0.35]), [

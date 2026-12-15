@@ -79,7 +79,7 @@ async def _store(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore
     return await rf.store_for(hass, (msg or {}).get("robot"))
 
 
-FLOOR_NOT_EMPTY = ("This floor already has maps or rooms, and the robot's rooms would not line up with them. "
+FLOOR_NOT_EMPTY = ("This floor already has maps or rooms, and the robovac's rooms would not line up with them. "
                    "Untick \"Add its rooms\" to import the map picture only, then line it up in Mapping → Line up floors.")
 
 
@@ -151,7 +151,7 @@ async def ws_vacuum_import_preview(hass: HomeAssistant, connection, msg) -> None
             cand = await read_camera(hass, eid)
             read = cand.pop("read")
         else:
-            connection.send_error(msg["id"], "invalid", "Give a map file, the robot's address, or its camera")
+            connection.send_error(msg["id"], "invalid", "Give a map file, the robovac's address, or its camera")
             return
     except vi.MapNotReady as exc:
         # A robot with no map in its camera yet (the owner's new P10, plan §13): said plainly, by its own code.
@@ -245,11 +245,11 @@ def _kept_fit(cand: dict, floor_id: str, placed: dict | None, rooms_flat: dict) 
         fit = {**placed, "score": None, "adjusted": True}
         fit["matches"] = vi.fit_matches(cand, fit, rooms_flat, floor_id)
     if not isinstance(fit, dict):
-        raise vr.RunRefused("no_fit", "Read the robot's map again for this floor first: the fit shown is for another "
+        raise vr.RunRefused("no_fit", "Read the robovac's map again for this floor first: the fit shown is for another "
                                       "floor, or has gone")
     if not (cand.get("read") or {}).get("read"):
-        raise vr.RunRefused("no_link", "This map came from a file, so it cannot link the robot: read it from the "
-                                       "robot's address or camera")
+        raise vr.RunRefused("no_link", "This map came from a file, so it cannot link the robovac: read it from the "
+                                       "robovac's address or camera")
     return fit
 
 
@@ -345,7 +345,7 @@ async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, 
         raise vr.RunRefused("floor_not_empty", FLOOR_NOT_EMPTY)
     try:
         info = await ms.async_add_map(
-            (name or "Robot vacuum map").strip()[:120] or "Robot vacuum map",
+            (name or "Robovac map").strip()[:120] or "Robovac map",
             "vacuum_map.png", "image/png", cand["width"], cand["height"],
             base64.b64encode(cand["png"]).decode("ascii"), floor_id,
         )
@@ -823,7 +823,7 @@ def _pick(hass: HomeAssistant, vs: vi.VacuumStore, eid: str) -> None:
     # Another of the house's robots already is this vacuum (robot_fleet.py; review 2026-12-01): two cards would drive
     # one robot.
     if any(v is not vs and rf.entity_of(v) == eid for v in rf.loaded(hass)):
-        raise vr.RunRefused("already_added", "That robot is already set up in PadSpan")
+        raise vr.RunRefused("already_added", "That robovac is already set up in PadSpan")
     robot["entity"] = eid
     vi.robot_count(hass, "picked")
 
@@ -915,7 +915,7 @@ async def ws_vacuum_robot_set(hass: HomeAssistant, connection, msg) -> None:
             return
         if url and any(v is not vs and rf.same_url(vr.robot_base(v), url) for v in rf.loaded(hass)):
             # Another of the house's robots already is at this address (robot_fleet.py; review round 2).
-            connection.send_error(msg["id"], "already_added", "That robot is already set up in PadSpan")
+            connection.send_error(msg["id"], "already_added", "That robovac is already set up in PadSpan")
             return
         if url and _picked_kind(hass, vs) == "valetudo_mqtt":
             vi.robot_count(hass, "mqtt_address_used")    # a robot running Valetudo over MQTT given its own address
@@ -958,7 +958,7 @@ async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
             connection.send_result(msg["id"], {"ok": True})
             return
         if not base:
-            raise vr.RunRefused("no_address", "Give the robot's address first")
+            raise vr.RunRefused("no_address", "Give the robovac's address first")
         if vr.engine(hass, vs).running:
             raise vr.RunRefused("busy", "Stop the run first")
         await vr.robot_call(hass, base, "PUT", vr.CONTROL_PATH, {"action": msg["action"]}, auth=vs.basic_auth())
@@ -1149,8 +1149,8 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
         if eng.running:
             raise vr.RunRefused("busy", "Stop the run first")
         if target not in vu.LEVELS:
-            raise vr.RunRefused("no_use", "Set how much the robot adds to calibration first")
-        backup_id = await _auto_backup(hass, "Before the robot's points were used another way", [CALIBRATION_STORE_KEY],
+            raise vr.RunRefused("no_use", "Set how much the robovac adds to calibration first")
+        backup_id = await _auto_backup(hass, "Before the robovac's points were used another way", [CALIBRATION_STORE_KEY],
                                        slot="robot_run", slot_keep=3)
         if not backup_id:
             raise vr.RunRefused("backup_failed", "Calibration could not be backed up, so nothing was changed")
@@ -1350,7 +1350,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
                 if isinstance(ou, dict) and mine & (set(ou.get("added") or ())
                                                     | {str(b.get("id")) for b in ou.get("before") or ()}):
                     raise vr.RunRefused("undo_later_first", "A later answer changed the same wall: undo that one first")
-            if und and not await _auto_backup(hass, "Before a robot finding was undone", [FABRIC_STORE_KEY],
+            if und and not await _auto_backup(hass, "Before a robovac finding was undone", [FABRIC_STORE_KEY],
                                               slot="robot_found", slot_keep=3):
                 raise vr.RunRefused("backup_failed", "The map could not be backed up, so nothing was changed")
             for bid in und.get("added") or ():
@@ -1401,7 +1401,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
             plan = vf.plan_answer(f, ans, mdl.rf_barriers_m() or [], fab.rooms_flat() if fab else {})
             undo: dict = {}
             if plan["set"] or plan["remove"]:
-                if not await _auto_backup(hass, "Before a robot finding changed the walls", [FABRIC_STORE_KEY],
+                if not await _auto_backup(hass, "Before a robovac finding changed the walls", [FABRIC_STORE_KEY],
                                           slot="robot_found", slot_keep=3):
                     raise vr.RunRefused("backup_failed", "The map could not be backed up, so nothing was changed")
                 added = []

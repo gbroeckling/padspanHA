@@ -76,10 +76,10 @@ ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", 
 FRAME_CODES = ("map_changed", "no_dock", "map_unknown", "map_other_robot", "map_saved_frame")
 NO_MAP_CODES = ("map_not_ready",)
 CLEAN_REFUSED = {
-    "robot_busy": "The robot is busy: pause or dock it first",
-    "not_charging": "A clean starts only with the robot charging on its dock: check that the dock has power and the "
-                    "robot sits on it",
-    "battery_low_run": f"A clean starts only with the robot at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
+    "robot_busy": "The robovac is busy: pause or dock it first",
+    "not_charging": "A clean starts only with the robovac charging on its dock: check that the dock has power and the "
+                    "robovac sits on it",
+    "battery_low_run": f"A clean starts only with the robovac at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
 }
 
 
@@ -131,7 +131,7 @@ async def _segments_kept(vs: vi.VacuumStore, drv, fresh: bool, ask: bool) -> lis
         memo.update(segs=segs, ok=True)
         return segs
     if not memo["ok"]:
-        raise vr.RobotError("refused", "The robot's rooms could not be read")
+        raise vr.RobotError("refused", "The robovac's rooms could not be read")
     return memo["segs"]
 
 
@@ -163,7 +163,7 @@ async def _room_now(hass: HomeAssistant, vs: vi.VacuumStore, drv, pid: str) -> t
     rooms, segs = await _rooms(hass, vs, drv, lk, fresh=True)
     preset = next((r for r in rooms if r["id"] == pid), None)
     if preset is None:
-        raise vr.RunRefused("room_gone", "That room is no longer one of the robot's rooms")
+        raise vr.RunRefused("room_gone", "That room is no longer one of the robovac's rooms")
     twin = next((p["id"] for p in rp.stored(vs) if rp.listed(p, drv, lk) and rp.same_room(p, [preset], segs)), None)
     return preset, twin or pid
 
@@ -176,7 +176,7 @@ async def _rooms_now(hass: HomeAssistant, vs: vi.VacuumStore, drv, ids: list[str
     rooms, _segs = await _rooms(hass, vs, drv, _link(vs), fresh=True)
     by_id = {r["id"]: r for r in rooms}
     if any(i not in by_id for i in ids):
-        raise vr.RunRefused("room_gone", "That room is no longer one of the robot's rooms")
+        raise vr.RunRefused("room_gone", "That room is no longer one of the robovac's rooms")
     return rp.picked([by_id[i] for i in ids])
 
 
@@ -322,7 +322,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
     from .robot_beacon import note_sent as _beacon_note  # noqa: PLC0415
     from .robot_progress import note_start as _progress_start  # noqa: PLC0415
     if not _has_robot(vs):
-        raise vr.RunRefused("no_robot", "No robot is set up")
+        raise vr.RunRefused("no_robot", "No robovac is set up")
     drv = vr.driver_for(hass, vs)
     drv.ready()
     eng = vr.engine(hass, vs)
@@ -337,7 +337,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         vi.count_event(hass, "robot_atlas:run_stopped")
         return
     if eng.running or eng._starting:
-        raise vr.RunRefused("busy", "A room location run has the robot now")
+        raise vr.RunRefused("busy", "A room location run has the robovac now")
     if action == "preset":
         if msg.get("confirm") is not True:
             raise vr.RunRefused("not_confirmed", "Starting a clean needs the screen's confirm first")
@@ -348,7 +348,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         if (pid == rp.PICKED) != bool(ids):
             raise vr.RunRefused("no_preset", "That preset is gone")
         if any(not i.startswith(rp.ROOM_ID) for i in ids):
-            raise vr.RunRefused("room_gone", "That room is no longer one of the robot's rooms")
+            raise vr.RunRefused("room_gone", "That room is no longer one of the robovac's rooms")
         if len(ids) == 1:
             pid = ids[0]
         note = pid                        # the id the clean is noted under (Beacon program, progress)
@@ -365,7 +365,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
                 raise vr.RunRefused("no_preset", "That preset is gone")
         bad = drv.clean_refusal(await drv.state())
         if bad:
-            raise vr.RunRefused(bad, CLEAN_REFUSED.get(bad, "The robot cannot start a clean now"))
+            raise vr.RunRefused(bad, CLEAN_REFUSED.get(bad, "The robovac cannot start a clean now"))
         # "New cleans start as" (robot_ha.apply_start_mode): the robot set to the mode its owner picked, before any of
         # the ways below sends it out; refused, the clean is not started (the owner, 2026-12-14: "mopping only when
         # choosen").
@@ -373,7 +373,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         await apply_start_mode(drv, vs, context=context)
         if preset is None:
             if not drv.can_start():
-                raise vr.RunRefused("not_supported", "This robot can't do that from here")
+                raise vr.RunRefused("not_supported", "This robovac can't do that from here")
             await drv.start(context=context)
             _beacon_note(hass, vs, "preset", how="full")
             _progress_start(vs, "full")
@@ -421,7 +421,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         return
     status = (await drv.state()).get("status")
     if status not in (("cleaning", "moving") if action == "pause" else ("cleaning", "moving", "paused")):
-        raise vr.RunRefused("robot_busy", "The robot is not cleaning or on its way now")
+        raise vr.RunRefused("robot_busy", "The robovac is not cleaning or on its way now")
     await drv.control(action, context=context)
     _beacon_note(hass, vs, action)
 
@@ -448,16 +448,16 @@ async def _clean_areas(hass: HomeAssistant, vs: vi.VacuumStore, drv, preset: dic
     segs = await drv.area_segments() if hasattr(drv, "area_segments") else None
     if rp.stale_areas(plan["ids"], drv.area_mapping(), segs):
         drv.count("area_stale")
-        raise vr.RunRefused("areas_stale", "A room of that preset is tied in Home Assistant to a room the robot no longer "
+        raise vr.RunRefused("areas_stale", "A room of that preset is tied in Home Assistant to a room the robovac no longer "
                                            "has on its map, so Home Assistant would leave it out: tie its rooms again "
-                                           "on the robot's card or in Home Assistant")
+                                           "on the robovac's card or in Home Assistant")
     robot = vs.data.setdefault("robot", {"url": ""})
     kinds = robot.get("ok_area_kinds")
     ok = [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
     kind = drv.area_kind() if hasattr(drv, "area_kind") else drv.kind
     if kind not in ok:
         if msg.get("ok_areas") is not True:
-            raise vr.RunRefused("areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robot of "
+            raise vr.RunRefused("areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robovac of "
                                                   "this kind yet: confirm once to go ahead")
         robot["ok_area_kinds"] = ok + [kind]
         await vs.async_save()
@@ -513,7 +513,7 @@ async def ws_robot_vacuum_clean(hass: HomeAssistant, connection, msg) -> None:
         return
     except Exception:  # noqa: BLE001 — said to the screen, and counted
         _quiet_error("ws_robot_atlas:act")
-        exc = vr.RobotError("refused", "The robot could not be reached from here")
+        exc = vr.RobotError("refused", "The robovac could not be reached from here")
         _refuse(hass, connection, msg, exc.code, str(exc))
         return
     finally:

@@ -332,7 +332,7 @@ def test_refusals_name_the_add_on_with_its_price_from_editions() -> None:
                 "(PadSpan Pro or the Climate & air quality add-on)", "(PadSpan Pro or the Vacation Mode & presets add-on)",
                 "(PadSpan Pro or the Full house activity add-on)", "Audio (PadSpan Pro or the Audio add-on)",
                 # The help can't read the moment (HELP is built once, at import), so the vacuum's says both sides.
-                "Robot Vacuum Import (PadSpan Pro or the Robot vacuum add-on from December 1, 2026; free before then)"):
+                "Robovac Import (PadSpan Pro or the Robot vacuum add-on from December 1, 2026; free before then)"):
         assert tag in help_src, tag
 
 

@@ -317,7 +317,7 @@ const LONG_DEPTH = new Set(["bed", "wc"]);
 // The labels a robot shape's kind may come with (robot_furnish.rank), in the panel's language.
 const LABEL_WORDS = { Island: () => t("Island") };
 const labelWord = (l) => (LABEL_WORDS[l] ? LABEL_WORDS[l]() : String(l));
-const CONF_WORDS = { named: () => t("The robot named it"), likely: () => t("Likely"), maybe: () => t("Maybe"), unsure: () => t("Not sure") };
+const CONF_WORDS = { named: () => t("The robovac named it"), likely: () => t("Likely"), maybe: () => t("Maybe"), unsure: () => t("Not sure") };
 export function createFurnish(ctx){
   const { THREE, PIECES, root, guard } = ctx;
   let sel = null, gesture = null, menuOpen = false, picker = null, flowEl = null, flowGen = 0, shownNow = false, lastDrag = null;
@@ -359,7 +359,7 @@ export function createFurnish(ctx){
   bBuild.setAttribute("aria-haspopup", "menu");
   const flowBtns = {};
   for (const [k] of FLOWS) { const label = FLOW_WORDS[k](); flowBtns[k] = btn(label, label, () => openFlow(k)); flowBtns[k].style.display = "none"; }
-  const bRobot = btn(t("Robot map"), t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => setRobot(!robotOn));
+  const bRobot = btn(t("Robovac map"), t("The robovac's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => setRobot(!robotOn));
   bRobot.setAttribute("data-la3d-robot", "bar");
   bRobot.style.display = "none";
   const bar = seg(bBuild, ...FLOWS.map(([k]) => flowBtns[k]), bRobot);
@@ -523,25 +523,25 @@ export function createFurnish(ctx){
     const rLeft = AF ? robotLeft(AF.fl.id) : [], rGuess = AF ? guessOf(null, AF.fl.id, "robot") : null, rDoors = robotDoorsHere();
     const rFloors = !!(ctx.robotMap && ctx.robotMap() && ctx.robotMap().dreame && ctx.FIN && floorById(ctx.robotMap().floor_id));
     if (rLeft.length || rDoors || rFloors) {
-      menu.appendChild(d("h5", null, t("From the robot's map")));
+      menu.appendChild(d("h5", null, t("From the robovac's map")));
     }
     if (rFloors) {
-      const fb = btn(t("Floors from the robot"),
-        t("Each room's floor from the robot: the floor type its app keeps for the room, and what its camera's photos show, read by the AI chosen in Settings → AI. One Undo takes them all back"),
+      const fb = btn(t("Floors from the robovac"),
+        t("Each room's floor from the robovac: the floor type its app keeps for the room, and what its camera's photos show, read by the AI chosen in Settings → AI. One Undo takes them all back"),
         () => { closeMenu(); robotFloors(); });
       fb.setAttribute("data-la3d-robot", "floors");
       menu.appendChild(fb);
     }
     if (rDoors) {
       const ob = btn(t("Doorways and openings"),
-        t("Where the robot's map shows a way from one room to the next: a doorway where it is a door's width, an opening where it is wider, cut into the walls. One Undo takes them all back"),
+        t("Where the robovac's map shows a way from one room to the next: a doorway where it is a door's width, an opening where it is wider, cut into the walls. One Undo takes them all back"),
         () => { closeMenu(); robotDoors(); });
       ob.setAttribute("data-la3d-robot", "doors");
       menu.appendChild(ob);
     }
     if (rLeft.length) {
-      const sb = btn(robotOn ? t("Hide the robot's map") : tn(rLeft.length, "Show the robot's map ({n} shape)", "Show the robot's map ({n} shapes)"),
-        t("The robot vacuum's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
+      const sb = btn(robotOn ? t("Hide the robovac's map") : tn(rLeft.length, "Show the robovac's map ({n} shape)", "Show the robovac's map ({n} shapes)"),
+        t("The robovac's map under the house, and the furniture it drove round as dashed outlines: tap one to say what it is"), () => { closeMenu(); setRobot(!robotOn); });
       sb.setAttribute("data-la3d-robot", "show");
       menu.appendChild(sb);
       // Rugs and Furniture: what Place all plain ones (and the robot card's Build) lays out.
@@ -549,7 +549,7 @@ export function createFurnish(ctx){
       kr.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
       kr.setAttribute("data-la3d-robot", "kinds");
       for (const [key, on, name] of [["robot_build_rugs", rk.rugs, t("Rugs")], ["robot_build_furniture", rk.furniture, t("Furniture")]]) {
-        const kb = btn(`${on ? "✓ " : ""}${name}`, t("Lay out the robot map's {what} too, or not", { what: name.toLowerCase() }),
+        const kb = btn(`${on ? "✓ " : ""}${name}`, t("Lay out the robovac map's {what} too, or not", { what: name.toLowerCase() }),
           () => setRobotKind(key, !on));
         kb.setAttribute("role", "switch");
         kb.setAttribute("aria-checked", on ? "true" : "false");
@@ -559,7 +559,7 @@ export function createFurnish(ctx){
       menu.appendChild(kr);
       if (rGuess && rGuess.list.length) {
         const pb = btn(t("Place all plain ones ({n})", { n: rGuess.list.length }),
-          t("The beds, sofas, tables and counters the robot's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back"),
+          t("The beds, sofas, tables and counters the robovac's map shows plainly, placed where they stand. A guess to drag and change; one Undo takes them all back"),
           () => { closeMenu(); placeGuess(rGuess, "robot"); });
         pb.setAttribute("data-la3d-robot", "plain");
         menu.appendChild(pb);
@@ -801,9 +801,9 @@ export function createFurnish(ctx){
     const rUnder = stairs ? null : guideUnder(p, "robot");
     if (rUnder) {
       const us = PIECES.sizeOf(rUnder.recipe), row = d("div", "la3d-acts");
-      const b = btn(t("Size to the robot map"), t("Make it the size the robot's map shows here: {w} × {d}", { w: metres(us.w), d: metres(us.d) }), () => sizeTo(rUnder, "robot"));
+      const b = btn(t("Size to the robovac map"), t("Make it the size the robovac's map shows here: {w} × {d}", { w: metres(us.w), d: metres(us.d) }), () => sizeTo(rUnder, "robot"));
       b.setAttribute("data-la3d-robot-size", "1");
-      row.append(seg(b), d("span", "la3d-sub", t("The robot's map shows {w} × {d} here", { w: metres(us.w), d: metres(us.d) })));
+      row.append(seg(b), d("span", "la3d-sub", t("The robovac's map shows {w} × {d} here", { w: metres(us.w), d: metres(us.d) })));
       el.appendChild(row);
     }
     // Place the scan's guess (owner, 2026-11-16): the rest of this room's furniture as the phone's scan saw it, as real
@@ -1589,7 +1589,7 @@ export function createFurnish(ctx){
       : { piece: { ...copy(q), id: PIECES.newPieceId(), origin: "import" } }));
     if (!list.length) return;
     tele(robot ? "house3d_robot:plain" : "house3d_scan_fill");
-    add(list, null, robot ? t("Placed the robot map's plain ones for {where} ({n})", { where: guess.where, n: list.length })
+    add(list, null, robot ? t("Placed the robovac map's plain ones for {where} ({n})", { where: guess.where, n: list.length })
       : t("Placed the scan's guess for {where} ({n})", { where: guess.where, n: list.length }));
   }
   /** This piece's size set from a guide's: across and deep as it measured them, the two swapped where this piece stands
@@ -1610,7 +1610,7 @@ export function createFurnish(ctx){
       if (F) q.z_m = PIECES.clampZ(q.z_m, ceilOf(F), PIECES.sizeOf(q.recipe).h);
     }) !== false) {
       tele(src === "robot" ? "house3d_robot:sized" : "house3d_scan_size");
-      ctx.hint(src === "robot" ? t("Sized to the robot's map. Undo puts it back.") : t("Sized to the scan. Undo puts it back."));
+      ctx.hint(src === "robot" ? t("Sized to the robovac's map. Undo puts it back.") : t("Sized to the scan. Undo puts it back."));
       sheet();
     }
   }
@@ -1633,18 +1633,18 @@ export function createFurnish(ctx){
     if (photos) {
       if (!ask || ask.busy) return;
       ask.busy = true; sheet();
-      ctx.hint(t("Reading the robot's photos… with a local AI this can take a few minutes."));
+      ctx.hint(t("Reading the robovac's photos… with a local AI this can take a few minutes."));
     }
     const done = () => { if (ask && floorsAsk === ask) closeFloors(); };   // not a panel opened since
     let r = null;
     try { r = await call({ type: "padspan_ha/house3d_robot_floors", stills: photos }); }
-    catch (e) { done(); ctx.hint(String((e && (e.message || e.code)) || t("The robot's floors could not be read.")), true); return; }
+    catch (e) { done(); ctx.hint(String((e && (e.message || e.code)) || t("The robovac's floors could not be read.")), true); return; }
     r = r || {};
     const mats = (ctx.FIN && ctx.FIN.FLOOR_MATERIALS) || [], base = cur() || {}, mine = (n) => !!(base.rooms && base.rooms[n] && base.rooms[n].floor);
     if (photos) {
       done();
       const stills = r.stills || {}, names = Object.keys(stills).filter(n => mats.includes(stills[n].floor) && (!mine(n) || robotTyped.has(n)));
-      if (!names.length) { ctx.hint(WHY_STILLS[r.why] ? WHY_STILLS[r.why](r) : t("None of the robot's photos could be read."), true); return; }
+      if (!names.length) { ctx.hint(WHY_STILLS[r.why] ? WHY_STILLS[r.why](r) : t("None of the robovac's photos could be read."), true); return; }
       const ok = finishEdit((rooms) => {
         for (const n of names) {
           const q = { ...(rooms[n] || {}), floor: stills[n].floor };
@@ -1654,7 +1654,7 @@ export function createFurnish(ctx){
       }, null);
       if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
       tele("house3d_finish:robot");
-      ctx.hint(t("From the robot's photos: {n} rooms' floors and colours ({read} of {of} photos read). One Undo takes them back; nothing is kept until Save.",
+      ctx.hint(t("From the robovac's photos: {n} rooms' floors and colours ({read} of {of} photos read). One Undo takes them back; nothing is kept until Save.",
         { n: names.length, read: r.read || 0, of: r.photos || 0 }));
       return;
     }
@@ -1665,12 +1665,12 @@ export function createFurnish(ctx){
       if (!ok) { ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return; }
       robotTyped = new Set(names);
       tele("house3d_finish:robot");
-      said = t("From the robot: {n} rooms' floors, where none was chosen yet. One Undo takes them back; nothing is kept until Save.", { n: names.length });
+      said = t("From the robovac: {n} rooms' floors, where none was chosen yet. One Undo takes them back; nothing is kept until Save.", { n: names.length });
       const kinds = new Set(Object.values(types));
       if (Object.keys(types).length > 2 && kinds.size === 1 && MATERIAL_WORDS[[...kinds][0]]) {
-        said += " " + t("The robot says {floor} for every room: if that is only its default, set each room's floor in its app, or here by tapping the floor.", { floor: MATERIAL_WORDS[[...kinds][0]]() });
+        said += " " + t("The robovac says {floor} for every room: if that is only its default, set each room's floor in its app, or here by tapping the floor.", { floor: MATERIAL_WORDS[[...kinds][0]]() });
       }
-    } else said = Object.keys(types).length ? t("Every room the robot knows already has a floor chosen: nothing was changed.") : t("The robot's app keeps no floor type for its rooms.");
+    } else said = Object.keys(types).length ? t("Every room the robovac knows already has a floor chosen: nothing was changed.") : t("The robovac's app keeps no floor type for its rooms.");
     // Its photos: never sent without the panel's Send (offered only while Furnish is still open).
     if ((r.photos || 0) > 0 && r.ai_task && shownNow) {
       floorsAsk = { n: r.photos, ai: r.ai_name || r.ai_task, local: r.ai_local === true, busy: false };
@@ -1686,10 +1686,10 @@ export function createFurnish(ctx){
     el.innerHTML = "";
     el.classList.add("fur");
     const h = d("h4");
-    h.append(d("span", null, t("Floors from the robot")), btn("✕", t("Close"), () => closeFloors(), "la3d-x"));
+    h.append(d("span", null, t("Floors from the robovac")), btn("✕", t("Close"), () => closeFloors(), "la3d-x"));
     el.appendChild(h);
     el.appendChild(d("div", "la3d-sec", t("Colours from its photos")));
-    el.appendChild(d("p", "la3d-sub", t("{n} of the robot's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}.",
+    el.appendChild(d("p", "la3d-sub", t("{n} of the robovac's photos could give the floors their colours, read by {ai}. They can show people or pets{cloud}.",
       { n: a.n, ai: a.ai, cloud: a.local ? "" : t(", and a cloud AI is paid per photo") })));
     const go = btn(a.busy ? t("Reading…") : tn(a.n, "Send {n} photo", "Send {n} photos"), t("Send them to the AI chosen in Settings → AI: each room's floor and its colour. One Undo takes them back"),
       () => robotFloors(true));
@@ -1704,13 +1704,13 @@ export function createFurnish(ctx){
   }
   // Why the robot's photos can't give the floors their colours (robot_floors.py why).
   const WHY_STILLS = {
-    no_photos: () => t("The robot keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours can come from them."),
-    no_ai: () => t("Choose an AI in Settings → AI and the robot's photos can give each floor its colour too."),
+    no_photos: () => t("The robovac keeps no photos yet: switch on its obstacle pictures in its app or in Home Assistant, let it clean, and the floors' colours can come from them."),
+    no_ai: () => t("Choose an AI in Settings → AI and the robovac's photos can give each floor its colour too."),
     photos_off: () => t("Reading photos is switched off in Settings → AI."),
-    busy: () => t("The robot's photos are being read already."),
-    ai_failed: (r) => t("The AI could not read the robot's photos: {why}", { why: r.message || "?" }),
-    photo_failed: (r) => t("The robot's photos could not be had from its integration: {why}", { why: r.message || "?" }),
-    no_robot: () => t("No robot is linked to this floor."),
+    busy: () => t("The robovac's photos are being read already."),
+    ai_failed: (r) => t("The AI could not read the robovac's photos: {why}", { why: r.message || "?" }),
+    photo_failed: (r) => t("The robovac's photos could not be had from its integration: {why}", { why: r.message || "?" }),
+    no_robot: () => t("No robovac is linked to this floor."),
   };
   /** The robot card's Build furniture from its map and Floors from the robot (the host's robotBuild: the panel's
    *  ?robot=build or ?robot=floors, {at, what}), done once each, as soon as Furnish is open with the robot's map read,
@@ -1728,8 +1728,8 @@ export function createFurnish(ctx){
     const g = guessOf(null, String(map.floor_id), "robot");
     if (g && g.list.length) { placeGuess(g, "robot"); tele("house3d_robot:built"); }
     else ctx.hint(robotLeft(map.floor_id).length
-      ? t("The robot's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.")
-      : t("The robot's map shows no furniture yet: what it drove round shows after two cleans, its rugs and what it names itself after one."));
+      ? t("The robovac's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.")
+      : t("The robovac's map shows no furniture yet: what it drove round shows after two cleans, its rugs and what it names itself after one."));
   }
   /** Can the robot's doorways and openings be had: a Dreame or MOVA robot's map data names them (robot_map's dreame),
    *  or, any robot, the passages its map shows it drove through between two rooms (robot_map's passages); and the
@@ -1752,7 +1752,7 @@ export function createFurnish(ctx){
     const [RL, IM] = await Promise.all([map.dreame && hass ? modOf("robovac_link.js") : null, modOf("live_aboard_import.js")]);
     if (RL) { try { const md = await RL.readMapData(hass, map.camera); doors = md && md.doors && md.doors.length ? md.doors : null; } catch (_) { doors = null; } }
     if (!doors && Array.isArray(map.passages) && map.passages.length) { doors = map.passages; toM = [1, 0, 0, 0, 1, 0]; }
-    if (!doors || !IM || !IM.placeOpening || !IM.wallsOfPieces) { ctx.hint(t("The robot's map could not be read just now. Try again once it is back on its dock."), true); return; }
+    if (!doors || !IM || !IM.placeOpening || !IM.wallsOfPieces) { ctx.hint(t("The robovac's map could not be read just now. Try again once it is back on its dock."), true); return; }
     const W = IM.wallsOfPieces(F.fl, (F.pieces || []).map(P => P.pc).filter(Boolean)), taken = new Map(), list = [];
     for (const dr of D.robotDoorsIn(doors, toM)) {
       const got = IM.placeOpening({ kind: "doorway", a_m: dr.a_m, b_m: dr.b_m, head_m: D.DOOR_HEAD_M }, W, taken);
@@ -1760,14 +1760,14 @@ export function createFurnish(ctx){
       const opening = got.width > D.ROBOT_DOORWAY_MAX_M;
       list.push({ rec: opening ? { ...got.rec, head_m: D.ROBOT_OPENING_HEAD_M } : got.rec, opening });
     }
-    if (!list.length) { ctx.hint(t("The robot's map shows no doorway or opening that is not drawn already.")); return; }
+    if (!list.length) { ctx.hint(t("The robovac's map shows no doorway or opening that is not drawn already.")); return; }
     if (!ctx.change((c) => { for (const o of list) c.openings[D.newOpeningId("doorway")] = o.rec; })) {
       ctx.hint(t("Nothing was changed: the editor was closed or saved meanwhile."), true); return;
     }
     tele("house3d_robot:openings");
     ctx.redraw();
     const openings = list.filter(o => o.opening).length;
-    ctx.hint(t("From the robot's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.", { d: list.length - openings, o: openings }));
+    ctx.hint(t("From the robovac's map: {d} doorways, {o} openings. One Undo takes them back; nothing is kept until Save.", { d: list.length - openings, o: openings }));
   }
   /** The robot's shapes on a floor, less those forgotten and those a placed piece already stands on. */
   function robotLeft(fid){
@@ -1797,7 +1797,7 @@ export function createFurnish(ctx){
   function placeRobot(q, entry){
     robotPick = null;
     tele(`house3d_robot:picked:${robotWord(entry)}`);
-    add([{ piece: robotPiece(q, entry), square: true }], null, t("From the robot's map"));
+    add([{ piece: robotPiece(q, entry), square: true }], null, t("From the robovac's map"));
     paintRobot();
   }
   function dismissRobot(id){
@@ -1812,7 +1812,7 @@ export function createFurnish(ctx){
     robotOn = !!on;
     if (!robotOn) robotPick = null;
     if (robotOn) tele("house3d_robot:shown");
-    ctx.hint(robotOn ? t("The robot's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.") : "");
+    ctx.hint(robotOn ? t("The robovac's map is under the house: tap a dashed outline to say what it is. Nothing is kept until Save.") : "");
     sheet(); paintRobot();
   }
   /** The robot's shape under (x, y) metres on floor fid (the smallest that holds it), or null. */
@@ -1850,7 +1850,7 @@ export function createFurnish(ctx){
     el.innerHTML = "";
     el.classList.add("fur");
     const h = d("h4");
-    h.append(d("span", null, t("From the robot's map")), btn("✕", t("Close"), () => { robotPick = null; sheet(); paintRobot(); }, "la3d-x"));
+    h.append(d("span", null, t("From the robovac's map")), btn("✕", t("Close"), () => { robotPick = null; sheet(); paintRobot(); }, "la3d-x"));
     el.appendChild(h);
     const seen = Number(r.seen) || 0;
     const said = [(CONF_WORDS[r.confidence] || CONF_WORDS.unsure)(), r.room || null, `${metres(r.long)} × ${metres(r.short)}`,
@@ -1859,7 +1859,7 @@ export function createFurnish(ctx){
     el.appendChild(d("div", "la3d-sec", t("What is it?")));
     const acts = d("div", "la3d-acts");
     for (const e of Array.isArray(r.kinds) ? r.kinds : []) {
-      const b = btn(entryName(e), t("Place it as this: the robot's size and place, its height the kind's own. Drag and change it after"), () => placeRobot(q, e));
+      const b = btn(entryName(e), t("Place it as this: the robovac's size and place, its height the kind's own. Drag and change it after"), () => placeRobot(q, e));
       b.setAttribute("data-la3d-robot-kind", String(e.kind));
       acts.appendChild(seg(b));
     }

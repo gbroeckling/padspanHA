@@ -903,8 +903,8 @@ await tryCase("hang: a sink hung before a window whose sill is over its worktop 
 // button and nothing in Build. With one: Place all plain ones places the clear-cut ones as pieces of their own
 // (origin import, source robot), one Undo; a tap on a dashed outline opens its kinds, a kind places it; Not furniture
 // forgets it on this browser; a piece over a shape takes its size (never its height); a Save that keeps one is counted.
-await tryCase("robot: no Robot map without a robot; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robot map; counted at Save", async () => {
-  const name = "robot: no Robot map without a robot; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robot map; counted at Save";
+await tryCase("robot: no Robovac map without a robovac; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robovac map; counted at Save", async () => {
+  const name = "robot: no Robovac map without a robovac; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robovac map; counted at Save";
   click("Save", "la3d-tools"); await settle(30);
   removeAll(); await settle(30);
   topIds = new Set(["main"]); poll(); await settle(20);
@@ -948,7 +948,7 @@ await tryCase("robot: no Robot map without a robot; Place all plain ones is one 
   const a = slot._whereOf("main", 5.3, 0.5, 0);
   fire("pointerdown", a[0], a[1]); fire("pointerup", a[0], a[1]); await settle();
   const picked = fur().robot.pick, kindB = buttonsIn("la3d-sheet").find(b => b.getAttribute("data-la3d-robot-kind") === "nightstand");
-  const said = sheetText().includes("From the robot's map") && sheetText().includes("seen in 3 cleans");
+  const said = sheetText().includes("From the robovac's map") && sheetText().includes("seen in 3 cleans");
   if (kindB) kindB.click();
   await settle();
   const ns = Object.values(draftPieces()).find(q => q.source === "robot" && q.recipe.kind === "nightstand");
@@ -973,7 +973,7 @@ await tryCase("robot: no Robot map without a robot; Place all plain ones is one 
   click("Save", "la3d-tools"); await settle(30);
   const sent = payloads.slice(n).flatMap(c => Object.values(c.pieces || {})).filter(q => q && q.source === "robot");
   const words = ["house3d_robot:plain", "house3d_robot:shown", "house3d_robot:picked:nightstand", "house3d_robot:dismissed", "house3d_robot:sized", "house3d_robot:saved"];
-  check(name, !noRobot.bar && !noRobot.menu && bar && offered.show === "Show the robot's map (4 shapes)" && offered.plain === "Place all plain ones (2)"
+  check(name, !noRobot.bar && !noRobot.menu && bar && offered.show === "Show the robovac's map (4 shapes)" && offered.plain === "Place all plain ones (2)"
     && plainOk && undone && JSON.stringify(drawn) === JSON.stringify(["rb_00000001", "rb_00000002", "rb_00000003", "rb_00000004"])
     && picked === "rb_00000003" && !!kindB && said && nsOk && pickedT === "rb_00000004" && forgotten && sized && sent.length === 1
     && words.every(w => SENT_F.includes(w)) && !Object.keys(server.file.pieces).some(k => /^rb_/.test(k)),

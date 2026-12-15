@@ -82,7 +82,7 @@ def _new_id(taken: set[str]) -> str:
 def one_kind(preset: dict) -> dict:
     """vacuum_robot_set's schema: a preset holds its segments or its rooms, never both, never neither."""
     if ("segments" in preset) == ("rooms" in preset):
-        raise vol.Invalid("a preset holds either the robot's rooms (segments) or PadSpan's rooms (rooms)")
+        raise vol.Invalid("a preset holds either the robovac's rooms (segments) or PadSpan's rooms (rooms)")
     return preset
 
 
@@ -310,7 +310,7 @@ def picked(rooms: list[dict]) -> dict:
     elif all(isinstance(r.get("rooms"), list) for r in rooms):
         out["rooms"] = list(dict.fromkeys(str(n) for r in rooms for n in r["rooms"]))
     else:
-        raise vr.RunRefused("room_gone", "Those rooms are no longer the robot's rooms of one kind")
+        raise vr.RunRefused("room_gone", "Those rooms are no longer the robovac's rooms of one kind")
     return out
 
 
@@ -369,7 +369,7 @@ def room_zones(rooms: dict[str, dict], name: str, to_m: list[float], *, margin_m
     when none fits. VacuumImportError when to_m cannot be turned round."""
     inv = vi.invert(to_m)
     if inv is None:
-        raise vi.VacuumImportError("The robot's map link cannot be turned round to the robot's units")
+        raise vi.VacuumImportError("The robovac's map link cannot be turned round to the robovac's units")
     m_per_u = math.sqrt(abs(to_m[0] * to_m[4] - to_m[1] * to_m[3]))
     poly = _room_poly(rooms[name])
     others = []
@@ -468,29 +468,29 @@ def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | N
     too_many_zones (more rooms than one zone clean takes). Pure."""
     if "segments" in preset:
         if not can_rooms or segments is None:
-            raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+            raise vr.RunRefused("not_supported", "This robovac can't clean single rooms from here")
         have = {s["id"]: s for s in segments}
         saved = [s for s in preset.get("segments") or [] if isinstance(s, dict)]
         ids = [str(s.get("id")) for s in saved]
         if not ids or any(i not in have for i in ids):
-            raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robot's map: "
-                                                "set it up again on the robot's card")
+            raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robovac's map: "
+                                                "set it up again on the robovac's card")
         if any(room_changed(s, have[i]) for s, i in zip(saved, ids)):
-            raise vr.RunRefused("preset_stale", "Some of that preset's rooms are other rooms on the robot's map now "
+            raise vr.RunRefused("preset_stale", "Some of that preset's rooms are other rooms on the robovac's map now "
                                                 "(split, joined, renamed or mapped again): set it up again on the "
-                                                "robot's card")
+                                                "robovac's card")
         return {"how": "rooms", "ids": ids}
     floor = link_floor(lk)
     if floor is None:
-        raise vr.RunRefused("no_map", "The robot's map is not linked to a floor yet: import it on Mapping first")
+        raise vr.RunRefused("no_map", "The robovac's map is not linked to a floor yet: import it on Mapping first")
     zones = can_zones and lk.get("format") in frames
     if not zones and not can_rooms:
-        raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+        raise vr.RunRefused("not_supported", "This robovac can't clean single rooms from here")
     here = floor_rooms(rooms_flat, floor)
     names = [str(r) for r in preset.get("rooms") or []]
     if not names or any(n not in here for n in names):
-        raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robot's floor: "
-                                            "set it up again on the robot's card")
+        raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer on the robovac's floor: "
+                                            "set it up again on the robovac's card")
     if can_rooms and segments:
         ids: list[str] = []
         for n in names:
@@ -501,7 +501,7 @@ def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | N
         else:
             return {"how": "rooms", "ids": ids}
     if not zones:
-        raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+        raise vr.RunRefused("not_supported", "This robovac can't clean single rooms from here")
     try:
         per_room = [room_zones(here, n, lk["to_m"]) for n in names]
     except vi.VacuumImportError as exc:
@@ -510,7 +510,7 @@ def plan_clean(preset: dict, lk: Any, rooms_flat: dict, segments: list[dict] | N
         raise vr.RunRefused("no_zones", "A room of that preset is too small to clean as a zone clear of its neighbours")
     rects = fit_zones(per_room, most)
     if rects is None:
-        raise vr.RunRefused("too_many_zones", f"That preset has more rooms than the robot cleans as zones at once "
+        raise vr.RunRefused("too_many_zones", f"That preset has more rooms than the robovac cleans as zones at once "
                                               f"({most}): split it into smaller presets")
     return {"how": "zones", "rects": rects}
 
@@ -626,11 +626,11 @@ def plan_areas(preset: dict, rooms_flat: dict, areas: list[dict] | None, mapping
     Assistant's), areas_not_mapped (the robot's rooms not tied to every one of those areas in Home Assistant: its
     clean_area would clean the others and only then refuse). Pure."""
     if "segments" in preset:
-        raise vr.RunRefused("not_supported", "This robot can't clean single rooms from here")
+        raise vr.RunRefused("not_supported", "This robovac can't clean single rooms from here")
     names = [str(r) for r in preset.get("rooms") or []]
     if not names or any(n not in (rooms_flat or {}) for n in names):
         raise vr.RunRefused("preset_stale", "Some of that preset's rooms are no longer PadSpan's rooms: "
-                                            "set it up again on the robot's card")
+                                            "set it up again on the robovac's card")
     by_name = _area_ids(areas)
     # An area named exactly as the room first (review 2026-12-01: "Kids room" and "Kids-Room" fold together, and the
     # folded match alone could send the other one's id), then the folded match.
@@ -638,7 +638,7 @@ def plan_areas(preset: dict, rooms_flat: dict, areas: list[dict] | None, mapping
     missing = [n for n in names if n not in exact and place_name(n) not in by_name]
     if missing:
         raise vr.RunRefused("area_unknown", f"{missing[0]} is not one of Home Assistant's areas: add it as an area "
-                                            "in Home Assistant, or set the preset up again on the robot's card")
+                                            "in Home Assistant, or set the preset up again on the robovac's card")
     ids = list(dict.fromkeys(exact.get(n) or by_name[place_name(n)] for n in names))
     if mapping is not False and (not isinstance(mapping, dict) or any(i not in mapping for i in ids)):
         raise vr.RunRefused("areas_not_mapped", AREA_NOT_MAPPED)

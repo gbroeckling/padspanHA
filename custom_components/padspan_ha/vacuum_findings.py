@@ -942,7 +942,7 @@ def plan_answer(f: dict, answer: str, barriers: list[dict], rooms: dict) -> dict
             sets.append({**b, "material": "custom", "attenuation_dbm": 6.0})
     elif answer == "door_closed" and seg:
         if not any(_seg_hit(seg[0], seg[1], b["points_m"]) or _cut(b, seg) is not None for b in here):
-            sets.append({"name": "Door (robot)", "material": "custom", "attenuation_dbm": 6.0, "floor_id": fl,
+            sets.append({"name": "Door (robovac)", "material": "custom", "attenuation_dbm": 6.0, "floor_id": fl,
                          "points_m": [list(seg[0]), list(seg[1])]})
     elif answer == "open_space" and len(f.get("rooms") or []) == 2:
         ga, gb = (rooms or {}).get(f["rooms"][0]), (rooms or {}).get(f["rooms"][1])

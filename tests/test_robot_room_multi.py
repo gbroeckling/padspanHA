@@ -121,7 +121,7 @@ def test_one_room_picked_is_that_rooms_button(monkeypatch):
 
 def test_one_room_gone_refuses_them_all_and_cleans_nothing(monkeypatch):
     got = _counted(monkeypatch)
-    gone = ("room_gone", "That room is no longer one of the robot's rooms")
+    gone = ("room_gone", "That room is no longer one of the robovac's rooms")
     h, vs, dre, sent = _owners_p10(monkeypatch)
     ids = _ids(h)
     for bad in ("room:s:Map%201:99:Garage:Garage",            # no such room

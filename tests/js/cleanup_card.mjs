@@ -83,7 +83,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   const conf = byKey(c.node, "confirm");
   check("point", conf && conf.textContent.includes("This point is deleted from calibration.")
     && conf.textContent.includes("Live positions: 105 of 190 test spots in the right room now, 113 with this change.")
-    && conf.textContent.includes("Fingerprints: of the robot's 12 readings near it, 7 are matched within 1.5 m now, and 10 with this change.")
+    && conf.textContent.includes("Fingerprints: of the robovac's 12 readings near it, 7 are matched within 1.5 m now, and 10 with this change.")
     && conf.textContent.includes("You placed this point by hand.") && !conf.textContent.includes("worse"), conf && conf.textContent);
   h.setYes(false);
   await press(byKey(c.node, "apply"));

@@ -8679,7 +8679,7 @@ function _isPro(ctx) {
 }
 // What the robot vacuum's features need, said once (the Robot vacuum add-on, once it is on sale).
 function _vacuumNeeds() {
-  return t("Your robot vacuum's map, the robot on the map, room location runs and the mistake finder need PadSpan Pro or the Robot vacuum add-on ({price}). Enter a key in Settings → Features → PadSpan licence.",
+  return t("Your robovac's map, the robovac on the map, room location runs and the mistake finder need PadSpan Pro or the Robot vacuum add-on ({price}). Enter a key in Settings → Features → PadSpan licence.",
     { price: _addonPrice("vacuum") });
 }
 // Placement on its own rung (editions.js placementTier): the lighting tier's,

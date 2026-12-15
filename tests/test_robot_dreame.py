@@ -528,7 +528,7 @@ def test_its_runs_plan_only_on_the_rooms_it_reached(monkeypatch):
 def test_a_robot_with_no_map_yet_is_said_plainly_on_import(monkeypatch):
     h, vs, dre, rob = _p10(monkeypatch, mapped=False, link=False)
     conn = asyncio.run(_ws(wsv.ws_vacuum_import_preview, h, entity_id=dre.cam))
-    assert conn.error == ("map_not_ready", "The robot has no map yet: let it finish a mapping run, then read its camera again")
+    assert conn.error == ("map_not_ready", "The robovac has no map yet: let it finish a mapping run, then read its camera again")
     rows = {r["feature"]: (r["state"], r["why"], r["link"]) for r in _drv(h, vs).describe(None)["rows"]}
     assert rows["map"] == rows["live"] == rows["runs"] == ("step", "map_not_ready", "/config/devices/device/5f0c1d2e")
 

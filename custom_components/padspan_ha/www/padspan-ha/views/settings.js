@@ -141,7 +141,7 @@ export function render(ctx){
     ["presence", t("Tracking"),
       t("How PadSpan decides which room a device is in and when it's away, in eight sections: rooms and timing, phones and guest tags, what the panel shows, positioning and calibration, receivers, performance, Home Assistant and integrations, and privacy. Each section's heading has a ? that explains it.")],
     ["features", t("Features"),
-      t("Your PadSpan licence (edition, tier and key), then the experimental switches: Walk-to-Identify, Radio Map, Signal distortion map, RoomPlan and robot vacuum import, the phone setup helpers, MAC Rotation Bridging, Apple Device Classification and RSSI Vector Capture. The Forensics card is at the bottom.")],
+      t("Your PadSpan licence (edition, tier and key), then the experimental switches: Walk-to-Identify, Radio Map, Signal distortion map, RoomPlan and robovac import, the phone setup helpers, MAC Rotation Bridging, Apple Device Classification and RSSI Vector Capture. The Forensics card is at the bottom.")],
     ["ai", t("AI"),
       t("AI power features: PadSpan can use an AI you have set up in Home Assistant (an AI Task) to read furniture photos and the stairs on your floor plans, with an optional backup AI Task. Nothing here runs unless you pick an AI Task. A cloud AI sends what it reads out of the house; a local one (like Ollama) keeps it home.")],
     ["atlas", t("Atlas"),
@@ -1299,7 +1299,7 @@ function _settingsPresence(ctx, el){
       ["positioning_sensor_fusion", t("Use motion sensors and usual moves to break ties"),
        t("When two rooms read almost the same, a motion, occupancy or presence sensor in one of them, and the room-to-room moves PadSpan has learned, decide between them. It never picks a room no scanner hears. In a busy house a motion sensor may be someone else, so this is off by default.")],
       ["positioning_room_floor", t("Decide the room's floor on its own"),
-       t("Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robot vacuum's card has it too.")],
+       t("Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robovac's card has it too.")],
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
     for (const [key, label, help] of rows) {
@@ -2575,7 +2575,7 @@ function _settingsPresence(ctx, el){
   put("positioning", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("3D Positioning — Device Height")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
-      t("RSSI measures the straight-line (slant) distance to a scanner, but positioning solves on the floor plane. PadSpan deducts the vertical offset between each scanner's mounted height and the device's assumed carry height above the floor. 1.0 m suits a pocketed phone or a wrist; lower it for floor-level tags (robot vacuum, pet collar). Scanner heights come from the saved layout (default: the map's ceiling height); floor stacking from the per-floor heights.")
+      t("RSSI measures the straight-line (slant) distance to a scanner, but positioning solves on the floor plane. PadSpan deducts the vertical offset between each scanner's mounted height and the device's assumed carry height above the floor. 1.0 m suits a pocketed phone or a wrist; lower it for floor-level tags (robovac, pet collar). Scanner heights come from the saved layout (default: the map's ceiling height); floor stacking from the per-floor heights.")
     ),
     el("div", { style: rowStyle }, [
       el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Device height (m)")),
@@ -4128,9 +4128,9 @@ function _settingsFeatures(ctx, el){
     },
     {
       key: "vacuum_import_enabled",
-      label: t("Robot Vacuum Import"),
+      label: t("Robovac Import"),
       // 2026-11-29: it said "on a floor that has no plans yet" only, so a house already drawn passed its robot by.
-      desc: t("Lets Mapping → Layout set up your robot vacuum: pick it from Home Assistant or give its Valetudo address, then line its map up with a floor you already drew (your rooms stay) or import it as a new floor plan. The robot then shows live on the maps, and its card holds its tag and the Beacon improvement program. Admins only. A robot already linked keeps working while this is off."),
+      desc: t("Lets Mapping → Layout set up your robovac: pick it from Home Assistant or give its Valetudo address, then line its map up with a floor you already drew (your rooms stay) or import it as a new floor plan. The robovac then shows live on the maps, and its card holds its tag and the Beacon improvement program. Admins only. A robovac already linked keeps working while this is off."),
       // The Robot vacuum add-on's once it is on sale (editions.js vacuumAllowed): what it needs, said here.
       needs: vacuumAllowed(settings) ? "" : proOrAddon("vacuum"), addon: "vacuum",
     },

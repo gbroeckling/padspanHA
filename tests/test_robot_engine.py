@@ -66,7 +66,7 @@ class _OnValetudo(vr.RobotDriver):
 
     def ready(self):
         if self.not_ready:
-            raise vr.RunRefused(self.not_ready, "Home Assistant says the robot is unavailable")
+            raise vr.RunRefused(self.not_ready, "Home Assistant says the robovac is unavailable")
 
     def check_link(self, lk):
         return self.check

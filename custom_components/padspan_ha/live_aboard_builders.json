@@ -1966,7 +1966,7 @@
    "live": "run"
   },
   "vacuum_dock": {
-   "name": "Robot vacuum dock",
+   "name": "Robovac dock",
    "group": "device",
    "category": "appliance",
    "params": [
@@ -1990,7 +1990,7 @@
     },
     {
      "key": "robot",
-     "label": "Robot",
+     "label": "Robovac",
      "type": "choice",
      "choices": [
       "round",
@@ -2001,7 +2001,7 @@
    ],
    "colorNames": [
     "Dock",
-    "Robot"
+    "Robovac"
    ],
    "colors": [
     "#2b2d31",

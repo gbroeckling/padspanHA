@@ -322,7 +322,7 @@ def test_from_the_moment_the_mapping_tab_still_offers_off_reject_stop_and_undo()
     assert got["row"] == "PadSpan Pro or the Robot vacuum add-on. You can still turn its link off, reject its waiting points, and stop or undo a run."
     assert got["asked"] == 0, "nothing read before it is opened"
     assert "Accept" not in got["words"] and "Read" not in got["words"] and "Map file (.json)" not in got["words"], got["words"]
-    assert {"Stop showing the robot on the maps", "Reject", "Reject all", "Stop", "Undo", "Unlink robot"} <= set(got["words"])
+    assert {"Stop showing the robovac on the maps", "Reject", "Reject all", "Stop", "Undo", "Unlink robovac"} <= set(got["words"])
     assert got["undos"] == 1, "an undone run is not offered again"
     assert "(ended when PadSpan restarted)" in got["text"]
     sent = [x for x in got["sent"] if not x.startswith(("vacuum_status", "vacuum_cal_pending_list"))]

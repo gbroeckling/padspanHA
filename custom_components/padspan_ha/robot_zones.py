@@ -183,7 +183,7 @@ class ZoneVacuumDriver(rh.HaVacuumDriver):
             await self._service(*svc, data)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
             self.count("goto_refused")
-            raise vr.RobotError("refused", str(exc)[:200] or "The robot refused") from exc
+            raise vr.RobotError("refused", str(exc)[:200] or "The robovac refused") from exc
         return "sent"
 
     def notes(self) -> list[dict[str, Any]]:
@@ -212,7 +212,7 @@ class ZoneVacuumDriver(rh.HaVacuumDriver):
         how = self._zones_through()
         lk = self._link()
         if how is None or lk is None or not self.can_zones():
-            raise vr.RunRefused("no_map", "Import the robot's map from its map camera first")
+            raise vr.RunRefused("no_map", "Import the robovac's map from its map camera first")
         moved = self.frame_now(lk)
         if moved:
             raise vr.RunRefused(moved, vr.MAP_REFUSED.get(moved, vr.MAP_AGAIN))
@@ -224,7 +224,7 @@ class ZoneVacuumDriver(rh.HaVacuumDriver):
                 raise vr.RobotError("refused", "A zone is not four numbers") from exc
             z = [min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)]
             if z[0] == z[2] or z[1] == z[3] or any(abs(v) >= ZONE_MAX_ABS for v in z):
-                raise vr.RobotError("refused", "A zone is off the robot's map")
+                raise vr.RobotError("refused", "A zone is off the robovac's map")
             zones.append(z)
         if not zones:
             raise vr.RobotError("refused", "No zone to clean")
@@ -264,7 +264,7 @@ class SharkDriver(rh.HaVacuumDriver):
         have = set(self._rooms())
         ids = [str(i) for i in segment_ids]
         if not ids or any(i not in have for i in ids):
-            raise vr.RobotError("preset_stale", "Some of those rooms are no longer on the robot's map")
+            raise vr.RobotError("preset_stale", "Some of those rooms are no longer on the robovac's map")
         await _held_job_stopped(self, context)
         await _sent(self, "sharkiq", "clean_room", {"rooms": ids}, context)
         self.count("clean_segment_sent")
@@ -276,7 +276,7 @@ async def _sent(drv: rh.HaVacuumDriver, domain: str, service: str, data: dict, c
         await drv._service(domain, service, data, context=context)
     except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
         drv.count("control_failed")
-        raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+        raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
 
 
 async def _held_job_stopped(drv: rh.HaVacuumDriver, context) -> None:

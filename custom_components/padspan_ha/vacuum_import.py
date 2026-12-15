@@ -98,7 +98,7 @@ LIVE_STALE_S = 120                      # a spot older than this is not shown
 # a Bright key, which has had them all along (never demoted). What a refusal says: what brings it back.
 ADDON = "vacuum"
 ADDON_CODE = "addon_required"
-ADDON_MESSAGE = ("The robot vacuum's features need PadSpan Pro or the Robot vacuum add-on. Enter a key in "
+ADDON_MESSAGE = ("The robovac's features need PadSpan Pro or the Robot vacuum add-on. Enter a key in "
                  "Settings → Features → PadSpan licence, or get one at https://padspan.traks.ca/#addons")
 
 
@@ -128,7 +128,7 @@ class MapNotReady(VacuumImportError):
     all fall on one point of the picture (Tasshack's renderer before a map is in, dreame/map.py:7424-7455; the owner's
     new P10, plan §13), so there is nothing to line up. The import preview says so plainly (code map_not_ready)."""
 
-    def __init__(self, text: str = "The robot has no map yet: let it finish a mapping run, then read its camera "
+    def __init__(self, text: str = "The robovac has no map yet: let it finish a mapping run, then read its camera "
                                    "again") -> None:
         super().__init__(text)
 
@@ -1419,14 +1419,14 @@ async def fetch_url_json(hass, url: str, auth: tuple[str, str] | None = None) ->
     user and password, when the owner turned it on there."""
     from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
     import aiohttp  # noqa: PLC0415
-    await async_check_address(hass, url, "the robot")
+    await async_check_address(hass, url, "the robovac")
     async with async_get_clientsession(hass).get(url, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False,
                                                  auth=aiohttp.BasicAuth(*auth) if auth else None) as resp:
         if 300 <= resp.status < 400:
-            raise VacuumImportError(f"The robot's address sent PadSpan on to another address (HTTP {resp.status}). "
-                                    "Give the robot's own address instead.")
+            raise VacuumImportError(f"The robovac's address sent PadSpan on to another address (HTTP {resp.status}). "
+                                    "Give the robovac's own address instead.")
         if resp.status != 200:
-            raise VacuumImportError(f"The robot answered HTTP {resp.status}")
+            raise VacuumImportError(f"The robovac answered HTTP {resp.status}")
         raw = await read_capped(resp)
     # A few MB of JSON every tick with the link on: parsed off the event loop.
     return await hass.async_add_executor_job(_json_answer, raw)
@@ -1450,7 +1450,7 @@ def _json_answer(raw: bytes) -> Any:
     try:
         return json.loads(raw.decode("utf-8"))
     except Exception as exc:
-        raise VacuumImportError("The robot's answer is not JSON") from exc
+        raise VacuumImportError("The robovac's answer is not JSON") from exc
 
 
 def valetudo_map_url(url: str) -> str:
@@ -1458,7 +1458,7 @@ def valetudo_map_url(url: str) -> str:
     query or fragment in it is dropped, so it cannot take the map's path."""
     u = str(url or "").strip().rstrip("/")
     if not u.lower().startswith(("http://", "https://")):
-        raise VacuumImportError("The robot's address must start with http:// or https://")
+        raise VacuumImportError("The robovac's address must start with http:// or https://")
     return address_url(u, "/api/v2/robot/state/map")
 
 

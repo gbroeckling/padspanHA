@@ -52,7 +52,7 @@ const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).ca
 
 export const MAP_EVERY_MS = 10000;
 export const VIEW_KEY = "padspan_ha.robot_map_view";
-const VIEWS = [["robot", () => t("Robot")], ["house", () => t("House")], ["both", () => t("Both")]];
+const VIEWS = [["robot", () => t("Robovac")], ["house", () => t("House")], ["both", () => t("Both")]];
 
 /** Home Assistant as it is now: the page's own (its states change under the card), else the one the card was opened
  *  with. */
@@ -153,11 +153,11 @@ export function mapPart(kit, s, st) {
   // A wall with nothing to draw: no section (the note below is setup guidance, and setup stays off a wall).
   if (!g.views.length && kit.api && kit.api.kiosk) return null;
   const box = mk("div");
-  box.appendChild(mk("div", C.h, t("The robot's map")));
+  box.appendChild(mk("div", C.h, t("The robovac's map")));
   if (!g.views.length) {
     box.appendChild(mk("div", C.muted, s && s.driver
       ? t("Its Home Assistant integration has no map camera for it, and its map isn't linked onto a floor yet.")
-      : t("The robot's map shows here for a robot through Home Assistant with a map camera, or once its map is linked onto a floor.")));
+      : t("The robovac's map shows here for a robovac through Home Assistant with a map camera, or once its map is linked onto a floor.")));
     return box;
   }
   if (g.cam && g.cam.id !== M.cam) Object.assign(M, { cam: g.cam.id, want: "", url: "", err: false, md: null, mdKey: "" });
@@ -172,8 +172,8 @@ export function mapPart(kit, s, st) {
     }
     if (M.view === "robot" || (M.view === "both" && !M.url && !M.md)) {
       n.style.cssText = "margin:6px 0";
-      if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robot's map could not be read just now.") : t("Reading the robot's map…"))); M.html = ""; return; }
-      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;max-height:46vh;object-fit:contain;border-radius:8px;background:#0a140e"); M.img.alt = t("The robot's map"); }
+      if (!M.url) { n.innerHTML = ""; n.appendChild(mk("div", C.muted, M.err ? t("The robovac's map could not be read just now.") : t("Reading the robovac's map…"))); M.html = ""; return; }
+      if (!M.img) { M.img = mk("img", "display:block;width:100%;height:auto;max-height:46vh;object-fit:contain;border-radius:8px;background:#0a140e"); M.img.alt = t("The robovac's map"); }
       if (M.imgUrl !== M.url) { M.imgUrl = M.url; M.img.src = M.url; }
       if (n.firstChild !== M.img || n.children.length !== 1) { n.innerHTML = ""; n.appendChild(M.img); }
       M.html = "";
@@ -342,7 +342,7 @@ export function settingsPart(kit, s, st) {
   head.addEventListener("click", (e) => { e.stopPropagation(); st.ownOpen = !open(); fill(); });
   const fill = () => {
     while (box.firstChild) box.removeChild(box.firstChild);
-    head.textContent = `${open() ? "▾" : "▸"} ${t("The robot's own settings ({n})", { n: list.length })}`;
+    head.textContent = `${open() ? "▾" : "▸"} ${t("The robovac's own settings ({n})", { n: list.length })}`;
     head.setAttribute("aria-expanded", open() ? "true" : "false");
     box.appendChild(head);
     if (open()) groups(kit, box, list, fill);
@@ -407,13 +407,13 @@ export function floorsPart(kit, s, opts) {
   // its Build ▾ → Floors from the robot pressed there (live_aboard_furnish.js robotBuild → robotFloors). Only where
   // Furnish offers it for this robot (the furnish block's floors).
   if (fb.allowed && fb.floors && opts && typeof opts.build === "function") {
-    const f = kit.button(t("Floors from the robot"), () => opts.build("floors"), true);
+    const f = kit.button(t("Floors from the robovac"), () => opts.build("floors"), true);
     f.setAttribute("data-robovac", "build-floors");
     f.style.cssText += ";margin-top:6px";
     box.appendChild(f);
-    box.appendChild(mk("div", C.muted, t("Opens Mapping → Furnish and gives each room with no floor chosen yet the floor type the robot's app keeps for it. Where it has photos of what it found, Send there gives the floors their colours too. One Undo takes them back; nothing is kept until Save.")));
+    box.appendChild(mk("div", C.muted, t("Opens Mapping → Furnish and gives each room with no floor chosen yet the floor type the robovac's app keeps for it. Where it has photos of what it found, Send there gives the floors their colours too. One Undo takes them back; nothing is kept until Save.")));
   }
-  box.appendChild(mk("div", C.muted, t("In the 3D house, Mapping → Furnish → Build ▾ → From the robot's map has its furniture, rugs, doorways and openings, and each room's floor.")));
+  box.appendChild(mk("div", C.muted, t("In the 3D house, Mapping → Furnish → Build ▾ → From the robovac's map has its furniture, rugs, doorways and openings, and each room's floor.")));
   if (!sw) return box;
   const on = sw.st.state === "on";
   const row = mk("div", C.row);
@@ -423,14 +423,14 @@ export function floorsPart(kit, s, opts) {
   b.setAttribute("data-robovac", "floor-photos");
   row.append(mk("span", "font-size:12px;flex:1 1 160px", t("Photos of what it finds, for each floor's colour")), b);
   box.appendChild(row);
-  box.appendChild(mk("div", C.muted, t("Its photos go through the robot maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robot.")));
+  box.appendChild(mk("div", C.muted, t("Its photos go through the robovac maker's cloud and can show people or pets. PadSpan sends them to the AI in Settings → AI only when you press Send in Furnish's Floors from the robovac.")));
   return box;
 }
 
 /** The groups' buttons, then the picked group's settings, each with its control. */
 function groups(kit, box, list, fill) {
   const { mk, C } = kit;
-  box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robot.")));
+  box.appendChild(mk("div", C.muted, t("From its own Home Assistant integration: a change here goes straight to the robovac.")));
   const present = ORDER.filter(g => list.some(x => x.group === g));
   const pick = present.includes(storedGroup()) ? storedGroup() : "";
   const row = mk("div", C.row);
@@ -459,10 +459,10 @@ function controls(kit, box, list) {
   const setupAsk = (x) => ask(x.mapPick
     ? t("{name}: another map breaks PadSpan's link to this floor and its presets until it is linked again. Go ahead?", { name: x.name })
     : x.mapping
-      ? t("{name}: the robot starts mapping now, without the checks Map this floor makes first (the robot charging on its dock, with enough battery). Go ahead?", { name: x.name })
+      ? t("{name}: the robovac starts mapping now, without the checks Map this floor makes first (the robovac charging on its dock, with enough battery). Go ahead?", { name: x.name })
       : x.group === "rooms"
-        ? t("{name}: PadSpan's presets and room names go by the robot's rooms as they were named from your floor plan. Go ahead?", { name: x.name })
-        : t("{name}: this changes the robot's map, which PadSpan's link to this floor and its presets go by. Go ahead?", { name: x.name }));
+        ? t("{name}: PadSpan's presets and room names go by the robovac's rooms as they were named from your floor plan. Go ahead?", { name: x.name })
+        : t("{name}: this changes the robovac's map, which PadSpan's link to this floor and its presets go by. Go ahead?", { name: x.name }));
   const keep = (i) => { i.addEventListener("keydown", (e) => e.stopPropagation()); return i; };
   let room = -1;
   for (const x of list) {
@@ -526,7 +526,7 @@ function controls(kit, box, list) {
       row.appendChild(i);
     } else {
       row.appendChild(kit.button(t("Press"), async () => {
-        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robot. Go ahead?", { name: said })))) return;
+        if (x.resets && !(await ask(t("{name}: this resets or deletes something on the robovac. Go ahead?", { name: said })))) return;
         if (!x.resets && x.setup && !(await setupAsk(x))) return;
         await svc("button", "press", id);
       }));

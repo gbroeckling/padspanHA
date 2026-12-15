@@ -131,7 +131,7 @@ def test_the_words_are_group_robot():
     spec.loader.exec_module(cov)
     assert any(str(p).replace("\\", "/").endswith("views/robovac_link.js") for p in cov.group_files()["robot"])
     keys = cov.keys_in([_WWW / "views" / "robovac_link.js"])
-    assert "Link the robot to this floor (keeps your rooms)" in keys and "Re-fit the robot's map" in keys
+    assert "Link the robovac to this floor (keeps your rooms)" in keys and "Re-fit the robovac's map" in keys
 
 
 def test_the_new_fixtures_keep_the_contracts_shapes():

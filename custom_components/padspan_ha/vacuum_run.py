@@ -249,29 +249,29 @@ async def robot_call(hass, base: str, method: str, path: str, body: dict | None 
     from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
     import aiohttp  # noqa: PLC0415
     url = address_url(base, path)
-    await async_check_address(hass, url, "the robot")
+    await async_check_address(hass, url, "the robovac")
     try:
         async with async_get_clientsession(hass).request(
                 method, url, json=body, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False,
                 auth=aiohttp.BasicAuth(*auth) if auth else None) as resp:
             if resp.status == 401:
-                raise RobotError("auth", "The robot asked for its Valetudo user name and password (HTTP 401)")
+                raise RobotError("auth", "The robovac asked for its Valetudo user name and password (HTTP 401)")
             if 300 <= resp.status < 400:
-                raise RobotError("refused", f"The robot's address sent PadSpan on to another address (HTTP {resp.status})")
+                raise RobotError("refused", f"The robovac's address sent PadSpan on to another address (HTTP {resp.status})")
             if resp.status >= 400:
                 # Valetudo words what it refused in a 500's body (CapabilityRouter.sendErrorResponse: a JSON string),
                 # kept on the error for the caller to put in a code (robot_valetudo_names.refused_as); never logged.
                 said = said_of(await vi.read_capped(resp, cap=SAID_MAX_BYTES)) if resp.status == 500 else None
-                raise RobotError("refused", f"The robot answered HTTP {resp.status}", said)
+                raise RobotError("refused", f"The robovac answered HTTP {resp.status}", said)
             if method != "GET":
                 return None
             raw = await vi.read_capped(resp)
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-        raise RobotError("unreachable", f"The robot did not answer ({type(exc).__name__})") from exc
+        raise RobotError("unreachable", f"The robovac did not answer ({type(exc).__name__})") from exc
     except vi.VacuumImportError as exc:
-        raise RobotError("refused", "The robot's answer is too large") from exc
+        raise RobotError("refused", "The robovac's answer is too large") from exc
     except ValueError as exc:      # a login aiohttp will not send (a ":" in the user name), or a bad address
-        raise RobotError("bad_login", "The robot's address or login cannot be used") from exc
+        raise RobotError("bad_login", "The robovac's address or login cannot be used") from exc
     try:
         return await hass.async_add_executor_job(vi._json_answer, raw)
     except vi.VacuumImportError as exc:
@@ -474,16 +474,16 @@ def padspan_rooms(plan: dict, lk: dict, rooms_flat: dict, room: str | None) -> d
 
 
 MAP_REFUSED = {
-    "no_dock": "The robot's map shows no dock",
-    "map_changed": "The robot's map has changed since it was imported (a robot can lose its map and make a new one), "
+    "no_dock": "The robovac's map shows no dock",
+    "map_changed": "The robovac's map has changed since it was imported (a robovac can lose its map and make a new one), "
                    "so its spots would land in the wrong places: import it again",
     # A robot through Home Assistant (robot_ha, robot_dreame; contracts §3.4): its link or its map now.
-    "map_unknown": "PadSpan cannot tell whether the robot's map is still the one imported: import its map again",
-    "map_other_robot": "Its map was imported from another robot's camera: import this robot's map",
+    "map_unknown": "PadSpan cannot tell whether the robovac's map is still the one imported: import its map again",
+    "map_other_robot": "Its map was imported from another robovac's camera: import this robovac's map",
     "map_saved_frame": "That is one of its saved maps, which are in another frame: import its live map",
-    "map_not_ready": "The robot has no map yet: let it finish a mapping run, then read its camera again",
+    "map_not_ready": "The robovac has no map yet: let it finish a mapping run, then read its camera again",
 }
-MAP_AGAIN = "Import the robot's map again first"      # a link or map code a driver gives that MAP_REFUSED does not word
+MAP_AGAIN = "Import the robovac's map again first"      # a link or map code a driver gives that MAP_REFUSED does not word
 
 
 def segments_of(vmap: Any) -> list[dict]:
@@ -606,10 +606,10 @@ def map_data_of(vmap: Any) -> dict | None:
 
 # A start refused from the robot's state (RobotDriver.start_refusal; contracts §3.5): the code, and why in plain words.
 START_REFUSED = {
-    "robot_busy": "The robot is busy (cleaning, paused or on its way home): let it finish or dock it first",
-    "not_charging": "A room location run needs the robot charging on its dock, so it is never left flat away from it: "
-                    "check that the dock has power and the robot sits on it",
-    "battery_low_run": f"A room location run needs the robot at {RUN_MIN_BATTERY} % or more: let it charge first",
+    "robot_busy": "The robovac is busy (cleaning, paused or on its way home): let it finish or dock it first",
+    "not_charging": "A room location run needs the robovac charging on its dock, so it is never left flat away from it: "
+                    "check that the dock has power and the robovac sits on it",
+    "battery_low_run": f"A room location run needs the robovac at {RUN_MIN_BATTERY} % or more: let it charge first",
 }
 
 
@@ -918,13 +918,13 @@ class RobotDriver:
         await self.control("start", context=context)
 
     async def clean_rooms(self, segment_ids: list[str], *, context=None) -> None:
-        raise RobotError("not_supported", "This robot can't clean single rooms from here")
+        raise RobotError("not_supported", "This robovac can't clean single rooms from here")
 
     async def clean_zones(self, rects: list[list[int]], *, context=None) -> None:   # [x1, y1, x2, y2] in link units
-        raise RobotError("not_supported", "This robot can't clean single rooms from here")
+        raise RobotError("not_supported", "This robovac can't clean single rooms from here")
 
     async def clean_areas(self, area_ids: list[str], *, context=None) -> None:   # Home Assistant's area ids
-        raise RobotError("not_supported", "This robot can't clean single rooms from here")
+        raise RobotError("not_supported", "This robovac can't clean single rooms from here")
 
     # ── the field rule (plan §13: the owner's P10, 2026-11-27), for the kinds whose runs go through Home Assistant ──
 
@@ -964,7 +964,7 @@ class RobotDriver:
         memo["moving"] = moving
         if moving and now - memo["since"] > ROBOT_SILENT_S:
             self.count_daily("robot_silent")
-            raise RobotError("robot_silent", f"The robot has sent nothing new for {round(ROBOT_SILENT_S / 60)} "
+            raise RobotError("robot_silent", f"The robovac has sent nothing new for {round(ROBOT_SILENT_S / 60)} "
                                              "minutes while Home Assistant says it is moving")
 
     # ── the Beacon improvement program (robot_beacon.py): pause in place, resume the same clean ──
@@ -974,10 +974,10 @@ class RobotDriver:
         return False
 
     async def pause_job(self, *, context=None) -> None:     # the robot's own Pause, where it is; never a go-to
-        raise RobotError("not_supported", "This robot can't be paused from here")
+        raise RobotError("not_supported", "This robovac can't be paused from here")
 
     async def resume_job(self, *, context=None) -> None:    # the robot's own Start, which resumes a paused clean
-        raise RobotError("not_supported", "This robot can't be resumed from here")
+        raise RobotError("not_supported", "This robovac can't be resumed from here")
 
     async def job_refresh(self, st: dict) -> None:
         """What job_progress needs that costs a request, read where the kind must (the Atlas's read, with the state it
@@ -1027,7 +1027,7 @@ class ValetudoRestDriver(RobotDriver):
 
     def ready(self) -> None:
         if not self.base:
-            raise RunRefused("no_address", "Give the robot's address first")
+            raise RunRefused("no_address", "Give the robovac's address first")
 
     def start_refusal(self, st: dict) -> str | None:
         """The field rule (plan §13; the owner, 2026-12-01: "Same rule everywhere"): a room location run leaves only
@@ -1150,7 +1150,7 @@ class ValetudoRestDriver(RobotDriver):
     async def edit_map(self, path: str, body: dict) -> None:
         """One change to its rooms: a split or a join (EDIT_PATH) or a name (RENAME_PATH), never another request."""
         if path not in (EDIT_PATH, RENAME_PATH):
-            raise RobotError("not_supported", "That is not a change to the robot's rooms")
+            raise RobotError("not_supported", "That is not a change to the robovac's rooms")
         await robot_call(self.hass, self.base, "PUT", path, body, auth=self.vs.basic_auth())
 
     async def name_plan(self, lk: dict | None, vmap: Any) -> list[dict]:
@@ -1319,31 +1319,31 @@ class RunEngine:
         # Every check up to the robot's state reads nothing from the robot.
         drv = driver_for(hass, vs)
         if not drv.can_run:
-            raise RunRefused("no_runs", "This robot cannot be sent to a spot, so it cannot do room location runs")
+            raise RunRefused("no_runs", "This robovac cannot be sent to a spot, so it cannot do room location runs")
         lk = vs.data.get("link")
         if not (isinstance(lk, dict) and lk.get("map_id") and lk.get("format") in drv.frames
                 and isinstance(lk.get("to_m"), list) and len(lk["to_m"]) == 6):
-            raise RunRefused("no_map", "Import the robot's map from Valetudo first")
+            raise RunRefused("no_map", "Import the robovac's map from Valetudo first")
         bad = drv.check_link(lk)
         if bad:
             raise RunRefused(bad, MAP_REFUSED.get(bad, MAP_AGAIN))
         drv.ready()
         tag = str((vs.data.get("walker") or {}).get("tag") or "").strip().upper()
         if not tag:
-            raise RunRefused("no_tag", "Name the tag on the robot first")
+            raise RunRefused("no_tag", "Name the tag on the robovac first")
         cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if not cal:
             raise RunRefused("not_ready", "PadSpan is still loading")
         level = vu.level_of(vs)
         if level is None:
-            raise RunRefused("no_use", "Set how much the robot adds to calibration first")
+            raise RunRefused("no_use", "Set how much the robovac adds to calibration first")
         if not drv.tested:
             robot = vs.data.setdefault("robot", {"url": ""})
             kinds = robot.get("ok_kinds")
             ok = [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
             if drv.kind not in ok:
                 if not ok_untested:
-                    raise RunRefused("untested", "PadSpan has not driven a robot of this kind yet")
+                    raise RunRefused("untested", "PadSpan has not driven a robovac of this kind yet")
                 robot["ok_kinds"] = ok + [drv.kind]
                 drv.count("untested_ok")
         st = await drv.state()
@@ -1355,9 +1355,9 @@ class RunEngine:
         if busy:
             if busy == "robot_busy":
                 drv.count("start_busy")
-            raise RunRefused(busy, START_REFUSED.get(busy, "The robot cannot start a run now"))
+            raise RunRefused(busy, START_REFUSED.get(busy, "The robovac cannot start a run now"))
         if isinstance(st["battery"], (int, float)) and st["battery"] < LOW_BATTERY:
-            raise RunRefused("low_battery", "The robot's battery is low: let it charge first")
+            raise RunRefused("low_battery", "The robovac's battery is low: let it charge first")
         vmap = await drv.plan_map()
         # Data safety (research B3): a map the robot has made again since the import is in
         # another frame; its points would land in the wrong places. Its dock tells.
@@ -1376,7 +1376,7 @@ class RunEngine:
             fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
             plan = padspan_rooms(plan, lk, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}, room or None)
         if not plan["spots"]:
-            raise RunRefused("no_spots", "No room on the robot's map has a spot clear of its walls")
+            raise RunRefused("no_spots", "No room on the robovac's map has a spot clear of its walls")
         # A Valetudo timer about to fire (research S10): said on the card, never a reason not to run.
         soon = await drv.timer_soon()
         rid = f"rr_{os.urandom(3).hex()}"
@@ -1385,7 +1385,7 @@ class RunEngine:
         # The engine's lock (second review, 2026-11-27): a start waits for a choice being applied, so its
         # backup is never of a half-applied calibration and its trim never drops a run Apply is putting back.
         async with self._writing:
-            backup_id = await _auto_backup(hass, f"Before the robot's room location run {rid}", [CALIBRATION_STORE_KEY],
+            backup_id = await _auto_backup(hass, f"Before the robovac's room location run {rid}", [CALIBRATION_STORE_KEY],
                                            slot="robot_run", slot_keep=3)
             if not backup_id:
                 raise RunRefused("backup_failed", "Calibration could not be backed up, so the run did not start")
@@ -1504,7 +1504,7 @@ class RunEngine:
                     # subsystem navigation): that spot is skipped and the run goes on (research S2).
                     if st.get("error_kind") == "transient":
                         return None
-                    raise RobotError("robot_error", st["error"] or "The robot reports an error")
+                    raise RobotError("robot_error", st["error"] or "The robovac reports an error")
                 # Going home on its own (to charge, or someone pressed Dock), or a low battery: the run ends.
                 if st["status"] == "returning" or (st["status"] == "docked" and self._left_dock):
                     raise RobotLeft("robot_home")

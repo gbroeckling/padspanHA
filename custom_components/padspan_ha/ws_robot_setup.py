@@ -106,7 +106,7 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
     done = None
     try:
         if not _has_step(drv, msg["action"]):
-            raise vr.RobotError("not_supported", "This robot has no such setup step through PadSpan")
+            raise vr.RobotError("not_supported", "This robovac has no such setup step through PadSpan")
         drv.ready()
         eng = vr.engine(hass, vs)
         if eng.running or eng._starting:

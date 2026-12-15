@@ -318,8 +318,8 @@ await tryCase("cleared: As drawn on each, and the house is exactly as before any
 // The robot card's Floors from the robot (?robot=floors, the host's robotBuild {at, what}): Furnish presses its Floors
 // from the robot once: its app's floor types go in as one Undo, and its photos are offered in a panel. They are sent
 // only by that panel's Send, never by pressing Floors from the robot again.
-await tryCase("robot floors: the card's link presses Floors from the robot once; its photos go only by the panel's Send", async () => {
-  const name = "robot floors: the card's link presses Floors from the robot once; its photos go only by the panel's Send";
+await tryCase("robot floors: the card's link presses Floors from the robovac once; its photos go only by the panel's Send", async () => {
+  const name = "robot floors: the card's link presses Floors from the robovac once; its photos go only by the panel's Send";
   ROBOT_MAP = { floor_id: "main", png_base64: "iVBORw0KGgo=", w: 4, h: 4, to_m: [2.5, 0, 0, 0, 2, 0], dreame: true };
   slot.detach(); poll(); await settle(40);
   const n0 = FLOOR_CALLS.length;
@@ -338,10 +338,10 @@ await tryCase("robot floors: the card's link presses Floors from the robot once;
     && undone.Den && undone.Den.floor === "wood" && !undone.Den.floor_colour,
     { calls2, typed, panel, coloured, undone });
 });
-await tryCase("robot floors: Build ▾'s Floors from the robot pressed twice sends no photos; a tap elsewhere closes its panel", async () => {
-  const name = "robot floors: Build ▾'s Floors from the robot pressed twice sends no photos; a tap elsewhere closes its panel";
+await tryCase("robot floors: Build ▾'s Floors from the robovac pressed twice sends no photos; a tap elsewhere closes its panel", async () => {
+  const name = "robot floors: Build ▾'s Floors from the robovac pressed twice sends no photos; a tap elsewhere closes its panel";
   click("Discard", "la3d-tools"); await settle(20);
-  const n0 = FLOOR_CALLS.length, press = async () => { click("Build ▾", "la3d-tools"); await settle(); click("Floors from the robot", "la3d-furmenu"); await settle(20); };
+  const n0 = FLOOR_CALLS.length, press = async () => { click("Build ▾", "la3d-tools"); await settle(); click("Floors from the robovac", "la3d-furmenu"); await settle(20); };
   await press(); await press();
   const calls = FLOOR_CALLS.slice(n0), offered = !!button("Send 3 photos", "la3d-sheet");
   tapAt([2, 2]); await settle();

@@ -59,7 +59,7 @@ export function openFindings(api, robot){
     x.addEventListener("click", (e) => { e.stopPropagation(); closeFindings(); });
     head.append(mk("div", C.title, t("Find mistakes")), x);
     sheet.appendChild(head);
-    sheet.appendChild(mk("div", C.muted, t("Where the robot's runs say each receiver is, from the tag's readings at the spots the robot stood on. Nothing is moved here.")));
+    sheet.appendChild(mk("div", C.muted, t("Where the robovac's runs say each receiver is, from the tag's readings at the spots the robovac stood on. Nothing is moved here.")));
     for (const n of body) sheet.appendChild(n);
   }
   const room = (r) => (r && r.room) || t("no room");
@@ -67,15 +67,15 @@ export function openFindings(api, robot){
   function render(r){
     const out = [];
     if (!r.points) {
-      out.push(mk("div", `${C.muted};margin-top:10px`, t("No room location run has added points yet. Start one on the robot's card first.")));
+      out.push(mk("div", `${C.muted};margin-top:10px`, t("No room location run has added points yet. Start one on the robovac's card first.")));
       return draw(out);
     }
-    out.push(mk("div", `${C.muted};margin-top:4px`, tn(r.points, "From {n} robot spot.", "From {n} robot spots.")));
+    out.push(mk("div", `${C.muted};margin-top:4px`, tn(r.points, "From {n} robovac spot.", "From {n} robovac spots.")));
     for (const f of r.findings || []) {
       const box = mk("div", "margin-top:12px;padding:10px;border:1px solid rgba(251,191,36,.35);border-radius:10px");
       box.appendChild(mk("div", "font-weight:700;font-size:14px", f.name || f.source));
       if (f.kind === "other_floor") {
-        box.appendChild(mk("div", C.warn, t("Placed on floor {placed}, yet it hears the robot on floor {here} about as strongly as the receivers placed there ({strong} spots, up to {dbm} dBm). It may be on the wrong floor.",
+        box.appendChild(mk("div", C.warn, t("Placed on floor {placed}, yet it hears the robovac on floor {here} about as strongly as the receivers placed there ({strong} spots, up to {dbm} dBm). It may be on the wrong floor.",
           { placed: f.placed.floor_id, here: f.found.floor_id, strong: f.strong, dbm: f.strongest_dbm })));
         if (f.found.room) box.appendChild(mk("div", "font-size:12px", t("On that floor the readings put it in {room}.", { room: f.found.room })));
       } else {

@@ -102,10 +102,10 @@ const sentOf = (h, type) => h.sent.filter(m => m.type === `padspan_ha/${type}`);
   const fl = byKey("tighten-floor"), on = byKey("tighten-on");
   check("drawn", fl && on && fl.textContent === "Decide the room's floor on its own" && on.textContent === "Correct guesses room by room"
     && fl.attributes.role === "switch" && fl.attributes["aria-checked"] === "false" && on.attributes["aria-checked"] === "false", [fl && fl.attributes, on && on.attributes]);
-  check("drawn", tx.includes("at most 2.5 m") && tx.includes("not only the robot's tag"), tx);
+  check("drawn", tx.includes("at most 2.5 m") && tx.includes("not only the robovac's tag"), tx);
   check("effect", tx.includes("On 5 readings they had not seen, PadSpan's guesses got 2.1 m closer (typical error 2.4 m, corrected 0.3 m)."), tx);
-  check("rooms", tx.includes("Hall: readings 6 · spots 5 · cleans 2. Guesses here are moved 2.4 m toward where the robot really was. On 4 readings it had not seen: 2.4 m closer."), tx);
-  check("rooms", tx.includes("Office: readings 6 · spots 5 · cleans 2. Guesses here are moved 2.5 m (capped) toward where the robot really was. Its effect shows after 3 new readings here (1 so far)."), tx);
+  check("rooms", tx.includes("Hall: readings 6 · spots 5 · cleans 2. Guesses here are moved 2.4 m toward where the robovac really was. On 4 readings it had not seen: 2.4 m closer."), tx);
+  check("rooms", tx.includes("Office: readings 6 · spots 5 · cleans 2. Guesses here are moved 2.5 m (capped) toward where the robovac really was. Its effect shows after 3 new readings here (1 so far)."), tx);
   check("rooms", tx.includes("Kitchen: readings 3 · spots 3 · cleans 1. Waiting: a correction needs 4 readings from 3 spots over 2 cleans."), tx);
   check("rooms", tx.includes("Pantry: readings 6 · spots 5 · cleans 2. Not corrected: the readings do not agree on one offset."), tx);
   check("rooms", tx.includes("Den: readings 6 · spots 5 · cleans 2. Not corrected: its guesses are already within 0.5 m."), tx);
@@ -139,7 +139,7 @@ const sentOf = (h, type) => h.sent.filter(m => m.type === `padspan_ha/${type}`);
     && text().includes("Corrections version 1") && !btn("Go back to the previous corrections"), { toasts, t: text() });
   await press(btn("Undo"));
   check("undo", sentOf(hass, "robot_tighten_undo").length === 1 && toasts.some(([m]) => m === "Both are off and the corrections are put away")
-    && text().includes("No readings to correct from yet: they come with the robot's cleans.") && !btn("Undo"), { toasts, t: text() });
+    && text().includes("No readings to correct from yet: they come with the robovac's cleans.") && !btn("Undo"), { toasts, t: text() });
   const e = Object.assign(new Error("There are no earlier corrections to go back to"), { code: "nothing_to_roll_back" });
   const r2 = await open({ robot_tighten_rollback: e });
   await press(btn("Go back to the previous corrections"));

@@ -1199,7 +1199,7 @@ class BeaconEngine:
                 if not backed:
                     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
                     from .ws_backup import _auto_backup  # noqa: PLC0415
-                    if not await _auto_backup(hass, "Before the robot's beacon readings were added to calibration",
+                    if not await _auto_backup(hass, "Before the robovac's beacon readings were added to calibration",
                                               [CALIBRATION_STORE_KEY], slot="robot_beacon", slot_keep=3):
                         vi.count_event(hass, "robot_dwell:points_not_backed_up")
                         break                            # nothing in, nothing marked: the next answer tries again
@@ -2056,10 +2056,10 @@ class BeaconEngine:
             from .alert_store import follow_alert_targets  # noqa: PLC0415
             from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
             where = f" It was last seen moving near the {room}." if room else ""
-            title = "PadSpan: the robot's beacon fell off"
-            message = (f"The tag on the robot seems to have fallen off during its clean.{where} PadSpan left that "
+            title = "PadSpan: the robovac's beacon fell off"
+            message = (f"The tag on the robovac seems to have fallen off during its clean.{where} PadSpan left that "
                        "clean's readings out and makes no beacon pauses until the tag is back on. Put it back, then "
-                       "press \"It's back on\" on the robot's card.")
+                       "press \"It's back on\" on the robovac's card.")
             sent = False
             for preferred, email in follow_alert_targets(self.hass) or [("", "")]:
                 try:

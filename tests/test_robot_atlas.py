@@ -292,7 +292,7 @@ def test_a_robot_that_cannot_be_read_hides_the_card(monkeypatch):
     h, vs, rob = _p10(monkeypatch)
 
     async def silent(self):
-        raise vr.RobotError("robot_silent", "The robot has sent nothing new for 3 minutes")
+        raise vr.RobotError("robot_silent", "The robovac has sent nothing new for 3 minutes")
     monkeypatch.setattr(ZoneDriver, "state", silent)
     assert _read(h) == {"shown": False, "why": "unreadable"}
     assert _clean(h, action="preset", preset_id="full", confirm=True).error[0] == "robot_silent"
@@ -674,7 +674,7 @@ def test_a_room_keeps_the_field_rule(monkeypatch, robot, code):
 
 
 def test_a_room_no_longer_the_robots_is_refused_never_another(monkeypatch):
-    gone = ("room_gone", "That room is no longer one of the robot's rooms")
+    gone = ("room_gone", "That room is no longer one of the robovac's rooms")
     h, vs, rob = _rest(monkeypatch)
     got = _counted(monkeypatch)
     assert KITCHEN in [p["id"] for p in _read(h)["presets"]]
@@ -990,7 +990,7 @@ def test_a_failed_room_read_shows_the_card_without_room_buttons(monkeypatch):
     async def no_rooms(self, hass, base, method, path, body=None, auth=None):
         if path == vr.SEGMENT_PATH and method == "GET":
             self.log.append((method, path, body))
-            raise vr.RobotError("unreachable", "The robot did not answer")
+            raise vr.RobotError("unreachable", "The robovac did not answer")
         return await plain(self, hass, base, method, path, body, auth)
     monkeypatch.setattr(ValetudoAtlas, "call", no_rooms)
     r = _read(h)
@@ -1032,7 +1032,7 @@ def test_a_code_outside_the_set_goes_as_refused():
     assert conn.sent == ("refused", "text")
     wra._refuse(hass, conn, {"id": 1}, "map_saved_frame", "That is one of its saved maps")
     assert conn.sent[0] == "map_changed"
-    wra._refuse(hass, conn, {"id": 1}, "map_not_ready", "The robot has no map yet")
+    wra._refuse(hass, conn, {"id": 1}, "map_not_ready", "The robovac has no map yet")
     assert conn.sent[0] == "no_map"
 
 

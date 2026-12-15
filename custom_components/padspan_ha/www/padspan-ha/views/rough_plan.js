@@ -38,7 +38,7 @@ const TITLES = () => ({
   file: [t("Import a plan from another app"), t("Easy Floorplan, a DXF drawing or Floorplanner: drawn to scale, its rooms ready to link.")],
   // The scan gives the floor's walls, not its rooms (owner, 2026-11-16: in an open house a room is a matter of opinion).
   scan: [t("Scan the floor with an iPhone or iPad"), t("For a Pro model with LiDAR. Exact walls, and nothing to measure. You still say where each room is.")],
-  vacuum: [t("Use your robot vacuum's map"), t("If the robot has already mapped the floor.")],
+  vacuum: [t("Use your robovac's map"), t("If the robovac has already mapped the floor.")],
   sketch: [t("Draw it yourself and photograph it"), t("Rough is fine: rooms are told apart by calibration, not by the drawing.")],
   blank: [t("Start from a blank floor"), t("No picture at all: type the floor's size and draw the rooms on a grid.")],
 });
@@ -62,8 +62,8 @@ const STEPS = () => ({
     t("Say which floor it is and pick the file, just below. PadSpan draws the plan from the scan's walls, to scale, with nothing to measure."),
   ],
   vacuum: [
-    t("A robot vacuum that Home Assistant can see (Valetudo, Dreame or Xiaomi) has a map of the floor it cleans."),
-    t("Turn on Settings → Features → Robot Vacuum Import, then use Mapping → Layout → \"Import from a robot vacuum\". It becomes a floor plan with its rooms."),
+    t("A robovac that Home Assistant can see (Valetudo, Dreame or Xiaomi) has a map of the floor it cleans."),
+    t("Turn on Settings → Features → Robovac Import, then use Mapping → Layout → \"Import from a robovac\". It becomes a floor plan with its rooms."),
   ],
   sketch: [
     t("On plain paper, draw the outside walls of the floor first, as one shape. Then the walls between rooms, and a gap for each doorway."),

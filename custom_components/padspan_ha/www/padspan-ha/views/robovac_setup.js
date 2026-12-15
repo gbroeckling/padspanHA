@@ -63,13 +63,13 @@ const RUN_MIN_BATTERY = 40;
  *  the leave-dock rule a room location run keeps (vacuum_run.RobotDriver.leave_dock_refusal), said for mapping. */
 export const MAP_REFUSED = {
   busy: () => t("A room location run is going: stop it first."),
-  not_charging: () => t("Mapping needs the robot charging on its dock, so it never runs flat away from it: check that the dock has power and the robot sits on it."),
-  battery_low_run: () => t("Mapping needs the robot at {n} % or more: let it charge on its dock first.", { n: RUN_MIN_BATTERY }),
-  not_supported: () => t("This robot can't be sent to map from PadSpan: map the floor in its own app."),
+  not_charging: () => t("Mapping needs the robovac charging on its dock, so it never runs flat away from it: check that the dock has power and the robovac sits on it."),
+  battery_low_run: () => t("Mapping needs the robovac at {n} % or more: let it charge on its dock first.", { n: RUN_MIN_BATTERY }),
+  not_supported: () => t("This robovac can't be sent to map from PadSpan: map the floor in its own app."),
 };
 /** The server's refusal of "names", where it differs from the card's own words (map_not_saved, segment_gone,
  *  rooms_changed and map_edit_unseen are robovac_works.js REFUSED_MORE's). */
-export const NAME_REFUSED = { not_supported: () => t("This robot's rooms can't be renamed from PadSpan.") };
+export const NAME_REFUSED = { not_supported: () => t("This robovac's rooms can't be renamed from PadSpan.") };
 
 const why = (map, code) => (map[code] ? map[code]() : W && W.REFUSED_MORE[code] ? W.REFUSED_MORE[code]() : null);
 // A refusal said in this step's words; anything else goes on to the card's own words.
@@ -148,11 +148,11 @@ export function setupPart(kit, s, st) {
     line(parts.join(" · "), "font-size:12px;font-weight:600;margin-top:4px");
     line(t("It saves its map once it is back on its dock by itself: leave it be until then."), C.muted);
   } else {
-    line(saved ? "✓ " + t("The robot has saved its map.")
-      : su.working && !complete ? "✗ " + t("The robot has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 3 gives them your room names.")
-      : "✗ " + t("The robot has not saved a map yet: it saves one when a mapping run ends back on its dock by itself."));
+    line(saved ? "✓ " + t("The robovac has saved its map.")
+      : su.working && !complete ? "✗ " + t("The robovac has a working map but hasn't saved it, so it has no rooms of its own yet. Map this floor saves the map and divides it into rooms; then step 3 gives them your room names.")
+      : "✗ " + t("The robovac has not saved a map yet: it saves one when a mapping run ends back on its dock by itself."));
     // Stopped away from its dock and not charging, its map not saved: said, with what to do (§15 step 3).
-    if (su.stopped_away && !saved) line(t("The robot has stopped away from its dock and is not charging (its battery may have run out), so no map was saved. Put it back on its dock, let it charge, then map again."), C.warn);
+    if (su.stopped_away && !saved) line(t("The robovac has stopped away from its dock and is not charging (its battery may have run out), so no map was saved. Put it back on its dock, let it charge, then map again."), C.warn);
     const linked = mapKept(kit, box, line, lineUp, s, su, st, saved);
     if (su.can_map === "not_supported") line(MAP_REFUSED.not_supported(), C.muted);
     else {
@@ -161,21 +161,21 @@ export function setupPart(kit, s, st) {
       // lined up with this floor: its backup, and that PadSpan lines the new one up from its dock while it maps.
       const bkAt = su.backup && su.backup.at ? when(su.backup.at) : null;
       const ask = saved
-        ? t("Map this floor again? The robot makes a new map, which can take the place of the one it has saved: its rooms' names and anything set on that map in its app (such as no-go zones) can be lost, and the new map must be lined up with your floor again before rooms are cleaned from PadSpan. It drives through every room it can reach, then goes back to its dock and saves its map there.")
-          + (linked ? "\n\n" + (bkAt ? t("Its saved map is backed up on the robot ({date}) and can be restored from this card.", { date: bkAt })
+        ? t("Map this floor again? The robovac makes a new map, which can take the place of the one it has saved: its rooms' names and anything set on that map in its app (such as no-go zones) can be lost, and the new map must be lined up with your floor again before rooms are cleaned from PadSpan. It drives through every room it can reach, then goes back to its dock and saves its map there.")
+          + (linked ? "\n\n" + (bkAt ? t("Its saved map is backed up on the robovac ({date}) and can be restored from this card.", { date: bkAt })
             : t("Its saved map is not backed up yet: back it up first, so it can be restored from this card."))
             + " " + t("While it maps, PadSpan lines the new map up from its dock and keeps your rooms.") : "")
-        : t("Send the robot to map this floor? It drives through every room it can reach, then goes back to its dock and saves its map there. Open the doors of the rooms it should map.");
+        : t("Send the robovac to map this floor? It drives through every room it can reach, then goes back to its dock and saves its map there. Open the doors of the rooms it should map.");
       const map = async () => {
         if (!confirm(ask)) return null;
         try { await call("robot_setup", { action: "map" }); } catch (e) { throw worded(e, MAP_REFUSED); }
         return true;
       };
       // The Beacon improvement program on: the mapping run takes its 90 s readings too (the owner, 2026-11-30).
-      if (s.beacon && s.beacon.on === true) line(t("The Beacon improvement program is on, so the robot can also stop for 90 s at a spot or two while it maps, for its beacon readings: at most 30 % added to the run."), C.muted);
+      if (s.beacon && s.beacon.on === true) line(t("The Beacon improvement program is on, so the robovac can also stop for 90 s at a spot or two while it maps, for its beacon readings: at most 30 % added to the run."), C.muted);
       const row = mk("div", C.row);
       row.appendChild(button(complete || su.stopped_away ? t("Map again") : t("Map this floor"),
-        doing(map, (r) => (r ? t("Mapping started: leave the robot be until it is back on its dock.") : null)), !complete, !!su.can_map));
+        doing(map, (r) => (r ? t("Mapping started: leave the robovac be until it is back on its dock.") : null)), !complete, !!su.can_map));
       box.appendChild(row);
       // Why it can't go now, before anything is pressed (the leave-dock rule: charging on its dock, enough battery).
       if (su.can_map) line(why(MAP_REFUSED, su.can_map) || String(su.can_map), C.warn);
@@ -190,35 +190,35 @@ export function setupPart(kit, s, st) {
   step("names");
   // Why naming can't be done yet: the robot's own rooms come only with a saved map (step 1).
   const waits = su.has_rooms === false && !saved && !names.length && !su.mapping;
-  if (waits) line(t("Naming isn't available yet: the robot has no rooms of its own until it has saved its map (step 1)."), C.muted);
+  if (waits) line(t("Naming isn't available yet: the robovac has no rooms of its own until it has saved its map (step 1)."), C.muted);
   if (lu ? saved && !lined : !(s.link && s.link.map)) {
     // The room each of its rooms lies in comes from its map lined up on the floor: that comes first.
     if (lu) line(t("Its rooms are named once its saved map is lined up with your floor (step 2)."), C.muted);
-    else lineUp(t("First line the robot's map up with your floor: Mapping → Layout → Import from a robot vacuum"));
+    else lineUp(t("First line the robovac's map up with your floor: Mapping → Layout → Import from a robovac"));
   } else if (saved && st.mapCheck) {
     // Its map no longer sits where it was lined up (or that can't be told): the rooms suggested through the old
     // line-up could be the wrong ones, and a name sent stays on the robot, so it is lined up again first.
-    lineUp(t("The robot's map has moved since it was lined up with your floor (or PadSpan can't tell), so its rooms can't be matched to yours. Line it up again: Mapping → Layout → Import from a robot vacuum"));
+    lineUp(t("The robovac's map has moved since it was lined up with your floor (or PadSpan can't tell), so its rooms can't be matched to yours. Line it up again: Mapping → Layout → Import from a robovac"));
   } else if (saved && su.mapping) {
     line(t("Its rooms are named once it is back on its dock with its map saved."), C.muted);
   } else if (saved && !mem.checked) {
-    line(t("Checking the robot's map against your floor…"), C.muted);
+    line(t("Checking the robovac's map against your floor…"), C.muted);
   } else if (saved && !names.length) {
     // Saved, checked, and still none matched: its map camera could not be read for its rooms' floor.
-    line(t("PadSpan couldn't read the robot's rooms from its map camera: open its card again in a minute."), C.warn);
+    line(t("PadSpan couldn't read the robovac's rooms from its map camera: open its card again in a minute."), C.warn);
   } else if (saved) {
     namesPart(kit, box, line, names, su, mem, st);
   } else {
     // Its map not saved (the owner's P10 today: no rooms at all): naming waits for its map; its presets meanwhile.
-    if (!waits) line(t("Name rooms needs the robot's rooms; it gets them when it saves its map."), C.muted);
+    if (!waits) line(t("Name rooms needs the robovac's rooms; it gets them when it saves its map."), C.muted);
     if (s.presets && s.presets.can_rooms && Array.isArray(st.segments) && st.segments.length) {
       // Rooms of its own on a map it has not saved (one made again each run): its presets clean those, as the
       // presets below do; they are named here once its map is saved.
-      line(t("The robot's map has rooms of its own, so presets clean those. They can be named here once it has saved its map."), C.muted);
+      line(t("The robovac's map has rooms of its own, so presets clean those. They can be named here once it has saved its map."), C.muted);
     } else if (s.presets && s.presets.can_zones) {
-      line(t("The robot's map has no rooms of its own yet, so its rooms come from your floor plan: presets clean each of them as a zone."), C.muted);
+      line(t("The robovac's map has no rooms of its own yet, so its rooms come from your floor plan: presets clean each of them as a zone."), C.muted);
     } else {
-      line(t("The robot's map has no rooms of its own yet, so only Full house can be offered."), C.muted);
+      line(t("The robovac's map has no rooms of its own yet, so only Full house can be offered."), C.muted);
     }
   }
 
@@ -229,7 +229,7 @@ export function setupPart(kit, s, st) {
   // ── 5. Beacon readings, where the program can run on this robot ──
   if (bk) {
     step("beacon");
-    line(t("On each clean PadSpan starts, the robot can stop for 90 s at a new spot so PadSpan can check where it places the tag riding on it: at most 30 % added to a clean."), C.muted);
+    line(t("On each clean PadSpan starts, the robovac can stop for 90 s at a new spot so PadSpan can check where it places the tag riding on it: at most 30 % added to a clean."), C.muted);
     const row = mk("div", C.row);
     const sw = button(bk.on ? t("Turn off") : t("Turn on"), doing(() => call("robot_beacon_set", { on: !bk.on })), !bk.on);
     sw.setAttribute("data-robovac", "setup-beacon");
@@ -245,7 +245,7 @@ export function setupPart(kit, s, st) {
 
 /** How to undo PadSpan's changes on a robot running Valetudo, which keeps no backup of its map (brief 2026-12-05
  *  item 2: said before the confirm, never a backup promised). edits: it can split and join rooms too. */
-const valetudoUndo = (edits) => t("Valetudo keeps no backup of the robot's map.") + " " + (edits
+const valetudoUndo = (edits) => t("Valetudo keeps no backup of the robovac's map.") + " " + (edits
   ? t("To undo a split, join the two rooms again in Valetudo; to undo a join, split the room there again. A name can be changed back there too.")
   : t("A name can be changed back in Valetudo."));
 
@@ -289,15 +289,15 @@ export function restSetupPart(kit, s, st) {
 
   // ── 1. Line it up with your floor: Mapping's import from its address ──
   step("lineup");
-  if (lined) line("✓ " + t("The robot's map is lined up with this floor."));
-  else if (s.link && s.link.valetudo && st.mapCheck) lineUp(t("The robot's map has moved since it was lined up with your floor (or PadSpan can't tell), so its rooms can't be matched to yours. Line it up again: Mapping → Layout → Import from a robot vacuum"));
-  else lineUp(t("First line the robot's map up with your floor: Mapping → Layout → Import from a robot vacuum"));
+  if (lined) line("✓ " + t("The robovac's map is lined up with this floor."));
+  else if (s.link && s.link.valetudo && st.mapCheck) lineUp(t("The robovac's map has moved since it was lined up with your floor (or PadSpan can't tell), so its rooms can't be matched to yours. Line it up again: Mapping → Layout → Import from a robovac"));
+  else lineUp(t("First line the robovac's map up with your floor: Mapping → Layout → Import from a robovac"));
 
   // ── 2. Name the rooms from your floor plan ──
   step("names");
   if (!lined) line(t("Its rooms are named once its map is lined up with your floor (step 1)."), C.muted);
-  else if (!names) line(t("Checking the robot's map against your floor…"), C.muted);
-  else if (!names.length) line(t("The robot's map has no rooms of its own yet, so there is nothing to name: let it finish mapping in Valetudo."), C.muted);
+  else if (!names) line(t("Checking the robovac's map against your floor…"), C.muted);
+  else if (!names.length) line(t("The robovac's map has no rooms of its own yet, so there is nothing to name: let it finish mapping in Valetudo."), C.muted);
   else namesPart(kit, box, line, names, su, mem, st, { can, undo: valetudoUndo(!!(can.split || can.join)) });
 
   // ── Presets ──
@@ -323,17 +323,17 @@ const when = (d) => String(d).replace("T", " ").slice(0, 16);
 
 /** The line-up's refusals in its own words (robot_lineup.py); the rest are the robot's (robovac_works.js). */
 export const LINEUP_REFUSED = {
-  map_not_saved: () => t("The robot has no saved map yet: let a mapping run end on its dock, then line it up."),
-  no_fit: () => t("Line the robot's map up again: the fit shown has gone."),
-  robot_busy: () => t("The robot is mapping, cleaning or finishing a clean: line it up once it is back on its dock."),
+  map_not_saved: () => t("The robovac has no saved map yet: let a mapping run end on its dock, then line it up."),
+  no_fit: () => t("Line the robovac's map up again: the fit shown has gone."),
+  robot_busy: () => t("The robovac is mapping, cleaning or finishing a clean: line it up once it is back on its dock."),
 };
 
 /** Why a line-up was shown for a press rather than linked (robot_lineup.verdict's words). */
 const NOT_SURE = {
   weak: () => t("PadSpan isn't sure enough of this fit to link it by itself: check it against your rooms."),
   unclear: () => t("Another floor fits nearly as well, so PadSpan didn't link it by itself: check that it is the right floor."),
-  far: () => t("It doesn't agree with where the robot's link put its dock before, so PadSpan didn't link it by itself: check it."),
-  floor_empty: () => t("Some of your floors have no rooms drawn yet, so PadSpan can't be sure this is the robot's floor: check it."),
+  far: () => t("It doesn't agree with where the robovac's link put its dock before, so PadSpan didn't link it by itself: check it."),
+  floor_empty: () => t("Some of your floors have no rooms drawn yet, so PadSpan can't be sure this is the robovac's floor: check it."),
 };
 
 /**
@@ -349,7 +349,7 @@ function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
   const map = !!(s.link && s.link.map);
   if (su.anchored && map) {
     const n = Math.round(Math.abs(Number(su.anchored.turn_deg) || 0));
-    lineUp(t("PadSpan lined the robot's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.", { n }));
+    lineUp(t("PadSpan lined the robovac's new map up from its dock while it mapped (turned {n}°). Check it in Mapping → Re-fit for a closer fit.", { n }));
   }
   const send = (action, ok, more) => doing(async () => {
     let r;
@@ -358,28 +358,28 @@ function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
     return r || true;
   }, ok);
   if (!lu) {
-    if (map) line("✓ " + t("The robot's saved map is lined up with this floor."), C.muted);
+    if (map) line("✓ " + t("The robovac's saved map is lined up with this floor."), C.muted);
     return;
   }
   if (su.mapping) { line(t("It is lined up with your floor once its map is saved on its dock."), C.muted); return; }
   if (lu.state === "wait_saved") {
     line(su.can_map === "not_supported"
-      ? t("This waits for the robot's saved map: map the floor in its own app, then line it up here.")
-      : t("This waits for the robot's saved map (step 1). A map it hasn't saved is made again on every run, in a new place, so PadSpan never lines one up."), C.muted);
+      ? t("This waits for the robovac's saved map: map the floor in its own app, then line it up here.")
+      : t("This waits for the robovac's saved map (step 1). A map it hasn't saved is made again on every run, in a new place, so PadSpan never lines one up."), C.muted);
   } else if (lu.state === "needed") {
-    line(t("PadSpan lines the robot's saved map up with your floor's rooms. When it is sure, it links it at once and you can undo it here; otherwise it shows you the fit to check."), C.muted);
+    line(t("PadSpan lines the robovac's saved map up with your floor's rooms. When it is sure, it links it at once and you can undo it here; otherwise it shows you the fit to check."), C.muted);
     const said = (r) => {
       const d = r && r.done;
       if (!d) return null;
       if (d.done === "linked") return t("Lined up with your floor and linked. Undo it here if it isn't right.");
-      if (d.done === "suggested" && d.why === "no_fit") return t("PadSpan found no clear place for the robot's map on your floors: line it up by hand in Mapping → Layout.");
+      if (d.done === "suggested" && d.why === "no_fit") return t("PadSpan found no clear place for the robovac's map on your floors: line it up by hand in Mapping → Layout.");
       if (d.done === "suggested") return t("Check the line-up PadSpan suggests, then link it.");
       return null;
     };
     const row = mk("div", C.row);
     row.appendChild(button(lu.relink ? t("Line it up again") : t("Line it up with your floor"), send("lineup", said), !differs));
     box.appendChild(row);
-    lineUp(t("Or line it up by hand: Mapping → Layout → Import from a robot vacuum"));
+    lineUp(t("Or line it up by hand: Mapping → Layout → Import from a robovac"));
   } else if (lu.state === "suggested") {
     suggestionPart(kit, box, line, lineUp, lu.suggestion || {}, send);
   } else if (lu.state === "make_floor") {
@@ -389,12 +389,12 @@ function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
     const mem = st.setupMem || {};
     if (floors.length === 1) mem.floor = floors[0].id;
     else if (!floors.some(f => f.id === mem.floor)) mem.floor = "";
-    line(t("Your house has no rooms drawn yet. PadSpan can make this floor from the robot's saved map, its rooms with it."), C.muted);
-    const make = send("make_floor", (r) => (r ? t("This floor is made from the robot's map, and the robot is linked to it.") : null),
+    line(t("Your house has no rooms drawn yet. PadSpan can make this floor from the robovac's saved map, its rooms with it."), C.muted);
+    const make = send("make_floor", (r) => (r ? t("This floor is made from the robovac's map, and the robovac is linked to it.") : null),
       () => ({ floor_id: mem.floor }));
-    const ask = async () => (mem.floor && confirm(t("Make this floor from the robot's saved map? Its picture becomes the floor's plan and its rooms become your rooms (rectangles, to adjust in Mapping), and the robot is linked to it.")) ? make() : null);
+    const ask = async () => (mem.floor && confirm(t("Make this floor from the robovac's saved map? Its picture becomes the floor's plan and its rooms become your rooms (rectangles, to adjust in Mapping), and the robovac is linked to it.")) ? make() : null);
     const row = mk("div", C.row);
-    const go = button(t("Make this floor from the robot's map"), ask, true, !mem.floor);
+    const go = button(t("Make this floor from the robovac's map"), ask, true, !mem.floor);
     if (floors.length > 1) {
       const sel = mk("select", C.input);
       sel.setAttribute("data-robovac", "setup-floor");
@@ -408,15 +408,15 @@ function lineupPart(kit, box, line, lineUp, s, su, st, lu, saved, differs) {
     row.appendChild(go);
     box.appendChild(row);
   } else if (lu.state === "no_rooms") {
-    lineUp(t("Draw your rooms first, then line the robot's map up here: Mapping → Layout"));
+    lineUp(t("Draw your rooms first, then line the robovac's map up here: Mapping → Layout"));
   } else if (lu.state === "linked") {
     const lm = saved && map ? su.linked_map : null;
-    line("✓ " + (lm && lm.name ? t("{name} is the robot's saved map, lined up with this floor.", { name: lm.name })
-      : t("The robot's saved map is lined up with this floor.")));
+    line("✓ " + (lm && lm.name ? t("{name} is the robovac's saved map, lined up with this floor.", { name: lm.name })
+      : t("The robovac's saved map is lined up with this floor.")));
     if (lu.auto) {
       line(t("PadSpan lined it up by itself (score {score} %).", { score: Math.round((Number(lu.auto.score) || 0) * 100) }), C.muted);
       const undo = send("undo", (r) => (r ? t("Line-up undone.") : null));
-      const ask = async () => (confirm(t("Undo the line-up PadSpan made by itself? The robot's link goes back to what it was before (none, if this was its first). Your rooms stay as they are.")) ? undo() : null);
+      const ask = async () => (confirm(t("Undo the line-up PadSpan made by itself? The robovac's link goes back to what it was before (none, if this was its first). Your rooms stay as they are.")) ? undo() : null);
       const row = mk("div", C.row);
       row.appendChild(button(t("Undo"), ask, false));
       box.appendChild(row);
@@ -439,7 +439,7 @@ function suggestionPart(kit, box, line, lineUp, g, send) {
     const wrap = mk("div", "width:100%;height:220px;margin-top:6px;border-radius:6px;background:#0a140e");
     wrap.setAttribute("data-robovac", "lineup-map");
     wrap.setAttribute("role", "img");
-    wrap.setAttribute("aria-label", t("The robot's map over this floor's rooms"));
+    wrap.setAttribute("aria-label", t("The robovac's map over this floor's rooms"));
     wrap.innerHTML = L.houseSvg(rooms, vb, (u) => (outline.length >= 3
       ? `<polygon points="${outline.map(p => `${L.q(p[0])},${L.q(p[1])}`).join(" ")}" fill="rgba(94,234,212,0.18)" stroke="#5eead4" stroke-width="${L.q(u * 0.3)}"/>` : "")
       + (dock ? `<circle cx="${L.q(dock[0])}" cy="${L.q(dock[1])}" r="${L.q(u * 1.2)}" fill="#fbbf24" stroke="#0a140e" stroke-width="${L.q(u * 0.3)}"/>` : ""));
@@ -449,9 +449,9 @@ function suggestionPart(kit, box, line, lineUp, g, send) {
     line(t("{robot} → {room}", { robot: m.robot_name || "?", room: m.room || t("(between rooms)") }));
   }
   const row = mk("div", C.row);
-  row.appendChild(button(t("Link it"), send("link", (r) => (r ? t("Linked: the robot's map is lined up with this floor. Your rooms were kept.") : null)), true));
+  row.appendChild(button(t("Link it"), send("link", (r) => (r ? t("Linked: the robovac's map is lined up with this floor. Your rooms were kept.") : null)), true));
   box.appendChild(row);
-  lineUp(t("Or adjust it by hand: Mapping → Layout → Import from a robot vacuum"));
+  lineUp(t("Or adjust it by hand: Mapping → Layout → Import from a robovac"));
 }
 
 /** Step 4: its saved map backed up on the robot (robot_dreame.DreameDriver.backup_map; the server backs it up after
@@ -459,17 +459,17 @@ function suggestionPart(kit, box, line, lineUp, g, send) {
 function backupPart(kit, box, line, su, lm) {
   const { mk, button, doing, call, C } = kit;
   if (!lm) {
-    line(t("Once its rooms are named, PadSpan backs its saved map up on the robot, so it can be restored from this card."), C.muted);
+    line(t("Once its rooms are named, PadSpan backs its saved map up on the robovac, so it can be restored from this card."), C.muted);
     return;
   }
   const bk = su.backup && su.backup.at ? when(su.backup.at) : null;
-  line(bk ? t("Backed up on the robot: {date}", { date: bk }) : t("Not backed up yet"), C.muted);
+  line(bk ? t("Backed up on the robovac: {date}", { date: bk }) : t("Not backed up yet"), C.muted);
   const backup = async () => {
     try { await call("robot_setup", { action: "backup" }); } catch (e) { throw worded(e, MAP_REFUSED); }
     return true;
   };
   const row = mk("div", C.row);
-  row.appendChild(button(t("Back up now"), doing(backup, (r) => (r ? t("Backed up on the robot.") : null)), false));
+  row.appendChild(button(t("Back up now"), doing(backup, (r) => (r ? t("Backed up on the robovac.") : null)), false));
   box.appendChild(row);
 }
 
@@ -488,24 +488,24 @@ function mapKept(kit, box, line, lineUp, s, su, st, saved) {
   const name = lm.name || t("its saved map");
   const differs = su.map_differs === true || st.mapCheck === "map_changed";
   if (differs) {
-    line(t("The robot shows a different map from the one lined up with this floor, or its map has moved. Restore the lined-up map from its copy first; line the new map up again only if that can't be done."), C.warn);
+    line(t("The robovac shows a different map from the one lined up with this floor, or its map has moved. Restore the lined-up map from its copy first; line the new map up again only if that can't be done."), C.warn);
     const copy = Array.isArray(su.recovery) && su.recovery.length ? su.recovery[0] : null;
     if (copy) {
       const date = copy.date ? when(copy.date) : "…";
       const restore = async () => {
-        if (!confirm(t("Restore {name} on the robot from its copy of {date}? The map it shows now is replaced by that copy. Leave the robot on its dock until it has done so.", { name, date }))) return null;
+        if (!confirm(t("Restore {name} on the robovac from its copy of {date}? The map it shows now is replaced by that copy. Leave the robovac on its dock until it has done so.", { name, date }))) return null;
         try { await call("robot_setup", { action: "restore", index: copy.index }); } catch (e) { throw worded(e, MAP_REFUSED); }
         st.rooms = null;   // its map and the card's map check are read again
         return true;
       };
       const row = mk("div", C.row);
       row.appendChild(button(t("Restore {name} from its copy of {date}", { name, date }),
-        doing(restore, (r) => (r ? t("Restoring the map on the robot: the card shows it once the robot has.") : null)), true));
+        doing(restore, (r) => (r ? t("Restoring the map on the robovac: the card shows it once the robovac has.") : null)), true));
       box.appendChild(row);
     } else {
-      line(t("The robot holds no copy of the map lined up with this floor, so it can't be restored from here."), C.muted);
+      line(t("The robovac holds no copy of the map lined up with this floor, so it can't be restored from here."), C.muted);
     }
-    lineUp(t("Or line the robot's map up with your floor again: Mapping → Layout → Import from a robot vacuum"));
+    lineUp(t("Or line the robovac's map up with your floor again: Mapping → Layout → Import from a robovac"));
   }
   return true;
 }
@@ -547,7 +547,7 @@ function namesPart(kit, box, line, names, su, mem, st, opt) {
     sel.addEventListener("change", () => onChange(sel.value));
     return sel;
   };
-  line(t("Each of the robot's rooms gets the room of your floor plan it lies in. Check them, then name them on the robot."), C.muted);
+  line(t("Each of the robovac's rooms gets the room of your floor plan it lies in. Check them, then name them on the robovac."), C.muted);
   const drawn = new Set();
   for (const g of names) {
     const grp = group(g);
@@ -563,7 +563,7 @@ function namesPart(kit, box, line, names, su, mem, st, opt) {
       if (g.merge && can.join) opts.push(["merge", t("Merge them into one {room}", { room: g.room })]);
       row.appendChild(pick(opts, how(g), (v) => { mem.how[k] = v; }));
       box.appendChild(row);
-      if (!g.merge && can.join) line(t("They don't touch on the robot's map, so it can't merge them."), C.muted);
+      if (!g.merge && can.join) line(t("They don't touch on the robovac's map, so it can't merge them."), C.muted);
       continue;
     }
     const row = mk("div", C.row);
@@ -578,17 +578,17 @@ function namesPart(kit, box, line, names, su, mem, st, opt) {
       sel.disabled = splitting(g);
       row.appendChild(sel);
       box.appendChild(row);
-      line(t("{a} and {b} are one room on the robot.", { a, b }), C.muted);
+      line(t("{a} and {b} are one room on the robovac.", { a, b }), C.muted);
       continue;
     }
     row.appendChild(sel);
     box.appendChild(row);
-    if (g.case === "split" && g.wall) line(t("It covers {rooms}, and this robot can't split rooms from PadSpan, so it gets the larger one's name.", { rooms: listed(g.rooms) }), C.muted);
+    if (g.case === "split" && g.wall) line(t("It covers {rooms}, and this robovac can't split rooms from PadSpan, so it gets the larger one's name.", { rooms: listed(g.rooms) }), C.muted);
     else if (g.case === "split") line(t("It covers {rooms}, and your floor plan has no wall between them to split it along, so it gets the larger one's name.", { rooms: listed(g.rooms) }), C.muted);
     else if (g.case === "none") line(t("It lies in none of your rooms, so it keeps its own name unless you pick one."), C.muted);
   }
   // Matched by its rooms' boxes (its live map): said, with the way to an exact match.
-  if (su.names_from === "boxes") line(t("PadSpan matched the robot's rooms by their outer edges only. For an exact match, turn on its \"Map data\" camera in Home Assistant."), C.muted);
+  if (su.names_from === "boxes") line(t("PadSpan matched the robovac's rooms by their outer edges only. For an exact match, turn on its \"Map data\" camera in Home Assistant."), C.muted);
   // No backup to restore (Valetudo keeps none): how to undo, before anything is pressed.
   if (undo) line(undo, C.muted);
 
@@ -599,11 +599,11 @@ function namesPart(kit, box, line, names, su, mem, st, opt) {
       const grp = group(g);
       if (splitting(g)) {
         splits.push(id(g)); parts += 2;
-        ask.push(t("{a} and {b} are one room on the robot: split it along your wall?", { a: g.rooms[0], b: g.rooms[1] }));
+        ask.push(t("{a} and {b} are one room on the robovac: split it along your wall?", { a: g.rooms[0], b: g.rooms[1] }));
       } else if (grp && how(g) === "merge") {
         if (grp[0] !== id(g)) continue;
         merges.push(grp.slice()); parts += 1;
-        ask.push(t("{rooms} are all your {room} on the robot: merge them into one?", { rooms: listed(grp.map(nameOf)), room: g.room }));
+        ask.push(t("{rooms} are all your {room} on the robovac: merge them into one?", { rooms: listed(grp.map(nameOf)), room: g.room }));
       } else {
         const want = grp ? numbered(g.room, grp.length)[grp.indexOf(id(g))] : chosen(g);
         if (want && want !== g.robot_name) send.push({ segment_id: id(g), name: want });
@@ -611,7 +611,7 @@ function namesPart(kit, box, line, names, su, mem, st, opt) {
     }
     if (!send.length && !splits.length && !merges.length) return { none: true };
     const n = send.length + parts;
-    ask.push(tn(n, "Then name {n} room on the robot.", "Then name {n} rooms on the robot."));
+    ask.push(tn(n, "Then name {n} room on the robovac.", "Then name {n} rooms on the robovac."));
     if (splits.length || merges.length) ask.push(t("Its cleaning presets made of these rooms may need setting up again."));
     if (undo && (splits.length || merges.length)) ask.push(undo);
     if (!confirm(ask.join("\n\n"))) return null;
@@ -624,7 +624,7 @@ function namesPart(kit, box, line, names, su, mem, st, opt) {
     return { named: n };
   };
   const row = mk("div", C.row);
-  row.appendChild(button(t("Name them on the robot"), doing(name, (r) => (!r ? null : r.none ? t("Its rooms already have these names.")
-    : tn(r.named, "Named {n} room on the robot", "Named {n} rooms on the robot"))), true));
+  row.appendChild(button(t("Name them on the robovac"), doing(name, (r) => (!r ? null : r.none ? t("Its rooms already have these names.")
+    : tn(r.named, "Named {n} room on the robovac", "Named {n} rooms on the robovac"))), true));
   box.appendChild(row);
 }

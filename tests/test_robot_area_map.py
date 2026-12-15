@@ -384,10 +384,10 @@ def test_the_atlas_words_name_home_assistants_own_way_to_tie_them_as_the_refusal
     www = pathlib.Path(rh.__file__).parent / "www" / "padspan-ha"
     src = (www / "views" / "robovac_atlas.js").read_text(encoding="utf-8").splitlines()
     en = re.search(r't\("(.+)"\)', next(ln for ln in src if ln.strip().startswith("areas_not_mapped:"))).group(1)
-    way = "on the robot's card or in Home Assistant (open the robot, then Clean areas)"
+    way = "on the robovac's card or in Home Assistant (open the robovac, then Clean areas)"
     assert way in en and way in rh.AREA_NOT_MAPPED
     de = json.loads((www / "i18n" / "de" / "robot.json").read_text(encoding="utf-8"))[en]
-    assert "auf der Karte des Roboters oder in Home Assistant" in de and "Reinigung nach Bereichen" in de
+    assert "auf der Karte des Saugroboters oder in Home Assistant" in de and "Reinigung nach Bereichen" in de
 
 
 # ── 5. the other robots: never touched ───────────────────────────────────────

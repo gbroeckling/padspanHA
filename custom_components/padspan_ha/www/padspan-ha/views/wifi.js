@@ -195,9 +195,9 @@ export function movingDetails(c) {
 
 /** One robot reading's details: its own signal, the access point, the access point's side when joined, when. */
 export function robotDetails(r) {
-  const lines = [t("Robot at floor level: {dbm} dBm (what a device at this spot hears)", { dbm: Math.round(r.own) })];
+  const lines = [t("Robovac at floor level: {dbm} dBm (what a device at this spot hears)", { dbm: Math.round(r.own) })];
   if (r.ap) lines.push(t("Access point: {ap}", { ap: r.ap }));
-  if (r.ap && Number.isFinite(r.ap_side)) lines.push(t("{ap} hears the robot at {dbm} dBm", { ap: r.ap, dbm: Math.round(r.ap_side) }));
+  if (r.ap && Number.isFinite(r.ap_side)) lines.push(t("{ap} hears the robovac at {dbm} dBm", { ap: r.ap, dbm: Math.round(r.ap_side) }));
   if (Number.isFinite(r.ts)) lines.push(new Date(r.ts * 1000).toLocaleString());
   return lines.join("\n");
 }
@@ -503,7 +503,7 @@ export function render(ctx) {
   const movingHere = movingShown ? movingCells(robotAll, s.floor, s.band) : [];
   if (robotAll.length) {
     bar.appendChild(el("span", { style: "width:12px" }));
-    bar.appendChild(chip(ctx, t("Robot (floor level, {band} GHz)", { band: robotBands.join(" / ") || "2.4" }), robotShown,
+    bar.appendChild(chip(ctx, t("Robovac (floor level, {band} GHz)", { band: robotBands.join(" / ") || "2.4" }), robotShown,
       () => { setRobotOn(!robotShown); ctx.actions.renderRooms(); }, { "data-wifi-layer": "robot" }));
     if (robotShown && anyMoving) {
       bar.appendChild(chip(ctx, t("While it cleaned"), movingShown,
@@ -527,10 +527,10 @@ export function render(ctx) {
   root.appendChild(legend);
   if (robotShown) {
     const mv = anyMoving ? " " + t("Faint squares: its Wi-Fi taken every few seconds while it cleaned. They count a tenth of a stop's, so where it also stood, the stop decides.") : "";
-    const none = robotHere.length || movingHere.length ? "" : " " + t("None on this floor at {band} GHz: the robot's readings are at {bands} GHz.",
+    const none = robotHere.length || movingHere.length ? "" : " " + t("None on this floor at {band} GHz: the robovac's readings are at {bands} GHz.",
       { band: s.band, bands: robotBands.join(" / ") || "?" });
     root.appendChild(el("div", { "data-wifi": "robot-note", style: "font-size:12px;color:#94a3b8;margin-top:6px;line-height:1.5" },
-      t("Diamonds: the robot vacuum's own Wi-Fi where it stood on its room location runs. Taken at floor height, they read weaker than at hand height, so they are kept apart from the coverage colours. Point at one for what the access point heard from it.") + mv + none));
+      t("Diamonds: the robovac's own Wi-Fi where it stood on its room location runs. Taken at floor height, they read weaker than at hand height, so they are kept apart from the coverage colours. Point at one for what the access point heard from it.") + mv + none));
   }
 
   const cellsHere = (D.cells || []).filter((c) => c.floor === s.floor && c.band === s.band);

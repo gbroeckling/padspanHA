@@ -273,7 +273,7 @@ await tryCase("tags: the robot vacuum's clean so far rides in its name's pill wh
   snap = SNAP();
   poll(); await settle();
   check("tags: the robot vacuum's clean so far rides in its name's pill while the backend sends it, and goes after",
-    on && on.name === "Robot vacuum · 42 %" && held && held.name === "Robot vacuum · 99 %" && off && off.name === "Robot vacuum" && !item("vacuum"),
+    on && on.name === "Robovac · 42 %" && held && held.name === "Robovac · 99 %" && off && off.name === "Robovac" && !item("vacuum"),
     { on: on && on.name, held: held && held.name, off: off && off.name });
 });
 await tryCase("tags: read through the host no more often than it says; off, the tags and plain scanners go and nothing is read", async () => {

@@ -285,8 +285,8 @@ export const TIPS = Object.freeze([
     target: { view: "settings", tab: "ai", part: "ai_plans" } },
   // ── Robot vacuum ──
   { id: "robot_vacuum", need: "vacuum", where: OVERVIEW, admin: true,
-    get title() { return t("Your robot vacuum's map"); },
-    get body() { return t("Use your robot vacuum's map as a floor plan, and see the robot on the Atlas as it cleans."); },
+    get title() { return t("Your robovac's map"); },
+    get body() { return t("Use your robovac's map as a floor plan, and see the robovac on the Atlas as it cleans."); },
     fit: (f) => (f.vacuums ? 3 : 0),
     used: { settings: ["vacuum_import_enabled"] },
     target: { view: "settings", tab: "features", part: "feature_vacuum_import_enabled" } },

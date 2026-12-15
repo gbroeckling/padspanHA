@@ -276,7 +276,7 @@ def test_the_preview_shows_the_fit_and_the_commit_writes_it_keeping_the_rooms(mo
     _same_tree(_base(got), _fixture("preview_fit_floor.json"))           # the P10's shape: no rooms, a robot
 
     # keep_rooms on a floor that has rooms, include_rooms left at its default: no floor_not_empty, no room added.
-    conn = _call(wsv.ws_vacuum_import_commit, h, floor_id="main", name="Robot vacuum map", keep_rooms=True,
+    conn = _call(wsv.ws_vacuum_import_commit, h, floor_id="main", name="Robovac map", keep_rooms=True,
                  vacuum_entity="vacuum.robot")
     assert conn.error is None, conn.error
     assert conn.result == {"ok": True, "map": ms.added[0], "rooms_added": [], "rooms_skipped": [], "linkable": True,

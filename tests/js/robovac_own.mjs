@@ -125,12 +125,12 @@ async function open(status, ha) {
   Date.now = () => now;
   const hass = await open(DREAME(), home());
   const text = sheet().textContent;
-  check("map-robot", text.includes("The robot's map") && text.includes("Reading the robot's map…"), text);
-  check("map-robot", !btn("House") && !btn("Both") && !btn("Robot"), "one view: no switch");
+  check("map-robot", text.includes("The robovac's map") && text.includes("Reading the robovac's map…"), text);
+  check("map-robot", !btn("House") && !btn("Both") && !btn("Robovac"), "one view: no switch");
   check("map-robot", images.length === 1 && images[0].src === PIC + "&ps=" + Math.floor(now / O.MAP_EVERY_MS), images.map(i => i.src));
   loadAll(400, 300);
   const img = pictures()[0];
-  check("map-robot", img && img.src.startsWith(PIC + "&ps=") && img.alt === "The robot's map", img && img.src);
+  check("map-robot", img && img.src.startsWith(PIC + "&ps=") && img.alt === "The robovac's map", img && img.src);
   // The card drawn again within the same ten seconds reads nothing more; ten seconds on, the picture once more.
   await press(btn("Dock"));
   check("map-robot", images.length === 0 && pictures()[0] === img, images.length);
@@ -157,7 +157,7 @@ async function open(status, ha) {
   // (Its map data left out: with it, Robot and Both are drawn, map-rest below.)
   await open({ ...FIX("status_rest"), map_data: undefined }, home());
   text = sheet().textContent;
-  check("map-none", text.includes("The robot's map shows here for a robot through Home Assistant with a map camera, or once its map is linked onto a floor.")
+  check("map-none", text.includes("The robovac's map shows here for a robovac through Home Assistant with a map camera, or once its map is linked onto a floor.")
     && images.length === 0, text);
   RC.closeRobovacCard();
 }
@@ -168,24 +168,24 @@ async function open(status, ha) {
   // Linked onto a floor, with no camera: House alone, drawn at once (no switch).
   await open(DREAME({ floor_map: FLOOR_MAP }), home({ camera: false }));
   let svg = svgNode();
-  check("map-views", !btn("Robot") && !btn("Both") && !btn("House") && svg && svg.innerHTML.includes(">Kitchen<") && svg.innerHTML.includes(">Den<")
+  check("map-views", !btn("Robovac") && !btn("Both") && !btn("House") && svg && svg.innerHTML.includes(">Kitchen<") && svg.innerHTML.includes(">Den<")
     && svg.innerHTML.includes('data-robot-now="1" cx="3" cy="6"') && !svg.innerHTML.includes("data-robot-picture"), svg && svg.innerHTML);
   RC.closeRobovacCard();
   // A camera whose points can't line it up (a map not loaded yet: every point on one pixel): Robot and House only.
   const flat = CAL.map(p => ({ ...p, map: { x: 5, y: 5 } }));
   await open(DREAME({ floor_map: FLOOR_MAP }), home({ cal: flat }));
-  check("map-views", btn("Robot") && btn("House") && !btn("Both"), all(sheet(), "button").map(b => b.textContent));
+  check("map-views", btn("Robovac") && btn("House") && !btn("Both"), all(sheet(), "button").map(b => b.textContent));
   RC.closeRobovacCard();
   // All three: Robot first; House drawn and remembered; Both drawn once its picture has loaded.
   images.length = 0;
   await open(DREAME({ floor_map: FLOOR_MAP }), home());
-  check("map-views", btn("Robot") && btn("House") && btn("Both") && btn("Robot").getAttribute("aria-pressed") === "true", "three, Robot first");
-  check("map-views", sheet().textContent.includes("Reading the robot's map…") && !svgNode(), "Robot: its picture");
+  check("map-views", btn("Robovac") && btn("House") && btn("Both") && btn("Robovac").getAttribute("aria-pressed") === "true", "three, Robot first");
+  check("map-views", sheet().textContent.includes("Reading the robovac's map…") && !svgNode(), "Robot: its picture");
   await press(btn("House"));
   check("map-views", localStorage.getItem(O.VIEW_KEY) === "house" && btn("House").getAttribute("aria-pressed") === "true"
     && svgNode() && !svgNode().innerHTML.includes("data-robot-picture") && pictures().length === 0, localStorage.getItem(O.VIEW_KEY));
   await press(btn("Both"));
-  check("map-views", localStorage.getItem(O.VIEW_KEY) === "both" && sheet().textContent.includes("Reading the robot's map…"), sheet().textContent);
+  check("map-views", localStorage.getItem(O.VIEW_KEY) === "both" && sheet().textContent.includes("Reading the robovac's map…"), sheet().textContent);
   loadAll(400, 300);
   svg = svgNode();
   check("map-views", svg && svg.innerHTML.includes("data-robot-picture") && svg.innerHTML.includes(">Kitchen<")
@@ -240,7 +240,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   localStorage.clear();
   const hass = await open(DREAME(), home());
   const head = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
-  check("settings-list", head && head.textContent === "▾ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "true", head && head.textContent);
+  check("settings-list", head && head.textContent === "▾ The robovac's own settings (7)" && head.getAttribute("aria-expanded") === "true", head && head.textContent);
   const chips = all(sheet(), "button").filter(b => b.getAttribute("data-group"));
   // Cleaning mode leads Mopping (2026-12-08), not under Cleaning settings.
   check("settings-list", chips.map(b => b.textContent).join() === ["Cleaning settings · 1", "Mopping · 1", "Sound · 1", "Do not disturb · 2", "Maintenance · 1",
@@ -254,7 +254,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   await press(groupBtn("clean"));
   // Folded by hand, folded as the card is drawn again; opened, the group picked before.
   await press(head);
-  check("settings-list", head.textContent === "▸ The robot's own settings (7)" && head.getAttribute("aria-expanded") === "false"
+  check("settings-list", head.textContent === "▸ The robovac's own settings (7)" && head.getAttribute("aria-expanded") === "false"
     && rowsNow().length === 0 && !groupBtn("clean"), "folded by hand");
   await press(btn("Dock"));
   const head2 = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "own-settings");
@@ -424,12 +424,12 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   globalThis.confirm = (q) => { asked.push(q); return false; };
   await press(groupBtn("care"));
   await press(all(row("button.mova_p10_reset_main_brush"), "button")[0]);
-  check("settings-calls", asked.length === 1 && asked[0] === "Reset main brush: this resets or deletes something on the robot. Go ahead?"
+  check("settings-calls", asked.length === 1 && asked[0] === "Reset main brush: this resets or deletes something on the robovac. Go ahead?"
     && hass.services.length === want.length, { asked, n: hass.services.length });
   // Start fast mapping skips what Map this floor checks first (the robot charging on its dock, its battery): asked too.
   await press(groupBtn("map"));
   await press(all(row("button.mova_p10_start_fast_mapping"), "button")[0]);
-  check("settings-calls", asked.length === 2 && asked[1] === "Start fast mapping: the robot starts mapping now, without the checks Map this floor makes first (the robot charging on its dock, with enough battery). Go ahead?"
+  check("settings-calls", asked.length === 2 && asked[1] === "Start fast mapping: the robovac starts mapping now, without the checks Map this floor makes first (the robovac charging on its dock, with enough battery). Go ahead?"
     && hass.services.length === want.length, { asked, n: hass.services.length });
   globalThis.confirm = () => true;
   await press(all(row("button.mova_p10_start_fast_mapping"), "button")[0]);
@@ -465,8 +465,8 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
     chips.map(b => b.textContent));
   // At the top: after the robot's buttons (Dock), before its map and its own settings.
   const text = sheet().textContent;
-  check("mode", text.indexOf("Dock") < text.indexOf("Cleaning mode") && text.indexOf("Cleaning mode") < text.indexOf("The robot's map")
-    && text.indexOf("Cleaning mode") < text.indexOf("The robot's own settings"), text.slice(0, 300));
+  check("mode", text.indexOf("Dock") < text.indexOf("Cleaning mode") && text.indexOf("Cleaning mode") < text.indexOf("The robovac's map")
+    && text.indexOf("Cleaning mode") < text.indexOf("The robovac's own settings"), text.slice(0, 300));
   // The one picked sends nothing; Mop sets the robot's own select to its own option.
   await press(chips[2]);
   check("mode", hass.services.length === 0, hass.services);
@@ -540,8 +540,8 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const lang = await I.useLanguage({ language: "de", locale: { language: "de" } }, ["aboard2", "robot"]);
   await open(DREAME({ floor_map: FLOOR_MAP }), home());
   const text = sheet().textContent;
-  check("german", lang === "de" && text.includes("Die Karte des Roboters") && btn("Roboter") && btn("Haus") && btn("Beides")
-    && text.includes("Die eigenen Einstellungen des Roboters (7)") && text.includes("Nicht stören · 2") && text.includes("Wartung · 1")
+  check("german", lang === "de" && text.includes("Die Karte des Saugroboters") && btn("Saugroboter") && btn("Haus") && btn("Beides")
+    && text.includes("Die eigenen Einstellungen des Saugroboters (7)") && text.includes("Nicht stören · 2") && text.includes("Wartung · 1")
     && text.includes("Reinigung · 1") && text.includes("Wischen · 1") && text.includes("Karte · 1")
     && text.includes("Reinigungsmodus") && text.includes("Saugen") && text.includes("✓ Saugen + Wischen"), text);
   RC.closeRobovacCard();
@@ -590,7 +590,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   await open({ ...FIX("status_rest"), map_data: MD, own_entity: "vacuum.mova_p10", floor_map: { ...FLOOR_MAP, to_m: [0.01, 0, 0, 0, 0.01, 0] } }, ha);
   await tick(); await tick();
   const robot = svgNode() ? svgNode().innerHTML : "";
-  check("map-rest", btn("Robot") && btn("House") && btn("Both") && asked.length === 0 && robot.includes('data-walls="1"')
+  check("map-rest", btn("Robovac") && btn("House") && btn("Both") && asked.length === 0 && robot.includes('data-walls="1"')
     && robot.includes(">Valetudo den<") && !robot.includes("matrix(1 0 0 -1") && robot.includes('data-robot-now="1" cx="20" cy="10"'),
     { asked, robot: robot.slice(0, 400) });
   await press(btn("Both"));
@@ -618,7 +618,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   await tick(); await tick();
   await press(btn("Dock"));
   const kept = svgNode() ? svgNode().innerHTML : "";
-  check("map-rest", asks.includes("rooms") && asks.at(-1) === "plain" && kept.includes(">Valetudo den<") && btn("Robot"), { asks, kept: kept.slice(0, 200) });
+  check("map-rest", asks.includes("rooms") && asks.at(-1) === "plain" && kept.includes(">Valetudo den<") && btn("Robovac"), { asks, kept: kept.slice(0, 200) });
   now += O.MAP_EVERY_MS;
   await press(btn("Dock"));
   check("map-rest", asks.at(-1) === "map" && svgNode() && svgNode().innerHTML.includes(">Valetudo den<"), asks);
@@ -642,7 +642,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const hass = await open(DREAME(), ha);
   const box = all(sheet(), "div").find(d => d.getAttribute("data-robovac") === "in-3d");
   const sw = box ? all(box, "button").find(b => b.getAttribute("data-robovac") === "floor-photos") : null;
-  check("in-3d", !!box && !!sw && sw.getAttribute("aria-checked") === "false" && box.textContent.includes("From the robot's map"), box && box.textContent);
+  check("in-3d", !!box && !!sw && sw.getAttribute("aria-checked") === "false" && box.textContent.includes("From the robovac's map"), box && box.textContent);
   const before = hass.services.length;
   await press(sw);
   check("in-3d", JSON.stringify(hass.services.slice(before)) === JSON.stringify([{ domain: "switch", service: "turn_on", data: { entity_id: "switch.mova_p10_ai_obstacle_picture" } }]), hass.services.slice(before));
@@ -696,7 +696,7 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   const fl = all(sheet(), "button").find(b => b.getAttribute("data-robovac") === "build-floors");
   const flSaid = fl && fl.textContent;
   await press(fl);
-  check("in-3d", flSaid === "Floors from the robot" && pushed.at(-1) === "/padspan-ha?view=maps&tab=furnish&robot=floors" && !sheet(), { flSaid, pushed });
+  check("in-3d", flSaid === "Floors from the robovac" && pushed.at(-1) === "/padspan-ha?view=maps&tab=furnish&robot=floors" && !sheet(), { flSaid, pushed });
   await open(DREAME({ furnish: { allowed: true, pieces: 0, plain: 0, floors: false } }), home());
   check("in-3d", !all(sheet(), "button").some(b => b.getAttribute("data-robovac") === "build-floors"), "no floors: no button");
   RC.closeRobovacCard();

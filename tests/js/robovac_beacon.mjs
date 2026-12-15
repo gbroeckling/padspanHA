@@ -88,9 +88,9 @@ const text = () => sheet().textContent;
   const { hass } = await open(status(BK("beacon_off")));
   const sw = byKey("beacon-on");
   check("off", sw && sw.attributes.role === "switch" && sw.attributes["aria-checked"] === "false" && sw.textContent === "Off", sw && sw.attributes);
-  check("off", text().includes("Beacon improvement program") && text().includes("Pauses the robot at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean.")
+  check("off", text().includes("Beacon improvement program") && text().includes("Pauses the robovac at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean.")
     && text().includes("Nothing goes into calibration: the slider above is Off or not chosen yet."), text());
-  check("off", !btn("Bypass beacon improvement program") && !byKey("beacon-outside") && !text().includes("The robot's tag at rest")
+  check("off", !btn("Bypass beacon improvement program") && !byKey("beacon-outside") && !text().includes("The robovac's tag at rest")
     && !text().includes("Download the readings"), text());
   check("off", !types(hass).includes("robot_beacon_results"), types(hass));
   await press(sw);
@@ -106,7 +106,7 @@ const text = () => sheet().textContent;
   const tx = text();
   check("on-docked", byKey("beacon-on").attributes["aria-checked"] === "true" && byKey("beacon-on").textContent === "On", byKey("beacon-on").attributes);
   check("on-docked", tx.includes("Last clean: 3 beacon readings, +4 min 51 s (16 % of the clean)"), tx);
-  check("on-docked", tx.includes("2 readings wait for your answer: is the tag still on the robot?")
+  check("on-docked", tx.includes("2 readings wait for your answer: is the tag still on the robovac?")
     && tx.includes("Yes: they count in the scores. No: they are left out. With no answer for a week, they are left out."), tx);
   check("on-docked", tx.includes("Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card.")
     && tx.includes("Sweeping only: a clean that mops makes no pauses.") && byKey("beacon-outside").attributes["aria-checked"] === "false", tx);
@@ -143,7 +143,7 @@ const text = () => sheet().textContent;
   await press(btn("Skip this reading"));
   const c = sentOf(hass, "robot_vacuum_clean");
   check("reading", c.length === 1 && c[0].action === "beacon_skip" && Object.keys(c[0]).join() === "type,action", c);
-  check("reading", toasts.some(([m, bad]) => !bad && m === "Skipped: the robot carries on cleaning"), toasts);
+  check("reading", toasts.some(([m, bad]) => !bad && m === "Skipped: the robovac carries on cleaning"), toasts);
   // With an outing open, Bypass says it is this clean's.
   await press(btn("Bypass beacon improvement program"));
   check("reading", sentOf(hass, "robot_vacuum_clean").slice(-1)[0].action === "beacon_bypass"
@@ -154,12 +154,12 @@ const text = () => sheet().textContent;
 {
   const { hass, toasts } = await open(status(BK("beacon_stuck"), { state: paused }));
   const tx = text();
-  check("stuck", tx.includes("Paused · battery 96 %") && tx.includes("The beacon reading ended but the robot did not resume: tap Resume."), tx);
-  check("stuck", tx.includes("The robot did not carry on after a reading, so no more were made."), tx);
+  check("stuck", tx.includes("Paused · battery 96 %") && tx.includes("The beacon reading ended but the robovac did not resume: tap Resume."), tx);
+  check("stuck", tx.includes("The robovac did not carry on after a reading, so no more were made."), tx);
   await press(btn("Resume"));
   const c = sentOf(hass, "robot_vacuum_clean");
   check("stuck", c.length === 1 && c[0].action === "beacon_skip", c);
-  check("stuck", toasts.some(([m]) => m === "Resuming the robot"), toasts);
+  check("stuck", toasts.some(([m]) => m === "Resuming the robovac"), toasts);
 }
 {
   const { hass } = await open(status(BK("beacon_restart"), { state: paused }));
@@ -173,9 +173,9 @@ const text = () => sheet().textContent;
 {
   const { hass } = await open(status(BK("beacon_auto_off")));
   const tx = text();
-  check("auto-off", tx.includes("Turned off: after its first beacon reading the robot did not carry on with the same clean. Turn it on to try once more."), tx);
+  check("auto-off", tx.includes("Turned off: after its first beacon reading the robovac did not carry on with the same clean. Turn it on to try once more."), tx);
   check("auto-off", tx.includes("Last clean: 1 beacon reading, +1 min 44 s (12 % of the clean)")
-    && tx.includes("The robot did not carry on after a reading, so no more were made.") && !btn("Bypass beacon improvement program"), tx);
+    && tx.includes("The robovac did not carry on after a reading, so no more were made.") && !btn("Bypass beacon improvement program"), tx);
   await press(byKey("beacon-on"));
   const set = sentOf(hass, "robot_beacon_set");
   check("auto-off", set.length === 1 && set[0].on === true && Object.keys(set[0]).join() === "type,on", set);
@@ -205,7 +205,7 @@ const text = () => sheet().textContent;
 // A robot PadSpan can't pause and resume: why, and no Bypass.
 {
   await open(status(BK("beacon_no_pause")));
-  check("no-pause", text().includes("PadSpan can't pause this robot and have it carry on with the same clean, so it makes no pauses. It still records where the robot cleaned and where it stood still.")
+  check("no-pause", text().includes("PadSpan can't pause this robovac and have it carry on with the same clean, so it makes no pauses. It still records where the robovac cleaned and where it stood still.")
     && !btn("Bypass beacon improvement program"), text());
 }
 
@@ -213,7 +213,7 @@ const text = () => sheet().textContent;
 {
   const { hass } = await open(status(BK("beacon_docked")));
   check("outside-switch", text().includes("Also pause cleans started outside PadSpan")
-    && text().includes("Someone who started a clean in the robot's own app may not expect it to stop for a minute and a half."), text());
+    && text().includes("Someone who started a clean in the robovac's own app may not expect it to stop for a minute and a half."), text());
   await press(byKey("beacon-outside"));
   const set = sentOf(hass, "robot_beacon_set");
   check("outside-switch", set.length === 1 && set[0].outside === true && Object.keys(set[0]).join() === "type,outside", set);
@@ -229,25 +229,25 @@ const text = () => sheet().textContent;
   const { hass } = await open(status(BK("beacon_docked"), { room_score: RS }));
   const tx = text();
   check("scoreboard", sentOf(hass, "robot_beacon_results").length === 1 && Object.keys(sentOf(hass, "robot_beacon_results")[0]).join() === "type", hass.sent);
-  check("scoreboard", tx.includes("The robot's tag at rest") && tx.includes("Survey spots visited: 7 of 8")
+  check("scoreboard", tx.includes("The robovac's tag at rest") && tx.includes("Survey spots visited: 7 of 8")
     && tx.includes("Right floor: 5 of 6 spots (44–97 %)") && tx.includes("Right room: 4 of 6 spots (30–90 %)")
     && tx.includes("Typical error 1.2 m; 3 in 4 within 2.1 m"), tx);
   check("scoreboard", tx.includes("Kitchen: right room 3 of 3 (44–100 %)") && tx.includes("Hall: right room 1 of 3 (6–79 %)")
     && tx.includes("Too few spots yet: Office"), tx);
-  check("scoreboard", tx.includes("These scores are for the tag riding on the robot, about 10 cm off the floor and standing still, not for a phone someone carries."), tx);
+  check("scoreboard", tx.includes("These scores are for the tag riding on the robovac, about 10 cm off the floor and standing still, not for a phone someone carries."), tx);
   check("scoreboard", tx.includes("While it cleans: 89 % right room"), tx);
   // The block sits above Room location, below the robot's own state.
-  check("scoreboard", tx.indexOf("Beacon improvement program") < tx.indexOf("The robot drives to spots") && tx.indexOf("Docked") < tx.indexOf("Beacon improvement program"), tx);
+  check("scoreboard", tx.indexOf("Beacon improvement program") < tx.indexOf("The robovac drives to spots") && tx.indexOf("Docked") < tx.indexOf("Beacon improvement program"), tx);
   // Without WP13's rooms, no moving score.
   await open(status(BK("beacon_docked")));
-  check("scoreboard", !text().includes("While it cleans:") && text().includes("These scores are for the tag riding on the robot"), text());
+  check("scoreboard", !text().includes("While it cleans:") && text().includes("These scores are for the tag riding on the robovac"), text());
 }
 {
   await open(status(BK("beacon_docked")), { answers: { robot_beacon_results: BK("beacon_results_empty") } });
   const tx = text();
   // No survey spot planned yet (2026-11-29, seen on a real house just turned on): no "0 of 0", the next line says when.
   check("scoreboard-empty", !tx.includes("Survey spots visited") && tx.includes("No survey spot scored yet: the first ones come with the next cleans.")
-    && !tx.includes("Right floor:") && !btn("Show the results map") && tx.includes("These scores are for the tag riding on the robot"), tx);
+    && !tx.includes("Right floor:") && !btn("Show the results map") && tx.includes("These scores are for the tag riding on the robovac"), tx);
   // Before the answer is in: said so, once.
   RC.closeRobovacCard();
   const hass = fakeHass({ vacuum_robot_status: status(BK("beacon_docked")), robot_beacon_results: () => new Promise(() => {}) });
@@ -342,11 +342,11 @@ const text = () => sheet().textContent;
   const tx = text();
   // A wall has the robot's own buttons (its full card, 2026-11-30), never the program's.
   check("wall", tx.includes("Pausing for a beacon reading (2 of 3)") && tx.includes("45 s left · Kitchen") && !btn("Skip this reading")
-    && !tx.includes("Beacon improvement program") && !tx.includes("The robot's tag at rest")
+    && !tx.includes("Beacon improvement program") && !tx.includes("The robovac's tag at rest")
     && all(sheet(), "button").map(b => b.textContent).join("|") === "✕|Start|Pause|Dock", tx);
   check("wall", !types(hass).includes("robot_beacon_results"), types(hass));
   await open(status(BK("beacon_stuck"), { state: paused }), { kiosk: true });
-  check("wall", text().includes("The beacon reading ended but the robot did not resume") && !btn("Resume"), text());
+  check("wall", text().includes("The beacon reading ended but the robovac did not resume") && !btn("Resume"), text());
 }
 
 // Not an administrator: the card reads nothing, so nothing of the program either.
@@ -360,9 +360,9 @@ const text = () => sheet().textContent;
   const r = L.atlasBeacon(FIX("beacon/atlas_beacon_reading").beacon);
   check("atlas-line", r && r.headline === "Beacon reading" && r.line === "45 s left · Kitchen" && r.first.length === 1 && r.last.length === 0
     && r.first[0].key === "beacon-skip" && r.first[0].primary === true && r.first[0].text === "Skip" && r.first[0].act.action === "beacon_skip"
-    && r.first[0].ok === "Skipped: the robot carries on cleaning", r);
+    && r.first[0].ok === "Skipped: the robovac carries on cleaning", r);
   const s = L.atlasBeacon(FIX("beacon/atlas_beacon_stuck").beacon);
-  check("atlas-line", s && s.headline === null && s.line === "The beacon reading ended but the robot did not resume: tap Resume."
+  check("atlas-line", s && s.headline === null && s.line === "The beacon reading ended but the robovac did not resume: tap Resume."
     && s.first[0].key === "beacon-resume" && s.first[0].text === "Resume" && s.first[0].act.action === "beacon_skip", s);
   const d = L.atlasBeacon(FIX("beacon/atlas_beacon_docked").beacon);
   check("atlas-line", d && !d.headline && !d.line && d.first.length === 0 && d.last.length === 1 && d.last[0].key === "beacon-bypass"
@@ -444,9 +444,9 @@ const text = () => sheet().textContent;
   const de = text();
   check("german", lang === "de" && de.includes("Beacon-Verbesserungsprogramm") && de.includes("Letzte Reinigung: 3 Beacon-Messungen, +4 Min. 51 Sek. (16 % der Reinigung)")
     && btn("Beacon-Verbesserungsprogramm umgehen") && de.includes("Besuchte Prüfstellen: 7 von 8") && de.includes("Richtige Etage: 5 von 6 Stellen (44–97 %)")
-    && de.includes("2 Messungen warten auf deine Antwort: ist der Tag noch auf dem Roboter?") && btn("Ja") && btn("Nein")
-    && de.includes("Diese Ergebnisse gelten für den Tag auf dem Roboter") && btn("Messungen herunterladen") && byKey("beacon-on").textContent === "An", de);
-  check("german", !de.includes("Bypass beacon") && !de.includes("Last clean") && !de.includes("The robot's tag at rest") && !de.includes("Survey spots"), de);
+    && de.includes("2 Messungen warten auf deine Antwort: ist der Tag noch auf dem Saugroboter?") && btn("Ja") && btn("Nein")
+    && de.includes("Diese Ergebnisse gelten für den Tag auf dem Saugroboter") && btn("Messungen herunterladen") && byKey("beacon-on").textContent === "An", de);
+  check("german", !de.includes("Bypass beacon") && !de.includes("Last clean") && !de.includes("The robovac's tag at rest") && !de.includes("Survey spots"), de);
   await press(btn("Ergebniskarte zeigen"));
   check("german", byKey("beacon-map").textContent.includes("falscher Raum, richtige Etage") && btn("Ergebniskarte ausblenden"), byKey("beacon-map").textContent);
   await open(status(BK("beacon_reading"), { state: paused }));

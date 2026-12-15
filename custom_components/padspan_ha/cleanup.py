@@ -176,7 +176,7 @@ def _changed(points: list[dict], action: str, row: dict) -> list[dict]:
         return []
     to = row.get("to")
     if action == "move" and not to:
-        raise CleanupRefused("no_place", "The robot's readings give this point no place on its floor to move to")
+        raise CleanupRefused("no_place", "The robovac's readings give this point no place on its floor to move to")
     out = []
     for p in points:
         q = dict(p)
@@ -277,7 +277,7 @@ async def async_radio_preview(hass, source: str) -> dict:
         raise CleanupRefused("not_listed", "That receiver is no longer on the Cleanup list")
     to = r.get("found")
     if not to or not isinstance(to.get("x_m"), (int, float)):
-        raise CleanupRefused("no_place", "The robot's readings give this receiver no place to move to")
+        raise CleanupRefused("no_place", "The robovac's readings give this receiver no place to move to")
     inp = await _inputs(hass, _vs(hass))
     lv = await hass.async_add_executor_job(_judged(hass, inp, inp["points"], set(), {source: to}))
     return {"source": source, "to": to, "live": lv, "worse": bool(lv and lv["worse"])}
@@ -365,7 +365,7 @@ async def async_radio_act(hass, source: str, action: str) -> dict:
     if action == "move":
         to = r.get("found")
         if not to or not isinstance(to.get("x_m"), (int, float)):
-            raise CleanupRefused("no_place", "The robot's readings give this receiver no place to move to")
+            raise CleanupRefused("no_place", "The robovac's readings give this receiver no place to move to")
         mdl = dom.get(DATA_MODEL)
         was = dict((mdl.scanner_positions_m() or {}).get(source) or {})
         if not await _backup(hass, "Before a receiver was moved on the Cleanup card", [FABRIC_STORE_KEY]):

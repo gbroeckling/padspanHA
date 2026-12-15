@@ -106,42 +106,42 @@ export function cleaningText(pg){
  *  screen: what to do, or who does it. */
 export const ATLAS_REFUSED = {
   addon_required: () => t("The Robot vacuum add-on is needed for this."),
-  no_robot: () => t("No robot is set up."),
-  busy: () => t("A room location run has the robot now."),
-  no_preset: () => t("That preset is gone: an administrator sets presets up on the robot's card."),
-  robot_busy: () => t("The robot is busy: pause or dock it first."),
-  not_supported: () => t("This robot can't do that from here."),
-  preset_stale: () => t("Some of that preset's rooms are no longer on the robot's map: an administrator sets it up again on the robot's card."),
-  auth: () => t("The robot asked for its login: an administrator sets it on the robot's card."),
-  refused: () => t("The robot refused."),
-  unreachable: () => t("The robot did not answer. Is it on and on the network?"),
-  bad_login: () => t("The robot's login can't be used: an administrator fixes it on the robot's card."),
-  address_refused: () => t("PadSpan won't reach the robot at that address: an administrator checks it on the robot's card."),
-  ha_refused: () => t("Home Assistant could not pass that on to the robot."),
-  unavailable: () => t("Home Assistant says the robot is unavailable."),
-  robot_silent: () => t("The robot is not answering: it may be off or out of battery."),
+  no_robot: () => t("No robovac is set up."),
+  busy: () => t("A room location run has the robovac now."),
+  no_preset: () => t("That preset is gone: an administrator sets presets up on the robovac's card."),
+  robot_busy: () => t("The robovac is busy: pause or dock it first."),
+  not_supported: () => t("This robovac can't do that from here."),
+  preset_stale: () => t("Some of that preset's rooms are no longer on the robovac's map: an administrator sets it up again on the robovac's card."),
+  auth: () => t("The robovac asked for its login: an administrator sets it on the robovac's card."),
+  refused: () => t("The robovac refused."),
+  unreachable: () => t("The robovac did not answer. Is it on and on the network?"),
+  bad_login: () => t("The robovac's login can't be used: an administrator fixes it on the robovac's card."),
+  address_refused: () => t("PadSpan won't reach the robovac at that address: an administrator checks it on the robovac's card."),
+  ha_refused: () => t("Home Assistant could not pass that on to the robovac."),
+  unavailable: () => t("Home Assistant says the robovac is unavailable."),
+  robot_silent: () => t("The robovac is not answering: it may be off or out of battery."),
   // Zones from PadSpan's rooms (plan §16): the robot's map must still sit where it was lined up with the floor.
-  map_changed: () => t("The robot's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here."),
-  no_map: () => t("The robot's map isn't lined up with a floor yet: an administrator does that before rooms can be cleaned from here."),
+  map_changed: () => t("The robovac's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here."),
+  no_map: () => t("The robovac's map isn't lined up with a floor yet: an administrator does that before rooms can be cleaned from here."),
   // The server's own rules for every preset (ws_robot_atlas.py, contracts §24.5-§24.7): the screen's confirm, the
   // robot charging on its dock with 40 % or more (vacuum_run.RUN_MIN_BATTERY), and a group that fits one zone clean.
   not_confirmed: () => t("Starting a clean needs this screen's confirm: press the preset again."),
-  not_charging: () => t("A clean starts only with the robot charging on its dock: check that the dock has power and the robot sits on it."),
-  battery_low_run: () => t("A clean starts only with the robot at 40 % or more: let it charge on its dock first."),
-  too_many_zones: () => t("That preset has more rooms than the robot cleans at once: an administrator splits it into smaller presets on the robot's card."),
-  no_zones: () => t("A room of that preset is too small to clean from here: an administrator changes the preset on the robot's card."),
+  not_charging: () => t("A clean starts only with the robovac charging on its dock: check that the dock has power and the robovac sits on it."),
+  battery_low_run: () => t("A clean starts only with the robovac at 40 % or more: let it charge on its dock first."),
+  too_many_zones: () => t("That preset has more rooms than the robovac cleans at once: an administrator splits it into smaller presets on the robovac's card."),
+  no_zones: () => t("A room of that preset is too small to clean from here: an administrator changes the preset on the robovac's card."),
   // A group cleaned through Home Assistant's own room cleaning (ws_robot_atlas.py _clean_areas, 2026-12-01).
-  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press the preset again and confirm."),
-  area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robot's card."),
+  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet: press the preset again and confirm."),
+  area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robovac's card."),
   // Home Assistant ties each of the robot's rooms to one area, so what works is tying them where it can, or leaving the
   // room out (brief 2026-12-05 item 3).
-  areas_not_mapped: () => t("A room of that preset has none of the robot's rooms tied to it in Home Assistant, so the robot can't clean it: an administrator ties them on the robot's card or in Home Assistant (open the robot, then Clean areas), or takes that room out of the preset."),
+  areas_not_mapped: () => t("A room of that preset has none of the robovac's rooms tied to it in Home Assistant, so the robovac can't clean it: an administrator ties them on the robovac's card or in Home Assistant (open the robovac, then Clean areas), or takes that room out of the preset."),
   areas_no_service: () => t("This Home Assistant has no room cleaning for vacuums yet: update Home Assistant."),
   // An area tied to a room the robot no longer has: Home Assistant would leave it out without a word, so nothing was
   // sent (brief 2026-12-05 item 8).
-  areas_stale: () => t("A room of that preset is tied in Home Assistant to a room the robot no longer has on its map, so Home Assistant would leave it out: an administrator ties its rooms again on the robot's card or in Home Assistant (open the robot, then Clean areas)."),
+  areas_stale: () => t("A room of that preset is tied in Home Assistant to a room the robovac no longer has on its map, so Home Assistant would leave it out: an administrator ties its rooms again on the robovac's card or in Home Assistant (open the robovac, then Clean areas)."),
   // A room button whose room the robot no longer has (ws_robot_atlas.py, 2026-12-03): nothing was sent.
-  room_gone: () => t("That room is no longer one of the robot's rooms: the card shows its rooms as they are now."),
+  room_gone: () => t("That room is no longer one of the robovac's rooms: the card shows its rooms as they are now."),
 };
 
 /** robot_vacuum_clean's preset_id for the rooms picked on a card, sent with their room_ids in the order picked. */
@@ -186,10 +186,10 @@ export function pickedText(names){
 
 /** Go's own words for a refusal, by code, where a preset's would send the screen to an administrator (the rest: ATLAS_REFUSED). */
 export const PICKED_REFUSED = {
-  too_many_zones: () => t("That is more rooms than the robot cleans at once: pick fewer, then Go."),
+  too_many_zones: () => t("That is more rooms than the robovac cleans at once: pick fewer, then Go."),
   no_zones: () => t("One of the rooms picked is too small to clean from here: leave it out, then Go."),
-  preset_stale: () => t("One of the rooms picked is no longer on the robot's map: pick the rooms again."),
-  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press Go again and confirm."),
+  preset_stale: () => t("One of the rooms picked is no longer on the robovac's map: pick the rooms again."),
+  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet: press Go again and confirm."),
 };
 
 /** A pick left this long without a tap on the rooms is let go (review 2026-12-04: a shared wall never keeps someone
@@ -206,8 +206,8 @@ export function pickExpired(at, status, now = Date.now()){
  *  picked: the rooms picked on the card (Go), not a preset. */
 export function areasQuestion(picked = false) {
   return picked
-    ? t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of the rooms picked, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?")
-    : t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?");
+    ? t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet. It asks Home Assistant to clean the areas of the rooms picked, and Home Assistant sends the robovac to its own rooms tied to them. Go ahead?")
+    : t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robovac to its own rooms tied to them. Go ahead?");
 }
 
 /** Start a preset (robot_vacuum_clean, with the screen's confirm). Refused areas_untested: asks once (ask(question,
@@ -329,7 +329,7 @@ export function createRobotCard(o = {}){
   el.className = "ps-robot-atlas";
   el.setAttribute("data-robot-atlas", "");
   el.setAttribute("role", "group");
-  el.setAttribute("aria-label", t("Robot vacuum"));
+  el.setAttribute("aria-label", t("Robovac"));
   // The map under it neither pans, zooms nor picks a room from a press on the card.
   for (const ev of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "touchstart"]) el.addEventListener(ev, (e) => { if (e && e.stopPropagation) e.stopPropagation(); });
   const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
@@ -433,8 +433,8 @@ export function createRobotCard(o = {}){
       b.className = "padspan-tag-off-fab";
       b.setAttribute("data-robot-atlas-alarm", "tag-off");
     }
-    const words = tagOff() ? t("Beacon fell off on last run") + " · " + t("Robot vacuum: controls, map and settings")
-      : t("Robot vacuum: controls, map and settings");
+    const words = tagOff() ? t("Beacon fell off on last run") + " · " + t("Robovac: controls, map and settings")
+      : t("Robovac: controls, map and settings");
     b.title = words;
     b.setAttribute("aria-label", words);
     const mid = mk("span", C.fabMid);
@@ -452,7 +452,7 @@ export function createRobotCard(o = {}){
   // The card: the robot's status, the Beacon line and the buttons.
   function cardBox(){
     const box = mk("div", C.card);
-    box.appendChild(mk("div", C.title, t("Robot vacuum")));
+    box.appendChild(mk("div", C.title, t("Robovac")));
     // Two robots or more: their names, the one shown picked; a tap shows another (kept as the last used).
     const tabs = several() ? FL.tabsRow(mk, { row: C.tabs, btn: C.tab, primary: C.tabOn }, answer.robots, robot, (id) => {
       // Drawn at once (review round 2): the new tab picked, the last robot's buttons gone until its answer lands.
@@ -482,7 +482,7 @@ export function createRobotCard(o = {}){
     // Rooms sent through Home Assistant a minute ago and the robot still not cleaning (ws_robot_atlas.py unstarted,
     // brief 2026-12-05 item 8): Home Assistant took the request, but its integration may have dropped rooms.
     if (answer.unstarted === true) {
-      const un = mk("div", C.run, t("The robot hasn't started cleaning those rooms. Home Assistant took the request, but the robot's integration may have left out rooms that are no longer on its map: check its rooms on the robot's card or in Home Assistant (open the robot, then Clean areas)."));
+      const un = mk("div", C.run, t("The robovac hasn't started cleaning those rooms. Home Assistant took the request, but the robovac's integration may have left out rooms that are no longer on its map: check its rooms on the robovac's card or in Home Assistant (open the robovac, then Clean areas)."));
       un.setAttribute("data-robot-atlas", "unstarted");
       box.appendChild(un);
     }

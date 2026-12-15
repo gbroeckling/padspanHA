@@ -101,7 +101,7 @@ await tryCase("docked-presets", async () => {
   const w = words(el);
   // Full house, then every room (2026-12-03), then the groups.
   check("docked-presets", JSON.stringify(w) === JSON.stringify(["Full house", "Closet", "Hall", "Kitchen", "Pantry", "Kitchen + hall"]), w);
-  check("docked-presets", el.textContent.includes("Robot vacuum") && el.textContent.includes("Docked · battery 100 % (charging)"), el.textContent);
+  check("docked-presets", el.textContent.includes("Robovac") && el.textContent.includes("Docked · battery 100 % (charging)"), el.textContent);
   // Full house first and set apart by an accent outline, never filled (only a picked room is: review 2026-12-04); the
   // named one plain; every button a finger's size.
   const full = buttons(el)[0], named = buttons(el).find(b => b.textContent === "Kitchen + hall");
@@ -404,7 +404,7 @@ await tryCase("open-card", async () => {
   m.card.node(m.opts()); await settle();
   let el = m.card.node(m.opts());
   const open = () => buttons(el).find(b => b.getAttribute("data-robot-atlas") === "open-card");
-  check("open-card", open() && open().getAttribute("aria-label") === "Robot vacuum: controls, map and settings"
+  check("open-card", open() && open().getAttribute("aria-label") === "Robovac: controls, map and settings"
     && buttons(el).indexOf(open()) === buttons(el).length - 1 && el.lastChild === open(), words(el));
   open().dispatchEvent(new Event("click"));
   check("open-card", opened === 1 && m.log.acts.length === 0, [opened, m.log.acts]);
@@ -451,7 +451,7 @@ await tryCase("german", async () => {
   const goDe = buttons(m.card.node(m.opts())).find(b => b.getAttribute("data-robot-atlas") === "go");
   check("german", goDe && goDe.textContent === "Los · 2 Räume" && RA.goText(1) === "Los · 1 Raum"
     && RA.pickedText(["Kitchen", "Laundry", "Entry"]) === "Kitchen, Laundry und Entry" && RA.pickedText(["a", "b", "c", "d", "e"]) === "5 Räume"
-    && RA.cleaningText({ rooms: 3 }) === "Saugt 3 Räume" && RA.PICKED_REFUSED.too_many_zones() !== "That is more rooms than the robot cleans at once: pick fewer, then Go.",
+    && RA.cleaningText({ rooms: 3 }) === "Saugt 3 Räume" && RA.PICKED_REFUSED.too_many_zones() !== "That is more rooms than the robovac cleans at once: pick fewer, then Go.",
     [goDe && goDe.textContent, RA.goText(1), RA.pickedText(["Kitchen", "Laundry", "Entry"]), RA.cleaningText({ rooms: 3 })]);
   const r = make({ answers: [RUN] });
   r.card.node(r.opts()); await settle();
@@ -537,7 +537,7 @@ await tryCase("rooms", async () => {
     && JSON.stringify(words(g.card.node(g.opts()))) === JSON.stringify(["Full house", "Closet", "✓ Hall", "Kitchen", "Go · 1 room", "Kitchen + hall"]),
     { reads: g.log.reads, words: words(g.card.node(g.opts())) });
   check("rooms", JSON.stringify(g.log.toasts) === JSON.stringify([[RA.ATLAS_REFUSED.room_gone(), true]])
-    && RA.ATLAS_REFUSED.room_gone() === "That room is no longer one of the robot's rooms: the card shows its rooms as they are now.", g.log.toasts);
+    && RA.ATLAS_REFUSED.room_gone() === "That room is no longer one of the robovac's rooms: the card shows its rooms as they are now.", g.log.toasts);
   g.card.stop();
   reset();
   const o = make({ acted: Object.assign(new Error("server words"), { code: "not_charging" }) });
@@ -655,13 +655,13 @@ await tryCase("pick-go", async () => {
   z.card.node(z.opts()); await settle();
   await press(buttons(z.card.node(z.opts())).find(b => b.textContent === "Hall"));
   await press(buttons(z.card.node(z.opts())).find(b => b.getAttribute("data-robot-atlas") === "go"));
-  check("pick-go", JSON.stringify(z.log.toasts) === JSON.stringify([["That is more rooms than the robot cleans at once: pick fewer, then Go.", true]])
+  check("pick-go", JSON.stringify(z.log.toasts) === JSON.stringify([["That is more rooms than the robovac cleans at once: pick fewer, then Go.", true]])
     && words(z.card.node(z.opts())).includes("✓ Hall"), z.log.toasts);
   z.card.stop();
   // Go's own words for the refusals whose preset words send the screen to an administrator.
   for (const [code, said] of [["no_zones", "One of the rooms picked is too small to clean from here: leave it out, then Go."],
-    ["preset_stale", "One of the rooms picked is no longer on the robot's map: pick the rooms again."],
-    ["areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press Go again and confirm."]]) {
+    ["preset_stale", "One of the rooms picked is no longer on the robovac's map: pick the rooms again."],
+    ["areas_untested", "PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet: press Go again and confirm."]]) {
     reset();
     const r = make({ answers: [SIX], acted: Object.assign(new Error("server words"), { code }) });
     r.card.node(r.opts()); await settle();

@@ -153,7 +153,7 @@ class _Valetudo:
 
     async def call(self, hass, base, method, path, body=None, auth=None):
         if self.auth_needed and not auth:
-            raise vr.RobotError("auth", "The robot asked for its Valetudo user name and password (HTTP 401)")
+            raise vr.RobotError("auth", "The robovac asked for its Valetudo user name and password (HTTP 401)")
         self.log.append((method, path, body))
         if path == vr.GOTO_PATH:
             self.gotos += 1
@@ -169,12 +169,12 @@ class _Valetudo:
             return list(getattr(self, "stats", []))
         if path == vr.WIFI_PATH:
             if self.wifi is None:
-                raise vr.RobotError("refused", "The robot answered HTTP 404")
+                raise vr.RobotError("refused", "The robovac answered HTTP 404")
             return self.wifi(self) if callable(self.wifi) else self.wifi
         if path == vr.ATTRS_PATH:
             self.attr_reads += 1
             if self.attr_reads in self.fail_reads:
-                raise vr.RobotError("unreachable", "The robot did not answer (TimeoutError)")
+                raise vr.RobotError("unreachable", "The robovac did not answer (TimeoutError)")
             err = self.status_error_at is not None and self.gotos >= self.status_error_at
             # On its dock until its first go-to (a run starts only from there: the field rule, 2026-12-01).
             status = "error" if err else "moving" if self.target and self.reads < 2 else "idle" if self.target else "docked"
@@ -186,7 +186,7 @@ class _Valetudo:
                     {"__class": "BatteryStateAttribute", "level": bat, "flag": "discharging"}]
         if path == vr.MAP_PATH:
             if self.map_fails:
-                raise vr.RobotError("refused", "The robot's answer is not JSON")
+                raise vr.RobotError("refused", "The robovac's answer is not JSON")
             if self.target and self.target not in self.unreachable:
                 self.reads += 1
                 tx, ty = self.target
