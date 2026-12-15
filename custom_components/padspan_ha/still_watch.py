@@ -21,8 +21,8 @@ While nothing has changed, everything heard since is about one place, so it is j
   floor     each floor's mean score since the signal last changed. The lead another floor needs is the ordinary one,
             shrinking once that has been SMALL_AFTER windows (the doubt in a mean shrinks with the square root of what is
             in it; sooner, a thing carried slowly about the house would be sent up and down by it).
-  room      a new room also has to lead the shown one in the votes of the last VOTE_WINDOWS by more than chance, and is
-            one on that floor, whatever named it. (The floor follows the room shown: adaptive learning, taught by a wrong
+  room      a new room also has to lead the shown one in all those votes by more than chance, and is one on that floor,
+            whatever named it. (The floor follows the room shown: adaptive learning, taught by a wrong
             answer, could vote for that room in every near tie and so hold the wrong floor for days.)
 
 So a wrong first answer is put right by what the device goes on sending, and a swing changes nothing. A device is
@@ -30,7 +30,7 @@ judged this way only once its signal has been the same for SETTLED_WINDOWS; unti
 changes, everything is as it is without this, but for adaptive learning's tie-break, which stays on the solve's floor.
 
 A move can be missed: the next room over may read the same. So nothing is held against steady evidence the other way: a
-floor that leads by the ordinary lead in each of RECENT_WINDOWS is taken, and a room by its votes in VOTE_WINDOWS. And
+floor that leads by the ordinary lead in each of RECENT_WINDOWS is taken, and a room that has every vote of VOTE_WINDOWS. And
 noise can look like a move: what was known before is kept aside for BACK_WINDOWS, and taken up again when the signal is
 back to it by then (step()).
 
@@ -51,7 +51,7 @@ KEEP_WINDOWS = 15       # what is judged together reaches about this far back
 SMALL_AFTER = 5         # a lead smaller than the ordinary one moves a device to another floor only after this long
 BACK_WINDOWS = 1        # a signal back to what it was within this long was a swing
 RECENT_WINDOWS = 2      # steady evidence for this long is never held back: a floor's lead in each of them,
-VOTE_WINDOWS = 3        # ...and a room's votes in these
+VOTE_WINDOWS = 3        # ...and every vote of a room in these
 REF_WINDOWS = 15        # what a receiver heard before: about this far back
 MIN_READINGS = 3        # readings, or polls, before a receiver has something to compare with
 SPREAD_MIN = 4.0        # dB squared: no receiver is steadier than 2 dB
@@ -71,7 +71,7 @@ def fresh(window: int, usual: float = USUAL) -> dict[str, Any]:
     """window: polls in one. looks: each window's [polls, {floor: sum of its scores}], newest last. ref: {receiver: [readings, mean, spread, polls it could have heard, polls it did]}, what it
     was before; last: the window's polls; now: {receiver: [sum, readings, polls it could have]} of them."""
     return {"window": window, "calm": 0, "polls": 0.0, "ref": {}, "last": deque(), "now": {}, "usual": usual, "before": None,
-            "votes": deque(maxlen=VOTE_WINDOWS * window), "looks": deque(maxlen=KEEP_WINDOWS), "floor": "", "held": ""}
+            "votes": deque(maxlen=KEEP_WINDOWS * window), "looks": deque(maxlen=KEEP_WINDOWS), "floor": "", "held": ""}
 
 
 _JUDGED = ("calm", "polls", "ref", "votes", "looks", "floor")      # what a false alarm gives back
@@ -163,8 +163,8 @@ def _sums(now: dict[str, list], ref: dict[str, list[float]], polls: float) -> tu
             total += d * d / (r[2] * (1.0 / c + 1.0 / r[0]))
             k += 1
         tried, did = (r[3], r[4]) if r is not None and r[3] >= MIN_READINGS else (polls, 0.0 if r is None else r[4])
-        if tried < MIN_READINGS:
-            continue
+        if tried < MIN_READINGS or (not c and did < 1.0):   # one that never heard it and still doesn't is no comparison:
+            continue                                        # counted, each raised the bar for the others
         p = (did + HEARD_LEAN) / (tried + 2.0 * HEARD_LEAN)
         g = (c * math.log(c / (n * p)) if c else 0.0) + ((n - c) * math.log((n - c) / (n * (1.0 - p))) if n > c else 0.0)
         total += 2.0 * g
@@ -244,4 +244,7 @@ def allows(st: dict[str, Any], shown: str, new: str) -> bool:
     if not settled(st):
         return True
     a, b = st["votes"].count(shown), st["votes"].count(new)
-    return b - a >= ROOM_SIGMAS * math.sqrt(a + b)
+    if b - a >= ROOM_SIGMAS * math.sqrt(a + b):
+        return True
+    last = list(st["votes"])[-VOTE_WINDOWS * st["window"]:]         # steady for this long: a move the signal did not show
+    return len(last) == VOTE_WINDOWS * st["window"] and last.count(new) == len(last)

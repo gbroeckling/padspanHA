@@ -3482,7 +3482,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             # device's solved position wanders a metre or two
                             # with the noise, and with no margin every wander
                             # across a wall was a vote for next door.
-                            if _geo_room and _cur_confirmed and _geo_room != _cur_confirmed:
+                            # (positioning_stay_put: a settled device's votes are
+                            # judged together, which is margin enough. With both,
+                            # one shown in the wrong room by a wall stayed there.)
+                            if (_geo_room and _cur_confirmed and _geo_room != _cur_confirmed
+                                    and not (_still is not None and _still_watch.settled(_still))):
                                 _fl_rooms = self._floor_rooms.get(str(_room_fl or "main")) or {}
                                 _d_cur = _fabric_truth.room_distance_m(
                                     _fl_rooms.get(_cur_confirmed), _est_x, _est_y)

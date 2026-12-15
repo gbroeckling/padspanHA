@@ -47,6 +47,22 @@ def test_ordinary_noise_is_not_a_change_and_a_receivers_own_spread_is_what_count
     assert sum(_feed(st, 200, rng, {"a": -70.0, "b": -80.0}, sd=6.0, miss=0.0)) < 12
 
 
+@pytest.mark.parametrize("after", [{"a": -68.0, "b": -65.0, "c": -80.0, "d": -88.0}, {"a": -62.0, "b": -71.0, "c": -80.0, "e": -80.0}])
+def test_receivers_that_never_hear_it_do_not_hide_a_move(after):
+    """Each one that is on and never hears the device counted as a comparison that found nothing, so in a house of 20
+    or 40 receivers a change on two of the four that do hear it was not noticed for many minutes, or ever."""
+    def noticed(silent):
+        late = []
+        for seed in range(20):
+            rng, st, on = random.Random(seed), sw.fresh(4), set(LEVEL) | set(after) | {f"x{i}" for i in range(silent)}
+            _feed(st, 90, rng, alive=on)
+            while not sw.settled(st):
+                _feed(st, 1, rng, alive=on)
+            late.append((_feed(st, 30, rng, after, alive=on) + [True]).index(True))
+        return late
+    assert noticed(40) == noticed(0) and max(noticed(40)) <= 8
+
+
 def test_a_real_move_is_noticed_at_once_and_everything_starts_again():
     late = []
     for seed in range(30):
@@ -133,7 +149,7 @@ def test_nothing_is_kept_of_a_device_but_its_last_few_minutes():
         sw.vote(st, "Den")
     assert len(st["last"]) <= 4 and set(st["ref"]) == set(st["now"]) == set(LEVEL)
     assert all(r[0] <= sw.REF_WINDOWS * 4 and r[3] <= sw.REF_WINDOWS * 4 for r in st["ref"].values())
-    assert len(st["looks"]) == sw.KEEP_WINDOWS and all(n <= 4 for n, _sums in st["looks"]) and len(st["votes"]) == sw.VOTE_WINDOWS * 4
+    assert len(st["looks"]) == sw.KEEP_WINDOWS and all(n <= 4 for n, _sums in st["looks"]) and len(st["votes"]) == sw.KEEP_WINDOWS * 4
 
 
 # ── what everything since says together ──────────────────────────────────────
@@ -372,7 +388,18 @@ def test_a_move_the_signal_never_showed_is_not_held_long(monkeypatch):
     for spot in ((9.0, 6.0, "main"), (1.0, 7.0, "main")):           # another room on the same floor
         stays = [(900, (3.0, 2.0, "main")), (900, spot)]
         for rows in _walks(ON, fs.EVEN, stays, seeds=range(3)):
-            assert _shown_after(rows, 900, spot, fs.EVEN.rooms) <= 60 + sw.VOTE_WINDOWS * sw.WINDOW_S
+            assert _shown_after(rows, 900, spot, fs.EVEN.rooms) <= 60 + (sw.VOTE_WINDOWS + 1) * sw.WINDOW_S
+
+
+def test_one_shown_in_the_wrong_room_by_a_wall_does_not_stay_there():
+    """Both put down a step from a wall and first shown on its other side. The room shown won every near tie twice, at the
+    wall and again in the votes, so it was the wrong one for an hour."""
+    from custom_components.padspan_ha.model_store import room_from_geometry
+    for p, q, seed in (((5.4, 5.4, "main"), (7.7, 3.5, "upper"), 22), ((10.4, 2.5, "upper"), (4.3, 1.4, "main"), 208),
+                       ((1.8, 3.2, "main"), (8.0, 1.1, "upper"), 21)):
+        want = room_from_geometry(fs.EVEN.rooms, *q)
+        rows = [r for r in fs.walk(fs.coordinator(fs.EVEN, ON), fs.EVEN, [(900, p), (1800, q)], seed=seed) if r.t >= 1500]
+        assert sum(r.room == want for r in rows) >= 0.5 * len(rows), (q, want)
 
 
 def test_too_few_receivers_to_judge_a_floor_hold_none(monkeypatch):
