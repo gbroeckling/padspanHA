@@ -185,13 +185,30 @@ def start_mode_of(vs: Any) -> str:
 
 
 async def apply_start_mode(drv: Any, vs: Any, *, context=None) -> bool:
-    """Before every clean PadSpan starts (ws_robot_atlas._clean): the robot set to its "New cleans start as" mode.
+    """Before every clean PadSpan starts (ws_robot_atlas._clean, apply_start_mode_to_start): the robot set to its "New cleans start as" mode.
     A robot with no such switch (a Valetudo robot at its address, one with no cleaning-mode select): nothing."""
     setter = getattr(drv, "set_start_mode", None)
     mode = start_mode_of(vs)
     if mode == "last" or not callable(setter):
         return False
     return await setter(mode, context=context)
+
+
+async def apply_start_mode_to_start(drv: Any, vs: Any, *, context=None) -> bool:
+    """The card's Start (ws_vacuum.ws_vacuum_robot_control): a new clean, the robovac docked or idle, starts in its "New
+    cleans start as" mode, as a preset's does. Start on a clean going or held (its state, or Dreame's own `paused` on its
+    dock) goes on with that clean, and one on its way home may too: their mode is left alone. "Last used": nothing is
+    read."""
+    if start_mode_of(vs) == "last" or not drv.can_start():
+        return False
+    try:
+        status = (await drv.state()).get("status")
+    except vr.RobotError:                # it stopped answering while on the move: no new clean
+        return False
+    held = (getattr(drv._st(), "attributes", None) or {}).get("paused") is True
+    if held or status not in ("docked", "idle"):
+        return False
+    return await apply_start_mode(drv, vs, context=context)
 
 
 def registry(hass) -> Registry:

@@ -953,6 +953,10 @@ async def ws_vacuum_robot_control(hass: HomeAssistant, connection, msg) -> None:
             drv.ready()
             if vr.engine(hass, vs).running:
                 raise vr.RunRefused("busy", "Stop the run first")
+            if msg["action"] == "start":
+                # "New cleans start as", where this Start begins a new clean; refused, it is not started.
+                from .robot_ha import apply_start_mode_to_start  # noqa: PLC0415
+                await apply_start_mode_to_start(drv, vs, context=connection.context(msg))
             await drv.control(msg["action"], context=connection.context(msg))
             _beacon_note(hass, vs, msg["action"], how="card" if msg["action"] == "start" else None)
             connection.send_result(msg["id"], {"ok": True})
