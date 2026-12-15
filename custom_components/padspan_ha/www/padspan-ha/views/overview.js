@@ -4223,8 +4223,8 @@ export function renderClassic(ctx){
       quietRow,
     ]),
     sampleBanner,
-    locationHealthLine(ctx),
     whosWhere,
+    locationHealthLine(ctx),
   ].filter(Boolean));
   // Migration banner — show on overview if fabric is empty but maps have data
   {

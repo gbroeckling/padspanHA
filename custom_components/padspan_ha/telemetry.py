@@ -819,7 +819,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "wall_scale", "wall_card",                      # wall screens: the scale, and Settings' Wall screens card
     "wall_mode",                                    # wall screens: what counts as one, the build check, wall mode itself
     "busy_times", "calibration_matrix", "editions", "evidence_diagram", "house_activity",
-    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate",
+    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate", "location_health",
     "pan_zoom", "path_loss", "plan_viewer", "push_subscription", "radio_map",
     "room_color", "setup_status", "stack_transform", "tune_save_plan", "ui_error",
     "wall_geom", "whatif_placement", "wled_advanced", "wled_model", "wled_tab_backup",
