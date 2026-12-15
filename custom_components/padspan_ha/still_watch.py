@@ -19,8 +19,9 @@ more than by the first: two spots may have no receiver in common.
 While nothing has changed, everything heard since is about one place, so it is judged together:
 
   floor     each floor's mean score since the signal last changed. The lead another floor needs is the ordinary one,
-            shrinking with how long that has been (the doubt in a mean shrinks with the square root of what is in it).
-  room      a new room also has to lead the shown one in the votes of the last RECENT_WINDOWS by more than chance, and is
+            shrinking once that has been SMALL_AFTER windows (the doubt in a mean shrinks with the square root of what is
+            in it; sooner, a thing carried slowly about the house would be sent up and down by it).
+  room      a new room also has to lead the shown one in the votes of the last VOTE_WINDOWS by more than chance, and is
             one on that floor, whatever named it. (The floor follows the room shown: adaptive learning, taught by a wrong
             answer, could vote for that room in every near tie and so hold the wrong floor for days.)
 
@@ -28,9 +29,10 @@ So a wrong first answer is put right by what the device goes on sending, and a s
 judged this way only once its signal has been the same for SETTLED_WINDOWS; until then, and from the poll its signal
 changes, everything is as it is without this, but for adaptive learning's tie-break, which stays on the solve's floor.
 
-A move can be missed: the next room over may read the same. So nothing is ever held longer than RECENT_WINDOWS of steady
-evidence the other way: a floor by the ordinary lead in their mean, a room by their votes. And noise can look like a
-move: what was known before is kept aside for BACK_WINDOWS, and taken up again when the signal is back to it (step()).
+A move can be missed: the next room over may read the same. So nothing is held against steady evidence the other way: a
+floor that leads by the ordinary lead in each of RECENT_WINDOWS is taken, and a room by its votes in VOTE_WINDOWS. And
+noise can look like a move: what was known before is kept aside for BACK_WINDOWS, and taken up again when the signal is
+back to it by then (step()).
 
 No device is marked as fixed, nothing is learned from one that stands still and nothing is stored: a state is a few
 minutes of one device's readings, and it starts again when they change.
@@ -49,7 +51,7 @@ KEEP_WINDOWS = 15       # what is judged together reaches about this far back
 SMALL_AFTER = 5         # a lead smaller than the ordinary one moves a device to another floor only after this long
 BACK_WINDOWS = 1        # a signal back to what it was within this long was a swing
 RECENT_WINDOWS = 2      # steady evidence for this long is never held back: a floor's lead in each of them,
-VOTE_WINDOWS = 2        # ...and a room's votes in these
+VOTE_WINDOWS = 3        # ...and a room's votes in these
 REF_WINDOWS = 15        # what a receiver heard before: about this far back
 MIN_READINGS = 3        # readings, or polls, before a receiver has something to compare with
 SPREAD_MIN = 4.0        # dB squared: no receiver is steadier than 2 dB

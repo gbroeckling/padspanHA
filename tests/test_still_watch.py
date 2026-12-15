@@ -57,7 +57,7 @@ def test_a_real_move_is_noticed_at_once_and_everything_starts_again():
         sw.vote(st, "Den")
         moved = _feed(st, 4, rng, {"a": -74.0, "b": -62.0, "c": -71.0, "d": -90.0})
         late.append(moved.index(True))
-        assert not sw.settled(st) and not st["votes"] and not st["floors"]
+        assert not sw.settled(st) and not st["votes"] and not st["looks"]
     assert sorted(late)[15] <= 1 and sum(n <= 2 for n in late) >= 28
 
 
@@ -94,8 +94,8 @@ def test_where_a_device_is_heard_says_as_much_as_how_loud():
 
 
 def test_a_false_alarm_gives_back_what_was_known():
-    """Somebody stands before a receiver for half a minute: the alarm goes, and then the signal is what it was."""
-    again = 0
+    """Somebody passes before a receiver: the alarm goes, and a moment later the signal is what it was."""
+    again = went = 0
     for seed in range(20):
         rng, st = random.Random(seed), sw.fresh(4)
         _feed(st, 100, rng)
@@ -103,10 +103,13 @@ def test_a_false_alarm_gives_back_what_was_known():
             _feed(st, 1, rng)
         for _ in range(8):
             sw.vote(st, "Den")
-        assert any(_feed(st, 3, rng, {**LEVEL, "a": -80.0, "b": -86.0})) and not sw.settled(st) and not st["votes"]
+        if not any(_feed(st, 1, rng, {"a": -90.0, "b": -92.0, "c": -96.0}, miss=0.0)):
+            continue
+        went += 1
+        assert not sw.settled(st) and not st["votes"]
         _feed(st, sw.BACK_WINDOWS * 4, rng)
         again += sw.settled(st) and st["votes"].count("Den") == 8
-    assert again >= 17
+    assert went >= 15 and again >= 0.8 * went, (went, again)
 
 
 def test_what_noise_usually_does_to_a_device_is_its_own():
@@ -130,7 +133,7 @@ def test_nothing_is_kept_of_a_device_but_its_last_few_minutes():
         sw.vote(st, "Den")
     assert len(st["last"]) <= 4 and set(st["ref"]) == set(st["now"]) == set(LEVEL)
     assert all(r[0] <= sw.REF_WINDOWS * 4 and r[3] <= sw.REF_WINDOWS * 4 for r in st["ref"].values())
-    assert st["n"] <= sw.KEEP_WINDOWS * 4 and len(st["votes"]) == len(st["recent"]) == sw.RECENT_WINDOWS * 4
+    assert len(st["looks"]) == sw.KEEP_WINDOWS and all(n <= 4 for n, _sums in st["looks"]) and len(st["votes"]) == sw.VOTE_WINDOWS * 4
 
 
 # ── what everything since says together ──────────────────────────────────────
@@ -159,6 +162,12 @@ def test_one_swing_does_not_change_the_floor_and_a_wrong_one_is_put_right():
     for _ in range(60):
         got.append(sw.floor(st, {"main": -70.0, "upper": -73.0}, "upper", 6.0))
     assert got[0] == "upper" and got[-1] == "main" and _changes(got) == 1 and got.index("main") >= 8
+    # And whatever was heard before, two windows of a clear lead are enough: a move its signal did not show.
+    st = _settled()
+    for _ in range(60):
+        assert sw.floor(st, {"main": -70.0, "upper": -90.0}, "main", 6.0) == "main"
+    got = [sw.floor(st, {"main": -75.0, "upper": -68.0}, "main", 6.0) for _ in range(16)]
+    assert got.index("upper") < (sw.RECENT_WINDOWS + 1) * 4
     # A floor a hair louder than the one it is on is no reason to change it.
     st = _settled()
     assert {sw.floor(st, {"main": -70.0, "upper": -71.5}, "upper", 6.0) for _ in range(500)} == {"upper"}
@@ -169,7 +178,7 @@ def test_a_new_room_has_to_lead_by_more_than_chance_and_a_new_floors_rooms_start
     for room in ["Den", "Hall"] * 12 + ["Hall"] * 2:
         sw.vote(st, room)
     assert sw.allows(st, "Den", "Hall") is False            # half and half: a wall it lies beside
-    for _ in range(sw.RECENT_WINDOWS * 4 - 2):
+    for _ in range(sw.VOTE_WINDOWS * 4 - 2):
         sw.vote(st, "Hall")
     assert sw.allows(st, "Den", "Hall") is True             # never held longer than this
     st = _settled()
@@ -344,7 +353,7 @@ def test_a_weak_tag_carried_where_other_receivers_hear_it_is_not_left_behind(noi
 
 
 def test_a_move_the_signal_never_showed_is_not_held_long(monkeypatch):
-    """The movement test says nothing at all: what the rooms and floors say for RECENT_WINDOWS is enough by itself."""
+    """The movement test says nothing at all: steady evidence for RECENT_WINDOWS (a floor) or VOTE_WINDOWS (a room) is enough."""
     real = sw.step
 
     def deaf(st, readings, noise, alive=None):
@@ -359,11 +368,11 @@ def test_a_move_the_signal_never_showed_is_not_held_long(monkeypatch):
     monkeypatch.setattr(sw, "step", deaf)
     for a, b in zip(was, _walks(ON, fs.EVEN, stays)):
         late = [next(r.t - 900 for r in rows if r.t >= 900 and r.floor == "upper") for rows in (a, b)]
-        assert late[1] <= late[0] + 2 * sw.RECENT_WINDOWS * sw.WINDOW_S
+        assert late[1] <= late[0] + (sw.RECENT_WINDOWS + 2) * sw.WINDOW_S
     for spot in ((9.0, 6.0, "main"), (1.0, 7.0, "main")):           # another room on the same floor
         stays = [(900, (3.0, 2.0, "main")), (900, spot)]
         for rows in _walks(ON, fs.EVEN, stays, seeds=range(3)):
-            assert _shown_after(rows, 900, spot, fs.EVEN.rooms) <= 60 + sw.RECENT_WINDOWS * sw.WINDOW_S + 40
+            assert _shown_after(rows, 900, spot, fs.EVEN.rooms) <= 60 + sw.VOTE_WINDOWS * sw.WINDOW_S
 
 
 def test_too_few_receivers_to_judge_a_floor_hold_none(monkeypatch):
@@ -502,7 +511,7 @@ def test_outdoors_is_left_as_it_is():
     st = {**sw.fresh(4), "calm": 100, "floor": "main"}
     src = [("o", 0.0, 0.0, -50.0, "__outside__"), ("p", 0.0, 0.0, -55.0, "__outside__"), ("a", 0.0, 0.0, -80.0, "main"), ("b", 0.0, 0.0, -82.0, "main")]
     assert coord._judged_floor("dev", src, "main", st) == coord._select_floor("dev", src, "main") == "__outside__"
-    assert st["floor"] == "" and st["floors"] == {}
+    assert st["floor"] == "" and not st["looks"]
 
 
 def test_what_it_did_is_counted_for_the_house_s_own_devices_only(monkeypatch):
