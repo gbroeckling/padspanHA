@@ -3230,10 +3230,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _rf_on = self._room_floor_setting() and _still is None
                     if _rf_on:
                         _fl_sticky = self._solve_floor.get(key) or _fl_sticky
-                    if _still is None and self._floor_house is None:
+                    # The house's own weighing is worked out for its own devices only: a street's passers-by cost too much.
+                    _weigh = self._floor_house is not None and self.is_identified_object(key)
+                    if _still is None and not _weigh:
                         _best_floor = self._select_floor(key, _src_list, _fl_sticky)
                     else:
-                        _best_floor = self._judged_floor(key, _src_list, _fl_sticky, _still)
+                        _best_floor = self._judged_floor(key, _src_list, _fl_sticky, _still, _weigh)
 
                     # Cross-floor scanners take a slab penalty per SLAB CROSSED
                     # (issue #54), and — the part that matters for accuracy —
@@ -4517,9 +4519,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return next((fl for fl, rooms in self._floor_rooms.items() if room in rooms), "")
 
     def _judged_floor(self, key: str, src_list: list[tuple[str, float, float, float, str]], sticky: str,
-                      still: dict[str, Any] | None) -> str:
-        """_select_floor, by what this house's test says to weigh (_floor_house), and for a device whose signal has not
-        changed (still) the floor everything since says together.
+                      still: dict[str, Any] | None, weigh: bool = False) -> str:
+        """_select_floor, by what this house's test says to weigh (weigh: _floor_house), and for a device whose signal
+        has not changed (still) the floor everything since says together.
 
         For that one the floor held is the shown room's own. _device_floor follows only rooms with a receiver in them,
         so a device shown in a room without one went on being judged from the floor it was on before.
@@ -4528,9 +4530,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sticky = self._room_floor_of(self._confirmed_room.get(key)) or sticky
         loud = loudest_two((_sf, _rssi) for _src, _sx, _sy, _rssi, _sf in src_list)
         if is_outdoor_floor(sticky) or is_outdoor_floor(max(loud, key=lambda f: loud[f], default="")):
-            return self._select_floor(key, src_list, sticky, loud)      # outdoors stays the loudest two's
+            if still is not None:
+                still["floor"] = ""         # outdoors stays the loudest two's, and its rooms are not kept out
+            return self._select_floor(key, src_list, sticky, loud)
         scores = loud_indoors(loud, {*loud, *self._floor_rooms})
-        if self._floor_house is not None:
+        if weigh and self._floor_house is not None:
             house, weights = self._floor_house
             loud = scores = house.scores(scores, {s: r for s, _x, _y, r, _f in src_list}, weights)
         best = self._select_floor(key, src_list, sticky, loud)
@@ -4542,7 +4546,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 best, scores = kept, _still_watch.means(still)
                 if kept != before:
                     self._stayed(key, "corrected")
-        if self._floor_house is not None and best in scores:
+        if weigh and best in scores:
             self._floor_lead[key] = scores[best] - max((v for f, v in scores.items() if f != best), default=-math.inf)
         return best
 

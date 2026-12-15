@@ -284,6 +284,17 @@ def test_the_floor_held_is_the_shown_rooms_own():
     assert coord._judged_floor("dev", src, "upper", sw.fresh(4)) == "main"
 
 
+def test_outdoors_is_left_as_it_is():
+    """The loudest receivers are outside: the floor is the ordinary rule's, and a settled floor keeps no outdoor room out."""
+    coord = fs.coordinator(fs.EVEN, ON)
+    coord._floor_rooms = {"main": {"Den": {}}, "__outside__": {"Shed": {}}}
+    coord._confirmed_room["dev"] = "Den"
+    st = {**sw.fresh(4), "calm": 100, "floor": "main"}
+    src = [("o", 0.0, 0.0, -50.0, "__outside__"), ("p", 0.0, 0.0, -55.0, "__outside__"), ("a", 0.0, 0.0, -80.0, "main"), ("b", 0.0, 0.0, -82.0, "main")]
+    assert coord._judged_floor("dev", src, "main", st) == coord._select_floor("dev", src, "main") == "__outside__"
+    assert st["floor"] == "" and st["floors"] == {}
+
+
 def test_what_it_did_is_counted_for_the_house_s_own_devices_only(monkeypatch):
     from custom_components.padspan_ha import telemetry as T
     assert all(T.event_allowed(f"stay_put:{w}") for w in ("held", "corrected", "gap_kept")) and not T.event_allowed("stay_put:Garage")
