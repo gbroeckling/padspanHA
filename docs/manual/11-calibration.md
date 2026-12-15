@@ -141,9 +141,8 @@ heard: check its Bluetooth is on and it is near a receiver.
 
 ## Beacon Tune
 
-**Beacon Tune** (experimental) is for Bluetooth beacons that stay in one place: a tag on a shelf, a
-key finder by the door, a fixed iBeacon. You mark where each one really is, and PadSpan keeps
-learning from it while it sits there.
+**Beacon Tune** (experimental) takes a calibration point from a Bluetooth beacon where it is: you put
+the beacon somewhere, mark that spot on the plan, and PadSpan reads it there for 60 seconds.
 
 1. Pick the floor, choose the beacon in **select beacon to add** (devices you have named or follow)
    and choose **Add to map**.
@@ -156,9 +155,16 @@ beacon is shown in its pinned room instead of having its room worked out, so pin
 moves. A device PadSpan knows moves (a phone with its key, a tag you follow) is never pinned, even
 ticked. Every beacon you place gets the one capture, then goes back to live tracking.
 
-With **Auto-Cal: ON** (the default), a pinned beacon that sits still adds a fresh calibration point
-now and then, at most once every 10 minutes and 50 points a beacon; they are marked [auto] on the
-Model tab.
+**Auto-Cal** is about the points PadSpan takes by itself. While it is on, PadSpan adds a point from
+every pinned beacon, at most once every 10 minutes and 50 points a beacon, at the spot where the beacon
+is pinned. It doesn't check that the beacon is there. These points are marked [auto] on the Model tab.
+
+PadSpan is moving away from them: a calibration point should be a spot where somebody stood with a
+beacon. A new installation starts with Auto-Cal off. **In a house that already has such points nothing
+changes by itself**: the points stay, positions go on as they are, and Auto-Cal stays as it was.
+Calibration tells an administrator once, in a card, how many there are, with **Stop new ones** and
+**Leave it on**. Where some are from beacons that are no longer pinned, the card has **Remove them** for
+those (backed up first). With Auto-Cal off PadSpan takes none, whether Adaptive Learning is on or not.
 
 Moving a beacon starts another capture. Moving the same beacon three times in a few minutes asks
 about a "hard relocation": **OK** deletes that beacon's earlier Beacon Tune points. Choose OK only if

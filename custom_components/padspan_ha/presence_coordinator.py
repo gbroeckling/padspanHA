@@ -5102,6 +5102,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ── Beacon auto-calibration ────────────────────────────────────────────
 
+    def _auto_points_on(self) -> bool:
+        """Whether PadSpan takes calibration points by itself from pinned beacons here: Beacon Tune's Auto-Cal and
+        nothing else, for both paths below. Off is off: Adaptive Learning, on, used to take them all the same. A
+        setting that can't be read takes none. The points already there are never this switch's to touch."""
+        st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        return (getattr(st, "data", None) or {}).get("beacon_auto_calibrate") is True
+
     def _autocal_room(self, pin: dict, live_obj: dict | None) -> str:
         """A pin's room for an auto point: kept only when the live pass applied it.
 
@@ -5141,17 +5148,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         smallest vector that can prefer one place over another, the same
         rule the live k-NN query applies to itself.
         """
-        try:
-            _st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-            if _st:
-                _auto_cal = _st.data.get("beacon_auto_calibrate", True)
-                _adaptive = _st.data.get("adaptive_learning_enabled", False)
-                # Auto-calibrate if either beacon_auto_calibrate or adaptive_learning is on
-                if not _auto_cal and not _adaptive:
-                    return
-        except Exception:
-            _QUIET_COUNTS["presence:beacon_cal_settings"] += 1
-            pass
+        if not self._auto_points_on():
+            self._beacon_autocal_buf.clear()       # nothing gathered before the press is used after it
+            return
 
         cal_store = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if not cal_store:
@@ -5223,6 +5222,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         reading — the auto point AUTOCAL_HYGIENE deletes — on every map save
         that carried beacons (Restore from backup, migration Revert).
         """
+        if not self._auto_points_on():
+            return 0
         cal_store = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if not cal_store:
             return 0

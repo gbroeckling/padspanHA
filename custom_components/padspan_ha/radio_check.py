@@ -2,33 +2,56 @@
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
 # See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
-"""I think this radio is incorrectly placed: receivers worked out in the background (pure; no Home Assistant).
+"""Is this receiver placed right? Worked out in the background (pure; no Home Assistant).
 
 The owner, 2026-12-11: "in the background builds for a 'i think this radio is incorrectly placed', and some actions
 around that too. This requires some smart calculations, dig deep", and "make sure none of this creates fabric issues".
-Two tests:
+The design he approved that day: three tests, each on evidence of its own, "speaking only when two agree or one is very
+strong". A receiver named here is a question for the person who hung it, never a fact about where it is.
 
-  fits     where its signal fits best, by the radio model positions use (radio_model.py): how strong each beacon, phone
-           and the robot's tag is, learnt from every OTHER receiver, makes each reading of this one a distance, with the
-           walls and floors between put back. Over the owner's spots and the robot's, each stay once. It is named only
-           where another place, FAR_M or more away, explains its readings clearly better (PLACE_BETTER) AND the one
-           test (fabric_judge.py) says live positions get no worse with it there, on the owner's spots and on the
-           robot's. Only ever on the floor it is placed on: split levels and open stairs carry a signal, and readings
-           put receivers on the next floor that were placed right (the owner's house, 2026-12-11: "Both placed right").
-  changed  the same spot read twice: an older calibration point and a robot spot within NEAR_M of it, read later.
+  fits     where its signal fits best, over the points a person collected and the robovac's room location runs, each
+           stay once (the points PadSpan takes by itself from a pinned beacon are no evidence here: nobody checked that
+           the beacon was there): how strong each beacon, phone and the robovac's tag is, learnt from every OTHER receiver (radio_model.py),
+           makes each reading of this one a distance, with the walls and floors between put back. It doubts a receiver
+           that another place on its floor, FAR_M or more away, explains clearly better (PLACE_BETTER). Never another
+           floor: split levels and open stairs carry a signal, and readings put receivers on the next floor that were
+           placed right ("Both placed right").
+  pauses   the same over the Beacon improvement program's pauses alone: the robovac exactly placed and standing still.
+           A pause the program added to calibration is read here and never in "fits", so two agreeing are two looks.
+  changed  the same spot read twice: an older point a person collected and a robovac spot within NEAR_M of it, read later.
            Per receiver, its reading against the median of the others both times (median-centred: another sender and
            its power cancel). A phone at 1 m and the tag at the floor see some receivers differently all the time; that
            is no change. So a receiver is "changed" only where that difference STEPS at a date: the pairs whose point
            is older than the step disagree by STEP_DB or more with the pairs whose point is newer, each side with
-           STRONG_PAIRS pairs or more. A pair counts for a receiver only where the OTHER receivers agree it is one spot
+           CHANGED_PAIRS pairs or more. A pair counts for a receiver only where the OTHER receivers agree it is one spot
            read twice (their changes under QUIET_DB). Then it was moved, swapped or re-powered between the newest point
            before the step and the oldest after it.
 
+Two agree (said): "fits" and "pauses" when their places are within AGREE_M of each other; "changed" with either of them
+(with both, when they point to different places, no place is given). A place is also only said when live positions get
+no worse with the receiver there (fabric_judge.py, the one test of the fabric): a doubt positions would pay for is
+dropped. So no test speaks alone, and no overall score makes up for a second test.
+
+One is very strong by a margin that receivers placed right don't reach. The figures are from 240 made-up houses, 2,160
+receivers placed right, with 4 to 6 walls missing from the map and 4 to 6 dB of fading (tests/test_radio_check.py keeps
+a few such houses):
+  - a place test alone: over STRONG_STAYS of a person's stays or STRONG_PAUSES of the robovac's, the other place leaves
+    at most half the misfit (STRONG_RATIO) AND takes off STRONG_GAP_DB or more. 6 dB is what PadSpan takes for one wall.
+    A wall nobody drew shifts every reading past it, however many there are, so more readings don't make a wrong place
+    any less convincing: there it took off up to about 3 dB. The margin is twice that. None of the receivers placed
+    right reached it, where PLACE_BETTER alone doubted one in twenty. It is not said where the other place test had
+    enough to go on and did not agree.
+  - "changed" alone: STRONG_STEP, half as much again as two tests need, over STRONG_PAIRS pairs each side: of 10,800
+    receivers nobody had touched, one was named.
+With two place tests agreeing, one of 1,362 placed right was named, and 132 of 153 that really were 4 m or more away.
+
 The fabric's own rule (calibration_store._readings_to_map): what the fingerprint match compares is the readings' SHAPE,
 so a receiver that changed after points were taken makes every older point near it look wrong. Cleanup (vacuum_findings
-cleanup_points) asks this first, so good points are never blamed for a radio.
+cleanup_points) asks this first, so good points are never blamed for a receiver. "doubted" is every receiver any test
+doubts: not shown to anybody, it only keeps points from being blamed for one.
 
-Nothing here changes anything: the actions are the Cleanup card's, each by the owner's press (cleanup.py).
+Nothing here changes anything: the actions are the Cleanup card's, each by the owner's press (cleanup.py). Leaving a
+receiver out, or switching it off, is never one of them.
 """
 
 from __future__ import annotations
@@ -40,7 +63,7 @@ from typing import Any
 
 from . import fabric_judge as fj
 from . import radio_model as rm
-from .calibration_store import is_beacon_auto_point, is_robot_point
+from .calibration_store import is_beacon_auto_point, is_owner_point, is_robot_point
 
 NEAR_M = 1.0                 # "the same spot": a robot spot this near a calibration point
 STEP_DB = 6.0                # a receiver's centred reading stepped by this much at a date
@@ -48,14 +71,19 @@ CHANGED_PAIRS = 3            # pairs on each side of the step, at least
 STEP_GAP_S = 86400.0         # a step falls between two calibration sessions: the points either side a day apart or more
 QUIET_DB = 2.5               # the other receivers' own steps stay under this (median): only that one changed
 MIN_SHARED = 4               # receivers a pair must share (the median needs company)
-STRONG_PAIRS = 2 * CHANGED_PAIRS   # "changed" without the fit: this many pairs each side...
-STRONG_STEP = 1.5 * STEP_DB        # ...and this big a step
-FAR_M = 2.5                  # nearer than this is the fit's own error
+STRONG_PAIRS = 8             # "changed" alone: this many pairs each side...
+STRONG_STEP = 1.5 * STEP_DB  # ...and this big a step
+FAR_M = 3.0                  # nearer than this is the fit's own error
 PLACE_BETTER = 0.85          # the best place's misfit at most this share of the placed one's
-PLACE_STAYS = 5              # the owner's stays that heard it, or
-PLACE_ROBOT = 40             # ...this many of the robot's
-ROBOT_USED = 60              # of the robot's stays, this many (spread over its cleans)...
-ROBOT_WEIGHT = 30.0          # ...together weighing at most this many of the owner's
+PLACE_STAYS = 8              # a person's stays that heard it (a place, a level and a slope: fewer fit anything), or
+PLACE_ROBOT = 40             # ...this many of the robovac's
+AGREE_M = 2.5                # "fits" and "pauses" mean one place: their best spots this near each other
+STRONG_RATIO = 0.5           # a place test alone: at most this share of the placed one's misfit left...
+STRONG_GAP_DB = 6.0          # ...and this many dB taken off: more than one wall not on the map...
+STRONG_STAYS = 3 * PLACE_STAYS     # ...over this many of a person's stays,
+STRONG_PAUSES = 2 * PLACE_ROBOT    # or of the robovac's
+ROBOT_USED = 60              # of the robovac's stays, this many (spread over its cleans)...
+ROBOT_WEIGHT = 30.0          # ...together weighing at most this many of a person's
 COARSE_M, FINE_M, COARSE_KEEP = 1.0, 0.5, 3
 KINDS = ("misplaced", "changed")
 
@@ -157,20 +185,17 @@ def _box(geometry: dict, floor: str) -> tuple[float, float, float, float] | None
     return (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)) if bs else None
 
 
-def misplaced(points: list[dict], readings: list[dict], site: Any, geometry: dict, *, kind: str = "visits",
-              excluded: frozenset[str] = frozenset(), names: dict[str, str] | None = None) -> dict[str, dict]:
-    """source -> {"kind", "placed", "found" (with "distance_m"), "spots", "rms_before", "rms_after",
-    "live": fabric_judge.compared} for each receiver the fit test names. points: calibration's; readings: the robot's
-    that are not among them."""
-    at = fj.rooms(geometry)
-    own = rm.visits([p for p in points if not is_robot_point(p.get("label"))], excluded)
-    rob = [v for v in rm.visits([p for p in points if is_robot_point(p.get("label"))] + list(readings or ()), excluded) if v["robot"]]
-    vs = own + rob
+def fits_elsewhere(vs: list[dict], site: Any, geometry: dict, at: Any) -> dict[str, dict | None]:
+    """The place test over one set of evidence, as stays (radio_model.visits): every receiver with enough to go on ->
+    None (nothing against where it is placed), or {"placed", "found" (with "distance_m"), "spots", "stays" (a person's
+    among them), "rms_before", "rms_after"} where another place on its floor, FAR_M or more away, explains it clearly
+    better (PLACE_BETTER). One test's word: said() decides whether anybody hears it."""
+    own, rob = [v for v in vs if not v["robot"]], [v for v in vs if v["robot"]]
     if len(own) < rm.MIN_VISITS and len(rob) < PLACE_ROBOT:
         return {}
     cells = rm.cells(vs, rm.terms(vs, site))
-    floors = [f for f in {str(g.get("floor_id") or "") for g in (geometry or {}).values() if isinstance(g, dict)} if f and f != "__outside__"]
-    cand: list[tuple[float, str, dict]] = []
+    floors = {str(g.get("floor_id") or "") for g in (geometry or {}).values() if isinstance(g, dict)} - {"", "__outside__"}
+    out: dict[str, dict | None] = {}
     for src, pos in sorted(site.positions.items()):
         fl = pos[2]
         heard = [v for v in own if src in v["rx"] and v["floor_id"] != "__outside__"]
@@ -190,29 +215,41 @@ def misplaced(points: list[dict], readings: list[dict], site: Any, geometry: dic
         before = misfit(pos[0], pos[1])
         best = _search(misfit, lambda x, y: bool(at(x, y, fl)), _box(geometry, fl))
         far = math.dist(pos[:2], best[1:]) if best else 0.0
+        out[src] = None
         if best is None or best[0] > PLACE_BETTER * before or far < FAR_M:
             continue
-        cand.append((best[0] / before, src, {
-            "source": src, "name": (names or {}).get(src) or src, "kind": "moved",
-            "placed": {"x_m": round(pos[0], 2), "y_m": round(pos[1], 2), "floor_id": fl, "room": at(pos[0], pos[1], fl)},
-            "found": {"x_m": best[1], "y_m": best[2], "floor_id": fl, "room": at(best[1], best[2], fl), "distance_m": round(far, 1)},
-            "spots": n_all, "rms_before": round(before, 1), "rms_after": round(best[0], 1)}))
-    if not cand:
-        return {}
-    kw = {"readings": readings, "kinds": (kind,), "excluded": excluded}
-    now = fj.judge(points, site, at, **kw)
-    if fj.deciding(now) is None:
-        return {}
-    out = {}
-    for _ratio, src, f in sorted(cand, key=lambda c: c[:2]):
-        then = fj.judge(points, fj.moved_receivers(site, {src: f["found"]}), at, **kw)
-        # A better fit that live positions pay for is not a place: the sets with spots enough to say so, together no
-        # worse, and neither by more than the test's own noise.
-        up = [then[s][kind]["loss"] - now[s][kind]["loss"] for s, least in (("own", fj.OWN_MIN), ("robot", fj.ROBOT_MIN))
-              if now[s][kind]["spots"] >= least]
-        if sum(up) <= 0 and max(up) <= fj.MARGIN / 2:
-            out[src] = {**f, "live": fj.compared(now, then, kind)}
+        out[src] = {"placed": {"x_m": round(pos[0], 2), "y_m": round(pos[1], 2), "floor_id": fl, "room": at(pos[0], pos[1], fl)},
+                    "found": {"x_m": best[1], "y_m": best[2], "floor_id": fl, "room": at(best[1], best[2], fl), "distance_m": round(far, 1)},
+                    "spots": n_all, "stays": len(heard), "rms_before": round(before, 1), "rms_after": round(best[0], 1)}
     return out
+
+
+def very_strong(f: dict) -> bool:
+    """A place test alone, past any margin a house with its receivers placed right reaches (the module's own words)."""
+    return (f["rms_after"] <= STRONG_RATIO * f["rms_before"] and f["rms_before"] - f["rms_after"] >= STRONG_GAP_DB
+            and (f["stays"] >= STRONG_STAYS or f["spots"] - f["stays"] >= STRONG_PAUSES))
+
+
+def said(src: str, fits: dict[str, dict | None], pauses: dict[str, dict | None], ch: dict | None, holds: Any) -> dict | None:
+    """What may be said of one receiver from its three tests: {"agree": the tests that say it, "found": where its
+    signal fits or None}, or None: nothing. holds(place): live positions get no worse with it there."""
+    a, b = fits.get(src), pauses.get(src)
+    place, tests = None, []
+    if a and b:
+        xa, xb = a["found"], b["found"]
+        if math.dist((xa["x_m"], xa["y_m"]), (xb["x_m"], xb["y_m"])) <= AGREE_M:
+            place, tests = {**xa, "x_m": round((xa["x_m"] + xb["x_m"]) / 2, 2), "y_m": round((xa["y_m"] + xb["y_m"]) / 2, 2)}, ["fits", "pauses"]
+        elif ch:
+            return {"agree": ["changed", "fits", "pauses"], "found": None}      # all three doubt it; where, they don't agree
+    elif a or b:
+        name, f, other = ("fits", a, pauses) if a else ("pauses", b, fits)
+        if ch or (very_strong(f) and src not in other):       # in `other`: it looked, and did not say so
+            place, tests = f["found"], [name]
+    if place is not None and not holds(place):
+        place, tests = None, []
+    if ch and (tests or (min(ch["pairs_before"], ch["pairs_after"]) >= STRONG_PAIRS and abs(ch["step_db"]) >= STRONG_STEP)):
+        tests = ["changed", *tests]
+    return {"agree": tests, "found": place} if tests else None
 
 
 def _search(misfit, inside, box) -> tuple[float, float, float] | None:
@@ -228,42 +265,71 @@ def _search(misfit, inside, box) -> tuple[float, float, float] | None:
 
 
 def check(cal_points: list[dict], positions: dict, rooms: dict | None, run_points: list[dict], pause_points: list[dict],
-          site: Any = None, *, kind: str = "visits", excluded: frozenset[str] = frozenset()) -> dict[str, Any]:
-    """Every receiver the two tests name: {"radios": [{"source", "name", "kind" (KINDS), "agree" (the tests that said
-    it), "placed", "found" (where it fits, or None), "since" (changed between, or None), "tests": each test's own
-    numbers}], "spots": {"runs", "pauses", "points"}}. cal_points: calibration's; rooms: the fabric's geometry;
-    run_points: the room runs' robot points and kept stops; pause_points: the Beacon program's readings
-    (vacuum_findings.beacon_points); site: the solver's inputs (heldout.SpatialSite), None: no fit test. Pure."""
+          site: Any = None, *, kind: str = "visits", excluded: frozenset[str] = frozenset(),
+          cleans: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """Every receiver two of the three tests doubt, or one very strongly: {"radios": [{"source", "name", "kind" (KINDS),
+    "agree" (the tests that said it), "placed", "found" (where its signal fits, or None), "since" (changed between, or
+    None), "live" (fabric_judge.compared with it there, or None), "tests": each test's own numbers}], "doubted": every
+    source any test doubts, "spots": {"runs", "pauses", "points"}}. cal_points: calibration's; rooms: the fabric's
+    geometry; run_points: the robovac's points in calibration and its runs' kept stops; pause_points: all the Beacon
+    program's readings (vacuum_findings.beacon_points); cleans: the program's cleans that added points; site: the
+    solver's inputs (heldout.SpatialSite), None: no place test. Pure."""
+    from .vacuum_findings import readings_beside  # noqa: PLC0415
+    from .vacuum_use import owner_of  # noqa: PLC0415
     rooms = rooms or {}
-    raw = [p for p in cal_points or () if isinstance(p, dict) and not is_robot_point(p.get("label"))]
+    raw = [p for p in cal_points or () if isinstance(p, dict) and is_owner_point(p.get("label"))]
     runs = [p for p in run_points or () if isinstance(p, dict) and is_robot_point(p.get("label"))]
-    robot = runs + list(pause_points or [])
-    names = {str(r.get("source")): str(r["name"]) for p in raw + robot for r in p.get("scanner_readings") or ()
-             if isinstance(r, dict) and r.get("name") and r["name"] != r.get("source")}
-    # The fit and its test of live positions on calibration as it is (the robot's own points in it), and beside it the
-    # robot's spots that are not calibration points: each spot once, and the model judged is the one in use.
-    in_cal = [p for p in cal_points or () if isinstance(p, dict) and is_robot_point(p.get("label"))]
-    have = {str(p.get("id")) for p in in_cal}
-    beside = [p for p in robot if str(p.get("id")) not in have]
-    fits = misplaced(raw + in_cal, beside, site, rooms, kind=kind, excluded=excluded, names=names) if site is not None else {}
+    pause_points = list(pause_points or [])
+    beside = readings_beside(cal_points, pause_points)                # each spot once, where the two are read together
+    robot = runs + beside
+    names = {str(r.get("source")): str(r["name"]) for p in [*(cal_points or ()), *robot] if isinstance(p, dict)
+             for r in p.get("scanner_readings") or () if isinstance(r, dict) and r.get("name") and r["name"] != r.get("source")}
+    at = fj.rooms(rooms)
+    fits: dict[str, dict | None] = {}
+    pauses: dict[str, dict | None] = {}
+    if site is not None:
+        program = set(cleans) | {str(p["outing"]) for p in pause_points if p.get("outing")}
+        fits = fits_elsewhere(rm.visits(raw + [p for p in runs if owner_of(p) not in program], excluded), site, rooms, at)
+        pauses = fits_elsewhere([v for v in rm.visits(pause_points, excluded) if v["robot"]], site, rooms, at)
     # A beacon's stay at a spot is one look at it, not fifty; each day's apart, as a step is dated by them.
     days: dict[str, list[dict]] = {}
     for p in raw:
         days.setdefault(str(p.get("collected_at") or "")[:10], []).append(p)
     moved = changed([p for d in days.values() for p in rm.merged(d)], robot)
-    at = fj.rooms(rooms)
+
+    kw = {"readings": beside, "kinds": (kind,), "excluded": excluded}
+    now: list[dict] = []                                              # as it is, worked out once, when a place is asked about
+    live: dict[str, dict | None] = {}
+
+    def holds(src: str, place: dict) -> bool:
+        """Live positions are no worse with the receiver there: the sets with spots enough to say so, together no
+        worse, and neither by more than the test's own noise."""
+        if not now:
+            now.append(fj.judge(cal_points, site, at, **kw))
+        if fj.deciding(now[0]) is None:
+            return False
+        then = fj.judge(cal_points, fj.moved_receivers(site, {src: place}), at, **kw)
+        up = [then[s][kind]["loss"] - now[0][s][kind]["loss"] for s, least in (("own", fj.OWN_MIN), ("robot", fj.ROBOT_MIN))
+              if now[0][s][kind]["spots"] >= least]
+        live[src] = fj.compared(now[0], then, kind)
+        return sum(up) <= 0 and max(up) <= fj.MARGIN / 2
+    doubted = sorted({k for t in (fits, pauses) for k, f in t.items() if f} | set(moved))
     out = []
-    for src in sorted(set(fits) | set(moved)):
-        f, ch = fits.get(src), moved.get(src)
-        if f is None and not (ch["pairs_before"] >= STRONG_PAIRS and ch["pairs_after"] >= STRONG_PAIRS
-                              and abs(ch["step_db"]) >= STRONG_STEP):
+    for src in doubted:
+        v = said(src, fits, pauses, moved.get(src), lambda place, src=src: holds(src, place))
+        if v is None:
             continue
+        found = v["found"]
         pos = (positions or {}).get(src) or {}
-        placed = f["placed"] if f else ({"x_m": pos["x_m"], "y_m": pos["y_m"], "floor_id": pos.get("floor_id"),
-                                         "room": at(float(pos["x_m"]), float(pos["y_m"]), str(pos.get("floor_id") or ""))}
-                                        if isinstance(pos.get("x_m"), (int, float)) and isinstance(pos.get("y_m"), (int, float)) else None)
-        out.append({"source": src, "name": names.get(src) or src,
-                    "kind": "misplaced" if f else "changed",
-                    "agree": (["fits"] if f else []) + (["changed"] if ch else []), "placed": placed,
-                    "found": f["found"] if f else None, "since": ch["since"] if ch else None, "tests": {"fits": f, "changed": ch}})
-    return {"radios": out, "spots": {"runs": len(runs), "pauses": len(pause_points or []), "points": len(raw)}}
+        placed = ({"x_m": round(float(pos["x_m"]), 2), "y_m": round(float(pos["y_m"]), 2), "floor_id": pos.get("floor_id"),
+                   "room": at(float(pos["x_m"]), float(pos["y_m"]), str(pos.get("floor_id") or ""))}
+                  if isinstance(pos.get("x_m"), (int, float)) and isinstance(pos.get("y_m"), (int, float)) else None)
+        if found and placed:
+            found = {**found, "room": at(found["x_m"], found["y_m"], found["floor_id"]),
+                     "distance_m": round(math.dist((found["x_m"], found["y_m"]), (placed["x_m"], placed["y_m"])), 1)}
+        ch = moved.get(src) if "changed" in v["agree"] else None
+        out.append({"source": src, "name": names.get(src) or src, "kind": "misplaced" if found else "changed",
+                    "agree": v["agree"], "placed": placed, "found": found, "since": ch["since"] if ch else None,
+                    "live": live.get(src) if found else None,
+                    "tests": {"fits": fits.get(src), "pauses": pauses.get(src), "changed": moved.get(src)}})
+    return {"radios": out, "doubted": doubted, "spots": {"runs": len(runs), "pauses": len(pause_points), "points": len(raw)}}

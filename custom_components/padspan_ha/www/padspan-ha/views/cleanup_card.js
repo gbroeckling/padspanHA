@@ -17,8 +17,9 @@
 // old points is the receiver's fault, not theirs), then the points, a beacon's stay at one spot as one. Every change:
 // one at a time, a confirm that says exactly what changes and what it does to live positions over the whole house and
 // to the robot's own readings near it (worse said so), a second question for a point the owner placed by hand, a
-// backup first (the server's), and an Undo below. "What the robot found" names the same receivers in the same words
-// (receiverWords) and opens this card.
+// backup first (the server's), and an Undo below. A receiver here is a question, never a fact about where it is: only
+// the person who hung it knows, so It's placed right comes first, and moving it asks whether it really is there.
+// "What the robot found" names the same receivers in the same words (receiverWords) and opens this card.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
@@ -48,13 +49,13 @@ const num = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) /
 const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robovac's") };
 const KIND = {
   misplaced: (r) => r.found
-    ? t("Seems placed in the wrong spot: its signal fits {m} m from where it is placed.", { m: num(Math.hypot((r.found.x_m || 0) - ((r.placed || {}).x_m || 0), (r.found.y_m || 0) - ((r.placed || {}).y_m || 0))) })
-    : t("Seems placed in the wrong spot."),
+    ? t("Worth a look: its signal fits better {m} m from where the map has it. That is a guess from signal strength, not where it is.", { m: num(r.found.distance_m ?? Math.hypot((r.found.x_m || 0) - ((r.placed || {}).x_m || 0), (r.found.y_m || 0) - ((r.placed || {}).y_m || 0))) })
+    : t("Worth a look: its signal doesn't fit where the map has it."),
   changed: (r) => (r.since && r.since.after && r.since.before)
     ? t("Seems moved, swapped or re-powered between {after} and {before}: the points taken before then no longer match it.", { after: day(r.since.after), before: day(r.since.before) })
     : t("Seems moved, swapped or re-powered since the points near it were taken."),
 };
-const TESTS = { fits: () => t("where its signal fits"), changed: () => t("a change since calibration") };
+const TESTS = { fits: () => t("where its signal fits"), pauses: () => t("the robovac's pauses"), changed: () => t("a change since calibration") };
 
 /** What the check says of a receiver ({kind, placed, found, since}), on every card that names it. */
 export const receiverWords = (r) => (KIND[r.kind] || (() => String(r.kind || "")))(r);
@@ -77,7 +78,7 @@ function showMap(r){
   pic.innerHTML = svg;
   const key = document.createElement("div");
   key.style.cssText = S.muted;
-  key.textContent = t("Red: where it is placed. Green: where its signal fits.");
+  key.textContent = t("Red: where the map has it. Green: where its signal fits better, a guess.");
   box.append(pic, key);
   return box;
 }
@@ -121,7 +122,7 @@ export function createCleanupCard(host){
     const pv = st.pending.pv;
     const c = mk("div", S.confirm);
     c.setAttribute("data-cleanup", "confirm");
-    c.appendChild(mk("div", "font-size:12px;font-weight:600", t("Move {name} to where its signal fits? The map is backed up first, and you can undo it below.", { name: r.name || r.source })));
+    c.appendChild(mk("div", "font-size:12px;font-weight:600", t("Does {name} really hang there? Move it only if you know it does: signals alone can be wrong. The map is backed up first, and you can undo it below.", { name: r.name || r.source })));
     if (liveLine(pv.live)) c.appendChild(mk("div", S.muted, liveLine(pv.live)));
     if (pv.worse) c.appendChild(mk("div", S.bad, t("This change makes PadSpan's positions worse. You can still apply it.")));
     const row = mk("div", S.row);
@@ -168,28 +169,29 @@ export function createCleanupCard(host){
     box.appendChild(mk("div", "font-size:13px;font-weight:600", r.name || r.source));
     box.appendChild(mk("div", "font-size:12px", receiverWords(r)));
     box.appendChild(mk("div", S.muted, t("Found by: {tests}.", { tests: (r.agree || []).map(k => (TESTS[k] || (() => k))()).join(", ") })
+      + ((r.agree || []).length === 1 ? " " + t("One check alone, and a very strong one.") : "")
       + (r.explains ? " " + tn(r.explains, "It explains {n} strike against your points.", "It explains {n} strikes against your points.") : "")));
     if (st.pending && st.pending.kind === "map" && st.pending.id === r.source) {
       const m = showMap(r);
       if (m) box.appendChild(m);
     }
     const row = mk("div", S.row);
-    if (r.found && typeof r.found.x_m === "number") row.appendChild(button(t("Move it there"), S.primary, async () => {
-      st.pending = { kind: "radio", id: r.source, pv: await call("cleanup_preview", { source: r.source, action: "move" }) };
-    }, "radio-move"));
-    if (r.since && r.since.before) row.appendChild(button(t("Ignore its readings from before {date}", { date: day(r.since.before) }), S.btn, async () => {
-      if (!(await host.ask(t("Set {name}'s readings in points taken before {date} aside? Nothing is deleted: they are kept, and Undo below puts them back.", { name: r.name || r.source, date: day(r.since.before) }), t("Set aside")))) return;
-      await call("cleanup_radio_act", { source: r.source, action: "aside" });
-      host.toast(t("Done. Undo is below."));
-      await load(false);
-    }, "radio-aside"));
-    row.appendChild(button(t("It's placed right"), S.btn, async () => {
+    row.appendChild(button(t("It's placed right"), S.primary, async () => {
       await call("cleanup_radio_act", { source: r.source, action: "right" });
       await load(false);
     }, "radio-right"));
     if (r.found && typeof r.found.x_m === "number") row.appendChild(button(t("Show me"), S.btn, async () => {
       st.pending = st.pending && st.pending.kind === "map" && st.pending.id === r.source ? null : { kind: "map", id: r.source };
     }, "radio-show"));
+    if (r.since && r.since.before) row.appendChild(button(t("Ignore its readings from before {date}", { date: day(r.since.before) }), S.btn, async () => {
+      if (!(await host.ask(t("Set {name}'s readings in points taken before {date} aside? Nothing is deleted: they are kept, and Undo below puts them back.", { name: r.name || r.source, date: day(r.since.before) }), t("Set aside")))) return;
+      await call("cleanup_radio_act", { source: r.source, action: "aside" });
+      host.toast(t("Done. Undo is below."));
+      await load(false);
+    }, "radio-aside"));
+    if (r.found && typeof r.found.x_m === "number") row.appendChild(button(t("It really is there: move it"), S.btn, async () => {
+      st.pending = { kind: "radio", id: r.source, pv: await call("cleanup_preview", { source: r.source, action: "move" }) };
+    }, "radio-move"));
     box.appendChild(row);
     if (st.pending && st.pending.kind === "radio" && st.pending.id === r.source) radioConfirm(box, r);
     return box;
@@ -219,17 +221,17 @@ export function createCleanupCard(host){
     while (node.firstChild) node.removeChild(node.firstChild);
     node.appendChild(mk("div", S.h, t("Cleanup")));
     if (!st.open) {
-      node.appendChild(mk("div", S.muted, t("Points in your older calibration that the robovac's readings keep contradicting, and receivers that seem placed wrongly. Nothing changes unless you choose it.")));
+      node.appendChild(mk("div", S.muted, t("Points in your older calibration that the robovac's readings keep contradicting, and receivers whose place on the map is worth a look. Nothing changes unless you choose it.")));
       node.appendChild(button(t("Review suspected bad points"), S.primary, async () => { st.open = true; await load(false); }, "open"));
       return;
     }
     const d = st.data;
     if (!d) { node.appendChild(mk("div", S.muted, st.failed ? t("The list could not be worked out. Try again.") : t("Working out the list…"))); return; }
     const radios = d.radios || [], points = d.points || [];
-    if (!radios.length && !points.length) node.appendChild(mk("div", S.muted, t("Nothing suspected: no point has been contradicted by the robovac's readings 4 times, and no receiver seems placed wrongly.")));
+    if (!radios.length && !points.length) node.appendChild(mk("div", S.muted, t("Nothing suspected: no point has been contradicted by the robovac's readings 4 times, and no receiver's place is in doubt.")));
     if (radios.length) {
       node.appendChild(mk("div", S.sub, t("Receivers")));
-      node.appendChild(mk("div", S.muted, t("Checked first: a receiver that moved makes good points near it look wrong.")));
+      node.appendChild(mk("div", S.muted, t("Checked first: a receiver that moved makes good points near it look wrong. One is listed only when two of three checks agree, or one is very strong. You know where it hangs; PadSpan doesn't.")));
       radios.forEach(r => node.appendChild(radioItem(r)));
     }
     if (points.length) {

@@ -590,6 +590,10 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             room_parts_stamp(data, data)
                             # A backup from before switched-off receivers had a date: since at least today.
                             excluded_since_stamp(data)
+                            # Points from pinned beacons: a press here stays, and an older backup's switch is
+                            # looked at again below, once calibration is back too.
+                            from .settings_store import auto_points_restored
+                            data = auto_points_restored(store_obj.data or {}, data)
                             # A Pro invite is this install's now, answered or
                             # not: an older backup must not bring one back.
                             from .pro_invite import SETTINGS_KEY as _INVITE_KEY
@@ -708,6 +712,15 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
         _cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if _cal is not None and hasattr(_cal, "rf_points_changed"):
             _cal.rf_points_changed()
+
+        # Whether this house has points from pinned beacons, now that settings and calibration are both back
+        # (settings_store.auto_points_stamp): asked only where the settings restored don't say.
+        _set = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        try:
+            if _cal is not None and hasattr(_set, "async_auto_points_once"):
+                await _set.async_auto_points_once((_cal.data or {}).get("points", []))
+        except Exception:  # noqa: BLE001 - the next start asks again
+            _quiet_error("ws_backup:restore_auto_points")
 
     # ── Restore map images to disk ────────────────────────────────────────────
     images_restored = 0

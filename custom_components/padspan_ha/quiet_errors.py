@@ -340,7 +340,6 @@ power_team:power_teams_set
 power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
-presence:beacon_cal_settings
 presence:excluded_sources
 presence:follow_notify_guest
 presence:follow_notify_service
@@ -478,8 +477,10 @@ safe_store:notice
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
+settings_store:calibration_set_aside
 settings_store:first_run
 settings_store:load
+setup:auto_points
 setup:background_alerts
 setup:background_stores
 setup:dump_devices
@@ -744,6 +745,7 @@ ws_backup:auto_backup_store
 ws_backup:create_map_file
 ws_backup:create_maps
 ws_backup:exists
+ws_backup:restore_auto_points
 ws_backup:restore_map_file
 ws_backup:restore_robot_fleet
 ws_backup:restore_wled_listener

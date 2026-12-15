@@ -200,9 +200,9 @@ PadSpan die Stelle, wie in Schritt 3 der Anleitung.</p>
 <p>Sagt der Bildschirm <b>Beacon wird gerade von keinem Empfänger erkannt</b>, wird das Handy oder der Tag
 nicht gehört: Prüf, dass sein Bluetooth an ist und es in der Nähe eines Empfängers ist.</p>
 <h2 id="beacon-abgleich">Beacon-Abgleich</h2>
-<p><b>Beacon-Abgleich</b> (experimentell) ist für Bluetooth-Beacons, die an einem Ort bleiben: ein Tag auf
-einem Regal, ein Schlüsselfinder an der Tür, ein fest angebrachter iBeacon. Du markierst, wo jeder
-wirklich ist, und PadSpan lernt weiter von ihm, solange er dort liegt.</p>
+<p><b>Beacon-Abgleich</b> (experimentell) nimmt einen Kalibrierpunkt von einem Bluetooth-Beacon dort, wo er
+gerade ist: Du legst den Beacon irgendwohin, markierst die Stelle im Grundriss, und PadSpan liest ihn
+dort 60 Sekunden lang.</p>
 <ol>
 <li>Wähle die Etage, wähle den Beacon unter <b>Beacon zum Hinzufügen wählen</b> (Geräte, die du benannt
 hast oder denen du folgst) und wähle <b>Zur Karte hinzufügen</b>.</li>
@@ -216,9 +216,17 @@ berechnet wird, also pinne nur einen, der sich nie bewegt. Ein Gerät, von dem P
 sich bewegt (ein Handy mit seinem Schlüssel, ein Tag, dem du folgst), wird nie gepinnt, auch
 angehakt nicht. Jeder Beacon, den du platzierst, bekommt die eine Aufnahme und geht dann zurück zur
 Live-Ortung.</p>
-<p>Mit <b>Auto-Kal.: AN</b> (der Standard) fügt ein gepinnter Beacon, der still liegt, ab und zu einen
-frischen Kalibrierpunkt hinzu, höchstens einmal alle 10 Minuten und 50 Punkte pro Beacon; sie sind
-im Reiter Modell mit [auto] markiert.</p>
+<p>Bei <b>Auto-Kal.</b> geht es um die Punkte, die PadSpan selbst nimmt. Solange es an ist, fügt PadSpan von
+jedem gepinnten Beacon einen Punkt hinzu, höchstens einmal alle 10 Minuten und 50 Punkte pro Beacon, an
+der Stelle, an der der Beacon gepinnt ist. Ob der Beacon dort ist, prüft PadSpan nicht. Im Reiter Modell
+sind diese Punkte mit [auto] markiert.</p>
+<p>PadSpan rückt von ihnen ab: Ein Kalibrierpunkt sollte eine Stelle sein, an der jemand mit einem Beacon
+gestanden hat. Eine neue Installation beginnt mit Auto-Kal. aus. <b>In einem Haus, das solche Punkte schon
+hat, ändert sich nichts von selbst</b>: Die Punkte bleiben, die Positionen gehen weiter wie bisher, und
+Auto-Kal. bleibt, wie es war. Die Kalibrierung sagt einem Administrator einmal auf einer Karte, wie viele
+es sind, mit <b>Keine neuen mehr</b> und <b>Eingeschaltet lassen</b>. Stammen manche von Beacons, die nicht mehr
+gepinnt sind, hat die Karte dafür <b>Entfernen</b> (zuerst gesichert). Ist Auto-Kal. aus, nimmt PadSpan
+keine, egal ob das adaptive Lernen an ist.</p>
 <p>Versetzt du einen Beacon, beginnt eine neue Aufnahme. Versetzt du denselben Beacon dreimal in
 wenigen Minuten, fragt PadSpan nach einer „harten Verlegung“: <b>OK</b> löscht die früheren Punkte
 dieses Beacons aus dem Beacon-Abgleich. Wähle OK nur, wenn die alten Stellen falsch waren.</p>

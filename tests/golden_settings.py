@@ -246,6 +246,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "door_opener_ids": one(["switch.garage_relay", "cover.gate", "lock.front", "script.open_gate"]),
     "door_composites": one([{"id": "c1", "script": "script.gate"}, {"no_id": 1}, "junk"]),
     "beacon_auto_calibrate": BOOL,
+    "beacon_auto_told": BOOL,
     "overview_persistent_pins": BOOL,
     "overview_show_walls": BOOL,
     "overview_show_outdoor": BOOL,

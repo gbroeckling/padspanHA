@@ -95,7 +95,7 @@ function kitFor(answer){
     const [title, words] = F.words(f);
     check("words", title && words && !/\{[a-z_]+\}/.test(words) && text.includes(words), { kind: f.kind, words });
   }
-  check("words", text.includes("Placed in Kitchen. The robovac's readings put it in Hall, 3.2 m away.")
+  check("words", text.includes("Worth a look: its signal fits better 3.2 m from where the map has it.") && !/put it in|probably not where|take its placement/.test(text)
     && text.includes("The robovac goes through here between Hall and Kitchen (6 times). Is this a door, an open space, or a wall?")
     && text.includes("2 calibration points are named Den but lie in Kitchen"), text);
   const buttons = all(box, "button");
