@@ -122,7 +122,8 @@ gemessene Länge darauf), kann, was darauf gezeichnet ist, auf die Karte des Hau
 installiert und aktualisiert wird.
 
 **iBeacon.** Ein Beacon-Format mit fester UUID, Major- und Minor-Nummer. PadSpan folgt einem iBeacon
-über diese, nicht über seine Adresse.
+über diese, nicht über seine Adresse. Nur wenn mehrere Beacons dieselbe Kennung senden, unterscheidet
+es sie an ihren Adressen.
 
 **IRK (Identity Resolving Key).** Der geheime Schlüssel eines Handys oder einer Uhr für seine
 wechselnden Bluetooth-Adressen. Mit ihm erkennt PadSpan, dass all diese Adressen dasselbe Handy sind.
