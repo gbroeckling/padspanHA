@@ -443,6 +443,7 @@
 "Quiet mode off": "Mode discret désactivé",
 "Quiet": "Discret",
 "View rooms list": "Voir la liste des pièces",
+"{n} with a device in them now": "{n} avec un appareil à l'intérieur",
 "Unidentified ({n})": "Non identifiés ({n})",
 "Clear all unidentified objects? Tagged and followed devices will be kept.": "Effacer tous les objets non identifiés ? Les appareils libellés et suivis sont conservés.",
 "Clearing...": "Effacement...",
