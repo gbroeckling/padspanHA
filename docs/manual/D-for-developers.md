@@ -125,13 +125,13 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-323 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+324 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
 | `padspan_ha/adaptive_fingerprints_get` | – | – | `ws_adaptive.py` | Return raw adaptive learning fingerprints for heatmap visualization. |
 | `padspan_ha/adaptive_reset` | – | with Enhanced security | `ws_adaptive.py` | Clear all adaptive learning data. |
-| `padspan_ha/adaptive_status_get` | – | – | `ws_adaptive.py` | Return adaptive learning summary stats. |
+| `padspan_ha/adaptive_status_get` | – | – | `ws_adaptive.py` | Return adaptive learning summary stats, and the rooms where the location checks hold it back. |
 | `padspan_ha/ai_usage_get` | – | always | `ai_usage.py` | Settings → AI's line: this month's reads, estimate and stops (summary). |
 | `padspan_ha/ai_wizard_check_claude` | – | always | `ai_wizard.py` | Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts. |
 | `padspan_ha/ai_wizard_info` | `surface` (optional), `kiosk` (optional), `live` (optional) | always | `ai_wizard.py` | {reason, offer, wizard, tier, trial_offerable}: the rule's answer for this screen, and where this house is with the helper (settings.ai_map… |
@@ -267,6 +267,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/licence_homes` | `op` (optional), `home_id` (optional), `label` (optional) | always | `ws_forensics.py` | The licence key's homes, from the licence server: list them, remove one (it frees its place), or name this one. |
 | `padspan_ha/lights_follow_get` | – | – | `lights_follow.py` | Lights follow people: the switch, each room's lights and options and who is in it now, and the people. |
 | `padspan_ha/live_snapshot` | `slim` (optional) | – | `snapshot_builder.py` | Return the full live snapshot to the panel, enriched with presence + calibration data. |
+| `padspan_ha/location_health` | `history` (optional) | always | `ws_diagnostics.py` | How often PadSpan was right this week, by things whose spot is known, and at most one thing to do about it. |
 | `padspan_ha/logs_get` | `level` (optional), `limit` (optional) | with Enhanced security | `websocket.py` | Return recent PadSpan log entries from the in-memory ring buffer. |
 | `padspan_ha/lost_and_found_forget` | `key` | with Enhanced security | `websocket.py` | Explicitly clear one object's lost-and-found record. |
 | `padspan_ha/lost_and_found_get` | – | – | `websocket.py` | Return every object's last-confirmed room + when — persisted, never reset to Unknown (see lost_and_found_store.py's own header). |

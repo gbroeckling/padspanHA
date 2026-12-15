@@ -636,5 +636,13 @@
 "IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods.": "Der IRK ist optional — dein Handy wird schon über iBeacon verfolgt. Wie du den IRK (für besseres Verfolgen) ausliest, steht unter „Einstellungen → Phone Tracking“.",
 "It's this phone's key": "Es ist der Schlüssel dieses Handys",
 "Fit to screen": "An Bildschirm anpassen",
-"Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it": "Abstand und L/R so setzen, dass das ganze Haus so groß gezeichnet wird, wie dieser Bildschirm es erlaubt; Speichern behält es"
+"Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it": "Abstand und L/R so setzen, dass das ganze Haus so groß gezeichnet wird, wie dieser Bildschirm es erlaubt; Speichern behält es",
+"Location checks on your calibration spots: right floor {floor} %, {n} spots": "Ortsprüfung an deinen Kalibrierpunkten: Etage zu {floor} % richtig, {n} Punkte",
+"Location checks on your calibration spots: right floor {floor} %, right room {room} %, {n} spots": "Ortsprüfung an deinen Kalibrierpunkten: Etage zu {floor} % richtig, Raum zu {room} % richtig, {n} Punkte",
+"Location checks: right floor {floor} %, {n} checks this week": "Ortsprüfung: Etage zu {floor} % richtig, {n} Prüfungen diese Woche",
+"Location checks: right floor {floor} %, right room {room} %, {n} checks this week": "Ortsprüfung: Etage zu {floor} % richtig, Raum zu {room} % richtig, {n} Prüfungen diese Woche",
+"{n} calibration points look wrong": {"one": "{n} Kalibrierpunkt sieht falsch aus", "other": "{n} Kalibrierpunkte sehen falsch aus"},
+"Most often wrong in {room}: right {right} of {there} times": "Am häufigsten falsch in {room}: {right} von {there} Mal richtig",
+"Review them": "Ansehen",
+"Hide this line for 7 days": "Diese Zeile 7 Tage lang ausblenden"
 }

@@ -315,5 +315,6 @@ kalibriert hat, kann PadSpan nicht vom Nachbarraum unterscheiden, also kalibrier
 Modell (experimentell)“), **Die bessere Methode für dieses Haus wählen** (ab Werk aus: nimmt von
 Kartenposition und Kalibrierabgleich das, was an Kalibrierstellen, die es nicht kannte, besser
 abgeschnitten hat), **Adaptives Lernen**, das aus Räumen lernt, bei denen PadSpan schon sicher
-ist, und **Erinnerungen zur Kalibriergenauigkeit**. Jede Einstellung dort steht in
+ist (und in einem Raum pausiert, in dem die [Ortsprüfung](12-the-screens.md) der Übersicht PadSpan oft falsch
+findet, bis sie wieder stimmt), und **Erinnerungen zur Kalibriergenauigkeit**. Jede Einstellung dort steht in
 [Kapitel 20](20-settings-reference.md).

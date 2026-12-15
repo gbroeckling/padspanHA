@@ -636,5 +636,13 @@
 "IRK is optional — your phone is already tracked via iBeacon. For IRK (enhanced tracking), see Settings → Phone Tracking for extraction methods.": "De IRK is optioneel — je telefoon wordt al via iBeacon gevolgd. Voor de IRK (beter volgen), zie “Instellingen → Phone Tracking” voor manieren om hem uit te lezen.",
 "It's this phone's key": "Het is de sleutel van deze telefoon",
 "Fit to screen": "Passend maken",
-"Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it": "Afstand en L/R zo instellen dat het hele huis zo groot getekend wordt als dit scherm toelaat; Opslaan bewaart het"
+"Set Gap and L/R so the whole house is drawn as large as this screen allows; Save keeps it": "Afstand en L/R zo instellen dat het hele huis zo groot getekend wordt als dit scherm toelaat; Opslaan bewaart het",
+"Location checks on your calibration spots: right floor {floor} %, {n} spots": "Locatiecontrole op je kalibratiepunten: juiste verdieping {floor} %, {n} punten",
+"Location checks on your calibration spots: right floor {floor} %, right room {room} %, {n} spots": "Locatiecontrole op je kalibratiepunten: juiste verdieping {floor} %, juiste kamer {room} %, {n} punten",
+"Location checks: right floor {floor} %, {n} checks this week": "Locatiecontrole: juiste verdieping {floor} %, {n} controles deze week",
+"Location checks: right floor {floor} %, right room {room} %, {n} checks this week": "Locatiecontrole: juiste verdieping {floor} %, juiste kamer {room} %, {n} controles deze week",
+"{n} calibration points look wrong": {"one": "{n} kalibratiepunt lijkt onjuist", "other": "{n} kalibratiepunten lijken onjuist"},
+"Most often wrong in {room}: right {right} of {there} times": "Het vaakst fout in {room}: {right} van de {there} keer goed",
+"Review them": "Bekijken",
+"Hide this line for 7 days": "Deze regel 7 dagen verbergen"
 }

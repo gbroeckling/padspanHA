@@ -276,6 +276,7 @@ from .build_info import BUILD_VERSION
 from .const import (
     DATA_CALIBRATION,
     DATA_FABRIC,
+    DATA_LOCATION_TRUTH,
     DATA_MAPS,
     DATA_MODEL,
     DATA_SETTINGS,
@@ -821,7 +822,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "wall_scale", "wall_card",                      # wall screens: the scale, and Settings' Wall screens card
     "wall_mode",                                    # wall screens: what counts as one, the build check, wall mode itself
     "busy_times", "calibration_matrix", "editions", "evidence_diagram", "house_activity",
-    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate",
+    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate", "location_health",
     "pan_zoom", "path_loss", "plan_viewer", "push_subscription", "radio_map",
     "room_color", "setup_status", "stack_transform", "tune_save_plan", "ui_error",
     "wall_geom", "whatif_placement", "wled_advanced", "wled_model", "wled_tab_backup",
@@ -3525,6 +3526,19 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_heldout")
         pass
+    # The daily location checks (location_truth.py), only with enough this week:
+    # what they were made with (the robovac or calibration spots), and the
+    # right floors and rooms as bucket words.
+    try:
+        from .location_truth import report_buckets as _lt_buckets  # noqa: PLC0415
+        from .location_truth_store import today as _lt_today  # noqa: PLC0415
+        _lts = dom.get(DATA_LOCATION_TRUTH)
+        _lt = _lt_buckets(_lts.days, _lt_today()) if _lts is not None else None
+        if _lt:
+            env["location_truth"] = _lt
+    except Exception:
+        _quiet_error("telemetry:payload_location_truth")
+        pass
     # Walk a room (room_walk.py), only while it is on and a walk was saved:
     # rooms walked as a bucket word, and whether the last walk moved k-NN's
     # held-out rooms-right up, down or not at all: the pair stored at walk
@@ -4073,6 +4087,12 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
                  "untest": COUNT_BUCKETS, "disagree": COUNT_BUCKETS}
         if not isinstance(ho, dict) or not all(k in words and v in words[k] for k, v in ho.items()):
             raise ValueError("env.heldout not in the vocabulary")
+    if isinstance(env, dict) and "location_truth" in env:
+        from .heldout import ROOM_BUCKETS  # noqa: PLC0415
+        lt = env["location_truth"]
+        words = {"by": ("robovac", "spots"), "floor": ROOM_BUCKETS, "room": ROOM_BUCKETS}
+        if not isinstance(lt, dict) or not all(k in words and v in words[k] for k, v in lt.items()):
+            raise ValueError("env.location_truth not in the vocabulary")
     if isinstance(env, dict) and "room_walk" in env:
         from .room_walk import CHANGE_WORDS, WALKS_BUCKETS  # noqa: PLC0415
         rw = env["room_walk"]

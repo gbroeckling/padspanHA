@@ -26,7 +26,7 @@ registers everything (async_register_websockets), so the panel sees one API.
     ws_follow          follow/alert configuration, room-tag housekeeping
     ws_notify          notification services
     ws_adaptive        the adaptive learning store
-    ws_diagnostics     system critics, propagation health, positioning diagnostics, HA entity audit
+    ws_diagnostics     system critics, location health, propagation health, positioning diagnostics, HA entity audit
     ws_factory_reset   the factory reset
     ws_bright_import   the PadSpan Bright → PadSpan HA import
     ws_telemetry       the opt-in usage report
@@ -107,6 +107,7 @@ from .ws_follow import (  # noqa: F401  (re-exported: registration, tests, calle
 from .ws_diagnostics import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_auto_diagnostics,
     ws_ha_entities_audit,
+    ws_location_health,
     ws_positioning_diag,
     ws_propagation_health,
     ws_quiet_errors,
@@ -518,6 +519,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_positioning_diag)
     websocket_api.async_register_command(hass, ws_propagation_health)
     websocket_api.async_register_command(hass, ws_system_critics)
+    websocket_api.async_register_command(hass, ws_location_health)
     websocket_api.async_register_command(hass, ws_store_backup_create)
     websocket_api.async_register_command(hass, ws_store_backup_list)
     websocket_api.async_register_command(hass, ws_store_backup_restore)

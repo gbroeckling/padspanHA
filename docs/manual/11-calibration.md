@@ -294,5 +294,6 @@ can't be told from the next room, so calibrate each room first.
 **For experts:** **Settings → Tracking → Positioning and calibration** has the **Positioning
 Algorithm** ("Matched to calibration points", the default, or "Learned model (experimental)"),
 **Pick the better method for this house** (off by default: it uses whichever of the map position
-and the calibration match did better on calibration spots it had not seen), **Adaptive Learning**, which learns from rooms PadSpan is already sure of, and **Calibration
+and the calibration match did better on calibration spots it had not seen), **Adaptive Learning**, which learns from rooms PadSpan is already sure of (and pauses in a room where
+the Overview's [location checks](12-the-screens.md) find it often wrong, until they agree again), and **Calibration
 Accuracy Reminders**. Every setting there is in [chapter 20](20-settings-reference.md).

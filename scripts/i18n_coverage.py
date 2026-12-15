@@ -59,7 +59,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/ai_wizard_offer.js"),
     "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js"),
     "beacon": ("views/calibration.js#beacon",),
-    "screens": ("views/overview.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",
+    "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",
                 "views/follow.js", "views/locate.js", "views/occupancy.js", "views/plan_viewer.js"),
     "health": ("views/health.js", "views/diagnostics.js"),
     "devices": ("views/receivers.js", "views/switched_off.js", "views/devices.js", "views/objects.js", "views/device_name.js"),

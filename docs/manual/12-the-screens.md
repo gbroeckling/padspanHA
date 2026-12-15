@@ -117,6 +117,15 @@ list**. Click a row for its details. **Rooms** counts the rooms you have drawn (
 areas while none is drawn), and under it how many have a device in them now. **Clear unidentified**
 removes devices nobody has named or followed; they come back if heard again.
 
+**Location checks**, one line near the top for an administrator in Advanced and Development, says how
+often PadSpan was right this week: the right floor, the right room, and from how many checks. Once a day
+PadSpan holds its own answers against things whose spot is really known: the robovac's tag on its dock
+and at its stops in a clean, and, in a house without that, your calibration spots, each tested with the
+points around it left out. The line is there only when there is something to say, with at most one
+thing to do about it and a button that goes there; ✕ hides it for 7 days in this browser. A house with
+few calibration spots and no robovac readings never sees it. The checks move nothing; their days are
+kept for about a year, in PadSpan's backups too.
+
 **Quiet**, top right, hides devices nobody has named or followed, here and on the other screens. It
 changes what is shown, not what is tracked.
 

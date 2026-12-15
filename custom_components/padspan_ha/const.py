@@ -73,6 +73,7 @@ DATA_WLED_LOOKS = "wled_looks"               # wled_exact.WledLooksStore — eac
 DATA_HOUSE3D = "house3d"                     # house3d_store.House3dStore — Live Aboard (3D house); loaded on first use
 DATA_SUBZONES = "subzones"                   # subzones.SubzoneStore — named areas inside rooms; loaded on first use
 DATA_PLAN_AI = "plan_ai"                     # plan_ai.PlanAiStore — the plan AI's suggestions and verdicts (experimental); loaded on first use
+DATA_LOCATION_TRUTH = "location_truth"       # location_truth_store.LocationTruthStore — how often PadSpan was right, day by day; loaded on first use
 
 # What a refusal says when one of the stores above isn't there (2026-11-21):
 # the integration is still loading it, or it failed to load at start (the log
@@ -120,6 +121,7 @@ HOUSE3D_STORE_KEY = "padspan_ha.house3d"         # house3d_store.py — Live Abo
 EMERGENCY_TEST_STORE_KEY = "padspan_ha.emergency_test"   # emergency_test.py — a running test and its kept-on tags
 SUBZONES_STORE_KEY = "padspan_ha.subzones"       # subzones.py — sub-zones (bed, couch, desk); no file until one is added
 PLAN_AI_STORE_KEY = "padspan_ha.plan_ai"         # plan_ai.py — what the plan AI suggested and what was said of it; no file until a session runs
+LOCATION_TRUTH_STORE_KEY = "padspan_ha.location_truth"   # location_truth_store.py — the daily location checks; no file until there is a check to keep
 
 # ── Filesystem / map defaults ─────────────────────────────────────────────────
 DEFAULT_FLOOR_ID = "main"

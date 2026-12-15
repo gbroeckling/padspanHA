@@ -442,6 +442,20 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         _LOGGER.warning("Factory reset: subzones — %s", e)
         errors.append("padspan_ha.subzones")
 
+    # ── 9a2. The daily location checks (location_truth_store.py) — only a file that exists, emptied ───
+    try:
+        from .const import DATA_LOCATION_TRUTH, LOCATION_TRUTH_STORE_KEY  # noqa: PLC0415
+        from .ws_common import _store_file_written  # noqa: PLC0415
+        if await _store_file_written(hass, LOCATION_TRUTH_STORE_KEY):
+            await _St(hass, 1, LOCATION_TRUTH_STORE_KEY).async_save({"days": {}})
+            cleared += 1
+        lt_obj = domain.get(DATA_LOCATION_TRUTH)
+        if lt_obj is not None:
+            lt_obj.data = {"days": {}}
+    except Exception as e:
+        _LOGGER.warning("Factory reset: location_truth — %s", e)
+        errors.append("padspan_ha.location_truth")
+
     # ── 9a'''. The plan AI's store (plan_ai.py) — only a file that exists, emptied ───
     try:
         from .const import DATA_PLAN_AI, PLAN_AI_STORE_KEY  # noqa: PLC0415

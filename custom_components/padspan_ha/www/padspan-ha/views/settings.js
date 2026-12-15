@@ -2916,7 +2916,10 @@ function _settingsPresence(ctx, el){
         el("span",{class:"muted"},t("Transitions: {count}", { count: (s.transitions_total||0).toLocaleString() })),
         el("span",{class:"muted"},t("Floor pairs: {count}", { count: s.floor_pairs_learned||0 })),
       ]),
-    ];
+      // Where the daily location checks hold it back (location_truth.py): said here, or a room would stop learning unseen.
+      (s.held_rooms || []).length ? el("div",{"data-held-rooms":"",style:"font-size:12px;color:#fbbf24;margin-top:8px"},
+        t("Paused in {rooms}: the location checks find PadSpan often wrong there. What it learned is kept, and counts again once they agree.", { rooms: s.held_rooms.join(", ") })) : null,
+    ].filter(Boolean);
     for(const r of rows) adaptiveStatusDiv.appendChild(r);
   };
 
