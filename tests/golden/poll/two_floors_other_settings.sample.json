@@ -233,6 +233,7 @@
        "AA:00:00:00:00:01": -92.5476916,
        "AA:00:00:00:00:06": -92.8323466
       },
+      "_adaptive_settled": ["Study", 10602.5],
       "_ema_rssi": {
        "AA:00:00:00:00:05": -94.3103556,
        "AA:00:00:00:01:01": -86.2137745,
@@ -378,6 +379,7 @@
        "AA:00:00:00:00:06": -87.1806546,
        "AA:00:00:00:00:02": -62.838984
       },
+      "_adaptive_settled": ["Lounge", 10602.5],
       "_ema_rssi": {
        "AA:00:00:00:00:01": -83.977632,
        "AA:00:00:00:00:03": -81.7330955,
@@ -545,6 +547,7 @@
        "AA:00:00:00:00:02": -89.6460309,
        "AA:00:00:00:00:06": -68.6183126
       },
+      "_adaptive_settled": ["Bath", 10602.5],
       "_ema_rssi": {
        "AA:00:00:00:00:05": -84.2473925,
        "AA:00:00:00:00:03": -80.7502126,
@@ -703,6 +706,7 @@
        "AA:00:00:00:00:05": -98.93992,
        "AA:00:00:00:00:02": -91.5061728
       },
+      "_adaptive_settled": ["Loft", 10602.5],
       "_ema_rssi": {
        "AA:00:00:00:00:01": -87.3523938,
        "AA:00:00:00:01:01": -73.5441171,
@@ -850,6 +854,7 @@
        "AA:00:00:00:00:04": -89.1163372,
        "AA:00:00:00:00:02": -84.5149554
       },
+      "_adaptive_settled": ["Bath", 10602.5],
       "_ema_rssi": {
        "AA:00:00:00:00:03": -78.9552734,
        "AA:00:00:00:00:05": -79.3341549,
@@ -949,6 +954,7 @@
       "_last_room_change_mono": 10192.5,
       "_room_dwell_start": 10192.5,
       "_device_floor": "main",
+      "_adaptive_settled": ["Kitchen", 10602.5],
       "_ema_rssi": {},
       "_kalman_p": {},
       "_silence_miss": {},
@@ -1002,6 +1008,7 @@
       "_last_room_change_mono": 10032.5,
       "_room_dwell_start": 10032.5,
       "_device_floor": "main",
+      "_adaptive_settled": ["Office", 10602.5],
       "_ema_rssi": {},
       "_kalman_p": {},
       "_silence_miss": {},
@@ -1207,7 +1214,7 @@
     },
     "_door_debounce": {},
     "_alert_last_sent": {},
-    "_adaptive_save_counter": 10,
+    "_adaptive_save_counter": 11,
     "_fusion_nudges": 0,
     "_preferred_method": "spatial",
     "_corr_cache": {
@@ -1230,7 +1237,7 @@
    "filter_state_with_no_object": {},
    "saved_points": [],
    "calibration_points": 42,
-   "learned": "860ec64b33"
+   "learned": "a7a1f85581"
   }
  }
 }

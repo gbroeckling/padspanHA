@@ -34,10 +34,9 @@ Where what is learned is used (presence_coordinator.py), all of it:
                       near room in the velocity gate (_usual_move), and breaks
                       ties in _fusion_nudge (positioning_sensor_fusion). Read
                       also while Adaptive Learning is off. Shown as rooms that
-                      get mixed up in System Critics. The counts are old ones:
-                      no move has been added since the quality gates
-                      (_adaptive_obs_quality_ok), which want two minutes in a
-                      room, while a move is only there to count as it is made.
+                      get mixed up in System Critics. A move counts once the
+                      device has stayed two minutes in the room it came to
+                      (presence_coordinator._adaptive_move).
   floor_transitions   nothing reads it (floor_transition_prior, floor_confidence
                       have no caller).
 The panel also draws the fingerprints (ws_adaptive.py).

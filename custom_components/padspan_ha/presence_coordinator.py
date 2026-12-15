@@ -150,6 +150,11 @@ _KALMAN_R: float = DEFAULT_KALMAN_R   # measurement noise
 _VOTE_WINDOW: int = 5
 _VOTE_THRESHOLD: int = 3
 
+# Adaptive learning: a room is learned from, and a move into it counts, once the device has been in it this long...
+ADAPTIVE_DWELL_S: float = 120.0
+# ...and it is a move only from a room left at most this long before (longer: it was away, not on its way).
+ADAPTIVE_MOVE_GAP_S: float = 600.0
+
 # ── Floor selection ──────────────────────────────────────────────────────────
 # A floor decision needs the same temporal discipline the other two stages
 # already have: RSSI will not decay before _SILENCE_GRACE consecutive misses,
@@ -1320,6 +1325,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # for novelty gating (a stationary tag must not collapse the room
         # fingerprint to a single physical spot)
         self._adaptive_last_vec: dict[str, dict[str, float]] = {}
+        # {key: (room, monotonic s it was last seen there)} — the last room each device stayed in (_adaptive_move)
+        self._adaptive_settled: dict[str, tuple[str, float]] = {}
         # Save counter — only persist to disk every N observations (not every poll)
         self._adaptive_save_counter: int = 0
         # ── Automation tracking ───────────────────────────────────────────────
@@ -1450,6 +1457,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._adj_learn_polls = 0
         self._adaptive_last_obs.clear()
         self._adaptive_last_vec.clear()
+        self._adaptive_settled.clear()
         _LOGGER.info("Smoothing state cleared — fresh positioning from raw radio")
 
     # ── main update ──────────────────────────────────────────────────────────
@@ -4145,6 +4153,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # — see _adaptive_obs_quality_ok.  And nothing is learned of a room the
         # daily location checks find PadSpan often wrong about (_learned_ok).
         _is_identified_device = self.is_identified_object(key)
+        if _adaptive_on and confirmed and confidence >= 0.7 and _is_identified_device:
+            self._adaptive_move(key, confirmed, _t_now)
         if (_adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device
                 and self._learned_ok(confirmed)):
             try:
@@ -4164,19 +4174,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                     _conf_floor = source_to_floor[_src]
                                     break
                         _ad.observe(confirmed, _conf_floor, dict(_live_ema), source_to_area, source_to_floor or {})
-                        # Record transitions
-                        for _chg_key, _old, _new in self._pending_room_changes:
-                            if _chg_key == key:
-                                _ad.record_transition(_old, _new)
-                        # Periodic save (every 20 observations, not every poll).
-                        # call_soon_threadsafe because _smooth_room runs on the
-                        # compute-executor thread in single/dedicated CPU mode —
-                        # async_create_task straight from a thread is not allowed.
-                        self._adaptive_save_counter += 1
-                        if self._adaptive_save_counter >= 20:
-                            self._adaptive_save_counter = 0
-                            self.hass.loop.call_soon_threadsafe(
-                                self.hass.async_create_task, _ad.async_save_periodic())
+                        self._adaptive_saved(_ad)
             except Exception as _obs_err:
                 _LOGGER.warning("Adaptive observe error for %s: %s", key[:30], _obs_err, exc_info=True)
 
@@ -4252,6 +4250,40 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ── Adaptive observation quality gates ───────────────────────────────
 
+    def _adaptive_saved(self, ad: Any) -> None:
+        """One thing more learned: written to disk every 20, not every poll. call_soon_threadsafe because _smooth_room
+        runs on the compute-executor thread in single/dedicated CPU mode: async_create_task straight from a thread is
+        not allowed."""
+        self._adaptive_save_counter += 1
+        if self._adaptive_save_counter >= 20:
+            self._adaptive_save_counter = 0
+            self.hass.loop.call_soon_threadsafe(self.hass.async_create_task, ad.async_save_periodic())
+
+    def _adaptive_move(self, key: str, room: str, now_mono: float) -> None:
+        """A move between rooms, learned once it has held: the device has been in `room` as long as an observation
+        wants (ADAPTIVE_DWELL_S), and came from the last room it stayed in that long, with no more than
+        ADAPTIVE_MOVE_GAP_S between leaving one and reaching the other (longer: it was away, not on its way).
+
+        Until 2026-12-14 a move was added beside an observation, at the poll the room changed: the one poll where the
+        two minutes an observation wants are never up, so none was added from the day those two minutes came in. A
+        device flickering between two rooms never settles, so it never makes the flicker a usual move
+        (transition_prior lets one through the velocity gate more easily). Rooms PadSpan is often wrong about, or whose
+        own sensors say nobody is there, count no moves (_learned_ok, _room_corroborated)."""
+        start = self._room_dwell_start.get(key)
+        was = self._adaptive_settled.get(key)
+        if was and was[0] == room:
+            self._adaptive_settled[key] = (room, now_mono)
+            return
+        if start and now_mono - start < ADAPTIVE_DWELL_S:
+            return
+        self._adaptive_settled[key] = (room, now_mono)
+        if not was or not start or start - was[1] > ADAPTIVE_MOVE_GAP_S:
+            return
+        ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
+        if ad and self._learned_ok(was[0]) and self._learned_ok(room) and self._room_corroborated(room) is not False:
+            ad.record_transition(was[0], room)
+            self._adaptive_saved(ad)
+
     def _adaptive_obs_quality_ok(
         self, key: str, room: str, ema: dict[str, float], now_mono: float
     ) -> bool:
@@ -4273,7 +4305,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
            as before (no evidence either way is not counted against).
         """
         _dwell_start = self._room_dwell_start.get(key)
-        if _dwell_start and now_mono - _dwell_start < 120.0:
+        if _dwell_start and now_mono - _dwell_start < ADAPTIVE_DWELL_S:
             return False
 
         _prev = self._adaptive_last_vec.get(key)
@@ -4732,6 +4764,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._beacon_autocal_buf.pop(key, None)
         self._adaptive_last_obs.pop(key, None)
         self._adaptive_last_vec.pop(key, None)
+        self._adaptive_settled.pop(key, None)
         self._last_room_change_mono.pop(key, None)
         self._room_dwell_start.pop(key, None)
         self._floor_dwell_start.pop(key, None)

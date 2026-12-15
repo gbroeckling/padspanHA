@@ -9,8 +9,8 @@
   "object_polls": 2527
  },
  "two_floors_other_settings": {
-  "sha256": "ea12d2d434f4fe54629acf49936f9a4d7ea17f41e34a0347639abb411f08e500",
-  "sha256_exact": "63bf7a4fff6246fa07ca75c0382e3b97025aaaf34821c34a919ca37b382df91a",
+  "sha256": "538d6162b530f900f52a38954e01f1d68deb16cb76684180f85c15995435f1eb",
+  "sha256_exact": "abff761999bccdc0a2210ebab17f11acf3066f76c463011a56213b204f9cb833",
   "exact_on": "ee91f523c509c73f",
   "records": 150,
   "polls": 150,
