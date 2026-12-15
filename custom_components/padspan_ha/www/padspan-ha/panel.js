@@ -4789,6 +4789,10 @@ class PadSpanHaApp extends HTMLElement {
         // Opt-in usage report: count one allow-listed event. A no-op unless the
         // person turned the report on — no traffic leaves the browser otherwise.
         telemetryEvent: (name, extra) => this._telemetryEvent(name, extra),
+        telemetryOnce: (name) => {          // once a page load: a card drawn again is not shown again
+          const said = this._telemetrySaid || (this._telemetrySaid = new Set());
+          if (!said.has(name)) { said.add(name); this._telemetryEvent(name); }
+        },
         // Open another screen from inside one (the guided Setup's steps):
         // highlighted like a menu pick, loaded if the background load has not
         // reached it yet.

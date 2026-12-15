@@ -113,6 +113,14 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
+    the week's location changes: moves learned, flickers and days learning
+        was held back; receivers the check named by two tests or one strong
+        one, and those only one test doubted; the location line, the
+        switched-off reminder and the automatic points' card shown and their
+        buttons pressed; how much of the calibration was taken with other
+        receivers (LOCATION_EVENTS); how many of the house's own devices its
+        points placed, its receivers placed, and whose floor the two disagree
+        on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -1756,6 +1764,22 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
+# What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
+# review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
+# better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
+# the daily checks often find wrong. radio_check, once a day each: receivers named because two tests agreed, because one
+# was very strong, and the ones only one test doubted, which are no longer named. location_line, switched_off and
+# auto_points_card: each card shown (once a page load) and which button was pressed. aged_points: how much of the owner's
+# calibration was taken with other receivers, once a page load. Counts and fixed words only, never a room, a receiver, a
+# point or a device.
+LOCATION_EVENTS: frozenset[str] = frozenset({
+    "adaptive:moved", "adaptive:flicker", "adaptive:held_back",
+    "radio_check:named_two", "radio_check:named_strong", "radio_check:one_test",
+    "location_line:shown", "location_line:go", "location_line:hidden",
+    "switched_off:shown", "switched_off:back_on", "switched_off:keep_off",
+    "auto_points_card:shown", "auto_points_card:stop", "auto_points_card:keep",
+    "aged_points:none", "aged_points:some", "aged_points:half_up",
+})
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
@@ -1948,7 +1972,12 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus",
     # The calibration slider's points and the fell-off alarm (2026-12-11).
     "point_added", "points_not_backed_up", "points_undone",
-    "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified", "tag_off_wrong")
+    "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified", "tag_off_wrong",
+    # One clean's stops and the calibration points they became (2026-12-15: the 30 % alone decides how many, and a clean
+    # with a level picked that adds nothing is the fault to look for), one of each a clean; clean_no_level: nobody has
+    # picked a level, so its readings can add nothing.
+    "clean_stops_0", "clean_stops_1_3", "clean_stops_4_8", "clean_stops_9_up",
+    "clean_points_0", "clean_points_1_5", "clean_points_6_20", "clean_points_21_up", "clean_no_level")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one
@@ -2483,6 +2512,7 @@ def event_allowed(name: str) -> bool:
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS
             or name in STAY_PUT_EVENTS
+            or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
@@ -3112,7 +3142,7 @@ def _positioning_now(coord) -> dict[str, int]:
     every install, forever. Gated on is_identified_object, the engine's own
     test, so the count is of the house and not of the neighbourhood.
     """
-    out = {"positioned": 0, "outside": 0}
+    out = {"positioned": 0, "outside": 0, "points": 0, "receivers": 0, "floor_split": 0}
     data = getattr(coord, "data", None)
     ident = getattr(coord, "is_identified_object", None)
     if not isinstance(data, dict) or not callable(ident):
@@ -3130,6 +3160,9 @@ def _positioning_now(coord) -> dict[str, int]:
             out["positioned"] += 1
         if v.get("outside"):
             out["outside"] += 1
+        if v.get("placed_by") in ("points", "receivers"):
+            out[v["placed_by"]] += 1
+            out["floor_split"] += v.get("floor_split") is True
     return out
 
 
@@ -3771,6 +3804,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         "coverage_floor_active": getattr(coord, "_coverage_floor", None) is not None,
         # Identified objects the engine placed this poll, and judged outside.
         "positioned_now": _pos["positioned"],
+        # What placed them: the match with the calibration points, or the solve from the receivers' places; and how many
+        # of them the two put on different floors (presence_coordinator._placed).
+        **({"placed_by": _by} if (_by := {k: _pos[k] for k in ("points", "receivers", "floor_split") if _pos[k]}) else {}),
         # How long since HA (re)started, coarsely — restart churn is a health
         # signal; a start time finer than that would be one thing too many.
         "uptime": _uptime_bucket(time.monotonic() - started) if isinstance(started, (int, float)) else "unknown",
