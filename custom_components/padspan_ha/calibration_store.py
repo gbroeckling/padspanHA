@@ -620,8 +620,9 @@ class CalibrationStore:
         automatic point is PadSpan's own reading of the spot a beacon was pinned at; with the pin gone nothing says the
         beacon was ever there (the owner's house, 2026-12-11: 513 of 690 points were such leftovers, of keys, a phone
         and two cars, unpinned weeks before)."""
+        from .shared_beacons import pinned_keys  # noqa: PLC0415
         out: dict[str, int] = {}
-        pinned = {str(k) for k in (pins or {})}
+        pinned = pinned_keys(getattr(self, "hass", None), pins)
         for p in self.data.get("points") or []:
             if isinstance(p, dict) and is_beacon_auto_point(p.get("label")):
                 key = str(p.get("device_id") or "")
@@ -653,13 +654,15 @@ class CalibrationStore:
     def _trim_auto_points(self, max_per_beacon: int) -> int:
         """The oldest [auto] points of each beacon over max_per_beacon, out of
         self.data (not saved here); how many went."""
+        from .shared_beacons import moved_keys  # noqa: PLC0415
         points = self.data.get("points", [])
-        # Group auto-points by device_id
+        # Group auto-points by device_id, one beacon's under both its keys (moved_keys) together
+        moved = moved_keys(getattr(self, "hass", None))
         by_dev: dict[str, list[dict]] = {}
         for p in points:
             if is_beacon_auto_point(p.get("label")):
                 did = p.get("device_id", "")
-                by_dev.setdefault(did, []).append(p)
+                by_dev.setdefault(moved.get(did, did), []).append(p)
         remove_ids: set[str] = set()
         for did, auto_pts in by_dev.items():
             if len(auto_pts) > max_per_beacon:

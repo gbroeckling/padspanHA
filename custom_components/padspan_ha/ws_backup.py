@@ -694,6 +694,11 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # noqa: BLE001 — the restore stands; the robots read again at the next start
         _quiet_error("ws_backup:restore_robot_fleet")
 
+    if restored:
+        # What a backup has on an iBeacon id several beacons send goes to the beacon it belongs to, as it did here.
+        from .shared_beacons import after_restore  # noqa: PLC0415
+        after_restore(hass)
+
     if wled_touched:
         # The hold / reconnect / team-follow listener tracks the restored
         # set of devices, not the one before (it was until a restart).

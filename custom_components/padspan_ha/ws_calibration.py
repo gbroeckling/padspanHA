@@ -35,6 +35,7 @@ from .calibration_store import CalibrationStore
 from .snapshot_builder import _live_snapshot
 from .ws_backup import _auto_backup
 from .quiet_errors import note as _quiet_error
+from .shared_beacons import async_shared_beacons
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -212,6 +213,7 @@ async def _get_cal_store(hass: HomeAssistant) -> CalibrationStore:
 async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all calibration points and the cached model stats."""
     cal = await _get_cal_store(hass)
+    await async_shared_beacons(hass)       # whose points are whose: unpinned_auto reads it
     connection.send_result(msg["id"], {
         "points": cal.list_points(),
         "model": cal.data.get("model") or {},
@@ -257,6 +259,7 @@ async def ws_calibration_unpinned_auto_remove(hass: HomeAssistant, connection, m
     """Remove the automatic points of every beacon that is no longer pinned, after a calibration backup (none: nothing
     is removed). Never a point collected by hand, never the robot's, never a pinned beacon's."""
     cal = await _get_cal_store(hass)
+    await async_shared_beacons(hass)       # whose points are whose: unpinned_auto reads it
     pins = _pins(hass)
     if pins is None:
         connection.send_error(msg["id"], "no_model", NOT_LOADED_MESSAGE)
