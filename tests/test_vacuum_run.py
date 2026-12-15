@@ -251,7 +251,9 @@ def _riding(rob, rx=RX4, offset=0.0):
 
 @pytest.fixture
 def fast(monkeypatch):
-    for k, v in (("POLL_S", 0.0), ("DWELL_S", 0.0), ("DWELL_MORE_S", 0.0), ("GOTO_TIMEOUT_S", 0.2)):
+    # A spot gets 8 s here, not 0.2 (2026-12-15: a busy GitHub machine was slower than that and three spots were
+    # skipped); the one test of a spot never reached sets its own.
+    for k, v in (("POLL_S", 0.0), ("DWELL_S", 0.0), ("DWELL_MORE_S", 0.0), ("GOTO_TIMEOUT_S", 8.0)):
         monkeypatch.setattr(vr, k, v)
 
 
@@ -365,6 +367,7 @@ def test_too_few_receivers_adds_nothing_after_one_longer_listen(monkeypatch, fas
 
 
 def test_a_spot_never_reached_is_skipped_and_the_run_goes_on(monkeypatch, fast):
+    monkeypatch.setattr(vr, "GOTO_TIMEOUT_S", 1.0)
     spots = vr.plan_spots(_house(), "Kitchen")["spots"]
     rob = _Valetudo(unreachable={(spots[0]["x"], spots[0]["y"])})
     h, vs, cal, _ = _house_with(monkeypatch, rob)
