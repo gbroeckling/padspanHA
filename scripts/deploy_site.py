@@ -140,6 +140,31 @@ def stamp(html: str, version: str) -> tuple[str, int]:
     return out, n
 
 
+_NOTE = re.compile(r'^    <div class="relitem">\n.*?^    </div>\n\n?', re.S | re.M)
+_NOTE_VERSION = re.compile(r'class="relver"[^>]*>\s*v?(\d+)\.(\d+)\.(\d+)\s*<')
+
+
+def notes_up_to(html: str, version: str) -> tuple[str, int]:
+    """The home page without the release notes newer than `version`, and how many were left out.
+
+    A beta adds its notes to site/index.html when it is made, and the page names the current stable. So the page went
+    up only with a stable, or it would tell its visitors of things their PadSpan doesn't have (2026-12-15: the Boxing
+    Day lines had to go up between two stables). The notes stay in the repo and go up with the stable that has them."""
+    top, left = tuple(map(int, version.split("."))), []
+
+    def keep(m: re.Match) -> str:
+        v = _NOTE_VERSION.search(m.group(0))
+        if v and tuple(map(int, v.groups())) > top:
+            left.append(v.groups())
+            return ""
+        return m.group(0)
+    out = _NOTE.sub(keep, html)
+    newer = [".".join(v) for v in _NOTE_VERSION.findall(out) if tuple(map(int, v)) > top]
+    if newer:
+        raise SystemExit(f"release notes newer than v{version} could not be left out of the page: {', '.join(newer[:4])}")
+    return out, len(left)
+
+
 def _build_site_de():
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import build_site_de  # noqa: E402
@@ -541,9 +566,8 @@ def guides_only() -> None:
     """Put the guides, the sitemap that lists them and the IndexNow key live, and
     nothing else, then tell the IndexNow engines about the guides.
 
-    The home page goes live only with a stable release (release.py), because
-    from the moment a beta is made it carries that beta's release notes. A new
-    guide shouldn't have to wait for one, or bring the notes out early."""
+    The home page goes live with a stable release (release.py), or by a whole
+    deploy, which leaves out the notes newer than the stable (notes_up_to)."""
     print(f"\n=== deploy_site --guides-only: {len(GUIDES)} guide(s), sitemap.xml and the IndexNow key ===\n")
     # /pro/ and /pro/de/ are among the guides, and each carries Buy links: the same gates as the home page.
     unmet = buy_gates(server="--no-catalogue-check" not in sys.argv)
@@ -584,9 +608,11 @@ def main() -> None:
         guides_only()
         return
     version = read_version()
-    html = SRC.read_text(encoding="utf-8")
+    html, newer = notes_up_to(SRC.read_text(encoding="utf-8"), version)
     stamped, n = stamp(html, version)
     print(f"\n=== deploy_site: v{version} · {n} version string(s) stamped ===\n")
+    if newer:
+        print(f"  release notes of {newer} version(s) newer than v{version} left out: they go up with the stable that has them")
     if n == 0:
         raise SystemExit("no data-latest-version elements found — refusing to deploy a page "
                          "whose version cannot be kept current")
