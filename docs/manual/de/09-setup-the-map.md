@@ -1003,9 +1003,9 @@ sein.
 **Was es zur Kalibrierung hinzufügt:** Steht der Regler **Kalibrierung vom Saugroboter** auf Leicht, Mittel
 oder Stark, fügen Messungen, die nachweislich auf dem Saugroboter waren, nach den Regeln des Reglers Punkte
 hinzu, nach einer Sicherung, nie an einer Prüfstelle. Auf Stark fügen auch die Momente Punkte hinzu,
-in denen der Saugroboter während einer Reinigung von selbst stillstand, sobald sie bewiesen sind, eine
-Reinigung hat so viele Halte, wie ihre 30 % erlauben (Leicht und Mittel: höchstens 3 bei einer
-Raumreinigung und 8 bei einer ganzen Wohnung), und jeder vierte Halt geht an eine Prüfstelle. Wie still
+in denen der Saugroboter während einer Reinigung von selbst stillstand, sobald sie bewiesen sind. Bei
+allen dreien hat eine Reinigung so viele Halte, wie ihre 30 % erlauben, und jeder vierte Halt geht an
+eine Prüfstelle. Wie still
 der Saugroboter beim Messen stehen muss, richtet sich nach seinem eigenen gemessenen Wackeln. Die Karte
 listet für jede Reinigung die Messungen auf, wie viele davon Punkte wurden und warum die anderen nicht,
 mit **Rückgängig**.

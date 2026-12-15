@@ -1356,7 +1356,7 @@ class BeaconEngine:
         areas = P.room_areas(reached, rooms_flat, fl)
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
-        o["planned"] = P.planned(o["forecast_s"], P.cap_of(o["scope"], vu.level_picked(self.vs)))
+        o["planned"] = P.planned(o["forecast_s"])
         o["plan"] = {"by_id": {c["id"]: c for c in cands}, "area": area, "survey": survey,
                      "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
                      "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}

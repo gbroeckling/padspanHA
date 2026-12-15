@@ -878,8 +878,8 @@ is proven with it, since a tag that fell off can't be back on later.
 **What it adds to calibration:** with **Calibration from the robovac** set to Light, Medium or Heavy on
 the slider, readings proven on the robovac add points by the slider's rules, after a backup, never at a
 survey spot. On Heavy, the moments the robovac stood still on its own during a clean add points too once
-proven, a clean has as many stops as its 30 % allows (Light and Medium: at most 3 in a room clean and 8
-in a whole-house clean), and one stop in four goes to a survey spot. How still the robovac must stand
+proven. On all three, a clean has as many stops as its 30 % allows, and one stop in four goes to a
+survey spot. How still the robovac must stand
 while it is read follows its own measured wobble. The card lists each clean's readings, how many
 became points and why the others did not, with **Undo**.
 

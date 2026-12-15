@@ -58,12 +58,11 @@ APART_M = MOVED_M            # 2.0: pauses in one outing at least this far apart
 RECENT_M = 0.75              # "a different spot every time": not this near a pause of the last RECENT_OUTINGS
 RECENT_OUTINGS = 3
 REFERENCE_DAYS = 14          # the stairwell reference cell, revisited this often
-CAP_ROOMS = 3                # pauses at most in a room or zone clean
-CAP_HOUSE = 8                # and in a whole-house clean (Light, Medium, Off; Heavy has no cap: cap_of)
-# Heavy (the owner, 2026-12-14: "I say 30 percent? ... way more than 3x90 seconds"): the 30 % budget alone decides
-# how many pauses a clean gets. His 101-min clean: 0.30 x 6060 s / 105 s = 17 pauses, where the cap allowed 3.
-SURVEY_EVERY_HEAVY = 4       # on Heavy one pause in this many is the survey's (its readings never become points)
-SURVEY_EVERY = 2             # elsewhere: every other pause, as before
+# How many pauses a clean gets is the 30 % budget's alone, on every setting (the owner, 2026-12-14: "I say 30 percent?
+# ... way more than 3x90 seconds"). A fixed 3 for a room clean and 8 for a whole-house one stood on top of it until then
+# and always won: a 101-min clean has room for 0.30 x 6060 s / 105 s = 17 pauses.
+SURVEY_EVERY_POINTS = 4      # Light, Medium, Heavy: one pause in this many is the survey's (its readings never become points)
+SURVEY_EVERY = 2             # Off, or never picked: nothing becomes a point, so every other pause goes to the scores
 M2_PER_MIN = 1.5             # the forecast when a preset has no history
 LATE_SHARE = 0.70            # no pause yet with this share of the forecast gone: the next eligible cell will do
 PAUSE_S = 90.0
@@ -77,7 +76,7 @@ EDGE_NEAR_M = 1.0            # the "edge" term: this near a room boundary
 GAP_FULL_M = 1.0             # the "gap" term reaches 1 this far from the nearest record
 _BETA_Z90 = 3.29             # two-sided 90 %: 2 x 1.645
 _DAY_S = 86400.0
-WHY = ("no_cell", "apart", "cap", "spent", "recent", "not_new", "wait_survey", "wait_turn", "low_value")
+WHY = ("no_cell", "apart", "spent", "recent", "not_new", "wait_survey", "wait_turn", "low_value")
 
 Cell = tuple[int, int]
 
@@ -406,20 +405,11 @@ def budget_ok(pauses_s: float, cleaning_s: float) -> bool:
     return float(pauses_s) + PAUSE_S + RESUME_ALLOW_S <= BUDGET_SHARE * float(cleaning_s)
 
 
-def cap_of(scope: str | None, level: str | None) -> int | None:
-    """The most pauses a clean may have: none on Heavy (the 30 % budget decides), else CAP_HOUSE for a whole-house
-    clean and CAP_ROOMS for a room or zone clean."""
-    if level == "heavy":
-        return None
-    return CAP_HOUSE if scope == "house" else CAP_ROOMS
-
-
-def planned(forecast_s: float | None, cap: int | None) -> int:
-    """The pauses the forecast fits (the "of" in "2 of 3"); 0 with no forecast. cap None: the budget alone."""
+def planned(forecast_s: float | None) -> int:
+    """The pauses the forecast has room for in the 30 % budget (the "of" in "2 of 3"); 0 with no forecast."""
     if forecast_s is None:
         return 0
-    fits = int(math.floor(BUDGET_SHARE * float(forecast_s) / (PAUSE_S + RESUME_ALLOW_S)))
-    return max(0, fits if cap is None else min(int(cap), fits))
+    return max(0, int(math.floor(BUDGET_SHARE * float(forecast_s) / (PAUSE_S + RESUME_ALLOW_S))))
 
 
 def forecast_s(history: list[float], area_m2: float | None) -> float | None:
@@ -493,9 +483,6 @@ def pick(here: dict | None, st: dict) -> dict:
     hx, hy = float(here["x_m"]), float(here["y_m"])
     if any(math.hypot(hx - float(p["x_m"]), hy - float(p["y_m"])) < APART_M for p in pauses):
         return {"stream": None, "why": "apart"}
-    cap = cap_of(st.get("scope"), st.get("level"))
-    if cap is not None and len(pauses) >= cap:
-        return {"stream": None, "why": "cap"}
     survey = list(st.get("survey") or ())
     survey_ids = {c["id"] for c in survey}
     heading = here.get("a")
@@ -527,7 +514,7 @@ def pick(here: dict | None, st: dict) -> dict:
     if late:
         return out
     slot = len(pauses) + 1
-    every = SURVEY_EVERY_HEAVY if st.get("level") == "heavy" else SURVEY_EVERY
+    every = SURVEY_EVERY_POINTS if st.get("level") in ("light", "medium", "heavy") else SURVEY_EVERY
     wanted = ("survey", "reference") if slot % every == 1 else ("probe", "revisit")
     if stream not in wanted and any(s in wanted for cid, s in avail.items() if cid != here["id"]):
         return {"stream": None, "why": "wait_survey" if slot == 1 else "wait_turn"}
