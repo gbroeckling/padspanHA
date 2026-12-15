@@ -174,6 +174,31 @@ def test_where_the_test_said_no_or_the_switch_is_off_nothing_is_made_and_nothing
     assert coord._floor_house is None
 
 
+def test_the_daily_score_tests_the_choice_where_it_is_in_use():
+    """location_truth's look at the owner's spots: its floors are the live rule's, so the choice's where that decides,
+    each spot without the points that would answer for it."""
+    from custom_components.padspan_ha import fabric_judge as fj
+    from custom_components.padspan_ha import location_truth as LT
+    pts = fs.points(fs.THIN)
+    judged = _judge(fs.THIN, pts)
+
+    def right(weighed):
+        got = LT.spot_checks(pts, fs.THIN.site(), fj.rooms(fs.THIN.rooms), "visits", "2026-12-14", weighed=weighed)
+        return sum(c["floor_ok"] for c in got), len(got)
+    alone, mine = right(None), right((fs.THIN.rooms, tuple(judged["weights"])))
+    assert alone == (judged["today"], len(pts)) and mine[1] == len(pts)
+    assert abs(mine[0] - judged["house"]) <= 3 and mine[0] >= alone[0] + 10
+
+
+def test_a_clear_choice_says_so_and_a_close_one_does_not():
+    pts = fs.points(fs.THIN)
+    coord = fs.coordinator(fs.THIN, {**ON, "positioning_stay_put": True}, points=pts, radio=_radio(fs.THIN, pts, _judge(fs.THIN, pts)))
+    fs.walk(coord, fs.THIN, [(900, (6.0, 6.0, "main"))])
+    assert coord._floor_lead[fs.KEY] > 6.0
+    coord._evict_object(fs.KEY)
+    assert coord._floor_lead == {}
+
+
 def test_the_refresh_asks_only_while_the_switch_is_on_and_once_it_is_turned_on(monkeypatch):
     pts = fs.points(fs.THIN)
     geo, site = fs.THIN.rooms, fs.THIN.site()

@@ -104,7 +104,8 @@ def every_check(monkeypatch):
         return {"ble": {"radios": [{"source": "AA:BB", "name": "Hall proxy"}]}}
     monkeypatch.setattr(snapshot_builder, "_live_snapshot", _snap)
     adaptive = SimpleNamespace(data={
-        "transition_counts": {"Kitchen": {"Hall": 30}, "Hall": {"Kitchen": 25}},
+        "transition_counts": {"Kitchen": {"Hall": 8}, "Hall": {"Kitchen": 6}},
+        "bounce_counts": {"Kitchen": {"Hall": 30}, "Hall": {"Kitchen": 25}},
         "room_fingerprints": {"Kitchen": {"AA:BB": {"n": 20, "var": 40.0}}},
         "stats": {"total_observations": 0},
     })
@@ -128,7 +129,7 @@ async def test_every_check_speaks_plainly_and_keeps_its_figures(every_check) -> 
     # The figures an expert wants are all still there, in the detail line.
     detail = " ".join(c["detail"] for c in critics)
     for figure in ("Leave-one-out mean error 3.00 m", "worst 5.50 m", "RSSI variance 40.0 dBm",
-                   "Reliability 0.50", "50% agreement", "over 20 polls", "moves back and forth",
+                   "Reliability 0.50", "50% agreement", "over 20 polls", "straight back",
                    "Rooms span 14.0m × 9.0m", "×1.8 across", "not a placement"):
         assert figure in detail, figure
     # A floor by its name, never its id.

@@ -45,7 +45,6 @@ export function showLink(f){
 
 const SURE = { high: () => t("How sure: high"), medium: () => t("How sure: medium"), low: () => t("How sure: low") };
 const name = (f) => f.name && f.name !== f.source ? `${f.name} (${f.source})` : String(f.source || "");
-const room = (p) => (p && p.room) || t("no room");
 const ids = (f) => (f.points || []).slice(0, 6).join(", ") + ((f.points || []).length > 6 ? " …" : "");
 const pair = (f) => ({ a: (f.rooms || [])[0] || "", b: (f.rooms || [])[1] || "" });
 
@@ -54,18 +53,17 @@ export function words(f){
   const e = f.evidence || {};
   switch (f.kind) {
     case "changed": return [name(f), CU ? CU.receiverWords(f) : ""];
-    case "moved": return [name(f), t("Placed in {placed}. The robovac's readings put it in {found}, {d} m away.",
-      { placed: room(f.placed), found: room(f.found), d: (f.found || {}).distance_m })];
+    case "moved": return [name(f), CU ? CU.receiverWords({ ...f, kind: "misplaced" }) : ""];
     case "other_floor": return [name(f), t("Placed on floor {placed}, yet it hears the robovac on floor {here} about as strongly as the receivers placed there. It may be on the wrong floor, or an open stairwell carries its signal.",
       { placed: (f.placed || {}).floor_id, here: (f.found || {}).floor_id })];
-    case "weak": return [name(f), t("About {db} dB weaker than its distance allows at every spot the robovac stood ({n} spots). It is probably not where it is drawn, or something shields it: check where it really is.",
+    case "weak": return [name(f), t("About {db} dB weaker than its distance allows at every spot the robovac stood ({n} spots). Something may shield it, its antenna may face away, or it may hang somewhere else than the map has it: have a look.",
       { db: e.weaker_db, n: e.spots })];
     case "weak_side": return [name(f), (e.rooms || []).length
       ? t("About {db} dB weaker than its distance allows toward {rooms} ({k} of {n} spots), and normal elsewhere. A wall, an appliance or the way its antenna faces blocks that side: if it is a wall, draw it.",
         { db: e.weaker_db, rooms: e.rooms.join(", "), k: e.weak_spots, n: e.spots })
       : t("About {db} dB weaker than its distance allows on one side ({k} of {n} spots), and normal elsewhere. A wall, an appliance or the way its antenna faces blocks that side: if it is a wall, draw it.",
         { db: e.weaker_db, k: e.weak_spots, n: e.spots })];
-    case "silent": return [name(f), t("It heard the robovac's tag at only {heard} of {n} spots within 5 m of where it is drawn. Check that it is powered and online, or take its placement away.",
+    case "silent": return [name(f), t("It heard the robovac's tag at only {heard} of {n} spots within 5 m of where it is drawn. Check that it is powered and online, and that it hangs where the map has it.",
       { heard: e.heard, n: e.spots })];
     case "few_packets": return [name(f), t("It catches about {per} of the tag's packets a minute where the other receivers catch about {others}. Check its Bluetooth scan settings (scanning all the time) and that it is not overloaded.",
       { per: e.per_min, others: e.others_per_min })];

@@ -10,15 +10,18 @@
 // Find mistakes; the same sheet.
 //
 // What it shows comes from padspan_ha/vacuum_findings (vacuum_findings.py):
-// the room location runs' points already stored, no extra driving. Each
-// finding says which receiver, where it is placed, where the readings put it
-// and how sure, with a link to Mapping's placement of that receiver. Nothing
-// here moves anything.
+// the room location runs' points already stored, no extra driving, its
+// receivers being the Cleanup card's own list (cleanup.one_check). Each finding
+// says which receiver and why its place is worth a look, in the Cleanup card's
+// words, with a link to Mapping's placement of that receiver. Nothing here
+// moves anything.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 const { SHEET: C } = await import(`./robovac_card.js${new URL(import.meta.url).search}`);
+// The receivers' words are the Cleanup card's (one check, every card: cleanup.one_check): a question, never where it is.
+const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 
 let _open = null;
 
@@ -59,7 +62,7 @@ export function openFindings(api, robot){
     x.addEventListener("click", (e) => { e.stopPropagation(); closeFindings(); });
     head.append(mk("div", C.title, t("Find mistakes")), x);
     sheet.appendChild(head);
-    sheet.appendChild(mk("div", C.muted, t("Where the robovac's runs say each receiver is, from the tag's readings at the spots the robovac stood on. Nothing is moved here.")));
+    sheet.appendChild(mk("div", C.muted, t("Receivers whose place on the map is worth a look: two of PadSpan's three checks agree, or one is very strong. Nothing is moved here.")));
     for (const n of body) sheet.appendChild(n);
   }
   const room = (r) => (r && r.room) || t("no room");
@@ -79,9 +82,9 @@ export function openFindings(api, robot){
           { placed: f.placed.floor_id, here: f.found.floor_id, strong: f.strong, dbm: f.strongest_dbm })));
         if (f.found.room) box.appendChild(mk("div", "font-size:12px", t("On that floor the readings put it in {room}.", { room: f.found.room })));
       } else {
-        box.appendChild(mk("div", "font-size:12px", t("Placed in {placed}. The readings put it in {found}, {d} m away.",
-          { placed: room(f.placed), found: room(f.found), d: f.found.distance_m })));
-        box.appendChild(mk("div", C.muted, t("How sure: {n} spots; the readings fit {before} dB off where it is placed, {after} dB off there.",
+        box.appendChild(mk("div", "font-size:12px", t("On the map it is in {placed}.", { placed: room(f.placed) })));
+        if (CU) box.appendChild(mk("div", "font-size:12px", CU.receiverWords({ ...f, kind: "misplaced" })));
+        box.appendChild(mk("div", C.muted, t("From {n} spots: the readings are {before} dB off where the map has it, {after} dB off there.",
           { n: f.spots, before: f.rms_before, after: f.rms_after })));
       }
       // Not on a wall (?kiosk=1): nothing there may lead away.

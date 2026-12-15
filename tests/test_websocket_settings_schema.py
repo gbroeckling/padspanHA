@@ -66,8 +66,10 @@ _BACKEND_ONLY = {
     "atlas_default_v1_applied",        # settings_store.py — the one-time Atlas-on switch, stamped on load
     "room_speed_v1_applied",           # settings_store.py — the one-time move to the faster defaults, stamped on load
     "room_walk_default_v1_applied",    # settings_store.py — the one-time Walk-a-room-on, stamped once calibration loads
+    "beacon_auto_by",                  # settings_store.auto_points_stamp / ws_settings — who turned points from pinned beacons on or off
     "first_seen_ts",                   # settings_store.py — stamped once on load (trial milestone card)
     "onboarding",                      # settings_store.py + onboarding.py — a new install's first steps, stamped by the backend
+    "excluded_since",                  # settings_store.excluded_since_kept — written only beside excluded_scanners
     "wled_teams",                      # padspan_ha/wled_teams_set (ws_wled.py), validated there
     "power_teams",                     # padspan_ha/power_teams_set (power_team.py), validated there
     "power_teams_colour",              # power_team.py — a colour set by hand and kept for its day, across a restart

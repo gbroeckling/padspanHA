@@ -1102,7 +1102,8 @@ async def test_a_forced_wrong_link_mixes_nothing_into_an_auto_point(monkeypatch)
     cal = MagicMock()
     cal.async_add_point = AsyncMock()
     cal.async_prune_auto_points = AsyncMock()
-    hass.data = {DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: MagicMock()}}
+    hass.data = {DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: MagicMock(),
+                          DATA_SETTINGS: SimpleNamespace(data={"beacon_auto_calibrate": True})}}
     coord = PresenceCoordinator(hass)
     pinned = {f"ble:{A}": {"room": "Garage", "x_m": 1.0, "y_m": 2.0, "floor_id": "main"}}
     rssi = {A: {"kit": -50.0, "off": -70.0}, B: {"kit": -90.0, "off": -60.0, "hall": -55.0}}

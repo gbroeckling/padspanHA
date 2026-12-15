@@ -1105,10 +1105,27 @@ def furnish_block(hass, vs) -> dict[str, Any]:
     fresh = isinstance(hist, dict) and hist.get("link") == link_sig(lk)
     shapes = [t["shape"] for t in offered(hist)] if fresh else []
     plain = [s for s in shapes if s.get("confidence") in ("named", "likely") and (s.get("kinds") or [{}])[0].get("kind") in PLAIN_KINDS]
-    return {"allowed": True, "pieces": len(shapes), "plain": len(plain), **pick,
+    got = arrived(hass, _link_camera(lk))
+    return {"allowed": True, "pieces": len(shapes), "plain": len(plain), **pick, **({"arrived": got} if got else {}),
             "plain_rugs": sum(1 for s in plain if (s.get("kinds") or [{}])[0].get("kind") == "rug"),
             "floors": bool(fresh and hist.get("underlay") and _link_camera(lk) and (_stores(hass) or [None])[0] is vs
                            and _dreame(hass, _link_camera(lk)))}
+
+
+def arrived(hass, camera: str | None) -> dict[str, int] | None:
+    """What the robot's map camera really carries now, counted: {rooms, rugs, furniture, obstacles, photos}, for the card
+    to say (2026-12-14: its photos were offered for floor colours for two days while none ever came). None for a camera
+    whose map names none of these (not the Dreame integration's). A key its data leaves out is 0: nothing came."""
+    states = getattr(hass, "states", None)
+    st = states.get(camera) if camera and states is not None else None
+    if st is None or not _dreame(hass, camera):
+        return None
+    a = st.attributes or {}
+
+    def n(*keys: str) -> int:
+        return sum(len(a[k]) for k in keys if isinstance(a.get(k), (dict, list, tuple)))
+    return {"rooms": n("rooms"), "rugs": n("detected_carpets", "carpets"), "furniture": n("furnitures"),
+            "obstacles": n("obstacles"), "photos": n("obstacle_picture")}
 
 
 def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:

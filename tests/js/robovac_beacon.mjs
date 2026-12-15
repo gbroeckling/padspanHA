@@ -89,7 +89,7 @@ const text = () => sheet().textContent;
   const sw = byKey("beacon-on");
   check("off", sw && sw.attributes.role === "switch" && sw.attributes["aria-checked"] === "false" && sw.textContent === "Off", sw && sw.attributes);
   check("off", text().includes("Beacon improvement program") && text().includes("Pauses the robovac at a new spot on each clean to check where PadSpan places its tag. Adds at most 30 % to a clean.")
-    && text().includes("Nothing goes into calibration: the slider above is Off or not chosen yet."), text());
+    && text().includes("Nothing goes into calibration: Calibration from the robovac, below, is Off or not chosen yet."), text());
   check("off", !btn("Bypass beacon improvement program") && !byKey("beacon-outside") && !text().includes("The robovac's tag at rest")
     && !text().includes("Download the readings"), text());
   check("off", !types(hass).includes("robot_beacon_results"), types(hass));
@@ -435,7 +435,7 @@ const text = () => sheet().textContent;
     && all(al, "style")[0].textContent.includes("prefers-reduced-motion"), text());
   await press(byKey("beacon-tag-back"));
   check("tag_off", sentOf(hass, "robot_vacuum_clean").some(m => m.action === "beacon_tag_back"), hass.sent);
-  check("points", text().includes("add new calibration points by the slider above (Medium)") && text().includes(": 2 calibration points added (Medium)")
+  check("points", text().includes("add new calibration points by Calibration from the robovac (Medium)") && text().includes(": 2 calibration points added (Medium)")
     && text().includes(": 1 point added, taken out again"), text());
   globalThis.confirm = () => true;
   await press(byKey("beacon-points-undo"));

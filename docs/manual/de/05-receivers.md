@@ -156,6 +156,10 @@ kalibrieren stattdessen.
   den die anderen zeigen. Die Zahl **Zuverlässigkeit** wird nur angezeigt: Eine niedrige lässt diesen
   Empfänger nicht weniger zählen.
 - **Zustand → Scanner → Raum**: jeder Empfänger mit seiner Bluetooth-Adresse und seinem Raum.
+- **Ein in PadSpan ausgeschalteter Empfänger** (**Ausschließen** in Bluetooth → Scanner), der noch
+  arbeitet: Nach 3 Tagen sieht ein Administrator eine Zeile dazu auf der Übersicht und in der Zeile
+  des Empfängers, mit **Wieder einschalten** und **Ausgeschaltet lassen**. Von selbst wird nichts
+  wieder eingeschaltet.
 
 Ein Empfänger, der still ist: [Kapitel 26](26-troubleshooting.md#ein-empfänger-ist-still).
 

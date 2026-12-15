@@ -62,8 +62,8 @@ STATE_BY_KEY = (
     "_floor_evidence", "_outside_by_cov", "_coverage_hist", "_last_candidate",
     "_beacon_autocal_last", "_beacon_autocal_buf",
     "_last_room_change_mono", "_room_dwell_start", "_floor_dwell_start", "_device_floor",
-    "_room_floor_state", "_solve_floor", "_still",
-    "_adaptive_last_obs", "_adaptive_last_vec",
+    "_room_floor_state", "_solve_floor", "_still", "_floor_lead",
+    "_adaptive_last_obs", "_adaptive_last_vec", "_adaptive_settled", "_adaptive_look",
     "_room_before_gap", "_room_gap_mono", "_room_alert_held", "_room_alert_reported",
 )
 # Kept per address the signal filter runs on (an object's own key for an
@@ -537,6 +537,7 @@ def run_house(settings: dict[str, Any] | None = None, run_s: float = RUN_S,
     model = HouseModel(PINS)
 
     st = dict(DEFAULT_SETTINGS)
+    st["beacon_auto_calibrate"] = True        # a house that has points from its pinned beacons keeps taking them; a new one never starts (test_auto_points_ease.py)
     st.update(settings or {})
     st["presence_poll_interval_s"] = poll_s
     hass = MagicMock()
@@ -729,7 +730,7 @@ _PARTS = {
     "the position and floor state": (
         "_knn_position", "_smooth_xy", "_spatial_position", "_spatial_smooth_xy", "_spatial_debug",
         "_floor_evidence", "_device_floor", "_floor_dwell_start", "_outside_by_cov", "_coverage_hist",
-        "_room_floor_state", "_solve_floor", "_still"),
+        "_room_floor_state", "_solve_floor", "_still", "_floor_lead"),
 }
 _HEAD = ("room", "room_confidence", "x_m", "y_m", "floor_id")
 _COLUMNS = _HEAD + ("what the poll returned for it",) + tuple(_PARTS) + ("its other state",)

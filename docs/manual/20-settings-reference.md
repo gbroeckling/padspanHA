@@ -255,7 +255,7 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Locate | Locate: You | empty |  | Pro or the Presence insights add-on: which device is you, for directions. | `locate_self_key` |
 | Bluetooth | Scanners: Exclude | empty |  | Receivers left out of positioning. Nothing they recorded is deleted. | `excluded_scanners` |
 | Bluetooth | Scanners: Min signal: off | empty |  | For each receiver, readings weaker than this are ignored. | `scanner_min_rssi` |
-| Calibration | Beacon Tune: Auto-Cal | on | on or off | Pinned beacons add calibration points by themselves. | `beacon_auto_calibrate` |
+| Calibration | Beacon Tune: Auto-Cal | off | on or off | PadSpan takes calibration points by itself from pinned beacons, about every ten minutes. Off in a new installation; one that already has such points keeps it as it was. | `beacon_auto_calibrate` |
 | Devices | Door Openers | empty |  | Entities marked as door or window openers. | `door_opener_ids` |
 | Devices | Door Openers | empty |  | What each opener built from relays made in Home Assistant, so Remove deletes exactly that. | `door_composites` |
 | Traceback | Full house activity | 0 | 0 to 64 | The floor Full house activity opens on. | `traceback_house_focus` |
@@ -340,6 +340,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | Key | Default | Range or choices | What it is |
 |---|---|---|---|
 | `leak_sensor_choice` | not set |  | One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists. |
+| `excluded_keep_off` | not set |  | One receiver's reminder stopped, as Keep it off does, until it is switched off again. |
 | `excluded_objects` | empty |  | Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history. |
 | `ingest_rules` | empty |  | Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name. |
 | `espresense_room_map` | empty | a mapping | ESPresense room names matched to Home Assistant areas. |
@@ -390,6 +391,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `server_tips_rank` | empty |  | The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well. |
 | `flood_latches` | empty |  | Leak alarms the Atlas keeps showing until cleared. |
 | `atlas_weather_rain_wet_since` | 0 |  | When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored. |
+| `excluded_since` | empty |  | When each receiver left out of positioning was switched off, and which ones to keep off without a reminder. |
 | `zigbee_twins_told` | empty |  | The Zigbee devices in two integrations you were told about, once each. |
 | `lights_showcase_seen` | off |  | Showcase has been on here. |
 | `wled_teams` | empty |  | WLED devices that act as one light. |
@@ -398,6 +400,8 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `power_teams_slept` | empty |  | Each power team's last bedtime day, so a restart never runs it twice. |
 | `room_speed_v1_applied` | off |  | The November 2026 room-speed defaults were applied once. |
 | `atlas_default_v1_applied` | off |  | The Atlas's sidebar entry was switched on once, by default. |
+| `beacon_auto_by` | `start` |  | Who turned Auto-Cal (points from pinned beacons) on or off: somebody here, or nobody. |
+| `beacon_auto_told` | off | on or off | Calibration's card about the points PadSpan takes by itself was answered, so it doesn't come back. |
 | `room_walk_default_v1_applied` | off |  | Walk a room was switched on once, by default, unless a walk was saved. |
 | `server_checked_at` | 0 |  | When the update check and licence check last ran. |
 | `forensics_license_expires` | empty |  | When the licence ends, as the licence server last said. |

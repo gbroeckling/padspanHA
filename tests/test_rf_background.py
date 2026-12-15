@@ -60,7 +60,7 @@ class _House:
     25 s training holds), and background tasks on the running loop."""
 
     def __init__(self, algorithm: str) -> None:
-        self.settings = SimpleNamespace(data={"positioning_algorithm": algorithm})
+        self.settings = SimpleNamespace(data={"positioning_algorithm": algorithm, "beacon_auto_calibrate": True})
         self.data = {DOMAIN: {DATA_SETTINGS: self.settings}}
         self.trainings: list[list[str]] = []      # the point labels each training learnt from
         self.hold: asyncio.Event | None = None

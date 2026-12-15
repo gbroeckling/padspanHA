@@ -1412,7 +1412,11 @@ def main() -> int:
     enums: dict[str, Counter] = defaultdict(Counter)
     for r in latest.values():
         for k, v in (r.get("features") or {}).items():
-            if v is True:
+            if k == "beacon_auto_calibrate":
+                # On for every house until December 2026: an older version's plain on is nobody's choice. A newer one
+                # says whose it is, features.auto_points (telemetry.py AUTO_POINTS_WORDS), counted as a word below.
+                enums["auto_points"]["was the default" if v is True else "off"] += 1
+            elif v is True:
                 feat[k] += 1
             elif isinstance(v, str):
                 enums[k][v] += 1

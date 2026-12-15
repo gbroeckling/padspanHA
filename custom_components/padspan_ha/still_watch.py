@@ -136,6 +136,11 @@ def floor(st: dict[str, Any], scores: dict[str, float], shown: str, lead_db: flo
     return now
 
 
+def means(st: dict[str, Any]) -> dict[str, float]:
+    """Each floor's mean score over what is judged together."""
+    return {f: v / st["n"] for f, v in st["floors"].items()} if st["n"] else {}
+
+
 def vote(st: dict[str, Any], room: str) -> None:
     v = st["votes"]
     v[room] = v.get(room, 0.0) + 1.0

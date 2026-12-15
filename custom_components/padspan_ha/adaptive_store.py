@@ -13,6 +13,42 @@ use Welford's online algorithm (running mean + variance) so the store stays
 compact regardless of how long learning runs.
 
 Stored in .storage/padspan_ha.adaptive.
+
+What the room assignments are: PadSpan's own answers, nobody's word. A room it
+gets wrong is learned wrong, and what was learned then speaks for the same
+wrong room (one house had 9.5 million such observations, 2026-12-14).
+
+Where what is learned is used (presence_coordinator.py), all of it:
+  room_fingerprints   score_rooms: the tie-break. With Adaptive Learning on and
+                      the store past 20 % mature, when the room the poll came to
+                      is the one already shown, another room takes the poll's
+                      vote if its fingerprint fits better than 0.7 and its
+                      strongest receiver is within 1 to 3 dB. One vote: the
+                      vote window, the velocity gate and any fingerprint match
+                      from calibration still come after it.
+  floor_pairs         learned_floor_attenuation: what a receiver on another
+                      floor than the room it stands for loses in the
+                      strongest-receiver scoring, in place of 10 dB. Only with
+                      adaptive_floor_detection on; whatever Adaptive Learning is.
+  transition_counts   transition_prior: a move made often counts as one to a
+                      near room in the velocity gate (_usual_move), and breaks
+                      ties in _fusion_nudge (positioning_sensor_fusion). Read
+                      also while Adaptive Learning is off. A move counts once
+                      the device has stayed two minutes in the room it came to
+                      (presence_coordinator._adaptive_move).
+  bounce_counts       a short look into another room and straight back: shown
+                      as rooms that get mixed up in System Critics, against
+                      the real moves between the two.
+  floor_transitions   nothing reads it (floor_transition_prior, floor_confidence
+                      have no caller).
+The panel also draws the fingerprints (ws_adaptive.py).
+
+Since 2026-12-14 it counts only where PadSpan is right (location_truth.py, once
+a day from the robovac's known spots): in a room its published answers are
+often wrong about, none of the first three is applied and nothing more is
+learned (presence_coordinator._learned_ok). What was learned is kept, and
+counts again once the checks agree. A room with no checks, or too few, is as
+it always was, and so is every house without them.
 """
 
 import logging
@@ -63,6 +99,7 @@ def _empty_data() -> dict[str, Any]:
         "fp_version": _FP_VERSION,
         "room_fingerprints": {},
         "transition_counts": {},
+        "bounce_counts": {},      # room -> other room -> short looks into it and straight back (record_bounce)
         "floor_pairs": {},
         "floor_transitions": {},  # "fromFloor|toFloor" → Welford stats of dwell_s + count
         "stats": {
@@ -221,6 +258,13 @@ class AdaptiveStore:
         tc = self.data.setdefault("transition_counts", {})
         from_map = tc.setdefault(from_room, {})
         from_map[to_room] = from_map.get(to_room, 0) + 1
+
+    def record_bounce(self, room: str, other: str) -> None:
+        """A device that was in `room`, was shown in `other` for less than a stay, and was back: flicker, or somebody
+        fetching something. Read only by System Critics, as rooms that get mixed up, never as a usual move."""
+        if room and other and room != other:
+            row = self.data.setdefault("bounce_counts", {}).setdefault(room, {})
+            row[other] = row.get(other, 0) + 1
 
     def record_floor_transition(
         self, from_floor: str, to_floor: str, dwell_s: float

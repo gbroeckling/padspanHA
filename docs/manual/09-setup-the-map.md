@@ -477,10 +477,8 @@ is over (the robovac is sent home); its points stay, and can still be undone.
 The robovac's points count as PadSpan's own, like a pinned beacon's automatic points, not as yours.
 Only a run's Undo removes them: the beacons' own clean-ups never touch them.
 
-**Find mistakes** on the card opens a card of its own. From the points the runs already stored (no
-extra driving), it works out where each receiver really is, and lists the ones that look placed in
-the wrong spot, or on the wrong floor (one placed upstairs that hears the robovac downstairs about as
-strongly as the receivers there do), with how sure it is and a link to that receiver's placement.
+**Find mistakes** on the card opens a card of its own. From what is already stored (no extra driving),
+it lists the receivers whose place on the map is worth a look, with a link to each one's placement.
 A receiver needs to be heard at six spots or more, spread over 3 m and lying round it, so a run of
 one room says nothing about a receiver in the next; the others are listed as not enough readings.
 It never moves anything. It names the same receivers as the **Cleanup** card (below): one check, every
@@ -492,19 +490,24 @@ The **Cleanup** card is on the robovac's card and in Calibration, for an adminis
 suspected bad points**: PadSpan compares your older calibration with what the robovac heard at the exact
 spots it stood on, and lists
 
-- **Receivers** that seem placed in the wrong spot (their signal fits another place clearly better, and
-  live positions get no worse with them there), or that seem moved, swapped or re-powered since the
-  points near them were taken. They come first, because a receiver that moved makes good points near
-  it look wrong.
+- **Receivers** worth a look. PadSpan has three checks, each with readings of its own: where the
+  receiver's signal fits over the points you collected and the robovac's location runs; the same over the
+  robovac's pauses alone; and whether its readings changed at a date since you calibrated (it was moved,
+  swapped or re-powered). **A receiver is listed only when two of the three agree, or when one alone is
+  very strong**, and only where live positions would get no worse. It is a question, not a fact: signals
+  can be wrong, through a wall that isn't on the map for one, and you know where it hangs. Receivers come
+  first, because one that moved makes good points near it look wrong.
 - **Suspected bad points**: points the robovac's readings contradicted at 4 different spots or more. The
-  points a beacon left at one spot are one row and one change. A TV is never listed: it was where it is.
+  points a beacon left at one spot are one row and one change. The points PadSpan took by itself from a
+  pinned beacon are not listed: they go with its pin.
 
 Nothing changes unless you press it, one at a time:
 
 - for a point, **Keep it**, **Count it less** (half its weight), **Move it** (to where the robovac's
   readings say it belongs) or **Delete it**;
-- for a receiver, **Move it there**, **Ignore its readings from before** the day it changed (kept, not
-  deleted) or **It's placed right**.
+- for a receiver, **It's placed right** (it is not listed for that again), **Show me**, **Ignore its
+  readings from before** the day it changed (kept, not deleted), or **It really is there: move it**, only
+  when you know it hangs there.
 
 Before a change the card says what it does: how many test spots over the whole house PadSpan puts in
 the right room now and with the change, and how many of the robovac's readings nearby are matched. If it
@@ -878,8 +881,8 @@ is proven with it, since a tag that fell off can't be back on later.
 **What it adds to calibration:** with **Calibration from the robovac** set to Light, Medium or Heavy on
 the slider, readings proven on the robovac add points by the slider's rules, after a backup, never at a
 survey spot. On Heavy, the moments the robovac stood still on its own during a clean add points too once
-proven, a clean has as many stops as its 30 % allows (Light and Medium: at most 3 in a room clean and 8
-in a whole-house clean), and one stop in four goes to a survey spot. How still the robovac must stand
+proven. On all three, a clean has as many stops as its 30 % allows, and one stop in four goes to a
+survey spot. How still the robovac must stand
 while it is read follows its own measured wobble. The card lists each clean's readings, how many
 became points and why the others did not, with **Undo**.
 
@@ -932,8 +935,8 @@ and lists what looks wrong in plain words, each with how sure it is (**How sure:
 low). A finding needs enough readings before it is shown; until then the card says the robovac needs
 a few cleans with the program on. Nothing changes unless you choose it.
 
-- **Receivers**: one that seems placed in the wrong spot, or changed since calibration (**Open Cleanup**:
-  it is the Cleanup card's own list, changed there); one far weaker than its distance allows, everywhere or on one side
+- **Receivers**: one whose place on the map is worth a look, or that changed since calibration (**Open
+  Cleanup**: it is the Cleanup card's own list, answered there); one far weaker than its distance allows, everywhere or on one side
   (a wall, an appliance or the way its antenna faces); one that never hears the robovac's tag near
   where it is drawn, or catches few of its packets.
 - **Floor with no room**: floor the robovac drives that no room covers (draw a room, or extend one

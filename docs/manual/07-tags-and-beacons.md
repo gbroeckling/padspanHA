@@ -28,7 +28,9 @@ That is no worry for the dog, but think about it for something you carry around 
 - **For a collar**: waterproof (IPX7 or IP67), light enough for the animal, and a battery cover that
   is screwed or sealed (a swallowed coin cell can hurt a pet).
 - **For guests**: a few key-ring beacons kept in a drawer. Multi-packs can ship with one shared ID,
-  so give each its own minor in the maker's app.
+  so give each its own minor in the maker's app. Without that, PadSpan shows them as one device until
+  it has heard two of them at the same time for ten minutes, or until you have named two of them.
+  After that, each is its own device.
 
 **How often it sends.** Around once a second is a good start. PadSpan doesn't use a reading older
 than about 15 seconds to place a tag, so one that sends only now and then won't hold its room. A

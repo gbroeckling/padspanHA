@@ -58,7 +58,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_outside_by_cov", "_coverage_hist", "_last_candidate", "_alert_last_sent",
     "_beacon_autocal_last", "_beacon_autocal_buf", "_autocal_away", "_last_room_change_mono",
     "_room_dwell_start", "_floor_dwell_start", "_adaptive_last_vec",
-    "_adaptive_last_obs", "_co_visible", "_device_floor",
+    "_adaptive_last_obs", "_adaptive_settled", "_adaptive_look", "_co_visible", "_device_floor",
     # 2026-10-12: a short gap's "from" room, and Follow room alerts held by
     # their cooldown with the last room each reported.
     "_room_before_gap", "_room_alert_held", "_room_alert_reported",
@@ -73,6 +73,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_pin_rooms",                       # this poll's pinned objects shown in their pin's room (rebuilt every poll)
     "_room_floor_state", "_solve_floor",  # positioning_room_floor: the room's floor on its own, the solve's own floor
     "_still",                           # positioning_stay_put: how long its signal has been the same (still_watch.py)
+    "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks
@@ -84,7 +85,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_smooth_xy", "_spatial_position", "_spatial_smooth_xy",
     "_coverage_hist", "_outside_by_cov", "_floor_evidence", "_device_floor",
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
-    "_room_floor_state", "_solve_floor", "_still",
+    "_room_floor_state", "_solve_floor", "_still", "_floor_lead",
 })
 
 

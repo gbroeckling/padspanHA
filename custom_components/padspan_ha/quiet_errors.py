@@ -267,6 +267,10 @@ lights_follow:guest_keys
 lights_follow:room_names
 lights_follow:room_names_areas
 lights_follow:team_light_of
+location_truth:action
+location_truth:cleanup
+location_truth:make
+location_truth:watch
 maps_store:crop_png
 maps_store:decode_png_to_rgba
 maps_store:delete_map
@@ -336,7 +340,6 @@ power_team:power_teams_set
 power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
-presence:beacon_cal_settings
 presence:choice_setting
 presence:excluded_sources
 presence:floor_house
@@ -476,8 +479,10 @@ safe_store:notice
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
+settings_store:calibration_set_aside
 settings_store:first_run
 settings_store:load
+setup:auto_points
 setup:background_alerts
 setup:background_stores
 setup:dump_devices
@@ -597,6 +602,9 @@ snapshot:ws_objects_envelope
 snapshot:ws_slim
 snapshot:ws_suspended
 snapshot:ws_vacuum
+shared_beacons:carry
+shared_beacons:load
+shared_beacons:tell_apart
 starter_house:devices
 tag_integration:emit_room_change
 tag_integration:get_phone_room
@@ -634,6 +642,7 @@ telemetry:payload_hw
 telemetry:payload_integrations
 telemetry:payload_irk_capture_boards
 telemetry:payload_irk_resolving
+telemetry:payload_location_truth
 telemetry:payload_log_counts
 telemetry:payload_maps_vanished
 telemetry:payload_onboarding
@@ -741,6 +750,7 @@ ws_backup:auto_backup_store
 ws_backup:create_map_file
 ws_backup:create_maps
 ws_backup:exists
+ws_backup:restore_auto_points
 ws_backup:restore_map_file
 ws_backup:restore_robot_fleet
 ws_backup:restore_wled_listener

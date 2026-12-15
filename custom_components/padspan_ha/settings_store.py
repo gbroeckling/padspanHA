@@ -161,6 +161,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # so removing a source from this list restores its influence exactly.
     "scanner_min_rssi": {},    # {source: dBm} — opt-in per-receiver minimum signal (presence_rules.scanner_floors)
     "excluded_scanners": [],   # [source_name, ...] — ignored by every matcher
+    # When each of them was switched off (excluded_since_kept below), for the reminder that one still works
+    # (views/switched_off.js): {source: {"since": epoch s, "at_least": True (off already when this was first noted),
+    # "keep_off": True ("Keep it off": no reminder)}}. Written only beside excluded_scanners.
+    "excluded_since": {},
     # Devices masked at INGEST — they never become objects, so they cost no CPU,
     # no cache, no history. A MASK, never a delete: clear the list and the
     # device is back on the next poll with its history intact.
@@ -370,7 +374,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "health_reminder_last_ts":  None,  # epoch seconds when reminder was last shown
     "adaptive_learning_enabled": False,  # experimental: passive room fingerprint learning
     "adaptive_floor_detection": False,   # experimental: cross-floor attenuation learning
-    "beacon_auto_calibrate": True,       # experimental: auto-inject calibration from pinned beacons
+    # Calibration points PadSpan takes by itself from pinned beacons ("[auto]", every ten minutes; Beacon Tune's
+    # Auto-Cal). Off: PadSpan is moving away from them (the owner, 2026-12-12: "ease your way out of this"), so a new
+    # house never starts. It was on for every house until then, and a house that has such points keeps it as it was
+    # (auto_points_stamp): some have almost no others.
+    "beacon_auto_calibrate": False,
+    # Who said so: "start" nobody, a house with none of them | "kept" nobody, on as it always was, and it has them |
+    # "chosen" somebody pressed the switch | "" settings from before this, not looked at yet.
+    "beacon_auto_by": "start",
+    "beacon_auto_told": False,           # Calibration's one card about those points was answered: it never comes back
     "overview_persistent_pins": False,   # show away beacons at last known position on overview map
     # 3D isometric view layout (Maps tab)
     "maps_iso_floor_gap":    200,   # px spacing between floors
@@ -653,6 +665,33 @@ def room_walk_default_stamp(data: dict, points: Any) -> bool:
     return True
 
 
+def excluded_since_kept(since: Any, excluded: Any, now: float, *, at_least: bool = False) -> dict[str, dict[str, Any]]:
+    """excluded_since for the receivers switched off now: one that was off keeps its entry, a new one is off since
+    `now` (at_least: it was off before anyone noted when), and one that is back on loses its entry, so switching it
+    off again starts afresh, with the reminder."""
+    had = since if isinstance(since, dict) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for src in excluded if isinstance(excluded, list) else []:
+        if not isinstance(src, str):
+            continue
+        e = had.get(src)
+        if isinstance(e, dict) and isinstance(e.get("since"), (int, float)):
+            out[src] = e
+        else:
+            out[src] = {"since": int(now), **({"at_least": True} if at_least else {})}
+    return out
+
+
+def excluded_since_stamp(data: dict) -> bool:
+    """Receivers switched off before excluded_since was kept: since at least today. Called from async_load and from a
+    restore (ws_backup). Returns whether it changed anything."""
+    kept = excluded_since_kept(data.get("excluded_since"), data.get("excluded_scanners"), time.time(), at_least=True)
+    if kept == (data.get("excluded_since") or {}):
+        return False
+    data["excluded_since"] = kept
+    return True
+
+
 def room_parts_stamp(data: dict, loaded: Any) -> bool:
     """Shades and Thermostats were Audio's parts of a room's card until 2026-11-26; now each has its own switch, off by
     default. A house that had Audio on keeps them (the owner's rule: don't take from current users): set only while the
@@ -664,6 +703,46 @@ def room_parts_stamp(data: dict, loaded: Any) -> bool:
     for k in keys:
         data[k] = True
     return bool(keys)
+
+
+def auto_points_before(data: dict, loaded: Any) -> None:
+    """Settings from before beacon_auto_by (`loaded`, or none that could be read): the switch for points from pinned
+    beacons stands as that version had it, on unless somebody turned it off, and is not looked at yet
+    (auto_points_stamp does, once the points are there to see). Changes `data`."""
+    was = loaded if isinstance(loaded, dict) else {}
+    if "beacon_auto_by" not in was:
+        data["beacon_auto_calibrate"] = was.get("beacon_auto_calibrate") is not False
+        data["beacon_auto_by"] = ""
+
+
+def auto_points_stamp(data: dict, points: Any) -> bool:
+    """Whose the switch for points from pinned beacons is, once (beacon_auto_by). `points` are the calibration store's.
+    Off: somebody's press, as every house had it on. On with such points here: kept, so the house goes on exactly as
+    it was. On with none: nobody ever had anything from it, so it goes off and the house never starts. No point is
+    ever touched. Changes `data`; True when it did."""
+    if data.get("beacon_auto_by"):
+        return False
+    from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
+    if data.get("beacon_auto_calibrate") is not True:
+        data["beacon_auto_by"] = "chosen"
+    elif any(isinstance(p, dict) and is_beacon_auto_point(p.get("label")) for p in points or ()):
+        data["beacon_auto_by"] = "kept"
+    else:
+        data["beacon_auto_by"], data["beacon_auto_calibrate"] = "start", False
+    return True
+
+
+def auto_points_restored(live: dict, data: dict) -> dict:
+    """Settings being restored (`data`) over this install's (`live`): a press of the switch made here stays, so an
+    older backup never starts those points again, and neither does the card about them come back once answered. A
+    backup from before the switch said whose it was is looked at again with the points restored. Changes and returns
+    `data`."""
+    if live.get("beacon_auto_by") == "chosen":
+        data["beacon_auto_calibrate"], data["beacon_auto_by"] = live.get("beacon_auto_calibrate") is True, "chosen"
+    else:
+        auto_points_before(data, dict(data))
+    data["beacon_auto_told"] = live.get("beacon_auto_told") is True or data.get("beacon_auto_told") is True
+    return data
 
 
 def ai_plans_stamp(data: dict, loaded: Any) -> bool:
@@ -766,6 +845,11 @@ class SettingsStore:
             _quiet_error("settings_store:load")
             pass
         room_parts_stamp(self.data, loaded)
+        if excluded_since_stamp(self.data):
+            _normalized = True
+        # Points from pinned beacons: a house from before keeps its switch until its points are seen; a new one is off.
+        if not (loaded is None and first_run):
+            auto_points_before(self.data, loaded)
         # Vacation Mode spans are recorded from this code on. An install
         # that ran Vacation Mode before has unrecorded ones in the recorder
         # until now (vacation_mode.py learned_pattern, round 6).
@@ -849,6 +933,38 @@ class SettingsStore:
         (it loads after this one), and save when it changed anything."""
         if room_walk_default_stamp(self.data, points):
             await self.store.async_save(self.data)
+
+    async def async_auto_points_once(self, points: Any) -> None:
+        """Run auto_points_stamp once the calibration store has loaded, or a restore is done, and save when it changed
+        anything. "None of them here" is believed only where no calibration file was moved aside as unreadable: its
+        points would be missing, and the house could be one that has them."""
+        if self.data.get("beacon_auto_by"):
+            return
+        before = self.data.get("beacon_auto_calibrate")
+        trial = {"beacon_auto_by": "", "beacon_auto_calibrate": before}
+        auto_points_stamp(trial, points)
+        if trial["beacon_auto_by"] == "start" and await self._calibration_set_aside():
+            return
+        self.data.update(trial)
+        await self.store.async_save(self.data)
+
+    async def _calibration_set_aside(self) -> bool:
+        """Whether a calibration file that could not be read was moved aside here (Home Assistant's ".corrupt.",
+        safe_store's ".unreadable."). A check that fails counts as yes."""
+        hass = getattr(self, "hass", None)
+        if hass is None:
+            return False
+        from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
+
+        def _scan() -> bool:
+            d = Path(hass.config.path(".storage"))
+            return d.exists() and any(p.name.startswith((f"{CALIBRATION_STORE_KEY}.corrupt", f"{CALIBRATION_STORE_KEY}.unreadable"))
+                                      for p in d.iterdir())
+        try:
+            return (await hass.async_add_executor_job(_scan)) is not False
+        except Exception:  # noqa: BLE001 - unsure: the house stays as it was
+            _quiet_error("settings_store:calibration_set_aside")
+            return True
 
     async def async_set(self, **kwargs: Any) -> dict[str, Any]:
         self.data = {**self.data, **kwargs}

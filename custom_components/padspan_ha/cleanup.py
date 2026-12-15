@@ -10,8 +10,10 @@ place", "Put that card in both locations", and the radio check "in the backgroun
 
 The check (async_check): calibration's points, the receivers' places, the rooms and walls, the robot's spots (its
 room runs' points and kept stops, the Beacon program's readings) into radio_check.check, then vacuum_findings
-cleanup_points with the receivers it names as suspects (radio first: a point is never blamed for a radio). Off the
-event loop; kept until any of its inputs changes; worked out again after every clean (schedule) and when the card asks.
+cleanup_points with the receivers it doubts as suspects (radio first: a point is never blamed for a radio). A receiver
+is listed only when two of the three tests agree or one is very strong; one that a single test doubts is never shown
+anywhere, and only keeps points from being blamed. Off the event loop; kept until any of its inputs changes; worked out
+again after every clean (schedule) and when the card asks.
 
 The safeguards, each the owner's to press, one point or receiver at a time (ws_cleanup.py, admins only):
   - nothing happens by itself; Keep it (a point) and It's placed right (a receiver) take it off the list until new
@@ -78,6 +80,7 @@ async def _inputs(hass, vs) -> dict:
     from . import robot_beacon_store as BS  # noqa: PLC0415
     from . import vacuum_findings as vf  # noqa: PLC0415
     from . import vacuum_use as vu  # noqa: PLC0415
+    from .robot_beacon import clean_owners  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     if cal is None or mdl is None:
@@ -92,8 +95,11 @@ async def _inputs(hass, vs) -> dict:
     except Exception:  # noqa: BLE001 — no Beacon records: the room runs' alone
         _quiet_error("cleanup:records")
         records = []
+    # "program": every one of them, for the receiver check, which reads the pauses as a test of their own.
+    program = vf.beacon_points(records)
     return {"points": points, "positions": mdl.scanner_positions_m() or {}, "rooms": dict(fab.rooms_flat() or {}) if fab else {},
-            "walls": mdl.rf_barriers_m() or [], "runs": runs, "pauses": vf.readings_beside(points, vf.beacon_points(records))}
+            "walls": mdl.rf_barriers_m() or [], "runs": runs, "pauses": vf.readings_beside(points, program),
+            "program": program, "cleans": frozenset(c["id"] for c in clean_owners(hass))}
 
 
 def _key(inp: dict, st: dict) -> str:
@@ -101,7 +107,7 @@ def _key(inp: dict, st: dict) -> str:
     receivers' places, the walls, the robot's spots, the owner's answers."""
     from .fabric_refresh import points_hash  # noqa: PLC0415
     h = hashlib.sha1(points_hash(inp["points"]).encode())
-    h.update(json.dumps([inp["positions"], inp["walls"], [(s.get("id"), s.get("x_m"), s.get("y_m")) for s in inp["runs"] + inp["pauses"]],
+    h.update(json.dumps([inp["positions"], inp["walls"], [(s.get("id"), s.get("x_m"), s.get("y_m")) for s in inp["runs"] + inp["program"]],
                          st.get("dismissed"), st.get("radios_ok")], sort_keys=True, default=str).encode())
     return h.hexdigest()[:16]
 
@@ -109,12 +115,12 @@ def _key(inp: dict, st: dict) -> str:
 def _work(inp: dict, dismissed: dict, radios_ok: dict, site: Any, kind: str, excluded: frozenset) -> dict:
     from . import radio_check as rc  # noqa: PLC0415
     from . import vacuum_findings as vf  # noqa: PLC0415
-    radios = rc.check(inp["points"], inp["positions"], inp["rooms"], inp["runs"], inp["pauses"], site, kind=kind,
-                      excluded=excluded)
+    radios = rc.check(inp["points"], inp["positions"], inp["rooms"], inp["runs"], inp["program"], site, kind=kind,
+                      excluded=excluded, cleans=inp["cleans"])
     named = radios["radios"]
     # A receiver the owner said is placed right is no suspect, and is not listed while its verdict stays the same.
     shown = [r for r in named if radios_ok.get(r["source"]) != r["kind"]]
-    suspects = {r["source"] for r in shown}
+    suspects = {r["source"] for r in shown} | (set(radios.get("doubted") or ()) - set(radios_ok))
     pts = vf.cleanup_points(inp["points"], inp["runs"] + inp["pauses"], suspects, dismissed)
     for r in shown:
         r["explains"] = pts["by_radio"].get(r["source"], 0)
@@ -137,6 +143,14 @@ async def async_check(hass, force: bool = False) -> dict:
         out = kept[1]
     return {**out, "undo": [{k: u.get(k) for k in ("id", "at", "kind", "action", "label", "n", "source", "done")}
                             for u in reversed(st["undo"])][:UNDO_KEPT]}
+
+
+def points_listed(hass) -> int:
+    """How many suspected points the last check found, its receivers aside: 0 before a check, or where the card can
+    change nothing (no Robot vacuum add-on). Works nothing out (the Overview's location line, location_truth_store.py)."""
+    from . import vacuum_import as vi  # noqa: PLC0415
+    kept = hass.data.get(DOMAIN, {}).get(DATA_KEPT)
+    return len(kept[1].get("points") or []) if kept and vi.licensed(hass) else 0
 
 
 def _site(hass, inp: dict) -> tuple[Any, str, frozenset]:
@@ -474,7 +488,8 @@ async def one_check(hass, vs, found: dict) -> dict:
 
 def _as_finding(r: dict) -> dict:
     """A receiver of the check in the cards' own shape (vacuum_findings.find_mistakes)."""
-    test = (r.get("tests") or {}).get("fits") or (r.get("tests") or {}).get("pauses") or {}
+    by = [k for k in ("fits", "pauses") if k in (r.get("agree") or ())]       # the numbers of a test that said so
+    test = (r.get("tests") or {}).get(by[0]) or {} if by else {}
     return {**{k: test.get(k) for k in ("spots", "rms_before", "rms_after", "strong", "strongest_dbm")}, "source": r["source"],
             "name": r["name"], "id": f"cu_{r['source']}", "group": "placement",
             "kind": {"misplaced": "moved"}.get(r["kind"], r["kind"]), "placed": r.get("placed") or {}, "found": r.get("found") or {},

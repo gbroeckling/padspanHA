@@ -74,7 +74,7 @@ MARK_TTL_S = 900.0                   # a PadSpan start binds to the first outing
 OUTING_END_S = 600.0                 # docked or idle this long ends an outing when the kind gives no "active"
 FRESH_POSE_S = 10.0                  # gate 12: a new position sample within this
 HEARD_S = 90.0                       # gate 14: the tag heard within this
-DOCK_NEAR_M = 0.6                    # "at the dock" (plan §17)
+DOCK_NEAR_M = S.DOCK_NEAR_M          # "at the dock" (plan §17)
 MOVING_S = 30.0                      # Cleaning: the position changed within this
 PAUSE_SHOW_S = 15.0                  # a Pause shows by then...
 PAUSE_LATE_S = 30.0                  # ...or late by then (resumed at once); none: no pause
@@ -1356,7 +1356,7 @@ class BeaconEngine:
         areas = P.room_areas(reached, rooms_flat, fl)
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
-        o["planned"] = P.planned(o["forecast_s"], P.cap_of(o["scope"], vu.level_picked(self.vs)))
+        o["planned"] = P.planned(o["forecast_s"])
         o["plan"] = {"by_id": {c["id"]: c for c in cands}, "area": area, "survey": survey,
                      "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
                      "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}

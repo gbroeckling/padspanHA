@@ -100,6 +100,16 @@ keiner gezeichnet ist), und darunter, in wie vielen gerade ein Gerät ist.
 **Unerkannte löschen** entfernt Geräte, die niemand benannt hat und denen niemand folgt; sie kommen
 wieder, wenn sie wieder gehört werden.
 
+**Ortsprüfung**, eine Zeile weit oben für einen Administrator in Erweitert und Entwicklung, sagt, wie
+oft PadSpan diese Woche richtig lag: die richtige Etage, der richtige Raum, und aus wie vielen
+Prüfungen. Einmal am Tag hält PadSpan seine eigenen Antworten gegen Dinge, deren Stelle wirklich
+bekannt ist: das Tag des Saugroboters in seiner Station und an seinen Halten beim Reinigen, und in
+einem Haus ohne das deine Kalibrierpunkte, jeder geprüft ohne die Punkte um ihn herum. Die Zeile ist nur
+da, wenn es etwas zu sagen gibt, mit höchstens einer Sache, die du tun kannst, und einem Knopf dorthin;
+✕ blendet sie in diesem Browser 7 Tage lang aus. Ein Haus mit wenigen Kalibrierpunkten und ohne
+Messungen des Saugroboters sieht sie nie. Die Prüfungen bewegen nichts; ihre Tage bleiben etwa ein Jahr
+erhalten, auch in PadSpans Sicherungen.
+
 **Ruhig**, oben rechts, blendet Geräte aus, die niemand benannt hat und denen niemand folgt, hier und
 auf den anderen Bildschirmen. Es ändert, was gezeigt wird, nicht, was verfolgt wird.
 
@@ -141,8 +151,10 @@ Bluetooth, was PadSpan hört.
    Wählst du eines, kommt es auch zu den Geräten, denen du folgst, und die Übersicht zeichnet es als
    bernsteinfarbene Markierung.
 2. Die Karte darunter sagt, in welchem Raum es gerade ist, seine Etage, und wann ein Empfänger es
-   zuletzt gehört hat. Ein Abzeichen **Kalibriert** mit einer Prozentzahl erscheint, wenn sein Platz
-   aus deinen Kalibrierpunkten kommt.
+   zuletzt gehört hat. Ein Abzeichen sagt, wie sein Platz gefunden wurde: **Passt zu deinen
+   Kalibrierpunkten** mit einer Prozentzahl, **Platziert nach dem, was die Empfänger hören** oder
+   **Etage unsicher**, wenn die beiden es auf verschiedene Etagen setzen. Die Karten der Übersicht sagen
+   dasselbe in einem Wort unter jedem Gerät, dem du folgst.
 3. Die **Ortskarte** zeichnet jeden Raum als Kasten und den Tag als pulsierenden Punkt in seinem
    Raum. Sie ist ein Raumschema, nicht dein Grundriss.
 

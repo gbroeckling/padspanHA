@@ -65,10 +65,15 @@ def score(rows: list[tuple[float | None, bool | None]]) -> dict[str, Any]:
 
 def judge(points: list[dict], site: SpatialSite, room_at: Callable[[float, float, str], str], *,
           readings: list[dict] | None = None, kinds: tuple[str, ...] = KINDS,
-          excluded: frozenset[str] = frozenset(), leave: frozenset[str] | set[str] = frozenset()) -> dict[str, dict[str, dict]]:
+          excluded: frozenset[str] = frozenset(), leave: frozenset[str] | set[str] = frozenset(),
+          floor_of: Callable[[dict], str] | None = None,
+          each: Callable[[str, dict, str, str, tuple[float, float] | None, str], None] | None = None) -> dict[str, dict[str, dict]]:
     """{"own": {kind: score}, "robot": {kind: score}}. points: calibration's; readings: the robot's spots that are not
     calibration points (vacuum_findings.beacon_points), tested only, never learnt from. leave: points never tested
-    (the ones a change is about, so before and after are asked of the same spots)."""
+    (the ones a change is about, so before and after are asked of the same spots).
+    floor_of: the floor is guessed too, for the spot (a visit), and a place on a wrong floor is in no right room;
+    without it the floor is taken as known. each: told every answer (the set, the visit, its true room, the floor the
+    guess is on, the guess or None, the guess's room)."""
     train = rm.visits(points, excluded)
     extra = [v for v in rm.visits(readings or [], excluded) if v["robot"]]
     tests = [(v, "robot" if v["robot"] else "own") for v in train + extra
@@ -89,12 +94,16 @@ def judge(points: list[dict], site: SpatialSite, room_at: Callable[[float, float
             near = [i for i, v in enumerate(train) if v["robot"] == t["robot"] and v["floor_id"] == fl
                     and math.hypot(v["x_m"] - t["x_m"], v["y_m"] - t["y_m"]) <= HOLD_M]
             true_room = room_at(t["x_m"], t["y_m"], fl)
+            on = floor_of(t) if floor_of else fl
             for k in kinds:
-                got = site.locate(t["rx"], fl, _fits(k, near, train, tm, cells, lines, usable, t, site))
+                got = site.locate(t["rx"], on, _fits(k, near, train, tm, cells, lines, usable, t, site))
+                room = room_at(*got, on) if got else ""
+                if each:
+                    each(name, t, true_room, on, got, room)
                 if got is None:
                     rows[k].append((None, False if true_room else None))
                 else:
-                    rows[k].append((math.dist(got, (t["x_m"], t["y_m"])), room_at(*got, fl) == true_room if true_room else None))
+                    rows[k].append((math.dist(got, (t["x_m"], t["y_m"])), (on == fl and room == true_room) if true_room else None))
         out[name] = {k: score(r) for k, r in rows.items()}
     return out
 

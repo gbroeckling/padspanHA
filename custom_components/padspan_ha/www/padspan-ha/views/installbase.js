@@ -510,7 +510,7 @@ function renderUnlocked(ctx, root) {
     const ovSettings = Object.fromEntries(Object.entries(ovMap).filter(([k]) => !/^screens?(_listed)?:/.test(k)));
     const ovScreens = Object.fromEntries(Object.entries(ovMap).filter(([k]) => /^screens?(_listed)?:/.test(k)));
     // Things people did, things PadSpan did by itself, and what the panel saw of its screen.
-    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|nrpa_history_(purged|dropped)|nrpa_espresense_pruned|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
+    const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|nrpa_history_(purged|dropped)|nrpa_espresense_pruned|shared_beacon_|beacon_address_change_|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
     const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:)/;
     const usePeople = {}, useAuto = {}, useScreen = {};
     for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : _auto.test(k) ? useAuto : usePeople)[k] = v;
@@ -634,7 +634,10 @@ const W_FEATURE = {
   vendor_lookup_enabled: "Looks up device makers online",
   ha_entity_area_enabled: "Home Assistant: a room sensor per device",
   ha_entity_distance_enabled: "Home Assistant: a distance sensor per device",
-  beacon_auto_calibrate: "Calibrates itself from pinned beacons",
+  "auto_points:kept": "Takes points from pinned beacons (as it always did: nobody chose it)",
+  "auto_points:was_default": "Takes points from pinned beacons (an older version, on by default)",
+  "auto_points:on": "Takes points from pinned beacons (somebody switched it on)",
+  "auto_points:off": "Points from pinned beacons switched off",
   ha_entity_scanner_distance_enabled: "Home Assistant: distance to each receiver",
   lights_panel_enabled: "Atlas in the Home Assistant sidebar",
   panels_admin_only: "Only administrators see PadSpan",
@@ -825,6 +828,8 @@ const W_EVENT = {
   nrpa_history_purged: "Cleared throwaway (non-resolvable) addresses an earlier version kept in the history",
   nrpa_history_dropped: "Removed throwaway (non-resolvable) addresses from the history",
   nrpa_espresense_pruned: "Let go of throwaway (non-resolvable) addresses ESPresense still held",
+  shared_beacon_told_apart: "Told beacons apart that send the same iBeacon id",
+  beacon_address_change_kept_one: "Kept a device one while its address changed",
   poll_skipped_busy: "Skipped an update: the last one was still running",
   poll_loop_moved_off: "Moved the per-device work off Home Assistant's loop after a slow update",
   client_screen_seen: "Screens seen", companion_tx_sent: "Phone app set to broadcast (setup wizard)",

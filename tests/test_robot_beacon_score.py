@@ -283,6 +283,7 @@ def _scripted():
                   fp=tuple((s, -60.0 - 3 * j + shift) for j, s in enumerate(SRC)))
         d["kind"] = "dock"
         d["outing"] = None
+        d["robot"]["status1"] = "docked"
         d["gates"] = S.gates(d)
         docks.append(d)
     recs = recs + [old] + probes + docks

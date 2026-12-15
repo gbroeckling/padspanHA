@@ -52,6 +52,8 @@ from .const import (
     SUBZONES_STORE_KEY,
     DATA_PLAN_AI,
     PLAN_AI_STORE_KEY,
+    DATA_LOCATION_TRUTH,
+    LOCATION_TRUTH_STORE_KEY,
     DATA_LOST_AND_FOUND,
     LOST_AND_FOUND_STORE_KEY,
     LIGHT_SHAPE_KINDS,
@@ -498,6 +500,7 @@ _ALL_STORE_KEYS = [
     LOST_AND_FOUND_STORE_KEY,
     SUBZONES_STORE_KEY,
     PLAN_AI_STORE_KEY,
+    LOCATION_TRUTH_STORE_KEY,
     "padspan_ha.vacuum",          # vacuum_import.VACUUM_STORE_KEY: the robot link, walker and review pile
 ]
 
@@ -541,6 +544,8 @@ _DATA_KEY_MAP = {
     SUBZONES_STORE_KEY: DATA_SUBZONES,
     # The plan AI's suggestions, verdicts and remembered rejects (plan_ai.py): no file until a session runs.
     PLAN_AI_STORE_KEY: DATA_PLAN_AI,
+    # The daily location checks (location_truth_store.py): no file until there is one to keep.
+    LOCATION_TRUTH_STORE_KEY: DATA_LOCATION_TRUTH,
     # The robot vacuum's link, walker and review pile (vacuum_import.py): no file until an import.
     "padspan_ha.vacuum": "vacuum_import",
 }
@@ -550,7 +555,8 @@ _DATA_KEY_MAP = {
 # off: an install that never used it has no file, and its backups must carry
 # no entry for it, or a later restore would create the file, or empty one that
 # has furniture in it by then (house3d_store.py).
-_BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, "padspan_ha.vacuum"})
+_BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, LOCATION_TRUTH_STORE_KEY,
+                                       "padspan_ha.vacuum"})
 
 # "There was no file": what a safety backup taken right before an operation
 # that may CREATE one of those stores records for it (the Bright import's;

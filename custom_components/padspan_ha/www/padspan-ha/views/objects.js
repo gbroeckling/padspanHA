@@ -13,6 +13,7 @@ const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupDevices, g
   await import(`./device_name.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
 export function renderTags(ctx, tagsList) {
   const { el } = ctx.helpers;
   const { mode, tagFilter } = ctx.state;
@@ -483,8 +484,8 @@ export function render(ctx){
             ].filter(Boolean)
           : (age || "—"))),
       el("td",{class:"muted obj-scanner",style:"font-size:11px;max-width:160px;overflow:hidden;text-overflow:ellipsis",title:scanner},
-        o.knn_confidence > 0
-          ? [scannerShort || "—", el("div",{style:"font-size:10px;color:#52b788;margin-top:1px"}, t("Calibrated {pct}%", { pct: Math.round(o.knn_confidence*100) }))]
+        PL.placedLine(o).text
+          ? [scannerShort || "—", el("div",{style:`font-size:10px;color:${PL.placedLine(o).colour};margin-top:1px;white-space:normal`}, PL.placedLine(o).text)]
           : (scannerShort || "—")),
       followCell,
       tagCell,

@@ -251,8 +251,9 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   const card = all(document.body, "div").find(d => d.className === "ps-robovac-findings");
   const text = card ? card.textContent : "";
   check("findings", hass.sent.some(m => m.type === "padspan_ha/vacuum_findings") && card, hass.sent);
-  check("findings", text.includes("Hall plug") && text.includes("Placed in Kitchen. The readings put it in Hall, 4 m away.")
-    && text.includes("How sure: 16 spots; the readings fit 7.2 dB off where it is placed, 2.1 dB off there."), text);
+  check("findings", text.includes("Hall plug") && text.includes("On the map it is in Kitchen.")
+    && text.includes("Worth a look: its signal fits better 4 m from where the map has it. That is a guess from signal strength, not where it is.")
+    && text.includes("From 16 spots: the readings are 7.2 dB off where the map has it, 2.1 dB off there.") && !text.includes("put it in Hall"), text);
   check("findings", text.includes("It may be on the wrong floor.") && text.includes("Not enough readings to judge: Garage (3)")
     && text.includes("Not enough readings around it to judge: Office"), text);
   const links = all(card, "a").map(a => a.href);
@@ -401,7 +402,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
 
 // In German: the card's own words, from i18n/de/aboard2.json.
 {
-  const lang = await I.useLanguage({ language: "de" }, ["aboard2"]);
+  const lang = await I.useLanguage({ language: "de" }, ["aboard2", "robot2"]);   // robot2: the receivers' words are the Cleanup card's
   await open({ ...READY, runs: [{ id: "rr_7", started: "2026-11-24T18:02:11+00:00", state: "stopped", added: 2, skipped: 0, points_kept: 2, undone: false }] });
   const text = sheet().textContent;
   check("german", lang === "de" && text.includes("Raumortung") && text.includes("In der Station · Akku 87 % (lädt)"), text);
@@ -411,7 +412,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await press(btn("Fehler finden"));
   await tick(); await tick();
   const card = all(document.body, "div").find(d => d.className === "ps-robovac-findings");
-  check("german", card && card.textContent.includes("Platziert in Kitchen. Die Messwerte verorten ihn in Hall, 4 m entfernt.")
+  check("german", card && card.textContent.includes("Auf der Karte ist er in Kitchen.") && card.textContent.includes("Sein Signal passt 4 m neben der Stelle auf der Karte besser")
     && card.textContent.includes("Seine Platzierung öffnen"), card && card.textContent);
   RC.closeRobovacCard();
   // The tag fallen off, a map made again, repeat visits: in German too (2026-11-27).
@@ -447,7 +448,7 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
 }
 
 // ── A robot through Home Assistant (2026-11-27; robovac_works.js) ──
-await I.useLanguage({ language: "en" }, ["aboard2"]);   // back to English after the German case above
+await I.useLanguage({ language: "en" }, ["aboard2", "robot2"]);   // back to English after the German case above
 const links = () => all(sheet(), "a");
 const link = (text) => links().find(a => a.textContent.includes(text));
 const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()) await f({ stopPropagation() {}, preventDefault() {}, target: a }); await tick(); };

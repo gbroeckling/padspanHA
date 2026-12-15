@@ -654,6 +654,17 @@ const groupBtn = (g) => all(sheet(), "button").find(b => b.getAttribute("data-gr
   await open(DREAME({ link: { map: false, on: false, vacuum_entity: "vacuum.mova_p10" } }), home());
   check("in-3d", !all(sheet(), "div").some(d => d.getAttribute("data-robovac") === "in-3d"), "unlinked");
   RC.closeRobovacCard();
+  // What its map has really sent, counted; with no photo, the phone is named instead. A map that names none: no line.
+  for (const [photos, want] of [[0, true], [3, false]]) {
+    await open(DREAME({ furnish: { allowed: true, pieces: 0, plain: 0, arrived: { rooms: 9, rugs: 9, furniture: 6, obstacles: 0, photos } } }), home());
+    const b3 = all(sheet(), "div").find(d => d.getAttribute("data-robovac") === "in-3d").textContent;
+    check("in-3d", b3.includes(`Its map has sent PadSpan: rooms 9, rugs 9, furniture 6, obstacles 0, photos ${photos}.`)
+      && b3.includes("No photo has come from it yet") === want, b3);
+    RC.closeRobovacCard();
+  }
+  await open(DREAME({ furnish: { allowed: true, pieces: 0, plain: 0 } }), home());
+  check("in-3d", !sheet().textContent.includes("Its map has sent PadSpan"), "nothing known");
+  RC.closeRobovacCard();
   // Build furniture from its map: only where Furnish can show its map (the status's furnish block), with how many plain
   // pieces wait; a press closes the card and opens Mapping → Furnish asking to build (panel.js ?robot=build).
   const pushed = [], realHistory = globalThis.history;

@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import math
 import re
+import time
 
 import logging
 import voluptuous as vol
@@ -879,6 +880,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("door_opener_ids"): _LIST,
         vol.Optional("door_composites"): _LIST,
         vol.Optional("beacon_auto_calibrate"): bool,
+        vol.Optional("beacon_auto_told"): bool,
         vol.Optional("overview_persistent_pins"): bool,
         vol.Optional("overview_show_walls"): bool,
         vol.Optional("overview_show_outdoor"): bool,
@@ -886,6 +888,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("object_history_days"): vol.Coerce(int),
         vol.Optional("scanner_offsets"): _MAP,
         vol.Optional("excluded_scanners"): _LIST,
+        vol.Optional("excluded_keep_off"): id_text,   # a switched-off receiver's reminder: Keep it off
         vol.Optional("scanner_min_rssi"): vol.Any(dict, None),
         vol.Optional("excluded_objects"): _LIST,
         vol.Optional("ingest_rules"): _LIST,
@@ -1451,6 +1454,16 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 sorted({str(x) for x in raw if isinstance(x, str) and x.strip()})
                 if isinstance(raw, list) else []
             )
+            from .settings_store import excluded_since_kept  # noqa: PLC0415
+            payload["excluded_since"] = excluded_since_kept(
+                st.data.get("excluded_since"), payload["excluded_scanners"], time.time())
+        if "excluded_keep_off" in msg:
+            # "Keep it off" on the reminder: that receiver's is silent until it is switched off again. One that is not
+            # switched off has nothing to keep.
+            _since = payload.get("excluded_since", st.data.get("excluded_since")) or {}
+            _src = msg["excluded_keep_off"]
+            if _src in _since:
+                payload["excluded_since"] = {**_since, _src: {**_since[_src], "keep_off": True}}
         if "lights_showcase" in msg:
             payload["lights_showcase"] = bool(msg["lights_showcase"])
             was_on = bool(st.data.get("lights_showcase"))
@@ -1801,7 +1814,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "atlas_3d_weather", "atlas_3d_showcase", "atlas_3d_contrast", "ai_photos_enabled", "ai_stairs_enabled", "ai_plans_enabled", "ai_plan_build_enabled",
                     "tags_room_events_enabled", "tags_nfc_identify_enabled",
                     "tags_phone_autolink_enabled", "quiet_mode", "units_feet", "light_theme", "day_theme", "theme_follow_sun", "wall_pixel_shift", "wall_fully",
-                    "beacon_auto_calibrate", "overview_persistent_pins", "overview_show_walls",
+                    "beacon_auto_calibrate", "beacon_auto_told", "overview_persistent_pins", "overview_show_walls",
                     "overview_show_outdoor", "overview_show_trails",
                     "overview_2d_mode", "beacon_profiling_enabled",
                     "walk_to_identify_enabled",
@@ -1813,6 +1826,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "lights_follow_enabled"):
             if key in msg:
                 payload[key] = bool(msg[key])
+        if "beacon_auto_calibrate" in payload:
+            # Pressed, on or off: somebody's choice from here on (settings_store.auto_points_stamp, the usage report).
+            payload["beacon_auto_by"] = "chosen"
         if "atlas_3d_enabled" in payload:
             # Live Aboard switched, on or off: a choice, so the free basics' once never runs over it
             # (settings_store.free_basics_3d_once).

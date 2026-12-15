@@ -129,6 +129,7 @@
       "_smoothed": true,
       "room_confidence": 1.0,
       "rssi_margin_confidence": 0.14,
+      "placed_by": "receivers",
       "knn_confidence": 0.14,
       "x_m": 2.552,
       "y_m": 4.522,

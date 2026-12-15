@@ -323,7 +323,7 @@ folding heading on that tab.</p>
   <tr><td>Locate</td><td>Locate: You</td><td>empty</td><td></td><td>Pro or the Presence insights add-on: which device is you, for directions.</td><td><code>locate_self_key</code></td></tr>
   <tr><td>Bluetooth</td><td>Scanners: Exclude</td><td>empty</td><td></td><td>Receivers left out of positioning. Nothing they recorded is deleted.</td><td><code>excluded_scanners</code></td></tr>
   <tr><td>Bluetooth</td><td>Scanners: Min signal: off</td><td>empty</td><td></td><td>For each receiver, readings weaker than this are ignored.</td><td><code>scanner_min_rssi</code></td></tr>
-  <tr><td>Calibration</td><td>Beacon Tune: Auto-Cal</td><td>on</td><td>on or off</td><td>Pinned beacons add calibration points by themselves.</td><td><code>beacon_auto_calibrate</code></td></tr>
+  <tr><td>Calibration</td><td>Beacon Tune: Auto-Cal</td><td>off</td><td>on or off</td><td>PadSpan takes calibration points by itself from pinned beacons, about every ten minutes. Off in a new installation; one that already has such points keeps it as it was.</td><td><code>beacon_auto_calibrate</code></td></tr>
   <tr><td>Devices</td><td>Door Openers</td><td>empty</td><td></td><td>Entities marked as door or window openers.</td><td><code>door_opener_ids</code></td></tr>
   <tr><td>Devices</td><td>Door Openers</td><td>empty</td><td></td><td>What each opener built from relays made in Home Assistant, so Remove deletes exactly that.</td><td><code>door_composites</code></td></tr>
   <tr><td>Traceback</td><td>Full house activity</td><td>0</td><td>0 to 64</td><td>The floor Full house activity opens on.</td><td><code>traceback_house_focus</code></td></tr>
@@ -406,6 +406,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 <table>
   <tr><th>Key</th><th>Default</th><th>Range or choices</th><th>What it is</th></tr>
   <tr><td><code>leak_sensor_choice</code></td><td>not set</td><td></td><td>One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists.</td></tr>
+  <tr><td><code>excluded_keep_off</code></td><td>not set</td><td></td><td>One receiver's reminder stopped, as Keep it off does, until it is switched off again.</td></tr>
   <tr><td><code>excluded_objects</code></td><td>empty</td><td></td><td>Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history.</td></tr>
   <tr><td><code>ingest_rules</code></td><td>empty</td><td></td><td>Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name.</td></tr>
   <tr><td><code>espresense_room_map</code></td><td>empty</td><td>a mapping</td><td>ESPresense room names matched to Home Assistant areas.</td></tr>
@@ -457,6 +458,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
   <tr><td><code>server_tips_rank</code></td><td>empty</td><td></td><td>The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well.</td></tr>
   <tr><td><code>flood_latches</code></td><td>empty</td><td></td><td>Leak alarms the Atlas keeps showing until cleared.</td></tr>
   <tr><td><code>atlas_weather_rain_wet_since</code></td><td>0</td><td></td><td>When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored.</td></tr>
+  <tr><td><code>excluded_since</code></td><td>empty</td><td></td><td>When each receiver left out of positioning was switched off, and which ones to keep off without a reminder.</td></tr>
   <tr><td><code>zigbee_twins_told</code></td><td>empty</td><td></td><td>The Zigbee devices in two integrations you were told about, once each.</td></tr>
   <tr><td><code>lights_showcase_seen</code></td><td>off</td><td></td><td>Showcase has been on here.</td></tr>
   <tr><td><code>wled_teams</code></td><td>empty</td><td></td><td>WLED devices that act as one light.</td></tr>
@@ -465,6 +467,8 @@ itself (when it last checked, what it has asked, what it has learned). You never
   <tr><td><code>power_teams_slept</code></td><td>empty</td><td></td><td>Each power team's last bedtime day, so a restart never runs it twice.</td></tr>
   <tr><td><code>room_speed_v1_applied</code></td><td>off</td><td></td><td>The November 2026 room-speed defaults were applied once.</td></tr>
   <tr><td><code>atlas_default_v1_applied</code></td><td>off</td><td></td><td>The Atlas's sidebar entry was switched on once, by default.</td></tr>
+  <tr><td><code>beacon_auto_by</code></td><td><code>start</code></td><td></td><td>Who turned Auto-Cal (points from pinned beacons) on or off: somebody here, or nobody.</td></tr>
+  <tr><td><code>beacon_auto_told</code></td><td>off</td><td>on or off</td><td>Calibration's card about the points PadSpan takes by itself was answered, so it doesn't come back.</td></tr>
   <tr><td><code>room_walk_default_v1_applied</code></td><td>off</td><td></td><td>Walk a room was switched on once, by default, unless a walk was saved.</td></tr>
   <tr><td><code>server_checked_at</code></td><td>0</td><td></td><td>When the update check and licence check last ran.</td></tr>
   <tr><td><code>forensics_license_expires</code></td><td>empty</td><td></td><td>When the licence ends, as the licence server last said.</td></tr>

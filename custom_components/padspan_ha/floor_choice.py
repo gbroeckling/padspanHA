@@ -29,7 +29,7 @@ import copy
 import math
 import statistics
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from . import radio_model as rm
 from .calibration_store import CalibrationStore, is_beacon_auto_point, is_robot_point
@@ -177,9 +177,10 @@ class House:
         return {f: (loud[f] / LOUD_DB, -fit.get(f, FIT_NONE) / FIT_DB, -near.get(f, PRINT_NONE) / PRINT_DB)
                 for f in self.floors if f in loud}
 
-    def scores(self, loud: dict[str, float], readings: dict[str, float], weights: tuple[float, ...]) -> dict[str, float]:
+    def scores(self, loud: dict[str, float], readings: dict[str, float], weights: tuple[float, ...],
+               out: set[int] | frozenset[int] = frozenset()) -> dict[str, float]:
         """Every floor's score in the same dB as loud: the leads a floor change asks for mean the same odds."""
-        return {f: _add(weights, x) * LOUD_DB / START[0] for f, x in self.evidence(loud, readings).items()}
+        return {f: _add(weights, x) * LOUD_DB / START[0] for f, x in self.evidence(loud, readings, out).items()}
 
 
 def _add(w: tuple[float, ...] | list[float], x: tuple[float, ...]) -> float:
@@ -221,28 +222,76 @@ def learn(rows: list[tuple[dict[str, tuple], str]], start: tuple[float, ...] = S
     return tuple(round(v, 4) for v in w)
 
 
+class _Spots:
+    """The house's points as held-out tests: each spot's evidence without what would answer for it."""
+
+    def __init__(self, points: list[dict], site: SpatialSite, geometry: dict, kind: str, excluded: frozenset[str]) -> None:
+        self.pts = rm.merged([p for p in points if isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float))],
+                             copies_only=True)
+        self.site = copy.copy(site)
+        self.site.kind = kind
+        self.excluded = excluded
+        self.house = House(self.site, geometry, self.pts, excluded, {})
+        self.at = [_when(p) for p in self.pts]
+        visits = self.house.usable and kind in ("visits", "visits_robot")
+        self._without = _VisitsWithout(self.pts, self.site, excluded) if visits else None
+        self._lines = self.site.fit_terms(self.pts, excluded) if kind == "lines" else None
+
+    def placed(self, fp: dict[str, float]) -> dict[str, float]:
+        return {s: v for s, v in fp.items() if s in self.site.positions and s not in self.excluded}
+
+    def left(self, floor: str, x: float, y: float, sender: str, when: list[float], auto: bool) -> set[int]:
+        """The points held out with a spot: all near it, all its sender left in the same sitting, and for a pinned
+        beacon's own point all of that beacon's."""
+        out = set()
+        for j, p in enumerate(self.pts):
+            if p.get("floor_id") == floor and math.hypot(p["x_m"] - x, p["y_m"] - y) <= HOLD_M:
+                out.add(j)
+            elif sender and str(p.get("device_id") or "") == sender:
+                t = self.at[j]
+                if (auto and is_beacon_auto_point(p.get("label"))) or (t is not None and any(abs(t - w) <= SITTING_S for w in when)):
+                    out.add(j)
+        return out
+
+    def fit_without(self, left: set[int]) -> None:
+        """The radio model in use, worked out without these points."""
+        self.house.use_fits(self._without.fits(left) if self._without else
+                            self.site.fits_without(self._lines, left) if self._lines is not None else {})
+
+    def loud(self, rx: dict[str, float]) -> dict[str, float]:
+        return loud_indoors(loudest_two((self.site.positions[s][2], r) for s, r in rx.items()), self.house.floors)
+
+
+def held_out(points: list[dict], site: SpatialSite, geometry: dict, weights: tuple[float, ...], *, kind: str,
+             excluded: frozenset[str] = frozenset()) -> Callable[[dict], dict[str, float] | None]:
+    """For the daily score (location_truth.py): every floor's score for one of the owner's spots (a radio_model.visits
+    visit of these points), as live positions would have it, without the points that would answer for it."""
+    spots = _Spots(points, site, geometry, kind, excluded)
+    when = {str(p.get("id")): _when(p) for p in points}
+
+    def scores(visit: dict) -> dict[str, float] | None:
+        if not spots.house.usable:
+            return None
+        rx = spots.placed(visit["rx"])
+        left = spots.left(visit["floor_id"], visit["x_m"], visit["y_m"], "" if visit["sender"] == "?" else visit["sender"],
+                          [w for w in map(when.get, visit["ids"]) if w is not None], visit["auto"])
+        spots.fit_without(left)
+        return spots.house.scores(spots.loud(rx), rx, weights, left)
+    return scores
+
+
 def judge(points: list[dict], site: SpatialSite, geometry: dict, *, kind: str, readings: list[dict] | None = None,
           excluded: frozenset[str] = frozenset()) -> dict[str, Any]:
     """{"use", "why", "weights", "spots", "today", "house" (floors picked right by the loudest two and by the sum, each
     spot with weights learnt without it), "by": {floor: [spots, today, house]},
     "robot": [spots, today, house]}. kind: the radio model in use (fabric_judge.KINDS). readings: the robot's exact
     spots that are not calibration points, only tested on."""
-    pts = rm.merged([p for p in points if isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float))],
-                    copies_only=True)
-    site = copy.copy(site)
-    site.kind = kind
-    house = House(site, geometry, pts, excluded, {})
     out: dict[str, Any] = {"use": False, "why": "too_few", "weights": list(START), "spots": 0, "today": 0, "house": 0, "by": {}, "robot": [0, 0, 0]}
+    spots = _Spots(points, site, geometry, kind, excluded)
+    pts, house = spots.pts, spots.house
     if not house.usable:
         return out
-
-    def placed(fp: dict[str, float]) -> dict[str, float]:
-        return {s: v for s, v in fp.items() if s in site.positions and s not in excluded}
-
-    def seen(rx: dict[str, float], left: set[int]) -> dict[str, tuple[float, float, float]]:
-        return house.evidence(loud_indoors(loudest_two((site.positions[s][2], r) for s, r in rx.items()), house.floors), rx, left)
-
-    heard = [placed(fp) for _f, fp in house.points]
+    heard = [spots.placed(fp) for _f, fp in house.points]
     tests = sample_spots(pts, [i for i, p in enumerate(pts) if p.get("floor_id") in house.floors and len(heard[i]) >= MIN_RX
                                and not is_walk_point(p) and not is_robot_point(p.get("label"))], MAX_SPOTS)
     count: dict[str, int] = {}
@@ -252,24 +301,14 @@ def judge(points: list[dict], site: SpatialSite, geometry: dict, *, kind: str, r
     if len(tests) < SPOTS_MIN or sum(1 for c in count.values() if c >= FLOOR_MIN) < 2:
         return out
 
-    without = _VisitsWithout(pts, site, excluded) if kind in ("visits", "visits_robot") else None
-    lines = site.fit_terms(pts, excluded) if kind == "lines" else None
-
-    def fits(left: set[int]) -> dict[str, tuple[float, float]]:
-        return without.fits(left) if without else site.fits_without(lines, left) if lines is not None else {}
-
-    at = [_when(p) for p in pts]
     left_out: dict[int, set[int]] = {}
     rows: list[tuple[dict[str, tuple], str]] = []
     for i in tests:
         t = pts[i]
-        left = left_out[i] = {j for j, p in enumerate(pts) if j == i
-                              or p.get("floor_id") == t["floor_id"] and math.hypot(p["x_m"] - t["x_m"], p["y_m"] - t["y_m"]) <= HOLD_M
-                              or t.get("device_id") and p.get("device_id") == t["device_id"] and (
-                                  at[i] is not None and at[j] is not None and abs(at[i] - at[j]) <= SITTING_S
-                                  or is_beacon_auto_point(t.get("label")) and is_beacon_auto_point(p.get("label")))}
-        house.use_fits(fits(left))
-        rows.append((seen(heard[i], left), t["floor_id"]))
+        left = left_out[i] = {i} | spots.left(t["floor_id"], t["x_m"], t["y_m"], str(t.get("device_id") or ""),
+                                              [] if spots.at[i] is None else [spots.at[i]], is_beacon_auto_point(t.get("label")))
+        spots.fit_without(left)
+        rows.append((house.evidence(spots.loud(heard[i]), heard[i], left), t["floor_id"]))
 
     weights, alone = learn(rows), learn(rows, only=1)
     gain: list[float] = []
@@ -283,13 +322,14 @@ def judge(points: list[dict], site: SpatialSite, geometry: dict, *, kind: str, r
     out.update(weights=list(weights), today=sum(r[1] for r in out["by"].values()), house=sum(r[2] for r in out["by"].values()))
 
     robot = [v for v in rm.visits([p for p in pts if is_robot_point(p.get("label"))] + list(readings or ()), excluded)
-             if v["robot"] and v["floor_id"] in house.floors and len(placed(v["rx"])) >= MIN_RX]
+             if v["robot"] and v["floor_id"] in house.floors and len(spots.placed(v["rx"])) >= MIN_RX]
     if robot:
-        house.use_fits(fits(set()))
+        spots.fit_without(set())
         for v in robot[:: max(1, len(robot) // MAX_SPOTS)]:
             near = {j for j, p in enumerate(pts) if p.get("floor_id") == v["floor_id"] and is_robot_point(p.get("label"))
                     and math.hypot(p["x_m"] - v["x_m"], p["y_m"] - v["y_m"]) <= HOLD_M}
-            xs = seen(placed(v["rx"]), near)
+            rx = spots.placed(v["rx"])
+            xs = house.evidence(spots.loud(rx), rx, near)
             out["robot"] = [out["robot"][0] + 1, out["robot"][1] + (_pick(START, xs) == v["floor_id"]),
                             out["robot"][2] + (_pick(weights, xs) == v["floor_id"])]
     n, a, b = out["robot"]
@@ -298,4 +338,3 @@ def judge(points: list[dict], site: SpatialSite, geometry: dict, *, kind: str, r
               and all(r[2] >= r[1] - FLOOR_WORSE for r in out["by"].values()) and b >= a - ROBOT_WORSE * n)
     out.update(use=better, why="better" if better else "kept")
     return out
-

@@ -51,11 +51,20 @@ mid-rotation ever does.
 
 The first time a group is seen there is nothing to compare against, so the old
 heuristics still decide that poll and persistence takes over from the next one.
+
+WHAT IS PROVEN IS KEPT
+======================
+decide_split answers for this minute's adverts, so a pack was one object again
+as soon as only one of it was on the air, or after a restart. SharedBeacons
+(below) is the lasting answer: what it takes to prove that an id is shared, and
+which beacon each address then is. decide_split only speaks until it has.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import combinations
+from typing import Any
 
 # How many addresses must survive a poll before a group is called several
 # devices. Two, because one carried-over address is exactly what a single
@@ -267,3 +276,236 @@ def memory_is_settled(entry: dict | None, min_polls: int = 3) -> bool:
     a poll or two before splitting it again.
     """
     return int((entry or {}).get("polls") or 0) >= min_polls
+
+
+# ── Which beacon sent it ─────────────────────────────────────────────────────
+
+# How long two addresses that keep (stays) must both be in use before they are
+# two beacons, and how many times each must have been heard.
+SHARED_S = 600.0
+SHARED_HEARD = 10
+# The same for an address that may be a private one, which its device changes:
+# every 15 minutes as a rule. Nothing keeps one for three hours.
+SHARED_MAY_ROTATE_S = 3 * 3600.0
+# An address that may be private and has been silent this long was abandoned.
+_ABANDONED_S = 900.0
+_FORGOTTEN_S = 7 * 86400.0
+_TIDY_S = 600.0
+# Beacons told apart under one id. Addresses past it are listed as one object:
+# a device nobody foresaw can't make objects without end (#63: 54,000 a day).
+SHARED_MAX = 100
+# In a shared id's key, the senders whose address may change (SharedBeacons).
+CHANGING = "changing"
+
+
+def stays(mac: str, said: Any) -> bool | None:
+    """Does a device keep this address? True: a radio called it public, or its
+    top bits say static random (11), which changes with the battery at most, or
+    are ones no random address has (10). False: a radio called it random and it
+    is a private one, made to be changed. None: nobody said, and it could be
+    either (a quarter of all makers' prefixes look private)."""
+    try:
+        top = int(mac[:2], 16) >> 6
+    except ValueError:
+        return None
+    if said == "public" or top == 3:
+        return True
+    if said == "random":
+        return False
+    return True if top == 2 else None
+
+
+def _both_stay(a: str, said_a: Any, b: str, said_b: Any) -> bool:
+    """Two addresses that keep. With no word from a radio, sharing a maker's
+    prefix says so too: two private addresses do once in four million pairs."""
+    kinds = stays(a, said_a), stays(b, said_b)
+    return kinds == (True, True) or (False not in kinds and a[:8] == b[:8])
+
+
+def two_stay(said: dict[str, Any]) -> bool:
+    """Are two of these addresses ({address: what a radio said}) ones that keep?"""
+    return any(_both_stay(a, said[a], b, said[b]) for a, b in combinations(said, 2))
+
+
+def keeps_beside(mac: str, said: Any, beacons: Any) -> bool:
+    """An address that keeps, beside beacons already told apart: known to, or
+    nobody said and it has the maker's prefix of another one of them."""
+    kind = stays(mac, said)
+    return kind is True or (kind is None and any(m[:8] == mac[:8] for m in beacons if m != mac))
+
+
+def own_address(key: Any) -> str:
+    """The address in the key of a beacon told apart from others with its id
+    (ibeacon:<uuid>:<major>:<minor>:<address>); "" for any other key."""
+    parts = str(key or "").split(":")
+    return ":".join(parts[4:]).upper() if parts[0].lower() == "ibeacon" and len(parts) == 10 else ""
+
+
+class SharedBeacons:
+    """Which physical beacon an iBeacon advert is from.
+
+    An iBeacon is known by its id (UUID, major and minor), not by its address:
+    phones, cars and many tags change their address, and one id on many
+    addresses is one device. But beacons nobody set up all send their maker's
+    id, and by the id alone they were one object that jumped from one to the
+    next. key_for is the one answer to "which beacon is this", and the rule is:
+
+    TWO ADDRESSES ARE TWO BEACONS WHEN BOTH WERE IN USE OVER THE SAME STRETCH
+    OF TIME, from the first advert of the one that started later to the last
+    advert of the one that stopped sooner:
+
+      - at least ten minutes (SHARED_S), each heard at least ten times
+        (SHARED_HEARD), for two addresses that keep (stays, _both_stay);
+      - at least three hours (SHARED_MAY_ROTATE_S) if either may be a private
+        address.
+
+    A device that changes its address can't meet it at any rate of change: it
+    stops using the old address when it takes the new one and never goes back,
+    so the stretch its addresses share is nothing, or the second or two in
+    which receivers still report the old one. What an address looks like only
+    sets how long to watch, never the answer.
+
+    OR WHEN A PERSON NAMED THEM APART: two different names (typed, not ones
+    PadSpan made up) on two addresses that both keep and are from one maker, or
+    that a radio called public. Then nobody has to wait for both to be at home.
+
+    Once proven, an id is shared for good: it is saved, and neither silence nor
+    a restart makes the beacons one again. Every address of it that keeps is a
+    beacon of its own from its first advert, under the key
+    ibeacon:<uuid>:<major>:<minor>:<address>. One that may be private is not: a
+    phone sending the same id would be a new object at each change, so those
+    stay one object together (CHANGING in place of the address). The id itself
+    is no object any more. Where one device sends an id, its key is the id and
+    nothing here changes anything.
+    """
+
+    def __init__(self, state: Any = None) -> None:
+        self.ids: dict[str, dict[str, Any]] = {}     # id -> {why, since, macs: {address: last heard}, heir, carried}
+        self.dirty = False
+        self._use: dict[str, dict[str, dict[str, Any]]] = {}    # id -> {address: {first, last, n, said}}, until proven
+        self._tidied = 0.0
+        saved = state.get("ids") if isinstance(state, dict) else None
+        for key, rec in (saved.items() if isinstance(saved, dict) else ()):
+            try:
+                _kind, _uuid, major, minor = key.split(":")
+                int(major), int(minor)
+                macs = {str(m): float(t) for m, t in rec["macs"].items()}
+            except (AttributeError, KeyError, TypeError, ValueError):
+                continue                             # a damaged entry is proven again, like a new one
+            if macs:
+                self.ids[key] = {"why": "", "since": 0.0, "heir": "", "carried": False, **rec, "macs": macs}
+
+    def to_state(self) -> dict[str, Any]:
+        return {"ids": {k: {**r, "macs": dict(r["macs"])} for k, r in self.ids.items()}}
+
+    def is_shared(self, uuid_key: Any) -> bool:
+        return uuid_key in self.ids
+
+    def key_for(self, uuid_key: str, mac: str) -> str:
+        """The key of the object an advert belongs to: the id itself, whatever
+        the address, unless it is shared; then the beacon's own."""
+        rec = self.ids.get(uuid_key)
+        if rec is None:
+            return uuid_key
+        return f"{uuid_key}:{mac if mac in rec['macs'] else CHANGING}"
+
+    def id_of(self, mac: str, now: float) -> dict[str, Any] | None:
+        """What a beacon told apart sends, for an advert that came without it:
+        many send other frames in turn, and those are the same from every
+        beacon of a pack. None once it has not sent the id for two days (it
+        may have been given one of its own)."""
+        key = max((k for k, r in self.ids.items() if mac in r["macs"] and now - r["macs"][mac] < 2 * 86400),
+                  key=lambda k: self.ids[k]["macs"][mac], default=None)
+        if key is None:
+            return None
+        _kind, uuid, major, minor = key.split(":")
+        return {"uuid": uuid, "major": int(major), "minor": int(minor), "tx_power": None}
+
+    def hear(self, uuid_key: str, mac: str, at: float, said: Any) -> None:
+        """One address's newest advert with this id, heard at `at` (seconds)."""
+        if uuid_key in self.ids:
+            self.admit(uuid_key, mac, at, said)
+            return
+        use = self._use.setdefault(uuid_key, {})
+        u = use.setdefault(mac, {"first": at, "last": at, "n": 1, "said": said})
+        u["said"] = said or u["said"]
+        # A later advert, not the same one aged by another receiver's clock.
+        if at > u["last"] + READVERTISE_DROP_S:
+            u["last"], u["n"] = at, u["n"] + 1
+
+    def admit(self, uuid_key: str, mac: str, at: float, said: Any) -> None:
+        """An address that sent a shared id: one of its beacons if it keeps."""
+        macs = self.ids[uuid_key]["macs"]
+        if mac in macs:
+            if at - macs[mac] > 86400:               # when it was last about, to the day: not a write a poll
+                macs[mac], self.dirty = at, True
+        elif len(macs) < SHARED_MAX and keeps_beside(mac, said, macs):
+            macs[mac], self.dirty = at, True
+
+    def in_use_together(self, uuid_key: str, macs: Any) -> set[str]:
+        """Those of `macs` in use beside another one of them, not just before
+        or after it: what tells a pack from a device changing its address
+        while both addresses are still in the last minute's adverts."""
+        use = {m: u for m, u in self._use.get(uuid_key, {}).items() if m in macs}
+        out: set[str] = set()
+        for a, b in combinations(use, 2):
+            if self._together(use[a], use[b]) > BRIDGE_MIN_SILENCE_S:
+                out.update((a, b))
+        return out
+
+    @staticmethod
+    def _together(a: dict[str, Any], b: dict[str, Any]) -> float:
+        """The stretch in which both addresses were in use, in seconds; 0 or
+        less when one came after the other."""
+        return min(a["last"], b["last"]) - max(a["first"], b["first"])
+
+    def prove(self, uuid_key: str, now: float, known: dict[str, Any] | None = None,
+              names: dict[str, str] | None = None) -> bool:
+        """Whether this id is now proven to be shared (it wasn't before).
+
+        `known`: every address that has sent it, as far as PadSpan remembers,
+        with what a radio said of each; `names`: the names a person gave them."""
+        if uuid_key in self.ids:
+            return False
+        use, known, names = self._use.get(uuid_key, {}), dict(known or {}), names or {}
+        for mac, u in use.items():
+            known[mac] = known.get(mac) or u["said"]
+        often = sorted(m for m, u in use.items() if u["n"] >= SHARED_HEARD)
+        apart = {m for a, b in combinations(often, 2) if self._together(use[a], use[b]) >= (
+            SHARED_S if _both_stay(a, known[a], b, known[b]) else SHARED_MAY_ROTATE_S) for m in (a, b)}
+        why = "in use at the same time"
+        if not apart:
+            apart = {m for a, b in combinations(sorted(names), 2) if names[a] != names[b]
+                     and _both_stay(a, known.get(a), b, known.get(b))
+                     and (a[:8] == b[:8] or known.get(a) == known.get(b) == "public") for m in (a, b)}
+            why = "named as two things"
+        if not apart:
+            return False
+        macs = [*sorted(apart), *(m for m in sorted(known) if m not in apart and keeps_beside(m, known[m], apart))]
+        self.ids[uuid_key] = {"why": why, "since": now, "heir": "", "carried": False,
+                              "macs": {m: use[m]["last"] if m in use else 0.0 for m in macs[:SHARED_MAX]}}
+        self._use.pop(uuid_key, None)
+        self.dirty = True
+        return True
+
+    def tidy(self, now: float) -> None:
+        """Forget addresses nothing can be proven by any more. Once a build."""
+        if 0 <= now - self._tidied < _TIDY_S:
+            return
+        # The clock was put back (a Pi with no clock of its own, at start):
+        # first and last heard no longer compare.
+        self._use = {} if now < self._tidied else {
+            key: kept for key, use in self._use.items()
+            if (kept := {m: u for m, u in use.items()
+                         if now - u["last"] < (_FORGOTTEN_S if stays(m, u["said"]) else _ABANDONED_S)})}
+        self._tidied = now
+
+    def heir(self, uuid_key: str, names: dict[str, str], old_name: str) -> tuple[str, bool]:
+        """(The beacon that gets what a person made on the id while it was one
+        object, whether its name and pin go too.) The one that wears the same
+        name; else the one without a name, the last heard if several; else,
+        each having a name of its own, the last heard, without name and pin."""
+        macs = self.ids[uuid_key]["macs"]
+        same = [m for m in macs if old_name and names.get(m) == old_name]
+        unnamed = [m for m in macs if not names.get(m)]
+        return min(same or unnamed or macs, key=lambda m: (-macs[m], m)), bool(same or unnamed)

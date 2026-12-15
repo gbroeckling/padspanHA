@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from custom_components.padspan_ha.calibration_store import CalibrationStore
-from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL, DOMAIN
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
 from tests.test_calibration_store import _make_store
 
@@ -65,7 +66,8 @@ def _coord(store: CalibrationStore) -> PresenceCoordinator:
     hass = MagicMock()
     model = MagicMock()
     model.beacon_positions_m.return_value = {BEACON: {"x_m": 2.0, "y_m": 3.0, "room": "Kitchen"}}
-    hass.data = {DOMAIN: {DATA_CALIBRATION: store, DATA_MODEL: model}}
+    hass.data = {DOMAIN: {DATA_CALIBRATION: store, DATA_MODEL: model,
+                          DATA_SETTINGS: SimpleNamespace(data={"beacon_auto_calibrate": True})}}
     return PresenceCoordinator(hass)
 
 

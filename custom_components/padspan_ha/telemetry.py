@@ -283,6 +283,7 @@ from .build_info import BUILD_VERSION
 from .const import (
     DATA_CALIBRATION,
     DATA_FABRIC,
+    DATA_LOCATION_TRUTH,
     DATA_MAPS,
     DATA_MODEL,
     DATA_SETTINGS,
@@ -443,6 +444,12 @@ EVENTS: frozenset[str] = frozenset({
     # running, and once a run the per-object loop moved off the event loop
     # after taking over half a second on it.
     "poll_skipped_busy", "poll_loop_moved_off",
+    # Beacons that send one iBeacon id (shared_beacons.py): an id found to be
+    # shared, once for each, and its beacons told apart for good; and a build
+    # in which a device's old and new address were both in the last minute's
+    # adverts and it stayed one object (it was split at every change before).
+    # One per build: about twelve for each change of a phone's address.
+    "shared_beacon_told_apart", "beacon_address_change_kept_one",
     # The three guided wizards (v0.38.21): which step was REACHED, once per
     # distinct visit to that step (the wizard dedupes against its own last-
     # counted step, the same way a tab-open event never double-counts a
@@ -743,6 +750,9 @@ TAB_EVENTS: frozenset[str] = frozenset(
 # tests/test_telemetry.py holds UI_ERROR_HELPERS to the files in views/.
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
+    "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
+    "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
+    "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
     "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
     "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
@@ -825,7 +835,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "wall_scale", "wall_card",                      # wall screens: the scale, and Settings' Wall screens card
     "wall_mode",                                    # wall screens: what counts as one, the build check, wall mode itself
     "busy_times", "calibration_matrix", "editions", "evidence_diagram", "house_activity",
-    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate",
+    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate", "location_health",
     "pan_zoom", "path_loss", "plan_viewer", "push_subscription", "radio_map",
     "room_color", "setup_status", "stack_transform", "tune_save_plan", "ui_error",
     "wall_geom", "whatif_placement", "wled_advanced", "wled_model", "wled_tab_backup",
@@ -2083,7 +2093,7 @@ _FEATURE_FLAGS: tuple[str, ...] = (
     "lights_show_beacons",
     "lights_panel_enabled", "panels_admin_only", "radio_map_enabled", "distortion_map_enabled",
     "occupancy_hybrid_enabled", "rssi_capture_enabled", "forensics_enabled",
-    "mac_rotation_bridging", "beacon_auto_calibrate", "beacon_profiling_enabled",
+    "mac_rotation_bridging", "beacon_profiling_enabled",
     "espresense_mqtt_enabled", "tasmota_ble_enabled", "mqtt_publish_enabled", "bermuda_ignore",
     "phone_wizard_enabled", "overview_show_walls", "overview_show_outdoor",
     "overview_2d_mode", "overview_persistent_pins",
@@ -2150,6 +2160,18 @@ _FEATURE_ON_ONLY: dict[str, str] = {
 _FEATURE_ENUMS: tuple[str, ...] = ("data_mode", "cpu_mode", "lights_automorph_style", "theme_palette")
 # Quiet mode's share of objects hidden (env.quiet_hidden, only when it is on).
 QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
+
+
+# Points PadSpan takes by itself from pinned beacons (beacon_auto_calibrate): its ON/OFF alone said nothing, as it was
+# on for every house until December 2026 whether anybody had looked or not (on in 76 of 84 reports). So the word is who
+# said so (settings_store.auto_points_stamp): "kept" = on because it always was, nobody's choice; "on" / "off" =
+# somebody pressed it. A house that never had such points and never pressed it sends nothing.
+AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off")
+
+
+def auto_points_word(settings: dict[str, Any]) -> str | None:
+    by, on = settings.get("beacon_auto_by"), settings.get("beacon_auto_calibrate") is True
+    return ("on" if on else "off") if by == "chosen" else "kept" if by == "kept" and on else None
 
 
 def _num_or(v: Any, default: float) -> float:
@@ -3543,6 +3565,19 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_heldout")
         pass
+    # The daily location checks (location_truth.py), only with enough this week:
+    # what they were made with (the robovac or calibration spots), and the
+    # right floors and rooms as bucket words.
+    try:
+        from .location_truth import report_buckets as _lt_buckets  # noqa: PLC0415
+        from .location_truth_store import today as _lt_today  # noqa: PLC0415
+        _lts = dom.get(DATA_LOCATION_TRUTH)
+        _lt = _lt_buckets(_lts.days, _lt_today()) if _lts is not None else None
+        if _lt:
+            env["location_truth"] = _lt
+    except Exception:
+        _quiet_error("telemetry:payload_location_truth")
+        pass
     # Walk a room (room_walk.py), only while it is on and a walk was saved:
     # rooms walked as a bucket word, and whether the last walk moved k-NN's
     # held-out rooms-right up, down or not at all: the pair stored at walk
@@ -3685,6 +3720,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     for k, word in _FEATURE_ON_ONLY.items():
         if settings.get(k):
             features[word] = True
+    _ap = auto_points_word(settings)
+    if _ap:
+        features["auto_points"] = _ap
     for k in _FEATURE_ENUMS:
         v = settings.get(k)
         if isinstance(v, str) and 0 < len(v) <= 16:
@@ -4091,6 +4129,12 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
                  "untest": COUNT_BUCKETS, "disagree": COUNT_BUCKETS}
         if not isinstance(ho, dict) or not all(k in words and v in words[k] for k, v in ho.items()):
             raise ValueError("env.heldout not in the vocabulary")
+    if isinstance(env, dict) and "location_truth" in env:
+        from .heldout import ROOM_BUCKETS  # noqa: PLC0415
+        lt = env["location_truth"]
+        words = {"by": ("robovac", "spots"), "floor": ROOM_BUCKETS, "room": ROOM_BUCKETS}
+        if not isinstance(lt, dict) or not all(k in words and v in words[k] for k, v in lt.items()):
+            raise ValueError("env.location_truth not in the vocabulary")
     if isinstance(env, dict) and "room_walk" in env:
         from .room_walk import CHANGE_WORDS, WALKS_BUCKETS  # noqa: PLC0415
         rw = env["room_walk"]
