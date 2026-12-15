@@ -33,10 +33,12 @@ Where what is learned is used (presence_coordinator.py), all of it:
   transition_counts   transition_prior: a move made often counts as one to a
                       near room in the velocity gate (_usual_move), and breaks
                       ties in _fusion_nudge (positioning_sensor_fusion). Read
-                      also while Adaptive Learning is off. Shown as rooms that
-                      get mixed up in System Critics. A move counts once the
-                      device has stayed two minutes in the room it came to
+                      also while Adaptive Learning is off. A move counts once
+                      the device has stayed two minutes in the room it came to
                       (presence_coordinator._adaptive_move).
+  bounce_counts       a short look into another room and straight back: shown
+                      as rooms that get mixed up in System Critics, against
+                      the real moves between the two.
   floor_transitions   nothing reads it (floor_transition_prior, floor_confidence
                       have no caller).
 The panel also draws the fingerprints (ws_adaptive.py).
@@ -97,6 +99,7 @@ def _empty_data() -> dict[str, Any]:
         "fp_version": _FP_VERSION,
         "room_fingerprints": {},
         "transition_counts": {},
+        "bounce_counts": {},      # room -> other room -> short looks into it and straight back (record_bounce)
         "floor_pairs": {},
         "floor_transitions": {},  # "fromFloor|toFloor" → Welford stats of dwell_s + count
         "stats": {
@@ -255,6 +258,13 @@ class AdaptiveStore:
         tc = self.data.setdefault("transition_counts", {})
         from_map = tc.setdefault(from_room, {})
         from_map[to_room] = from_map.get(to_room, 0) + 1
+
+    def record_bounce(self, room: str, other: str) -> None:
+        """A device that was in `room`, was shown in `other` for less than a stay, and was back: flicker, or somebody
+        fetching something. Read only by System Critics, as rooms that get mixed up, never as a usual move."""
+        if room and other and room != other:
+            row = self.data.setdefault("bounce_counts", {}).setdefault(room, {})
+            row[other] = row.get(other, 0) + 1
 
     def record_floor_transition(
         self, from_floor: str, to_floor: str, dwell_s: float

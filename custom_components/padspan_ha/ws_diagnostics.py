@@ -653,31 +653,35 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
     critics: list[dict[str, Any]] = []
 
     # ── 1. Room Confusion Matrix ──────────────────────────────────────────────
-    # Analyse bidirectional transition counts from the adaptive store.
-    # Rooms that frequently transition back and forth are likely "confused" —
-    # the system keeps oscillating between them.
+    # Rooms a device is shown in for a moment and straight back, again and again,
+    # are mixed up (adaptive_store.record_bounce). Never the moves themselves:
+    # people walk between a kitchen and a living room all day, and since
+    # 2026-12-14 a move counts only once the device has stayed.
     confusion_matrix: list[dict[str, Any]] = []
     if ad:
-        tc = (ad.data or {}).get("transition_counts", {})
-        # Build symmetric pair counts: confusion(A,B) = tc[A][B] + tc[B][A]
-        pair_counts: dict[tuple[str, str], int] = {}
-        for from_room, dests in tc.items():
-            for to_room, count in dests.items():
-                if from_room == to_room:
-                    continue
-                pair = tuple(sorted([from_room, to_room]))
-                pair_counts[pair] = pair_counts.get(pair, 0) + count
+        def _pairs(counts: Any) -> dict[tuple[str, str], int]:
+            """Both ways of a pair together."""
+            out: dict[tuple[str, str], int] = {}
+            for from_room, dests in (counts or {}).items():
+                for to_room, count in dests.items():
+                    if from_room != to_room:
+                        pair = tuple(sorted([from_room, to_room]))
+                        out[pair] = out.get(pair, 0) + count
+            return out
 
-        # Total transitions for rate calculation
-        total_transitions = sum(pair_counts.values()) if pair_counts else 1
+        pair_counts = _pairs((ad.data or {}).get("bounce_counts"))
+        moved = _pairs((ad.data or {}).get("transition_counts"))
 
         # Sort by count descending — top confused pairs first
         sorted_pairs = sorted(pair_counts.items(), key=lambda x: x[1], reverse=True)
 
         for (room_a, room_b), count in sorted_pairs:
-            if count < 4:
-                break  # below noise threshold
-            rate = round(count / total_transitions, 3) if total_transitions else 0
+            if count < 10:
+                break  # somebody fetching something
+            # Of all the times it changed between these two: how often it was straight back.
+            rate = round(count / (count + moved.get((room_a, room_b), 0)), 3)
+            if rate < 0.5:
+                continue              # mostly real moves: not mixed up
             confusion_matrix.append({
                 "room_a": room_a,
                 "room_b": room_b,
@@ -690,12 +694,10 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
             count = entry["count"]
             rate = entry["rate"]
             room_a, room_b = entry["room_a"], entry["room_b"]
-            if rate >= 0.15:
+            if rate >= 0.75 and count >= 40:
                 severity = "critical"
-            elif rate >= 0.08 or count >= 20:
-                severity = "warning"
             else:
-                severity = "info"
+                severity = "warning"
             critics.append({
                 "category": "room_confusion",
                 "severity": severity,
@@ -710,7 +712,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
                         "If a wall separates them, draw it as a signal wall on the floor plan."
                     ),
                 }, {"room_a": room_a, "room_b": room_b}),
-                "detail": f"{count} moves back and forth, {rate:.0%} of all room changes.",
+                "detail": f"{count} times shown in the other room for a moment and straight back, {rate:.0%} of the changes between the two.",
                 "go": {"to": "calibrate"},
             })
 

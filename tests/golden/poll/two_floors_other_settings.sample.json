@@ -954,7 +954,6 @@
       "_last_room_change_mono": 10192.5,
       "_room_dwell_start": 10192.5,
       "_device_floor": "main",
-      "_adaptive_settled": ["Kitchen", 10602.5],
       "_ema_rssi": {},
       "_kalman_p": {},
       "_silence_miss": {},
@@ -1008,7 +1007,6 @@
       "_last_room_change_mono": 10032.5,
       "_room_dwell_start": 10032.5,
       "_device_floor": "main",
-      "_adaptive_settled": ["Office", 10602.5],
       "_ema_rssi": {},
       "_kalman_p": {},
       "_silence_miss": {},
@@ -1237,7 +1235,7 @@
    "filter_state_with_no_object": {},
    "saved_points": [],
    "calibration_points": 42,
-   "learned": "a7a1f85581"
+   "learned": "fe87e65975"
   }
  }
 }

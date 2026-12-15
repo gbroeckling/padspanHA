@@ -22,7 +22,7 @@ the last 3 kept), and logs one line saying what was renamed:
     calibration  points[*].room (and a room walk's "[walk] <room>" label); the forest retrains
     settings     room_tag_map[<room>] (and the coordinator's copy of it)
     alerts       Follow alerts' watch_rooms
-    adaptive     room_fingerprints[<room>], transition_counts[<room>][<room>]
+    adaptive     room_fingerprints[<room>], transition_counts[<room>][<room>], bounce_counts (the same)
     location     the daily location checks' counts by room (location_truth.py)
 
 Not renamed (history, or a name kept only to show): see the list in
@@ -134,10 +134,11 @@ def rename_in_alerts(data: dict, old: str, new: str) -> int:
 
 def rename_in_adaptive(data: dict, old: str, new: str) -> int:
     n = _move_key(data.get("room_fingerprints"), old, new)
-    tc = data.get("transition_counts")
-    n += _move_key(tc, old, new)
-    for row in (tc or {}).values():
-        n += _move_key(row, old, new)
+    for name in ("transition_counts", "bounce_counts"):
+        tc = data.get(name)
+        n += _move_key(tc, old, new)
+        for row in (tc or {}).values():
+            n += _move_key(row, old, new)
     return n
 
 

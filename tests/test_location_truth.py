@@ -196,7 +196,9 @@ def test_a_rooms_learning_is_held_back_only_on_enough_published_answers():
     today = "2026-12-14"
     assert LT.wrong_rooms(days(4, 10, 4), today) == {"Den"}
     assert LT.wrong_rooms(days(2, 2, 12), today) == {"Den"}             # said there though the thing was elsewhere
-    assert LT.wrong_rooms(days(8, 10, 10), today) == frozenset()        # right in 8 of the 12 about it: often enough
+    assert LT.wrong_rooms(days(8, 10, 10), today) == frozenset()        # right in 8 of 10 both ways: often enough
+    assert LT.wrong_rooms(days(7, 10, 10), today) == frozenset()        # 7 in 10 is over two thirds, whichever way
+    assert LT.wrong_rooms(days(6, 10, 7), today) == {"Den"}             # 6 in 10 of the times it was there is not
     assert LT.wrong_rooms(days(0, 9, 0), today) == frozenset()          # nine checks: too few
     assert LT.wrong_rooms(days(0, 30, 0, n_days=1), today) == frozenset()          # one bad day
     assert LT.wrong_rooms(days(0, 30, 0, source="spots"), today) == frozenset()    # the spots say nothing of what is published

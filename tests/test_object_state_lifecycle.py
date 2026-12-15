@@ -58,7 +58,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_outside_by_cov", "_coverage_hist", "_last_candidate", "_alert_last_sent",
     "_beacon_autocal_last", "_beacon_autocal_buf", "_autocal_away", "_last_room_change_mono",
     "_room_dwell_start", "_floor_dwell_start", "_adaptive_last_vec",
-    "_adaptive_last_obs", "_adaptive_settled", "_co_visible", "_device_floor",
+    "_adaptive_last_obs", "_adaptive_settled", "_adaptive_look", "_co_visible", "_device_floor",
     # 2026-10-12: a short gap's "from" room, and Follow room alerts held by
     # their cooldown with the last room each reported.
     "_room_before_gap", "_room_alert_held", "_room_alert_reported",

@@ -63,7 +63,7 @@ STATE_BY_KEY = (
     "_beacon_autocal_last", "_beacon_autocal_buf",
     "_last_room_change_mono", "_room_dwell_start", "_floor_dwell_start", "_device_floor",
     "_room_floor_state", "_solve_floor",
-    "_adaptive_last_obs", "_adaptive_last_vec", "_adaptive_settled",
+    "_adaptive_last_obs", "_adaptive_last_vec", "_adaptive_settled", "_adaptive_look",
     "_room_before_gap", "_room_gap_mono", "_room_alert_held", "_room_alert_reported",
 )
 # Kept per address the signal filter runs on (an object's own key for an

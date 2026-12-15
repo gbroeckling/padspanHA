@@ -154,6 +154,10 @@ _VOTE_THRESHOLD: int = 3
 ADAPTIVE_DWELL_S: float = 120.0
 # ...and it is a move only from a room left at most this long before (longer: it was away, not on its way).
 ADAPTIVE_MOVE_GAP_S: float = 600.0
+# A room whose motion sensor says nobody is there just now is asked again this often, for as long as the device stays.
+ADAPTIVE_MOVE_ASK_S: float = 30.0
+# The calibration points' match says something about a floor from here (it may overrule a room from here too).
+_KNN_SAYS: float = 0.30
 
 # ── Floor selection ──────────────────────────────────────────────────────────
 # A floor decision needs the same temporal discipline the other two stages
@@ -1327,6 +1331,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._adaptive_last_vec: dict[str, dict[str, float]] = {}
         # {key: (room, monotonic s it was last seen there)} — the last room each device stayed in (_adaptive_move)
         self._adaptive_settled: dict[str, tuple[str, float]] = {}
+        # {key: the other room it is in for now, or (monotonic s) when its new room's sensors last said nobody is there}
+        self._adaptive_look: dict[str, str | float] = {}
         # Save counter — only persist to disk every N observations (not every poll)
         self._adaptive_save_counter: int = 0
         # ── Automation tracking ───────────────────────────────────────────────
@@ -1458,6 +1464,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._adaptive_last_obs.clear()
         self._adaptive_last_vec.clear()
         self._adaptive_settled.clear()
+        self._adaptive_look.clear()
         _LOGGER.info("Smoothing state cleared — fresh positioning from raw radio")
 
     # ── main update ──────────────────────────────────────────────────────────
@@ -3772,7 +3779,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # room — device-anchored auto-calibration samples carry
                     # the anchor device's LABEL as their room, and confirming
                     # one teleports the beacon into a phantom room.
-                    if _knn_room and _knn_conf >= 0.30 and (not _spatial_candidate or _prefer_knn):
+                    if _knn_room and _knn_conf >= _KNN_SAYS and (not _spatial_candidate or _prefer_knn):
                         _known_rooms = set(self._room_centroids) | set(source_to_area.values())
                         if _knn_room in _known_rooms:
                             candidate = _knn_room
@@ -4153,7 +4160,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # — see _adaptive_obs_quality_ok.  And nothing is learned of a room the
         # daily location checks find PadSpan often wrong about (_learned_ok).
         _is_identified_device = self.is_identified_object(key)
-        if _adaptive_on and confirmed and confidence >= 0.7 and _is_identified_device:
+        if _adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device:
             self._adaptive_move(key, confirmed, _t_now)
         if (_adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device
                 and self._learned_ok(confirmed)):
@@ -4267,22 +4274,38 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Until 2026-12-14 a move was added beside an observation, at the poll the room changed: the one poll where the
         two minutes an observation wants are never up, so none was added from the day those two minutes came in. A
         device flickering between two rooms never settles, so it never makes the flicker a usual move
-        (transition_prior lets one through the velocity gate more easily). Rooms PadSpan is often wrong about, or whose
-        own sensors say nobody is there, count no moves (_learned_ok, _room_corroborated)."""
+        (transition_prior lets one through the velocity gate more easily): a short look into another room and straight
+        back is counted as that, a bounce, which System Critics reads as two rooms mixed up (ws_diagnostics). Only
+        polls that heard the device (the caller's _live_ema): one that is away stays listed in its last room, and its
+        coming back elsewhere is no move. Rooms PadSpan is often wrong about count none (_learned_ok); one whose own
+        sensors say nobody is there is asked again while the device stays (_room_corroborated: a motion sensor clears
+        once somebody sits down)."""
+        ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
         start = self._room_dwell_start.get(key)
         was = self._adaptive_settled.get(key)
         if was and was[0] == room:
             self._adaptive_settled[key] = (room, now_mono)
+            seen = self._adaptive_look.pop(key, None)
+            if ad and isinstance(seen, str):
+                ad.record_bounce(room, seen)
             return
         if start and now_mono - start < ADAPTIVE_DWELL_S:
+            if was:
+                self._adaptive_look[key] = room
             return
-        self._adaptive_settled[key] = (room, now_mono)
-        if not was or not start or start - was[1] > ADAPTIVE_MOVE_GAP_S:
-            return
-        ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
-        if ad and self._learned_ok(was[0]) and self._learned_ok(room) and self._room_corroborated(room) is not False:
+        move = was is not None and bool(start) and start - was[1] <= ADAPTIVE_MOVE_GAP_S and bool(ad) \
+            and self._learned_ok(was[0]) and self._learned_ok(room)
+        if move:
+            asked = self._adaptive_look.get(key)
+            if isinstance(asked, float) and now_mono - asked < ADAPTIVE_MOVE_ASK_S:
+                return
+            if self._room_corroborated(room) is False:
+                self._adaptive_look[key] = now_mono
+                return
             ad.record_transition(was[0], room)
             self._adaptive_saved(ad)
+        self._adaptive_look.pop(key, None)
+        self._adaptive_settled[key] = (room, now_mono)
 
     def _adaptive_obs_quality_ok(
         self, key: str, room: str, ema: dict[str, float], now_mono: float
@@ -4454,12 +4477,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _placed(self, key: str, pos: dict[str, Any]) -> dict[str, Any]:
         """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "points" (its
         calibration points' match) | "receivers" (the solve from their places), "floor_split": True where the two
-        answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points"."""
+        answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points".
+        The points say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too:
+        on a floor nobody has calibrated, every match is on another one."""
         knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
         out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
         a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
-        if a and b and a != b:
-            out["floor_split"] = True
+        if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
+            cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+            if cal is not None and b in cal.point_floors():
+                out["floor_split"] = True
         return out
 
     def _prefer_knn_now(self) -> bool:
@@ -4765,6 +4792,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._adaptive_last_obs.pop(key, None)
         self._adaptive_last_vec.pop(key, None)
         self._adaptive_settled.pop(key, None)
+        self._adaptive_look.pop(key, None)
         self._last_room_change_mono.pop(key, None)
         self._room_dwell_start.pop(key, None)
         self._floor_dwell_start.pop(key, None)

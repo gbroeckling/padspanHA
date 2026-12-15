@@ -14,28 +14,44 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DOMAIN
 from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator as Coordinator
 
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
 
 
-def _placed(knn, spatial, used):
+def _placed(knn, spatial, used, floors=("main", "upper")):
     c = object.__new__(Coordinator)
+    c.hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: SimpleNamespace(point_floors=lambda: frozenset(floors))}})
     c._knn_position, c._spatial_position = ({"k": knn} if knn else {}), ({"k": spatial} if spatial else {})
     return c._placed("k", knn if used == "knn" else spatial)
 
 
 def test_the_server_says_what_placed_it_and_when_the_two_disagree_on_the_floor():
-    knn, up, down = {"floor_id": "main"}, {"floor_id": "upper"}, {"floor_id": "main"}
+    knn, up, down = {"floor_id": "main", "confidence": 0.5}, {"floor_id": "upper"}, {"floor_id": "main"}
     assert _placed(knn, None, "knn") == {"placed_by": "points"}
     assert _placed(None, up, "spatial") == {"placed_by": "receivers"}
     assert _placed(knn, down, "spatial") == {"placed_by": "receivers"}
     assert _placed(knn, up, "spatial") == {"placed_by": "receivers", "floor_split": True}
     assert _placed(knn, up, "knn") == {"placed_by": "points", "floor_split": True}
+    # A match worth little says nothing about the floor, and neither does one where the solve's floor has no points:
+    # every match is then on another floor.
+    assert "floor_split" not in _placed({"floor_id": "main", "confidence": 0.2}, up, "spatial")
+    assert "floor_split" not in _placed(knn, up, "spatial", floors=("main",))
+
+
+def test_the_floors_with_points_follow_the_points():
+    from custom_components.padspan_ha.calibration_store import CalibrationStore
+    c = object.__new__(CalibrationStore)
+    c.data = {"points": [{"floor_id": "main"}, {"floor_id": "main"}, {"floor_id": ""}]}
+    assert c.point_floors() == {"main"}
+    c.data["points"].append({"floor_id": "upper"})
+    assert c.point_floors() == {"main", "upper"}
 
 
 @pytest.fixture(scope="module")

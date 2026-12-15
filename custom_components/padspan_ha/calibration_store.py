@@ -1184,6 +1184,15 @@ class CalibrationStore:
 
     # ── k-NN fingerprint matching ──────────────────────────────────────────────
 
+    def point_floors(self) -> frozenset[str]:
+        """The floors calibration points are on. Kept until the points change."""
+        pts = self.data.get("points") or []
+        key = (getattr(self, "_rf_changes", 0), id(pts), len(pts))
+        kept = getattr(self, "_floors_kept", None)
+        if kept is None or kept[0] != key:
+            kept = self._floors_kept = (key, frozenset(str(p["floor_id"]) for p in pts if p.get("floor_id")))
+        return kept[1]
+
     def match_points(self) -> list[dict[str, Any]]:
         """What a fingerprint is matched against: the points, a pinned beacon's copies of one spot as one
         (radio_model.merged): fifty of them filled every one of the k places by themselves. Kept until the points

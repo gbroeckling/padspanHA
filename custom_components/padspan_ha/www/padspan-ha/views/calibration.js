@@ -95,6 +95,7 @@ const { renderResults, calTips } = await import(`./calibration_results.js${new U
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 // Which points were taken when other receivers were in use (the points list marks them; display only).
 const { agedPoints } = await import(`./aged_points.js${new URL(import.meta.url).search}`);
+const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
 // The Cleanup card (cleanup_card.js; group robot): the same card is on the robot's card. Optional: without it, none here.
 const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 
@@ -2221,7 +2222,9 @@ function _modelTab(ctx, el, cs, calData) {
     el("span", { class: "badge", style: "margin-left:8px" }, pts.length),
   ]));
   // Points from before the house's receivers changed: said and marked, nothing more (aged_points.js).
-  const age = ctx.state.dataMode === "live" ? agedPoints(pts, ctx.state.live?.snapshot?.ble?.radios) : null;
+  const age = ctx.state.dataMode === "live" ? agedPoints(pts, [...(ctx.state.live?.snapshot?.ble?.radios || []),
+    // One placed on the map is the house's own, offline just now or not.
+    ...(ctx.state.live?.snapshot?.ble?.radios || []).length ? Object.keys(ctx.state.model?.scanner_positions_m || {}).map(source => ({ source })) : []]) : null;
   const ageLines = !age ? [] : [
     age.aged ? t("{n} of {total} points were taken when other receivers were in use.", { n: age.aged, total: age.total })
       + (age.auto ? " " + t("The points PadSpan takes by itself at pinned beacons are not counted.") : "") : "",
@@ -5831,7 +5834,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       if (typeof obj.x_frac === "number" && typeof obj.y_frac === "number") {
         srvParts.push(`x ${(obj.x_frac * 100).toFixed(1)}%, y ${(obj.y_frac * 100).toFixed(1)}%`);
 
-        if (obj.knn_confidence != null) srvParts.push(t("{pct}% conf", { pct: (obj.knn_confidence * 100).toFixed(0) }));
+        if (PL.placedLine(obj).text) srvParts.push(PL.placedLine(obj).text);
         if (obj.room) srvParts.push(`room: ${obj.room}`);
       }
       if (srvParts.length) {
@@ -6418,7 +6421,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       metricsRow.appendChild(posMetric);
       if (obj?.rssi != null) addMetric(t("RSSI:"), `${obj.rssi} dBm`, obj.rssi > -70 ? "#52b788" : obj.rssi > -85 ? "#f59e0b" : "#f87171");
       if (obj?.age_s != null) addMetric(t("Seen:"), t("{n}s ago", { n: Math.round(obj.age_s) }), obj.age_s < 30 ? "#52b788" : obj.age_s < 120 ? "#f59e0b" : "#f87171");
-      if (obj?.knn_confidence != null) addMetric(t("Conf:"), `${(obj.knn_confidence*100).toFixed(0)}%`, obj.knn_confidence > 0.7 ? "#52b788" : "#f59e0b");
+      if (obj && PL.placedLine(obj).text) addMetric(t("Spot:"), PL.placedWord(obj).text, PL.placedWord(obj).colour);
       if (obj?.sources?.length) addMetric(t("Radios:"), String(obj.sources.length));
       rightCol.appendChild(metricsRow);
 

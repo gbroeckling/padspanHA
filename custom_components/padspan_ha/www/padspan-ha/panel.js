@@ -700,7 +700,8 @@ function scannerStatus(radio, ads){
 const { roomColor, roomColorAlpha } =
   await import(`./views/room_color.js?b=${BUILD_ID}`);
 // How a device's spot was found, in words: one for every screen (views/placed.js).
-const { placedLine } = await import(`./views/placed.js?b=${BUILD_ID}`);
+const { placedLine } =
+  await import(`./views/placed.js?b=${BUILD_ID}`);
 // The object detail modal's "why is it here" evidence diagram (gap #2,
 // best-in-class roadmap) — a pure string builder, see its own header.
 const { buildEvidenceSvg, roomScoreBars } =

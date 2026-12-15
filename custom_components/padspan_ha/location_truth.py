@@ -227,12 +227,13 @@ def _room_counts(days: dict[str, dict], today: str, sources: tuple[str, ...]) ->
 def wrong_rooms(days: dict[str, dict], today: str) -> frozenset[str]:
     """The rooms PadSpan is too often wrong about for what it learned there to count. A check is about a room when the
     thing was in it or PadSpan said it was: learning that files another room's signals under this one is as wrong as
-    learning that misses this one's. PadSpan's published answers only (ROBOVAC): the spots test the solve alone, on
-    fewer points than it has, and say little about what is published. Too few checks: not named, as if there were none."""
+    learning that misses this one's. Each is judged by itself (right 8 times in 10 both ways is 8 in 10, not 2 in 3).
+    PadSpan's published answers only (ROBOVAC): the spots test the solve alone, on fewer points than it has, and say
+    little about what is published. Too few checks: not named, as if there were none."""
     out = set()
     for room, (right, there, said, n_days) in _room_counts(days, today, ROBOVAC).items():
         about = there + said - right
-        if about >= ENOUGH and n_days >= DAYS_ENOUGH and right < RIGHT_SHARE * about:
+        if about >= ENOUGH and n_days >= DAYS_ENOUGH and right < RIGHT_SHARE * max(there, said):
             out.add(room)
     return frozenset(out)
 

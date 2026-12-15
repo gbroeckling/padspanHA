@@ -23,13 +23,19 @@ class House:
 
     def __init__(self, bad=(), empty=()) -> None:
         self.moves: list[tuple[str, str]] = []
-        self.saves = 0
+        self.bounces: list[tuple[str, str]] = []
+        self.saves = self.asked = 0
+        self.empty = set(empty)
         c = self.c = object.__new__(PC.PresenceCoordinator)
-        store = SimpleNamespace(record_transition=lambda a, b: self.moves.append((a, b)))
+        store = SimpleNamespace(record_transition=lambda a, b: self.moves.append((a, b)),
+                                record_bounce=lambda a, b: self.bounces.append((a, b)))
         c.hass = SimpleNamespace(data={DOMAIN: {DATA_ADAPTIVE: store}})
-        c._room_dwell_start, c._adaptive_settled = {}, {}
+        c._room_dwell_start, c._adaptive_settled, c._adaptive_look = {}, {}, {}
         c._learned_ok = lambda room: room not in bad
-        c._room_corroborated = lambda room: False if room in empty else None
+        def sensor(room):
+            self.asked += 1
+            return False if room in self.empty else None
+        c._room_corroborated = sensor
         c._adaptive_saved = lambda ad: setattr(self, "saves", self.saves + 1)
         self.t, self.room = 1000.0, None
 
@@ -69,7 +75,7 @@ def test_flicker_between_two_rooms_is_never_a_usual_move():
     h = House().stay("Kitchen", 600)
     for _ in range(40):
         h.stay("Office", 30).stay("Kitchen", 30)
-    assert h.moves == []
+    assert h.moves == [] and h.bounces == [("Kitchen", "Office")] * 40, "flicker, counted as that"
 
 
 def test_the_room_passed_through_is_not_where_it_went():
@@ -85,6 +91,23 @@ def test_away_and_back_elsewhere_is_no_move():
 def test_rooms_padspan_is_wrong_about_or_that_are_empty_count_nothing():
     assert House(bad={"Office"}).stay("Kitchen", 600).stay("Office", 600).stay("Kitchen", 600).moves == []
     assert House(empty={"Office"}).stay("Kitchen", 600).stay("Office", 600).moves == []
+
+
+def test_a_motion_sensor_gone_quiet_is_asked_again_not_taken_for_an_answer():
+    """Somebody sat down: the sensor has cleared when the two minutes are up, and goes on again later."""
+    h = House(empty={"Office"}).stay("Kitchen", 600).stay("Office", 200)
+    assert h.moves == [] and 1 < h.asked <= 4, "asked again, at most every half minute"
+    h.empty.clear()
+    assert h.stay("Office", 60).moves == [("Kitchen", "Office")]
+    n = h.asked
+    assert h.stay("Office", 1800).moves == [("Kitchen", "Office")] and h.asked == n, "counted once, then left alone"
+
+
+def test_the_caller_never_counts_a_poll_that_did_not_hear_the_device():
+    """One that is away stays listed in its last room with its old votes: those polls are no stay there."""
+    import inspect
+    src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
+    assert "confidence >= 0.7 and _live_ema and _is_identified_device:\n            self._adaptive_move(" in src
 
 
 def test_the_two_limits_are_one_number():
