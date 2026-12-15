@@ -30,7 +30,7 @@ class House:
         store = SimpleNamespace(record_transition=lambda a, b: self.moves.append((a, b)),
                                 record_bounce=lambda a, b: self.bounces.append((a, b)))
         c.hass = SimpleNamespace(data={DOMAIN: {DATA_ADAPTIVE: store}})
-        c._room_dwell_start, c._adaptive_settled, c._adaptive_look = {}, {}, {}
+        c._room_dwell_start, c._adaptive_settled, c._adaptive_look, c._stay_did = {}, {}, {}, []
         c._learned_ok = lambda room: room not in bad
         def sensor(room):
             self.asked += 1

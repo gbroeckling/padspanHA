@@ -201,6 +201,9 @@ async def async_make(coord: Any, store: LocationTruthStore) -> None:
     old = store.days
     store.data = {"days": LT.kept(old, rows, since, day)}
     store.made = day
+    if store.wrong:                     # once a day, as this is
+        from .telemetry import bump  # noqa: PLC0415
+        bump(hass, "adaptive:held_back")
     if store.days != old:
         await store.store.async_save(store.data)
     if (LT.week(store.days, day) or {"well": True})["well"]:

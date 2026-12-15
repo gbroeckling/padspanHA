@@ -1640,7 +1640,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             pass
 
     def _count_stay_put(self) -> None:
-        """positioning_stay_put's counts handed to the opt-in report, from the event loop."""
+        """positioning_stay_put's and adaptive learning's counts handed to the opt-in report, from the event loop."""
         did, self._stay_did = self._stay_did, []
         if not did:
             return
@@ -1651,6 +1651,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             bump(self.hass, "stay_put:corrected", did.count("corrected"))
         if "gap_kept" in did:
             bump(self.hass, "stay_put:gap_kept", did.count("gap_kept"))
+        if "moved" in did:
+            bump(self.hass, "adaptive:moved", did.count("moved"))
+        if "flicker" in did:
+            bump(self.hass, "adaptive:flicker", did.count("flicker"))
 
     async def _async_poll(self) -> dict[str, Any]:
         """Main poll loop — called every _SCAN_INTERVAL (10s) by HA's coordinator.
@@ -4368,6 +4372,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             seen = self._adaptive_look.pop(key, None)
             if ad and isinstance(seen, tuple) and now_mono - seen[1] < ADAPTIVE_BOUNCE_S:
                 ad.record_bounce(room, seen[0])
+                self._stay_did.append("flicker")
                 self._adaptive_saved(ad)
             return
         if start and now_mono - start < ADAPTIVE_DWELL_S:
@@ -4385,6 +4390,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._adaptive_look[key] = now_mono
                 return
             ad.record_transition(was[0], room)
+            self._stay_did.append("moved")
             self._adaptive_saved(ad)
         self._adaptive_look.pop(key, None)
         self._adaptive_settled[key] = (room, now_mono)

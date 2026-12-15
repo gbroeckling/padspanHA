@@ -30,6 +30,7 @@ function _hiddenUntil(ctx) {
   return Math.max(kept, ctx.state._locHealthUntil || 0);
 }
 function _hide(ctx) {
+  if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("location_line:hidden");
   ctx.state._locHealthUntil = Date.now() + HIDE_MS;
   try { localStorage.setItem(HIDE_KEY, String(ctx.state._locHealthUntil)); } catch (_) { /* this page only */ }
 }
@@ -56,7 +57,10 @@ export function actionWords(a) {
 async function _button(ctx, a) {
   const { el } = ctx.helpers;
   const make = (label, go) => el("button", { class: "btn inline", type: "button", "data-location-health": "go",
-    style: "min-height:32px;padding:4px 12px;font-size:12px;margin:0", onclick: go }, label);
+    style: "min-height:32px;padding:4px 12px;font-size:12px;margin:0", onclick: () => {
+      if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("location_line:go");
+      go();
+    } }, label);
   if (a.go.to === "cleanup") {
     return make(t("Review them"), () => {
       ctx.state._calibTabRequest = "model";
@@ -87,6 +91,7 @@ async function _fill(ctx, node, res) {
   ].filter(Boolean)));
   node.appendChild(no);
   node.style.display = "flex";
+  if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("location_line:shown");
 }
 
 export function locationHealthLine(ctx) {

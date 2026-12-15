@@ -1089,9 +1089,31 @@ class BeaconEngine:
                 vi.count_event(hass, "robot_dwell:secs_120_299")
             else:
                 vi.count_event(hass, "robot_dwell:secs_300_plus")
+            if not o["pauses"]:
+                vi.count_event(hass, "robot_dwell:clean_stops_0")
+            elif len(o["pauses"]) < 4:
+                vi.count_event(hass, "robot_dwell:clean_stops_1_3")
+            elif len(o["pauses"]) < 9:
+                vi.count_event(hass, "robot_dwell:clean_stops_4_8")
+            else:
+                vi.count_event(hass, "robot_dwell:clean_stops_9_up")
         # New calibration points from this clean's proven pauses, by the slider (never raises), then the robot's room
         # corrections brought up to date with this clean's readings (never raises).
-        await self._add_points_safe(o["id"])
+        added = await self._add_points_safe(o["id"])
+        if counted and o["pauses"]:
+            level = vu.level_picked(self.vs)
+            if level is None:
+                vi.count_event(hass, "robot_dwell:clean_no_level")
+            elif level == "off":
+                pass                                          # off on purpose: none is right
+            elif not added:
+                vi.count_event(hass, "robot_dwell:clean_points_0")
+            elif added < 6:
+                vi.count_event(hass, "robot_dwell:clean_points_1_5")
+            elif added < 21:
+                vi.count_event(hass, "robot_dwell:clean_points_6_20")
+            else:
+                vi.count_event(hass, "robot_dwell:clean_points_21_up")
         await RT.async_after_records(hass, self.vs)
         # The Cleanup card's check worked out again with this clean's readings, in the background (cleanup.py).
         from .cleanup import schedule as _cleanup_soon  # noqa: PLC0415
