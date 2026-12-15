@@ -481,5 +481,15 @@
 "{n} automatic points are from {b} beacons that are no longer pinned.": {"one": "1 point automatique vient d’une balise qui n’est plus épinglée.", "other": "{n} points automatiques viennent de {b} balises qui ne sont plus épinglées."},
 "Remove {n} automatic points? Calibration is backed up first.": {"one": "Supprimer 1 point automatique ? L’étalonnage est d’abord sauvegardé.", "other": "Supprimer {n} points automatiques ? L’étalonnage est d’abord sauvegardé."},
 "Removed {n} automatic points. A backup was made first.": {"one": "1 point automatique supprimé. Une sauvegarde a d’abord été faite.", "other": "{n} points automatiques supprimés. Une sauvegarde a d’abord été faite."},
-"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Désépinglée. Son point d’étalonnage automatique est parti avec elle ; une sauvegarde a d’abord été faite.", "other": "Désépinglée. Ses {n} points d’étalonnage automatiques sont partis avec elle ; une sauvegarde a d’abord été faite."}
+"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Désépinglée. Son point d’étalonnage automatique est parti avec elle ; une sauvegarde a d’abord été faite.", "other": "Désépinglée. Ses {n} points d’étalonnage automatiques sont partis avec elle ; une sauvegarde a d’abord été faite."},
+"Points PadSpan took by itself": "Points que PadSpan a pris lui-même",
+"{n} of your {total} calibration points were taken by PadSpan, not by you.": {"one": "1 de vos {total} points d’étalonnage a été pris par PadSpan, pas par vous.", "other": "{n} de vos {total} points d’étalonnage ont été pris par PadSpan, pas par vous."},
+"While a beacon is pinned on the map, PadSpan adds a point from it about every ten minutes, at the spot where it is pinned. It doesn't check that the beacon is there.": "Tant qu’une balise est épinglée sur le plan, PadSpan en tire un point toutes les dix minutes environ, à l’endroit où elle est épinglée. Il ne vérifie pas que la balise est bien là.",
+"PadSpan is moving away from these points: a calibration point should be a spot where somebody stood with a beacon. A new installation no longer takes them.": "PadSpan s’éloigne de ces points : un point d’étalonnage doit être un endroit où quelqu’un s’est tenu avec une balise. Une nouvelle installation n’en prend plus.",
+"Nothing changes here unless you choose it. The points you have stay, and positions go on as they are.": "Rien ne change ici si vous ne le choisissez pas. Vos points restent, et les positions continuent comme avant.",
+"Auto-Cal is off here, so PadSpan takes no new ones. The points you have stay, and positions go on as they are.": "L’étalonnage automatique est désactivé ici : PadSpan n’en prend pas de nouveaux. Vos points restent, et les positions continuent comme avant.",
+"Stop new ones": "Ne plus en prendre",
+"PadSpan takes no more points by itself. The ones you have stay.": "PadSpan ne prend plus de points lui-même. Ceux que vous avez restent.",
+"Leave it on": "Laisser activé",
+"{n} of them are from beacons that are no longer pinned.": {"one": "1 d’entre eux vient d’une balise qui n’est plus épinglée.", "other": "{n} d’entre eux viennent de balises qui ne sont plus épinglées."}
 }

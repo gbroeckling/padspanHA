@@ -481,5 +481,15 @@
 "{n} automatic points are from {b} beacons that are no longer pinned.": {"one": "1 automatischer Punkt stammt von einem Beacon, der nicht mehr gepinnt ist.", "other": "{n} automatische Punkte stammen von {b} Beacons, die nicht mehr gepinnt sind."},
 "Remove {n} automatic points? Calibration is backed up first.": {"one": "1 automatischen Punkt entfernen? Die Kalibrierung wird zuerst gesichert.", "other": "{n} automatische Punkte entfernen? Die Kalibrierung wird zuerst gesichert."},
 "Removed {n} automatic points. A backup was made first.": {"one": "1 automatischer Punkt entfernt. Zuerst wurde eine Sicherung erstellt.", "other": "{n} automatische Punkte entfernt. Zuerst wurde eine Sicherung erstellt."},
-"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Nicht mehr gepinnt. Sein automatischer Kalibrierpunkt wurde mit entfernt; zuerst wurde eine Sicherung erstellt.", "other": "Nicht mehr gepinnt. Seine {n} automatischen Kalibrierpunkte wurden mit entfernt; zuerst wurde eine Sicherung erstellt."}
+"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Nicht mehr gepinnt. Sein automatischer Kalibrierpunkt wurde mit entfernt; zuerst wurde eine Sicherung erstellt.", "other": "Nicht mehr gepinnt. Seine {n} automatischen Kalibrierpunkte wurden mit entfernt; zuerst wurde eine Sicherung erstellt."},
+"Points PadSpan took by itself": "Punkte, die PadSpan selbst genommen hat",
+"{n} of your {total} calibration points were taken by PadSpan, not by you.": {"one": "1 deiner {total} Kalibrierpunkte hat PadSpan genommen, nicht du.", "other": "{n} deiner {total} Kalibrierpunkte hat PadSpan genommen, nicht du."},
+"While a beacon is pinned on the map, PadSpan adds a point from it about every ten minutes, at the spot where it is pinned. It doesn't check that the beacon is there.": "Solange ein Beacon auf der Karte gepinnt ist, fügt PadSpan etwa alle zehn Minuten einen Punkt davon hinzu, an der Stelle, an der er gepinnt ist. Ob der Beacon dort ist, prüft PadSpan nicht.",
+"PadSpan is moving away from these points: a calibration point should be a spot where somebody stood with a beacon. A new installation no longer takes them.": "PadSpan rückt von diesen Punkten ab: Ein Kalibrierpunkt sollte eine Stelle sein, an der jemand mit einem Beacon gestanden hat. Eine neue Installation nimmt sie nicht mehr.",
+"Nothing changes here unless you choose it. The points you have stay, and positions go on as they are.": "Hier ändert sich nichts, solange du es nicht wählst. Deine Punkte bleiben, und die Positionen gehen weiter wie bisher.",
+"Auto-Cal is off here, so PadSpan takes no new ones. The points you have stay, and positions go on as they are.": "Auto-Kal. ist hier aus, also nimmt PadSpan keine neuen. Deine Punkte bleiben, und die Positionen gehen weiter wie bisher.",
+"Stop new ones": "Keine neuen mehr",
+"PadSpan takes no more points by itself. The ones you have stay.": "PadSpan nimmt keine Punkte mehr selbst. Die vorhandenen bleiben.",
+"Leave it on": "Eingeschaltet lassen",
+"{n} of them are from beacons that are no longer pinned.": {"one": "1 davon stammt von einem Beacon, der nicht mehr gepinnt ist.", "other": "{n} davon stammen von Beacons, die nicht mehr gepinnt sind."}
 }

@@ -534,6 +534,7 @@ def run_house(settings: dict[str, Any] | None = None, run_s: float = RUN_S,
     model = HouseModel(PINS)
 
     st = dict(DEFAULT_SETTINGS)
+    st["beacon_auto_calibrate"] = True        # a house that has points from its pinned beacons keeps taking them; a new one never starts (test_auto_points_ease.py)
     st.update(settings or {})
     st["presence_poll_interval_s"] = poll_s
     hass = MagicMock()

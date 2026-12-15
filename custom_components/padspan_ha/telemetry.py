@@ -2067,7 +2067,7 @@ _FEATURE_FLAGS: tuple[str, ...] = (
     "lights_show_beacons",
     "lights_panel_enabled", "panels_admin_only", "radio_map_enabled", "distortion_map_enabled",
     "occupancy_hybrid_enabled", "rssi_capture_enabled", "forensics_enabled",
-    "mac_rotation_bridging", "beacon_auto_calibrate", "beacon_profiling_enabled",
+    "mac_rotation_bridging", "beacon_profiling_enabled",
     "espresense_mqtt_enabled", "tasmota_ble_enabled", "mqtt_publish_enabled", "bermuda_ignore",
     "phone_wizard_enabled", "overview_show_walls", "overview_show_outdoor",
     "overview_2d_mode", "overview_persistent_pins",
@@ -2131,6 +2131,18 @@ _FEATURE_ON_ONLY: dict[str, str] = {
 _FEATURE_ENUMS: tuple[str, ...] = ("data_mode", "cpu_mode", "lights_automorph_style", "theme_palette")
 # Quiet mode's share of objects hidden (env.quiet_hidden, only when it is on).
 QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
+
+
+# Points PadSpan takes by itself from pinned beacons (beacon_auto_calibrate): its ON/OFF alone said nothing, as it was
+# on for every house until December 2026 whether anybody had looked or not (on in 76 of 84 reports). So the word is who
+# said so (settings_store.auto_points_stamp): "kept" = on because it always was, nobody's choice; "on" / "off" =
+# somebody pressed it. A house that never had such points and never pressed it sends nothing.
+AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off")
+
+
+def auto_points_word(settings: dict[str, Any]) -> str | None:
+    by, on = settings.get("beacon_auto_by"), settings.get("beacon_auto_calibrate") is True
+    return ("on" if on else "off") if by == "chosen" else "kept" if by == "kept" and on else None
 
 
 def _num_or(v: Any, default: float) -> float:
@@ -3664,6 +3676,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     for k, word in _FEATURE_ON_ONLY.items():
         if settings.get(k):
             features[word] = True
+    _ap = auto_points_word(settings)
+    if _ap:
+        features["auto_points"] = _ap
     for k in _FEATURE_ENUMS:
         v = settings.get(k)
         if isinstance(v, str) and 0 < len(v) <= 16:

@@ -223,7 +223,14 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
         # Automatic points of beacons that are no longer pinned (CalibrationStore.unpinned_auto): the Model tab offers
         # to remove them.
         "unpinned_auto": _unpinned(cal, hass),
+        # Every point PadSpan took by itself from a pinned beacon: Calibration tells their owner once what they are.
+        "auto_points": _auto_points(cal),
     })
+
+
+def _auto_points(cal) -> dict[str, int]:
+    got = cal.unpinned_auto(None)          # no pins named: every beacon's
+    return {"beacons": len(got), "points": sum(got.values())}
 
 
 def _pins(hass: HomeAssistant) -> dict[str, dict] | None:

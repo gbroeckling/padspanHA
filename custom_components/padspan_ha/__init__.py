@@ -214,6 +214,12 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
                 await _st.async_room_walk_default_once(cal_store.data.get("points", []))
             except Exception:  # noqa: BLE001
                 _quiet_error("setup:room_walk_default")
+            # And whether this house has points from pinned beacons (settings_store.auto_points_stamp): one that never
+            # did never starts taking them, one that does goes on as it was.
+            try:
+                await _st.async_auto_points_once(cal_store.data.get("points", []))
+            except Exception:  # noqa: BLE001
+                _quiet_error("setup:auto_points")
         _pt_count = len(cal_store.data.get("points", []))
         return (DATA_CALIBRATION, cal_store, f"CalibrationStore ready ({_pt_count} points)")
 

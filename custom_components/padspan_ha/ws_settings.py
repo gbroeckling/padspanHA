@@ -877,6 +877,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("door_opener_ids"): _LIST,
         vol.Optional("door_composites"): _LIST,
         vol.Optional("beacon_auto_calibrate"): bool,
+        vol.Optional("beacon_auto_told"): bool,
         vol.Optional("overview_persistent_pins"): bool,
         vol.Optional("overview_show_walls"): bool,
         vol.Optional("overview_show_outdoor"): bool,
@@ -1796,7 +1797,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "atlas_3d_weather", "atlas_3d_showcase", "atlas_3d_contrast", "ai_photos_enabled", "ai_stairs_enabled", "ai_plans_enabled", "ai_plan_build_enabled",
                     "tags_room_events_enabled", "tags_nfc_identify_enabled",
                     "tags_phone_autolink_enabled", "quiet_mode", "units_feet", "light_theme", "day_theme", "theme_follow_sun", "wall_pixel_shift", "wall_fully",
-                    "beacon_auto_calibrate", "overview_persistent_pins", "overview_show_walls",
+                    "beacon_auto_calibrate", "beacon_auto_told", "overview_persistent_pins", "overview_show_walls",
                     "overview_show_outdoor", "overview_show_trails",
                     "overview_2d_mode", "beacon_profiling_enabled",
                     "walk_to_identify_enabled",
@@ -1808,6 +1809,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "lights_follow_enabled"):
             if key in msg:
                 payload[key] = bool(msg[key])
+        if "beacon_auto_calibrate" in payload:
+            # Pressed, on or off: somebody's choice from here on (settings_store.auto_points_stamp, the usage report).
+            payload["beacon_auto_by"] = "chosen"
         if "atlas_3d_enabled" in payload:
             # Live Aboard switched, on or off: a choice, so the free basics' once never runs over it
             # (settings_store.free_basics_3d_once).

@@ -48,13 +48,13 @@ const TF = { origin_x_m: 0, origin_y_m: 0, scale_x_m: 20, scale_y_m: 10, rotatio
 const flush = () => new Promise(r => setTimeout(r, 20));
 
 // One Beacon Tune tab: its state, the real functions, and what they did.
-function tab({ maps, objects = [], pins = {}, follows = [] }) {
+function tab({ maps, objects = [], pins = {}, follows = [], autoCal = true }) {
   const calls = [], toasts = [], captures = [];
   const followed = new Set(follows.map(f => f.toUpperCase()));
   const snap = { objects: { list: objects } };
   const ctx = {
     state: { model: { map_transforms: { m1: TF }, beacon_positions_m: JSON.parse(JSON.stringify(pins)) },
-             settings: { beacon_auto_calibrate: true }, live: { snapshot: snap } },
+             settings: { beacon_auto_calibrate: autoCal }, live: { snapshot: snap } },
     actions: {
       callWS: async (p) => { calls.push(p); return { ok: true, key: p.key, room: "" }; },
       followedHas: (id) => !!id && followed.has(String(id).toUpperCase()),
@@ -181,6 +181,15 @@ const out = {};
   T.bs.dirtyMaps.m1 = true;
   await T.save();
   out.saveHeld = T.report();
+}
+
+// Auto-Cal off (a new house): placing or dragging a beacon still takes its one 60 s reading. Off is only PadSpan's own.
+{
+  const T = tab({ maps: [{ id: "m1", floor_id: "main", beacons: [] }], autoCal: false,
+    objects: [{ key: "ibeacon:door", kind: "ibeacon", user_label: "Door beacon" }] });
+  await T.place({ key: "ibeacon:door", kind: "ibeacon", user_label: "Door beacon" }, 0.4, 0.2);
+  await T.drag("ibeacon:door", 0.5, 0.3);
+  out.autoCalOff = T.report();
 }
 
 console.log(JSON.stringify(out));

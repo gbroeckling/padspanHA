@@ -481,5 +481,15 @@
 "{n} automatic points are from {b} beacons that are no longer pinned.": {"one": "1 automatisch punt is van een beacon dat niet meer is vastgezet.", "other": "{n} automatische punten zijn van {b} beacons die niet meer zijn vastgezet."},
 "Remove {n} automatic points? Calibration is backed up first.": {"one": "1 automatisch punt verwijderen? Er wordt eerst een back-up van de kalibratie gemaakt.", "other": "{n} automatische punten verwijderen? Er wordt eerst een back-up van de kalibratie gemaakt."},
 "Removed {n} automatic points. A backup was made first.": {"one": "1 automatisch punt verwijderd. Er is eerst een back-up gemaakt.", "other": "{n} automatische punten verwijderd. Er is eerst een back-up gemaakt."},
-"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Losgemaakt. Het automatische kalibratiepunt ging mee; er is eerst een back-up gemaakt.", "other": "Losgemaakt. De {n} automatische kalibratiepunten gingen mee; er is eerst een back-up gemaakt."}
+"Unpinned. Its {n} automatic calibration points went with it; a backup was made first.": {"one": "Losgemaakt. Het automatische kalibratiepunt ging mee; er is eerst een back-up gemaakt.", "other": "Losgemaakt. De {n} automatische kalibratiepunten gingen mee; er is eerst een back-up gemaakt."},
+"Points PadSpan took by itself": "Punten die PadSpan zelf heeft genomen",
+"{n} of your {total} calibration points were taken by PadSpan, not by you.": {"one": "1 van je {total} kalibratiepunten is door PadSpan genomen, niet door jou.", "other": "{n} van je {total} kalibratiepunten zijn door PadSpan genomen, niet door jou."},
+"While a beacon is pinned on the map, PadSpan adds a point from it about every ten minutes, at the spot where it is pinned. It doesn't check that the beacon is there.": "Zolang een beacon op de kaart is vastgezet, voegt PadSpan er ongeveer elke tien minuten een punt van toe, op de plek waar het is vastgezet. Het controleert niet of het beacon daar ook is.",
+"PadSpan is moving away from these points: a calibration point should be a spot where somebody stood with a beacon. A new installation no longer takes them.": "PadSpan stapt van deze punten af: een kalibratiepunt hoort een plek te zijn waar iemand met een beacon heeft gestaan. Een nieuwe installatie neemt ze niet meer.",
+"Nothing changes here unless you choose it. The points you have stay, and positions go on as they are.": "Hier verandert niets tenzij je het kiest. Je punten blijven, en posities gaan door zoals ze waren.",
+"Auto-Cal is off here, so PadSpan takes no new ones. The points you have stay, and positions go on as they are.": "Auto-kal. staat hier uit, dus PadSpan neemt er geen nieuwe bij. Je punten blijven, en posities gaan door zoals ze waren.",
+"Stop new ones": "Geen nieuwe meer",
+"PadSpan takes no more points by itself. The ones you have stay.": "PadSpan neemt zelf geen punten meer. De punten die je hebt blijven.",
+"Leave it on": "Aan laten",
+"{n} of them are from beacons that are no longer pinned.": {"one": "1 ervan is van een beacon dat niet meer is vastgezet.", "other": "{n} ervan zijn van beacons die niet meer zijn vastgezet."}
 }

@@ -205,6 +205,8 @@ export function render(ctx) {
     }, label));
   }
   root.appendChild(tabBar);
+  const autoCard = _autoPointsCard(ctx, el, cs, calData);
+  if (autoCard) root.appendChild(autoCard);
 
   // Opt-in report: each opening of Results (reset when another tab or
   // view is shown), never a poll's redraw.
@@ -1760,6 +1762,12 @@ function _unpinnedAutoCard(ctx, el, calData) {
   card.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px;line-height:1.5" },
     tn(u.points, "{n} automatic point is from a beacon that is no longer pinned.", "{n} automatic points are from {b} beacons that are no longer pinned.", { b: u.beacons })
     + " " + t("PadSpan took them by itself at the spot each beacon was pinned at. PadSpan still uses them, though nothing says those beacons are there now. The points you collected yourself are not touched.")));
+  card.appendChild(_removeUnpinnedButton(ctx, el, u));
+  return card;
+}
+
+/** Remove them: the leftovers above, asked first and after a backup (the Model tab's card and _autoPointsCard). */
+function _removeUnpinnedButton(ctx, el, u) {
   const btn = el("button", { class: "btn", "data-unpinned-auto": "remove" }, t("Remove them"));
   btn.addEventListener("click", async () => {
     if (!confirm(tn(u.points, "Remove {n} automatic point? Calibration is backed up first.", "Remove {n} automatic points? Calibration is backed up first."))) return;
@@ -1773,7 +1781,55 @@ function _unpinnedAutoCard(ctx, el, calData) {
     }
     ctx.actions.renderRooms();
   });
-  card.appendChild(btn);
+  return btn;
+}
+
+// ── The points PadSpan takes by itself, told once ───────────────────────────────
+// PadSpan is moving away from them (the owner, 2026-12-12: "ease your way out of this, and fix it in the future"; a new
+// house never starts, settings_store.auto_points_stamp). A house that has some is told once, above whichever tab is
+// open, what they are. Nothing changes unless an administrator presses: Stop new ones (Auto-Cal off) or Leave it on;
+// either answer is kept (beacon_auto_told) and the card never comes back. calibration_get's auto_points: {beacons, points}.
+function _autoPointsCard(ctx, el, cs, calData) {
+  const a = calData && calData.auto_points, s = ctx.state.settings;
+  if (!a || !a.points || !s || s.beacon_auto_told === true || tuneLivePhase(ctx.state) === "sample") return null;
+  if (!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin)) return null;
+  const on = s.beacon_auto_calibrate === true;
+  const line = (text) => el("div", { style: "font-size:13px;line-height:1.5;margin-bottom:8px" }, text);
+  const card = el("div", { class: "card", "data-auto-points": "card", style: "margin-bottom:14px" }, [
+    el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px" }, t("Points PadSpan took by itself")),
+    line(tn(a.points, "{n} of your {total} calibration points was taken by PadSpan, not by you.", "{n} of your {total} calibration points were taken by PadSpan, not by you.", { total: (calData.points || []).length })
+      + " " + t("While a beacon is pinned on the map, PadSpan adds a point from it about every ten minutes, at the spot where it is pinned. It doesn't check that the beacon is there.")),
+    line(t("PadSpan is moving away from these points: a calibration point should be a spot where somebody stood with a beacon. A new installation no longer takes them.")),
+    line(on ? t("Nothing changes here unless you choose it. The points you have stay, and positions go on as they are.")
+      : t("Auto-Cal is off here, so PadSpan takes no new ones. The points you have stay, and positions go on as they are.")),
+  ]);
+  const answer = (words, attr, payload, toast, cls) => {
+    const b = el("button", { class: cls, "data-auto-points": attr }, words);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        await ctx.actions.settingsSet({ ...payload, beacon_auto_told: true });
+        if (toast) ctx.toast(toast);
+      } catch (e) {
+        b.disabled = false;
+        ctx.toast(t("Save failed: {why}", { why: ctx.helpers.errorText(e) }), true);
+      }
+    });
+    return b;
+  };
+  const row = el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center" });
+  if (on) {
+    row.appendChild(answer(t("Stop new ones"), "stop", { beacon_auto_calibrate: false }, t("PadSpan takes no more points by itself. The ones you have stay."), "btn"));
+    row.appendChild(answer(t("Leave it on"), "keep", {}, null, "btn inline"));
+  } else row.appendChild(answer(t("OK"), "keep", {}, null, "btn"));
+  card.appendChild(row);
+  // The ones whose beacon is no longer pinned can go: the Model tab's own card and button, offered here too.
+  const u = cs.tab === "model" ? null : calData.unpinned_auto;
+  if (u && u.points) {
+    card.appendChild(el("div", { style: "font-size:13px;line-height:1.5;margin:12px 0 8px" },
+      tn(u.points, "{n} of them is from a beacon that is no longer pinned.", "{n} of them are from beacons that are no longer pinned.")));
+    card.appendChild(_removeUnpinnedButton(ctx, el, u));
+  }
   return card;
 }
 
@@ -4956,8 +5012,8 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   ctrlRow.appendChild(saveBtn);
   ctrlRow.appendChild(resetBtn);
 
-  // Auto-calibrate toggle
-  const autoCal = ctx.state.settings?.beacon_auto_calibrate !== false;
+  // Auto-calibrate toggle: only the points PadSpan takes by itself. Off in a new house (settings_store.auto_points_stamp).
+  const autoCal = ctx.state.settings?.beacon_auto_calibrate === true;
   const toggleLbl = document.createElement("span");
   toggleLbl.style.cssText = "font-size:12px;color:#94a3b8;margin-left:4px";
   toggleLbl.textContent = t("Auto-Cal:");
@@ -5338,15 +5394,15 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       // This one known to move, and not pinned: say so, not nothing.
       const mine = res.busy ? [] : res.held.filter(h => h.key === bkObj.key);
       if (res.busy) ctx.toast(t("Beacon position not saved yet - press Save"), true);
-      else if (mine.length) ctx.toast(tuneBeaconHeldText(mine, ctx.state.settings?.beacon_auto_calibrate !== false));
+      else if (mine.length) ctx.toast(tuneBeaconHeldText(mine));
       else if (res.refused.length) ctx.toast(t("Beacon position not saved: this map isn't placed in metres yet. Place it in Mapping first."), true);
       else if (res.failed.length) ctx.toast(t("Beacon position not saved — press Save to retry"), true);
       _refreshDirtyLabel();
     } catch (e) {
       console.warn("[PadSpan] auto-save failed:", e);
     }
-    const autoCal = ctx.state.settings?.beacon_auto_calibrate !== false;
-    if (autoCal) _startLiveTimer(bkObj, mapId);
+    // Somebody just put this beacon here: its one reading is taken whatever Auto-Cal says (that is only PadSpan's own).
+    _startLiveTimer(bkObj, mapId);
   }
 
   // ── Per-beacon live timer: 60s independent RSSI capture ────────────────
@@ -6153,7 +6209,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       } else if (bk.key && !bk._tracked) {
         const pinLab = document.createElement("label");
         pinLab.style.cssText = "display:flex;align-items:center;gap:4px;font-size:10px;color:#cbd5e1;padding-left:16px;cursor:pointer";
-        pinLab.title = t("A pinned beacon keeps this room and adds calibration points here. Pin only a beacon that never moves.");
+        pinLab.title = t("A pinned beacon keeps this room. Pin only a beacon that never moves.");
         const pinCb = document.createElement("input");
         pinCb.type = "checkbox";
         pinCb.checked = bk._pin === true;
