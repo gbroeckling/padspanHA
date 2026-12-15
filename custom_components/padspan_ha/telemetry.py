@@ -2152,7 +2152,7 @@ OVERVIEW_SET: dict[str, tuple[str, ...]] = {
     "ov_house": ("gap_tight", "gap_wide", "gap_custom", "offset", "one_floor", "trails"),
     "ov_atlas": ("zoom_lt1", "zoom_1_2", "zoom_gt2", "classic", "no_emergency", "no_weather",
                  "weather_lt1", "weather_gt1"),
-    "ov_3d": ("q_low", "q_high", "people", "tags", "library", "no_weather", "look_own", "look_studio"),
+    "ov_3d": ("q_low", "q_high", "people", "tags", "library", "contrast", "no_weather", "look_own", "look_studio"),
 }
 
 
@@ -2189,7 +2189,7 @@ def _overview_features(settings: dict[str, Any]) -> dict[str, Any]:
         if q in ("low", "high"):
             d3.append("q_" + q)
         d3 += [w for w, k in (("people", "atlas_3d_people"), ("tags", "atlas_3d_tags"),
-                              ("library", "atlas_3d_library")) if g(k) is True]
+                              ("library", "atlas_3d_library"), ("contrast", "atlas_3d_contrast")) if g(k) is True]
         if g("atlas_3d_weather") is False:
             d3.append("no_weather")
         if g("atlas_3d_look") == "own":

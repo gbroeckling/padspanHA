@@ -206,6 +206,7 @@ folding heading on that tab.
 | Live Aboard: Back to home view | 60 | `0`, `30`, `60`, `300` | Seconds untouched before the sidebar's Live Aboard goes back to its home view. 0: never. | `atlas_3d_home_idle_s` |
 | Live Aboard: Show people | off | on or off | People in the 3D house. | `atlas_3d_people` |
 | Live Aboard: Show tags & scanners | off | on or off | Every placed tag and receiver in the 3D house. | `atlas_3d_tags` |
+| Live Aboard: Stronger contrast | off | on or off | Deeper shadows and softer highlights in the 3D house; nothing changes with the Studio look or while Showcase is on. | `atlas_3d_contrast` |
 | Live Aboard: Rain and snow | on | on or off | Rain and snow in Live Aboard, while Outdoor weather is on too. | `atlas_3d_weather` |
 | Live Aboard: Fly to when it goes off | empty |  | Doorbells, doors, sensors or alarms the view flies to when they go off. | `atlas_3d_director` |
 | Live Aboard: Fly to when they arrive | empty |  | People and tags the view flies to when they come into a room. | `atlas_3d_director_people` |

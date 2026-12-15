@@ -23,6 +23,8 @@
 //                       runs. Vacuum, mop, both, last"): not the robovac's mode now but the standing choice for the cleans
 //                       PadSpan starts (robot_ha.START_MODES), on the robovac's full card only. It calls nothing: the
 //                       card saves the pick (vacuum_robot_start_mode_set).
+//   notePick, withPick, pickUsed   a chip pressed is the next clean's mode, over the standing choice, once.
+//   modeNote(mode, start, robot)     the line under the chips that says which of the two the next clean goes by.
 //
 // Imports nothing but its words.
 
@@ -107,6 +109,29 @@ export function pickMode(h, mode, kind) {
   return h.callService("select", "select_option", { entity_id: mode.eid, option: mode.opts[kind] });
 }
 
+// A chip pressed with a standing choice saved (startRow): whoever pressed Mop and then Go means this clean to mop. The
+// start says so (mode_picked), and the one after goes by the standing choice again. Kept in this page only, a while: a
+// chip pressed on a wall yesterday decides nothing today.
+export const PICK_MS = 10 * 60 * 1000;
+const picks = new Map();
+export function notePick(robot) { picks.set(String(robot || "1"), Date.now()); }
+export function picked(robot) { const at = picks.get(String(robot || "1")); return at !== undefined && Date.now() - at < PICK_MS; }
+export function pickUsed(robot) { picks.delete(String(robot || "1")); }
+/** A start's request (robot_vacuum_clean, vacuum_robot_control), with mode_picked where a chip was pressed for it. */
+export function withPick(robot, data, start) { return start && start !== "last" && picked(robot) ? { ...data, mode_picked: true } : data; }
+
+/** Under the chips, with a standing choice (start) saved: what the next clean PadSpan starts does. "" without one, or
+ *  where the robovac is in that mode already. */
+export function modeNote(mode, start, robot) {
+  if (!mode || !start || start === "last") return "";
+  const same = mode.now === start || (start === "both" && mode.now === "then" && !mode.opts.both);
+  if (same) return "";
+  const name = (STARTS.find(([m]) => m === start) || [])[1];
+  if (!name) return "";
+  return picked(robot) ? t("For the next clean only. After it, new cleans start as: {mode}", { mode: name() })
+    : t("The next clean PadSpan starts: {mode} (New cleans start as, on the robovac's card)", { mode: name() });
+}
+
 // "New cleans start as": each choice's name, then one line of what it does.
 const STARTS = [
   ["vacuum", () => t("Vacuum"), () => t("Every clean PadSpan starts vacuums only, whatever mode the robovac was left in.")],
@@ -117,13 +142,13 @@ const STARTS = [
 
 /** The standing choice for the cleans PadSpan starts, one row of joined buttons: those the robovac offers (the status's
  *  driver.start_modes) and Last used; null where it offers none. look: {box, caption, row, seg, segOn, line}; pick(mode)
- *  on a press of another. A choice saved that it no longer offers does nothing (robot_ha.set_start_mode), so Last used
- *  is the one marked then. */
+ *  on a press of another. A choice saved that it can't be set to now stays marked, with Last used beside it: its cleans
+ *  are not started then, and say so (robot_ha.set_start_mode, mode_not_set). */
 export function startRow(mk, look, drv, pick) {
   const can = drv && Array.isArray(drv.start_modes) ? drv.start_modes : [];
-  const list = STARTS.filter(([mode]) => mode === "last" || can.includes(mode));
+  const now = drv && STARTS.some(([mode]) => mode === drv.start_mode) ? drv.start_mode : "last";
+  const list = STARTS.filter(([mode]) => mode === "last" || mode === now || can.includes(mode));
   if (list.length < 2) return null;
-  const now = can.includes(drv.start_mode) ? drv.start_mode : "last";
   const box = mk("div", look.box);
   box.setAttribute("data-robovac", "start-mode");
   box.appendChild(mk("div", look.caption, t("New cleans start as")));

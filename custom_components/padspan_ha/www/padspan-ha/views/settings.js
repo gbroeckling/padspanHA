@@ -4968,6 +4968,9 @@ function _atlas3dSection(ctx, el, settings){
   // off: their two switches stand outside the Live Aboard rows, always shown.
   const both = el("div",{"data-la3d-both":"", style:"margin-top:12px;padding-top:8px;border-top:1px dashed #1e3a2a"});
   both.appendChild(el("div",{style:"font-size:12px;color:#cbd5e1;font-weight:600"}, t("On the Atlas's map and in Live Aboard")));
+  // The owner's pick of 2026-12-13, each house's own to turn on since 2026-12-14 (live_aboard.js syncRollOff).
+  tick("atlas_3d_contrast", t("Stronger contrast"), settings.atlas_3d_contrast === true,
+    t("Deeper shadows and softer highlights in the 3D house. It changes nothing with the Studio look or while Showcase is on."));
   tick("atlas_3d_weather", t("Rain and snow"), settings.atlas_3d_weather !== false,
     t("Follows Outdoor weather above, and shows only while that is on too."));
   tick("atlas_3d_people", t("Show people"), settings.atlas_3d_people === true,

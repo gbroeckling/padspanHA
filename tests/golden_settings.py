@@ -163,6 +163,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "ai_map_wizard": one({"dismissed": True, "scale_ok": ["map_1"], "snoozes": 2, "not_a_key": 1}),
     "atlas_3d_library": BOOL,
     "atlas_3d_weather": BOOL,
+    "atlas_3d_contrast": BOOL,
     "atlas_3d_showcase": BOOL,
     "atlas_3d_look": one("studio"),
     "atlas_3d_home_idle_s": one(300),

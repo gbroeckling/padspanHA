@@ -93,10 +93,14 @@ const ALL = ["vacuum", "mop", "both"];
   }
 }
 
-// Only what the robovac offers; a choice saved that it no longer offers does nothing, so Last used is marked.
+// Only what the robovac offers; a choice saved that it can't be set to now stays marked (its cleans are refused, not
+// started in another mode), with Last used beside it to get out.
 {
-  await open(house({ 1: { start_mode: "mop", start_modes: ["vacuum"] } }));
+  await open(house({ 1: { start_mode: "last", start_modes: ["vacuum"] } }));
   check("offered", segs().map(b => b.textContent).join("|") === "Vacuum|✓ Last used" && marked() === "last", segs().map(b => b.textContent));
+  RC.closeRobovacCard();
+  await open(house({ 1: { start_mode: "mop", start_modes: ["vacuum"] } }));
+  check("offered", segs().map(b => b.textContent).join("|") === "Vacuum|✓ Mop|Last used" && marked() === "mop", segs().map(b => b.textContent));
   RC.closeRobovacCard();
 }
 
@@ -159,6 +163,42 @@ const ALL = ["vacuum", "mop", "both"];
   const h = house({ 1: { start_mode: "vacuum", start_modes: ALL } }, { admin: false });
   await open(h);
   check("who", !!sheet() && !part() && sheet().textContent.includes("Only an administrator") && !h.sent.length, sheet().textContent);
+  RC.closeRobovacCard();
+}
+
+// A chip pressed before a start is that clean's mode, once: the start says so, the one after goes by the standing choice.
+{
+  const M = await import(pathToFileURL(join(WWW, "views", "robovac_mode.js")).href);
+  const real = Date.now;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), go = { action: "start" };
+  check("pick", same(M.withPick("1", go, "vacuum"), go), "nothing pressed");
+  M.notePick("1");
+  check("pick", same(M.withPick("1", go, "vacuum"), { ...go, mode_picked: true }) && same(M.withPick("2", go, "vacuum"), go)
+    && same(M.withPick("1", go, "last"), go) && same(M.withPick("1", go, undefined), go), "its own robovac only, and only with a standing choice");
+  const mode = { now: "mop", opts: { vacuum: "v", mop: "m", both: "b" } };
+  check("pick", M.modeNote(mode, "vacuum", "1") === "For the next clean only. After it, new cleans start as: Vacuum"
+    && M.modeNote(mode, "vacuum", "2") === "The next clean PadSpan starts: Vacuum (New cleans start as, on the robovac's card)"
+    && M.modeNote(mode, "mop", "2") === "" && M.modeNote(mode, "last", "1") === "" && M.modeNote(null, "vacuum", "1") === "", "the line under the chips");
+  Date.now = () => real() + M.PICK_MS + 1;
+  check("pick", !M.picked("1") && same(M.withPick("1", go, "vacuum"), go), "a chip pressed long ago decides nothing");
+  Date.now = real;
+  M.notePick("1"); M.pickUsed("1");
+  check("pick", !M.picked("1"), "spent once the clean has started");
+  // On the card: Mop pressed, then Start, then Start again.
+  const h = house({ 1: { start_mode: "vacuum", start_modes: ALL } });
+  const ent = STATUS.driver.entity_id, sel = "select.r_cleaning_mode";
+  h.entities = { [ent]: { device_id: "d" }, [sel]: { device_id: "d", translation_key: "cleaning_mode" } };
+  h.states = { [ent]: { state: "docked", attributes: {} }, [sel]: { state: "sweeping", attributes: { options: ["sweeping", "mopping", "sweeping_and_mopping"] } } };
+  h.callService = async (_d, _s, data) => { h.states[sel] = { ...h.states[sel], state: data.option }; };
+  await open(h);
+  const find = (txt) => all(sheet(), "button").find(b => b.textContent === txt);
+  const chip = () => all(sheet(), "button").find(b => b.getAttribute("data-mode") === "mop");
+  check("pick", !!chip() && !!find("Start"), sheet().textContent);
+  await press(chip());
+  check("pick", sheet().textContent.includes("For the next clean only. After it, new cleans start as: Vacuum"), sheet().textContent);
+  await press(find("Start")); await press(find("Start"));
+  const starts = h.sent.filter(m => m.type === "padspan_ha/vacuum_robot_control");
+  check("pick", starts.length === 2 && starts[0].mode_picked === true && !("mode_picked" in starts[1]), starts);
   RC.closeRobovacCard();
 }
 

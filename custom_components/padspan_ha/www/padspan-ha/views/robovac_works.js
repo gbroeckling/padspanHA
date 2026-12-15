@@ -103,6 +103,7 @@ const RANK = { runs: 0, live: 1, card: 2 };
 /** The codes only a robot through Home Assistant gives (vacuum_run.py RunRefused, RobotError), in words: the card's
  *  own REFUSED first, then these. */
 export const REFUSED_MORE = {
+  mode_not_set: () => t("Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as."),
   no_runs: () => t("This robot's Home Assistant integration cannot send it to a spot, so it cannot do room location runs."),
   no_entity: () => t("Pick the robot in Home Assistant first."),
   unavailable: () => t("Home Assistant says the robot is unavailable."),

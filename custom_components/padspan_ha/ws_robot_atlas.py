@@ -70,7 +70,9 @@ ATLAS_CODES = ("addon_required", "no_robot", "busy", "no_preset", "robot_busy", 
                # One tied to a room the robot no longer has: Home Assistant would leave it out (brief 2026-12-05 item 8).
                "areas_stale",
                # A room button whose room the robot no longer has (2026-12-03).
-               "room_gone")
+               "room_gone",
+               # Its "New cleans start as" mode can't be set now (robot_ha.set_start_mode, 2026-12-14): not started.
+               "mode_not_set")
 # A robot's map that no longer carries the link's frame, however its driver says it: one word on the Atlas; and one
 # with no map at all yet (a Dreame robot that has not mapped, plan §13) is the Atlas's no_map.
 FRAME_CODES = ("map_changed", "no_dock", "map_unknown", "map_other_robot", "map_saved_frame")
@@ -260,6 +262,10 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
     ent = getattr(drv, "entity_id", None) or str((vs.data.get("robot") or {}).get("entity") or "")         or str((lk or {}).get("vacuum_entity") or "")
     if isinstance(ent, str) and ent.startswith("vacuum."):
         resp["entity"] = ent
+    # "New cleans start as", where the owner picked one: the card says so under its Vacuum and Mop chips.
+    standing = getattr(drv, "start_mode", None)
+    if callable(standing) and (mode := standing()) != "last":
+        resp["start_mode"] = mode
     return resp
 
 
@@ -370,7 +376,7 @@ async def _clean(hass: HomeAssistant, vs: vi.VacuumStore, msg: dict, context) ->
         # the ways below sends it out; refused, the clean is not started (the owner, 2026-12-14: "mopping only when
         # choosen").
         from .robot_ha import apply_start_mode  # noqa: PLC0415
-        await apply_start_mode(drv, vs, context=context)
+        await apply_start_mode(drv, vs, context=context, picked=msg.get("mode_picked") is True)
         if preset is None:
             if not drv.can_start():
                 raise vr.RunRefused("not_supported", "This robot can't do that from here")
@@ -491,6 +497,8 @@ def _refuse(hass: HomeAssistant, connection, msg, code: str, text: str) -> None:
     vol.Optional("confirm", default=False): bool,
     # The screen's one OK for the first group of rooms cleaned through Home Assistant on this kind of robot.
     vol.Optional("ok_areas", default=False): bool,
+    # Vacuum, Mop or both pressed on this card just before: this clean's mode (robot_ha.apply_start_mode).
+    vol.Optional("mode_picked"): bool,
 })
 @websocket_api.async_response
 @robot_known

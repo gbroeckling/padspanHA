@@ -11,5 +11,8 @@
 "Every clean PadSpan starts mops only, whatever mode the robovac was left in.": "Elke schoonmaakbeurt die PadSpan start, dweilt alleen, in welke stand de robotstofzuiger ook stond.",
 "Every clean PadSpan starts vacuums and mops, whatever mode the robovac was left in.": "Elke schoonmaakbeurt die PadSpan start, zuigt en dweilt, in welke stand de robotstofzuiger ook stond.",
 "PadSpan leaves the robovac's own mode as it is.": "PadSpan laat de eigen stand van de robotstofzuiger zoals die is.",
+"For the next clean only. After it, new cleans start as: {mode}": "Alleen voor de volgende schoonmaakbeurt. Daarna starten nieuwe schoonmaakbeurten met: {mode}",
+"The next clean PadSpan starts: {mode} (New cleans start as, on the robovac's card)": "De volgende schoonmaakbeurt die PadSpan start: {mode} (Nieuwe schoonmaakbeurten starten met, op de kaart van de robotstofzuiger)",
+"Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as.": "Home Assistant kan de schoonmaakstand van de robotstofzuiger nu niet instellen, dus deze schoonmaakbeurt is niet gestart. Stel de stand in de eigen app van de robotstofzuiger in, of kies Laatst gebruikt onder Nieuwe schoonmaakbeurten starten met.",
 "PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan verandert niets aan schoonmaakbeurten die in de eigen app van de robotstofzuiger zijn gestart."
 }

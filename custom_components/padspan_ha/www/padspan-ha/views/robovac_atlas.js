@@ -119,6 +119,8 @@ export const ATLAS_REFUSED = {
   address_refused: () => t("PadSpan won't reach the robot at that address: an administrator checks it on the robot's card."),
   ha_refused: () => t("Home Assistant could not pass that on to the robot."),
   unavailable: () => t("Home Assistant says the robot is unavailable."),
+  // Its "New cleans start as" mode can't be set now (robot_ha.set_start_mode): not started in whatever mode it is in.
+  mode_not_set: () => t("Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as."),
   robot_silent: () => t("The robot is not answering: it may be off or out of battery."),
   // Zones from PadSpan's rooms (plan §16): the robot's map must still sit where it was lined up with the floor.
   map_changed: () => t("The robot's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here."),
@@ -490,7 +492,11 @@ export function createRobotCard(o = {}){
     // setting, which every clean goes by; not during a room location run.
     const mode = answer.run ? null : modeNow();
     const mr = mode ? M.modeRow(mk, { caption: C.title, row: C.modes, chip: C.mode, chipOn: C.modeOn }, mode, (kind) => setMode(mode, kind)) : null;
-    if (mr) box.appendChild(mr);
+    if (mr) {
+      box.appendChild(mr);
+      const note = M.modeNote ? M.modeNote(mode, answer.start_mode, robot) : "";
+      if (note) { const n = mk("div", C.run, note); n.setAttribute("data-robot-atlas", "mode-note"); box.appendChild(n); }
+    }
     const list = mk("div", C.list);
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", t("Cleaning presets"));
@@ -548,6 +554,8 @@ export function createRobotCard(o = {}){
     busy = true; draw();
     try {
       await M.pickMode(now(o.hass), mode, kind);
+      // The next clean's mode, over "New cleans start as" (robovac_mode.js); while one goes, only that one's.
+      if (M.notePick && ((answer && answer.state) || {}).status !== "cleaning") M.notePick(robot);
     } catch (e) {
       toast(refusal(e), true);
     } finally {
@@ -555,6 +563,12 @@ export function createRobotCard(o = {}){
       setTimeout(() => { drawn = ""; draw(); }, 1500);
     }
   }
+  // A clean sent, with the chip pressed for it (robovac_mode.js withPick); the pick is spent once the clean has started.
+  const starter = (forRobot) => async (d) => {
+    const got = await act(M && M.withPick ? M.withPick(forRobot, d, (answer || {}).start_mode) : d, forRobot);
+    if (M && M.pickUsed) M.pickUsed(forRobot);
+    return got;
+  };
   // The yes-or-no: the host's in-page box (it does not freeze a wall), else the browser's.
   const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
   // A preset. Full house is asked first (the owner, 2026-12-04: "Keep it on Full house only"); No: nothing is sent. A
@@ -570,7 +584,7 @@ export function createRobotCard(o = {}){
       if (ok !== true) { count("cancelled"); return; }
     }
     await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }),
-      (data) => startPreset((d) => act(d, forRobot), data.preset_id, yes), forRobot);
+      (data) => startPreset(starter(forRobot), data.preset_id, yes), forRobot);
   }
   // A room picked or let go: only on the robot it was drawn for.
   function pick(id, forRobot = robot){
@@ -587,7 +601,7 @@ export function createRobotCard(o = {}){
     if (!rooms.length) return;
     const ids = rooms.map(p => p.id), name = pickedText(rooms.map(p => String(p.name || "")));
     await doAct({ action: "preset", preset_id: PICKED, room_ids: ids, confirm: true }, t("Started: {name}", { name }),
-      (data) => startPreset((d) => act(d, forRobot), PICKED, yes, { room_ids: data.room_ids }), forRobot,
+      (data) => startPreset(starter(forRobot), PICKED, yes, { room_ids: data.room_ids }), forRobot,
       () => { if (forRobot === robot) picked = []; });
   }
   async function doAct(data, okText, send, forRobot = robot, started = null){

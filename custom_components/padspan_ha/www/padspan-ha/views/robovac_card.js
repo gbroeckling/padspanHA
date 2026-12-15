@@ -360,7 +360,12 @@ export function openRobovacCard(api, info){
       render();
       try {
         // The first group through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
-        const go = (d) => call("robot_vacuum_clean", d);
+        const start = ((st.status || {}).driver || {}).start_mode;
+        const go = async (d) => {
+          const was = await call("robot_vacuum_clean", M && M.withPick ? M.withPick(robot, d, start) : d);
+          if (M && M.pickUsed) M.pickUsed(robot);
+          return was;
+        };
         const got = A && A.startPreset ? await A.startPreset(go, data.preset_id, ask, more)
           : await go({ ...data, ...(more || {}) });
         if (got !== null) {                                   // null: its one OK answered No
@@ -465,7 +470,12 @@ export function openRobovacCard(api, info){
       const row = mk("div", C.row), has = (k) => !(drv && drv.buttons && drv.buttons[k] === false);
       // Start on a wall asks first, as the presets do (a stray tap there never sends the robot off); Pause and Dock,
       // the safe direction, ask nothing.
-      const startNow = doing(() => call("vacuum_robot_control", { action: "start" }));
+      const startNow = doing(async () => {
+        const data = { action: "start" };
+        const got = await call("vacuum_robot_control", M && M.withPick ? M.withPick(robot, data, (drv || {}).start_mode) : data);
+        if (M && M.pickUsed) M.pickUsed(robot);
+        return got;
+      });
       if (has("start")) row.append(button(t("Start"), async () => {
         if (wall && (await ask(t("Start the robot vacuum?"), t("Start"))) !== true) return;
         await startNow();
@@ -479,8 +489,16 @@ export function openRobovacCard(api, info){
     if (M && O) {
       const h = O.liveHass(api), mode = M.modeOf(h, O.vacuumOf(s));
       const mr = M.modeRow(mk, { box: "margin-top:10px", caption: C.muted, row: C.row, chip: `${C.btn};min-height:40px;font-size:13px`,
-        chipOn: `${C.primary};min-height:40px;font-size:13px;font-weight:700` }, mode, (kind) => doing(() => M.pickMode(h, mode, kind))());
-      if (mr) sheet.appendChild(mr);
+        chipOn: `${C.primary};min-height:40px;font-size:13px;font-weight:700` }, mode, (kind) => doing(async () => {
+        await M.pickMode(h, mode, kind);
+        // The next clean's mode, over "New cleans start as"; while one goes, only that one's.
+        if (M.notePick && (rs || {}).status !== "cleaning") M.notePick(robot);
+      })());
+      if (mr) {
+        sheet.appendChild(mr);
+        const note = M.modeNote ? M.modeNote(mode, (drv || {}).start_mode, robot) : "";
+        if (note) { const n = mk("div", C.muted, note); n.setAttribute("data-robovac", "mode-note"); sheet.appendChild(n); }
+      }
     }
     // Its cleaning presets to start, then its map and all its own settings (robovac_own.js), open: walls too.
     const pr = presetsToStart();

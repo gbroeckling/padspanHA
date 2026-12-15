@@ -45,6 +45,32 @@ def test_each_part_runs_and_passes(run, prefix) -> None:
     assert all(got.values()) and not bad, json.dumps(bad[:3], indent=2, ensure_ascii=False)
 
 
+def test_stronger_contrast_is_each_houses_own_to_turn_on() -> None:
+    """The owner's pick of 2026-12-13 was drawn in every house without Showcase (48 of the 50 houses with the 3D house in
+    the opt-in reports, 2026-12-14). Now a tick of its own, off unless the house turns it on: the view makes the tone
+    mapping only with it, and lets it go when it is unticked."""
+    from unittest.mock import MagicMock
+
+    from custom_components.padspan_ha import ws_settings as WS
+    from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    from tests.test_telemetry import _hass as _house_hass
+    import asyncio
+    assert DEFAULT_SETTINGS["atlas_3d_contrast"] is False
+    h, conn = _house_hass(), MagicMock()
+    for want in (True, False):
+        asyncio.run(WS.ws_settings_set(h, conn, {"id": 1, "atlas_3d_contrast": want}))
+        assert not conn.send_error.called and h.data[DOMAIN][DATA_SETTINGS].data["atlas_3d_contrast"] is want
+        assert conn.send_result.call_args[0][1]["settings"]["atlas_3d_contrast"] is want
+    la = (_VIEWS / "live_aboard.js").read_text(encoding="utf-8")
+    assert "const want = contrast && !!TONE && !!renderer && !studio &&" in la and "let contrast = false;" in la
+    assert "contrast = p.contrast3d === true; requestRender();" in la
+    assert "contrast3d: h3.settings.atlas_3d_contrast === true," in (_VIEWS / "lights_map.js").read_text(encoding="utf-8")
+    assert "atlas_3d_contrast: s.atlas_3d_contrast," in (_WWW / "lights_panel.js").read_text(encoding="utf-8")
+    assert 'tick("atlas_3d_contrast", t("Stronger contrast"), settings.atlas_3d_contrast === true,' in (
+        _VIEWS / "settings.js").read_text(encoding="utf-8")
+
+
 def test_a_floor_read_from_any_ai_ends_the_same_way() -> None:
     """Structured or in its own words, a cloud model's or a small local one's: a material from the list and a colour."""
     assert P.parse("floor", None, {"material": "tile", "colour": "#D8D2C8"}) == {

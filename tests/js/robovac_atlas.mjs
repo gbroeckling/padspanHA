@@ -815,6 +815,23 @@ await tryCase("mode", async () => {
   m.card.node(m.opts());
   check("mode", chip("mop").getAttribute("aria-checked") === "true" && chip("mop").textContent === "✓ Mop", chip("mop").textContent);
   m.card.stop();
+  // A standing choice ("New cleans start as", the answer's start_mode): the line under the chips says which mode the next
+  // clean goes by; a chip pressed is that one clean's, and its start says so once.
+  reset();
+  H.states["select.p10_cleaning_mode"] = { state: "sweeping", attributes: H.states["select.p10_cleaning_mode"].attributes };
+  H.callService = async (_d, _s, data) => { H.states["select.p10_cleaning_mode"] = { ...H.states["select.p10_cleaning_mode"], state: data.option }; };
+  m = make({ answers: [{ ...WITH, start_mode: "vacuum" }], more: { hass: () => H } });
+  m.card.node(m.opts()); await settle();
+  const note = () => { const n = all(m.card.node(m.opts())).find(x => x.getAttribute && x.getAttribute("data-robot-atlas") === "mode-note"); return n ? n.textContent : ""; };
+  check("mode", note() === "", note());
+  await press(chip("mop"));
+  check("mode", note() === "For the next clean only. After it, new cleans start as: Vacuum", note());
+  const full = () => buttons(m.card.node(m.opts())).find(b => b.textContent === "Full house");
+  await press(full()); await settle(); await press(full()); await settle();
+  const acts = m.log.acts.map(a => (Array.isArray(a) ? a[0] : a)).filter(a => a && a.action === "preset");
+  check("mode", acts.length === 2 && acts[0].mode_picked === true && !("mode_picked" in acts[1]), acts);
+  check("mode", note() === "The next clean PadSpan starts: Vacuum (New cleans start as, on the robovac's card)", note());
+  m.card.stop();
   // No entity in the answer, no hass, or a room location run: no chips.
   for (const [ans, more] of [[DOCKED, { hass: () => H }], [WITH, {}], [{ ...RUN, entity: "vacuum.p10" }, { hass: () => H }]]) {
     reset(); m = make({ answers: [ans], more });

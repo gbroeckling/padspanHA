@@ -1,4 +1,5 @@
 {"worded": {
+   "mode_not_set": "Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as.",
    "busy": "Stop the run first",
    "no_map": "Import the robot's map from Valetudo first",
    "no_address": "Give the robot's address first",
