@@ -234,7 +234,9 @@ calibration point is ever changed by it.
   is a distance, not a percentage, and it reads better than real life.
 - **Per-Room Accuracy**, with the room each is most often **Confused With**.
 - **Receiver Coverage**: how strongly each receiver hears your points.
-- Every calibration point, each with its own Delete.
+- Every calibration point, each with its own Delete. Points marked **taken with other receivers** are
+  from a time when a good part of the receivers were different ones. It is only said: PadSpan uses
+  them as before.
 - **Export JSON** saves all your points to a file. **Import** reads one back, skipping points you
   already have. **Clear All** deletes every point in the house after one more confirmation. It can't
   be undone: export first.

@@ -338,6 +338,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | Key | Default | Range or choices | What it is |
 |---|---|---|---|
 | `leak_sensor_choice` | not set |  | One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists. |
+| `excluded_keep_off` | not set |  | One receiver's reminder stopped, as Keep it off does, until it is switched off again. |
 | `excluded_objects` | empty |  | Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history. |
 | `ingest_rules` | empty |  | Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name. |
 | `espresense_room_map` | empty | a mapping | ESPresense room names matched to Home Assistant areas. |
@@ -388,6 +389,7 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `server_tips_rank` | empty |  | The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well. |
 | `flood_latches` | empty |  | Leak alarms the Atlas keeps showing until cleared. |
 | `atlas_weather_rain_wet_since` | 0 |  | When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored. |
+| `excluded_since` | empty |  | When each receiver left out of positioning was switched off, and which ones to keep off without a reminder. |
 | `zigbee_twins_told` | empty |  | The Zigbee devices in two integrations you were told about, once each. |
 | `lights_showcase_seen` | off |  | Showcase has been on here. |
 | `wled_teams` | empty |  | WLED devices that act as one light. |

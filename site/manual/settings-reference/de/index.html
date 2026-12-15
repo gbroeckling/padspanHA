@@ -418,6 +418,7 @@ Keine davon musst du je setzen.</p>
 <table>
   <tr><th>Key</th><th>Default</th><th>Range or choices</th><th>What it is</th></tr>
   <tr><td><code>leak_sensor_choice</code></td><td>not set</td><td></td><td>One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists.</td></tr>
+  <tr><td><code>excluded_keep_off</code></td><td>not set</td><td></td><td>One receiver's reminder stopped, as Keep it off does, until it is switched off again.</td></tr>
   <tr><td><code>excluded_objects</code></td><td>empty</td><td></td><td>Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history.</td></tr>
   <tr><td><code>ingest_rules</code></td><td>empty</td><td></td><td>Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name.</td></tr>
   <tr><td><code>espresense_room_map</code></td><td>empty</td><td>a mapping</td><td>ESPresense room names matched to Home Assistant areas.</td></tr>
@@ -469,6 +470,7 @@ Keine davon musst du je setzen.</p>
   <tr><td><code>server_tips_rank</code></td><td>empty</td><td></td><td>The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well.</td></tr>
   <tr><td><code>flood_latches</code></td><td>empty</td><td></td><td>Leak alarms the Atlas keeps showing until cleared.</td></tr>
   <tr><td><code>atlas_weather_rain_wet_since</code></td><td>0</td><td></td><td>When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored.</td></tr>
+  <tr><td><code>excluded_since</code></td><td>empty</td><td></td><td>When each receiver left out of positioning was switched off, and which ones to keep off without a reminder.</td></tr>
   <tr><td><code>zigbee_twins_told</code></td><td>empty</td><td></td><td>The Zigbee devices in two integrations you were told about, once each.</td></tr>
   <tr><td><code>lights_showcase_seen</code></td><td>off</td><td></td><td>Showcase has been on here.</td></tr>
   <tr><td><code>wled_teams</code></td><td>empty</td><td></td><td>WLED devices that act as one light.</td></tr>

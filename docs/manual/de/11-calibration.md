@@ -246,7 +246,9 @@ woraus es berechnet wurde und wie es abgeschnitten hat. Kein Kalibrierpunkt wird
 - **Genauigkeit je Raum**, jeweils mit dem Raum, mit dem er am häufigsten verwechselt wird
   (**Verwechselt mit**).
 - **Abdeckung je Empfänger**: wie stark jeder Empfänger deine Punkte hört.
-- Jeder Kalibrierpunkt, jeder mit seinem eigenen Löschen.
+- Jeder Kalibrierpunkt, jeder mit seinem eigenen Löschen. Punkte mit dem Hinweis **mit anderen
+  Empfängern aufgenommen** stammen aus einer Zeit, in der ein guter Teil der Empfänger andere waren.
+  Das ist nur ein Hinweis: PadSpan nutzt sie wie bisher.
 - **JSON exportieren** speichert alle deine Punkte in eine Datei. **Importieren** liest eine wieder
   ein und überspringt Punkte, die du schon hast. **Alles löschen** löscht nach einer weiteren
   Bestätigung jeden Punkt im Haus. Das lässt sich nicht rückgängig machen: Exportier vorher.
