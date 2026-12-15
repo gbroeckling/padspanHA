@@ -79,6 +79,10 @@ function androidSetupAlert(){
 const { whosWhereCard } =
   await import(`./whos_where.js${new URL(import.meta.url).search}`)
     .catch(() => ({ whosWhereCard: () => null }));
+// How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
+const { locationHealthLine } =
+  await import(`./location_health.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ locationHealthLine: () => null }));
 // Where a device known only by its room stands in it (room_spot.js, Live
 // Aboard's own rule): inside the room, and apart from the others there.
 const { middleOf, spotIn } =
@@ -4219,6 +4223,7 @@ export function renderClassic(ctx){
       quietRow,
     ]),
     sampleBanner,
+    locationHealthLine(ctx),
     whosWhere,
   ].filter(Boolean));
   // Migration banner — show on overview if fabric is empty but maps have data

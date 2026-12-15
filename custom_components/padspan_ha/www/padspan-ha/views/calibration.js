@@ -2210,7 +2210,15 @@ function _modelTab(ctx, el, cs, calData) {
       ctx.state._cleanupCard = CU.createCleanupCard({ callWS: (m) => ctx.actions.callWS(m), toast: (m, bad) => ctx.toast(m, bad),
         ask: async (q) => (typeof confirm === "function" ? confirm(q) : false), errorText: (e) => ctx.helpers.errorText(e) });
     }
-    wrap.appendChild(ctx.state._cleanupCard.node);
+    const card = ctx.state._cleanupCard;
+    wrap.appendChild(card.node);
+    if (ctx.state._cleanupAsked) {      // the Overview's location line sent here (location_health.js): the card opens
+      ctx.state._cleanupAsked = false;
+      setTimeout(() => {
+        if (card.node.scrollIntoView) card.node.scrollIntoView({ behavior: "smooth", block: "start" });
+        card.open().catch((e) => ctx.toast(ctx.helpers.errorText(e), true));
+      }, 0);
+    }
   }
 
   wrap.appendChild(_actionsCard());
