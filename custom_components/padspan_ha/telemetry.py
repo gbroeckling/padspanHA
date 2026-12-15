@@ -106,6 +106,13 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the radio model: which kind the house's own test chose when calibration
         or a receiver changed, once a day each (RADIO_MODEL_EVENTS); never a
         score, a place or a receiver
+    the floor by more than the loudest receivers, only while it is on: what
+        the house's own test said of it, once a day each
+        (FLOOR_CHOICE_EVENTS); never a score or a floor
+    still things stay where they are, only while it is on: how often a move
+        was held because the signal had not changed, a device at rest was put
+        on another floor, and one was kept where it was after a short gap
+        (STAY_PUT_EVENTS); never a device, a room or a floor
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -1740,6 +1747,15 @@ ROBOT_CLEANUP_EVENTS: frozenset[str] = frozenset(f"robot_cleanup:{w}" for w in R
 # with the robot's, or too few spots to test. Never a score, a place, a receiver or a beacon.
 RADIO_MODEL_WORDS: tuple[str, ...] = ("default", "lines", "visits", "visits_robot", "too_few")
 RADIO_MODEL_EVENTS: frozenset[str] = frozenset(f"radio_model:{w}" for w in RADIO_MODEL_WORDS)
+# The floor by more than the loudest receivers (floor_choice.py, 2026-12-14), only while it is on: what the house's own
+# test said of it, at most once a day each: clearly better, not, or too few spots to test. Never a score or a floor.
+FLOOR_CHOICE_WORDS: tuple[str, ...] = ("better", "kept", "too_few")
+FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLOOR_CHOICE_WORDS)
+# Still things stay where they are (still_watch.py, 2026-12-14), only while it is on: a move held back because the
+# signal had not changed, a device at rest put on another floor by all it had sent, and one kept where it was after a
+# short gap. Counts only, never a device, a room or a floor.
+STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
+STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
@@ -2128,6 +2144,9 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_sensor_fusion": "fusion",
     # The room's floor decided on its own (robot_beacon_tighten.py, 2026-11-29, off by default): on only.
     "positioning_room_floor": "room_floor",
+    # Still things stay where they are (still_watch.py) and the floor by the house's own test (floor_choice.py),
+    # 2026-12-14, both off by default: on only.
+    "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2462,6 +2481,8 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_START_MODE_EVENTS
             or name in ROBOT_CLEANUP_EVENTS
             or name in RADIO_MODEL_EVENTS
+            or name in FLOOR_CHOICE_EVENTS
+            or name in STAY_PUT_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS

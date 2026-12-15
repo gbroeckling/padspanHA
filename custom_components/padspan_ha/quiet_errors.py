@@ -340,7 +340,9 @@ power_team:power_teams_set
 power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
+presence:choice_setting
 presence:excluded_sources
+presence:floor_house
 presence:follow_notify_guest
 presence:follow_notify_service
 presence:fusion_nudge

@@ -18,6 +18,9 @@ better than the kind in use, else the same kind made again. So any new way to ch
 being told. A pinned beacon's own points every ten minutes are copies of one spot: only their number passing COPY_STEPS
 makes the model again.
 
+With positioning_floor_choice on the same run also asks what this house should weigh a floor by
+(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept.
+
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
 points and never instead of them: no point is changed here. "since" is when the guesses last changed for good (another
@@ -35,9 +38,10 @@ import time
 from typing import Any
 
 from . import fabric_judge as fj
+from . import floor_choice as fc
 from . import radio_model as rm
 from .calibration_store import is_beacon_auto_point
-from .const import DATA_CALIBRATION, DATA_MODEL, DOMAIN
+from .const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -57,6 +61,11 @@ def radio(hass) -> dict[str, Any]:
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
     r = (getattr(cal, "data", None) or {}).get("radio")
     return r if isinstance(r, dict) else {}
+
+
+def floors_on(hass) -> bool:
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return (getattr(st, "data", None) or {}).get("positioning_floor_choice") is True
 
 
 def since(hass) -> float:
@@ -114,13 +123,13 @@ def watch(coord: Any) -> None:
         if cal is None or mdl is None or not (cal.data.get("points") or []):
             return
         sig = signature(st, cal, mdl)
-        if sig == radio(hass).get("sig"):
+        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)):
             st["sig"] = sig
             return
         if sig != st.get("sig"):
             st["sig"], st["sig_at"] = sig, now
             return
-        if now - st.get("sig_at", now) < SETTLE_S or now - st.get("failed", -RETRY_S) < RETRY_S:
+        if now - st.setdefault("sig_at", now) < SETTLE_S or now - st.get("failed", -RETRY_S) < RETRY_S:
             return
         st["busy"] = True
         hass.async_create_background_task(_run(coord, st, sig), "padspan_ha radio model")
@@ -160,8 +169,9 @@ def in_use(cal: Any) -> str:
     return k if k in fj.KINDS else ("lines" if cal.path_loss_by_source() else "default")
 
 
-def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str) -> dict:
-    """Judged and made, off the event loop, on copies only."""
+def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
+         floors: bool = False) -> dict:
+    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well."""
     res = fj.judge(points, site, fj.rooms(geometry), readings=readings, excluded=excluded)
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
@@ -172,12 +182,17 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
         model = rm.solve(rm.cells(vs, tm), site)
         out.update(visits=len(vs), rx={s: [*v, rm.r_squared(vs, tm, model, s)] for s, v in model["rx"].items()},
                    level=model["level"], house=model["house"])
+    if floors:
+        out["floors"] = fc.judge(points, site, geometry, kind=kind, readings=readings, excluded=excluded)
     return out
 
 
 def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
-    """Whether guesses change for good: another kind, the map under the receivers, or an offset or slope by much."""
+    """Whether guesses change for good: another kind, the map under the receivers, what a floor is weighed by, or an
+    offset or slope by much."""
     if geo_changed or old.get("kind") != new.get("kind"):
+        return True
+    if bool((old.get("floors") or {}).get("use")) != bool((new.get("floors") or {}).get("use")):
         return True
     a, b = old.get("rx") or {}, new.get("rx") or {}
     for s in set(a) & set(b):
@@ -198,7 +213,8 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     site = coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [])
     points = list(cal.data.get("points") or [])
     geometry = dict(mdl.room_geometry_m() or {})
-    got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current)
+    got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
+                                            floors_on(hass))
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]
@@ -237,6 +253,13 @@ def _count(hass, got: dict) -> None:
         vi.count_event_daily(hass, "radio_model:lines")
     else:
         vi.count_event_daily(hass, "radio_model:default")
+    why = (got.get("floors") or {}).get("why")
+    if why == "better":
+        vi.count_event_daily(hass, "floor_choice:better")
+    elif why == "kept":
+        vi.count_event_daily(hass, "floor_choice:kept")
+    elif why == "too_few":
+        vi.count_event_daily(hass, "floor_choice:too_few")
 
 
 def summary(hass) -> dict[str, Any] | None:
@@ -244,4 +267,7 @@ def summary(hass) -> dict[str, Any] | None:
     r = radio(hass)
     if not r.get("made"):
         return None
-    return {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
+    out = {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
+    if floors_on(hass) and isinstance(r.get("floors"), dict):
+        out["floors"] = {k: r["floors"].get(k) for k in ("use", "why", "spots", "today", "house")}
+    return out

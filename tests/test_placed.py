@@ -25,8 +25,9 @@ _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" 
 _NODE = shutil.which("node")
 
 
-def _placed(knn, spatial, used, floors=("main", "upper")):
+def _placed(knn, spatial, used, floors=("main", "upper"), lead=None):
     c = object.__new__(Coordinator)
+    c._floor_house, c._floor_lead = (None, {}) if lead is None else (object(), {"k": lead})
     c.hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: SimpleNamespace(point_floors=lambda: frozenset(floors))}})
     c._knn_position, c._spatial_position = ({"k": knn} if knn else {}), ({"k": spatial} if spatial else {})
     return c._placed("k", knn if used == "knn" else spatial)
@@ -43,6 +44,15 @@ def test_the_server_says_what_placed_it_and_when_the_two_disagree_on_the_floor()
     # every match is then on another floor.
     assert "floor_split" not in _placed({"floor_id": "main", "confidence": 0.2}, up, "spatial")
     assert "floor_split" not in _placed(knn, up, "spatial", floors=("main",))
+
+
+def test_where_the_points_have_had_their_say_in_the_floor_only_a_close_call_is_unsure():
+    """positioning_floor_choice in use (floor_choice.py): 6 dB is the lead a floor change needs, odds of three to one."""
+    knn, up = {"floor_id": "main", "confidence": 0.5}, {"floor_id": "upper"}
+    assert "floor_split" not in _placed(knn, up, "spatial", lead=9.0)
+    assert _placed(knn, up, "spatial", lead=2.0)["floor_split"] is True
+    assert _placed(knn, up, "spatial", lead=-1.0)["floor_split"] is True         # held on the floor it was on
+    assert "floor_split" not in _placed({"floor_id": "upper", "confidence": 0.5}, up, "spatial", lead=2.0)
 
 
 def test_the_floors_with_points_follow_the_points():

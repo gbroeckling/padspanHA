@@ -18,8 +18,8 @@ says nothing about where it is now.
 dock and clean are PadSpan's own published answer, read and scored by the Beacon program (robot_beacon_score.published,
 score and its gates): nothing is scored a second way here. spots are not a published answer but what the live solve
 makes of the readings taken at the spot, once, with the points around it left out. heldout.py takes the floor as known,
-which hides every floor error; here the floor is guessed first, by the live rule (live_floor), and a place on a wrong
-floor is in no right room.
+which hides every floor error; here the floor is guessed first, by the live rule (live_floor; where this house weighs
+more than its loudest receivers, by that, floor_choice.held_out), and a place on a wrong floor is in no right room.
 
 A day's row, per source: {"n": checks, "floor": right floors, "room_n": checks where a room is drawn, "room": right
 rooms, "m": the median distance off (as the crow flies, whichever floor), "rooms": {room: [right, there, said]}}.
@@ -99,18 +99,22 @@ class _NeverPlaced:
         self._spatial_debug: dict[str, str] = {}
 
 
-def live_floor(readings: dict[str, float], positions: dict[str, tuple[float, float, str]]) -> str:
-    """The floor the live solve picks for these readings with nothing to hold on to: its own rule, not a copy."""
+def live_floor(readings: dict[str, float], positions: dict[str, tuple[float, float, str]],
+               scores: dict[str, float] | None = None) -> str:
+    """The floor the live solve picks for these readings with nothing to hold on to: its own rule, not a copy. scores:
+    every floor's, where the house weighs more than its loudest receivers."""
     from .presence_coordinator import PresenceCoordinator  # noqa: PLC0415
     heard = [(s, *positions[s][:2], v, positions[s][2]) for s, v in readings.items() if s in positions]
-    return PresenceCoordinator._select_floor(_NeverPlaced(), "", heard, "")  # type: ignore[arg-type]
+    return PresenceCoordinator._select_floor(_NeverPlaced(), "", heard, "", scores)  # type: ignore[arg-type]
 
 
 def spot_checks(points: list[dict], site: Any, room_at: Callable[[float, float, str], str], kind: str, day: str, *,
-                pinned: Iterable[str] = (), excluded: frozenset[str] = frozenset()) -> list[dict]:
+                pinned: Iterable[str] = (), excluded: frozenset[str] = frozenset(),
+                weighed: tuple[dict, tuple[float, ...]] | None = None) -> list[dict]:
     """The owner's calibration spots, each with the points around it left out, as checks of the live solve. Never a
     point PadSpan took by itself, the robovac's, or one taken with a beacon that is pinned now (`pinned`, their keys):
-    such a beacon's spot is where somebody said it is. Fewer than SPOTS_MIN spots: none."""
+    such a beacon's spot is where somebody said it is. Fewer than SPOTS_MIN spots: none. weighed: (the rooms, the
+    weights) where this house picks floors by more than its loudest receivers (floor_choice.py)."""
     from . import fabric_judge as fj  # noqa: PLC0415
     from .calibration_store import is_owner_point  # noqa: PLC0415
     fixed = {_address(k) for k in pinned}
@@ -124,8 +128,12 @@ def spot_checks(points: list[dict], site: Any, room_at: Callable[[float, float, 
         ok = floor == spot["floor_id"]
         err = None if at is None else round(((at[0] - spot["x_m"]) ** 2 + (at[1] - spot["y_m"]) ** 2) ** 0.5, 3)
         out.append(_check(day, "spots", ok, ok and said == room, err, room, said))
+    scores = None
+    if weighed:
+        from . import floor_choice as fc  # noqa: PLC0415
+        scores = fc.held_out(points, site, weighed[0], weighed[1], kind=kind, excluded=excluded)
     fj.judge(points, site, room_at, kinds=(kind,), excluded=excluded, leave=leave,
-             floor_of=lambda rx: live_floor(rx, site.positions), each=each)
+             floor_of=lambda spot: live_floor(spot["rx"], site.positions, scores(spot) if scores else None), each=each)
     return out if len(out) >= SPOTS_MIN else []
 
 

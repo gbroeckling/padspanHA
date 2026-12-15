@@ -116,7 +116,7 @@ from .const import (
     DEFAULT_KALMAN_Q, DEFAULT_KALMAN_R,
     DEFAULT_REF_POWER, DEFAULT_PATH_LOSS_EXP,
 )
-from . import fabric_truth as _fabric_truth
+from . import fabric_truth as _fabric_truth, still_watch as _still_watch
 from .beacon_drift import compute_drift_m, drift_severity
 from .perf_sampler import record_duration
 from .presence_rules import below_floor as _below_floor
@@ -124,7 +124,7 @@ from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on
 from .presence_rules import (
     indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s,
-    coverage_evidence, coverage_window_polls, outdoor_attribution,
+    coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
     outside_by_coverage, away_timeout_s, is_away,
 )
 from .quiet_errors import COUNTS as _QUIET_COUNTS, note as _quiet_error
@@ -1286,6 +1286,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # device, and the solve's own last floor (which then holds the solve, not the room's floor).
         self._room_floor_state: dict[str, dict] = {}
         self._solve_floor: dict[str, str] = {}
+        # positioning_stay_put, per device: how long its signal has been the same, and what it said in that time
+        # (still_watch.py).
+        self._still: dict[str, dict] = {}
+        # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
+        self._stay_did: list[str] = []
+        # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
+        # test says so; and what that was worked out from.
+        self._floor_house: tuple[Any, tuple[float, ...]] | None = None
+        # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
+        self._floor_lead: dict[str, float] = {}
+        self._floor_house_of: tuple | None = None
         # {room_name: (cx, cy, map_id)} — room centroids (rebuilt each poll)
         self._room_centroids: dict[str, tuple[float, float, str]] = {}
         # RF barrier data for Gaussian scoring penalty (rebuilt each poll)
@@ -1459,6 +1470,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._device_floor.clear()
         self._room_floor_state.clear()
         self._solve_floor.clear()
+        self._still.clear()
+        self._floor_lead.clear()
         self._co_visible.clear()
         self._adj_learn_polls = 0
         self._adaptive_last_obs.clear()
@@ -1560,6 +1573,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result = await self._async_poll()
             self._note_steadiness(result)
             self._fusion_nudges = 0
+            self._count_stay_put()
             self._maybe_refresh_heldout()
             # Calibration, a receiver or a wall changed: the radio model made again (fabric_refresh.py).
             from . import fabric_refresh as _fr  # noqa: PLC0415
@@ -1619,6 +1633,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             _QUIET_COUNTS["presence:note_steadiness"] += 1
             pass
+
+    def _count_stay_put(self) -> None:
+        """positioning_stay_put's counts handed to the opt-in report, from the event loop."""
+        did, self._stay_did = self._stay_did, []
+        if not did:
+            return
+        from .telemetry import bump  # noqa: PLC0415
+        if "held" in did:
+            bump(self.hass, "stay_put:held", did.count("held"))
+        if "corrected" in did:
+            bump(self.hass, "stay_put:corrected", did.count("corrected"))
+        if "gap_kept" in did:
+            bump(self.hass, "stay_put:gap_kept", did.count("gap_kept"))
 
     async def _async_poll(self) -> dict[str, Any]:
         """Main poll loop — called every _SCAN_INTERVAL (10s) by HA's coordinator.
@@ -1992,6 +2019,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:poll_model_geometry"] += 1
             pass
 
+        await self._async_floor_house(_model)
+
         # ── The site's coverage floor (outside attribution) ─────────────────
         # Measured from indoor calibration points when there are enough;
         # modelled from scanner geometry as the fallback; inactive on a site
@@ -2061,7 +2090,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._quiet_keys.add(key)
                     elif _back:
                         self._quiet_keys.discard(key)
-                    if self._known_objs.get(key, {}).get("_stale") or _back:
+                    if (self._known_objs.get(key, {}).get("_stale") or _back) and not self._still_there(
+                            key, obj, addr_src_rssi, _rpa_map):
                         self._room_votes.pop(key, None)
                         self._room_confidence.pop(key, None)
                         self._room_unsure.pop(key, None)
@@ -2078,6 +2108,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._device_floor.pop(key, None)
                         self._room_floor_state.pop(key, None)
                         self._solve_floor.pop(key, None)
+                        self._still.pop(key, None)
+                        self._floor_lead.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
                         # clear the confirmed room and the adaptive novelty vector too.
                         # Back from a short gap (quiet, never away): the room
@@ -2764,8 +2796,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         key: str,
         src_list: list[tuple[str, float, float, float, str]],
         sticky: str,
+        scores: dict[str, float] | None = None,
     ) -> str:
-        """Which floor is this device on?
+        """Which floor is this device on? scores: every floor's, where the house weighs more than the loudest two
+        (_judged_floor); the guards are the same.
 
         Scored from AGGREGATE evidence — the mean of a floor's top-2 RSSI, with
         a lone scanner taking a small handicap. A single-strongest rule let one
@@ -2811,17 +2845,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                        float(heard))
         self._floor_evidence[key] = baseline
 
-        by_floor: dict[str, list[float]] = {}
-        for _src, _sx, _sy, _rssi, _sf in src_list:
-            if _sf:
-                by_floor.setdefault(_sf, []).append(_rssi)
-        if not by_floor:
+        if scores is None:
+            scores = loudest_two((_sf, _rssi) for _src, _sx, _sy, _rssi, _sf in src_list)
+        if not scores:
             return sticky
-
-        scores: dict[str, float] = {}
-        for _sf, vals in by_floor.items():
-            top = sorted(vals, reverse=True)[:2]
-            scores[_sf] = sum(top) / len(top) - (3.0 if len(top) < 2 else 0.0)
 
         if sticky not in scores:
             # Nothing to hold: either a first placement, or the sticky floor has
@@ -2934,6 +2961,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # constant when the user changes presence_poll_interval_s.
         _poll_s = max(1.0, self.update_interval.total_seconds())
         _Q = _Q * (_poll_s / 10.0)
+
+        # positioning_stay_put: has the signal changed, or is it ordinary noise? None when off.
+        _still = self._still_step(key, live_srcs, vote_window, _R) if self._choice_on("positioning_stay_put") else None
 
         if addr not in self._silence_miss:
             self._silence_miss[addr] = {}
@@ -3197,10 +3227,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _fl_sticky = self._device_floor.get(key) or _room_to_floor.get(_cur_confirmed or "", "")
                     # The room's floor decided on its own (positioning_room_floor, off by default): the solve then
                     # holds its OWN last floor, not the room's, so it picks its receivers as it always did.
-                    _rf_on = self._room_floor_setting()
+                    _rf_on = self._room_floor_setting() and _still is None
                     if _rf_on:
                         _fl_sticky = self._solve_floor.get(key) or _fl_sticky
-                    _best_floor = self._select_floor(key, _src_list, _fl_sticky)
+                    # The house's own weighing is worked out for its own devices only: a street's passers-by cost too much.
+                    _weigh = self._floor_house is not None and self.is_identified_object(key)
+                    if _still is None and not _weigh:
+                        _best_floor = self._select_floor(key, _src_list, _fl_sticky)
+                    else:
+                        _best_floor = self._judged_floor(key, _src_list, _fl_sticky, _still, _weigh)
 
                     # Cross-floor scanners take a slab penalty per SLAB CROSSED
                     # (issue #54), and — the part that matters for accuracy —
@@ -3666,7 +3701,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 and _ad_best in room_scores
                                 and _ad_scores.get(_ad_best, 0) > 0.7
                                 and _ad_rssi_gap > _ad_max_gap
-                                and self._learned_ok(_ad_best)):
+                                and self._learned_ok(_ad_best)
+                                # positioning_stay_put: a near tie between rooms says nothing about the floor.
+                                and (_still is None or not _spatial_candidate or self._room_floor_of(_ad_best)
+                                     in ("", self._room_floor_of(_spatial_candidate)))):
                             candidate = _ad_best
             except Exception as _ad_err:
                 _LOGGER.warning("Adaptive tie-break error for %s: %s", key[:30], _ad_err, exc_info=True)
@@ -3804,6 +3842,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if self.is_identified_object(key):
                     self._fusion_nudges += 1
 
+        # ── A settled device's room is on its floor (positioning_stay_put) ──
+        # However the room was found: the strongest receiver, a fingerprint, or adaptive learning's tie-break, which
+        # learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
+        if _still is not None and _still["floor"] and candidate and not _outside_area \
+                and self._room_floor_of(candidate) not in ("", _still["floor"]):
+            _on_it = [r for r in (_spatial_candidate, _cur_confirmed, *sorted(room_scores, key=lambda r: -room_scores[r]))
+                      if r and self._room_floor_of(r) == _still["floor"]]
+            candidate = _on_it[0] if _on_it else None
+
         # ── Unsure (positioning_unsure) ─────────────────────────────────
         # Fewer than three scanners heard it, or its nearest fingerprint is a
         # poor match: the room it had is kept, and flagged, rather than moved
@@ -3940,6 +3987,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._unsure_run.pop(key, None)
         if candidate is not None and not _hold:
             votes.append(candidate)
+            if _still is not None:
+                _still_watch.vote(_still, candidate)
 
         # ── A clear move ─────────────────────────────────────────────────────
         # This poll's room is a clear move when its strongest scanner leads the
@@ -3989,7 +4038,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # A pinned object's room is its pin's (_async_poll puts it there
             # and reports that change): what the vote says is never a change.
             if (top_count >= vote_threshold or _clear_move) and key not in self._pin_rooms:
-                if top_room != confirmed:
+                if top_room != confirmed and confirmed and _still is not None \
+                        and not _still_watch.allows(_still, confirmed, top_room):
+                    if _still["held"] != top_room:      # its signal has not changed: one swing is not a move
+                        _still["held"] = top_room
+                        self._stayed(key, "held")
+                elif top_room != confirmed:
                     # ── Velocity gate ────────────────────────────────────
                     # Three checks prevent teleportation:
                     #  1. Rapid-fire: if device changed rooms very recently,
@@ -4417,6 +4471,110 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:usual_move"] += 1
             return False
 
+    # ── Still things stay (positioning_stay_put), the floor by the house's test (positioning_floor_choice) ──
+
+    def _choice_on(self, setting: str) -> bool:
+        try:
+            _d = (getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
+            return _d.get(setting) is True
+        except Exception:
+            _QUIET_COUNTS["presence:choice_setting"] += 1
+            return False
+
+    def _stayed(self, key: str, what: str) -> None:
+        """One more for the report, of the house's own devices only."""
+        if self.is_identified_object(key):
+            self._stay_did.append(what)
+
+    def _still_step(self, key: str, readings: dict[str, float], vote_window: int, noise: float) -> dict[str, Any]:
+        """This device's state (still_watch.py) with this poll's new adverts in it."""
+        st = self._still.get(key)
+        if st is None or st["window"] != max(_still_watch.WINDOW_MIN, vote_window):
+            st = self._still[key] = _still_watch.fresh(vote_window)
+        _still_watch.step(st, readings, noise)
+        return st
+
+    def _still_there(self, key: str, obj: dict, addr_src_rssi: dict[str, dict[str, float]], rpa_map: dict[str, str]) -> bool:
+        """Heard again after a gap too short to have been away, and as before it: the gap is no reason to place the
+        device afresh. A tag outside that is heard once a minute was placed again each time, from whichever one or two
+        receivers heard it first, and changed room with them."""
+        if not self._choice_on("positioning_stay_put") or not self._confirmed_room.get(key) or key not in self._prev_present:
+            return False
+        if obj.get("kind") == "ibeacon":
+            addrs = [str(a).upper() for a in obj.get("all_addresses") or []]
+        else:
+            raw = str(obj.get("current_address") or obj.get("address") or "").upper()
+            addrs = [rpa_map.get(raw, raw)]
+        now: dict[str, float] = {}
+        for a in addrs:
+            for src, rssi in (addr_src_rssi.get(a) or {}).items():
+                now[src] = max(rssi, now.get(src, rssi))
+        same = _still_watch.same_as_before(self._still.get(key), now, _KALMAN_R)
+        if same:
+            self._stayed(key, "gap_kept")
+        return same
+
+    def _room_floor_of(self, room: str | None) -> str:
+        """The floor a room is drawn on; "" when it isn't drawn."""
+        return next((fl for fl, rooms in self._floor_rooms.items() if room in rooms), "")
+
+    def _judged_floor(self, key: str, src_list: list[tuple[str, float, float, float, str]], sticky: str,
+                      still: dict[str, Any] | None, weigh: bool = False) -> str:
+        """_select_floor, by what this house's test says to weigh (weigh: _floor_house), and for a device whose signal
+        has not changed (still) the floor everything since says together.
+
+        For that one the floor held is the shown room's own. _device_floor follows only rooms with a receiver in them,
+        so a device shown in a room without one went on being judged from the floor it was on before.
+        """
+        if still is not None:
+            sticky = self._room_floor_of(self._confirmed_room.get(key)) or sticky
+        loud = loudest_two((_sf, _rssi) for _src, _sx, _sy, _rssi, _sf in src_list)
+        if is_outdoor_floor(sticky) or is_outdoor_floor(max(loud, key=lambda f: loud[f], default="")):
+            if still is not None:
+                still["floor"] = ""         # outdoors stays the loudest two's, and its rooms are not kept out
+            return self._select_floor(key, src_list, sticky, loud)
+        scores = loud_indoors(loud, {*loud, *self._floor_rooms})
+        if weigh and self._floor_house is not None:
+            house, weights = self._floor_house
+            loud = scores = house.scores(scores, {s: r for s, _x, _y, r, _f in src_list}, weights)
+        best = self._select_floor(key, src_list, sticky, loud)
+        # A gap in the data says nothing about a floor (_select_floor held it).
+        if still is not None and len(src_list) >= self._floor_evidence.get(key, 0.0) * _FLOOR_EVIDENCE_FRACTION:
+            before = still["floor"] or sticky
+            kept = _still_watch.floor(still, scores, sticky, _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB)
+            if kept:
+                best, scores = kept, _still_watch.means(still)
+                if kept != before:
+                    self._stayed(key, "corrected")
+        if weigh and best in scores:
+            self._floor_lead[key] = scores[best] - max((v for f, v in scores.items() if f != best), default=-math.inf)
+        return best
+
+    async def _async_floor_house(self, model: Any) -> None:
+        """What this house's own test says to weigh a floor by besides its loudest receivers (floor_choice.py), made
+        ready in the executor when that test was last made again (fabric_refresh.py). None: the loudest two alone."""
+        cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        radio = (getattr(cal, "data", None) or {}).get("radio") or {}
+        floors = radio.get("floors") or {}
+        if model is None or floors.get("use") is not True or not self._choice_on("positioning_floor_choice"):
+            self._floor_house = self._floor_house_of = None
+            return
+        of = (radio.get("made"), len(self._room_centroids))
+        if of == self._floor_house_of:
+            return
+        self._floor_house_of = of
+        try:
+            from .floor_choice import House  # noqa: PLC0415
+            site = self.spatial_site(list(self._scanner_positions), walls=model.rf_barriers_m() or [])
+            house = await self.hass.async_add_executor_job(
+                House, site, dict(model.room_geometry_m() or {}), list(cal.match_points()), cal.excluded_sources(),
+                {s: (f["rssi_1m"], f["n"]) for s, f in self._pl_fits.items()})
+            self._floor_house = (house, tuple(floors["weights"])) if house.usable else None
+        except Exception as err:  # noqa: BLE001 - the loudest two go on deciding
+            self._floor_house = None
+            _quiet_error("presence:floor_house")
+            _LOGGER.debug("Floor choice: %s", err)
+
     def _room_floor_setting(self) -> bool:
         """positioning_room_floor: the room's floor decided on its own (robot_beacon_tighten.room_floor_step)."""
         try:
@@ -4479,13 +4637,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         calibration points' match) | "receivers" (the solve from their places), "floor_split": True where the two
         answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points".
         The points say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too:
-        on a floor nobody has calibrated, every match is on another one."""
+        on a floor nobody has calibrated, every match is on another one. Where this house's own test lets the points
+        have their say in the floor (_floor_house), they have had it: only a close call is still in doubt."""
         knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
         out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
         a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
         if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
             cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-            if cal is not None and b in cal.point_floors():
+            sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
+            if cal is not None and b in cal.point_floors() and not sure:
                 out["floor_split"] = True
         return out
 
@@ -4799,6 +4959,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._device_floor.pop(key, None)
         self._room_floor_state.pop(key, None)
         self._solve_floor.pop(key, None)
+        self._still.pop(key, None)
+        self._floor_lead.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)
         for _sfx in ("room", "arrive", "depart"):

@@ -1736,6 +1736,16 @@ function _radioModelLine(r) {
     + " " + t("It is worked out again by itself after calibration, a receiver or a wall changes.");
 }
 
+// What the house's own test said of picking a floor by more than its loudest receivers (floor_choice.py, only while
+// "Let calibration help pick the floor" is on).
+function _floorChoiceLine(r) {
+  const f = r && r.floors;
+  if (!f) return "";
+  if (f.why === "too_few") return " " + t("Picking the floor: there are too few calibration spots on two floors to test more than the loudest receivers.");
+  return " " + t("Picking the floor, on {m} spots it had not seen: the loudest receivers were right on {a}, with calibration and distances as well on {b}.", { m: f.spots, a: f.today, b: f.house })
+    + " " + (f.use ? t("That is clearly better, so PadSpan uses them.") : t("That is not clearly better, so PadSpan goes by the loudest receivers."));
+}
+
 // Held-out accuracy (heldout.py), BESIDE the estimate above, never instead:
 // each method tested on calibration spots it had not seen (every point within
 // 1.5 m held out with the spot). qa.js says the same in one line.
@@ -2169,7 +2179,7 @@ function _modelTab(ctx, el, cs, calData) {
     plCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:10px" }, t("Signal vs distance")));
     plCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
       t("RSSI = RSSI_1m − 10 · n · log₁₀(d). n > 3 = heavy attenuation (walls/floors). R² > 0.7 = reliable fit.")));
-    const radioLine = _radioModelLine(calData.radio);
+    const radioLine = (_radioModelLine(calData.radio) + _floorChoiceLine(calData.radio)).trim();
     if (radioLine) plCard.appendChild(el("div", { style: "font-size:12px;margin-bottom:10px" }, radioLine));
     const tbody = el("tbody");
     for (const [src, fit] of Object.entries(model.path_loss)) {

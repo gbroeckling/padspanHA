@@ -1215,6 +1215,32 @@ class CalibrationStore:
         from .radio_model import merged  # noqa: PLC0415
         return merged(points, copies_only=True)
 
+    @staticmethod
+    def match_distance(query_rssi: dict[str, float], fp: dict[str, float]) -> tuple[float, int] | None:
+        """(how far a point's fingerprint is from the query, the scanners they share), or None sharing none."""
+        shared = set(query_rssi.keys()) & set(fp.keys())
+        if not shared:
+            return None
+        # TX-invariance: mean-centre both vectors over THIS point's shared
+        # scanner set before comparing. A tag whose TX power differs from
+        # the calibration device is offset by a near-constant on every
+        # scanner; centering removes that offset and compares RSSI *shape*.
+        # Centering must be per-point over its own shared set — a global
+        # mean would be corrupted by scanners missing from the point.
+        q_mean = sum(query_rssi[s] for s in shared) / len(shared)
+        p_mean = sum(fp[s] for s in shared) / len(shared)
+        sq_sum = sum(
+            ((query_rssi[s] - q_mean) - (fp[s] - p_mean)) ** 2 for s in shared
+        )
+        # Missing-scanner penalty stays ABSOLUTE (see constant docstring);
+        # normalising over the scanner UNION keeps this a per-scanner mean
+        # squared error.  The penalty is SYMMETRIC: scanners the query has
+        # that the point lacks AND scanners the point has that the query
+        # lacks both count — otherwise a sparse 2-scanner query matches
+        # rich fingerprints cheaply with inflated confidence.
+        missing = max(0, len(query_rssi) - len(shared)) + max(0, len(fp) - len(shared))
+        return (sq_sum + missing * MISSING_SCANNER_PENALTY_DB ** 2) / (len(shared) + missing), len(shared)
+
     def knn_locate(
         self,
         query_rssi: dict[str, float],
@@ -1254,32 +1280,9 @@ class CalibrationStore:
 
         scored: list[tuple[float, int, dict[str, Any]]] = []
         for pt in work_pts:
-            fp: dict[str, float] = self._readings_to_map(pt, _excluded)
-            shared = set(query_rssi.keys()) & set(fp.keys())
-            if not shared:
-                continue
-            # TX-invariance: mean-centre both vectors over THIS point's shared
-            # scanner set before comparing. A tag whose TX power differs from
-            # the calibration device is offset by a near-constant on every
-            # scanner; centering removes that offset and compares RSSI *shape*.
-            # Centering must be per-point over its own shared set — a global
-            # mean would be corrupted by scanners missing from the point.
-            q_mean = sum(query_rssi[s] for s in shared) / len(shared)
-            p_mean = sum(fp[s] for s in shared) / len(shared)
-            sq_sum = sum(
-                ((query_rssi[s] - q_mean) - (fp[s] - p_mean)) ** 2 for s in shared
-            )
-            # Missing-scanner penalty stays ABSOLUTE (see constant docstring);
-            # normalising over the scanner UNION keeps this a per-scanner mean
-            # squared error.  The penalty is SYMMETRIC: scanners the query has
-            # that the point lacks AND scanners the point has that the query
-            # lacks both count — otherwise a sparse 2-scanner query matches
-            # rich fingerprints cheaply with inflated confidence.
-            missing = max(0, len(query_rssi) - len(shared)) + max(0, len(fp) - len(shared))
-            dist_sq = (sq_sum + missing * MISSING_SCANNER_PENALTY_DB ** 2) / (
-                len(shared) + missing
-            )
-            scored.append((dist_sq, len(shared), pt))
+            near = CalibrationStore.match_distance(query_rssi, self._readings_to_map(pt, _excluded))
+            if near is not None:
+                scored.append((near[0], near[1], pt))
 
         if not scored:
             return None

@@ -737,6 +737,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_unsure"): bool,             # hold + flag a room on thin evidence
         vol.Optional("positioning_sensor_fusion"): bool,      # motion sensors + usual moves as a tie-breaker
         vol.Optional("positioning_room_floor"): bool,         # the room's floor decided on its own
+        vol.Optional("positioning_stay_put"): bool,           # no move while the signal has not changed
+        vol.Optional("positioning_floor_choice"): bool,       # the floor by more than the loudest receivers, if proven here
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -1165,6 +1167,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload[_hk] = bool(msg.get(_hk))
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
+        for _pk in ("positioning_stay_put", "positioning_floor_choice"):
+            if _pk in msg:
+                payload[_pk] = bool(msg.get(_pk))
         for _rk in ("robot_build_rugs", "robot_build_furniture"):
             if _rk in msg:
                 payload[_rk] = bool(msg.get(_rk))
