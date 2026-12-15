@@ -4,6 +4,22 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.354 — A one-day Pro offer; Calibration points from the robovac's earlier cleans; Prices in euros and US dollars too (2026-12-15)
+
+### New
+- **A one-day Pro offer card, shown only on its day.** On the day of a one-day PadSpan Pro offer, the Overview shows an administrator one card about it, with where to buy and No thanks, on a house without a running paid licence (no key, a trial or a lapsed key). It shows once, never on a wall screen, a kiosk or in sample mode, and it goes by itself at the end of the day. On that day the licence card and the trial's end card give the offer's price, and in the days before it they say it is coming. Nothing about it is counted in the usage report.
+- **Look for points in earlier cleans, on the robovac's card.** Before 0.38.352 PadSpan could wrongly decide that the tag had fallen off during a clean, and then none of that clean's readings became calibration points. The readings were kept. The card now judges them again by today's rules and lists each clean with how many points it has to give. You add them one clean at a time, only where you know the tag stayed on. Calibration is backed up first, your own points stay as they are, and each clean gets its own Undo.
+
+### Changed
+- **PadSpan Pro's prices now also show about how much they are in euros and US dollars.** The licence card, the trial's end card and the buy lines say it in a bracket after the price in CAD, for example "$49 CAD/year (about €32 / US$34)", in the panel's language. You still pay in CAD; the euro and dollar amounts are a guide, at fixed rates.
+
+### Fixed
+- **Undo for a clean's calibration points is still there after a restart.** The list of which points came from which clean was saved but not read back, so after Home Assistant restarted the robovac's card no longer showed the clean or its Undo. The points themselves were never lost. Looking for points in earlier cleans brings back the Undo of cleans that lost it that way, and the card now keeps the Undo of many more cleans than the newest five.
+- **The same spot no longer fills up with points.** A clean adds to a spot the robovac stood at before only until three visits are in. More copies of one spot push its neighbours out of the match and make positions worse.
+- **A receiver you set aside or reset stays out.** A robovac's reading from before you set a receiver aside on the Cleanup card, or cleared it with Radio Reset, no longer brings that receiver back into a new calibration point.
+
+---
+
 ## 0.38.353 — Adaptive Learning counts moves again; Two new choices for the floor: still things stay, and calibration helps where it is proven; PadSpan checks itself every day; The Rooms card counts your rooms; PadSpan is moving away from calibration points it takes by itself; Old calibration points and switched-off receivers say so; A receiver is only doubted when two checks agree; The usage report can say whether the location changes help; How a spot was found, and fixes for the robovac card and power teams; New cleans start as: Vacuum, Mop or both; A robovac is called a robovac; Beacons that send the same id are told apart; Stronger contrast is each house's choice (2026-12-15)
 
 ### New

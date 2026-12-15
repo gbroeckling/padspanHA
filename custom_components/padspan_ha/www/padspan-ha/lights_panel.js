@@ -12,8 +12,8 @@
   BUILD_ID / APP_VERSION updated automatically by scripts/release.py.
 */
 
-const APP_VERSION = "0.38.353";
-const BUILD_ID = "20261215T152124Z";
+const APP_VERSION = "0.38.354";
+const BUILD_ID = "20261215T220650Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's
