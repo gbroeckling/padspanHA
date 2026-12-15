@@ -13,11 +13,13 @@ While nothing has changed, everything heard since is about one place, so it is j
 
   floor     each floor's mean score since the signal last changed. The lead another floor needs is the ordinary one,
             shrinking with how long that has been (the doubt in a mean shrinks with the square root of what is in it).
-  room      a new room also has to lead the shown one in the votes of all that time, by more than chance.
+  room      a new room also has to lead the shown one in the votes of all that time, by more than chance, and is one on
+            that floor, whatever named it. (The floor follows the room shown: adaptive learning, taught by a wrong
+            answer, could vote for that room in every near tie and so hold the wrong floor for days.)
 
 So a wrong first answer is put right by what the device goes on sending, and a swing changes nothing. A device is
 judged this way only once its signal has been the same for SETTLED_WINDOWS; until then, and from the poll its signal
-changes, everything is as it is without this.
+changes, everything is as it is without this, but for adaptive learning's tie-break, which stays on the solve's floor.
 
 No device is marked as fixed, nothing is learned from one that stands still and nothing is stored: a state is a few
 minutes of one device's readings, and it starts again when they change.
@@ -31,7 +33,7 @@ from typing import Any
 
 WINDOW_MIN = 3          # polls looked at together, at least (else as many as Room Change Delay is)
 SETTLED_WINDOWS = 4     # the same signal for this many of those before a device is judged on all of it
-KEEP_WINDOWS = 6        # what is judged together reaches about this far back
+KEEP_WINDOWS = 10       # what is judged together reaches about this far back
 MIN_READINGS = 3        # a receiver's readings before it has a spread to compare with
 KEEP_READINGS = 60      # its mean and spread follow about this many
 SPREAD_MIN = 4.0        # dB squared: no receiver is steadier than 2 dB

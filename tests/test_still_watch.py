@@ -201,6 +201,66 @@ def test_gone_for_a_minute_and_back_elsewhere_it_is_placed_afresh():
         assert next(r.t for r in rows if r.t >= 700 and r.floor == "upper") <= 730
 
 
+class _LearnedWrong:
+    """An adaptive learning store taught by PadSpan's own wrong answers: it is sure the device is in one room upstairs."""
+
+    def __init__(self, room):
+        self.room = room
+
+    def maturity(self):
+        return 1.0
+
+    def score_rooms(self, ema, source_to_area):
+        return {self.room: 0.95}
+
+    def learned_floor_attenuation(self, *_a):
+        return None
+
+    def transition_prior(self, *_a):
+        return {}
+
+    def observe(self, *_a):
+        return None
+
+    def record_transition(self, *_a):
+        return None
+
+    record_bounce = record_floor_transition = record_transition
+
+
+def test_adaptive_learning_that_learned_a_wrong_floor_does_not_take_a_still_thing_there():
+    """A tag on the main floor was shown upstairs a whole evening: in a near tie, adaptive learning voted for the room it
+    had learned from that same wrong answer, and the floor followed the room."""
+    from custom_components.padspan_ha.const import DATA_ADAPTIVE, DOMAIN
+    share = {}
+    for name, settings in (("was", {}), ("now", ON)):
+        n = ok = 0
+        for seed in range(4):
+            coord = fs.coordinator(THIN_FLOOR, {"adaptive_learning_enabled": True, **settings})
+            coord.hass.data[DOMAIN][DATA_ADAPTIVE] = _LearnedWrong("upper 10")          # over the spot, with a receiver in it
+            coord._room_corroborated = lambda _room: None
+            rows = fs.walk(coord, THIN_FLOOR, [(2400, LEVEL_SPOT)], seed=seed)
+            n, ok = n + len(rows), ok + sum(r.floor == "main" for r in rows)
+        share[name] = ok / n
+    assert share["was"] < 0.4 and share["now"] > 0.9
+
+
+def test_a_settled_devices_room_is_on_its_floor_however_the_room_was_found(monkeypatch):
+    """No solve this poll: the strongest receiver names the room, and it is the one upstairs."""
+    candidate = {}
+    for name, settings in (("was", {}), ("now", ON)):
+        coord = fs.coordinator(THIN_FLOOR, settings)
+        fs.walk(coord, THIN_FLOOR, [(300, LEVEL_SPOT)])
+        if settings:
+            coord._still[fs.KEY].update(calm=100, floor="main")
+            monkeypatch.setattr(sw, "step", lambda *_a: False)
+        coord._use_metres = False
+        s2a, s2f = fs.Model(THIN_FLOOR).get_scanner_mappings()
+        coord._smooth_room(fs.KEY, fs.KEY, {fs.KEY: {"g": -40.0, "a": -72.0}}, s2a, 4, 3, s2f)
+        candidate[name] = coord._room_floor_of(coord._last_candidate[fs.KEY]["candidate"])
+    assert candidate == {"was": "upper", "now": "main"}
+
+
 def test_off_is_the_default_and_leaves_no_trace():
     from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
     assert DEFAULT_SETTINGS["positioning_stay_put"] is False

@@ -3699,7 +3699,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 and _ad_best in room_scores
                                 and _ad_scores.get(_ad_best, 0) > 0.7
                                 and _ad_rssi_gap > _ad_max_gap
-                                and self._learned_ok(_ad_best)):
+                                and self._learned_ok(_ad_best)
+                                # positioning_stay_put: a near tie between rooms says nothing about the floor.
+                                and (_still is None or not _spatial_candidate or self._room_floor_of(_ad_best)
+                                     in ("", self._room_floor_of(_spatial_candidate)))):
                             candidate = _ad_best
             except Exception as _ad_err:
                 _LOGGER.warning("Adaptive tie-break error for %s: %s", key[:30], _ad_err, exc_info=True)
@@ -3836,6 +3839,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 candidate = _nudged
                 if self.is_identified_object(key):
                     self._fusion_nudges += 1
+
+        # ── A settled device's room is on its floor (positioning_stay_put) ──
+        # However the room was found: the strongest receiver, a fingerprint, or adaptive learning's tie-break, which
+        # learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
+        if _still is not None and _still["floor"] and candidate and not _outside_area \
+                and self._room_floor_of(candidate) not in ("", _still["floor"]):
+            _on_it = [r for r in (_spatial_candidate, _cur_confirmed, *sorted(room_scores, key=lambda r: -room_scores[r]))
+                      if r and self._room_floor_of(r) == _still["floor"]]
+            candidate = _on_it[0] if _on_it else None
 
         # ── Unsure (positioning_unsure) ─────────────────────────────────
         # Fewer than three scanners heard it, or its nearest fingerprint is a
