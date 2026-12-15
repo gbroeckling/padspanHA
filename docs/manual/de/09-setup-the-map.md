@@ -1016,7 +1016,8 @@ oder Stark, fügen Messungen, die nachweislich auf dem Saugroboter waren, nach d
 hinzu, nach einer Sicherung, nie an einer Prüfstelle. Auf Stark fügen auch die Momente Punkte hinzu,
 in denen der Saugroboter während einer Reinigung von selbst stillstand, sobald sie bewiesen sind. Bei
 allen dreien hat eine Reinigung so viele Halte, wie ihre 30 % erlauben, und jeder vierte Halt geht an
-eine Prüfstelle. Wie still
+eine Prüfstelle. Eine Stelle, an der er schon bei einer früheren Reinigung stand, nimmt höchstens drei
+Besuche auf. Wie still
 der Saugroboter beim Messen stehen muss, richtet sich nach seinem eigenen gemessenen Wackeln. Die Karte
 listet für jede Reinigung die Messungen auf, wie viele davon Punkte wurden und warum die anderen nicht,
 mit **Rückgängig**.
