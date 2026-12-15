@@ -56,6 +56,7 @@ WOBBLE_Q = 0.9
 WOBBLE_MIN_N = 5
 STILL_MAX_M = 0.3
 DOCK_CLEAR_M = 1.5           # the "dock" gate (robot_beacon_plan.DOCK_CLEAR_M)
+DOCK_NEAR_M = 0.6            # this near the dock is at it (robot_beacon.py)
 RX_MIN_N = 8                 # the "rx3" gate: receivers with this many packets...
 RX_MIN = 3                   # ...at least this many
 FRESH_SLACK_S = 2.0          # a poll is fresh when its input is at most poll_s + this old
@@ -532,11 +533,19 @@ def _outline(g: dict) -> list[list[float]] | None:
     return [[float(p[0]), float(p[1])] for p in pts] if len(pts) >= 3 else None
 
 
+def dock_ok(rec: dict) -> bool:
+    """A dock reading's own gates: its frame checked, enough receivers, no error, and the robot still on its dock when
+    it ended. One taken after a clean goes on if the robot sets off again: the owner's on 2026-12-12 and 2026-12-14
+    ended 2.8 m and 6.3 m from the dock, cleaning, and said nothing about where the tag had been."""
+    g = rec.get("gates") if isinstance(rec.get("gates"), dict) else gates(rec)
+    off_m = _num((rec.get("truth") or {}).get("dock_m"))
+    return (all(g.get(k) for k in ("frame", "rx3", "no_error")) and (off_m is None or off_m <= DOCK_NEAR_M)
+            and (rec.get("robot") or {}).get("status1", "docked") == "docked")
+
+
 def _dock(records: list[dict], floor_id: str) -> dict:
     docks = sorted((r for r in records or () if r.get("kind") == "dock"
-                    and (r.get("truth") or {}).get("floor_id") == floor_id
-                    and all((r.get("gates") if isinstance(r.get("gates"), dict) else gates(r)).get(k)
-                            for k in ("frame", "rx3", "no_error"))),
+                    and (r.get("truth") or {}).get("floor_id") == floor_id and dock_ok(r)),
                    key=lambda r: float(r.get("ts") or 0))
     right = 0
     for r in docks:

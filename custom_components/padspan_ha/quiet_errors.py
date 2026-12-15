@@ -267,6 +267,10 @@ lights_follow:guest_keys
 lights_follow:room_names
 lights_follow:room_names_areas
 lights_follow:team_light_of
+location_truth:action
+location_truth:cleanup
+location_truth:make
+location_truth:watch
 maps_store:crop_png
 maps_store:decode_png_to_rgba
 maps_store:delete_map
@@ -632,6 +636,7 @@ telemetry:payload_hw
 telemetry:payload_integrations
 telemetry:payload_irk_capture_boards
 telemetry:payload_irk_resolving
+telemetry:payload_location_truth
 telemetry:payload_log_counts
 telemetry:payload_maps_vanished
 telemetry:payload_onboarding

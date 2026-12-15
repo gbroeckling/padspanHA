@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
 # See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
-"""Websocket handlers for diagnostics: system critics, propagation health, positioning diagnostics, HA entity audit.
+"""Websocket handlers for diagnostics: system critics, location health, propagation health, positioning diagnostics,
+HA entity audit.
 
 Split out of websocket.py; registration stays there.
 """
@@ -10,6 +11,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, State
@@ -410,35 +412,10 @@ async def ws_propagation_health(hass: HomeAssistant, connection, msg) -> None:
     })
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/system_critics"})
-@websocket_api.async_response
-async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
-    """Phase 4: unified system self-diagnosis.
-
-    Collects diagnostics from every data source and emits a flat list of
-    critic messages sorted by severity, plus a room-confusion matrix.
-
-    Each critic is written for the person who owns the house (2026-11-21):
-    `title` says what they would notice, `message` why, `action` what to do,
-    and `detail` keeps the measurements and the engineer's terms (LOO error,
-    RSSI variance, agreement, fabric) for anyone who wants them. `go`, where
-    the panel has a screen that fixes it, names that screen: {"to": "measure",
-    "map_id"}, {"to": "calibrate", "map_id"?}, {"to": "layout", "floor_id"},
-    {"to": "receivers", "source"} or {"to": "adaptive_learning"} (health.js
-    opens it). Severity follows the house's stage: what a house still being
-    set up simply hasn't done yet (no calibration, a plan just uploaded) is
-    its next step, "info", never a critical problem.
-    """
-    from datetime import datetime, timezone as _tz  # noqa: PLC0415
-    import math as _math  # noqa: PLC0415
-
+def geometry_critics(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """System Critics' checks of the floor plans and the rooms drawn on them (2b, 2c and 2d of ws_system_critics, whose
+    list these join; the Overview's location line names the worst of them, location_truth_store.py)."""
     domain = hass.data.get(DOMAIN, {})
-    ad = domain.get(DATA_ADAPTIVE)
-    calib = domain.get(DATA_CALIBRATION)
-    maps_store = domain.get(DATA_MAPS)
-    st = domain.get(DATA_SETTINGS)
-    settings: dict[str, Any] = (st.data if st else {}) or {}
-
     critics: list[dict[str, Any]] = []
 
     def _floor_name(fid: str) -> str:
@@ -451,142 +428,6 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
             if isinstance(f, dict) and str(f.get("id") or f.get("floor_id") or "") == str(fid):
                 return str(f.get("name") or fid)
         return str(fid)
-
-    # ── 1. Room Confusion Matrix ──────────────────────────────────────────────
-    # Analyse bidirectional transition counts from the adaptive store.
-    # Rooms that frequently transition back and forth are likely "confused" —
-    # the system keeps oscillating between them.
-    confusion_matrix: list[dict[str, Any]] = []
-    if ad:
-        tc = (ad.data or {}).get("transition_counts", {})
-        # Build symmetric pair counts: confusion(A,B) = tc[A][B] + tc[B][A]
-        pair_counts: dict[tuple[str, str], int] = {}
-        for from_room, dests in tc.items():
-            for to_room, count in dests.items():
-                if from_room == to_room:
-                    continue
-                pair = tuple(sorted([from_room, to_room]))
-                pair_counts[pair] = pair_counts.get(pair, 0) + count
-
-        # Total transitions for rate calculation
-        total_transitions = sum(pair_counts.values()) if pair_counts else 1
-
-        # Sort by count descending — top confused pairs first
-        sorted_pairs = sorted(pair_counts.items(), key=lambda x: x[1], reverse=True)
-
-        for (room_a, room_b), count in sorted_pairs:
-            if count < 4:
-                break  # below noise threshold
-            rate = round(count / total_transitions, 3) if total_transitions else 0
-            confusion_matrix.append({
-                "room_a": room_a,
-                "room_b": room_b,
-                "count": count,
-                "rate": rate,
-            })
-
-        # Flag top confused pairs as critics
-        for entry in confusion_matrix[:5]:
-            count = entry["count"]
-            rate = entry["rate"]
-            room_a, room_b = entry["room_a"], entry["room_b"]
-            if rate >= 0.15:
-                severity = "critical"
-            elif rate >= 0.08 or count >= 20:
-                severity = "warning"
-            else:
-                severity = "info"
-            critics.append({
-                "category": "room_confusion",
-                "severity": severity,
-                **_filled({
-                    "title": "{room_a} and {room_b} get mixed up",
-                    "message": (
-                        "PadSpan keeps moving devices back and forth between {room_a} and {room_b}, "
-                        "so someone in one of them is often shown in the other."
-                    ),
-                    "action": (
-                        "Calibrate in both {room_a} and {room_b}, mostly near where they meet. "
-                        "If a wall separates them, draw it as a signal wall on the floor plan."
-                    ),
-                }, {"room_a": room_a, "room_b": room_b}),
-                "detail": f"{count} moves back and forth, {rate:.0%} of all room changes.",
-                "go": {"to": "calibrate"},
-            })
-
-    # ── 2. Per-Map Quality (LOO cross-validation) ─────────────────────────────
-    per_map_quality: list[dict[str, Any]] = []
-    if calib:
-        try:
-            maps_data = maps_store.list_maps() if maps_store else []
-            await calib.async_prepare_model()     # its leave-one-out in the executor
-            model = calib.compute_model(maps_data)
-            cov_by_map = model.get("coverage_by_map", {})
-            map_name_lookup: dict[str, str] = {}
-            for m in maps_data:
-                map_name_lookup[m.get("id", "")] = m.get("name", m.get("id", ""))
-
-            for mid, cov in cov_by_map.items():
-                loo = cov.get("loo_accuracy")
-                map_name = map_name_lookup.get(mid, mid)
-                point_count = cov.get("point_count", 0)
-                entry = {
-                    "map_id": mid,
-                    "map_name": map_name,
-                    "point_count": point_count,
-                    "mean_error_m": loo["mean_error_m"] if loo else None,
-                    "max_error_m": loo["max_error_m"] if loo else None,
-                }
-                per_map_quality.append(entry)
-
-                # Generate critic if LOO error is high
-                if loo:
-                    err_m = loo.get("mean_error_m", 0)
-                    if err_m >= CRITIC_CRITICAL_ERROR_M:
-                        severity = "critical"
-                    elif err_m >= CRITIC_WARNING_ERROR_M:
-                        severity = "warning"
-                    else:
-                        continue  # acceptable
-                    critics.append({
-                        "category": "map_quality",
-                        "severity": severity,
-                        **_filled({
-                            "title": "Positions on \u201c{plan}\u201d are often off",
-                            "message": (
-                                "When PadSpan checks this plan's calibration points against each other, "
-                                "it places them about {metres} m from where they were taken."
-                            ),
-                            "action": (
-                                "Calibrate more spots on \u201c{plan}\u201d, mostly where there are few, "
-                                "and check that the rooms are drawn where the walls really are."
-                            ),
-                        }, {"plan": map_name, "metres": round(float(err_m), 1)}),
-                        "detail": (
-                            f"Leave-one-out mean error {err_m:.2f} m, "
-                            f"worst {loo.get('max_error_m', 0):.2f} m, "
-                            f"from {point_count} calibration points."
-                        ),
-                        "go": {"to": "calibrate", "map_id": mid},
-                    })
-                elif point_count < 5:
-                    critics.append({
-                        "category": "map_quality",
-                        "severity": "info",
-                        **_filled({
-                            "title": "\u201c{plan}\u201d has few calibration points",
-                            "message": (
-                                "It has {points} so far. From 5, PadSpan can check how "
-                                "accurate positions on this plan are."
-                            ),
-                            "action": "Calibrate a few more spots on \u201c{plan}\u201d.",
-                        }, {"plan": map_name, "points": point_count}),
-                        "detail": "Leave-one-out validation needs at least 5 points.",
-                        "go": {"to": "calibrate", "map_id": mid},
-                    })
-        except Exception:
-            _quiet_error("ws_diagnostics:critics_map_quality")
-            pass
 
     # ── 2b. Map geometry self-consistency ────────────────────────────────────
     # A map whose stored scale and stored placement no longer describe the same
@@ -767,6 +608,188 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
     except Exception:
         _quiet_error("ws_diagnostics:critics_room_divergence")
         pass
+
+    return critics
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/location_health", vol.Optional("history", default=False): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_location_health(hass: HomeAssistant, connection, msg) -> None:
+    """How often PadSpan was right this week, by things whose spot is known, and at most one thing to do about it."""
+    from .location_truth_store import async_health  # noqa: PLC0415
+    connection.send_result(msg["id"], await async_health(hass, msg["history"]))
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/system_critics"})
+@websocket_api.async_response
+async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
+    """Phase 4: unified system self-diagnosis.
+
+    Collects diagnostics from every data source and emits a flat list of
+    critic messages sorted by severity, plus a room-confusion matrix.
+
+    Each critic is written for the person who owns the house (2026-11-21):
+    `title` says what they would notice, `message` why, `action` what to do,
+    and `detail` keeps the measurements and the engineer's terms (LOO error,
+    RSSI variance, agreement, fabric) for anyone who wants them. `go`, where
+    the panel has a screen that fixes it, names that screen: {"to": "measure",
+    "map_id"}, {"to": "calibrate", "map_id"?}, {"to": "layout", "floor_id"},
+    {"to": "receivers", "source"} or {"to": "adaptive_learning"} (health.js
+    opens it). Severity follows the house's stage: what a house still being
+    set up simply hasn't done yet (no calibration, a plan just uploaded) is
+    its next step, "info", never a critical problem.
+    """
+    from datetime import datetime, timezone as _tz  # noqa: PLC0415
+    import math as _math  # noqa: PLC0415
+
+    domain = hass.data.get(DOMAIN, {})
+    ad = domain.get(DATA_ADAPTIVE)
+    calib = domain.get(DATA_CALIBRATION)
+    maps_store = domain.get(DATA_MAPS)
+    st = domain.get(DATA_SETTINGS)
+    settings: dict[str, Any] = (st.data if st else {}) or {}
+
+    critics: list[dict[str, Any]] = []
+
+    # ── 1. Room Confusion Matrix ──────────────────────────────────────────────
+    # Analyse bidirectional transition counts from the adaptive store.
+    # Rooms that frequently transition back and forth are likely "confused" —
+    # the system keeps oscillating between them.
+    confusion_matrix: list[dict[str, Any]] = []
+    if ad:
+        tc = (ad.data or {}).get("transition_counts", {})
+        # Build symmetric pair counts: confusion(A,B) = tc[A][B] + tc[B][A]
+        pair_counts: dict[tuple[str, str], int] = {}
+        for from_room, dests in tc.items():
+            for to_room, count in dests.items():
+                if from_room == to_room:
+                    continue
+                pair = tuple(sorted([from_room, to_room]))
+                pair_counts[pair] = pair_counts.get(pair, 0) + count
+
+        # Total transitions for rate calculation
+        total_transitions = sum(pair_counts.values()) if pair_counts else 1
+
+        # Sort by count descending — top confused pairs first
+        sorted_pairs = sorted(pair_counts.items(), key=lambda x: x[1], reverse=True)
+
+        for (room_a, room_b), count in sorted_pairs:
+            if count < 4:
+                break  # below noise threshold
+            rate = round(count / total_transitions, 3) if total_transitions else 0
+            confusion_matrix.append({
+                "room_a": room_a,
+                "room_b": room_b,
+                "count": count,
+                "rate": rate,
+            })
+
+        # Flag top confused pairs as critics
+        for entry in confusion_matrix[:5]:
+            count = entry["count"]
+            rate = entry["rate"]
+            room_a, room_b = entry["room_a"], entry["room_b"]
+            if rate >= 0.15:
+                severity = "critical"
+            elif rate >= 0.08 or count >= 20:
+                severity = "warning"
+            else:
+                severity = "info"
+            critics.append({
+                "category": "room_confusion",
+                "severity": severity,
+                **_filled({
+                    "title": "{room_a} and {room_b} get mixed up",
+                    "message": (
+                        "PadSpan keeps moving devices back and forth between {room_a} and {room_b}, "
+                        "so someone in one of them is often shown in the other."
+                    ),
+                    "action": (
+                        "Calibrate in both {room_a} and {room_b}, mostly near where they meet. "
+                        "If a wall separates them, draw it as a signal wall on the floor plan."
+                    ),
+                }, {"room_a": room_a, "room_b": room_b}),
+                "detail": f"{count} moves back and forth, {rate:.0%} of all room changes.",
+                "go": {"to": "calibrate"},
+            })
+
+    # ── 2. Per-Map Quality (LOO cross-validation) ─────────────────────────────
+    per_map_quality: list[dict[str, Any]] = []
+    if calib:
+        try:
+            maps_data = maps_store.list_maps() if maps_store else []
+            await calib.async_prepare_model()     # its leave-one-out in the executor
+            model = calib.compute_model(maps_data)
+            cov_by_map = model.get("coverage_by_map", {})
+            map_name_lookup: dict[str, str] = {}
+            for m in maps_data:
+                map_name_lookup[m.get("id", "")] = m.get("name", m.get("id", ""))
+
+            for mid, cov in cov_by_map.items():
+                loo = cov.get("loo_accuracy")
+                map_name = map_name_lookup.get(mid, mid)
+                point_count = cov.get("point_count", 0)
+                entry = {
+                    "map_id": mid,
+                    "map_name": map_name,
+                    "point_count": point_count,
+                    "mean_error_m": loo["mean_error_m"] if loo else None,
+                    "max_error_m": loo["max_error_m"] if loo else None,
+                }
+                per_map_quality.append(entry)
+
+                # Generate critic if LOO error is high
+                if loo:
+                    err_m = loo.get("mean_error_m", 0)
+                    if err_m >= CRITIC_CRITICAL_ERROR_M:
+                        severity = "critical"
+                    elif err_m >= CRITIC_WARNING_ERROR_M:
+                        severity = "warning"
+                    else:
+                        continue  # acceptable
+                    critics.append({
+                        "category": "map_quality",
+                        "severity": severity,
+                        **_filled({
+                            "title": "Positions on \u201c{plan}\u201d are often off",
+                            "message": (
+                                "When PadSpan checks this plan's calibration points against each other, "
+                                "it places them about {metres} m from where they were taken."
+                            ),
+                            "action": (
+                                "Calibrate more spots on \u201c{plan}\u201d, mostly where there are few, "
+                                "and check that the rooms are drawn where the walls really are."
+                            ),
+                        }, {"plan": map_name, "metres": round(float(err_m), 1)}),
+                        "detail": (
+                            f"Leave-one-out mean error {err_m:.2f} m, "
+                            f"worst {loo.get('max_error_m', 0):.2f} m, "
+                            f"from {point_count} calibration points."
+                        ),
+                        "go": {"to": "calibrate", "map_id": mid},
+                    })
+                elif point_count < 5:
+                    critics.append({
+                        "category": "map_quality",
+                        "severity": "info",
+                        **_filled({
+                            "title": "\u201c{plan}\u201d has few calibration points",
+                            "message": (
+                                "It has {points} so far. From 5, PadSpan can check how "
+                                "accurate positions on this plan are."
+                            ),
+                            "action": "Calibrate a few more spots on \u201c{plan}\u201d.",
+                        }, {"plan": map_name, "points": point_count}),
+                        "detail": "Leave-one-out validation needs at least 5 points.",
+                        "go": {"to": "calibrate", "map_id": mid},
+                    })
+        except Exception:
+            _quiet_error("ws_diagnostics:critics_map_quality")
+            pass
+
+    # ── 2b to 2d. The floor plans and the rooms drawn on them ────────────────
+    critics += geometry_critics(hass)
 
     # ── 3. Scanner Disagreement (from coordinator Phase 3 data) ───────────────
     scanner_critics: list[dict[str, Any]] = []

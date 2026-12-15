@@ -1549,6 +1549,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # Calibration, a receiver or a wall changed: the radio model made again (fabric_refresh.py).
             from . import fabric_refresh as _fr  # noqa: PLC0415
             _fr.watch(self)
+            # How often PadSpan is right, worked out once a day (location_truth_store.py).
+            from . import location_truth_store as _lt  # noqa: PLC0415
+            _lt.watch(self)
             return result
         finally:
             self._cycle_running = False

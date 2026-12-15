@@ -139,6 +139,14 @@ async def async_check(hass, force: bool = False) -> dict:
                             for u in reversed(st["undo"])][:UNDO_KEPT]}
 
 
+def points_listed(hass) -> int:
+    """How many suspected points the last check found, its receivers aside: 0 before a check, or where the card can
+    change nothing (no Robot vacuum add-on). Works nothing out (the Overview's location line, location_truth_store.py)."""
+    from . import vacuum_import as vi  # noqa: PLC0415
+    kept = hass.data.get(DOMAIN, {}).get(DATA_KEPT)
+    return len(kept[1].get("points") or []) if kept and vi.licensed(hass) else 0
+
+
 def _site(hass, inp: dict) -> tuple[Any, str, frozenset]:
     """(the solver's inputs, the kind of radio model in use, the receivers left out), for what is judged by live
     positions; no site without a running coordinator."""

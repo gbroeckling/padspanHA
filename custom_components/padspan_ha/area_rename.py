@@ -23,6 +23,7 @@ the last 3 kept), and logs one line saying what was renamed:
     settings     room_tag_map[<room>] (and the coordinator's copy of it)
     alerts       Follow alerts' watch_rooms
     adaptive     room_fingerprints[<room>], transition_counts[<room>][<room>]
+    location     the daily location checks' counts by room (location_truth.py)
 
 Not renamed (history, or a name kept only to show): see the list in
 docs/manual/08-rooms-and-floors.md and the release note. The model's legacy
@@ -44,8 +45,8 @@ from homeassistant.core import Event, HomeAssistant, callback as ha_callback
 
 from .const import (
     ADAPTIVE_STORE_KEY, ALERTS_STORE_KEY, CALIBRATION_STORE_KEY, DATA_ADAPTIVE, DATA_ALERTS,
-    DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN, FABRIC_STORE_KEY,
-    MAPS_STORE_KEY, MODEL_STORE_KEY, SETTINGS_STORE_KEY,
+    DATA_CALIBRATION, DATA_FABRIC, DATA_LOCATION_TRUTH, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN, FABRIC_STORE_KEY,
+    LOCATION_TRUTH_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY, SETTINGS_STORE_KEY,
 )
 from .quiet_errors import note as _quiet_error
 
@@ -140,6 +141,11 @@ def rename_in_adaptive(data: dict, old: str, new: str) -> int:
     return n
 
 
+def rename_in_location_truth(data: dict, old: str, new: str) -> int:
+    from .location_truth import rename_room  # noqa: PLC0415
+    return rename_room(data.get("days") or {}, old, new)
+
+
 def has_room(hass: HomeAssistant, name: str) -> bool:
     """Whether PadSpan already has a room by this name (its shape, its details
     or a plan's bounds)."""
@@ -183,6 +189,7 @@ async def async_rename_room(hass: HomeAssistant, old: str, new: str) -> dict[str
             ("calibration", DATA_CALIBRATION, CALIBRATION_STORE_KEY, rename_in_calibration),
             ("alerts", DATA_ALERTS, ALERTS_STORE_KEY, rename_in_alerts),
             ("adaptive", DATA_ADAPTIVE, ADAPTIVE_STORE_KEY, rename_in_adaptive),
+            ("location", DATA_LOCATION_TRUTH, LOCATION_TRUTH_STORE_KEY, rename_in_location_truth),
         ]
         stores = [(name, dom.get(key), skey, fn) for name, key, skey, fn in plan
                   if isinstance(getattr(dom.get(key), "data", None), dict)]
@@ -219,6 +226,8 @@ async def async_rename_room(hass: HomeAssistant, old: str, new: str) -> dict[str
     try:
         if done.get("calibration"):
             dom[DATA_CALIBRATION].rf_points_changed()
+        if done.get("location"):
+            dom[DATA_LOCATION_TRUTH].judge()
         from .ws_common import _invalidate_snapshot_cache  # noqa: PLC0415
         _invalidate_snapshot_cache(hass)
     except Exception:  # noqa: BLE001 — the rename itself is saved
