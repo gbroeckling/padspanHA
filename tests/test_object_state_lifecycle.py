@@ -100,8 +100,6 @@ REBUILT_EVERY_POLL: frozenset[str] = frozenset({
     # {(address, scanner): advert time} of the readings the last poll used,
     # assigned afresh from that poll's readings (each advert used once).
     "_adverts_used",
-    # What positioning_stay_put did since the last poll's count, by word: handed over and replaced after each poll.
-    "_stay_counts",
 })
 
 

@@ -1289,8 +1289,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # positioning_stay_put, per device: how long its signal has been the same, and what it said in that time
         # (still_watch.py).
         self._still: dict[str, dict] = {}
-        # ...and how often it held, corrected or kept something since the last poll's count (telemetry.STAY_PUT_WORDS).
-        self._stay_counts: dict[str, int] = {}
+        # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
+        self._stay_did: list[str] = []
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
         # test says so; and what that was worked out from.
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
@@ -1636,16 +1636,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _count_stay_put(self) -> None:
         """positioning_stay_put's counts handed to the opt-in report, from the event loop."""
-        n, self._stay_counts = self._stay_counts, {}
-        if not n:
+        did, self._stay_did = self._stay_did, []
+        if not did:
             return
         from .telemetry import bump  # noqa: PLC0415
-        if n.get("held"):
-            bump(self.hass, "stay_put:held", n["held"])
-        if n.get("corrected"):
-            bump(self.hass, "stay_put:corrected", n["corrected"])
-        if n.get("gap_kept"):
-            bump(self.hass, "stay_put:gap_kept", n["gap_kept"])
+        if "held" in did:
+            bump(self.hass, "stay_put:held", did.count("held"))
+        if "corrected" in did:
+            bump(self.hass, "stay_put:corrected", did.count("corrected"))
+        if "gap_kept" in did:
+            bump(self.hass, "stay_put:gap_kept", did.count("gap_kept"))
 
     async def _async_poll(self) -> dict[str, Any]:
         """Main poll loop — called every _SCAN_INTERVAL (10s) by HA's coordinator.
@@ -4484,7 +4484,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _stayed(self, key: str, what: str) -> None:
         """One more for the report, of the house's own devices only."""
         if self.is_identified_object(key):
-            self._stay_counts[what] = self._stay_counts.get(what, 0) + 1
+            self._stay_did.append(what)
 
     def _still_step(self, key: str, readings: dict[str, float], vote_window: int, noise: float) -> dict[str, Any]:
         """This device's state (still_watch.py) with this poll's new adverts in it."""

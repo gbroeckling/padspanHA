@@ -306,4 +306,4 @@ def test_what_it_did_is_counted_for_the_house_s_own_devices_only(monkeypatch):
     coord._stayed("mine", "held")
     coord._stayed("street", "held")
     coord._count_stay_put()
-    assert got == [("stay_put:held", 1)] and coord._stay_counts == {}
+    assert got == [("stay_put:held", 1)] and coord._stay_did == []
