@@ -644,6 +644,7 @@ export function render(ctx){
         "padspan_ha.movement_history": t("Movement"),
         "padspan_ha.traceback": t("Traceback"),
         "padspan_ha.object_history": t("Object History"),
+        "padspan_ha.shared_beacons": t("Beacons that share an ID"),
         "padspan_ha.house3d": "Live Aboard",
       };
       return map[k] || k.replace("padspan_ha.", "");

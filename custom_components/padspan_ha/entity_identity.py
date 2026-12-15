@@ -64,7 +64,7 @@ def alternates_of(key: str, obj: dict[str, Any]) -> list[str]:
     """The other names an older version may have given this key's entities. A
     beacon told apart from others with its iBeacon id had them under its saved
     id (named by its address) or, for the one that took the name, under the
-    id it shares (shared_beacons.carry_marks)."""
+    id it shares (shared_beacons.py)."""
     own = (obj.get("padspan_id"), obj.get("was_key")) if obj.get("ibeacon_shared") else ()
     return [str(u) for u in (key, obj.get("canonical_id"), *own) if u]
 

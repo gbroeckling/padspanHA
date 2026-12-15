@@ -307,6 +307,25 @@ class DeviceRegistry:
                 self._index[f"ble:{nk}"] = padspan_id
             await self._async_save()
 
+    async def async_move_identity(self, old: str, new: str, *also: str) -> None:
+        """`old` is no device any more: what had it has the key `new` (with its
+        saved id and label), unless `new` or one of `also`, its other keys, has
+        a saved device of its own. Then `old` is only dropped, and its device
+        with it if that was all it had."""
+        pid = next((p for p in (self._index.get(k) for k in (_normalize_key(old), old, old.upper())) if p in self._devices), None)
+        if pid is None:
+            return
+        own = next((p for p in (self._index.get(_normalize_key(k)) for k in (new, *also) if k) if p in self._devices), None)
+        dev = self._devices[pid]
+        kept = [i for i in (dev.get("identities") or []) if str((i or {}).get("value") or "").upper() != old.upper()]
+        dev["identities"] = kept if own else [*kept, {"kind": "ibeacon", "value": new}]
+        if not dev["identities"]:
+            del self._devices[pid]
+        for key in (new, _normalize_key(new)):
+            self._ephemeral.pop(key, None)
+        self._rebuild_index()
+        await self._async_save()
+
     async def async_merge(self, keep_id: str, absorb_id: str) -> bool:
         """Merge two devices. All identities from absorb_id move to keep_id.
 

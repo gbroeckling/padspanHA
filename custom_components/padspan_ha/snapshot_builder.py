@@ -1629,13 +1629,15 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         try:
             _ib_resolver = await _get_ble_resolver(hass)
             _known_type = getattr(get_bluetooth_live(hass), "known_type", lambda _addr: None)
-            _ib_now = time.time()
+            shared.tick(time.time(), time.monotonic())
             _ib_adverts: list[tuple[str, dict[str, Any], str]] = []      # (address, what it says it is, the id)
             _ib_heard: dict[str, dict[str, Any]] = {}                    # id → {address: what a radio said of it}
             for addr, rec in ble_by_addr.items():
                 ib = _ib_resolver.parse_ibeacon(rec.get("manufacturer_data") or {})
-                if not ib and shared.ids and addr not in canonical_by_addr:
-                    ib = shared.id_of(addr, _ib_now)     # a beacon told apart, heard by another of its frames
+                # A beacon told apart, heard by another of its frames.
+                _other_frame = not ib and shared.ids and addr not in canonical_by_addr
+                if _other_frame:
+                    ib = shared.id_of(addr, time.time())
                 if ib:
                     # If this MAC also resolves to a private_ble device, DON'T absorb
                     # it into the iBeacon group — let private_ble grouping handle it.
@@ -1658,11 +1660,11 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                         continue
                     ibeacon_addrs.add(addr)
                     _said = rec.get("address_type") or _known_type(addr)
-                    if rec.get("age_s") is not None:
-                        shared.hear(uuid_key, addr, _ib_now - rec["age_s"], _said)
+                    if rec.get("age_s") is not None and not _other_frame:     # only what was sent is heard
+                        shared.hear(uuid_key, addr, rec["age_s"], _said)
                     _ib_adverts.append((addr, ib, uuid_key))
                     _ib_heard.setdefault(uuid_key, {})[addr] = _said
-            await async_tell_apart(hass, shared, _ib_heard, _ib_now)
+            await async_tell_apart(hass, shared, _ib_heard)
 
             def _beacon_group(ib: dict[str, Any], addrs: Any) -> dict[str, Any]:
                 """One beacon, from the adverts of these addresses and no others."""
@@ -2162,6 +2164,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
 
         # (C) iBeacon objects — one per UUID/major/minor key, merged from all rotating MACs
         _obj_store_c = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
+        _moved = shared.moved()
+        _was_key = {new: old for old, new in _moved.items()}
         for uuid_key, g in ibeacon_groups.items():
             all_linked: list[str] = sorted({
                 e for a in g["addrs"] for e in addr_to_entities.get(a, [])
@@ -2203,7 +2207,6 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # For split groups (multiple physical devices sharing same UUID:major:minor),
             # append the MAC suffix so the user can distinguish them.
             _is_split = "_split_from" in g and bool(own_address(uuid_key))
-            _told_apart = shared.ids.get(g["_split_from"]) if _is_split else None
             _default_name = _ib_ble_name or f"iBeacon {g['uuid'][:8]}"
             if _is_split and g["addrs"]:
                 _mac_short = g["addrs"][0][-8:]  # last 8 chars of MAC (XX:XX:XX)
@@ -2232,12 +2235,12 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             }
             if _ib_label:
                 obj_ib["user_label"] = _ib_label
-            if _told_apart:
+            if _is_split and shared.is_shared(g["_split_from"]):
                 obj_ib["ibeacon_shared"] = True
                 # The one that got the name the pack had as one object: its
-                # sensors were made under the id (entity_identity.alternates_of).
-                if _told_apart["heir"] == g["addrs"][0]:
-                    obj_ib["was_key"] = g["_split_from"]
+                # sensors were made under that key (entity_identity.alternates_of).
+                if uuid_key in _was_key:
+                    obj_ib["was_key"] = _was_key[uuid_key]
             objects.append(obj_ib)
 
         # ── Cross-link MAC ↔ iBeacon ↔ entity for the same physical device ──
@@ -3213,7 +3216,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 continue
             # The pack as it was listed before its beacons were told apart is
             # no device any more. The row is held back, like a claimed one above.
-            if shared.is_shared(key):
+            if shared.is_shared(key) or key in _moved:
                 continue
             # Bring it back — compute age_s = original age + time since last seen
             obj_copy = dict(cached_obj)

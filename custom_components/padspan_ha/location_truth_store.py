@@ -32,6 +32,7 @@ from homeassistant.core import HomeAssistant
 from . import location_truth as LT
 from .const import DATA_CALIBRATION, DATA_LOCATION_TRUTH, DATA_MODEL, DOMAIN, LOCATION_TRUTH_STORE_KEY
 from .quiet_errors import note as _quiet_error
+from .shared_beacons import pinned_keys
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -225,7 +226,7 @@ def _spots(coord: Any) -> dict[str, Any] | None:
         return None
     return {"points": points, "site": coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or []),
             "room_at": fj.rooms(dict(mdl.room_geometry_m() or {})), "kind": fr.in_use(cal),
-            "pinned": list(mdl.beacon_positions_m() or {}), "excluded": cal.excluded_sources()}
+            "pinned": sorted(pinned_keys(coord.hass, mdl.beacon_positions_m())), "excluded": cal.excluded_sources()}
 
 
 # ── The Overview's line ───────────────────────────────────────────────────────

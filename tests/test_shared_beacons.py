@@ -20,13 +20,17 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.padspan_ha import beacon_identity as BI
+from custom_components.padspan_ha import guest_tags
 from custom_components.padspan_ha import snapshot_builder as SB
+from custom_components.padspan_ha.alert_store import AlertStore
 from custom_components.padspan_ha.const import (
-    DATA_ALERTS, DATA_DEVICE_REGISTRY, DATA_MODEL, DATA_OBJECT_HISTORY, DATA_OBJECTS, DATA_SETTINGS, DOMAIN,
+    ALERTS_STORE_KEY, DATA_ALERTS, DATA_DEVICE_REGISTRY, DATA_FABRIC, DATA_MODEL, DATA_OBJECT_HISTORY, DATA_OBJECTS,
+    DATA_SETTINGS, DOMAIN, FABRIC_STORE_KEY, OBJECT_HISTORY_STORE_KEY, OBJECT_STORE_KEY, SETTINGS_STORE_KEY,
 )
-from custom_components.padspan_ha.device_registry import DeviceRegistry
+from custom_components.padspan_ha.device_registry import DEVICE_REGISTRY_STORE_KEY, DeviceRegistry
 from custom_components.padspan_ha.object_store import ObjectStore
 from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver
+from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
 
 T0 = 1_800_000_000.0
 POLL = 5.0
@@ -106,24 +110,41 @@ _UID_FRAME = " ".join(["0x00", "0xE8"] + ["0x41"] * 10 + ["0x42"] * 6)
 
 
 class House:
+    """PadSpan's stores as they are, loaded from what was saved (Disk)."""
+
     def __init__(self, monkeypatch, *, labels=None, followed=(), pins=None, alerts=None, history=None, rooms=None) -> None:
         self.air, self.rooms = Air(), rooms or ROOMS
-        self.clock = {"t": T0}
-        monkeypatch.setattr(time, "time", lambda: self.clock["t"])
+        # Seconds since the start, and how far Home Assistant's clock has been put forward or back since.
+        self.t, self.put = 0.0, 0.0
+        monkeypatch.setattr(time, "time", lambda: T0 + self.t + self.put)
+        monkeypatch.setattr(time, "monotonic", lambda: 1000.0 + self.t)
         monkeypatch.setattr("homeassistant.helpers.storage.Store", Disk)
-        self.monkeypatch = monkeypatch
-        self.labels = {k.upper(): {"label": v} for k, v in (labels or {}).items()}
-        self.settings = {"mac_rotation_bridging": True, "followed_addrs": list(followed)}
-        self.pins = copy.deepcopy(pins or {})
-        self.alerts = copy.deepcopy(alerts or {})
-        self.registry: dict = {}
-        if history is not None:
-            Disk.files["padspan_ha.object_history"] = copy.deepcopy(history)
+        monkeypatch.setattr(guest_tags, "Store", Disk)
+        self.monkeypatch, self.hass = monkeypatch, None
+        for key, data in ((OBJECT_STORE_KEY, {k.upper(): {"label": v} for k, v in (labels or {}).items()}),
+                          (SETTINGS_STORE_KEY, {**DEFAULT_SETTINGS, "mac_rotation_bridging": True,
+                                                "followed_addrs": list(followed)}),
+                          (FABRIC_STORE_KEY, {"beacon_positions_m": pins or {}}), (ALERTS_STORE_KEY, alerts or {}),
+                          (DEVICE_REGISTRY_STORE_KEY, {"devices": {}}), (OBJECT_HISTORY_STORE_KEY, history)):
+            if data is not None:
+                Disk.files.setdefault(key, copy.deepcopy(data))
         self.loop = asyncio.new_event_loop()
         self.start()
 
+    labels = property(lambda self: self.hass.data[DOMAIN][DATA_OBJECTS]._data)
+    settings = property(lambda self: self.hass.data[DOMAIN][DATA_SETTINGS].data)
+    pins = property(lambda self: self.hass.data[DOMAIN][DATA_FABRIC].data.setdefault("beacon_positions_m", {}))
+    alerts = property(lambda self: self.hass.data[DOMAIN][DATA_ALERTS].data)
+    registry = property(lambda self: self.hass.data[DOMAIN][DATA_DEVICE_REGISTRY]._devices)
+    shared = property(lambda self: self.hass.data[DOMAIN]["shared_beacons"])
+
     def start(self) -> None:
         """Home Assistant (re)started: memory is gone, the files are not."""
+        if self.hass is not None:
+            for key, data in ((OBJECT_STORE_KEY, self.labels), (SETTINGS_STORE_KEY, self.settings),
+                              (FABRIC_STORE_KEY, {"beacon_positions_m": self.pins}), (ALERTS_STORE_KEY, self.alerts),
+                              (DEVICE_REGISTRY_STORE_KEY, {"devices": self.registry})):
+                Disk.files[key] = copy.deepcopy(data)
         hass = self.hass = SimpleNamespace(
             data={}, states=SimpleNamespace(async_all=lambda *a: [], get=lambda e: None),
             config_entries=SimpleNamespace(async_entries=lambda *a: []))
@@ -131,32 +152,37 @@ class House:
         async def _job(fn, *args):
             return fn(*args)
         hass.async_add_executor_job = _job
+        hass.config = SimpleNamespace(path=lambda *a: "/nowhere/" + "/".join(a))
         objects = ObjectStore.__new__(ObjectStore)
-        objects.hass, objects._data, objects._store = hass, self.labels, Disk(hass, 1, "labels")
+        objects.hass, objects._data, objects._store = hass, {}, Disk(hass, 1, OBJECT_STORE_KEY)
         reg = DeviceRegistry.__new__(DeviceRegistry)
-        reg.hass, reg._devices, reg._index, reg._dirty, reg._store = hass, self.registry, {}, False, Disk(hass, 1, "devices")
+        reg.hass, reg._devices, reg._index, reg._dirty, reg._store = hass, {}, {}, False, Disk(hass, 1, DEVICE_REGISTRY_STORE_KEY)
         reg._ephemeral = __import__("collections").OrderedDict()
-        reg._rebuild_index()
-        settings = SimpleNamespace(data=self.settings, get=lambda k, d=None: self.settings.get(k, d))
+        alerts = AlertStore.__new__(AlertStore)
+        alerts.hass, alerts.store, alerts.data = hass, Disk(hass, 1, ALERTS_STORE_KEY), {}
+        for store in (objects, reg, alerts):
+            self.loop.run_until_complete(store.async_load())
+        settings = SimpleNamespace(data=copy.deepcopy(Disk.files[SETTINGS_STORE_KEY]))
+        settings.get = lambda k, d=None: settings.data.get(k, d)
 
         async def _set(**kw):
-            self.settings.update(kw)
+            settings.data = {**settings.data, **kw}
+            Disk.files[SETTINGS_STORE_KEY] = copy.deepcopy(settings.data)
         settings.async_set = _set
+        fabric = SimpleNamespace(data=copy.deepcopy(Disk.files[FABRIC_STORE_KEY]))
         model = SimpleNamespace(beacon_positions_m=lambda: dict(self.pins))
 
         async def _pin(key, x_m, y_m, floor_id, room="", kind="", label="", map_id=None, **_kw):
+            if self.pin_fails:
+                raise OSError("the disk is full")
             self.pins[key] = {"x_m": x_m, "y_m": y_m, "floor_id": floor_id, "room": room, "kind": kind, "label": label}
 
         async def _unpin(key):
             self.pins.pop(key, None)
+        self.pin_fails = False
         model.async_set_beacon_position_m, model.async_remove_beacon_position_m = _pin, _unpin
-        alerts = SimpleNamespace(data=self.alerts, get_config=lambda a: self.alerts.get(a))
-
-        async def _alert(addr, cfg, padspan_id=None):
-            self.alerts[addr] = cfg
-        alerts.async_save_config = _alert
         hass.data[DOMAIN] = {DATA_SETTINGS: settings, DATA_OBJECTS: objects, DATA_DEVICE_REGISTRY: reg,
-                             DATA_MODEL: model, DATA_ALERTS: alerts}
+                             DATA_FABRIC: fabric, DATA_MODEL: model, DATA_ALERTS: alerts}
         resolver = PrivateBLEResolver(hass)
 
         async def _res(_h):
@@ -165,13 +191,25 @@ class House:
             known_type=lambda _a: None,
             get_snapshot=lambda max_ads=5000, max_age_s=14400: {
                 "radios": [{"source": s, "name": s, "area_name": r} for s, r in self.rooms.items()],
-                "advertisements": self.air.adverts(self.clock["t"] - T0), "diag": {"ok": True, "errors": []}})
+                "advertisements": self.heard(max_age_s), "diag": {"ok": True, "errors": []}})
         self.monkeypatch.setattr(SB, "get_bluetooth_live", lambda _h: bl)
         self.monkeypatch.setattr(SB, "_get_ble_resolver", _res)
 
+    # What an advert's age reads after the clock was put right: worked out again from the receiver's own
+    # count (True), or from the clock time it was noted at, so wrong by the step (False).
+    recounted = True
+    put_at = 0.0
+
+    def heard(self, max_age_s: float) -> list[dict]:
+        rows = self.air.adverts(self.t)
+        for r in rows:
+            if not self.recounted and self.t - r["age_s"] < self.put_at:
+                r["age_s"] += self.put
+        return sorted((r for r in rows if r["age_s"] <= max_age_s), key=lambda r: r["age_s"])
+
     def at(self, t: float) -> dict:
         """One poll at `t` seconds: {object key: object}."""
-        self.clock["t"] = T0 + t
+        self.t = t
         self.snap = self.loop.run_until_complete(SB._build_live_snapshot(self.hass))
         self.diag = self.snap["objects"]["summary"]["resolver"]
         assert not self.diag["errors"], self.diag["errors"]
@@ -256,6 +294,7 @@ def test_the_poll_gives_each_beacon_its_own_steady_room_and_spot(house) -> None:
         h.air.add(mac, at, on=i * 0.13, said="public")
     clock, box = sim.Clock(), [None]
     hass = MagicMock()
+    hass.async_create_task = hass.async_create_background_task = lambda coro, *_a, **_kw: coro.close()       # background work is not what is tested
     hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data=dict(DEFAULT_SETTINGS)), DATA_MODEL: sim.FakeModel()}}
     with sim._patched(clock, sim.FakeManager([]), box):
         poll = PC.PresenceCoordinator(hass)
@@ -384,19 +423,22 @@ def test_a_phone_sending_the_packs_id_is_one_object_beside_the_pack(house) -> No
 def test_the_rule_needs_both_addresses_over_the_same_ten_minutes() -> None:
     """The rule by itself: the same hearings one after the other prove nothing,
     and a private address needs three hours."""
+    def hears(s: BI.SharedBeacons, mac: str, at: float, said: str) -> None:
+        s.tick(T0 + at, at)
+        s.hear(PACK_ID, mac, 0.0, said)
     for said, need in (("public", BI.SHARED_S), ("random", BI.SHARED_MAY_ROTATE_S)):
         s = BI.SharedBeacons()
         for i in range(int(need / 60)):
-            s.hear(PACK_ID, A, i * 60.0, said)
-            s.hear(PACK_ID, B, i * 60.0 + 5, said)
-            assert not s.prove(PACK_ID, T0) or i * 60.0 >= need
-        s.hear(PACK_ID, A, need + 60, said)
-        s.hear(PACK_ID, B, need + 65, said)
-        assert s.prove(PACK_ID, T0) and s.is_shared(PACK_ID)
+            hears(s, A, i * 60.0, said)
+            hears(s, B, i * 60.0 + 5, said)
+            assert not s.prove(PACK_ID, {}, {}) or i * 60.0 >= need
+        hears(s, A, need + 60, said)
+        hears(s, B, need + 65, said)
+        assert s.prove(PACK_ID, {}, {}) and s.is_shared(PACK_ID)
     s = BI.SharedBeacons()
     for i in range(2000):
-        s.hear(PACK_ID, A if i < 1000 else B, i * 5.0, "public")
-    assert not s.prove(PACK_ID, T0)
+        hears(s, A if i < 1000 else B, i * 5.0, "public")
+    assert not s.prove(PACK_ID, {}, {})
 
 
 # ── (d) what a person made ───────────────────────────────────────────────────
@@ -434,8 +476,7 @@ def test_beacons_a_person_named_apart_are_apart_from_the_first_poll(house) -> No
     h.run(0, 120, each)
     # C and D have no name; the marks on the one object are kept for one of
     # them, with the name it was shown by, for when it is heard again.
-    assert h.settings["followed_addrs"][:2] == [PACK_ID.upper(), A]
-    assert h.settings["followed_addrs"][2:] == [f"{PACK_ID}:{C}".upper()]
+    assert h.settings["followed_addrs"] == [f"{PACK_ID}:{C}".upper(), A]
     h.air.add(C, AT[C], said="public", on=125.0)
     assert h.at(130.0)[f"{PACK_ID}:{C}"]["user_label"] == "iBeacon e2c56db5"
 
@@ -467,10 +508,10 @@ def test_marks_on_the_one_object_go_to_the_one_beacon_without_a_name(house) -> N
     assert h.settings["padspan_automations"] == [{"trigger": "arrive", "device_key": mine, "entity_id": "light.hall"}]
     assert objs[mine]["user_label"] == "Keys" and objs[mine]["was_key"] == PACK_ID
     assert objs[f"{PACK_ID}:{A}"]["user_label"] == "Toolbox" and "was_key" not in objs[f"{PACK_ID}:{A}"]
-    assert mine.upper() in h.settings["followed_addrs"] and PACK_ID.upper() in h.settings["followed_addrs"]
+    assert h.settings["followed_addrs"] == [mine.upper()]
     assert h.pins[mine]["room"] == "Kitchen" and PACK_ID not in h.pins
-    assert h.alerts[mine]["on_arrive"] is True
-    assert h.labels[PACK_ID.upper()]["label"] == "Keys", "the old name is never deleted"
+    assert set(h.alerts) == {mine} and h.alerts[mine]["on_arrive"] is True
+    assert h.labels[mine.upper()]["label"] == "Keys" and PACK_ID.upper() not in h.labels
 
 
 def test_marks_go_to_the_beacon_that_already_wears_the_name(house) -> None:
@@ -490,6 +531,25 @@ def test_with_every_beacon_named_the_old_name_and_pin_stay_where_they_are(house)
     assert {o["user_label"] for o in _of(objs).values()} == {"Toolbox", "Wash bag"}
     assert set(h.pins) == {PACK_ID} and h.labels[PACK_ID.upper()]["label"] == "Keys"
     assert not any("was_key" in o for o in _of(objs).values())
+    # What only watches the device goes to the one heard last.
+    last = h.settings["followed_addrs"]
+    assert len(last) == 1 and last[0].lower()[:-18] == PACK_ID and set(h.alerts) == {f"{PACK_ID}:{last[0][-17:]}"}
+
+
+def test_a_saved_id_and_the_label_on_it_go_with_the_beacon(house) -> None:
+    """The label only in the device list, as older versions kept it: the saved
+    id is what its Home Assistant device and its guest tag go by."""
+    h = house()
+    h.registry["ps_00000000000a"] = {"padspan_id": "ps_00000000000a", "label": "Keys", "identities": [
+        {"kind": "ibeacon", "value": PACK_ID}, {"kind": "ibeacon", "value": PACK_ID.upper()}]}
+    h.start()
+    _pack(h.air, (A, B), said="public")
+    h.run(0, PROVEN_BY)
+    objs = h.run(PROVEN_BY + 5, PROVEN_BY + 10)
+    heir = next(k for k, o in _of(objs).items() if o.get("was_key"))
+    assert objs[heir]["user_label"] == "Keys" and objs[heir]["padspan_id"] == "ps_00000000000a"
+    assert [k for k, o in _of(objs).items() if o.get("user_label")] == [heir]
+    assert {i["value"] for i in h.registry["ps_00000000000a"]["identities"]} == {heir}
 
 
 def test_marks_are_carried_once(house) -> None:
@@ -600,6 +660,365 @@ def test_a_house_without_a_shared_id_keeps_its_keys_and_writes_no_file(house) ->
     assert objs[f"ibeacon:{OWN}:1:1"]["user_label"] == "Dog"
     assert "padspan_ha.shared_beacons" not in Disk.files
     assert not any("was_key" in o for o in objs.values())
+
+
+# ── Backups ──────────────────────────────────────────────────────────────────
+#
+# Through the panel's own commands (ws_backup), on the stores as they are.
+
+KEYS_PIN = {"x_m": 1.0, "y_m": 2.0, "floor_id": "main", "room": "Kitchen", "kind": "", "label": "Keys"}
+
+
+def _ws(h: House, command, **msg) -> dict:
+    from unittest.mock import MagicMock
+    conn = MagicMock()
+    h.loop.run_until_complete(command(h.hass, conn, {"id": 1, **msg}))
+    assert not conn.send_error.called, conn.send_error.call_args
+    return conn.send_result.call_args[0][1]
+
+
+def _backup(h: House, monkeypatch) -> str:
+    from custom_components.padspan_ha import ws_backup
+
+    async def _written(_h, key):
+        return key in Disk.files
+    monkeypatch.setattr(ws_backup, "_store_file_written", _written)
+    return _ws(h, ws_backup.ws_store_backup_create)["backup_id"]
+
+
+def _restore(h: House, backup_id: str, **msg) -> None:
+    from custom_components.padspan_ha import ws_backup
+    _ws(h, ws_backup.ws_store_backup_restore, backup_id=backup_id, **msg)
+
+
+def _wears_the_marks(h: House, objs: dict, key: str, name: str = "Keys") -> None:
+    """The name, follow, pin and alert made on the one object are this beacon's, and no other's."""
+    assert objs[key]["user_label"] == name
+    assert [f for f in h.settings["followed_addrs"] if f.startswith(PACK_ID.upper())] == [key.upper()]
+    assert {k: v["room"] for k, v in h.pins.items()} == {key: "Kitchen"} and set(h.alerts) == {key}
+    for other in _of(objs):
+        assert other == key or objs[other].get("user_label") not in ("Keys", name)
+
+
+def test_a_backup_from_before_the_split_gives_its_marks_to_the_same_beacon(house, monkeypatch) -> None:
+    """Restored, they came back under the bare id, which is no object any
+    more, and nothing carried them again: the name, pin, follow and alert were
+    gone from every screen."""
+    h = _merged_house(house)
+    _pack(h.air, (A, B), said="public")
+    h.run(0, 60)
+    before = _backup(h, monkeypatch)
+    objs = h.run(65, PROVEN_BY)
+    heir = next(k for k, o in _of(objs).items() if o.get("was_key"))
+    _wears_the_marks(h, objs, heir)
+    _restore(h, before)
+    # The other beacon is the last one heard now: it must not be what decides.
+    h.air.senders[0 if heir.endswith(A) else 1]["off"] = PROVEN_BY
+    _wears_the_marks(h, h.run(PROVEN_BY + 5, PROVEN_BY + 20), heir)
+    h.start()
+    _wears_the_marks(h, h.run(PROVEN_BY + 60, PROVEN_BY + 80), heir)
+
+
+@pytest.mark.parametrize("store", [OBJECT_STORE_KEY, SETTINGS_STORE_KEY, FABRIC_STORE_KEY, ALERTS_STORE_KEY])
+def test_restoring_one_store_carries_what_came_back_with_it(house, monkeypatch, store) -> None:
+    h = _merged_house(house)
+    _pack(h.air, (A, B), said="public")
+    h.run(0, 60)
+    before = _backup(h, monkeypatch)
+    objs = h.run(65, PROVEN_BY)
+    heir = next(k for k, o in _of(objs).items() if o.get("was_key"))
+    _restore(h, before, store_keys=[store])
+    _wears_the_marks(h, h.run(PROVEN_BY + 5, PROVEN_BY + 20), heir)
+
+
+def _a_new_machine(h: House, house) -> House:
+    """Only the backups come with it; the same beacons are around."""
+    kept = {"padspan_ha.backups": Disk.files["padspan_ha.backups"]}
+    air = h.air
+    Disk.files = copy.deepcopy(kept)
+    new = house()
+    new.air = air
+    return new
+
+
+@pytest.mark.parametrize("with_the_file", [True, False])
+def test_on_a_new_machine_the_marks_stay_with_the_beacon_that_has_them(house, monkeypatch, with_the_file) -> None:
+    """Renamed since, its name is no longer the pack's old one: the next proof
+    gave "Keys", its follow and its alert to the other beacon."""
+    h = _merged_house(house)
+    _pack(h.air, (A, B), said="public")
+    objs = h.run(0, PROVEN_BY)
+    heir = next(k for k, o in _of(objs).items() if o.get("was_key"))
+    _label(h, monkeypatch, heir, "Spare keys")
+    h.run(PROVEN_BY + 5, PROVEN_BY + 10)
+    after = _backup(h, monkeypatch)
+    if not with_the_file:
+        del Disk.files["padspan_ha.backups"]["backups"][0]["stores"]["padspan_ha.shared_beacons"]
+    h = _a_new_machine(h, house)
+    h.at(PROVEN_BY + 20)
+    _restore(h, after)
+    if with_the_file:
+        assert PACK_ID not in h.at(PROVEN_BY + 25), "known from the backup: nobody waits ten minutes again"
+    objs = h.run(PROVEN_BY + 30, 2 * PROVEN_BY + 60)
+    assert PACK_ID not in objs
+    _wears_the_marks(h, objs, heir, "Spare keys")
+
+
+def test_an_older_backup_does_not_make_a_pack_one_again(house, monkeypatch) -> None:
+    """Its file knows one shared id; another was told apart since."""
+    h = house()
+    _pack(h.air, (A, B), said="public")
+    h.run(0, PROVEN_BY)
+    before = _backup(h, monkeypatch)
+    _pack(h.air, (C, D), (OWN, 5, 6), said="public")
+    h.run(PROVEN_BY + 5, 2 * PROVEN_BY + 20)
+    other = f"ibeacon:{OWN}:5:6"
+    assert h.shared.is_shared(other)
+    _restore(h, before)
+    objs = h.run(2 * PROVEN_BY + 25, 2 * PROVEN_BY + 30)
+    assert PACK_ID not in objs and other not in objs
+    h.start()
+    objs = h.run(2 * PROVEN_BY + 60, 2 * PROVEN_BY + 70)
+    assert PACK_ID not in objs and other not in objs
+
+
+# ── Everything that names the one object ─────────────────────────────────────
+
+def _everywhere(h: House) -> None:
+    h.settings.update({
+        "atlas_3d_director_people": [{"key": f"beacon:{PACK_ID}", "rooms": ["Kitchen"]}, {"key": "person.sam", "rooms": []}],
+        "beacon_tune_disabled": ["ble:x", PACK_ID], "room_tag_map": {"Kitchen": [PACK_ID]}})
+    h.hass.data[DOMAIN]["coordinator"] = SimpleNamespace(room_tag_map={"Kitchen": [PACK_ID, "ble:x"]})
+    Disk.files["padspan_ha.guests"] = {"sessions": {}, "tags": {"ps_00000000000a": {
+        "pid": "ps_00000000000a", "label": "Keys", "key": PACK_ID, "keys": [PACK_ID, A, B], "kind": "ibeacon"}}}
+
+
+def _named_everywhere(h: House, key: str) -> None:
+    assert h.settings["atlas_3d_director_people"] == [{"key": f"beacon:{key}", "rooms": ["Kitchen"]},
+                                                      {"key": "person.sam", "rooms": []}]
+    assert h.settings["beacon_tune_disabled"] == ["ble:x", key] and h.settings["room_tag_map"] == {"Kitchen": [key]}
+    assert h.hass.data[DOMAIN]["coordinator"].room_tag_map == {"Kitchen": [key, "ble:x"]}
+    tag = Disk.files["padspan_ha.guests"]["tags"]["ps_00000000000a"]
+    assert tag["key"] == key and PACK_ID not in tag["keys"]
+    mac = key[-17:]
+    assert not {A, B} - {mac} & set(tag["keys"]), "another beacon of the pack is not this guest's tag"
+
+
+def test_everything_that_named_the_one_object_names_its_beacon(house) -> None:
+    h = _merged_house(house, labels={A: "Toolbox"})
+    assert guest_tags.STORE_KEY == "padspan_ha.guests"
+    _everywhere(h)
+    _pack(h.air, (A, B), said="public")
+    h.run(0, PROVEN_BY)
+    _named_everywhere(h, f"{PACK_ID}:{B}")
+
+
+def test_a_pin_that_cannot_be_saved_holds_nothing_else_back_and_is_tried_again(house) -> None:
+    """The pin's failure skipped the follow, the settings and the alert, and
+    all of it counted as done."""
+    h = _merged_house(house)
+    _everywhere(h)
+    _pack(h.air, (A, B), said="public")
+    h.pin_fails = True
+    objs = h.run(0, PROVEN_BY)
+    heir = next(k for k, o in _of(objs).items() if o.get("user_label") == "Keys")
+    assert set(h.pins) == {PACK_ID} and set(h.alerts) == {heir}
+    assert h.settings["followed_addrs"] == [heir.upper()]
+    _named_everywhere(h, heir)
+    h.pin_fails = False
+    h.run(PROVEN_BY + 5, PROVEN_BY + 900, step=20)
+    assert {k: v["room"] for k, v in h.pins.items()} == {heir: "Kitchen"}
+
+
+# ── The pinned beacon's own points ───────────────────────────────────────────
+
+def _auto_points(device: str, n: int, start: int = 0) -> list[dict]:
+    return [{"id": f"cp_{device[-5:]}_{i}", "label": "[auto] Keys", "device_id": device, "x_m": 1.0, "y_m": 2.0,
+             "floor_id": "main", "collected_at": f"2026-12-01T00:{start + i:02d}:00+00:00",
+             "scanner_readings": [{"source": "kit", "mean_rssi": -60.0}]} for i in range(n)]
+
+
+def _pinned_house(house, points: list[dict]) -> tuple[House, object, str]:
+    from unittest.mock import AsyncMock
+
+    from custom_components.padspan_ha.calibration_store import CalibrationStore
+    from custom_components.padspan_ha.const import DATA_CALIBRATION
+    h = _merged_house(house)
+    cal = CalibrationStore.__new__(CalibrationStore)
+    cal.hass, cal.store, cal.data = h.hass, SimpleNamespace(async_save=AsyncMock()), {"points": points, "model": {}}
+    cal.rf_points_changed = lambda: None
+    h.hass.data[DOMAIN][DATA_CALIBRATION] = cal
+    _pack(h.air, (A, B), said="public")
+    objs = h.run(0, PROVEN_BY)
+    heir = next(k for k, o in _of(objs).items() if o.get("was_key"))
+    assert set(h.pins) == {heir}
+    return h, cal, heir
+
+
+def test_the_one_objects_points_are_still_a_pinned_beacons(house) -> None:
+    """The pin went to its beacon and the points kept the id they were taken
+    under: 50 "from a beacon that is no longer pinned", with a button to
+    delete them."""
+    from custom_components.padspan_ha import location_truth_store as LTS
+    from custom_components.padspan_ha import ws_calibration as WC
+    points = _auto_points(PACK_ID, 50) + _auto_points("ble:gone", 3)
+    before = copy.deepcopy(points)
+    h, cal, heir = _pinned_house(house, points)
+    assert cal.unpinned_auto(h.hass.data[DOMAIN][DATA_MODEL].beacon_positions_m()) == {"ble:gone": 3}
+    assert WC._unpinned(cal, h.hass) == {"beacons": 1, "points": 3}
+    assert cal.data["points"] == before
+    assert PACK_ID in LTS.pinned_keys(h.hass, h.pins) and heir in LTS.pinned_keys(h.hass, h.pins)
+
+
+def test_the_cap_counts_the_one_objects_points_with_its_beacons(house) -> None:
+    """Fifty a beacon, the oldest going: it started again from none."""
+    h, cal, heir = _pinned_house(house, _auto_points(PACK_ID, 50))
+    new = _auto_points(heir, 2, start=55)
+    cal.data["points"] += new
+    assert cal._trim_auto_points(50) == 2
+    kept = cal.data["points"]
+    assert len(kept) == 50 and all(p in kept for p in new)
+    assert min(p["collected_at"] for p in kept) == "2026-12-01T00:02:00+00:00"
+
+
+def test_unpinning_it_takes_those_points_too(house, monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from custom_components.padspan_ha import ws_fabric as WF
+    h, cal, heir = _pinned_house(house, _auto_points(PACK_ID, 5) + _auto_points("ble:gone", 3))
+    cal.data["points"] += _auto_points(heir, 2, start=55)
+    monkeypatch.setattr(WF, "_auto_backup", AsyncMock(return_value="bk_1"))
+    assert _ws(h, WF.ws_fabric_beacon_remove, key=heir)["auto_removed"] == 7
+    assert {p["device_id"] for p in cal.data["points"]} == {"ble:gone"}
+
+
+def test_those_points_are_safe_before_the_first_build_and_right_after_a_restore(house, monkeypatch) -> None:
+    """Calibration opened as Home Assistant starts, before any build has read
+    which beacon has the pin; and in the seconds between a restore, which puts
+    the pin back on the id, and the next build."""
+    from custom_components.padspan_ha import ws_calibration as WC
+    from custom_components.padspan_ha.const import DATA_CALIBRATION
+    h, cal, heir = _pinned_house(house, _auto_points(PACK_ID, 50))
+    h.start()
+    h.hass.data[DOMAIN][DATA_CALIBRATION], cal.hass = cal, h.hass
+    monkeypatch.setattr(WC, "_heldout", lambda _h: None)
+    monkeypatch.setattr(WC.fabric_refresh, "summary", lambda _h: None)
+    cal.list_points = lambda: cal.data["points"]
+    assert "shared_beacons" not in h.hass.data[DOMAIN]
+    assert _ws(h, WC.ws_calibration_get)["unpinned_auto"] == {"beacons": 0, "points": 0}
+    assert _ws(h, WC.ws_calibration_unpinned_auto_remove)["removed"] == 0
+    h.run(PROVEN_BY + 5, PROVEN_BY + 10)
+    cal.data["points"] += _auto_points(heir, 3, start=55)
+    h.pins[PACK_ID] = h.pins.pop(heir)          # the fabric as a backup had it
+    assert WC._unpinned(cal, h.hass) == {"beacons": 0, "points": 0}
+
+
+def test_two_first_readers_share_one_record(house) -> None:
+    """A build and the Calibration screen asking at once: what one proves, the other must know."""
+    from custom_components.padspan_ha.shared_beacons import async_shared_beacons
+    h = house()
+
+    async def both():
+        return await asyncio.gather(async_shared_beacons(h.hass), async_shared_beacons(h.hass))
+
+    class Slow(Disk):
+        async def async_load(self):
+            await asyncio.sleep(0)
+            return await super().async_load()
+    h.monkeypatch.setattr("homeassistant.helpers.storage.Store", Slow)
+    one, two = h.loop.run_until_complete(both())
+    assert one is two is h.shared
+
+
+# ── The clock, the other frames, and memory ──────────────────────────────────
+
+@pytest.mark.parametrize("recounted", [True, False], ids=["ages worked out again", "ages wrong by the step"])
+@pytest.mark.parametrize("step", [6 * 3600.0, -6 * 3600.0, 90.0, -90.0])
+@pytest.mark.parametrize("said", ["random", None])
+def test_a_clock_put_right_proves_nothing(house, step, recounted, said) -> None:
+    """A Pi without a clock of its own starts with the wrong time and is put
+    right minutes later: a phone's old and new address then seemed to have been
+    in use together for six hours, and it was two beacons for good."""
+    h = house()
+    key = f"ibeacon:{OWN}:100:1"
+    _rotating(h.air, (OWN, 100, 1), every=487.0, hours=0.8, said=said)
+    seen = lambda t, o: _of(o, key).keys() == {key} or pytest.fail(f"{t}: {list(_of(o, key))}")     # noqa: E731
+    h.run(0, 1200, seen)
+    h.put, h.put_at, h.recounted = step, 1200.0, recounted
+    h.run(1202, 2800, seen)
+    assert not h.shared.is_shared(key)
+
+
+def test_a_pack_is_still_told_apart_after_the_clock_was_put_right(house) -> None:
+    h = house()
+    _pack(h.air, (A, B), said="public")
+    h.run(0, 300)
+    h.put, h.put_at = 6 * 3600.0, 300.0
+    h.run(305, 300 + PROVEN_BY + 60)
+    assert h.shared.is_shared(PACK_ID)
+
+
+def test_a_beacon_that_stopped_sending_the_id_is_not_listed_under_it_for_ever(house) -> None:
+    """Its other frame was given the pack's id, and that counted as having
+    sent it: five days on it was still one of the pack."""
+    h = house()
+    _pack(h.air, (A, B), said="public")
+    h.run(0, PROVEN_BY)
+    h.air.senders[0]["off"] = PROVEN_BY
+    h.air.add(A, AT[A], said="public", on=PROVEN_BY + 1, eddystone_first=1e12, name="Scale")
+    assert _of(h.at(PROVEN_BY + 3600))[f"{PACK_ID}:{A}"]["age_s"] < 60
+    objs = h.run(PROVEN_BY + 7200, PROVEN_BY + 4 * 86400, step=3600)
+    assert objs[f"ble:{A}"]["age_s"] < 60
+    assert f"{PACK_ID}:{A}" not in objs or objs[f"{PACK_ID}:{A}"]["age_s"] > 86400
+    assert objs[f"{PACK_ID}:{B}"]["age_s"] < 60
+
+
+def test_a_beacon_on_a_private_looking_address_joins_the_pack_once_it_has_kept_it(house) -> None:
+    """One that a radio calls random, with a private address's top bits, that
+    comes after the proof: it stayed "whoever else sends this id" for ever. It
+    takes three hours, longer than anything keeps an address it changes."""
+    late = "4C:10:20:30:40:50"
+    h = house()
+    h.air.add(A, AT[A], said="public", period=4.0)
+    h.air.add(B, AT[B], said="public", period=4.0, on=1.0)
+    h.run(0, PROVEN_BY)
+    h.air.add(late, AT[C], said="random", period=4.0, on=1000.0)
+    rest = f"{PACK_ID}:{BI.CHANGING}"
+    objs = h.run(1010, 1000 + 2.9 * 3600, step=30)
+    assert _of(objs).keys() == {f"{PACK_ID}:{A}", f"{PACK_ID}:{B}", rest}
+    _label(h, pytest.MonkeyPatch(), rest, "Cup")
+    h.settings["followed_addrs"].append(rest.upper())
+    objs = h.run(1000 + 2.95 * 3600, 1000 + 3.2 * 3600, step=30)
+    assert _of(objs).keys() == {f"{PACK_ID}:{A}", f"{PACK_ID}:{B}", f"{PACK_ID}:{late}"}
+    assert objs[f"{PACK_ID}:{late}"]["user_label"] == "Cup"
+    assert h.settings["followed_addrs"] == [f"{PACK_ID}:{late}".upper()]
+
+
+@pytest.mark.parametrize("said", ["random", None])
+@pytest.mark.parametrize("every, sent", [(1.3, 1), (60.0, 12)], ids=["every second", "every minute"])
+def test_a_beacon_on_ever_new_addresses_is_not_remembered_for_days(said, every, sent) -> None:
+    """Fully random addresses, half of which look like ones that keep: 27,000
+    a day, each for a week."""
+    import random
+    rng = random.Random(1)
+    s, t, n, most = BI.SharedBeacons(), 0.0, 0, 0
+    while t < 86400:
+        mac = ":".join(f"{rng.randrange(256):02X}" for _ in range(6))
+        for i in range(sent):
+            s.tick(T0 + t + i * every / sent, t + i * every / sent)
+            s.hear(PACK_ID, mac, 0.0, said)
+        t, n = t + every, n + 1
+        most = max(most, len(s._use.get(PACK_ID, ())))
+    assert n > 1400 and most < 1200 and not s.prove(PACK_ID, {}, {})
+
+
+def test_passing_beacons_with_ids_of_their_own_are_forgotten_too() -> None:
+    """Every car in the street has an id of its own."""
+    s = BI.SharedBeacons()
+    for i in range(50_000):
+        s.tick(T0 + i * 5.0, i * 5.0)
+        s.hear(f"ibeacon:{OWN}:{i // 65536}:{i % 65536}", f"C4:{i % 256:02X}:{i // 256 % 256:02X}:{i // 65536:02X}:00:01", 0.0, "public")
+    assert len(s._use) < 1500
 
 
 # ── The sensors ──────────────────────────────────────────────────────────────
