@@ -82,7 +82,7 @@ const ALL = ["vacuum", "mop", "both"];
   check("marked", marked() === "last" && part().textContent.endsWith("PadSpan leaves the robovac's own mode as it is."), part().textContent);
   // Under what starts a clean, before the robovac's map.
   const text = sheet().textContent, at = (x) => text.indexOf(x);
-  check("place", at("Full house") > 0 && at("Full house") < at("New cleans start as") && at("New cleans start as") < at("The robot's map")
+  check("place", at("Full house") > 0 && at("Full house") < at("New cleans start as") && at("New cleans start as") < at("The robovac's map")
     && at("Setup and results") > at("New cleans start as"), text);
   RC.closeRobovacCard();
   // Each saved choice is the one marked, and says what it does and what it leaves alone.
