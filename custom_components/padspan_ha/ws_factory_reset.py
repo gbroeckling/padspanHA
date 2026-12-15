@@ -100,7 +100,7 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         return {
             "room_fingerprints": {},
             "transition_counts": {},
-            "bounce_counts": {},
+            "lately": {"day": "", "bounces": {}, "moves": {}},
             "floor_pairs": {},
             "stats": {"total_observations": 0, "learning_since": None, "days_active": 0},
         }

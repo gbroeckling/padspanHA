@@ -78,6 +78,13 @@ def test_flicker_between_two_rooms_is_never_a_usual_move():
     assert h.moves == [] and h.bounces == [("Kitchen", "Office")] * 40, "flicker, counted as that"
 
 
+def test_an_errand_of_a_minute_or_two_is_neither():
+    h = House().stay("Kitchen", 600)
+    for s in (60, 90, 110):
+        h.stay("Bath", s).stay("Kitchen", 600)
+    assert h.moves == [] and h.bounces == []
+
+
 def test_the_room_passed_through_is_not_where_it_went():
     assert House().stay("Kitchen", 600).stay("Hall", 30).stay("Office", 300).moves == [("Kitchen", "Office")]
 

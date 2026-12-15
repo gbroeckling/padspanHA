@@ -139,3 +139,4 @@ def test_a_beacon_told_apart_from_its_pack_is_still_one_test_spot():
     alone = tested([_pt(3.0, 9.0, "West", 1, dev=bare)])
     assert tested([_pt(3.0, 9.0, "West", 1, dev=bare), _pt(3.0, 9.0, "West", 2, dev=a)]) == alone
     assert tested([_pt(3.0, 9.0, "West", 1, dev=a), _pt(8.0, 9.0, "East", 2, dev=b)]) == alone + 1
+    assert tested([_pt(3.0, 9.0, "West", 0, dev=bare), _pt(3.0, 9.0, "West", 1, dev=a), _pt(8.0, 9.0, "East", 2, dev=b)]) == alone + 1

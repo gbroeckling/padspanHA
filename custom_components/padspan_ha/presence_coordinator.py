@@ -156,6 +156,8 @@ ADAPTIVE_DWELL_S: float = 120.0
 ADAPTIVE_MOVE_GAP_S: float = 600.0
 # A room whose motion sensor says nobody is there just now is asked again this often, for as long as the device stays.
 ADAPTIVE_MOVE_ASK_S: float = 30.0
+# Shown in another room for less than this and straight back: flicker. Longer, and somebody may really have gone there.
+ADAPTIVE_BOUNCE_S: float = 45.0
 # The calibration points' match says something about a floor from here (it may overrule a room from here too).
 _KNN_SAYS: float = 0.30
 
@@ -1342,8 +1344,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._adaptive_last_vec: dict[str, dict[str, float]] = {}
         # {key: (room, monotonic s it was last seen there)} — the last room each device stayed in (_adaptive_move)
         self._adaptive_settled: dict[str, tuple[str, float]] = {}
-        # {key: the other room it is in for now, or (monotonic s) when its new room's sensors last said nobody is there}
-        self._adaptive_look: dict[str, str | float] = {}
+        # {key: (the other room it is in for now, monotonic s since when), or when (monotonic s) its new room's sensors
+        # last said nobody is there}
+        self._adaptive_look: dict[str, tuple[str, float] | float] = {}
         # Save counter — only persist to disk every N observations (not every poll)
         self._adaptive_save_counter: int = 0
         # ── Automation tracking ───────────────────────────────────────────────
@@ -4328,8 +4331,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Until 2026-12-14 a move was added beside an observation, at the poll the room changed: the one poll where the
         two minutes an observation wants are never up, so none was added from the day those two minutes came in. A
         device flickering between two rooms never settles, so it never makes the flicker a usual move
-        (transition_prior lets one through the velocity gate more easily): a short look into another room and straight
-        back is counted as that, a bounce, which System Critics reads as two rooms mixed up (ws_diagnostics). Only
+        (transition_prior lets one through the velocity gate more easily): shown in another room for less than
+        ADAPTIVE_BOUNCE_S and straight back is counted as that, a bounce, which System Critics reads as two rooms mixed
+        up (ws_diagnostics); a minute or two there is somebody's errand, and counts as neither. Only
         polls that heard the device (the caller's _live_ema): one that is away stays listed in its last room, and its
         coming back elsewhere is no move. Rooms PadSpan is often wrong about count none (_learned_ok); one whose own
         sensors say nobody is there is asked again while the device stays (_room_corroborated: a motion sensor clears
@@ -4340,12 +4344,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if was and was[0] == room:
             self._adaptive_settled[key] = (room, now_mono)
             seen = self._adaptive_look.pop(key, None)
-            if ad and isinstance(seen, str):
-                ad.record_bounce(room, seen)
+            if ad and isinstance(seen, tuple) and now_mono - seen[1] < ADAPTIVE_BOUNCE_S:
+                ad.record_bounce(room, seen[0])
+                self._adaptive_saved(ad)
             return
         if start and now_mono - start < ADAPTIVE_DWELL_S:
-            if was:
-                self._adaptive_look[key] = room
+            seen = self._adaptive_look.get(key)
+            if was and not (isinstance(seen, tuple) and seen[0] == room):
+                self._adaptive_look[key] = (room, now_mono)
             return
         move = was is not None and bool(start) and start - was[1] <= ADAPTIVE_MOVE_GAP_S and bool(ad) \
             and self._learned_ok(was[0]) and self._learned_ok(room)

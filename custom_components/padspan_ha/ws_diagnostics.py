@@ -669,15 +669,17 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
                         out[pair] = out.get(pair, 0) + count
             return out
 
-        pair_counts = _pairs((ad.data or {}).get("bounce_counts"))
-        moved = _pairs((ad.data or {}).get("transition_counts"))
+        from .adaptive_store import lately_of  # noqa: PLC0415
+        lately = lately_of(ad.data if isinstance(ad.data, dict) else {})
+        pair_counts = _pairs(lately["bounces"])
+        moved = _pairs(lately["moves"])
 
         # Sort by count descending — top confused pairs first
         sorted_pairs = sorted(pair_counts.items(), key=lambda x: x[1], reverse=True)
 
         for (room_a, room_b), count in sorted_pairs:
             if count < 10:
-                break  # somebody fetching something
+                break  # now and then is nothing
             # Of all the times it changed between these two: how often it was straight back.
             rate = round(count / (count + moved.get((room_a, room_b), 0)), 3)
             if rate < 0.5:
@@ -685,7 +687,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
             confusion_matrix.append({
                 "room_a": room_a,
                 "room_b": room_b,
-                "count": count,
+                "count": round(count),
                 "rate": rate,
             })
 

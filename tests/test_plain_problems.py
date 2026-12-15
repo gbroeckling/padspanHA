@@ -104,8 +104,8 @@ def every_check(monkeypatch):
         return {"ble": {"radios": [{"source": "AA:BB", "name": "Hall proxy"}]}}
     monkeypatch.setattr(snapshot_builder, "_live_snapshot", _snap)
     adaptive = SimpleNamespace(data={
-        "transition_counts": {"Kitchen": {"Hall": 8}, "Hall": {"Kitchen": 6}},
-        "bounce_counts": {"Kitchen": {"Hall": 30}, "Hall": {"Kitchen": 25}},
+        "lately": {"day": "", "moves": {"Kitchen": {"Hall": 8}, "Hall": {"Kitchen": 6}},
+                   "bounces": {"Kitchen": {"Hall": 30}, "Hall": {"Kitchen": 25}}},
         "room_fingerprints": {"Kitchen": {"AA:BB": {"n": 20, "var": 40.0}}},
         "stats": {"total_observations": 0},
     })
