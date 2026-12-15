@@ -185,7 +185,8 @@ def start_mode_of(vs: Any) -> str:
 
 
 async def apply_start_mode(drv: Any, vs: Any, *, context=None) -> bool:
-    """Before every clean PadSpan starts (ws_robot_atlas._clean, apply_start_mode_to_start): the robot set to its "New cleans start as" mode.
+    """Before every clean PadSpan starts (ws_robot_atlas._clean, apply_start_mode_to_start): the
+    robot set to its "New cleans start as" mode.
     A robot with no such switch (a Valetudo robot at its address, one with no cleaning-mode select): nothing."""
     setter = getattr(drv, "set_start_mode", None)
     mode = start_mode_of(vs)
