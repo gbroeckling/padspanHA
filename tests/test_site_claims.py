@@ -761,10 +761,8 @@ _LIFE_BOX = {"en": ("PadSpan Pro for life · Boxing Day only", "$99 CAD (about �
                     "PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang.",
                     "PadSpan Pro auf Lebenszeit mit PayPal kaufen")}
 # The two-year box's sentence that isn't true on the day.
-_NO_LIFE = {"en": "There's no lifetime any more: PadSpan gets new releases every week, and a one-off price doesn't keep "
-                  "that going.",
-            "de": "Eine Lebenszeit-Lizenz gibt es nicht mehr: PadSpan bekommt jede Woche neue Versionen, und ein "
-                  "einmaliger Preis trägt das nicht."}
+_NO_LIFE = {"en": "The lifetime offer ended December 15.",
+            "de": "Das Lebenszeit-Angebot endete am 15. Dezember."}
 _WEEK = {"en": "Boxing Week: every add-on is half off until January 1.",
          "de": "Zwischen den Jahren: jedes Add-on zum halben Preis bis 1. Januar."}
 _BLACK_FRIDAY = {"en": "Black Friday prices on every add-on until January 1.",

@@ -173,7 +173,7 @@ def test_pro_quotes_the_offer_by_the_owners_rule() -> None:
     assert _STAY["de"].strip() in box_de and f"{launch} CAD" not in box_de
     desc_en, desc_de = _meta(en, "name", "description"), _meta(de, "name", "description")
     assert len(desc_en) <= 160 and len(desc_de) <= 160
-    assert desc_en == (f"PadSpan Pro for life: ${full} CAD until {_en(dec15, True)}. After that there's no lifetime. "
+    assert desc_en == (f"PadSpan Pro for life: ${full} CAD. This lifetime offer ends {_en(dec15, True)}. "
                        "Lifetime keys already sold stay lifetime.")
     assert desc_de == f"PadSpan Pro auf Lebenszeit: {full} CAD bis {_de(dec15, True)}. " + _STAY["de"].strip()
     for page in (en, de):
