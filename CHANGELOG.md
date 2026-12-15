@@ -4,6 +4,24 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.352 — One device's name never hides another's; The robot's cleans add calibration points again (2026-12-14)
+
+### New
+- **Rugs and Furniture switches for what is built from a robot's map**, on the robot's card and in Furnish: lay out its rugs, its furniture, or both (both on, as before). With only Rugs on, the robot's card says **Lay out its rugs**.
+
+### Changed
+- **The robot's card lists each clean's readings, how many became calibration points, and why the others did not** (a point already close, too few receivers, a test spot, and so on), including cleans that added none.
+
+### Fixed
+- **On the Tilted map, the Flat map and the Atlas, one device's name never hides another's.** Devices that would be drawn on top of each other are shown as one dot with a count and one label listing every name, the ones here first, each line its own device. A device that is away is greyed by the same rule everywhere in PadSpan, so one last heard hours ago no longer draws bright on top of a phone that is here. On the Atlas this holds in Traceback playback too.
+- **A robot clean on Heavy adds calibration points.** A 101-minute clean could stop only 3 times, two of those went to the survey's test spots, and the one left was thrown out, so it added nothing. Heavy now has no fixed number of stops: your 30 % decides (about 17 in a clean that long), one stop in four goes to a test spot, and the moments the robot stood still on its own become points too once PadSpan has proven the tag was on it. Replayed on a real house: the same clean gives 24 points instead of 0.
+- **"Beacon fell off" no longer goes off when the tag is on.** Readings too noisy to show a change counted as "nothing changed", and two 20-second windows in a row were enough to tell your phone. Now only steady readings on receivers close enough to show a change count, it takes about two minutes of the robot cleaning well away, and if the same clean's readings follow the robot again with nobody pressing **It's back on**, the alarm clears and the clean's readings count. The check at the dock only calls a fall when the tag reads far below its nightly reading there, not the few dB a day at the dock differs from 3 am.
+- **The tag is proven from the readings, not by asking you.** A tag can fall off but can't climb back on, so once a later reading shows it riding the robot, every reading before it in that clean is proven too. A short stop and a long one compare on the receivers both heard, and two readings close together no longer count against each other.
+- **The robot is never left paused by its own map.** A robot whose reported position wobbles while it stands paused was taken for being moved by someone, and stood paused until someone pressed Resume. It is now resumed, and only that reading is left out. How still it must stand to count follows the robot's own measured wobble instead of a fixed 10 cm.
+- **The program turns itself off only after two failed resumes in a row**, not two ever.
+
+---
+
 ## 0.38.351 — The Overview tidied, and the Overview as a wall screen (2026-12-14)
 
 ### New
