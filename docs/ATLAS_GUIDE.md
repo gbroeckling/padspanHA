@@ -6,17 +6,17 @@ The Atlas is the map you run the house from: your floors and rooms drawn as an i
 
 Atlas works two ways depending on which PadSpan you installed:
 
-- **[PadSpan HA](https://github.com/gbroeckling/padspanHA)** — Atlas sits alongside BLE presence tracking. Free with no key; a **PadSpan Pro** key adds placement (free from December 1, 2026) and the rest of this guide.
-- **[PadSpan Bright](https://github.com/gbroeckling/padspanBright)** — the same Atlas map on its own, no BLE tracking. Free with no key; a PadSpan Pro key adds placement there too (free from December 1, 2026), and so does a **PadSpan Bright Pro** key.
+- **[PadSpan HA](https://github.com/gbroeckling/padspanHA)** — Atlas sits alongside BLE presence tracking. Free with no key, placement included; a **PadSpan Pro** key adds the rest of this guide.
+- **[PadSpan Bright](https://github.com/gbroeckling/padspanBright)** — the same Atlas map on its own, no BLE tracking. Free with no key, placement included; a PadSpan Pro key or a **PadSpan Bright Pro** key adds the shapes and the rest of its tools.
 
-Either free version gets floors, rooms and one marker per light — tap the marker (or its sidebar row) to toggle it — plus locks, the leak, smoke, gas and CO alarms and the emergency banner. From December 1, 2026, it also places every light and device where it really is, drawn as a plain marker; until then placing lights and sensors where they are needs a PadSpan Pro or a Bright Pro key. Shapes and sizes, Automorph, Showcase, WLED's Advanced controls and moving weather need a PadSpan Pro or a Bright Pro key. Other parts need PadSpan Pro or one add-on:
+Either free version gets floors, rooms and every light and device placed where it really is, drawn as a plain marker — tap the marker (or its sidebar row) to toggle it — plus locks, the leak, smoke, gas and CO alarms and the emergency banner. Shapes and sizes, Automorph, Showcase, WLED's Advanced controls and moving weather need a PadSpan Pro or a Bright Pro key. Other parts need PadSpan Pro or one add-on:
 
 - **Shapes with their sizes and angles, the type override, WLED's Advanced controls, Automorph, Fit room, Light spread, Scene, Ripple, Hide untouched, and power teams that follow the day, sleep and wake you** also come with the Advanced smart lighting add-on. A Bright Pro key keeps them.
 - **Whole house presets and Vacation Mode**: Pro or the Vacation Mode & presets add-on. A Bright Pro key doesn't include them.
 - **Showcase, its themes and look presets** also come with the Looks pack add-on, on the free map.
 - **Arming the house alarm, a door's card with its opener and lock (garage doors and gates), and the emergency lighting test**: Pro or the Alarm & security add-on. A Bright Pro key keeps them.
 - **A room sheet's music and Room off**: Pro or the Audio add-on. **Its thermostats, and the Heatmap**: Pro or the Climate & air quality add-on. **Its shades** are free.
-- **The robot vacuum on the map, with its card**: free until December 1, 2026; from then Pro, the Robot vacuum add-on or a Bright Pro key.
+- **The robot vacuum on the map, with its card**: Pro, the Robot vacuum add-on or a Bright Pro key.
 - **Heights and What is this?**: PadSpan Pro only.
 
 [PadSpan Pro](PADSPAN_PRO.md) lists what each key and add-on covers. **Settings → Features → PadSpan licence** has a one-time 90-day free trial of all of Pro if you don't have a key yet.
@@ -27,7 +27,7 @@ Open **Mapping → Atlas builder**, or the standalone **Atlas** sidebar panel (o
 
 ## Placing fixtures
 
-Placing is free from December 1, 2026; step 3's shapes, sizes and angles need a Pro/Bright Pro key:
+Placing is free; step 3's shapes, sizes and angles need a Pro/Bright Pro key:
 
 1. Go to **Mapping → Atlas builder** and find the device in the row list (or the "Queue all unplaced" control if you're placing several at once).
 2. Either drag the pulsing pin straight onto the floor plate, or tap **+ Place** to queue it and then tap the map where it belongs.
@@ -201,7 +201,7 @@ Atlas used to be called "Lights" — both the Mapping tab and the standalone sid
 
 ## Where to go next
 
-- [Live Aboard Guide](LIVE_ABOARD_GUIDE.md) — the Atlas in 3D (free from December 1, 2026): getting around, motion, the heat map, room scenes, and building doors, windows, heights and strips
+- [Live Aboard Guide](LIVE_ABOARD_GUIDE.md) — the Atlas in 3D (free): getting around, motion, the heat map, room scenes, and building doors, windows, heights and strips
 - [Getting Started](GETTING_STARTED.md) — if you haven't done the BLE presence onboarding yet
 - [Floor Plan Setup](FLOOR_PLAN_SETUP.md) — uploading maps and drawing rooms, before there's anything to place fixtures onto
 - [Wall Screen Guide](WALL_SCREEN_GUIDE.md) — the Atlas on a tablet or a screen on the wall

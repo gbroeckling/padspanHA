@@ -6,9 +6,8 @@ house from it as you do from the flat map. Tap a light to switch it, and tap a r
 everything in it. It's built from the map you already drew, so there's nothing new to set up before
 you see it.
 
-From December 1, 2026, it's free, with no key; until then it comes with PadSpan Pro and is
-**experimental**. Furnish, people figures, the 3D editor (Edit), the setup wizard, the director and
-the shared library stay PadSpan Pro's. If something looks wrong in your house, please say so.
+It's free, with no key. Furnish, people figures, the 3D editor (Edit), the setup wizard, the director
+and the shared library are PadSpan Pro's. If something looks wrong in your house, please say so.
 
 - [Turning it on](#turning-it-on)
 - [Getting around](#getting-around)
@@ -24,14 +23,14 @@ the shared library stay PadSpan Pro's. If something looks wrong in your house, p
 
 ## Turning it on
 
-Until December 1, 2026, Live Aboard comes with PadSpan Pro, the 90-day trial included, and no add-on
-and no Bright Pro key opens it. From then the 3D house is free; what stays Pro is listed above. See
+The 3D house is free; what needs PadSpan Pro is listed above, and no add-on or Bright Pro key opens
+those parts. See
 [PadSpan Pro](PADSPAN_PRO.md).
 
 1. Go to **Settings → Atlas**, find **💡 Atlas — Mapped Light Control**.
 2. Under **🏠 Live Aboard**, turn on **Show Live Aboard on the Atlas**. It saves right away, no
-   restart. From December 1, 2026, a new install starts with it on, and an install with no key has
-   it turned on once by itself; each screen still opens on the flat map until 3D is picked there.
+   restart. A new install starts with it on, and an install with no key has had it turned on once by
+   itself; each screen still opens on the flat map until 3D is picked there.
 3. Open the Atlas. In the sidebar, tap **🏠** on the left rail to switch between the flat map and
    Live Aboard. In Mapping → Atlas builder, use the **Map | Live Aboard** switch beside the zoom.
 
@@ -311,8 +310,8 @@ row, or the **Heights** list to set several at once. They're the same heights.
 
 **This is an experiment. The AI gets things wrong, so check every item.** On a small local AI about
 2 in 10 stair suggestions are wrong and 2 or 3 in 10 real stairs are missed; for lights it's about
-3 in 10 wrong and 4 in 10 missed. It's off until you turn it on, and it needs PadSpan Pro (from
-December 1, 2026, or the Advanced map creation add-on), **AI map-building research (experimental)**
+3 in 10 wrong and 4 in 10 missed. It's off until you turn it on, and it needs PadSpan Pro or the
+Advanced map creation add-on, **AI map-building research (experimental)**
 on in **Settings → AI**, and an AI Task picked there. A local AI keeps your plans in the house; a
 cloud AI gets a copy.
 

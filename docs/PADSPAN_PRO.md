@@ -1,16 +1,15 @@
 # PadSpan Pro and the add-ons
 
 PadSpan HA is free and open source (GPL v3). The free version needs no key and doesn't run out.
-From December 1, 2026, it also places every light and device exactly on the Atlas, shows the plain
-wall screen and builds the 3D house (Live Aboard); until then those are Pro's too. Some features
+It places every light and device exactly on the Atlas, shows the plain wall screen and builds the 3D
+house (Live Aboard). Some features
 need PadSpan Pro or an add-on. Many of them say so where you meet them, and the licence card lists
 each add-on with a link to what it adds. Pro includes every add-on.
 
-**PadSpan Pro** is one key for all of it, on the same install: every light and device placed
-exactly where it is, the house in 3D (Live Aboard) with Furnish, wall mode, every add-on, and every
-new feature while the key runs, on up to five homes. From December 1, 2026, placing, the 3D house
-and the plain wall screen are free, and Pro keeps the fixture shapes, Furnish, people figures, the
-3D editor, the wall's extras and every add-on. PadSpan can be as simple or complex as you
+**PadSpan Pro** is one key for all of it, on the same install: every light in its real shape, size and
+angle, Furnish, people figures and the 3D editor in the house in 3D (Live Aboard), the wall screen's
+extras, every add-on, and every new feature while the key runs, on up to five homes. Placing, the 3D
+house itself and the plain wall screen are free. PadSpan can be as simple or complex as you
 need, and the free version works on its own. Pro adds everything below.
 **Try all of Pro free for 90 days, no card** ([how](#try-it-free-for-90-days)).
 
@@ -38,18 +37,17 @@ Starting a trial, entering a key and signing up as a tester need a Home Assistan
 No add-on on sale includes these, except Showcase, which is also in the Looks pack, and the
 lighting tools (shapes with their sizes and angles, Automorph, Fit room, Light spread, Hide untouched, Scene, Ripple and WLED's
 Advanced controls), which are also in [Advanced smart lighting](#advanced-smart-lighting). Each comes
-with a Pro key: a year, two years, lifetime, the trial, a tester's key or an invite's free year. From
-December 1, 2026, placing devices, the 3D house with Walk, and the plain wall screen are free for
-everyone; the rest of this section stays Pro's.
+with a Pro key: a year, two years, lifetime, the trial, a tester's key or an invite's free year.
+Placing devices, the 3D house with Walk, and the plain wall screen are free for everyone; the rest of
+this section is Pro's.
 
 ### Every light and device exactly where it is
 
 **What you see:** each light, fan, lock and sensor (motion, temperature, humidity, air quality,
 leak, smoke, gas, CO) at its real spot on your floor plan, in its real shape: a pendant, a sconce, a
 strip, a chandelier, at its real width, length and angle in centimetres. A temperature marker takes
-the colour of its reading. Motion flashes, then fades the longer it stays quiet. Until December 1,
-2026 the free map shows one marker per light, gathered in the middle of its room. From then placing
-is free, and each device draws as a plain marker at its spot; the shapes, sizes and angles stay
+the colour of its reading. Motion flashes, then fades the longer it stays quiet. Placing is free, and
+each device draws as a plain marker at its spot; the shapes, sizes and angles are
 Pro's (and Advanced smart lighting's).
 
 **What you tap:** in **Mapping → Atlas builder**, drag a device's pulsing pin onto the floor, or
@@ -102,9 +100,9 @@ devices (each switch with **Undo**), its scenes, and the rest of its Home Assist
 **Rooms ▾** flies to any room. **⋯** (Show on this screen) ticks what each screen draws; alarms are
 always shown.
 
-**From December 1, 2026** the 3D house itself is free: turn, pan and zoom, floors, rooms, walls and
-lights, with Walk. Furnish, people figures, Edit and its setup wizard, the view flying to what goes
-off, the shared library and rain and snow stay Pro's.
+**The 3D house itself is free:** turn, pan and zoom, floors, rooms, walls and lights, with Walk.
+Furnish, people figures, Edit and its setup wizard, the view flying to what goes off, the shared
+library and rain and snow are Pro's.
 
 **Building it:** **Edit** draws doors, windows and doorways on the walls in 5 cm steps. A door can
 follow its sensor or a cover, so it opens and shuts when the real one does. **Strip** lays an LED
@@ -113,10 +111,10 @@ height. Mezzanines and open edges draw as they are. **✨ Set it up step by step
 of it.
 
 **Where:** Settings → Atlas → Atlas — Mapped Light Control → Live Aboard → **Show Live Aboard on the
-Atlas** (off until you turn it on; from December 1, 2026 a new install starts with it on). Then
+Atlas** (a new install starts with it on). Then
 **🏠** on the Atlas page's left rail, or **Map | Live Aboard** in Mapping → Atlas builder.
 **Needs:** floors and rooms drawn, and a browser that can run WebGL (🏠 says why when it can't).
-Until December 1, 2026 it's experimental and still changing. More in the [Live Aboard Guide](LIVE_ABOARD_GUIDE.md).
+More in the [Live Aboard Guide](LIVE_ABOARD_GUIDE.md).
 
 #### Walk through the house at eye height
 
@@ -148,9 +146,9 @@ across the room, and the controls fade 30 seconds after the last touch.
 (the screen's size and how far away people stand, or a preset: desk monitor, kitchen tablet,
 hallway, living-room TV, big TV). It also has **Text size**, **Dim at night**, **Protect against
 burn-in**, **Show each floor**, Fully Kiosk support and a portrait setting, and it builds a link for
-one screen with its own size. From December 1, 2026, the plain wall screen is free: the floors
-fitted to the screen and sized for the room. **Dim at night**, **Protect against burn-in**, **Show
-each floor** (floors in turn) and Fully Kiosk motion wake stay Pro's.
+one screen with its own size. The plain wall screen is free: the floors fitted to the screen and sized
+for the room. **Dim at night**, **Protect against burn-in**, **Show each floor** (floors in turn) and
+Fully Kiosk motion wake are Pro's.
 
 The **new layout** is the Atlas with a rail beside the map and **⋯** (Show on this screen). There,
 each screen (a phone, a wall, a laptop) ticks what it shows: people, Audio, whether a tap switches a
@@ -219,8 +217,8 @@ and tags each person carries.
 **Needs:** an AI Task in Home Assistant 2025.8 or newer, picked in **Settings → AI**. Line up plans
 and Rooms from plans need Claude Opus 5.5 or newer through Home Assistant's Anthropic integration.
 Nothing goes to an AI until you start a read, and a cloud AI gets a copy of what it reads. These are
-experimental. More in [manual chapter 19](manual/19-ai-features.md). From December 1, 2026, these
-are also in the [Advanced map creation](#advanced-map-creation) add-on.
+experimental. More in [manual chapter 19](manual/19-ai-features.md). These are also in the [Advanced
+map creation](#advanced-map-creation) add-on.
 
 ## What else a Pro key includes
 
@@ -228,8 +226,8 @@ are also in the [Advanced map creation](#advanced-map-creation) add-on.
   [Climate & air quality](#climate--air-quality), [Vacation Mode & presets](#vacation-mode--presets),
   [Advanced smart lighting](#advanced-smart-lighting), [Wi-Fi coverage](#wi-fi-coverage),
   [Looks pack](#looks-pack), [Full house activity](#full-house-activity) (listed as Time travel in
-  PadSpan 0.38.300 and 0.38.301) and [Presence insights](#presence-insights), and from December 1, 2026
-  [Advanced map creation](#advanced-map-creation) and [Robot vacuum](#robot-vacuum).
+  PadSpan 0.38.300 and 0.38.301), [Presence insights](#presence-insights), [Advanced map
+  creation](#advanced-map-creation) and [Robot vacuum](#robot-vacuum).
   A Pro key never needs one.
 - **Every new feature while the key runs.** PadSpan gets new releases every week, and one purchase
   covers all of them.
@@ -237,10 +235,8 @@ are also in the [Advanced map creation](#advanced-map-creation) add-on.
 - **PadSpan Bright:** a Pro key also works in [PadSpan Bright](https://github.com/gbroeckling/padspanBright),
   the lighting half on its own, and opens every lighting tool there.
 
-A PadSpan Bright Pro key gives placement, shapes and sizes, WLED's
-Advanced controls, Automorph, Showcase, moving weather, the alarm controls, Advanced smart lighting
-and, from December 1, 2026, the robot vacuum's features. It doesn't open Live Aboard (free for
-everyone from December 1, 2026), Furnish, wall mode (the plain wall screen is free from then), the Atlas as Overview, people on the map, **What is this?** or Heights,
+A PadSpan Bright Pro key gives shapes and sizes, WLED's
+Advanced controls, Automorph, Showcase, moving weather, the alarm controls, Advanced smart lighting and the robot vacuum's features. Placement, the 3D house (Live Aboard) and the plain wall screen are free for everyone. It doesn't open Furnish, the wall's extras, the Atlas as Overview, people on the map, **What is this?** or Heights,
 or the add-ons' other features (Vacation Mode and presets, the Heatmap and the thermostats, Audio,
 Full house activity, Wi-Fi coverage, Forensics, Busy Times, Locate and the four panel themes).
 
@@ -314,8 +310,7 @@ An add-on key covers up to three homes, with no usage-report rule.
 - **14 days' grace.** A key keeps working for 14 days past its end date, and so does each add-on
   past its own. For add-ons, the licence card says how many days are left.
 - **Then the paid parts lock again.** Forensics stops recording, and Locate and Busy Times switch
-  off. Until December 1, 2026, light placement on the Atlas becomes read-only and the 3D house and
-  wall mode switch off too. From then, placed lights keep their places and draw as plain markers,
+  off. Placed lights keep their places and draw as plain markers,
   the 3D house and the plain wall screen stay, and Furnish and the wall's extras switch off. The
   other paid features lock the same way.
 - **Nothing you set up is deleted.** Your placements, your 3D house and your settings are kept, and
@@ -393,7 +388,7 @@ Buy them at [padspan.traks.ca/#addons](https://padspan.traks.ca/#addons). Prices
 | [Alarm & security](#alarm--security) | $6.45 | Arm and disarm, open and close garage doors and gates (the door, garage and gate card with its openers and lock), and test the emergency lights (a triggered alarm, locks, shades and Alert pulse stay free) |
 | [Climate & air quality](#climate--air-quality) | $8.65 | The ♨ Heatmap: rooms by temperature, humidity and CO₂, and each room's thermostats in its card |
 | [Vacation Mode & presets](#vacation-mode--presets) | $4.25 | Vacation Mode and Whole house presets |
-| [Advanced smart lighting](#advanced-smart-lighting) | $8.65 | Power teams that follow the day, sleep and wake you (making and changing a team too; one already made keeps switching without it), WLED's Advanced controls, Automorph, Scene, Ripple, Light spread, Fit room, Hide untouched, fixture shapes with their size and angle, and the type override. Placement stays Pro's until December 1, 2026, when it becomes free |
+| [Advanced smart lighting](#advanced-smart-lighting) | $8.65 | Power teams that follow the day, sleep and wake you (making and changing a team too; one already made keeps switching without it), WLED's Advanced controls, Automorph, Scene, Ripple, Light spread, Fit room, Hide untouched, fixture shapes with their size and angle, and the type override. Placement is free |
 | **See the house** | | |
 | [Wi-Fi coverage](#wi-fi-coverage) | $6.45 | The UniFi Wi-Fi coverage map, with what to fix |
 | [Looks pack](#looks-pack) | $4.25 | Day and three more themes, Showcase's 20 looks with the West Coast Forest, and look presets (the light glow, Automorph, is Advanced smart lighting's) |
@@ -401,8 +396,8 @@ Buy them at [padspan.traks.ca/#addons](https://padspan.traks.ca/#addons). Prices
 | [Full house activity](#full-house-activity) | $7.55 | The day replayed in Traceback on your Atlas map: people, lights, doors, locks and sensors |
 | [Presence insights](#presence-insights) | $5.56 | Locate, Busy Times and Forensics (which Bluetooth devices were near a receiver in any time window) |
 | **Build the map** | | |
-| [Advanced map creation](#advanced-map-creation) (on sale from December 1, 2026) | $8.65 | AI plan reading, reading a photo, a LiDAR scan's doors, windows, furniture and stairs in the 3D house, Furniture from scans, and floor plans from a LiDAR scan (free until it is on sale) |
-| [Robot vacuum](#robot-vacuum) (on sale from December 1, 2026) | $6.45 | Your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D with its card, room location runs, the mistake finder and Wi-Fi while it cleans (with Wi-Fi coverage; free until it is on sale; a Bright Pro key keeps them) |
+| [Advanced map creation](#advanced-map-creation) | $8.65 | AI plan reading, reading a photo, a LiDAR scan's doors, windows, furniture and stairs in the 3D house, Furniture from scans, and floor plans from a LiDAR scan |
+| [Robot vacuum](#robot-vacuum) | $6.45 | Your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D with its card, room location runs, the mistake finder and Wi-Fi while it cleans (with Wi-Fi coverage; a Bright Pro key has them too) |
 
 Where a feature is locked, PadSpan names what opens it: "PadSpan Pro or the … add-on".
 
@@ -508,8 +503,7 @@ When a device keeps dropping off Wi-Fi, see which access point it clings to and 
 - **What to fix (n)**: UniFi Utopia's findings, most urgent first, each with what to do. A click
   shows it on the plan.
 - **Where the access points are** (administrators): each one placed in Mapping, or shown dashed where
-  the devices that hear it best suggest. **Place in Mapping** puts it there (placing needs Pro
-  until December 1, 2026, and is free from then).
+  the devices that hear it best suggest. **Place in Mapping** puts it there (placing is free).
 - **Which Wi-Fi device is which phone** (administrators), when the names differ.
 - **The robot vacuum's readings**, when it runs room location runs, and with the
   [Robot vacuum](#robot-vacuum) add-on, its Wi-Fi while it cleans.
@@ -519,7 +513,7 @@ answers.
 **Needs:** [UniFi Utopia](https://github.com/gbroeckling/unifi-utopia) on the same Home Assistant,
 with a UniFi controller and UniFi access points. Its Wi-Fi survey is still a test build. Readings come
 from phones that sit still for about a minute where PadSpan has them, from PadSpan's receivers and
-from the lights and devices placed on the plan (with Pro until December 1, 2026).
+from the lights and devices placed on the plan.
 **Free without it:** UniFi Utopia's own features. PadSpan's radio maps show Bluetooth, not Wi-Fi.
 **One limit:** it fills in over days: the devices within the first hour, the phones over days.
 **Price and terms:** $6.45 CAD, one payment for 2 years on up to 3 homes, on your one add-on key.
@@ -551,9 +545,8 @@ Thermostats** turns them on for the whole house. Both are off until ticked.
 match your rooms.
 **Free without it:** the temperature, humidity and air chips under room names, and Air in a room's
 card. Your sensors still show on the Atlas as markers, and their readings stay in Home Assistant.
-**One limit:** until December 1, 2026, without Pro, sensors aren't placed, so each room takes one
-colour from the average of its sensors. With placed sensors (Pro, or free from then), the colour
-blends between them.
+**One limit:** a room whose sensors aren't placed takes one colour from their average. With placed
+sensors (free), the colour blends between them.
 **Price and terms:** $8.65 CAD, one payment for 2 years on up to 3 homes, on your one add-on key.
 No subscription, and 14 days' grace after it ends. PadSpan Pro includes it.
 
@@ -578,9 +571,8 @@ tags, and Home Assistant's recorder for devices. People and tags come from Trace
 devices come from Home Assistant's history, so nothing new is recorded.
 **Free without it:** Traceback's own Playback of people and tags, New Objects, Insights, and
 **Share a replay** (a 10 to 30 second clip you can post).
-**One limit:** until December 1, 2026, without Pro, the add-on plays back the free map, with each
-light in its room, and temperature, humidity and air readings play back only for sensors placed on
-the map. Placement (free from then) puts them where they are.
+**One limit:** temperature, humidity and air readings play back only for sensors placed on the map.
+Placing them is free.
 **Price and terms:** $7.55 CAD, one payment for 2 years on up to 3 homes, on your one add-on key.
 No subscription, and 14 days' grace after it ends. PadSpan Pro includes it.
 
@@ -633,8 +625,8 @@ For a wall screen that's part of the room, or a light panel by day.
 **Where:** Settings → Appearance, and the Atlas toolbar.
 **Needs:** nothing else.
 **Free without it:** the Night, Light and High contrast themes.
-**One limit:** until December 1, 2026, without Pro the lights aren't placed, so Showcase draws them
-gathered in their rooms; placing them is free from then. Automorph stays Pro's (or Advanced smart
+**One limit:** Showcase draws lights you haven't placed gathered in their rooms; placing them is free.
+Automorph is Pro's (or Advanced smart
 lighting's). The themes change the main PadSpan panel; the sidebar Atlas page
 stays dark with every theme.
 **Price and terms:** $4.25 CAD, one payment for 2 years on up to 3 homes, on your one add-on key.
@@ -698,15 +690,12 @@ On sale now. A wall dimmer and its smart bulbs that follow the day, and the map'
 **Needs:** lights in Home Assistant; for a power team, a wall dimmer or switch and the smart bulbs it
 feeds.
 **Free without it:** every light on the map with a tap to switch it, and a team already made keeps
-switching on and off and dimming. Placing a light where it really is stays Pro's (or Bright Pro's)
-until December 1, 2026, then it is free.
+switching on and off and dimming. Placing a light at its real spot is free too.
 **Price and terms:** $8.65 CAD, one payment for 2 years on up to 3 homes, on your one add-on key.
 No subscription, and 14 days' grace after it ends. PadSpan Pro includes it, and a Bright Pro key
 keeps everything it had.
 
 ### Advanced map creation
-
-On sale from December 1, 2026. Until then all of it is free, as it was.
 
 **What it adds:** AI plan reading (**Let Claude draw your rooms**, **Plans**, **Line up plans** and
 **Rooms from plans**), reading a photo, a LiDAR scan's doors, windows, furniture and stairs in the 3D
@@ -724,13 +713,10 @@ Holding Robot vacuum takes 30% off ($6.05). PadSpan Pro includes it.
 
 ### Robot vacuum
 
-On sale from December 1, 2026. Until then all of it is free, as it was.
-
 **What it adds:** your robot vacuum's map as a floor plan, the robot on the Atlas map and in 3D with
 its card, room location runs, the mistake finder (**Find mistakes**) and Wi-Fi while it cleans
 (which draws on the Wi-Fi coverage map, so it needs [Wi-Fi coverage](#wi-fi-coverage) too).
-From December 1, 2026 these need PadSpan Pro, this add-on or a Bright Pro key, and nothing stored
-is deleted.
+These need PadSpan Pro, this add-on or a Bright Pro key; without one, nothing stored is deleted.
 
 **Where:** Mapping → Layout for the import; the robot's card on the Atlas and in the 3D house.
 **Needs:** a Valetudo, Dreame or Xiaomi robot; a Valetudo robot for the live robot and its card; a

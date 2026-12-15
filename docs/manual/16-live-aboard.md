@@ -4,17 +4,16 @@
 
 Live Aboard is the Atlas in 3D: your floors, rooms, walls, doors, windows, lights and sensors as a
 small house you can turn, zoom and tap, the way you'd look into a house in The Sims. It is built from
-the map you already drew, so there is nothing new to set up before you see it. From December 1,
-2026, it is free, with no key; PadSpan Pro adds Furnish, people figures, the 3D editor and the
-director (and the library). Until then it comes with PadSpan Pro and is marked **experimental**. If
+the map you already drew, so there is nothing new to set up before you see it. It is free, with no
+key; PadSpan Pro adds Furnish, people figures, the 3D editor and the director (and the library). If
 something looks wrong in your house, please say so ([chapter 27](27-getting-help.md)).
 
 ## Turning it on
 
 1. Open **Settings → Atlas** and find **Atlas — Mapped Light Control**.
-2. Under **Live Aboard**, turn on **Show Live Aboard on the Atlas**. It saves at once. From
-   December 1, 2026, a new install starts with it on, and an install with no key has it turned on
-   once by itself; a screen still opens on the flat map until 3D is picked there.
+2. Under **Live Aboard**, turn on **Show Live Aboard on the Atlas**. It saves at once. A new install
+   starts with it on, and an install with no key has had it turned on once by itself; a screen still
+   opens on the flat map until 3D is picked there.
 3. Open the Atlas. In the sidebar Atlas, tap **🏠** on the left rail to switch between the flat map
    and Live Aboard. In **Mapping → Atlas builder**, use the **Map | Live Aboard** switch beside the
    zoom.

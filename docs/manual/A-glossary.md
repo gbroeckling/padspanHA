@@ -6,8 +6,7 @@ The words this manual and PadSpan's panel use, in alphabetical order.
 
 **Add-on.** One part of PadSpan Pro, bought on its own for an install without Pro: Audio, Alarm &
 security, Wi-Fi coverage, Climate & air quality, Full house activity, Vacation Mode & presets, Looks pack,
-Presence insights (Locate, Busy Times and Forensics) or Advanced smart lighting, and from December 1, 2026 Advanced map creation or
-Robot vacuum. One payment covers 2 years, on up to three homes; PadSpan Pro includes them all. See
+Presence insights (Locate, Busy Times and Forensics), Advanced smart lighting, Advanced map creation or Robot vacuum. One payment covers 2 years, on up to three homes; PadSpan Pro includes them all. See
 [chapter 25](25-padspan-pro.md#add-ons).
 
 **Administrator.** A Home Assistant user with administrator rights. Backups, restores, a Factory
@@ -128,7 +127,7 @@ Assistant entities, events and alerts.
 **Licence key.** What unlocks PadSpan Pro (or Bright Pro), entered in Settings → Features → PadSpan
 licence. One key covers up to five homes.
 
-**Live Aboard.** The Atlas in 3D, free from December 1, 2026 (Pro and experimental before), with
+**Live Aboard.** The Atlas in 3D, free, with
 **Furnish** (Pro) for furniture, devices and people.
 
 **Live and Sample.** Live is your own house; Sample is a finished sample house to look around in
@@ -158,8 +157,8 @@ Advanced smart lighting add-on.
 **Private BLE Device.** Home Assistant's integration that follows a phone by its IRK. PadSpan reads
 its keys; a key you add there reaches PadSpan within five minutes.
 
-**Pro, and the tiers.** PadSpan HA is free with no key (from December 1, 2026, with exact placement on
-the Atlas, the plain wall screen and the 3D house). A key's **tier** says what it unlocks: `pro`
+**Pro, and the tiers.** PadSpan HA is free with no key (with exact placement on the Atlas, the plain
+wall screen and the 3D house). A key's **tier** says what it unlocks: `pro`
 (PadSpan Pro: everything in PadSpan HA, such as fixture shapes, Furnish, the wall screen's extras,
 Vacation Mode, Forensics, Busy Times and Locate) or `bright` (Bright Pro: the Atlas's whole
 toolset). Free < Bright < Pro, each with all of the one before. There is a one-time 90-day free **trial**, in Settings →

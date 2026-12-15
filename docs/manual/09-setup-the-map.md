@@ -318,13 +318,13 @@ the list, the rougher the plan.
    lights on. Choose its floor, pick the file, and PadSpan draws the plan to scale, with nothing to
    measure. You still say where each room is. **Guide me step by step** shows the same steps one
    screen at a time, made for the phone, and gives you an address to send to whoever does the scan.
-   From December 1, 2026, a plan from a scan needs PadSpan Pro or the Advanced map creation add-on.
+   A plan from a scan needs PadSpan Pro or the Advanced map creation add-on.
 4. **Use your robovac's map.** A Valetudo, Dreame or Xiaomi robovac that Home Assistant can see.
    Turn on **Settings → Features → Experimental Features → Robovac Import**, then use
    **Mapping → Layout → 🤖 Import from a robovac**, and **Add as a new map**. It becomes a floor plan with
    its rooms; rooms you already have are kept. On a floor that already has a plan and rooms, it is
-   lined up with them instead ([below](#the-robovacs-map-on-a-floor-with-rooms)). From December 1,
-   2026, it needs PadSpan Pro or the Robot vacuum add-on.
+   lined up with them instead ([below](#the-robovacs-map-on-a-floor-with-rooms)). It needs PadSpan Pro
+   or the Robot vacuum add-on.
 5. **Draw it yourself and photograph it.** On plain paper, the outside walls first, then the walls
    between rooms, with a gap for each door. Write the length of one long wall across and one down.
    Photograph it from straight above. **I have my sketch: upload it** ticks "my own sketch" on the
@@ -340,8 +340,8 @@ Two more ways, in Advanced, on **Mapping → Layout**:
   scale.
 - **Sweet Home 3D.** **📐 Import floorplan (.sh3d)** reads the rooms from a Sweet Home 3D file, as a
   candidate for this floor to check and edit before you commit it. With **RoomPlan Import** on in
-  Settings → Features, the same button reads a room scan (from December 1, 2026, with PadSpan Pro or
-  the Advanced map creation add-on).
+  Settings → Features, the same button reads a room scan (with PadSpan Pro or the Advanced map
+  creation add-on).
 
 [Which floor plan for Home Assistant?](https://padspan.traks.ca/guides/floor-plans/) and
 [Your robovac's map as your floor plan](https://padspan.traks.ca/guides/robot-vacuum-floor-plan/)
@@ -376,10 +376,10 @@ It is optional, and nothing happens until you start a run. Stick a fixed-address
 (iBeacon or Eddystone) on top of the robovac, away from its laser turret. Not an AirTag or a Tile:
 their addresses keep changing. PadSpan never hears the robovac itself, only the beacon on it.
 
-From December 1, 2026, the robovac's features (its map as a floor plan, the robovac on the Atlas and in
+The robovac's features (its map as a floor plan, the robovac on the Atlas and in
 the 3D house with its card, room location runs, **Find mistakes**, and Wi-Fi while it cleans) need
-PadSpan Pro or the Robot vacuum add-on ([chapter 25](25-padspan-pro.md#add-ons)); a Bright Pro key
-keeps them. Without one, the robovac is not drawn, and the import and **Start a run** say what they
+PadSpan Pro or the Robot vacuum add-on ([chapter 25](25-padspan-pro.md#add-ons)); a Bright Pro key has
+them too. Without one, the robovac is not drawn, and the import and **Start a run** say what they
 need. Nothing stored is deleted: the link, the map and earlier runs stay, **Stop** and **Undo this
 run** always work, and it all comes back with a key. The same add-on covers a robovac through Home
 Assistant ([below](#a-robovac-through-home-assistant)).

@@ -3,9 +3,9 @@
 [Inhalt](README.md)
 
 PadSpan HA ist kostenlos, und die Anwesenheitserkennung bleibt kostenlos: Räume, Grundrisse,
-Kalibrierung, der Verlauf, die Sensoren in Home Assistant und die Alarme. Ab dem 1. Dezember 2026
-auch das genaue Platzieren von Lichtern und Geräten im Atlas, der einfache Wandbildschirm im
-Vollbild und die Grundfunktionen des 3D-Hauses (Live Aboard). **PadSpan Pro** ist ein freiwilliger
+Kalibrierung, der Verlauf, die Sensoren in Home Assistant und die Alarme. Kostenlos sind auch das
+genaue Platzieren von Lichtern und Geräten im Atlas, der einfache Wandbildschirm im Vollbild und die
+Grundfunktionen des 3D-Hauses (Live Aboard). **PadSpan Pro** ist ein freiwilliger
 Schlüssel, der die kostenpflichtigen Teile auf derselben Installation freischaltet, ohne dass du
 etwas neu installierst:
 
@@ -21,12 +21,9 @@ etwas neu installierst:
 - Nachricht an eine Person ([Kapitel 13](13-alerts.md#nachricht-an-eine-person));
 - Forensik, Busy Times und Finden ([Kapitel 12](12-the-screens.md));
 - die KI-Funktionen ([Kapitel 19](19-ai-features.md));
-- ab dem 1. Dezember 2026 die Funktionen für den Saugroboter
+- die Funktionen für den Saugroboter
   ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-saugroboter));
 - alles, was später hinter Pro kommt.
-
-Bis zum 1. Dezember 2026 gehören auch das genaue Platzieren, der Wandmodus und das ganze 3D-Haus zu
-Pro.
 
 Ein PadSpan-Pro-Schlüssel schaltet auch die Werkzeuge von PadSpan Bright frei. Preise und wo du
 einen Schlüssel kaufst: [padspan.traks.ca](https://padspan.traks.ca). Ohne Pro schaltet ein Add-on
@@ -108,17 +105,16 @@ zu drei Zuhause. **PadSpan Pro enthält sie alle.** Preise, und wo du eines kauf
 | Alarm & Sicherheit | Scharf und unscharf schalten im Notfallknopf, die Karte einer Tür mit Öffner und Schloss für Garagentore und Tore, **Geräte → Türöffner**, Öffner und Schlösser aus Relais und der Test der Notbeleuchtung |
 | Klima & Luftqualität | Die ♨ Heatmap im Atlas und die Thermostate jedes Raums in seinem Blatt: die Zeile Thermostate in der **⋯**-Liste, **Einstellungen → Atlas → Thermostate** auf dem klassischen Layout ([Kapitel 15](15-the-atlas.md#heatmap-und-thermostate-pro-oder-das-add-on-klima--luftqualität)) |
 | Urlaubsmodus & Voreinstellungen | Der Urlaubsmodus und die Whole house presets |
-| Erweiterte smarte Beleuchtung | Power-Teams: anlegen, ändern und entfernen, dem Tag folgen, Sleep, die Schlafenszeit, das Nachtlicht und das Wecken; im Atlas die Advanced-Steuerung von WLED, Automorph, Fit room, Light spread, Scene, Ripple, Hide untouched, Leuchtenformen mit ihrer Größe und ihrem Winkel und das Festlegen der Art (mit Showcase im Thema Classic als Bühne). Ein Licht dort platzieren, wo es wirklich ist, bleibt bis zum 1. Dezember 2026 bei Pro, dann ist es kostenlos |
+| Erweiterte smarte Beleuchtung | Power-Teams: anlegen, ändern und entfernen, dem Tag folgen, Sleep, die Schlafenszeit, das Nachtlicht und das Wecken; im Atlas die Advanced-Steuerung von WLED, Automorph, Fit room, Light spread, Scene, Ripple, Hide untouched, Leuchtenformen mit ihrer Größe und ihrem Winkel und das Festlegen der Art (mit Showcase im Thema Classic als Bühne). Ein Licht dort zu platzieren, wo es wirklich ist, ist kostenlos |
 | WLAN-Abdeckung | Der Reiter Wi-Fi coverage |
 | Looks-Paket | Die Themen Graphit, Ozean, Dämmerung und Tag; im Atlas Showcase mit seinen Themen, der West Coast Forest und die Look-Presets |
 | Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als „Zeitreise“ aufgeführt) | Der Tag noch einmal abgespielt, in Traceback auf der Atlas-Karte (Traceback → Playback) |
 | Präsenz-Auswertungen | Finden, Stoßzeiten und die Aufzeichnung von Forensik (Forensik gab es vorher einzeln; ein Schlüssel mit Forensik hat alle Präsenz-Auswertungen) |
-| Erweiterte Kartenerstellung (ab dem 1. Dezember 2026) | Das Lesen von Plänen mit KI ([Kapitel 19](19-ai-features.md)), die Türen, Fenster, Möbel und Treppen eines LiDAR-Scans im 3D-Haus und Grundrisse aus einem LiDAR-Scan |
-| Saugroboter (ab dem 1. Dezember 2026) | Die Karte deines Saugroboters als Grundriss (**🤖 Import from a robovac** und in der Einrichtung **Die Karte deines Saugroboters nutzen**), der Saugroboter im Atlas und in 3D mit seiner Karte und seinen Reinigungs-Presets, die Raumortungsfahrten, **Fehler finden**, das WLAN beim Saugen (mit WLAN-Abdeckung), das Beacon-Verbesserungsprogramm, **Schätzungen Raum für Raum korrigieren** und **Was der Saugroboter gefunden hat** ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-saugroboter); Schritt für Schritt: [Mehr aus deinem Saugroboter herausholen](https://padspan.traks.ca/guides/robot-vacuum/)). Möbel aus der Karte des Saugroboters stehen in Furnish, das PadSpan Pro braucht |
+| Erweiterte Kartenerstellung | Das Lesen von Plänen mit KI ([Kapitel 19](19-ai-features.md)), die Türen, Fenster, Möbel und Treppen eines LiDAR-Scans im 3D-Haus und Grundrisse aus einem LiDAR-Scan |
+| Saugroboter | Die Karte deines Saugroboters als Grundriss (**🤖 Import from a robovac** und in der Einrichtung **Die Karte deines Saugroboters nutzen**), der Saugroboter im Atlas und in 3D mit seiner Karte und seinen Reinigungs-Presets, die Raumortungsfahrten, **Fehler finden**, das WLAN beim Saugen (mit WLAN-Abdeckung), das Beacon-Verbesserungsprogramm, **Schätzungen Raum für Raum korrigieren** und **Was der Saugroboter gefunden hat** ([Kapitel 9](09-setup-the-map.md#raumortung-mit-dem-saugroboter); Schritt für Schritt: [Mehr aus deinem Saugroboter herausholen](https://padspan.traks.ca/guides/robot-vacuum/)). Möbel aus der Karte des Saugroboters stehen in Furnish, das PadSpan Pro braucht |
 
-Erweiterte Kartenerstellung und Saugroboter gibt es ab dem 1. Dezember 2026 zu kaufen. Ein Grundriss
-aus einem LiDAR-Scan und die Funktionen für den Saugroboter sind bis dahin kostenlos; danach brauchen
-sie PadSpan Pro oder ihr Add-on (ein Bright-Pro-Schlüssel behält die für den Saugroboter). Wer eines
+Ein Grundriss aus einem LiDAR-Scan und die Funktionen für den Saugroboter brauchen PadSpan Pro oder
+ihr Add-on (ein Bright-Pro-Schlüssel hat die für den Saugroboter auch). Wer eines
 der beiden hat, zahlt für das andere 30 % weniger: Kauf es über die Lizenzkarte, die zur Zahlung zu
 diesem Preis führt, und bezahle mit der E-Mail-Adresse, an die der Schlüssel ging. Es gilt der
 bessere Preis: dieser Rabatt oder ein Sonderangebot, nie beides.

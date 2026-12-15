@@ -96,8 +96,8 @@ Sie ist eine Wand auf derselben Stufe wie der einfache Wandmodus des Atlas. Ist 
 - die Bedienelemente über der Karte blenden sich 30 Sekunden nach der letzten Berührung aus und
   kommen mit der nächsten zurück.
 
-Ab dem 1. Dezember 2026 ist der einfache Wandmodus kostenlos, ohne Schlüssel; bis dahin gehört er
-zu PadSpan Pro. Mit PadSpan Pro braucht er das neue Layout des Atlas, das mit der Leiste
+Der einfache Wandmodus ist kostenlos, ohne Schlüssel. Mit PadSpan Pro braucht er das neue Layout des
+Atlas, das mit der Leiste
 (**Karten → Atlas-Editor → ▦ New layout**); mit dem klassischen Layout lässt `?kiosk=1` nur die
 Kopfzeile weg. Ohne PadSpan Pro zeichnet eine Wand immer die Karte des neuen Layouts.
 

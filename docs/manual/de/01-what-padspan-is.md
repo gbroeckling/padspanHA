@@ -52,9 +52,8 @@ Dafür brauchst du nur Home Assistant, keinen Bluetooth-Empfänger.
   eine oder alle neu zu laden, und, aus einer Automation, eine Nachricht mit Gong auf den
   Bildschirmen, die du nennst ([Kapitel 14](14-home-assistant-reference.md#dienste)).
 - **Ein Kiosk-Link**, `/padspan-ha?kiosk=1`, blendet PadSpans Menü für ein Tablet aus
-  ([Kapitel 18](18-wall-screens-and-kiosks.md)). Der Wandmodus auf der Atlas-Seite gehört bis zum
-  1. Dezember 2026 zu PadSpan Pro. Danach ist der einfache Wandbildschirm kostenlos, und seine
-  Nachtdimmung und die anderen Extras bleiben bei Pro.
+  ([Kapitel 18](18-wall-screens-and-kiosks.md)). Auf der Atlas-Seite ist auch der einfache
+  Wandbildschirm kostenlos; seine Nachtdimmung und die anderen Extras gehören zu PadSpan Pro.
 - **Die Designs Nacht, Hell und Hoher Kontrast.** Das Panel spricht die Sprache deines Home
   Assistant: Englisch und Deutsch, und vieles davon auch Französisch und Niederländisch.
 
@@ -62,9 +61,8 @@ Dafür brauchst du nur Home Assistant, keinen Bluetooth-Empfänger.
 
 Auch dafür brauchst du nur Home Assistant.
 
-- **Jedes Licht im Atlas**, in seinem Raum, und ein Tippen schaltet es (siehe oben). Ab dem
-  1. Dezember 2026 lässt sich jedes Licht und jedes Gerät genau da platzieren, wo es ist, als
-  einfache Markierung.
+- **Jedes Licht im Atlas**, in seinem Raum, und ein Tippen schaltet es (siehe oben). Jedes Licht und
+  jedes Gerät lässt sich genau da platzieren, wo es ist, als einfache Markierung.
 - **Power-Teams**: Ein Wanddimmer oder -schalter und die smarten Birnen dahinter werden in Home
   Assistant ein einziges Licht. Es folgt dem Tag, kann dich wecken und stellt die Birnen neu ein, wenn
   der Wandschalter sie wieder einschaltet ([Kapitel 15](15-the-atlas.md#power-teams)). Ein Team
@@ -123,15 +121,15 @@ Dafür brauchst du nur Home Assistant.
   einer Größe, die du eintippst, eine Plandatei aus Easy Floorplan, eine DXF- oder Floorplanner-Datei,
   eine Sweet-Home-3D-Datei, ein Raumscan von einem iPhone oder iPad Pro mit LiDAR (maßstabsgetreu,
   nichts zu messen) oder die Karte eines Saugroboters (experimentell). Siehe
-  [Kapitel 9](09-setup-the-map.md). Ab dem 1. Dezember 2026 braucht ein LiDAR-Scan Pro oder das
-  Add-on Erweiterte Kartenerstellung, und die Karte eines Saugroboters Pro, das Add-on Saugroboter
+  [Kapitel 9](09-setup-the-map.md). Ein LiDAR-Scan braucht Pro oder das Add-on Erweiterte
+  Kartenerstellung, und die Karte eines Saugroboters Pro, das Add-on Saugroboter
   oder einen Bright-Pro-Schlüssel.
 - **Räume, Etagen und Höhen**: Zeichne jeden Raum, leg die Höhe jeder Etage fest und gib einem Raum
   seine Deckenhöhe und ein Halbgeschoss.
 - **Wände und Türen**: Wandmaterialien und offene Kanten für das Signal, und Türen und Fenster an den
   Wänden, mit ihren Sensoren verknüpft ([Kapitel 10](10-walls-and-signal-loss.md)).
-- **Die Übersicht** zeichnet deine Etagen übereinander als Haus. Das Haus in 3D, Live Aboard, gehört
-  bis zum 1. Dezember 2026 zu PadSpan Pro und ist danach kostenlos.
+- **Die Übersicht** zeichnet deine Etagen übereinander als Haus. Auch das Haus in 3D, Live Aboard, ist
+  kostenlos.
 
 ### Außerdem kostenlos
 
@@ -150,23 +148,22 @@ einrichten. Es bringt:
 
 - **Jedes Licht und jedes Gerät genau da, wo es ist**, in seiner echten Form, Größe und seinem
   Winkel, mit Automorph, Showcase, der Advanced-Steuerung für WLED und bewegtem Regen und Schnee
-  ([Kapitel 15](15-the-atlas.md)). Ab dem 1. Dezember 2026 ist das Platzieren kostenlos; die Formen
-  und der Rest bleiben bei Pro.
+  ([Kapitel 15](15-the-atlas.md)). Das Platzieren ist kostenlos; die Formen und der Rest gehören zu
+  Pro.
 - **Live Aboard**, dein Haus in 3D, wie der Blick in ein Haus bei „Die Sims“: erleuchtete Fenster in
   der Nacht, Regen und Schnee, der Studio-Himmel, ein Gang durchs Haus auf Augenhöhe und eine
-  Ansicht, die zur Türklingel, zu einer Tür oder zu einem Alarm fliegt. Es ist experimentell
-  ([Kapitel 16](16-live-aboard.md)). Ab dem 1. Dezember 2026 sind das 3D-Haus und der Gang durchs
-  Haus kostenlos; Regen und Schnee, Personen und die Ansicht, die zu einem Alarm fliegt, bleiben bei
-  Pro.
+  Ansicht, die zur Türklingel, zu einer Tür oder zu einem Alarm fliegt. Das 3D-Haus und der Gang
+  durchs Haus sind kostenlos; Regen und Schnee, Personen und die Ansicht, die zu einem Alarm fliegt,
+  gehören zu Pro ([Kapitel 16](16-live-aboard.md)).
 - **Einrichten** (Furnish): Möbel, Treppen, Böden und Wandfarben, Geräte, die mitlaufen, wenn das echte läuft,
   und eine Figur für jede Person ([Kapitel 17](17-furnish.md)).
 - **Den Wandmodus** auf der Atlas-Seite und das neue Layout des Atlas, in dem jeder Bildschirm
-  wählt, was er zeigt ([Kapitel 18](18-wall-screens-and-kiosks.md)). Ab dem 1. Dezember 2026 ist der
-  einfache Wandbildschirm kostenlos; Nachtdimmung, Einbrennschutz, Etagen nacheinander und das
-  Aufwecken per Bewegung in Fully Kiosk bleiben bei Pro.
+  wählt, was er zeigt ([Kapitel 18](18-wall-screens-and-kiosks.md)). Der einfache Wandbildschirm ist
+  kostenlos; Nachtdimmung, Einbrennschutz, Etagen nacheinander und das Aufwecken per Bewegung in Fully
+  Kiosk gehören zu Pro.
 - **Den Atlas als deine Übersicht**, und Personen und Tags auf der Karte.
 - **Die KI-Helfer**, die das Haus aus deinen Grundrissen bauen ([Kapitel 19](19-ai-features.md)),
-  ab dem 1. Dezember 2026 auch im Add-on Erweiterte Kartenerstellung.
+  auch im Add-on Erweiterte Kartenerstellung.
 - **Jedes Add-on** (siehe unten) und jede neue Funktion, solange der Schlüssel läuft.
 
 Ein Pro-Schlüssel gilt für bis zu fünf Zuhause (bei mehr als zwei lässt jedes seinen
@@ -174,9 +171,9 @@ Nutzungsbericht an).
 
 | Edition | Schlüssel | Was es ist |
 |---|:---:|---|
-| **PadSpan HA** | keiner | Alles aus der kostenlosen Liste oben, ab dem 1. Dezember 2026 auch das genaue Platzieren von Lichtern und Geräten im Atlas, der einfache Wandbildschirm und das 3D-Haus (Live Aboard). Kein Schlüssel, und es läuft nicht ab. |
-| **PadSpan Pro** | `pro` | Alles oben, dazu: genaues Platzieren im Atlas (Form, Größe und Winkel jedes Lichts, WLED, Automorph, Showcase), Live Aboard (dein Haus in 3D, experimentell) mit Einrichten, der Wandmodus und das neue Layout, der Atlas als Übersicht, Personen auf der Karte, die KI-Funktionen und jedes Add-on. Ab dem 1. Dezember 2026 sind das Platzieren, der einfache Wandbildschirm und das 3D-Haus kostenlos; Pro behält die Formen, Einrichten, Personen, den 3D-Editor, die Kamerafahrten zu Ereignissen und am Wandbildschirm Nachtdimmung, Einbrennschutz, Etagen nacheinander und das Aufwecken per Bewegung in Fully Kiosk. |
-| **Add-ons** | `free`, mit Add-ons | Je eine Funktion, für eine Installation ohne Pro: Audio, Alarm & Sicherheit, WLAN-Abdeckung, Klima & Luftqualität (in PadSpan 0.38.300 bis 0.38.303 als „Klimakarte“ aufgeführt), Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als „Zeitreise“ aufgeführt), Urlaubsmodus & Voreinstellungen, Looks-Paket, Präsenz-Auswertungen (Finden, Busy Times und Forensik) und Erweiterte smarte Beleuchtung, ab dem 1. Dezember 2026 auch Erweiterte Kartenerstellung und Saugroboter. Jedes gilt 2 Jahre, auf bis zu drei Zuhause ([Kapitel 25](25-padspan-pro.md#add-ons)). |
+| **PadSpan HA** | keiner | Alles aus der kostenlosen Liste oben, mit dem genauen Platzieren von Lichtern und Geräten im Atlas, dem einfachen Wandbildschirm und dem 3D-Haus (Live Aboard). Kein Schlüssel, und es läuft nicht ab. |
+| **PadSpan Pro** | `pro` | Alles oben, dazu: Form, Größe und Winkel jedes Lichts im Atlas, WLED, Automorph und Showcase; in Live Aboard Einrichten, Personen, der 3D-Editor und die Kamerafahrten zu Ereignissen; am Wandbildschirm Nachtdimmung, Einbrennschutz, Etagen nacheinander und das Aufwecken per Bewegung in Fully Kiosk; das neue Layout, der Atlas als Übersicht, Personen auf der Karte, die KI-Funktionen und jedes Add-on. |
+| **Add-ons** | `free`, mit Add-ons | Je eine Funktion, für eine Installation ohne Pro: Audio, Alarm & Sicherheit, WLAN-Abdeckung, Klima & Luftqualität (in PadSpan 0.38.300 bis 0.38.303 als „Klimakarte“ aufgeführt), Aktivität im ganzen Haus (in PadSpan 0.38.300 und 0.38.301 als „Zeitreise“ aufgeführt), Urlaubsmodus & Voreinstellungen, Looks-Paket, Präsenz-Auswertungen (Finden, Busy Times und Forensik), Erweiterte smarte Beleuchtung, Erweiterte Kartenerstellung und Saugroboter. Jedes gilt 2 Jahre, auf bis zu drei Zuhause ([Kapitel 25](25-padspan-pro.md#add-ons)). |
 | [**PadSpan Bright**](https://github.com/gbroeckling/padspanBright) | keiner | Ein eigener, leichterer Download aus demselben Code: nur der Atlas, für ein Haus, das seine Lichter auf einer Karte will und keine Anwesenheitserkennung. |
 | **PadSpan Bright Pro** | `bright` | Brights Werkzeuge zum Platzieren (Platzieren, Formen, die Advanced-Steuerung für WLED, Automorph, Showcase) und die Alarmsteuerung, auf einer Bright-Installation. |
 
@@ -185,9 +182,8 @@ Ein PadSpan-Pro-Schlüssel öffnet auch Brights Werkzeuge, wenn du stattdessen B
 Wenn ein Schlüssel abläuft, funktioniert er noch 14 Tage weiter. Danach wird nichts gelöscht, was du
 eingerichtet hast. Platzierte Lichter behalten ihren Platz und erscheinen als einfache Markierung,
 Forensik hört auf aufzuzeichnen (was es aufgezeichnet hat, bleibt für seine Aufbewahrungszeit), und
-Einrichten, die Extras des Wandbildschirms, Finden und Stoßzeiten schalten sich ab. (Bis zum
-1. Dezember 2026 ist die Platzierung der Lichter dann schreibgeschützt, und das 3D-Haus und der
-Wandbildschirm schalten sich ab.) Wenn du verlängerst, kommt alles so zurück, wie du es verlassen
+Einrichten, die Extras des Wandbildschirms, Finden und Stoßzeiten schalten sich ab. Wenn du
+verlängerst, kommt alles so zurück, wie du es verlassen
 hast.
 
 ### Der kostenlose Testzeitraum
@@ -256,7 +252,7 @@ gut, und viele nutzen sie. Hier steht, was jedes kann, nach ihren eigenen Dokume
 | Hardware | ESPHome-Bluetooth-Proxys, Shelly Gen2+, das eigene Bluetooth von HA oder ein USB-Adapter, oder ESPresense über MQTT, sobald eingeschaltet | ESPHome-Bluetooth-Proxys, Shelly Gen2+, USB-Adapter | Eigene Firmware auf ESP32-Knoten |
 | Grundriss nötig? | Nein: Räume kommen aus dem HA-Bereich jedes Empfängers; die Karte ist optional | Nein | Für Räume nicht; die Karte von Companion braucht deine Räume als Koordinaten |
 | Karte deines Zuhauses | Ja, Räume auf deinen Grundriss gezeichnet | Nein | Ja, in Companion |
-| 3D-Ansicht über mehrere Etagen | Ja (das 3D-Haus, Live Aboard, ist ab dem 1. Dezember 2026 kostenlos, vorher Pro) | Nein (es hat einen Etagensensor) | Ja, in Companion |
+| 3D-Ansicht über mehrere Etagen | Ja (das 3D-Haus, Live Aboard, ist kostenlos) | Nein (es hat einen Etagensensor) | Ja, in Companion |
 | Position zwischen Empfängern | Ja, mit 3 oder mehr Empfängern auf einem Grundriss mit Maßstab | Nein | Ja, in Companion |
 | Kalibrierung | Fingerabdrücke beim Rundgang und eine Signalanpassung pro Empfänger | Geführt: global, pro Proxy und pro Gerät | Von Hand an jedem Knoten; automatisch in Companion |
 | iPhones und Apple Watches (IRK) | Ja, über Private BLE Device oder irk-capture, mit einer Einrichtungsanleitung | Ja, über Private BLE Device | Ja, auf der Webseite des Knotens eingetragen |

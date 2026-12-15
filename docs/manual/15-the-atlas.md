@@ -10,8 +10,7 @@ lighting; the filter chip for light fixtures is still called **Lights**.
 ## Free and Pro
 
 - **Free**: floors, rooms, and each light and device placed where it really is, as a plain marker.
-  Tap a marker, or its row, to switch it. Until December 1, 2026, placement is Pro's, and the free
-  map shows one marker per light in its room.
+  Tap a marker, or its row, to switch it.
 - **PadSpan Pro**: shapes, sizes and angles, Fit room, Automorph, Showcase, WLED's Advanced
   controls, Whole house presets, Vacation Mode, and openers built from relays.
 
@@ -27,8 +26,7 @@ and a door's card with its opener and lock); **Climate & air quality** (the heat
 thermostats); **Vacation Mode & presets**; the **Looks pack** (Showcase with its themes, the West
 Coast Forest and look presets, on the free map: shapes stay Pro's); **Advanced smart lighting**
 (power teams that follow the day, sleep and wake you, WLED's Advanced controls, Automorph, Fit room,
-Light spread, Scene, Ripple, Hide untouched, fixture shapes with their size and angle, and the type
-override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, **Robot vacuum** (the robovac on the map and in 3D, with its card).
+Light spread, Scene, Ripple, Hide untouched, fixture shapes with their size and angle, and the type override; placement is free); and **Robot vacuum** (the robovac on the map and in 3D, with its card).
 
 ## Getting there
 

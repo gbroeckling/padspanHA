@@ -85,7 +85,7 @@ Open the Atlas page with `?kiosk=1` and it becomes a wall:
   `?kiosk=1`, brings it back;
 - the controls over the map fade 30 seconds after the last touch, and come back with the next.
 
-From December 1, 2026, the plain wall mode is free, with no key; until then it is PadSpan Pro's.
+The plain wall mode is free, with no key.
 With PadSpan Pro it needs the Atlas's new layout, the one with the rail (**Mapping → Atlas builder →
 ▦ New layout**); with the classic layout, `?kiosk=1` only drops the header. Without PadSpan Pro, a
 wall always draws the new layout's map.

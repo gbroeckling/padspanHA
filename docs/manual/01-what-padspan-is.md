@@ -45,9 +45,8 @@ These need only Home Assistant, with no Bluetooth receiver.
   all, and, from an automation, a message with a chime on the screens you name
   ([chapter 14](14-home-assistant-reference.md#services)).
 - **A kiosk link**, `/padspan-ha?kiosk=1`, hides PadSpan's menu for a tablet
-  ([chapter 18](18-wall-screens-and-kiosks.md)). Wall mode on the Atlas page is PadSpan Pro's
-  until December 1, 2026. From then the plain wall screen is free, and its night dimming and other
-  extras stay Pro's.
+  ([chapter 18](18-wall-screens-and-kiosks.md)). On the Atlas page, the plain wall screen is free too;
+  its night dimming and other extras are PadSpan Pro's.
 - **The Night, Light and High contrast themes.** The panel speaks your Home Assistant language:
   English and German, and much of it French and Dutch.
 
@@ -55,8 +54,8 @@ These need only Home Assistant, with no Bluetooth receiver.
 
 These need only Home Assistant too.
 
-- **Every light on the Atlas**, in its room, with a tap to switch it (above). From December 1,
-  2026, each light and device can be placed exactly where it is, drawn as a plain marker.
+- **Every light on the Atlas**, in its room, with a tap to switch it (above). Each light and device
+  can be placed exactly where it is, drawn as a plain marker.
 - **Power teams**: a wall dimmer or switch and the smart bulbs it feeds become one light in Home
   Assistant. It follows the day, can wake you, and sets the bulbs again when the wall switch turns
   them back on ([chapter 15](15-the-atlas.md#power-teams)). Making or changing a team, following the
@@ -110,15 +109,14 @@ These need only Home Assistant.
 - **Any plan you have**: a picture or a photo of a sketch, a PDF, a blank floor of a size you type, a
   plan file from Easy Floorplan, a DXF or a Floorplanner file, a Sweet Home 3D file, a room scan from
   an iPhone or iPad Pro with LiDAR (drawn to scale, nothing to measure), or a robovac's map
-  (experimental). See [chapter 9](09-setup-the-map.md). From December 1, 2026, a LiDAR scan needs Pro
-  or the Advanced map creation add-on, and a robovac's map Pro, the Robot vacuum add-on or a
+  (experimental). See [chapter 9](09-setup-the-map.md). A LiDAR scan needs Pro or the Advanced map
+  creation add-on, and a robovac's map Pro, the Robot vacuum add-on or a
   Bright Pro key.
 - **Rooms, floors and heights**: draw each room, set each floor's height, and give a room its
   ceiling height and split level.
 - **Walls and doors**: wall materials and open edges for the signal, and doors and windows on the
   walls, linked to their sensors ([chapter 10](10-walls-and-signal-loss.md)).
-- **The Overview** draws your floors stacked as a house. The house in 3D, Live Aboard, is PadSpan
-  Pro's until December 1, 2026, and free from then.
+- **The Overview** draws your floors stacked as a house. The house in 3D, Live Aboard, is free too.
 
 ### Also free
 
@@ -135,29 +133,28 @@ It adds:
 
 - **Every light and device exactly where it is**, in its real shape, size and angle, with Automorph,
   Showcase, WLED's Advanced controls and moving rain and snow ([chapter 15](15-the-atlas.md)).
-  From December 1, 2026, placing them is free; the shapes and the rest stay Pro's.
+  Placing them is free; the shapes and the rest are Pro's.
 - **Live Aboard**, your house in 3D, like looking into a house in The Sims: lit windows at night,
   rain and snow, the Studio sky, a walk through the house at eye height, and a view that flies to
-  the doorbell, a door or an alarm. It is experimental ([chapter 16](16-live-aboard.md)). From
-  December 1, 2026, the 3D house and the walk are free; rain and snow, people and the view that
-  flies to an alarm stay Pro's.
+  the doorbell, a door or an alarm. The 3D house and the walk are free; rain and snow, people and the
+  view that flies to an alarm are Pro's ([chapter 16](16-live-aboard.md)).
 - **Furnish**: furniture, stairs, floors and wall colours, devices that come alive when the real one
   runs, and a figure for each person ([chapter 17](17-furnish.md)).
 - **Wall mode** on the Atlas page, and the Atlas's new layout, where each screen picks what it shows
-  ([chapter 18](18-wall-screens-and-kiosks.md)). From December 1, 2026, the plain wall screen is
-  free; night dimming, the burn-in shift, floors in turn and Fully Kiosk motion wake stay Pro's.
+  ([chapter 18](18-wall-screens-and-kiosks.md)). The plain wall screen is free; night dimming, the
+  burn-in shift, floors in turn and Fully Kiosk motion wake are Pro's.
 - **The Atlas as your Overview**, and people and tags on the map.
 - **The AI helpers** that build the house from your floor plans ([chapter 19](19-ai-features.md)),
-  also in the Advanced map creation add-on from December 1, 2026.
+  also in the Advanced map creation add-on.
 - **Every add-on** (below), and every new feature while the key runs.
 
 One Pro key covers up to five homes (with more than two, each keeps its usage report on).
 
 | Edition | Key | What it is |
 |---|:---:|---|
-| **PadSpan HA** | none | Everything in the free list above, and from December 1, 2026 exact placement of lights and devices on the Atlas, the plain wall screen and the 3D house (Live Aboard). No key, and it doesn't run out. |
-| **PadSpan Pro** | `pro` | Everything above, plus: exact placement on the Atlas (each light's shape, size and angle, WLED, Automorph, Showcase), Live Aboard (your house in 3D, experimental) with Furnish, wall mode and the new layout, the Atlas as Overview, people on the map, the AI features, and every add-on. From December 1, 2026, placing, the plain wall screen and the 3D house are free; Pro keeps the shapes, Furnish, people, the 3D editor, the director, and the wall screen's night dimming, burn-in shift, floors in turn and Fully Kiosk motion wake. |
-| **Add-ons** | `free`, with add-ons | One feature each, for an install without Pro: Audio, Alarm & security, Wi-Fi coverage, Climate & air quality (listed as Climate map in PadSpan 0.38.300 to 0.38.303), Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301), Vacation Mode & presets, Looks pack, Presence insights (Locate, Busy Times and Forensics) and Advanced smart lighting, and, from December 1, 2026, Advanced map creation and Robot vacuum. Each covers 2 years, on up to three homes ([chapter 25](25-padspan-pro.md#add-ons)). |
+| **PadSpan HA** | none | Everything in the free list above, with exact placement of lights and devices on the Atlas, the plain wall screen and the 3D house (Live Aboard). No key, and it doesn't run out. |
+| **PadSpan Pro** | `pro` | Everything above, plus: each light's shape, size and angle on the Atlas, WLED, Automorph and Showcase; Furnish, people, the 3D editor and the director in Live Aboard; the wall screen's night dimming, burn-in shift, floors in turn and Fully Kiosk motion wake; the new layout, the Atlas as Overview, people on the map, the AI features, and every add-on. |
+| **Add-ons** | `free`, with add-ons | One feature each, for an install without Pro: Audio, Alarm & security, Wi-Fi coverage, Climate & air quality (listed as Climate map in PadSpan 0.38.300 to 0.38.303), Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301), Vacation Mode & presets, Looks pack, Presence insights (Locate, Busy Times and Forensics), Advanced smart lighting, Advanced map creation and Robot vacuum. Each covers 2 years, on up to three homes ([chapter 25](25-padspan-pro.md#add-ons)). |
 | [**PadSpan Bright**](https://github.com/gbroeckling/padspanBright) | none | A separate, lighter download made from the same code: only the Atlas, for a house that wants its lights on a map and no presence tracking. |
 | **PadSpan Bright Pro** | `bright` | Bright's placement tools (placement, shapes, WLED's Advanced controls, Automorph, Showcase) and the alarm controls, on a Bright install. |
 
@@ -166,8 +163,7 @@ A PadSpan Pro key also opens Bright's tools, if you install Bright instead.
 When a key runs out, it keeps working for 14 more days. After that, nothing you set up is deleted.
 Placed lights keep their places and draw as plain markers, Forensics stops recording (what it
 recorded stays for its retention time), and Furnish, the wall screen's extras, Locate and Busy Times
-switch off. (Until December 1, 2026, light placement goes read-only and the 3D house and the wall
-screen switch off.) It all comes back as you
+switch off. It all comes back as you
 left it when you renew.
 
 ### The free trial
@@ -229,7 +225,7 @@ good, and lots of people run them. This is what each does, from their own docume
 | Hardware | ESPHome Bluetooth proxies, Shelly Gen2+, HA's own Bluetooth or a USB adapter, or ESPresense over MQTT once switched on | ESPHome Bluetooth proxies, Shelly Gen2+, USB adapters | Its own firmware on ESP32 nodes |
 | Floor plan needed? | No: rooms come from each receiver's HA area; the map is optional | No | No for rooms; Companion's map needs your rooms as coordinates |
 | Map of your home | Yes, rooms drawn on your floor plan | No | Yes, in Companion |
-| Multi-floor 3D view | Yes (the 3D house, Live Aboard, is free from December 1, 2026; Pro before) | No (it has a floor sensor) | Yes, in Companion |
+| Multi-floor 3D view | Yes (the 3D house, Live Aboard, is free) | No (it has a floor sensor) | Yes, in Companion |
 | Position between receivers | Yes, with 3 or more receivers placed on a plan with a scale | No | Yes, in Companion |
 | Calibration | Walk-around fingerprints and a per-receiver signal fit | Guided: global, per proxy and per device | By hand on each node; automatic in Companion |
 | iPhones and Apple Watches (IRK) | Yes, through Private BLE Device or irk-capture, with a setup guide | Yes, through Private BLE Device | Yes, enrolled on the node's web page |

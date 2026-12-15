@@ -184,7 +184,7 @@ house.
   Try **Quality** low (Settings → Atlas → Live Aboard), another browser, or another device. A wall
   tablet may manage only the flat Atlas.
 - **No 3D switch at all**: Live Aboard is off unless **Show Live Aboard on the Atlas** is ticked in
-  Settings → Atlas (until December 1, 2026, it is also a Pro feature).
+  Settings → Atlas.
 - **A device floats in the wrong place**: set its height in Live Aboard's Edit → Heights, or move it on
   the map.
 - **A room's temperature shows "–°"**: its sensor hasn't reported for over an hour.

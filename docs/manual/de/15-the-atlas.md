@@ -11,9 +11,7 @@ für Leuchten heißt immer noch **Lights**.
 ## Kostenlos und Pro
 
 - **Kostenlos**: Etagen, Räume und jedes Licht und Gerät da platziert, wo es wirklich ist, als
-  einfache Markierung. Tipp auf eine Markierung oder ihre Zeile, um es zu schalten. Bis zum
-  1. Dezember 2026 ist das Platzieren Pro vorbehalten, und die kostenlose Karte zeigt eine
-  Markierung pro Licht in seinem Raum.
+  einfache Markierung. Tipp auf eine Markierung oder ihre Zeile, um es zu schalten.
 - **PadSpan Pro**: Formen, Größen und Winkel, Fit room, Automorph, Showcase, die Advanced-Steuerung
   für WLED, Whole house presets, Vacation Mode und Öffner aus Relais.
 
@@ -32,8 +30,8 @@ Notbeleuchtung und die Karte einer Tür mit ihrem Öffner und ihrem Schloss); **
 kostenlosen Karte: Formen bleiben bei Pro); **Erweiterte smarte Beleuchtung** (Power-Teams, die dem
 Tag folgen, schlafen gehen und dich wecken, die Advanced-Steuerung von WLED, Automorph, Fit room,
 Light spread, Scene, Ripple, Hide untouched, Leuchtenformen mit ihrer Größe und ihrem Winkel und das
-Festlegen der Art; Platzieren bleibt bis zum 1. Dezember 2026 bei Pro); und ab
-dem 1. Dezember 2026 **Saugroboter** (der Saugroboter auf der Karte und in 3D, mit seiner Karte).
+Festlegen der Art; Platzieren ist kostenlos); und **Saugroboter** (der Saugroboter auf der Karte und
+in 3D, mit seiner Karte).
 
 ## So kommst du hin
 
