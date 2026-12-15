@@ -52,6 +52,10 @@ from .const import (
     SUBZONES_STORE_KEY,
     DATA_PLAN_AI,
     PLAN_AI_STORE_KEY,
+    DATA_LOCATION_TRUTH,
+    LOCATION_TRUTH_STORE_KEY,
+    DATA_SHARED_BEACONS,
+    SHARED_BEACONS_STORE_KEY,
     DATA_LOST_AND_FOUND,
     LOST_AND_FOUND_STORE_KEY,
     LIGHT_SHAPE_KINDS,
@@ -204,14 +208,28 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out = dict(st.data)
     state = _pro_expiry_state(hass)
     from .licence import addons_allowed as _addons, edition as _edition, effective_tier as _eff, is_addon_key as _addon_key  # noqa: PLC0415
+    from .licence import tier_at_least as _licence_tier_ok  # noqa: PLC0415
     from .build_info import TIER_FLOOR as _floor  # noqa: PLC0415
     out["forensics_license_key"] = ""          # never leaves the backend
     out["license_home_token"] = ""             # nor this home's token (licence_homes.py)
     out["license_install_id"] = ""             # nor its own licence id
     # A free licence holding the usage report on: its end, never the key's hash.
-    from .settings_store import report_locked_until as _rlu  # noqa: PLC0415
+    from .settings_store import report_locked_until as _rlu, trial_had as _trial_had  # noqa: PLC0415
     out["report_locked"] = _rlu(st.data if st else {})
     out.pop("report_locked_key", None)
+    out.pop("license_refused_keys", None)       # hashes of keys: backend-only (ws_backup)
+    # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
+    out.pop("license_trial_had", None)
+    out["trial_had"] = _trial_had(st.data)
+    # The key's reference for the licence server's Buy link (licence.pay_ref), never the key: the panel's buy links
+    # carry it (views/editions.js buyLink, buyUrl). None without a key.
+    from .licence import addons_running as _running, pay_ref as _pay_ref  # noqa: PLC0415
+    _ref = _pay_ref(st.data.get("forensics_license_key"))
+    if _ref:
+        out["license_pay_ref"] = _ref
+    # The add-ons the key holds that have not ended (no grace): the pair price is offered only for these
+    # (views/editions.js addonPriceFor), as the licence server charges it only while the other one runs.
+    out["addons_running"] = _running(st.data)
     # Vacation Mode's learned patterns are backend-only and the biggest
     # thing in the store (hundreds of KiB): never sent on every settings
     # read and reply (round 6).
@@ -244,9 +262,21 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     out["pro_has_key"] = state["has_key"]
     out["pro_active"] = state["active"]        # a valid key of any tier
     out["pro_days_left"] = state["days_left"]
+    # The key's own date (pro_ends_at, UTC ISO) and the moment its features really stop: that date plus the grace every
+    # key gets (PRO_GRACE_DAYS), a trial's too (pro_stops_at). Sent only when the expiry can be read; the trial's end
+    # card (views/trial_end.js) goes by the first and says the second.
+    if state.get("stops_at"):
+        out["pro_ends_at"] = state["ends_at"]
+        out["pro_stops_at"] = state["stops_at"]
     # The tier model (licence.py): the frontend reads these and never
     # re-implements the ladder.
     out["tier"] = _eff(st.data, bool(state["active"]))
+    # Tell a person (tell.py): whether this licence has it, the backend's own answer (tell.LICENCE_TIER), so the
+    # panel's button, its Settings card and its tip never name a rung themselves.
+    from .tell import LICENCE_TIER as _tell_tier, ha_ok as _tell_ha_ok  # noqa: PLC0415
+    out["tell_allowed"] = _licence_tier_ok(out["tier"], _tell_tier)
+    if not _tell_ha_ok():                      # a Home Assistant before tell.MIN_HA: nobody has it, and the card says why
+        out["tell_allowed"], out["tell_ha_old"] = False, True
     # The add-ons this install may use: all of them on Pro, else the ones an
     # active key carries (licence.addon_allowed); views/editions.js addonAllowed reads it.
     out["addons_licensed"] = _addons(st.data, bool(state["active"]))
@@ -335,21 +365,25 @@ PRO_GRACE_DAYS = 14
 
 
 def _pro_expiry_state(hass: HomeAssistant) -> dict[str, Any]:
-    """Licence state without the secret: {has_key, active, expires, days_left}.
+    """Licence state without the secret: {has_key, active, expires, days_left, stops_at}.
 
     `active` is the single source of truth for every Pro gate, and it stays
     True through PRO_GRACE_DAYS past expiry. An unparseable or absent expiry
     is treated as NOT expiring: older activations pre-date the expiry field,
     and a date we cannot read is not evidence that someone stopped paying.
+    `ends_at` is the expiry read as UTC ISO, and `stops_at` the moment the
+    features stop, the expiry plus PRO_GRACE_DAYS ("" when there is no key or
+    no readable expiry): `active` turns False there.
     """
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        return {"has_key": False, "active": False, "expires": "", "days_left": None}
+        return {"has_key": False, "active": False, "expires": "", "days_left": None, "ends_at": "", "stops_at": ""}
     from datetime import datetime as _dt, timezone as _tzinfo  # noqa: PLC0415
 
     has_key = bool(str(st.data.get("forensics_license_key") or "").strip())
     expires = str(st.data.get("forensics_license_expires") or "").strip()
     days_left: int | None = None
+    ends_at = stops_at = ""
     active = has_key
     if has_key and expires:
         # Parsed with the stdlib, not dt_util: the expiry is an ISO string
@@ -365,10 +399,16 @@ def _pro_expiry_state(hass: HomeAssistant) -> dict[str, Any]:
             days_left = left.days
             # .days rounds down, so comparing it cut the grace to 13 days.
             active = left > -_td(days=PRO_GRACE_DAYS)
+            try:
+                stops_at = (exp + _td(days=PRO_GRACE_DAYS)).astimezone(_tzinfo.utc).isoformat()
+                ends_at = exp.astimezone(_tzinfo.utc).isoformat()
+            except OverflowError:
+                stops_at = ""     # a date at the end of the calendar: it never stops
         except Exception:
             _quiet_error("ws_common:pro_expiry_state")
             days_left = None      # unreadable date → treat as non-expiring
-    return {"has_key": has_key, "active": active, "expires": expires, "days_left": days_left}
+    return {"has_key": has_key, "active": active, "expires": expires, "days_left": days_left, "ends_at": ends_at,
+            "stops_at": stops_at}
 
 
 def _padspan_pro_active(hass: HomeAssistant) -> bool:
@@ -462,6 +502,8 @@ _ALL_STORE_KEYS = [
     LOST_AND_FOUND_STORE_KEY,
     SUBZONES_STORE_KEY,
     PLAN_AI_STORE_KEY,
+    LOCATION_TRUTH_STORE_KEY,
+    SHARED_BEACONS_STORE_KEY,
     "padspan_ha.vacuum",          # vacuum_import.VACUUM_STORE_KEY: the robot link, walker and review pile
 ]
 
@@ -505,6 +547,11 @@ _DATA_KEY_MAP = {
     SUBZONES_STORE_KEY: DATA_SUBZONES,
     # The plan AI's suggestions, verdicts and remembered rejects (plan_ai.py): no file until a session runs.
     PLAN_AI_STORE_KEY: DATA_PLAN_AI,
+    # The daily location checks (location_truth_store.py): no file until there is one to keep.
+    LOCATION_TRUTH_STORE_KEY: DATA_LOCATION_TRUTH,
+    # The iBeacon ids several beacons send, and which beacon has the marks made on each (shared_beacons.py): no file
+    # until one is told apart. A restore joins what is known here (SharedBeacons.data) and never makes a pack one again.
+    SHARED_BEACONS_STORE_KEY: DATA_SHARED_BEACONS,
     # The robot vacuum's link, walker and review pile (vacuum_import.py): no file until an import.
     "padspan_ha.vacuum": "vacuum_import",
 }
@@ -514,7 +561,8 @@ _DATA_KEY_MAP = {
 # off: an install that never used it has no file, and its backups must carry
 # no entry for it, or a later restore would create the file, or empty one that
 # has furniture in it by then (house3d_store.py).
-_BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, "padspan_ha.vacuum"})
+_BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, LOCATION_TRUTH_STORE_KEY,
+                                       SHARED_BEACONS_STORE_KEY, "padspan_ha.vacuum"})
 
 # "There was no file": what a safety backup taken right before an operation
 # that may CREATE one of those stores records for it (the Bright import's;

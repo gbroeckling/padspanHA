@@ -28,7 +28,7 @@ thermostats); **Vacation Mode & presets**; the **Looks pack** (Showcase with its
 Coast Forest and look presets, on the free map: shapes stay Pro's); **Advanced smart lighting**
 (power teams that follow the day, sleep and wake you, WLED's Advanced controls, Automorph, Fit room,
 Light spread, Scene, Ripple, Hide untouched, fixture shapes with their size and angle, and the type
-override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, **Robot vacuum** (the robot on the map and in 3D, with its card).
+override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, **Robot vacuum** (the robovac on the map and in 3D, with its card).
 
 ## Getting there
 
@@ -170,6 +170,17 @@ thermostats are lines of their own in the same list: **Shades** (free,
       Home Assistant: Sonos, Music Assistant, HEOS, MusicCast, WiiM, Bluesound...). Tick a room and
       it plays what this room plays, with its own volume; untick it, or **Leave group**. The row
       says "with Kitchen, Den" while it's grouped.
+    - **Play**: on a Music Assistant player only, and while it is off too: start music in the room.
+      Its card has, top to bottom, **Bring the music here** (a line for each other room whose Music
+      Assistant player is playing or paused: **Bring here** moves that room's music and its queue to
+      this one), a search box (from two letters on: playlists, albums, tracks and artists) and,
+      while the box is empty, **Recently played** and **Liked** (playlists, albums and tracks).
+      Press one and it plays in the room. It needs Home Assistant's Music Assistant integration
+      (Home Assistant 2025.1 or later) and shows what Music Assistant has from the services
+      connected there, Spotify and SoundCloud among them; no radio stations, podcasts or
+      audiobooks. PadSpan keeps none of it and signs in to no music service. Cover pictures are
+      loaded by your browser from the address Music Assistant gives, which can be the music
+      service's own picture server.
 
     What a player can't do is left out or greyed. **Any audio in house off**, after the players and
     only while something in the house plays, turns off, after asking, every player matched to a room
@@ -183,7 +194,8 @@ thermostats are lines of their own in the same list: **Shades** (free,
   system's zone is in, so an administrator matches them once. **Set up ›** on the **Audio** line in
   **⋯** (never on a wall screen) opens **Match rooms** (**Match Control4 to HA** where Control4 is the
   only system): a card with every player, by system, and a room for each, or **Not on the map**. The
-  first time, it guesses from the player's Home Assistant area, else from its name, and ticking
+  first time, it guesses from the player's Home Assistant area, else from its name (a speaker that
+  shows both natively and through Music Assistant is guessed once, as the Music Assistant one), and ticking
   **Audio** with nothing matched opens it at once. Several players can share a room (a Control4 zone and a Denon zone, say): ▲ and
   ▼ set their order, and the first is the one the map's speaker follows. Every pick is kept the
   moment it's made (the card's guesses too, the first time it opens), so there is no Save: **Done**
@@ -194,9 +206,12 @@ thermostats are lines of their own in the same list: **Shades** (free,
   (10 % to 100 %, or none), kept wherever its volume is set: the slider keeps its 0 to 100 with the
   part past the limit marked and stops there, **+** stops there, and **Share** keeps it.
 - **Which players**: Control4, Crestron, Savant, Savant Audio, Russound, Nuvo, Monoprice, Xantech,
-  Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from. **Include Home
-  Assistant speakers** on the matching card (off unless ticked) adds every other player with a
-  volume: Music Assistant, ESPHome, Cast, TVs.
+  Triad, Denon, Yamaha and Anthem, by the Home Assistant integration they come from, and Sonos,
+  HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast and Bang &
+  Olufsen speakers (one with a volume that isn't a TV). **Include other Home Assistant players** on
+  the matching card (off unless ticked) adds every other player with a volume: TVs, ESPHome, DLNA.
+  A house matched before the speakers were offered without that tick stays exactly as it is until
+  an administrator saves the matching card again.
 
 Audio needs PadSpan Pro or the Audio add-on. The **⋯** list is part of the new layout, PadSpan
 Pro's and a wall screen's; on the classic layout, **Settings → Atlas → Atlas — Mapped Light Control → In the room's card →
@@ -254,11 +269,21 @@ on the map.
   bulbs need the whole wave.
 - **Follow the day**: cool and bright at midday, warm at sunrise and sunset, dim and warmer through
   the night, moved every minute with a slow fade. Choose a colour or brightness yourself and it stops
-  until the team is next turned on, or until you choose **Follow the day** again. **Sleep** is one
+  until the team is next turned on, or until you choose **Follow the day** again. To keep a colour
+  longer, tick **A colour set by hand stays for the day** under **Advanced** on the team's card: it
+  then comes back after off and on, and after a restart, until four in the morning. **Sleep** is one
   dim, warm setting. The curve's numbers (**Brightest, by day**, **Dimmest, at midnight**,
   **Coolest, at noon**, **Warmest, at sunrise and sunset**, **Sleep: brightness**,
   **Sleep: colour**) are yours to change.
 - **A fade** of up to 100 minutes, from an automation: while it fades, the day doesn't move it.
+- **Same colour, own on and off**: lights in the same room that switch by themselves, such as two
+  uplights on smart plugs beside the ceiling spots. Tick them in that list instead of **Its bulbs**.
+  While one is on it shows the team's colour (the day's, one you picked, or Sleep), whether or not
+  the team is on, and the team never switches it. For a light on a smart plug or switch, pick that
+  under **Powered by**, so its colour is set as soon as it comes back on. **They follow the day's
+  brightness too** dims them with the day; a brightness you set on the team stays the team's. A
+  colour you set on one of these lights is its own until it is next turned on, or until you pick one
+  on the team. On the map each is a light of its own.
 
 **On the map**, a power team is one thing: place the dimmer, one of its bulbs or the team's light. A
 tap switches the team, a drag dims it, and a hold opens its card. A dimmer left on with its bulbs off
@@ -270,6 +295,7 @@ at once**, **Power on: the bulbs are starting**, **On · set by hand**, **Waking
 - **Follow the day** and **Sleep**;
 - the wall dimmer's **Power**, with **Cut power** and **Power on**;
 - each bulb, with **Try again** for one that didn't answer;
+- **Same colour, own on and off**: what each of those lights shows. A tap opens that light's own card;
 - **A tap's off**: what a tap on the map does when the team is on;
 - **The day's light**: when this light's day starts and ends: **Sunrise moved by** and
   **Sunset moved by** some minutes, or **Day starts at a fixed time** and **Day ends at a fixed time**
@@ -321,7 +347,7 @@ lights less at once). Turning it on or off needs an administrator.
 ## Outdoor weather
 
 When it rains or snows, faint rain or snow falls around the house on the Atlas, never over a room.
-PadSpan Pro or PadSpan Bright Pro animates it; the free map shows it still. Set it up in
+PadSpan Pro animates it; the free map shows it still. Set it up in
 **Settings → Atlas → Atlas — Mapped Light Control → Outdoor weather** (Advanced mode): the switch (on by default), a rain sensor (optional), the
 weather entity, the warnings sensor (found by itself) and **Strength** (0.5× to 1.5×).
 

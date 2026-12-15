@@ -21,6 +21,11 @@ export const CURVE_ROWS = [
   ["max_kelvin", "Coolest, at noon", "K"], ["min_kelvin", "Warmest, at sunrise and sunset", "K"],
   ["sleep_brightness", "Sleep: brightness", "%"], ["sleep_kelvin", "Sleep: colour", "K"],
 ];
+// The lights that share a team's colour and keep their own on and off (power_team.py ColourLight), and the plug or switch
+// that feeds each, when there is one.
+const ONLY_WHY = "Lights in the same room with their own on and off: lamps on a plug, say. While one is on it shows the team's colour "
+  + "(the day's, or one you picked), whether or not the team is on. The team never switches it. Pick the plug or switch that powers it, "
+  + "if there is one, and its colour is set as it comes back on.";
 const PHASE = { off: "Off", starting: "Starting its bulbs…", ready: "On", failed: "On, but not every bulb answered" };
 
 /** What can power a team (a light or a switch) and what can be its bulb (a light that has colour), from the states. */
@@ -67,6 +72,8 @@ export function powerTeamsSection(ctx, el, { lightingPrice = "", addonsUrl = "",
   const pick = choices((ctx.hass && ctx.hass.states) || {});
   const say = (text, bad) => { note.textContent = text; note.style.color = bad ? "#fca5a5" : "#94a3b8"; };
 
+  // A row is laid out by its own display, which `hidden` alone does not beat.
+  const showRow = (n, on) => { n.hidden = !on; n.style.display = on ? "flex" : "none"; };
   function teamBox(t, i){
     const b = el("div", { "data-team": String(i), style: "border:1px solid #1e3a2a;border-radius:8px;padding:8px 10px;margin-top:8px" });
     const row = (label, node) => b.appendChild(el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px" },
@@ -90,7 +97,7 @@ export function powerTeamsSection(ctx, el, { lightingPrice = "", addonsUrl = "",
     off.appendChild(el("option", { value: "power" }, "Cuts the power"));
     off.value = t.off === "bulbs" ? "bulbs" : "power";
     off.addEventListener("change", () => { t.off = off.value; });
-    sel.addEventListener("change", () => { t.power = sel.value; offRow.hidden = !sel.value; });
+    sel.addEventListener("change", () => { t.power = sel.value; showRow(offRow, !!sel.value); });
     row("Power from", sel);
     const hidPower = TW && TW.hiddenNoteEl(pick.power.length - power.length);
     if (hidPower) b.appendChild(hidPower);
@@ -98,24 +105,58 @@ export function powerTeamsSection(ctx, el, { lightingPrice = "", addonsUrl = "",
     if (powerTwin) { twinLines.push(powerTwin); holdTwin(powerTwin); }
     if (powerTwin) b.appendChild(powerTwin);
     const offRow = row("Off", off);
-    offRow.hidden = !t.power;
-    const list = el("div", { style: "max-height:150px;overflow:auto;border:1px solid #1e3a2a;border-radius:6px;padding:4px 8px;min-width:240px" });
-    if (!pick.bulbs.length) list.appendChild(el("div", { style: "font-size:12px;color:#94a3b8" }, "No colour lights found in Home Assistant yet."));
-    const bulbs = pick.bulbs.filter(([eid]) => (t.bulbs || []).includes(eid) || !dup(eid));
-    for (const [eid, words] of bulbs) {
-      const cb = el("input", { type: "checkbox", "data-bulb": eid });
-      cb.checked = (t.bulbs || []).includes(eid);
-      cb.addEventListener("change", () => { t.bulbs = cb.checked ? [...(t.bulbs || []), eid] : (t.bulbs || []).filter(x => x !== eid); });
-      list.appendChild(el("label", { style: "display:flex;align-items:center;gap:6px;font-size:12px;color:#e2e8f0;cursor:pointer" }, [cb, el("span", {}, words)]));
+    showRow(offRow, !!t.power);
+    const listStyle = "max-height:150px;overflow:auto;border:1px solid #1e3a2a;border-radius:6px;padding:4px 8px;min-width:240px";
+    const list = el("div", { style: listStyle }), onlyList = el("div", { style: listStyle.replace("150px", "260px") }), onlyRow = [];
+    const inTeam = (eid) => (t.bulbs || []).includes(eid), only = (eid) => (t.colour_only || []).find(c => c.light === eid);
+    const bulbs = pick.bulbs.filter(([eid]) => inTeam(eid) || only(eid) || !dup(eid));
+    const tick = (data, on, words, change) => {
+      const cb = el("input", { type: "checkbox", ...data });
+      cb.checked = on;
+      cb.addEventListener("change", () => { change(cb.checked); edited(); drawLights(); });
+      return el("label", { style: "display:flex;align-items:center;gap:6px;font-size:12px;color:#e2e8f0;cursor:pointer" }, [cb, el("span", {}, words)]);
+    };
+    // Each light is in the team one way: a bulb it switches, or a light that only shares its colour. Ticked in one list,
+    // it leaves the other.
+    function drawLights(){
+      const at = [list, onlyList].map(n => n.scrollTop || 0);          // ticking one far down a long list stays there
+      for (const n of [list, onlyList]) while (n.firstChild) n.removeChild(n.firstChild);
+      if (!pick.bulbs.length) list.appendChild(el("div", { style: "font-size:12px;color:#94a3b8" }, "No colour lights found in Home Assistant yet."));
+      for (const [eid, words] of bulbs) {
+        if (!only(eid)) list.appendChild(tick({ "data-bulb": eid }, inTeam(eid), words, (on) => { t.bulbs = on ? [...(t.bulbs || []), eid] : (t.bulbs || []).filter(x => x !== eid); }));
+        if (inTeam(eid)) continue;
+        const c = only(eid);
+        onlyList.appendChild(tick({ "data-colour-only": eid }, !!c, words, (on) => {
+          t.colour_only = on ? [...(t.colour_only || []), { light: eid, power: "" }] : (t.colour_only || []).filter(x => x.light !== eid);
+        }));
+        if (!c) continue;
+        const feed = document.createElement("select");
+        feed.className = "select"; feed.setAttribute("data-colour-power", eid);
+        feed.style.cssText = "flex:1;width:auto;min-width:150px;max-width:100%;margin:0;padding:4px 8px;font-size:12px";
+        feed.appendChild(el("option", { value: "" }, "Always has power"));
+        for (const [p, w] of pick.power) if (p !== eid && (p === c.power || !dup(p))) feed.appendChild(el("option", { value: p }, w));
+        feed.value = c.power || "";
+        feed.addEventListener("change", () => { c.power = feed.value; edited(); });
+        onlyList.appendChild(el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0 6px 22px;font-size:12px;color:#94a3b8" }, [el("span", {}, "Powered by"), feed]));
+      }
+      for (const n of onlyRow) showRow(n, !!(t.colour_only || []).length);
+      [list, onlyList].forEach((n, i) => { n.scrollTop = at[i]; });
     }
     row("Its bulbs", list);
     const hidBulbs = TW && TW.hiddenNoteEl(pick.bulbs.length - bulbs.length);
     if (hidBulbs) b.appendChild(hidBulbs);
-    for (const eid of (t.bulbs || [])) {
+    for (const eid of [...(t.bulbs || []), ...(t.colour_only || []).flatMap(c => [c.light, c.power])].filter(Boolean)) {
       const w = TW && TW.duplicateWarningEl(eid, ctx.state && ctx.state.settings, st, (use) => useKept(eid, use));
       if (w) { twinLines.push(w); holdTwin(w); }
       if (w) b.appendChild(w);
     }
+    row("Same colour, own on and off", onlyList);
+    b.appendChild(el("div", { style: "font-size:11px;color:#94a3b8;margin-top:4px;line-height:1.45" }, ONLY_WHY));
+    const bright = el("input", { type: "checkbox", "data-colour-brightness": "1" });
+    bright.checked = t.colour_brightness === true;
+    bright.addEventListener("change", () => { t.colour_brightness = bright.checked; });
+    onlyRow.push(row("They follow the day's brightness too", bright));
+    drawLights();
     const day = el("input", { type: "checkbox", "data-adaptive": "1" });
     day.checked = t.adaptive !== false;
     const curve = el("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 14px;margin-top:6px" });
@@ -160,6 +201,7 @@ export function powerTeamsSection(ctx, el, { lightingPrice = "", addonsUrl = "",
     return el("div", { "data-team": t.id || "", style: "border:1px solid #1e3a2a;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:12px;color:#cbd5e1" }, [
       el("div", { style: "font-weight:600;color:#e2e8f0" }, t.name || "A team"),
       el("div", { style: "color:#94a3b8;margin-top:2px" }, (t.power ? `Power: ${t.power}. ` : "No power source. ") + `Bulbs: ${(t.bulbs || []).join(", ") || "none"}.`
+        + ((t.colour_only || []).length ? ` Same colour, own on and off: ${t.colour_only.map(c => c.light).join(", ")}.` : "")
         + (l ? ` Now: ${PHASE[l.phase] || l.phase}.` : "")),
     ]);
   }

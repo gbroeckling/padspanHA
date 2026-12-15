@@ -47,7 +47,8 @@ the only 404s in a check's console are real.) Then open `http://127.0.0.1:8765/t
 | `sunel=N` | `sun.sun` at N degrees (golden hour about 4, dusk about -3) |
 | `look=studio\|own\|atlas` | Live Aboard's look (`atlas_3d_look`) |
 | `theme=<key>` | Showcase on with that theme (`theme=west_coast_forest`: the forest) |
-| `dump=<dir>` | A real house's `model_get.json` and `states.json` from that URL path, instead of the fixture (dumps stay out of the repo) |
+| `dump=<dir>` | A real house's `model_get.json` and `states.json` from that URL path, instead of the fixture, and its `house3d_get.json` (the 3D file) where the dump has one (dumps stay out of the repo: `out/` is ignored) |
+| `people=1`, `walkers=1` | Show people on, and four fictional people with figures who walk from spot to spot, a step every read (three lifelike, each dressed differently, one simple). A hold on one opens their figure's card; its Save is recorded in `window.__saved`. With `dump=`, they walk between the rooms of that house's floor with the most rooms (`wfloor=<floor id>` picks another) |
 | `cls=temp` | Pick a device-type chip (heat map with `temp`) |
 | `smoke=0`, `wopen=0` | The smoke alarm quiet; the living-room window shut |
 | `gym=1` | A hall 7.5 m to the roof with a mezzanine at 3.2 m (gallery, walkway, toilets); its open edges over the hall get railings |

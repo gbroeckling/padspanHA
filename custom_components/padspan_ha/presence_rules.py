@@ -545,6 +545,28 @@ def room_change_delay_s(settings: dict[str, Any]) -> float:
     return max(0.0, min(300.0, d))
 
 
+FLOOR_LONE_DB = 3.0         # a floor only one receiver speaks for
+FLOOR_SILENT_DBM = -100.0   # one no receiver on it hears the device from: as faint as one can
+
+
+def loudest_two(heard: Any) -> dict[str, float]:
+    """Each floor's score: the mean of its two loudest receivers, a lone one taking a handicap. heard: (floor, dBm)."""
+    by_floor: dict[str, list[float]] = {}
+    for fl, rssi in heard:
+        if fl:
+            by_floor.setdefault(fl, []).append(rssi)
+    scores: dict[str, float] = {}
+    for fl, vals in by_floor.items():
+        top = sorted(vals, reverse=True)[:2]
+        scores[fl] = sum(top) / len(top) - (FLOOR_LONE_DB if len(top) < 2 else 0.0)
+    return scores
+
+
+def loud_indoors(scores: dict[str, float], floors: Any) -> dict[str, float]:
+    """loudest_two for every one of these floors, the outdoor ones left out."""
+    return {f: scores.get(f, FLOOR_SILENT_DBM - FLOOR_LONE_DB) for f in floors if not is_outdoor_floor(f)}
+
+
 def is_outdoor_floor(floor_id: Any) -> bool:
     """Whether a floor id names the outdoors — the fabric sentinel or a
     registry floor called outside/garden/yard/…, one list in const."""

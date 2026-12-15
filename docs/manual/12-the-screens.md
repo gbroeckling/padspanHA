@@ -97,11 +97,15 @@ What you see depends on how far setup has got:
 - **No room drawn yet**: **Who's where now**, each room and who is in it, from your receivers' Home
   Assistant areas ([chapter 4](04-first-room.md)), and a **Make it a map (optional)** card with
   Setup's steps.
-- **Rooms on the map**: the map, a 3D stack of your floors. Each room has its own colour.
+- **Rooms on the map**: the Tilted map, your floors stacked one above the other. Each room has its own colour.
   Receivers are rings with a short name, green when reporting and grey when offline. Devices you
   follow are amber markers with their name and how sure PadSpan is of the spot ("Room only" when it
   knows the room but not the spot); they dim and say "(Away)" when away. Turn on **Pins** to show
   your other named devices too.
+- **Gap** and **L/R**, over the map, set how far apart the floors stand and how far each one is set
+  sideways. **Fit to screen** picks the pair that draws the whole house largest in this screen's
+  space under the map, as the Atlas does on a wall screen; **Save** keeps it, **Reset** goes back to
+  150 and 0.
 
 **Basic** keeps it short: the **Quiet** tick, counts of rooms, objects, receivers and calibration
 points, the **Track Your Phone** card, and the map under **Your home**.
@@ -109,8 +113,18 @@ points, the **Track Your Phone** card, and the map under **Your home**.
 **Advanced and Development** add **People in building** (click it to see how the number was
 reached) and, under the map, cards for Rooms, Objects, Bluetooth radios and Calibration. Their
 buttons open full lists: **View rooms list**, **All objects** and **Unidentified**, **View radios
-list**. Click a row for its details. **Clear unidentified** removes devices nobody has named or
-followed; they come back if heard again.
+list**. Click a row for its details. **Rooms** counts the rooms you have drawn (or Home Assistant's
+areas while none is drawn), and under it how many have a device in them now. **Clear unidentified**
+removes devices nobody has named or followed; they come back if heard again.
+
+**Location checks**, one line near the top for an administrator in Advanced and Development, says how
+often PadSpan was right this week: the right floor, the right room, and from how many checks. Once a day
+PadSpan holds its own answers against things whose spot is really known: the robovac's tag on its dock
+and at its stops in a clean, and, in a house without that, your calibration spots, each tested with the
+points around it left out. The line is there only when there is something to say, with at most one
+thing to do about it and a button that goes there; ✕ hides it for 7 days in this browser. A house with
+few calibration spots and no robovac readings never sees it. The checks move nothing; their days are
+kept for about a year, in PadSpan's backups too.
 
 **Quiet**, top right, hides devices nobody has named or followed, here and on the other screens. It
 changes what is shown, not what is tracked.
@@ -147,7 +161,9 @@ Where one person or thing is right now: a phone, a key fob, a tag, anything Blue
    address. The list is sorted by signal, strongest first. Picking one also adds it to your
    followed devices, so the Overview draws it as an amber marker.
 2. The card below says which room it is in now, its floor, and when a receiver last heard it. A
-   **Calibrated** badge with a percentage shows when its place comes from your calibration points.
+   badge says how its spot was found: **Matches your calibration points** with a percentage, **Placed from
+   what the receivers hear**, or **Floor unsure** when the two put it on different floors. The Overview's
+   maps say the same in a word under each device you follow.
 3. The **Location map** draws every room as a box, the tag a pulsing dot in its room. It is a room
    diagram, not your floor plan.
 

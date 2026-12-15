@@ -43,7 +43,7 @@ def furniture() -> dict:
 
 
 @pytest.mark.parametrize("prefix,least", [
-    ("api:", 4), ("recipe:", 6), ("build:", 3), ("front:", 3), ("unknown:", 1), ("dispose:", 2), ("figure:", 2), ("sectional:", 3),
+    ("api:", 4), ("recipe:", 6), ("build:", 3), ("front:", 3), ("unknown:", 1), ("dispose:", 2), ("figure:", 4), ("sectional:", 3),
 ])
 def test_the_furniture_harness_covers_each_part(furniture, prefix, least) -> None:
     got = [k for k in furniture["cases"] if k.startswith(prefix)]
@@ -75,10 +75,17 @@ def test_the_builders_are_plain_code() -> None:
     src = (_VIEWS / "live_aboard_furniture.js").read_text(encoding="utf-8")
     assert src.startswith("// PadSpan HA — BLE Room-Presence Tracking for Home Assistant\n// Copyright (C) 2026 Garry Broeckling\n")
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
-    # Its one import is the panel's translator (views/i18n.js: the names and labels; it falls back to the English).
+    # Its imports are the panel's translator (views/i18n.js: the names and labels; it falls back to the English) and the
+    # lifelike figure's shapes (views/figure_body.js, 2026-12-12), which is as plain: three.js handed in, no view.
     code = code.replace("await import(`./i18n.js${new URL(import.meta.url).search}`)", "", 1)
+    code = code.replace("await import(`./figure_body.js${new URL(import.meta.url).search}`)", "", 1)
     assert not re.search(r"\bimport\b", code), "no import of any kind"
     assert "document." not in code and "window." not in code, "no DOM: finishes are made as data, not on a canvas"
+    body = (_VIEWS / "figure_body.js").read_text(encoding="utf-8")
+    body_code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("//"))
+    assert not re.search(r"\bimport\b", body_code) and "window." not in body_code, "the shapes import nothing either"
+    # Its one use of the page: the face's canvas, and only where there is a page (node builds the figure without one).
+    assert body_code.count("document.") == 2 and 'if (typeof document === "undefined" || !document.createElement) return null;' in body_code
     for name in ("FURNITURE_KINDS", "FURNITURE", "FIGURE"):
         assert f"export const {name} =" in code, name
     for name in ("defaultRecipe", "clampRecipe", "pieceSize", "buildPiece", "disposePiece", "buildFigure"):

@@ -676,6 +676,7 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                 + tuple(f"rough_plan:{k}" for k in ("seen", "opened", "have", "scan", "vacuum", "sketch", "blank", "sketch_upload",
                                                     "scan_made", "scan_refused", "blank_made", "blank_refused",
                                                     "walk", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
+                                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                                     "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
                                                     "scan_usdz", "scan_json", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
@@ -799,7 +800,9 @@ _TEAM_CARD = tuple(f"team_card:{w}" for w in ("opened", "power_cut", "power_on",
                                               "bedtime_saved", "night_saved")) + ("team_tap",)
 _TEAM_COUNTS = (("with_power", "with a wall control"), ("adaptive", "follow the day"), ("curve_changed", "own curve"),
                 ("sun_shifted", "sun times moved"), ("wake_on", "wake-up on"), ("wake_weekend", "weekend wake time"),
-                ("bedtime_on", "bedtime on"), ("night_on", "night light on"), ("resume_set", "hand-back timed"))
+                ("bedtime_on", "bedtime on"), ("night_on", "night light on"), ("resume_set", "hand-back timed"),
+                ("keep_colour", "keep a hand's colour for the day"), ("colour_brightness", "dim their colour-only lights with the day"),
+                ("colour_only", "colour-only lights in them"), ("colour_only_power", "of those, on their own plug"))
 _TEAM_WORDS = (("power_domain", "wall control is a"), ("power_platform", "wall control run by"), ("off", "turned off by"),
                ("team_size", "bulbs per team"), ("wake_fade", "wake-up fade (minutes)"), ("bulb_brand", "team bulbs by brand"),
                ("bulb_platform", "team bulbs run by"), ("colour_bulbs_by_brand", "every colour bulb by brand"),
@@ -878,7 +881,8 @@ _ADDON_MARKET = (("alarm", (("alarm", "alarm panels"), ("garage", "garage opener
                  ("lighting", (("wled", "WLED devices"), ("teams", "power teams"), ("colour_bulbs", "colour bulbs"))),
                  ("maps", ()), ("vacuum", (("vacuum", "robot vacuums"),)))
 _ADDON_AUDIO = ("control4", "crestron", "savant", "russound", "nuvo", "monoprice", "xantech", "triad", "denon", "yamaha",
-                "anthem")
+                "anthem", "sonos", "heos", "music_assistant", "cast", "bluesound", "linkplay", "wiim", "squeezebox", "snapcast",
+                "bang_olufsen")
 _ADDON_C4_OS = ("2", "3", "other", "unknown")
 _ADDON_C4_ENTRY = ("loaded", "setup_error", "setup_retry", "not_loaded", "other")
 _ADDON_WIFI = (("utopia", "UniFi Utopia"), ("unifi", "UniFi Network"))
@@ -928,7 +932,7 @@ def addons_section(latest: dict[str, dict], reports: list[dict], now: float | No
     for r in reports:                                       # oldest first (load reads the days in order)
         iid = r.get("install_id")
         for k, v in (r.get("usage") or {}).items():
-            if str(k).startswith("addon_") and _num(v):
+            if str(k).startswith(("addon_", "licence:", "addons:")) and _num(v):
                 use[k] += int(_num(v))
                 users[k].add(iid)
         a = _addons(r)
@@ -986,6 +990,9 @@ def addons_section(latest: dict[str, dict], reports: list[dict], now: float | No
     out.append("  gained against the sale: " + evs(f"addon_gained_in:{w}" for w in _ADDON_SALE_WHEN))
     out.append("  the sale card: " + evs(f"addon_sale_card:{w}" for w in _ADDON_SALE_CARD)
                + f"; clicked per shown {pct(use['addon_sale_card:clicked'], use['addon_sale_card:shown'])}")
+    # The licence's field signals (telemetry.LICENCE_EVENTS, the buy-path plan's app step, 2026-12-05).
+    out.append("  the licence: " + evs(["licence:report_lock_freed", "licence:bare_answer_kept", "addons:buy_ref_opens"])
+               + "; refused at the daily check: " + evs(sorted(k for k in use if k.startswith("licence:refusal:"))))
 
     out.append("  Offered where a feature refused it (installs over the window; of them, still without it at their latest"
                " report: no add-on key carrying it, not on Pro)")
@@ -1103,6 +1110,7 @@ _TIP_SIGNALS: dict[str, tuple[str, tuple[tuple, ...]]] = {
     "guest_tags": ("free", (("feature", "guest_tags"),)),
     "phone_tracking": ("free", (("env", "irks"),)),
     "people_3d": ("pro", (("feature_has", "ov_3d", "people"),)),
+    "tell": ("pro", (("feature", "tell"),)),
     "atlas_overview": ("pro", (("feature", "overview_atlas"),)),
     "audio": ("audio", (("used", "audio"),)),
     "alarm_arm": ("alarm", (("usage", "alarm_button:arm"), ("usage", "alarm_button:disarm"))),
@@ -1404,7 +1412,11 @@ def main() -> int:
     enums: dict[str, Counter] = defaultdict(Counter)
     for r in latest.values():
         for k, v in (r.get("features") or {}).items():
-            if v is True:
+            if k == "beacon_auto_calibrate":
+                # On for every house until December 2026: an older version's plain on is nobody's choice. A newer one
+                # says whose it is, features.auto_points (telemetry.py AUTO_POINTS_WORDS), counted as a word below.
+                enums["auto_points"]["was the default" if v is True else "off"] += 1
+            elif v is True:
                 feat[k] += 1
             elif isinstance(v, str):
                 enums[k][v] += 1

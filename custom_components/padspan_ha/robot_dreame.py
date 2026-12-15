@@ -195,7 +195,7 @@ class DreameDriver(rh.HaVacuumDriver):
         st = self._st()
         if st is None or st.state in rh.GONE:
             self.count_daily("state_unavailable")
-            raise vr.RobotError("unavailable", "Home Assistant says the robot is unavailable")
+            raise vr.RobotError("unavailable", "Home Assistant says the robovac is unavailable")
         a, cam, ha = self._vac(), self._cam(), str(st.state or "")
         raw = str(a.get("status") or "").strip().lower()[:40]
         status = STATUS.get(raw)
@@ -295,9 +295,9 @@ class DreameDriver(rh.HaVacuumDriver):
             raise
         except Exception as exc:  # noqa: BLE001 — a camera turned off again, or the cloud down: no map to plan on
             _quiet_error("robot_dreame:json_map")
-            raise vi.VacuumImportError("The robot's map data camera could not be read") from exc
+            raise vi.VacuumImportError("The robovac's map data camera could not be read") from exc
         if not isinstance(vmap, dict):
-            raise vi.VacuumImportError("The robot's map data camera carries no map")
+            raise vi.VacuumImportError("The robovac's map data camera carries no map")
         return vmap
 
     async def map_changed(self, lk: dict, vmap: Any) -> str | None:
@@ -478,7 +478,7 @@ class DreameDriver(rh.HaVacuumDriver):
             if k == "low_battery":
                 raise vr.RobotLeft("low_battery") from exc
             self.count("goto_refused")
-            raise vr.RobotError("refused", str(exc)[:200] or "The robot refused") from exc
+            raise vr.RobotError("refused", str(exc)[:200] or "The robovac refused") from exc
         return "sent"
 
     # ── cleaning: Full house, its rooms, PadSpan's rooms as zones (plan §14, §16; the Atlas card is WP11's) ──
@@ -497,6 +497,18 @@ class DreameDriver(rh.HaVacuumDriver):
 
     async def segments(self, vmap: Any = None) -> list[dict] | None:
         return self._segments()
+
+    def segments_map(self) -> str:
+        """The map its rooms are of (its `selected_map`): each of its maps numbers its rooms from 1 again."""
+        sel = self._vac().get("selected_map")
+        return sel if isinstance(sel, str) else ""
+
+    def links_map_now(self, lk: dict | None) -> bool:
+        """The link was lined up on the saved map it shows now (the link's robot_map_id, its live camera's
+        saved_map_id); either not known: taken as so. Another of its maps: the link's room matches are not its."""
+        mid = lk.get("robot_map_id") if isinstance(lk, dict) else None
+        now = self._saved_id()
+        return not (mid and now and str(mid) != now)
 
     def can_rooms(self) -> bool:
         return bool(self._segments())
@@ -522,7 +534,7 @@ class DreameDriver(rh.HaVacuumDriver):
             await self._service(domain, service, data, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
             self.count("control_failed")
-            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", "Home Assistant could not pass that on to the robovac") from exc
 
     async def start(self, *, context=None) -> None:
         """Full house: a job held stopped first, then vacuum.start (which on a held job would go on with it)."""
@@ -535,11 +547,11 @@ class DreameDriver(rh.HaVacuumDriver):
         preset_stale, nothing sent. Its own rooms do not depend on the link's frame."""
         cur = self._segments()
         if cur is None:
-            raise vr.RobotError("not_supported", "The robot has no rooms of its own on its map")
+            raise vr.RobotError("not_supported", "The robovac has no rooms of its own on its map")
         known = {s["id"] for s in cur}
         ids = [str(i) for i in segment_ids]
         if not ids or any(i not in known for i in ids):
-            raise vr.RobotError("preset_stale", "Some of those rooms are no longer on the robot's map")
+            raise vr.RobotError("preset_stale", "Some of those rooms are no longer on the robovac's map")
         await self._held_job(context)
         await self._command(DREAME, "vacuum_clean_segment", {"segments": [int(i) for i in ids], "repeats": 1}, context)
         self.count("clean_segment_sent")
@@ -552,7 +564,7 @@ class DreameDriver(rh.HaVacuumDriver):
         moved refuses (map_changed) with nothing sent."""
         lk = self._link()
         if not self.can_zones():
-            raise vr.RunRefused("no_map", "Import the robot's map from its map camera first")
+            raise vr.RunRefused("no_map", "Import the robovac's map from its map camera first")
         moved = await self.map_changed(lk, await self.plan_map())
         if moved:
             raise vr.RunRefused(moved, vr.MAP_REFUSED.get(moved, vr.MAP_AGAIN))
@@ -565,7 +577,7 @@ class DreameDriver(rh.HaVacuumDriver):
                 raise vr.RobotError("refused", "A zone is not four numbers") from exc
             z = [min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)]
             if z[0] == z[2] or z[1] == z[3] or any(abs(v) >= HALF_INT16 for v in z):
-                raise vr.RobotError("refused", "A zone is off the robot's map")
+                raise vr.RobotError("refused", "A zone is off the robovac's map")
             zones.append(z)
         if not zones:
             raise vr.RobotError("refused", "No zone to clean")
@@ -642,19 +654,19 @@ class DreameDriver(rh.HaVacuumDriver):
             raise vr.RobotError("not_supported", "Its Home Assistant integration has no fast mapping button")
         code = self.start_refusal(await self.state())
         if code:
-            raise vr.RunRefused(code, MAPPING_REFUSED.get(code, "The robot cannot map now"))
+            raise vr.RunRefused(code, MAPPING_REFUSED.get(code, "The robovac cannot map now"))
         try:
             await self._press(btn, context=context)
         except (HomeAssistantError, asyncio.TimeoutError, TimeoutError) as exc:
             self.count("control_failed")
-            raise vr.RobotError("ha_refused", str(exc)[:200] or "Home Assistant could not pass that on to the robot") from exc
+            raise vr.RobotError("ha_refused", str(exc)[:200] or "Home Assistant could not pass that on to the robovac") from exc
         self.count("mapping_started")
 
     async def _press(self, button: str, *, context=None) -> None:
         """One of the robot's own buttons, on its device (its "Start fast mapping"), pressed through Home Assistant as
         the one who asked; never another entity (tests/test_never_touches_others.py holds this guard)."""
         if button not in self.prof["companions"]["entities"]:
-            raise vr.RobotError("not_supported", "That is not one of the robot's own buttons")
+            raise vr.RobotError("not_supported", "That is not one of the robovac's own buttons")
         await asyncio.wait_for(self.hass.services.async_call("button", "press", {"entity_id": button}, blocking=True,
                                                              context=context), rh.SERVICE_TIMEOUT_S)
 
@@ -686,11 +698,11 @@ class DreameDriver(rh.HaVacuumDriver):
         lk = self._link()
         mid = self._saved_id()
         if not lk or self.check_link(lk) is not None:
-            raise vr.RunRefused("invalid", "Line the robot's map up with your floor first")
+            raise vr.RunRefused("invalid", "Line the robovac's map up with your floor first")
         if mid is None or self._vac().get("has_saved_map") is not True:
-            raise vr.RunRefused("invalid", "The robot has no saved map to back up: let it finish a mapping run on its dock")
+            raise vr.RunRefused("invalid", "The robovac has no saved map to back up: let it finish a mapping run on its dock")
         if lk.get("robot_map_id") and str(lk["robot_map_id"]) != mid:
-            raise vr.RunRefused("invalid", "The robot shows another map than the one lined up with your floor: restore "
+            raise vr.RunRefused("invalid", "The robovac shows another map than the one lined up with your floor: restore "
                                            "that one first")
         before = {(c.get("index"), c.get("date")) for c in recovery_copies(self._saved_cam(mid))}
         try:
@@ -726,12 +738,12 @@ class DreameDriver(rh.HaVacuumDriver):
         lk = self._link()
         mid = str(lk["robot_map_id"]) if lk and self.check_link(lk) is None and lk.get("robot_map_id") else None
         if mid is None or _int(mid) is None:
-            raise vr.RunRefused("invalid", "No saved map of the robot is lined up with your floor, so there is none to "
+            raise vr.RunRefused("invalid", "No saved map of the robovac is lined up with your floor, so there is none to "
                                            "restore")
         if self._derive()["status"] not in ("docked", "idle"):
-            raise vr.RunRefused("robot_busy", "The robot is busy: let it finish or dock it first")
+            raise vr.RunRefused("robot_busy", "The robovac is busy: let it finish or dock it first")
         if int(index) not in {c["index"] for c in recovery_copies(self._saved_cam(mid))}:
-            raise vr.RunRefused("invalid", "That copy of the map is no longer on the robot: open its card again")
+            raise vr.RunRefused("invalid", "That copy of the map is no longer on the robovac: open its card again")
         try:
             await self._command(DREAME, "vacuum_restore_map", {"map_id": _int(mid), "recovery_map_index": int(index)},
                                 context)
@@ -838,7 +850,7 @@ class DreameDriver(rh.HaVacuumDriver):
         shown in EDIT_WAIT_S is map_edit_unseen, and nothing more is sent. Each is sent only to a robot on its dock or
         idle: a clean started while an earlier one was read back (a schedule, a preset) gets none (robot_busy)."""
         if self._derive()["status"] not in ("docked", "idle"):
-            raise vr.RunRefused("robot_busy", "The robot is busy: let it finish or dock it first")
+            raise vr.RunRefused("robot_busy", "The robovac is busy: let it finish or dock it first")
         before = self._ids()
         await self._command(DREAME, service, data, context)
         waited = 0.0
@@ -849,7 +861,7 @@ class DreameDriver(rh.HaVacuumDriver):
                 return now
             if waited >= EDIT_WAIT_S:
                 self.count("map_edit_unseen")
-                raise vr.RunRefused("map_edit_unseen", "The robot has not shown that change on its map: read its rooms "
+                raise vr.RunRefused("map_edit_unseen", "The robovac has not shown that change on its map: read its rooms "
                                                        "again in a minute, or make it in its app")
             await asyncio.sleep(EDIT_POLL_S)
             waited += EDIT_POLL_S
@@ -865,19 +877,19 @@ class DreameDriver(rh.HaVacuumDriver):
         vacuum.py:660-666), each name NAME_MAX long at most. Counted: segment_split, segment_merged, segment_renamed."""
         cur = self._segments()
         if not cur or self._vac().get("has_temporary_map") is True:
-            raise vr.RunRefused("map_not_saved", "The robot has not saved its map yet, so its rooms cannot be named: "
+            raise vr.RunRefused("map_not_saved", "The robovac has not saved its map yet, so its rooms cannot be named: "
                                                  "let it finish a mapping run on its dock")
         known = {s["id"] for s in cur}
         splits, merges = [str(i) for i in splits], [[str(i) for i in g] for g in merges]
         touched = set(splits) | {i for g in merges for i in g}
         asked = [str(n.get("segment_id")) for n in names] + sorted(touched)
         if not asked or any(i not in known for i in asked):
-            raise vr.RunRefused("segment_gone", "That room is no longer on the robot's map: read its rooms again")
+            raise vr.RunRefused("segment_gone", "That room is no longer on the robovac's map: read its rooms again")
         lk = self._link() or {}
         lines: dict[str, list[int] | None] = {}
         if touched:
             if self._derive()["status"] not in ("docked", "idle"):
-                raise vr.RunRefused("robot_busy", "The robot is busy: let it finish or dock it first")
+                raise vr.RunRefused("robot_busy", "The robovac is busy: let it finish or dock it first")
             plan = {e["segment_id"]: e for e in (await self.name_plan(lk))[0]}
             lines = {i: self._split_line(lk, *plan[i]["rooms"][:2]) for i in splits
                      if i in plan and plan[i]["case"] == "split" and plan[i]["wall"]}
@@ -885,7 +897,7 @@ class DreameDriver(rh.HaVacuumDriver):
                 len(g) >= 2 and all(i in plan and plan[i]["case"] == "several" and plan[i]["merge"] for i in g)
                 and set(g) == set(plan[g[0]]["group"]) for g in merges)
             if not ok:
-                raise vr.RunRefused("rooms_changed", "The robot's rooms no longer match as shown: read its rooms again")
+                raise vr.RunRefused("rooms_changed", "The robovac's rooms no longer match as shown: read its rooms again")
             merges = [plan[g[0]]["merge_order"] for g in merges]     # each merged with rooms it touches
         named = {str(n["segment_id"]): str(n["name"]) for n in names if str(n["segment_id"]) not in touched}
         fresh: set[str] = set()                      # its rooms a split or a merge made, named from the match after
@@ -902,7 +914,7 @@ class DreameDriver(rh.HaVacuumDriver):
                 self.count("segment_merged")
                 left = (now - before) | ({keep, other} & now)
                 if len(left) != 1:
-                    raise vr.RunRefused("rooms_changed", "The robot's rooms no longer match as shown: read its rooms "
+                    raise vr.RunRefused("rooms_changed", "The robovac's rooms no longer match as shown: read its rooms "
                                                          "again")
                 keep = next(iter(left))
             fresh.add(keep)
@@ -979,10 +991,10 @@ class DreameDriver(rh.HaVacuumDriver):
 
 # Mapping refused by the field rule: the same codes as a room location run (vacuum_run.START_REFUSED), said for mapping.
 MAPPING_REFUSED = {
-    "robot_busy": "The robot is busy (cleaning, paused or on its way home): let it finish or dock it first",
-    "not_charging": "Mapping needs the robot charging on its dock, so it is never left flat away from it: check that "
-                    "the dock has power and the robot sits on it",
-    "battery_low_run": f"Mapping needs the robot at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
+    "robot_busy": "The robovac is busy (cleaning, paused or on its way home): let it finish or dock it first",
+    "not_charging": "Mapping needs the robovac charging on its dock, so it is never left flat away from it: check that "
+                    "the dock has power and the robovac sits on it",
+    "battery_low_run": f"Mapping needs the robovac at {vr.RUN_MIN_BATTERY} % or more: let it charge first",
 }
 
 

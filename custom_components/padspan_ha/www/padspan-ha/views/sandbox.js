@@ -72,7 +72,7 @@ export function render(ctx){
       enabled: false,
       location: "Calibration \u2192 Beacon Tune",
       tab: "calibration",
-      desc: "Mark beacon positions on floor plans for auto-calibration",
+      desc: "Put a beacon on the floor plan where it is and take a calibration point there",
       alwaysAvailable: true,
     },
   ];

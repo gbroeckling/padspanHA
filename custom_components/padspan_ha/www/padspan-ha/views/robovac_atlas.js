@@ -13,10 +13,17 @@
 //
 //   the state    the robot's status in words and its battery; while it cleans (or holds a clean paused), how far
 //                the clean has got ("Cleaning Kitchen · 42 %"), the same number as the badge on its icon
-//   the presets  while it can start: "Full house" first, then each preset an
+//   the presets  while it can start: "Full house" first, then every room the
+//                robot cleans from here, side by side (the owner, 2026-12-03:
+//                "Card lists every room itself"), then each group an
 //                administrator set up on the robovac card (robovac_works.js
-//                presetsPart). Anyone at the screen starts one, always after
-//                a confirm: a stray tap on a wall never sends the robot off.
+//                presetsPart). Anyone at the screen starts one. Full house
+//                asks first (a stray tap on a wall never sends the robot round
+//                the whole house); a group starts on its press. A room is
+//                picked, not started: a tap picks it or lets it go, and Go
+//                starts the rooms picked, together, in the order picked (the
+//                owner, 2026-12-04: "choose multiple rooms and then hit go";
+//                "Keep it on Full house only": Go asks nothing).
 //   while it cleans  Pause and Dock, which ask nothing (the safe direction)
 //   a room location run  its line, and Dock only, which ends the run
 //   the Beacon improvement program  while it is on: "Beacon reading", its
@@ -41,15 +48,28 @@
 //
 // It reads and acts only through its host (read, act: the host's WebSocket
 // calls), never navigates anywhere (a wall stays where it is), and imports
-// nothing but its words (group robot) and the beacon line's words and buttons.
+// nothing but its words (group robot), the beacon line's words and buttons,
+// and the vacuum-or-mop chips (robovac_mode.js: the answer's entity, the
+// host's hass; set through Home Assistant's select, only on a press).
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
-  .catch(() => ({ t: _fill }));
+const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...(v || {}) }) }));
 // The Beacon improvement program's line and buttons (robovac_beacon_line.js, group robot). Optional.
 const BEACON = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`).catch(() => null);
 // Several robots in one house (robovac_fleet.js, group robot2; 2026-12-01). Optional: without it, robot 1's card.
 const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's vacuum or mop choice at the top of the card (robovac_mode.js, group robot; 2026-12-08). Optional.
+const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
+
+// "Beacon fell off on last run" (the owner, 2026-12-11): the round button's ring and the card's line flash red; steady
+// red where the device asks for less motion.
+const TAG_OFF_CSS = "@keyframes padspanTagOffFab{0%,100%{box-shadow:0 0 0 3px #7f1d1d}50%{box-shadow:0 0 0 8px #ef4444}}"
+  + "@keyframes padspanTagOffLine{0%,100%{background:#7f1d1d}50%{background:#c81e1e}}"
+  + ".padspan-tag-off-fab{animation:padspanTagOffFab 1.2s ease-in-out infinite;border-color:#ef4444!important}"
+  + ".padspan-tag-off-line{animation:padspanTagOffLine 1.2s ease-in-out infinite;color:#fff;border-radius:6px;padding:2px 6px}"
+  + "@media (prefers-reduced-motion: reduce){.padspan-tag-off-fab{animation:none;box-shadow:0 0 0 5px #b91c1c}"
+  + ".padspan-tag-off-line{animation:none;background:#991b1b}}";
 
 /** Seconds between reads when the answer names none (robot_vacuum_atlas poll_s). */
 export const POLL_S = 5;
@@ -71,57 +91,136 @@ export function progressOf(answer){
   const p = answer && answer.progress, st = (answer && answer.state) || {};
   if (!p || typeof p !== "object" || !["cleaning", "paused"].includes(st.status)) return null;
   if (typeof p.pct !== "number" || !Number.isFinite(p.pct)) return null;
-  return { pct: Math.max(0, Math.min(99, Math.round(p.pct))), name: typeof p.name === "string" && p.name ? p.name : null };
+  return { pct: Math.max(0, Math.min(99, Math.round(p.pct))), name: typeof p.name === "string" && p.name ? p.name : null,
+    // Rooms picked and started together (Go): how many (their names only while two fit, name).
+    rooms: Number.isInteger(p.rooms) && p.rooms > 1 ? p.rooms : 0 };
+}
+
+/** "Cleaning Kitchen", "Cleaning Kitchen, Laundry", "Cleaning 3 rooms" for a progress (progressOf), or null. */
+export function cleaningText(pg){
+  if (pg && pg.name) return t("Cleaning {name}", { name: pg.name });
+  return pg && pg.rooms > 1 ? t("Cleaning {n} rooms", { n: pg.rooms }) : null;
 }
 
 /** What robot_vacuum_clean can refuse (tests/fixtures/robot/atlas_errors.json, exactly), in words for anyone at the
  *  screen: what to do, or who does it. */
 export const ATLAS_REFUSED = {
   addon_required: () => t("The Robot vacuum add-on is needed for this."),
-  no_robot: () => t("No robot is set up."),
-  busy: () => t("A room location run has the robot now."),
-  no_preset: () => t("That preset is gone: an administrator sets presets up on the robot's card."),
-  robot_busy: () => t("The robot is busy: pause or dock it first."),
-  not_supported: () => t("This robot can't do that from here."),
-  preset_stale: () => t("Some of that preset's rooms are no longer on the robot's map: an administrator sets it up again on the robot's card."),
-  auth: () => t("The robot asked for its login: an administrator sets it on the robot's card."),
-  refused: () => t("The robot refused."),
-  unreachable: () => t("The robot did not answer. Is it on and on the network?"),
-  bad_login: () => t("The robot's login can't be used: an administrator fixes it on the robot's card."),
-  address_refused: () => t("PadSpan won't reach the robot at that address: an administrator checks it on the robot's card."),
-  ha_refused: () => t("Home Assistant could not pass that on to the robot."),
-  unavailable: () => t("Home Assistant says the robot is unavailable."),
-  robot_silent: () => t("The robot is not answering: it may be off or out of battery."),
+  no_robot: () => t("No robovac is set up."),
+  busy: () => t("A room location run has the robovac now."),
+  no_preset: () => t("That preset is gone: an administrator sets presets up on the robovac's card."),
+  robot_busy: () => t("The robovac is busy: pause or dock it first."),
+  not_supported: () => t("This robovac can't do that from here."),
+  preset_stale: () => t("Some of that preset's rooms are no longer on the robovac's map: an administrator sets it up again on the robovac's card."),
+  auth: () => t("The robovac asked for its login: an administrator sets it on the robovac's card."),
+  refused: () => t("The robovac refused."),
+  unreachable: () => t("The robovac did not answer. Is it on and on the network?"),
+  bad_login: () => t("The robovac's login can't be used: an administrator fixes it on the robovac's card."),
+  address_refused: () => t("PadSpan won't reach the robovac at that address: an administrator checks it on the robovac's card."),
+  ha_refused: () => t("Home Assistant could not pass that on to the robovac."),
+  unavailable: () => t("Home Assistant says the robovac is unavailable."),
+  // Its "New cleans start as" mode can't be set now (robot_ha.set_start_mode): not started in whatever mode it is in.
+  mode_not_set: () => t("Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as."),
+  robot_silent: () => t("The robovac is not answering: it may be off or out of battery."),
   // Zones from PadSpan's rooms (plan §16): the robot's map must still sit where it was lined up with the floor.
-  map_changed: () => t("The robot's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here."),
-  no_map: () => t("The robot's map isn't lined up with a floor yet: an administrator does that before rooms can be cleaned from here."),
+  map_changed: () => t("The robovac's map has moved since it was lined up with this floor: an administrator lines it up again before rooms can be cleaned from here."),
+  no_map: () => t("The robovac's map isn't lined up with a floor yet: an administrator does that before rooms can be cleaned from here."),
   // The server's own rules for every preset (ws_robot_atlas.py, contracts §24.5-§24.7): the screen's confirm, the
   // robot charging on its dock with 40 % or more (vacuum_run.RUN_MIN_BATTERY), and a group that fits one zone clean.
   not_confirmed: () => t("Starting a clean needs this screen's confirm: press the preset again."),
-  not_charging: () => t("A clean starts only with the robot charging on its dock: check that the dock has power and the robot sits on it."),
-  battery_low_run: () => t("A clean starts only with the robot at 40 % or more: let it charge on its dock first."),
-  too_many_zones: () => t("That preset has more rooms than the robot cleans at once: an administrator splits it into smaller presets on the robot's card."),
-  no_zones: () => t("A room of that preset is too small to clean from here: an administrator changes the preset on the robot's card."),
+  not_charging: () => t("A clean starts only with the robovac charging on its dock: check that the dock has power and the robovac sits on it."),
+  battery_low_run: () => t("A clean starts only with the robovac at 40 % or more: let it charge on its dock first."),
+  too_many_zones: () => t("That preset has more rooms than the robovac cleans at once: an administrator splits it into smaller presets on the robovac's card."),
+  no_zones: () => t("A room of that preset is too small to clean from here: an administrator changes the preset on the robovac's card."),
   // A group cleaned through Home Assistant's own room cleaning (ws_robot_atlas.py _clean_areas, 2026-12-01).
-  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet: press the preset again and confirm."),
-  area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robot's card."),
-  areas_not_mapped: () => t("In Home Assistant, tie the robot's rooms to your areas first: open the robot in Home Assistant, its settings, and match each of its rooms to an area."),
+  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet: press the preset again and confirm."),
+  area_unknown: () => t("A room of that preset is not one of Home Assistant's areas: an administrator adds it as an area in Home Assistant, or changes the preset on the robovac's card."),
+  // Home Assistant ties each of the robot's rooms to one area, so what works is tying them where it can, or leaving the
+  // room out (brief 2026-12-05 item 3).
+  areas_not_mapped: () => t("A room of that preset has none of the robovac's rooms tied to it in Home Assistant, so the robovac can't clean it: an administrator ties them on the robovac's card or in Home Assistant (open the robovac, then Clean areas), or takes that room out of the preset."),
   areas_no_service: () => t("This Home Assistant has no room cleaning for vacuums yet: update Home Assistant."),
+  // An area tied to a room the robot no longer has: Home Assistant would leave it out without a word, so nothing was
+  // sent (brief 2026-12-05 item 8).
+  areas_stale: () => t("A room of that preset is tied in Home Assistant to a room the robovac no longer has on its map, so Home Assistant would leave it out: an administrator ties its rooms again on the robovac's card or in Home Assistant (open the robovac, then Clean areas)."),
+  // A room button whose room the robot no longer has (ws_robot_atlas.py, 2026-12-03): nothing was sent.
+  room_gone: () => t("That room is no longer one of the robovac's rooms: the card shows its rooms as they are now."),
 };
 
-/** The one-time OK before the first group of rooms cleaned through Home Assistant on a kind of robot (areas_untested). */
-export function areasQuestion() {
-  return t("PadSpan has not cleaned rooms through Home Assistant on a robot of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robot to its own rooms tied to them. Go ahead?");
+/** robot_vacuum_clean's preset_id for the rooms picked on a card, sent with their room_ids in the order picked. */
+export const PICKED = "rooms";
+/** More rooms than one start takes (robot_presets.PRESET_ROOMS_MAX, the server's room_ids limit). */
+export const PICKED_MAX = 40;
+
+/** A press on a room: picked (at the end of the order) or let go. A new list; never more than PICKED_MAX. */
+export function togglePicked(picked, id){
+  const was = Array.isArray(picked) ? picked : [];
+  if (was.includes(id)) return was.filter(x => x !== id);
+  return was.length >= PICKED_MAX ? was : [...was, id];
+}
+
+/** The rooms picked that are still among the answer's room buttons (presets with room: true), in the order picked. */
+export function keepPicked(picked, presets){
+  const here = new Set((Array.isArray(presets) ? presets : []).filter(p => p && p.room === true).map(p => p.id));
+  return (Array.isArray(picked) ? picked : []).filter(id => here.has(id));
+}
+
+/** How Go looks, on the robot's card and on the Atlas's (the owner, 2026-12-12: "a go button that makes sense,
+ *  different color, size, shape"): the one button that sends the robot off, so nothing like the rooms picked beside
+ *  it. A pill, not a chip; amber, not the picked rooms' green; taller and bolder; a play mark before its words (drawn
+ *  as its background, so its words stay "Go · 2 rooms"). */
+const GO_MARK = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 1.5v13l11-6.5z' fill='%231b1405'/%3E%3C/svg%3E\")";
+export const GO_LOOK = "box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:52px;min-width:176px;"
+  + "padding:10px 28px 10px 52px;border-radius:999px;cursor:pointer;font:800 16px/1.1 Inter,system-ui,sans-serif;letter-spacing:.2px;"
+  + "color:#1b1405;border:1px solid #fde68a;box-shadow:0 3px 14px rgba(245,158,11,.38),inset 0 1px 0 rgba(255,255,255,.45);"
+  + `background:${GO_MARK} no-repeat 24px 50%/16px 16px,linear-gradient(180deg,#fcd34d,#f59e0b)`;
+
+/** Go's words: "Go · 1 room", "Go · 3 rooms". */
+export function goText(n){
+  return tn(n, "Go · {n} room", "Go · {n} rooms");
+}
+
+/** The rooms picked, in words: "Kitchen, Laundry and Entry"; more than four: "5 rooms". */
+export function pickedText(names){
+  const w = (Array.isArray(names) ? names : []).map(String);
+  if (w.length > 4) return tn(w.length, "{n} room", "{n} rooms");
+  return w.length < 2 ? w.join("") : t("{list} and {last}", { list: w.slice(0, -1).join(", "), last: w[w.length - 1] });
+}
+
+/** Go's own words for a refusal, by code, where a preset's would send the screen to an administrator (the rest: ATLAS_REFUSED). */
+export const PICKED_REFUSED = {
+  too_many_zones: () => t("That is more rooms than the robovac cleans at once: pick fewer, then Go."),
+  no_zones: () => t("One of the rooms picked is too small to clean from here: leave it out, then Go."),
+  preset_stale: () => t("One of the rooms picked is no longer on the robovac's map: pick the rooms again."),
+  areas_untested: () => t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet: press Go again and confirm."),
+};
+
+/** A pick left this long without a tap on the rooms is let go (review 2026-12-04: a shared wall never keeps someone
+ *  else's rooms picked for the next person). */
+export const PICK_IDLE_MS = 5 * 60 * 1000;
+
+/** The pick is let go: no tap on the rooms for PICK_IDLE_MS since at (the last tap), or the robot seen cleaning or on its
+ *  way (status), from wherever that clean was started. */
+export function pickExpired(at, status, now = Date.now()){
+  return status === "cleaning" || status === "moving" || (Number(at) > 0 && now - Number(at) >= PICK_IDLE_MS);
+}
+
+/** The one-time OK before the first group of rooms cleaned through Home Assistant on a kind of robot (areas_untested);
+ *  picked: the rooms picked on the card (Go), not a preset. */
+export function areasQuestion(picked = false) {
+  return picked
+    ? t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet. It asks Home Assistant to clean the areas of the rooms picked, and Home Assistant sends the robovac to its own rooms tied to them. Go ahead?")
+    : t("PadSpan has not cleaned rooms through Home Assistant on a robovac of this kind yet. It asks Home Assistant to clean the areas of this preset's rooms, and Home Assistant sends the robovac to its own rooms tied to them. Go ahead?");
 }
 
 /** Start a preset (robot_vacuum_clean, with the screen's confirm). Refused areas_untested: asks once (ask(question,
- *  yes) → true) and sends it again with the OK (ok_areas). Answered No: null, and nothing more is sent. */
-export async function startPreset(act, presetId, ask) {
-  const data = { action: "preset", preset_id: presetId, confirm: true };
+ *  yes) → true) and sends it again with the OK (ok_areas). Answered No: null, and nothing more is sent. more: the rooms
+ *  picked ({room_ids}, preset_id PICKED). */
+export async function startPreset(act, presetId, ask, more) {
+  const data = { action: "preset", preset_id: presetId, ...(more || {}), confirm: true };
   try { return await act(data); } catch (e) {
     if (!(e && e.code === "areas_untested")) throw e;
     let ok = false;
-    try { ok = await ask(areasQuestion(), t("Go ahead")); } catch (_) { ok = false; }
+    try { ok = await ask(areasQuestion(!!(more && more.room_ids)), t("Go ahead")); } catch (_) { ok = false; }
     if (ok !== true) return null;
     return act({ ...data, ok_areas: true });
   }
@@ -140,6 +239,29 @@ const C = {
   state: "font-size:14px;font-weight:700;margin-bottom:8px",
   run: "font-size:12px;color:#a7f3d0;margin-bottom:8px",
   list: "display:flex;flex-direction:column;gap:6px",
+  // The rooms (answer.presets' room entries): as many to a line as fit, two on the card's width, a long name wrapped;
+  // four lines at most (4 × 44 px and the gaps), the rest scrolled inside the row, so a house of many rooms never
+  // takes the card past the top of the map. Scaled with the card on a wall (its zoom). Go comes after the row, never
+  // scrolled away inside it.
+  rooms: "display:flex;flex-wrap:wrap;gap:6px;max-height:194px;overflow-y:auto;overscroll-behavior:contain",
+  // Vacuum, Mop, Vacuum then mop, both at once (robovac_mode.js), above Full house and the rooms: the one the robot is set to filled.
+  modes: "display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px",
+  mode: "box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:center;font:600 13px/1.2 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);"
+    + "border:1px solid rgba(120,190,155,.26)",
+  modeOn: "box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:center;font:700 13px/1.2 Inter,system-ui,sans-serif;color:#fff;background:#2d6a4f;border:2px solid #52b788",
+  room: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:left;overflow-wrap:anywhere;font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;"
+    + "background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
+  // A room picked: filled (the palette's deep green, its accent edge), bold, a ✓ before its name (seen across a room on
+  // a wall too). Only a picked room is filled: Full house is an outline (full).
+  roomOn: "box-sizing:border-box;flex:1 1 96px;min-width:0;min-height:44px;padding:8px 10px;border-radius:10px;cursor:pointer;"
+    + "text-align:left;overflow-wrap:anywhere;font:700 13px/1.25 Inter,system-ui,sans-serif;color:#fff;"
+    + "background:#2d6a4f;border:2px solid #52b788",
+  // Full house: set apart by an accent outline, never filled, so it never looks picked (review 2026-12-04).
+  full: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
+    + "font:700 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:2px solid #52b788",
   btn: "box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer;text-align:left;"
     + "font:600 13px/1.25 Inter,system-ui,sans-serif;color:#e2e8f0;background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.26)",
   // The round button: the emergency button's dial (styles.css .lv-emerg-dial), in the robot's green: a 72 px ring of
@@ -182,6 +304,12 @@ export function createRobotCard(o = {}){
   // The robot shown (robot_fleet.py): "1" until an answer names two robots or more, then the one cleaning, else the
   // one last used in this browser, until a tab picks another.
   let robot = "1", chosen = false, again = false;
+  // The rooms picked on this screen, by id, in the order picked (2026-12-04): kept across reads and draws, in memory
+  // only; gone when the clean starts, the card goes, or another robot is shown; a room no longer offered drops out.
+  let picked = [];
+  // When the rooms were last tapped (pickExpired), and the rooms' row last drawn with the robot it was drawn for: its
+  // scroll is kept when the card is drawn again (a tap low in a long row never jumps back to the top).
+  let pickedAt = 0, rows = null, rowsFor = null;
   const several = () => !!(FL && answer && FL.several(answer.robots));
   // For the robot a button was drawn for (review round 3: a tab tap or a fallback during a start's confirm sent
   // Full house to the robot shown then); none named: the robot shown.
@@ -197,11 +325,13 @@ export function createRobotCard(o = {}){
     return String((e && e.message) || code || "");
   };
   const now = (v) => { try { return typeof v === "function" ? v() : v; } catch (_) { return null; } };
+  // The robot's vacuum-or-mop setting (robovac_mode.js): its Home Assistant vacuum from the answer, the host's hass.
+  const modeNow = () => (M && answer && typeof answer.entity === "string" ? M.modeOf(now(o.hass), answer.entity) : null);
   const el = document.createElement("div");
   el.className = "ps-robot-atlas";
   el.setAttribute("data-robot-atlas", "");
   el.setAttribute("role", "group");
-  el.setAttribute("aria-label", t("Robot vacuum"));
+  el.setAttribute("aria-label", t("Robovac"));
   // The map under it neither pans, zooms nor picks a room from a press on the card.
   for (const ev of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "touchstart"]) el.addEventListener(ev, (e) => { if (e && e.stopPropagation) e.stopPropagation(); });
   const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
@@ -232,7 +362,7 @@ export function createRobotCard(o = {}){
     // Another robot picked while the read was out (review 2026-12-01): this answer is not the one shown; read again.
     if (asked !== robot || again) { again = false; readNow(); return; }
     // A robot that cannot be asked about (removed on another screen: unknown_robot): robot 1, chosen afresh.
-    if (!ok && asked !== "1") { robot = "1"; chosen = false; drawn = ""; readNow(); return; }
+    if (!ok && asked !== "1") { robot = "1"; chosen = false; drawn = ""; picked = []; readNow(); return; }
     // A failed read hides the card (it may say what is no longer so).
     answer = ok && got && typeof got === "object" ? got : { shown: false, why: "unreadable" };
     fails = ok ? 0 : fails + 1;
@@ -242,7 +372,7 @@ export function createRobotCard(o = {}){
       const ids = answer.robots.map(r => String(r.id));
       const want = !chosen ? FL.chooseRobot(answer.robots, FL.lastRobot()) : ids.includes(robot) ? robot : "1";
       chosen = true;
-      if (want !== robot) { robot = want; drawn = ""; asking = false; readNow(); return; }
+      if (want !== robot) { robot = want; drawn = ""; picked = []; asking = false; readNow(); return; }
     }
     settle(was);
   }
@@ -264,8 +394,16 @@ export function createRobotCard(o = {}){
 
   function draw(){
     const card = shown(), fab = fabShown();
-    if (!card && !fab) { el.style.display = "none"; drawn = ""; return; }
-    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab]);
+    if (!card && !fab) { el.style.display = "none"; drawn = ""; rows = null; return; }
+    // A room picked that the robot's answer no longer offers drops out (the answer shown is the robot's own); the pick
+    // goes after PICK_IDLE_MS without a tap, or once the robot is seen cleaning (pickExpired).
+    if (card && String(answer.robot || "1") === robot) {
+      picked = keepPicked(picked, answer.presets);
+      if (picked.length && pickExpired(pickedAt, (answer.state || {}).status)) picked = [];
+    }
+    const md = card ? modeNow() : null;
+    const sig = JSON.stringify([card ? answer : null, busy, wall, look, fab, picked, md ? [md.eid, md.st.state] : null,
+      tagOff()]);
     // Shown again as the column it is (wrap): an empty display would drop its flex, and the button to the left.
     el.style.display = "flex";
     if (sig === drawn) { place(); return; }
@@ -273,16 +411,32 @@ export function createRobotCard(o = {}){
     el.style.cssText = C.wrap;
     el.setAttribute("data-look", look);
     place();
+    // Read before the old row leaves the page: a browser answers 0 for an element no longer on it.
+    const top = rows && rowsFor === robot ? Number(rows.scrollTop) || 0 : 0;
     while (el.firstChild) el.removeChild(el.firstChild);
+    rows = null;
+    if (tagOff()) {
+      const css = mk("style");
+      css.textContent = TAG_OFF_CSS;
+      el.appendChild(css);
+    }
     if (card) el.appendChild(cardBox());
+    if (rows && top) rows.scrollTop = top;
     if (fab) el.appendChild(fabButton());
   }
+  // The fell-off alarm standing (robot_beacon.atlas_block "tag_off"): the round button and the card's line flash.
+  function tagOff(){ return !!(answer && answer.beacon && answer.beacon.tag_off); }
   // The round button: the robot's full card, as a press and hold on the robot opens it.
   function fabButton(){
     const b = mk("button", C.fab);
     b.type = "button";
     b.setAttribute("data-robot-atlas", "open-card");
-    const words = t("Robot vacuum: controls, map and settings");
+    if (tagOff()) {
+      b.className = "padspan-tag-off-fab";
+      b.setAttribute("data-robot-atlas-alarm", "tag-off");
+    }
+    const words = tagOff() ? t("Beacon fell off on last run") + " · " + t("Robovac: controls, map and settings")
+      : t("Robovac: controls, map and settings");
     b.title = words;
     b.setAttribute("aria-label", words);
     const mid = mk("span", C.fabMid);
@@ -300,11 +454,11 @@ export function createRobotCard(o = {}){
   // The card: the robot's status, the Beacon line and the buttons.
   function cardBox(){
     const box = mk("div", C.card);
-    box.appendChild(mk("div", C.title, t("Robot vacuum")));
+    box.appendChild(mk("div", C.title, t("Robovac")));
     // Two robots or more: their names, the one shown picked; a tap shows another (kept as the last used).
     const tabs = several() ? FL.tabsRow(mk, { row: C.tabs, btn: C.tab, primary: C.tabOn }, answer.robots, robot, (id) => {
       // Drawn at once (review round 2): the new tab picked, the last robot's buttons gone until its answer lands.
-      robot = id; FL.rememberRobot(id); drawn = ""; draw(); readNow();
+      robot = id; FL.rememberRobot(id); drawn = ""; picked = []; draw(); readNow();
     }) : null;
     if (tabs) { tabs.style.margin = "0 0 8px"; box.appendChild(tabs); }
     // The answer is still the last robot's (a tab just picked, its read on the way): its name only, no buttons.
@@ -317,17 +471,37 @@ export function createRobotCard(o = {}){
     let said = (bk && bk.headline) || (st.status ? (STATUS[st.status] ? STATUS[st.status]() : String(st.status)) : t("Status unknown"));
     // How far the clean has got, as on its icon; the Beacon program's own line says what it is doing instead.
     const pg = bk && bk.headline ? null : progressOf(answer);
-    if (pg) said = (st.status === "cleaning" && pg.name ? t("Cleaning {name}", { name: pg.name }) : said) + ` · ${pg.pct} %`;
+    if (pg) said = (st.status === "cleaning" && cleaningText(pg) || said) + ` · ${pg.pct} %`;
     const bat = typeof st.battery === "number" ? " · " + t("battery {n} %", { n: st.battery }) + (st.charging === true ? " " + t("(charging)") : "") : "";
     const line = mk("div", C.state, said + bat);
     line.setAttribute("data-robot-atlas", "state");
+    if (bk && bk.tagOff) {
+      line.className = "padspan-tag-off-line";
+      line.setAttribute("role", "alert");
+    }
     box.appendChild(line);
     if (bk && bk.line) box.appendChild(mk("div", C.run, bk.line));
+    // Rooms sent through Home Assistant a minute ago and the robot still not cleaning (ws_robot_atlas.py unstarted,
+    // brief 2026-12-05 item 8): Home Assistant took the request, but its integration may have dropped rooms.
+    if (answer.unstarted === true) {
+      const un = mk("div", C.run, t("The robovac hasn't started cleaning those rooms. Home Assistant took the request, but the robovac's integration may have left out rooms that are no longer on its map: check its rooms on the robovac's card or in Home Assistant (open the robovac, then Clean areas)."));
+      un.setAttribute("data-robot-atlas", "unstarted");
+      box.appendChild(un);
+    }
+    // Vacuum, Mop or both first (the owner, 2026-12-08: "move basic mop to the top of the card"): the robot's own
+    // setting, which every clean goes by; not during a room location run.
+    const mode = answer.run ? null : modeNow();
+    const mr = mode ? M.modeRow(mk, { caption: C.title, row: C.modes, chip: C.mode, chipOn: C.modeOn }, mode, (kind) => setMode(mode, kind), keepMode) : null;
+    if (mr) {
+      box.appendChild(mr);
+      const note = M.modeNote ? M.modeNote(mode, answer.start_mode, robot) : "";
+      if (note) { const n = mk("div", C.run, note); n.setAttribute("data-robot-atlas", "mode-note"); box.appendChild(n); }
+    }
     const list = mk("div", C.list);
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", t("Cleaning presets"));
-    const button = (text, primary, fn, key) => {
-      const b = mk("button", primary ? C.primary : C.btn, text);
+    const button = (text, primary, fn, key, into = list, look = null) => {
+      const b = mk("button", look || (primary ? C.primary : C.btn), text);
       b.type = "button";
       b.setAttribute("data-robot-atlas", key);
       b.disabled = busy;
@@ -335,7 +509,7 @@ export function createRobotCard(o = {}){
       // The robot it was drawn for: a button left on screen after a tab was picked never acts on the other robot.
       const drawnFor = robot;
       b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (!busy && drawnFor === robot) fn(drawnFor); });
-      list.appendChild(b);
+      into.appendChild(b);
       return b;
     };
     if (answer.run) {
@@ -345,11 +519,24 @@ export function createRobotCard(o = {}){
     } else {
       for (const b of bk ? bk.first : []) button(b.text, !!b.primary, (r) => doAct(b.act, b.ok, undefined, r), b.key);
       if (can.start) {
+        let rooms = null;
         for (const p of Array.isArray(answer.presets) ? answer.presets : []) {
           if (!p || !p.id) continue;
           const full = p.id === "full";
           if (!full && !can.rooms) continue;
-          button(full ? t("Full house") : String(p.name || ""), full, (r) => start(p, r), "preset-" + p.id);
+          if (p.room === true) {
+            // A room: in the rooms' own row, after Full house, then Go once one is picked. A tap picks it or lets it go.
+            if (!rooms) {
+              rooms = mk("div", C.rooms); rooms.setAttribute("data-robot-atlas", "rooms"); list.appendChild(rooms);
+              rows = rooms; rowsFor = robot;
+              if (picked.length) button(goText(picked.length), true, (r) => go(r), "go", list, `${GO_LOOK};width:100%;margin-top:4px`);
+            }
+            const on = picked.includes(p.id);
+            const b = button((on ? "✓ " : "") + String(p.name || ""), false, (r) => pick(p.id, r), "preset-" + p.id, rooms, on ? C.roomOn : C.room);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+            continue;
+          }
+          button(full ? t("Full house") : String(p.name || ""), false, (r) => start(p, r), "preset-" + p.id, list, full ? C.full : null);
         }
       }
       if (can.pause) button(t("Pause"), false, (r) => doAct({ action: "pause" }, undefined, undefined, r), "pause");
@@ -360,21 +547,71 @@ export function createRobotCard(o = {}){
     return box;
   }
 
-  // A preset: asked first, always (the in-page confirm, which does not freeze a wall). No: nothing is sent.
+  // The robot set to vacuum, mop or both (its own select, through the page's Home Assistant); drawn again at once and
+  // once more when Home Assistant's state has caught up.
+  async function setMode(mode, kind){
+    if (busy) return;
+    // The robovac the chip was drawn for, and what it was doing: a tab may be picked while Home Assistant answers.
+    const mine = robot, going = ((answer && answer.state) || {}).status === "cleaning";
+    busy = true; draw();
+    try {
+      await M.pickMode(now(o.hass), mode, kind);
+      // The next clean's mode, over "New cleans start as" (robovac_mode.js); while one goes, only that one's.
+      if (M.notePick && !going) M.notePick(mine, kind);
+    } catch (e) {
+      toast(refusal(e), true);
+    } finally {
+      busy = false; drawn = ""; draw();
+      setTimeout(() => { drawn = ""; draw(); }, 1500);
+    }
+  }
+  // The chip it is set to already: nothing to set, but the next clean is meant to do that (over the standing choice).
+  function keepMode(kind){
+    if (busy || !M.notePick || ((answer && answer.state) || {}).status === "cleaning") return;
+    M.notePick(robot, kind); drawn = ""; draw();
+  }
+  // A clean sent, with the chip pressed for it (robovac_mode.js withPick); the pick is spent once the clean has started.
+  const starter = (forRobot) => async (d) => {
+    const got = await act(M && M.withPick ? M.withPick(forRobot, d, (answer || {}).start_mode) : d, forRobot);
+    if (M && M.pickUsed) M.pickUsed(forRobot);
+    return got;
+  };
+  // The yes-or-no: the host's in-page box (it does not freeze a wall), else the browser's.
+  const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
+  // A preset. Full house is asked first (the owner, 2026-12-04: "Keep it on Full house only"); No: nothing is sent. A
+  // group starts on its press, which is the screen's confirm: the server starts a preset only with confirm
+  // (robot_vacuum_clean, contracts §24.4). The first group through Home Assistant's own room cleaning on a kind of
+  // robot asks once more (startPreset).
   async function start(p, forRobot = robot){
     const full = p.id === "full";
     const name = full ? t("Full house") : String(p.name || "");
-    const question = full ? t("Start cleaning the whole house?") : t("Start cleaning {name}?", { name });
-    let ok = false;
-    try { ok = typeof ask === "function" ? await ask(question, t("Start")) : confirm(question); } catch (_) { ok = false; }
-    if (ok !== true) { count("cancelled"); return; }
-    // Said yes: the server starts a preset only with confirm (robot_vacuum_clean, contracts §24.4); the first group
-    // through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
-    const yes = (q, y) => (typeof ask === "function" ? ask(q, y) : confirm(q));
+    if (full) {
+      let ok = false;
+      try { ok = await yes(t("Start cleaning the whole house?"), t("Start")); } catch (_) { ok = false; }
+      if (ok !== true) { count("cancelled"); return; }
+    }
     await doAct({ action: "preset", preset_id: p.id, confirm: true }, t("Started: {name}", { name }),
-      (data) => startPreset((d) => act(d, forRobot), data.preset_id, yes), forRobot);
+      (data) => startPreset(starter(forRobot), data.preset_id, yes), forRobot);
   }
-  async function doAct(data, okText, send, forRobot = robot){
+  // A room picked or let go: only on the robot it was drawn for.
+  function pick(id, forRobot = robot){
+    if (forRobot !== robot) return;
+    picked = togglePicked(picked, id);
+    pickedAt = Date.now();
+    draw();
+  }
+  // Go: the rooms picked, started together in the order picked, at once (picking them was the deliberate act); the
+  // pick is cleared once the clean has started, kept on a refusal or a No to the one-time OK.
+  async function go(forRobot = robot){
+    const here = new Map((answer.presets || []).filter(p => p && p.room === true).map(p => [p.id, p]));
+    const rooms = picked.map(id => here.get(id)).filter(Boolean);
+    if (!rooms.length) return;
+    const ids = rooms.map(p => p.id), name = pickedText(rooms.map(p => String(p.name || "")));
+    await doAct({ action: "preset", preset_id: PICKED, room_ids: ids, confirm: true }, t("Started: {name}", { name }),
+      (data) => startPreset(starter(forRobot), PICKED, yes, { room_ids: data.room_ids }), forRobot,
+      () => { if (forRobot === robot) picked = []; });
+  }
+  async function doAct(data, okText, send, forRobot = robot, started = null){
     if (busy) return;
     busy = true; draw();
     const was = visible();
@@ -382,11 +619,17 @@ export function createRobotCard(o = {}){
       const got = await (send ? send(data) : act(data, forRobot));
       // Kept only while it is the robot shown (a tab may have been picked meanwhile).
       if (got && typeof got === "object" && "shown" in got && forRobot === robot && String(got.robot || "1") === robot) answer = got;
-      if (okText && !(send && got === null)) toast(okText);   // null from send: its one OK answered No
+      if (!(send && got === null)) {                          // null from send: its one OK answered No
+        if (okText) toast(okText);
+        if (started) started();
+      }
     } catch (e) {
-      toast(refusal(e), true);
+      const own = data && data.preset_id === PICKED && e && PICKED_REFUSED[e.code];
+      toast(own ? own() : refusal(e), true);
+      // A room the robot no longer has: its rooms as they are now, read at once (not at the next poll).
+      if (e && e.code === "room_gone" && forRobot === robot) { busy = false; drawn = ""; readNow(); return; }
       // The robot shown was removed meanwhile: robot 1's card, read now.
-      if (e && e.code === "unknown_robot" && forRobot === robot && robot !== "1") { robot = "1"; chosen = false; drawn = ""; busy = false; readNow(); return; }
+      if (e && e.code === "unknown_robot" && forRobot === robot && robot !== "1") { robot = "1"; chosen = false; drawn = ""; picked = []; busy = false; readNow(); return; }
     }
     busy = false;
     settle(was);
@@ -404,13 +647,13 @@ export function createRobotCard(o = {}){
     on = !!h.on; btn = h.button === undefined ? on : !!h.button; wall = !!h.wall; look = h.look === "3d" ? "3d" : "flat"; ask = h.ask || null; foot = h.foot || 0; pin = h.pin || false;
     // Unticked: nothing read, and only the round button where it is wanted.
     // (the same button between calls: a refresh never rebuilds it under a finger).
-    if (!on) { halt(); answer = null; fails = 0; draw(); return visible() ? el : null; }
+    if (!on) { halt(); answer = null; fails = 0; picked = []; draw(); return visible() ? el : null; }
     // Turned on: read at once (never an answer from before); on already, reading again only if nothing waits.
     if (!was) tick(); else if (!timer && !asking) schedule(pollMs());
     draw();
     return visible() ? el : null;
   }
   /** No more reads until node() is asked with on again (the page left), and nothing shown from before. */
-  function stop(){ on = false; btn = false; halt(); answer = null; fails = 0; drawn = ""; el.style.display = "none"; }
+  function stop(){ on = false; btn = false; halt(); answer = null; fails = 0; drawn = ""; picked = []; el.style.display = "none"; }
   return { node, stop };
 }

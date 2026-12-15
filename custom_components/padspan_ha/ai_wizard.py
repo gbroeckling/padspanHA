@@ -175,11 +175,12 @@ def has_calibration(s: dict) -> bool:
     return len(cal.get("points") or []) >= 5 or len(cal.get("model") or {}) > 0
 
 
-def trial_offerable(has_key: bool, tier: str) -> bool:
+def trial_offerable(has_key: bool, tier: str, had: bool = False) -> bool:
     """trial_offer.js trialOfferable: no key (an add-on key doesn't count: it is kept aside for the trial, so the
-    caller passes has_key False for one, licence.is_addon_key), and a tier below Bright."""
+    caller passes has_key False for one, licence.is_addon_key), and a tier below Bright; never on a home that had its
+    trial (`had`, settings_store.trial_had: one per home)."""
     from .licence import tier_at_least  # noqa: PLC0415
-    return not has_key and not tier_at_least(tier, "bright")
+    return not had and not has_key and not tier_at_least(tier, "bright")
 
 
 # ── what the report says (design J.1); closed words only ─────────────────────
@@ -318,6 +319,7 @@ def facts(hass: HomeAssistant, *, admin: bool = True, kiosk: bool = False, live:
     the house's data_mode decides when it isn't given. The plan AI's store is
     read only if loaded (async_get_store first, where it matters)."""
     from .licence import edition, hass_addon_allowed, hass_tier, is_addon_key  # noqa: PLC0415
+    from .settings_store import trial_had  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     st = dom.get(DATA_SETTINGS)
     settings: dict[str, Any] = (st.data if st else {}) or {}
@@ -340,7 +342,7 @@ def facts(hass: HomeAssistant, *, admin: bool = True, kiosk: bool = False, live:
             # The Plans tool's own sessions only: the helper's rooms and scale sessions are kept in the same store (via "wizard").
             "tool_used": bool(plan_ai.get("lineups")) or any(isinstance(r, dict) and r.get("via") != "wizard" for r in (plan_ai.get("rooms") or {}).values()),
             "tier": tier, "trial_offerable": trial_offerable(bool(str(settings.get("forensics_license_key") or "").strip())
-                                                             and not is_addon_key(settings), tier),
+                                                             and not is_addon_key(settings), tier, had=trial_had(settings)),
             # PadSpan Pro or Advanced map creation (the maps add-on): what the helper's reading needs (plan_ai guard).
             "maps": hass_addon_allowed(hass, "maps"),
             "plan_scaled": has_scale(s), "state": s}

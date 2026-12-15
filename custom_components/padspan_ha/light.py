@@ -158,7 +158,9 @@ class PadSpanTeamLight(LightEntity):
         return {"padspan_power_team": True, "team_id": t.cfg.get("id"), "power": t.cfg.get("power") or None, "bulbs": list(t.cfg["bulbs"]),
                 "phase": t.phase, "missing": list(t.missing), "follows_the_day": t.effect == EFFECT_ADAPTIVE,
                 "turns_off": t.cfg.get("off") or "power", "waking": t.waking, "fading": t.fading,
-                "brightness_follows": t.brightness_follows, "going_off": t._off_at is not None}
+                "brightness_follows": t.brightness_follows, "going_off": t._off_at is not None,
+                # The lights that share its colour and keep their own on and off (the map never switches them with it).
+                "colour_only": [c.view() for c in t.colour_only]}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         t = self._team

@@ -132,12 +132,12 @@ footer p{margin:4px 0}
   <li><b>Teilen</b>: die Musik dieses Raums auch in anderen Räumen abspielen, jeden mit eigener Lautstärke, und die Gruppe wieder verlassen. Für Player, die sich in Home Assistant gruppieren lassen (Sonos, Music Assistant, HEOS, MusicCast, WiiM, Bluesound und andere), mit Playern desselben Systems.</li>
   <li><b>Raum aus</b>, als Erstes in der Karte, schaltet die Lichter und Player des Raums, die an sind, mit einem Tippen aus. <b>Alle Audioquellen im Haus aus</b>, da, solange etwas spielt, schaltet nach einer Rückfrage jeden einem Raum zugeordneten Player aus, der gerade spielt.</li>
   <li><b>Räume zuordnen</b>: Ein Administrator wählt einmal, in welchem Raum jeder Player steht. PadSpan rät zuerst nach dem Home-Assistant-Bereich des Players oder nach seinem Namen. Mehrere Player können sich einen Raum teilen, etwa eine Control4-Zone und eine Denon-Zone. Auf derselben Karte: <b>Quellen</b>, um die Quellen jedes Players umzubenennen, auszublenden und zu ordnen (Home Assistant kann das nicht), und eine <b>Lautstärkegrenze</b> für jeden Player, die überall gilt, wo seine Lautstärke eingestellt wird.</li>
-  <li><b>Lautsprecher aus Home Assistant einbeziehen</b> auf der Zuordnungskarte nimmt Player von Music Assistant, ESPHome, Cast und Fernsehern dazu. Das ist aus, bis du es ankreuzt.</li>
+  <li><b>Andere Player aus Home Assistant einbeziehen</b> auf der Zuordnungskarte nimmt Fernseher, ESPHome, DLNA und jeden anderen Player mit Lautstärke dazu. Das ist aus, bis du es ankreuzt.</li>
 </ul>
 <p><b>Wo.</b> Auf der Atlas-Seite. Am Wanddisplay und mit der neuen Anordnung von PadSpan Pro hakt jeder Bildschirm Audio in seiner ⋯-Liste an. Sonst schaltest du es unter <b>Einstellungen → Atlas → Audio</b> fürs ganze Haus ein.</p>
 <p><b>Am Wanddisplay und auf dem Handy.</b> Die Tasten sind groß genug für einen Finger, und die Tasten eines Players rutschen auf dem Handy unter seinen Namen. Der Lautstärkeregler zeigt die Lautstärke, während du ziehst, und springt unter deinem Finger nie zurück. Klang, Teilen und lange Quellenlisten öffnen sich in einem eigenen Feld. Wer die Lichter schalten kann, kann sie benutzen, auch an Wanddisplays. Jeder Tipp ist ein Aufruf an Home Assistant, mit dem eigenen Login der Person.</p>
 <p><b>Lohnt sich, wenn du</b> ein Multiroom-Audiosystem in Home Assistant (Control4, Crestron, Savant, Russound, Nuvo, Monoprice, Xantech, Triad, Denon, Yamaha oder Anthem), Lautsprecher in mehreren Räumen oder einen Receiver oder eine Soundbar hast, die du gern vom Atlas aus einstellen würdest.</p>
-<p><b>Braucht.</b> Die Player in Home Assistant, aus einem dieser Systeme oder, mit dem Haken oben, jeden Player mit Lautstärke. Räume auf der Karte, die Home-Assistant-Bereiche mit demselben Namen sind. Einen Administrator für die Zuordnung, die Namen der Quellen und die Grenzen. Jeder Teil erscheint nur, wenn der Player ihn kann: Ein Player, der seine Quelle nicht wechseln kann, hat keine Quellen-Tasten.</p>
+<p><b>Braucht.</b> Die Player in Home Assistant, aus einem dieser Systeme, Lautsprecher von Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast oder Bang &amp; Olufsen oder, mit dem Haken oben, jeden Player mit Lautstärke. Räume auf der Karte, die Home-Assistant-Bereiche mit demselben Namen sind. Einen Administrator für die Zuordnung, die Namen der Quellen und die Grenzen. Jeder Teil erscheint nur, wenn der Player ihn kann: Ein Player, der seine Quelle nicht wechseln kann, hat keine Quellen-Tasten.</p>
 <p><b>Ohne das Add-on kostenlos.</b> Der Rest der Raumkarte: Lichter und Ventilatoren mit Alle Lichter an und Alle Lichter aus, die Szenen und Skripte des Raums mit je einem Tippen, seine Schlösser und die Beschattung: jede Jalousie und jedes Rollo im Raum, wie weit es offen ist, mit eigenem Öffnen, Stopp und Schließen, und Alle Rollos für zwei oder mehr (die Zeile „Beschattung“ bei den Türen und Fenstern in der ⋯-Liste oder Einstellungen → Atlas → Beschattung). Die Thermostate eines Raums gehören zu <a href="#climate">Klima &amp; Luftqualität</a>.</p>
 <p><b>Einschränkung.</b> Ohne Pro ist Audio fürs ganze Haus an oder aus, außer an Wanddisplays, die es jedes für sich anhaken. Es anderswo Bildschirm für Bildschirm zu wählen, braucht die neue Anordnung von Pro. Ein Controller mit Control4 OS 2 listet die Quellen eines Raums nicht auf, also haben seine Räume keine Quellen-Tasten.</p>
 <p class="links"><a href="https://padspan.traks.ca/de/#audio">Preis und Kauf</a> · <a href="/manual/the-atlas/de/#audio">Audio im Handbuch</a></p>
@@ -373,7 +373,7 @@ footer p{margin:4px 0}
 <p class="promise">Dein Saugroboter hat deine Etagen schon vermessen. Nimm seine Karte als Grundriss, und lass ihn durch die Räume fahren, damit PadSpan lernt, wo sie sind.</p>
 <p><b>Was du bekommst</b></p>
 <ul>
-  <li><b>Seine Karte als Grundriss</b>, in Metern und mit seinen Räumen: <b>🤖 Import from a robot vacuum</b> unter Karten → Aufteilung oder <b>Die Karte deines Saugroboters nutzen</b> in der Einrichtung. Räume, die du schon hast, bleiben erhalten.</li>
+  <li><b>Seine Karte als Grundriss</b>, in Metern und mit seinen Räumen: <b>🤖 Import from a robovac</b> unter Karten → Aufteilung oder <b>Die Karte deines Saugroboters nutzen</b> in der Einrichtung. Räume, die du schon hast, bleiben erhalten.</li>
   <li><b>Der Roboter im Atlas und im 3D-Haus</b>, mit seiner Karte: was er gerade tut, sein Akku, und <b>Starten</b>, <b>Pausieren</b> und <b>Zur Station</b>.</li>
   <li><b>Raumortungsfahrten.</b> Mit einem Bluetooth-Beacon obendrauf hält der Roboter an Stellen etwa 1,5 m auseinander in jedem Raum, während PadSpan zuhört. Du wählst, wie seine Punkte zählen, und <b>Diese Fahrt rückgängig machen</b> nimmt genau das heraus, was eine Fahrt hinzugefügt hat.</li>
   <li><b>Fehler finden</b>: aus den schon gemachten Fahrten die Empfänger, die an der falschen Stelle oder auf der falschen Etage platziert scheinen. Es verschiebt nie etwas.</li>
@@ -386,7 +386,7 @@ footer p{margin:4px 0}
 <p><b>Wenn es endet.</b> Nichts Gespeichertes wird gelöscht: Die Verbindung, die Karte und frühere Fahrten bleiben, <b>Stopp</b> und <b>Diese Fahrt rückgängig machen</b> gehen immer, und mit einem Schlüssel kommt alles zurück. Ein Bright-Pro-Schlüssel behält die Funktionen für den Saugroboter.</p>
 <p><b>Einschränkung.</b> PadSpan hört nie den Roboter selbst, nur den Beacon auf ihm.</p>
 <p><b>Mit Erweiterter Kartenerstellung.</b> Hast du das Add-on Erweiterte Kartenerstellung, kostet Saugroboter 30 % weniger, und umgekehrt. Kauf es über die Lizenzkarte in PadSpan (<b>Einstellungen → Funktionen → PadSpan-Lizenz</b>), mit der E-Mail, an die dein Schlüssel ging. Es gilt der bessere Preis: dieser Rabatt oder ein Sonderangebot, nie beides.</p>
-<p class="links"><a href="https://padspan.traks.ca/de/#vacuum">Preis und Kauf</a> · <a href="/manual/setup-the-map/de/#raumortung-mit-dem-roboter">Raumortungsfahrten im Handbuch</a> · <a href="/guides/robot-vacuum-floor-plan/de/">Die Karte deines Saugroboters als Grundriss</a></p>
+<p class="links"><a href="https://padspan.traks.ca/de/#vacuum">Preis und Kauf</a> · <a href="/manual/setup-the-map/de/#raumortung-mit-dem-saugroboter">Raumortungsfahrten im Handbuch</a> · <a href="/guides/robot-vacuum-floor-plan/de/">Die Karte deines Saugroboters als Grundriss</a></p>
 </section>
 </div>
 
@@ -430,7 +430,6 @@ footer p{margin:4px 0}
         if(n<Date.parse(b.getAttribute("data-half-from"))||n>=Date.parse(b.getAttribute("data-half-until")))return;
         b.querySelectorAll('[data-addon-price="normal"]').forEach(function(e){e.style.display="none";});
         b.querySelectorAll('[data-addon-price="half"]').forEach(function(e){e.style.display="";});
-        b.querySelectorAll("input[data-half-amount]").forEach(function(e){e.value=e.getAttribute("data-half-amount");});
         var w=n>=Date.parse(b.getAttribute("data-week-from"));
         b.querySelectorAll("[data-sale]").forEach(function(e){e.style.display=(e.getAttribute("data-sale")=="week")==w?"":"none";});})();</script>
 </main>

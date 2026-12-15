@@ -463,6 +463,43 @@ await tryCase("card: a tapped tag or scanner says what it is beside it, calls no
     { pressed, one, two, gone, log: d3.log });
 });
 
+// A person (2026-12-12): a hold opens their figure's card where the view has one (o.person: true once it opened); a tap
+// is their small card as ever, and so is a hold where the view says no (a wall) or has no such card at all.
+await tryCase("card: a hold on a person is their figure's card; a tap, a wall or no such card, their small one", async () => {
+  const root2 = document.createElement("div"), HELD = [];
+  let take = true, aim2 = null;
+  const use2 = U.createUseSurface({ root: root2, pick: () => aim2, screenOf: () => ({ x: 40, y: 50 }), api: () => d3.api, frame() {}, cursor() {},
+                                    person: (t) => { HELD.push(t.key); return take; } });
+  const who = { kind: "person", key: "person.alex", label: "Alex · person", card: { title: "Alex", lines: ["In Kitchen"] } };
+  const cards = (r) => r.children.filter(n => n && n.className === "la3d-tagcard").length;
+  const g = async (held) => {
+    aim2 = { hit: who, under: [] };
+    const t0 = now() - held;
+    use2.down(ev("pointerdown", 100, 100, t0));
+    if (held >= 500) use2.tick(now());
+    const armed = use2.state().press.armed;                  // the hold's ring, gold: there is something a hold opens
+    use2.up(ev("pointerup", 100, 100, now()));
+    await settle();
+    return armed;
+  };
+  d3.log.length = 0;
+  const tapArmed = await g(60);
+  const tap = { held: HELD.length, cards: cards(root2) };
+  const holdArmed = await g(700);
+  const hold = { held: HELD.slice(), cards: cards(root2) };
+  take = false;
+  await g(700);
+  const wall = { held: HELD.length, cards: cards(root2) };
+  aim2 = null; use2.down(ev("pointerdown", 5, 5, now()));
+  // The first surface has no o.person: a hold is the small card, as before.
+  await d3Gesture(who, { held: 700 });
+  const none = cards(root);
+  aim = null; use.down(ev("pointerdown", 5, 5, now()));
+  check("card: a hold on a person is their figure's card; a tap, a wall or no such card, their small one",
+    tapArmed === false && holdArmed === true && tap.held === 0 && tap.cards === 1 && hold.held.join() === "person.alex" && hold.cards === 0
+    && wall.held === 2 && wall.cards === 1 && none === 1 && d3.log.length === 0, { tapArmed, holdArmed, tap, hold, wall, none, log: d3.log });
+});
+
 await tryCase("card: Escape closes it, and the key is listened for only while a card is open", async () => {
   const had = Object.prototype.hasOwnProperty.call(globalThis, "window"), was = globalThis.window, on = new Set();
   globalThis.window = { addEventListener: (t, f) => { if (t === "keydown") on.add(f); }, removeEventListener: (t, f) => { if (t === "keydown") on.delete(f); } };

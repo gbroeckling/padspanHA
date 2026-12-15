@@ -20,6 +20,8 @@
 // metric fabric and never a photograph. See tests/test_photo_divorce.py.
 
 const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
+// One device's marker never hides another's (marker_groups.js, as on the Tilted map and the Atlas).
+const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const { mapXform, fabricWorldRooms, worldGauge } =
@@ -235,7 +237,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       if (F.radioMap && _radioMapMod && _calPoints && _calPoints.length && _radioMapMod.floorHeatmapSVG) {
         // Apply user gain/contrast before rendering
         if (_radioMapMod.setUserGainContrast) {
-          _radioMapMod.setUserGainContrast(ctx.state._heatGain || ctx.state.settings?.heatmap_gain || 0, ctx.state._heatContrast || ctx.state.settings?.heatmap_contrast || 0);
+          _radioMapMod.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         }
         // Prefer model-based heatmap (scanner positions + physics)
         let floorSvg = "";
@@ -253,7 +255,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       // Replaces the heatmap when active — same colors, grid geometry shows distortion
       if (F.distortion && !F.radioMap && _radioMapMod && _calPoints && _calPoints.length) {
         if (_radioMapMod.setUserGainContrast) {
-          _radioMapMod.setUserGainContrast(ctx.state._heatGain || ctx.state.settings?.heatmap_gain || 0, ctx.state._heatContrast || ctx.state.settings?.heatmap_contrast || 0);
+          _radioMapMod.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         }
         const dmSvg = _radioMapMod.floorDistortionSVG(_calPoints, renderMaps, _mapPts, w2v, wBB, visible, ctx.state.model);
         if (dmSvg) s += dmSvg;
@@ -346,6 +348,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       }
 
       const _roomObjIdx = {};
+      const _flatMarks = [];
       for (const o of objects) {
         const isTagged = !!(o.user_label || o.identified);
         const isFollowed = ctx.actions.followedHas && (ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.key || ""));
@@ -371,25 +374,65 @@ const { mapXform, fabricWorldRooms, worldGauge } =
           continue;
         }
 
-        const lbl = deviceName(o, "").substring(0, 14);
-        const _oKey = _esc(o.key || o.address || o.entity_id || "");
+        // Placed first, drawn after: markers whose labels would touch become one group (below).
+        const name = deviceName(o, "");
+        const isAway = !!(ctx.helpers.isAway && ctx.helpers.awayTimeoutS
+          && ctx.helpers.isAway(o, ctx.helpers.awayTimeoutS(ctx.state.settings)));
+        const half = Math.max(_dotR * 2, (Math.min(name.length, 22) * _fsObj * 0.6) / 2);
+        _flatMarks.push({ key: o.key || o.address || o.entity_id || "", o, x: px, y: py, name, isAway, isFollowed, isTagged,
+                          box: isFollowed || isTagged ? { l: -half, r: half, t: -(_dotR * 2 + _fsObj), b: _dotR * 2 }
+                                                      : { l: -_dotR, r: _dotR, t: -_dotR, b: _dotR } });
+      }
 
-        if (isFollowed) {
-          s += `<g data-obj-key="${_oKey}" style="cursor:pointer">`;
-          s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR*2}" fill="#fbbf24" fill-opacity="0.15"/>`;
-          s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR}" fill="#fbbf24" stroke="#071008" stroke-width="${_sw*0.5}"/>`;
-          if (lbl) s += `<text x="${_f(px)}" y="${_f(py - _dotR*2)}" text-anchor="middle" fill="#fbbf24" font-size="${_fsObj}" font-weight="600">${_esc(lbl)}</text>`;
-          s += `</g>`;
-        } else if (isTagged) {
-          s += `<g data-obj-key="${_oKey}" style="cursor:pointer">`;
-          s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR}" fill="#5eead4" stroke="#071008" stroke-width="${_sw*0.5}" opacity="0.9"/>`;
-          if (lbl) s += `<text x="${_f(px)}" y="${_f(py - _dotR*1.8)}" text-anchor="middle" fill="#5eead4" font-size="${_fsObj}" font-weight="600" opacity="0.85">${_esc(lbl)}</text>`;
-          s += `</g>`;
-        } else {
-          s += `<g data-obj-key="${_oKey}" style="cursor:pointer">`;
-          s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR*0.7}" fill="#f59e0b" stroke="#071008" stroke-width="${_sw*0.3}" opacity="0.5"/>`;
-          s += `</g>`;
+      // One device's marker never hides another's (the owner, 2026-12-14: "One beacon should never hide another, put
+      // both in the label"): markers whose labels would touch are ONE group, one dot with a count and one label per
+      // member above it, present ones first, away ones greyed; each label its own marker for clicks. A marker alone is
+      // drawn as before. Nameless dots are drawn first and never grouped: they cover no name.
+      const _named = _flatMarks.filter(m => m.isFollowed || m.isTagged);
+      for (const m of _flatMarks) {
+        if (m.isFollowed || m.isTagged) continue;
+        s += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer">`;
+        s += `<circle cx="${_f(m.x)}" cy="${_f(m.y)}" r="${_dotR*0.7}" fill="#f59e0b" stroke="#071008" stroke-width="${_sw*0.3}" opacity="0.5"/>`;
+        s += `</g>`;
+      }
+      const _flatLH = _fsObj * 1.25;
+      const _flatGroupBox = (members) => {
+        const half = Math.max(_dotR * 2, Math.max(...members.map(m => Math.min(m.name.length + 7, 29))) * _fsObj * 0.3);
+        return { l: -half, r: half, t: -(_dotR * 2 + members.length * _flatLH), b: _dotR * 2 };
+      };
+      for (const grp of MG.groupUntilApart(_named, 1, (members) => members.length > 1 ? _flatGroupBox(members) : members[0].box)) {
+        if (grp.members.length === 1) {
+          const m = grp.members[0], px = m.x, py = m.y, _oKey = _esc(m.key);
+          const lbl = MG.shortName(m.name, 22) + (m.isAway ? " " + t("(Away)") : "");
+          if (m.isFollowed) {
+            s += `<g data-obj-key="${_oKey}" style="cursor:pointer"${m.isAway ? ' opacity="0.55"' : ""}>`;
+            s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR*2}" fill="#fbbf24" fill-opacity="0.15"/>`;
+            s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR}" fill="#fbbf24" stroke="#071008" stroke-width="${_sw*0.5}"/>`;
+            if (m.name) s += `<text x="${_f(px)}" y="${_f(py - _dotR*2)}" text-anchor="middle" fill="#fbbf24" font-size="${_fsObj}" font-weight="600">${_esc(lbl)}</text>`;
+            s += `</g>`;
+          } else {
+            s += `<g data-obj-key="${_oKey}" style="cursor:pointer"${m.isAway ? ' opacity="0.55"' : ""}>`;
+            s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR}" fill="#5eead4" stroke="#071008" stroke-width="${_sw*0.5}" opacity="0.9"/>`;
+            if (m.name) s += `<text x="${_f(px)}" y="${_f(py - _dotR*1.8)}" text-anchor="middle" fill="#5eead4" font-size="${_fsObj}" font-weight="600" opacity="0.85">${_esc(lbl)}</text>`;
+            s += `</g>`;
+          }
+          continue;
         }
+        const members = MG.orderMembers(grp.members, (m) => m.isAway, (m) => m.name);
+        const cx = grp.cx, cy = grp.cy, clr = members.some(m => m.isFollowed) ? "#fbbf24" : "#5eead4";
+        s += `<g data-obj-key="${_esc(MG.groupKey(members.map(m => m.key)))}" data-group="${members.length}">`;
+        s += `<circle cx="${_f(cx)}" cy="${_f(cy)}" r="${_dotR*2}" fill="${clr}" fill-opacity="0.15"/>`;
+        s += `<circle cx="${_f(cx)}" cy="${_f(cy)}" r="${_dotR*1.2}" fill="${clr}" stroke="#071008" stroke-width="${_sw*0.5}"/>`;
+        s += `<text x="${_f(cx)}" y="${_f(cy + _dotR*0.45)}" text-anchor="middle" fill="#071008" font-size="${_f(_dotR*1.4)}" font-weight="800">${members.length}</text>`;
+        members.forEach((m, i) => {
+          const y = cy - _dotR*2 - (members.length - 1 - i) * _flatLH;
+          const lbl = MG.shortName(m.name || "?", 22) + (m.isAway ? " " + t("(Away)") : "");
+          const fill = m.isAway ? "#a0845c" : m.isFollowed ? "#fbbf24" : "#5eead4";
+          s += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer">`;
+          s += `<text x="${_f(cx)}" y="${_f(y)}" text-anchor="middle" fill="${fill}" font-size="${_fsObj}" font-weight="600">${_esc(lbl)}</text>`;
+          s += `</g>`;
+        });
+        s += `</g>`;
       }
 
       s += `</svg>`;
@@ -403,7 +446,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     // Experimental badge
     const badge2d = document.createElement("div");
     badge2d.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px";
-    badge2d.innerHTML = `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#422006;color:#fbbf24;border:1px solid #92400e;font-weight:700">EXPERIMENTAL</span><span style="font-size:12px;color:#94a3b8">2D Map Mode</span>`;
+    badge2d.innerHTML = `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#422006;color:#fbbf24;border:1px solid #92400e;font-weight:700">EXPERIMENTAL</span><span style="font-size:12px;color:#94a3b8">${t("Flat map")}</span>`;
     outer.appendChild(badge2d);
 
     // Filter toggles
@@ -435,8 +478,8 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const viewTo3d = document.createElement("button");
     viewTo3d.className = "btn inline";
     viewTo3d.style.cssText = "font-size:11px;padding:2px 8px;color:#94a3b8;border-color:#334155";
-    viewTo3d.textContent = "◈ " + t("3D view");
-    viewTo3d.title = t("Switch to the 3D stacked-floor view");
+    viewTo3d.textContent = "◈ " + t("Tilted map");
+    viewTo3d.title = t("Switch to the Tilted map, your floors stacked");
     viewTo3d.addEventListener("click", async () => {
       viewTo3d.disabled = true;
       try { await ctx.actions.settingsSet({ overview_2d_mode: false }); }
@@ -522,9 +565,11 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const heatCtrlBar = document.createElement("div");
     heatCtrlBar.style.cssText = "display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:6px 10px;background:#0a1a12;border:1px solid #1a4228;border-radius:8px";
     if (_radioMapOn) {
-      // Initialize from settings or defaults
-      const _hGain = ctx.state.settings?.heatmap_gain ?? 0;
-      const _hContrast = ctx.state.settings?.heatmap_contrast ?? 0;
+      // Initialize from what the heatmap draws with now (a slider moved and not
+      // saved yet: the Overview's poll draws this map again every 20 s), else
+      // from settings or defaults.
+      const _hGain = ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0;
+      const _hContrast = ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0;
 
       const gainSlider = document.createElement("input");
       gainSlider.type = "range"; gainSlider.min = "-20"; gainSlider.max = "20"; gainSlider.step = "1";

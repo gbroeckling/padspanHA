@@ -61,8 +61,12 @@ def uid_safe(text: str) -> str:
 
 
 def alternates_of(key: str, obj: dict[str, Any]) -> list[str]:
-    """The other names an older version may have given this key's entities."""
-    return [u for u in (key, str(obj.get("canonical_id") or "")) if u]
+    """The other names an older version may have given this key's entities. A
+    beacon told apart from others with its iBeacon id had them under its saved
+    id (named by its address) or, for the one that took the name, under the
+    id it shares (shared_beacons.py)."""
+    own = (obj.get("padspan_id"), obj.get("was_key")) if obj.get("ibeacon_shared") else ()
+    return [str(u) for u in (key, obj.get("canonical_id"), *own) if u]
 
 
 def registry_ready(hass: Any, since_mono: float) -> bool:
@@ -72,7 +76,7 @@ def registry_ready(hass: Any, since_mono: float) -> bool:
 
 def pick_uid_key(hass: Any, platform: str, unique_ids: Callable[[str], list[str]],
                  candidates: list[tuple[str, str]], alternates: list[str] | None = None,
-                 fallback: str | None = None) -> str:
+                 fallback: str | None = None, plain_first: bool = False) -> str:
     """The uid key for a label's new entity, from its (key, uid_key) pairs.
 
     An entity already registered under one of them - or under one of the
@@ -81,18 +85,30 @@ def pick_uid_key(hass: Any, platform: str, unique_ids: Callable[[str], list[str]
     existing is renamed. Otherwise `fallback` if given (the label's other
     entities' uid), else a fixed order (IRK, then iBeacon, then the rest
     alphabetically), not whichever key polled first.
+
+    `plain_first`: the label is on a beacon told apart from others with its id
+    (shared_beacons.py). Shown merged and apart in turn, it may have got a
+    second set of entities; of several, the shortest entity id is kept, the
+    one without a number at its end.
     """
     try:
         from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
         reg = er.async_get(hass)
         tried: set[str] = set()
+        found: list[tuple[int, str]] = []
         for uid in [u for _k, u in candidates] + list(alternates or []):
             if not uid or uid in tried:
                 continue
             tried.add(uid)
             for unique_id in unique_ids(uid):
-                if reg.async_get_entity_id(platform, DOMAIN, unique_id):
-                    return uid
+                entity_id = reg.async_get_entity_id(platform, DOMAIN, unique_id)
+                if entity_id:
+                    if not plain_first:
+                        return uid
+                    found.append((len(entity_id), uid))
+                    break
+        if found:
+            return min(found, key=lambda f: f[0])[1]
     except Exception:  # noqa: BLE001 - no registry answer: the fixed order decides
         _quiet_error("entity_identity:pick_uid_key")
         pass

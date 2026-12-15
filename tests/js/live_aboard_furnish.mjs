@@ -903,8 +903,8 @@ await tryCase("hang: a sink hung before a window whose sill is over its worktop 
 // button and nothing in Build. With one: Place all plain ones places the clear-cut ones as pieces of their own
 // (origin import, source robot), one Undo; a tap on a dashed outline opens its kinds, a kind places it; Not furniture
 // forgets it on this browser; a piece over a shape takes its size (never its height); a Save that keeps one is counted.
-await tryCase("robot: no Robot map without a robot; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robot map; counted at Save", async () => {
-  const name = "robot: no Robot map without a robot; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robot map; counted at Save";
+await tryCase("robot: no Robovac map without a robovac; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robovac map; counted at Save", async () => {
+  const name = "robot: no Robovac map without a robovac; Place all plain ones is one Undo; a tapped shape placed as its kind; Not furniture forgets it; Size to the robovac map; counted at Save";
   click("Save", "la3d-tools"); await settle(30);
   removeAll(); await settle(30);
   topIds = new Set(["main"]); poll(); await settle(20);
@@ -948,7 +948,7 @@ await tryCase("robot: no Robot map without a robot; Place all plain ones is one 
   const a = slot._whereOf("main", 5.3, 0.5, 0);
   fire("pointerdown", a[0], a[1]); fire("pointerup", a[0], a[1]); await settle();
   const picked = fur().robot.pick, kindB = buttonsIn("la3d-sheet").find(b => b.getAttribute("data-la3d-robot-kind") === "nightstand");
-  const said = sheetText().includes("From the robot's map") && sheetText().includes("seen in 3 cleans");
+  const said = sheetText().includes("From the robovac's map") && sheetText().includes("seen in 3 cleans");
   if (kindB) kindB.click();
   await settle();
   const ns = Object.values(draftPieces()).find(q => q.source === "robot" && q.recipe.kind === "nightstand");
@@ -973,13 +973,45 @@ await tryCase("robot: no Robot map without a robot; Place all plain ones is one 
   click("Save", "la3d-tools"); await settle(30);
   const sent = payloads.slice(n).flatMap(c => Object.values(c.pieces || {})).filter(q => q && q.source === "robot");
   const words = ["house3d_robot:plain", "house3d_robot:shown", "house3d_robot:picked:nightstand", "house3d_robot:dismissed", "house3d_robot:sized", "house3d_robot:saved"];
-  check(name, !noRobot.bar && !noRobot.menu && bar && offered.show === "Show the robot's map (4 shapes)" && offered.plain === "Place all plain ones (2)"
+  check(name, !noRobot.bar && !noRobot.menu && bar && offered.show === "Show the robovac's map (4 shapes)" && offered.plain === "Place all plain ones (2)"
     && plainOk && undone && JSON.stringify(drawn) === JSON.stringify(["rb_00000001", "rb_00000002", "rb_00000003", "rb_00000004"])
     && picked === "rb_00000003" && !!kindB && said && nsOk && pickedT === "rb_00000004" && forgotten && sized && sent.length === 1
     && words.every(w => SENT_F.includes(w)) && !Object.keys(server.file.pieces).some(k => /^rb_/.test(k)),
     { noRobot, bar, offered, plainOk, placed: placed.map(q => [q.recipe.kind, q.recipe.width_m, q.recipe.depth_m, q.rotation, q.recipe.params]), undone, drawn, picked,
       kindB: !!kindB, said, ns: ns && [ns.x_m, ns.y_m], pickedT, forgotten, sized, bx: bx.recipe, sent: sent.length,
       words: words.filter(w => !SENT_F.includes(w)), sheet: sheetText().slice(0, 300) });
+  slot._furnish().robotShow(false);
+  ROBOT = null; ROBOT_MAP = null; slot.reload(); await settle(20);
+});
+
+// The robot's card's Build furniture from its map (2026-12-13): Mapping → Furnish with the card's stamp shows the
+// robot's map on its floor and places its plain pieces once, as one Undo, kept only by Save; the same stamp again
+// places nothing more; without the robot's map read yet, it waits for it.
+await tryCase("robot-build: the card's Build furniture shows its map and places the plain ones once, one Undo", async () => {
+  const name = "robot-build: the card's Build furniture shows its map and places the plain ones once, one Undo";
+  removeAll(); await settle(30);
+  const mk = (id, kind, x, y, w, d, plain) => ({ id, recipe: { kind, params: {}, colors: [], width_m: w, depth_m: d, height_m: 0.7 },
+    origin: "robot", label: "", library_id: null, submission_id: null, floor_id: "main", x_m: x, y_m: y, z_m: 0, rotation: 0,
+    entity_id: null, entity_reg_id: null,
+    robot: { kinds: [{ kind }, { kind: "other" }], confidence: plain ? "named" : "maybe", plain, src: plain ? "robot" : "hole", room: "Den", seen: 1,
+             long: Math.max(w, d), short: Math.min(w, d), rot_long: 0, rot_short: 0 } });
+  ROBOT = { rb_000000b1: mk("rb_000000b1", "bed", 7.5, 2.0, 1.6, 2.1, true), rb_000000b2: mk("rb_000000b2", "rug", 3.0, 3.0, 2.4, 1.7, true),
+            rb_000000b3: mk("rb_000000b3", "nightstand", 5.3, 0.5, 0.45, 0.45, false) };
+  ROBOT_MAP = { floor_id: "main", png_base64: "iVBORw0KGgo=", w: 4, h: 4, to_m: [2.5, 0, 0, 0, 2, 0] };
+  slot.reload(); await settle(30);
+  const before = Object.keys(draftPieces()).length, words0 = SENT_F.length;
+  over = { furnish: { ...P0().furnish, robotBuild: { at: 1111, what: "build" } } };
+  poll(); await settle(20);
+  const placed = Object.values(draftPieces()).filter(q => q.source === "robot");
+  const shownMap = fur().robot.bar === true || !!fur().robot.on || (fur().robot.drawn || []).length > 0;
+  poll(); await settle(20);                                         // the same stamp again: nothing more
+  const again = Object.values(draftPieces()).filter(q => q.source === "robot").length;
+  click("Undo", "la3d-tools"); await settle();
+  const undone = Object.keys(draftPieces()).length === before;
+  check(name, placed.length === 2 && placed.some(q => q.recipe.kind === "bed") && placed.some(q => q.recipe.kind === "rug") && again === 2
+    && undone && SENT_F.slice(words0).includes("house3d_robot:built") && !Object.keys(server.file.pieces).some(k => /^rb_/.test(k)),
+    { placed: placed.map(q => q.recipe.kind), shownMap, robot: clone(fur().robot), again, undone, words: SENT_F.slice(words0) });
+  over = {};
   slot._furnish().robotShow(false);
   ROBOT = null; ROBOT_MAP = null; slot.reload(); await settle(20);
 });

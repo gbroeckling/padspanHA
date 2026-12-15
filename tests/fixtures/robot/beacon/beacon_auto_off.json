@@ -4,4 +4,5 @@
  "last": {"ended": "2026-11-28T10:12:40+00:00", "by": "padspan", "pauses": 1, "added_s": 104, "pct": 12, "quiet": "resume_failed"},
  "held": [],
  "counts": {"pauses": 1, "survey_visited": 1, "survey_total": 8, "docks": 0, "stills": 3},
- "rev": 4, "since": "2026-11-28T09:00:00+00:00"}
+ "rev": 4, "since": "2026-11-28T09:00:00+00:00",
+ "points": {"level": null, "cleans": []}, "tag_off": null}

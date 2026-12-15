@@ -283,6 +283,7 @@ def _scripted():
                   fp=tuple((s, -60.0 - 3 * j + shift) for j, s in enumerate(SRC)))
         d["kind"] = "dock"
         d["outing"] = None
+        d["robot"]["status1"] = "docked"
         d["gates"] = S.gates(d)
         docks.append(d)
     recs = recs + [old] + probes + docks
@@ -426,3 +427,39 @@ def test_the_owners_dwell_tour_scored_as_the_card_would():
     assert [r["room"] for r in sb["rooms"]] == ["Living Room"] and "Entry" in sb["few"]
     entry = next(c for c, s in zip(survey, d.tour) if s["room"] == "Entry")
     assert math.isfinite(entry["x_m"])
+
+
+# ── the robot's own wobble (2026-12-14) ──────────────────────────────────────
+
+def _wobbly(rid, drift, spread=None, cut=None, robot_id=None):
+    r = pause(rid, 2.25, 1.25, "Kitchen", drift_m=drift, spread_m=drift if spread is None else spread)
+    r["robot"]["cut"] = cut
+    if robot_id:
+        r["robot_id"] = robot_id
+    return r
+
+
+def test_the_drift_gate_follows_the_robots_own_wobble():
+    """The owner's P10 wobbled 0.016 to 0.274 m in pauses that stayed paused: the fixed 0.1 m failed 7 of its 12."""
+    his = [0.058, 0.025, 0.016, 0.069, 0.083, 0.274, 0.254, 0.116, 0.124, 0.224]
+    recs = [_wobbly(f"bp_{i}", d) for i, d in enumerate(his)] + [_wobbly("bp_cut", 0.41, cut="moved")]
+    w = S.wobble_m(recs)
+    assert set(w) == {"1"} and 0.25 < w["1"] < 0.28                         # the cut one never counts
+    assert S.still_m(w["1"]) == pytest.approx(w["1"]) and S.still_m(None) == S.DRIFT_M
+    assert S.still_m(0.02) == S.DRIFT_M and S.still_m(0.9) == S.STILL_MAX_M  # never under 0.1 m nor over 0.3 m
+    assert S.wobble_m(recs[:4]) == {}                                        # under WOBBLE_MIN_N: not known yet
+    assert set(S.wobble_m([_wobbly(f"b{i}", 0.05, robot_id="2") for i in range(5)])) == {"2"}   # robot by robot
+    # A pause 0.124 m adrift: out by the fixed gate, in by its robot's own.
+    rec = _wobbly("bp_x", 0.124)
+    _data, outs, answers = S.split(recs + [rec, outing("bo_00000001", {"bp_x": "proven"})])
+    assert S.gates(rec)["drift"] is False and S.scorable(rec, outs, answers)
+    assert not S.scorable(rec, {"bo_00000001": outing("bo_00000001", {"bp_x": "proven"})}, {})   # unknown: 0.1 m
+
+
+def test_a_still_counts_by_its_own_proof_word_and_never_in_a_clean_marked_off():
+    st = {**pause("bs_1", 2.25, 1.25, "Kitchen"), "kind": "still"}
+    o = outing("bo_00000001", {"bp_1": "proven", "bs_1": "proven"})
+    assert S.tag_ok(st, {o["id"]: o}, {})
+    assert not S.tag_ok(st, {o["id"]: {**o, "tag": {"bp_1": "proven", "bs_1": "left_out"}}}, {})
+    assert not S.tag_ok(st, {o["id"]: {**o, "came_off": True}}, {})
+    assert S.tag_ok(st, {o["id"]: {**o, "tag": {"bp_1": "proven"}}}, {})    # a clean from before: any proven pause

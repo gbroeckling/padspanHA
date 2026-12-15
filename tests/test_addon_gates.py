@@ -332,7 +332,7 @@ def test_refusals_name_the_add_on_with_its_price_from_editions() -> None:
                 "(PadSpan Pro or the Climate & air quality add-on)", "(PadSpan Pro or the Vacation Mode & presets add-on)",
                 "(PadSpan Pro or the Full house activity add-on)", "Audio (PadSpan Pro or the Audio add-on)",
                 # The help can't read the moment (HELP is built once, at import), so the vacuum's says both sides.
-                "Robot Vacuum Import (PadSpan Pro or the Robot vacuum add-on from December 1, 2026; free before then)"):
+                "Robovac Import (PadSpan Pro or the Robot vacuum add-on from December 1, 2026; free before then)"):
         assert tag in help_src, tag
 
 
@@ -523,15 +523,21 @@ def test_reading_a_plans_stairs_is_ai_plan_reading(disk, tmp_path, who, allowed)
 
 def test_an_add_on_key_is_offered_the_trial_on_every_surface() -> None:
     """The sidebar's trial card reads addon_key (trial_offer.js trialOfferable), and the rooms helper's facts follow the
-    same rule (an add-on key is kept aside for the trial)."""
-    assert "this.state._trialSettings = { pro_has_key: s.pro_has_key, addon_key: s.addon_key, tier: s.tier," in _src("lights_panel.js")
+    same rule (an add-on key is kept aside for the trial); on both, a home that had its trial is offered none (trial_had,
+    one per home: an add-on key's home after its trial too)."""
+    panel = _src("lights_panel.js")
+    assert "this.state._trialSettings = { pro_has_key: s.pro_has_key, addon_key: s.addon_key, tier: s.tier," in panel
+    assert "trial_had: s.trial_had," in panel[panel.index("this.state._trialSettings = {"):panel.index("telemetry_enabled: !!s.telemetry_enabled };")]
     aw = (_PKG / "ai_wizard.py").read_text(encoding="utf-8")
     assert ('"trial_offerable": trial_offerable(bool(str(settings.get("forensics_license_key") or "").strip())\n'
-            '                                                             and not is_addon_key(settings), tier),') in aw
+            '                                                             and not is_addon_key(settings), tier, had=trial_had(settings)),') in aw
     from custom_components.padspan_ha import ai_wizard as AW
+    from custom_components.padspan_ha.settings_store import trial_had
     addon = _addon_key("audio")
     assert licence.is_addon_key(addon)
     assert AW.trial_offerable(bool(addon["forensics_license_key"]) and not licence.is_addon_key(addon), licence.key_tier(addon))
+    assert not AW.trial_offerable(bool(addon["forensics_license_key"]) and not licence.is_addon_key(addon), licence.key_tier(addon),
+                                  had=trial_had({**addon, "license_trial_had": True}))
     assert not AW.trial_offerable(bool(_PRO_KEY["forensics_license_key"]) and not licence.is_addon_key(_PRO_KEY), "free")
 
 

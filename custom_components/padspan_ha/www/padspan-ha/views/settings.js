@@ -16,10 +16,10 @@
  *
  * Uses a "draft" copy of the model so edits don't take effect until Save.
  */
-const { BUY_URL, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, brightProOpen, BRIGHT_PRICE, BRIGHT_UPGRADE_PRICE, EDITIONS_URL,
+const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
-        addonBuyUrl, vacuumAllowed } =
+        addonBuyUrl, vacuumAllowed, HOME_STOPS } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // The usage report's add-on funnel (telemetry.py ADDON_EVENTS): sent only while the report is on (panel.js _telemetryEvent).
 const _addonTel = (ctx) => (n) => { if (ctx && ctx.actions && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(n); };
@@ -30,6 +30,9 @@ const WALLCARD = await import(`./wall_card.js${new URL(import.meta.url).search}`
 const SCREENSCARD = await import(`./screens_card.js${new URL(import.meta.url).search}`).catch(() => null);
 // Basic's focused views: a link opens one card of a tab (views/focus.js).
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// A saved key's name and whose it is (Phone Tracking's Add IRK and Auto-detect): the one way every save does it.
+const { personPicker, keyFields, linkKey, linkFailedText } = await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ personPicker: () => document.createElement("select"), keyFields: null, linkKey: async () => [], linkFailedText: () => "" }));
 // The first-run question's answers, changed later here (views/first_question.js). Optional like the cards above.
 const FQ = await import(`./first_question.js${new URL(import.meta.url).search}`).catch(() => null);
 // Optional: why Build from plans isn't offered, in the rooms helper's words (Settings → AI).
@@ -40,8 +43,8 @@ const { copyText } = await import(`./device_name.js${new URL(import.meta.url).se
 const { testerSection } = await import(`./tester_signup.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: tester_signup failed to load", err); return { testerSection: () => null }; });
 // Optional: a card that fails to load must not take the Settings tab with it.
-const { trialOfferFromCtx, newTabOk } = await import(`./trial_offer.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: trial_offer failed to load", err); return { trialOfferFromCtx: () => null, newTabOk: () => true }; });
+const { trialOfferFromCtx, trialOfferable, newTabOk } = await import(`./trial_offer.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: trial_offer failed to load", err); return { trialOfferFromCtx: () => null, trialOfferable: () => false, newTabOk: () => true }; });
 // Optional: free Pro by invite or by testing (pro_invite.js).
 const PRO = await import(`./pro_invite.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: pro_invite failed to load", err);
@@ -72,7 +75,7 @@ const TIPS = await import(`./tips.js${new URL(import.meta.url).search}`)
 
 // Its words in the panel's language (views/i18n.js; English is the key). So far the frame, Appearance, Scanner Map
 // and Tracking; the other tabs are still English.
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 
 export function render(ctx){
   const { el, esc, roomColor, helpBtn } = ctx.helpers;
@@ -132,13 +135,13 @@ export function render(ctx){
   // Tab definitions with help descriptions
   const _tabDefs = [
     ["appearance", t("Appearance"),
-      t("How PadSpan looks: room colours that carry across the Overview map, the Follow tracker and every other drawing, Panel Style (Classic or 2025), Theme (with Follow the sun) and 2D Map Mode. Floors and rooms come from Home Assistant (HA Settings → Areas, labels & zones).")],
+      t("How PadSpan looks: room colours that carry across the Overview map, the Follow tracker and every other drawing, Panel Style (Classic or 2025), Theme (with Follow the sun) and whether the Overview map is the Tilted map or the Flat map. Floors and rooms come from Home Assistant (HA Settings → Areas, labels & zones).")],
     ["scannermap", t("Scanner Map"),
       t("Shows where PadSpan thinks each of your Bluetooth scanners is physically located on the floor plan. The numbered dots are estimated positions based on your calibration data — when you collected fingerprints at known spots, each scanner recorded signal strength. Louder signal = scanner is closer to that spot. PadSpan combines all these readings to triangulate where the scanner must be sitting. The percentage is confidence (more calibration points = more accurate). If a dot is in the wrong place, collect more calibration points near that scanner to fix it. This tab also has Replace Scanner (swap calibration data when hardware is replaced) and Relearn Radio (adjust readings after antenna upgrade/downgrade).")],
     ["presence", t("Tracking"),
       t("How PadSpan decides which room a device is in and when it's away, in eight sections: rooms and timing, phones and guest tags, what the panel shows, positioning and calibration, receivers, performance, Home Assistant and integrations, and privacy. Each section's heading has a ? that explains it.")],
     ["features", t("Features"),
-      t("Your PadSpan licence (edition, tier and key), then the experimental switches: Walk-to-Identify, Radio Map, Signal distortion map, RoomPlan and robot vacuum import, the phone setup helpers, MAC Rotation Bridging, Apple Device Classification and RSSI Vector Capture. The Forensics card is at the bottom.")],
+      t("Your PadSpan licence (edition, tier and key), then the experimental switches: Walk-to-Identify, Radio Map, Signal distortion map, RoomPlan and robovac import, the phone setup helpers, MAC Rotation Bridging, Apple Device Classification and RSSI Vector Capture. The Forensics card is at the bottom.")],
     ["ai", t("AI"),
       t("AI power features: PadSpan can use an AI you have set up in Home Assistant (an AI Task) to read furniture photos and the stairs on your floor plans, with an optional backup AI Task. Nothing here runs unless you pick an AI Task. A cloud AI sends what it reads out of the house; a local one (like Ollama) keeps it home.")],
     ["atlas", t("Atlas"),
@@ -412,22 +415,22 @@ function _settingsAppearance(ctx, el, helpBtn, draft, haFloors, haAreas, roomCol
     mode2dToggle.addEventListener("change", async()=>{
       try {
         await ctx.actions.settingsSet({ overview_2d_mode: mode2dToggle.checked });
-        ctx.toast(mode2dToggle.checked ? t("2D map mode enabled (experimental)") : t("3D isometric map restored"));
+        ctx.toast(mode2dToggle.checked ? t("Flat map on (experimental)") : t("Tilted map back"));
         ctx.actions.renderRooms();
       } catch(e){ ctx.toast(t("Failed to save"), true); }
     });
     wrap.appendChild(el("div",{class:"card",style:"margin-top:12px;border-color:" + (mode2dOn ? "#f59e0b" : "#2d4a38")},[
       el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:4px"},[
-        el("div",{class:"h2",style:"margin:0;color:#f59e0b"}, t("2D Map Mode")),
+        el("div",{class:"h2",style:"margin:0;color:#f59e0b"}, t("Overview map")),
         el("span",{style:"font-size:10px;padding:1px 6px;border-radius:4px;background:#422006;color:#fbbf24;border:1px solid #92400e;font-weight:700"}, t("EXPERIMENTAL")),
       ]),
       el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:10px"},[
         mode2dToggle,
         el("label",{for:"mode2dToggle",style:"font-size:13px;color:#e2e8f0;cursor:pointer;font-weight:600"},
-          t("Replace 3D isometric view with flat 2D map")),
+          t("Show the Flat map instead of the Tilted map")),
       ]),
       el("div",{class:"muted",style:"font-size:12px"},
-        t("Shows your floor plan image as a flat 2D map with zoom/pan (mouse wheel + drag). Includes toggle filters for scanners, tagged objects, unknown devices, and room boundaries. The map fills more screen space and hides multi-floor controls when only one map is uploaded. This is experimental — the 3D view is still available by toggling this off.")),
+        t("Shows your floor plan image as a flat map with zoom/pan (mouse wheel + drag). Includes toggle filters for scanners, tagged objects, unknown devices, and room boundaries. The map fills more screen space and hides multi-floor controls when only one map is uploaded. This is experimental — the Tilted map comes back when you toggle this off.")),
     ]));
   }
 
@@ -1086,6 +1089,53 @@ function _settingsPresence(ctx, el){
     ]));
   }
 
+  // ── Tell a person (tell.py, 2026-12-06): off until turned on here ─────────
+  // Whether this licence has it is the backend's answer (settings.tell_allowed), never a rung named here.
+  // On a Home Assistant too old for it (tell.py MIN_HA) the answer is no for everyone, and tell_ha_old says that is why.
+  {
+    const tOn = settings.tell_enabled === true, tMay = settings.tell_allowed === true;
+    const save = async (patch) => {
+      try { await ctx.actions.settingsSet(patch); ctx.toast(t("Saved")); return true; }
+      catch(e){ ctx.toast(t("Failed to save: {error}", { error: ctx.helpers.errorText(e) }), true); return false; }
+    };
+    const tToggle = el("input",{type:"checkbox",style:"width:16px;height:16px;accent-color:#52b788;cursor:" + (tMay ? "pointer" : "not-allowed")});
+    tToggle.checked = tOn && tMay;
+    tToggle.disabled = !tMay;
+    tToggle.addEventListener("change", async()=>{
+      if (!(await save({ tell_enabled: tToggle.checked }))) tToggle.checked = !tToggle.checked;
+      else ctx.actions.renderRooms();
+    });
+    const ttsStates = (ctx.hass && ctx.hass.states) || {};
+    const ttsCur = String(settings.tell_tts_entity || "");
+    const ttsIds = Object.keys(ttsStates).filter(e => e.startsWith("tts.")).sort();
+    const tVoice = el("select",{class:"select",style:"width:auto;max-width:100%"});
+    tVoice.appendChild(el("option",{value:""}, t("The first one Home Assistant has")));
+    for (const eid of (ttsCur && !ttsIds.includes(ttsCur) ? [ttsCur, ...ttsIds] : ttsIds)) {
+      const n = ttsStates[eid] && ttsStates[eid].attributes && ttsStates[eid].attributes.friendly_name;
+      tVoice.appendChild(el("option",{value:eid}, n ? `${n} (${eid})` : eid));
+    }
+    tVoice.value = ttsCur;
+    tVoice.addEventListener("change", ()=>save({ tell_tts_entity: tVoice.value }));
+    const [qFrom, qTo] = /^\d\d:\d\d-\d\d:\d\d$/.test(settings.tell_quiet || "") ? settings.tell_quiet.split("-") : ["", ""];
+    const tFrom = el("input",{type:"time",class:"input",style:"width:auto"}), tTo = el("input",{type:"time",class:"input",style:"width:auto"});
+    tFrom.value = qFrom; tTo.value = qTo;
+    // Both times, or neither: one alone is not a time span yet.
+    const saveQuiet = ()=>{ if (!tFrom.value === !tTo.value) save({ tell_quiet: tFrom.value ? `${tFrom.value}-${tTo.value}` : "" }); };
+    tFrom.addEventListener("change", saveQuiet); tTo.addEventListener("change", saveQuiet);
+    put("phones", el("div",{class:"card","data-focus-part":"tell",style:"border-color:" + (tOn && tMay ? "#52b788" : "#2d4a38")},[
+      el("div",{class:"h2",style:"margin:0 0 4px;color:#52b788"}, t("Tell a person")),
+      el("div",{style:rowStyle},[ tToggle, el("span",{style:"font-size:13px;color:" + (tMay ? "#e2e8f0" : "#64748b")}, t("Send a message to someone, where they are")) ]),
+      tMay ? null : el("div",{style:"font-size:11px;color:#94a3b8;margin:0 0 6px 26px"},
+        settings.tell_ha_old === true ? t("Needs Home Assistant 2024.10 or later.") : t("PadSpan Pro (Settings \u2192 PadSpan licence).")),
+      el("div",{class:"muted",style:"font-size:12px;margin:4px 0 8px;line-height:1.5"},
+        t("Tap someone on the Atlas and type a message. It is said only on a speaker in the room they are in: a Sonos, Music Assistant or Squeezebox player matched to that room in Audio that Home Assistant says can play an announcement, or an Assist satellite in it. These give the music back afterwards. With no such speaker it goes to their phone, through the Home Assistant app; if they are out, it waits until they are home, 12 hours at most. Off: nothing is said, kept or asked.")),
+      el("div",{style:rowStyle},[ el("span",{style:"font-size:12px;color:#94a3b8"},t("Speak with")), tVoice ]),
+      el("div",{style:rowStyle},[ el("span",{style:"font-size:12px;color:#94a3b8"},t("Quiet hours (the phone instead)")), tFrom, el("span",{style:"font-size:12px;color:#94a3b8"},"–"), tTo ]),
+      el("div",{class:"muted",style:"font-size:11px"},
+        t("Only an administrator can change this; anyone signed in can send. PadSpan keeps a message's words only while it waits: in Home Assistant's .storage, and so in Home Assistant's backups meanwhile, until it is delivered or cancelled, 12 hours pass or this is turned off. PadSpan never puts them in the log, the usage report or a PadSpan backup. Home Assistant itself records the call that says or sends a message, words included, as it does for any automation that speaks or notifies, for as long as its recorder keeps events (10 days unless you changed that), and its backups hold that record.")),
+    ]));
+  }
+
   // ── Fabric source ─────────────────────────────────────────────────────────
   // "Runs without Home Assistant areas" — the fabric is the model, and this
   // decides whether HA's registry gets to write into it.
@@ -1239,7 +1289,7 @@ function _settingsPresence(ctx, el){
     ]));
   }
 
-  // ── Honest accuracy: three positioning choices, all off by default ─────────
+  // ── Honest accuracy: the positioning choices, all off by default ─────────
   {
     const rows = [
       ["positioning_pick_better", t("Pick the better method for this house"),
@@ -1249,7 +1299,11 @@ function _settingsPresence(ctx, el){
       ["positioning_sensor_fusion", t("Use motion sensors and usual moves to break ties"),
        t("When two rooms read almost the same, a motion, occupancy or presence sensor in one of them, and the room-to-room moves PadSpan has learned, decide between them. It never picks a room no scanner hears. In a busy house a motion sensor may be someone else, so this is off by default.")],
       ["positioning_room_floor", t("Decide the room's floor on its own"),
-       t("Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robot vacuum's card has it too.")],
+       t("Next to an open stairwell, receivers on the floor above can hear a room below louder than that room's own floor does, and the device is shown upstairs. With this on, PadSpan works out the position as before, but names the room, and so the floor shown, by each floor's loudest receiver, and moves it to another floor only on a clear lead held for two readings. It changes how every device is placed, so it is off by default. The robovac's card has it too.")],
+      ["positioning_stay_put", t("Still things stay where they are"),
+       t("A thing that lies still is heard a little louder or softer all day, and one such swing could put it in another room or on another floor and leave it there. With this on, PadSpan compares each receiver with its own last few minutes. While a device's signal has not changed, one swing no longer moves it, and its floor is judged on everything heard since it last changed, so a wrong floor is put right within minutes. A device that really moves is followed about as quickly as before. It decides the floor in place of the switch above. Off by default.")],
+      ["positioning_floor_choice", t("Let calibration help pick the floor"),
+       t("PadSpan picks a device's floor by its loudest receivers. With this on, it also tests, on your own calibration points, whether the calibration and the distances to every receiver pick the floor right more often. It uses them only in a house where they clearly do, and asks again when points, receivers or walls change. Calibration → Model says what it found. Until then nothing changes. Off by default.")],
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
     for (const [key, label, help] of rows) {
@@ -1511,6 +1565,39 @@ function _settingsPresence(ctx, el){
     ),
   ]));
 
+  // ── Who sees PadSpan (#114) ────────────────────────────────────────────────
+  // OFF by default; only an administrator changes it (ws_settings). On, Home Assistant itself keeps both panels from
+  // everyone else (panel.py require_admin), and every open sidebar follows at once.
+  const seeOn = settings.panels_admin_only === true;
+  const seeBtn = el("button", { class: "btn inline", "data-admin-only": "1", style: seeOn
+    ? "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700"
+    : "color:#94a3b8" }, seeOn ? t("On") : t("Off"));
+  if (!secAdmin) { seeBtn.disabled = true; seeBtn.title = t("Only an administrator can change this"); }
+  seeBtn.addEventListener("click", async () => {
+    try {
+      // Home Assistant draws this page afresh when its panel changes: the address brings it back to this card.
+      const u = new URL(window.location.href);
+      for (const [k, v] of [["view", "settings"], ["tab", "presence"], ["part", "who_sees"]]) u.searchParams.set(k, v);
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      await ctx.actions.settingsSet({ panels_admin_only: !seeOn });
+      ctx.toast(!seeOn ? t("Only administrators see PadSpan now") : t("Everyone sees PadSpan now"));
+      ctx.actions.renderRooms();
+    } catch(e) { ctx.toast(t("Failed to save setting: {error}", { error: ctx.helpers.errorText(e) }), true); }
+  });
+  put("privacy", el("div", { class: "card", "data-focus-part": "who_sees" }, [
+    el("div", { class: "h2" }, t("Who sees PadSpan")),
+    el("div", { class: "muted", style: "font-size:12px;margin-bottom:12px;line-height:1.55" },
+      t("Everyone who can sign in to this Home Assistant finds PadSpan HA and the Atlas in the sidebar. Turn this on to keep both for administrators: nobody else finds them there or can open them. A wall screen signed in as someone who isn't an administrator loses the Atlas too. The room sensors PadSpan makes are ordinary Home Assistant entities, so everyone signed in can still see those.")
+    ),
+    el("div", { style: rowStyle }, [
+      el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Administrators only")),
+      seeBtn,
+    ]),
+    el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
+      secAdmin ? t("Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+    ),
+  ]));
+
   // ── Help improve PadSpan (opt-in usage report) ─────────────────────────────
   // OFF by default. The Preview shows the exact JSON that would go, before or
   // after opting in; the backend refuses to send anything identifier-shaped
@@ -1609,7 +1696,7 @@ function _settingsPresence(ctx, el){
   put("privacy", el("div", { class: "card", "data-focus-part": "usage_report" }, [
     el("div", { class: "h2" }, t("Help improve PadSpan")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:8px;line-height:1.55" },
-      t("Opt in to send the developer an anonymous usage report at most once a day: which version and Home Assistant; the country and language set in Home Assistant (never looked up from your address); where you heard about PadSpan, if you chose to say; what you want PadSpan for, or that you skipped the question; which store keeps PadSpan up to date (the Marketplace, HACS or neither); how many automations and scripts use it (two counts, never which); with a licence used on more than two homes, a short code made from the key (never the key) that is the same in each of that licence's homes, so they're seen together; how many scanners, floors, rooms, placed lights, walls, maps, calibration points, IRKs, irk-capture ESP32s and objects you have and which related integrations are installed; how your power teams are set up and how many colour bulbs of each brand you have, such as Hue or IKEA (words from a fixed list, never a name); the licence it runs on and the add-ons a key carries (roughly how long each has left), which add-ons got used, and what the house has that an add-on is for (counts such as alarm panels or audio players by system, never which); which feature switches are on; which screen the Overview shows and any Overview settings changed from their defaults (as words, never numbers or names), and with two screens or more, a few words per screen (first five); how many minutes the busiest single screen showed PadSpan, all day and from 7 am to 11 pm (never which screen); with quiet mode on, roughly what share of objects it hides; which tabs and tools got used (and whether IRKs are resolving anything); a few health flags; how hard the machine works (load, Home Assistant's CPU and memory, sampled once a minute) and what class of machine it is (CPU count, RAM size, board); and how many warnings each part of the code logged. Counts, versions and flags only — never addresses, keys, device or room names, coordinates or timestamps. Preview is the complete list. PadSpan is developed against one house; this is how features that only exist in yours (an iPhone with an IRK, a Bermuda install, twelve floors) get seen at all. If you delete PadSpan while this is on, one last report says it was removed, and nothing else.")
+      t("Opt in to send the developer an anonymous usage report at most once a day: which version and Home Assistant; the country and language set in Home Assistant (never looked up from your address); where you heard about PadSpan, if you chose to say; what you want PadSpan for, or that you skipped the question; which store keeps PadSpan up to date (the Marketplace, HACS or neither); how many automations and scripts use it (two counts, never which); with a licence used on more than two homes, a short code made from the key (never the key) that is the same in each of that licence's homes, so they're seen together; how many scanners, floors, rooms, placed lights, walls, maps, calibration points, IRKs, irk-capture ESP32s and objects you have and which related integrations are installed; how your power teams are set up and how many colour bulbs of each brand you have, such as Hue or IKEA (words from a fixed list, never a name); the licence it runs on and the add-ons a key carries (roughly how long each has left), which add-ons got used, and what the house has that an add-on is for (counts such as alarm panels or audio players and speakers by system, never which); which feature switches are on; which screen the Overview shows and any Overview settings changed from their defaults (as words, never numbers or names), and with two screens or more, a few words per screen (first five); how many minutes the busiest single screen showed PadSpan, all day and from 7 am to 11 pm (never which screen); with quiet mode on, roughly what share of objects it hides; which tabs and tools got used (and whether IRKs are resolving anything); a few health flags; how hard the machine works (load, Home Assistant's CPU and memory, sampled once a minute) and what class of machine it is (CPU count, RAM size, board); and how many warnings each part of the code logged. Counts, versions and flags only — never addresses, keys, device or room names, coordinates or timestamps. Preview is the complete list. PadSpan is developed against one house; this is how features that only exist in yours (an iPhone with an IRK, a Bermuda install, twelve floors) get seen at all. If you delete PadSpan while this is on, one last report says it was removed, and nothing else.")
     ),
     el("div", { class: "muted", style: "font-size:11px;margin-bottom:12px" },
       t("The report carries a random ID so installs can be counted rather than pings; you can replace it any time. Preview shows the exact JSON — what you see is what goes, and anything identifier-shaped is refused before it leaves. The developer may invite an install that reports to something, like a free year of Pro: the invite comes back with the report's reply and shows on Overview and under PadSpan licence. Nothing about you is sent unless you accept it.")),
@@ -1865,12 +1952,18 @@ function _settingsPresence(ctx, el){
             const srcLbl = el("span", { style: "font-size:11px;color:#64748b" }, item.source === "bluetooth_bond" ? t("System BT bond") : item.source);
             const matchLbl = el("span", { style: "font-size:11px;color:#94a3b8" },
               item.matched_count > 0 ? tn(item.matched_count, "{n} RPA match", "{n} RPA matches") : "");
+            // Saved under the name typed (a key reader's is left for them to type: it is named after the board), and given
+            // to the person picked, if one is. Left blank, it is saved under the name it always was.
+            const keyF = keyFields ? keyFields(ctx, { name: item.source === "irk_capture" ? "" : (item.name || ""), style: "font-size:11px;padding:2px 6px" }) : null;
             const addIrkBtn = el("button", { class: "btn inline", style: "margin-left:auto;font-size:11px;padding:2px 10px" }, t("Add"));
             addIrkBtn.addEventListener("click", async () => {
+              const name = (keyF && keyF.name()) || item.name || "Phone";
               addIrkBtn.disabled = true;
               addIrkBtn.textContent = t("Adding...");
               try {
-                await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk: item.irk_hex, name: item.name || "Phone" });
+                const res = await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk: item.irk_hex, name });
+                const why = keyF && res && res.canonical_id && !res.duplicate ? linkFailedText(await linkKey(ctx, res.canonical_id, name, keyF.person(), "settings_found")) : "";
+                if (why) { autoMsg.style.color = "#fbbf24"; autoMsg.textContent = why; }
                 addIrkBtn.textContent = t("Added");
                 addIrkBtn.style.color = "#52b788";
                 await _refreshIrkStatus();
@@ -1885,6 +1978,7 @@ function _settingsPresence(ctx, el){
             row.appendChild(nameLbl);
             row.appendChild(srcLbl);
             row.appendChild(matchLbl);
+            if (keyF) row.appendChild(keyF.node);
             row.appendChild(addIrkBtn);
             autoResults.appendChild(row);
           }
@@ -1973,6 +2067,8 @@ function _settingsPresence(ctx, el){
       style: "flex:1;min-width:160px;background:#0a150e;border:1px solid #2d5a3d;border-radius:6px;color:#e2e8f0;padding:4px 8px;font-size:13px",
     });
     const addBtn = el("button", { class: "btn" }, t("Add IRK"));
+    // Whose it is: the key goes to that person's things (iphone_irk.js linkKey), as every save does.
+    const personSel = personPicker(ctx, "", { "data-irk-add": "person", style: "background:#0a150e;border:1px solid #2d5a3d;border-radius:6px;color:#e2e8f0;padding:4px 8px;font-size:13px" });
     // Progress bar container — hidden until validation starts
     const irkProgress = el("div", { style: "display:none;margin-top:6px" });
     const irkMsg = el("div", { style: "font-size:11px;margin-top:6px;min-height:16px" });
@@ -1982,15 +2078,18 @@ function _settingsPresence(ctx, el){
     // Helper: commit the IRK to HA (shared by both validated and override paths)
     const _commitIrk = async (irk, name) => {
       try {
+        const person = personSel.value || "";
         const res = await ctx.actions.wsCall("padspan_ha/private_ble_add_irk", { irk, name: name || "PadSpan Device" });
+        const why = !res.duplicate && res.canonical_id ? linkFailedText(await linkKey(ctx, res.canonical_id, name || "PadSpan Device", person, "settings")) : "";
         if (res.duplicate) {
           irkMsg.style.color = "#fbbf24";
           irkMsg.textContent = res.message || t("Already registered");
         } else {
           irkMsg.style.color = "#52b788";
-          irkMsg.textContent = res.message || t("IRK added successfully");
+          irkMsg.textContent = (res.message || t("IRK added successfully")) + (why ? " " + why : "");
           irkInp.value = "";
           nameInp.value = "";
+          personSel.value = "";
         }
         await _refreshIrkStatus();
       } catch(e) {
@@ -2139,7 +2238,7 @@ function _settingsPresence(ctx, el){
     });
 
     irkCard.appendChild(el("div", { style: rowStyle }, [irkInp]));
-    irkCard.appendChild(el("div", { style: rowStyle + ";margin-top:4px" }, [nameInp, addBtn]));
+    irkCard.appendChild(el("div", { style: rowStyle + ";margin-top:4px" }, [nameInp, personSel, addBtn]));
     irkCard.appendChild(irkProgress);
     irkCard.appendChild(irkMsg);
     irkCard.appendChild(irkOverrideRow);
@@ -2171,7 +2270,7 @@ function _settingsPresence(ctx, el){
   ${md(t("The **IRK (Identity Resolving Key)** is a secret 128-bit key stored on the device. Anyone who knows the IRK can mathematically verify that a rotating MAC belongs to that specific device. By giving PadSpan your device's IRK, it can resolve all those rotating addresses back to one identity — enabling reliable room-level tracking."))}
 </p>
 <p style="margin:0 0 16px">
-  ${md(t("PadSpan uses Home Assistant's **Private BLE Device** integration under the hood. You just paste the IRK here and PadSpan creates the integration entry automatically — no manual HA configuration needed."))}
+  ${md(t("A key added on this card becomes a Home Assistant **Private BLE Device** entry, made for you: no manual HA configuration needed. PadSpan resolves every key itself, these and the ones kept in its own list (Bluetooth → IRK Manager)."))}
 </p>
 
 <div style="font-size:14px;font-weight:700;color:#e2e8f0;margin-bottom:8px;border-top:1px solid #1e3a2a;padding-top:12px">
@@ -2205,12 +2304,12 @@ function _settingsPresence(ctx, el){
     <li>${t("Paste either format — PadSpan accepts both hex and base64.")}</li>
   </ol>
 
-  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: ESP32 BLE IRK Sniffer")}</div>
+  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: an ESP32 key reader (irk-capture)")}</div>
   <ol style="margin:0 0 8px;padding-left:20px">
-    <li>${t("If you don't have a Mac, use an ESP32 running a BLE bond/pairing sketch.")}</li>
-    <li>${md(t("Flash the ESP32 with a BLE pairing firmware (search for **\"ESP32 IRK capture\"** — several open-source tools exist)."))}</li>
-    <li>${t("Put your phone in Bluetooth pairing mode and pair it with the ESP32.")}</li>
-    <li>${t("After pairing completes, the ESP32 serial output shows the exchanged keys including the IRK.")}</li>
+    <li>${t("Without a Mac, use an ESP32 running irk-capture (github.com/DerekSeaman/irk-capture). Bluetooth → ESPHome Configs has a ready-made config for it.")}</li>
+    <li>${md(t("Add it to Home Assistant (Settings → Devices & services → ESPHome) and set its **BLE Profile** to **Heart Sensor**."))}</li>
+    <li>${t("On the iPhone, open Settings → Bluetooth and tap “IRK Capture” to pair.")}</li>
+    <li>${t("After pairing, the key shows in Home Assistant as the ESP32's IRK sensor. Setup on the iPhone's row (Overview → Track Your Phone) finds it for you.")}</li>
     <li>${t("Copy the 32-hex-character IRK and paste it above.")}</li>
   </ol>
 
@@ -2229,7 +2328,7 @@ function _settingsPresence(ctx, el){
   <div style="background:#0a1a2a;border:1px solid #2563eb;border-radius:6px;padding:8px 10px;margin-bottom:10px">
     <div style="font-weight:600;color:#60a5fa;font-size:11px;margin-bottom:2px">${t("Do you need an IRK for Android?")}</div>
     <div style="font-size:11px;color:#a5c8d4">
-      ${md(t("If the HA Companion App's **BLE Transmitter** sensor is enabled, your phone already broadcasts an **iBeacon signal** that PadSpan tracks automatically — no IRK needed. Check the **Overview → Track My Phone** section: if your phone shows as \"visible\" or \"BLE active\", it's already being tracked. IRK adds enhanced tracking when iBeacon is not broadcasting (screen off for extended periods, app killed, etc.)."))}
+      ${md(t("If the HA Companion App's **BLE Transmitter** sensor is enabled, your phone already broadcasts an **iBeacon signal** that PadSpan tracks automatically — no IRK needed. Check the **Overview → Track Your Phone** section: if your phone shows as \"visible\" or \"BLE active\", it's already being tracked. IRK adds enhanced tracking when iBeacon is not broadcasting (screen off for extended periods, app killed, etc.)."))}
     </div>
   </div>
 
@@ -2257,7 +2356,7 @@ function _settingsPresence(ctx, el){
   </ol>
 
   <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: ESP32 Pairing (same as iPhone method)")}</div>
-  <p style="margin:0 0 8px;padding-left:20px">${t("Pair the Android phone with an ESP32 running BLE pairing firmware. The IRK is exchanged during pairing and shown in the serial output.")}</p>
+  <p style="margin:0 0 8px;padding-left:20px">${t("Pair the Android phone with an ESP32 running irk-capture (its Keyboard profile). The key is exchanged during pairing and shows in Home Assistant as the ESP32's IRK sensor.")}</p>
 </div>
 
 <!-- ── Wear OS / Samsung Galaxy Watch ── -->
@@ -2480,7 +2579,7 @@ function _settingsPresence(ctx, el){
   put("positioning", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("3D Positioning — Device Height")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
-      t("RSSI measures the straight-line (slant) distance to a scanner, but positioning solves on the floor plane. PadSpan deducts the vertical offset between each scanner's mounted height and the device's assumed carry height above the floor. 1.0 m suits a pocketed phone or a wrist; lower it for floor-level tags (robot vacuum, pet collar). Scanner heights come from the saved layout (default: the map's ceiling height); floor stacking from the per-floor heights.")
+      t("RSSI measures the straight-line (slant) distance to a scanner, but positioning solves on the floor plane. PadSpan deducts the vertical offset between each scanner's mounted height and the device's assumed carry height above the floor. 1.0 m suits a pocketed phone or a wrist; lower it for floor-level tags (robovac, pet collar). Scanner heights come from the saved layout (default: the map's ceiling height); floor stacking from the per-floor heights.")
     ),
     el("div", { style: rowStyle }, [
       el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Device height (m)")),
@@ -2821,7 +2920,10 @@ function _settingsPresence(ctx, el){
         el("span",{class:"muted"},t("Transitions: {count}", { count: (s.transitions_total||0).toLocaleString() })),
         el("span",{class:"muted"},t("Floor pairs: {count}", { count: s.floor_pairs_learned||0 })),
       ]),
-    ];
+      // Where the daily location checks hold it back (location_truth.py): said here, or a room would stop learning unseen.
+      (s.held_rooms || []).length ? el("div",{"data-held-rooms":"",style:"font-size:12px;color:#fbbf24;margin-top:8px"},
+        t("Paused in {rooms}: the location checks find PadSpan often wrong there. What it learned is kept, and counts again once they agree.", { rooms: s.held_rooms.join(", ") })) : null,
+    ].filter(Boolean);
     for(const r of rows) adaptiveStatusDiv.appendChild(r);
   };
 
@@ -3377,7 +3479,9 @@ function _tiersWizardFree(ctx, w, isBright){
             : t("A PadSpan Pro key adds the paid features: light placement (fixture shapes and sizes, WLED, Showcase, Fit room), the 3D house (Live Aboard), the wall screen and more."))
       : (fb ? t("A PadSpan Pro key adds the paid features: the lights' looks (fixture shapes and sizes, WLED, Showcase, Fit room), Forensics (which Bluetooth devices were near a scanner in any time window, with dwell time and CSV export), the 3D editor, Furnish and people in 3D, the wall screen's night dimming and burn-in protection, Locate, Busy Times and more.")
             : t("A PadSpan Pro key adds the paid features: light placement (fixture shapes and sizes, WLED, Showcase, Fit room), Forensics (which Bluetooth devices were near a scanner in any time window, with dwell time and CSV export), the 3D house (Live Aboard), the wall screen, Locate, Busy Times and more.")))
-    + " " + FREE_LINE() + " " + t("To try PadSpan Pro on your own house first, a one-time 90-day free trial is available below, no card. When it ends, nothing you set up is deleted, and it all comes back as you left it when you buy.")));
+    + " " + FREE_LINE()
+    // The trial is named only where it is offered (once per home, not to a Pro key: trial_offer.js trialOfferable).
+    + (trialOfferable(ctx.state.settings) ? " " + t("To try PadSpan Pro on your own house first, a one-time 90-day free trial is available below, no card. When it ends, nothing you set up is deleted, and it all comes back as you left it when you buy.") : "")));
   wrap.appendChild(_tiersWizardFooter(ctx, w));
   return wrap;
 }
@@ -3396,8 +3500,8 @@ function _tiersWizardLadder(ctx, w, isBright){
   if (isBright) {
     wrap.appendChild(row(t("PadSpan Bright (free)"), null,
       t("Place lights on a map, control them. No key, no time limit.")));
-    // Bright Pro is retired from the end of December 15; Pro's key does the same here (editions.js).
-    wrap.appendChild(row(brightProOpen() ? "PadSpan Bright Pro" : "PadSpan Pro", brightProOpen() ? BRIGHT_PRICE : proPrice(),
+    // Bright Pro is no longer sold (the owner, 2026-12-05); Pro's key does the same here (editions.js).
+    wrap.appendChild(row("PadSpan Pro", proPrice(),
       fb ? t("Fixture shapes and sizes, WLED, Showcase, Fit room — how each light looks; placing it is free. Forensics needs presence tracking to report on, so it isn't part of this edition.")
          : t("Fixture shapes and sizes, WLED, Showcase, Fit room — light placement exactly where it hangs. Forensics needs presence tracking to report on, so it isn't part of this edition.")));
     wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-top:6px;line-height:1.5"},
@@ -3415,21 +3519,16 @@ function _tiersWizardLadder(ctx, w, isBright){
   return wrap;
 }
 
-function _tiersWizardUpgrade(ctx, w, isBright){
+function _tiersWizardUpgrade(ctx, w){
   const { el } = ctx.helpers;
   const wrap = el("div",{});
   wrap.appendChild(el("div",{class:"muted", style:"margin-bottom:10px;line-height:1.6"},
     t("A licence key is entered once, right on this install, at {path} — the same card shows this install's edition and tier, and how long a key has left.", { path: t("Settings → Features → PadSpan licence") })));
   const row = el("div",{style:"display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"});
-  const brightPro = isBright && brightProOpen();
-  row.appendChild(el("a",{class:"btn inline", href: brightPro ? EDITIONS_URL : BUY_URL, target:"_blank", rel:"noopener",
+  row.appendChild(el("a",{class:"btn inline", href: buyUrl(ctx.state.settings), target:"_blank", rel:"noopener",
     style:"border-color:#52b788;color:#a7f3d0;text-decoration:none"},
-    brightPro ? t("Buy PadSpan Bright Pro — {price}", { price: BRIGHT_PRICE }) : t("Buy PadSpan Pro — {price}", { price: proPrice() })));
+    t("Buy PadSpan Pro — {price}", { price: proPrice() })));
   wrap.appendChild(row);
-  if (brightPro) {
-    wrap.appendChild(el("div",{class:"muted",style:"font-size:12px;line-height:1.5"},
-      t("Already have a Bright key and want the full app's Pro tier instead? The changeover is {price} — same key, same expiry, Forensics unlocks once you're on the full download.", { price: BRIGHT_UPGRADE_PRICE })));
-  }
   wrap.appendChild(_tiersWizardFooter(ctx, w, { nextLabel: t("Done"), onNext: () => {
     if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("wizard_tiers_completed");
     ctx.state._tiersWizard = null;
@@ -3487,7 +3586,7 @@ function _tiersWizard(ctx){
   const body = el("div",{class:"card"});
   if (w.step === 1) body.appendChild(_tiersWizardFree(ctx, w, isBright));
   else if (w.step === 2) body.appendChild(_tiersWizardLadder(ctx, w, isBright));
-  else body.appendChild(_tiersWizardUpgrade(ctx, w, isBright));
+  else body.appendChild(_tiersWizardUpgrade(ctx, w));
   root.appendChild(body);
   return root;
 }
@@ -3501,18 +3600,62 @@ function _tiersWizard(ctx){
 // One key, up to five homes (licence_homes.py; the licence server counts
 // them). Loaded on request: opening Settings never calls the server.
 const HOME_REFUSED = {
-  activation_limit: () => t("This home isn't counted: the key is already on all its homes. Remove one below (from any home) and this one joins at its next daily check."),
-  activation_rate: () => t("This home isn't counted: the key joined many new homes this month. It joins once the month is over."),
-  homes_frozen: () => t("This home isn't counted: the key is paused for new homes. Reply to your licence email to sort it out."),
-  removed: () => t("This home isn't counted: it was removed from the key. Remove another home below (from any home) or reply to your licence email to use it here."),
-  needs_report: () => t("This home isn't counted: a licence's first two homes always count, and to use it on more than two, every home needs its usage report on (Settings \u2192 Tracking \u2192 Help improve PadSpan)."),
+  activation_limit: () => t("Your key is already on all its homes. Remove one below (from any home) and this one joins at its next daily check."),
+  activation_rate: () => t("Your key was added to many new homes this month. This home can join once the month is over."),
+  homes_frozen: () => t("Your key is paused for new homes. Reply to your licence email to sort it out."),
+  removed: () => t("This home was removed from the key. Remove another home below (from any home) or reply to your licence email to use it here."),
+  needs_report: () => t("Your key is already on two homes. To use it on more, turn on Help improve PadSpan in every home that uses it."),
 };
 // An add-on key whose add-ons are all newer than this PadSpan: the licence
 // server answers it "needs_update" (at activation, or the daily check:
 // license_home_status), and nothing about it is Pro here.
 const NEEDS_UPDATE = () => t("This add-on needs a newer PadSpan — update PadSpan.");
-// What a refused activation says: needs_update in the panel's words, else the server's own.
-const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : (r && r.message)) || t("That key was not accepted");
+// The licence card's lines from the buy-path plan's app step (the owner approved them, 2026-12-05: "Say what happened
+// + the fix"), each said here once, in the panel's language (i18n/<lang>/features.json):
+//   busy        a key entered while the licence server's answer is incomplete (the backend's status "busy": the
+//               backup server's bare answer, or no JSON object); nothing was stored
+//   notCounted  a home the key doesn't count (a copy of a home: licence.COPY_REFUSALS), in place of "expired" while its
+//               grace runs: the key itself didn't expire
+//   stopped     the same home once its 14 days are over, on this card and the Forensics card (the update banner says
+//               it in panel.js, i18n/<lang>/panel.json, the same translation)
+//   back        after the 14 days, under the reports rule's line: the daily check (update_check._revalidate_license)
+//               asks the licence server every day, lapsed or not, and its valid answer writes the key's date back
+//   turnOn      the button under the reports rule's line: it opens the report's card (focus.js openUsageReport)
+//   addonsNotCounted, addonsStopped   the same two lines for an add-on key (it is not Pro)
+const LICENCE_LINES = {
+  busy: () => t("The licence server didn't answer in full. Nothing was changed; please try again in a few minutes."),
+  notCounted: (n) => tn(n, "PadSpan Pro stops on this home in {n} day.", "PadSpan Pro stops on this home in {n} days."),
+  stopped: () => t("PadSpan Pro has stopped on this home."),
+  addonsNotCounted: (n) => tn(n, "Your PadSpan add-ons stop on this home in {n} day.", "Your PadSpan add-ons stop on this home in {n} days."),
+  addonsStopped: () => t("Your PadSpan add-ons have stopped on this home."),
+  back: () => t("Pro comes back here at the next daily check once every home has it on."),
+  turnOn: () => t("Turn on Help improve PadSpan"),
+};
+// What a refused activation says: needs_update and busy in the panel's words; a home the key doesn't count, or one past
+// two homes with a report off somewhere, in the licence card's (the server's own names "Settings → Presence"); else the
+// server's own.
+const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : r && r.status === "busy" ? LICENCE_LINES.busy()
+  : r && (r.status === "needs_report" || r.status === "needs_all_reports") ? HOME_REFUSED.needs_report()
+  : r && r.status === "activation_rate" ? HOME_REFUSED.activation_rate()
+  : (r && r.message)) || t("That key was not accepted");
+// A home where Pro stops though the key is valid (editions.js HOME_STOPS), under the licence card's first line: what to
+// do. The reports rule's line (needs_all_reports too, naming the homes whose report is off) has the button to the
+// report's card where this home's report is off (it never turns the report on: the user does, there); the others say
+// their own line (HOME_REFUSED) and have none.
+function _copyHomeFix(ctx, el, s, stopped){
+  const status = s.license_home_status;
+  const reports = status === "needs_report" || status === "needs_all_reports";
+  const labels = _offLabels(s);
+  const text = !reports ? HOME_REFUSED[status]()
+    : HOME_REFUSED.needs_report() + (status === "needs_all_reports" && labels ? " " + _offOnText(labels) : "")
+      + (stopped ? " " + LICENCE_LINES.back() : "");
+  const button = status === "needs_report" || (status === "needs_all_reports" && s.telemetry_enabled === false);
+  return el("div", { "data-copy-home": status, style: "font-size:12px;color:#cbd5e1;line-height:1.5;margin:-4px 0 10px" }, [
+    el("div", {}, text),
+    button ? el("button", { class: "btn inline", type: "button", "data-licence": "usage_report", style: "font-size:12px;margin-top:6px",
+      onclick: () => FOCUS.openUsageReport(ctx) }, LICENCE_LINES.turnOn()) : null,
+  ]);
+}
 // A key on more than two homes needs every home's usage report on (0.38.163).
 // The licence server decides and names the homes; these only say it.
 function _homesDate(iso){
@@ -3530,9 +3673,18 @@ export function ruleHomes(s){
 const _someNotPadSpan = (s) => typeof (s && s.license_homes_padspan) === "number" && s.license_homes_padspan < Number(s.license_homes_used || 0);
 // A home in the key's list that only OS 2 Local for Control4 uses (licence server step 11: client "c4local").
 const C4LOCAL_HOME = "OS 2 Local for Control4";
+// The homes the licence server named with their report off (license_homes_warning.off_labels), "Cabin, Shop".
+function _offLabels(s){
+  const w = (s && s.license_homes_warning) || {};
+  return Array.isArray(w.off_labels) ? w.off_labels.filter(x => typeof x === "string" && x).join(", ") : "";
+}
+// A home on PadSpan before 0.38.160 can't say its report is on: the server names it "(update PadSpan)".
+const _offOnText = (labels) => (/\(update PadSpan\)/.test(labels)
+  ? t("The report is off on, or PadSpan needs updating on: {homes}.", { homes: labels })
+  : t("The report is off on: {homes}.", { homes: labels || t("one of them") }));
 export function homesWarningText(s){
   const w = (s && s.license_homes_warning) || {};
-  const labels = Array.isArray(w.off_labels) ? w.off_labels.filter(x => typeof x === "string" && x).join(", ") : "";
+  const labels = _offLabels(s);
   if (s.license_home_status === "needs_all_reports") {
     if (s.telemetry_enabled === false) {
       return t("This home stopped using Pro because its own usage report is off, and every home on a key with more than 2 must keep it on. Turn it back on here (Settings → Tracking → Help improve PadSpan) and this home picks up again at its next check.");
@@ -3545,11 +3697,7 @@ export function homesWarningText(s){
   const n = ruleHomes(s);
   return (n > 2 ? (_someNotPadSpan(s) ? t("This key is on {count} PadSpan homes.", { count: n }) : t("This key is on {count} homes.", { count: n }))
     : t("This key is on more than 2 homes.")) + " " +
-    t("Every home on a key with more than 2 must keep the usage report on.") + " " +
-    // A home on PadSpan before 0.38.160 can't say its report is on: the server names it "(update PadSpan)".
-    (/\(update PadSpan\)/.test(labels)
-      ? t("The report is off on, or PadSpan needs updating on: {homes}.", { homes: labels })
-      : t("The report is off on: {homes}.", { homes: labels || t("one of them") })) + " " +
+    t("Every home on a key with more than 2 must keep the usage report on.") + " " + _offOnText(labels) + " " +
     t("Unless it's turned back on by {date}, the homes beyond your first two stop using Pro.", { date: _homesDate(w.grace_until) });
 }
 // Asked before the usage report goes off on a home whose key is on more than two homes; "" = no question.
@@ -3594,7 +3742,7 @@ function addonPriceSaid(name, settings){
   return p.half ? t("{price} — Black Friday price until January 1 (then {normal})", { price: p.price, normal: p.normal }) : p.price;
 }
 // Specialty (editions.js ADDONS category "specialty"): a part of its own under the add-ons, never in their list and
-// never in their sale. Without Pro: each one the key holds, its words and "for life", or, while it is on sale
+// never in their sale. Without Pro: each one the key holds, its words (no longer "for life": the owner, 2026-12-05), or, while it is on sale
 // (addonOnSale), an offer at its full price linking to its box on the site, counted like the add-ons' (`send`, the
 // usage report's: seen once per page load, its link each time). Pro includes them: nothing shown.
 export function specialtyPart(el, s, now = Date.now(), send = null){
@@ -3602,10 +3750,10 @@ export function specialtyPart(el, s, now = Date.now(), send = null){
   const rows = [];
   for (const a of ADDONS.filter(x => x.category === "specialty")) {
     if (addonAllowed(s, a.name)) {
-      rows.push(el("div", { "data-specialty": a.name, style: "color:#a7f3d0" }, addonWords(a) + " \u00B7 " + t("for life")));
+      rows.push(el("div", { "data-specialty": a.name, style: "color:#a7f3d0" }, addonWords(a)));
     } else if (addonOnSale(a.name, now)) {
       const link = el("a", { href: a.url, target: "_blank", rel: "noopener", "data-specialty": a.name,
-        style: "color:#a7f3d0;text-decoration:underline" }, addonWords(a) + " " + t("{price}, once, for life", { price: a.price }));
+        style: "color:#a7f3d0;text-decoration:underline" }, addonWords(a) + " " + t("{price}, once", { price: a.price }));
       link.addEventListener("click", () => { if (send) send("addon_buy:licence_card:" + a.name); });
       addonOfferSeen(send, "licence_card", a.name);
       rows.push(link);
@@ -3615,16 +3763,18 @@ export function specialtyPart(el, s, now = Date.now(), send = null){
   return el("div", { class: "addon-specialty", style: "font-size:12px;margin-top:8px;line-height:1.6" },
     [el("div", { style: "color:#cbd5e1;font-weight:700" }, t("Specialty")), ...rows]);
 }
-function _licenceHomes(ctx, el, s){
+// `fixShown`: a home the key doesn't count was told what to do under the card's first line (_copyHomeFix), not again here.
+function _licenceHomes(ctx, el, s, fixShown){
   const box = el("div", { style: "margin-top:12px;padding-top:10px;border-top:1px solid #1f3a2a" });
   box.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#cbd5e1;margin-bottom:4px" }, t("Homes")));
   box.appendChild(el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:8px" }, addonKey(s)
     ? t("Add-ons cover up to three homes (three Home Assistants). A reinstalled or replaced Home Assistant takes the place of a home that hasn't checked in for 14 days, and one silent for 45 days frees its place by itself.")
     : t("One licence covers up to five homes (five Home Assistants). The first two always count. With more than two, every home must keep its usage report on (Settings → Tracking → Help improve PadSpan), which is how one licence's homes are seen together; if one turns it off, the key drops back to its first two homes after 14 days. A reinstalled or replaced Home Assistant takes the place of a home that hasn't checked in for 14 days, and one silent for 45 days frees its place by itself.")));
-  if (HOME_REFUSED[s.license_home_status]) {
+  if (HOME_REFUSED[s.license_home_status] && !fixShown) {
     box.appendChild(el("div", { style: "font-size:12px;color:#fbbf24;line-height:1.5;margin-bottom:8px" }, "\u26A0 " + HOME_REFUSED[s.license_home_status]()));
   }
-  const homesWarn = homesWarningText(s);
+  // A home past two homes with a report off elsewhere had it said under the card's first line (fixShown).
+  const homesWarn = fixShown && s.license_home_status === "needs_all_reports" ? "" : homesWarningText(s);
   const warnBox = homesWarn
     ? box.appendChild(el("div", { class: "homes-reports-warning", style: "font-size:12px;color:#fbbf24;line-height:1.5;margin-bottom:8px" }, "\u26A0 " + homesWarn))
     : null;
@@ -3714,7 +3864,12 @@ function _settingsLicence(ctx, el){
     line += " " + FREE_LINE();
     colour = "#94a3b8";
   } else if (isAddons) {
-    if (lapsed) {
+    if (HOME_STOPS.includes(s.license_home_status) && (lapsed || (typeof daysLeft === "number" && daysLeft < 0))) {
+      // The key is valid and only this home was refused (HOME_STOPS): nothing ended and renewing brings nothing back.
+      // The cause is said in the Homes part below (HOME_REFUSED).
+      line = "\u26A0 " + (lapsed ? LICENCE_LINES.addonsStopped() : LICENCE_LINES.addonsNotCounted(Math.max(1, 14 + daysLeft)));
+      colour = "#fbbf24";
+    } else if (lapsed) {
       line = "\u26A0 " + t("Your PadSpan add-ons ended on {date}. They are locked until you renew; nothing you set up is lost.", { date: exp });
       colour = "#fbbf24";
     } else if (typeof daysLeft === "number" && daysLeft < 0) {
@@ -3743,6 +3898,11 @@ function _settingsLicence(ctx, el){
       // Add-ons this PadSpan doesn't know (the server said needs_update, or none it knows is on the key): never Pro.
       if (s.license_home_status === "needs_update" || (!held.length && !specialtyHeld)) { line = "\u26A0 " + NEEDS_UPDATE(); colour = "#fbbf24"; }
     }
+  } else if (lapsed && keyProd === "PadSpan Pro" && HOME_STOPS.includes(s.license_home_status)) {
+    // A home where Pro stops though the key is valid (HOME_STOPS), its 14 days over: the key didn't expire. Why, and
+    // what to do, right under this line (_copyHomeFix).
+    line = "\u26A0 " + LICENCE_LINES.stopped();
+    colour = "#fbbf24";
   } else if (lapsed) {
     const what = isTrial ? t("Your 90-day trial") : t("The {name} licence", { name: keyProd });
     line = "\u26A0 " + (exp ? t("{what} expired on {date}", { what, date: exp }) : t("{what} expired", { what })) + " \u2014 " +
@@ -3754,6 +3914,11 @@ function _settingsLicence(ctx, el){
              : t("light placement is read-only, Forensics has stopped recording, and the 3D house, the wall screen, Locate and Busy Times are off.")) +
            " " + (isTrial ? t("Nothing you set up is deleted: it all comes back as you left it when you buy.")
                           : t("Nothing you set up is deleted: it all comes back as you left it when you renew."));
+    colour = "#fbbf24";
+  } else if (typeof daysLeft === "number" && daysLeft < 0 && keyProd === "PadSpan Pro" && HOME_STOPS.includes(s.license_home_status)) {
+    // A home where Pro stops though the key is valid (HOME_STOPS): Pro stops here after the grace, though the key didn't
+    // expire. Why, and what to do, right under this line (_copyHomeFix).
+    line = "\u26A0 " + LICENCE_LINES.notCounted(Math.max(1, 14 + daysLeft));
     colour = "#fbbf24";
   } else if (typeof daysLeft === "number" && daysLeft < 0) {
     // Expired but inside the grace period: still working, not for long.
@@ -3786,6 +3951,11 @@ function _settingsLicence(ctx, el){
     colour = "#a7f3d0";
   }
   card.appendChild(el("div", { style: "font-size:12px;margin:8px 0 10px;line-height:1.5;color:" + colour }, line));
+  // A home where Pro stops though the key is valid, said above (stops in n days, or has stopped): what to do, right
+  // under it.
+  const homeStop = hasKey && HOME_STOPS.includes(s.license_home_status) && (lapsed || (typeof daysLeft === "number" && daysLeft < 0));
+  const copyHome = homeStop && !isAddons && keyProd === "PadSpan Pro";
+  if (copyHome) card.appendChild(_copyHomeFix(ctx, el, s, lapsed));
 
   const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" });
 
@@ -3811,10 +3981,14 @@ function _settingsLicence(ctx, el){
     } }, hasKey ? t("Replace licence key") : t("Enter licence key"));
   row.appendChild(enterBtn);
 
-  // An add-on key is not Pro: Pro is offered to it as to a free install.
-  const canBuy = !hasKey || lapsed || isTrial || isAddons;
+  // An add-on key is not Pro: Pro is offered to it as to a free install. A home where Pro stopped though the key is
+  // valid (copyHome) is offered nothing, a trial key's included: buying onto the key leaves this home uncounted. Nor
+  // an add-on key on a refused home (homeStop), but where it is on all its homes: Pro raises its three homes to five.
+  const canBuy = !hasKey || (isAddons ? !homeStop || s.license_home_status === "activation_limit" : (lapsed || isTrial) && !copyHome);
+  // Each line below buys one item: the licence server's Buy link, for this key (editions.js buyLink).
+  const lang = currentLanguage();
   if (canBuy) {
-    row.appendChild(el("a", { class: "btn inline", href: BUY_URL, target: "_blank", rel: "noopener",
+    row.appendChild(el("a", { class: "btn inline", href: buyLink(s, PRO_ITEMS.year, lang), target: "_blank", rel: "noopener",
       style: "font-size:12px;border-color:#52b788;color:#a7f3d0;text-decoration:none" },
       (lapsed && !isAddons ? t("Renew PadSpan Pro — {price}", { price: proPrice() }) : t("Buy PadSpan Pro — {price}", { price: proPrice() }))));
   }
@@ -3834,31 +4008,32 @@ function _settingsLicence(ctx, el){
     t("What does each tier unlock?"));
   row.appendChild(tourBtn);
   card.appendChild(row);
-  if (hasKey) card.appendChild(_licenceHomes(ctx, el, s));
+  if (hasKey) card.appendChild(_licenceHomes(ctx, el, s, copyHome));
   // Pro for life, under the buy button (editions.js: $89 until November 30,
   // then $168 until December 15), in the panel's language; from then the
   // two-year pass in its place.
   // A lifetime key never has the buy button, so never this either.
   if (canBuy) {
     card.appendChild(el("div", { style: "font-size:12px;margin-top:8px" },
-      el("a", { href: BUY_URL, target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
+      el("a", { href: buyLink(s, proLifetimeOpen() ? PRO_ITEMS.lifetime : PRO_ITEMS.pass, lang), target: "_blank", rel: "noopener",
+        style: "color:#a7f3d0;text-decoration:underline" },
         proLifetimeOpen() ? (proLifetimeLaunch()
           ? t("Or PadSpan Pro for life — {price}, once, until November 30 (then {full} until December 15).", { price: PRO_LIFETIME_LAUNCH_PRICE, full: PRO_LIFETIME_FULL_PRICE.replace(/ CAD$/, "") })
           : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: PRO_LIFETIME_FULL_PRICE }))
                           : t("Or two years for {price}.", { price: PRO_PASS_PRICE }))));
   }
   // The add-ons, in one list beside Pro, to an install without Pro: the ones
-  // it can't use yet, each linking to the site's #addons (editions.js ADDONS),
-  // or at the cross discount straight to its payment (addonBuyUrl). Never one
-  // that isn't on sale yet (addonOnSale), never a specialty (its own part below).
-  const addonOffer = currentTier(s) === "pro" ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
+  // it can't use yet (editions.js ADDONS), each linking to its Buy link
+  // (addonBuyUrl), which charges this key's price. Never one that isn't on
+  // sale yet (addonOnSale), never a specialty (its own part below).
+  const addonOffer = currentTier(s) === "pro" || homeStop ? [] : ADDONS.filter(a => addonOnSale(a.name) && a.category !== "specialty" && !addonAllowed(s, a.name));
   if (addonOffer.length) {
     const offer = el("div", { class: "addon-offer", style: "font-size:12px;margin-top:8px;line-height:1.6" });
     offer.appendChild(el("div", { style: "color:#cbd5e1" },
       t("Add-ons, each paid once and covering 2 years. PadSpan Pro includes them all:")));
     const list = el("div", { style: "display:flex;flex-wrap:wrap;gap:2px 14px" });
     for (const a of addonOffer) {
-      const link = el("a", { href: addonBuyUrl(s, a.name), target: "_blank", rel: "noopener", "data-addon": a.name,
+      const link = el("a", { href: addonBuyUrl(s, a.name, lang), target: "_blank", rel: "noopener", "data-addon": a.name,
         style: "color:#a7f3d0;text-decoration:underline" }, addonWords(a) + " " + addonPriceSaid(a.name, s));
       link.addEventListener("click", () => _addonTel(ctx)("addon_buy:licence_card:" + a.name));
       list.appendChild(link);
@@ -3960,9 +4135,9 @@ function _settingsFeatures(ctx, el){
     },
     {
       key: "vacuum_import_enabled",
-      label: t("Robot Vacuum Import"),
+      label: t("Robovac Import"),
       // 2026-11-29: it said "on a floor that has no plans yet" only, so a house already drawn passed its robot by.
-      desc: t("Lets Mapping → Layout set up your robot vacuum: pick it from Home Assistant or give its Valetudo address, then line its map up with a floor you already drew (your rooms stay) or import it as a new floor plan. The robot then shows live on the maps, and its card holds its tag and the Beacon improvement program. Admins only. A robot already linked keeps working while this is off."),
+      desc: t("Lets Mapping → Layout set up your robovac: pick it from Home Assistant or give its Valetudo address, then line its map up with a floor you already drew (your rooms stay) or import it as a new floor plan. The robovac then shows live on the maps, and its card holds its tag and the Beacon improvement program. Admins only. A robovac already linked keeps working while this is off."),
       // The Robot vacuum add-on's once it is on sale (editions.js vacuumAllowed): what it needs, said here.
       needs: vacuumAllowed(settings) ? "" : proOrAddon("vacuum"), addon: "vacuum",
     },
@@ -3974,7 +4149,7 @@ function _settingsFeatures(ctx, el){
     {
       key: "iphone_irk_guide",
       label: t("iPhone Setup Path"),
-      desc: t("iPhones have no BLE Transmitter (that sensor is in the Android Companion App only). With this on, an iPhone in Overview's phone list and the IRK Manager's phone wizard (shown while this is on) walk through getting its IRK, adding it with Private BLE Device and checking it resolves. Android phones see the same steps as before."),
+      desc: t("iPhones have no BLE Transmitter (that sensor is in the Android Companion App only). With this on, the IRK Manager's phone wizard (shown while this is on) has an iPhone path: getting its IRK, adding it to Home Assistant as a Private BLE Device and checking it resolves. An iPhone's row on the Overview opens the key reader's steps whether this is on or not. Android phones see the same steps as before."),
     },
     {
       key: "mac_rotation_bridging",
@@ -4131,7 +4306,9 @@ function _settingsFeatures(ctx, el){
         // lighting product, and this card should not call it PadSpan Pro.
         const _prod = String(settings.license_tier || "").toLowerCase() === "bright" ? "PadSpan Bright Pro" : "PadSpan Pro";
         const what = t("The {name} licence", { name: _prod });
-        const line = lapsed
+        const line = lapsed && _prod === "PadSpan Pro" && HOME_STOPS.includes(settings.license_home_status)
+          ? "⚠ " + LICENCE_LINES.stopped()   // a home the key doesn't count, its 14 days over: the key didn't expire
+          : lapsed
           ? "⚠ " + (licExp ? t("{what} expired on {date}", { what, date: licExp }) : t("{what} expired", { what })) + " — " +
             t("Forensics has stopped recording. What it recorded stays searchable for its retention period, and recording starts again when you renew.")
           : expiringSoon
@@ -4223,7 +4400,7 @@ function _atlasWeatherSection(ctx, el, settings){
   const box = el("div",{"data-focus-part":"atlas_weather",style:"margin-top:14px;padding-top:12px;border-top:1px solid #1e3a2a"});
   box.appendChild(el("div",{style:"font-weight:600;font-size:14px;color:#e2e8f0;margin-bottom:4px"},t("🌧️ Outdoor weather")));
   box.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5;margin-bottom:8px"},
-    t("Rain or snow drawn around the house on the Atlas, never over a room or between floors, only while it is actually raining or snowing. A rain sensor alone shows light rain, and none while the weather entity says the sky is clear (dew wets a rain sensor too); heavy rain needs a rainfall warning or the weather entity saying “pouring”, heavy snow a snowfall warning. PadSpan Pro or PadSpan Bright Pro animates it; the free map shows it still.")));
+    t("Rain or snow drawn around the house on the Atlas, never over a room or between floors, only while it is actually raining or snowing. A rain sensor alone shows light rain, and none while the weather entity says the sky is clear (dew wets a rain sensor too); heavy rain needs a rainfall warning or the weather entity saying “pouring”, heavy snow a snowfall warning. PadSpan Pro animates it; the free map shows it still.")));
   const note = el("div",{style:"font-size:11px;color:#94a3b8;margin:6px 0 0"}, t("Saves as soon as you change it. No restart needed."));
   const save = async (key, value, undo) => {
     try {
@@ -4798,6 +4975,9 @@ function _atlas3dSection(ctx, el, settings){
   // off: their two switches stand outside the Live Aboard rows, always shown.
   const both = el("div",{"data-la3d-both":"", style:"margin-top:12px;padding-top:8px;border-top:1px dashed #1e3a2a"});
   both.appendChild(el("div",{style:"font-size:12px;color:#cbd5e1;font-weight:600"}, t("On the Atlas's map and in Live Aboard")));
+  // The owner's pick of 2026-12-13, each house's own to turn on since 2026-12-14 (live_aboard.js syncRollOff).
+  tick("atlas_3d_contrast", t("Stronger contrast"), settings.atlas_3d_contrast === true,
+    t("Deeper shadows and softer highlights in the 3D house. It changes nothing with the Studio look or while Showcase is on."));
   tick("atlas_3d_weather", t("Rain and snow"), settings.atlas_3d_weather !== false,
     t("Follows Outdoor weather above, and shows only while that is on too."));
   tick("atlas_3d_people", t("Show people"), settings.atlas_3d_people === true,

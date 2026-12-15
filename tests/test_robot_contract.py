@@ -24,7 +24,7 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "robot"
 # Added by later packages (contracts §5.7-§5.8): the robot's Wi-Fi scan (WP12), the right-room score (WP13) and the
 # Beacon improvement program's block (§21.7.1). Each package takes its key out of here (RL took link.kept_rooms; WP11
 # the presets and the robot's segments).
-LATER = {"wifi_scan", "room_score", "beacon"}
+LATER = {"wifi_scan", "room_score", "beacon", "furnish"}   # furnish: Build furniture from its map (2026-12-13)
 LATER_LINK: set = set()
 
 
@@ -95,10 +95,10 @@ def test_the_fixtures_are_the_ui_lanes():
     names = sorted(p.name for p in FIX.glob("*.json"))
     # RL's five (contracts §13.1 and §22): tests/test_robot_link.py holds the real answers to them; WP11's Atlas
     # answers and the P10's zones status: tests/test_robot_atlas.py and this file; WP14UI's two setup statuses
-    # (§25.1): tests/test_robot_dreame.py.
+    # (§25.1): tests/test_robot_dreame.py. recorded_clean.json is no answer: a clean played back (test_robot_recorded_clean.py).
     assert names == ["atlas_cleaning.json", "atlas_docked.json", "atlas_errors.json", "atlas_hidden.json",
                      "atlas_location_run.json", "commit_relinked.json", "errors.json", "preview_fit.json",
-                     "preview_fit_floor.json", "preview_no_fit.json", "status_dreame.json",
+                     "preview_fit_floor.json", "preview_no_fit.json", "recorded_clean.json", "status_dreame.json",
                      "status_dreame_mapping.json", "status_dreame_setup.json",
                      "status_dreame_zones.json", "status_ha_vacuum.json", "status_mqtt_suggest.json",
                      "status_rest.json", "status_roborock_no_rcm.json", "status_unset.json",

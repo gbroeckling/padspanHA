@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from custom_components.padspan_ha.const import DOMAIN, DATA_SETTINGS
-from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS, licence_key_hash
 from custom_components.padspan_ha.update_check import _enabled, _parse_version
 
 
@@ -108,13 +108,14 @@ async def test_a_server_that_does_not_name_the_plan_changes_nothing(monkeypatch)
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stored", ["2099-12-31 00:00:00", "2027-10-01T00:00:00+00:00", ""])
 async def test_a_revoked_key_expires_now_even_with_a_date_ahead(monkeypatch, stored):
-    """A refund or chargeback on an annual or lifetime key kept Pro on until
-    the stored date (2099 for lifetime)."""
+    """A revoked annual or lifetime key (its date put in the past, which the
+    licence server answers "expired") kept Pro on until the stored date (2099
+    for lifetime)."""
     from datetime import datetime, timezone
     hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": stored})
     st = hass.data[DOMAIN][DATA_SETTINGS]
     st.async_set = AsyncMock()
-    _server_says(monkeypatch, {"valid": False})
+    _server_says(monkeypatch, {"valid": False, "status": "expired"})
     await _revalidate_license(hass)
     written = datetime.fromisoformat(st.async_set.call_args.kwargs["forensics_license_expires"])
     assert abs((datetime.now(timezone.utc) - written).total_seconds()) < 60
@@ -122,31 +123,39 @@ async def test_a_revoked_key_expires_now_even_with_a_date_ahead(monkeypatch, sto
 
 @pytest.mark.asyncio
 async def test_repeated_invalid_answers_never_stretch_the_grace(monkeypatch):
-    hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2026-01-01T00:00:00+00:00"})
+    hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2026-01-01T00:00:00+00:00",
+                       "license_refused_keys": [licence_key_hash("PSPAN-AAAA")]})
     st = hass.data[DOMAIN][DATA_SETTINGS]
     st.async_set = AsyncMock()
-    _server_says(monkeypatch, {"valid": False})
+    _server_says(monkeypatch, {"valid": False, "status": "expired"})
     await _revalidate_license(hass)
     assert not st.async_set.called
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["activation_rate", "needs_report"])
-async def test_a_paused_or_unreported_home_keeps_its_licence(monkeypatch, status):
+async def test_a_paused_or_unreported_home_is_said_and_loses_pro_after_the_grace(monkeypatch, status):
     """A month's pause on new homes, or a third-to-fifth home with its report
-    off, is said in Settings; the licence itself is not taken away."""
+    off (a copy of a home among them), is said in Settings, and the owner's
+    rule (2026-12-04) treats it as a refusal: the key's end is now, and the
+    grace any key gets runs (it kept Pro for good)."""
+    from datetime import datetime, timezone
     hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01T00:00:00+00:00",
                        "license_home_status": ""})
     st = hass.data[DOMAIN][DATA_SETTINGS]
     st.async_set = AsyncMock()
     _server_says(monkeypatch, {"valid": False, "status": status, "expires_at": "2027-10-01 00:00:00"})
     await _revalidate_license(hass)
-    st.async_set.assert_called_once_with(license_home_status=status)
+    calls = [c.kwargs for c in st.async_set.call_args_list]
+    assert calls[0] == {"license_home_status": status}
+    written = datetime.fromisoformat(calls[-1]["forensics_license_expires"])
+    assert abs((datetime.now(timezone.utc) - written).total_seconds()) < 60
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["activation_limit", "homes_frozen", "removed", "revoked", "expired", ""])
+@pytest.mark.parametrize("status", ["activation_limit", "homes_frozen", "removed", "expired", "invalid"])
 async def test_other_refusals_still_expire_now(monkeypatch, status):
+    # A status the licence server doesn't give ("revoked", none) changes nothing: tests/test_r1_licence.py.
     from datetime import datetime, timezone
     hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01T00:00:00+00:00"})
     st = hass.data[DOMAIN][DATA_SETTINGS]
@@ -198,8 +207,10 @@ async def test_a_removed_home_is_said_in_settings_and_expires_as_before(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["activation_rate", "needs_report"])
+@pytest.mark.parametrize("status", ["needs_update"])
 async def test_a_paused_home_still_takes_a_renewed_date_but_never_an_earlier_one(monkeypatch, status):
+    # needs_update (an add-on key newer than this PadSpan) is the one answer that refuses nothing; a paused or
+    # unreported home is a refusal since R1 (test_a_paused_or_unreported_home_is_said_and_loses_pro_after_the_grace).
     hass = _hass_with({"forensics_license_key": "PSPAN-AAAA", "forensics_license_expires": "2027-10-01T00:00:00+00:00",
                        "license_home_status": status})
     st = hass.data[DOMAIN][DATA_SETTINGS]

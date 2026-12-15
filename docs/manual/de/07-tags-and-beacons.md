@@ -33,6 +33,8 @@ die Stadt trägst.
   Haustier schaden).
 - **Für Gäste**: ein paar Beacons für den Schlüsselring, in einer Schublade. Mehrfachpacks können mit
   einer gemeinsamen Kennung kommen, also gib jedem in der App des Herstellers sein eigenes Minor.
+  Ohne das zeigt PadSpan sie als ein Gerät, bis es zwei davon zehn Minuten lang gleichzeitig gehört
+  hat oder bis du zwei davon benannt hast. Danach ist jeder Beacon ein eigenes Gerät.
 
 **Wie oft er sendet.** Etwa einmal pro Sekunde ist ein guter Anfang. PadSpan nutzt keinen Messwert,
 der älter als etwa 15 Sekunden ist, um einen Tag zu platzieren, also hält einer, der nur ab und zu
@@ -186,6 +188,12 @@ den Verlauf des Tags für den Aufenthalt. In der Übersicht, im Atlas und in Liv
 den Namen des Gastes mit einem Abzeichen **Gast**. Solange ein Tag verliehen ist, bleiben seine
 eigenen Alarme aus Folgen still; der Aufenthalt schickt seine eigenen.
 
+Der Atlas zeigt unten links die Besucher, die gerade im Haus sind, jeweils mit dem Raum, in dem sie
+sind („im Haus“, bis der Tag einem Raum zugeordnet ist), unabhängig davon, ob **Personen zeigen** an
+ist. Er zeigt sie im neuen Layout des Atlas, dem von PadSpan Pro und jedes Wanddisplays; ist niemand
+zu Besuch, zeigt er nichts. Solange die erweiterte Sicherheit an ist, zeigt nur der Bildschirm eines
+Admins ihre Namen.
+
 ### Wenn er ihn zurückgibt
 
 Wähle **Tag returned**. Der Aufenthalt wandert mit seinem Bericht zu **Past stays**: wann der Gast
@@ -193,8 +201,7 @@ zuerst kam und zuletzt ging, wann er hinausging und wiederkam, die Zeit in jedem
 gesperrten Räumen und die gesendeten Hinweise. **Forget** löscht einen Aufenthalt sofort, mitsamt
 Namen.
 
-Vergessen, einen zu beenden? Wurde der Tag zwei Tage lang nicht gehört, fragt PadSpan, ob der
-Aufenthalt vorbei ist. Nach einer Woche ohne Signal endet er von selbst.
+Vergessen, einen zu beenden? Nach einer Woche ohne Signal endet der Aufenthalt von selbst.
 
 ### Für Automationen
 

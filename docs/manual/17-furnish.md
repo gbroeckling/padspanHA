@@ -33,7 +33,7 @@ The other ways in:
   import on (**Settings → Features**), from a phone's room scan (`.usdz` or `.json`). Each door or
   window goes on the nearest wall; one with no wall near it is left out and counted. You see them
   first and pick what to keep.
-- **From the robot's map**: furniture your robot vacuum drove round ([below](#furniture-from-the-robot-vacuums-map)).
+- **From the robovac's map**: furniture your robovac drove round ([below](#furniture-from-the-robovacs-map)).
 - **People & devices**: below.
 
 ## Kitchens and bathrooms
@@ -64,32 +64,56 @@ kitchen island.
 - A piece with no room is left out, and the message says how many.
 - It is a first go to adjust. One **Undo** takes the whole set away.
 
-## Furniture from the robot vacuum's map
+## Furniture from the robovac's map
 
-A robot vacuum drives round your furniture, so its map has the furniture's footprint in it. With a
-robot vacuum linked to one of your floors ([chapter 9](09-setup-the-map.md#the-robots-map-on-a-floor-with-rooms);
-Robot Vacuum Import on), Furnish can read it:
+A robovac drives round your furniture, so its map has the furniture's footprint in it. With a
+robovac linked to one of your floors ([chapter 9](09-setup-the-map.md#the-robovacs-map-on-a-floor-with-rooms);
+Robovac Import on), Furnish can read it:
 
-- **Robot map**, beside **Build ▾**, shows the robot's map faintly under the house, and the shapes it
+- **Robovac map**, beside **Build ▾**, shows the robovac's map faintly under the house, and the shapes it
   drove round as dashed outlines (amber for a plain one): a bed, a sofa, a table and its chairs, a
-  counter run, a kitchen island. **Build ▾** has the same under **From the robot's map**.
-- A shape is offered once two or more of the robot's maps, after different cleans, show it, so a
-  chair pulled out for a day or a bag left on the floor is not. If the robot names furniture on its
-  map itself, those come first, by name (**The robot named it**).
+  counter run, a kitchen island. **Build ▾** has the same under **From the robovac's map**.
+- A shape is offered once two or more of the robovac's maps, after different cleans, show it, so a
+  chair pulled out for a day or a bag left on the floor is not. If the robovac names furniture on its
+  map itself, those come first, by name (**The robovac named it**).
 - Tap an outline and its card says what it most likely is (**Likely**, **Maybe** or **Not sure**),
   its room, its size and how many cleans saw it. Under **What is it?**, pick that kind, or another
-  under **Something else…**: it is placed at the robot's size and spot, with the kind's own height,
+  under **Something else…**: it is placed at the robovac's size and spot, with the kind's own height,
   to drag and change after. An island is offered as a base cabinet labelled Island.
 - **Place all plain ones**, under **Build ▾**, puts the clear-cut beds, sofas, tables and counters
   in at once; one **Undo** takes them all back.
-- **Size to the robot map**, on a piece you already placed over one of the shapes, gives it the
+- **Size to the robovac map**, on a piece you already placed over one of the shapes, gives it the
   shape's width and depth; it keeps its own height.
 - **Not furniture** forgets a shape (a bag, a box, a pet's bed) on this browser.
+- **Rugs.** A robovac whose carpet sensor found rugs (a Dreame or MOVA robovac through its Home
+  Assistant integration) offers each as a rug where it lies, named by the robovac, from the first time
+  PadSpan reads its map, so the floor shows where it is carpet and where it is hard. A rug can be as
+  big as the room; one under 0.3 m² is a speck of the sensor and left out, and so is a carpet deleted
+  in the robovac's app. Only a carpet covering nearly all of its room (85 % or more) is that room's
+  fitted carpet; anything less is a rug.
+- **Doorways and openings**, under **Build ▾**, cuts into the walls each way from one room to the next
+  that the robovac's map names: a **doorway** where it is about a door's width, an **opening** (no wall
+  over it, floor to ceiling) where it is wider. One where a door, window or doorway is drawn already
+  is left out. A Dreame or MOVA robovac's map lists them; for any other robovac, PadSpan finds them on its
+  map: along each wall two rooms share, where the robovac reached floor right across the wall line, it
+  drove through.
+- **Floors from the robovac**, under **Build ▾**, gives each room that has no floor chosen yet the floor
+  type the robovac's app keeps for it (tile or wood; a room a carpet of the robovac's nearly covers is
+  carpet). A floor you chose yourself is never changed. If the robovac says the same for every room, the
+  message says so: that is often only the robovac's default. Where the robovac keeps photos of what it finds
+  on the floor (its obstacle pictures, switched on in its app or in Home Assistant), a panel says how
+  many and which AI would read them (the one in **Settings → AI**); nothing is sent until you press its
+  **Send** button. They can show people or pets, and a cloud AI is paid per photo by your own account.
+  The robovac's card has **Floors from the robovac** too, under **In 3D**: it opens Furnish and presses it. Up to eight photos, two a room, are read, five minutes at most, and it
+  stops at the AI's first failure and says why.
+- A doorway the robovac measured narrower than a door is drawn a door wide. An opening is a doorway with
+  no wall over it: tap it in **Edit** and **Over it** switches between **Wall** and **Nothing: an
+  opening**.
 
-Nothing is kept until you press **Save**. PadSpan reads the robot's map after each clean and keeps
+Nothing is kept until you press **Save**. PadSpan reads the robovac's map after each clean and keeps
 only the shapes it found and one coarse copy of the latest map to draw under the house. A house
-without Furnish and a linked robot is not read. [Get the most out of your robot vacuum with
-PadSpan](https://padspan.traks.ca/guides/robot-vacuum/) shows this with the rest of the robot's
+without Furnish and a linked robovac is not read. [Get the most out of your robovac with
+PadSpan](https://padspan.traks.ca/guides/robot-vacuum/) shows this with the rest of the robovac's
 features.
 
 ## Floors and walls
@@ -99,7 +123,14 @@ another room to switch to it; tap outside the house to close it.
 
 - **Floor**: **As drawn** (the room's colour, as before), or a material: **Wood**, **Light wood**,
   **Tile**, **Stone**, **Carpet** or **Concrete**. Each is drawn with its own colour and its planks or
-  joints, laid square to the room's longest wall.
+  joints, laid square to the room's longest wall. On **High**, wood, tile, stone and concrete have a
+  sheen: the lamps and the sun show in them as soft reflections that move with the view (tile the
+  most, carpet none); a room with no material has a little.
+- **Its colour**: the floor's own colour, instead of the material's.
+- **Read the floor from a photo**: take or pick a photo of the room's floor, and the AI you chose in
+  **Settings → AI** says what it is made of and its colour, and sets both. Any AI Task Home Assistant
+  has works: a local one (Ollama) or a cloud one (OpenAI, Google, Anthropic). The photo is made small
+  first, sent once, and kept nowhere.
 - **Walls**: the colour of the room's walls on the inside. The other side of a wall it shares keeps the
   next room's colour.
 - **One wall a colour of its own**: lists the room's walls by number and length; pointing at a row
@@ -110,9 +141,9 @@ another room to switch to it; tap outside the house to close it.
 Each change is one **Undo**, and nothing is kept until **Save**. The floors and walls are in Live
 Aboard's own file, so a PadSpan backup carries them and a restore brings them back.
 
-They show in Live Aboard's own looks, **Classic** and **Studio** (**Views ▾ → Look**). A Showcase
-theme, and the Atlas's look, keep their own colours: there the house looks as it did. Until you pick
-something, nothing changes anywhere.
+They show in Live Aboard's own looks, **Classic** and **Studio** (**Views ▾ → Look**), and in the
+Atlas's look with Showcase off (Classic's colours). A Showcase theme keeps its own colours: there the
+house looks as it did. Until you pick something, nothing changes anywhere.
 
 ## Moving and setting a piece
 
@@ -147,16 +178,33 @@ gap up to that floor, and they open a hole in it.
 
 **This is a device…** links a piece to a Home Assistant entity, and it behaves like it: a lamp glows
 in its light's colour, a TV lights up while playing, a fan's blades turn, a washer shakes while it
-runs, a robot vacuum leaves its dock while working, a radiator glows while heating. If the entity is
+runs, a robovac leaves its dock while working, a radiator glows while heating. If the entity is
 renamed, the piece follows it; if it is deleted, the piece shows **Unlinked** and stays put.
 
 ## People
 
 **People & devices** shows each Home Assistant person in the house:
 
-- **A figure** made with sliders (height, build, hair, colours), or **from a photo**. A figure is a
-  few simple shapes, never a likeness. The photo path asks first that the person agrees, and sends
-  nothing until that is ticked. It recommends a local AI Task.
+- **A figure** made with sliders (height, build, hair, colours), or **from a photo**. A figure is
+  never a likeness. The photo path asks first that the person agrees, and sends nothing until that
+  is ticked. It recommends a local AI Task.
+- **Simple or lifelike.** A **Simple** figure is one smooth body and a head. A **Lifelike** one is
+  a shaped body with a sculpted head and a painted face (eyes in the colour you pick, brows, a nose,
+  a mouth), hair in one of six cuts (none, short, long, a bun, a ponytail, curly), hands and shoes.
+  It wears what you pick (a T-shirt, long sleeves, a hoodie or a jacket; trousers, shorts or a
+  skirt; its shoes' colour; a beard; glasses; a cap) and walks on its legs when the person moves:
+  each foot stays where it is put down while the body passes over it, and the arms swing against
+  the legs. A new figure starts lifelike. A figure you made before stays simple until you change
+  it. A photo fills in the clothes and colours, never which body, a beard or the eyes' colour.
+- **Doors, seats and standing still.** Going into another room, a person walks through the door,
+  doorway or opening between the two, not through the wall; with none drawn, they cross square to the
+  middle of the wall the rooms share. Someone who stays in one spot by a sofa, a chair or a bench (two
+  reads of the live map in a row, a few seconds apart) walks to it and sits, and gets up before going
+  anywhere else. On **High**, someone standing shifts their weight or looks round now and then. A
+  person standing or seated costs no drawing at all between those moments.
+- **Hold a person in Live Aboard** to change their figure where they stand: the card shows the
+  figure walking beside its settings, and **Save** keeps it. Someone with no figure yet gets a new
+  one there. A tap still shows their small card. The card does not open on a wall screen.
 - **Carries**: which phones and tags each person carries, from what PadSpan tracks. Those place the
   person in Live Aboard and on the Atlas.
 - People are never shared: figures live only in this house's 3D file. Deleting a person in Home

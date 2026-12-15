@@ -51,6 +51,10 @@ MIN_BLOCK_M2 = 0.25       # so is a never-reached block smaller than this...
 MIN_BLOCK_SHORT_M = 0.25  # ...or thinner (a robot wall line drawn inside a PadSpan room's edge)
 MAX_LONG_M = 7.5          # longer than a counter run: not furniture
 MAX_AREA_M2 = 12.0
+# The robot's rugs (its carpet sensor's, or drawn in its app): a big area rug is larger than any furniture (the
+# owner's house, 2026-12-13: 14 and 16 m² rugs, and no fitted carpet anywhere), so a rug has caps of its own; one
+# smaller than RUG_MIN_M2 is a speck of the sensor.
+RUG_MAX_AREA_M2, RUG_MAX_LONG_M, RUG_MIN_M2 = 40.0, 9.0, 0.3
 LEG_SPAN_M = 0.30         # a speck under this each way is a leg
 LEG_GROUP_M = 0.9         # legs this near each other are one piece's (and its chairs')
 LEG_MIN = 3
@@ -73,7 +77,7 @@ L_CELLS_MAX = 3000        # an L is looked for on at most this many of a shape's
 UNDERLAY_M = 0.10         # the robot map drawn under Furnish's plan: cells this big
 
 # The clear-cut ones "Place all plain ones" places (the owner's decision 3): these kinds, named or likely.
-PLAIN_KINDS = ("bed", "sofa", "table", "base_cabinet")
+PLAIN_KINDS = ("bed", "sofa", "table", "base_cabinet", "rug")
 
 _ROOM_WORDS = {
     "kitchen": ("kitchen", "küche", "kuche", "cuisine", "keuken", "cocina", "cucina"),
@@ -87,7 +91,7 @@ _ROOM_WORDS = {
     "laundry": ("laundry", "utility", "wasch", "buanderie", "wasruimte"),
 }
 # Tasshack's furniture types (dreame types.py FurnitureType, as its English names read) and the kind each is.
-_ROBOT_TYPES = (("bed", "bed"), ("sofa", "sofa"), ("arm chair", "chair"), ("armchair", "chair"), ("nightst", "nightstand"),
+_ROBOT_TYPES = (("rug", "rug"), ("carpet", "rug"), ("bed", "bed"), ("sofa", "sofa"), ("arm chair", "chair"), ("armchair", "chair"), ("nightst", "nightstand"),
                 ("dining table", "table"), ("coffee table", "table"), ("table", "table"), ("toilet", "wc"),
                 ("refrigerator", "fridge"), ("washing machine", "washer"), ("tv cabinet", "tv"), ("bookshelf", "shelf"),
                 ("shoe cabinet", "dresser"), ("wardrobe", "wardrobe"), ("greenery", "plant"))
@@ -550,7 +554,10 @@ def extract(grid: dict[str, Any], to_world: list[float], rooms: list[dict], legs
     # Each shape's room, its sides' outsides, and the shapes no furniture is.
     out = []
     for s in found:
-        if s["long"] > MAX_LONG_M or s["fill"] * s["long"] * s["short"] > MAX_AREA_M2:
+        rug = s.get("kind") == "rug"
+        area = s["fill"] * s["long"] * s["short"]
+        if (s["long"] > (RUG_MAX_LONG_M if rug else MAX_LONG_M) or area > (RUG_MAX_AREA_M2 if rug else MAX_AREA_M2)
+                or (rug and area < RUG_MIN_M2)):
             continue
         k = s.pop("room_k", -1)
         if k < 0 or not ok_room[k]:
@@ -664,6 +671,81 @@ def ranked(shapes: list[dict[str, Any]], rooms: list[dict]) -> list[dict[str, An
     return shapes
 
 
+# ── the ways it drove from room to room ─────────────────────────────────────────────────────────────────────────────
+# Any robot whose map PadSpan reads (2026-12-13, the owner: "the whole list"; a Dreame or MOVA robot's map data names
+# its doors itself, other robots' don't): along each wall two of the floor's rooms share, the stretches where the
+# robot's map has floor it reached right across the wall line (PASS_ACROSS_M each side, no wall cell, most of it floor)
+# are passages it drove through, PASS_MIN_M long at least: a doorway, or an opening where long.
+PASS_ACROSS_M = 0.3       # looked at this far each side of a shared wall (the link's error, a wall's thickness)
+PASS_FLOOR = 0.6          # this share of those cells reached floor, and none a wall: open there
+PASS_MIN_M = 0.45         # a robot fits through 35 cm: shorter is a gap in the map, not a way through
+PASS_PARALLEL = math.cos(math.radians(10))
+PASS_NEAR_M = 0.3         # two rooms' edges this near, running the same way, are one wall between them
+
+
+def passages(grid: dict[str, Any], to_world: list[float], rooms: list[dict]) -> list[list[float]]:
+    """The passages the robot drove through between two of the floor's indoor rooms: [[ax, ay, bx, by]] in metres,
+    each on the wall the two share. Pure."""
+    back = invert(to_world)
+    if back is None:
+        return []
+    w, h, cells = grid["w"], grid["h"], grid["cells"]
+    cell_m = max(math.hypot(to_world[0], to_world[3]), 0.01)
+
+    def at(x: float, y: float) -> int:
+        i, j = apply(back, x, y)
+        i, j = int(math.floor(i)), int(math.floor(j))
+        return cells[j * w + i] if 0 <= i < w and 0 <= j < h else UNK
+
+    edges = []
+    for k, r in enumerate(x for x in rooms if x.get("indoor", True) and len(x.get("pts") or []) >= 3):
+        P = r["pts"]
+        for n in range(len(P)):
+            a, b = P[n - 1][:2], P[n][:2]
+            L = math.dist(a, b)
+            if L >= PASS_MIN_M:
+                edges.append((k, a, b, L))
+    out: list[list[float]] = []
+    for e1 in range(len(edges)):
+        k1, a1, b1, L1 = edges[e1]
+        ux, uy = (b1[0] - a1[0]) / L1, (b1[1] - a1[1]) / L1
+        for e2 in range(e1 + 1, len(edges)):
+            k2, a2, b2, L2 = edges[e2]
+            if k2 == k1:
+                continue
+            vx, vy = (b2[0] - a2[0]) / L2, (b2[1] - a2[1]) / L2
+            if abs(ux * vx + uy * vy) < PASS_PARALLEL:
+                continue
+            off = lambda p: (p[0] - a1[0]) * -uy + (p[1] - a1[1]) * ux  # noqa: E731
+            if abs(off(a2)) > PASS_NEAR_M or abs(off(b2)) > PASS_NEAR_M:
+                continue
+            ta, tb = sorted(((a2[0] - a1[0]) * ux + (a2[1] - a1[1]) * uy, (b2[0] - a1[0]) * ux + (b2[1] - a1[1]) * uy))
+            t0, t1 = max(0.0, ta), min(L1, tb)
+            if t1 - t0 < PASS_MIN_M:
+                continue
+            mid = (off(a2) + off(b2)) / 4          # half way between the two edges
+            nx, ny = -uy, ux
+            run: list[float] = []
+            steps = int((t1 - t0) / cell_m) + 1
+            for q in range(steps + 1):
+                t = min(t1, t0 + q * cell_m)
+                cx, cy = a1[0] + ux * t + nx * mid, a1[1] + uy * t + ny * mid
+                reach = int(PASS_ACROSS_M / cell_m)
+                seen = [at(cx + nx * i * cell_m, cy + ny * i * cell_m) for i in range(-reach, reach + 1)]
+                # Open: no wall across, most of it reached floor, and the wall line itself reached (it drove there).
+                open_ = (WALL not in seen and seen.count(FLOOR) >= PASS_FLOOR * len(seen)
+                         and all(v == FLOOR for v in seen[reach - 1:reach + 2]))
+                if open_:
+                    run.append(t)
+                if (not open_ or q == steps) and run:
+                    if run[-1] - run[0] >= PASS_MIN_M:
+                        s0, s1 = run[0], run[-1]
+                        out.append([round(a1[0] + ux * s0 + nx * mid, 3), round(a1[1] + uy * s0 + ny * mid, 3),
+                                    round(a1[0] + ux * s1 + nx * mid, 3), round(a1[1] + uy * s1 + ny * mid, 3)])
+                    run = []
+    return out
+
+
 def robot_named(attrs: dict[str, Any], to_world: list[float]) -> tuple[list[dict], list[tuple[float, float]]]:
     """The robot's own furniture and leg spots from its camera's attributes (Tasshack's `furnitures`: type, x, y,
     width, height in its units, angle in degrees; `obstacles` of type Leg), through to_world (robot units → PadSpan
@@ -686,6 +768,17 @@ def robot_named(attrs: dict[str, Any], to_world: list[float]) -> tuple[list[dict
         corners = [apply(to_world, x + c * dx - s * dy, y + s * dx + c * dy)
                    for dx, dy in ((-fw / 2, -fh / 2), (fw / 2, -fh / 2), (fw / 2, fh / 2), (-fw / 2, fh / 2))]
         named.append({"kind": kind, "corners": corners})
+    # Its carpets (2026-12-13): the ones its carpet sensor found (`detected_carpets`) and the ones drawn in its app
+    # (`carpets`), less those deleted there, each a rug where it lies: the floor that is carpet, not hard.
+    gone = [c for c in (_carpet_corners(v) for v in attrs.get("deleted_carpets") or []) if c]
+    for v in list(attrs.get("detected_carpets") or []) + list(attrs.get("carpets") or []):
+        c = _carpet_corners(v)
+        if not c:
+            continue
+        mx, my = sum(p[0] for p in c) / 4, sum(p[1] for p in c) / 4
+        if any(_in_poly(mx, my, g) for g in gone):
+            continue
+        named.append({"kind": "rug", "corners": [apply(to_world, x, y) for x, y in c]})
     legs = []
     obs = attrs.get("obstacles")
     for o in (obs.values() if isinstance(obs, dict) else obs or []):
@@ -695,6 +788,22 @@ def robot_named(attrs: dict[str, Any], to_world: list[float]) -> tuple[list[dict
             except (KeyError, TypeError, ValueError):
                 continue
     return named, legs
+
+
+def _carpet_corners(v: Any) -> list[tuple[float, float]] | None:
+    """A carpet's four corners in the robot's units: Tasshack's attribute {x0, y0, ..., x3, y3}, or its map data's
+    list (the corners first); None for anything else."""
+    try:
+        if isinstance(v, dict):
+            pts = [(float(v[f"x{i}"]), float(v[f"y{i}"])) for i in range(4)]
+        elif isinstance(v, (list, tuple)) and len(v) >= 8:
+            pts = [(float(v[2 * i]), float(v[2 * i + 1])) for i in range(4)]
+        else:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return pts if max(xs) - min(xs) > 0 and max(ys) - min(ys) > 0 else None
 
 
 def underlay(grid: dict[str, Any], to_world: list[float]) -> dict[str, Any]:
@@ -732,6 +841,8 @@ def link_sig(lk: dict[str, Any]) -> str:
 def _same_shape(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """The same piece in two renders: centres near and long sides alike. Legs drift more (a chair pushed in or out
     moves a table's cluster): LEG_GROUP_M and half the size."""
+    if (a.get("kind") == "rug") != (b.get("kind") == "rug"):
+        return False                   # a rug lies under furniture: never the same piece as what stands on it
     legs = a.get("src") == "legs" and b.get("src") == "legs"
     return (math.dist((a["cx"], a["cy"]), (b["cx"], b["cy"])) <= (LEG_GROUP_M if legs else MATCH_M)
             and abs(a["long"] - b["long"]) <= (0.5 if legs else MATCH_SIZE) * max(a["long"], b["long"]))
@@ -748,6 +859,15 @@ def record(hist: dict[str, Any] | None, lk: dict[str, Any], sig: str, shapes: li
         hist = {"link": ls, "floor_id": lk.get("floor_id"), "renders": [], "tracks": [], "read_at": 0.0, "underlay": None}
     hist["read_at"] = now
     if hist["renders"] and hist["renders"][-1].get("sig") == sig:
+        # The same picture: no new render, but what the robot names itself (its furniture, its rugs) comes in at once,
+        # as seen in the last render, so a rug it found shows without waiting for the map to change.
+        last = hist["renders"][-1]["ts"]
+        if under is not None:
+            hist["underlay"] = under            # the same picture, read now: its passages too (Furnish's doorways)
+        for s in shapes:
+            if s.get("src") == "robot" and not any(_same_shape(t["shape"], s) for t in hist["tracks"]):
+                tid = "rb_" + hashlib.sha1(f"{ls}|{last}|{s['cx']}|{s['cy']}".encode()).hexdigest()[:8]
+                hist["tracks"].append({"id": tid, "seen": [last], "shape": s})
         return hist
     hist["renders"] = (hist["renders"] + [{"ts": now, "sig": sig}])[-RENDERS_KEPT:]
     kept = {r["ts"] for r in hist["renders"]}
@@ -784,11 +904,13 @@ def record(hist: dict[str, Any] | None, lk: dict[str, Any], sig: str, shapes: li
 
 
 def offered(hist: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The tracks seen in SEEN_MIN renders or more ({id, seen: how many, shape})."""
+    """The tracks seen in SEEN_MIN renders or more ({id, seen: how many, shape}), and the robot's own named pieces and
+    rugs from their first render: the robot said what they are, so a second clean adds nothing (and a map that comes
+    out the same after a clean is no new render)."""
     if not isinstance(hist, dict):
         return []
     return [{"id": t["id"], "seen": len(t["seen"]), "shape": t["shape"]} for t in hist.get("tracks") or []
-            if len(t.get("seen") or []) >= SEEN_MIN]
+            if len(t.get("seen") or []) >= SEEN_MIN or (t.get("shape") or {}).get("src") == "robot"]
 
 
 def piece_of(tid: str, shape: dict[str, Any], floor_id: str, seen: int, defaults) -> dict[str, Any]:
@@ -871,7 +993,9 @@ def render_shapes(cand: dict[str, Any], attrs: dict[str, Any], lk: dict[str, Any
     to_world = compose(lk["to_m"], compose(back, [px, 0.0, 0.0, 0.0, px, 0.0]))
     named, legs = robot_named(attrs or {}, lk["to_m"])
     shapes = ranked(extract(grid, to_world, rooms, legs, named), rooms)
-    return signature(grid), shapes, underlay(grid, to_world)
+    under = underlay(grid, to_world)
+    under["passages"] = passages(grid, to_world, rooms)      # the ways it drove from room to room (Furnish's doorways)
+    return signature(grid), shapes, under
 
 
 async def async_read(hass, vs=None, force: bool = False) -> bool:
@@ -961,10 +1085,53 @@ def robot_pieces(hass, defaults=None) -> dict[str, Any]:
     return out
 
 
+def furnish_block(hass, vs) -> dict[str, Any]:
+    """For the robot's card (ws_vacuum robot status), its Build furniture from its map and Floors from the robot:
+    {allowed (Furnish can show this robot's map: allowed()), pieces (the shapes offered on its floor now), plain (the
+    clear-cut ones it would place in one step: a bed, a sofa, a table, a counter, a rug, named by the robot or likely),
+    floors (Furnish offers Floors from the robot for it: its map read and its link the Dreame integration's camera, as
+    robot_map's dreame; and it is the house's first robot Furnish can show, the one robot_map and robot_floors read, so
+    a second robot's card never offers another robot's floors)}. Reads only what the last read of its map recorded."""
+    # The card's Rugs and Furniture switches (settings robot_build_rugs / robot_build_furniture, both on by default):
+    # what Build lays out; plain_rugs, how many of the plain ones are rugs.
+    from .const import DATA_SETTINGS, DOMAIN  # noqa: PLC0415
+    _sd = getattr((getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
+    pick = {"rugs": _sd.get("robot_build_rugs") is not False, "furniture": _sd.get("robot_build_furniture") is not False}
+    ok = vs is not None and allowed(hass, vs)
+    if not ok:
+        return {"allowed": False, "pieces": 0, "plain": 0, "plain_rugs": 0, "floors": False, **pick}
+    lk = vs.data["link"]
+    hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
+    fresh = isinstance(hist, dict) and hist.get("link") == link_sig(lk)
+    shapes = [t["shape"] for t in offered(hist)] if fresh else []
+    plain = [s for s in shapes if s.get("confidence") in ("named", "likely") and (s.get("kinds") or [{}])[0].get("kind") in PLAIN_KINDS]
+    got = arrived(hass, _link_camera(lk))
+    return {"allowed": True, "pieces": len(shapes), "plain": len(plain), **pick, **({"arrived": got} if got else {}),
+            "plain_rugs": sum(1 for s in plain if (s.get("kinds") or [{}])[0].get("kind") == "rug"),
+            "floors": bool(fresh and hist.get("underlay") and _link_camera(lk) and (_stores(hass) or [None])[0] is vs
+                           and _dreame(hass, _link_camera(lk)))}
+
+
+def arrived(hass, camera: str | None) -> dict[str, int] | None:
+    """What the robot's map camera really carries now, counted: {rooms, rugs, furniture, obstacles, photos}, for the card
+    to say (2026-12-14: its photos were offered for floor colours for two days while none ever came). None for a camera
+    whose map names none of these (not the Dreame integration's). A key its data leaves out is 0: nothing came."""
+    states = getattr(hass, "states", None)
+    st = states.get(camera) if camera and states is not None else None
+    if st is None or not _dreame(hass, camera):
+        return None
+    a = st.attributes or {}
+
+    def n(*keys: str) -> int:
+        return sum(len(a[k]) for k in keys if isinstance(a.get(k), (dict, list, tuple)))
+    return {"rooms": n("rooms"), "rugs": n("detected_carpets", "carpets"), "furniture": n("furnitures"),
+            "obstacles": n("obstacles"), "photos": n("obstacle_picture")}
+
+
 def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """Two guide pieces are one piece of furniture: the same floor, and either's centre inside the other's footprint
     (its larger side as a radius, at least SAME_PIECE_M)."""
-    if a.get("floor_id") != b.get("floor_id"):
+    if a.get("floor_id") != b.get("floor_id") or (a["recipe"].get("kind") == "rug") != (b["recipe"].get("kind") == "rug"):
         return False
     ra = max(float(a["recipe"].get("width_m") or 0), float(a["recipe"].get("depth_m") or 0)) / 2.0
     rb = max(float(b["recipe"].get("width_m") or 0), float(b["recipe"].get("depth_m") or 0)) / 2.0
@@ -974,13 +1141,38 @@ def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 def robot_map(hass) -> dict[str, Any] | None:
     """The latest render's underlay ({floor_id, png_base64, w, h, to_m}) where robot_pieces would offer anything: the
-    first robot's that has one (robot 1 first)."""
+    first robot's that has one (robot 1 first). A link that reads a camera adds it (camera) and the link itself
+    (robot_to_m: the robot's units to the floor's metres), for Furnish's doorways and openings from the robot's map
+    data (live_aboard_draft.js robotOpenings), read by the browser from the camera the way the link's own preview is."""
     for vs in _stores(hass):
         lk = vs.data["link"]
         hist = (vs.data.get("furnish") or {}).get(str(lk.get("floor_id") or ""))
         if isinstance(hist, dict) and hist.get("link") == link_sig(lk) and hist.get("underlay"):
-            return {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
+            out = {"floor_id": str(lk.get("floor_id") or ""), **hist["underlay"]}
+            cam = _link_camera(lk)
+            if cam:
+                out["camera"] = cam
+                out["robot_to_m"] = [float(v) for v in lk["to_m"]]
+                out["dreame"] = _dreame(hass, cam)
+            return out
     return None
+
+
+def _link_camera(lk: dict[str, Any]) -> str | None:
+    """The camera a link reads its map from, or None (an image, a file)."""
+    if lk.get("read") in ("camera_png", "camera_attrs") and str(lk.get("ref") or "").startswith("camera."):
+        return str(lk["ref"])
+    return None
+
+
+def _dreame(hass, camera: str) -> bool:
+    """The Dreame integration's camera (a Dreame or MOVA robot): its map data names doors, its rooms their floor type.
+    Only then does Furnish offer Doorways and openings and Floors from the robot."""
+    from .robot_floors import looks_dreame  # noqa: PLC0415
+    from .vacuum_import import plain_attrs  # noqa: PLC0415
+    states = getattr(hass, "states", None)
+    st = states.get(camera) if states is not None else None
+    return bool(st is not None and looks_dreame(plain_attrs(st.attributes)[0]))
 
 
 async def async_read_all(hass) -> None:

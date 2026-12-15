@@ -584,10 +584,16 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             data["atlas_3d_default_v1_applied"] = True
                             # A backup from before the AI map-building switch:
                             # on where the stair finder was (settings_store).
-                            from .settings_store import ai_plans_stamp, room_parts_stamp
+                            from .settings_store import ai_plans_stamp, excluded_since_stamp, room_parts_stamp
                             ai_plans_stamp(data, data)
                             # A backup from before Shades and Thermostats had their own switches: on where Audio was.
                             room_parts_stamp(data, data)
+                            # A backup from before switched-off receivers had a date: since at least today.
+                            excluded_since_stamp(data)
+                            # Points from pinned beacons: a press here stays, and an older backup's switch is
+                            # looked at again below, once calibration is back too.
+                            from .settings_store import auto_points_restored
+                            data = auto_points_restored(store_obj.data or {}, data)
                             # A Pro invite is this install's now, answered or
                             # not: an older backup must not bring one back.
                             from .pro_invite import SETTINGS_KEY as _INVITE_KEY
@@ -617,12 +623,20 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             # from a trial) blanked the key or put the old one
                             # back, locking paid editing. But an expired live
                             # key never beats a working one in the backup, and
-                            # an install with no key takes the backup's.
+                            # an install with no key takes the backup's. The
+                            # same key in both is the live one's to say: what
+                            # the licence server said since (a revocation
+                            # among it) never goes back to the backup's date;
+                            # nor does a key the server refused here come back.
                             _live = store_obj.data or {}
-                            if _licence_rank(_live) >= _licence_rank(data):
+                            from .settings_store import licence_key_hash as _lk_hash
+                            _bk_key = str(data.get("forensics_license_key") or "").strip().upper()
+                            _same_key = bool(_bk_key) and _bk_key == str(_live.get("forensics_license_key") or "").strip().upper()
+                            _refused = bool(_bk_key) and _lk_hash(_bk_key) in (_live.get("license_refused_keys") or [])
+                            if _same_key or _refused or _licence_rank(_live) >= _licence_rank(data):
                                 for _k in ("forensics_license_key", "forensics_license_expires",
                                            "license_tier", "license_addons", "license_addons_until", "license_addons_kept",
-                                           "license_is_trial", "license_plan",
+                                           "license_is_trial", "license_plan", "report_locked_key",
                                            # this home among the key's homes (licence_homes.py):
                                            # a restored token would look like a copy of it
                                            "license_home_token", "license_home_label",
@@ -680,6 +694,11 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # noqa: BLE001 — the restore stands; the robots read again at the next start
         _quiet_error("ws_backup:restore_robot_fleet")
 
+    if restored:
+        # What a backup has on an iBeacon id several beacons send goes to the beacon it belongs to, as it did here.
+        from .shared_beacons import after_restore  # noqa: PLC0415
+        after_restore(hass)
+
     if wled_touched:
         # The hold / reconnect / team-follow listener tracks the restored
         # set of devices, not the one before (it was until a restart).
@@ -698,6 +717,15 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
         _cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         if _cal is not None and hasattr(_cal, "rf_points_changed"):
             _cal.rf_points_changed()
+
+        # Whether this house has points from pinned beacons, now that settings and calibration are both back
+        # (settings_store.auto_points_stamp): asked only where the settings restored don't say.
+        _set = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        try:
+            if _cal is not None and hasattr(_set, "async_auto_points_once"):
+                await _set.async_auto_points_once((_cal.data or {}).get("points", []))
+        except Exception:  # noqa: BLE001 - the next start asks again
+            _quiet_error("ws_backup:restore_auto_points")
 
     # ── Restore map images to disk ────────────────────────────────────────────
     images_restored = 0

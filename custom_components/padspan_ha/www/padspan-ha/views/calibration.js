@@ -93,6 +93,11 @@ tuneSavePlanInit({ mapFracToMetres, metresToMapFrac });
 const { renderResults, calTips } = await import(`./calibration_results.js${new URL(import.meta.url).search}`);
 // Basic's links (views/focus.js): which lead out to an expert screen.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// Which points were taken when other receivers were in use (the points list marks them; display only).
+const { agedPoints } = await import(`./aged_points.js${new URL(import.meta.url).search}`);
+const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
+// The Cleanup card (cleanup_card.js; group robot): the same card is on the robot's card. Optional: without it, none here.
+const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 
 // The line to show when the snapshot holds no radios or devices (#88).
 // "Switch to Live mode" only when the server really said Sample; Live (or a
@@ -203,6 +208,8 @@ export function render(ctx) {
     }, label));
   }
   root.appendChild(tabBar);
+  const autoCard = _autoPointsCard(ctx, el, cs, calData);
+  if (autoCard) root.appendChild(autoCard);
 
   // Opt-in report: each opening of Results (reset when another tab or
   // view is shown), never a poll's redraw.
@@ -1719,6 +1726,26 @@ function _roam(ctx, el, cs, calData) {
 }
 
 // ── Model tab ─────────────────────────────────────────────────────────────────
+// The radio model positions use (fabric_refresh.py): what it was worked out from, and PadSpan's own test of it.
+function _radioModelLine(r) {
+  if (!r || r.why === "too_few" || !["visits", "visits_robot"].includes(r.kind)) return "";
+  const at = (x) => (x && x[r.by]) || {};
+  const now = at(r.scores), was = at(r.before);
+  return tn(r.visits || 0, "Worked out from {n} stay: each beacon at each spot counts once, with its own strength.", "Worked out from {n} stays: each beacon at each spot counts once, with its own strength.")
+    + (now.room_spots && r.why === "better" ? " " + t("PadSpan's own test chose it: {a} of {m} test spots in the right room, {b} before.", { a: now.rooms_right, m: now.room_spots, b: was.rooms_right }) : "")
+    + " " + t("It is worked out again by itself after calibration, a receiver or a wall changes.");
+}
+
+// What the house's own test said of picking a floor by more than its loudest receivers (floor_choice.py, only while
+// "Let calibration help pick the floor" is on).
+function _floorChoiceLine(r) {
+  const f = r && r.floors;
+  if (!f) return "";
+  if (f.why === "too_few") return " " + t("Picking the floor: there are too few calibration spots on two floors to test more than the loudest receivers.");
+  return " " + t("Picking the floor, on {m} spots it had not seen: the loudest receivers were right on {a}, with calibration and distances as well on {b}.", { m: f.spots, a: f.today, b: f.house })
+    + " " + (f.use ? t("That is clearly better, so PadSpan uses them.") : t("That is not clearly better, so PadSpan goes by the loudest receivers."));
+}
+
 // Held-out accuracy (heldout.py), BESIDE the estimate above, never instead:
 // each method tested on calibration spots it had not seen (every point within
 // 1.5 m held out with the spot). qa.js says the same in one line.
@@ -1734,6 +1761,100 @@ function _heldoutLine(el, ho) {
   const better = ho.better === "knn" ? " " + t("Fingerprints did better here.") : ho.better === "spatial" ? " " + t("Spatial did better here.") : "";
   return el("div", { class: "muted", style: "font-size:12px;margin-top:10px;line-height:1.5" },
     t("Tested on spots it hasn't seen: {results}.", { results: parts.join("; ") }) + better);
+}
+
+// ── Automatic points of beacons that are no longer pinned ───────────────────────
+// A pinned beacon's automatic points are PadSpan's own readings of the spot it was pinned at. Unpinning one now takes
+// them with it (ws_fabric_beacon_remove); the ones left by beacons unpinned before that are offered here, the owner's
+// press, after a backup. calibration_get's unpinned_auto: {beacons, points}.
+function _unpinnedAutoCard(ctx, el, calData) {
+  const u = calData && calData.unpinned_auto;
+  if (!u || !u.points) return null;
+  const card = el("div", { class: "card", "data-unpinned-auto": "card" });
+  card.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px" }, t("Points left by beacons that are no longer pinned")));
+  card.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px;line-height:1.5" },
+    tn(u.points, "{n} automatic point is from a beacon that is no longer pinned.", "{n} automatic points are from {b} beacons that are no longer pinned.", { b: u.beacons })
+    + " " + t("PadSpan took them by itself at the spot each beacon was pinned at. PadSpan still uses them, though nothing says those beacons are there now. The points you collected yourself are not touched.")));
+  card.appendChild(_removeUnpinnedButton(ctx, el, u));
+  return card;
+}
+
+/** Remove them: the leftovers above, asked first and after a backup (the Model tab's card and _autoPointsCard). */
+function _removeUnpinnedButton(ctx, el, u) {
+  const btn = el("button", { class: "btn", "data-unpinned-auto": "remove" }, t("Remove them"));
+  btn.addEventListener("click", async () => {
+    if (!confirm(tn(u.points, "Remove {n} automatic point? Calibration is backed up first.", "Remove {n} automatic points? Calibration is backed up first."))) return;
+    btn.disabled = true;
+    try {
+      const r = await ctx.actions.callWS({ type: "padspan_ha/calibration_unpinned_auto_remove" });
+      ctx.state.calibration = await ctx.actions.calibrationGet();
+      ctx.toast(tn(r.removed || 0, "Removed {n} automatic point. A backup was made first.", "Removed {n} automatic points. A backup was made first."));
+    } catch (e) {
+      ctx.toast(t("Nothing was removed: {why}", { why: ctx.helpers.errorText(e) }), true);
+    }
+    ctx.actions.renderRooms();
+  });
+  return btn;
+}
+
+// ── The points PadSpan takes by itself, told once ───────────────────────────────
+// PadSpan is moving away from them (the owner, 2026-12-12: "ease your way out of this, and fix it in the future"; a new
+// house never starts, settings_store.auto_points_stamp). A house that has some is told once, above whichever tab is
+// open, what they are. Nothing changes unless an administrator presses: Stop new ones (Auto-Cal off) or Leave it on;
+// either answer is kept (beacon_auto_told) and the card never comes back. calibration_get's auto_points: {beacons, points}.
+function _autoPointsCard(ctx, el, cs, calData) {
+  const a = calData && calData.auto_points, s = ctx.state.settings;
+  if (!a || !a.points || !s || s.beacon_auto_told === true || tuneLivePhase(ctx.state) === "sample") return null;
+  if (!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin)) return null;
+  const on = s.beacon_auto_calibrate === true;
+  const line = (text) => el("div", { style: "font-size:13px;line-height:1.5;margin-bottom:8px" }, text);
+  const card = el("div", { class: "card", "data-auto-points": "card", style: "margin-bottom:14px" }, [
+    el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px" }, t("Points PadSpan took by itself")),
+    line(tn(a.points, "{n} of your {total} calibration points was taken by PadSpan, not by you.", "{n} of your {total} calibration points were taken by PadSpan, not by you.", { total: (calData.points || []).length })
+      + " " + t("While a beacon is pinned on the map, PadSpan adds a point from it about every ten minutes, at the spot where it is pinned. It doesn't check that the beacon is there.")),
+    line(t("PadSpan is moving away from these points: a calibration point should be a spot where somebody stood with a beacon. A new installation no longer takes them.")),
+    line(on ? t("Nothing changes here unless you choose it. The points you have stay, and positions go on as they are.")
+      : t("Auto-Cal is off here, so PadSpan takes no new ones. The points you have stay, and positions go on as they are.")),
+  ]);
+  const answer = (words, attr, payload, toast, cls) => {
+    const b = el("button", { class: cls, "data-auto-points": attr }, words);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        await ctx.actions.settingsSet({ ...payload, beacon_auto_told: true });
+        if (toast) ctx.toast(toast);
+      } catch (e) {
+        b.disabled = false;
+        ctx.toast(t("Save failed: {why}", { why: ctx.helpers.errorText(e) }), true);
+      }
+    });
+    return b;
+  };
+  const row = el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center" });
+  if (on) {
+    row.appendChild(answer(t("Stop new ones"), "stop", { beacon_auto_calibrate: false }, t("PadSpan takes no more points by itself. The ones you have stay."), "btn"));
+    row.appendChild(answer(t("Leave it on"), "keep", {}, null, "btn inline"));
+  } else row.appendChild(answer(t("OK"), "keep", {}, null, "btn"));
+  card.appendChild(row);
+  // The ones whose beacon is no longer pinned can go: the Model tab's own card and button, offered here too.
+  const u = cs.tab === "model" ? null : calData.unpinned_auto;
+  if (u && u.points) {
+    card.appendChild(el("div", { style: "font-size:13px;line-height:1.5;margin:12px 0 8px" },
+      tn(u.points, "{n} of them is from a beacon that is no longer pinned.", "{n} of them are from beacons that are no longer pinned.")));
+    card.appendChild(_removeUnpinnedButton(ctx, el, u));
+  }
+  return card;
+}
+
+/** Unpin a beacon; its automatic points go with it, after a backup (the server's), and the toast says how many. */
+async function _unpinBeacon(ctx, key) {
+  const r = await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key });
+  if (r && r.auto_removed) {
+    ctx.toast(tn(r.auto_removed, "Unpinned. Its {n} automatic calibration point went with it; a backup was made first.",
+      "Unpinned. Its {n} automatic calibration points went with it; a backup was made first."));
+    if (ctx.state.calibration) ctx.state.calibration = await ctx.actions.calibrationGet();
+  }
+  return r;
 }
 
 function _modelTab(ctx, el, cs, calData) {
@@ -1776,6 +1897,8 @@ function _modelTab(ctx, el, cs, calData) {
     }, t("Last computed: {when}", { when: model.last_computed })));
   }
   wrap.appendChild(computeCard);
+  const leftCard = tuneLivePhase(ctx.state) === "sample" ? null : _unpinnedAutoCard(ctx, el, calData);
+  if (leftCard) wrap.appendChild(leftCard);
 
   // Actions (Export / Import / Clear All). Built before the empty-state
   // return too: with no points is exactly when Import is needed.
@@ -2056,6 +2179,8 @@ function _modelTab(ctx, el, cs, calData) {
     plCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:10px" }, t("Signal vs distance")));
     plCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
       t("RSSI = RSSI_1m − 10 · n · log₁₀(d). n > 3 = heavy attenuation (walls/floors). R² > 0.7 = reliable fit.")));
+    const radioLine = (_radioModelLine(calData.radio) + _floorChoiceLine(calData.radio)).trim();
+    if (radioLine) plCard.appendChild(el("div", { style: "font-size:12px;margin-bottom:10px" }, radioLine));
     const tbody = el("tbody");
     for (const [src, fit] of Object.entries(model.path_loss)) {
       const rSqColor = fit.r_squared >= 0.7 ? "#52b788" : fit.r_squared >= 0.4 ? "#f59e0b" : "#dc2626";
@@ -2106,10 +2231,24 @@ function _modelTab(ctx, el, cs, calData) {
     el("div", { style: "font-weight:700;font-size:14px" }, t("Calibration Points")),
     el("span", { class: "badge", style: "margin-left:8px" }, pts.length),
   ]));
+  // Points from before the house's receivers changed: said and marked, nothing more (aged_points.js).
+  const age = ctx.state.dataMode === "live" ? agedPoints(pts, [...(ctx.state.live?.snapshot?.ble?.radios || []),
+    // One placed on the map is the house's own, offline just now or not.
+    ...(ctx.state.live?.snapshot?.ble?.radios || []).length ? Object.keys(ctx.state.model?.scanner_positions_m || {}).map(source => ({ source })) : []]) : null;
+  const ageLines = !age ? [] : [
+    age.aged ? t("{n} of {total} points were taken when other receivers were in use.", { n: age.aged, total: age.total })
+      + (age.auto ? " " + t("The points PadSpan takes by itself at pinned beacons are not counted.") : "") : "",
+    age.undated ? tn(age.undated, "{n} point holds no date, so PadSpan can't tell which receivers were in use then.",
+      "{n} points hold no date, so PadSpan can't tell which receivers were in use then.") : "",
+  ].filter(Boolean);
+  if (ageLines.length) {
+    ptsCard.appendChild(el("div", { class: "muted", "data-aged-points": "line", style: "font-size:12px;margin-bottom:10px;line-height:1.5" }, ageLines.join(" ")));
+  }
   const ptsList = el("div", { style: "display:flex;flex-direction:column;gap:4px;max-height:320px;overflow-y:auto" });
   for (const pt of [...pts].reverse()) {
     const mapName = maps.find(m => m.id === pt.map_id)?.name || pt.map_id || "?";
     const sc = pt.scanner_readings?.length || 0;
+    const mark = age && age.marks.get(pt.id);
     const rowWrap = el("div", {
       style: "display:flex;align-items:center;gap:8px;padding:6px 8px;background:#0a150e;border:1px solid #1b3526;border-radius:8px"
     });
@@ -2117,7 +2256,10 @@ function _modelTab(ctx, el, cs, calData) {
       el("div", { style: "font-size:12px;font-weight:600" }, pt.label || pt.room || t("Unlabeled")),
       el("div", { style: "font-size:11px;color:#78909c" },
         `${mapName} · ${tn(sc, "1 receiver", "{n} receivers")} · ${pt.collected_at?.slice(0, 10) || ""}`),
-    ]));
+      mark && mark.aged ? el("div", { "data-aged-points": "mark", style: "font-size:11px;color:#fbbf24",
+        title: t("Receivers that heard this point: {heard}. Still in the house: {still}. Today's receivers that never heard it: {never}.", mark) },
+        t("taken with other receivers")) : null,
+    ].filter(Boolean)));
     const delWrap = el("div");
     const makeDelBtn = () => {
       const b = el("button", { class: "btn tiny" }, t("Delete"));
@@ -2147,6 +2289,23 @@ function _modelTab(ctx, el, cs, calData) {
   }
   ptsCard.appendChild(ptsList);
   wrap.appendChild(ptsCard);
+  // The Cleanup card (the owner, 2026-12-11: "Put that card in both locations"): suspected bad points and receivers,
+  // each change careful and undoable; an administrator's. One card kept across redraws, so an open list stays open.
+  if (CU && ctx.hass && ctx.hass.user && ctx.hass.user.is_admin) {
+    if (!ctx.state._cleanupCard) {
+      ctx.state._cleanupCard = CU.createCleanupCard({ callWS: (m) => ctx.actions.callWS(m), toast: (m, bad) => ctx.toast(m, bad),
+        ask: async (q) => (typeof confirm === "function" ? confirm(q) : false), errorText: (e) => ctx.helpers.errorText(e) });
+    }
+    const card = ctx.state._cleanupCard;
+    wrap.appendChild(card.node);
+    if (ctx.state._cleanupAsked) {      // the Overview's location line sent here (location_health.js): the card opens
+      ctx.state._cleanupAsked = false;
+      setTimeout(() => {
+        if (card.node.scrollIntoView) card.node.scrollIntoView({ behavior: "smooth", block: "start" });
+        card.open().catch((e) => ctx.toast(ctx.helpers.errorText(e), true));
+      }, 0);
+    }
+  }
 
   wrap.appendChild(_actionsCard());
 
@@ -2261,7 +2420,8 @@ function _matrixTab(ctx, el, cs, calData) {
         el("td", { style: "font-size:11px" }, deviceName(o, o.key)),
         el("td", { class: "muted", style: "font-size:11px" }, o.room || "—"),
         el("td", { style: "font-family:monospace;font-size:11px" }, o.anchor_drift_m != null ? `${o.anchor_drift_m}m` : "—"),
-        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[sev]}` }, ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
+        el("td", { style: `font-size:11px;font-weight:700;color:${driftColor[sev]}` },
+          ({ ok: t("OK"), warn: t("WARN"), bad: t("BAD"), unknown: t("UNKNOWN") })[sev] || sev.toUpperCase()),
       ]));
     }
     driftCard.appendChild(el("table", { class: "table" }, [
@@ -2622,7 +2782,7 @@ function _tuneTab(ctx, el, cs, calData) {
   wrap.appendChild(el("div", { class: "card", style: "border-color:#52b788" }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px;color:#52b788" }, t("Receiver Position Tuning")),
     el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5" },
-      t("Drag BLE receiver markers to match their real-world positions. The 3D view matches the Overview map. Saves go to the room and receiver layout.")),
+      t("Drag BLE receiver markers to match their real-world positions. This tilted map stacks the floors with the Overview's saved Gap and L/R. Saves go to the room and receiver layout.")),
   ]));
 
   // ── Constants & state ─────────────────────────────────────────────────────
@@ -3171,7 +3331,7 @@ function _tuneTab(ctx, el, cs, calData) {
   gapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   gapLbl.textContent = String(ts.fg);
   const gapSlider = document.createElement("input");
-  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "340"; gapSlider.step = "10";
+  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "420"; gapSlider.step = "10";
   gapSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
   gapSlider.value = String(ts.fg);
   gapSlider.addEventListener("input", () => {
@@ -3192,7 +3352,7 @@ function _tuneTab(ctx, el, cs, calData) {
   hgLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   hgLbl.textContent = String(ts.hg);
   const hgSlider = document.createElement("input");
-  hgSlider.type = "range"; hgSlider.min = "-120"; hgSlider.max = "120"; hgSlider.step = "10";
+  hgSlider.type = "range"; hgSlider.min = "-520"; hgSlider.max = "520"; hgSlider.step = "10";
   hgSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
   hgSlider.value = String(ts.hg);
   hgSlider.addEventListener("input", () => {
@@ -3637,7 +3797,7 @@ function _tuneTab(ctx, el, cs, calData) {
   function _refreshPlaceBanner() {
     if (ts.pendingPlace) {
       const nm = ts.pendingPlace.shown || ts.pendingPlace.name || ts.pendingPlace.source || t("radio");
-      placeBanner.innerHTML = `<b style="color:#52b788">${_esc(t("Double-click"))}</b> ${_esc(t("on the 3D map to place {name}")).replace("{name}", `<b style="color:#fbbf24">${_esc(nm)}</b>`)} &nbsp; <span role="button" tabindex="0" style="color:#94a3b8;cursor:pointer;text-decoration:underline" id="_cancelPlace">${_esc(t("Cancel"))}</span>`;
+      placeBanner.innerHTML = `<b style="color:#52b788">${_esc(t("Double-click"))}</b> ${_esc(t("on the tilted map to place {name}")).replace("{name}", `<b style="color:#fbbf24">${_esc(nm)}</b>`)} &nbsp; <span role="button" tabindex="0" style="color:#94a3b8;cursor:pointer;text-decoration:underline" id="_cancelPlace">${_esc(t("Cancel"))}</span>`;
       placeBanner.style.display = "block";
       const cancelEl = placeBanner.querySelector("#_cancelPlace");
       if (cancelEl) cancelEl.addEventListener("keydown", ctx.helpers.asButton.onkeydown);
@@ -3676,7 +3836,7 @@ function _tuneTab(ctx, el, cs, calData) {
 
     const hint = document.createElement("div");
     hint.style.cssText = "font-size:11px;color:#94a3b8;margin-bottom:8px";
-    hint.textContent = t("Click an unplaced radio, then double-click on the 3D map to place it. Click a placed radio to select it in the 3D view.");
+    hint.textContent = t("Click an unplaced radio, then double-click on the tilted map to place it. Click a placed radio on the map to select it.");
     radiosCard.appendChild(hint);
 
     // Build lookup: which map(s) each radio is placed on
@@ -3885,13 +4045,13 @@ function _showPosHelp(ctx) {
     <ul style="margin:0 0 12px;padding-left:20px">
       <li><b>${E(t("Calibration reference"))}</b> &mdash; ${E(t("PadSpan records which Bluetooth scanners can see this beacon at this position, and how strong the signal is. Over time, this builds a radio fingerprint database that maps signal strengths to physical locations."))}</li>
       <li><b>${E(t("Matching to calibration points"))}</b> &mdash; ${E(t("When PadSpan sees a device with similar signal readings to a known calibration point, it estimates the device's position using k-Nearest Neighbors (k-NN). More pinned beacons at accurate positions = better positioning accuracy."))}</li>
-      <li><b>${E(t("Sub-room tracking"))}</b> &mdash; ${E(t("Unlike room-level presence which only knows \"Kitchen\" or \"Living Room\", these positions enable within-room tracking on the 3D map — showing exactly where in the room a device is, not just which room."))}</li>
+      <li><b>${E(t("Sub-room tracking"))}</b> &mdash; ${E(t("Unlike room-level presence which only knows \"Kitchen\" or \"Living Room\", these positions enable within-room tracking on the map — showing exactly where in the room a device is, not just which room."))}</li>
     </ul>
     <p style="margin:0 0 12px;border-top:1px solid #1b3526;padding-top:10px">
       <b style="color:#60a5fa">${E(t("How to set accurate positions:"))}</b>
     </p>
     <ol style="margin:0 0 12px;padding-left:20px">
-      <li>${E(t("Drag the beacon diamond on the 3D map to where the physical device actually is in your home."))}</li>
+      <li>${E(t("Drag the beacon diamond on the tilted map to where the physical device actually is in your home."))}</li>
       <li>${E(t("Use room boundaries as visual guides — the detected room updates in real time as you drag."))}</li>
       <li>${E(t("Multiple beacons spread across different rooms and positions give PadSpan more reference points, dramatically improving positioning accuracy."))}</li>
       <li>${E(t("After placing, PadSpan automatically collects calibration data every 10 minutes by recording RSSI readings at the pinned position."))}</li>
@@ -4000,7 +4160,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       ctx.helpers.helpBtn("calibration_beacon"),
     ]),
     el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5" },
-      t("Mark where beacons (AirTags, Tiles, key fobs) are right now on the 3D floor stack. Drag a beacon to reposition it — a 60-second capture of what the receivers hear starts automatically. After the timer finishes, calibration data is saved. A beacon you place from the list is pinned there as a fixed beacon, unless PadSpan knows it moves (a phone with its IRK, a Find My tag it has followed across an address change, anything you follow): that one goes back to live tracking after the capture, as does a labelled device shown at its room's centre. Moving a beacon that is already pinned moves its pin. Follow a tag that moves before placing it. Green circles show scanner positions for reference.")),
+      t("Mark where beacons (AirTags, Tiles, key fobs) are right now on the tilted map. Drag a beacon to reposition it — a 60-second capture of what the receivers hear starts automatically. After the timer finishes, calibration data is saved. A beacon you place from the list is pinned there as a fixed beacon, unless PadSpan knows it moves (a phone with its IRK, a Find My tag it has followed across an address change, anything you follow): that one goes back to live tracking after the capture, as does a labelled device shown at its room's centre. Moving a beacon that is already pinned moves its pin. Follow a tag that moves before placing it. Green circles show scanner positions for reference.")),
   ]));
 
   // ── Constants & state ─────────────────────────────────────────────────────
@@ -4618,7 +4778,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         }
         // Un-pin from the fabric first — a batch save never deletes.
         try {
-          if (tm.bk.key) await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key: tm.bk.key });
+          if (tm.bk.key) await _unpinBeacon(ctx, tm.bk.key);
           // No longer an existing pin: placed again, it is judged as new (a phone is held back).
           if (tm.bk.key && ctx.state.model && ctx.state.model.beacon_positions_m) delete ctx.state.model.beacon_positions_m[tm.bk.key];
         } catch(_) {}
@@ -4669,7 +4829,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   gapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   gapLbl.textContent = String(bs.fg);
   const gapSlider = document.createElement("input");
-  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "340"; gapSlider.step = "10";
+  gapSlider.type = "range"; gapSlider.min = "60"; gapSlider.max = "420"; gapSlider.step = "10";
   gapSlider.style.cssText = "width:110px;accent-color:#5eead4;vertical-align:middle;cursor:pointer";
   gapSlider.value = String(bs.fg);
   gapSlider.addEventListener("input", () => {
@@ -4690,7 +4850,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   hgLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   hgLbl.textContent = String(bs.hg);
   const hgSlider = document.createElement("input");
-  hgSlider.type = "range"; hgSlider.min = "-120"; hgSlider.max = "120"; hgSlider.step = "10";
+  hgSlider.type = "range"; hgSlider.min = "-520"; hgSlider.max = "520"; hgSlider.step = "10";
   hgSlider.style.cssText = "width:110px;accent-color:#5eead4;vertical-align:middle;cursor:pointer";
   hgSlider.value = String(bs.hg);
   hgSlider.addEventListener("input", () => {
@@ -4890,8 +5050,8 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   ctrlRow.appendChild(saveBtn);
   ctrlRow.appendChild(resetBtn);
 
-  // Auto-calibrate toggle
-  const autoCal = ctx.state.settings?.beacon_auto_calibrate !== false;
+  // Auto-calibrate toggle: only the points PadSpan takes by itself. Off in a new house (settings_store.auto_points_stamp).
+  const autoCal = ctx.state.settings?.beacon_auto_calibrate === true;
   const toggleLbl = document.createElement("span");
   toggleLbl.style.cssText = "font-size:12px;color:#94a3b8;margin-left:4px";
   toggleLbl.textContent = t("Auto-Cal:");
@@ -5272,15 +5432,15 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       // This one known to move, and not pinned: say so, not nothing.
       const mine = res.busy ? [] : res.held.filter(h => h.key === bkObj.key);
       if (res.busy) ctx.toast(t("Beacon position not saved yet - press Save"), true);
-      else if (mine.length) ctx.toast(tuneBeaconHeldText(mine, ctx.state.settings?.beacon_auto_calibrate !== false));
+      else if (mine.length) ctx.toast(tuneBeaconHeldText(mine));
       else if (res.refused.length) ctx.toast(t("Beacon position not saved: this map isn't placed in metres yet. Place it in Mapping first."), true);
       else if (res.failed.length) ctx.toast(t("Beacon position not saved — press Save to retry"), true);
       _refreshDirtyLabel();
     } catch (e) {
       console.warn("[PadSpan] auto-save failed:", e);
     }
-    const autoCal = ctx.state.settings?.beacon_auto_calibrate !== false;
-    if (autoCal) _startLiveTimer(bkObj, mapId);
+    // Somebody just put this beacon here: its one reading is taken whatever Auto-Cal says (that is only PadSpan's own).
+    _startLiveTimer(bkObj, mapId);
   }
 
   // ── Per-beacon live timer: 60s independent RSSI capture ────────────────
@@ -5594,7 +5754,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   function _refreshPlaceBanner() {
     if (bs.pendingPlace) {
       const nm = bs.pendingPlace.label || bs.pendingPlace.key || t("beacon");
-      const say = bs._relocating ? t("on the 3D map to relocate {name}") : t("on the 3D map to mark the current location of {name}");
+      const say = bs._relocating ? t("on the tilted map to relocate {name}") : t("on the tilted map to mark the current location of {name}");
       placeBanner.innerHTML = `<b style="color:#f59e0b">${_esc(t("Double-click"))}</b> ${_esc(say).replace("{name}", `<b style="color:#5eead4">${_esc(nm)}</b>`)} &nbsp; <span role="button" tabindex="0" style="color:#94a3b8;cursor:pointer;text-decoration:underline" id="_cancelBkPlace">${_esc(t("Cancel"))}</span>`;
       placeBanner.style.display = "block";
       const cancelEl = placeBanner.querySelector("#_cancelBkPlace");
@@ -5684,7 +5844,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       if (typeof obj.x_frac === "number" && typeof obj.y_frac === "number") {
         srvParts.push(`x ${(obj.x_frac * 100).toFixed(1)}%, y ${(obj.y_frac * 100).toFixed(1)}%`);
 
-        if (obj.knn_confidence != null) srvParts.push(t("{pct}% conf", { pct: (obj.knn_confidence * 100).toFixed(0) }));
+        if (PL.placedLine(obj).text) srvParts.push(PL.placedLine(obj).text);
         if (obj.room) srvParts.push(`room: ${obj.room}`);
       }
       if (srvParts.length) {
@@ -5764,7 +5924,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         try {
           // Un-pin from the fabric first — a batch save never deletes.
           if (removedBk && removedBk.key) {
-            await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key: removedBk.key });
+            await _unpinBeacon(ctx, removedBk.key);
             // No longer an existing pin: placed again, it is judged as new.
             if (ctx.state.model && ctx.state.model.beacon_positions_m) delete ctx.state.model.beacon_positions_m[removedBk.key];
           }
@@ -5879,7 +6039,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
 
     const hint0 = document.createElement("div");
     hint0.style.cssText = "font-size:11px;color:#94a3b8;margin-bottom:8px";
-    hint0.textContent = t("Click to select for placement, then double-click on the 3D map. Hide irrelevant objects with ×.");
+    hint0.textContent = t("Click to select for placement, then double-click on the tilted map. Hide irrelevant objects with ×.");
     availCard.appendChild(hint0);
 
     // Build lookup: which objects are already pinned
@@ -6087,7 +6247,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       } else if (bk.key && !bk._tracked) {
         const pinLab = document.createElement("label");
         pinLab.style.cssText = "display:flex;align-items:center;gap:4px;font-size:10px;color:#cbd5e1;padding-left:16px;cursor:pointer";
-        pinLab.title = t("A pinned beacon keeps this room and adds calibration points here. Pin only a beacon that never moves.");
+        pinLab.title = t("A pinned beacon keeps this room. Pin only a beacon that never moves.");
         const pinCb = document.createElement("input");
         pinCb.type = "checkbox";
         pinCb.checked = bk._pin === true;
@@ -6120,7 +6280,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
           const origMap = maps_list.find(m => m.id === map.id);
           if (origMap) {
             // Un-pin from the fabric first — a batch save never deletes.
-            if (bk.key) await ctx.actions.callWS({ type: "padspan_ha/fabric_beacon_remove", key: bk.key });
+            if (bk.key) await _unpinBeacon(ctx, bk.key);
             // No longer an existing pin: placed again, it is judged as new.
             if (bk.key && ctx.state.model && ctx.state.model.beacon_positions_m) delete ctx.state.model.beacon_positions_m[bk.key];
             bs.dirtyMaps[map.id] = false;
@@ -6271,7 +6431,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
       metricsRow.appendChild(posMetric);
       if (obj?.rssi != null) addMetric(t("RSSI:"), `${obj.rssi} dBm`, obj.rssi > -70 ? "#52b788" : obj.rssi > -85 ? "#f59e0b" : "#f87171");
       if (obj?.age_s != null) addMetric(t("Seen:"), t("{n}s ago", { n: Math.round(obj.age_s) }), obj.age_s < 30 ? "#52b788" : obj.age_s < 120 ? "#f59e0b" : "#f87171");
-      if (obj?.knn_confidence != null) addMetric(t("Conf:"), `${(obj.knn_confidence*100).toFixed(0)}%`, obj.knn_confidence > 0.7 ? "#52b788" : "#f59e0b");
+      if (obj && PL.placedLine(obj).text) addMetric(t("Spot:"), PL.placedWord(obj).text, PL.placedWord(obj).colour);
       if (obj?.sources?.length) addMetric(t("Radios:"), String(obj.sources.length));
       rightCol.appendChild(metricsRow);
 

@@ -134,8 +134,9 @@ def test_sanitize_showcase_presets_carries_the_layout_trio_when_present():
         overview_iso_floor_gap=999, overview_iso_horiz_gap=-999, overview_iso_focus=2,
     )])
     v = out[0]["values"]
-    assert v["overview_iso_floor_gap"] == 340
-    assert v["overview_iso_horiz_gap"] == -120
+    # The sliders' range, widened 2026-12-13 to the Atlas's fit (atlas_fit.js SPACING 60-420, SIDEWAYS ±520).
+    assert v["overview_iso_floor_gap"] == 420
+    assert v["overview_iso_horiz_gap"] == -520
     assert v["overview_iso_focus"] == 2
 
 

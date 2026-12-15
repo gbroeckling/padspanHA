@@ -97,7 +97,7 @@ hide the rail). The Atlas itself is in <a href="/manual/the-atlas/">chapter 15</
 <div style="overflow-x:auto">
 <table>
   <tr><th>Address</th><th>What it does</th></tr>
-  <tr><td><code>/padspan-ha?kiosk=1</code></td><td>Hides PadSpan's own menu and bars, and never shows trial or invite offers</td></tr>
+  <tr><td><code>/padspan-ha?kiosk=1</code></td><td>Hides PadSpan's own menu and bars, and never shows trial or invite offers; the Overview becomes a wall screen (below)</td></tr>
   <tr><td><code>/padspan-ha?view=follow</code></td><td>Opens on one screen (<code>overview</code>, <code>follow</code>, <code>traceback</code>, <code>maps</code>…), whatever the browser last used</td></tr>
   <tr><td><code>/padspan-ha?view=maps&amp;tab=lights&amp;light=light.kitchen</code></td><td>Opens Mapping → Atlas builder with one light picked</td></tr>
 </table>
@@ -106,10 +106,32 @@ hide the rail). The Atlas itself is in <a href="/manual/the-atlas/">chapter 15</
 too, use a kiosk add-on (such as kiosk-mode from HACS) or the tablet's kiosk browser.</p>
 <p><b>After an update</b>, a screen opened with <code>?kiosk=1</code> reloads itself once, so it never runs old code.
 Any other browser shows a bar with a <b>Reload</b> button instead.</p>
+<h2 id="the-overview-as-a-wall-padspan-hakiosk1">The Overview as a wall: <code>/padspan-ha?kiosk=1</code></h2>
+<p>Open the Overview with <code>?kiosk=1</code> and it becomes a wall screen, as the Atlas does:</p>
+<ul>
+<li>the map fills the screen, its floors arranged for that screen's shape (the saved <b>Gap</b> and <b>L/R</b>
+are left as they are), with <b>People in building</b> and the counts of rooms, devices, receivers and
+calibration points in a column beside it;</li>
+<li>the column, the map's labels and its buttons grow with the screen, as the Atlas's do;</li>
+<li>the buttons over the map fade 30 seconds after the last touch, and come back with the next; what sets
+things up (Gap, L/R, Save, Reset, Fit to screen, the lists, the help) isn't on a wall, nor are the
+cards and banners;</li>
+<li>Home Assistant's sidebar is hidden on that browser, and the screen is kept awake as on the Atlas's
+wall; night dimming and the burn-in shift (<b>Settings → Atlas → Wall screens</b>) apply too.</li>
+</ul>
+<p>It is a wall at the same tier as the Atlas's plain wall mode. With <b>Show the Atlas as Overview</b> on,
+the Overview is the Atlas, and <code>/padspan-lights?kiosk=1</code> is its wall.</p>
 <h2 id="wall-mode-padspan-lightskiosk1">Wall mode: <code>/padspan-lights?kiosk=1</code></h2>
 <p>Open the Atlas page with <code>?kiosk=1</code> and it becomes a wall:</p>
 <ul>
-<li>the whole house fits the screen, every floor top to bottom, and the header goes;</li>
+<li>the house opens a little closer than the whole house, so it uses the screen's width: the top and
+bottom floors are cut a bit, and the header goes. Zoom or move it by hand and that screen keeps it,
+restarts included (<b>100%</b> shows the whole house, and is kept the same way). <b>Edgecut</b> in its
+<b>⋯</b> list goes further and cuts the left and right too. <b>Puzzle pieces</b> in the same list (off until
+ticked) draws every floor as a piece the shape of its rooms, a floor in separate parts as one piece a
+part, each slanted, leaning its own way and sized on its own, fitted together to fill the screen, every
+room in sight and clear of the screen's round buttons, each piece named on its tab. The screen works it
+out in a few seconds the first time and keeps it;</li>
 <li>the rail, the legends, the 3D view's bars and room names and the rain grow with the screen: their
 usual size on 1080p, twice that on 4K, so it reads from across the room;</li>
 <li>the screen is kept awake while the page is open, if Home Assistant is reached over HTTPS (or on the

@@ -75,7 +75,7 @@ _GONE_UI = [
     (re.compile(r"\b(?:Set|Unset|Change) Master\b|\bas Master\b|\bMaster Map\b"),
      "the master map and its buttons were deleted in v0.38.0"),
     (re.compile(r"\bAlignment tabs?\b|\bMap(?:s|ping) *(?:→|\u2192) *Alignment\b"),
-     "there is no Alignment tab — alignment is under Mapping → 3D Stack"),
+     "there is no Alignment tab — alignment is under Mapping → Line up floors"),
 ]
 
 

@@ -18,7 +18,7 @@ button explains it in the panel.
 | **Presence** | For experts: which rooms each device has been seen in, and what each receiver hears. | – |
 | **Monitor** | What PadSpan hears, in numbers, and Export for support. | – |
 | **Setup** | The steps from a floor plan to a calibrated map, in order. | – |
-| **Mapping** | Floor plans, their scale, rooms, receivers, floors, and the Atlas builder. | **Library**, **Upload**, **Edit**, **3D Stack**, **Layout**, **Atlas builder**, **Export**, **Help**, **Furnish (with Live Aboard on)** |
+| **Mapping** | Floor plans, their scale, rooms, receivers, floors, and the Atlas builder. | **Library**, **Upload**, **Edit**, **Line up floors**, **Layout**, **Atlas builder**, **Export**, **Help**, **Furnish (with Live Aboard on)** |
 | **Rooms** | Every room's settings in one place: colour, outline, ceiling height, receivers, who is in it. | – |
 | **Receivers** | Every receiver in one table: room, floor, height, signal adjustment, status. | – |
 | **Settings** | Every setting, in tabs. | **Appearance**, **Scanner Map**, **Tracking**, **Features**, **AI**, **Atlas**, **UI Structure**. **Tracking** is in sections: Rooms and timing, Phones and guest tags, What the panel shows, Positioning and calibration, Receivers, Performance, Home Assistant and integrations, Privacy, updates and feedback |

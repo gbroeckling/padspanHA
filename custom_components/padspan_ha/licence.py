@@ -289,9 +289,9 @@ def addon_allowed(settings: dict[str, Any] | None, key_active: bool, name: str, 
     return any(_held(d, n, now) for n in one)
 
 
-def _held(d: dict[str, Any], name: str, now: Any) -> bool:
-    """Whether the key carries add-on `name` now: until its own end plus the grace a key gets; with no end known,
-    the server's list of running add-ons decides."""
+def _held(d: dict[str, Any], name: str, now: Any, grace_days: int | None = None) -> bool:
+    """Whether the key carries add-on `name` now: until its own end plus the grace a key gets (grace_days, the key's
+    PRO_GRACE_DAYS when not given); with no end known, the server's list of running add-ons decides."""
     end = normalize_addons_until(d.get("license_addons_until")).get(name)
     if end:
         from datetime import datetime, timedelta, timezone  # noqa: PLC0415
@@ -302,13 +302,50 @@ def _held(d: dict[str, Any], name: str, now: Any) -> bool:
             when = None
         if when is not None:
             when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-            return (now or datetime.now(timezone.utc)) < when + timedelta(days=PRO_GRACE_DAYS)
+            grace = PRO_GRACE_DAYS if grace_days is None else grace_days
+            return (now or datetime.now(timezone.utc)) < when + timedelta(days=grace)
     return name in normalize_addons(d.get("license_addons"))
 
 
 def addons_allowed(settings: dict[str, Any] | None, key_active: bool) -> list[str]:
     """Every add-on addon_allowed() lets this install use, in ADDONS order."""
     return [a for a in ADDONS if addon_allowed(settings, key_active, a)]
+
+
+def addons_running(settings: dict[str, Any] | None, now: Any = None) -> list[str]:
+    """The add-ons the stored key holds and that have not ended, without the grace a key gets after its end, in ADDONS
+    order: what the licence server counts as running. The pair price (views/editions.js addonPriceFor) is offered only
+    for these, as the server charges it only while the other add-on runs. The settings payload's addons_running."""
+    d = settings or {}
+    if not str(d.get("forensics_license_key") or "").strip():
+        return []
+    return [a for a in ADDONS if _held(d, a, now, grace_days=0)]
+
+
+def pay_ref(key: Any) -> str:
+    """The key's reference for the licence server's Buy link (`r`): the first 20 hex characters of
+    sha256("padspan-pay|" + the key in capitals), "" for no key. It names the key to pay onto and can't be turned back
+    into it; the settings payload carries it as license_pay_ref, never the key (views/editions.js buyLink)."""
+    k = str(key or "").strip().upper()
+    if not k:
+        return ""
+    import hashlib  # noqa: PLC0415
+    return hashlib.sha256(("padspan-pay|" + k).encode()).hexdigest()[:20]
+
+
+# The licence server's answers that refuse this home or its key (valid: false): the daily check records each as the
+# key's end now, so Pro stops after the grace any key gets (update_check._keep_answer). needs_report and
+# activation_rate are a home the key doesn't count, such as a copy of a home (the owner, 2026-12-04: "treat it as a
+# refusal"). A status not here and not in NOT_A_REFUSAL is one this PadSpan doesn't know: it changes nothing.
+REFUSALS: tuple[str, ...] = ("expired", "invalid", "removed", "homes_frozen", "activation_limit", "needs_all_reports",
+                             "needs_report", "activation_rate")
+# Of them, the ones about the key itself rather than this home: a restore never brings such a key back
+# (ws_backup, license_refused_keys).
+KEY_REFUSALS: tuple[str, ...] = ("expired", "invalid")
+# A home the key doesn't count (a copy of a home): the licence card says so in place of "expired" (settings.js).
+COPY_REFUSALS: tuple[str, ...] = ("needs_report", "activation_rate")
+# Not a refusal: an add-on key whose add-ons are all newer than this PadSpan. The key stays as it is, never Pro.
+NOT_A_REFUSAL: tuple[str, ...] = (NEEDS_UPDATE,)
 
 
 def hass_addon_allowed(hass: Any, name: str) -> bool:

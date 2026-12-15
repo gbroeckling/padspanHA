@@ -121,6 +121,15 @@ ein Grundriss geht so, wie er ist, mit allem, was darauf steht. Alles darüber:
 - **Hersteller von Geräten**: PadSpan nennt den Hersteller eines Geräts aus dem, was das Gerät
   aussendet, und aus Listen, die in PadSpan eingebaut sind. Dafür wird nichts irgendwohin geschickt.
 - **Namen von Gästen**: nicht im Nutzungsbericht und nicht in einem PadSpan-Backup.
+- **Eine Nachricht an jemanden** (Nachricht an eine Person,
+  [Kapitel 13](13-alerts.md#nachricht-an-eine-person)): PadSpan bewahrt ihre Worte nur auf, solange
+  sie auf ihre Zustellung wartet, höchstens 12 Stunden, und nie im Nutzungsbericht, im Protokoll
+  oder in einem PadSpan-Backup. Home Assistant selbst zeichnet den Aufruf auf, der sie spricht oder
+  sendet, mit ihren Worten, wie bei jeder Automation, die spricht oder benachrichtigt, so lange
+  sein Recorder Ereignisse aufbewahrt (10 Tage, wenn du das nicht geändert hast); diese
+  Aufzeichnung ist in den Backups von Home Assistant. Die Worte gehen an die Sprachausgabe und die
+  Benachrichtigungsdienste von Home Assistant, um gesprochen oder gesendet zu werden: Mit einer
+  Cloud-Stimme oder einer Benachrichtigung an ein Handy verlassen sie über diese das Haus.
 - **Die Figuren von Personen** in Live Aboard: nur in der 3D-Datei dieses Hauses, nie geteilt.
 - **Diagnose und Export for support**: entstehen auf deinem Rechner und gehen nur dorthin, wohin du
   sie schickst ([Kapitel 27](27-getting-help.md)).

@@ -51,6 +51,8 @@ export const PARTS = {
   roomWalk:    { view: "settings", tab: "presence", part: "room_walk", title: "Walk a Room (Calibration)", cardSaysTitle: true },
   // Setup's "Track your phone or watch": the phone wizard on Bluetooth → IRK Manager (views/bluetooth.js).
   phoneWizard: { view: "bluetooth", tab: "irk_panel", part: "phone_wizard", title: "Track your phone", cardSaysTitle: true },
+  // The Overview's iPhone row: Setup opens the key reader's steps of that wizard (views/iphone_irk.js openIphoneSetup).
+  iphoneCapture: { view: "bluetooth", tab: "irk_panel", part: "iphone_capture", title: "Track your iPhone" },
   // The Overview's Control4 card: Settings' OS 2 Local for Control4 card (views/c4local.js).
   c4local:     { view: "settings", tab: "presence", part: "c4local", title: "OS 2 Local for Control4", cardSaysTitle: true },
 };
@@ -95,6 +97,14 @@ export function openFocus(ctx, f) {
   // so the opt-in report's tab:maps/<tab> count stays as it was.
   if (!basic && f.view === "maps" && ctx.actions.setMapsTab) { ctx.actions.setMapsTab(f.tab); return; }
   ctx.actions.renderRooms();
+}
+
+/** The usage report's card ("Help improve PadSpan"), where the user turns the report on: in Basic just that card;
+ *  in Advanced / Development Settings → Tracking with the card's section open, scrolled to it (settings.js
+ *  _settingsPart). It opens the card only: the user turns the report on there. */
+export function openUsageReport(ctx) {
+  if (expertLinks(ctx.state)) { ctx.state._presenceReveal = "privacy"; ctx.state._settingsPart = PARTS.usageReport.part; }
+  openFocus(ctx, PARTS.usageReport);
 }
 
 /** "← Back": the screen the link was on, or the focused view it came from. */

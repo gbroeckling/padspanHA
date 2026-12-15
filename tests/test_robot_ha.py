@@ -90,7 +90,7 @@ def test_no_robot_picked_or_an_address_set_never_reads_the_registries(monkeypatc
     # Its status is a Valetudo robot's, with none of the new keys, and still reads no registry.
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h, rooms=True)).result
     assert not {"driver", "robots"} & set(r) and "raw" not in r["state"] and reg.reads == 0
-    assert set(r["robot"]) == {"url", "auth", "use", "applied", "wifi_moving", "wifi_moving_n"}
+    assert set(r["robot"]) == {"url", "auth", "level", "level_picked", "applied", "wifi_moving", "wifi_moving_n"}
     # With the address gone, the robot picked in Home Assistant.
     vs.data["robot"]["url"] = ""
     drv = vr.driver_for(h, vs)
@@ -242,7 +242,7 @@ def test_a_robot_home_assistant_says_is_unavailable(monkeypatch):
             h.states.remove("vacuum.roomba")
         with pytest.raises(vr.RobotError) as e:
             asyncio.run(drv.state())
-        assert e.value.code == "unavailable" and str(e.value) == "Home Assistant says the robot is unavailable"
+        assert e.value.code == "unavailable" and str(e.value) == "Home Assistant says the robovac is unavailable"
         with pytest.raises(vr.RunRefused) as r:
             drv.ready()
         assert r.value.code == "unavailable"
@@ -306,7 +306,7 @@ def test_home_assistant_refusing_or_not_answering_is_ha_refused(monkeypatch):
     for action in ("pause", "start"):
         with pytest.raises(vr.RobotError) as e:
             asyncio.run(drv.control(action))
-        assert e.value.code == "ha_refused" and str(e.value) == "Home Assistant could not pass that on to the robot"
+        assert e.value.code == "ha_refused" and str(e.value) == "Home Assistant could not pass that on to the robovac"
     del h.services.handlers[("vacuum", "return_to_base")]                # an integration with no such action now
     with pytest.raises(vr.RobotError) as e:
         asyncio.run(drv.control("home"))
@@ -373,7 +373,8 @@ def test_its_map_and_place_once_imported_from_a_camera_on_its_device(monkeypatch
 
 FEATURES = ("controls", "map", "live", "runs", "find", "wifi_stop", "wifi_moving")
 WHY = {"no": {None, "no_position_in_ha", "no_goto_in_ha", "no_map_in_ha", "no_wifi_in_ha"},
-       "step": {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run"},
+       "step": {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run",
+                "needs_extractor"},
        "yes": {None}}
 
 
@@ -384,18 +385,36 @@ def test_every_row_is_of_the_closed_lists_the_ui_words(monkeypatch):
     FakeHaVacuum(h, reg)
     valetudo_mqtt_robot(h, reg)
     FakeHaVacuum(h, reg, "vacuum.bare", name="Bare", device_id="b1", features=VF.STATE, battery_sensor=False)
+    # Roborocks: one with Roborock Custom Map's image on its device (rcm/image.py), one without (the HACS hint).
+    FakeHaVacuum(h, reg, "vacuum.s7", name="S7", platform="roborock", device_id="rr1")
+    reg.add("image.s7_home_custom", "roborock_custom_map", "rr1_custom_map_Home", "rr1")
+    h.states.set("image.s7_home_custom", "2026-12-01T10:00:00+00:00", {"calibration_points": []})
+    FakeHaVacuum(h, reg, "vacuum.s8", name="S8", platform="roborock", device_id="rr2")
     cam = {"map_id": "m1", "floor_id": "main", "read": "camera_png", "ref": "camera.valetudo_robot_map_data",
            "format": "valetudo", "to_m": [0.01, 0, 0, 0, 0.01, 0]}
-    for lk in (None, {**cam, "enabled": False}, {**cam, "enabled": True}, {**cam, "vacuum_entity": "vacuum.roomba"}):
+    img = {"map_id": "m1", "floor_id": "main", "read": "camera_attrs", "ref": "image.s7_home_custom", "format": "attrs",
+           "to_m": [0.001, 0, 0, 0, 0.001, 0]}
+    links = {"step": (rh.IMPORT_LINK, rh.CUSTOM_MAP_LINK, rh.EXTRACTOR_LINK)}
+    for lk in (None, {**cam, "enabled": False}, {**cam, "enabled": True}, {**cam, "vacuum_entity": "vacuum.roomba"},
+               {**img, "enabled": True}):
         vs.data["link"] = lk
-        for eid in ("vacuum.roomba", "vacuum.valetudo_robot", "vacuum.bare"):
+        for eid in ("vacuum.roomba", "vacuum.valetudo_robot", "vacuum.bare", "vacuum.s7", "vacuum.s8"):
             rows = _pick(h, vs, eid).describe(lk)["rows"]
-            # Valetudo over MQTT also has the Beacon improvement program's row, at its own address (2026-12-01).
-            assert [r["feature"] for r in rows] == list(FEATURES) + (["beacon"] if eid == "vacuum.valetudo_robot" else [])
+            # Valetudo over MQTT also has the Beacon improvement program's row, at its own address (2026-12-01), and
+            # naming its rooms, which only its address can do (2026-12-06, brief 2026-12-05 item 2).
+            assert [r["feature"] for r in rows] == list(FEATURES) + (["beacon", "names"] if eid == "vacuum.valetudo_robot"
+                                                                     else [])
             for r in rows:
                 assert set(r) == {"feature", "state", "why", "link", "note"} and r["note"] is None
                 assert r["why"] in WHY[r["state"]], r
-                assert r["link"] in (None, rh.IMPORT_LINK) and (r["link"] is None or r["state"] == "step"), r
+                assert r["link"] is None or r["link"] in links.get(r["state"], ()), r
+                # The HACS page only with its hint, and that hint only where its map is missing.
+                hint = (eid, r["feature"]) == ("vacuum.s8", "map")
+                assert (r["link"] == rh.CUSTOM_MAP_LINK) is hint and (r["why"] == "needs_custom_map") is hint, (eid, r)
+                # A Roborock's runs and Find mistakes: the map extractor's camera (robot_zones), never Custom Map's
+                # picture, which says nothing of where it is.
+                runs = eid in ("vacuum.s7", "vacuum.s8") and r["feature"] in ("runs", "find")
+                assert (r["link"] == rh.EXTRACTOR_LINK) is runs and (r["why"] == "needs_extractor") is runs, (eid, r)
 
 
 # ── the picker ──────────────────────────────────────────────────────────────
@@ -470,11 +489,11 @@ def test_the_status_of_a_robot_through_home_assistant(monkeypatch):
     want = _fixture("status_ha_vacuum.json")
     assert r["driver"] == want["driver"] and r["state"] == want["state"]
     assert not {"robots", "rooms", "map_check", "rooms_error"} & set(r)  # card tier: no runs, so no map read
-    assert set(r["robot"]) == {"url", "auth", "use", "applied", "wifi_moving", "wifi_moving_n"}   # out["robot"] as today
+    assert set(r["robot"]) == {"url", "auth", "level", "level_picked", "applied", "wifi_moving", "wifi_moving_n"}   # out["robot"] as today
     # Unavailable: said in the state, as an unreachable robot's is, and the driver block still there.
     h.states.set("vacuum.roomba", "unavailable")
     r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
-    assert r["state"] == {"error": "unavailable", "text": "Home Assistant says the robot is unavailable"}
+    assert r["state"] == {"error": "unavailable", "text": "Home Assistant says the robovac is unavailable"}
     assert r["driver"]["entity_id"] == "vacuum.roomba"
     assert rob.log == [] and h.services.calls == []
 
@@ -564,7 +583,11 @@ def test_nothing_here_reaches_a_robot_or_writes_calibration_or_writes_to_home_as
     src = (CC / "robot_ha.py").read_text(encoding="utf-8")
     # control()'s buttons, the program's pause and resume (never through control() or start()), and a group of rooms
     # through Home Assistant's own room cleaning (clean_areas, 2026-12-01).
-    assert src.count("services.async_call(") == 1 and src.count("self._service(") == 3
+    # And one more, the robot's own cleaning-mode select before a clean PadSpan starts (set_start_mode, 2026-12-14):
+    # only the select on the picked vacuum's device (prof companions), held in tests/test_never_touches_others.py.
+    assert src.count("services.async_call(") == 2 and src.count("self._service(") == 3
+    assert '"select", "select_option", {"entity_id": sel, "option": opt}' in src
+    assert 'if not sel or sel not in self.prof["companions"]["entities"] or not opt or' in src
     assert 'self._service("vacuum", svc, context=context)' in src
     assert 'self._service("vacuum", service, context=context)' in src
     assert 'self._service("vacuum", AREA_SERVICE, {AREA_ARG: [str(a) for a in area_ids]}, context=context)' in src

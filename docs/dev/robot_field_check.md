@@ -99,8 +99,8 @@ nothing in his Home Assistant changes beyond the update itself.
    rooms yet. If every floor already has a plan, the test needs a new empty
    floor in Home Assistant, which is a change to his Home Assistant: **a
    separate OK**.
-3. In PadSpan: Mapping → Layout → "Import from a robot vacuum" (it shows once
-   Settings → Features → Robot Vacuum Import is on, behind the Robot vacuum
+3. In PadSpan: Mapping → Layout → "Import from a robovac" (it shows once
+   Settings → Features → Robovac Import is on, behind the Robot vacuum
    add-on). Pick the live map camera (`camera.<name>_map`, the one without a
    number), import it onto that floor, and turn its live place on.
 4. Watch the robot's marker on the map: it sits on the dock, and moves when the

@@ -15,6 +15,8 @@
 //   pad.js, pad.css this folder's files (the page)
 //   data.php        this folder's data.php (stats.php's numbers, signed in only; the old view)
 //   pro.php         this folder's pro.php (the free-Pro invite list and tester count, signed in only)
+//   support.php     this folder's support.php (the support posts the licence server held, signed in only;
+//                   linked as "Held support posts" from both views' top bar)
 //   installbase.js  custom_components/padspan_ha/www/padspan-ha/views/installbase.js, unchanged (the old view)
 //   styles.css      custom_components/padspan_ha/www/padspan-ha/styles.css, unchanged (the old view)
 //   robots.txt      Disallow everything
@@ -137,7 +139,7 @@ $new = $signed && !$old;
   <div class="m" role="status"><?= htmlspecialchars($msg) ?></div>
 </form>
 <?php elseif ($old): ?>
-<div class="pad-top"><?php if ($have_data): ?><a href="/">New view</a>&nbsp;&nbsp;·&nbsp;&nbsp;<?php endif; ?><a href="?logout=1">Sign out</a></div>
+<div class="pad-top"><a href="support.php">Held support posts</a>&nbsp;&nbsp;·&nbsp;&nbsp;<?php if ($have_data): ?><a href="/">New view</a>&nbsp;&nbsp;·&nbsp;&nbsp;<?php endif; ?><a href="?logout=1">Sign out</a></div>
 <section class="pro" id="pro" aria-label="Free Pro push">
   <div class="k">Free Pro push · 2026</div>
   <div class="pro-nums" id="pro-nums">Loading…</div>
@@ -221,7 +223,7 @@ document.getElementById("app").appendChild(render(ctx));
 </script>
 <?php else: ?>
 <div class="wrap">
-<div class="top"><a href="?old=1">Old view</a><a href="?logout=1">Sign out</a></div>
+<div class="top"><a href="support.php">Held support posts</a><a href="?old=1">Old view</a><a href="?logout=1">Sign out</a></div>
 <header>
   <h1>PadSpan · Install base</h1>
   <span class="pill" id="status"><span class="dot"></span><span>Loading…</span></span>

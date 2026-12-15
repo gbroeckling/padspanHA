@@ -40,7 +40,7 @@ GATED = {
     "ws_adaptive": "adaptive_reset",
     "ws_calibration": "calibration_save_point calibration_delete_point calibration_compute_model "
                       "calibration_retrain_rf calibration_swap_radio calibration_relearn_radio "
-                      "calibration_room_walk_save calibration_room_walk_remove",
+                      "calibration_room_walk_save calibration_room_walk_remove calibration_unpinned_auto_remove",
     "ws_companion": "companion_follow companion_unfollow",
     "ws_devices": "device_registry_migrate device_registry_merge device_registry_label_set "
                   "device_registry_add_identity device_registry_delete",
@@ -54,6 +54,7 @@ GATED = {
     "ws_house3d": "house3d_edit",
     "ws_house3d_library": "house3d_library_report house3d_library_share house3d_terms_accept",
     "ws_house3d_photo": "house3d_from_photo",
+    "robot_floors": "house3d_robot_floors",   # the robot's floor photos sent to the house's AI Task, as a photo is
     "ws_house3d_stairs": "house3d_stairs_plans house3d_stairs_read",
     "ws_maps": "maps_update",
     "ws_objects": "object_label_set object_label_delete findmy_unlink label_link_answer label_link_undo label_link_hint_off objects_clear_history",
@@ -67,7 +68,7 @@ PER_KEY = {"settings_set"}
 READ = set("""
 status version model_get movement_history_get lost_and_found_get traceback_get traceback_objects insights_get
 vacation_log_get vacation_preview vacation_lights tags_status wled_exact_list wled_look_get adaptive_status_get adaptive_fingerprints_get
-bright_import_status calibration_health_check calibration_get calibration_beacon_profiles companion_discover
+bright_import_status calibration_health_check calibration_get calibration_beacon_profiles companion_discover my_apple_devices
 calibration_room_walk_preview device_how_known
 device_registry_list auto_diagnostics positioning_diag propagation_health system_critics ha_entities_audit
 fabric_truth_candidates fabric_health room_tags follow_alert_get forensics_stats house3d_get
@@ -75,8 +76,11 @@ house3d_import_preview house3d_library_search house3d_library_get private_ble_st
 maps_list maps_image_urls notify_services_list object_label_list occupancy_estimate
 radio_audit settings_get subzones_list telemetry_preview live_snapshot motion_reconnects emergency_status
 wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get
-setup_tips rooms_overlap setup_phones lights_follow_get energy_get robot_vacuum_atlas robot_fleet
+setup_tips rooms_overlap setup_phones lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status
+guests_here
 """.split())
+# guests_here (the Atlas's visitors list) never refuses, so a screen polling it shows no "admin only" message: with
+# Enhanced security on, a caller who is not an admin gets nobody (test_guests_here_names_only_an_admin_when_on).
 # Everyday use, open to everyone as Home Assistant's own controls are.
 EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_reset", "wled_power",
             "wled_identify", "wled_live", "notify_test", "telemetry_event",
@@ -87,7 +91,11 @@ EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_
             "screens_join", "screens_update",
             # The Atlas's robot card (ws_robot_atlas.py): a preset started (after the screen's confirm), Pause or Dock,
             # as Home Assistant's own vacuum controls are; the presets themselves are an administrator's.
-            "robot_vacuum_clean"}
+            "robot_vacuum_clean",
+            # Tell a person (tell.py, off by default): a message to someone in the house or announced in a room, and taking one's own back,
+            # as a household member uses the map (the owner's open choice: any signed-in user, tell.SEND_NEEDS_ADMIN).
+            # Its switch and its settings are an administrator's.
+            "tell_send", "tell_room", "tell_cancel"}
 
 
 def _commands() -> dict[str, tuple[str, bool, bool]]:
@@ -375,7 +383,7 @@ def test_the_card_does_not_promise_whole_home_display_settings():
 # 0.38.165's positioning choices change how every device is placed, so they
 # are the home's setup: an admin's while the switch is on.
 _POSITIONING_CHOICES = ("positioning_pick_better", "positioning_unsure", "positioning_sensor_fusion",
-                        "positioning_room_floor")
+                        "positioning_room_floor", "positioning_stay_put", "positioning_floor_choice")
 
 
 @pytest.mark.parametrize("key", _POSITIONING_CHOICES)

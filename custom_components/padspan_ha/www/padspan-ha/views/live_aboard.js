@@ -65,6 +65,9 @@ const LOOKS = await import(`./live_aboard_showcase.js${new URL(import.meta.url).
   .catch(err => { console.warn("PadSpan: live_aboard_showcase failed to load", err); return null; });
 // The Studio look (atlas_3d_look "studio"): a sky, a stage and soft light
 // round Live Aboard's own colours (optional too: missing, Studio is its own look).
+// Classic's highlights rolled off, lit surfaces only (view_tone.js); without it, Classic as it always was.
+const TONE = await import(`./view_tone.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: view_tone failed to load", err); return null; });
 const STUDIO = await import(`./live_aboard_studio.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: live_aboard_studio failed to load", err); return null; });
 // Views ▾ → Look (live_aboard_looks.js): this screen's own look over Settings',
@@ -174,7 +177,10 @@ const LAMP_I = 7;                          // a real lamp's intensity at full br
 // The frame-time check: up to 22 frames, or 1.5 s once there are enough to
 // judge; a screen that cannot draw six frames in 4 s is slow, full stop.
 const MEASURE_FRAMES = 22, MEASURE_MS = 1500, MEASURE_MIN = 6, MEASURE_GIVE_UP_MS = 4000;
-const HALO = { s: 0.16, m: 0.55, l: 1.05 };
+// A lit bulb's glow round it (m across), by the fixture's size. Wider and softer since 2026-12-12 (the owner: "even the
+// room lighting could be better"): a lit bulb used to read as a flat bright disc; now it has a hot middle and a bloom.
+const HALO = { s: 0.42, m: 0.8, l: 1.3 };
+const LAMP_WHITEN = 0.3;                   // a real lamp's light leans this far to white: a warm bulb warms a wall, it does not paint it orange
 const POOL_K = 0.34, WASH_K = 0.6;         // a light's pool on the floor, its wash on a wall: how bright at full
 const AO_W = 0.38, AO_A = 0.42;            // High's contact shade along wall bases: width (m), darkest alpha
 // The sun and the sky by day, and what is left of them at night (blended
@@ -246,6 +252,12 @@ const PREF_FPS = "fps";                    // the frame-rate readout on this scr
 // Readable night: a floor keeps this much of its day colour, its outline and
 // the wall tops show, and a fixture that is off darkens with the house.
 const NIGHT_FLOOR = 0.3, NIGHT_EDGE = 0.85, NIGHT_TOP = 0.42, NIGHT_GRID = 0.6;
+// Shiny floors (High: lit surfaces are PBR there): a room's floor eases from
+// the tiles' own roughness toward FLOOR_GLOSS_R by its gloss (a floor
+// material's, FIN.MATERIALS; a room without one PLAIN_GLOSS; outdoors and
+// paved none), so the lamps and the sun show in it as soft reflections that
+// move with the camera, and cost nothing a matte floor doesn't.
+export const FLOOR_GLOSS_R = 0.24, PLAIN_GLOSS = 0.45;
 // The ring on a covered patio's floor under an off ceiling light (its size, how far up).
 const FLOOR_MARK_R = 0.12, FLOOR_MARK_UP = 0.02;
 // A fixture seen from across a room (2026-11-13, "Fixture bigger": a pot light its real 15 cm, a plain light a
@@ -699,12 +711,17 @@ function createSlot(slotKey){
   let atlas = null;
   // The Studio look (live_aboard_studio.js), made only while it is picked.
   let studio = null;
+  // Classic's highlights rolled off instead of clipped (TONE.createRollOff):
+  // made while the colours are Classic's (Studio has its own), let go of otherwise.
+  let rollOff = null;
+  let contrast = false;                // Settings → Atlas → Stronger contrast (atlas_3d_contrast), off unless the house ticked it
   // Floors and walls (live_aboard_finish.js), as the house was last built
   // with them (readFinish of the file or the draft). They show in Live
   // Aboard's own looks, Classic and Studio (which share its colours); a
   // Showcase theme, or the Atlas's look, keeps its own: the theme wins.
   let finNow = FIN.readFinish(null);
-  const finishShown = () => !atlas && (!LOOKS || theme3d === LOOKS.SHOWCASE_LOOKS.classic);
+  // The Atlas's look with Showcase off is Classic's colours too (2026-12-13: the owner's house opens in it).
+  const finishShown = () => (!atlas && (!LOOKS || theme3d === LOOKS.SHOWCASE_LOOKS.classic)) || (!!atlas && !atlas.on);
   // What the house stands on as last built ({box, groundY, ground, grid}): Studio's stage goes there.
   let stageNow = null;
   // Studio could not be made on this slot (createStudio threw): the normal
@@ -871,6 +888,8 @@ function createSlot(slotKey){
     wx = null;
     try { if (studio) studio.dispose(); } catch (_) { /* gone with the scene */ }
     studio = null;
+    try { if (rollOff) rollOff.dispose(); } catch (_) { /* gone with the scene */ }
+    rollOff = null;
     try { if (forest) forest.dispose(); } catch (_) { /* gone with the scene */ }
     forest = null;
     // Give the GPU its context back: the flat Atlas needs none.
@@ -1764,6 +1783,8 @@ function createSlot(slotKey){
       },
       // A room opened by a tap: its panel beside the house (live_aboard_rooms.js), flown to and tinted.
       openRoom: (room) => openRoomPanel(room),
+      // A hold on a person: their figure's card (figure_card.js).
+      person: (t) => openFigure(t),
     });
     // Furniture (P2): every piece drawn on its floor, in every view.
     layer = FURNISH.createPieceLayer({ THREE, PIECES, FURN: () => FURN, floors: () => floorsUi, blobTex: shared.blobTex,
@@ -1773,7 +1794,9 @@ function createSlot(slotKey){
       recipeOf: (p) => stairRecipe(p) });
     devices = DEVICES ? DEVICES.createDeviceLayer({ THREE, layer, FURN: () => FURN, halo: shared.haloMats.m,
       quality: () => (profileOf().pbr ? "high" : "low") }) : null;
-    tracked = TRACKED ? TRACKED.createTrackedLayer({ THREE, FURN: () => FURN, floors: () => floorsUi, uiScale: () => wallUiOf(root),
+    tracked = TRACKED ? TRACKED.createTrackedLayer({ THREE, FURN: () => FURN, floors: () => floorsUi, uiScale: () => wallUiOf(root), blobTex: shared.blobTex,
+      inPoly: HOUSE.inPoly,
+      seats: (F) => (PIECES && PIECES.seatSpots ? PIECES.seatSpots(piecesNow(viewData().pieces), F.fl.id, (f) => (house && house.canon ? house.canon(f) : String(f))) : []),
       canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)),
       canonAt: (fid, x, y) => (house && house.canonAt ? house.canonAt(fid, x, y) : (house && house.canon ? house.canon(fid) : String(fid))),
       quality: () => (profileOf().pbr ? "high" : "low"), floorAbove,
@@ -1816,6 +1839,8 @@ function createSlot(slotKey){
       scan: () => scanPieces,
       // The robot vacuum's map's furniture and picture (house3d_get's robot_pieces, robot_map), for Furnish's Robot map.
       robot: () => robotPieces, robotMap: () => robotMap,
+      // Home Assistant's own connection, for what Furnish reads off the robot's camera (its doorways and openings).
+      hass: () => { const api = apiNow || (apiNow = apiOf ? apiOf() : null); return (api && api.hass) || null; },
       pref: { get: (k) => prefGet(k), set: (k, v) => prefSet(k, v) },     // this browser's (the robot's shapes forgotten here)
       count: (name) => { try { if (lastP && typeof lastP.telemetry === "function") lastP.telemetry(name); } catch (_) { /* the report is never the error */ } },
       saved: (data) => { fileRaw = data; file = DRAFT.ownedOf(data); setFileErr(DRAFT.writable(data) ? null : "house3d_newer"); },
@@ -1867,7 +1892,7 @@ function createSlot(slotKey){
     const tops = new Float32Array(n.count);
     for (let i = 0; i < n.count; i++) tops[i] = n.getY(i) > 0.5 ? 1 : 0;
     wallBox.setAttribute("aTop", new THREE.BufferAttribute(tops, 1));
-    const glowTex = radialTexture([[0, "rgba(255,255,255,1)"], [0.22, "rgba(255,255,255,0.6)"], [0.55, "rgba(255,255,255,0.16)"], [1, "rgba(255,255,255,0)"]]);
+    const glowTex = radialTexture([[0, "rgba(255,255,255,1)"], [0.1, "rgba(255,255,255,0.82)"], [0.26, "rgba(255,255,255,0.34)"], [0.55, "rgba(255,255,255,0.1)"], [1, "rgba(255,255,255,0)"]]);
     shared = {
       wallBox, glassBox: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
       prim: {
@@ -1944,6 +1969,16 @@ function createSlot(slotKey){
             + sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vec3(vTop * uTopGlow);");
         };
         m.customProgramCacheKey = () => (spec.two ? "la3d-walltop-two" : "la3d-walltop");
+      }
+      if (spec.gloss && profileOf().pbr) {
+        // Each vertex's gloss (aGloss, 0..1): the roughness eased toward FLOOR_GLOSS_R.
+        m.onBeforeCompile = (sh) => {
+          sh.vertexShader = "attribute float aGloss;\nvarying float vGloss;\n"
+            + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vGloss = aGloss;");
+          sh.fragmentShader = "varying float vGloss;\n"
+            + sh.fragmentShader.replace("float roughnessFactor = roughness;", `float roughnessFactor = mix( roughness, ${FLOOR_GLOSS_R.toFixed(3)}, vGloss );`);
+        };
+        m.customProgramCacheKey = () => "la3d-floor-gloss";
       }
       shared.mats.set(key, m);
     }
@@ -2105,9 +2140,10 @@ function createSlot(slotKey){
    *  Showcase look's mix, Classic 0.38, a deck more); paved, the pavers' grey. */
   function tileTop(r, paved, k){
     if (paved) return atlas ? new THREE.Color(atlas.floor).lerp(new THREE.Color(SURF.PAVER_GREY), 0.5) : new THREE.Color(SURF.PAVER_GREY);
-    // A floor material chosen in Furnish: its own colour, never calmed (it is no longer the room's colour).
-    const fm = finishShown() ? FIN.floorOf(finNow, r.name) : null;
-    if (fm) return new THREE.Color(FIN.MATERIALS[fm].base);
+    // A floor material chosen in Furnish, or a floor colour of its own (read off a photo): that colour, never
+    // calmed (it is no longer the room's colour).
+    const fm = finishShown() ? FIN.floorOf(finNow, r.name) : null, fc = finishShown() && FIN.floorColourOf ? FIN.floorColourOf(finNow, r.name) : null;
+    if (fm || fc) return new THREE.Color(fc || FIN.MATERIALS[fm].base);
     const c = colorOf(r.color), lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, tm = theme3d ? theme3d.tile : 0.38;
     c.lerp(new THREE.Color(lum, lum, lum), k);
     return atlas ? new THREE.Color(atlas.floor).lerp(c, r.outdoor ? atlas.floorMix * 0.7 : atlas.floorMix)
@@ -2170,6 +2206,11 @@ function createSlot(slotKey){
         }
         caps.push(paved ? null : mine);
         g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        // How shiny its top is (FLOOR_GLOSS_R): the floor material's, or a plain floor's; its sides matte.
+        const gv = paved || r.outdoor || fl.outdoor ? 0 : fmat ? (fmat.gloss ?? 0) : PLAIN_GLOSS;
+        const gl = new Float32Array(n);
+        if (gv > 0) for (const [a, b] of mine) gl.fill(gv, a, b);
+        g.setAttribute("aGloss", new THREE.BufferAttribute(gl, 1));
         g.clearGroups();
         geos.push(g);
         spans.push(n);
@@ -2186,7 +2227,7 @@ function createSlot(slotKey){
         geos.forEach(g => g.dispose());
         merged.translate(0, fl.elev, 0);
         shellRes.push(merged);
-        F.tiles = lit(merged, { vc: true, r: 0.9 }, true, true);
+        F.tiles = lit(merged, { vc: true, r: 0.9, gloss: true }, true, true);
         group.add(F.tiles);
         // Each room's run of the merged tiles' vertices (fadeRooms), in the rooms' order.
         if (!merged.index && merged.attributes.position.count === spans.reduce((a, n) => a + n, 0)) {
@@ -3126,7 +3167,7 @@ function createSlot(slotKey){
     const F = L.F, k = L.look, on = k.on, hidden = !!(L.wall && L.wall.cut) || !!L.swap, glow = (theme3d ? theme3d.glow : 1) * (shownHere("glow") ? 1 : 0);
     const c = new THREE.Color().setRGB(k.rgb[0], k.rgb[1], k.rgb[2], THREE.SRGBColorSpace);
     L.color = c; L.f = k.f;
-    const core = on ? c.clone().lerp(_white, 0.35).multiplyScalar(0.55 + 0.45 * k.f) : null;
+    const core = on ? c.clone().lerp(_white, 0.55).multiplyScalar(0.68 + 0.32 * k.f) : null;      // hot in the middle: its colour is its glow's
     // Another class picked on the chips (☰): it fades toward the ground, its glow with it.
     const dk = dimOf(L.eid) ? MARKS.DIM_K : 1;
     if (core && dk < 1) core.lerp(scene.background, 1 - dk);
@@ -3219,7 +3260,7 @@ function createSlot(slotKey){
       const c = i < n ? cands[i] : null;
       if (!c) { pl.intensity = 0; return; }
       pl.position.copy(c.pos);
-      pl.color.copy(c.color);
+      pl.color.copy(c.color).lerp(_white, LAMP_WHITEN);
       pl.intensity = LAMP_I * c.k;
     });
   }
@@ -5483,7 +5524,9 @@ function createSlot(slotKey){
       paintTags();                                           // the whole house: a tag beside each floor
       if (lampsDirty || lampTarget.distanceToSquared(cam.target) > 1) assignLamps();
       const vp = viewports();
+      syncRollOff();
       if (studio) studio.prepare(camera);
+      if (rollOff) rollOff.prepare();
       if (forest) forestFrame();
       if (!vp.plan) renderer.render(scene, camera);
       else {
@@ -5805,6 +5848,31 @@ function createSlot(slotKey){
       if (fileLoad === mine && err && err.code === "read_failed") setFileErr("read_failed");
       return false;
     });
+  }
+  /** A hold on a person: their figure's card (figure_card.js, loaded then), its Save written to the 3D file and drawn
+   *  from the server's answer. Not on a wall (nothing there changes the house's setup), nor before the file is read:
+   *  false, and the hold is a tap. */
+  function openFigure(tgt){
+    const api = apiNow || (apiNow = apiOf ? apiOf() : null);
+    if (wallScreen() || !FURN || !FURN.poseFigure || !api || !api.hass || (!fileRaw && !fileErr)) return false;
+    const figures = (fileRaw && fileRaw.figures) || {};
+    import(`./figure_card.js${new URL(import.meta.url).search}`)
+      .then(m => m.openFigureCard({
+        hass: api.hass, F: FURN, key: tgt.key, name: (tgt.card && tgt.card.title) || tgt.key, lines: (tgt.card && tgt.card.lines) || [],
+        figure: figures[tgt.key] && typeof figures[tgt.key] === "object" ? figures[tgt.key] : null, problem: fileErr,
+        toast: (msg, bad) => { try { if (api.toast) api.toast(msg, bad); } catch (_) { /* the host's */ } },
+        saved: (data) => {
+          if (!data) return;
+          fileRaw = data; file = DRAFT.ownedOf(data);
+          setFileErr(DRAFT.writable(data) ? null : "house3d_newer");
+          if (editor) editor.fileChanged();
+          showSend("house3d_show:figure_card:saved");
+          redraw();
+        },
+      }))
+      .catch(err => console.warn("PadSpan: figure_card failed to load", err));
+    showSend("house3d_show:figure_card:open");
+    return true;
   }
   const redraw = guard(() => { if (rawP && renderer && !failed) update(rawP); });   // rawP: while quiet, lastP is the quiet copy, and update(lastP) would make that the real data
   /** After a Save of the person's own, never on opening: each Open (Loft)
@@ -6291,9 +6359,11 @@ function createSlot(slotKey){
     // page and light (the row above for its theme, Classic's with Showcase
     // off), its rooms, floor numbers and readouts. Otherwise Live Aboard's own.
     let A = null;
+    if (contrast !== (p.contrast3d === true)) { contrast = p.contrast3d === true; requestRender(); }
     try { A = LOOKS && p.look3d === "atlas" ? LOOKS.atlasLook(p.atlasLook) : null; } catch (_) { A = null; }
     // Studio (p.look3d "studio"): Live Aboard's own colours, its sky, stage and light round them.
     let wantStudio = !!STUDIO && p.look3d === "studio" && !studioFailed;
+    if (wantStudio && rollOff) { rollOff.dispose(); rollOff = null; }   // Studio finds the renderer as it was
     if (wantStudio !== !!studio) syncStudio(wantStudio);
     if (studioFailed) wantStudio = false;
     const key = wantStudio ? "studio" : A ? A.key : LOOKS && p.showcase3d === true && p.showcase && p.showcase.key ? String(p.showcase.key) : "classic";
@@ -6313,6 +6383,16 @@ function createSlot(slotKey){
     if (studio) studio.profile();                            // Studio paints its own sky over the page's
     if (sunNow) drawSun(bearingNow(), true);
     requestRender();
+  }
+  /** Classic's roll-off made or let go of, by the look as it is now: Live
+   *  Aboard's Classic, or the Atlas's look with Showcase off (Classic's colours), where the house ticked Stronger contrast. */
+  function syncRollOff(){
+    const want = contrast && !!TONE && !!renderer && !studio && (lookKey === "classic" || (!!atlas && !atlas.on));
+    if (want === !!rollOff) return;
+    try {
+      if (want) rollOff = TONE.createRollOff({ THREE, renderer, scene });
+      else { rollOff.dispose(); rollOff = null; }
+    } catch (err) { console.warn("PadSpan: Classic roll-off failed", err); rollOff = null; }
   }
   /** Studio made or let go of (it puts back all it changed). */
   function syncStudio(on){
@@ -6594,6 +6674,8 @@ function createSlot(slotKey){
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "emergency_button" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // Edgecut on a display screen only (the Atlas tab and its walls), as on the flat Map: the builder edits the whole house.
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "edgecut" || mapOnly);
+    // Puzzle pieces is the flat Map's layout (lights_map.js): its ⋯ list has it, the 3D look's does not.
+    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "puzzle");
     // The room chips' row only where it can show: a wide screen, not a wall (there it is always Rooms ▾).
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "room_row" || (!narrow && !wallScreen()));
     for (const g of groups) for (const r of g.rows) {
@@ -6945,6 +7027,7 @@ function createSlot(slotKey){
         prefs = p.prefs && typeof p.prefs.get === "function" && typeof p.prefs.set === "function" ? p.prefs : null;
         update(p);
         if (editor) editor.setFurnish(!!furnishP);           // after update: a file read needs the card's data
+        if (editor && editor.furnish && editor.furnish.robotBuild) editor.furnish.robotBuild();   // the robot card's Build furniture
         if (editor) editor.setPlans(plansP);                 // the Plans tool only while the host hands it
         // A tool asked for on the way in (the setup wizard's "Open Live
         // Aboard (Edit → Heights)"), taken once: {tool, eid}. Taken even with
@@ -7104,7 +7187,7 @@ function createSlot(slotKey){
                                tiles: floorsUi.reduce((a, F) => a + (F.tiles ? F.tiles.geometry.attributes.color.array.reduce((s, v) => s + v, 0) : 0), 0),
                                halos: floorsUi.reduce((a, F) => a + Object.values(F.halos || {})
                                  .reduce((s, h) => s + h.geometry.attributes.color.array.reduce((u, v) => u + v, 0), 0), 0) } : null,
-               weather: wx ? wx._state() : null, studio: studio ? studio.state() : null,
+               weather: wx ? wx._state() : null, studio: studio ? studio.state() : null, rollOff: rollOff ? rollOff.state() : null,
                // P2 Furnish: the furniture as drawn, and the views.
                pieces: layer ? layer.state() : [], furnish: furnishOn,
                // P5: what each linked piece shows, the fixtures that stepped

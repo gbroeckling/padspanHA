@@ -160,6 +160,7 @@ def test_restoring_a_backup_from_before_them_draws_the_house_as_it_was(disk, tmp
 def test_the_report_counts_words_only() -> None:
     from tests.test_live_aboard_show import _hass
     want = {"house3d_finish:drawn", "house3d_finish:wall", "house3d_finish:one_wall", "house3d_finish:outside",
+            "house3d_finish:photo", "house3d_finish:robot",
             *(f"house3d_finish:floor:{m}" for m in H.FLOOR_MATERIALS)}
     assert T.HOUSE3D_FINISH_EVENTS == want and want <= T.HOUSE3D_EVENTS
     assert T.HOUSE3D_FLOOR_MATERIALS == H.FLOOR_MATERIALS

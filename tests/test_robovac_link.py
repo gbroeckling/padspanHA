@@ -44,7 +44,9 @@ def run():
 @pytest.mark.parametrize("case", ["fit-shown", "fit-not-linkable", "no-fit", "fit-floor", "adjust", "relink", "refused",
                                   "refit", "not-admin", "block", "german",
                                   # set up on a real house (2026-11-29)
-                                  "block-setup"])
+                                  "block-setup",
+                                  # Roborock Custom Map's image entity (2026-12-06)
+                                  "block-image"])
 def test_robovac_link(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 
@@ -64,7 +66,7 @@ def test_the_block_loads_the_link_part_only_where_used_and_reads_every_preview_f
     # the block is still English only).
     assert "const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)" in vi
     cov = (_ROOT / "scripts" / "i18n_coverage.py").read_text(encoding="utf-8")
-    assert '"views/vacuum_import.js",' in cov[cov.index('"robot": ('):cov.index("SERVER = ")]
+    assert '"views/vacuum_import.js"' in cov[cov.index('"robot": ('):cov.index('"robot2": (')]
 
 
 def test_the_link_part_calls_only_the_commit_and_imports_only_its_words():
@@ -129,7 +131,7 @@ def test_the_words_are_group_robot():
     spec.loader.exec_module(cov)
     assert any(str(p).replace("\\", "/").endswith("views/robovac_link.js") for p in cov.group_files()["robot"])
     keys = cov.keys_in([_WWW / "views" / "robovac_link.js"])
-    assert "Link the robot to this floor (keeps your rooms)" in keys and "Re-fit the robot's map" in keys
+    assert "Link the robovac to this floor (keeps your rooms)" in keys and "Re-fit the robovac's map" in keys
 
 
 def test_the_new_fixtures_keep_the_contracts_shapes():

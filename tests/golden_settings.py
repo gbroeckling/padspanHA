@@ -35,7 +35,7 @@ from unittest.mock import MagicMock, patch
 
 import voluptuous as vol
 
-from custom_components.padspan_ha import guest_tags, perf_sampler, vacation_mode
+from custom_components.padspan_ha import guest_tags, perf_sampler, tell, vacation_mode
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_settings as WS
 from custom_components.padspan_ha.calibration_store import CalibrationStore
@@ -77,6 +77,9 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "lifetime_card_done": BOOL,
     "addon_sale_card_done": BOOL,
     "house3d_free_card_done": BOOL,
+    "trial_end_week_done": BOOL,
+    "trial_end_day_done": BOOL,
+    "trial_end_no_thanks": BOOL,
     "c4local_offer_done": BOOL,
     "tips_enabled": BOOL,
     "tips_state": one({"seen": {"audio": NOW - 86400, "not_a_tip": NOW, "heatmap": NOW + 10 * 86400}, "dismissed": ["edgecut", "nope"],
@@ -95,6 +98,10 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "positioning_unsure": BOOL,
     "positioning_sensor_fusion": BOOL,
     "positioning_room_floor": BOOL,
+    "positioning_stay_put": BOOL,
+    "positioning_floor_choice": BOOL,
+    "robot_build_rugs": BOOL,
+    "robot_build_furniture": BOOL,
     "calibration_room_walk": BOOL,
     "assumed_device_height_m": one(1.2),
     "fabric_origin_lat": one(50.0),
@@ -103,6 +110,8 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "hidden_map_ids": one(["map_1", "map_2"]),
     "locate_self_key": one(_PHONE),
     "followed_addrs": one([_PHONE.lower(), _IBEACON + ":AA:BB:CC:DD:EE:FF", "device_tracker.phone"]),
+    "follow_add": one([_PHONE.lower()]),
+    "follow_remove": one([_PHONE]),
     "health_reminder_enabled": BOOL,
     "health_reminder_last_ts": one(1_789_999_000.5),
     "maps_iso_floor_gap": one(200),
@@ -156,6 +165,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "ai_map_wizard": one({"dismissed": True, "scale_ok": ["map_1"], "snoozes": 2, "not_a_key": 1}),
     "atlas_3d_library": BOOL,
     "atlas_3d_weather": BOOL,
+    "atlas_3d_contrast": BOOL,
     "atlas_3d_showcase": BOOL,
     "atlas_3d_look": one("studio"),
     "atlas_3d_home_idle_s": one(300),
@@ -220,6 +230,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "presence_poll_interval_s": one(10),
     "ble_reseed_interval_s": one(15),
     "lights_panel_enabled": BOOL,
+    "panels_admin_only": BOOL,
     "bermuda_ignore": BOOL,
     "ripple_enabled": BOOL,
     "tags_room_events_enabled": BOOL,
@@ -237,6 +248,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "door_opener_ids": one(["switch.garage_relay", "cover.gate", "lock.front", "script.open_gate"]),
     "door_composites": one([{"id": "c1", "script": "script.gate"}, {"no_id": 1}, "junk"]),
     "beacon_auto_calibrate": BOOL,
+    "beacon_auto_told": BOOL,
     "overview_persistent_pins": BOOL,
     "overview_show_walls": BOOL,
     "overview_show_outdoor": BOOL,
@@ -244,6 +256,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "object_history_days": one(7),
     "scanner_offsets": one({"AA:00:00:00:00:01": 3, "AA:00:00:00:00:02": "-2.5"}),
     "excluded_scanners": one(["AA:00:00:00:00:02", "AA:00:00:00:00:01", " "]),
+    "excluded_keep_off": [("not switched off: nothing to keep", "AA:00:00:00:00:01")],
     "scanner_min_rssi": one({"AA:00:00:00:00:01": -85.4, "AA:00:00:00:00:02": "loud", "": -80}),
     "excluded_objects": one([" C0:FF:EE:00:00:07 ", "C0:FF:EE:00:00:07", ""]),
     "ingest_rules": one([{"match": {"name": "Tile*"}, "action": "drop"}, {"match": "Tile*"}, 5]),
@@ -278,9 +291,13 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
                                "den": ["media_player.c4_great_room", "media_player.den_speaker"], "": ["media_player.x"], "hall": "junk"}),
     "room_audio_ha_speakers": BOOL,
     "room_audio_matched": BOOL,
+    "room_audio_speakers": BOOL,
     "room_audio_sources": one({"media_player.denon_zone_2": {"names": {"TV": "Television", "CD": "CD", "Tuner": "  "}, "hidden": ["Phono", "Phono", 3],
                                                              "order": ["TV", "Bluetooth"]},
                                "media_player.c4_office": {"names": {}, "hidden": [], "order": []}, "light.kitchen": {"hidden": ["TV"]}, "media_player.x": "junk"}),
+    "tell_enabled": BOOL,
+    "tell_tts_entity": one("tts.piper"),
+    "tell_quiet": one("22:00-07:00"),
     "room_audio_limits": one({"media_player.denon_zone_2": 0.456, "media_player.c4_office": 1, "media_player.kitchen": 0.05,
                               "media_player.den": True, "light.kitchen": 0.5, "media_player.loud": "0.5"}),
     "enhanced_security": BOOL,
@@ -331,6 +348,9 @@ FROM_OTHER_SETTINGS: dict[str, list[tuple[str, Any, dict[str, Any]]]] = {
     "locate_self_key": [("with PadSpan Pro", _PHONE, _PRO)],
     "forensics_enabled": [("on, with PadSpan Pro", True, _PRO)],
     "followed_addrs": [("one unfollowed", [_PHONE], {"followed_addrs": [_PHONE, _TAG]})],
+    "follow_add": [("one followed beside two held", [_PHONE.lower()], {"followed_addrs": [_TAG, "DEVICE_TRACKER.PHONE"]})],
+    "follow_remove": [("one unfollowed of three held", [_PHONE],
+                       {"followed_addrs": [_TAG, _PHONE, "DEVICE_TRACKER.PHONE"]})],
     "lights_showcase": [
         ("on, a look already chosen", True, {"lights_showcase_seen": True}),
         ("off, already on", False, {"lights_showcase": True})],
@@ -352,6 +372,9 @@ FROM_OTHER_SETTINGS: dict[str, list[tuple[str, Any, dict[str, Any]]]] = {
                                ("off, already on", False, {"yesterday_home_enabled": True})],
     "yesterday_home_time": [("not a time", "7:30", {})],
     "yesterday_home_target": [("not a notification target", "script.unlock_door", {})],
+    "tell_enabled": [("off, already on", False, {"tell_enabled": True})],
+    "tell_tts_entity": [("not a text-to-speech entity", "script.unlock_door", {}), ("none: the first one", "", {"tell_tts_entity": "tts.piper"})],
+    "tell_quiet": [("not a time span", "22-7", {}), ("none", "", {"tell_quiet": "22:00-07:00"})],
     "object_history_days": [("not one of the choices", 3, {})],
     # Feature tips: what is sent is added to what is kept (tips.merge_state), never in place of it.
     "tips_state": [("an older copy, from another screen", {"seen": {"audio": NOW - 9 * 86400}, "last_shown": NOW - 9 * 86400},
@@ -599,6 +622,7 @@ def _watched(box: dict[str, list[str]]) -> Iterator[None]:
             (vacation_mode, "announce", note("Vacation Mode announced")),
             (vacation_mode, "refresh_status", note("Vacation Mode status entity re-read")),
             (guest_tags, "refresh", note("guest tags re-read")),
+            (tell, "async_clear", note_async("Tell a person: what waited deleted")),
             (WS, "entity_registry", fake_registry),
             (WS, "_invalidate_snapshot_cache", _invalidate),
             (WS, "get_bluetooth_live", lambda _hass: live),

@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import math
 import re
+import time
 
 import logging
 import voluptuous as vol
@@ -439,9 +440,9 @@ def _sanitize_showcase_presets(presets_in: Any) -> list[dict[str, Any]]:
             # must keep applying as a pure look, never snap the camera to a
             # default it never asked for. Same clamps as the live setters.
             if vals.get("overview_iso_floor_gap") is not None:
-                values["overview_iso_floor_gap"] = max(60, min(340, int(vals["overview_iso_floor_gap"])))
+                values["overview_iso_floor_gap"] = max(60, min(420, int(vals["overview_iso_floor_gap"])))
             if vals.get("overview_iso_horiz_gap") is not None:
-                values["overview_iso_horiz_gap"] = max(-120, min(120, int(vals["overview_iso_horiz_gap"])))
+                values["overview_iso_horiz_gap"] = max(-520, min(520, int(vals["overview_iso_horiz_gap"])))
             if "overview_iso_focus" in vals:
                 f = vals["overview_iso_focus"]
                 values["overview_iso_focus"] = int(f) if f is not None else None
@@ -669,7 +670,9 @@ def _companion_url(value: Any) -> str | None:
 _EVERYONE_KEYS = frozenset({
     "whatsnew_seen_version", "telemetry_asked", "trial_nudge_done", "tester_nudge_done", "launch_card_done", "lifetime_card_done",
     "addon_sale_card_done", "house3d_free_card_done", "c4local_offer_done", "tips_state",
+    "trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks",
     "onboarding_completed", "setup_progress", "health_reminder_last_ts", "locate_self_key", "followed_addrs",
+    "follow_add", "follow_remove",
     "hidden_map_ids", "lights_hidden", "maps_iso_floor_gap", "maps_iso_horiz_gap", "maps_iso_focus",
     "overview_iso_floor_gap", "overview_iso_horiz_gap", "overview_iso_focus", "overview_iso_zoom",
     "traceback_house_focus", "overview_show_walls", "overview_show_outdoor", "overview_show_trails",
@@ -715,6 +718,9 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("addon_sale_card_done"): bool,           # the Overview "Half off every add-on" card was shown; never again
         vol.Optional("house3d_free_card_done"): bool,         # the Overview "The 3D house is now free" card was shown; never again
         vol.Optional("c4local_offer_done"): bool,             # No thanks on the Overview's OS 2 Local for Control4 card
+        vol.Optional("trial_end_week_done"): bool,            # the trial's end card was shown in the week before its date; never again
+        vol.Optional("trial_end_day_done"): bool,             # the trial's end card was shown on its date or after; never again
+        vol.Optional("trial_end_no_thanks"): bool,            # No thanks on the trial's end card: no second card
         vol.Optional("tips_enabled"): bool,                   # admin only; feature tips (views/tips.js) for the whole house
         vol.Optional("tips_state"): _MAP,                     # feature tips shown, dismissed, in use (tips.clean_state)
         vol.Optional("whatsnew_seen_version"): str,           # version the what's-new card last reported
@@ -731,6 +737,10 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_unsure"): bool,             # hold + flag a room on thin evidence
         vol.Optional("positioning_sensor_fusion"): bool,      # motion sensors + usual moves as a tie-breaker
         vol.Optional("positioning_room_floor"): bool,         # the room's floor decided on its own
+        vol.Optional("positioning_stay_put"): bool,           # no move while the signal has not changed
+        vol.Optional("positioning_floor_choice"): bool,       # the floor by more than the loudest receivers, if proven here
+        vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
+        vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
         vol.Optional("assumed_device_height_m"): vol.Coerce(float),
         vol.Optional("fabric_origin_lat"): vol.Any(vol.Coerce(float), None),
@@ -739,6 +749,10 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("hidden_map_ids"): _LIST,
         vol.Optional("locate_self_key"): id_text,
         vol.Optional("followed_addrs"): _LIST,
+        # One Follow or Unfollow: these keys join or leave the list the server holds, so a screen
+        # opened before another one followed something can't drop it by sending its own whole list.
+        vol.Optional("follow_add"): _LIST,
+        vol.Optional("follow_remove"): _LIST,
         vol.Optional("health_reminder_enabled"): bool,
         # A time in seconds since 1970 (the panel sends Date.now()/1000), before the year 2286.
         vol.Optional("health_reminder_last_ts"): vol.All(vol.Any(float, int, None), vol.Any(None, vol.Range(min=0, max=1e10))),
@@ -783,6 +797,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("atlas_3d_quality"): vol.Any(str, None),
         vol.Optional("atlas_3d_people"): bool,
         vol.Optional("atlas_3d_tags"): bool,
+        vol.Optional("atlas_3d_contrast"): bool,
         vol.Optional("atlas_3d_ai_task_entity"): vol.Any(str, None),
         vol.Optional("atlas_3d_ai_task_backup_entity"): vol.Any(str, None),
         vol.Optional("ai_photos_enabled"): bool,
@@ -847,6 +862,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("presence_poll_interval_s"): vol.Coerce(int),
         vol.Optional("ble_reseed_interval_s"): vol.Coerce(int),
         vol.Optional("lights_panel_enabled"): bool,
+        vol.Optional("panels_admin_only"): bool,              # #114, an administrator's choice
         vol.Optional("bermuda_ignore"): bool,
         vol.Optional("ripple_enabled"): bool,                 # ripple.py, off by default; read only with its add-on
         vol.Optional("tags_room_events_enabled"): bool,
@@ -864,6 +880,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("door_opener_ids"): _LIST,
         vol.Optional("door_composites"): _LIST,
         vol.Optional("beacon_auto_calibrate"): bool,
+        vol.Optional("beacon_auto_told"): bool,
         vol.Optional("overview_persistent_pins"): bool,
         vol.Optional("overview_show_walls"): bool,
         vol.Optional("overview_show_outdoor"): bool,
@@ -871,6 +888,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("object_history_days"): vol.Coerce(int),
         vol.Optional("scanner_offsets"): _MAP,
         vol.Optional("excluded_scanners"): _LIST,
+        vol.Optional("excluded_keep_off"): id_text,   # a switched-off receiver's reminder: Keep it off
         vol.Optional("scanner_min_rssi"): vol.Any(dict, None),
         vol.Optional("excluded_objects"): _LIST,
         vol.Optional("ingest_rules"): _LIST,
@@ -902,8 +920,12 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("room_audio_matches"): _MAP,             # admin only; cleaned by clean_room_audio_matches
         vol.Optional("room_audio_ha_speakers"): bool,         # admin only
         vol.Optional("room_audio_matched"): bool,             # admin only; the matching card kept its picks once
+        vol.Optional("room_audio_speakers"): bool,            # admin only; the card was saved since speakers need no tick
         vol.Optional("room_audio_sources"): _MAP,             # admin only; cleaned by clean_room_audio_sources
         vol.Optional("room_audio_limits"): _MAP,              # admin only; cleaned by clean_room_audio_limits
+        vol.Optional("tell_enabled"): bool,                   # admin only; tell.py, off by default
+        vol.Optional("tell_tts_entity"): str,                 # admin only; a tts.* entity, or "" for the first one
+        vol.Optional("tell_quiet"): str,                      # admin only; "HH:MM-HH:MM", or "" for none
         vol.Optional("enhanced_security"): bool,              # admin only; ws_common.require_admin_if_enhanced
         vol.Optional("forensics_enabled"): bool,
         vol.Optional("license_tier_override"): str,
@@ -945,6 +967,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             _user = getattr(connection, "user", None)
             if _user is not None and getattr(_user, "is_admin", True) is False:
                 connection.send_error(msg["id"], "unauthorized", "Only an administrator can change Enhanced security")
+                return
+        if "panels_admin_only" in msg:
+            # Who sees PadSpan in the sidebar is an administrator's, always (#114).
+            _user = getattr(connection, "user", None)
+            if _user is not None and getattr(_user, "is_admin", True) is False:
+                connection.send_error(msg["id"], "unauthorized", "Only an administrator can choose who sees PadSpan in the sidebar")
                 return
         if "leak_sensor_choice" in msg:
             # Which sensors are leak sensors silences or raises alarms: an administrator's, always (issue #112).
@@ -1107,6 +1135,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["house3d_free_card_done"] = bool(msg.get("house3d_free_card_done"))
         if "c4local_offer_done" in msg:
             payload["c4local_offer_done"] = bool(msg.get("c4local_offer_done"))
+        for _k in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"):
+            if _k in msg:
+                payload[_k] = bool(msg.get(_k))
         if "whatsnew_seen_version" in msg:
             # A version string and nothing else. It is written by the panel from
             # its own build constant, so anything that is not shaped like one is
@@ -1136,6 +1167,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload[_hk] = bool(msg.get(_hk))
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
+        for _pk in ("positioning_stay_put", "positioning_floor_choice"):
+            if _pk in msg:
+                payload[_pk] = bool(msg.get(_pk))
+        for _rk in ("robot_build_rugs", "robot_build_furniture"):
+            if _rk in msg:
+                payload[_rk] = bool(msg.get(_rk))
         if "calibration_room_walk" in msg:
             payload["calibration_room_walk"] = bool(msg.get("calibration_room_walk"))
         if "assumed_device_height_m" in msg:
@@ -1158,8 +1195,24 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             # persisting who "you" are.
             _lsk = str(msg.get("locate_self_key") or "")
             payload["locate_self_key"] = _lsk if _addon_after(hass, st, msg, "insights") else ""
-        if "followed_addrs" in msg:
-            _new_followed = [x.upper() for x in _texts(msg["followed_addrs"])]
+        _follow_merge = None
+        if "followed_addrs" in msg or "follow_add" in msg or "follow_remove" in msg:
+            _follow_add = [x.upper() for x in _texts(msg.get("follow_add"))]
+            _follow_drop = {x.upper() for x in _texts(msg.get("follow_remove"))}
+
+            def _merged_follows(held: Any) -> list[str]:
+                """The list to save: the one sent, else the one held, with the added keys after it and the
+                removed ones out; uppercase, each once, in order; never past SETTINGS_LIST_MAX, the most a whole
+                list sent may hold (a full list keeps every key it has, and one added past it is not)."""
+                base = msg["followed_addrs"] if "followed_addrs" in msg else held
+                out: list[str] = []
+                for _k in [str(x).strip().upper() for x in (base or []) if isinstance(x, str)] + _follow_add:
+                    if _k and _k not in _follow_drop and _k not in out and len(out) < SETTINGS_LIST_MAX:
+                        out.append(_k)
+                return out
+
+            _follow_merge = _merged_follows
+            _new_followed = _follow_merge(st.data.get("followed_addrs") or [])
             payload["followed_addrs"] = _new_followed
             try:
                 _old_followed = set(str(x).upper() for x in (st.data.get("followed_addrs") or []))
@@ -1237,9 +1290,11 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             v = msg["maps_iso_focus"]
             payload["maps_iso_focus"] = int(v) if v is not None else None
         if "overview_iso_floor_gap" in msg:
-            payload["overview_iso_floor_gap"] = max(60, min(340, int(msg["overview_iso_floor_gap"])))
+            # The Overview's, Calibration's, the Atlas's, Pure Live's and Traceback's sliders, widened 2026-12-13 to the
+            # Atlas's fit (atlas_fit.js SPACING 60-420, SIDEWAYS ±520): Fit to screen's answer is kept by Save.
+            payload["overview_iso_floor_gap"] = max(60, min(420, int(msg["overview_iso_floor_gap"])))
         if "overview_iso_horiz_gap" in msg:
-            payload["overview_iso_horiz_gap"] = max(-120, min(120, int(msg["overview_iso_horiz_gap"])))
+            payload["overview_iso_horiz_gap"] = max(-520, min(520, int(msg["overview_iso_horiz_gap"])))
         if "overview_iso_focus" in msg:
             v = msg["overview_iso_focus"]
             payload["overview_iso_focus"] = int(v) if v is not None else None
@@ -1399,6 +1454,16 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 sorted({str(x) for x in raw if isinstance(x, str) and x.strip()})
                 if isinstance(raw, list) else []
             )
+            from .settings_store import excluded_since_kept  # noqa: PLC0415
+            payload["excluded_since"] = excluded_since_kept(
+                st.data.get("excluded_since"), payload["excluded_scanners"], time.time())
+        if "excluded_keep_off" in msg:
+            # "Keep it off" on the reminder: that receiver's is silent until it is switched off again. One that is not
+            # switched off has nothing to keep.
+            _since = payload.get("excluded_since", st.data.get("excluded_since")) or {}
+            _src = msg["excluded_keep_off"]
+            if _src in _since:
+                payload["excluded_since"] = {**_since, _src: {**_since[_src], "keep_off": True}}
         if "lights_showcase" in msg:
             payload["lights_showcase"] = bool(msg["lights_showcase"])
             was_on = bool(st.data.get("lights_showcase"))
@@ -1525,6 +1590,28 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     _ystamp = yesterday_stamp_on(hass, {**st.data, **payload})
                     if _ystamp is not None:
                         payload["yesterday_home_sent_day"] = _ystamp
+        # Tell a person (tell.py): admin only, as guest tags are — it says and
+        # holds what people in the house write to each other.
+        if "tell_enabled" in msg or "tell_tts_entity" in msg or "tell_quiet" in msg:
+            _user = getattr(connection, "user", None)
+            if _user is not None and getattr(_user, "is_admin", True) is False:
+                connection.send_error(msg["id"], "unauthorized", "Only an administrator can change Tell a person")
+                return
+            if "tell_tts_entity" in msg:
+                _tts = str(msg["tell_tts_entity"] or "").strip()
+                if _tts and not re.fullmatch(r"tts\.[a-z0-9_]{1,200}", _tts):
+                    connection.send_error(msg["id"], "invalid_format", "That is not a text-to-speech entity")
+                    return
+                payload["tell_tts_entity"] = _tts
+            if "tell_quiet" in msg:
+                from .guest_tags import valid_quiet as _valid_quiet  # noqa: PLC0415
+                _tq = str(msg["tell_quiet"] or "").strip()
+                if not _valid_quiet(_tq):
+                    connection.send_error(msg["id"], "invalid_format", "Quiet hours are HH:MM-HH:MM.")
+                    return
+                payload["tell_quiet"] = _tq
+            if "tell_enabled" in msg:
+                payload["tell_enabled"] = bool(msg["tell_enabled"])
         # Lights follow people (lights_follow.py; its switch is with the others
         # below): what is kept of the rooms and people. Anything that is not a
         # light, a sensor, a time or a known choice is dropped.
@@ -1536,7 +1623,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload["lights_follow_people"] = _lf_people(msg["lights_follow_people"])
         # Room controls' matches (views/room_controls.js): an administrator's, as the frontend's Save is.
         if "room_audio_matches" in msg or "room_audio_ha_speakers" in msg or "room_audio_matched" in msg \
-                or "room_audio_sources" in msg or "room_audio_limits" in msg:
+                or "room_audio_speakers" in msg or "room_audio_sources" in msg or "room_audio_limits" in msg:
             _user = getattr(connection, "user", None)
             if _user is not None and getattr(_user, "is_admin", True) is False:
                 connection.send_error(msg["id"], "unauthorized", "Only an administrator can match players to rooms")
@@ -1552,6 +1639,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload["room_audio_ha_speakers"] = bool(msg["room_audio_ha_speakers"])
             if "room_audio_matched" in msg:
                 payload["room_audio_matched"] = bool(msg["room_audio_matched"])
+            if "room_audio_speakers" in msg:
+                payload["room_audio_speakers"] = bool(msg["room_audio_speakers"])
         # Energy (energy.py): an administrator's, every setting of it: its own switch (it starts the samples' store and
         # the report's section for the whole house), the classic layout's map switch, how long a room stays empty
         # before it counts (clamped to 1-240 minutes), the always-on list and who was home at spikes.
@@ -1719,13 +1808,13 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "ha_entity_distance_enabled", "ha_entity_scanner_distance_enabled",
                     "mqtt_publish_enabled", "espresense_mqtt_enabled", "tasmota_ble_enabled", "aggressive_ble_reseed",
                     "ha_entity_occupancy_enabled", "subzones_enabled", "screens_remote_enabled",
-                    "overview_atlas", "lights_panel_enabled", "atlas_emergency_button", "atlas_live_colours", "bermuda_ignore", "bright_reveal_presence",
+                    "overview_atlas", "lights_panel_enabled", "panels_admin_only", "atlas_emergency_button", "atlas_live_colours", "bermuda_ignore", "bright_reveal_presence",
                     "atlas_weather_enabled", "atlas_alert_pulse", "emergency_notify", "atlas_heatmap_enabled", "atlas_audio_enabled", "atlas_shades_enabled", "atlas_thermostats_enabled",
                     "atlas_3d_enabled", "atlas_3d_people", "atlas_3d_tags", "atlas_3d_library",
-                    "atlas_3d_weather", "atlas_3d_showcase", "ai_photos_enabled", "ai_stairs_enabled", "ai_plans_enabled", "ai_plan_build_enabled",
+                    "atlas_3d_weather", "atlas_3d_showcase", "atlas_3d_contrast", "ai_photos_enabled", "ai_stairs_enabled", "ai_plans_enabled", "ai_plan_build_enabled",
                     "tags_room_events_enabled", "tags_nfc_identify_enabled",
                     "tags_phone_autolink_enabled", "quiet_mode", "units_feet", "light_theme", "day_theme", "theme_follow_sun", "wall_pixel_shift", "wall_fully",
-                    "beacon_auto_calibrate", "overview_persistent_pins", "overview_show_walls",
+                    "beacon_auto_calibrate", "beacon_auto_told", "overview_persistent_pins", "overview_show_walls",
                     "overview_show_outdoor", "overview_show_trails",
                     "overview_2d_mode", "beacon_profiling_enabled",
                     "walk_to_identify_enabled",
@@ -1737,6 +1826,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                     "lights_follow_enabled"):
             if key in msg:
                 payload[key] = bool(msg[key])
+        if "beacon_auto_calibrate" in payload:
+            # Pressed, on or off: somebody's choice from here on (settings_store.auto_points_stamp, the usage report).
+            payload["beacon_auto_by"] = "chosen"
         if "atlas_3d_enabled" in payload:
             # Live Aboard switched, on or off: a choice, so the free basics' once never runs over it
             # (settings_store.free_basics_3d_once).
@@ -1899,7 +1991,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             _stepped = _step()
             if inspect.isawaitable(_stepped):
                 await _stepped
+        # A Follow or Unfollow is merged into the list as it is NOW, after the steps above waited: one
+        # from another screen in between is kept.
+        if _follow_merge is not None and "followed_addrs" not in msg:
+            payload["followed_addrs"] = _follow_merge(st.data.get("followed_addrs") or [])
         _tel_before = bool(st.data.get("telemetry_enabled"))
+        _admins_before = bool(st.data.get("panels_admin_only"))
         await st.async_set(**payload)
 
         # ── Live Aboard turned on → its heights join the placement records
@@ -1907,6 +2004,15 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if msg.get("atlas_3d_enabled") is True:
             from .house3d_heights import async_move_heights  # noqa: PLC0415
             hass.async_create_task(async_move_heights(hass))
+
+        # ── PadSpan for administrators only, switched → both panels are handed to Home Assistant again with it, so
+        # every open sidebar follows now, without a restart (#114).
+        if bool(st.data.get("panels_admin_only")) != _admins_before:
+            from .panel import async_setup_panel  # noqa: PLC0415
+            try:
+                await async_setup_panel(hass)
+            except Exception as err:
+                _LOGGER.warning("The sidebar could not be changed: %s. Restart Home Assistant for the new choice to take effect", err)
 
         # ── A leak choice saved: "Not a leak sensor" ends its alarm at once,
         # quietly; a sensor now counted while wet latches (flood_latch.py). The
@@ -1948,6 +2054,11 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "guest_tags_enabled" in payload:
             from .guest_tags import refresh as _guest_refresh  # noqa: PLC0415
             _guest_refresh(hass)
+
+        # ── Tell a person switched off: what waited goes, its text with it (tell.py).
+        if payload.get("tell_enabled") is False:
+            from .tell import async_clear as _tell_clear  # noqa: PLC0415
+            await _tell_clear(hass)
 
         # ── Bright: presence revealed or hidden → it polls, or stops
         if "bright_reveal_presence" in payload:

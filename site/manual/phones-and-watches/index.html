@@ -117,10 +117,13 @@ in one of two ways.</p>
 <p><b>On a Mac</b> signed in to the same iCloud account: open Keychain Access, find the iPhone's Bluetooth
 entry and copy its Remote IRK. Home Assistant's Private BLE Device page has the steps, and how to
 tell which entry is the iPhone.</p>
-<p><b>With an irk-capture ESP32</b>: irk-capture is an ESPHome package for a spare ESP32. In PadSpan, open
-<b>Bluetooth → IRK Manager</b> and choose <b>I have an IRK Capture ESP32</b>. It takes you through one
+<p><b>With an irk-capture ESP32</b>: irk-capture is an ESPHome package for a spare ESP32
+(<a href="/guides/iphone-key-reader/">the key reader page</a> puts it on one from your
+browser). First, on the ESP32's page in Home Assistant, set <b>BLE Profile</b> to <b>Heart Sensor</b>: it
+starts in its Keyboard profile (<b>Logitech K380</b>), the one for Android phones. Then in PadSpan, open
+the <b>Overview</b>, <b>Track Your Phone</b>, and press <b>Setup</b> on the iPhone's row. It takes you through one
 device at a time: type its name and whose it is, pair the iPhone with the ESP32 in the iPhone's
-<b>Settings → Bluetooth</b>, then <b>Find the key</b> and <b>Save</b>. Afterwards remove the pairing from the
+<b>Settings → Bluetooth</b> (it shows up as <b>IRK Capture</b>), then <b>Find the key</b> and <b>Save</b>. Afterwards remove the pairing from the
 iPhone, and before the next device give the ESP32 a new Bluetooth identity (its
 <b>Refresh BLE Identity</b> button in Home Assistant), so the last device doesn't connect to it again.
 That ESP32 can't be a receiver at the same time.</p>

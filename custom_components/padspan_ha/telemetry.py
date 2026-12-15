@@ -95,6 +95,24 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         Yes, No or no answer for stops held for it (ROBOT_RUN_EVENTS); never
         the robot's
         address, a room, a name, a place or a heading
+    the robot calibration slider: each time its level is set, off, light,
+        medium or heavy (ROBOT_LEVEL_EVENTS); never a room, a point or a weight
+    the robot card's New cleans start as: each time it is set, vacuum, mop,
+        both or last (ROBOT_START_MODE_EVENTS); never a room or a name
+    the Cleanup card: each change the owner made, a point kept, counted
+        less, moved or deleted, a receiver placed right, moved or its older
+        readings set aside, and each Undo (ROBOT_CLEANUP_EVENTS); never a
+        point, a place, a receiver or a weight
+    the radio model: which kind the house's own test chose when calibration
+        or a receiver changed, once a day each (RADIO_MODEL_EVENTS); never a
+        score, a place or a receiver
+    the floor by more than the loudest receivers, only while it is on: what
+        the house's own test said of it, once a day each
+        (FLOOR_CHOICE_EVENTS); never a score or a floor
+    still things stay where they are, only while it is on: how often a move
+        was held because the signal had not changed, a device at rest was put
+        on another floor, and one was kept where it was after a short gap
+        (STAY_PUT_EVENTS); never a device, a room or a floor
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -183,6 +201,12 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         off by hand and so left off, an entry that left the lights alone
         (held, quiet hours, daylight), a switch that failed
         (LIGHTS_FOLLOW_EVENTS); never a room, a name or a light
+    Tell a person (off by default): a message asked for, said on a
+        speaker, sent to a phone, held for someone out, expired,
+        cancelled or refused, a call that failed, and one that went to
+        the phone because the room's player would stop the music or it
+        was quiet hours (TELL_EVENTS); never a name, a room or a word of
+        a message
     room controls on the Atlas: on, the matching card opened and saved, a
         volume up or down, mute, off, a setpoint, the shades, a Room off
         (ROOM_CONTROLS_EVENTS); never a room, a player or a level
@@ -206,7 +230,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         the features that moved from free into an add-on which the house had
         in use, which add-ons' features were used, and what the house has
         that an add-on is for (counts and words: alarm panels, openers,
-        emergency lights, audio players by system, Control4's OS and state,
+        emergency lights, audio players and speakers by system, Control4's OS
+        and state,
         UniFi, sensors, history days, WLED, power teams, vacuums, plan
         sources); and the funnel in `usage` (ADDON_EVENTS): offers seen by
         place, the site opened, keys entered and how they went, add-ons
@@ -258,6 +283,7 @@ from .build_info import BUILD_VERSION
 from .const import (
     DATA_CALIBRATION,
     DATA_FABRIC,
+    DATA_LOCATION_TRUTH,
     DATA_MAPS,
     DATA_MODEL,
     DATA_SETTINGS,
@@ -266,7 +292,7 @@ from .const import (
 from .onboarding import BUCKET_WORDS as _ONB_BUCKETS, STEPS as _ONB_STEPS
 from . import addon_report as _addon_report
 from . import tips as _tips
-from .licence import ADDONS as _ADDONS
+from .licence import ADDONS as _ADDONS, NOT_A_REFUSAL as _NOT_A_REFUSAL, REFUSALS as _REFUSALS
 from . import quiet_errors as _quiet_errors
 from .quiet_errors import note as _quiet_error
 
@@ -392,6 +418,10 @@ EVENTS: frozenset[str] = frozenset({
     # removed from the object history (#152: once after an upgrade from
     # 0.38.105, then none).
     "irk_cache_cleared", "autocal_pin_room_dropped",
+    # Automatic points that went with their pin (2026-12-12): a beacon unpinned and its own points removed with it
+    # (ws_fabric_beacon_remove), and the leftovers of beacons unpinned before, removed by the owner's press on
+    # Calibration's Model tab (ws_calibration_unpinned_auto_remove). The press only, never a beacon or a number.
+    "unpin_auto_removed", "unpinned_auto_removed",
     "lost_and_found_restore_merged", "lost_and_found_restore_kept_current",
     "follow_test_sent", "follow_test_failed", "bermuda_history_purged",
     # A guessing merge (same name, same maker data) that gathered more
@@ -402,10 +432,24 @@ EVENTS: frozenset[str] = frozenset({
     # A build that kept non-resolvable private addresses out of the guessing
     # merges (#91): one per build while any is on the air.
     "merge_nrpa_kept_apart",
+    # Throwaway addresses in the object history (#91; since 0.38.307 the half
+    # ESPresense heard with the 0x02 bit clear were kept): the rows an earlier
+    # version saved, purged once a run (by row; none once purged), and the
+    # rows evicted per build (by row; near none: only ones saved while the
+    # stores loaded); and the addresses PadSpan let go of from ESPresense's
+    # cache after 15 minutes, by address (it kept them 4 hours, each made an
+    # object every build).
+    "nrpa_history_purged", "nrpa_history_dropped", "nrpa_espresense_pruned",
     # A slow cycle (#91): a refresh skipped because the last was still
     # running, and once a run the per-object loop moved off the event loop
     # after taking over half a second on it.
     "poll_skipped_busy", "poll_loop_moved_off",
+    # Beacons that send one iBeacon id (shared_beacons.py): an id found to be
+    # shared, once for each, and its beacons told apart for good; and a build
+    # in which a device's old and new address were both in the last minute's
+    # adverts and it stayed one object (it was split at every change before).
+    # One per build: about twelve for each change of a phone's address.
+    "shared_beacon_told_apart", "beacon_address_change_kept_one",
     # The three guided wizards (v0.38.21): which step was REACHED, once per
     # distinct visit to that step (the wizard dedupes against its own last-
     # counted step, the same way a tab-open event never double-counts a
@@ -498,6 +542,15 @@ EVENTS: frozenset[str] = frozenset({
     # Bluetooth → Scanners → Find the one in your hand (0.38.132): started,
     # something got louder, and Tag was pressed on one of those.
     "hold_near_started", "hold_near_found", "hold_near_tagged",
+    # A phone's key (2026-12-13): an iPhone row's Setup on the Overview opened the key reader's steps, an iPhone row
+    # shown as tracked by its key (once a page), a key saved where (the key reader's steps, the IRK Manager's Add,
+    # the Overview's row, Settings' Add, Settings' Auto-detect, Bluetooth's Private BLE card), and whether it was given to
+    # a person. Never a key or a name.
+    "phone_key_row_setup", "phone_key_row_done",
+    "phone_key_saved_capture", "phone_key_saved_manager", "phone_key_saved_overview", "phone_key_saved_settings",
+    "phone_key_saved_settings_found", "phone_key_saved_card", "phone_key_person", "phone_key_nobody",
+    # ...and a phone's key followed on the map when it was saved (ws_irk._follow_key), as an Android phone's beacon is.
+    "phone_key_followed",
     # Walk-to-Identify (objects.js): "Who's here?" pressed, and Tag pressed on
     # one of its candidates — the switch is on at a third of installs.
     "wti_who", "wti_tag",
@@ -697,6 +750,11 @@ TAB_EVENTS: frozenset[str] = frozenset(
 # tests/test_telemetry.py holds UI_ERROR_HELPERS to the files in views/.
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
+    "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
+    "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
+    "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
+    "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
+    "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
     "pdf_plan",                                     # a PDF floor plan drawn as a picture for Mapping → Upload (vendor/pdfjs)
     "ai_wizard_offer", "plan_room_shapes",          # Let Claude draw your rooms (experimental; the view itself is in VIEWS)
@@ -752,25 +810,32 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "vacuum_import",                                # the Mapping tab's "Import from a robot vacuum"
     "robovac_setup",                                # its Set up step: map the floor, name its rooms, then presets
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
+    "figure_card",                                  # a person's figure card: a hold on them in 3D
+    "figure_body",                                  # the lifelike figure's shapes and walk (the builders use them)
+    "view_tone",                                    # the 3D house's tone mapping: Studio's, and Classic's roll-off
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
     "robovac_found",                                # What the robot found: the card's section of findings and questions
     "robovac_works",                                # its parts for a robot through Home Assistant, and the Mapping block's picker
     "robovac_fleet",                                # several robots in one house: their tabs, adding and removing one
     "robovac_atlas",                                # its card on the Atlas: status, battery and cleaning presets
+    "atlas_visitors",                               # the visitors in the house now, at the Atlas's lower left (Guests)
     "robovac_link",                                 # the Mapping block's link onto a floor with rooms, and the re-fit
     "robovac_beacon", "robovac_beacon_line",        # the Beacon improvement program: its block on the card, and its reading's line
     "robovac_tighten",                              # its tightening: the robot's readings correcting PadSpan's guesses
     "robovac_own",                                  # its map (camera, house or both) and its own settings on the card
+    "robovac_mode",                                 # the vacuum-or-mop chips at the top of both robot cards
     "alarm_panel",                                  # the house's alarm on the Atlas's emergency button, and in the banner
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
+    "tell",                                         # Tell a person: its sheet, opened from a person's card on the map
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
     "share_replay", "gif_encoder", "mp4_remux",     # Traceback's Share a replay: the dialog and clip, its GIF, its plain MP4
     "door_types",                                   # doors: which way one swings, its type, its panels (the flat Atlas and Live Aboard)
     "outdoor_space",                                # outdoor rooms by name, and an outdoor room's surface (every look)
     "atlas_heights",                                # Mapping's Height row and Heights list (Live Aboard's heights)
     "wall_scale", "wall_card",                      # wall screens: the scale, and Settings' Wall screens card
+    "wall_mode",                                    # wall screens: what counts as one, the build check, wall mode itself
     "busy_times", "calibration_matrix", "editions", "evidence_diagram", "house_activity",
-    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate",
+    "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate", "location_health",
     "pan_zoom", "path_loss", "plan_viewer", "push_subscription", "radio_map",
     "room_color", "setup_status", "stack_transform", "tune_save_plan", "ui_error",
     "wall_geom", "whatif_placement", "wled_advanced", "wled_model", "wled_tab_backup",
@@ -781,6 +846,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "status_dot",                                   # the top bar's status dot (what is wrong, from the live poll)
     "dialog_keys",                                  # Escape, Tab and the focus for the panel's cards, sheets and dialogs
     "tips",                                         # feature tips: the Overview's card, the Atlas's line, Settings' Tips
+    "trial_end",                                    # the trial's end card on the Overview (trial_end.py)
 })
 UI_ERROR_SHELLS: frozenset[str] = frozenset({"panel", "atlas_panel", "lib", "other"})
 # 0.38.177: beside each, the kind of error (views/ui_error.js UI_ERROR_KINDS)
@@ -872,6 +938,23 @@ ADDON_EVENTS: frozenset[str] = frozenset(
     | {f"addon_sale_card:{w}" for w in ADDON_SALE_CARD_WORDS}
     | {f"addon_used:{w}" for w in _addon_report.USED_WORDS}
 )
+# The licence's field signals (the buy-path plan's app step, 2026-12-05): counts only, words from these lists.
+#   licence:report_lock_freed     the usage report held on by a free licence let go, because the licence server said
+#                                 the key's term is paid for (validate's report_free: a trial or free year bought in place)
+#   licence:refusal:<status>      the daily check's refusal of this home or key, by the server's status (licence.REFUSALS
+#                                 and needs_update); other: a status this PadSpan doesn't know, which changed nothing
+#   licence:bare_answer_kept      a valid answer without the key's plan and date (the backup server's) changed nothing,
+#                                 at the daily check or a key entered (which then says the busy line)
+#   addons:buy_ref_opens          a buy link carrying this key's reference opened (views/editions.js buyLink, buyUrl)
+LICENCE_EVENTS: frozenset[str] = frozenset(
+    {"licence:report_lock_freed", "licence:bare_answer_kept", "licence:refusal:other", "addons:buy_ref_opens"}
+    | {f"licence:refusal:{s}" for s in _REFUSALS + _NOT_A_REFUSAL}
+)
+# The trial's end card (views/trial_end.js; the owner's plan, 2026-11-24): shown in the trial's last week, shown on its
+# last day, its buy link opened (each time), No thanks. Counts only, like the sale card's; views/trial_end.js
+# TRIAL_END_EVENTS is the same list (tests/test_trial_end.py).
+TRIAL_END_CARD_WORDS: tuple[str, ...] = ("shown_week", "shown_day", "buy", "no_thanks")
+TRIAL_END_CARD_EVENTS: frozenset[str] = frozenset(f"trial_end_card:{w}" for w in TRIAL_END_CARD_WORDS)
 # Atlas outdoor weather (views/atlas_weather.js — the same four lists there,
 # held equal by tests/test_atlas_weather.py). Each counted once per page load
 # per name, so a count is "pages that saw it", not "renders":
@@ -959,7 +1042,7 @@ STAIR_USE_EVENTS: frozenset[str] = frozenset(
 HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
     "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
-    "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
+    "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
     "rain", "theme", "forest",
 )
 HOUSE3D_SHOW_EVENTS: frozenset[str] = frozenset(
@@ -971,6 +1054,9 @@ HOUSE3D_SHOW_EVENTS: frozenset[str] = frozenset(
     | {f"house3d_show:button_tap:{w}" for w in ("light", "several", "room")}
     # "Rooms as light switches" (room_switch, off unless a screen ticks it): a room switched on, off or dimmed from its floor.
     | {f"house3d_show:room_tap:{w}" for w in ("on", "off", "dim")}
+    # A hold on a person in the 3D house (2026-12-12, views/figure_card.js): their figure's card opened, and a figure
+    # saved or removed from it. Never who, never what the figure looks like.
+    | {"house3d_show:figure_card:open", "house3d_show:figure_card:saved"}
 )
 # The Look and the rooms (2026-11-19, views/live_aboard_house.js LOOK_KINDS and ROOM_WAYS, the same words), counted
 # each time: a Look picked in Live Aboard's Views ▾, by its kind only (house3d_look:classic, :studio, :theme for any
@@ -984,7 +1070,7 @@ HOUSE3D_ROOM_WAYS: tuple[str, ...] = ("list", "chip")
 # drawn with any of them showing (:drawn). Never which room, floor or colour.
 HOUSE3D_FLOOR_MATERIALS: tuple[str, ...] = ("wood", "light_wood", "tile", "stone", "carpet", "concrete")
 HOUSE3D_FINISH_EVENTS: frozenset[str] = frozenset(
-    {f"house3d_finish:{w}" for w in ("drawn", "wall", "one_wall", "outside")}
+    {f"house3d_finish:{w}" for w in ("drawn", "wall", "one_wall", "outside", "photo", "robot")}
     | {f"house3d_finish:floor:{m}" for m in HOUSE3D_FLOOR_MATERIALS}
 )
 # Walk-through (2026-11-24, views/live_aboard_house.js WALK_WAYS, the same words): a walk at eye height started
@@ -994,13 +1080,14 @@ HOUSE3D_WALK_WAYS: tuple[str, ...] = ("start", "keys", "stick", "drag", "stairs"
 # Furniture from the robot vacuum's map (2026-11-30, robot_furnish.py; views/live_aboard_house.js ROBOT_KINDS and
 # ROBOT_EVENTS, the same words), each time: Furnish's Robot map shown (house3d_robot:shown), a shape placed as a kind
 # (:picked:<kind>, an island its own word, any kind not listed "other"), the plain ones placed in one step (:plain), a
-# shape forgotten (:dismissed), a piece sized to one (:sized), and a Save that kept a piece from it (:saved). Never
-# where, which room or what size.
+# shape forgotten (:dismissed), a piece sized to one (:sized), a Save that kept a piece from it (:saved), and the
+# doorways and openings its map names put in in one step (:openings, 2026-12-13), and its plain pieces placed from the
+# robot's card's Build furniture from its map (:built, 2026-12-13). Never where, which room or what size.
 HOUSE3D_ROBOT_KINDS: tuple[str, ...] = ("bed", "sofa", "table", "chair", "desk", "dresser", "nightstand", "wardrobe", "shelf",
                                         "base_cabinet", "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman",
-                                        "island", "other")
+                                        "island", "rug", "other")
 HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
-    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved")}
+    {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved", "openings", "built")}
     | {f"house3d_robot:picked:{k}" for k in HOUSE3D_ROBOT_KINDS}
 )
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
@@ -1028,7 +1115,7 @@ PHOTO_READ_OUTCOMES: tuple[str, ...] = ("ok", "no_ai_task", "bad_answer", "error
 # And (0.38.187) what each photo sent to the AI Task was of (photo_subject:
 # furniture, tag, scanner or person) and how long the AI took to answer
 # (photo_secs:<band>, answered or failed). Never the photo or the answer.
-PHOTO_SUBJECTS: tuple[str, ...] = ("furniture", "tag", "scanner", "person")
+PHOTO_SUBJECTS: tuple[str, ...] = ("furniture", "tag", "scanner", "person", "floor")
 PHOTO_SECS: tuple[str, ...] = ("lt5", "5_15", "15_45", "gt45")
 # And (2026-10-31) how a furniture photo with no kind picked was read: the
 # quick look named its kind and that kind's own read answered (photo_quick:ok),
@@ -1351,7 +1438,10 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 # its screens reached, closed before the end, finished, and gone round again for another floor; why a scan was refused
 # (too large, not openable, opened but no room scan in it, nothing to draw); and of a scan that was read: the file's
 # kind, how many walls it had as a band, whether the phone named its rooms, and whether it was given from a phone.
-ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again")
+# 2026-12-13: its first screen named the signed-in person's own iPhone or iPad (ws_my_apple_devices): one with LiDAR, one
+# known to have none, one PadSpan can't tell; and "Other ways to get a plan" pressed from it.
+ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
+                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways")
 ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
                                     "scan_usdz", "scan_json", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
@@ -1470,7 +1560,11 @@ WAKE_FADE_BANDS: tuple[str, ...] = ("lt10", "10_20", "21_40", "gt40")    # a wak
 POWER_TEAM_COUNTS: tuple[str, ...] = ("n", "with_power", "adaptive", "curve_changed", "sun_shifted", "wake_on", "bulbs",
                                        # 2026-11-22: the day's cycle (power_team.py): a bedtime on, a night light on, a
                                        # change by hand handed back after a time, a wake-up with a weekend time of its own
-                                       "bedtime_on", "night_on", "resume_set", "wake_weekend")
+                                       "bedtime_on", "night_on", "resume_set", "wake_weekend",
+                                       # 2026-12-11: lights that share a team's colour and keep their own on and off (and
+                                       # those on a plug of their own), teams whose such lights dim with the day, and
+                                       # teams that keep a colour set by hand for the day
+                                       "colour_only", "colour_only_power", "colour_brightness", "keep_colour")
 # ... and these are {word: count}, each word from its list.
 POWER_TEAM_WORDS: dict[str, tuple[str, ...]] = {
     "power_domain": ("light", "switch"),
@@ -1560,6 +1654,15 @@ def power_teams_report(hass: HomeAssistant, teams: Any) -> dict[str, Any]:
                 count("wake_weekend")
             m = _num_or(wake.get("minutes"), 0)
             add("wake_fade", "lt10" if m < 10 else "10_20" if m <= 20 else "21_40" if m <= 40 else "gt40")
+        only = [c for c in t["colour_only"] if isinstance(c, dict) and c.get("light")] if isinstance(t.get("colour_only"), list) else []
+        if only:
+            count("colour_only", len(only))
+            if fed := sum(1 for c in only if c.get("power")):
+                count("colour_only_power", fed)
+            if t.get("colour_brightness") is True:
+                count("colour_brightness")
+        if t.get("adaptive") is True and t.get("keep_colour") is True:
+            count("keep_colour")
         bulbs = [b for b in (t.get("bulbs") or []) if isinstance(b, str)] if isinstance(t.get("bulbs"), list) else []
         if bulbs:
             count("bulbs", len(bulbs))
@@ -1609,8 +1712,9 @@ ROBOT_RUN_WORDS: tuple[str, ...] = ("started", "finished", "stopped", "failed", 
                                     # (every packet, or polling the scanners: vacuum_sampler.py)
                                     "rx_samples_0_2", "rx_samples_3_9", "rx_samples_10_29", "rx_samples_30_plus",
                                     "sampled_every", "sampled_poll",
-                                    # how the owner chose to use the robot's points (vacuum_use.py), once per run
-                                    "use_full", "use_fill", "use_none",
+                                    # the robot calibration slider's level the run went by (vacuum_use.py), once
+                                    # per run (2026-12-11; "use_full", "use_fill", "use_none" before it)
+                                    "level_off", "level_light", "level_medium", "level_heavy",
                                     # 2026-11-27: a run ended because the tag came off the robot (its readings
                                     # stayed put while it moved, vacuum_use.TagWatch); a stop at a spot another
                                     # run's visit shares (its weight split between them); a stop that carried the
@@ -1624,6 +1728,34 @@ ROBOT_RUN_WORDS: tuple[str, ...] = ("started", "finished", "stopped", "failed", 
                                     "confirm_drive", "few_samples", "tag_confirmed_yes", "tag_confirmed_no",
                                     "tag_unanswered")
 ROBOT_RUN_EVENTS: frozenset[str] = frozenset(f"robot_run:{w}" for w in ROBOT_RUN_WORDS)
+# The robot calibration slider (vacuum_use.py, 2026-12-11): the level the owner set on the robot's card, one count each
+# time it is set (ws_vacuum.ws_vacuum_robot_level_set). Counts only, never a room, a point or a weight.
+ROBOT_LEVEL_WORDS: tuple[str, ...] = ("off", "light", "medium", "heavy")
+ROBOT_LEVEL_EVENTS: frozenset[str] = frozenset(f"robot_level:{w}" for w in ROBOT_LEVEL_WORDS)
+# The robot card's "New cleans start as" (robot_ha.START_MODES, 2026-12-14): the mode the owner picked, one count each
+# time it is set (ws_vacuum.ws_vacuum_robot_start_mode_set). Counts only, never a room or a robot's name.
+ROBOT_START_MODE_WORDS: tuple[str, ...] = ("vacuum", "mop", "both", "last")
+ROBOT_START_MODE_EVENTS: frozenset[str] = frozenset(f"robot_start_mode:{w}" for w in ROBOT_START_MODE_WORDS)
+# The Cleanup card (cleanup.py, 2026-12-11): each of the owner's changes, one literal each: a suspected bad point kept,
+# counted less, moved or deleted; a receiver said to be placed right, moved where it fits, or its older readings set
+# aside; a change undone. Counts only, never a point, a place, a receiver, a room or a weight.
+ROBOT_CLEANUP_WORDS: tuple[str, ...] = ("point_kept", "point_less", "point_moved", "point_deleted", "radio_right",
+                                        "radio_moved", "radio_aside", "undone")
+ROBOT_CLEANUP_EVENTS: frozenset[str] = frozenset(f"robot_cleanup:{w}" for w in ROBOT_CLEANUP_WORDS)
+# The radio model (fabric_refresh.py, 2026-12-11): which kind the house's own test chose when it was made again, at most
+# once a day each: none (the settings' numbers), a line per receiver as before, the visits' (radio_model.py) without or
+# with the robot's, or too few spots to test. Never a score, a place, a receiver or a beacon.
+RADIO_MODEL_WORDS: tuple[str, ...] = ("default", "lines", "visits", "visits_robot", "too_few")
+RADIO_MODEL_EVENTS: frozenset[str] = frozenset(f"radio_model:{w}" for w in RADIO_MODEL_WORDS)
+# The floor by more than the loudest receivers (floor_choice.py, 2026-12-14), only while it is on: what the house's own
+# test said of it, at most once a day each: clearly better, not, or too few spots to test. Never a score or a floor.
+FLOOR_CHOICE_WORDS: tuple[str, ...] = ("better", "kept", "too_few")
+FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLOOR_CHOICE_WORDS)
+# Still things stay where they are (still_watch.py, 2026-12-14), only while it is on: a move held back because the
+# signal had not changed, a device at rest put on another floor by all it had sent, and one kept where it was after a
+# short gap. Counts only, never a device, a room or a floor.
+STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
+STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
@@ -1633,11 +1765,13 @@ ALARM_BUTTON_EVENTS: frozenset[str] = frozenset(f"alarm_button:{w}" for w in ALA
 # load while a screen has them on; the matching card opened and saved; a player's volume up or down, mute and off; a
 # thermostat's setpoint; the shades; a room's Room off. The full card (2026-11-26): a source or a sound mode picked,
 # play, pause (or stop), next, previous, a Control4 room's scan, a slider let go of, a Sound control, a room shared
-# or unshared, Any audio in house off, and the owner's sources and limit saved (once per card). Counts only, never a room, a
-# player, a system, a source or a level.
+# or unshared, Any audio in house off, and the owner's sources and limit saved (once per card). Play on a Music
+# Assistant player (2026-12-06): its card opened, an item started, the music of another room brought here. Counts only,
+# never a room, a player, a system, a source or a level, nor what was searched for or played.
 ROOM_CONTROLS_WORDS: tuple[str, ...] = ("on", "match_open", "match_saved", "up", "down", "mute", "off", "climate", "cover",
                                         "room_off", "source", "sound_mode", "play", "pause", "next", "previous", "scan",
-                                        "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved")
+                                        "slider", "sound", "share", "unshare", "all_off", "sources_saved", "limit_saved",
+                                        "play_open", "play_item", "move")
 ROOM_CONTROLS_EVENTS: frozenset[str] = frozenset(f"room_controls:{w}" for w in ROOM_CONTROLS_WORDS)
 # Energy, the add-on (energy.py, views/energy.js and energy_map.js; 2026-11-26, off by default): on once per page load
 # while an Atlas screen shows it; the Energy view opened and a room's card with its Energy part, once per page load
@@ -1653,6 +1787,15 @@ ENERGY_EVENTS: frozenset[str] = frozenset(f"energy:{w}" for w in ENERGY_WORDS)
 LIGHTS_FOLLOW_WORDS: tuple[str, ...] = ("on_today", "lit", "sensor_entry", "off_empty", "manual_hold", "held",
                                         "skip_quiet", "skip_daylight", "failed")
 LIGHTS_FOLLOW_EVENTS: frozenset[str] = frozenset(f"lights_follow:{w}" for w in LIGHTS_FOLLOW_WORDS)
+# Tell a person (tell.py, 2026-12-06, off by default): sent a message asked for; spoken said on a speaker in the
+# person's room, phone sent to their phone, held kept because they were out, expired a held one that reached its 12
+# hours, cancelled one taken back, no_route refused (home, no speaker that can speak and no phone); failed a speech
+# or a phone message Home Assistant did not take; skip_no_announce a room whose matched players would stop the music
+# (the phone instead), skip_quiet one sent in quiet hours (the phone instead); room_sent an announcement asked for in
+# a room (ws_tell_room), room_spoken one said there. Counts only, never a name, a room or a word of a message.
+TELL_WORDS: tuple[str, ...] = ("sent", "spoken", "phone", "held", "expired", "cancelled", "no_route", "failed",
+                               "skip_no_announce", "skip_quiet", "room_sent", "room_spoken")
+TELL_EVENTS: frozenset[str] = frozenset(f"tell:{w}" for w in TELL_WORDS)
 # Share a replay (views/share_replay.js, 2026-11-25): its dialog opened from Traceback, a clip saved as MP4, WebM or
 # GIF, and with it its shape (wide, vertical), how names were shown (person, initials), room names kept and the
 # "made with PadSpan" mark switched off; a clip the browser could not make. Counts only: the clip itself is made and
@@ -1668,13 +1811,15 @@ ROBOT_WIFI_WORDS: tuple[str, ...] = ("moving_on", "moving_read_1", "moving_read_
                                      "moving_skipped", "moving_failed")
 ROBOT_WIFI_EVENTS: frozenset[str] = frozenset(f"robot_wifi:{w}" for w in ROBOT_WIFI_WORDS)
 # The robot's card on the Atlas (ws_robot_atlas.py, WP11; vacuum_import.count_event, each word a literal at its site):
-# started_full Full house started; started_group a group of rooms started, started_zones such a group sent as zones
-# (its rooms not the robot's own); frame_moved a group refused, the robot's map no longer in the link's frame;
-# run_stopped a room location run ended with Dock; refused a press refused, by PadSpan or the robot; cancelled a
-# start's confirm answered Cancel (sent by views/robovac_atlas.js through padspan_ha/telemetry_event). Counts only,
-# never a preset, a room, an entity or an address.
-ROBOT_ATLAS_WORDS: tuple[str, ...] = ("started_full", "started_group", "started_zones", "frame_moved", "run_stopped",
-                                      "refused", "cancelled")
+# started_full Full house started; started_group a group of rooms started, started_room one of the card's room
+# buttons started (2026-12-03; since 2026-12-04 one room picked, then Go), started_rooms several rooms picked on the
+# card started together with Go (2026-12-04), started_zones either sent as zones (its rooms not the robot's own);
+# frame_moved a group refused, the robot's map no longer in the link's frame; run_stopped a room location run ended
+# with Dock; refused a press refused, by PadSpan or the robot; cancelled a start's question answered No (Full house's
+# only, since 2026-12-04; sent by views/robovac_atlas.js through padspan_ha/telemetry_event). Counts only, never a
+# preset, a room, an entity or an address.
+ROBOT_ATLAS_WORDS: tuple[str, ...] = ("started_full", "started_group", "started_room", "started_rooms", "started_zones",
+                                      "frame_moved", "run_stopped", "refused", "cancelled")
 ROBOT_ATLAS_JS_WORDS: tuple[str, ...] = ("cancelled",)
 ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT_ATLAS_WORDS)
 # Robots read through Home Assistant (vacuum_import.robot_count, 2026-11-27): attrs_objects once a day when what
@@ -1715,12 +1860,18 @@ ROBOT_ATLAS_EVENTS: frozenset[str] = frozenset(f"robot_atlas:{w}" for w in ROBOT
 # the robot, or Home Assistant refusing it; map_restored / restore_failed the map lined up put back from its copy, or
 # refused (2026-11-30). Every kind alike (2026-12-01, the owner: "make sure my logic and feature set transfers to all
 # supported robovacs"): kind_valetudo_rest once a day while its card reads a robot running Valetudo at its address
-# (whose start_not_charging / start_battery_low now count too, the field rule's refusals, and no other run word);
+# (whose start_not_charging / start_battery_low now count too, the field rule's refusals, and no other run word; and
+# since 2026-12-06 its rooms split, joined and named from its card's Set up, as the Dreame family's: segment_split,
+# segment_merged, segment_renamed, map_edit_unseen);
 # a group of rooms cleaned through Home Assistant's own room cleaning: area_ok the screen's one OK for its kind,
-# area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _other: through which integration), area_unknown a
+# area_sent sent (and area_sent_roborock / _ecovacs / _mqtt / _matter / _electrolux / _other: through which
+# integration), area_unknown a
 # room that is no area of Home Assistant's, area_not_mapped the robot's rooms not tied
 # to those areas, area_no_service no such action in that Home Assistant, area_refused Home Assistant refused for
-# another reason; which source gave the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
+# another reason, area_stale an area tied to a room the robot no longer has (refused before sending), area_unstarted
+# a clean sent that had not shown as cleaning a minute later (brief 2026-12-05 item 8); area_map_offered once a day, the robot's card proposing ties of its rooms to areas, area_map_written
+# those ties written into Home Assistant on the owner's confirm (ws_robot_areas.py, 2026-12-06); which source gave
+# the Atlas's percentage, once a day: progress_from_attr / progress_from_sensor the
 # robot's own number from its vacuum's attribute or a progress sensor on its device, area_from_attr / area_from_sensor
 # / area_from_stats the cleaned area behind PadSpan's estimate from the attribute, an area sensor, or a Valetudo robot's
 # clean statistics. Several robots in one house (robot_fleet.py, 2026-12-01): fleet_2 / fleet_3 / fleet_4 / fleet_5
@@ -1748,8 +1899,12 @@ ROBOT_DRIVER_WORDS: tuple[str, ...] = ("attrs_objects", "attrs_pose_ok",
                                        "area_no_service", "area_refused", "progress_from_attr", "progress_from_sensor",
                                        "area_from_attr", "area_from_sensor", "area_from_stats",
                                        "area_sent_roborock", "area_sent_ecovacs", "area_sent_mqtt", "area_sent_other",
+                                       "area_sent_matter", "area_sent_electrolux",
+                                       "area_map_offered", "area_map_written", "area_stale", "area_unstarted",
                                        "fleet_2", "fleet_3", "fleet_4", "fleet_5", "robot_added", "robot_removed",
-                                       "fleet_full")
+                                       "fleet_full",
+                                       # "New cleans start as" (robot_ha.set_start_mode): set before a clean, refused
+                                       "start_mode_set", "start_mode_failed")
 ROBOT_DRIVER_EVENTS: frozenset[str] = frozenset(f"robot_drv:{w}" for w in ROBOT_DRIVER_WORDS)
 # A robot's map lined up with a floor that already has rooms (RL, ws_vacuum / vacuum_run, 2026-11-27): fit_shown a
 # preview found where it fits, fit_none it found no clear place, fit_other_floor it fits another floor clearly better;
@@ -1773,7 +1928,13 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # skip_mop, skip_battery, skip_frame, skip_not_heard, skip_budget, skip_error why a clean made no pause (each at most
 # once a clean); held_for_owner a reading waiting for "Is the tag still on the robot?"; tag_off the tag come off;
 # dock_reading a nightly dock reading; natural_still a still recorded; pct_* and secs_* each clean's added share and
-# seconds, one literal branch each. Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
+# seconds, one literal branch each. 2026-12-11, the calibration slider and the fell-off alarm: point_added a reading
+# that became a calibration point, points_not_backed_up a clean's points not added for a failed backup, points_undone
+# a clean's points taken out by its Undo; tag_off_live the live check through a clean found the tag lying still,
+# tag_off_dock the after-clean dock reading did not match the tag at the dock, tag_back_on a later clean proved it back
+# on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean. 2026-12-14: tag_off_wrong
+# a clean's own live "fell off" undone by the same clean proving the tag rode the robot (nobody pressed "It's back on").
+# Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
     "pause_made", "pause_resumed", "pause_failed", "resume_failed", "resume_after_restart", "restart_asked",
@@ -1784,7 +1945,10 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "mapping_outing", "mapping_resume_failed",
     # A floor's reached floor seeded from the robot's saved map (2026-12-01), once a map.
     "seeded",
-    "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus")
+    "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus",
+    # The calibration slider's points and the fell-off alarm (2026-12-11).
+    "point_added", "points_not_backed_up", "points_undone",
+    "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified", "tag_off_wrong")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one
@@ -1927,9 +2091,9 @@ _FEATURE_FLAGS: tuple[str, ...] = (
     "quiet_mode", "lights_showcase", "lights_fit_rooms", "lights_hide_untouched",
     "lights_hide_device_codes", "lights_isolux", "lights_automorph_enabled",
     "lights_show_beacons",
-    "lights_panel_enabled", "radio_map_enabled", "distortion_map_enabled",
+    "lights_panel_enabled", "panels_admin_only", "radio_map_enabled", "distortion_map_enabled",
     "occupancy_hybrid_enabled", "rssi_capture_enabled", "forensics_enabled",
-    "mac_rotation_bridging", "beacon_auto_calibrate", "beacon_profiling_enabled",
+    "mac_rotation_bridging", "beacon_profiling_enabled",
     "espresense_mqtt_enabled", "tasmota_ble_enabled", "mqtt_publish_enabled", "bermuda_ignore",
     "phone_wizard_enabled", "overview_show_walls", "overview_show_outdoor",
     "overview_2d_mode", "overview_persistent_pins",
@@ -1971,6 +2135,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "yesterday_home_enabled": "yesterday_home",
     # Lights follow people (2026-11-24, off by default): on only.
     "lights_follow_enabled": "lights_follow",
+    # Tell a person (2026-12-06, off by default): on only.
+    "tell_enabled": "tell",
     # Ripple's Zigbee motion read as Ripple (ripple.py, 2026-11-29, off by default): on only.
     "ripple_enabled": "ripple",
     # 0.38.165's positioning settings, all off by default.
@@ -1978,6 +2144,9 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_sensor_fusion": "fusion",
     # The room's floor decided on its own (robot_beacon_tighten.py, 2026-11-29, off by default): on only.
     "positioning_room_floor": "room_floor",
+    # Still things stay where they are (still_watch.py) and the floor by the house's own test (floor_choice.py),
+    # 2026-12-14, both off by default: on only.
+    "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -1991,6 +2160,18 @@ _FEATURE_ON_ONLY: dict[str, str] = {
 _FEATURE_ENUMS: tuple[str, ...] = ("data_mode", "cpu_mode", "lights_automorph_style", "theme_palette")
 # Quiet mode's share of objects hidden (env.quiet_hidden, only when it is on).
 QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
+
+
+# Points PadSpan takes by itself from pinned beacons (beacon_auto_calibrate): its ON/OFF alone said nothing, as it was
+# on for every house until December 2026 whether anybody had looked or not (on in 76 of 84 reports). So the word is who
+# said so (settings_store.auto_points_stamp): "kept" = on because it always was, nobody's choice; "on" / "off" =
+# somebody pressed it. A house that never had such points and never pressed it sends nothing.
+AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off")
+
+
+def auto_points_word(settings: dict[str, Any]) -> str | None:
+    by, on = settings.get("beacon_auto_by"), settings.get("beacon_auto_calibrate") is True
+    return ("on" if on else "off") if by == "chosen" else "kept" if by == "kept" and on else None
 
 
 def _num_or(v: Any, default: float) -> float:
@@ -2012,7 +2193,7 @@ OVERVIEW_SET: dict[str, tuple[str, ...]] = {
     "ov_house": ("gap_tight", "gap_wide", "gap_custom", "offset", "one_floor", "trails"),
     "ov_atlas": ("zoom_lt1", "zoom_1_2", "zoom_gt2", "classic", "no_emergency", "no_weather",
                  "weather_lt1", "weather_gt1"),
-    "ov_3d": ("q_low", "q_high", "people", "tags", "library", "no_weather", "look_own", "look_studio"),
+    "ov_3d": ("q_low", "q_high", "people", "tags", "library", "contrast", "no_weather", "look_own", "look_studio"),
 }
 
 
@@ -2049,7 +2230,7 @@ def _overview_features(settings: dict[str, Any]) -> dict[str, Any]:
         if q in ("low", "high"):
             d3.append("q_" + q)
         d3 += [w for w, k in (("people", "atlas_3d_people"), ("tags", "atlas_3d_tags"),
-                              ("library", "atlas_3d_library")) if g(k) is True]
+                              ("library", "atlas_3d_library"), ("contrast", "atlas_3d_contrast")) if g(k) is True]
         if g("atlas_3d_weather") is False:
             d3.append("no_weather")
         if g("atlas_3d_look") == "own":
@@ -2200,6 +2381,10 @@ PERF_METRICS: dict[str, tuple[str, tuple[str, ...]]] = {
     "merge_same_data_n": ("merge_data", ("max",)),
     "merge_held_n": ("merge_held", ("max",)),
     "type_known_pc": ("type_known_pc", ("p50",)),
+    # Object history rows on a non-resolvable private address (#91): someone's
+    # only, a handful at most, once the strangers are gone (12,021 on one
+    # install before).
+    "nrpa_history_n": ("nrpa_hist", ("max",)),
     "smoothed_n": ("smoothed", ("p50", "max")),
     "background_n": ("background", ("max",)),
     "lostfound_n": ("lostfound", ("max",)),
@@ -2292,10 +2477,17 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
+            or name in ROBOT_LEVEL_EVENTS
+            or name in ROBOT_START_MODE_EVENTS
+            or name in ROBOT_CLEANUP_EVENTS
+            or name in RADIO_MODEL_EVENTS
+            or name in FLOOR_CHOICE_EVENTS
+            or name in STAY_PUT_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
-            or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS)
+            or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
+            or name in TRIAL_END_CARD_EVENTS or name in TELL_EVENTS or name in LICENCE_EVENTS)
 
 
 def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:
@@ -3373,6 +3565,19 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_heldout")
         pass
+    # The daily location checks (location_truth.py), only with enough this week:
+    # what they were made with (the robovac or calibration spots), and the
+    # right floors and rooms as bucket words.
+    try:
+        from .location_truth import report_buckets as _lt_buckets  # noqa: PLC0415
+        from .location_truth_store import today as _lt_today  # noqa: PLC0415
+        _lts = dom.get(DATA_LOCATION_TRUTH)
+        _lt = _lt_buckets(_lts.days, _lt_today()) if _lts is not None else None
+        if _lt:
+            env["location_truth"] = _lt
+    except Exception:
+        _quiet_error("telemetry:payload_location_truth")
+        pass
     # Walk a room (room_walk.py), only while it is on and a walk was saved:
     # rooms walked as a bucket word, and whether the last walk moved k-NN's
     # held-out rooms-right up, down or not at all: the pair stored at walk
@@ -3515,6 +3720,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     for k, word in _FEATURE_ON_ONLY.items():
         if settings.get(k):
             features[word] = True
+    _ap = auto_points_word(settings)
+    if _ap:
+        features["auto_points"] = _ap
     for k in _FEATURE_ENUMS:
         v = settings.get(k)
         if isinstance(v, str) and 0 < len(v) <= 16:
@@ -3921,6 +4129,12 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
                  "untest": COUNT_BUCKETS, "disagree": COUNT_BUCKETS}
         if not isinstance(ho, dict) or not all(k in words and v in words[k] for k, v in ho.items()):
             raise ValueError("env.heldout not in the vocabulary")
+    if isinstance(env, dict) and "location_truth" in env:
+        from .heldout import ROOM_BUCKETS  # noqa: PLC0415
+        lt = env["location_truth"]
+        words = {"by": ("robovac", "spots"), "floor": ROOM_BUCKETS, "room": ROOM_BUCKETS}
+        if not isinstance(lt, dict) or not all(k in words and v in words[k] for k, v in lt.items()):
+            raise ValueError("env.location_truth not in the vocabulary")
     if isinstance(env, dict) and "room_walk" in env:
         from .room_walk import CHANGE_WORDS, WALKS_BUCKETS  # noqa: PLC0415
         rw = env["room_walk"]

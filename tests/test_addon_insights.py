@@ -373,6 +373,35 @@ def test_the_market_from_what_the_house_has(monkeypatch) -> None:
     assert A.market(h, {}, {})["c4"]["local"] is True
 
 
+def test_the_market_counts_the_speakers_by_their_exact_integration(monkeypatch) -> None:
+    """The speakers Audio offers without its tick (room_controls.js ROOM_SPEAKER_SYSTEMS) are counted by system: the
+    integration's exact name (never sonos_cloud), a player with a volume that is not a TV, whatever the house's
+    settings. The whole-house systems still go by how the integration's name starts, volume or not."""
+    h = _registry_house(monkeypatch)
+    S = lambda eid, **attrs: SimpleNamespace(entity_id=eid, attributes=attrs)
+    players = {"media_player.sonos_a": ("sonos", {"supported_features": 4 | 16384}),
+               "media_player.sonos_b": ("sonos", {"supported_features": 1024}),
+               "media_player.ma": ("music_assistant", {"supported_features": 4}),
+               "media_player.speaker": ("cast", {"supported_features": 4, "device_class": "speaker"}),
+               "media_player.tv": ("cast", {"supported_features": 4, "device_class": "tv"}),            # a TV: not counted
+               "media_player.heos_link": ("heos", {"supported_features": 16384}),                        # no volume: not counted
+               "media_player.bare": ("bluesound", {}),                                                   # no features said: not counted
+               "media_player.cloud": ("sonos_cloud", {"supported_features": 4}),                         # only named alike
+               "media_player.wiim_custom": ("wiim_custom", {"supported_features": 4}),
+               "media_player.zone": ("yamaha_musiccast", {}),                                            # whole-house: as before
+               "media_player.dlna": ("dlna_dmr", {"supported_features": 4})}
+    h.states = SimpleNamespace(get=lambda eid, default=None: default,
+                               async_all=lambda domain=None: [S(e, **a) for e, (_, a) in players.items()] if domain == "media_player" else [])
+    from homeassistant.helpers import entity_registry as _er
+    monkeypatch.setattr(_er, "async_get", lambda hass: SimpleNamespace(
+        async_get=lambda eid: SimpleNamespace(platform=players[eid][0], device_id=None, unique_id="x")), raising=False)
+    m = A.market(h, {"room_audio_ha_speakers": False, "room_audio_speakers": False}, {})
+    assert m["audio"] == {"sonos": 2, "music_assistant": 1, "cast": 1, "yamaha": 1}, m["audio"]
+    A.check({"licence": "free", "market": m})
+    assert A.AUDIO_SYSTEMS == A.WHOLE_HOUSE_AUDIO + A.SPEAKER_SYSTEMS and A.AUDIO_SYSTEMS[:11] == (
+        "control4", "crestron", "savant", "russound", "nuvo", "monoprice", "xantech", "triad", "denon", "yamaha", "anthem")
+
+
 def test_an_empty_house_sends_almost_nothing(monkeypatch) -> None:
     h = _hass()
     from homeassistant.helpers import recorder as _rec
@@ -406,7 +435,7 @@ def test_the_whole_report_carries_none_of_the_houses_names_ids_keys_or_addresses
     {"licence": "free", "moved": ["teleport"]},
     {"licence": "free", "market": {"alarm": 100}},
     {"licence": "free", "market": {"alarm": True}},
-    {"licence": "free", "market": {"audio": {"sonos": 2}}},
+    {"licence": "free", "market": {"audio": {"sonos_cloud": 2}}},
     {"licence": "free", "market": {"c4": {"os": "2", "entry": "loaded", "host": "192.168.3.155"}}},
     {"licence": "free", "market": {"c4": {"os": "10", "entry": "loaded"}}},
     {"licence": "free", "market": {"wifi": "eero"}},
@@ -552,7 +581,8 @@ def test_an_add_on_added_to_the_key_is_counted_by_the_daily_check(monkeypatch) -
     monkeypatch.setattr(T, "bump", lambda hass, e, n=1: counted.append(e) or True)
     hass, st = _addon_hass({**KEY, "forensics_license_expires": "2028-11-25 10:00:00", "license_addons": ["audio"]})
     _wire(monkeypatch, {"valid": True, "plan": "addons", "tier": "free", "addons": ["audio", "looks"],
-                        "addons_until": {"audio": "2028-11-25 10:00:00", "looks": "2028-12-25 10:00:00"}})
+                        "addons_until": {"audio": "2028-11-25 10:00:00", "looks": "2028-12-25 10:00:00"},
+                        "expires_at": "2028-12-25 10:00:00"})
     _run(_revalidate_license(hass))
     assert counted == ["addon_gained:looks", f"addon_gained_in:{A.sale_when(time.time())}"]
     counted.clear()

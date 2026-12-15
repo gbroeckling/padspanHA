@@ -73,6 +73,7 @@ def _server(mod, monkeypatch, uploads: dict[str, bytes], differ=(), missing=(), 
         return SimpleNamespace(returncode=code, stdout=out if text else out.encode(), stderr="" if text else b"")
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(mod, "buy_gates", lambda server=True: [])        # the licence server and git: tests/test_catalogue.py
     monkeypatch.setattr(mod, "preflight_htaccess", lambda: [])
     monkeypatch.setattr(mod, "verify_live", lambda version: True)
     monkeypatch.setattr(sys, "argv", ["deploy_site.py", "--version", "9.9.9"])

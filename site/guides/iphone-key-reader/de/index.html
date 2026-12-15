@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Den Bluetooth-Schlüssel (IRK) deines iPhones mit einem freien ESP32 auslesen | PadSpan HA</title>
+<meta name="description" content="Installiere irk-capture direkt aus Chrome oder Edge auf einen ESP32, ESP32-C3, ESP32-S3 oder ESP32-C6, ohne ESPHome und ohne YAML. Dann koppelst du dein iPhone oder deine Apple Watch einmal, und Home Assistant hat ihren Schlüssel, den IRK.">
+<link rel="canonical" href="https://padspan.traks.ca/guides/iphone-key-reader/de/">
+<link rel="alternate" hreflang="en" href="https://padspan.traks.ca/guides/iphone-key-reader/">
+<link rel="alternate" hreflang="de" href="https://padspan.traks.ca/guides/iphone-key-reader/de/">
+<link rel="alternate" hreflang="x-default" href="https://padspan.traks.ca/guides/iphone-key-reader/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="PadSpan">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="Ein freier ESP32 liest den Schlüssel deines iPhones">
+<meta property="og:description" content="Installiere irk-capture aus dem Browser auf einen freien ESP32, kopple dein iPhone oder deine Apple Watch einmal, und Home Assistant hat ihren Schlüssel.">
+<meta property="og:url" content="https://padspan.traks.ca/guides/iphone-key-reader/de/">
+<meta property="og:image" content="https://padspan.traks.ca/demo/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="/images/icon.png">
+<style>
+:root{--bg:#071009;--card:#0d1d13;--line:rgba(154,230,180,.14);--fg:#e8f5ec;--mut:#93a99b;--acc:#34d399;--acc2:#a7f3d0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:radial-gradient(1100px 600px at 85% -10%,rgba(52,211,153,.12),transparent 60%),var(--bg);color:var(--fg);line-height:1.65}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+nav{border-bottom:1px solid var(--line);background:rgba(7,16,9,.82)}
+nav .in{max-width:820px;margin:0 auto;padding:12px 22px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+nav .brand{color:var(--fg);font-weight:900;margin-right:auto}
+nav a{font-size:14px;font-weight:600}
+main{max-width:820px;margin:0 auto;padding:40px 22px 70px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.15;font-weight:900;letter-spacing:-.01em;margin-bottom:14px}
+.lead{font-size:19px;color:#c8dccd;margin-bottom:22px}
+h2{font-size:23px;margin:38px 0 10px;font-weight:800}
+p{margin:10px 0}
+ul,ol{margin:10px 0 10px 22px}
+li{margin:6px 0}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0 6px}
+.btn{display:inline-block;padding:11px 22px;border-radius:12px;font-weight:800;font-size:15px;border:0;cursor:pointer;font-family:inherit}
+.btn.primary{background:var(--acc);color:#04160c}
+.btn.ghost{border:1px solid var(--line);color:var(--fg)}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}
+.install{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:18px 0}
+.install p{margin:6px 0}
+.mut{color:var(--mut);font-size:14px}
+pre.lic{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+footer .in{max-width:820px;margin:0 auto;padding:22px}
+footer p{margin:4px 0}
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="brand" href="/de/">PadSpan™ HA</a>
+  <a href="/guides/">Anleitungen</a>
+  <a href="/demo/?hl=de">Live-Demo</a>
+  <a href="/de/#install">Installieren</a>
+  <a href="https://github.com/gbroeckling/padspanHA">GitHub</a>
+  <a href="/guides/iphone-key-reader/" hreflang="en" lang="en">English</a>
+</div></nav>
+<main>
+<h1>Ein freier ESP32 liest den Schlüssel deines iPhones</h1>
+<p class="lead">Damit Home Assistant ein iPhone oder eine Apple Watch in deinem Zuhause findet, braucht es ihren Bluetooth-Schlüssel, den IRK. Diesen Schlüssel musst du nur einmal auslesen. Diese Seite bringt den Schlüsselleser direkt aus deinem Browser auf einen freien ESP32, ohne ESPHome zu installieren und ohne YAML zu schreiben.</p>
+
+<h2>Was du brauchst</h2>
+<ul>
+  <li>Ein Board mit ESP32, ESP32-C3, ESP32-S3 oder ESP32-C6 und ein USB-Kabel, das Daten überträgt, nicht nur Strom.</li>
+  <li>Einen Computer mit Chrome oder Edge.</li>
+  <li>Home Assistant im selben Heimnetz, in das auch das Board kommt.</li>
+</ul>
+<p>Ein ESP32-S2 geht nicht, weil er kein Bluetooth hat.</p>
+
+<h2>Installieren</h2>
+<ol>
+  <li>Steck das Board an deinen Computer.</li>
+  <li>Drück unten auf <b>Schlüsselleser installieren</b> und wähl das Board aus der Liste.</li>
+  <li>Lass das Board löschen, wenn danach gefragt wird, und warte ein, zwei Minuten, während installiert wird.</li>
+  <li>Gib den Namen und das Passwort deines WLANs ein, wenn das Installationsprogramm danach fragt.</li>
+</ol>
+<div class="install">
+  <p id="kr-soon">Das Installationsprogramm erscheint hier bald.</p>
+  <div id="kr-ready" hidden>
+    <esp-web-install-button manifest="https://raw.githubusercontent.com/gbroeckling/padspanHA/main/site/guides/iphone-key-reader/firmware/manifest.json">
+      <button slot="activate" class="btn primary">Schlüsselleser installieren</button>
+      <span slot="unsupported">Dein Browser kann nicht von einer Webseite aus installieren. Öffne diese Seite in Chrome oder Edge auf einem Computer.</span>
+    </esp-web-install-button>
+    <p class="mut">Das Board steht nicht in der Liste? Probier ein anderes USB-Kabel. Manche Boards brauchen außerdem einen USB-Treiber auf deinem Computer, meist CP210x oder CH340.</p>
+  </div>
+</div>
+<p>Kann das Installationsprogramm das WLAN nicht einrichten, such auf deinem Handy nach einem WLAN namens <b>IRK Capture Setup</b>. Verbinde dich damit und wähl auf der Seite, die sich öffnet, dein WLAN zu Hause.</p>
+
+<h2>Zu Home Assistant hinzufügen</h2>
+<p>Home Assistant findet das Board von selbst. Öffne <b>Einstellungen → Geräte &amp; Dienste</b>, dort wartet es unter <b>Entdeckt</b> als <b>IRK Capture</b> mit einem kurzen Code dahinter. Wähl <b>Hinzufügen</b>.</p>
+
+<h2>Den Schlüssel in PadSpan auslesen</h2>
+<p>Stell zuerst auf der Seite des Boards in Home Assistant <b>BLE Profile</b> auf <b>Heart Sensor</b>. Das Board startet als Tastatur namens <b>Logitech K380</b>, dem Profil von irk-capture für Android-Handys; Heart Sensor ist sein Profil für Apple-Geräte. Nach der Änderung startet das Board neu.</p>
+<p>Öffne in PadSpan die <b>Übersicht</b>, dann <b>Dein Handy verfolgen</b>, und drück in der Zeile des iPhones auf <b>Einrichtung</b>. PadSpan führt dich durch den Rest: das iPhone mit dem Board koppeln, den Schlüssel suchen und speichern.</p>
+<p>Auf dem iPhone erscheint das Board dann unter <b>Einstellungen → Bluetooth</b> als <b>IRK Capture</b>. Nachdem du in Home Assistant seinen Knopf <b>Refresh BLE Identity</b> gedrückt hast, heißt es <b>IRK HR</b> mit vier Buchstaben und Ziffern dahinter. Eine Apple Watch koppelst du in ihren eigenen <b>Einstellungen → Bluetooth</b>, wo das Board unter <b>Gesundheitsgeräte</b> steht.</p>
+
+<h2>Gut zu wissen</h2>
+<ul>
+  <li>Das Board kann nicht gleichzeitig ein Bluetooth-Proxy sein. Nimm ein freies, oder spiel den Schlüsselleser für einen Nachmittag auf einen Proxy und installier danach wieder die Proxy-Firmware.</li>
+  <li>Ein Schlüssel ändert sich in der Regel nicht. Sind alle iPhones und Uhren erledigt, kann das Board zurück in die Schublade.</li>
+  <li>Android-Handys brauchen keinen Schlüssel. Sie nutzen stattdessen den BLE Transmitter der Companion-App: Wie das geht, steht in <a href="/guides/phone-room-presence/de/">In welchem Raum ist mein Handy?</a></li>
+</ul>
+
+<h2>Dein Schlüssel bleibt zu Hause</h2>
+<p>Der Schlüssel geht vom Board über dein eigenes Netz zu deinem eigenen Home Assistant und bleibt dort. Er wird nie an PadSpan geschickt, und diese Seite bekommt ihn nie zu sehen. Dein WLAN-Passwort geht von deinem Browser über das USB-Kabel zum Board und sonst nirgendwohin.</p>
+
+<h2>Was auf das Board kommt</h2>
+<p>Die Firmware ist irk-capture in Version 1.7.12, gebaut mit ESPHome 2026.11.2, plus die wenigen Zeilen, mit denen du sie von dieser Seite aus installierst und ihr dein WLAN gibst. Du kannst genau nachlesen, was auf das Board kommt: Die Konfiguration für jeden Chip ist öffentlich, ohne Passwörter oder Schlüssel darin (<a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32.yaml">ESP32</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c3.yaml">ESP32-C3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32s3.yaml">ESP32-S3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c6.yaml">ESP32-C6</a>; auf Englisch). Nutzt du den ESPHome Device Builder, kannst du das Board dort übernehmen und ihm einen eigenen Schlüssel geben.</p>
+
+<h2>Dank</h2>
+<p>Der Schlüsselleser ist <a href="https://github.com/DerekSeaman/irk-capture">irk-capture</a> von Derek Seaman, genutzt unter der MIT-Lizenz. PadSpan verpackt ihn nur so, dass du ihn aus deinem Browser installieren kannst. Das Installationsprogramm ist <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> von ESPHome. Der Lizenztext gilt im englischen Original:</p>
+<pre class="lic">MIT License
+
+Copyright (c) 2026 Derek Seaman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre>
+<p>Die Firmware wird außerdem aus <a href="https://github.com/esphome/esphome/tree/2026.11.2">ESPHome 2026.11.2</a> gebaut, dessen Teil, der auf dem Board läuft, unter der GNU GPL Version 3 steht, und aus <a href="https://github.com/espressif/esp-idf/tree/v5.5.6">ESP-IDF v5.5.6</a> mit seinem <a href="https://github.com/espressif/esp-idf/tree/v5.5.6/components/bt/host/nimble">Bluetooth-Stack NimBLE</a>, unter der Apache License 2.0. Ihr Quellcode in genau diesen Versionen liegt hinter diesen Links.</p>
+<p style="font-size:13px;color:var(--mut)">Ist hier etwas veraltet? <a href="https://github.com/gbroeckling/padspanHA/issues">Eröffne ein Issue</a>, dann wird es korrigiert.</p>
+
+<div class="cta">
+  <a class="btn primary" href="/demo/?hl=de">Demo im Browser ausprobieren</a>
+  <a class="btn ghost" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=gbroeckling&amp;repository=padspanHA&amp;category=integration">PadSpan installieren</a>
+</div>
+</main>
+<footer><div class="in">
+  <p>PadSpan HA wird von <a href="https://github.com/gbroeckling">Garry Broeckling</a> entwickelt. Architektur, Tests und Releases liegen in menschlicher Hand; die Umsetzung ist KI-gestützt, mit Claude. <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/HOW_PADSPAN_IS_BUILT.md">Wie PadSpan gebaut wird</a> (englisch).</p>
+  <p>© 2026 Garry Broeckling · GPL-3.0 · PadSpan ist eine Marke der Devcon Computer Services Limited · iPhone und Apple Watch sind Marken der Apple Inc., ESP32 ist eine Marke von Espressif Systems; PadSpan ist mit keinem der beiden Unternehmen verbunden.</p>
+</div></footer>
+<script>
+// The installer appears only once every chip's firmware in the manifest is there, so the page never offers a broken
+// button (the firmware is built by scripts/build_key_reader.py and committed after the page). ESP Web Tools is loaded
+// only then.
+(function () {
+  var button = document.querySelector("esp-web-install-button");
+  var manifest = button.getAttribute("manifest");
+  fetch(manifest, {cache: "no-store"})
+    .then(function (r) { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); })
+    .then(function (m) {
+      return Promise.all(m.builds.map(function (b) {
+        return fetch(new URL(b.parts[0].path, manifest), {method: "HEAD", cache: "no-store"})
+          .then(function (r) { if (!r.ok) throw new Error(b.chipFamily + " " + r.status); });
+      }));
+    })
+    .then(function () {
+      var s = document.createElement("script");
+      s.type = "module";
+      s.src = "https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module";
+      document.head.appendChild(s);
+      document.getElementById("kr-soon").hidden = true;
+      document.getElementById("kr-ready").hidden = false;
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>

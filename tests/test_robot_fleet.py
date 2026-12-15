@@ -22,6 +22,7 @@ from custom_components.padspan_ha import robot_progress as rpg
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_run as vr
+from custom_components.padspan_ha import ws_robot_areas as wrr
 from custom_components.padspan_ha import ws_robot_atlas as wra
 from custom_components.padspan_ha import ws_robot_beacon as wrb
 from custom_components.padspan_ha import ws_robot_fleet as wrf
@@ -140,7 +141,7 @@ def _plain(monkeypatch):
     monkeypatch.setattr(vi, "_counted_on", {})
 
     async def _silent(*a, **kw):        # no robot answers in these houses: the card says so (state.error)
-        raise vr.RobotError("unreachable", "The robot did not answer")
+        raise vr.RobotError("unreachable", "The robovac did not answer")
     monkeypatch.setattr(vr, "robot_call", _silent)
     return h
 
@@ -171,18 +172,18 @@ def test_one_robot_shows_nothing_of_the_fleet(monkeypatch, files):
     vs1.data["link"] = {"enabled": True, "map_id": "m"}
     assert rf.entries(h) == [] and not rf.several(h)
     assert rf.snapshot_vacuums(h) is None                      # the snapshot keeps "vacuum" alone
-    assert rf.robots(h) == [{"id": "1", "name": "Robot 1"}]
+    assert rf.robots(h) == [{"id": "1", "name": "Robovac 1"}]
 
 
 # ── every robot command takes "robot" ─────────────────────────────────────────────────────────────────────────────
 
 def _robot_commands():
-    return [*wsv.HANDLERS, *wra.WS_COMMANDS, *wrb.WS_COMMANDS, *wrt.WS_COMMANDS, *wrs.WS_COMMANDS]
+    return [*wsv.HANDLERS, *wra.WS_COMMANDS, *wrb.WS_COMMANDS, *wrt.WS_COMMANDS, *wrs.WS_COMMANDS, *wrr.WS_COMMANDS]
 
 
-def test_all_thirty_robot_commands_take_an_optional_robot():
+def test_all_thirty_three_robot_commands_take_an_optional_robot():
     cmds = _robot_commands()
-    assert len(cmds) == 30
+    assert len(cmds) == 33                       # vacuum_robot_start_mode_set (2026-12-14)
     for h in cmds:
         keys = {str(k): k for k in h.ws_schema}
         assert "robot" in keys, h.__name__
@@ -268,6 +269,32 @@ def test_a_preset_cleans_the_areas_on_the_robot_named_only(monkeypatch, files):
                             confirm=True)).error[0] in ("no_preset", "not_charging", "battery_low_run")
     assert len(calls) == 1
 
+
+
+def test_each_robot_offers_its_own_rooms_and_a_room_acts_on_that_robot_only(monkeypatch, files):
+    got = _counted(monkeypatch)
+    h, vs1, dre, reg, calls = _two(monkeypatch, files)
+    h.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: REST_ROOMS)
+    _add(h, entity_id=S5)
+    rooms = lambda a: [p["id"] for p in a["presets"] if p.get("room")]  # noqa: E731
+    a2 = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h, robot="2")).result
+    a1 = asyncio.run(_wsc(wra.ws_robot_vacuum_atlas, h)).result
+    # Robot 2 cleans Home Assistant's areas: PadSpan's rooms that are areas (Pantry is none). Robot 1's are its own.
+    assert a2["robot"] == "2" and rooms(a2) == ["room:a:Hall", "room:a:Kitchen"]
+    assert a1["robot"] == "1" and "room:a:Pantry" not in rooms(a2) and rooms(a1) != rooms(a2)
+    before = len(h.services.calls)
+    conn = asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, robot="2", action="preset", preset_id="room:a:Kitchen",
+                            confirm=True, ok_areas=True))
+    assert conn.error is None and conn.result["robot"] == "2"
+    assert calls == [{"cleaning_area_id": ["kitchen"], "entity_id": S5}]
+    assert {c["data"].get("entity_id") for c in h.services.calls[before:]} == {S5}      # nothing to the P10
+    assert got.count("robot_atlas:started_room") == 1
+    # A room of robot 1 only is no room of robot 2's: refused, nothing sent.
+    only1 = [r for r in rooms(a1) if r not in rooms(a2)]
+    assert only1, rooms(a1)
+    conn = asyncio.run(_wsc(wra.ws_robot_vacuum_clean, h, robot="2", action="preset", preset_id=only1[0], confirm=True,
+                            ok_areas=True))
+    assert conn.error[0] == "room_gone" and len(calls) == 1
 
 def test_the_atlas_names_every_robot_and_its_progress_is_its_own(monkeypatch, files):
     h, vs1, dre, reg, calls = _two(monkeypatch, files)
@@ -396,7 +423,7 @@ def test_the_snapshot_lists_every_robot_with_a_spot(monkeypatch, files):
         stores[rid].data["link"] = {"enabled": True, "map_id": f"m{rid}"}
         stores[rid].live = {"x_m": x, "y_m": 2.0, "floor_id": "main", "map_id": f"m{rid}", "ts": 9e12}
     out = rf.snapshot_vacuums(h)
-    assert [(v["robot"], v["name"], v["x_m"]) for v in out] == [("1", "Robot 1", 1.0), ("2", "robot2.local", 4.0)]
+    assert [(v["robot"], v["name"], v["x_m"]) for v in out] == [("1", "Robovac 1", 1.0), ("2", "robot2.local", 4.0)]
     assert vi.live_position(h)["x_m"] == 1.0                              # "vacuum" stays robot 1's
     assert "robot_drv:fleet_3" in got
 

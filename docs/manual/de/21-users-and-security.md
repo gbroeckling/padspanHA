@@ -9,7 +9,8 @@ PadSpan nutzt die eigenen Benutzer von Home Assistant. Es gibt keine PadSpan-Kon
 ## Wer PadSpan öffnen kann
 
 Jeder Benutzer von Home Assistant kann PadSpan und den Atlas in der Seitenleiste öffnen und alles
-darauf sehen. Haushaltsmitglieder können immer die Lichter, den Notbeleuchtungstest, die Alarmanlage am
+darauf sehen, außer ein Administrator behält beide den Administratoren vor
+([unten](#padspan-nur-für-administratoren)). Haushaltsmitglieder können immer die Lichter, den Notbeleuchtungstest, die Alarmanlage am
 Notfallknopf (soweit ihre Home-Assistant-Anmeldung die Alarmanlage bedienen kann) und die
 Testbenachrichtigung von Folgen nutzen, das Design ändern und die Auswahl ändern, die in ihrem
 eigenen Browser gespeichert ist (Karte oder 3D, was der Atlas zeigt, Einfach oder Erweitert).
@@ -24,13 +25,28 @@ Egal, wie es eingestellt ist, nur ein Administrator kann:
 - den Nutzungsbericht ein- oder ausschalten und sich als Tester anmelden;
 - die Schalter von Live Aboard einschalten, die Daten aus dem Haus lassen (die gemeinsame
   Möbelbibliothek), und den AI Task wählen;
+- „Nachricht an eine Person“ ein- oder ausschalten und einstellen, und die wartende Nachricht eines
+  anderen abbrechen (senden kann jeder, der angemeldet ist, und die eigene abbrechen);
 - Gast-Tags einschalten, einen Tag verleihen und einen Aufenthalt beenden;
 - Power-Teams anlegen und ändern;
 - den Urlaubsmodus (Vacation Mode) ein- oder ausschalten;
 - ändern, wer ein WLED-Licht steuert;
-- die erweiterte Sicherheit ein- oder ausschalten.
+- die erweiterte Sicherheit ein- oder ausschalten und festlegen, wer PadSpan sieht.
 
 Wer kein Administrator ist, bekommt das gesagt, wenn er es versucht.
+
+## PadSpan nur für Administratoren
+
+**Einstellungen → Ortung → Datenschutz, Updates und Feedback → Wer PadSpan sieht → Nur Administratoren.** In
+jedem Haus aus, bis ein Administrator es einschaltet. Solange es an ist, stehen PadSpan HA und der Atlas nur
+für Administratoren in der Seitenleiste: Niemand sonst findet sie dort, und ihre Adressen öffnen sich für
+niemanden sonst. Es wirkt in beide Richtungen sofort, ohne Neustart.
+
+- Ein Wandbildschirm oder Tablet, das mit einem Benutzer ohne Administratorrechte angemeldet ist, verliert
+  den Atlas ebenfalls. Lass es in einem Haus mit so einem Gerät aus.
+- Es betrifft die zwei eigenen Seiten von PadSpan. Die Raumsensoren, Tracker und Lichter, die PadSpan
+  anlegt, sind gewöhnliche Entitäten von Home Assistant. Alle Angemeldeten können sie also weiterhin auf
+  Dashboards und in Home Assistant selbst sehen.
 
 ## Erweiterte Sicherheit
 

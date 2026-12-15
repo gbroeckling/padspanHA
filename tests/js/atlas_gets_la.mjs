@@ -570,7 +570,7 @@ await tryCase("live: the robot vacuum's clean so far is a badge beside its dot, 
   const back = v().badge;
   L.clear();
   check("live: the robot vacuum's clean so far is a badge beside its dot, 0-99, only while the backend sends it",
-    on && on.badge === "42 %" && on.name === "Robot vacuum" && on.label === "Robot vacuum" && !!badgeEl && held === "99 %" && low === "0 %"
+    on && on.badge === "42 %" && on.name === "Robovac" && on.label === "Robovac" && !!badgeEl && held === "99 %" && low === "0 %"
     && off && off.badge === null && back === "7 %" && on.card.lines.includes("42 % of this clean done"),
     { on, held, low, off, back, badgeEl: !!badgeEl });
 });

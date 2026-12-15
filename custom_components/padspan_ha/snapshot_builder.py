@@ -38,13 +38,18 @@ from .bluetooth_live import get_bluetooth_live
 from .private_ble_resolver import PrivateBLEResolver, get_resolver as _get_ble_resolver
 from .ingest_policy import Identity as _IngestIdentity, IngestPolicy
 from .beacon_identity import (
+    PERSIST_SPLIT_MIN,
     decide_split as _decide_beacon_split,
     durable_addresses as _durable_addresses,
+    keeps_beside,
     memory_is_settled as _memory_is_settled,
+    own_address,
     rotation_bridge_allowed,
     same_device_by_address,
+    two_stay,
     update_address_memory as _update_address_memory,
 )
+from .shared_beacons import async_shared_beacons, async_tell_apart
 
 # How many polls an identity must be watched before the ABSENCE of a durable
 # address counts as evidence of rotation rather than of not having looked long
@@ -60,6 +65,7 @@ from .device_detail import (
 )
 from . import device_tables as _device_tables
 from . import low_memory as _low_memory
+from .espresense_mqtt import random_kind_id as _espresense_random_kind
 from .merge_guard import MergeGuard
 from .perf_sampler import record_duration
 from .presence_rules import away_timeout_s, is_away
@@ -115,6 +121,11 @@ _LABEL_LINKS_STORE = "label_links_store"
 # normally kept by the device that made it up.
 _NRPA_LISTED_S = 900.0
 
+# hass.data[DOMAIN]: the history's throwaway backlog was purged this run, and
+# how many rows went (the live snapshot's raw_counts shows it for the run).
+_NRPA_PURGE_DONE = "_obj_hist_nrpa_purge_done"
+_NRPA_PURGED = "_obj_hist_nrpa_purged"
+
 
 def _non_resolvable_private(obj: dict[str, Any]) -> bool:
     """A Bluetooth object on a non-resolvable private address (#91): a random
@@ -124,10 +135,13 @@ def _non_resolvable_private(obj: dict[str, Any]) -> bool:
     7,957 into one device). The guessing merges never group them and the
     history keeps none (unless someone looks after it: MergeGuard).
 
-    Random when a radio said so or, with no word from one (ESPresense,
-    Tasmota, Shelly), when the address is locally administered (0x02), the
-    test the merges already go by; a confirmed public address never is. An
-    Eddystone-UID beacon names its own identity (D2) and is left alone."""
+    Random when a radio said so, when ESPresense gave it an id only a random
+    address gets, on any node while cached (espresense_random) or as its id
+    (espresense_mqtt.RANDOM_KIND_IDS: its messages carry no address type,
+    and half of all NRPAs have 0x02 clear), or, with no word from anyone
+    (Tasmota, Shelly), when the address is locally administered (0x02); a
+    confirmed public address never is. An Eddystone-UID beacon names its own
+    identity (D2) and is left alone."""
     if obj.get("kind") != "ble" or obj.get("address_type") == "public" or obj.get("eddystone_uid"):
         return False
     addr = obj.get("address")
@@ -137,7 +151,34 @@ def _non_resolvable_private(obj: dict[str, Any]) -> bool:
         first = int(addr[:2], 16)
     except ValueError:
         return False
-    return first < 0x40 and (obj.get("address_type") == "random" or bool(first & 0x02))
+    if first >= 0x40:
+        return False
+    return (obj.get("address_type") == "random" or bool(first & 0x02) or bool(obj.get("espresense_random"))
+            or _espresense_random_kind(obj.get("espresense_id")))
+
+
+def evict_nrpa_strangers(cache: dict[str, dict[str, Any]], stranger: Any) -> tuple[int, int, int]:
+    """Remove the history's rows on a non-resolvable private address nobody
+    looks after (`stranger(row)`, #91): ones an earlier version kept (one
+    install: 12,021, ESPresense's half never recognised) and ones saved while
+    the stores loaded. Each build, before the count cap, so they never push
+    someone's rows out. (gone, left on such an address, rows that failed)."""
+    gone: list[str] = []
+    left = failed = 0
+    for k, row in cache.items():
+        try:
+            if not _non_resolvable_private(row):
+                continue
+            if stranger(row):
+                gone.append(k)
+            else:
+                left += 1
+        except Exception:  # noqa: BLE001 - one bad row is kept, never a rescan of the rest
+            _quiet_error("snapshot:nrpa_history_row")
+            failed += 1
+    for k in gone:
+        del cache[k]
+    return len(gone), left, failed
 
 
 async def _label_links(hass: HomeAssistant):
@@ -507,7 +548,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         esp_mqtt = hass.data.get(DOMAIN, {}).get(DATA_ESPRESENSE_MQTT)
         if esp_mqtt is not None:
             esp_mqtt.cache_age_s = _low_memory.ble_age_s(hass)
-            esp_snap = esp_mqtt.get_snapshot(max_age_s=_ble_age if "_ble_age" in dir() else 900)
+            esp_snap = esp_mqtt.get_snapshot(max_age_s=_ble_age if "_ble_age" in dir() else 900,
+                                             max_ads=_low_memory.snapshot_ads(hass))
             ble = snapshot.setdefault("ble", {"radios": [], "advertisements": [], "diag": {}})
             ble["radios"].extend(esp_snap.get("radios", []))
             ble["advertisements"].extend(esp_snap.get("advertisements", []))
@@ -1215,6 +1257,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 rec["address_type"] = a["address_type"]
             if a.get("espresense_id") and not rec.get("espresense_id"):
                 rec["espresense_id"] = a["espresense_id"]
+            if a.get("espresense_random"):
+                rec["espresense_random"] = True
 
             src = a.get("source")
             # Scanners marked lost/disabled don't contribute to per-scanner
@@ -1581,10 +1625,19 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # later instead.  This prevents the phone from existing as two separate
         # objects (one iBeacon, one private_ble) and getting "lost" on MAC rotation.
         _ibeacon_meta_for_private: dict[str, dict[str, Any]] = {}  # canonical_id → iBeacon info
+        shared = await async_shared_beacons(hass)
         try:
             _ib_resolver = await _get_ble_resolver(hass)
+            _known_type = getattr(get_bluetooth_live(hass), "known_type", lambda _addr: None)
+            shared.tick(time.time(), time.monotonic())
+            _ib_adverts: list[tuple[str, dict[str, Any], str]] = []      # (address, what it says it is, the id)
+            _ib_heard: dict[str, dict[str, Any]] = {}                    # id → {address: what a radio said of it}
             for addr, rec in ble_by_addr.items():
                 ib = _ib_resolver.parse_ibeacon(rec.get("manufacturer_data") or {})
+                # A beacon told apart, heard by another of its frames.
+                _other_frame = not ib and shared.ids and addr not in canonical_by_addr
+                if _other_frame:
+                    ib = shared.id_of(addr, time.time())
                 if ib:
                     # If this MAC also resolves to a private_ble device, DON'T absorb
                     # it into the iBeacon group — let private_ble grouping handle it.
@@ -1606,29 +1659,24 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                         ibeacon_addrs.add(addr)
                         continue
                     ibeacon_addrs.add(addr)
-                    if uuid_key not in ibeacon_groups:
-                        ibeacon_groups[uuid_key] = {
-                            "uuid": ib["uuid"],
-                            "major": ib["major"],
-                            "minor": ib["minor"],
-                            "tx_power": ib.get("tx_power"),  # factory-calibrated TX power from iBeacon payload
-                            "addrs": set(),
-                            "sources": [],
-                            "_rssi_list": [],
-                        }
-                    g = ibeacon_groups[uuid_key]
-                    g["addrs"].add(addr)
-                    for src_key, src_info in (rec.get("sources") or {}).items():
-                        g["sources"].append({"source": src_key, **(src_info if isinstance(src_info, dict) else {})})
-                    rssi = rec.get("rssi")
-                    if rssi is not None:
-                        g["_rssi_list"].append((rssi, rec.get("age_s")))
-            # Finalise each group: pick best RSSI, sort addrs, deduplicate sources
-            # Split groups where multiple MACs are simultaneously active (separate
-            # physical devices sharing factory-default UUID:major:minor, e.g. CP27).
-            _split_groups: dict[str, dict] = {}
-            for uuid_key, g in list(ibeacon_groups.items()):
-                rssi_list = g.pop("_rssi_list")
+                    _said = rec.get("address_type") or _known_type(addr)
+                    if rec.get("age_s") is not None and not _other_frame:     # only what was sent is heard
+                        shared.hear(uuid_key, addr, rec["age_s"], _said)
+                    _ib_adverts.append((addr, ib, uuid_key))
+                    _ib_heard.setdefault(uuid_key, {})[addr] = _said
+            await async_tell_apart(hass, shared, _ib_heard)
+
+            def _beacon_group(ib: dict[str, Any], addrs: Any) -> dict[str, Any]:
+                """One beacon, from the adverts of these addresses and no others."""
+                g: dict[str, Any] = {
+                    "uuid": ib["uuid"],
+                    "major": ib["major"],
+                    "minor": ib["minor"],
+                    "tx_power": ib.get("tx_power"),  # factory-calibrated TX power from iBeacon payload
+                    "addrs": sorted(addrs),
+                }
+                rssi_list = [(r["rssi"], r.get("age_s")) for r in (ble_by_addr[a] for a in addrs)
+                             if r.get("rssi") is not None]
                 if rssi_list:
                     # age_s = freshest reading (lowest age) across all MACs.
                     # rssi  = strongest signal among recent readings (within 60s
@@ -1644,12 +1692,12 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                         g["rssi"] = max(r for r, _ in rssi_list)
                 else:
                     g["rssi"] = None; g["age_s"] = None
-                g["addrs"] = sorted(g["addrs"])
                 # Deduplicate sources by scanner — prefer freshest reading per
                 # source (consistent with private_ble merge strategy). Stale
                 # strong readings from old MACs shouldn't win over fresh ones.
                 dedup_map: dict[str, dict] = {}
-                for s in g["sources"]:
+                for s in ({"source": k, **(v if isinstance(v, dict) else {})}
+                          for a in addrs for k, v in (ble_by_addr[a].get("sources") or {}).items()):
                     sk = s.get("source", "")
                     prev = dedup_map.get(sk)
                     if prev is None:
@@ -1665,6 +1713,24 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                             if s_rssi is not None and (prev.get("rssi") is None or s_rssi > prev["rssi"]):
                                 dedup_map[sk] = s
                 g["sources"] = sorted(dedup_map.values(), key=lambda x: x.get("source", ""))
+                return g
+
+            # Which object each advert is of: its id's, or its own where several
+            # beacons send the id (beacon_identity.SharedBeacons).
+            _ib_objects: dict[str, tuple[str, dict[str, Any], list[str]]] = {}    # key → (id, what it says, addresses)
+            for addr, ib, uuid_key in _ib_adverts:
+                _ib_objects.setdefault(shared.key_for(uuid_key, addr), (uuid_key, ib, []))[2].append(addr)
+            # Finalise each group. Until an id is proven to be shared, split
+            # groups where multiple MACs are simultaneously active (separate
+            # physical devices sharing factory-default UUID:major:minor, e.g. CP27).
+            _split_groups: dict[str, dict] = {}
+            for group_key, (uuid_key, ib, _addrs) in _ib_objects.items():
+                g = ibeacon_groups[group_key] = _beacon_group(ib, _addrs)
+                if shared.is_shared(uuid_key):
+                    g["_split_from"] = uuid_key
+                    _resolver_diag.setdefault("split_reasons", {})[uuid_key[:48]] = \
+                        f"shared by {len(shared.ids[uuid_key]['macs'])} beacons: {shared.ids[uuid_key]['why']}"
+                    continue
 
                 # Detect simultaneous MACs → split into per-MAC objects.
                 # If multiple MACs are all recently seen (age < 60s), they are
@@ -1678,9 +1744,10 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 # three the next is exactly the case the persistence test
                 # exists for, and it can only answer if the quiet poll was
                 # written down too.
+                # (Compared with None: an age of 0.0, heard this instant, read as old.)
                 _recent_all = [
                     a for a in g["addrs"]
-                    if (ble_by_addr.get(a, {}).get("age_s") or 9999) < 60
+                    if ble_by_addr[a].get("age_s") is not None and ble_by_addr[a]["age_s"] < 60
                 ]
                 # Carry each address's durability forward, and set it the
                 # first time the address is seen to have re-advertised.
@@ -1691,6 +1758,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 )
                 if len(g["addrs"]) > 1:
                     recent_macs = _recent_all
+                    _heard = _ib_heard[uuid_key]
                     # One beacon wearing many addresses, or many beacons sharing
                     # one identity? The address heuristics below cannot tell
                     # those apart on their own — see beacon_identity.py — so the
@@ -1708,42 +1776,45 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                     # `settled` is what stops a real pack being merged for a
                     # second before it splits again.
                     _prev = _beacon_last_macs.get(uuid_key)
+                    # A phone's old address was durable and is still in the
+                    # last minute's adverts when its new one becomes so: two
+                    # "devices" for a minute at every change, a ghost object
+                    # each time. Only addresses in use beside each other count.
+                    _durable = _durable_addresses(_prev)
+                    if _durable and len(_durable & set(recent_macs)) >= PERSIST_SPLIT_MIN:
+                        _durable = shared.in_use_together(uuid_key, _durable)
+                        if not _durable:
+                            from .telemetry import bump as _bump  # noqa: PLC0415
+                            _bump(hass, "beacon_address_change_kept_one")
+                    # Before there is any history, what the addresses look like
+                    # decides, and that says nothing unless two of them keep.
+                    _two_keep = two_stay({m: _heard[m] for m in recent_macs})
                     _split_decision = _decide_beacon_split(
                         recent_macs,
-                        _durable_addresses(_prev),
-                        all_rpa=_all_rpa,
-                        default_uuid=_is_default_uuid,
-                        same_oui=_same_oui,
+                        _durable,
+                        all_rpa=_all_rpa or not _two_keep,
+                        default_uuid=_is_default_uuid and _two_keep,
+                        same_oui=_same_oui and _two_keep,
                         settled=_memory_is_settled(_prev, _SETTLED_POLLS),
                     )
                     _resolver_diag.setdefault("split_reasons", {})[uuid_key[:48]] = _split_decision.reason
                     if _split_decision.split:
-                        # Multiple distinct devices — split each MAC into its own object
-                        for idx, mac in enumerate(recent_macs):
-                            rec = ble_by_addr.get(mac, {})
-                            split_key = f"{uuid_key}:{mac}"
-                            # Use the sources from this specific MAC's advertisement
-                            mac_src_dict = rec.get("sources") or {}
-                            mac_sources = [{"source": k, **(v if isinstance(v, dict) else {})} for k, v in mac_src_dict.items()]
-                            _split_groups[split_key] = {
-                                "uuid": g["uuid"],
-                                "major": g["major"],
-                                "minor": g["minor"],
-                                "tx_power": g.get("tx_power"),
-                                "addrs": [mac],
-                                "sources": mac_sources,
-                                "rssi": rec.get("rssi"),
-                                "age_s": rec.get("age_s"),
-                                "_split_from": uuid_key,
-                            }
-                        # Also keep stale MACs (age >= 60s) in the original group
-                        stale = [a for a in g["addrs"] if a not in recent_macs]
-                        if stale:
-                            g["addrs"] = stale
+                        # Multiple distinct devices — split each MAC into its
+                        # own object, but never an address that may be a
+                        # phone's for now: it would be another at every change.
+                        _own_macs = [m for m in recent_macs
+                                     if m in (_durable or ()) or keeps_beside(m, _heard[m], recent_macs)]
+                        for mac in _own_macs:
+                            _split_groups[f"{uuid_key}:{mac}"] = {**_beacon_group(ib, [mac]), "_split_from": uuid_key}
+                        # Also keep the rest (stale MACs, age >= 60s, too) in
+                        # the original group, on their own readings: it kept
+                        # everyone's.
+                        _rest = [a for a in g["addrs"] if a not in _own_macs]
+                        if _rest:
+                            ibeacon_groups[uuid_key] = _beacon_group(ib, _rest)
                         else:
                             # All MACs split out — remove original group
                             del ibeacon_groups[uuid_key]
-                        continue
             # Merge split groups into main dict
             ibeacon_groups.update(_split_groups)
             _resolver_diag["ibeacon_groups"] = len(ibeacon_groups)
@@ -2005,6 +2076,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 obj["address_type"] = rec["address_type"]
             if rec.get("espresense_id"):
                 obj["espresense_id"] = rec["espresense_id"]
+            if rec.get("espresense_random"):
+                obj["espresense_random"] = True
             objects.append(obj)
 
         # (B2) Merged private_ble objects — one per canonical_id (phone identity)
@@ -2091,6 +2164,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
 
         # (C) iBeacon objects — one per UUID/major/minor key, merged from all rotating MACs
         _obj_store_c = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
+        _moved = shared.moved()
+        _was_key = {new: old for old, new in _moved.items()}
         for uuid_key, g in ibeacon_groups.items():
             all_linked: list[str] = sorted({
                 e for a in g["addrs"] for e in addr_to_entities.get(a, [])
@@ -2131,7 +2206,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                     _ib_device = addr_to_device[_ib_mac]
             # For split groups (multiple physical devices sharing same UUID:major:minor),
             # append the MAC suffix so the user can distinguish them.
-            _is_split = "_split_from" in g
+            _is_split = "_split_from" in g and bool(own_address(uuid_key))
             _default_name = _ib_ble_name or f"iBeacon {g['uuid'][:8]}"
             if _is_split and g["addrs"]:
                 _mac_short = g["addrs"][0][-8:]  # last 8 chars of MAC (XX:XX:XX)
@@ -2160,6 +2235,12 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             }
             if _ib_label:
                 obj_ib["user_label"] = _ib_label
+            if _is_split and shared.is_shared(g["_split_from"]):
+                obj_ib["ibeacon_shared"] = True
+                # The one that got the name the pack had as one object: its
+                # sensors were made under that key (entity_identity.alternates_of).
+                if uuid_key in _was_key:
+                    obj_ib["was_key"] = _was_key[uuid_key]
             objects.append(obj_ib)
 
         # ── Cross-link MAC ↔ iBeacon ↔ entity for the same physical device ──
@@ -2194,7 +2275,10 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 # obj["device"] is an addr_to_device entry, keyed "device_id"
                 # — this read "id", so the device match below never fired.
                 dev = obj.get("device")
-                if isinstance(dev, dict) and dev.get("device_id"):
+                # Not one told apart from others with its id: one HA device can
+                # hold the addresses of the whole pack from when it was one
+                # object. Its address finds it.
+                if isinstance(dev, dict) and dev.get("device_id") and not obj.get("ibeacon_shared"):
                     _ib_by_devid[dev["device_id"]] = obj
                 for mac in (obj.get("all_addresses") or []):
                     _ib_by_mac[mac.upper()] = obj
@@ -2393,7 +2477,14 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # what they did, for the opt-in report (raw_counts).
         _merge_guard = MergeGuard(hass)
         _merge_counts = {"merge_same_name": 0, "merge_same_data": 0, "merge_held": 0,
-                         "addresses_capped": 0, "nrpa_kept_apart": 0, "nrpa_dropped": 0}
+                         "addresses_capped": 0, "nrpa_kept_apart": 0, "nrpa_dropped": 0,
+                         # History rows evicted (counted apart from the list's
+                         # nrpa_dropped); and the history's rows on such an
+                         # address after this build (someone's only, once the
+                         # strangers are gone).
+                         "nrpa_history_dropped": 0, "nrpa_in_history": 0,
+                         # Addresses ESPresense forgot for it (espresense_mqtt.forget).
+                         "nrpa_espresense_pruned": 0}
         # Objects on a non-resolvable private address the merges below left
         # alone, by key, both passes (counted once each).
         _nrpa_apart: set[str] = set()
@@ -2810,14 +2901,42 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # device that made it up has a new one, and nothing can find it again
         # (#91: 25 a minute next to a street, each kept the whole BLE timeout).
         # Anything someone looks after stays, as any device does.
+        # ESPresense forgets them too: it keeps an address the whole 4 hours,
+        # and each build made every one an object again only to drop it here
+        # (#91: 24,000 next to a street, a second's work a build for ~1,300).
+        # Only once it can be told whose they are (every store MergeGuard
+        # reads, and the name links, loaded); a store that never loads keeps
+        # them all the 4 hours, as before, the snapshot's cap bounding a
+        # build's share.
         try:
-            _nrpa_n = len(objects)
-            objects = [o for o in objects
-                       if not (_non_resolvable_private(o)
-                               and isinstance(o.get("age_s"), (int, float))
-                               and o["age_s"] > _NRPA_LISTED_S
-                               and _nrpa_stranger(o))]
-            _merge_counts["nrpa_dropped"] += _nrpa_n - len(objects)
+            _nrpa_gone: list[str] = []
+            _nrpa_kept: list = []
+            _judged: set[str] = set()
+            for o in objects:
+                _judged.add(str(o.get("address") or ""))
+                if (_non_resolvable_private(o) and isinstance(o.get("age_s"), (int, float))
+                        and o["age_s"] > _NRPA_LISTED_S and _nrpa_stranger(o)):
+                    _nrpa_gone.append(str(o.get("address") or ""))
+                else:
+                    _nrpa_kept.append(o)
+            objects = _nrpa_kept
+            _merge_counts["nrpa_dropped"] += len(_nrpa_gone)
+            _esp_src = hass.data.get(DOMAIN, {}).get(DATA_ESPRESENSE_MQTT)
+            if (_esp_src is not None and _merge_guard.ready
+                    and hass.data.get(DOMAIN, {}).get(_LABEL_LINKS) is not None):
+                # The ones the snapshot's cap kept out of this build, judged by
+                # the same rule, so a street busier than the cap still drains.
+                for _qa in _esp_src.quiet_random(_NRPA_LISTED_S):
+                    if _qa in _judged:
+                        continue
+                    if _nrpa_stranger({"kind": "ble", "key": f"ble:{_qa}", "address": _qa,
+                                       "espresense_random": True,
+                                       "identified": _qa in addr_to_device or _qa in addr_to_entities,
+                                       "device": addr_to_device.get(_qa),
+                                       "linked_entities": addr_to_entities.get(_qa) or []}):
+                        _nrpa_gone.append(_qa)
+                if _nrpa_gone:
+                    _merge_counts["nrpa_espresense_pruned"] += _esp_src.forget(_nrpa_gone, _NRPA_LISTED_S)
         except Exception:
             _quiet_error("snapshot:nrpa_listed")
 
@@ -2871,7 +2990,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # Fields to merge (never overwrite good data with empty values)
         _MERGE_FIELDS = (
             "company_name", "maker_source", "service_owner", "address_type", "espresense_id",
-            "broadcast_name", "device_type", "service_names", "service_uuid_map",
+            "espresense_random", "broadcast_name", "device_type", "service_names", "service_uuid_map",
             "name", "private_ble_name", "ibeacon_uuid", "ibeacon_major",
             "ibeacon_minor", "tx_power", "manufacturer_data", "service_data",
             "service_uuids", "all_addresses", "linked_entities", "device",
@@ -2888,7 +3007,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # Not a non-resolvable private address nobody looks after (#91):
             # kept, it would come back as a device for a whole day.
             if _nrpa_stranger(obj):
-                _cache.pop(key, None)
+                if _cache.pop(key, None) is not None:
+                    _merge_counts["nrpa_history_dropped"] += 1
                 continue
 
             # The name it broadcast outlives the advert that carried it, so a
@@ -2922,12 +3042,9 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # Split iBeacon objects own exactly ONE MAC — the one in their key.
             # Never union sibling MACs from merged-era cache entries; the cache
             # rewrite below then self-heals old entries that claimed the pack.
-            if obj.get("kind") == "ibeacon":
-                _kparts = str(obj.get("key") or "").split(":")
-                if len(_kparts) > 4:
-                    _own_mac = ":".join(_kparts[-6:])
-                    if len(_own_mac) == 17 and _own_mac.count(":") == 5:
-                        obj["all_addresses"] = [_own_mac]
+            _own_mac = own_address(obj.get("key"))
+            if _own_mac:
+                obj["all_addresses"] = [_own_mac]
 
             # Update cache entry
             obj["_last_seen_ts"] = _now_ts
@@ -2960,6 +3077,28 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # memory, saved every 15 s and replayed into every build. Past the
         # cap the unidentified entries heard longest ago go first; someone's
         # object, and anything heard this cycle, never does.
+        # Throwaway addresses nobody looks after leave first (#91), so they never
+        # push someone's rows out. Only once it can be told whose they are:
+        # every store MergeGuard reads, and the name links, loaded. The first
+        # such build is the backlog an earlier version saved: counted once,
+        # and saved at once.
+        try:
+            _nrpa_ready = _merge_guard.ready and _dom.get(_LABEL_LINKS) is not None
+            _nrpa_out, _nrpa_left, _ = evict_nrpa_strangers(  # a bad row is noted where it fails
+                _cache, _nrpa_stranger if _nrpa_ready else (lambda _row: False))
+            _merge_counts["nrpa_in_history"] = _nrpa_left
+            if _nrpa_ready and not _dom.get(_NRPA_PURGE_DONE):
+                _dom[_NRPA_PURGE_DONE] = True
+                if _nrpa_out:
+                    _dom[_NRPA_PURGED] = _nrpa_out
+                    _dom["_obj_hist_last_save"] = 0
+                    from .telemetry import bump as _bump  # noqa: PLC0415
+                    _bump(hass, "nrpa_history_purged", _nrpa_out)
+            elif _nrpa_out:
+                _merge_counts["nrpa_history_dropped"] += _nrpa_out
+        except Exception:
+            _quiet_error("snapshot:nrpa_history_evict")
+
         cap_object_history(_cache, _low_memory.history_max(hass), _current_keys, keep=_row_has_label)
 
         # Merge cached objects not seen this cycle back into the list
@@ -2971,11 +3110,6 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 continue  # already in this cycle's list
             if key in _dedup_absorbed:
                 del _cache[key]  # purge absorbed ghost from cache
-                continue
-            # One an older version kept (the crowd's one device among them).
-            if _nrpa_stranger(cached_obj):
-                del _cache[key]
-                _merge_counts["nrpa_dropped"] += 1
                 continue
             # When bermuda_ignore is on, purge cached entity objects from Bermuda
             # so they don't keep resurrecting after being filtered out
@@ -3080,6 +3214,10 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # so it is back with its history once the rule is gone.
             if _row_masked(cached_obj):
                 continue
+            # The pack as it was listed before its beacons were told apart is
+            # no device any more. The row is held back, like a claimed one above.
+            if shared.is_shared(key) or key in _moved:
+                continue
             # Bring it back — compute age_s = original age + time since last seen
             obj_copy = dict(cached_obj)
             # Not heard this cycle: it has no live address (a Find My tag's
@@ -3166,6 +3304,10 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                     if _sec_key:
                         _dedup_absorbed.add(_sec_key)
                     _merge_into(_primary, _sec)
+                # What a beacon told apart had as part of one object (other
+                # beacons' addresses) is not its own.
+                if own_address(_primary.get("key")):
+                    _primary["all_addresses"] = [own_address(_primary["key"])]
                 _primary.setdefault("_dedup_reason", "same_user_label")
                 _LOGGER.debug(
                     "Same-label dedup: merged %d objects with label '%s'",
@@ -3236,6 +3378,19 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # the air; merge_addresses_capped should stop where this starts.
             from .telemetry import bump as _bump  # noqa: PLC0415
             _bump(hass, "merge_nrpa_kept_apart")
+        if _merge_counts["nrpa_history_dropped"]:
+            # The opt-in report (#91): history rows of throwaway addresses
+            # evicted, by row. Near none once the backlog is purged: only
+            # rows saved while the stores loaded.
+            from .telemetry import bump as _bump  # noqa: PLC0415
+            _bump(hass, "nrpa_history_dropped", _merge_counts["nrpa_history_dropped"])
+        if _merge_counts["nrpa_espresense_pruned"]:
+            # The opt-in report (#91): throwaway addresses ESPresense's cache
+            # let go of after 15 minutes, by address.
+            from .telemetry import bump as _bump  # noqa: PLC0415
+            _bump(hass, "nrpa_espresense_pruned", _merge_counts["nrpa_espresense_pruned"])
+        if _dom.get(_NRPA_PURGED):
+            (snapshot.get("raw_counts") or {})["nrpa_history_purged"] = _dom[_NRPA_PURGED]
 
         snapshot["objects"] = {
             "list": objects,
@@ -3710,7 +3865,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
             # its anchor rows.
             _MERGE_KEYS = ("x_m", "y_m", "floor_id", "knn_confidence",
                            "room", "room_confidence", "rssi_margin_confidence",
-                           "outside", "_smoothed", "_stale", "room_unsure",
+                           "outside", "_smoothed", "_stale", "room_unsure", "placed_by", "floor_split",
                            "_pinned", "anchor_true_x_m", "anchor_true_y_m",
                            "anchor_true_floor_id", "anchor_drift_m", "anchor_drift_severity")
             obj_list = (snap.get("objects") or {}).get("list") or []

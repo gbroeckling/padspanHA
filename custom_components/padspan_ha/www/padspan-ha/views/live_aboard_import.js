@@ -88,8 +88,10 @@ export function readingOf(model, file3d){
 export function wallsOf(reading, floorId){
   const fl = reading ? reading.byId.get(reading.canon(floorId)) : null;
   const per = fl ? reading.perFloor.get(fl) : null;
-  if (!per) return null;
-  const pcs = per.pieces;
+  return per ? wallsOfPieces(fl, per.pieces) : null;
+}
+/** The same from a floor and its wall pieces as drawn (Furnish's: the robot's doorways go on them as a file's do). */
+export function wallsOfPieces(fl, pcs){
   return { fl, ceil: fl.h - HOUSE.SLAB_T,
            runs: DRAFT.wallRuns(pcs).map(run => ({ run, stops: DRAFT.runStops(run, pcs), ops: DRAFT.runOpenings(run) })) };
 }

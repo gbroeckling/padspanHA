@@ -13,13 +13,50 @@ use Welford's online algorithm (running mean + variance) so the store stays
 compact regardless of how long learning runs.
 
 Stored in .storage/padspan_ha.adaptive.
+
+What the room assignments are: PadSpan's own answers, nobody's word. A room it
+gets wrong is learned wrong, and what was learned then speaks for the same
+wrong room (one house had 9.5 million such observations, 2026-12-14).
+
+Where what is learned is used (presence_coordinator.py), all of it:
+  room_fingerprints   score_rooms: the tie-break. With Adaptive Learning on and
+                      the store past 20 % mature, when the room the poll came to
+                      is the one already shown, another room takes the poll's
+                      vote if its fingerprint fits better than 0.7 and its
+                      strongest receiver is within 1 to 3 dB. One vote: the
+                      vote window, the velocity gate and any fingerprint match
+                      from calibration still come after it.
+  floor_pairs         learned_floor_attenuation: what a receiver on another
+                      floor than the room it stands for loses in the
+                      strongest-receiver scoring, in place of 10 dB. Only with
+                      adaptive_floor_detection on; whatever Adaptive Learning is.
+  transition_counts   transition_prior: a move made often counts as one to a
+                      near room in the velocity gate (_usual_move), and breaks
+                      ties in _fusion_nudge (positioning_sensor_fusion). Read
+                      also while Adaptive Learning is off. A move counts once
+                      the device has stayed two minutes in the room it came to
+                      (presence_coordinator._adaptive_move).
+  lately              the flicker and the real moves between two rooms, each
+                      fading by LATELY_KEEP a day: shown as rooms that get
+                      mixed up in System Critics, so a house put right reads
+                      right again within a couple of weeks.
+  floor_transitions   nothing reads it (floor_transition_prior, floor_confidence
+                      have no caller).
+The panel also draws the fingerprints (ws_adaptive.py).
+
+Since 2026-12-14 it counts only where PadSpan is right (location_truth.py, once
+a day from the robovac's known spots): in a room its published answers are
+often wrong about, none of the first three is applied and nothing more is
+learned (presence_coordinator._learned_ok). What was learned is kept, and
+counts again once the checks agree. A room with no checks, or too few, is as
+it always was, and so is every house without them.
 """
 
 import logging
 import math
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -37,6 +74,9 @@ _MATURITY_OBS = 2000
 _MIN_PAIR_OBS = 10
 # Minimum total transition count from a room before using priors
 _MIN_TRANSITIONS = 20
+
+# What `lately` counted keeps this much of itself a day: half in a week, a tenth in three.
+LATELY_KEEP = 0.9
 # Maximum avg variance per room before we stop trusting its fingerprint.
 # Variance > 50 means std dev > 7 dBm — the fingerprint is too noisy to
 # distinguish rooms and adds harmful noise to positioning.
@@ -63,6 +103,7 @@ def _empty_data() -> dict[str, Any]:
         "fp_version": _FP_VERSION,
         "room_fingerprints": {},
         "transition_counts": {},
+        "lately": {"day": "", "bounces": {}, "moves": {}},   # room -> other room -> how often, fading (lately_of)
         "floor_pairs": {},
         "floor_transitions": {},  # "fromFloor|toFloor" → Welford stats of dwell_s + count
         "stats": {
@@ -71,6 +112,27 @@ def _empty_data() -> dict[str, Any]:
             "days_active": 0,
         },
     }
+
+
+def lately_of(data: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """The adaptive file's {"day", "bounces", "moves"} as of `today` (UTC, as its other dates): every count times
+    LATELY_KEEP for each day since it was last looked at, and gone under half of one."""
+    now = today or date.fromisoformat(_now_iso()[:10])
+    d = data.setdefault("lately", {})
+    for what in ("bounces", "moves"):
+        d.setdefault(what, {})
+    try:
+        days = (now - date.fromisoformat(str(d.get("day") or now.isoformat()))).days
+    except ValueError:
+        days = 0
+    if days > 0:
+        keep = LATELY_KEEP ** days
+        for what in ("bounces", "moves"):
+            d[what] = {a: left for a, row in d[what].items()
+                       if (left := {b: round(n * keep, 2) for b, n in row.items() if n * keep >= 0.5})}
+    if days > 0 or not d.get("day"):
+        d["day"] = now.isoformat()
+    return d
 
 
 @dataclass
@@ -221,6 +283,20 @@ class AdaptiveStore:
         tc = self.data.setdefault("transition_counts", {})
         from_map = tc.setdefault(from_room, {})
         from_map[to_room] = from_map.get(to_room, 0) + 1
+        self._count_lately("moves", from_room, to_room)
+
+    def record_bounce(self, room: str, other: str) -> None:
+        """A device that was in `room`, was shown in `other` for a moment, and was back: flicker. Read only by System
+        Critics, as rooms that get mixed up, never as a usual move."""
+        if room and other and room != other:
+            self._count_lately("bounces", room, other)
+
+    def _count_lately(self, what: str, room: str, other: str) -> None:
+        row = self.lately()[what].setdefault(room, {})
+        row[other] = round(row.get(other, 0) + 1, 2)
+
+    def lately(self, today: date | None = None) -> dict[str, Any]:
+        return lately_of(self.data, today)
 
     def record_floor_transition(
         self, from_floor: str, to_floor: str, dwell_s: float

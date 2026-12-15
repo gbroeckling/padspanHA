@@ -96,6 +96,10 @@ in jedem Raum, den du unterscheiden willst, gibt dir Räume.
 - **Gestern zu Hause** (aus, bis du es einschaltest): jeden Morgen eine Nachricht über den Vortag,
   mit Kommen und Gehen, Gästen, den am längsten leeren Räumen und Lichtern, die in leeren Räumen
   brannten ([Kapitel 13](13-alerts.md#gestern-zu-hause)).
+- **Nachricht an eine Person** (aus, bis du es einschaltest; PadSpan Pro): Tippe auf der Karte auf
+  jemanden und schreibe eine Nachricht. Sie wird auf einem Lautsprecher in dem Raum gesprochen, in
+  dem die Person ist, oder an ihr Handy gesendet, oder aufbewahrt, bis sie zu Hause ist
+  ([Kapitel 13](13-alerts.md#nachricht-an-eine-person)).
 - **Licht folgt Personen**: Die Lichter eines Raums gehen an, wenn jemand mit einem benannten Handy,
   einer Uhr oder einem Tag hereinkommt, und aus, wenn der Raum lange genug leer war. Ein Licht, das
   jemand von Hand ausschaltet, bleibt aus, bis alle gegangen sind

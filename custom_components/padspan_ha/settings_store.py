@@ -63,14 +63,22 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "room_audio_matches": {},
     "room_audio_ha_speakers": False,
     "room_audio_matched": False,   # the matching card kept its picks once: no more guesses (rooms cleared on purpose stay so)
+    "room_audio_speakers": False,  # the matching card was saved since the common speakers are offered without the tick: a house set up before offers what it did until then
     # The owner's tidy-up in the same card: each player's sources renamed, hidden and ordered ({player: {names, hidden,
     # order}}, ws_settings.clean_room_audio_sources) and its volume limit ({player: 0.1..1}, clean_room_audio_limits).
     "room_audio_sources": {},
     "room_audio_limits": {},
+    # Tell a person (tell.py): off until chosen in Settings; nothing runs while off. An administrator's.
+    "tell_enabled": False,
+    "tell_tts_entity": "",         # the text-to-speech entity that speaks; "" = the first tts.* entity Home Assistant has
+    "tell_quiet": "",              # "HH:MM-HH:MM": nothing is spoken then, the phone instead; "" = no quiet hours
     "optimize_for_scale": False,  # several wall screens: a slim snapshot for Overview and the 3D people, a longer shared cache, no polls while a page is hidden — snapshot_builder.slim_snapshot
     # Enhanced security (ws_common.require_admin_if_enhanced): off = every
     # command as before; on = only an admin changes the home's shared setup.
     # Only an admin turns it on or off.
+    # PadSpan HA and the Atlas in the sidebar for administrators only (#114): panel.py hands it to Home Assistant, which
+    # then neither lists them for anyone else nor opens them at their address. An administrator's choice, always.
+    "panels_admin_only": False,
     "enhanced_security": False,    # ON for a brand-new install (async_load); an existing home keeps what it has
     "update_check_enabled": True,  # daily version ping to padspan.traks.ca (see README)
     # Opt-in usage report (telemetry.py). OFF until a person turns it on;
@@ -107,6 +115,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "addon_sale_card_done": False,  # the Overview "Half off every add-on through January 1" card was shown; never again (panel.js _addonSaleCard)
     "house3d_free_card_done": False,  # the Overview "The 3D house is now free" card was shown; never again (panel.js _freeHouseCard)
     "c4local_offer_done": False,      # No thanks on the Overview's OS 2 Local for Control4 card: this install's (views/c4local.js)
+    # The trial's end card (views/trial_end.js): shown in the week before the trial key's date, shown on that date (or in
+    # the grace days after it), and No thanks (which keeps the second away too). Each saved the moment it is so; never again.
+    "trial_end_week_done": False,
+    "trial_end_day_done": False,
+    "trial_end_no_thanks": False,
     # Feature tips (views/tips.js, tips.py): on unless "No more tips" or Settings → Appearance → Tips turns them off;
     # what was shown, dismissed or is in use (tips.clean_state); the update check's ranking (update_check._keep_tips).
     "tips_enabled": True,
@@ -148,6 +161,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # so removing a source from this list restores its influence exactly.
     "scanner_min_rssi": {},    # {source: dBm} — opt-in per-receiver minimum signal (presence_rules.scanner_floors)
     "excluded_scanners": [],   # [source_name, ...] — ignored by every matcher
+    # When each of them was switched off (excluded_since_kept below), for the reminder that one still works
+    # (views/switched_off.js): {source: {"since": epoch s, "at_least": True (off already when this was first noted),
+    # "keep_off": True ("Keep it off": no reminder)}}. Written only beside excluded_scanners.
+    "excluded_since": {},
     # Devices masked at INGEST — they never become objects, so they cost no CPU,
     # no cache, no history. A MASK, never a delete: clear the list and the
     # device is back on the next poll with its history intact.
@@ -193,6 +210,17 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # floor and receivers; the room, and so the floor shown, is named on each floor's loudest receiver, a floor
     # taken only on a clear lead held for two polls. Fixes a stairwell's floor above taking the room below.
     "positioning_room_floor": False,
+    # 2026-12-14, two choices of their own. stay_put: while a device's signal has not changed beyond each receiver's own
+    # noise, one swing does not move it, and its floor is judged on everything heard since (still_watch.py).
+    # floor_choice: a floor is weighed by the calibration and the distances too, only where this house's own held-out
+    # test finds that clearly better (floor_choice.py).
+    "positioning_stay_put": False,
+    "positioning_floor_choice": False,
+    # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
+    # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
+    # "Add a switch to import rugs in the robovac card and furniture page".
+    "robot_build_rugs": True,
+    "robot_build_furniture": True,
     # Walk a room (0.38.167): a "Walk a room" tab on Calibration
     # (room_walk.py), and Setup's calibration step offers the walk first.
     # On by default from 2026-11-22 (owner). Off, Calibration is exactly what
@@ -255,6 +283,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "traceback_house_focus": 0,          # Traceback's Full house activity: the Atlas floor index it opens on (its own key — overview_iso_focus indexes photo floors)
     "wled_teams": [],                     # backend-only (padspan_ha/wled_teams_set): WLED devices that act as one light — see ws_wled.py
     "power_teams": [],                    # backend-only (padspan_ha/power_teams_set): a wall dimmer or switch and the smart bulbs it feeds, as one light — see power_team.py
+    "power_teams_colour": {},             # backend-only: {team id, or "team id/light": {"day", "hs" or "kelvin"}} a colour set by hand and kept for its day, so a restart keeps it too
     "power_teams_slept": {},              # backend-only: {team id: "YYYY-MM-DD"} each team's last bedtime, so a restart never runs it twice
     "power_teams_woke": {},               # backend-only: {team id: "YYYY-MM-DD"} each team's last wake-up, so a restart never wakes it twice
     "overview_atlas": False,              # Pro: Overview shows the Atlas; Pure Live gets a switch to the classic Overview (Settings → Atlas → Overview — the Atlas as your main map)
@@ -312,6 +341,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "atlas_3d_weather": True,             # rain and snow in Live Aboard: follows Outdoor weather (atlas_weather_*), which must be on too
     "atlas_3d_showcase": False,           # older switch (old backups, Bright): kept valid, decides nothing once atlas_3d_look is there
     "atlas_3d_look": "atlas",             # Live Aboard's look: "atlas" = the same as the Atlas (its Showcase theme, or the plain Atlas) | "own" | "studio" (its own colours, soft light and sky)
+    "atlas_3d_contrast": False,           # stronger contrast in the 3D house's plain colours (views/view_tone.js CLASSIC_ROLLOFF); off = as it always was
     "atlas_3d_home_idle_s": 60,           # the sidebar's Live Aboard goes back to its home view after this long untouched: 0 (never) | 30 | 60 | 300
     "atlas_3d_director": [],              # the sidebar's Live Aboard flies to these when they go off: [{"entity": event.*|binary_sensor.*|alarm_control_panel.*, "camera": camera.* or ""}]; [] = off
     "atlas_3d_director_people": [],       # ...and to these people and tags when they go into a room: [{"key": person.x | "beacon:<tracked key>", "rooms": [room names; [] = any room, or a person arriving home]}]; [] = off; personal, kept here only, never sent
@@ -344,7 +374,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "health_reminder_last_ts":  None,  # epoch seconds when reminder was last shown
     "adaptive_learning_enabled": False,  # experimental: passive room fingerprint learning
     "adaptive_floor_detection": False,   # experimental: cross-floor attenuation learning
-    "beacon_auto_calibrate": True,       # experimental: auto-inject calibration from pinned beacons
+    # Calibration points PadSpan takes by itself from pinned beacons ("[auto]", every ten minutes; Beacon Tune's
+    # Auto-Cal). Off: PadSpan is moving away from them (the owner, 2026-12-12: "ease your way out of this"), so a new
+    # house never starts. It was on for every house until then, and a house that has such points keeps it as it was
+    # (auto_points_stamp): some have almost no others.
+    "beacon_auto_calibrate": False,
+    # Who said so: "start" nobody, a house with none of them | "kept" nobody, on as it always was, and it has them |
+    # "chosen" somebody pressed the switch | "" settings from before this, not looked at yet.
+    "beacon_auto_by": "start",
+    "beacon_auto_told": False,           # Calibration's one card about those points was answered: it never comes back
     "overview_persistent_pins": False,   # show away beacons at last known position on overview map
     # 3D isometric view layout (Maps tab)
     "maps_iso_floor_gap":    200,   # px spacing between floors
@@ -569,7 +607,17 @@ def trial_state_kept(live: dict[str, Any] | None, other: dict[str, Any] | None =
                            "lifetime_card_done": bool(a.get("lifetime_card_done") or b.get("lifetime_card_done")),
                            "addon_sale_card_done": bool(a.get("addon_sale_card_done") or b.get("addon_sale_card_done")),
                            "house3d_free_card_done": bool(a.get("house3d_free_card_done") or b.get("house3d_free_card_done")),
-                           "c4local_offer_done": bool(a.get("c4local_offer_done") or b.get("c4local_offer_done"))}
+                           "c4local_offer_done": bool(a.get("c4local_offer_done") or b.get("c4local_offer_done")),
+                           "trial_end_week_done": bool(a.get("trial_end_week_done") or b.get("trial_end_week_done")),
+                           "trial_end_day_done": bool(a.get("trial_end_day_done") or b.get("trial_end_day_done")),
+                           "trial_end_no_thanks": bool(a.get("trial_end_no_thanks") or b.get("trial_end_no_thanks"))}
+    # A trial that ran here, and the keys the licence server refused: this install's history, so neither a second trial
+    # nor a refused key comes back with a restore or a reset. Said only when either side has one.
+    if trial_had(a) or trial_had(b):
+        out["license_trial_had"] = True
+    _refused = refused_keys_merged(a.get("license_refused_keys"), b.get("license_refused_keys"))
+    if _refused:
+        out["license_refused_keys"] = _refused
     # Feature tips (tips.py): what was shown, dismissed or used is this install's history, merged from both sides
     # (merge_state), so a restore or a reset never brings a seen tip back; and "No more tips" stays: the live switch
     # (this install's choice now) wins, the other side's only where the live settings never had one.
@@ -617,6 +665,33 @@ def room_walk_default_stamp(data: dict, points: Any) -> bool:
     return True
 
 
+def excluded_since_kept(since: Any, excluded: Any, now: float, *, at_least: bool = False) -> dict[str, dict[str, Any]]:
+    """excluded_since for the receivers switched off now: one that was off keeps its entry, a new one is off since
+    `now` (at_least: it was off before anyone noted when), and one that is back on loses its entry, so switching it
+    off again starts afresh, with the reminder."""
+    had = since if isinstance(since, dict) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for src in excluded if isinstance(excluded, list) else []:
+        if not isinstance(src, str):
+            continue
+        e = had.get(src)
+        if isinstance(e, dict) and isinstance(e.get("since"), (int, float)):
+            out[src] = e
+        else:
+            out[src] = {"since": int(now), **({"at_least": True} if at_least else {})}
+    return out
+
+
+def excluded_since_stamp(data: dict) -> bool:
+    """Receivers switched off before excluded_since was kept: since at least today. Called from async_load and from a
+    restore (ws_backup). Returns whether it changed anything."""
+    kept = excluded_since_kept(data.get("excluded_since"), data.get("excluded_scanners"), time.time(), at_least=True)
+    if kept == (data.get("excluded_since") or {}):
+        return False
+    data["excluded_since"] = kept
+    return True
+
+
 def room_parts_stamp(data: dict, loaded: Any) -> bool:
     """Shades and Thermostats were Audio's parts of a room's card until 2026-11-26; now each has its own switch, off by
     default. A house that had Audio on keeps them (the owner's rule: don't take from current users): set only while the
@@ -628,6 +703,46 @@ def room_parts_stamp(data: dict, loaded: Any) -> bool:
     for k in keys:
         data[k] = True
     return bool(keys)
+
+
+def auto_points_before(data: dict, loaded: Any) -> None:
+    """Settings from before beacon_auto_by (`loaded`, or none that could be read): the switch for points from pinned
+    beacons stands as that version had it, on unless somebody turned it off, and is not looked at yet
+    (auto_points_stamp does, once the points are there to see). Changes `data`."""
+    was = loaded if isinstance(loaded, dict) else {}
+    if "beacon_auto_by" not in was:
+        data["beacon_auto_calibrate"] = was.get("beacon_auto_calibrate") is not False
+        data["beacon_auto_by"] = ""
+
+
+def auto_points_stamp(data: dict, points: Any) -> bool:
+    """Whose the switch for points from pinned beacons is, once (beacon_auto_by). `points` are the calibration store's.
+    Off: somebody's press, as every house had it on. On with such points here: kept, so the house goes on exactly as
+    it was. On with none: nobody ever had anything from it, so it goes off and the house never starts. No point is
+    ever touched. Changes `data`; True when it did."""
+    if data.get("beacon_auto_by"):
+        return False
+    from .calibration_store import is_beacon_auto_point  # noqa: PLC0415
+    if data.get("beacon_auto_calibrate") is not True:
+        data["beacon_auto_by"] = "chosen"
+    elif any(isinstance(p, dict) and is_beacon_auto_point(p.get("label")) for p in points or ()):
+        data["beacon_auto_by"] = "kept"
+    else:
+        data["beacon_auto_by"], data["beacon_auto_calibrate"] = "start", False
+    return True
+
+
+def auto_points_restored(live: dict, data: dict) -> dict:
+    """Settings being restored (`data`) over this install's (`live`): a press of the switch made here stays, so an
+    older backup never starts those points again, and neither does the card about them come back once answered. A
+    backup from before the switch said whose it was is looked at again with the points restored. Changes and returns
+    `data`."""
+    if live.get("beacon_auto_by") == "chosen":
+        data["beacon_auto_calibrate"], data["beacon_auto_by"] = live.get("beacon_auto_calibrate") is True, "chosen"
+    else:
+        auto_points_before(data, dict(data))
+    data["beacon_auto_told"] = live.get("beacon_auto_told") is True or data.get("beacon_auto_told") is True
+    return data
 
 
 def ai_plans_stamp(data: dict, loaded: Any) -> bool:
@@ -730,6 +845,11 @@ class SettingsStore:
             _quiet_error("settings_store:load")
             pass
         room_parts_stamp(self.data, loaded)
+        if excluded_since_stamp(self.data):
+            _normalized = True
+        # Points from pinned beacons: a house from before keeps its switch until its points are seen; a new one is off.
+        if not (loaded is None and first_run):
+            auto_points_before(self.data, loaded)
         # Vacation Mode spans are recorded from this code on. An install
         # that ran Vacation Mode before has unrecorded ones in the recorder
         # until now (vacation_mode.py learned_pattern, round 6).
@@ -814,6 +934,38 @@ class SettingsStore:
         if room_walk_default_stamp(self.data, points):
             await self.store.async_save(self.data)
 
+    async def async_auto_points_once(self, points: Any) -> None:
+        """Run auto_points_stamp once the calibration store has loaded, or a restore is done, and save when it changed
+        anything. "None of them here" is believed only where no calibration file was moved aside as unreadable: its
+        points would be missing, and the house could be one that has them."""
+        if self.data.get("beacon_auto_by"):
+            return
+        before = self.data.get("beacon_auto_calibrate")
+        trial = {"beacon_auto_by": "", "beacon_auto_calibrate": before}
+        auto_points_stamp(trial, points)
+        if trial["beacon_auto_by"] == "start" and await self._calibration_set_aside():
+            return
+        self.data.update(trial)
+        await self.store.async_save(self.data)
+
+    async def _calibration_set_aside(self) -> bool:
+        """Whether a calibration file that could not be read was moved aside here (Home Assistant's ".corrupt.",
+        safe_store's ".unreadable."). A check that fails counts as yes."""
+        hass = getattr(self, "hass", None)
+        if hass is None:
+            return False
+        from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
+
+        def _scan() -> bool:
+            d = Path(hass.config.path(".storage"))
+            return d.exists() and any(p.name.startswith((f"{CALIBRATION_STORE_KEY}.corrupt", f"{CALIBRATION_STORE_KEY}.unreadable"))
+                                      for p in d.iterdir())
+        try:
+            return (await hass.async_add_executor_job(_scan)) is not False
+        except Exception:  # noqa: BLE001 - unsure: the house stays as it was
+            _quiet_error("settings_store:calibration_set_aside")
+            return True
+
     async def async_set(self, **kwargs: Any) -> dict[str, Any]:
         self.data = {**self.data, **kwargs}
         await self.store.async_save(self.data)
@@ -830,13 +982,44 @@ def licence_key_hash(key: str) -> str:
     return hashlib.sha256(str(key or "").strip().upper().encode()).hexdigest() if str(key or "").strip() else ""
 
 
+def trial_had(data: dict | None) -> bool:
+    """Whether a PadSpan Pro trial ran on this install: noted when one starts or a trial key is seen
+    (license_trial_had, True once, backend-only and with no default, as license_plan), or a trial key is here now, or
+    the trial's end card was shown or answered No thanks (views/trial_end.js shows it only to a trial key: the record
+    of a trial that ended before license_trial_had was noted). The trial is one per home, so none is offered or started
+    again (ws_forensics.ws_trial_start; the settings payload's trial_had, views/trial_offer.js trialOfferable). Kept
+    through a reset and a restore (trial_state_kept)."""
+    d = data or {}
+    return (d.get("license_trial_had") is True or d.get("license_is_trial") is True
+            or str(d.get("license_plan") or "") == "trial"
+            or any(d.get(k) is True for k in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks")))
+
+
+_REFUSED_KEYS_MAX = 8
+
+
+def refused_keys_merged(*lists: Any) -> list[str]:
+    """license_refused_keys from each side, in order, each hash once, the newest _REFUSED_KEYS_MAX. The list (backend-only,
+    no default, as license_plan) holds the licence_key_hash of each key the licence server refused as a key
+    (licence.KEY_REFUSALS: ended or unknown), so a restore never brings one back (ws_backup)."""
+    out: list[str] = []
+    for lst in lists:
+        for h in lst if isinstance(lst, list) else []:
+            if isinstance(h, str) and len(h) == 64 and h not in out:
+                out.append(h)
+    return out[-_REFUSED_KEYS_MAX:]
+
+
 def report_locked_until(data: dict) -> str:
     """The free licence's end ("" when nothing holds the usage report on).
     Every new free licence (the 90-day trial, a tester's two years, a free
     year of Pro) needs the report on, and it stays on until that licence ends
     (2026-10-27). The lock is the key it was given with
     (report_locked_key, a hash): a bought key in its place, or the licence's
-    end, lets it go; a free licence from before the rule never had one."""
+    end, lets it go; a free licence from before the rule never had one. The
+    same key bought in place (a trial or a free year turned into a paid one)
+    lets it go only when the licence server says the key's term is paid for
+    (validate's report_free: true; update_check._keep_answer)."""
     from datetime import datetime, timezone  # noqa: PLC0415
     locked = str(data.get("report_locked_key") or "")
     if not locked or locked != licence_key_hash(data.get("forensics_license_key") or ""):

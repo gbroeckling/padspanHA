@@ -100,7 +100,7 @@ receivers decides the room first ([chapter 11](11-calibration.md)).
 and its own height.
 
 **Floor plan.** A picture of a floor, uploaded in Mapping (or made from a blank floor, a phone's room
-scan or a robot vacuum's map). Once its **scale** is set (a measured length on it), things drawn on it
+scan or a robovac's map). Once its **scale** is set (a measured length on it), things drawn on it
 can go onto the map of the house.
 
 **Follow, followed.** Following a device (on the Follow screen) watches it more closely: alerts when
@@ -114,7 +114,8 @@ Assistant 2026.10 and older.
 list of things that can put devices in the wrong room.
 
 **iBeacon.** A beacon format with a fixed UUID, major and minor number. PadSpan follows an iBeacon by
-those, not by its address.
+those, not by its address. Only where several beacons send the same ID does it tell them apart by
+their addresses.
 
 **IRK (Identity Resolving Key).** A phone's or watch's secret key for its changing Bluetooth
 addresses. With it, PadSpan can tell that all those addresses are the same phone. Added in Bluetooth →

@@ -36,7 +36,7 @@ Die anderen Wege:
   eingeschaltetem RoomPlan-Import (**Einstellungen → Funktionen**), aus dem Raumscan eines Handys
   (`.usdz` oder `.json`). Jede Tür und jedes Fenster kommt an die nächste Wand; eines ohne Wand in
   der Nähe wird weggelassen und gezählt. Du siehst sie zuerst und wählst, was du behältst.
-- **Aus der Roboterkarte**: Möbel, um die dein Saugroboter herumgefahren ist ([unten](#möbel-aus-der-karte-des-saugroboters)).
+- **Aus der Saugroboterkarte**: Möbel, um die dein Saugroboter herumgefahren ist ([unten](#möbel-aus-der-karte-des-saugroboters)).
 - **People & devices**: siehe unten.
 
 ## Küchen und Bäder
@@ -75,33 +75,59 @@ oder eine Kücheninsel sein.
 ## Möbel aus der Karte des Saugroboters
 
 Ein Saugroboter fährt um deine Möbel herum, also steckt ihre Grundfläche in seiner Karte. Ist ein
-Saugroboter mit einer deiner Etagen verknüpft ([Kapitel 9](09-setup-the-map.md#die-karte-des-roboters-auf-einer-etage-mit-räumen);
+Saugroboter mit einer deiner Etagen verknüpft ([Kapitel 9](09-setup-the-map.md#die-karte-des-saugroboters-auf-einer-etage-mit-räumen);
 Saugroboter-Import an), kann Furnish sie lesen:
 
-- **Roboterkarte**, neben **Bauen ▾**, legt die Karte des Roboters blass unter das Haus und zeigt die
+- **Saugroboterkarte**, neben **Bauen ▾**, legt die Karte des Saugroboters blass unter das Haus und zeigt die
   Formen, um die er herumgefahren ist, gestrichelt (gelb für eine eindeutige): ein Bett, ein Sofa,
   ein Tisch mit seinen Stühlen, eine Küchenzeile, eine Kücheninsel. **Bauen ▾** hat dasselbe unter
-  **Aus der Roboterkarte**.
-- Eine Form wird erst angeboten, wenn zwei oder mehr Karten des Roboters, nach verschiedenen
+  **Aus der Saugroboterkarte**.
+- Eine Form wird erst angeboten, wenn zwei oder mehr Karten des Saugroboters, nach verschiedenen
   Reinigungen, sie zeigen; ein Stuhl, der einen Tag lang herausgezogen war, oder eine Tasche auf dem
-  Boden kommt also nicht. Benennt der Roboter Möbel auf seiner Karte selbst, kommen diese zuerst, mit
-  Namen (**Vom Roboter benannt**).
+  Boden kommt also nicht. Benennt der Saugroboter Möbel auf seiner Karte selbst, kommen diese zuerst, mit
+  Namen (**Vom Saugroboter benannt**).
 - Tipp einen Umriss an, und seine Karte sagt, was er am wahrscheinlichsten ist (**Wahrscheinlich**,
   **Vielleicht** oder **Unsicher**), seinen Raum, seine Größe und wie viele Reinigungen ihn gesehen
   haben. Wähl unter **Was ist es?** diese Art oder eine andere unter **Etwas anderes…**: Sie wird in
-  der Größe und an der Stelle des Roboters platziert, mit der eigenen Höhe der Art, zum Verschieben
+  der Größe und an der Stelle des Saugroboters platziert, mit der eigenen Höhe der Art, zum Verschieben
   und Ändern danach. Eine Kücheninsel wird als Unterschrank mit dem Namen Kücheninsel angeboten.
 - **Alle eindeutigen platzieren**, unter **Bauen ▾**, setzt die klaren Betten, Sofas, Tische und
   Küchenzeilen auf einmal; ein **Rückgängig** nimmt sie alle zurück.
-- **An die Roboterkarte anpassen**, bei einem Stück, das du schon über eine der Formen gestellt hast,
+- **An die Saugroboterkarte anpassen**, bei einem Stück, das du schon über eine der Formen gestellt hast,
   gibt ihm deren Breite und Tiefe; seine eigene Höhe behält es.
 - **Kein Möbelstück** vergisst eine Form (eine Tasche, eine Kiste, ein Hundebett) in diesem Browser.
+- **Teppiche.** Ein Saugroboter, dessen Teppichsensor Teppiche gefunden hat (ein Dreame- oder MOVA-Saugroboter
+  über seine Home-Assistant-Integration), bietet jeden als Teppich an der Stelle an, wo er liegt, vom
+  Saugroboter benannt, schon beim ersten Lesen seiner Karte, so zeigt der Boden, wo er Teppich ist und wo
+  hart. Ein Teppich darf so groß wie der Raum sein; einer unter 0,3 m² ist ein Fleck des Sensors und
+  bleibt weg, ebenso ein in der App des Saugroboters gelöschter. Nur ein Teppich, der fast den ganzen Raum
+  bedeckt (85 % oder mehr), ist dessen Teppichboden; alles darunter ist ein Teppich.
+- **Durchgänge und Öffnungen**, unter **Bauen ▾**, schneidet jeden Weg von einem Raum in den nächsten,
+  den die Karte des Saugroboters nennt, in die Wände: einen **Durchgang**, wo er etwa so breit wie eine Tür
+  ist, eine **Öffnung** (ohne Wand darüber, vom Boden bis zur Decke), wo er breiter ist. Wo schon eine
+  Tür, ein Fenster oder ein Durchgang eingezeichnet ist, bleibt er weg. Die Karte eines Dreame- oder
+  MOVA-Saugroboters listet sie auf; bei jedem anderen Saugroboter findet PadSpan sie auf seiner Karte: entlang
+  jeder Wand, die zwei Räume teilen, wo der Saugroboter Boden quer über die Wandlinie erreicht hat, ist er
+  hindurchgefahren.
+- **Böden vom Saugroboter**, unter **Bauen ▾**, gibt jedem Raum, der noch keinen Boden hat, die Bodenart,
+  die die App des Saugroboters für ihn kennt (Fliesen oder Holz; ein Raum, den ein Teppich des Saugroboters fast
+  ganz bedeckt, ist Teppich). Einen Boden, den du selbst gewählt hast, ändert es nie. Sagt der Saugroboter
+  für jeden Raum dasselbe, sagt die Meldung das: oft ist es nur seine Voreinstellung. Wo der Saugroboter
+  Fotos von dem behält, was er auf dem Boden findet (seine Hindernisbilder, in seiner App oder in Home
+  Assistant eingeschaltet), sagt ein Feld, wie viele und welche KI sie lesen würde (die unter
+  **Einstellungen → KI**); nichts wird gesendet, bis du dort auf **Senden** drückst. Sie können Menschen
+  oder Haustiere zeigen, und eine Cloud-KI wird pro Foto über dein eigenes Konto bezahlt. Die Karte des
+  Saugroboters hat **Böden vom Saugroboter** auch, unter **In 3D**: sie öffnet Einrichten und drückt es dort. Bis zu acht Fotos, zwei pro Raum, werden gelesen, höchstens fünf
+  Minuten lang, und beim ersten Fehler der KI hört es auf und sagt, warum.
+- Ein Durchgang, den der Saugroboter schmaler als eine Tür gemessen hat, wird türbreit gezeichnet. Eine
+  Öffnung ist ein Durchgang ohne Wand darüber: tippe sie in **Bearbeiten** an, und **Darüber** wechselt
+  zwischen **Wand** und **Nichts: eine Öffnung**.
 
-Nichts bleibt, bis du **Speichern** drückst. PadSpan liest die Karte des Roboters nach jeder
+Nichts bleibt, bis du **Speichern** drückst. PadSpan liest die Karte des Saugroboters nach jeder
 Reinigung und behält nur die gefundenen Formen und eine grobe Kopie der neuesten Karte, um sie unter
-das Haus zu legen. Ein Haus ohne Furnish und ohne verknüpften Roboter wird nicht gelesen.
+das Haus zu legen. Ein Haus ohne Furnish und ohne verknüpften Saugroboter wird nicht gelesen.
 [Mehr aus deinem Saugroboter herausholen, mit PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
-zeigt das mit den anderen Funktionen des Roboters.
+zeigt das mit den anderen Funktionen des Saugroboters.
 
 ## Böden und Wände
 
@@ -111,7 +137,15 @@ Hauses, um ihn zu schließen.
 
 - **Boden**: **Wie gezeichnet** (die Farbe des Raums, wie bisher) oder ein Material: **Holz**,
   **Helles Holz**, **Fliesen**, **Stein**, **Teppich** oder **Beton**. Jedes wird in seiner eigenen
-  Farbe mit seinen Dielen oder Fugen gezeichnet, rechtwinklig zur längsten Wand des Raums verlegt.
+  Farbe mit seinen Dielen oder Fugen gezeichnet, rechtwinklig zur längsten Wand des Raums verlegt. Auf
+  **High** glänzen Holz, Fliesen, Stein und Beton: Lampen und Sonne zeigen sich darin als weiche
+  Spiegelungen, die mit der Ansicht wandern (Fliesen am meisten, Teppich gar nicht); ein Raum ohne
+  Material glänzt ein wenig.
+- **Seine Farbe**: die eigene Farbe des Bodens, statt der des Materials.
+- **Boden aus einem Foto lesen**: nimm oder wähle ein Foto vom Boden des Raums, und die KI, die du
+  unter **Einstellungen → KI** gewählt hast, sagt, woraus er ist und welche Farbe er hat, und setzt
+  beides. Jede KI-Aufgabe, die Home Assistant hat, geht: eine lokale (Ollama) oder eine aus der Cloud
+  (OpenAI, Google, Anthropic). Das Foto wird erst verkleinert, einmal gesendet und nirgends behalten.
 - **Wände**: die Farbe der Wände des Raums innen. Die andere Seite einer gemeinsamen Wand behält die
   Farbe des Nachbarraums.
 - **Eine Wand in eigener Farbe**: listet die Wände des Raums mit Nummer und Länge auf; zeigst du auf
@@ -123,9 +157,10 @@ Jede Änderung ist ein **Undo**, und nichts wird behalten bis **Save**. Böden u
 Aboards eigener Datei, also nimmt ein PadSpan-Backup sie mit, und eine Wiederherstellung bringt sie
 zurück.
 
-Sie erscheinen in Live Aboards eigenen Looks, **Classic** und **Studio** (**Views ▾ → Look**). Ein
-Showcase-Theme und der Look des Atlas behalten ihre eigenen Farben: Dort sieht das Haus aus wie
-vorher. Solange du nichts wählst, ändert sich nirgends etwas.
+Sie erscheinen in Live Aboards eigenen Looks, **Classic** und **Studio** (**Views ▾ → Look**), und im
+Look des Atlas bei ausgeschaltetem Showcase (die Farben von Classic). Ein Showcase-Theme behält seine
+eigenen Farben: Dort sieht das Haus aus wie vorher. Solange du nichts wählst, ändert sich nirgends
+etwas.
 
 ## Ein Stück bewegen und einstellen
 
@@ -174,9 +209,30 @@ bleibt, wo es ist.
 **People & devices** zeigt jede Person aus Home Assistant im Haus:
 
 - **Eine Figur**, gemacht mit Schiebereglern (Größe, Statur, Haare, Farben), oder aus einem Foto
-  (**From a photo**). Eine Figur besteht aus ein paar einfachen Formen, nie aus einem Abbild. Der Weg
-  über ein Foto fragt zuerst, ob die Person einverstanden ist, und schickt nichts, bis das angehakt
-  ist. Er empfiehlt einen lokalen AI Task.
+  (**From a photo**). Eine Figur ist nie ein Abbild. Der Weg über ein Foto fragt zuerst, ob die
+  Person einverstanden ist, und schickt nichts, bis das angehakt ist. Er empfiehlt einen lokalen AI
+  Task.
+- **Einfach oder lebensecht.** Eine Figur mit **Simple** ist ein glatter Körper mit Kopf. Eine mit
+  **Lifelike** ist ein geformter Körper mit modelliertem Kopf und gemaltem Gesicht (Augen in der
+  Farbe, die du wählst, Brauen, Nase, Mund), Haaren in einem von sechs Schnitten (keine, kurz, lang,
+  Dutt, Pferdeschwanz, lockig), Händen und Schuhen. Sie trägt, was du wählst (T-Shirt, Langarm,
+  Kapuzenpulli oder Jacke; Hose, kurze Hose oder Rock; die Farbe der Schuhe; einen Bart; eine
+  Brille; eine Kappe), und geht auf ihren Beinen, wenn die Person sich bewegt: Jeder Fuß bleibt, wo
+  er aufgesetzt wurde, während der Körper darüber hinweggeht, und die Arme schwingen gegen die
+  Beine. Eine neue Figur beginnt lebensecht. Eine Figur, die du früher gemacht hast, bleibt einfach,
+  bis du sie änderst. Ein Foto füllt Kleidung und Farben aus, nie den Körper, einen Bart oder die
+  Augenfarbe.
+- **Türen, Sitze und Stillstehen.** Geht eine Person in einen anderen Raum, geht sie durch die Tür,
+  den Durchgang oder die Öffnung dazwischen, nicht durch die Wand; ist keine eingezeichnet, quert sie
+  rechtwinklig die Mitte der Wand, die die Räume teilen. Wer an einer Stelle bei einem Sofa, einem
+  Stuhl oder einer Bank bleibt (zwei Lesungen der Live-Karte hintereinander, ein paar Sekunden
+  auseinander), geht hin und setzt sich, und steht auf, bevor er woanders hingeht. Auf **High**
+  verlagert jemand, der steht, ab und zu sein Gewicht oder schaut sich um. Zwischen diesen Momenten
+  kostet eine stehende oder sitzende Person kein Zeichnen.
+- **Halte eine Person in Live Aboard gedrückt**, um ihre Figur dort zu ändern, wo sie steht: Die
+  Karte zeigt die gehende Figur neben ihren Einstellungen, und **Save** behält sie. Wer noch keine
+  Figur hat, bekommt dort eine neue. Ein Tippen zeigt weiter die kleine Karte der Person. Auf einem
+  Wandbildschirm öffnet sich die Karte nicht.
 - **Carries**: welche Handys und Tags jede Person trägt, aus dem, was PadSpan verfolgt. Sie setzen
   die Person in Live Aboard und auf den Atlas.
 - Personen werden nie geteilt: Figuren liegen nur in der 3D-Datei dieses Hauses. Löschst du eine

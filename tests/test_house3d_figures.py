@@ -82,6 +82,32 @@ def test_a_setting_left_out_is_its_default(disk, tmp_path):
     assert out["data"]["figures"]["person.jordan"]["params"] == B.clamp_figure({})
 
 
+def test_a_figure_from_before_the_lifelike_body_stays_simple(disk, tmp_path):
+    """2026-12-12: a figure can be lifelike (arms, legs, clothes, a walk). One saved before has no word for its body:
+    it reads as the simple one it was, and saving it again keeps it so. Only a figure that says lifelike is."""
+    h, conn = _on(tmp_path)
+    old = {"height_m": 1.8, "build": "medium", "hair": "short", "glasses": True, "hat": False,
+           "colors": {"hair": "#3a2a1a", "skin": "#c8956d", "top": "#224466", "bottom": "#333333"}}
+    assert B.clamp_figure(old)["style"] == "simple"
+    saved = _edit(h, conn, figures={"person.alex": {"params": old, "origin": "build"}})["data"]["figures"]["person.alex"]["params"]
+    assert saved["style"] == "simple" and {k: saved[k] for k in old if k != "colors"} == {k: v for k, v in old.items() if k != "colors"}
+    assert {k: saved["colors"][k] for k in old["colors"]} == old["colors"]
+    spec = {p["key"]: p for p in B.data()["figure"]["params"]}
+    assert spec["style"]["def"] == "simple" and spec["style"]["fresh"] == "lifelike"
+
+
+def test_a_lifelike_figure_keeps_its_clothes(disk, tmp_path):
+    h, conn = _on(tmp_path)
+    fig = _figure(style="lifelike", top="hoodie", bottom="skirt", beard=True)
+    fig["params"]["colors"]["shoes"] = "#FF0000"
+    saved = _edit(h, conn, figures={"person.alex": fig})["data"]["figures"]["person.alex"]["params"]
+    assert (saved["style"], saved["top"], saved["bottom"], saved["beard"], saved["colors"]["shoes"]) == ("lifelike", "hoodie", "skirt", True, "#ff0000")
+    assert _stored(tmp_path)["figures"]["person.alex"]["params"] == saved
+    for key, bad in (("style", "real"), ("top", "cape"), ("bottom", "kilt")):
+        out = _edit(h, conn, figures={"person.alex": _figure(**{key: bad})})
+        assert out.get("error") == "invalid" and key in out["message"], key
+
+
 _BAD_FIGURES = {
     "a key that is not a person": {"light.alex": None},
     "a person with no name": {"person.": None},
@@ -92,7 +118,7 @@ _BAD_FIGURES = {
     "an extra key": {"person.alex": {"params": {}, "origin": "build", "shared": True}},
     "params not an object": {"person.alex": {"params": [], "origin": "build"}},
     "a setting FIGURE does not have": {"person.alex": {"params": {"likeness": "exact"}, "origin": "build"}},
-    "a colour for a part FIGURE does not have": {"person.alex": {"params": {"colors": {"eyes": "#000000"}},
+    "a colour for a part FIGURE does not have": {"person.alex": {"params": {"colors": {"nails": "#000000"}},
                                                                   "origin": "build"}},
     "a colour that is not #rrggbb": {"person.alex": {"params": {"colors": {"top": "navy"}}, "origin": "build"}},
 }
@@ -230,4 +256,5 @@ def test_nothing_but_the_3d_file_reads_the_figures():
                                "live_aboard_house.js", "live_aboard_live.js",
                                "live_aboard_draft.js",      # the 3D file's own rules (ownedOf)
                                "live_aboard_tracked.js",    # P6: draws each figure, in this house only
+                               "figure_card.js",            # a hold on a person: their figure changed, saved to this house's 3D file only
                                "atlas_aboard.js"}, js_readers   # the flat Atlas: a person's marker in their top colour, in this house only

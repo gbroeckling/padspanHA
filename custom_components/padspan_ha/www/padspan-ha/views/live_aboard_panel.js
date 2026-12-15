@@ -441,11 +441,14 @@ export function createPanel(v){
     peopleChanged(){ paintChip(); },
     touched: () => touched(true),
     menuItems, tick, rate, nextPerson,
-    /** A person's card, with Follow (or Stop following). */
+    /** A person's card, with Follow (or Stop following); and, while the house has Tell a person on (the host's tell,
+     *  views/tell.js), Tell… and what waits for them. */
     cardOf(key, card){
-      const on = !!(follow && follow.key === key);
+      const on = !!(follow && follow.key === key), tell = host().tell || null;
       return { ...card, buttons: [{ text: on ? t("Stop following") : t("Follow"), title: on ? t("Let the camera go") : t("Keep the camera on them as they move"),
-                                    act: () => { if (on) stopFollow(); else startFollow(key); } }] };
+                                    act: () => { if (on) stopFollow(); else startFollow(key); } },
+                                  ...(tell ? [{ text: t("Tell…"), title: t("Send them a message where they are"), act: () => tell.open(key) }] : [])],
+               ...(tell ? { opened: (el) => tell.card(key, el) } : {}) };
     },
     follow: (key) => startFollow(key),
     stopFollow: () => stopFollow(),

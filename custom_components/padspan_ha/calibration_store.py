@@ -509,6 +509,69 @@ class CalibrationStore:
             self.rf_points_changed()
         return removed
 
+    async def async_restore_points(self, points: list[dict[str, Any]]) -> int:
+        """Put back exactly the points the owner deleted on the Cleanup card (its Undo), in one save: the stored dicts
+        as they were, their ids and readings untouched (never cleaned again). One whose id is already there stays as
+        it is. How many went back."""
+        pts = self.data.setdefault("points", [])
+        there = {p.get("id") for p in pts}
+        back = [dict(p) for p in points if isinstance(p, dict) and p.get("id") and p["id"] not in there]
+        if back:
+            pts.extend(back)
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return len(back)
+
+    async def async_set_aside(self, source: str, before: str) -> dict[str, dict[str, Any]]:
+        """One receiver's readings set aside from every point collected before `before` (an ISO time): the Cleanup
+        card's "it was moved: ignore its readings from before then", by the owner's press. Exactly as when a receiver
+        is added to a house, those points then simply have none of it, and matching is as it always is for that.
+        {point id: the reading set aside} (kept by the card, put back by async_put_back). One save."""
+        out: dict[str, dict[str, Any]] = {}
+        try:
+            cut = datetime.fromisoformat(str(before).replace("Z", "+00:00"))
+        except ValueError:
+            return out
+        if cut.tzinfo is None:
+            cut = cut.replace(tzinfo=timezone.utc)
+        for p in self.data.get("points", []) or []:
+            try:
+                at = datetime.fromisoformat(str(p.get("collected_at") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            if at >= cut:
+                continue
+            rs = p.get("scanner_readings") or []
+            hit = [r for r in rs if isinstance(r, dict) and r.get("source") == source]
+            if hit:
+                out[str(p.get("id"))] = dict(hit[0])
+                p["scanner_readings"] = [r for r in rs if not (isinstance(r, dict) and r.get("source") == source)]
+        if out:
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return out
+
+    async def async_put_back(self, readings: dict[str, dict[str, Any]]) -> int:
+        """Readings set aside (async_set_aside) back into their points, where the point is still there and has no
+        reading of that receiver now. How many went back. One save."""
+        n = 0
+        by_id = {str(p.get("id")): p for p in self.data.get("points", []) or []}
+        for pid, r in (readings or {}).items():
+            p = by_id.get(str(pid))
+            if p is None or not isinstance(r, dict):
+                continue
+            rs = p.setdefault("scanner_readings", [])
+            if any(isinstance(x, dict) and x.get("source") == r.get("source") for x in rs):
+                continue
+            rs.append(dict(r))
+            n += 1
+        if n:
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return n
+
     async def async_clear_all(self) -> int:
         count = len(self.data.get("points", []))
         self.data = {"points": [], "model": {}}
@@ -552,6 +615,35 @@ class CalibrationStore:
             self.rf_points_changed()
         return removed
 
+    def unpinned_auto(self, pins: dict | None) -> dict[str, int]:
+        """{beacon's device id: its automatic points} for every beacon with automatic points and no pin now. An
+        automatic point is PadSpan's own reading of the spot a beacon was pinned at; with the pin gone nothing says the
+        beacon was ever there (the owner's house, 2026-12-11: 513 of 690 points were such leftovers, of keys, a phone
+        and two cars, unpinned weeks before)."""
+        from .shared_beacons import pinned_keys  # noqa: PLC0415
+        out: dict[str, int] = {}
+        pinned = pinned_keys(getattr(self, "hass", None), pins)
+        for p in self.data.get("points") or []:
+            if isinstance(p, dict) and is_beacon_auto_point(p.get("label")):
+                key = str(p.get("device_id") or "")
+                if key not in pinned:
+                    out[key] = out.get(key, 0) + 1
+        return out
+
+    async def async_remove_auto(self, device_ids: set[str]) -> int:
+        """Remove these beacons' automatic points ("[auto]", PadSpan's own; never a point the owner took, never the
+        robot's), in one save. The caller backs calibration up first. How many went."""
+        ids = {str(i) for i in device_ids}
+        points = self.data.get("points") or []
+        keep = [p for p in points if not (isinstance(p, dict) and is_beacon_auto_point(p.get("label"))
+                                          and str(p.get("device_id") or "") in ids)]
+        removed = len(points) - len(keep)
+        if removed:
+            self.data["points"] = keep
+            await self.store.async_save(self.data)
+            self.rf_points_changed()
+        return removed
+
     async def async_prune_auto_points(self, max_per_beacon: int = 50) -> int:
         """Remove oldest [auto] calibration points when a beacon exceeds the cap."""
         removed = self._trim_auto_points(max_per_beacon)
@@ -562,13 +654,15 @@ class CalibrationStore:
     def _trim_auto_points(self, max_per_beacon: int) -> int:
         """The oldest [auto] points of each beacon over max_per_beacon, out of
         self.data (not saved here); how many went."""
+        from .shared_beacons import moved_keys  # noqa: PLC0415
         points = self.data.get("points", [])
-        # Group auto-points by device_id
+        # Group auto-points by device_id, one beacon's under both its keys (moved_keys) together
+        moved = moved_keys(getattr(self, "hass", None))
         by_dev: dict[str, list[dict]] = {}
         for p in points:
             if is_beacon_auto_point(p.get("label")):
                 did = p.get("device_id", "")
-                by_dev.setdefault(did, []).append(p)
+                by_dev.setdefault(moved.get(did, did), []).append(p)
         remove_ids: set[str] = set()
         for did, auto_pts in by_dev.items():
             if len(auto_pts) > max_per_beacon:
@@ -719,8 +813,9 @@ class CalibrationStore:
     async def async_move_points(self, moves: dict[str, tuple[float, float]], map_id: str | None = None) -> int:
         """Set where these points are, in metres ({point id: (x_m, y_m)}): carry-along's write (plan_carry.py), only
         ever at the person's asking and after a backup. Nothing else of a point changes: its readings, its room, its
-        label. Their places on `map_id`'s picture are worked out again afterwards. Returns how many moved."""
+        label. Their places on their pictures (and `map_id`'s) are worked out again afterwards. Returns how many moved."""
         n = 0
+        maps: set[str] = set()
         for p in self.data.get("points") or []:
             to = moves.get(str(p.get("id"))) if isinstance(p, dict) else None
             if to is None:
@@ -729,11 +824,14 @@ class CalibrationStore:
             if not (math.isfinite(x) and math.isfinite(y)):
                 continue
             p["x_m"], p["y_m"] = round(x, 3), round(y, 3)
+            maps.add(str(p.get("map_id") or ""))
             n += 1
         if n:
             await self.store.async_save(self.data)
-            if map_id:
-                await self.async_remap_from_metres(map_id)
+            # A point has one place (its metres); where it is drawn on a picture follows it, on every picture a moved
+            # point is on. Left to the caller, the Cleanup card's Move it drew the point where it had been.
+            for mid in sorted((maps | {str(map_id or "")}) - {""}):
+                await self.async_remap_from_metres(mid)
             self.rf_points_changed()
         return n
 
@@ -956,6 +1054,41 @@ class CalibrationStore:
             "units": units,
         }
 
+    def path_loss_lines(self) -> dict[str, dict]:
+        """One line per receiver (fit_path_loss), straight from the fabric — a scanner has a position
+        because someone placed it, not because it appears on a photo."""
+        positions = self._model.scanner_positions_m() if self._model else {}
+        heard = dict.fromkeys(r.get("source", "") for p in self.data.get("points", []) for r in p.get("scanner_readings", []))
+        out: dict[str, dict] = {}
+        for src in heard:
+            fit = self.fit_path_loss(src) if src in positions else None
+            if fit:
+                out[src] = {**fit, "scanner_name": src}
+        return out
+
+    def _radio_fits(self) -> dict[str, dict] | None:
+        """The radio model's numbers per receiver where the house's test chose it (fabric_refresh.py), {} where the test
+        chose none, or None: the lines are in use."""
+        radio = self.data.get("radio")
+        if not isinstance(radio, dict) or radio.get("why") == "too_few" and not radio.get("rx"):
+            return None
+        if radio.get("kind") == "default":
+            return {}
+        rx, house = radio.get("rx"), radio.get("house")
+        if radio.get("kind") not in ("visits", "visits_robot") or not isinstance(rx, dict) or not isinstance(house, (int, float)):
+            return None
+        return {src: {"rssi_1m": round(house + v[0], 1), "n": float(v[1]), "points": int(v[2]), "r_squared": float(v[3])}
+                for src, v in rx.items() if isinstance(v, (list, tuple)) and len(v) >= 4}
+
+    def path_loss_shown(self, lines: dict[str, dict]) -> dict[str, dict]:
+        """The model's path_loss as the panel reads it: what positions use, for the receivers that are placed."""
+        fits = self._radio_fits()
+        if not fits:
+            return lines
+        positions = self._model.scanner_positions_m() if self._model else {}
+        return {src: {"n": f["n"], "rssi_1m": f["rssi_1m"], "r_squared": f["r_squared"], "point_count": f["points"],
+                      "units": "m", "scanner_name": src} for src, f in fits.items() if src in positions}
+
     def path_loss_by_source(self) -> dict[str, dict]:
         """Physical per-scanner path-loss parameters from metre-space fits.
 
@@ -964,7 +1097,21 @@ class CalibrationStore:
         metre-unit fits with >= 5 points and sane values
         (rssi_1m in [-90, -30] dBm, n in [1.5, 4.5]).
         Consumed by the presence coordinator for distance conversion.
+        Where the house's own test chose the radio model (or none), that.
         """
+        fits = self._radio_fits()
+        if fits is not None:
+            out = {src: {"rssi_1m": f["rssi_1m"], "n": f["n"], "points": f["points"]} for src, f in fits.items()}
+            # A placed receiver the model has no reading of yet is read at the house's usual strength too, as the
+            # model's test reads it (radio_model.fits): beside the others at the settings' own number it sat a house's
+            # whole difference nearer or farther.
+            house = (self.data.get("radio") or {}).get("house")
+            if out and isinstance(house, (int, float)):
+                n0 = self._default_n()
+                for src in (self._model.scanner_positions_m() if self._model else {}):
+                    if src not in out and src not in self.excluded_sources():
+                        out[src] = {"rssi_1m": round(float(house), 1), "n": n0, "points": 0}
+            return out
         out: dict[str, dict] = {}
         path_loss = (self.data.get("model") or {}).get("path_loss") or {}
         for src, fit in path_loss.items():
@@ -984,6 +1131,16 @@ class CalibrationStore:
                 continue
             out[src] = {"rssi_1m": rssi_1m, "n": n, "points": points}
         return out
+
+    def _default_n(self) -> float:
+        """The settings' own path-loss exponent (the solver's for a receiver with no fit)."""
+        from .const import DEFAULT_PATH_LOSS_EXP  # noqa: PLC0415
+        try:
+            st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+            return float(((st.data if st else {}) or {}).get("path_loss_exp", DEFAULT_PATH_LOSS_EXP))
+        except Exception:
+            _quiet_error("calibration_store:default_n")
+            return float(DEFAULT_PATH_LOSS_EXP)
 
     # ── Excluded scanners (issue #59) ─────────────────────────────────────────
 
@@ -1030,11 +1187,66 @@ class CalibrationStore:
 
     # ── k-NN fingerprint matching ──────────────────────────────────────────────
 
+    def point_floors(self) -> frozenset[str]:
+        """The floors calibration points are on. Kept until the points change."""
+        pts = self.data.get("points") or []
+        key = (getattr(self, "_rf_changes", 0), id(pts), len(pts))
+        kept = getattr(self, "_floors_kept", None)
+        if kept is None or kept[0] != key:
+            kept = self._floors_kept = (key, frozenset(str(p["floor_id"]) for p in pts if p.get("floor_id")))
+        return kept[1]
+
+    def match_points(self) -> list[dict[str, Any]]:
+        """What a fingerprint is matched against: the points, a pinned beacon's copies of one spot as one
+        (radio_model.merged): fifty of them filled every one of the k places by themselves. Kept until the points
+        change."""
+        pts = self.data.get("points") or []
+        key = (getattr(self, "_rf_changes", 0), id(pts), len(pts))
+        kept = getattr(self, "_match_kept", None)
+        if kept is None or kept[0] != key:
+            kept = self._match_kept = (key, self.match_view(pts))
+        return kept[1]
+
+    @staticmethod
+    def match_view(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Points as the fingerprint match takes them: a pinned beacon's automatic copies of one spot as one, every
+        other point a vote of its own (radio_model.merged). The one way to it: the live match and anything that tries
+        a change in memory (the Cleanup card's before and after) match against the same view."""
+        from .radio_model import merged  # noqa: PLC0415
+        return merged(points, copies_only=True)
+
+    @staticmethod
+    def match_distance(query_rssi: dict[str, float], fp: dict[str, float]) -> tuple[float, int] | None:
+        """(how far a point's fingerprint is from the query, the scanners they share), or None sharing none."""
+        shared = set(query_rssi.keys()) & set(fp.keys())
+        if not shared:
+            return None
+        # TX-invariance: mean-centre both vectors over THIS point's shared
+        # scanner set before comparing. A tag whose TX power differs from
+        # the calibration device is offset by a near-constant on every
+        # scanner; centering removes that offset and compares RSSI *shape*.
+        # Centering must be per-point over its own shared set — a global
+        # mean would be corrupted by scanners missing from the point.
+        q_mean = sum(query_rssi[s] for s in shared) / len(shared)
+        p_mean = sum(fp[s] for s in shared) / len(shared)
+        sq_sum = sum(
+            ((query_rssi[s] - q_mean) - (fp[s] - p_mean)) ** 2 for s in shared
+        )
+        # Missing-scanner penalty stays ABSOLUTE (see constant docstring);
+        # normalising over the scanner UNION keeps this a per-scanner mean
+        # squared error.  The penalty is SYMMETRIC: scanners the query has
+        # that the point lacks AND scanners the point has that the query
+        # lacks both count — otherwise a sparse 2-scanner query matches
+        # rich fingerprints cheaply with inflated confidence.
+        missing = max(0, len(query_rssi) - len(shared)) + max(0, len(fp) - len(shared))
+        return (sq_sum + missing * MISSING_SCANNER_PENALTY_DB ** 2) / (len(shared) + missing), len(shared)
+
     def knn_locate(
         self,
         query_rssi: dict[str, float],
         map_id: str | None = None,
         k: int = KNN_K,
+        points: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         """
         Estimate position using k-NN fingerprint matching.
@@ -1046,8 +1258,10 @@ class CalibrationStore:
 
         Phase 3: when enough points have x_m/y_m, operates in metre space
         (no map_id filtering needed — metres are map-independent).
+        points: matched against these instead of the stored ones (the Cleanup
+        card's before/after check: a change tried in memory, nothing written).
         """
-        pts = self.data.get("points", [])
+        pts = points if points is not None else self.match_points()
 
         # Metres only, and therefore map-independent: every point lives in
         # one coordinate space, so there is nothing to filter by photo.
@@ -1066,32 +1280,9 @@ class CalibrationStore:
 
         scored: list[tuple[float, int, dict[str, Any]]] = []
         for pt in work_pts:
-            fp: dict[str, float] = self._readings_to_map(pt, _excluded)
-            shared = set(query_rssi.keys()) & set(fp.keys())
-            if not shared:
-                continue
-            # TX-invariance: mean-centre both vectors over THIS point's shared
-            # scanner set before comparing. A tag whose TX power differs from
-            # the calibration device is offset by a near-constant on every
-            # scanner; centering removes that offset and compares RSSI *shape*.
-            # Centering must be per-point over its own shared set — a global
-            # mean would be corrupted by scanners missing from the point.
-            q_mean = sum(query_rssi[s] for s in shared) / len(shared)
-            p_mean = sum(fp[s] for s in shared) / len(shared)
-            sq_sum = sum(
-                ((query_rssi[s] - q_mean) - (fp[s] - p_mean)) ** 2 for s in shared
-            )
-            # Missing-scanner penalty stays ABSOLUTE (see constant docstring);
-            # normalising over the scanner UNION keeps this a per-scanner mean
-            # squared error.  The penalty is SYMMETRIC: scanners the query has
-            # that the point lacks AND scanners the point has that the query
-            # lacks both count — otherwise a sparse 2-scanner query matches
-            # rich fingerprints cheaply with inflated confidence.
-            missing = max(0, len(query_rssi) - len(shared)) + max(0, len(fp) - len(shared))
-            dist_sq = (sq_sum + missing * MISSING_SCANNER_PENALTY_DB ** 2) / (
-                len(shared) + missing
-            )
-            scored.append((dist_sq, len(shared), pt))
+            near = CalibrationStore.match_distance(query_rssi, self._readings_to_map(pt, _excluded))
+            if near is not None:
+                scored.append((near[0], near[1], pt))
 
         if not scored:
             return None
@@ -1532,16 +1723,9 @@ class CalibrationStore:
             st["mean_rssi"] = round(_mean(samples), 1) if samples else None
             st["std_rssi"] = round(_std(samples), 2) if samples else None
 
-        # Path-loss fits, straight from the fabric — a scanner has a position
-        # because someone placed it, not because it appears on a photo.
-        path_loss: dict[str, Any] = {}
-        _positions = self._model.scanner_positions_m() if self._model else {}
-        for src in scanner_stats:
-            if src not in _positions:
-                continue
-            fit = self.fit_path_loss(src)
-            if fit:
-                path_loss[src] = {**fit, "scanner_name": src}
+        # What positions use: these lines, or the radio model where the house's
+        # own test chose it (fabric_refresh.py).
+        path_loss = self.path_loss_shown(self.path_loss_lines())
 
         # Global LOO accuracy (for the active algorithm)
         global_loo = None if rf_out_of_date else self.loo_accuracy(algorithm=algo)

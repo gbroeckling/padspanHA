@@ -136,6 +136,8 @@ METRICS: tuple[str, ...] = ("load", "cpu", "rss", "mem", "swap", "lag", "snap", 
                             # devices the guard kept out of one; ble objects whose address type
                             # is known (snapshot_builder, raw_counts)
                             "merge_name", "merge_data", "merge_held", "type_known_pc",
+                            # object history rows on a throwaway address (#91, raw_counts)
+                            "nrpa_hist",
                             # the poll's object counts, and Lost & Found (padspan_sizes)
                             "smoothed", "background", "lostfound",
                             # PadSpan's size (padspan_sizes)
@@ -549,7 +551,8 @@ def padspan_sizes(hass: HomeAssistant, kb: dict[str, float], *, estimate: bool) 
     for _k, _m in (("receivers", "bermuda_rcv"), ("candidate_entities", "tag_cands"),
                    ("saved_entities_missing", "saved_missing"), ("merged_by_device", "dev_merged"),
                    ("merge_same_name", "merge_name"), ("merge_same_data", "merge_data"),
-                   ("merge_held", "merge_held"), ("type_known_pc", "type_known_pc")):
+                   ("merge_held", "merge_held"), ("type_known_pc", "type_known_pc"),
+                   ("nrpa_in_history", "nrpa_hist")):
         if isinstance(raw.get(_k), (int, float)):
             out[_m] = raw[_k]
     # The cached live snapshot: held between builds (and doubled while one is

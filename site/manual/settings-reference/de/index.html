@@ -85,7 +85,7 @@ Entität braucht ein Neuladen von PadSpan).</li>
 <li><b>Mit eingeschalteter erweiterter Sicherheit</b> (bei einer neuen Installation an) kann nur ein
 Administrator von Home Assistant PadSpans gemeinsame Einrichtung ändern. Ein paar Einstellungen
 ändert immer nur ein Administrator, egal wie die erweiterte Sicherheit steht: die erweiterte
-Sicherheit selbst, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame
+Sicherheit selbst, wer PadSpan sieht, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame
 Möbelbibliothek, wer in Live Aboard zu sehen ist, und die Adresse von ESPresense Companion.</li>
 <li><b>Jede Einstellung ist in PadSpans Backups</b>, und ein Zurücksetzen auf Werkseinstellungen setzt
 sie auf diese Standardwerte zurück (dein Lizenzschlüssel bleibt). Siehe
@@ -113,7 +113,7 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><td>Theme: Follow the sun</td><td>off</td><td>on or off</td><td>Day (Light without Pro or the Looks pack) from sunrise to sunset, the theme you picked at night.</td><td><code>theme_follow_sun</code></td></tr>
   <tr><td>Units: Show lengths in feet and inches</td><td>off</td><td>on or off</td><td>Mapping's measuring and the rooms helper show feet and inches. Lengths are kept in metres either way.</td><td><code>units_feet</code></td></tr>
   <tr><td>Tips: Show a tip now and then</td><td>on</td><td>on or off</td><td>A tip about a feature this house has and doesn't use yet: at most one a day, none in an install's first week, never one seen before, never on a wall screen. No more tips on any tip turns it off.</td><td><code>tips_enabled</code></td></tr>
-  <tr><td>2D Map Mode: Replace 3D isometric view with flat 2D map</td><td>off</td><td>on or off</td><td>Experimental: the Overview shows the floor plan flat, with zoom and pan.</td><td><code>overview_2d_mode</code></td></tr>
+  <tr><td>Overview map: Show the Flat map instead of the Tilted map</td><td>off</td><td>on or off</td><td>Experimental: the Overview shows the Flat map, the floor plan seen from above, with zoom and pan, instead of the Tilted map.</td><td><code>overview_2d_mode</code></td></tr>
 </table>
 </div>
 <h3 id="settings--tracking--rooms-and-timing">Settings → Tracking → Rooms and timing</h3>
@@ -137,6 +137,9 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><td>Yesterday at home: Send it at</td><td><code>08:00</code></td><td></td><td>When the message goes, HH:MM in Home Assistant's time.</td><td><code>yesterday_home_time</code></td></tr>
   <tr><td>Yesterday at home: Send it to</td><td>empty</td><td></td><td>A notify target from the list Follow alerts use; empty: a Home Assistant notification.</td><td><code>yesterday_home_target</code></td></tr>
   <tr><td>Yesterday at home: What it tells</td><td><code>['comings', 'guests', 'empty_rooms', 'lights', 'energy']</code></td><td></td><td>The lines it may hold: <code>comings</code>, <code>guests</code>, <code>empty_rooms</code>, <code>lights</code>.</td><td><code>yesterday_home_lines</code></td></tr>
+  <tr><td>Tell a person: Send a message to someone, where they are</td><td>off</td><td>on or off</td><td>Tell a person: a message typed for someone on the Atlas is said on a speaker in the room they are in, else sent to their phone, else kept until they are home (<a href="/manual/alerts/de/">chapter 13</a>). PadSpan Pro; needs Home Assistant 2024.10 or later.</td><td><code>tell_enabled</code></td></tr>
+  <tr><td>Tell a person: Speak with</td><td>empty</td><td></td><td>The text-to-speech entity that says the message. Empty: the first one Home Assistant has.</td><td><code>tell_tts_entity</code></td></tr>
+  <tr><td>Tell a person: Quiet hours (the phone instead)</td><td>empty</td><td></td><td>A time span, <code>HH:MM-HH:MM</code>, in which nothing is said aloud: a message goes to the phone. Empty: none.</td><td><code>tell_quiet</code></td></tr>
   <tr><td>Phone Tracking (Private BLE)</td><td>empty</td><td></td><td>The phones and watches whose key (IRK) you added in PadSpan.</td><td><code>irk_devices</code></td></tr>
 </table>
 </div>
@@ -158,6 +161,8 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><td>Positioning Choices: Mark a room as unsure when the signal is thin</td><td>off</td><td>on or off</td><td>With fewer than 3 receivers, or no good calibration match, a device keeps its room and is marked unsure.</td><td><code>positioning_unsure</code></td></tr>
   <tr><td>Positioning Choices: Use motion sensors and usual moves to break ties</td><td>off</td><td>on or off</td><td>Motion and occupancy sensors, and the moves PadSpan has learned, decide between two rooms that read almost the same.</td><td><code>positioning_sensor_fusion</code></td></tr>
   <tr><td>Positioning Choices: Decide the room's floor on its own</td><td>off</td><td>on or off</td><td>The position is worked out as before; the room, and the floor shown, follow each floor's loudest receiver, changing floor only on a clear lead held for two readings.</td><td><code>positioning_room_floor</code></td></tr>
+  <tr><td>Positioning Choices: Still things stay where they are</td><td>off</td><td>on or off</td><td>While a device's signal has not changed, one swing no longer moves it to another room or floor, and its floor is judged on everything heard since.</td><td><code>positioning_stay_put</code></td></tr>
+  <tr><td>Positioning Choices: Let calibration help pick the floor</td><td>off</td><td>on or off</td><td>Your calibration and the distances to the receivers help pick the floor, only where PadSpan's own test in this house finds that clearly better than the loudest receivers alone.</td><td><code>positioning_floor_choice</code></td></tr>
   <tr><td>Walk a Room (Calibration): Add a "Walk a room" tab to Calibration</td><td>on</td><td>on or off</td><td>Adds Walk a room to Calibration.</td><td><code>calibration_room_walk</code></td></tr>
   <tr><td>Distance Calibration: Reference power</td><td>-59</td><td>-100 to 0</td><td>Signal strength in dBm at 1 metre, for the distance sensors.</td><td><code>ref_power</code></td></tr>
   <tr><td>Distance Calibration: Path-loss exponent</td><td>2.5</td><td>1 to 4</td><td>How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors.</td><td><code>path_loss_exp</code></td></tr>
@@ -212,6 +217,7 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><th>Card: control</th><th>Default</th><th>Range or choices</th><th>What it does</th><th>Key</th></tr>
   <tr><td>Update Check</td><td>on</td><td>on or off</td><td>The daily check for a new version (<a href="/manual/install-update-uninstall/de/">chapter 3</a>).</td><td><code>update_check_enabled</code></td></tr>
   <tr><td>Enhanced security</td><td>off</td><td>on or off</td><td>Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had.</td><td><code>enhanced_security</code></td></tr>
+  <tr><td>Who sees PadSpan: Administrators only</td><td>off</td><td>on or off</td><td>PadSpan HA and the Atlas in the sidebar for administrators only, at once (<a href="/manual/users-and-security/de/">chapter 21</a>). An administrator's choice, always.</td><td><code>panels_admin_only</code></td></tr>
   <tr><td>Help improve PadSpan</td><td>off</td><td>on or off</td><td>The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends.</td><td><code>telemetry_enabled</code></td></tr>
   <tr><td>Help improve PadSpan: Where you heard of PadSpan</td><td>empty</td><td></td><td>Your answer, one word from a fixed list, sent with the report. Empty: not said.</td><td><code>telemetry_heard</code></td></tr>
 </table>
@@ -226,7 +232,7 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><td>Experimental Features: Radio Map</td><td>off</td><td>on or off</td><td>A signal-strength overlay on the floor plans, from calibration.</td><td><code>radio_map_enabled</code></td></tr>
   <tr><td>Experimental Features: Signal distortion map</td><td>off</td><td>on or off</td><td>Shows where calibration and live readings disagree.</td><td><code>distortion_map_enabled</code></td></tr>
   <tr><td>Experimental Features: RoomPlan Import</td><td>off</td><td>on or off</td><td>Mapping → Layout can import an Apple RoomPlan scan.</td><td><code>roomplan_import_enabled</code></td></tr>
-  <tr><td>Experimental Features: Robot Vacuum Import</td><td>off</td><td>on or off</td><td>Mapping → Layout can import a robot vacuum's map as a floor plan.</td><td><code>vacuum_import_enabled</code></td></tr>
+  <tr><td>Experimental Features: Robovac Import</td><td>off</td><td>on or off</td><td>Mapping → Layout can import a robovac's map as a floor plan.</td><td><code>vacuum_import_enabled</code></td></tr>
   <tr><td>Experimental Features: Phone Setup Wizard</td><td>off</td><td>on or off</td><td>A guided phone setup in the IRK Manager.</td><td><code>phone_wizard_enabled</code></td></tr>
   <tr><td>Experimental Features: iPhone Setup Path</td><td>off</td><td>on or off</td><td>iPhones get the steps for their key (IRK). On for a new install.</td><td><code>iphone_irk_guide</code></td></tr>
   <tr><td>Experimental Features: MAC Rotation Bridging</td><td>off</td><td>on or off</td><td>Links a device's old and new address when its address changes.</td><td><code>mac_rotation_bridging</code></td></tr>
@@ -281,6 +287,7 @@ von Ortung sind jeweils eine aufklappbare Überschrift auf diesem Reiter.</p>
   <tr><td>Live Aboard: Back to home view</td><td>60</td><td><code>0</code>, <code>30</code>, <code>60</code>, <code>300</code></td><td>Seconds untouched before the sidebar's Live Aboard goes back to its home view. 0: never.</td><td><code>atlas_3d_home_idle_s</code></td></tr>
   <tr><td>Live Aboard: Show people</td><td>off</td><td>on or off</td><td>People in the 3D house.</td><td><code>atlas_3d_people</code></td></tr>
   <tr><td>Live Aboard: Show tags &amp; scanners</td><td>off</td><td>on or off</td><td>Every placed tag and receiver in the 3D house.</td><td><code>atlas_3d_tags</code></td></tr>
+  <tr><td>Live Aboard: Stronger contrast</td><td>off</td><td>on or off</td><td>Deeper shadows and softer highlights in the 3D house; nothing changes with the Studio look or while Showcase is on.</td><td><code>atlas_3d_contrast</code></td></tr>
   <tr><td>Live Aboard: Rain and snow</td><td>on</td><td>on or off</td><td>Rain and snow in Live Aboard, while Outdoor weather is on too.</td><td><code>atlas_3d_weather</code></td></tr>
   <tr><td>Live Aboard: Fly to when it goes off</td><td>empty</td><td></td><td>Doorbells, doors, sensors or alarms the view flies to when they go off.</td><td><code>atlas_3d_director</code></td></tr>
   <tr><td>Live Aboard: Fly to when they arrive</td><td>empty</td><td></td><td>People and tags the view flies to when they come into a room.</td><td><code>atlas_3d_director_people</code></td></tr>
@@ -323,10 +330,12 @@ gespeichert, wenn du dieses Bedienelement benutzt.</p>
   <tr><td>Overview</td><td>Warp</td><td>50</td><td>0 to 100</td><td>How strongly the signal distortion map is drawn.</td><td><code>distortion_intensity</code></td></tr>
   <tr><td>Overview</td><td>Heat: Source</td><td>0</td><td>0 to 100</td><td>Which readings the Radio Map overlay draws from.</td><td><code>heatmap_source</code></td></tr>
   <tr><td>Follow</td><td>Follow</td><td>empty</td><td></td><td>The devices you follow. Following a device with no name gives it one.</td><td><code>followed_addrs</code></td></tr>
+  <tr><td>Follow</td><td>Follow</td><td>not set</td><td></td><td>One device followed: it joins the list as the server holds it, so what other screens follow stays.</td><td><code>follow_add</code></td></tr>
+  <tr><td>Follow</td><td>Follow</td><td>not set</td><td></td><td>One device no longer followed: it leaves the list, and the rest stays.</td><td><code>follow_remove</code></td></tr>
   <tr><td>Locate</td><td>Locate: You</td><td>empty</td><td></td><td>Pro or the Presence insights add-on: which device is you, for directions.</td><td><code>locate_self_key</code></td></tr>
   <tr><td>Bluetooth</td><td>Scanners: Exclude</td><td>empty</td><td></td><td>Receivers left out of positioning. Nothing they recorded is deleted.</td><td><code>excluded_scanners</code></td></tr>
   <tr><td>Bluetooth</td><td>Scanners: Min signal: off</td><td>empty</td><td></td><td>For each receiver, readings weaker than this are ignored.</td><td><code>scanner_min_rssi</code></td></tr>
-  <tr><td>Calibration</td><td>Beacon Tune: Auto-Cal</td><td>on</td><td>on or off</td><td>Pinned beacons add calibration points by themselves.</td><td><code>beacon_auto_calibrate</code></td></tr>
+  <tr><td>Calibration</td><td>Beacon Tune: Auto-Cal</td><td>off</td><td>on or off</td><td>PadSpan takes calibration points by itself from pinned beacons, about every ten minutes. Off in a new installation; one that already has such points keeps it as it was.</td><td><code>beacon_auto_calibrate</code></td></tr>
   <tr><td>Devices</td><td>Door Openers</td><td>empty</td><td></td><td>Entities marked as door or window openers.</td><td><code>door_opener_ids</code></td></tr>
   <tr><td>Devices</td><td>Door Openers</td><td>empty</td><td></td><td>What each opener built from relays made in Home Assistant, so Remove deletes exactly that.</td><td><code>door_composites</code></td></tr>
   <tr><td>Traceback</td><td>Full house activity</td><td>0</td><td>0 to 64</td><td>The floor Full house activity opens on.</td><td><code>traceback_house_focus</code></td></tr>
@@ -374,21 +383,23 @@ gespeichert, wenn du dieses Bedienelement benutzt.</p>
   <tr><td>Mapping → Atlas builder</td><td>Vacation Mode: Most lights on at once</td><td>0</td><td>0 (off), or 1 to 50</td><td>Lights on at once, at most.</td><td><code>vacation_mode_max_lights</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Vacation Mode: Evening lights</td><td>empty</td><td></td><td>Up to 10 lights held on through the evenings they were really on.</td><td><code>vacation_mode_anchors</code></td></tr>
   <tr><td>Atlas → a room's sheet</td><td>Audio: Match rooms</td><td>empty</td><td></td><td>Which media players are in which room, in each room's order (the first is the one the map's speaker follows). An administrator's.</td><td><code>room_audio_matches</code></td></tr>
-  <tr><td>Atlas → a room's sheet</td><td>Audio: Include Home Assistant speakers (Music Assistant, ESPHome, Cast, TVs)</td><td>off</td><td>on or off</td><td>Offers every media player with a volume, not only the whole-house systems'. Off unless ticked.</td><td><code>room_audio_ha_speakers</code></td></tr>
+  <tr><td>Atlas → a room's sheet</td><td>Audio: Include other Home Assistant players (TVs, ESPHome, DLNA)</td><td>off</td><td>on or off</td><td>Offers every other media player with a volume too, beside the whole-house systems' players and the speakers (Sonos, HEOS, Music Assistant, Google Cast, Bluesound, LinkPlay, WiiM, Squeezebox, Snapcast, Bang &amp; Olufsen). Off unless ticked.</td><td><code>room_audio_ha_speakers</code></td></tr>
   <tr><td>Atlas → a room's sheet</td><td>Audio: Sources</td><td>empty</td><td></td><td>Each player's sources renamed, hidden and put in order, as the room's card offers them. Home Assistant keeps its own names. An administrator's.</td><td><code>room_audio_sources</code></td></tr>
   <tr><td>Atlas → a room's sheet</td><td>Audio: Volume limit</td><td>empty</td><td></td><td>The highest level each player can be set to from PadSpan, off or 10 to 100 %: the slider stops there and + is greyed. An administrator's.</td><td><code>room_audio_limits</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Atlas builder</td><td>empty</td><td></td><td>Each light's marker shape.</td><td><code>light_shapes</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Atlas builder</td><td>empty</td><td></td><td>Pro or the Advanced smart lighting add-on: a light forced to be drawn as WLED, a partition or plain.</td><td><code>light_type_overrides</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Atlas builder</td><td>not set</td><td>a list</td><td>Lights hidden from the Atlas.</td><td><code>lights_hidden</code></td></tr>
-  <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>150</td><td>60 to 340</td><td>Space between floors on the Overview and the Atlas.</td><td><code>overview_iso_floor_gap</code></td></tr>
-  <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>0</td><td>-120 to 120</td><td>Sideways offset between floors.</td><td><code>overview_iso_horiz_gap</code></td></tr>
+  <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>150</td><td>60 to 420</td><td>Space between floors on the Overview and the Atlas.</td><td><code>overview_iso_floor_gap</code></td></tr>
+  <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>0</td><td>-520 to 520</td><td>Sideways offset between floors.</td><td><code>overview_iso_horiz_gap</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>not set</td><td></td><td>The one floor shown; empty: all floors.</td><td><code>overview_iso_focus</code></td></tr>
   <tr><td>Mapping → Atlas builder</td><td>Save view</td><td>1</td><td>0.4 to 2.5</td><td>The Atlas's zoom.</td><td><code>overview_iso_zoom</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>3D Isometric Preview</td><td>200</td><td>60 to 340</td><td>Space between floors in the preview.</td><td><code>maps_iso_floor_gap</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>3D Isometric Preview</td><td>0</td><td>-120 to 120</td><td>Sideways offset between floors in the preview.</td><td><code>maps_iso_horiz_gap</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>3D Isometric Preview: All floors</td><td>not set</td><td></td><td>The one floor shown; empty: all floors.</td><td><code>maps_iso_focus</code></td></tr>
-  <tr><td>Mapping → 3D Stack</td><td>Floor Assignment &amp; Ceiling Heights</td><td>empty</td><td>a list</td><td>Floor plans hidden from the 3D stack.</td><td><code>hidden_map_ids</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Tilted map preview</td><td>200</td><td>60 to 340</td><td>Space between floors in the preview.</td><td><code>maps_iso_floor_gap</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Tilted map preview</td><td>0</td><td>-120 to 120</td><td>Sideways offset between floors in the preview.</td><td><code>maps_iso_horiz_gap</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Tilted map preview: All floors</td><td>not set</td><td></td><td>The one floor shown; empty: all floors.</td><td><code>maps_iso_focus</code></td></tr>
+  <tr><td>Mapping → Line up floors</td><td>Floor Assignment &amp; Ceiling Heights</td><td>empty</td><td>a list</td><td>Floor plans with Show unticked: left out of the maps and Compare Maps.</td><td><code>hidden_map_ids</code></td></tr>
   <tr><td>Live Aboard → Furnish</td><td>People &amp; devices</td><td>empty</td><td></td><td>Who carries which phone or tag. Kept in this home only.</td><td><code>atlas_3d_carries</code></td></tr>
+  <tr><td>Live Aboard → Furnish</td><td>From the robovac's map: Rugs</td><td>on</td><td>on or off</td><td>What <b>Build furniture from its map</b> (the robovac's card) and Furnish's <b>Place all plain ones</b> lay out from a robovac's map: its rugs. On by default; the same switch on the robovac's card.</td><td><code>robot_build_rugs</code></td></tr>
+  <tr><td>Live Aboard → Furnish</td><td>From the robovac's map: Furniture</td><td>on</td><td>on or off</td><td>The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robovac's card says <b>Lay out its rugs</b>.</td><td><code>robot_build_furniture</code></td></tr>
 </table>
 </div>
 <h2 id="nicht-im-panel">Nicht im Panel</h2>
@@ -409,6 +420,7 @@ Keine davon musst du je setzen.</p>
 <table>
   <tr><th>Key</th><th>Default</th><th>Range or choices</th><th>What it is</th></tr>
   <tr><td><code>leak_sensor_choice</code></td><td>not set</td><td></td><td>One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists.</td></tr>
+  <tr><td><code>excluded_keep_off</code></td><td>not set</td><td></td><td>One receiver's reminder stopped, as Keep it off does, until it is switched off again.</td></tr>
   <tr><td><code>excluded_objects</code></td><td>empty</td><td></td><td>Devices dropped as they arrive, by their lasting key (never a MAC): no cost, no history.</td></tr>
   <tr><td><code>ingest_rules</code></td><td>empty</td><td></td><td>Rules that drop or keep devices as they arrive, by key, UUID, maker, address or advertised name.</td></tr>
   <tr><td><code>espresense_room_map</code></td><td>empty</td><td>a mapping</td><td>ESPresense room names matched to Home Assistant areas.</td></tr>
@@ -445,10 +457,14 @@ Keine davon musst du je setzen.</p>
   <tr><td><code>tester_nudge_done</code></td><td>off</td><td>on or off</td><td>The tester card was shown.</td></tr>
   <tr><td><code>launch_card_done</code></td><td>off</td><td>on or off</td><td>The launch-price card was shown.</td></tr>
   <tr><td><code>room_audio_matched</code></td><td>off</td><td>on or off</td><td>Audio's matching card kept its picks once: from then on it makes no guesses, so rooms cleared on purpose stay cleared.</td></tr>
+  <tr><td><code>room_audio_speakers</code></td><td>off</td><td>on or off</td><td>Audio's matching card was saved since the speakers are offered without the tick. A house set up before that offers what it did until its card is saved again.</td></tr>
   <tr><td><code>lifetime_card_done</code></td><td>off</td><td>on or off</td><td>The "Pro for life ends Dec 15" card was shown.</td></tr>
   <tr><td><code>addon_sale_card_done</code></td><td>off</td><td>on or off</td><td>The "Half off every add-on until January 1" card was shown.</td></tr>
   <tr><td><code>house3d_free_card_done</code></td><td>off</td><td>on or off</td><td>The "The 3D house is now free" card was shown.</td></tr>
   <tr><td><code>c4local_offer_done</code></td><td>off</td><td>on or off</td><td>No thanks was pressed on the Overview's OS 2 Local for Control4 card.</td></tr>
+  <tr><td><code>trial_end_week_done</code></td><td>off</td><td>on or off</td><td>The trial's end card was shown in the trial's last week.</td></tr>
+  <tr><td><code>trial_end_day_done</code></td><td>off</td><td>on or off</td><td>The trial's end card was shown on the trial's date, or in the 14 days after it.</td></tr>
+  <tr><td><code>trial_end_no_thanks</code></td><td>off</td><td>on or off</td><td>No thanks was pressed on the trial's end card: its second card doesn't come.</td></tr>
   <tr><td><code>tester_signup</code></td><td>empty</td><td></td><td>Your tester sign-up, so you can update or withdraw it.</td></tr>
   <tr><td><code>pro_invite</code></td><td>empty</td><td></td><td>An invite to free Pro, and your answer.</td></tr>
   <tr><td><code>server_offers</code></td><td>empty</td><td></td><td>Which free-Pro offers the update check last said are on.</td></tr>
@@ -456,13 +472,17 @@ Keine davon musst du je setzen.</p>
   <tr><td><code>server_tips_rank</code></td><td>empty</td><td></td><td>The tips' order the update check last brought: the features most used by the installs that send the usage report. It only breaks a tie between two tips that fit this house as well.</td></tr>
   <tr><td><code>flood_latches</code></td><td>empty</td><td></td><td>Leak alarms the Atlas keeps showing until cleared.</td></tr>
   <tr><td><code>atlas_weather_rain_wet_since</code></td><td>0</td><td></td><td>When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored.</td></tr>
+  <tr><td><code>excluded_since</code></td><td>empty</td><td></td><td>When each receiver left out of positioning was switched off, and which ones to keep off without a reminder.</td></tr>
   <tr><td><code>zigbee_twins_told</code></td><td>empty</td><td></td><td>The Zigbee devices in two integrations you were told about, once each.</td></tr>
   <tr><td><code>lights_showcase_seen</code></td><td>off</td><td></td><td>Showcase has been on here.</td></tr>
   <tr><td><code>wled_teams</code></td><td>empty</td><td></td><td>WLED devices that act as one light.</td></tr>
+  <tr><td><code>power_teams_colour</code></td><td>empty</td><td></td><td>A power team's colour set by hand today, when the team keeps one for the day, so a restart keeps it too.</td></tr>
   <tr><td><code>power_teams_woke</code></td><td>empty</td><td></td><td>Each power team's last wake-up day, so a restart never wakes it twice.</td></tr>
   <tr><td><code>power_teams_slept</code></td><td>empty</td><td></td><td>Each power team's last bedtime day, so a restart never runs it twice.</td></tr>
   <tr><td><code>room_speed_v1_applied</code></td><td>off</td><td></td><td>The November 2026 room-speed defaults were applied once.</td></tr>
   <tr><td><code>atlas_default_v1_applied</code></td><td>off</td><td></td><td>The Atlas's sidebar entry was switched on once, by default.</td></tr>
+  <tr><td><code>beacon_auto_by</code></td><td><code>start</code></td><td></td><td>Who turned Auto-Cal (points from pinned beacons) on or off: somebody here, or nobody.</td></tr>
+  <tr><td><code>beacon_auto_told</code></td><td>off</td><td>on or off</td><td>Calibration's card about the points PadSpan takes by itself was answered, so it doesn't come back.</td></tr>
   <tr><td><code>room_walk_default_v1_applied</code></td><td>off</td><td></td><td>Walk a room was switched on once, by default, unless a walk was saved.</td></tr>
   <tr><td><code>server_checked_at</code></td><td>0</td><td></td><td>When the update check and licence check last ran.</td></tr>
   <tr><td><code>forensics_license_expires</code></td><td>empty</td><td></td><td>When the licence ends, as the licence server last said.</td></tr>

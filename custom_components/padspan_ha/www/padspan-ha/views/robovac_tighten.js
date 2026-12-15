@@ -44,8 +44,8 @@ export function roomLine(r, lim){
   if (r.status === "disagree") return `${head}. ${t("Not corrected: the readings do not agree on one offset.")}`;
   if (r.status === "close") return `${head}. ${t("Not corrected: its guesses are already within {m} m.", { m: m1(L.close_m) })}`;
   if (r.status === "held_back") return `${head}. ${t("Held back: on new readings its correction made the guesses worse.")}`;
-  let s = `${head}. ${r.capped ? t("Guesses here are moved {m} m (capped) toward where the robot really was.", { m: m1(r.shift_m) })
-    : t("Guesses here are moved {m} m toward where the robot really was.", { m: m1(r.shift_m) })}`;
+  let s = `${head}. ${r.capped ? t("Guesses here are moved {m} m (capped) toward where the robovac really was.", { m: m1(r.shift_m) })
+    : t("Guesses here are moved {m} m toward where the robovac really was.", { m: m1(r.shift_m) })}`;
   const e = r.effect;
   if (e && e.gain_m > 0) s += " " + tn(e.n, "On {n} reading it had not seen: {m} m closer.", "On {n} readings it had not seen: {m} m closer.", { m: m1(e.gain_m) });
   else if (e && e.gain_m < 0) s += " " + tn(e.n, "On {n} reading it had not seen: {m} m further off.", "On {n} readings it had not seen: {m} m further off.", { m: m1(e.gain_m) });
@@ -82,7 +82,7 @@ export function tightenPart(kit, s, st){
   box.appendChild(mk("div", "font-size:13px;font-weight:700", t("Tighten PadSpan's guesses")));
   if (!mem.status) { line(mem.failed ? t("Could not read the corrections.") : t("Reading the corrections…"), C.muted); return box; }
   const ts = mem.status, lim = ts.limits || {};
-  line(t("Uses the robot's readings to correct where PadSpan places things. Your calibration points are never changed, and Undo puts everything back."), C.muted);
+  line(t("Uses the robovac's readings to correct where PadSpan places things. Your calibration points are never changed, and Undo puts everything back."), C.muted);
   if (!ts.can && !ts.tighten) line(t("Correcting guesses room by room needs the Robot vacuum add-on."), C.warn);
   // A switch as the program's: a button, so a redraw never steals focus.
   const toggle = (label, value, key, send) => {
@@ -95,10 +95,10 @@ export function tightenPart(kit, s, st){
   };
   box.appendChild(toggle(t("Decide the room's floor on its own"), !!ts.room_floor, "tighten-floor",
     act("robot_tighten_set", { room_floor: !ts.room_floor })));
-  line(t("Next to an open stairwell, the floor above can hear a room below louder than its own floor does. With this on, the room, and the floor shown, change floor only on a clear lead. It changes every device, not only the robot's tag. Also in Settings → Tracking → Positioning Choices."), C.muted);
+  line(t("Next to an open stairwell, the floor above can hear a room below louder than its own floor does. With this on, the room, and the floor shown, change floor only on a clear lead. It changes every device, not only the robovac's tag. Also in Settings → Tracking → Positioning Choices."), C.muted);
   box.appendChild(toggle(t("Correct guesses room by room"), !!ts.tighten, "tighten-on",
     act("robot_tighten_set", { tighten: !ts.tighten })));
-  line(t("Where the robot's readings agree that PadSpan's guesses in a room sit off to one side, later guesses there are moved back by that much, at most {m} m. It moves every device PadSpan places in that room, not only the robot's tag.", { m: m1(lim.max_shift_m) }), C.muted);
+  line(t("Where the robovac's readings agree that PadSpan's guesses in a room sit off to one side, later guesses there are moved back by that much, at most {m} m. It moves every device PadSpan places in that room, not only the robovac's tag.", { m: m1(lim.max_shift_m) }), C.muted);
 
   // What the corrections did on readings they had not seen; said only from enough of them.
   const all = ts.all;
@@ -109,7 +109,7 @@ export function tightenPart(kit, s, st){
   if (ts.tighten && !ts.live && (ts.rooms || []).length) line(t("No room has a correction to use yet, so nothing is moved."), C.muted);
 
   // Each room.
-  if (!(ts.rooms || []).length) line(t("No readings to correct from yet: they come with the robot's cleans."), C.muted);
+  if (!(ts.rooms || []).length) line(t("No readings to correct from yet: they come with the robovac's cleans."), C.muted);
   for (const r of ts.rooms || []) {
     const el = line(roomLine(r, lim), `${C.muted};padding-left:10px`);
     el.setAttribute("data-room-status", r.status);

@@ -77,6 +77,10 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
     ("presence_coordinator.py", "async_send_follow_notify", "services.async_call"):
         (OWN, "follow_target_allowed(preferred)",
          "follow alerts: sends a notification through the notify service the user chose"),
+    ("tell.py", "_async_speak", "services.async_call"):
+        (OWN, '"tts", "speak"',
+         "Tell a person (off by default): says a message someone typed, on a player the administrator matched to the "
+         "room (Audio) through tts.speak, or on an Assist satellite in it (assist_satellite.announce); nothing else"),
     ("vacation_mode.py", "_async_tick", "services.async_call"):
         (OWN, 'service = "turn_on" if want_on else "turn_off"',
          "Vacation Mode (off by default): turn_on/off of the user's lights"),
@@ -95,11 +99,26 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
         (OWN, 'button not in self.prof["companions"]["entities"]',
          "a robot of the Dreame family (the Robot vacuum add-on): its own \"Start fast mapping\" button, pressed from "
          "its setup by an administrator (ws_robot_setup.py); only a button on the device of the vacuum the owner picked"),
+    # The owner, 2026-12-14: "stop starting this thing on mopping, mopping only when choosen", then "a default mode slider
+    # on the robovac card so the user can pick how it starts new runs. Vacuum, mop, both, last".
+    ("robot_ha.py", "set_start_mode", "services.async_call"):
+        (OWN, 'sel not in self.prof["companions"]["entities"]',
+         "a robot vacuum through Home Assistant (the Robot vacuum add-on): its own cleaning-mode select set to the "
+         "card's \"New cleans start as\" just before a clean someone started from PadSpan; only a select on the device "
+         "of the vacuum the owner picked, never with \"Last used\""),
     # ── OTHER: acts on another integration's object, only on a button press ──
     ("ws_companion.py", "ws_companion_follow", "registry.async_update_entity"):
         (OTHER, "_is_ble_transmitter(ent_entry) and ent_entry.disabled_by is not None",
          "Track a phone (any user): re-enables a disabled mobile_app BLE Transmitter sensor, "
          "nothing else (_is_ble_transmitter refuses other entities). Never disables."),
+    # The owner's go, 2026-12-06: "PadSpan writes HA's vacuum area mapping itself, but only after the owner confirms
+    # what PadSpan proposes" (brief 2026-12-05 item 3).
+    ("ws_robot_areas.py", "ws_robot_area_map", "registry.async_update_entity_options"):
+        (OTHER, 'msg.get("confirm") is not True',
+         "Robot vacuum card 'Tie them in Home Assistant' (admin, the Robot vacuum add-on, asked again with every tie "
+         "before it is sent): the area mapping of the one vacuum the owner picked, only the ties the card showed and "
+         "PadSpan proposes now added, every tie already there kept, saved as Home Assistant's own mapping dialog saves "
+         "it (area_mapping, and last_seen_segments where none is kept yet, in its vacuum options)"),
     ("ws_follow.py", "ws_entity_delete", "registry.async_remove"):
         (OTHER, None,
          "Manage > HA Entities 'Delete' (admin; another integration's entity is confirmed twice, "

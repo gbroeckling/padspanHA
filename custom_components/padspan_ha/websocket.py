@@ -26,7 +26,7 @@ registers everything (async_register_websockets), so the panel sees one API.
     ws_follow          follow/alert configuration, room-tag housekeeping
     ws_notify          notification services
     ws_adaptive        the adaptive learning store
-    ws_diagnostics     system critics, propagation health, positioning diagnostics, HA entity audit
+    ws_diagnostics     system critics, location health, propagation health, positioning diagnostics, HA entity audit
     ws_factory_reset   the factory reset
     ws_bright_import   the PadSpan Bright → PadSpan HA import
     ws_telemetry       the opt-in usage report
@@ -107,6 +107,7 @@ from .ws_follow import (  # noqa: F401  (re-exported: registration, tests, calle
 from .ws_diagnostics import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_auto_diagnostics,
     ws_ha_entities_audit,
+    ws_location_health,
     ws_positioning_diag,
     ws_propagation_health,
     ws_quiet_errors,
@@ -129,6 +130,7 @@ from .ws_calibration import (  # noqa: F401  (re-exported: registration, tests, 
     ws_calibration_compute_model,
     ws_calibration_delete_point,
     ws_calibration_get,
+    ws_calibration_unpinned_auto_remove,
     ws_calibration_health_check,
     ws_calibration_relearn_radio,
     ws_calibration_retrain_rf,
@@ -190,6 +192,7 @@ from .ws_forensics import (  # noqa: F401  (re-exported: registration, tests, ca
     ws_trial_start,
 )
 from .pro_invite import ws_pro_invite_claim, ws_pro_invite_decline  # noqa: F401
+from .trial_end import ws_trial_end_used  # noqa: F401
 from .ws_capture import (  # noqa: F401  (re-exported: registration, tests, callers)
     _capture_store,
     ws_capture_delete,
@@ -232,6 +235,7 @@ from .ws_companion import (  # noqa: F401  (re-exported: registration, tests, ca
     ws_companion_discover,
     ws_companion_follow,
     ws_companion_unfollow,
+    ws_my_apple_devices,
 )
 from .ws_factory_reset import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_factory_reset,
@@ -363,6 +367,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_room_tag_purge_missing)
     websocket_api.async_register_command(hass, ws_integration_reload)
     websocket_api.async_register_command(hass, ws_calibration_get)
+    websocket_api.async_register_command(hass, ws_calibration_unpinned_auto_remove)
     websocket_api.async_register_command(hass, ws_calibration_room_walk_preview)
     websocket_api.async_register_command(hass, ws_calibration_room_walk_save)
     websocket_api.async_register_command(hass, ws_calibration_room_walk_remove)
@@ -403,6 +408,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # Lights follow people (lights_follow.py) — off by default; reading it works either way.
     from .lights_follow import ws_lights_follow_get
     websocket_api.async_register_command(hass, ws_lights_follow_get)
+    # Tell a person (tell.py) — off by default; status says so, send and cancel refuse while off.
+    from .tell import WS_COMMANDS as _tell_commands
+    for _cmd in _tell_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Sub-zones (ws_subzones.py) — normally off; list works, the rest refuse while off.
     from .ws_subzones import WS_COMMANDS as _subzone_commands
     for _cmd in _subzone_commands:
@@ -422,6 +431,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # Its photo step (ws_house3d_photo.py): the customer's own AI Task reads a photo; stores nothing.
     from .ws_house3d_photo import WS_COMMANDS as _house3d_photo_commands
     for _cmd in _house3d_photo_commands:
+        websocket_api.async_register_command(hass, _cmd)
+    # Floors from the robot vacuum (robot_floors.py): its floor types, and its photos read by the same AI Task; stores nothing.
+    from .robot_floors import WS_COMMANDS as _robot_floors_commands
+    for _cmd in _robot_floors_commands:
         websocket_api.async_register_command(hass, _cmd)
     # Stairs read off a floor plan by the same AI Task (ws_house3d_stairs.py, Settings → AI); stores nothing.
     from .ws_house3d_stairs import WS_COMMANDS as _house3d_stairs_commands
@@ -454,10 +467,20 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_robot_setup import WS_COMMANDS as _robot_setup_commands
     for _cmd in _robot_setup_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # A robot cleaning Home Assistant's areas: the ties of its rooms to them PadSpan proposes, written into Home
+    # Assistant on the owner's confirm only (ws_robot_areas.py, the Robot vacuum add-on, an administrator's).
+    from .ws_robot_areas import WS_COMMANDS as _robot_area_commands
+    for _cmd in _robot_area_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # The robot vacuum's Beacon improvement program (ws_robot_beacon.py, off by default): its settings, results, the
     # download of its readings and the held answer; administrators only.
     from .ws_robot_beacon import WS_COMMANDS as _robot_beacon_commands
     for _cmd in _robot_beacon_commands:
+        websocket_api.async_register_command(hass, _cmd)
+    # The Cleanup card (ws_cleanup.py, 2026-12-11): suspected bad points and receivers, the owner's careful changes and
+    # their Undo; administrators only, a change with the Robot vacuum add-on.
+    from .ws_cleanup import WS_COMMANDS as _cleanup_commands
+    for _cmd in _cleanup_commands:
         websocket_api.async_register_command(hass, _cmd)
     # Its tightening (ws_robot_tighten.py, both switches off by default): the room's floor on its own and the robot's
     # room corrections, their Undo and roll back; administrators only.
@@ -496,6 +519,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_positioning_diag)
     websocket_api.async_register_command(hass, ws_propagation_health)
     websocket_api.async_register_command(hass, ws_system_critics)
+    websocket_api.async_register_command(hass, ws_location_health)
     websocket_api.async_register_command(hass, ws_store_backup_create)
     websocket_api.async_register_command(hass, ws_store_backup_list)
     websocket_api.async_register_command(hass, ws_store_backup_restore)
@@ -519,6 +543,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_companion_discover)
     websocket_api.async_register_command(hass, ws_companion_follow)
     websocket_api.async_register_command(hass, ws_companion_unfollow)
+    websocket_api.async_register_command(hass, ws_my_apple_devices)
     websocket_api.async_register_command(hass, ws_tags_status)
     websocket_api.async_register_command(hass, ws_factory_reset)
     websocket_api.async_register_command(hass, ws_bright_import_status)
@@ -581,6 +606,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_forensics_license_reveal)
     websocket_api.async_register_command(hass, ws_licence_homes)
     websocket_api.async_register_command(hass, ws_trial_start)
+    websocket_api.async_register_command(hass, ws_trial_end_used)
     websocket_api.async_register_command(hass, ws_pro_invite_claim)
     websocket_api.async_register_command(hass, ws_pro_invite_decline)
     # RSSI vector capture (opt-in session recorder; replay fixtures)

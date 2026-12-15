@@ -71,7 +71,7 @@ export const FILE_SCHEMA = 1;              // the 3D file this version writes (h
 export const SECTIONS = ["openings", "lights", "devices", "pieces", "figures", "rooms", "floors"];
 // What the editor owns of a room's and a floor's floors and walls (house3d_store.py; the view reads them
 // through live_aboard_finish.js readFinish). Any other key in an entry stays in the file: the server keeps it.
-const FINISH_KEYS = { rooms: ["floor", "wall", "walls"], floors: ["outside"] };
+const FINISH_KEYS = { rooms: ["floor", "floor_colour", "wall", "walls"], floors: ["outside"] };
 // A light's kind in the file (house3d_store.py _KIND): a short word. One this
 // version does not draw is kept all the same (the view draws its guess).
 export const LIGHT_KIND = /^[a-z0-9_]{1,40}$/;
@@ -655,6 +655,39 @@ export function spliceOpening(pieces, id, o){
                                     free: true, ...mine });
   return pieces;
 }
+// ── Doorways and openings from the robot vacuum's map ───────────────────────
+// A Dreame or MOVA robot's map data names each passage it found between two of
+// its rooms (robovac_link.js parseMapData: doors). Through the link (toM, robot
+// units to the floor's metres) each is a stretch of the floor; placed on a wall
+// the way a file's door is (live_aboard_import.js placeOpening: the nearest
+// wall about along it, stopping at corners and at what is there already). One
+// narrower than ROBOT_PASS_MIN_M is a speck of the map; one under a door's width
+// is widened to it, about its middle (the robot measures the gap it fits
+// through, not the frame). Up to ROBOT_DOORWAY_MAX_M wide it is a doorway (a
+// door's height); wider, an opening: a doorway as high as ROBOT_OPENING_HEAD_M,
+// which draws no wall over it (wallElements) and the editor calls an opening.
+export const ROBOT_PASS_MIN_M = 0.4, ROBOT_DOORWAY_MAX_M = 1.15, ROBOT_OPENING_HEAD_M = 10;
+/** The robot's doors [[x0, y0, x1, y1]] (robot units) in the floor's metres through toM (6 numbers), each at least a
+ *  door wide: [{a_m, b_m, width_m}]. Pure. */
+export function robotDoorsIn(doors, toM){
+  if (!Array.isArray(toM) || toM.length !== 6 || !toM.every(v => num(v) !== null)) return [];
+  const at = (x, y) => [toM[0] * x + toM[1] * y + toM[2], toM[3] * x + toM[4] * y + toM[5]];
+  const out = [];
+  for (const dr of doors || []) {
+    if (!Array.isArray(dr) || dr.length < 4 || !dr.slice(0, 4).every(v => num(v) !== null)) continue;
+    let a = at(dr[0], dr[1]), b = at(dr[2], dr[3]);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < ROBOT_PASS_MIN_M) continue;
+    if (L < DOOR_MIN_M) {
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, h = DOOR_MIN_M / 2 + 0.002;
+      a = [mx - ux * h, my - uy * h]; b = [mx + ux * h, my + uy * h];
+    }
+    out.push({ a_m: a, b_m: b, width_m: mm(Math.hypot(b[0] - a[0], b[1] - a[1])) });
+  }
+  return out;
+}
+/** Is this doorway of the 3D file an opening (as high as the room or higher: no wall over it)? */
+export const isOpening = (o) => !!o && o.kind === "doorway" && (num(o.head_m) ?? 0) >= ROBOT_OPENING_HEAD_M - EPS;
 /** A map door or window as the 3D file has it (o: its openings[<barrier
  *  id>]): hinge and swing (pc.override), and a window's sill and head. */
 export function overrideOpening(pc, o){

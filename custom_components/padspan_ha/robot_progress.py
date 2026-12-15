@@ -6,7 +6,8 @@
 also have a percentage current jobs done indicator?").
 
     progress(hass, vs, drv)   {"pct": 0-99, "source": "robot" | "estimate", "name": the preset's, or None} while the
-                              robot cleans or holds a clean paused, else None. Read in-process only: nothing is asked
+                              robot cleans or holds a clean paused, else None; rooms picked on the card and started
+                              together (Go) add "rooms": how many, their name only while two fit. Read in-process only: nothing is asked
                               of a robot for it.
     note_start(vs, preset_id) a clean PadSpan started from the Atlas ("full" or a preset's id), so its estimate knows
                               what the clean covers
@@ -36,13 +37,29 @@ from .robot_ha import _room_poly
 from .quiet_errors import note as _quiet_error
 
 START_GRACE_S = 120.0     # a clean noted this long ago that has not shown as cleaning yet is no longer this one
+# A room clean sent through Home Assistant (via "areas") that has not shown as cleaning this long after: the card says
+# the robot hasn't started (brief 2026-12-05 item 8: an integration can take the call and drop rooms no longer on the
+# robot's map without a word), and goes on saying so this long at most.
+UNSTARTED_S = 60.0
+UNSTARTED_KEEP_S = 600.0
 MIN_TARGET_M2 = 1.0       # less than this to clean: no estimate
 MAX_PCT = 99              # until the clean ends
 
 
-def note_start(vs: vi.VacuumStore, preset_id: str) -> None:
-    """A clean started from the Atlas: "full" or a preset's id. In memory only, as the robot's frame memo is."""
-    vs._robot_job = {"preset": str(preset_id or "full"), "at": time.monotonic(), "seen": False}
+def note_start(vs: vi.VacuumStore, preset_id: str, via: str | None = None) -> None:
+    """A clean started from the Atlas: "full" or a preset's id; via "areas" when it went through Home Assistant's room
+    cleaning (unstarted). In memory only, as the robot's frame memo is."""
+    vs._robot_job = {"preset": str(preset_id or "full"), "at": time.monotonic(), "seen": False, "via": via}
+
+
+def unstarted(vs: vi.VacuumStore) -> bool:
+    """A room clean sent through Home Assistant that has not shown as cleaning, from UNSTARTED_S to UNSTARTED_KEEP_S
+    after it was sent: Home Assistant took the call, and the robot did nothing. The first time it is so, counted
+    (mark "told"). Read after progress(), which sees it cleaning."""
+    mark = getattr(vs, "_robot_job", None)
+    if not isinstance(mark, dict) or mark.get("via") != "areas" or mark.get("seen"):
+        return False
+    return UNSTARTED_S < time.monotonic() - mark["at"] <= UNSTARTED_KEEP_S
 
 
 def clamp(pct: float) -> int:
@@ -82,8 +99,13 @@ def target_m2(hass, vs: vi.VacuumStore, drv, preset_id: str) -> float | None:
         p = rp.find(vs, preset_id)
         if p is None:
             return None
-        if "segments" in p:
-            names = [s["room"] for s in rp.segment_rooms(p["segments"], lk, rooms_flat, drv.segment_key)]
+        if p.get("partial"):                                  # rooms picked, one of them no PadSpan room: no area
+            return None
+        if isinstance(p.get("padspan_rooms"), list):         # a room button's: the room it was labelled with
+            names = [str(r) for r in p["padspan_rooms"]]
+        elif "segments" in p:
+            names = [s["room"] for s in rp.segment_rooms(p["segments"], lk, rooms_flat, drv.segment_key,
+                                                          current=False)]
         else:
             names = [str(r) for r in p.get("rooms") or []]
         if not names or any(n not in here for n in names):
@@ -107,15 +129,22 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
     mark = mark if isinstance(mark, dict) else None
     if job is None:
         # The clean noted has ended (it was seen cleaning), or never showed: forgotten.
-        if mark and (mark["seen"] or time.monotonic() - mark["at"] > START_GRACE_S):
+        grace = UNSTARTED_KEEP_S if mark and mark.get("via") == "areas" else START_GRACE_S
+        if mark and (mark["seen"] or time.monotonic() - mark["at"] > grace):
             vs._robot_job = None
         return None
     if mark:
         mark["seen"] = True
-    name = None
+    name, picked = None, 0
     if mark and mark["preset"] != "full":
         p = rp.find(vs, mark["preset"])
         name = (str(p.get("name") or "")[:40] or None) if p else None
+        # Rooms picked on the card and started together (Go): two by their names while they fit, "Kitchen, Laundry";
+        # else none, and the card says how many ("Cleaning 3 rooms").
+        picked = int(p.get("picked") or 0) if p else 0
+        if picked > 1 and (picked > 2 or len(str(p.get("name") or "")) > 40):
+            name = None
+    many = {"rooms": picked} if picked > 1 else {}
     src = job.get("from") if isinstance(job.get("from"), dict) else {}
     if job.get("pct") is not None:
         vi.robot_count_daily(hass, "progress_robot")
@@ -123,7 +152,7 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
             vi.robot_count_daily(hass, "progress_from_sensor")
         else:
             vi.robot_count_daily(hass, "progress_from_attr")
-        return {"pct": clamp(job["pct"]), "source": "robot", "name": name}
+        return {"pct": clamp(job["pct"]), "source": "robot", "name": name, **many}
     area = job.get("area_m2")
     if mark is None or area is None:
         return None
@@ -137,4 +166,4 @@ def _progress(hass, vs: vi.VacuumStore, drv) -> dict[str, Any] | None:
         vi.robot_count_daily(hass, "area_from_stats")
     else:
         vi.robot_count_daily(hass, "area_from_attr")
-    return {"pct": clamp(100.0 * area / tgt), "source": "estimate", "name": name}
+    return {"pct": clamp(100.0 * area / tgt), "source": "estimate", "name": name, **many}

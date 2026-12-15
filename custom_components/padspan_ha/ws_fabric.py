@@ -11,13 +11,11 @@ from __future__ import annotations
 
 import logging
 import math
-import time
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from .const import (
-    PRO_PASS_FROM_TS,
     refusal,
     NOT_LOADED_MESSAGE,
     DOMAIN,
@@ -27,6 +25,7 @@ from .const import (
     DATA_FABRIC,
     DATA_OBJECTS,
     DEFAULT_FLOOR_ID,
+    CALIBRATION_STORE_KEY,
     DATA_CALIBRATION,
     DATA_ADAPTIVE,
     DATA_ALERTS,
@@ -50,16 +49,8 @@ _LOGGER = logging.getLogger(__name__)
 # A refusal that names a product the user cannot find is a dead end. Both
 # light-placement gates say the same thing, once, and it points at the two
 # places that can resolve it: the licence card, and the page that sells a key.
+# PadSpan Pro alone: Bright Pro is no longer sold (the owner, 2026-12-05).
 _PRO_REQUIRED_MSG = (
-    "Light placement needs PadSpan Bright Pro or PadSpan Pro. "
-    "Enter a key in Settings \u2192 Features \u2192 PadSpan licence, "
-    "or get one at https://padspan.traks.ca/#pro"
-)
-# Bright Pro is no longer sold from the end of December 15, 2026
-# (const.PRO_PASS_FROM_TS), so from then the refusal names PadSpan Pro alone.
-# Chosen where it's sent, as `A if ... else B`, so the panel's translations
-# can find both sentences (scripts/i18n_coverage.py).
-_PRO_REQUIRED_MSG_FROM_PASS = (
     "Light placement needs PadSpan Pro. "
     "Enter a key in Settings \u2192 Features \u2192 PadSpan licence, "
     "or get one at https://padspan.traks.ca/#pro"
@@ -156,7 +147,7 @@ async def ws_fabric_light_position_set(hass: HomeAssistant, connection, msg) -> 
     so the licence guarded a path nothing used while the live one was open.
     """
     if not _tier_at_least(hass, placement_tier()):
-        connection.send_error(msg["id"], "pro_required", _PRO_REQUIRED_MSG if time.time() < PRO_PASS_FROM_TS else _PRO_REQUIRED_MSG_FROM_PASS)
+        connection.send_error(msg["id"], "pro_required", _PRO_REQUIRED_MSG)
         return
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
     if not mdl:
@@ -221,7 +212,7 @@ async def ws_fabric_light_height_set(hass: HomeAssistant, connection, msg) -> No
     fabric write path, so the history sees it like a placement. All or
     nothing: a device with no placement record refuses the lot."""
     if not _tier_at_least(hass, placement_tier()):
-        connection.send_error(msg["id"], "pro_required", _PRO_REQUIRED_MSG if time.time() < PRO_PASS_FROM_TS else _PRO_REQUIRED_MSG_FROM_PASS)
+        connection.send_error(msg["id"], "pro_required", _PRO_REQUIRED_MSG)
         return
     heights = _heights_of(msg, "entity_id")
     if isinstance(heights, str):
@@ -254,7 +245,7 @@ async def ws_fabric_light_height_set(hass: HomeAssistant, connection, msg) -> No
 async def ws_fabric_light_remove(hass: HomeAssistant, connection, msg) -> None:
     """Un-place a light (it returns to automatic room clustering). Bright-tier editing."""
     if not _tier_at_least(hass, placement_tier()):
-        connection.send_error(msg["id"], "pro_required", _PRO_REQUIRED_MSG if time.time() < PRO_PASS_FROM_TS else _PRO_REQUIRED_MSG_FROM_PASS)
+        connection.send_error(msg["id"], "pro_required", _PRO_REQUIRED_MSG)
         return
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
     if not mdl:
@@ -356,6 +347,11 @@ async def ws_fabric_beacon_remove(hass: HomeAssistant, connection, msg) -> None:
     writes the entries it carries, so dropping a pin from an editor's draft
     has to be an explicit removal or the fabric keeps it (and re-injects it
     into the map on the next re-derive).
+
+    Its automatic calibration points go with the pin, after a backup ("auto_removed": how many): they are PadSpan's
+    own readings of the spot it was pinned at, and with the pin gone nothing says the beacon was ever there. Left in,
+    they stayed for good (tests/test_unpin_auto_points.py has the house that showed it). No backup, none removed: the
+    pin still goes.
     """
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
     if not mdl:
@@ -365,8 +361,22 @@ async def ws_fabric_beacon_remove(hass: HomeAssistant, connection, msg) -> None:
     if not key:
         connection.send_error(msg["id"], "invalid", "Pick a beacon first.")
         return
+    was_pinned = key in (mdl.beacon_positions_m() or {})
     await mdl.async_remove_beacon_position_m(key)
-    connection.send_result(msg["id"], {"ok": True})
+    removed = 0
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    try:
+        # Its points under its own key, and any from when it was one object with others (shared_beacons.moved_keys).
+        from .shared_beacons import async_shared_beacons, moved_keys  # noqa: PLC0415
+        await async_shared_beacons(hass)
+        its = {key, *(old for old, new in moved_keys(hass).items() if new == key)}
+        if was_pinned and cal is not None and its & set(cal.unpinned_auto(mdl.beacon_positions_m() or {})) \
+                and await _auto_backup(hass, "Before an unpinned beacon's automatic points were removed", [CALIBRATION_STORE_KEY]):
+            removed = await cal.async_remove_auto(its)
+            _bump(hass, "unpin_auto_removed")
+    except Exception:  # noqa: BLE001 - the pin is gone; its points stay, and Calibration's Model tab offers them
+        _quiet_error("ws_fabric:unpin_auto")
+    connection.send_result(msg["id"], {"ok": True, "auto_removed": removed})
 
 
 @websocket_api.websocket_command(

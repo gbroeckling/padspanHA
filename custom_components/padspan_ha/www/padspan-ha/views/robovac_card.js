@@ -48,7 +48,7 @@
 // hold on the vac icon on the map could open up the complete card, not a
 // silly little card with so little on it. More like the emergency lights
 // button and card"): what the robot is doing, Start, Pause and Dock, its
-// cleaning presets to start (the Atlas card's, asked first), its map, and all
+// cleaning presets to start (the Atlas card's: Full house asked first), its map, and all
 // its own settings, open; then Setup and results, everything else. Centred on
 // a desktop and a bottom sheet on a phone, as the emergency card is. On a wall
 // the same card, larger, down to its settings: Setup and results lead away
@@ -66,10 +66,14 @@ const S = await import(`./robovac_setup.js${new URL(import.meta.url).search}`).c
 const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);
 // What the robot found (robovac_found.js; group robot). Optional: without it the card is as before.
 const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).catch(() => null);
+// The Cleanup card (cleanup_card.js; group robot): the same card in Calibration. Optional: without it the card is as before.
+const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
 // The Atlas's robot card (robovac_atlas.js): its refusals in words, for the presets started here. Optional.
 const A = await import(`./robovac_atlas.js${new URL(import.meta.url).search}`).catch(() => null);
 // The robot's map and its own settings (robovac_own.js; group robot). Optional: without it the card is as before.
 const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);
+// The robot's vacuum or mop choice at the top (robovac_mode.js; group robot, 2026-12-08). Optional: without it, none.
+const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
 // Several robots in one house (robovac_fleet.js; group robot2, 2026-12-01): which robot, its tabs, adding and removing.
 // Optional: without it the card is robot 1's, as before.
 const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
@@ -110,41 +114,44 @@ const STATUS = {
 const ENDED = {
   finished: () => t("finished"), stopped: () => t("stopped"), failed: () => t("ended by a problem"),
   time_limit: () => t("stopped at the two-hour limit"), interrupted: () => t("ended when PadSpan restarted"),
-  robot_home: () => t("ended: the robot went back to its dock"), low_battery: () => t("ended: the robot's battery ran low"),
-  taken_over: () => t("ended: someone or a Valetudo timer took the robot over"),
-  beacon_off: () => t("ended: the tag seems to have come off the robot"),
+  robot_home: () => t("ended: the robovac went back to its dock"), low_battery: () => t("ended: the robovac's battery ran low"),
+  taken_over: () => t("ended: someone or a Valetudo timer took the robovac over"),
+  beacon_off: () => t("ended: the tag seems to have come off the robovac"),
   running: () => t("running"),
 };
 // A refusal's code (vacuum_run.py RunRefused, RobotError) in words.
 const REFUSED = {
   busy: () => t("A run is going: stop it first."),
-  no_map: () => t("Import the robot's map from Valetudo first."),
-  no_address: () => t("Give the robot's address first."),
-  no_tag: () => t("Name the tag on the robot first."),
+  no_map: () => t("Import the robovac's map from Valetudo first."),
+  no_address: () => t("Give the robovac's address first."),
+  no_tag: () => t("Name the tag on the robovac first."),
   // 2026-11-29: what was typed holds no Bluetooth address, so the tag would never be heard (ws_vacuum.tag_address).
   bad_tag: () => t("That is not the tag's Bluetooth address. Enter it as six pairs, such as AA:BB:CC:DD:EE:FF, or paste PadSpan's own name for it (ble:… or ibeacon:…, ending in its address)."),
   not_ready: () => t("PadSpan is still loading. Try again in a moment."),
-  no_spots: () => t("No room on the robot's map has a spot clear of its walls."),
+  no_spots: () => t("No room on the robovac's map has a spot clear of its walls."),
   backup_failed: () => t("Calibration could not be backed up, so the run did not start."),
-  auth: () => t("The robot asked for its Valetudo user name and password (HTTP 401). Enter the ones set in Valetudo."),
-  unreachable: () => t("The robot did not answer. Is it on and on the network?"),
-  robot_error: () => t("The robot reported an error."),
+  auth: () => t("The robovac asked for its Valetudo user name and password (HTTP 401). Enter the ones set in Valetudo."),
+  unreachable: () => t("The robovac did not answer. Is it on and on the network?"),
+  robot_error: () => t("The robovac reported an error."),
   not_found: () => t("That run is no longer in the list."),
   undone: () => t("That run was undone already."),
   nothing_held: () => t("Nothing from that run waits for an answer."),
-  low_battery: () => t("The robot's battery is low: let it charge first."),
+  low_battery: () => t("The robovac's battery is low: let it charge first."),
   bad_login: () => t("That address or login cannot be used: put the user and password in their own boxes, without a colon in the user name."),
-  no_use: () => t("Choose how the robot's points are used first."),
+  no_use: () => t("Choose how the robovac's points are used first."),
   // Some firmware wipes the robot's map (2026-11-27): why, and what fixes it. Imported again onto the floor it cleans,
   // its map is lined up with the rooms there and they stay (robovac_link.js).
-  map_changed: () => t("The robot's map has changed since it was imported, so its spots would land in the wrong places. A robot can lose its map and make a new one. Importing its map again fixes it: Mapping → Layout → Import from a robot vacuum, on the floor it cleans; your rooms stay."),
-  no_dock: () => t("The robot's map shows no dock: let it find its dock, then import its map again."),
+  map_changed: () => t("The robovac's map has changed since it was imported, so its spots would land in the wrong places. A robovac can lose its map and make a new one. Importing its map again fixes it: Mapping → Layout → Import from a robovac, on the floor it cleans; your rooms stay."),
+  no_dock: () => t("The robovac's map shows no dock: let it find its dock, then import its map again."),
 };
-// How the robot's points are used (vacuum_use.py), the owner's pick: its name and one plain sentence.
-const USES = [
-  ["full", () => t("Count them like your own"), () => t("Every spot goes into calibration, at full weight.")],
-  ["fill", () => t("Fill gaps, count them less"), () => t("Only in rooms where you have fewer than 3 points of your own, and at half weight.")],
-  ["none", () => t("Find mistakes and Wi-Fi only"), () => t("Nothing goes into calibration; the readings are kept for Find mistakes and the Wi-Fi map.")],
+// The robot calibration slider (vacuum_use.py; the owner, 2026-12-11: "Add a weight slider on card", "heavy, med,
+// light"): one control for the room location runs and the Beacon program's pauses, each step's name and one plain
+// sentence of what a spot the robot reads at adds. Nothing chosen for the owner: Start waits for a pick.
+const LEVELS = [
+  ["off", () => t("Off"), () => t("Nothing goes into calibration; the readings are kept for Find mistakes and the Wi-Fi map.")],
+  ["light", () => t("Light"), () => t("A new point at a quarter of your points' weight, only where none lies within 1 m and the room has fewer than 3 points or PadSpan placed the robovac more than 1 m off.")],
+  ["medium", () => t("Medium"), () => t("A new point at half weight wherever none lies within 1 m, or beside the old ones where PadSpan placed the robovac more than 1 m off. A spot visited again shares its weight between the visits.")],
+  ["heavy", () => t("Heavy"), () => t("A new point at full weight wherever the robovac has none within 0.5 m, and Medium's spots. A spot visited again shares its weight between the visits.")],
 ];
 const words = (code, text) => (REFUSED[code] ? REFUSED[code]()
   : W && W.REFUSED_MORE[code] ? W.REFUSED_MORE[code]() : String(text || code || ""));
@@ -201,18 +208,23 @@ export function openRobovacCard(api, info){
   if (wall) { sheet.style.zoom = "1.35"; sheet.style.maxHeight = `calc(${desktop ? 88 : 82}vh / 1.35)`; }
   sheet.className = "ps-robovac-card";
   sheet.setAttribute("role", "dialog");
-  sheet.setAttribute("aria-label", t("Robot vacuum"));
+  sheet.setAttribute("aria-label", t("Robovac"));
   overlay.appendChild(sheet);
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeRobovacCard(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
   // draft: what was typed in the card's boxes, kept while the card is drawn again on each read.
   // robots: Home Assistant's vacuums (read with the rooms while nothing is set up); who: the robot the rooms are of.
   // segments, zoneRooms: the robot's own rooms and your rooms on its floor (for its presets), from the last answer that
-  // had them: only the reads with the rooms carry them.
+  // had them: only the reads with the rooms carry them. areaMap: likewise, the ties of its rooms to Home Assistant's
+  // areas PadSpan proposes (a robot cleaning Home Assistant's areas; robovac_works.js presetsPart).
   // floorMap: the floor its map is linked onto, with its rooms (the status's floor_map, on the reads with the rooms).
   // atlas: the Atlas card's answer (robot_vacuum_atlas): which presets can be started now; atlasAt: when it was asked.
+  // roomPick: the rooms picked to start together with Go, by id, in the order picked (2026-12-04): this card's only,
+  // gone when it closes or shows another robot (reopen), once the clean has started, after A.PICK_IDLE_MS without a
+  // tap, or once the robot is seen cleaning (A.pickExpired); roomPickAt: the last tap. starting: a start on its way,
+  // every start button greyed until it is answered (a draw meanwhile never brings back a live Go or group).
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
-    segments: null, zoneRooms: null, floorMap: null, atlas: null, atlasAt: 0 };
+    segments: null, zoneRooms: null, areaMap: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
   const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
     esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
   _open = o;
@@ -262,11 +274,12 @@ export function openRobovacCard(api, info){
       if (_open !== o) return;
       // Another robot picked through Home Assistant (or Change): its rooms are read afresh.
       const who = s && s.driver ? s.driver.entity_id : "";
-      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.floorMap = null; st.mapData = null; }
+      if (who !== st.who) { st.who = who; st.rooms = null; st.mapCheck = null; st.segments = null; st.zoneRooms = null; st.areaMap = null; st.floorMap = null; st.mapData = null; }
       if (rooms) st.floorMap = (s && s.floor_map) || null;
       if (s && s.rooms) { st.rooms = s.rooms; st.mapCheck = s.map_check || null; }
       if (s && s.segments) st.segments = s.segments;
       if (s && s.zone_rooms) st.zoneRooms = s.zone_rooms;
+      if (s && s.area_map) st.areaMap = s.area_map;
       if (s && s.robots) st.robots = s.robots;
       // Kept between the polls that don't carry it (review 2026-12-01: it went at the next poll).
       if ((rooms || mapDue) && s && "map_data" in s) { st.mapData = s.map_data || null; st.mapAt = Date.now(); }
@@ -321,45 +334,105 @@ export function openRobovacCard(api, info){
   const ask = async (q, yes) => {
     try { return api && typeof api.ask === "function" ? await api.ask(q, yes) : confirm(q); } catch (_) { return false; }
   };
-  // Its cleaning presets to start, as the Atlas's robot card offers them (robot_vacuum_atlas): Full house, then each set
-  // up under Cleaning presets below; each asked first, in the host's own box (a wall never freezes on the browser's),
-  // and started by the same server rules (robot_vacuum_clean, with its confirm). Greyed while the robot cannot start
-  // one; none where the robot can start nothing from here.
+  // Its cleaning presets to start, as the Atlas's robot card offers them (robot_vacuum_atlas): Full house, then each
+  // room the robot cleans from here, then each set up under Cleaning presets below. Full house asks first, in the
+  // host's own box (a wall never freezes on the browser's); a group starts on its press (the owner, 2026-12-04: "Keep
+  // it on Full house only"); a room is picked or let go, and Go starts the rooms picked together, in the order picked,
+  // as the Atlas's card does. Each by the same server rules (robot_vacuum_clean, with its confirm). Greyed while the
+  // robot cannot start one; none where the robot can start nothing from here.
   function presetsToStart(){
     const a = st.atlas, can = (a && a.can) || {};
     const list = (a && Array.isArray(a.presets) ? a.presets : []).filter(p => p && p.id);
     if (!list.length) return null;
+    // A room picked that the robot no longer offers drops out; the pick goes when idle or the robot cleans.
+    st.roomPick = A && A.keepPicked ? A.keepPicked(st.roomPick, list) : [];
+    if (st.roomPick.length && A.pickExpired && A.pickExpired(st.roomPickAt, ((a && a.state) || {}).status)) st.roomPick = [];
     const box = mk("div");
     box.setAttribute("data-robovac", "start-presets");
     box.appendChild(mk("div", C.h, t("Clean")));
-    const row = mk("div", C.row);
+    // Full house, the rooms, Go, then the groups, in that order (the Atlas's card's).
+    const row = mk("div", C.row), groups = mk("div", C.row);
+    let rooms = null;
+    // A start: the answer kept, its toast, the card read again. ok(): the pick cleared, once it has started.
+    const send = async (data, name, more, ok) => {
+      if (st.starting) return;
+      st.starting = true;
+      render();
+      try {
+        // The first group through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
+        const start = ((st.status || {}).driver || {}).start_mode;
+        const go = async (d) => {
+          const was = await call("robot_vacuum_clean", M && M.withPick ? M.withPick(robot, d, start) : d);
+          if (M && M.pickUsed) M.pickUsed(robot);
+          return was;
+        };
+        const got = A && A.startPreset ? await A.startPreset(go, data.preset_id, ask, more)
+          : await go({ ...data, ...(more || {}) });
+        if (got !== null) {                                   // null: its one OK answered No
+          if (got && typeof got === "object" && got.shown === true) { st.atlas = got; st.atlasAt = Date.now(); } else st.atlasAt = 0;
+          if (ok) ok();
+          toast(t("Started: {name}", { name }));
+        }
+      } catch (e) {
+        st.atlasAt = 0;
+        const own = more && A && A.PICKED_REFUSED && A.PICKED_REFUSED[e && e.code];
+        toast(own ? own() : A && A.ATLAS_REFUSED[e && e.code] ? A.ATLAS_REFUSED[e.code]() : sayErr(e), true);
+      } finally {
+        st.starting = false;
+      }
+      await refresh(false);
+    };
     for (const p of list) {
       const full = p.id === "full", name = full ? t("Full house") : String(p.name || "");
+      const off = !can.start || (!full && !can.rooms) || st.starting;
+      if (p.room === true && A && A.togglePicked) {
+        // A room: its own row after Full house; a tap picks it (filled, ✓) or lets it go.
+        if (!rooms) { rooms = mk("div", C.row); rooms.setAttribute("data-robovac", "start-rooms"); }
+        const on = st.roomPick.includes(p.id);
+        const b = button((on ? "✓ " : "") + name, async () => {
+          st.roomPick = A.togglePicked(st.roomPick, p.id); st.roomPickAt = Date.now(); render();
+        }, on, off);
+        b.setAttribute("data-preset-start", String(p.id));
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        rooms.appendChild(b);
+        continue;
+      }
       const b = button(name, async () => {
-        const q = full ? t("Start cleaning the whole house?") : t("Start cleaning {name}?", { name });
-        if ((await ask(q, t("Start"))) !== true) return;
-        try {
-          // The first group through Home Assistant's own room cleaning on a kind of robot asks once more (startPreset).
-          const send = (data) => call("robot_vacuum_clean", data);
-          const got = A && A.startPreset ? await A.startPreset(send, p.id, ask)
-            : await send({ action: "preset", preset_id: p.id, confirm: true });
-          if (got === null) { await refresh(false); return; }
-          if (got && typeof got === "object" && got.shown === true) { st.atlas = got; st.atlasAt = Date.now(); } else st.atlasAt = 0;
-          toast(t("Started: {name}", { name }));
-        } catch (e) { st.atlasAt = 0; toast(A && A.ATLAS_REFUSED[e && e.code] ? A.ATLAS_REFUSED[e.code]() : sayErr(e), true); }
-        await refresh(false);
-      }, full, !can.start || (!full && !can.rooms));
+        if (full && (await ask(t("Start cleaning the whole house?"), t("Start"))) !== true) return;
+        await send({ action: "preset", preset_id: p.id, confirm: true }, name);
+      }, false, off);
+      // Full house: an accent outline, never filled, so only a picked room looks picked (review 2026-12-04).
+      if (full) { b.style.setProperty("border", "2px solid #52b788"); b.style.setProperty("color", "#e2e8f0"); }
       b.setAttribute("data-preset-start", String(p.id));
-      row.appendChild(b);
+      (full ? row : groups).appendChild(b);
     }
-    box.appendChild(row);
+    if (row.firstChild) box.appendChild(row);
+    if (rooms) {
+      box.appendChild(rooms);
+      // Go, after the rooms, once one is picked: at once, no question (picking them was the deliberate act).
+      if (st.roomPick.length) {
+        const go = mk("div", C.row);
+        const ids = st.roomPick.slice();
+        const names = ids.map(id => String((list.find(p => p.id === id) || {}).name || ""));
+        const b = button(A.goText(ids.length), async () => {
+          await send({ action: "preset", preset_id: A.PICKED, confirm: true }, A.pickedText(names), { room_ids: ids },
+            () => { st.roomPick = []; });
+        }, true, !can.start || !can.rooms || st.starting);
+        // Its own look (robovac_atlas.js GO_LOOK): a tall amber pill with a play mark, nothing like a picked room.
+        if (A.GO_LOOK) b.style.cssText = A.GO_LOOK + (b.disabled ? ";opacity:.45;cursor:default" : "");
+        b.setAttribute("data-preset-start", "go");
+        go.appendChild(b);
+        box.appendChild(go);
+      }
+    }
+    if (groups.firstChild) box.appendChild(groups);
     return box;
   }
 
   function render(){
     if (_open !== o) return;
     while (sheet.firstChild) sheet.removeChild(sheet.firstChild);
-    const head = mk("div", C.head), name = mk("div", C.title, t("Robot vacuum")), x = mk("button", C.close, "✕");
+    const head = mk("div", C.head), name = mk("div", C.title, t("Robovac")), x = mk("button", C.close, "✕");
     x.type = "button"; x.title = t("Close");
     x.addEventListener("click", (e) => { e.stopPropagation(); closeRobovacCard(); });
     head.append(name, x);
@@ -370,11 +443,11 @@ export function openRobovacCard(api, info){
     // The small card's lines (where its map says it is, when seen); not its "hold it" hint: this is that card.
     for (const l of (info && Array.isArray(info.lines) ? info.lines : [])) if (l !== t("Hold it for its card")) sheet.appendChild(mk("div", C.muted, l));
     if (!admin) {
-      sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, t("Only an administrator can reach the robot from here.")));
+      sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, t("Only an administrator can reach the robovac from here.")));
       return;
     }
     const s = st.status;
-    if (!s) { sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, st.err || t("Reading the robot…"))); return; }
+    if (!s) { sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, st.err || t("Reading the robovac…"))); return; }
     const running = !!s.run;
     // A robot through Home Assistant (robot_ha.py): its driver block; none for a robot running Valetudo.
     const drv = s.driver || null;
@@ -390,6 +463,8 @@ export function openRobovacCard(api, info){
       const bat = typeof rs.battery === "number" ? " · " + t("battery {n} %", { n: rs.battery }) + (rs.charging ? " " + t("(charging)") : "") : "";
       sheet.appendChild(mk("div", "font-size:14px;font-weight:700;margin-top:8px", said + bat));
       if (B && s.beacon && !s.derived) { const bl = B.statusLine(kit, s.beacon, { wall }); if (bl) sheet.appendChild(bl); }
+      const nothing = !wall && B && !s.derived ? B.pointsAlert(s.beacon) : "";
+      if (nothing) { const n = mk("div", C.warn, nothing); n.setAttribute("data-robovac", "points-alert"); sheet.appendChild(n); }
       // A wall has no Room location below: a run going is said here.
       if (wall && running) sheet.appendChild(mk("div", C.muted, t("Running in {room}: spot {n} of {total}, {added} added, {skipped} skipped",
         { room: s.run.at_room || "…", n: s.run.spot, total: s.run.spots, added: s.run.added, skipped: s.run.skipped })));
@@ -397,18 +472,58 @@ export function openRobovacCard(api, info){
       const row = mk("div", C.row), has = (k) => !(drv && drv.buttons && drv.buttons[k] === false);
       // Start on a wall asks first, as the presets do (a stray tap there never sends the robot off); Pause and Dock,
       // the safe direction, ask nothing.
-      const startNow = doing(() => call("vacuum_robot_control", { action: "start" }));
+      const startNow = doing(async () => {
+        const data = { action: "start" };
+        const got = await call("vacuum_robot_control", M && M.withPick ? M.withPick(robot, data, (drv || {}).start_mode) : data);
+        if (M && M.pickUsed) M.pickUsed(robot);
+        return got;
+      });
       if (has("start")) row.append(button(t("Start"), async () => {
-        if (wall && (await ask(t("Start the robot vacuum?"), t("Start"))) !== true) return;
+        if (wall && (await ask(t("Start the robovac?"), t("Start"))) !== true) return;
         await startNow();
       }, false, running));
       if (has("pause")) row.append(button(t("Pause"), doing(() => call("vacuum_robot_control", { action: "pause" })), false, running));
       if (has("home")) row.append(button(t("Dock"), doing(() => call("vacuum_robot_control", { action: "home" })), false, running));
       sheet.appendChild(row);
     }
+    // Vacuum, Mop or both, at the top by Clean and Go (the owner, 2026-12-08: "move basic mop to the top of the card"):
+    // the robot's own setting, which every clean goes by, whoever starts it.
+    if (M && O) {
+      const h = O.liveHass(api), mode = M.modeOf(h, O.vacuumOf(s));
+      const mr = M.modeRow(mk, { box: "margin-top:10px", caption: C.muted, row: C.row, chip: `${C.btn};min-height:40px;font-size:13px`,
+        chipOn: `${C.primary};min-height:40px;font-size:13px;font-weight:700` }, mode, (kind) => doing(async () => {
+        await M.pickMode(h, mode, kind);
+        // The next clean's mode, over "New cleans start as"; while one goes, only that one's.
+        if (M.notePick && (rs || {}).status !== "cleaning") M.notePick(robot, kind);
+      })(), (kind) => {
+        // The one it is set to already: nothing to set, but the next clean is meant to do that.
+        if (M.notePick && (rs || {}).status !== "cleaning") { M.notePick(robot, kind); render(); }
+      });
+      if (mr) {
+        sheet.appendChild(mr);
+        const note = M.modeNote ? M.modeNote(mode, (drv || {}).start_mode, robot) : "";
+        if (note) { const n = mk("div", C.muted, note); n.setAttribute("data-robovac", "mode-note"); sheet.appendChild(n); }
+      }
+    }
     // Its cleaning presets to start, then its map and all its own settings (robovac_own.js), open: walls too.
     const pr = presetsToStart();
     if (pr) sheet.appendChild(pr);
+    // "New cleans start as" (robovac_mode.js; the owner, 2026-12-14): under what starts a clean, apart from the chips at
+    // the top, which set the robovac now. One joined row, so it doesn't read as those chips. On a wall too: there a
+    // start goes by it as well.
+    if (M && M.startRow) {
+      const seg = "flex:1 1 auto;min-height:40px;padding:6px;outline-offset:-3px;font-size:12px;font-weight:600;cursor:pointer;border:0;"
+        + "border-left:1px solid rgba(120,190,155,.3);";
+      const sr = M.startRow(mk, { box: "margin-top:14px", caption: "font-size:13px;font-weight:700", line: C.muted,
+        row: "display:flex;margin:6px 0;border:1px solid rgba(120,190,155,.3);border-radius:8px;overflow:hidden",
+        seg: `${seg}background:rgba(255,255,255,.03);color:rgba(226,240,232,.85)`, segOn: `${seg}background:#2d6a4f;color:#e2e8f0` },
+      drv, (mode) => doing(async () => {
+        const got = await call("vacuum_robot_start_mode_set", { mode });
+        if (M.pickUsed) M.pickUsed(robot);                  // the newer choice wins over a chip pressed before it
+        return got;
+      })());
+      if (sr) sheet.appendChild(sr);
+    }
     if (O) for (const part of [O.mapPart(kit, s, st), O.settingsPart(kit, s, st)]) if (part) sheet.appendChild(part);
     // Setup and results: everything else, an administrator's, off a wall (they lead away or change calibration).
     if (wall) return;
@@ -435,8 +550,18 @@ export function openRobovacCard(api, info){
     const reach = !!(W && !drv && !url);
     if (reach) sheet.appendChild(W.reachPart(kit, st.robots, addressBoxes, st.draft));
     if (W && drv) sheet.appendChild(W.worksPart(kit, s));
+    // In 3D: where its map goes in Furnish, and its photos' switch for each floor's colour (robovac_own.js). Its
+    // buttons go to Furnish and press the same buttons there: build("floors") Floors from the robot, else furniture.
+    const in3d = O && O.floorsPart ? O.floorsPart(kit, s, W && W.goTo && W.BUILD_PATH
+      ? { build: (what) => { closeRobovacCard(); W.goTo(what === "floors" ? W.FLOORS_PATH : W.BUILD_PATH); },
+          // Its Rugs and Furniture switches: the house's settings (robot_build_rugs / robot_build_furniture).
+          setKind: (key, on) => raw("settings_set", { [key]: !!on }) } : null) : null;
+    if (in3d) sheet.appendChild(in3d);
     // Set up without the maker's app (robovac_setup.js): only where the robot can (its driver block's setup block).
     if (S && drv && drv.setup) sheet.appendChild(S.setupPart(kit, s, st));
+    // A robot running Valetudo at its address: the status's own setup block (there is no driver block there), naming
+    // its rooms from your floor plan where its Valetudo can (robovac_setup.js restSetupPart; brief 2026-12-05 item 2).
+    else if (S && !drv && url && s.setup && S.restSetupPart) sheet.appendChild(S.restSetupPart(kit, s, st));
     // Home Assistant's own card for it: the robot through Home Assistant, or Valetudo over MQTT if the link names it.
     const ent = (drv && drv.entity_id) || (s.link && s.link.vacuum_entity);
     if (ent) {
@@ -462,31 +587,39 @@ export function openRobovacCard(api, info){
       wb.setAttribute("data-robovac", "wifi-moving");
       wrow.append(wb, mk("span", "font-size:12px;font-weight:600", wm ? t("On") : t("Off")));
       sheet.appendChild(wrow);
-      sheet.appendChild(mk("div", C.muted, t("These readings are taken on the move, count far less than its standing-still ones, and add one small request to the robot every few seconds while it cleans.")));
-      if (wm && !(s.link && s.link.on && s.link.valetudo)) sheet.appendChild(mk("div", C.warn, t("It reads only while the robot's live position is on, from its map imported from Valetudo.")));
+      sheet.appendChild(mk("div", C.muted, t("These readings are taken on the move, count far less than its standing-still ones, and add one small request to the robovac every few seconds while it cleans.")));
+      if (wm && !(s.link && s.link.on && s.link.valetudo)) sheet.appendChild(mk("div", C.warn, t("It reads only while the robovac's live position is on, from its map imported from Valetudo.")));
       if (wm && s.robot.wifi_moving_n) sheet.appendChild(mk("div", C.muted, tn(s.robot.wifi_moving_n, "{n} reading kept so far.", "{n} readings kept so far.")));
     }
 
     // Its cleaning presets, for anyone at an Atlas screen (robovac_atlas.js), wherever it can be started from here.
-    if (W && s.presets && s.presets.can_start) sheet.appendChild(W.presetsPart(kit, s, { segments: st.segments, zoneRooms: st.zoneRooms, draft: st.draft }));
+    if (W && s.presets && s.presets.can_start) sheet.appendChild(W.presetsPart(kit, s, { segments: st.segments, zoneRooms: st.zoneRooms,
+      areaMap: st.areaMap, draft: st.draft,
+      // A write's answer (robot_area_map: the status with the rooms) brings the rooms tied now and what is left to tie.
+      keep: (r) => { if (r && r.zone_rooms) st.zoneRooms = r.zone_rooms; if (r && r.area_map) st.areaMap = r.area_map; } }));
 
     // ── room location ──
     // Not for a robot its Home Assistant integration cannot send to a spot (robovac_works.js says why), unless
     // earlier runs are still listed, each with its Undo.
     // What the robot found (robovac_found.js): an administrator's too, only while the Beacon program is on.
+    if (CU && !st.cleanup) st.cleanup = CU.createCleanupCard({ callWS: (m) => hass.callWS(m), toast: kit.toast, ask: kit.ask, errorText: sayErr });
+    kit.openCleanup = CU ? doing(async () => { st.cleanup.node.scrollIntoView?.({ behavior: "smooth", block: "start" }); await st.cleanup.open(); return null; }) : null;
     if (F) { const fp = F.foundPart(kit, s, st); if (fp) sheet.appendChild(fp); }
+    // The Cleanup card (cleanup_card.js, the owner, 2026-12-11: "Put that card in both locations"): suspected bad points
+    // and receivers, each change careful and undoable. One card kept across redraws, so an open list stays open.
+    if (CU) sheet.appendChild(st.cleanup.node);
     // The Beacon improvement program's block (robovac_beacon.js): an administrator's, never on a wall (returned above).
     if (B && s.beacon) { const bp = B.beaconPart(kit, s, st); if (bp) sheet.appendChild(bp); }
     if (drv && !drv.can_run && !(s.runs || []).length) return;
     sheet.appendChild(mk("div", C.h, t("Room location")));
-    sheet.appendChild(mk("div", C.muted, t("The robot drives to spots in each room and stands still while PadSpan listens to the tag on it. Each spot is used the way you choose below. Calibration is backed up before every run, and a run can be undone.")));
+    sheet.appendChild(mk("div", C.muted, t("The robovac drives to spots in each room and stands still while PadSpan listens to the tag on it. Each spot is used the way you choose below. Calibration is backed up before every run, and a run can be undone.")));
     const need = mk("div", "display:flex;flex-direction:column;gap:6px;margin:8px 0");
     const line = (ok, text) => mk("div", "font-size:12px", `${ok ? "✓" : "✗"} ${text}`);
 
     // The robot's address (and its login, when Valetudo asks for one); its boxes above while nothing is set up.
     // A robot through Home Assistant needs none.
     if (!drv) {
-      need.appendChild(line(!!url, url ? t("The robot's address: {url}", { url }) : t("The robot's address")));
+      need.appendChild(line(!!url, url ? t("The robovac's address: {url}", { url }) : t("The robovac's address")));
       if (!url || st.edit || (rs && rs.error === "auth")) {
         if (!reach) need.appendChild(addressBoxes());
       } else {
@@ -498,17 +631,17 @@ export function openRobovacCard(api, info){
     // Through Home Assistant: imported from its map camera, in either of the link's formats.
     const map = !!(s.link && (drv ? s.link.map : s.link.valetudo)), moved = map && st.mapCheck;
     need.appendChild(line(map && !moved, moved ? say(moved) : drv && W ? (map ? W.HA_LINES.map_ok() : W.HA_LINES.map_missing())
-      : map ? t("Its map, imported from Valetudo") : t("Its map: import it from Valetudo on the Mapping tab (Import from a robot vacuum)")));
+      : map ? t("Its map, imported from Valetudo") : t("Its map: import it from Valetudo on the Mapping tab (Import from a robovac)")));
     // Moved since it was linked (a new map): re-fit it to its floor, on the Mapping tab (robovac_works.js refitLine).
     if (W && (moved === "map_changed" || moved === "map_unknown")) need.appendChild(W.refitLine(kit));
     // The tag stuck on the robot: the walker's tag setting (vacuum_link_set walker_tag).
     const tag = s.tag || {}, heard = tag.address && tag.receivers > 0;
     need.appendChild(line(heard, tag.address
-      ? (heard ? tn(tag.receivers, "The tag on the robot is heard now by {n} receiver", "The tag on the robot is heard now by {n} receivers")
-        : typeof tag.age_s === "number" ? t("The tag on the robot was last heard {s} s ago", { s: tag.age_s }) : t("The tag on the robot is not heard"))
-      : t("The tag on the robot")));
+      ? (heard ? tn(tag.receivers, "The tag on the robovac is heard now by {n} receiver", "The tag on the robovac is heard now by {n} receivers")
+        : typeof tag.age_s === "number" ? t("The tag on the robovac was last heard {s} s ago", { s: tag.age_s }) : t("The tag on the robovac is not heard"))
+      : t("The tag on the robovac")));
     if (!tag.address || !heard) {
-      need.appendChild(mk("div", C.warn, t("It must be a fixed-address beacon (iBeacon or Eddystone) stuck on top of the robot, away from its laser turret. Not an AirTag or a Tile: their addresses keep changing.")));
+      need.appendChild(mk("div", C.warn, t("It must be a fixed-address beacon (iBeacon or Eddystone) stuck on top of the robovac, away from its laser turret. Not an AirTag or a Tile: their addresses keep changing.")));
       const ti = input("tag", tag.address, t("Tag address (AA:BB:…)"));
       const row = mk("div", C.row);
       row.append(ti, button(t("Save"), doing(async () => { await call("vacuum_link_set", { walker_tag: ti.value.trim() }); delete st.draft.tag; return true; }), true));
@@ -516,19 +649,42 @@ export function openRobovacCard(api, info){
     }
     sheet.appendChild(need);
 
-    // How its points are used (the owner, 2026-11-24: "there needs to be a choice ... the options need
-    // to be presented"): picked before the first run, nothing chosen for the owner; changeable any time.
-    const use = s.robot && s.robot.use;
-    sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:6px", t("How its points are used")));
-    for (const [key, name, says] of USES) {
-      const row = mk("div", C.row);
-      row.append(button(name(), doing(() => call("vacuum_robot_use_set", { use: key })), use === key, use === key), mk("span", C.muted, says()));
-      sheet.appendChild(row);
-    }
-    if (!use) sheet.appendChild(mk("div", C.warn, t("Choose one before the first run.")));
+    // The robot calibration slider (the owner, 2026-11-24: "there needs to be a choice ... the options need to be
+    // presented"; 2026-12-11: "a weight slider on card ... how much the calibration is tuned on each run"): picked
+    // before the first run, nothing chosen for the owner; changeable any time, earlier runs only by Apply below.
+    const level = s.robot && s.robot.level;
+    const at = LEVELS.findIndex((l) => l[0] === level);
+    sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:6px", t("Calibration from the robovac")));
+    const setLevel = (key) => doing(() => call("vacuum_robot_level_set", { level: key }))();
+    const slider = mk("input", "width:100%;max-width:360px;accent-color:#52b788" + (at < 0 ? ";opacity:0.55" : ""));
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = String(LEVELS.length - 1);
+    slider.step = "1";
+    slider.value = String(at < 0 ? 0 : at);
+    slider.setAttribute("aria-label", t("Calibration from the robovac"));
+    slider.setAttribute("aria-valuetext", at < 0 ? t("Not chosen yet") : LEVELS[at][1]());
+    slider.setAttribute("data-robovac", "level");
+    slider.addEventListener("click", (e) => e.stopPropagation());
+    slider.addEventListener("change", () => setLevel(LEVELS[Number(slider.value)][0]));
+    sheet.appendChild(slider);
+    const steps = mk("div", "display:flex;justify-content:space-between;max-width:360px");
+    LEVELS.forEach(([key, name], i) => {
+      const b = mk("button", "background:none;border:none;padding:2px 4px;cursor:pointer;font-size:12px;color:inherit;"
+        + (i === at ? "font-weight:700;text-decoration:underline" : "opacity:0.8"), name());
+      b.type = "button";
+      b.setAttribute("data-robovac", "level-" + key);
+      b.setAttribute("aria-pressed", i === at ? "true" : "false");
+      b.addEventListener("click", (e) => { e.stopPropagation(); setLevel(key); });
+      steps.appendChild(b);
+    });
+    sheet.appendChild(steps);
+    if (at >= 0) sheet.appendChild(mk("div", C.muted, LEVELS[at][2]()));
+    sheet.appendChild(mk("div", C.muted, t("A new point never changes one already there, yours or an earlier run's; only a spot visited again on Medium or Heavy shares its weight between the visits.")));
+    if (at < 0) sheet.appendChild(mk("div", C.warn, t("Choose one before the first run.")));
     const ch = s.use_change;
     if (ch) {
-      sheet.appendChild(mk("div", "font-size:12px", t("Earlier runs, by this choice: {add} points would be added, {remove} taken out, {reweight} counted differently. Nothing changes unless you apply it.",
+      sheet.appendChild(mk("div", "font-size:12px", t("Earlier runs, by this level: {add} points would be added, {remove} taken out, {reweight} counted differently. Nothing changes unless you apply it.",
         { add: ch.add, remove: ch.remove, reweight: ch.reweight })));
       if (ch.old_runs) sheet.appendChild(mk("div", C.muted, tn(ch.old_runs, "{n} run from before this choice existed stays as it is.", "{n} runs from before this choice existed stay as they are.")));
       // 2026-11-27 (third review): a spot whose point the owner deleted by hand never comes back; a run recorded
@@ -536,11 +692,11 @@ export function openRobovacCard(api, info){
       if (ch.by_hand) sheet.appendChild(mk("div", C.muted, tn(ch.by_hand, "{n} spot whose point you deleted by hand stays out.",
         "{n} spots whose points you deleted by hand stay out.")));
       if (ch.legacy) sheet.appendChild(mk("div", C.muted, tn(ch.legacy,
-        "{n} run from an earlier version stays as it is: its spots were never checked for a tag come off the robot, so none of them is added now.",
-        "{n} runs from an earlier version stay as they are: their spots were never checked for a tag come off the robot, so none of them is added now.")));
+        "{n} run from an earlier version stays as it is: its spots were never checked for a tag come off the robovac, so none of them is added now.",
+        "{n} runs from an earlier version stay as they are: their spots were never checked for a tag come off the robovac, so none of them is added now.")));
       const row = mk("div", C.row);
       row.append(button(t("Apply to earlier runs"), doing(async () => {
-        if (!confirm(t("Apply this choice to the earlier runs? Calibration is backed up first, and you can undo it here."))) return null;
+        if (!confirm(t("Apply this level to the earlier runs? Calibration is backed up first, and you can undo it here."))) return null;
         return call("vacuum_robot_use_apply", {});
       }, (r) => (r ? t("Earlier runs changed: {added} points added, {removed} taken out.", r.done) : null)), true),
       button(t("Leave them as they are"), doing(() => call("vacuum_robot_use_apply", { leave: true }))));
@@ -557,16 +713,16 @@ export function openRobovacCard(api, info){
       const r = s.run;
       sheet.appendChild(mk("div", "font-size:13px;font-weight:700",
         t("Running in {room}: spot {n} of {total}, {added} added, {skipped} skipped", { room: r.at_room || "…", n: r.spot, total: r.spots, added: r.added, skipped: r.skipped })));
-      if (r.timer_soon) sheet.appendChild(mk("div", C.warn, t("A Valetudo timer starts the robot at {time} UTC: the run ends there if it is still going.",
+      if (r.timer_soon) sheet.appendChild(mk("div", C.warn, t("A Valetudo timer starts the robovac at {time} UTC: the run ends there if it is still going.",
         { time: String(r.timer_soon).slice(11, 16) })));
-      sheet.appendChild(button(t("Stop"), doing(() => call("vacuum_run_stop"), t("Stopping: the robot goes back to its dock")), true));
+      sheet.appendChild(button(t("Stop"), doing(() => call("vacuum_run_stop"), t("Stopping: the robovac goes back to its dock")), true));
     } else {
       const row = mk("div", C.row), sel = mk("select", C.input);
       const all = mk("option", null, t("All rooms")); all.value = ""; sel.appendChild(all);
       for (const n of st.rooms || []) { const op = mk("option", null, n); op.value = n; sel.appendChild(op); }
       sel.value = st.room;
       sel.addEventListener("change", () => { st.room = sel.value; });
-      const ready = !!((drv ? drv.can_run : url) && map && !moved && tag.address && use && !(rs && rs.error));
+      const ready = !!((drv ? drv.can_run : url) && map && !moved && tag.address && level && !(rs && rs.error));
       // A kind PadSpan has never driven (driver.tested false): asked once, then sent again with the OK (robovac_works.js).
       const start = () => {
         const args = st.room ? { room: st.room } : {};
@@ -599,12 +755,12 @@ export function openRobovacCard(api, info){
       // takeover, or what the drives back could not settle); and apart, the ones too few receivers heard to check.
       const unchecked = Math.min(last.unchecked || 0, last.left_out || 0), unsure = (last.left_out || 0) - unchecked;
       if (last.state === "beacon_off") sheet.appendChild(mk("div", C.warn, tn(last.left_out || 0,
-        "The tag seems to have come off the robot: its readings stopped changing while the robot moved. The run ended there. The spot it could not trust was left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robot before the next run.",
-        "The tag seems to have come off the robot: its readings stopped changing while the robot moved. The run ended there. The {n} spots it could not trust were left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robot before the next run.")));
+        "The tag seems to have come off the robovac: its readings stopped changing while the robovac moved. The run ended there. The spot it could not trust was left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robovac before the next run.",
+        "The tag seems to have come off the robovac: its readings stopped changing while the robovac moved. The run ended there. The {n} spots it could not trust were left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robovac before the next run.")));
       else {
         if (unsure > 0) sheet.appendChild(mk("div", C.muted, tn(unsure,
-          "{n} spot was left out: it could not be confirmed that the tag rode on the robot there, so it never reached calibration.",
-          "{n} spots were left out: it could not be confirmed that the tag rode on the robot there, so none of them reached calibration.")));
+          "{n} spot was left out: it could not be confirmed that the tag rode on the robovac there, so it never reached calibration.",
+          "{n} spots were left out: it could not be confirmed that the tag rode on the robovac there, so none of them reached calibration.")));
         if (unchecked > 0) sheet.appendChild(mk("div", C.muted, tn(unchecked,
           "{n} spot could not be checked, so it was left out: too few receivers hear the tag here often enough to check it.",
           "{n} spots could not be checked, so they were left out: too few receivers hear the tag here often enough to check it.")));
@@ -620,10 +776,10 @@ export function openRobovacCard(api, info){
     // record and out of calibration, until an administrator answers here (vacuum_run.RunEngine.async_confirm).
     for (const r of (s.runs || []).filter(x => x.state !== "running" && x.held > 0)) {
       const when = String(r.started || "").slice(0, 16).replace("T", " ");
-      sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", t("Is the tag still on the robot?")));
+      sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", t("Is the tag still on the robovac?")));
       sheet.appendChild(mk("div", "font-size:12px", tn(r.held, "{n} spot from the run of {when} UTC waits for your answer.",
         "{n} spots from the run of {when} UTC wait for your answer.", { when })));
-      sheet.appendChild(mk("div", C.muted, t("PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was still on the robot. Yes adds them to calibration, No leaves them out; unanswered, they are left out after 7 days.")));
+      sheet.appendChild(mk("div", C.muted, t("PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was still on the robovac. Yes adds them to calibration, No leaves them out; unanswered, they are left out after 7 days.")));
       const row = mk("div", C.row);
       row.setAttribute("data-robovac", "held-" + r.id);
       row.append(

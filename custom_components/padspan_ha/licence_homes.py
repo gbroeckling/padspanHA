@@ -137,9 +137,17 @@ async def trial_start(hass: HomeAssistant, email: str) -> dict[str, Any]:
     return await _post(hass, "trial_start", {"email": email, "machine": await machine_id(hass)})
 
 
+class IncompleteAnswer(ValueError):
+    """The licence server answered something other than a JSON object: no answer to go by, as when it can't be
+    reached (key entry says the busy line, ws_forensics.ws_forensics_license_activate)."""
+
+
 async def _post(hass: HomeAssistant, action: str, body: dict[str, str]) -> dict[str, Any]:
     from .server_http import request  # noqa: PLC0415
     status, text = await request(hass, "POST", LICENCE_URL, params={"action": action, "product": "padspan"}, data=body)
     if status >= 400:
         raise RuntimeError(f"the licence server answered {status}")
-    return json.loads(text.lstrip("﻿"))   # the licence server prefixes a BOM
+    answer = json.loads(text.lstrip("﻿"))   # the licence server prefixes a BOM
+    if not isinstance(answer, dict):
+        raise IncompleteAnswer("not a JSON object")
+    return answer

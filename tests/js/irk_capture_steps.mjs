@@ -87,14 +87,14 @@ const DETECT = {
     && t.indexOf("1. Its name") < t.indexOf("2. Pair it") && !!find(path, '[data-capture="name"]') && !!find(path, '[data-capture="person"]'));
   const opts = find(path, '[data-capture="person"]').children.map(o => o.textContent);
   check("steps: the people to pick from are Home Assistant's", JSON.stringify(opts) === JSON.stringify(["Nobody in particular", "Kim", "Sam"]), opts);
-  check("steps: an iPhone pairs under Settings → Bluetooth", /On the iPhone, open Settings → Bluetooth/.test(find(path, '[data-capture="pair"]').textContent));
+  check("steps: an iPhone pairs under Settings → Bluetooth", /on the iPhone, open Settings → Bluetooth/.test(find(path, '[data-capture="pair"]').textContent));
   check("steps: then remove the pairing, and refresh before the next device",
     /Forget This Device/.test(find(path, '[data-capture="forget"]').textContent) && /4\. Once it's saved, remove the pairing/.test(t)
     && /5\. Before the next device/.test(t) && /Refresh BLE Identity/.test(find(path, '[data-capture="next"]').textContent));
   find(path, '[data-capture-kind="watch"]').click();
   ({ path } = s.draw());
   check("steps: an Apple Watch pairs under Health Devices, and is removed from the watch",
-    /On the watch, open Settings → Bluetooth and tap the ESP32 under Health Devices/.test(find(path, '[data-capture="pair"]').textContent)
+    /Heart Sensor.*on the watch, open Settings → Bluetooth and tap the ESP32 under Health Devices/.test(find(path, '[data-capture="pair"]').textContent)
     && /On the watch: Settings → Bluetooth/.test(find(path, '[data-capture="forget"]').textContent)
     && find(path, '[data-capture-kind="watch"]').attributes["aria-pressed"] === "true");
   check("steps: no Scan-for-devices button that never read the ESP32", !/Scan for IRK Capture devices/.test(t));

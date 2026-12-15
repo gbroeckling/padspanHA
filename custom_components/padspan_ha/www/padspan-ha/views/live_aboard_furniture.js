@@ -46,6 +46,8 @@ const { t: _translate } = await import(`./i18n.js${new URL(import.meta.url).sear
   .catch(() => ({ t: _fill }));
 let _inEnglish = false;
 const t = (s, v) => (_inEnglish ? _fill(s, v) : _translate(s, v));
+// The lifelike figure's shapes and its walk (views/figure_body.js): a sculpted head, limbs with their form, the gait.
+const BODY = await import(`./figure_body.js${new URL(import.meta.url).search}`);
 const TILE = 0.5;                       // a finish repeats every half metre
 const BOX_COLOR = "#9aa3ab";
 const BOX_SIZE = { width_m: [0.05, 6, 0.6], depth_m: [0.05, 6, 0.6], height_m: [0.02, 4, 0.6] };
@@ -298,10 +300,10 @@ export const FURNITURE = {
     sz([0.45, 0.8, 0.6], [0.4, 0.85, 0.62], [0.6, 1.1, 0.85]), [
       choice("door", () => t("Door"), ["glass", "solid"], "glass"),
     ]),
-  vacuum_dock: kind(() => t("Robot vacuum dock"), "device", "appliance", "dock", [() => t("Dock"), () => t("Robot")], ["#2b2d31", "#e9e9e6"],
+  vacuum_dock: kind(() => t("Robovac dock"), "device", "appliance", "dock", [() => t("Dock"), () => t("Robovac")], ["#2b2d31", "#e9e9e6"],
     sz([0.2, 0.6, 0.38], [0.3, 0.9, 0.55], [0.06, 0.6, 0.12]), [
       choice("dock", () => t("Dock"), ["small", "tower"], "small", { sizes: { small: { height_m: 0.12 }, tower: { height_m: 0.45 } } }),
-      choice("robot", () => t("Robot"), ["round", "d-shape"], "round"),
+      choice("robot", () => t("Robovac"), ["round", "d-shape"], "round"),
     ]),
   mower_dock: kind(() => t("Mower dock"), "device", "outdoor", "dock", [() => t("Dock"), () => t("Mower")], ["#3a3d40", "#e2611a"],
     sz([0.4, 1.2, 0.65], [0.6, 1.6, 1.0], [0.2, 1.0, 0.35]), [
@@ -965,6 +967,28 @@ function makeKit(THREE, quality, root){
       return k;
     },
     at(obj){ return api(obj, (look, g) => push(obj, look, g)); },
+    // A shape made elsewhere (a figure's limb or head: figure_body.js), with normals and a uv, placed like the rest.
+    geo(g, look, x = 0, y = 0, z = 0, rot = null, scl = null){
+      if (g.index === null) g.setIndex([...Array(g.attributes.position.count).keys()]);
+      add(look, place(THREE, g, x, y, z, rot, scl));
+    },
+    // A shape with a picture on it (a face): one mesh with a material and a texture of its own, freed with its piece.
+    // No canvas (nothing to draw on): the plain look.
+    pictured(g, canvas, look, x = 0, y = 0, z = 0){
+      if (!canvas) { this.geo(g, look, x, y, z); return null; }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      const F = FINISH[look.f] || FINISH.plain;
+      const mat = hi ? new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: F.r, metalness: F.m })
+        : new THREE.MeshLambertMaterial({ color: 0xffffff, map: tex });
+      mat.userData.ownPart = true; mat.userData.ownMap = tex;
+      const mesh = new THREE.Mesh(place(THREE, g, x, y, z), mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      target.add(mesh);
+      owns.push(mesh);
+      return mesh;
+    },
     own(look, fn, parent = target){
       const list = [];
       fn(api(parent, (_l, g) => list.push(g)));
@@ -2972,25 +2996,41 @@ export function disposePiece(group){
   if (!res || res.done) return;
   res.done = true;
   for (const g of res.geos) g.dispose();
-  for (const m of res.own) m.dispose();
+  for (const m of res.own) { if (m.userData && m.userData.ownMap) m.userData.ownMap.dispose(); m.dispose(); }
   for (const e of res.held) release(e);
   res.geos = []; res.own = []; res.held = [];
 }
 
 // ── the people figure ────────────────────────────────────────────────────────
-// A token, never a likeness: height, build (how wide), hair, colours, and
-// glasses or a cap. No face beyond two dots for eyes, which show where it faces.
+// Never a likeness: height, build (how wide), hair, colours, and glasses or a
+// cap. No face beyond two dots for eyes, which show where it faces.
+// Two ways to draw it (style): "simple", the token it always was (one smooth
+// body and a head), and "lifelike" (the owner, 2026-12-12: "why do the people
+// in the sims style map not look like these"): a body with arms and legs that
+// walks (poseFigure), in the clothes picked for it. A figure saved before then
+// has no style and stays the token it was; a new one starts lifelike (fresh).
+// A setting with only: "lifelike" shows on that body alone; one with ai: false
+// is never read off a photo (the style is a choice, a beard is a face).
 export const FIGURE = {
   name: "Person",
   params: [
+    choice("style", () => t("Figure"), ["simple", "lifelike"], "simple", { fresh: "lifelike", ai: false }),
     num("height_m", () => t("Height"), 1.0, 2.1, 0.01, 1.75),
     choice("build", "Build", ["slim", "medium", "broad"], "medium"),
-    choice("hair", () => t("Hair"), ["none", "short", "long", "bun"], "short"),
+    choice("hair", () => t("Hair"), ["none", "short", "long", "bun", "ponytail", "curly"], "short"),
+    bool("beard", () => t("Beard"), false, { only: "lifelike", ai: false }),
+    choice("top", () => t("Top style"), ["tee", "long", "hoodie", "jacket"], "long", { only: "lifelike" }),
+    choice("bottom", () => t("Bottom style"), ["trousers", "shorts", "skirt"], "trousers", { only: "lifelike" }),
     bool("glasses", () => t("Glasses"), false),
     bool("hat", () => t("Cap"), false),
   ],
-  colorNames: { get hair() { return t("Hair"); }, get skin() { return t("Skin"); }, top: "Top", get bottom() { return t("Bottom"); } },
-  colors: { hair: "#3a2a1a", skin: "#c8956d", top: "#224466", bottom: "#333333" },
+  colorNames: { get hair() { return t("Hair"); }, get skin() { return t("Skin"); }, top: "Top", get bottom() { return t("Bottom"); },
+                get shoes() { return t("Shoes"); }, get eyes() { return t("Eyes"); } },
+  colors: { hair: "#3a2a1a", skin: "#c8956d", top: "#224466", bottom: "#333333", shoes: "#2b2b2f", eyes: "#5b3a26" },
+  // The colours only the lifelike body shows.
+  colorOnly: { shoes: "lifelike", eyes: "lifelike" },
+  // The colours never read off a photo (the eyes are a face's).
+  colorNoAi: ["eyes"],
 };
 
 function clampFigure(params){
@@ -3033,9 +3073,166 @@ function drawHead(K, p, hr, hy, skin, hair, dark, c){
   }
 }
 
+// The lifelike body (rebuilt 2026-12-12, the owner: "not quality enough ... including the heads, no half measures"):
+// a trunk, limbs, hands and shoes skinned over cross-sections (figure_body.js loftGeo: a chest is fuller in front, a
+// calf has its bulge), a sculpted head with a painted face, ears and hair as a shell over the scalp, and clothes with
+// what makes them read (a collar, cuffs, a hood, a zip, a belt, socks, soles). Sizes are shares of the height H.
+// Joints, each a part of its own that the walk turns (figure_body.js gaitPose): the hips (body), the trunk (spine),
+// the head, and on each side shoulder → elbow and hip → knee → ankle.
+function drawPerson(K0, S, p, parts, THREE){
+  const H = p.height_m, c = p.colors, hi = K0.hi;
+  const skin = L(c.skin, "soft"), top = L(c.top, "fabric"), bottom = L(c.bottom, "fabric"), hair = L(c.hair, "soft"),
+        dark = L("#1d1d1f", "gloss"), shoe = L(c.shoes, "satin"), sole = L(mix(c.shoes, "#15151a", 0.62), "plain"),
+        trim = L(darken(c.top, 0.2), "fabric"), metal = L("#b9bec3", "metal");
+  const kid = clamp((1.6 - H) / 0.6, 0, 1);
+  const bk = { slim: 0.92, medium: 1, broad: 1.12 }[p.build], bd = { slim: 0.94, medium: 1, broad: 1.1 }[p.build];
+  const hr = (0.080 + 0.022 * kid) * H;                       // about half the head's height: a child's is bigger for its height
+  const eyeY = H - (BODY.HEAD_TOP + 0.22) * hr, chinY = eyeY + BODY.HEAD_CHIN * hr;
+  const ys = chinY - 0.03 * H, yh = (0.52 - 0.06 * kid) * H, T = ys - yh;       // shoulders, hips, the trunk between
+  const waist = 0.10 * H, Ts = T - waist;                     // the trunk turns at the waist; Ts: the shoulders above it
+  const ah = 0.045 * H, L1 = (yh - ah) * 0.515, L2 = yh - ah - L1;               // ankle height, thigh, shin
+  const ua = 0.165 * H, fa = 0.145 * H;
+  const bulk = p.top === "hoodie" ? 1.1 : p.top === "jacket" ? 1.07 : 1, tee = p.top === "tee";
+  const N = (n) => (hi ? n : Math.max(6, Math.round(n * 0.58)));
+  const loft = (K, look, rows, o = {}) => K.geo(BODY.loftGeo(THREE, rows.map(r => [r[0] * H, r[1] * H, r[2] * H, (r[3] || 0) * H, (r[4] || 0) * H, r[5]]),
+    { n: N(o.n || 12), rings: hi ? rows.length * 2 + 2 : rows.length + 1, sq: o.sq, caps: o.caps, axis: o.axis, flat: o.flat, floor: o.floor === undefined ? undefined : o.floor * H }), look);
+  const wide = (rows, kx, kz = kx) => rows.map(r => [r[0], r[1] * kx, r[2] * kz, r[3] || 0, (r[4] || 0) * kz, r[5]]);
+
+  const B = K0.child([0, yh, 0]);
+  // The hips, in what is worn below; under a skirt, the skirt.
+  if (p.bottom === "skirt") {
+    loft(B, bottom, wide([[-L1 / H * 0.80, 0.122, 0.108], [-L1 / H * 0.45, 0.114, 0.097], [0, 0.116, 0.084], [0.07, 0.097, 0.068], [0.108, 0.087, 0.062]], bk, bd), { n: 18, sq: 2.2 });
+  } else {
+    loft(B, bottom, wide([[-0.062, 0.030, 0.040], [-0.04, 0.082, 0.062], [0, 0.098, 0.072, 0, -0.004], [0.05, 0.094, 0.068], [0.108, 0.087, 0.062]], bk, bd), { n: 16, sq: 2.3 });
+  }
+  if (p.bottom === "trousers" && p.top !== "jacket" && p.top !== "hoodie") {
+    // A belt and its buckle, where the top is tucked in.
+    loft(B, L("#2a2320", "satin"), wide([[0.086, 0.0905, 0.0655], [0.108, 0.0895, 0.0645]], bk, bd), { n: 16, sq: 2.3, caps: 0 });
+    B.box(0.022 * H, 0.016 * H, 0.006 * H, 0, 0.097 * H, 0.0655 * H * bd, metal, 0.002 * H);
+  }
+  // The trunk: waist, ribs, a chest fuller in front, shoulders, and into the neck.
+  const Sp = B.child([0, waist, 0]), ts = Ts / H;
+  // Tucked in (a T-shirt, long sleeves) it starts at the waistband; worn out (a hoodie, a jacket) it hangs over the
+  // hips, clear of them.
+  const out = p.top === "jacket" || p.top === "hoodie", hem = p.top === "jacket" ? -0.075 : p.top === "hoodie" ? -0.05 : 0.008;
+  loft(Sp, top, wide([out ? [hem, 0.098, 0.073] : [hem, 0.084, 0.060], [0.03, 0.080, 0.060], [ts * 0.45, 0.092, 0.070, 0, 0, 1.08], [ts * 0.78, 0.104, 0.074, 0, 0, 1.12],
+                      [ts * 0.95, 0.106, 0.062], [ts + 0.008, 0.074, 0.048], [ts + 0.03, 0.040, 0.040]], bk * bulk, bd * bulk), { n: 18, sq: 2.4, caps: out ? 2 : 3 });
+  loft(Sp, skin, [[ts + 0.008, 0.037, 0.037], [ts + 0.045, 0.031, 0.033, 0, 0.004], [ts + 0.085, 0.034, 0.036, 0, 0.008]], { n: 10, caps: 0 });
+  const chest = 0.074 * bd * bulk * 1.12 * H;                // the chest's front
+  // A collar round the neck; a hoodie's hood lying on the back, its pocket and its strings; a jacket's stand-up
+  // collar, its zip and its pockets.
+  if (p.top === "hoodie") {
+    Sp.torus(0.046 * H, 0.016 * H, 0, Ts + 0.022 * H, -0.004 * H, top, [Math.PI / 2, 0, 0]);
+    loft(Sp, top, [[ts - 0.075, 0.05, 0.016, 0, -0.07], [ts - 0.02, 0.078, 0.03, 0, -0.068], [ts + 0.03, 0.066, 0.03, 0, -0.05]], { n: 10 });
+    Sp.box(0.105 * H * bk, 0.05 * H, 0.012 * H, 0, 0.035 * H, 0.062 * bd * bulk * H, trim, 0.005 * H);
+    for (const s of [-1, 1]) Sp.rod([s * 0.018 * H, Ts + 0.012 * H, chest * 0.78], [s * 0.022 * H, Ts - 0.07 * H, chest * 0.98], 0.0028 * H, L("#e9e6df", "soft"), 5);
+  } else if (p.top === "jacket") {
+    Sp.torus(0.044 * H, 0.012 * H, 0, Ts + 0.03 * H, 0, trim, [Math.PI / 2, 0, 0]);
+    Sp.rod([0, Ts - 0.005 * H, chest * 0.93], [0, hem * H + 0.01 * H, 0.066 * bd * bulk * H], 0.003 * H, metal, 5);
+    for (const s of [-1, 1]) Sp.box(0.045 * H, 0.008 * H, 0.008 * H, s * 0.055 * H * bk, 0.012 * H, 0.058 * bd * bulk * H, trim, 0.002 * H, [0, s * 0.35, s * -0.12]);
+  } else {
+    Sp.torus(0.037 * H, 0.0055 * H, 0, Ts + 0.02 * H, 0.002 * H, trim, [Math.PI / 2, 0, 0]);
+  }
+  // The head on the neck: sculpted, its face painted on (no page to paint on: plain skin), ears, hair.
+  const Hd = Sp.child([0, eyeY - yh - waist - 0.75 * hr, 0]), ey = 0.75 * hr;
+  const face = BODY.faceCanvas({ skin: c.skin, hair: c.hair, eyes: c.eyes }, { beard: p.beard, kid, size: hi ? 256 : 128 });
+  Hd.pictured(BODY.headGeo(THREE, hr, { nu: hi ? 30 : 16, nv: hi ? 24 : 12, kid }), face, skin, 0, ey, 0);
+  for (const s of [-1, 1]) Hd.geo(BODY.earGeo(THREE, hr, s, hi ? 8 : 5), skin, 0, ey, 0);
+  for (const g of BODY.hairGeo(THREE, hr, p.hair, { nu: hi ? 28 : 14, nv: hi ? 10 : 6, kid, under: p.hat })) Hd.geo(g, hair, 0, ey, 0);
+  if (p.glasses) {
+    // Two rims, the bridge between them and the arms back to the ears.
+    for (const s of [-1, 1]) {
+      Hd.torus(0.155 * hr, 0.02 * hr, s * 0.33 * hr, ey + 0.02 * hr, 0.80 * hr, dark);
+      Hd.rod([s * 0.485 * hr, ey + 0.04 * hr, 0.78 * hr], [s * 0.80 * hr, ey + 0.08 * hr, -0.08 * hr], 0.014 * hr, dark, 5);
+    }
+    Hd.rod([-0.175 * hr, ey + 0.05 * hr, 0.84 * hr], [0.175 * hr, ey + 0.05 * hr, 0.84 * hr], 0.014 * hr, dark, 5);
+  }
+  if (p.hat) {
+    // A cap: its crown over the hair, and its peak.
+    const cap = L(c.top, "fabric");
+    Hd.geo(BODY.loftGeo(THREE, [[0.40, 0.84, 0.90, 0, -0.05], [0.66, 0.82, 0.88, 0, -0.06], [0.92, 0.66, 0.72, 0, -0.07], [1.12, 0.36, 0.40, 0, -0.07], [1.20, 0.06, 0.07, 0, -0.07]]
+      .map(r => [r[0] * hr, r[1] * hr, r[2] * hr, 0, r[4] * hr]), { n: N(18), rings: hi ? 10 : 6, caps: 0 }), cap, 0, ey, 0);
+    Hd.geo(BODY.loftGeo(THREE, [[0.70, 0.62, 0.035, 0, 0.47], [1.05, 0.56, 0.03, 0, 0.44], [1.36, 0.36, 0.02, 0, 0.42]].map(r => [r[0] * hr, r[1] * hr, r[2] * hr, 0, r[4] * hr]),
+      { n: N(12), rings: hi ? 6 : 4, axis: "z", flat: true }), cap, 0, ey, 0);
+  }
+  // Arms: the shoulder's round, the upper arm, the forearm, a hand with its thumb. A T-shirt's sleeve ends above the
+  // elbow; the others reach the wrist, with a cuff.
+  const arms = [], ak = 0.3 + 0.7 * bk, sk = ak * (bulk > 1 ? 1.1 : 1.04);
+  const UPPER = [[-ua / H - 0.004, 0.021, 0.022], [-ua / H * 0.6, 0.025, 0.027], [-ua / H * 0.25, 0.029, 0.031], [0, 0.032, 0.033], [0.012, 0.028, 0.030]];
+  const FORE = [[-fa / H, 0.016, 0.018], [-fa / H * 0.55, 0.021, 0.022], [-fa / H * 0.2, 0.024, 0.025], [0.008, 0.022, 0.023]];
+  for (const s of [-1, 1]) {
+    const sho = Sp.child([s * 0.108 * H * bk * bulk, Ts * 0.95 - 0.014 * H, 0]);
+    if (tee) {
+      loft(sho, top, wide([[-ua / H * 0.5, 0.029, 0.031], [-ua / H * 0.25, 0.031, 0.033], [0, 0.033, 0.034], [0.012, 0.029, 0.031]], sk), { n: 10, caps: 2 });
+      loft(sho, skin, wide(UPPER.slice(0, 3), ak), { n: 10 });
+    } else loft(sho, top, wide(UPPER, sk), { n: 10 });
+    const elbow = sho.child([0, -ua, 0]), arm = tee ? skin : top;
+    loft(elbow, arm, wide(FORE, tee ? ak : sk), { n: 10 });
+    if (!tee) loft(elbow, trim, wide([[-fa / H - 0.002, 0.019, 0.021], [-fa / H + 0.016, 0.020, 0.022]], sk), { n: 10, caps: 0 });
+    // The hand: flat to the thigh, the thumb to the front.
+    const wy = -fa / H;
+    loft(elbow, skin, [[wy - 0.106, 0.007, 0.011], [wy - 0.078, 0.012, 0.024], [wy - 0.038, 0.013, 0.027, 0, 0.003], [wy - 0.004, 0.012, 0.019]], { n: 8 });
+    loft(elbow, skin, [[wy - 0.066, 0.006, 0.007, 0, 0.034], [wy - 0.040, 0.008, 0.009, 0, 0.031], [wy - 0.012, 0.008, 0.009, 0, 0.019]], { n: 6 });
+    arms.push({ s, shoulder: sho.obj, elbow: elbow.obj });
+  }
+  // Legs: thigh, shin with its calf, and a shoe on its sole. Trousers to the ankle; shorts to above the knee, over a
+  // sock; bare under a skirt.
+  const legs = [], lk = 0.25 + 0.75 * bk, l1 = L1 / H, l2 = L2 / H, bare = p.bottom !== "trousers";
+  const THIGH = [[-l1 - 0.004, 0.038, 0.040], [-l1 * 0.65, 0.046, 0.048], [-l1 * 0.3, 0.055, 0.057], [0, 0.060, 0.062, 0, -0.004], [0.03, 0.050, 0.052]];
+  const SHIN = [[-l2, 0.024, 0.026], [-l2 * 0.7, 0.030, 0.034, 0, -0.004], [-l2 * 0.35, 0.038, 0.042, 0, -0.007], [0, 0.040, 0.041], [0.012, 0.034, 0.036]];
+  for (const s of [-1, 1]) {
+    const hip = B.child([s * 0.05 * H * bk, 0, 0]);
+    if (p.bottom === "shorts") {
+      loft(hip, bottom, wide([[-l1 * 0.62, 0.052, 0.054], [-l1 * 0.3, 0.060, 0.062], [0, 0.065, 0.066, 0, -0.004], [0.03, 0.054, 0.056]], lk), { n: 12, caps: 2 });
+      loft(hip, skin, wide(THIGH.slice(0, 3), lk), { n: 12 });
+    } else loft(hip, bare ? skin : bottom, wide(THIGH, bare ? lk * 0.94 : lk * 1.04), { n: 12 });
+    const knee = hip.child([0, -L1, 0]);
+    loft(knee, bare ? skin : bottom, wide(SHIN, bare ? lk : lk * 1.05), { n: 12 });
+    if (bare) loft(knee, L("#ecebe6", "fabric"), wide([[-l2 - 0.004, 0.027, 0.029], [-l2 + 0.04, 0.0305, 0.034, 0, -0.004]], lk), { n: 12, caps: 0 });
+    const ankle = knee.child([0, -L2, 0]), a0 = -ah / H;
+    loft(ankle, shoe, [[-0.042, 0.018, 0.018, 0, a0 + 0.022], [-0.026, 0.027, 0.026, 0, a0 + 0.029], [0, 0.030, 0.030, 0, a0 + 0.032], [0.04, 0.033, 0.022, 0, a0 + 0.024],
+                       [0.072, 0.032, 0.016, 0, a0 + 0.018], [0.094, 0.020, 0.010, 0, a0 + 0.012]], { n: 12, axis: "z", floor: a0 + 0.004 });
+    loft(ankle, sole, [[-0.044, 0.020, 0.004, 0, a0 + 0.004], [-0.026, 0.029, 0.004, 0, a0 + 0.004], [0, 0.032, 0.004, 0, a0 + 0.004], [0.04, 0.035, 0.004, 0, a0 + 0.004],
+                       [0.072, 0.034, 0.004, 0, a0 + 0.004], [0.096, 0.022, 0.004, 0, a0 + 0.004]], { n: 12, axis: "z", sq: 3, flat: true });
+    legs.push({ s, hip: hip.obj, knee: knee.obj, ankle: ankle.obj });
+  }
+  // stride: how far it goes on one whole turn of the walk (a step with each leg), so its feet do not slide; a skirt
+  // takes shorter steps.
+  parts.joints = { body: B.obj, spine: Sp.obj, head: Hd.obj, legs, arms, y0: yh, L1, L2, ah, ball: 0.066 * H, lift: 0.055 * H,
+                   stride: (p.bottom === "skirt" ? 0.5 : 0.62) * H };
+  BODY.gaitPose(parts.joints, 0, 0);
+}
+
+/** A lifelike figure in its walk (figure_body.js gaitPose): phase (rad) one whole turn for a step with each leg,
+ *  amount 0 (standing) to 1 (in full stride). A foot on the floor stays where it was put while the body passes over
+ *  it, its heel rising before it leaves; the hips, the trunk, the head and the arms move with the stride. breath: a
+ *  slow clock (rad) for someone standing in a card's preview. False for a simple figure, which has no joints. */
+export function poseFigure(group, phase = 0, amount = 0, breath = null){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? BODY.gaitPose(J, phase, amount, breath) : false;
+}
+
+/** A lifelike figure sitting on a seat seatH m high (k 0 standing to 1 seated: BODY.sitPose); false for any other. */
+export function poseFigureSit(group, seatH, k = 1){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? BODY.sitPose(J, seatH, k) : false;
+}
+/** A lifelike figure in one of its idle moments (BODY.idlePose: kind, p 0..1); false for any other. */
+export function poseFigureIdle(group, kind, p){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? BODY.idlePose(J, kind, p) : false;
+}
+
+/** How far a lifelike figure goes on one whole turn of its walk (m), or 0. */
+export function figureStride(group){
+  const J = group && group.userData && group.userData.parts && group.userData.parts.joints;
+  return J ? J.stride : 0;
+}
+
 export function buildFigure(THREE, params, opts){
   const p = clampFigure(params);
   const quality = opts && opts.quality === "high" ? "high" : "low";
   const H = p.height_m, S = { w: 0.44 * H, d: 0.32 * H, h: H };
-  return build(THREE, quality, (K) => drawFigure(K, S, p), S, p, [], { kind: "figure", recipe: p, fallback: false });
+  const draw = p.style === "lifelike" ? (K, _S, _p, _C, parts, T3) => drawPerson(K, S, p, parts, T3) : (K) => drawFigure(K, S, p);
+  return build(THREE, quality, draw, S, p, [], { kind: "figure", recipe: p, fallback: false });
 }

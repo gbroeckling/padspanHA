@@ -12,17 +12,18 @@ from __future__ import annotations
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from .ws_common import admin_if_enhanced_security
-from .const import DOMAIN, DATA_ADAPTIVE
+from .const import DOMAIN, DATA_ADAPTIVE, DATA_LOCATION_TRUTH
 from .quiet_errors import note as _quiet_error
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/adaptive_status_get"})
 @websocket_api.async_response
 async def ws_adaptive_status_get(hass: HomeAssistant, connection, msg) -> None:
-    """Return adaptive learning summary stats."""
+    """Return adaptive learning summary stats, and the rooms where the location checks hold it back."""
     ad = hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
     if ad:
-        connection.send_result(msg["id"], {"adaptive": ad.summary()})
+        truth = hass.data.get(DOMAIN, {}).get(DATA_LOCATION_TRUTH)
+        connection.send_result(msg["id"], {"adaptive": {**ad.summary(), "held_rooms": sorted(truth.wrong) if truth else []}})
     else:
         connection.send_result(msg["id"], {"adaptive": {}})
 

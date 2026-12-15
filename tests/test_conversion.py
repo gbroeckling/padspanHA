@@ -288,7 +288,8 @@ def test_the_panel_placements_are_wired() -> None:
     wn = panel[panel.index("  _whatsNewCard(){"):panel.index("  _trialMilestoneCard(")]
     assert 'trialOfferFromCtx(this._ctx(), "update_banner"' in wn
     # 2026-11-26: and not while the first-run question shows (views/first_question.js), the only card then.
-    i = panel.index('} else if (this.state.view === "overview" && !_fqDue) {')
+    # 2026-12-13: and never on a wall (the Overview as a wall screen shows no cards).
+    i = panel.index('} else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {')
     # Changed in review 2026-11-11 (item 10): the skip line back to Setup comes first in this branch, so read further.
     tail = panel[i:i + 4500]
     assert "this._trialMilestoneCard(_hasPositioned)" in tail and "_setupKnown && _posKnown" in tail
@@ -315,13 +316,18 @@ def test_trial_state_kept_takes_an_answer_from_either_side_and_the_earliest_sigh
     assert k({"house3d_free_card_done": True}, {})["house3d_free_card_done"] is True and k({}, {"house3d_free_card_done": True})["house3d_free_card_done"] is True
     # No thanks on the OS 2 Local for Control4 card (views/c4local.js): the install's answer, whichever side gave it.
     assert k({"c4local_offer_done": True}, {})["c4local_offer_done"] is True and k({}, {"c4local_offer_done": True})["c4local_offer_done"] is True
+    # The trial's end card (views/trial_end.js): shown, or No thanks, stays so whichever side has it.
+    for f in ("trial_end_week_done", "trial_end_day_done", "trial_end_no_thanks"):
+        assert k({f: True}, {})[f] is True and k({}, {f: True})[f] is True, f
     assert k({}, {}) == {"trial_nudge_done": False, "tester_nudge_done": False, "launch_card_done": False, "lifetime_card_done": False,
-                         "addon_sale_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False}, "no sighting on either side: nothing invented"
+                         "addon_sale_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False,
+                         "trial_end_week_done": False, "trial_end_day_done": False, "trial_end_no_thanks": False}, "no sighting on either side: nothing invented"
     assert k({"first_seen_ts": 2_000.0}, {"first_seen_ts": 1_000.0})["first_seen_ts"] == 1_000.0
     assert k({"first_seen_ts": 0}, {"first_seen_ts": 1_000.0})["first_seen_ts"] == 1_000.0
     for bad in (0, -5, None, "yesterday", True):
         assert k({"first_seen_ts": bad}, None) == {"trial_nudge_done": False, "tester_nudge_done": False, "launch_card_done": False, "lifetime_card_done": False,
-                         "addon_sale_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False}, bad
+                         "addon_sale_card_done": False, "house3d_free_card_done": False, "c4local_offer_done": False,
+                         "trial_end_week_done": False, "trial_end_day_done": False, "trial_end_no_thanks": False}, bad
 
 
 def test_a_restore_keeps_the_later_whats_new_version() -> None:

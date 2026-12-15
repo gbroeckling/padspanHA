@@ -78,7 +78,13 @@ const editFn = async (changes) => {
   server.file = next;
   return { data: clone(next), counts: {} };
 };
+// The robot's floors (robot_floors.py): its app's floor types, then its photos read (each call's stills logged).
+let ROBOT_MAP = null;
+const FLOOR_CALLS = [];
+const TYPES = { types: { Den: "wood" }, photos: 3, ai_task: "ai_task.local", ai_name: "Local AI", ai_local: true };
+const STILLS = { stills: { Den: { floor: "wood", colour: "#8a6a4a" } }, read: 3, photos: 3 };
 const callWS = async (msg) => {
+  if (msg.type === "padspan_ha/house3d_robot_floors") { FLOOR_CALLS.push(msg.stills); return clone(msg.stills ? STILLS : TYPES); }
   if (msg.type === "padspan_ha/house3d_get") return { data: clone(server.file), writable: true, counts: {} };
   if (msg.type === "padspan_ha/model_get") return clone(MODEL);
   if (msg.type === "get_states") return [];
@@ -91,7 +97,7 @@ const SENT = [];
 const FURNISH = { callWS, toast: () => {}, settings: { atlas_3d_enabled: true }, entities: {} };
 const P = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: new Set(), topFloorIds: topIds, quality: "low",
   telemetry: (n) => { SENT.push(n); }, states: {}, config: {}, bearing: 0, saveNorth: null, useApi: () => null, haStartedMs: 0,
-  load: async () => ({ data: clone(server.file) }), edit: editFn, furnish: FURNISH,
+  load: async () => ({ data: clone(server.file), ...(ROBOT_MAP ? { robot_map: clone(ROBOT_MAP) } : {}) }), edit: editFn, furnish: FURNISH,
   setTopFloor: (fid) => { topIds = new Set([fid]); poll(); }, ...over });
 function poll(){
   const card = document.createElement("div"), stage = document.createElement("div");
@@ -306,6 +312,42 @@ await tryCase("cleared: As drawn on each, and the house is exactly as before any
     && JSON.stringify([now.tops, now.cols, now.program, now.laid, now.two]) === JSON.stringify([plain.tops, plain.cols, plain.program, plain.laid, plain.two])
     && JSON.stringify(server.file.rooms) === "{}" && JSON.stringify(server.file.floors) === "{}",
     { now, plain, rooms: draft().rooms, floors: draft().floors, file: server.file });
+});
+
+// ── the robot's floors (2026-12-13) ─────────────────────────────────────────
+// The robot card's Floors from the robot (?robot=floors, the host's robotBuild {at, what}): Furnish presses its Floors
+// from the robot once: its app's floor types go in as one Undo, and its photos are offered in a panel. They are sent
+// only by that panel's Send, never by pressing Floors from the robot again.
+await tryCase("robot floors: the card's link presses Floors from the robovac once; its photos go only by the panel's Send", async () => {
+  const name = "robot floors: the card's link presses Floors from the robovac once; its photos go only by the panel's Send";
+  ROBOT_MAP = { floor_id: "main", png_base64: "iVBORw0KGgo=", w: 4, h: 4, to_m: [2.5, 0, 0, 0, 2, 0], dreame: true };
+  slot.detach(); poll(); await settle(40);
+  const n0 = FLOOR_CALLS.length;
+  over = { furnish: { ...FURNISH, robotBuild: { at: 2222, what: "floors" } } };
+  poll(); await settle(20);
+  const typed = clone(draft().rooms), panel = sheetEl().textContent, send = !!button("Send 3 photos", "la3d-sheet");
+  poll(); await settle(20);                                          // the same stamp again: not pressed again
+  const calls1 = FLOOR_CALLS.slice(n0);
+  click("Send 3 photos", "la3d-sheet"); await settle(20);
+  const calls2 = FLOOR_CALLS.slice(n0), coloured = clone(draft().rooms), open = sheetEl().classList.contains("on");
+  click("Undo", "la3d-tools"); await settle();
+  const undone = clone(draft().rooms);
+  check(name, JSON.stringify(calls1) === "[false]" && typed.Den && typed.Den.floor === "wood" && !typed.Living
+    && panel.includes("Colours from its photos") && panel.includes("Local AI") && send
+    && JSON.stringify(calls2) === "[false,true]" && coloured.Den.floor === "wood" && coloured.Den.floor_colour === "#8a6a4a" && !open
+    && undone.Den && undone.Den.floor === "wood" && !undone.Den.floor_colour,
+    { calls2, typed, panel, coloured, undone });
+});
+await tryCase("robot floors: Build ▾'s Floors from the robovac pressed twice sends no photos; a tap elsewhere closes its panel", async () => {
+  const name = "robot floors: Build ▾'s Floors from the robovac pressed twice sends no photos; a tap elsewhere closes its panel";
+  click("Discard", "la3d-tools"); await settle(20);
+  const n0 = FLOOR_CALLS.length, press = async () => { click("Build ▾", "la3d-tools"); await settle(); click("Floors from the robovac", "la3d-furmenu"); await settle(20); };
+  await press(); await press();
+  const calls = FLOOR_CALLS.slice(n0), offered = !!button("Send 3 photos", "la3d-sheet");
+  tapAt([2, 2]); await settle();
+  check(name, JSON.stringify(calls) === "[false,false]" && offered && !sheetEl().classList.contains("on") && !button("Send 3 photos", "la3d-sheet"),
+    { calls, offered });
+  over = {}; ROBOT_MAP = null;
 });
 
 console.log(JSON.stringify({ cases, failures, payloads }));

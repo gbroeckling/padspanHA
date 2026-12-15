@@ -30,7 +30,7 @@ from typing import Any
 
 IDS: tuple[str, ...] = (
     "house_3d", "alert_pulse", "shades", "edgecut", "room_switch", "lights_follow", "yesterday_home", "guest_tags",
-    "phone_tracking", "people_3d", "atlas_overview", "audio", "alarm_arm", "door_openers", "wifi_coverage", "heatmap",
+    "phone_tracking", "people_3d", "tell", "atlas_overview", "audio", "alarm_arm", "door_openers", "wifi_coverage", "heatmap",
     "thermostats", "day_replay", "vacation_mode", "house_presets", "themes", "showcase", "locate", "busy_times",
     "forensics", "power_teams", "wled_controls", "light_glow", "ai_plans", "robot_vacuum",
 )

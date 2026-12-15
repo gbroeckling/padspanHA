@@ -315,20 +315,20 @@ check("rooms: the floor's rooms from the floor model", up.map((r) => r.name).sor
   };
   localStorage.clear();
   const plain = await open(DATA);
-  check("robot: an answer without robot readings: no layer choice, no marks, no note",
+  check("robot: an answer without robovac readings: no layer choice, no marks, no note",
     !q(plain.root, '[data-wifi-layer="robot"]') && !robotMarks(plain.root).length && !q(plain.root, '[data-wifi="robot-note"]'));
   const on = await open(withRobot);
   const tog = q(on.root, '[data-wifi-layer="robot"]');
   check("robot: the layer choice, named with its band and floor level, on by default",
-    tog && text(tog) === "Robot (floor level, 2.4 GHz)" && /background:#1f3d2b/.test(tog.getAttribute("style") || ""), tog && text(tog));
+    tog && text(tog) === "Robovac (floor level, 2.4 GHz)" && /background:#1f3d2b/.test(tog.getAttribute("style") || ""), tog && text(tog));
   const marks = robotMarks(on.root);
   check("robot: a mark at each of this floor's readings, none for one without a signal", marks.length === 2
     && /M 1 0\.\d+/.test(marks[0]) && marks.every((m) => !/\b3 3\b/.test(m)), marks);
   check("robot: coloured by its own signal on the screen's scale", marks[0].includes(`fill="${W.colour(-62)}"`) && marks[1].includes(`fill="${W.colour(-81)}"`));
   check("robot: details give its own dBm, the access point, the access point's side when joined, and when",
-    /Robot at floor level: -62 dBm/.test(marks[0]) && /Access point: AP Garage/.test(marks[0]) && /AP Garage hears the robot at -71 dBm/.test(marks[0])
+    /Robovac at floor level: -62 dBm/.test(marks[0]) && /Access point: AP Garage/.test(marks[0]) && /AP Garage hears the robovac at -71 dBm/.test(marks[0])
     && marks[0].includes(new Date(1764000000 * 1000).toLocaleString()), marks[0]);
-  check("robot: not joined: no access point side said", /-81 dBm/.test(marks[1]) && !/hears the robot/.test(marks[1]), marks[1]);
+  check("robot: not joined: no access point side said", /-81 dBm/.test(marks[1]) && !/hears the robovac/.test(marks[1]), marks[1]);
   const note = q(on.root, '[data-wifi="robot-note"]');
   check("robot: a note under the layer: floor height, weaker than at hand height", note && /floor height/.test(text(note)) && /weaker than at hand height/.test(text(note)), text(note));
   // Not mixed in: the drawing without its marks is the drawing without the robot; the readings, rooms, counts and findings as before.
@@ -344,7 +344,7 @@ check("rooms: the floor's rooms from the floor model", up.map((r) => r.name).sor
   check("robot: each floor its own readings", robotMarks(up.root).length === 1 && /-70 dBm/.test(robotMarks(up.root)[0]) && !/Access point:/.test(robotMarks(up.root)[0]));
   const five = await open(withRobot, "main", "5");
   check("robot: on 5 GHz no marks, and the note says the readings are on 2.4 GHz",
-    !robotMarks(five.root).length && /None on this floor at 5 GHz: the robot's readings are at 2\.4 GHz/.test(text(q(five.root, '[data-wifi="robot-note"]'))));
+    !robotMarks(five.root).length && /None on this floor at 5 GHz: the robovac's readings are at 2\.4 GHz/.test(text(q(five.root, '[data-wifi="robot-note"]'))));
   // Turned off: remembered in this browser, also on the next visit; on again the same way.
   q(on.root, '[data-wifi-layer="robot"]').click();
   const off = W.render(on.ctx);
@@ -423,8 +423,8 @@ check("rooms: the floor's rooms from the floor model", up.map((r) => r.name).sor
   try {
     const got = await I.useLanguage({ locale: { language: "de" } }, ["aboard2"]);
     const de = await open(withRobot);
-    check("robot: in German, the layer and its note", got === "de" && text(q(de.root, '[data-wifi-layer="robot"]')) === "Roboter (Bodenhöhe, 2.4 GHz)"
-      && /Bodenhöhe/.test(text(q(de.root, '[data-wifi="robot-note"]'))) && /Roboter in Bodenhöhe: -62 dBm/.test(robotMarks(de.root)[0]), text(q(de.root, '[data-wifi-layer="robot"]')));
+    check("robot: in German, the layer and its note", got === "de" && text(q(de.root, '[data-wifi-layer="robot"]')) === "Saugroboter (Bodenhöhe, 2.4 GHz)"
+      && /Bodenhöhe/.test(text(q(de.root, '[data-wifi="robot-note"]'))) && /Saugroboter in Bodenhöhe: -62 dBm/.test(robotMarks(de.root)[0]), text(q(de.root, '[data-wifi-layer="robot"]')));
     const dm = await open(withMoving);
     const dtint = q(dm.root, '[data-wifi="map"]').innerHTML;
     check("moving: in German, its choice, its note and its details", text(q(dm.root, '[data-wifi-layer="robot-moving"]')) === "Beim Saugen"

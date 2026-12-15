@@ -26,9 +26,9 @@ check("none:unchanged", JSON.stringify(TR.wantedOf({ ...base, snapshot: { ...sna
 check("none:null", TR.vacuumOf(snap) === null && TR.vacuumOf(null) === null && TR.vacuumOf({ vacuum: { x_m: "x" } }) === null);
 const withVac = TR.wantedOf({ ...base, snapshot: { ...snap, vacuum: { x_m: 3.5, y_m: 4.25, floor_id: "main", ts: Date.now() / 1000 } } });
 const v = withVac.find(w => w.key === "vacuum");
-check("vac:drawn", v && v.x === 3.5 && v.y === 4.25 && v.floor_id === "main" && v.name === "Robot vacuum", v);
+check("vac:drawn", v && v.x === 3.5 && v.y === 4.25 && v.floor_id === "main" && v.name === "Robovac", v);
 check("vac:others-kept", JSON.stringify(withVac.filter(w => w.key !== "vacuum")) === before);
-check("vac:card", v && v.card.title === "Robot vacuum" && v.card.lines.includes("Seen just now"), v && v.card);
+check("vac:card", v && v.card.title === "Robovac" && v.card.lines.includes("Seen just now"), v && v.card);
 // Show tags and Show people both off: the robot alone, from the robot's own read (the owner, 2026-11-24).
 const off = TR.wantedOf({ ...base, tags: false, snapshot: { ...snap, vacuum: { x_m: 3.5, y_m: 4.25 } } });
 check("vac:tags-off", off.length === 1 && off[0].key === "vacuum", off.map(w => w.key));
@@ -40,9 +40,9 @@ check("vac:hold-said", v && v.card.lines.includes("Hold it for its card"), v && 
 // backend sends a number (only while it cleans or holds a clean paused), held to 0-99, a line on its card; none else.
 const at = { x_m: 3.5, y_m: 4.25, floor_id: "main", ts: Date.now() / 1000 };
 const vp = (progress) => TR.vacuumOf({ vacuum: { ...at, ...(progress === undefined ? {} : { progress }) } });
-check("progress:none", vp().badge === null && vp().pct === null && vp().card.lines.length === 3 && vp().name === "Robot vacuum", vp());
+check("progress:none", vp().badge === null && vp().pct === null && vp().card.lines.length === 3 && vp().name === "Robovac", vp());
 const p42 = vp({ pct: 42, source: "robot" });
-check("progress:badge", p42.badge === "42 %" && p42.pct === 42 && p42.name === "Robot vacuum"
+check("progress:badge", p42.badge === "42 %" && p42.pct === 42 && p42.name === "Robovac"
   && p42.card.lines[1] === "42 % of this clean done" && p42.card.lines.includes("Hold it for its card"), p42);
 check("progress:clamp", vp({ pct: 100 }).badge === "99 %" && vp({ pct: 140 }).badge === "99 %" && vp({ pct: -5 }).badge === "0 %"
   && vp({ pct: 41.6 }).badge === "42 %" && vp({ pct: 0 }).badge === "0 %", [vp({ pct: 100 }).badge, vp({ pct: -5 }).badge]);

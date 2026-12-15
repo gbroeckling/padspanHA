@@ -74,9 +74,14 @@ async function refresh(ctx){
   ctx.actions.renderRooms();
 }
 
+/** The map entities it can read: every camera, and each image entity with calibration_points (Roborock Custom Map's
+ *  map, rcm/image.py:478-482; Roborock's own map images have none); maps first. */
 function cameras(ctx){
-  const ids = Object.keys((ctx.hass && ctx.hass.states) || {}).filter(e => e.startsWith("camera."));
-  return ids.sort((a, b) => (b.includes("map") - a.includes("map")) || a.localeCompare(b));
+  const states = (ctx.hass && ctx.hass.states) || {};
+  const ids = Object.keys(states).filter(e => e.startsWith("camera.")
+    || (e.startsWith("image.") && "calibration_points" in ((states[e] && states[e].attributes) || {})));
+  const map = (e) => e.includes("map") || e.startsWith("image.");
+  return ids.sort((a, b) => (map(b) - map(a)) || a.localeCompare(b));
 }
 
 /** The waiting points, each with Reject (and Accept, when `accept`), and Reject all. */
@@ -115,7 +120,7 @@ function lockedPart(ctx, box, s, st){
   };
   const lk = s.link, wk = s.walker || {};
   if (lk && lk.enabled) box.appendChild(el("button", { class: "btn inline", "data-vacuum": "live-off", style: "align-self:flex-start",
-    onclick: () => set({ enabled: false, walker_enabled: false }) }, "Stop showing the robot on the maps"));
+    onclick: () => set({ enabled: false, walker_enabled: false }) }, "Stop showing the robovac on the maps"));
   else if (wk.enabled) box.appendChild(el("button", { class: "btn inline", "data-vacuum": "walker-off", style: "align-self:flex-start",
     onclick: () => set({ walker_enabled: false }) }, "Stop collecting calibration candidates"));
   pendingList(ctx, box, st.pending || [], false);
@@ -127,7 +132,7 @@ function lockedPart(ctx, box, s, st){
   if (s.run) box.appendChild(el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px" }, [
     el("span", {}, `A room location run is going: spot ${s.run.spot} of ${s.run.spots}, ${s.run.added} added`),
     el("button", { class: "btn inline", "data-vacuum": "stop", onclick: () => call("padspan_ha/vacuum_run_stop", {},
-      () => "Stopping: the robot goes back to its dock") }, "Stop")]));
+      () => "Stopping: the robovac goes back to its dock") }, "Stop")]));
   // Every run whose points are still in calibration, newest first, each undoable (the robovac card's own list).
   for (const r of (s.runs || []).filter(x => x.state !== "running" && !x.undone && x.points_kept > 0)) {
     const when = String(r.started || "").slice(0, 16).replace("T", " ");
@@ -144,8 +149,8 @@ function lockedPart(ctx, box, s, st){
       } }, "Undo")]));
   }
   if (lk) box.appendChild(el("button", { class: "btn inline", style: "align-self:flex-start", onclick: () => {
-    if (confirm("Unlink the robot? The imported map and rooms stay; the pending points stay too.")) set({ unlink: true, enabled: false, walker_enabled: false });
-  } }, "Unlink robot"));
+    if (confirm("Unlink the robovac? The imported map and rooms stay; the pending points stay too.")) set({ unlink: true, enabled: false, walker_enabled: false });
+  } }, "Unlink robovac"));
 }
 
 /** The row and, once opened, its panel. floorId: the Rooms card's floor. locked: without the Robot vacuum add-on,
@@ -169,12 +174,12 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   const row = el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" });
   row.appendChild(el("button", { class: "btn inline" + (st.open ? " primary" : ""),
     onclick: () => { st.open = !st.open; if (st.open && !st.status) refresh(ctx); else ctx.actions.renderRooms(); } },
-    locked ? "🤖 Robot vacuum" : "🤖 Import from a robot vacuum"));
+    locked ? "🤖 Robovac" : "🤖 Import from a robovac"));
   row.appendChild(locked
     ? el("span", { class: "muted", "data-vacuum": "addon", style: "font-size:11px" },
       `${locked.needs || ""} You can still turn its link off, reject its waiting points, and stop or undo a run.`.trim())
     : el("span", { class: "muted", style: "font-size:11px" },
-      t("Valetudo, or a robot in Home Assistant: line its map up with this floor (your rooms stay), or add it as a new floor plan.")));
+      t("Valetudo, or a robovac in Home Assistant: line its map up with this floor (your rooms stay), or add it as a new floor plan.")));
   wrap.appendChild(row);
   if (!st.open) return wrap;
 
@@ -209,7 +214,7 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       if (ours(ctx, st)) { st.preview = got; st.previewFloor = fl; }
     } catch (err) {
       if (ours(ctx, st)) st.preview = null;
-      ctx.toast("Robot map: " + ctx.helpers.errorText(err), true);
+      ctx.toast("Robovac map: " + ctx.helpers.errorText(err), true);
     }
     st.busy = false; ctx.actions.renderRooms();
   };
@@ -244,13 +249,13 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
   const p = st.preview;
   if (p) {
     const pv = el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start" });
-    pv.appendChild(el("img", { src: "data:image/png;base64," + p.png_base64, alt: "Robot map",
+    pv.appendChild(el("img", { src: "data:image/png;base64," + p.png_base64, alt: "Robovac map",
       style: "max-width:260px;max-height:200px;border-radius:4px;background:#fff" }));
     const info = el("div", { style: "display:flex;flex-direction:column;gap:4px;font-size:12px" });
     info.appendChild(el("div", {}, `${p.scale_x_m.toFixed(1)} × ${p.scale_y_m.toFixed(1)} m · ${p.rooms.length} room${p.rooms.length === 1 ? "" : "s"}${p.dock ? " · dock found" : ""}`));
     if (p.rooms.length) info.appendChild(el("div", { class: "muted" }, p.rooms.map(r => r.name).join(", ")));
     if (p.warnings.length) info.appendChild(el("div", { class: "muted", style: "font-size:11px" }, "Notes: " + p.warnings.join(" · ")));
-    const name = el("input", { type: "text", value: "Robot vacuum map", style: "font-size:12px" });
+    const name = el("input", { type: "text", value: "Robovac map", style: "font-size:12px" });
     // A floor that already has rooms: the robot is linked below; the picture alone, unlinked, adds no rooms unless ticked.
     const drawn = !!(p.floor && p.floor.empty === false);
     const rooms = el("input", { type: "checkbox" }); rooms.checked = !drawn;
@@ -260,18 +265,18 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       e.currentTarget.disabled = true;
       try {
         const r = await ctx.actions.wsCall("padspan_ha/vacuum_import_commit",
-          { floor_id: floorId, name: name.value.trim() || "Robot vacuum map", include_rooms: rooms.checked });
-        ctx.toast(`✔ Robot map added — ${r.rooms_added.length} room(s) added` +
+          { floor_id: floorId, name: name.value.trim() || "Robovac map", include_rooms: rooms.checked });
+        ctx.toast(`✔ Robovac map added — ${r.rooms_added.length} room(s) added` +
           (r.rooms_skipped.length ? `, ${r.rooms_skipped.length} already there (kept)` : ""));
         st.preview = null;
         await ctx.actions.mapsRefresh();
         await ctx.actions.modelRefresh();
         await refresh(ctx);
       } catch (err) { ctx.toast("Import failed: " + ctx.helpers.errorText(err), true); ctx.actions.renderRooms(); }
-    } }, drawn ? t("Add the picture only, without linking the robot, on {floor}", { floor: floorName(ctx, floorId) })
+    } }, drawn ? t("Add the picture only, without linking the robovac, on {floor}", { floor: floorName(ctx, floorId) })
       : t("Add as a new map on {floor}", { floor: floorName(ctx, floorId) })));
     info.appendChild(el("span", { class: "muted", style: "font-size:11px" },
-      "It is placed at the house's origin — line it up with your other plans in 3D Stack if you have them."));
+      "It is placed at the house's origin — line it up with your other plans in Mapping → Line up floors if you have them."));
     pv.appendChild(info);
     box.appendChild(pv);
     // A floor that already has rooms: the robot's map lined up with them, to link it keeping them (robovac_link.js
@@ -295,15 +300,20 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       catch (err) { ctx.toast(ctx.helpers.errorText(err), true); }
       refresh(ctx);
     };
-    const live = el("input", { type: "checkbox", onchange: (e) => set({ enabled: e.currentTarget.checked }) });
-    live.checked = !!lk.enabled;
-    box.appendChild(el("label", { style: "font-size:12px" }, [live, " Show the robot live on the maps (read every 10 s from ",
-      el("code", {}, lk.ref || "?"), ")"]));
-    // Off after a link: what it is for, so the step after the link is not missed.
-    if (!lk.enabled) box.appendChild(el("span", { class: "muted", "data-vacuum": "live-hint", style: "font-size:11px;color:#fbbf24" },
-      t("Tick this to see the robot on the Atlas. The Beacon improvement program on its card needs it too.")));
+    // A map that is only a picture (an image entity, Roborock Custom Map's) never says where the robot is.
+    if (String(lk.ref || "").startsWith("image.")) box.appendChild(el("span", { class: "muted", "data-vacuum": "no-live", style: "font-size:11px" },
+      t("Its map picture doesn't say where the robovac is, so it can't be shown live on the maps.")));
+    else {
+      const live = el("input", { type: "checkbox", onchange: (e) => set({ enabled: e.currentTarget.checked }) });
+      live.checked = !!lk.enabled;
+      box.appendChild(el("label", { style: "font-size:12px" }, [live, " Show the robovac live on the maps (read every 10 s from ",
+        el("code", {}, lk.ref || "?"), ")"]));
+      // Off after a link: what it is for, so the step after the link is not missed.
+      if (!lk.enabled) box.appendChild(el("span", { class: "muted", "data-vacuum": "live-hint", style: "font-size:11px;color:#fbbf24" },
+        t("Tick this to see the robovac on the Atlas. The Beacon improvement program on its card needs it too.")));
+    }
     if (s.live) box.appendChild(el("span", { class: "muted", style: "font-size:11px" },
-      `Robot now at ${s.live.x_m.toFixed(1)}, ${s.live.y_m.toFixed(1)} m on ${s.live.floor_id}`));
+      `Robovac now at ${s.live.x_m.toFixed(1)}, ${s.live.y_m.toFixed(1)} m on ${s.live.floor_id}`));
     // How its map was lined up, and reading it again to re-fit it (robovac_link.js refitPart).
     const refit = el("div", { style: "display:flex;flex-direction:column;gap:4px" });
     box.appendChild(refit);
@@ -311,18 +321,18 @@ export function vacuumImportBlock(ctx, floorId, locked = null){
       .then(L => L.refitPart(ctx, refit, lk, run))
       .catch(err => console.warn("PadSpan: robovac_link failed to load", err));
     const wk = s.walker || {};
-    const tag = el("input", { type: "text", placeholder: "Tag address on the robot (AA:BB:…)", value: wk.tag || "", style: "font-size:12px;min-width:200px" });
+    const tag = el("input", { type: "text", placeholder: "Tag address on the robovac (AA:BB:…)", value: wk.tag || "", style: "font-size:12px;min-width:200px" });
     const walk = el("input", { type: "checkbox", onchange: (e) => set({ walker_enabled: e.currentTarget.checked, walker_tag: tag.value.trim() }) });
     walk.checked = !!wk.enabled;
     walk.disabled = !lk.enabled;
     box.appendChild(el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px" },
-      [el("label", {}, [walk, " Collect calibration candidates from a tag riding on the robot"]), tag]));
+      [el("label", {}, [walk, " Collect calibration candidates from a tag riding on the robovac"]), tag]));
     box.appendChild(el("span", { class: "muted", style: "font-size:11px" },
-      "Where the robot stands still, the tag's readings wait here. Nothing goes into calibration until you accept it."));
+      "Where the robovac stands still, the tag's readings wait here. Nothing goes into calibration until you accept it."));
     pendingList(ctx, box, st.pending || [], true);
     box.appendChild(el("button", { class: "btn inline", style: "align-self:flex-start", onclick: () => {
-      if (confirm("Unlink the robot? The imported map and rooms stay; the pending points stay too.")) set({ unlink: true, enabled: false, walker_enabled: false });
-    } }, "Unlink robot"));
+      if (confirm("Unlink the robovac? The imported map and rooms stay; the pending points stay too.")) set({ unlink: true, enabled: false, walker_enabled: false });
+    } }, "Unlink robovac"));
   } else if (s && s.error) {
     box.appendChild(el("span", { class: "muted", style: "font-size:11px" }, s.error));
   }

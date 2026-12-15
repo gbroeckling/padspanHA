@@ -141,8 +141,10 @@ for (const st of [{ tier: "free" }, { tier: "bright" }, { tier: "free", pro_has_
     && E.proLifetimeOpen(lastMinute) && !E.proLifetimeOpen(end) && !E.proPassOpen(lastMinute) && E.proPassOpen(end)
     && E.proPrice(lastMinute) === "$45 CAD/year" && E.proPrice(end) === "$49 CAD/year" && E.PRO_PASS_PRICE === "$85 CAD",
     [E.proLifetimeWords(before), E.proLifetimeWords(dec1), E.proPrice(end)].join(" | "));
-  check("Bright Pro and the tester's two years end at the same moment",
-    E.brightProOpen(lastMinute) && !E.brightProOpen(end) && E.testerTerm(lastMinute) === "two years" && E.testerTerm(end) === "one year");
+  // Bright Pro and its changeover are no longer sold (the owner, 2026-12-05): no sale window or price left for them.
+  check("no Bright Pro sale; the tester's two years end at the switch",
+    !("brightProOpen" in E) && !("BRIGHT_PRICE" in E) && !("BRIGHT_UPGRADE_PRICE" in E)
+    && E.testerTerm(lastMinute) === "two years" && E.testerTerm(end) === "one year");
   check("from the end, every pitch says $49", (() => { const r = Date.now; try { Date.now = () => end; return proPitch({ tier: "free" }).cta.includes("$49 CAD/year"); } finally { Date.now = r; } })());
 }
 

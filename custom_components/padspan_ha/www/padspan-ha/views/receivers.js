@@ -32,6 +32,7 @@ const TSP = await import(`./tune_save_plan.js${new URL(import.meta.url).search}`
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
 
 // "Devices heard now": distinct addresses this receiver heard in the last minute.
 export const HEARD_NOW_S = 60;
@@ -337,6 +338,8 @@ export function render(ctx) {
       el("td", { "data-label": col.heard }, ago || el("span", { class: "muted" }, r.devices ? "—" : t("Not yet"))),
     ]);
     body.appendChild(tr);
+    const off = switchedOffLines(ctx, r.source);   // switched off in PadSpan for days, and still working
+    if (off) body.appendChild(el("tr", {}, el("td", { colspan: String(cols.length) }, off)));
   }
 
   const card = el("div", { class: "card" }, [bar]);

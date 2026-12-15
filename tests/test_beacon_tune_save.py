@@ -264,6 +264,11 @@ class TestBeaconTuneFlows:
         assert out["calls"] == ["entity:device_tracker.hall", "ble:AA:BB:CC:DD:EE:01"]
         assert out["toasts"] == []
 
+    def test_a_beacon_put_somewhere_is_read_there_with_auto_cal_off(self):
+        out = _flows()["autoCalOff"]
+        assert out["captures"] == ["ibeacon:door"] * 2 and out["calls"] == []
+        assert all(t.endswith("; its 60 s calibration still runs") for t in out["toasts"]) and len(out["toasts"]) == 2
+
     def test_save_names_what_it_held_back(self):
         out = _flows()["saveHeld"]
         assert out["calls"] == []

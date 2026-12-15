@@ -1862,7 +1862,7 @@ export function render(ctx) {
   ovGapLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   ovGapLbl.textContent = String(ctx.state._overviewFloorGap);
   const ovGapSlider = document.createElement("input");
-  ovGapSlider.type="range"; ovGapSlider.min="60"; ovGapSlider.max="340"; ovGapSlider.step="10";
+  ovGapSlider.type="range"; ovGapSlider.min="60"; ovGapSlider.max="420"; ovGapSlider.step="10";
   ovGapSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
   ovGapSlider.value = String(ctx.state._overviewFloorGap);
   ovGapSlider.addEventListener("input",()=>{
@@ -1887,7 +1887,7 @@ export function render(ctx) {
   ovHorizLbl.style.cssText = "font-size:12px;color:#94a3b8;min-width:36px;display:inline-block;text-align:right";
   ovHorizLbl.textContent = String(ctx.state._overviewHorizGap);
   const ovHorizSlider = document.createElement("input");
-  ovHorizSlider.type="range"; ovHorizSlider.min="-120"; ovHorizSlider.max="120"; ovHorizSlider.step="10";
+  ovHorizSlider.type="range"; ovHorizSlider.min="-520"; ovHorizSlider.max="520"; ovHorizSlider.step="10";
   ovHorizSlider.style.cssText = "width:110px;accent-color:#52b788;vertical-align:middle;cursor:pointer";
   ovHorizSlider.value = String(ctx.state._overviewHorizGap);
   ovHorizSlider.addEventListener("input",()=>{

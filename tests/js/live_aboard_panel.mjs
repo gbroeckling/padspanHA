@@ -146,7 +146,7 @@ const P = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: 
   edit: H.edit, furnish: H.furnish, mapOnly: true, floorSteps: steps(), prefs,
   setTopFloor: (fid) => { H.calls.push(["top", fid]); H.top = fid; poll(); },
   people: { snapshot: () => H.snap }, tags: { snapshot: () => H.snap },
-  settings3d: H.settings, admin: H.admin, saveSetting: async (k, v) => { H.saved.push([k, v]); return true; } });
+  settings3d: H.settings, admin: H.admin, saveSetting: async (k, v) => { H.saved.push([k, v]); return true; }, tell: H.tell || null });
 let slot = null;
 function poll(){
   const c = document.createElement("div"), stage = document.createElement("div");
@@ -600,6 +600,26 @@ await tryCase("rest: at home and nothing moving, no frames and no timer", async 
   const s = S();
   check("rest: at home and nothing moving, no frames and no timer",
     s.frames === f0 && s.liveMs === 0 && !s.panel.armed && s.panel.atHome && pendingFrames() === 0, { frames: s.frames - f0, liveMs: s.liveMs, panel: s.panel });
+});
+
+// ── Tell a person on a person's card (views/tell.js; the host's tell) ───────
+await tryCase("tell: off, a person's card is Follow alone and reads nothing; on, Tell… beside it, and the card says it opened", async () => {
+  const base = { title: "Alice", lines: ["In Kitchen"] };
+  const off = slot._panel().cardOf("person.alice", base);
+  const opened = [], asked = [];
+  H.tell = { open: (eid) => opened.push(eid), card: (eid, el) => asked.push([eid, el.textContent]) };
+  poll(); await settle();
+  const on = slot._panel().cardOf("person.alice", base);
+  on.buttons[1].act();
+  const next = slot._panel().nextPerson();                    // the People chip opens the next person's card
+  H.tell = null; poll(); await settle();
+  const again = slot._panel().cardOf("person.alice", base);
+  check("tell: off, a person's card is Follow alone and reads nothing; on, Tell… beside it, and the card says it opened",
+    Object.keys(off).sort().join() === "buttons,lines,title" && off.buttons.length === 1 && off.buttons[0].text === "Follow"
+    && on.buttons.map(b => b.text).join() === "Follow,Tell…" && typeof on.opened === "function" && opened.join() === "person.alice"
+    && asked.length === 1 && asked[0][0] === next && /Follow.*Tell…/.test(asked[0][1])
+    && Object.keys(again).sort().join() === "buttons,lines,title" && again.buttons.length === 1,
+    { off: Object.keys(off), on: on.buttons.map(b => b.text), opened, asked, again: Object.keys(again) });
 });
 
 LA.releaseLiveAboardSlot("panel-home");
