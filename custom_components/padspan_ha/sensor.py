@@ -125,6 +125,7 @@ async def async_setup_entry(
         )
         by_label: dict[str, list[tuple[str, str]]] = {}
         alt_label: dict[str, list[str]] = {}
+        told_apart = {o["user_label"] for _k, o in items if o.get("ibeacon_shared")}
         for key, obj in items:
             by_label.setdefault(obj["user_label"], []).append((key, _stable_uid_key(hass, key, obj)))
             alt_label.setdefault(obj["user_label"], []).extend(alternates_of(key, obj))
@@ -155,7 +156,7 @@ async def async_setup_entry(
             elif key not in created:
                 uid = pick_uid_key(hass, "sensor", lambda u: [f"padspan_ha__{uid_safe(u)}__area",
                                                               f"padspan_ha__{uid_safe(u)}__distance"],
-                                   by_label[label], alt_label.get(label))
+                                   by_label[label], alt_label.get(label), plain_first=label in told_apart)
                 sensors: list[SensorEntity] = []
                 if _area_on:
                     s = PadSpanAreaSensor(coordinator, key, uid)
@@ -185,7 +186,7 @@ async def async_setup_entry(
                         uid = pick_uid_key(
                             hass, "sensor", lambda u: [f"padspan_ha__{uid_safe(u)}__dist__{uid_safe(source)}"],
                             by_label[label], alt_label.get(label),
-                            fallback=_lbl[0]._uid_key if _lbl else None)
+                            fallback=_lbl[0]._uid_key if _lbl else None, plain_first=label in told_apart)
                         s = PadSpanScannerDistanceSensor(coordinator, key, source, uid)
                         new.append(s)
                         label_scanner_sensors[label_pair] = s

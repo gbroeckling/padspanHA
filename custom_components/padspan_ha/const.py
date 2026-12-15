@@ -56,6 +56,7 @@ DATA_OBJECTS_CACHE = "objects_cache"            # in-memory enrichment cache (no
 # restart, and the decision falls back to address heuristics until the second
 # poll rebuilds it. See beacon_identity.decide_split().
 DATA_BEACON_LAST_MACS = "beacon_last_macs"
+DATA_SHARED_BEACONS = "shared_beacons"         # beacon_identity.SharedBeacons — the iBeacon ids several beacons send
 DATA_CALIBRATION = "calibration"
 DATA_ALERTS = "alerts"
 DATA_MOVEMENT = "movement"
@@ -101,6 +102,7 @@ MODEL_STORE_KEY = "padspan_ha.model"
 FABRIC_STORE_KEY = "padspan_ha.fabric"
 OBJECT_STORE_KEY = "padspan_ha.objects"
 FINDMY_STORE_KEY = "padspan_ha.findmy_bridge"   # findmy.py — which address each known Find My tag uses now
+SHARED_BEACONS_STORE_KEY = "padspan_ha.shared_beacons"   # shared_beacons.py — the iBeacon ids several beacons send, and which; no file until one is told apart
 LABEL_LINKS_STORE_KEY = "padspan_ha.label_links"   # label_follow.py — which address a named device uses on screen; what it may be, never who it is
 CALIBRATION_STORE_KEY = "padspan_ha.calibration"
 ALERTS_STORE_KEY = "padspan_ha.follow_alerts"

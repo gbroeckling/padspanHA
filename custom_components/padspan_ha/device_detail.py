@@ -68,6 +68,13 @@ def clean_name(raw: Any) -> str:
     return _clean_text(str(raw)) if raw else ""
 
 
+def is_generated_name(label: Any) -> bool:
+    """A label nobody typed: the "iBeacon e2c56db5 (00:0A:01)" PadSpan gives a
+    beacon that is followed without a name, or just an address."""
+    name = clean_name(label)
+    return not name or bool(_BEACON_NAME_RE.match(name))
+
+
 def broadcast_name(obj: dict[str, Any]) -> str:
     """The name a device itself broadcast, if `name` holds one. `name` can also be
     its address, your label (an iBeacon's), a generated "iBeacon xxxxxxxx", or

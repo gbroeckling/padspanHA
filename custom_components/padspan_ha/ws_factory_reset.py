@@ -37,6 +37,7 @@ from .const import (
     OBJECT_STORE_KEY,
     FINDMY_STORE_KEY,
     LABEL_LINKS_STORE_KEY,
+    SHARED_BEACONS_STORE_KEY,
     MAPS_STORE_KEY,
     MODEL_STORE_KEY,
     FABRIC_STORE_KEY,
@@ -329,6 +330,20 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
     except Exception as e:
         _LOGGER.warning("Factory reset: name links — %s", e)
         errors.append(LABEL_LINKS_STORE_KEY)
+
+    # ── 6d. Beacons told apart by address, though they send one id (shared_beacons.py) ──
+    try:
+        # The live Store too, as above: it may still hold a delayed save.
+        _old_sb = domain.pop("shared_beacons_store", None)
+        if _old_sb is not None:
+            await _old_sb.async_save({})
+        st = _St(hass, 1, SHARED_BEACONS_STORE_KEY)
+        await st.async_save({})
+        cleared += 1
+        domain.pop("shared_beacons", None)
+    except Exception as e:
+        _LOGGER.warning("Factory reset: shared beacons — %s", e)
+        errors.append(SHARED_BEACONS_STORE_KEY)
 
     # ── 7. AlertStore — reset to {} ───────────────────────────────────────
     try:

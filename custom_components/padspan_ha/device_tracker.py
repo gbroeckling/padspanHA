@@ -149,7 +149,8 @@ async def async_setup_entry(
                 uid = pick_uid_key(
                     hass, "device_tracker", lambda u: [f"padspan_ha__{uid_safe(u)}__tracker"],
                     [c for c, (_k, o) in zip(_uids, _same) if o.get("kind") in ("ble", "private_ble", "ibeacon")],
-                    [u for _k, u in _uids] + [a for k, o in _same for a in alternates_of(k, o)])
+                    [u for _k, u in _uids] + [a for k, o in _same for a in alternates_of(k, o)],
+                    plain_first=any(o.get("ibeacon_shared") for _k, o in _same))
                 entity = PadSpanDeviceTracker(coordinator, key, uid)
                 new.append(entity)
                 created.add(key)
