@@ -149,6 +149,41 @@ def test_a_restore_looks_again_once_everything_is_back():
     assert src.index("auto_points_restored(store_obj.data or {}, data)") < src.index("async_auto_points_once(")
 
 
+def _restored(monkeypatch, live, stores, points):
+    """A real restore (ws_backup) of these stores over a house with these settings and points."""
+    import homeassistant.helpers.storage as _hs
+    from custom_components.padspan_ha import ws_backup
+    from tests.test_conversion import _FakeStore, _run
+    from tests.test_telemetry import _hass as _thass
+    _FakeStore.saved = {}
+    monkeypatch.setattr(_hs, "Store", _FakeStore)
+
+    async def _backups(_h):
+        return {"backups": [{"id": "bk1", "created_at": "2026-11-01T00:00:00+00:00", "version": "0.38.200", "note": "", "map_images": {}, "stores": stores}]}
+    monkeypatch.setattr(ws_backup, "_load_backups", _backups)
+    h = _thass()
+    store = ss.SettingsStore.__new__(ss.SettingsStore)
+    store.hass, store.data = None, {**ss.DEFAULT_SETTINGS, **live}
+    store.store = SimpleNamespace(async_save=AsyncMock())
+    h.data[DOMAIN][DATA_SETTINGS] = store
+    h.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(data={"points": list(points), "model": {}}, rf_points_changed=lambda: None)
+    _run(ws_backup.ws_store_backup_restore(h, MagicMock(), {"id": 1, "backup_id": "bk1", "store_keys": list(stores)}))
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    return data["beacon_auto_calibrate"], data["beacon_auto_by"], len(h.data[DOMAIN][DATA_CALIBRATION].data["points"])
+
+
+def test_a_real_restore_of_an_older_backup(monkeypatch):
+    from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY, SETTINGS_STORE_KEY
+    old = {SETTINGS_STORE_KEY: {"quiet_mode": True, "beacon_auto_calibrate": True}}
+    with_points = {**old, CALIBRATION_STORE_KEY: {"points": [MINE, AUTO], "model": {}}}
+    # On a new house: the older house again, its points and all.
+    assert _restored(monkeypatch, {}, with_points, []) == (True, "kept", 2)
+    # Its settings alone, with none of those points here: still never starts.
+    assert _restored(monkeypatch, {}, old, [MINE]) == (False, "start", 1)
+    # Switched off here since: off it stays.
+    assert _restored(monkeypatch, {"beacon_auto_by": "chosen"}, with_points, [AUTO]) == (False, "chosen", 2)
+
+
 # ── off means off ────────────────────────────────────────────────────────────
 
 def _coord(**settings):
