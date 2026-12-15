@@ -113,8 +113,9 @@ points, the **Track Your Phone** card, and the map under **Your home**.
 **Advanced and Development** add **People in building** (click it to see how the number was
 reached) and, under the map, cards for Rooms, Objects, Bluetooth radios and Calibration. Their
 buttons open full lists: **View rooms list**, **All objects** and **Unidentified**, **View radios
-list**. Click a row for its details. **Clear unidentified** removes devices nobody has named or
-followed; they come back if heard again.
+list**. Click a row for its details. **Rooms** counts the rooms you have drawn (or Home Assistant's
+areas while none is drawn), and under it how many have a device in them now. **Clear unidentified**
+removes devices nobody has named or followed; they come back if heard again.
 
 **Quiet**, top right, hides devices nobody has named or followed, here and on the other screens. It
 changes what is shown, not what is tracked.

@@ -95,6 +95,8 @@ Kalibrierpunkte, die Karte **Dein Handy verfolgen** und unter **Dein Zuhause** d
 Zahl zustande kam) und unter der Karte die Karten Räume, Objekte, Bluetooth-Funkempfänger und
 Kalibrierung. Ihre Knöpfe öffnen ganze Listen: **Raumliste ansehen**, **Alle Objekte** und
 **Unerkannt**, **Empfängerliste ansehen**. Klick eine Zeile an, um ihre Details zu sehen.
+**Räume** zählt die Räume, die du gezeichnet hast (oder die Bereiche von Home Assistant, solange
+keiner gezeichnet ist), und darunter, in wie vielen gerade ein Gerät ist.
 **Unerkannte löschen** entfernt Geräte, die niemand benannt hat und denen niemand folgt; sie kommen
 wieder, wenn sie wieder gehört werden.
 

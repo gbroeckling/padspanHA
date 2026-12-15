@@ -10,7 +10,8 @@ the poll draws only the map again, after 20 s, with a device new in the
 snapshot; an open Track Your Phone card stays the same node and open;
 occupancy_estimate and companion_discover are not asked again by the poll;
 People in building asks again only once its 30 s are up, and the Overview drawn
-again within them shows the last answer.
+again within them shows the last answer. The Rooms card counts the house's
+rooms, and the ones with a device in them now on the line under it.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ def polled() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["found:", "map:", "cards:", "calls:", "people:"])
+@pytest.mark.parametrize("prefix", ["found:", "map:", "cards:", "calls:", "people:", "rooms:"])
 def test_the_poll_redraws_only_the_live_parts(polled, prefix) -> None:
     got = [k for k in polled["cases"] if k.startswith(prefix)]
     assert got, (prefix, sorted(polled["cases"]))

@@ -297,7 +297,13 @@ export function renderClassic(ctx){
 
   // Fallback counts based on roomTagMap (works in sample mode too).
   const roomTagMap = liveLoading ? {} : (ctx.state.roomTagMap || {});
-  const roomsCount = Object.keys(roomTagMap).length;
+  // Rooms: the house's own rooms, the drawn ones (or Home Assistant's areas while none is drawn). The room-tag map
+  // holds only the rooms with a device in them now (snapshot_builder leaves away devices out), so its count is its own line.
+  const _drawnRooms = Object.keys((ctx.state.model || {}).room_geometry_m || {});
+  const houseRooms = _drawnRooms.length ? _drawnRooms
+    : ((liveSnap && (liveSnap.rooms_discovered || []).length) ? liveSnap.rooms_discovered : Object.keys(roomTagMap));
+  const roomsCount = houseRooms.length;
+  const roomsInUse = Object.keys(roomTagMap).filter(r => (roomTagMap[r] || []).length).length;
   const tagsCount = (() => {
     const s = new Set();
     for(const r of Object.keys(roomTagMap)){
@@ -333,16 +339,14 @@ export function renderClassic(ctx){
     : "";
 
   // ---------- Modal helpers ----------
-  // The Rooms KPI's "View rooms list" modal: every room the tag map knows
-  // about (not just ones with a live object in them right now), with a
-  // followed-entity marker and a click-through to the same room detail
-  // view the iso map's own room click opens. Built from roomTagMap rather
-  // than the fabric's room_geometry_m so it still works before any room
-  // has been drawn on a map — a room only needs mapped entities to show up
-  // here, not geometry.
+  // The Rooms KPI's "View rooms list" modal: every room of the house
+  // (houseRooms), empty ones too, and any other room with a device in it
+  // now, with a followed-entity marker and a click-through to the same room
+  // detail view the iso map's own room click opens. It works before any
+  // room has been drawn: houseRooms is then Home Assistant's areas.
   function openRoomsList(){
     const body = el("div",{});
-    const rows = Object.keys(roomTagMap).sort().map((room)=>{
+    const rows = [...new Set([...houseRooms, ...Object.keys(roomTagMap)])].sort().map((room)=>{
       const eids = roomTagMap[room] || [];
       const hasFollowed = eids.some(eid => ctx.actions.followedHas(String(eid)));
       const roomLabel = el("td",{},[
@@ -361,7 +365,8 @@ export function renderClassic(ctx){
     });
 
     body.appendChild(el("div",{class:"controls"},[
-      el("span",{class:"badge"}, tn(roomsCount, "{n} room", "{n} rooms")),
+      el("span",{class:"badge"}, tn(rows.length, "{n} room", "{n} rooms")),
+      el("span",{class:"badge"}, t("{n} with a device in them now", { n: roomsInUse })),
       el("span",{class:"badge"}, tn(tagsCount, "{n} mapped entity", "{n} mapped entities"))
     ]));
 
@@ -3755,6 +3760,7 @@ export function renderClassic(ctx){
         el("div",{class:"k"}, t("Rooms")),
         el("div",{class:"v"}, liveLoading ? "--" : String(roomsCount)),
       ]),
+      liveLoading ? null : el("div",{style:"margin-top:-2px;color:#94a3b8;font-size:12px"}, t("{n} with a device in them now", { n: roomsInUse })),
       el("div",{class:"row ov-wall-hide"},[
         el("button",{class:"btn", style:"width:auto", onclick: openRoomsList}, t("View rooms list")),
       ])

@@ -14,6 +14,8 @@
 //   people   People in building asks again only once its 30 s are up, and
 //            the Overview drawn again within them (a settings save) shows
 //            the last answer instead of asking
+//   rooms    the Rooms card counts the house's rooms, with how many have a
+//            device in them now on its own line
 //
 // usage: overview_poll_redraw.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -171,6 +173,27 @@ try {
   const people3 = [third, ...all(third)].find(n => n.className === "card" && text(n).includes("People in building"));
   check("people: drawn again while the call is out, the new drawing asks nothing and shows the answer when it comes",
     asked === occ0 + 2 && !!people3 && text(people3).includes("Alex"), { asked, occ0, people: people3 && text(people3).slice(0, 300) });
+
+  // The Rooms card counts the house's rooms; the ones with a device in them now are a line under it.
+  const roomsCard = async () => {
+    const r = OV.render(ctx); await flush();
+    return [r, ...all(r)].find(n => n.className === "ov-kpi" && (n.children[0] || {}).textContent === "Rooms");
+  };
+  state.roomTagMap = { Kitchen: ["ble:1"], Porch: ["ble:2"] };
+  state.model = { ...MODEL, room_geometry_m: { Kitchen: {}, Den: {}, Bath: {}, Hall: {} } };
+  const drawn = await roomsCard();
+  check("rooms: the drawn rooms are counted, not the ones with a device in them, which are the line under it",
+    !!drawn && drawn.children[1].textContent === "4" && text(drawn.parentNode).includes("2 with a device in them now"), drawn && text(drawn.parentNode));
+  let modal = null; actions.openModal = (_title, b) => { modal = b; };
+  [...all(drawn.parentNode)].find(n => n.localName === "button" && n.textContent === "View rooms list").click();
+  const listed = modal ? all(modal).filter(n => n.localName === "tr").length - 1 : 0;
+  check("rooms: the list has every room, an empty one too, and one with a device that isn't drawn",
+    listed === 5 && text(modal).includes("Bath") && text(modal).includes("Porch"), { listed, text: modal && text(modal) });
+  state.model = MODEL;
+  state.live.snapshot = { ...state.live.snapshot, rooms_discovered: ["Kitchen", "Den", "Porch"] };
+  const areas = await roomsCard();
+  check("rooms: with none drawn, Home Assistant's areas are counted",
+    !!areas && areas.children[1].textContent === "3", areas && text(areas.parentNode));
 } catch (e) {
   failures.push({ name: "run", detail: String(e && e.stack || e).slice(0, 900) });
 }
