@@ -11,6 +11,7 @@
 const { deviceName, pickName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
 const locateView =
   await import(`./locate.js${new URL(import.meta.url).search}`);
 
@@ -339,9 +340,9 @@ function _buildStatus(ctx, el, helpBtn, chosen, haAreas, haFloors, ads, dataMode
   const statusBadge = obj.identified
     ? el("span", { class: "badge" }, t("identified"))
     : el("span", { class: "badge warn" }, t("unidentified"));
-  const knnBadge = obj.knn_confidence > 0
-    ? el("span", { class: "badge", style: "background:#1a3a2a;color:#52b788;border:1px solid #2d6a4f" },
-        t("Calibrated {pct}%", { pct: Math.round(obj.knn_confidence * 100) }))
+  const how = PL.placedLine(obj);
+  const knnBadge = how.text
+    ? el("span", { class: "badge", style: `background:#12241b;color:${how.colour};border:1px solid #2d6a4f` }, how.text)
     : null;
 
   // Rename button (inline — uses same tagObjectPrompt as Details modal)

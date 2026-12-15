@@ -2135,6 +2135,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos:
+                            obj.update(self._placed(key, _pos))
                             # Metres only: where the thing is, not where it lands
                             # on some photo. Drawing that is the panel's job.
                             obj["knn_confidence"] = _pos.get("confidence")
@@ -2191,6 +2192,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos_ib:
+                            obj.update(self._placed(key, _pos_ib))
                             obj["knn_confidence"] = _pos_ib.get("confidence")
                             if _pos_ib.get("x_m") is not None:
                                 obj["x_m"] = _pos_ib["x_m"]
@@ -4401,6 +4403,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             _QUIET_COUNTS["presence:smooth_tighten"] += 1
             return None
+
+    def _placed(self, key: str, pos: dict[str, Any]) -> dict[str, Any]:
+        """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "points" (its
+        calibration points' match) | "receivers" (the solve from their places), "floor_split": True where the two
+        answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points"."""
+        knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
+        out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
+        a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
+        if a and b and a != b:
+            out["floor_split"] = True
+        return out
 
     def _prefer_knn_now(self) -> bool:
         """positioning_pick_better is on and the held-out test chose k-NN."""

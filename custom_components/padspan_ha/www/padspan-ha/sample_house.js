@@ -145,7 +145,7 @@ export function snapshotOf(model, walkers, t, { source = "sample", generatedAt =
     const heard = heardBy(model, at.fid, at.x, at.y);
     return { key: w.key, kind: w.kind, name: w.name, user_label: w.name, identified: true, entity_id: w.eid || null,
              address: w.key, linked_entities: w.eid ? [w.eid] : [], x_m: at.x, y_m: at.y, floor_id: at.fid, room, age_s: 1,
-             knn_confidence: 0.8, rssi: heard.length ? heard[0].rssi : -62,
+             knn_confidence: 0.8, placed_by: "points", rssi: heard.length ? heard[0].rssi : -62,
              sources: heard.length ? heard.map(h => ({ source: h.source, rssi: h.rssi })) : [{ source: "demo_scanner", rssi: -62 }],
              // A tag lent to a guest for their stay: who has it (guest_tags.py snapshot_overlay).
              ...(w.guest ? { guest: clone1(w.guest) } : {}) };

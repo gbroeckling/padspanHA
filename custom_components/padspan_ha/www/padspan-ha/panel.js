@@ -699,6 +699,8 @@ function scannerStatus(radio, ads){
 // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
 const { roomColor, roomColorAlpha } =
   await import(`./views/room_color.js?b=${BUILD_ID}`);
+// How a device's spot was found, in words: one for every screen (views/placed.js).
+const { placedLine } = await import(`./views/placed.js?b=${BUILD_ID}`);
 // The object detail modal's "why is it here" evidence diagram (gap #2,
 // best-in-class roadmap) — a pure string builder, see its own header.
 const { buildEvidenceSvg, roomScoreBars } =
@@ -5119,13 +5121,9 @@ class PadSpanHaApp extends HTMLElement {
         statusItems.push(el("div", {class:"muted", style:"font-size:11px"},
           obj.room_unsure === "few_scanners" ? t("Room unsure: fewer than 3 scanners hear it") : t("Room unsure: no calibration point matches it well")));
       }
-      // KNN calibration confidence
-      if (obj.knn_confidence > 0) {
-        statusItems.push(el("div", {style:"display:flex;align-items:center;gap:8px;margin-top:2px"}, [
-          el("span", {style:"font-weight:600"}, t("Calibrated:")),
-          el("span", {style:"color:#52b788"}, t("{pct}% confidence", { pct: Math.round(obj.knn_confidence * 100) })),
-        ]));
-      }
+      // How its spot was found (views/placed.js)
+      const how = placedLine(obj);
+      if (how.text) statusItems.push(el("div", {style:`margin-top:2px;font-weight:600;color:${how.colour}`}, how.text));
       if (statusItems.length) {
         body.appendChild(el("div", {}, [
           el("div", {style:"font-weight:600;margin-bottom:4px"}, t("Status")),
@@ -5196,7 +5194,7 @@ class PadSpanHaApp extends HTMLElement {
 
     // "Why this room?" — the k-NN/RF room vote normalised to fractions
     // (gap #2, best-in-class roadmap), not just the single winning number
-    // the "Calibrated: X% confidence" line above already showed. A single
+    // the "Matches your calibration points" line above already showed. A single
     // room with 100% of the vote is not a "why" worth a bar chart.
     const roomBars = roomScoreBars(obj.room_scores);
     if (roomBars.length > 1) {

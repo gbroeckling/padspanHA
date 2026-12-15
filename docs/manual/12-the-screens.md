@@ -152,7 +152,9 @@ Where one person or thing is right now: a phone, a key fob, a tag, anything Blue
    address. The list is sorted by signal, strongest first. Picking one also adds it to your
    followed devices, so the Overview draws it as an amber marker.
 2. The card below says which room it is in now, its floor, and when a receiver last heard it. A
-   **Calibrated** badge with a percentage shows when its place comes from your calibration points.
+   badge says how its spot was found: **Matches your calibration points** with a percentage, **Placed from
+   what the receivers hear**, or **Floor unsure** when the two put it on different floors. The Overview's
+   maps say the same in a word under each device you follow.
 3. The **Location map** draws every room as a box, the tag a pulsing dot in its room. It is a room
    diagram, not your floor plan.
 

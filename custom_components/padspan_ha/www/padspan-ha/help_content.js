@@ -64,7 +64,7 @@ export function helpTexts() { return {
   follow_map: {
     title: t("Where the tag is now — the card and the room map"),
     body: [
-      t("The card under the search box says which room the tag is in now (\"Currently in\" in Basic mode, \"Current room\" in Advanced), its floor, and when a receiver last heard it. A \"Calibrated\" badge with a percentage appears when its place comes from your calibration points: the number is how sure that match is."),
+      t("The card under the search box says which room the tag is in now (\"Currently in\" in Basic mode, \"Current room\" in Advanced), its floor, and when a receiver last heard it. A badge says how its spot was found: \"Matches your calibration points\" with a percentage, \"Placed from what the receivers hear\", or \"Floor unsure\" when the two put it on different floors."),
       t("The \"Location map\" draws every room as a box, with your receivers as small green rings in the room they belong to. The tag's room has a stronger outline and the tag is a pulsing teal dot in it. It is a room diagram, not your floor plan: the Overview has the drawn house."),
       t("Both update every 5 seconds in Live mode, with no need to refresh."),
     ],

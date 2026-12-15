@@ -86,6 +86,7 @@ const { middleOf, spotIn } =
 // One device's marker never hides another's (marker_groups.js): markers that would
 // touch become one group with every name on one plate.
 const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
+const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
 
 // What the Overview tab actually drew, for the opt-in report (telemetry.py
 // OVERVIEW_SHOWN, held equal by tests/test_telemetry.py): the classic screen
@@ -1701,7 +1702,7 @@ export function renderClassic(ctx){
         // enough for it to be inside the covered building. The room named is
         // the nearest scanner's, or the outdoor area that hears it best.
         if(o.outside) parts.push(t("Outside the covered building"));
-        if(o.knn_confidence > 0) parts.push(t("Calibrated: {pct}%", { pct: Math.round(o.knn_confidence * 100) }));
+        if(PL.placedLine(o).text) parts.push(PL.placedLine(o).text);
         if(o.rssi != null) parts.push(`RSSI: ${o.rssi} dBm`);
         if(o.age_s != null){
           const a = Number(o.age_s);
@@ -1853,12 +1854,11 @@ export function renderClassic(ctx){
         const shownLbl = MG.shortName(fullLbl, _plateChars);
         const lblW = Math.min(shownLbl.length * (7*BEACON_F) + 10, _plateMax);
         const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
-        const confPct = hasKnn ? Math.round((o.knn_confidence || 0) * 100) : 0;
-        const confLabel = !hasKnn ? t("Room only") : confPct + "%";
-        const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 65));
+        const how = PL.placedWord(o), confLabel = how.text;
+        const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 90));
         const half = Math.max(lblW / 2, cW / 2, _bf(16));
         _marks.push({ key: _keyOf(o), o, layer: "followed", x: Math.round(bx), y: Math.round(by), outside: _t.outside,
-                      posConf, isAway, name, hasKnn, confPct, confLabel, shownLbl, lblW, cW,
+                      posConf, isAway, name, hasKnn, how, confLabel, shownLbl, lblW, cW,
                       box: { l: -half, r: half, t: -_bf(32), b: isAway ? _bf(16) : _bf(31) } });
       }
 
@@ -1929,7 +1929,7 @@ export function renderClassic(ctx){
       // A followed device alone: drawn as it always was.
       const _followedSvg = (m) => {
         const o = m.o, bx = m.x, by = m.y, isAway = m.isAway, posConf = m.posConf;
-        const confColor = !m.hasKnn ? "#64748b" : m.confPct >= 60 ? "#52b788" : m.confPct >= 30 ? "#f59e0b" : "#f87171";
+        const confColor = m.how.colour;
         const dotOp = isAway ? "0.35" : "0.97";
         const glowOp = isAway ? "0.08" : "0.18";
         const lblColor = isAway ? "#a0845c" : BEACON_CLR;
@@ -1951,7 +1951,7 @@ export function renderClassic(ctx){
           g += `<rect x="${bx-m.cW/2}" y="${by+_bf(18)}" width="${m.cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
           g += `<text x="${bx}" y="${by+_bf(28)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(m.confLabel)}</text>`;
           // Red warning ring only when truly bad (< 30% or no data)
-          if(m.confPct < 30){
+          if(m.how.poor){
             g += `<circle cx="${bx}" cy="${by}" r="${_bf(20)}" fill="none" stroke="${confColor}" stroke-width="1.5" stroke-dasharray="6,3" opacity="0.5"/>`;
           }
         }
@@ -2027,11 +2027,11 @@ export function renderClassic(ctx){
       const _LH = _bf(16);
       const _groupLines = (members) => members.map(m => {
         const away = m.isAway;
-        const pct = m.layer === "followed" && !away && m.hasKnn ? m.confPct + "%" : "";
+        const pct = m.layer === "followed" && !away && m.hasKnn ? m.how.text : "";
         const name = MG.shortName(m.name || "?", _plateChars) + (away ? " " + t("(Away)") : "")
           + (_guestName(m.o) ? " · " + t("Guest") : "");
         const color = away ? "#a0845c" : m.layer === "followed" ? BEACON_CLR : "#5eead4";
-        const pctColor = m.confPct >= 60 ? "#52b788" : m.confPct >= 30 ? "#f59e0b" : "#f87171";
+        const pctColor = m.how ? m.how.colour : "#94a3b8";
         const w = name.length * (7*BEACON_F) + (pct ? pct.length * (6.5*BEACON_F) + 8 : 0) + 12;
         return { m, name, pct, color, pctColor, w };
       });
