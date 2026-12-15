@@ -480,6 +480,7 @@ def evaluate(points: list[dict[str, Any]], *,
         return None
     # One test spot per beacon: its [auto] points are copies of one spot, and
     # scoring each of them would weigh that spot fifty times over the rest.
+    devs = {str(p.get("device_id") or "") for p in pts if _is_auto(p)}
     seen_dev: set[str] = set()
     spots: list[int] = []
     for i, p in enumerate(pts):
@@ -493,6 +494,10 @@ def evaluate(points: list[dict[str, Any]], *,
             continue
         if _is_auto(p):
             dev = str(p.get("device_id") or "")
+            # A beacon told apart from others with its iBeacon id (shared_beacons.py) has its older points under the id
+            # they shared and its newer ones under its own: one beacon still.
+            bare = ":".join(dev.split(":")[:4]) if dev.startswith("ibeacon:") else dev
+            dev = bare if bare in devs else dev
             if dev in seen_dev:
                 continue
             seen_dev.add(dev)
