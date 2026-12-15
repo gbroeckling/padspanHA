@@ -485,6 +485,18 @@ export function openRobovacCard(api, info){
     // Its cleaning presets to start, then its map and all its own settings (robovac_own.js), open: walls too.
     const pr = presetsToStart();
     if (pr) sheet.appendChild(pr);
+    // "New cleans start as" (robovac_mode.js; the owner, 2026-12-14): under what starts a clean, apart from the chips at
+    // the top, which set the robovac now. One joined row, so it doesn't read as those chips. On a wall too: there a
+    // start goes by it as well.
+    if (M && M.startRow) {
+      const seg = "flex:1 1 auto;min-height:40px;padding:6px;outline-offset:-3px;font-size:12px;font-weight:600;cursor:pointer;border:0;"
+        + "border-left:1px solid rgba(120,190,155,.3);";
+      const sr = M.startRow(mk, { box: "margin-top:14px", caption: "font-size:13px;font-weight:700", line: C.muted,
+        row: "display:flex;margin:6px 0;border:1px solid rgba(120,190,155,.3);border-radius:8px;overflow:hidden",
+        seg: `${seg}background:rgba(255,255,255,.03);color:rgba(226,240,232,.85)`, segOn: `${seg}background:#2d6a4f;color:#e2e8f0` },
+      drv, (mode) => doing(() => call("vacuum_robot_start_mode_set", { mode }))());
+      if (sr) sheet.appendChild(sr);
+    }
     if (O) for (const part of [O.mapPart(kit, s, st), O.settingsPart(kit, s, st)]) if (part) sheet.appendChild(part);
     // Setup and results: everything else, an administrator's, off a wall (they lead away or change calibration).
     if (wall) return;

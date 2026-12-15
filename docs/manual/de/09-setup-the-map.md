@@ -777,6 +777,16 @@ des Roboters, nach der jede Reinigung geht, wer sie auch startet. Einstellungen 
 lassen den Roboter nicht wischen; sie ändern nur, wie er wischt. Dieselbe Einstellung steht zuoberst
 in der Gruppe **Wischen** der eigenen Einstellungen des Roboters.
 
+Unter **Reinigen** auf der vollen Karte des Saugroboters ist **Neue Reinigungen starten mit** die
+feste Wahl für jede Reinigung, die PadSpan startet, von beiden Karten aus: **Saugen**, **Wischen**
+oder **Saugen + Wischen** (was der Saugroboter davon hat) oder **Zuletzt genutzt**, die
+Voreinstellung. Bei einer der ersten drei stellt PadSpan den Saugroboter kurz vor jeder neuen
+Reinigung auf diesen Modus, egal was die Knöpfe oben zeigen, und er bleibt danach darin. **Zuletzt
+genutzt** lässt seinen Modus, wie er ist. Reinigungen, die in der eigenen App des Saugroboters
+gestartet werden, ändert PadSpan nicht. Jeder Saugroboter hat seine eigene Wahl, ändern kann sie ein
+Administrator, und sie steht nur da, wo PadSpan den Modus über Home Assistant stellen kann (wie bei
+der Dreame-Integration).
+
 Während der Roboter saugt oder eine Reinigung angehalten hält, sagt die Statuszeile der Karte, wie
 weit die Reinigung ist („Saugt Küche · 42 %“), ein kleines Abzeichen neben dem Symbol des Roboters
 auf der flachen Karte sagt dasselbe, sein Name in 3D lautet „Saugroboter · 42 %“, und ein Tipp auf

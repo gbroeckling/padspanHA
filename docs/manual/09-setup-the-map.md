@@ -677,6 +677,14 @@ mop** too, and **Both at once** for the single pass that does the two together. 
 whoever starts it. Settings such as **Mop extend** don't make the robot mop; they only change how it
 mops. The same setting leads the **Mopping** group of the robot's own settings.
 
+Under **Clean** on the robovac's full card, **New cleans start as** is the standing choice for every
+clean PadSpan starts, from either card: **Vacuum**, **Mop** or **Vacuum + mop** (those the robovac
+has), or **Last used**, the default. With one of the first three, PadSpan sets the robovac to that
+mode just before each new clean, whatever the chips at the top say, and the robovac stays in it
+afterwards. **Last used** leaves its mode as it is. PadSpan doesn't change cleans started in the
+robovac's own app. Each robovac has its own choice, an administrator's to change, shown only where
+PadSpan can set the mode through Home Assistant (as with the Dreame integration).
+
 While the robot cleans, or holds a clean paused, the card's status line says how far the clean has
 got ("Cleaning Kitchen · 42 %"), a small badge beside the robot's icon on the flat map says the
 same, its name in 3D reads "Robot vacuum · 42 %", and a tap on the icon says "42 % of this clean

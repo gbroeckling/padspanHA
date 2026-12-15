@@ -1,1 +1,15 @@
-{}
+{
+"Cleaning mode": "Schoonmaakstand",
+"Vacuum": "Zuigen",
+"Mop": "Dweilen",
+"Vacuum + mop": "Zuigen + dweilen",
+"Vacuum, then mop": "Eerst zuigen, dan dweilen",
+"Both at once": "Beide tegelijk",
+"New cleans start as": "Nieuwe schoonmaakbeurten starten met",
+"Last used": "Laatst gebruikt",
+"Every clean PadSpan starts vacuums only, whatever mode the robovac was left in.": "Elke schoonmaakbeurt die PadSpan start, zuigt alleen, in welke stand de robotstofzuiger ook stond.",
+"Every clean PadSpan starts mops only, whatever mode the robovac was left in.": "Elke schoonmaakbeurt die PadSpan start, dweilt alleen, in welke stand de robotstofzuiger ook stond.",
+"Every clean PadSpan starts vacuums and mops, whatever mode the robovac was left in.": "Elke schoonmaakbeurt die PadSpan start, zuigt en dweilt, in welke stand de robotstofzuiger ook stond.",
+"PadSpan leaves the robovac's own mode as it is.": "PadSpan laat de eigen stand van de robotstofzuiger zoals die is.",
+"PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan verandert niets aan schoonmaakbeurten die in de eigen app van de robotstofzuiger zijn gestart."
+}

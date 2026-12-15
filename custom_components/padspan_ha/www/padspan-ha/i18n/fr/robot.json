@@ -1,1 +1,15 @@
-{}
+{
+"Cleaning mode": "Mode de nettoyage",
+"Vacuum": "Aspirer",
+"Mop": "Laver",
+"Vacuum + mop": "Aspirer + laver",
+"Vacuum, then mop": "Aspirer, puis laver",
+"Both at once": "Les deux à la fois",
+"New cleans start as": "Les nouveaux nettoyages démarrent en",
+"Last used": "Dernier utilisé",
+"Every clean PadSpan starts vacuums only, whatever mode the robovac was left in.": "Chaque nettoyage lancé par PadSpan aspire seulement, quel que soit le mode où le robot aspirateur est resté.",
+"Every clean PadSpan starts mops only, whatever mode the robovac was left in.": "Chaque nettoyage lancé par PadSpan lave seulement, quel que soit le mode où le robot aspirateur est resté.",
+"Every clean PadSpan starts vacuums and mops, whatever mode the robovac was left in.": "Chaque nettoyage lancé par PadSpan aspire et lave, quel que soit le mode où le robot aspirateur est resté.",
+"PadSpan leaves the robovac's own mode as it is.": "PadSpan laisse le mode du robot aspirateur tel quel.",
+"PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan ne change pas les nettoyages lancés dans l'application du robot aspirateur."
+}
