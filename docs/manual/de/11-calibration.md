@@ -231,7 +231,7 @@ deinen Schlüsseln. So nutzt PadSpan sie:
 Live-Positionen entstehen daraus, wo deine Empfänger sind, und aus dem Funkmodell: welche Entfernung das
 Signal jedes Empfängers bedeutet. PadSpan berechnet es ein, zwei Minuten nach einer Änderung an
 Kalibrierung, Empfängern oder Wänden von selbst neu. Jedes Mal prüft es die Rechenwege an deinen eigenen
-Kalibrierstellen, jede beim Test verborgen, und an den genauen Stellen des Roboters, wenn du welche
+Kalibrierstellen, jede beim Test verborgen, und an den genauen Stellen des Saugroboters, wenn du welche
 hast, und wechselt nur dort, wo ein anderer in deinem Haus deutlich besser abschneidet. Ein Haus mit zu
 wenigen Punkten für den Test behält, was es hatte. Im Reiter Modell sagt **Signal und Entfernung**,
 woraus es berechnet wurde und wie es abgeschnitten hat. Kein Kalibrierpunkt wird dabei je geändert.

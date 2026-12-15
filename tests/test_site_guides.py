@@ -247,13 +247,13 @@ def test_the_manual_says_what_the_robot_vacuum_guide_says() -> None:
     assert "einer, der kaum in die Speisekammer kommt, heißt vielleicht einfach Küche;" in de
     assert "follows it for its own rooms (a Viomi, a Midea or a Roborock M1S doesn't)" in en
     assert "hält sich bei seinen eigenen Räumen daran (ein Viomi, ein Midea oder ein Roborock M1S nicht)" in de
-    assert "Without any of these, the robot cleans **Full house** only" in en
-    assert "Ohne all das reinigt der Roboter nur **Ganzes Haus**" in de
-    for gone in ("a robot running Valetudo follows it", "need no setting up", "sends no map picture",
-                 "at its own address shows none", "A room the robot no longer has"):
+    assert "Without any of these, the robovac cleans **Full house** only" in en
+    assert "Ohne all das reinigt der Saugroboter nur **Ganzes Haus**" in de
+    for gone in ("a robovac running Valetudo follows it", "need no setting up", "sends no map picture",
+                 "at its own address shows none", "A room the robovac no longer has"):
         assert gone not in en, gone
-    for gone in ("ein Roboter mit Valetudo hält sich daran", "braucht niemand einzurichten", "schickt kein Kartenbild",
-                 "Adresse zeigt keine", "Einen Raum, den der Roboter nicht mehr hat"):
+    for gone in ("ein Saugroboter mit Valetudo hält sich daran", "braucht niemand einzurichten", "schickt kein Kartenbild",
+                 "Adresse zeigt keine", "Einen Raum, den der Saugroboter nicht mehr hat"):
         assert gone not in de, gone
 
 
@@ -272,12 +272,12 @@ def test_the_manual_scopes_the_robot_room_buttons_refusals_and_strike_throughs()
     de = " ".join((man / "de" / "09-setup-the-map.md").read_text(encoding="utf-8").split())
     assert "by the same names; with many rooms, their buttons scroll within the card." in en
     assert "unter denselben Namen; bei vielen Räumen lassen sich ihre Knöpfe in der Karte blättern." in de
-    assert "One of the robot's own rooms that it no longer has by that number and name is refused" in en
-    assert "den der Roboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab" in de
-    assert "One of the robot's own rooms that its map no longer has by that number is struck through" in en
-    assert ("Einer der eigenen Räume des Roboters, den seine Karte unter dieser Nummer nicht mehr hat, wird "
+    assert "One of the robovac's own rooms that it no longer has by that number and name is refused" in en
+    assert "den der Saugroboter unter dieser Nummer und diesem Namen nicht mehr hat, lehnt PadSpan ab" in de
+    assert "One of the robovac's own rooms that its map no longer has by that number is struck through" in en
+    assert ("Einer der eigenen Räume des Saugroboters, den seine Karte unter dieser Nummer nicht mehr hat, wird "
             "durchgestrichen") in de
-    for gone in ("eight room buttons", "(its map made again since)", "A room the robot's map no longer has"):
+    for gone in ("eight room buttons", "(its map made again since)", "A room the robovac's map no longer has"):
         assert gone not in en, gone
-    for gone in ("acht Raum-Knöpfe", "(seine Karte ist seitdem neu entstanden)", "Ein Raum, den die Karte des Roboters"):
+    for gone in ("acht Raum-Knöpfe", "(seine Karte ist seitdem neu entstanden)", "Ein Raum, den die Karte des Saugroboters"):
         assert gone not in de, gone

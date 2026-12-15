@@ -21,7 +21,7 @@ Whatever the settings, only an administrator can:
 - list, make, restore and delete backups, and factory reset;
 - add, remove, test or look for IRKs (phone keys);
 - add, replace, measure or delete floor plans (an uploaded picture, a blank plan or a scan), and
-  import a Sweet Home 3D or RoomPlan file, a robot vacuum's map or a PadSpan Bright house;
+  import a Sweet Home 3D or RoomPlan file, a robovac's map or a PadSpan Bright house;
 - the house layout's bigger steps: locking or unlocking a floor, re-anchoring or moving a plan,
   moving what was placed on a plan along with it, resetting the receiver and beacon positions, filing
   receivers into rooms, adding or deleting a Home Assistant area, and deleting an entity;

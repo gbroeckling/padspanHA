@@ -33,7 +33,7 @@ The other ways in:
   import on (**Settings → Features**), from a phone's room scan (`.usdz` or `.json`). Each door or
   window goes on the nearest wall; one with no wall near it is left out and counted. You see them
   first and pick what to keep.
-- **From the robot's map**: furniture your robot vacuum drove round ([below](#furniture-from-the-robot-vacuums-map)).
+- **From the robovac's map**: furniture your robovac drove round ([below](#furniture-from-the-robovacs-map)).
 - **People & devices**: below.
 
 ## Kitchens and bathrooms
@@ -64,56 +64,56 @@ kitchen island.
 - A piece with no room is left out, and the message says how many.
 - It is a first go to adjust. One **Undo** takes the whole set away.
 
-## Furniture from the robot vacuum's map
+## Furniture from the robovac's map
 
-A robot vacuum drives round your furniture, so its map has the furniture's footprint in it. With a
-robot vacuum linked to one of your floors ([chapter 9](09-setup-the-map.md#the-robots-map-on-a-floor-with-rooms);
-Robot Vacuum Import on), Furnish can read it:
+A robovac drives round your furniture, so its map has the furniture's footprint in it. With a
+robovac linked to one of your floors ([chapter 9](09-setup-the-map.md#the-robovacs-map-on-a-floor-with-rooms);
+Robovac Import on), Furnish can read it:
 
-- **Robot map**, beside **Build ▾**, shows the robot's map faintly under the house, and the shapes it
+- **Robovac map**, beside **Build ▾**, shows the robovac's map faintly under the house, and the shapes it
   drove round as dashed outlines (amber for a plain one): a bed, a sofa, a table and its chairs, a
-  counter run, a kitchen island. **Build ▾** has the same under **From the robot's map**.
-- A shape is offered once two or more of the robot's maps, after different cleans, show it, so a
-  chair pulled out for a day or a bag left on the floor is not. If the robot names furniture on its
-  map itself, those come first, by name (**The robot named it**).
+  counter run, a kitchen island. **Build ▾** has the same under **From the robovac's map**.
+- A shape is offered once two or more of the robovac's maps, after different cleans, show it, so a
+  chair pulled out for a day or a bag left on the floor is not. If the robovac names furniture on its
+  map itself, those come first, by name (**The robovac named it**).
 - Tap an outline and its card says what it most likely is (**Likely**, **Maybe** or **Not sure**),
   its room, its size and how many cleans saw it. Under **What is it?**, pick that kind, or another
-  under **Something else…**: it is placed at the robot's size and spot, with the kind's own height,
+  under **Something else…**: it is placed at the robovac's size and spot, with the kind's own height,
   to drag and change after. An island is offered as a base cabinet labelled Island.
 - **Place all plain ones**, under **Build ▾**, puts the clear-cut beds, sofas, tables and counters
   in at once; one **Undo** takes them all back.
-- **Size to the robot map**, on a piece you already placed over one of the shapes, gives it the
+- **Size to the robovac map**, on a piece you already placed over one of the shapes, gives it the
   shape's width and depth; it keeps its own height.
 - **Not furniture** forgets a shape (a bag, a box, a pet's bed) on this browser.
-- **Rugs.** A robot whose carpet sensor found rugs (a Dreame or MOVA robot through its Home
-  Assistant integration) offers each as a rug where it lies, named by the robot, from the first time
+- **Rugs.** A robovac whose carpet sensor found rugs (a Dreame or MOVA robovac through its Home
+  Assistant integration) offers each as a rug where it lies, named by the robovac, from the first time
   PadSpan reads its map, so the floor shows where it is carpet and where it is hard. A rug can be as
   big as the room; one under 0.3 m² is a speck of the sensor and left out, and so is a carpet deleted
-  in the robot's app. Only a carpet covering nearly all of its room (85 % or more) is that room's
+  in the robovac's app. Only a carpet covering nearly all of its room (85 % or more) is that room's
   fitted carpet; anything less is a rug.
 - **Doorways and openings**, under **Build ▾**, cuts into the walls each way from one room to the next
-  that the robot's map names: a **doorway** where it is about a door's width, an **opening** (no wall
+  that the robovac's map names: a **doorway** where it is about a door's width, an **opening** (no wall
   over it, floor to ceiling) where it is wider. One where a door, window or doorway is drawn already
-  is left out. A Dreame or MOVA robot's map lists them; for any other robot, PadSpan finds them on its
-  map: along each wall two rooms share, where the robot reached floor right across the wall line, it
+  is left out. A Dreame or MOVA robovac's map lists them; for any other robovac, PadSpan finds them on its
+  map: along each wall two rooms share, where the robovac reached floor right across the wall line, it
   drove through.
-- **Floors from the robot**, under **Build ▾**, gives each room that has no floor chosen yet the floor
-  type the robot's app keeps for it (tile or wood; a room a carpet of the robot's nearly covers is
-  carpet). A floor you chose yourself is never changed. If the robot says the same for every room, the
-  message says so: that is often only the robot's default. Where the robot keeps photos of what it finds
+- **Floors from the robovac**, under **Build ▾**, gives each room that has no floor chosen yet the floor
+  type the robovac's app keeps for it (tile or wood; a room a carpet of the robovac's nearly covers is
+  carpet). A floor you chose yourself is never changed. If the robovac says the same for every room, the
+  message says so: that is often only the robovac's default. Where the robovac keeps photos of what it finds
   on the floor (its obstacle pictures, switched on in its app or in Home Assistant), a panel says how
   many and which AI would read them (the one in **Settings → AI**); nothing is sent until you press its
   **Send** button. They can show people or pets, and a cloud AI is paid per photo by your own account.
-  The robot's card has **Floors from the robot** too, under **In 3D**: it opens Furnish and presses it. Up to eight photos, two a room, are read, five minutes at most, and it
+  The robovac's card has **Floors from the robovac** too, under **In 3D**: it opens Furnish and presses it. Up to eight photos, two a room, are read, five minutes at most, and it
   stops at the AI's first failure and says why.
-- A doorway the robot measured narrower than a door is drawn a door wide. An opening is a doorway with
+- A doorway the robovac measured narrower than a door is drawn a door wide. An opening is a doorway with
   no wall over it: tap it in **Edit** and **Over it** switches between **Wall** and **Nothing: an
   opening**.
 
-Nothing is kept until you press **Save**. PadSpan reads the robot's map after each clean and keeps
+Nothing is kept until you press **Save**. PadSpan reads the robovac's map after each clean and keeps
 only the shapes it found and one coarse copy of the latest map to draw under the house. A house
-without Furnish and a linked robot is not read. [Get the most out of your robot vacuum with
-PadSpan](https://padspan.traks.ca/guides/robot-vacuum/) shows this with the rest of the robot's
+without Furnish and a linked robovac is not read. [Get the most out of your robovac with
+PadSpan](https://padspan.traks.ca/guides/robot-vacuum/) shows this with the rest of the robovac's
 features.
 
 ## Floors and walls
@@ -178,7 +178,7 @@ gap up to that floor, and they open a hole in it.
 
 **This is a device…** links a piece to a Home Assistant entity, and it behaves like it: a lamp glows
 in its light's colour, a TV lights up while playing, a fan's blades turn, a washer shakes while it
-runs, a robot vacuum leaves its dock while working, a radiator glows while heating. If the entity is
+runs, a robovac leaves its dock while working, a radiator glows while heating. If the entity is
 renamed, the piece follows it; if it is deleted, the piece shows **Unlinked** and stays put.
 
 ## People

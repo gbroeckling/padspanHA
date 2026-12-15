@@ -827,7 +827,7 @@ def _command_schema(fn) -> ast.Dict | None:
 # missing. Every other command keeps its first sentence. A line here for a
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
-    "padspan_ha/vacuum_robot_start_mode_set": "The robot card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robot to first.",
+    "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
     "padspan_ha/area_add": "Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.",
     "padspan_ha/bright_import_status": "Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.",
@@ -839,7 +839,7 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/plan_build_rooms_read_again": "Reads the plans once more for a room the reads disagreed on; two reads out of three decide it.",
     "padspan_ha/plan_build_scale_undo": "Takes back the helper's scale, while nothing measured in metres has been added since.",
     "padspan_ha/radio_reset": "Clears everything PadSpan holds about one receiver, for a receiver replaced or moved.",
-    "padspan_ha/robot_area_map": "Ties the robot's rooms to the Home Assistant areas the robot card proposed, once someone confirms them there.",
+    "padspan_ha/robot_area_map": "Ties the robovac's rooms to the Home Assistant areas the robovac card proposed, once someone confirms them there.",
     "padspan_ha/rooms_overlap": "Which rooms are drawn over each other, for Mapping's Edit and Layout.",
     "padspan_ha/system_critics": "Health's list of problems, most serious first, with how often rooms are mistaken for each other.",
     "padspan_ha/tester_preview": "What a tester sign-up would send, shown before it is sent.",
@@ -870,6 +870,8 @@ WS_WHAT: dict[str, str] = {
 
 def _first_sentence(doc: str | None) -> str:
     text = " ".join((doc or "").split("\n\n")[0].split())
+    # The code's docstrings say robot; the manual says robovac, as the panel does.
+    text = re.sub(r"\brobot( vacuum)?(?=s?\b)", "robovac", text)
     m = re.match(r"(.+?[.!?])(\s|$)", text)
     text = m.group(1) if m else text
     if len(text) > 140:
@@ -1414,7 +1416,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "radio_map_enabled": ("Settings → Features", "Experimental Features", "Radio Map", "A signal-strength overlay on the floor plans, from calibration."),
     "distortion_map_enabled": ("Settings → Features", "Experimental Features", "Signal distortion map", "Shows where calibration and live readings disagree."),
     "roomplan_import_enabled": ("Settings → Features", "Experimental Features", "RoomPlan Import", "Mapping → Layout can import an Apple RoomPlan scan."),
-    "vacuum_import_enabled": ("Settings → Features", "Experimental Features", "Robot Vacuum Import", "Mapping → Layout can import a robot vacuum's map as a floor plan."),
+    "vacuum_import_enabled": ("Settings → Features", "Experimental Features", "Robovac Import", "Mapping → Layout can import a robovac's map as a floor plan."),
     "phone_wizard_enabled": ("Settings → Features", "Experimental Features", "Phone Setup Wizard", "A guided phone setup in the IRK Manager."),
     "iphone_irk_guide": ("Settings → Features", "Experimental Features", "iPhone Setup Path", "iPhones get the steps for their key (IRK). On for a new install."),
     "mac_rotation_bridging": ("Settings → Features", "Experimental Features", "MAC Rotation Bridging", "Links a device's old and new address when its address changes."),
@@ -1557,8 +1559,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "maps_iso_focus": ("Mapping → Line up floors", "Tilted map preview", "All floors", "The one floor shown; empty: all floors."),
     "hidden_map_ids": ("Mapping → Line up floors", "Floor Assignment & Ceiling Heights", "", "Floor plans with Show unticked: left out of the maps and Compare Maps."),
     "atlas_3d_carries": ("Live Aboard → Furnish", "People & devices", "", "Who carries which phone or tag. Kept in this home only."),
-    "robot_build_rugs": ("Live Aboard → Furnish", "From the robot's map", "Rugs", "What **Build furniture from its map** (the robot's card) and Furnish's **Place all plain ones** lay out from a robot's map: its rugs. On by default; the same switch on the robot's card."),
-    "robot_build_furniture": ("Live Aboard → Furnish", "From the robot's map", "Furniture", "The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robot's card says **Lay out its rugs**."),
+    "robot_build_rugs": ("Live Aboard → Furnish", "From the robovac's map", "Rugs", "What **Build furniture from its map** (the robovac's card) and Furnish's **Place all plain ones** lay out from a robovac's map: its rugs. On by default; the same switch on the robovac's card."),
+    "robot_build_furniture": ("Live Aboard → Furnish", "From the robovac's map", "Furniture", "The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robovac's card says **Lay out its rugs**."),
     # Not in the panel: changed by a service or command, or kept by PadSpan itself.
     "room_tag_map": (None, "service", "", "The objects that belong in each room: set by `padspan_ha.set_room_tag_map`."),
     "leak_sensor_choice": (None, "command", "", "One moisture sensor's leak choice, as Not a leak sensor, Count it again, Count it as a leak sensor and Back to automatic send it: an administrator's, made on the stored lists."),

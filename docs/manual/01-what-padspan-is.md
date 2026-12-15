@@ -109,9 +109,9 @@ These need only Home Assistant.
   what it will make** and **Make the rough house** ([chapter 9](09-setup-the-map.md#start-with-a-rough-house)).
 - **Any plan you have**: a picture or a photo of a sketch, a PDF, a blank floor of a size you type, a
   plan file from Easy Floorplan, a DXF or a Floorplanner file, a Sweet Home 3D file, a room scan from
-  an iPhone or iPad Pro with LiDAR (drawn to scale, nothing to measure), or a robot vacuum's map
+  an iPhone or iPad Pro with LiDAR (drawn to scale, nothing to measure), or a robovac's map
   (experimental). See [chapter 9](09-setup-the-map.md). From December 1, 2026, a LiDAR scan needs Pro
-  or the Advanced map creation add-on, and a robot vacuum's map Pro, the Robot vacuum add-on or a
+  or the Advanced map creation add-on, and a robovac's map Pro, the Robot vacuum add-on or a
   Bright Pro key.
 - **Rooms, floors and heights**: draw each room, set each floor's height, and give a room its
   ceiling height and split level.

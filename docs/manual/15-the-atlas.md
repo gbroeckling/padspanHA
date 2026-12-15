@@ -28,7 +28,7 @@ thermostats); **Vacation Mode & presets**; the **Looks pack** (Showcase with its
 Coast Forest and look presets, on the free map: shapes stay Pro's); **Advanced smart lighting**
 (power teams that follow the day, sleep and wake you, WLED's Advanced controls, Automorph, Fit room,
 Light spread, Scene, Ripple, Hide untouched, fixture shapes with their size and angle, and the type
-override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, **Robot vacuum** (the robot on the map and in 3D, with its card).
+override; placement stays Pro's until December 1, 2026); and, from December 1, 2026, **Robot vacuum** (the robovac on the map and in 3D, with its card).
 
 ## Getting there
 

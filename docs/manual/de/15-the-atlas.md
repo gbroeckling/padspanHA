@@ -33,7 +33,7 @@ kostenlosen Karte: Formen bleiben bei Pro); **Erweiterte smarte Beleuchtung** (P
 Tag folgen, schlafen gehen und dich wecken, die Advanced-Steuerung von WLED, Automorph, Fit room,
 Light spread, Scene, Ripple, Hide untouched, Leuchtenformen mit ihrer Größe und ihrem Winkel und das
 Festlegen der Art; Platzieren bleibt bis zum 1. Dezember 2026 bei Pro); und ab
-dem 1. Dezember 2026 **Saugroboter** (der Roboter auf der Karte und in 3D, mit seiner Karte).
+dem 1. Dezember 2026 **Saugroboter** (der Saugroboter auf der Karte und in 3D, mit seiner Karte).
 
 ## So kommst du hin
 

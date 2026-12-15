@@ -30,7 +30,7 @@ Assistant administrator can make, restore or delete one.
 - movement history, the last day of Traceback, and the last room of each device (Lost & Found)
 - the object history, and the Forensics sessions
 - what PadSpan remembers about each WLED device
-- Live Aboard's furniture and heights, sub-zones, the plan AI's suggestions and the robot vacuum link,
+- Live Aboard's furniture and heights, sub-zones, the plan AI's suggestions and the robovac link,
   each only if you have used it
 
 Not in a PadSpan backup: guest tags and their stays, a message waiting for someone (Tell a person),

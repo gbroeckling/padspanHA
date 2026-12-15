@@ -153,7 +153,7 @@ folding heading on that tab.
 | Experimental Features: Radio Map | off | on or off | A signal-strength overlay on the floor plans, from calibration. | `radio_map_enabled` |
 | Experimental Features: Signal distortion map | off | on or off | Shows where calibration and live readings disagree. | `distortion_map_enabled` |
 | Experimental Features: RoomPlan Import | off | on or off | Mapping → Layout can import an Apple RoomPlan scan. | `roomplan_import_enabled` |
-| Experimental Features: Robot Vacuum Import | off | on or off | Mapping → Layout can import a robot vacuum's map as a floor plan. | `vacuum_import_enabled` |
+| Experimental Features: Robovac Import | off | on or off | Mapping → Layout can import a robovac's map as a floor plan. | `vacuum_import_enabled` |
 | Experimental Features: Phone Setup Wizard | off | on or off | A guided phone setup in the IRK Manager. | `phone_wizard_enabled` |
 | Experimental Features: iPhone Setup Path | off | on or off | iPhones get the steps for their key (IRK). On for a new install. | `iphone_irk_guide` |
 | Experimental Features: MAC Rotation Bridging | off | on or off | Links a device's old and new address when its address changes. | `mac_rotation_bridging` |
@@ -315,8 +315,8 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Mapping → Line up floors | Tilted map preview: All floors | not set |  | The one floor shown; empty: all floors. | `maps_iso_focus` |
 | Mapping → Line up floors | Floor Assignment & Ceiling Heights | empty | a list | Floor plans with Show unticked: left out of the maps and Compare Maps. | `hidden_map_ids` |
 | Live Aboard → Furnish | People & devices | empty |  | Who carries which phone or tag. Kept in this home only. | `atlas_3d_carries` |
-| Live Aboard → Furnish | From the robot's map: Rugs | on | on or off | What **Build furniture from its map** (the robot's card) and Furnish's **Place all plain ones** lay out from a robot's map: its rugs. On by default; the same switch on the robot's card. | `robot_build_rugs` |
-| Live Aboard → Furnish | From the robot's map: Furniture | on | on or off | The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robot's card says **Lay out its rugs**. | `robot_build_furniture` |
+| Live Aboard → Furnish | From the robovac's map: Rugs | on | on or off | What **Build furniture from its map** (the robovac's card) and Furnish's **Place all plain ones** lay out from a robovac's map: its rugs. On by default; the same switch on the robovac's card. | `robot_build_rugs` |
+| Live Aboard → Furnish | From the robovac's map: Furniture | on | on or off | The same, for its furniture (beds, sofas, tables, counters). On by default; with only Rugs on, the robovac's card says **Lay out its rugs**. | `robot_build_furniture` |
 <!-- /generated:elsewhere -->
 
 ## Not in the panel
