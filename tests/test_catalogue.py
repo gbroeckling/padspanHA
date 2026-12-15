@@ -95,19 +95,28 @@ def _still_priced(t: float) -> set[float]:
 _PASS_SWITCH = re.compile(r'<script>\(function\(\)\{if\(Date\.now\(\)<Date\.parse\("([^"]+)"\)\)return;')
 _HALF = re.compile(r'data-half-from="([^"]+)" data-half-until="([^"]+)"')
 _SPECIALTY = re.compile(r'<div class="ed" id="specialty" data-on-sale-from="([^"]*)"')
+# Pro for life's one day, December 26: the box's two moments, and from when a line tells it ahead.
+_LIFE_DAY = re.compile(r'<div id="pro-life-day" data-life-from="([^"]+)" data-life-until="([^"]+)"')
+_LIFE_AHEAD = re.compile(r'<p id="pro-life-ahead" data-ahead-from="([^"]+)"')
 
 
 def _shown(page: str, t: float) -> str:
     """The page as its own scripts leave it at moment t, scripts and comments out: the December 16 switch takes the
     data-until-pass blocks away and shows the data-from-pass ones; the #addons box shows each half price during the
-    sale and each normal price outside it; the #specialty box shows from its date."""
+    sale and each normal price outside it; the #specialty box shows from its date; the Boxing Day box shows on its day,
+    and the line telling it ahead from its date until that day."""
     switch, half, specialty = _PASS_SWITCH.search(page), _HALF.search(page), _SPECIALTY.search(page)
+    (day_from, day_until), ahead_from = map(_ts, _LIFE_DAY.search(page).groups()), _ts(_LIFE_AHEAD.search(page).group(1))
     out = _without(page, "data-until-pass" if switch and t >= _ts(switch.group(1)) else "data-from-pass")
     if half:
         on = _ts(half.group(1)) <= t < _ts(half.group(2))
         out = _without(out, 'data-addon-price="normal' if on else 'data-addon-price="half')
     if specialty and not (specialty.group(1) and t >= _ts(specialty.group(1))):
         out = _without(out, 'id="specialty')
+    if not day_from <= t < day_until:
+        out = _without(out, 'id="pro-life-day')
+    if not ahead_from <= t < day_from:
+        out = _without(out, 'id="pro-life-ahead')
     return out
 
 
@@ -115,7 +124,8 @@ def _moments(pages: dict[str, str]) -> list[float]:
     """Each date of the list and of the pages from _PAGES_FROM on, a second before it and at it, and a day long after."""
     edges = {w[k] for it in _CAT.values() for w in it["windows"] for k in ("from", "until") if w[k]}
     for page in pages.values():
-        edges |= {m for found in (_PASS_SWITCH.findall(page), *_HALF.findall(page), _SPECIALTY.findall(page)) for m in found if m}
+        edges |= {m for found in (_PASS_SWITCH.findall(page), *_HALF.findall(page), _SPECIALTY.findall(page),
+                                    *_LIFE_DAY.findall(page), _LIFE_AHEAD.findall(page)) for m in found if m}
     start = _ts(_PAGES_FROM)
     times = {start, max(map(_ts, edges)) + 60 * 86400}
     for e in edges:
@@ -160,8 +170,9 @@ def _links(page: str) -> list[dict]:
     return p.found
 
 
-# An amount as a page writes it: "$6.45" in English, "6,45 CAD" in German (whose euros are rounded guesses, marked "ca.").
-_AMOUNT = {False: re.compile(r"\$(\d+(?:\.\d\d)?)"), True: re.compile(r"(\d+(?:,\d\d)?)\s?CAD")}
+# An amount as a page writes it: "$6.45" in English, "6,45 CAD" in German. The euros and US dollars beside a price are
+# rounded guesses, "(about €64 / US$69)" (tests/test_site_price_about.py), never an amount charged.
+_AMOUNT = {False: re.compile(r"(?<!US)\$(\d+(?:\.\d\d)?)"), True: re.compile(r"(\d+(?:,\d\d)?)\s?CAD")}
 
 
 def _amounts(text: str, german: bool) -> list[float]:
@@ -214,7 +225,7 @@ def test_a_dump_of_every_window_is_cut_to_what_the_public_list_shows_then() -> N
 def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str) -> None:
     """Its address and nothing but action, item and from (and lang on a German page), each once; an item in the list
     (anything else is the server's "we don't sell this here" page); one link per item on a page, so a price has one
-    place; written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
+    place (Pro for life has its one day's box besides); written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
     visits the server would count as clicks from the site."""
     page, german = pages[where], where in _GERMAN
     links = _links(page)
@@ -228,7 +239,8 @@ def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str)
         assert link["item"] in _CAT, f"{where}: {link['item']} is not in the licence server's list"
         assert "nofollow" in link["rel"], link["href"]
     items = [link["item"] for link in links]
-    assert len(items) == len(set(items)), items
+    twice = _links(_without(page, 'id="pro-life-day'))
+    assert len(twice) == len({link["item"] for link in twice}) == len(items) - 1 and items.count("padspan-pro-lifetime") == 2, items
     assert len(_load("build_site_de").buy_links(page)) == len(links) == page.count(_SERVER + "?action=buy&amp;"), where
     if where in _HOME:
         assert {name for name, it in _CAT.items() if it["windows"]} <= set(items), "the list sells an item the page has no button for"
@@ -265,13 +277,15 @@ def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(p
     holds its pair says that price in its box. And every amount a page shows then, the release history aside, is the
     price of a window that has not ended: a price that is over is never quoted."""
     moments = _moments(pages)
-    assert {_ts("2026-12-16T07:59:59Z"), _ts("2026-12-16T08:00:00Z"), _ts("2027-01-02T08:00:00Z")} <= set(moments)
+    assert {_ts("2026-12-16T07:59:59Z"), _ts("2026-12-16T08:00:00Z"), _ts("2026-12-26T08:00:00Z"),
+            _ts("2026-12-27T08:00:00Z"), _ts("2027-01-02T08:00:00Z")} <= set(moments)
     for t in moments:
         listed = {item: float(_price(item, t)) for item in _CAT if _price(item, t) is not None}
         for where, page in pages.items():
             german, shown = where in _GERMAN, _shown(page, t)
             links = _links(shown)
             got = {link["item"]: (_box(link, german) or [None])[0] for link in links}
+            assert len(got) == len(links), (_iso(t), where, "an item shown at two places")
             if where in _HOME:
                 assert got == listed, (_iso(t), where)
             else:

@@ -6,7 +6,7 @@
   "Pull it again from the live server on December 9, 2026 (the day the site's Buy links go live), on December 16, 2026",
   "after 08:00 UTC (the list then shows the Boxing Day window), and whenever the server's list changes."
  ],
- "source": "https://traks.ca/license/?action=catalogue at 2026-12-07T02:13:49Z",
+ "source": "https://traks.ca/license/?action=catalogue at 2026-12-07T02:13:49Z, and Pro for life's Boxing Day window as the licence server's list (traks-license-server feat/step13g 6f745af, cat_items) shows it from 2026-12-16T08:00:00Z, written by hand: pull it from the live list then",
  "catalogue": {
   "v": 1,
   "items": {
@@ -58,6 +58,12 @@
       "until": "2026-12-16T08:00:00Z",
       "cad": 168,
       "tag": null
+     },
+     {
+      "from": "2026-12-26T08:00:00Z",
+      "until": "2026-12-27T08:00:00Z",
+      "cad": 99,
+      "tag": "boxing"
      }
     ]
    },

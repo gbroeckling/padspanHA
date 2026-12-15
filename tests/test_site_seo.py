@@ -149,7 +149,8 @@ def test_pro_shows_the_lifetime_box_until_december_15_and_the_two_years_after(la
     later = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-from-pass\b[^<>]*>", page)
     assert len(gone) == 1 and 'id="pro-lifetime"' in gone[0] and "display:none" not in gone[0]
     assert len(later) == 1 and 'id="pro-pass"' in later[0] and 'data-from-pass style="display:none;' in later[0]
-    before, after = _without(pro, "data-from-pass"), _without(pro, "data-until-pass")
+    # The Boxing Day box shows on its one day only (tests/test_site_claims.py).
+    before, after = _without(pro, "data-from-pass"), _without(_without(pro, "data-until-pass"), "data-life-from")
     assert "padspan-pro-lifetime" in before and "padspan-pro-2year" not in before
     assert "padspan-pro-lifetime" not in after and "padspan-pro-2year" in after
 
@@ -165,13 +166,14 @@ def test_pro_quotes_the_offer_by_the_owners_rule() -> None:
     en, de = (_read(_PRO[lang]) for lang in ("en", "de"))
     box_en = _flat(htmllib.unescape(re.sub(r"<[^>]+>", "", _element(en, '<div id="pro-lifetime"'))))
     box_de = _flat(htmllib.unescape(re.sub(r"<[^>]+>", "", _element(de, '<div id="pro-lifetime"'))))
-    assert box_en.startswith(f"PadSpan Pro for life · until {_en(dec15)} ${full} CAD, once ")
+    # The price with about what it is in euros and US dollars after it (tests/test_site_price_about.py).
+    assert box_en.startswith(f"PadSpan Pro for life · until {_en(dec15)} ${full} CAD (about €108 / US$117), once ")
     assert _STAY["en"].strip() in box_en and f"${launch}" not in box_en
-    assert box_de.startswith(f"PadSpan Pro auf Lebenszeit · bis {_de(dec15)} {full} CAD, einmalig ")
+    assert box_de.startswith(f"PadSpan Pro auf Lebenszeit · bis {_de(dec15)} {full} CAD (etwa 108 € / 117 US$), einmalig ")
     assert _STAY["de"].strip() in box_de and f"{launch} CAD" not in box_de
     desc_en, desc_de = _meta(en, "name", "description"), _meta(de, "name", "description")
     assert len(desc_en) <= 160 and len(desc_de) <= 160
-    assert desc_en == (f"PadSpan Pro for life: ${full} CAD until {_en(dec15, True)}. After that there's no lifetime. "
+    assert desc_en == (f"PadSpan Pro for life: ${full} CAD. This lifetime offer ends {_en(dec15, True)}. "
                        "Lifetime keys already sold stay lifetime.")
     assert desc_de == f"PadSpan Pro auf Lebenszeit: {full} CAD bis {_de(dec15, True)}. " + _STAY["de"].strip()
     for page in (en, de):
@@ -257,7 +259,8 @@ def test_the_add_ons_page_shows_each_price_and_half_of_it_in_the_sale_as_the_hom
     page = _read(_ADDONS[lang])
     units = {u["en"]: u["de"] for u in json.loads(_read(_SITE / "i18n" / "de.json"))["units"]}
     assert re.search(r"<main\b[^>]*>", page).group(0) == (
-        f'<main id="addons" data-half-from="{_const("ADDON_HALF_FROM")}" data-half-until="{_const("ADDON_HALF_UNTIL")}">')
+        f'<main id="addons" data-half-from="{_const("ADDON_HALF_FROM")}" data-half-until="{_const("ADDON_HALF_UNTIL")}" '
+        'data-week-from="2026-12-26T08:00:00Z">')
     assert _flat(_addons_switch(page)) == _flat(_addons_switch(homes["en"])) == _flat(_addons_switch(homes[lang]))
     assert page.index(_addons_switch(page)) > max(m.start() for m in re.finditer(r"\sdata-addon-price=", page)), \
         "the switch runs before a price it touches is on the page"
@@ -270,22 +273,27 @@ def test_the_add_ons_page_shows_each_price_and_half_of_it_in_the_sale_as_the_hom
     for anchor, a in want.items():
         normal, half = _amount(a["price"]), _half(a["price"])
         words = f"Black Friday price until January 1 (then ${normal})"
-        assert words in homes["en"], "the home page's own words"
-        note = words if lang == "en" else units[words]
+        week = f"Boxing Week price until January 1 (then ${normal})"
+        assert words in homes["en"] and week in homes["en"], "the home page's own words"
+        note, note_week = (words, week) if lang == "en" else (units[words], units[week])
         heading = re.match(r"<h3>([^<]+) (<span.*?)</h3>\n", sections[anchor])
         assert heading, anchor
         assert heading.group(2) == (
             f'<span class="price" data-addon-price="normal">{shown(normal)}</span>'
             f'<span class="price" data-addon-price="half" style="display:none;color:var(--acc2);font-weight:800">'
             f'{shown(half)}</span>'), anchor
+        # The Black Friday line, and its Boxing Week twin for December 26 on (tests/test_site_claims.py).
         assert sections[anchor][heading.end():].startswith(
-            f'<p class="aka" data-addon-price="half" style="display:none;color:var(--acc2);font-weight:700">'
-            f'{htmllib.escape(note, quote=False)}</p>\n'), anchor
+            f'<p class="aka" data-addon-price="half" data-sale="bf" style="display:none;color:var(--acc2);font-weight:700">'
+            f'{htmllib.escape(note, quote=False)}</p>\n'
+            f'<p class="aka" data-addon-price="half" data-sale="week" style="display:none;color:var(--acc2);font-weight:700">'
+            f'{htmllib.escape(note_week, quote=False)}</p>\n'), anchor
     # Without JavaScript only the normal prices show.
     tags = re.findall(r'<[a-z]+\b[^>]*\bdata-addon-price="(?:normal|half)"[^>]*>', page)
-    assert len(tags) == 3 * 11
+    assert len(tags) == 4 * 11
     for tag in tags:
-        assert ('data-addon-price="half" style="display:none;' in tag) == ('data-addon-price="half"' in tag), tag
+        assert bool(re.search(r'data-addon-price="half"(?: data-sale="(?:bf|week)")? style="display:none;', tag)) == \
+            ('data-addon-price="half"' in tag), tag
         assert "display:none" not in tag or 'data-addon-price="half"' in tag, tag
 
 

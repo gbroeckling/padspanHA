@@ -137,8 +137,9 @@ def test_before_the_switch_the_page_reads_as_today(site: str) -> None:
 def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -> None:
     """What the page holds once the script has run: no lifetime, no Bright Pro,
     no upgrade; the year at $49 and two years at $85 (and the add-ons, sold
-    before and after the switch)."""
-    after = _without(site, "data-until-pass")
+    before and after the switch). Pro for life on Boxing Day (the owner, 2026-12-03) is its own one-day box and the
+    line that tells it ahead, pinned in tests/test_site_claims.py; left out here."""
+    after = _without(_without(_without(site, "data-until-pass"), "data-life-from"), "data-ahead-from")
     skus = sorted(re.findall(r'href="https://traks\.ca/license/\?action=buy&amp;item=([\w-]+)&amp;from=site"', after))
     addons = [s for s in skus if s.startswith("padspan-addon-")]
     # Every add-on (licence.ADDONS: Advanced map creation and Robot vacuum are on sale by then, from December 1), the

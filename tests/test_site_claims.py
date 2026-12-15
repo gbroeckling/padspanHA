@@ -739,3 +739,338 @@ def test_every_link_padspan_makes_to_the_site_lands_on_an_anchor(html: str) -> N
     for doc in [_ROOT / "README.md", *(_ROOT / "docs").rglob("*.md")]:
         for anchor in re.findall(r'padspan\.traks\.ca/add-ons/(?:de/)?#([\w-]+)', doc.read_text(encoding="utf-8")):
             assert anchor in addon_ids, (doc.relative_to(_ROOT), anchor)
+
+
+# --------------------------------------------------------------------- Boxing Day, 2026
+# The owner, 2026-12-03: "Add a lifetime pro offer for one day, boxing day, $99" ("make sure it's on the websites as
+# well"). PadSpan Pro for life at $99 CAD, once, on December 26 Pacific only, in its own box (#pro-life-day) beside the
+# two-year pass and the year, on the home page and /pro/ (and their German); told ahead (#pro-life-ahead) from the end
+# of December 15. From December 26 until the add-on sale ends, its line says Boxing Week (approved 2026-11-26), with
+# the same prices and the same last day. Each window is in data attributes on the elements, read by the page's own
+# switch: the box's data-life-from and data-life-until, the line's data-ahead-from, #addons' data-week-from.
+_LIFE_DAY = ("2026-12-26T08:00:00Z", "2026-12-27T08:00:00Z")
+# Each price with about what it is in euros and US dollars after it (tests/test_site_price_about.py holds the rates).
+_LIFE_AHEAD = {"en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.",
+               "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD (etwa 64 € / 69 US$), "
+                     "einmalig."}
+_LIFE_BOX = {"en": ("PadSpan Pro for life · Boxing Day only", "$99 CAD (about €64 / US$69), once",
+                    "PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only. Already have a PadSpan key? "
+                    "Pay with the same email and that key becomes lifetime.", "Buy PadSpan Pro for life with PayPal"),
+             "de": ("PadSpan Pro auf Lebenszeit · nur am 26. Dezember", "99 CAD (etwa 64 € / 69 US$), einmalig",
+                    "PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember. Du hast schon einen "
+                    "PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang.",
+                    "PadSpan Pro auf Lebenszeit mit PayPal kaufen")}
+# The two-year box's sentence that isn't true on the day.
+_NO_LIFE = {"en": "The lifetime offer ended December 15.",
+            "de": "Das Lebenszeit-Angebot endete am 15. Dezember."}
+_WEEK = {"en": "Boxing Week: every add-on is half off until January 1.",
+         "de": "Zwischen den Jahren: jedes Add-on zum halben Preis bis 1. Januar."}
+_BLACK_FRIDAY = {"en": "Black Friday prices on every add-on until January 1.",
+                 "de": "Black-Friday-Preise für jedes Add-on bis 1. Januar."}
+
+
+def _week_row(lang: str, normal: str, sale: str = "week") -> str:
+    """An add-on's line under its sale price: "Boxing Week price until January 1 (then $6.45)"."""
+    if lang == "en":
+        return f"{'Boxing Week' if sale == 'week' else 'Black Friday'} price until January 1 (then ${normal})"
+    return (f"{'Zwischen-den-Jahren' if sale == 'week' else 'Black-Friday'}-Preis bis 1. Januar "
+            f"(danach {normal.replace('.', ',')} CAD)")
+
+
+def _element(page: str, start: str) -> str:
+    """The element whose start tag begins with `start`, through its own end tag."""
+    at = page.index(start)
+    name = re.match(r"<([a-zA-Z][a-zA-Z0-9]*)", start).group(1)
+    depth = 0
+    for m in re.finditer(rf"<(/?){name}\b[^>]*>", page[at:]):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return page[at:at + m.end()]
+    raise AssertionError(f"{start} never ends")
+
+
+def _no_history(page: str) -> str:
+    """The page without its release history (#whatsnew), which quotes old sale lines as they were."""
+    start = '<section class="wrap" id="whatsnew"'
+    return page.replace(_element(page, start), "") if start in page else page
+
+
+def _life_day_box(page: str) -> str:
+    return _element(page, '<div id="pro-life-day"')
+
+
+def _without_until_pass(page: str) -> str:
+    """The page with every data-until-pass block cut out (the $168 lifetime box, the old prices), scripts
+    and all else kept: what the December 16 cleanup leaves. The Boxing Day pages must hold with and without them."""
+    while True:
+        m = re.search(r"<[a-zA-Z][a-zA-Z0-9]*\b[^<>]*\sdata-until-pass\b[^<>]*>", page)
+        if not m:
+            return page
+        page = page[:m.start()] + page[m.start():].replace(_element(page[m.start():], m.group(0)), "", 1)
+
+
+@pytest.fixture(scope="module", params=["as-is", "without-until-pass"])
+def life_pages(html: str, request) -> dict:
+    """Every page that sells Pro: the home page, the German one built from it the way deploy_site.py builds it, and
+    /pro/ in both languages; as they are, and as the December 16 cleanup leaves them (no data-until-pass blocks)."""
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location("build_site_de", _ROOT / "scripts" / "build_site_de.py")
+    b = module_from_spec(spec)
+    spec.loader.exec_module(b)
+    pro = {lang: (_ROOT / "site" / "pro" / sub / "index.html").read_text(encoding="utf-8") for lang, sub in (("en", ""), ("de", "de"))}
+    pages = {("home", "en"): html, ("home", "de"): b.build(html)[0], ("pro", "en"): pro["en"], ("pro", "de"): pro["de"]}
+    if request.param == "without-until-pass":
+        pages = {k: _without_until_pass(v) for k, v in pages.items()}
+        assert all('id="pro-lifetime"' not in v and "data-until-pass" not in re.sub(r"<script\b.*?</script>|<!--.*?-->", "", v, flags=re.S)
+                   for v in pages.values())
+    return pages
+
+
+def _addon_pages(life_pages: dict) -> dict:
+    """Every page that says the add-on sale: the home page (and its German), and /add-ons/ in both languages."""
+    out = {k: v for k, v in life_pages.items() if k[0] == "home"}
+    for lang, sub in (("en", ""), ("de", "de")):
+        out[("add-ons", lang)] = (_ROOT / "site" / "add-ons" / sub / "index.html").read_text(encoding="utf-8")
+    return out
+
+
+def _flat(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def test_the_boxing_day_box_is_one_day_at_99_on_every_page_that_sells_pro(life_pages: dict) -> None:
+    """Midnight to midnight Pacific on December 26, 2026; $99 CAD once, in the box's words; its Buy link is the
+    December lifetime box's (the same item, which the licence server sells at $99 on the day). Hidden in the page until its switch shows
+    it, the same box on the home page and /pro/, and no structured data for it."""
+    from datetime import datetime, timedelta, timezone
+    pacific = timezone(timedelta(hours=-8))
+    start, end = (datetime.fromisoformat(t.replace("Z", "+00:00")) for t in _LIFE_DAY)
+    assert start.astimezone(pacific) == datetime(2026, 12, 26, tzinfo=pacific) and end - start == timedelta(days=1)
+    boxes = {}
+    for (where, lang), page in life_pages.items():
+        box = _life_day_box(page)
+        boxes[(where, lang)] = box
+        assert page.count('id="pro-life-day"') == 1, (where, lang)
+        assert box.startswith(f'<div id="pro-life-day" data-life-from="{_LIFE_DAY[0]}" data-life-until="{_LIFE_DAY[1]}" '
+                              'style="display:none;'), (where, lang)
+        inner = box[box.index(">") + 1:box.rindex("</div>")]
+        said = [_flat(_seen(m[1])) for m in re.findall(r"<(div|p|a)\b[^>]*>(.*?)</\1>", inner, re.S)]
+        assert said == list(_LIFE_BOX[lang]), (where, lang, said)
+        # One Buy link, the December lifetime box's own: the licence server charges the day's price for it
+        # (tests/test_catalogue.py holds the box's $99 to its list, and the link to being sold only on the day).
+        assert re.findall(r'<a class="btn primary" href="([^"]+)" rel="nofollow"', box) == [
+            "https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site" + ("&amp;lang=de" if lang == "de" else "")]
+        assert "<form" not in box and "<input" not in box, (where, lang)
+        # It sits before the two-year box (and after the December box while that is there).
+        assert page.index('id="pro-life-day"') < page.index('id="pro-pass"')
+        if 'id="pro-lifetime"' in page:
+            assert page.index('id="pro-lifetime"') < page.index('id="pro-life-day"')
+        # No structured data for the day.
+        for ld in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S):
+            assert "99" not in ld and "2026-12-26" not in ld, (where, lang)
+    for lang in ("en", "de"):
+        assert _flat(boxes[("pro", lang)]) == _flat(boxes[("home", lang)]), lang
+
+
+def test_the_boxing_day_line_tells_it_ahead_from_december_16(life_pages: dict) -> None:
+    """From the moment the pass replaces lifetime (editions.js PRO_PASS_FROM) until the box's day, one line after the
+    two-year box says the day and the price. It is in the page without a script (this goes up after December 15);
+    its switch takes it out before and from the day."""
+    pass_from = re.search(r'export const PRO_PASS_FROM = "([^"]+)"', _ED.read_text(encoding="utf-8")).group(1)
+    for (where, lang), page in life_pages.items():
+        line = _element(page, '<p id="pro-life-ahead"')
+        assert line.startswith(f'<p id="pro-life-ahead" data-ahead-from="{pass_from}" style="'), (where, lang)
+        assert "display:none" not in line[:line.index(">")], (where, lang)
+        assert _flat(_seen(line)) == _LIFE_AHEAD[lang], (where, lang)
+        assert page.count('id="pro-life-ahead"') == 1
+        assert page.index(_element(page, '<div id="pro-pass"')) < page.index(line), (where, lang)
+
+
+def test_the_boxing_day_switch_is_one_script_everywhere_and_runs_after_what_it_touches(life_pages: dict) -> None:
+    """The same switch on every page that sells Pro, reading its moments from the elements; on the day the two-year box
+    drops only its no-lifetime sentence (data-life-hide)."""
+    pattern = re.compile(r'<script>\(function\(\)\{var b=document\.getElementById\("pro-life-day"\);.*?</script>', re.S)
+    switches = {k: pattern.findall(page) for k, page in life_pages.items()}
+    assert all(len(v) == 1 for v in switches.values()), {k: len(v) for k, v in switches.items()}
+    first = _flat(switches[("home", "en")][0])
+    assert all(_flat(v[0]) == first for v in switches.values())
+    for attr in ("data-life-from", "data-life-until", "data-ahead-from", "[data-life-hide]"):
+        assert attr in first, attr
+    assert "2026" not in first and "99" not in first, "the moments and the price are the elements', not the script's"
+    for (where, lang), page in life_pages.items():
+        at = page.index(switches[(where, lang)][0])
+        assert at > page.index('id="pro-life-ahead"') and at > page.index('id="pro-life-day"'), (where, lang)
+        hide = re.findall(r"<span data-life-hide>(.*?)</span>", page)
+        assert hide == [_NO_LIFE[lang]], (where, lang, hide)
+        assert hide[0] in _element(page, '<div id="pro-pass"'), (where, lang)
+
+
+def test_boxing_week_is_the_add_on_sale_from_december_26_on_every_page_that_says_it(life_pages: dict) -> None:
+    """From the box's day until the sale ends (data-half-until), every "Black Friday" line of the add-on sale has its
+    Boxing Week twin (the owner's words of 2026-11-26), hidden in the page; the #addons switch shows one or the other
+    by data-week-from. The same prices and the same last day."""
+    ed = _ED.read_text(encoding="utf-8")
+    until = re.search(r'ADDON_HALF_UNTIL = "([^"]+)"', ed).group(1)
+    prices = {name: price for name, _, price, _, _ in _ADDON_ROW.findall(ed)}
+    for (where, lang), page in _addon_pages(life_pages).items():
+        page = _no_history(page)
+        box = re.search(r'<(?:div class="ed"|main) id="addons" [^>]*>', page).group(0)
+        assert f'data-half-until="{until}" data-week-from="{_LIFE_DAY[0]}"' in box, (where, lang)
+        assert _LIFE_DAY[0] < until
+        body = page[page.index("<body"):]
+        assert body.count(_WEEK[lang]) == body.count(_BLACK_FRIDAY[lang]) == 1, (where, lang)
+        for normal in set(prices.values()):
+            bf, week = _week_row(lang, normal, "bf"), _week_row(lang, normal)
+            assert page.count(bf) == page.count(week) > 0, (where, lang, normal)
+        # Each Black Friday line is followed by its twin, the same element with data-sale="week".
+        for m in re.finditer(r'<(\w+)([^>]*) data-sale="bf"([^>]*)>(.*?)</\1>\n *', page):
+            twin = page[m.end():page.index("\n", m.end())]
+            words = m.group(4)
+            words = (words.replace("Black Friday price", "Boxing Week price").replace("Black-Friday-Preis", "Zwischen-den-Jahren-Preis")
+                     if "price until" in words or "Preis bis" in words else None)
+            if words is None:
+                continue
+            assert twin == f'<{m.group(1)}{m.group(2)} data-sale="week"{m.group(3)}>{words}</{m.group(1)}>', (where, lang, twin)
+        # No Boxing Week in the page's title, description or structured data: they are what crawlers keep.
+        head = page[:page.index("</head>")] if "</head>" in page else ""
+        assert "Boxing" not in head and "Zwischen den Jahren" not in head, (where, lang)
+    # The switch, the same on all three pages.
+    switch = re.compile(r'<script>\(function\(\)\{var b=document\.getElementById\("addons"\);.*?</script>', re.S)
+    bodies = {_flat(switch.search(page).group(0)) for page in _addon_pages(life_pages).values()}
+    assert len(bodies) == 1
+    assert 'var w=n>=Date.parse(b.getAttribute("data-week-from"));' in next(iter(bodies))
+
+
+def test_without_javascript_no_page_shows_the_day_or_boxing_week(life_pages: dict) -> None:
+    """What a reader without JavaScript sees: the line telling the day ahead (the page goes up after December 15), and
+    never the box, its $99 anywhere else, or Boxing Week."""
+    from tests.test_pricing_dec16 import _without
+    for (where, lang), page in _addon_pages(life_pages).items() | life_pages.items():
+        static = _seen(_without(page, 'style="display:none'))
+        rest = static.replace(_LIFE_AHEAD[lang], "")
+        assert static.count(_LIFE_AHEAD[lang]) == (1 if where != "add-ons" else 0), (where, lang)
+        assert not re.search(r"(?<![\d.,])\$?99(?:[.,]00)? CAD", rest), (where, lang)
+        assert "Boxing" not in rest and "Zwischen den Jahren" not in rest and "Zwischen-den-Jahren" not in rest
+        assert "padspan-pro-lifetime" not in _without(_without(page, 'style="display:none'), "data-until-pass")
+
+
+# A small DOM, enough for the site's switch scripts: getElementById, querySelectorAll with one [attr] or [attr="v"]
+# (optionally after a tag name), getAttribute, remove(), style.display and an input's value.
+_FAKE_DOM = r"""
+const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const out = {};
+for (const [label, now] of Object.entries(input.times)) {
+  const els = input.nodes.map(n => ({attrs: n.attrs, parent: n.parent, tag: n.tag, removed: false,
+    style: {display: /(^|;)\s*display\s*:\s*none/.test(n.attrs.style || "") ? "none" : ""}, value: n.attrs.value}));
+  const up = e => e.parent >= 0 ? els[e.parent] : null;
+  const gone = e => { for (let x = e; x; x = up(x)) if (x.removed) return true; return false; };
+  const under = (e, root) => { for (let x = up(e); x; x = up(x)) if (x === root) return true; return false; };
+  const match = (e, sel) => {
+    const m = /^([a-z]*)\[([\w-]+)(?:="([^"]*)")?\]$/.exec(sel);
+    if (!m) throw new Error("selector " + sel);
+    return (!m[1] || e.tag === m[1]) && m[2] in e.attrs && (m[3] === undefined || e.attrs[m[2]] === m[3]);
+  };
+  const all = (root, sel) => els.filter(e => !gone(e) && (!root || under(e, root)) && match(e, sel));
+  for (const e of els) Object.assign(e, {getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    remove() { this.removed = true; }, querySelectorAll(sel) { return all(this, sel); }});
+  globalThis.document = {getElementById: id => els.find(e => !gone(e) && e.attrs.id === id) || null,
+                         querySelectorAll: sel => all(null, sel)};
+  Date.now = () => now;
+  for (const s of input.scripts) (0, eval)(s);
+  out[label] = els.map(e => { for (let x = e; x; x = up(x)) if (x.removed || x.style.display === "none") return false; return true; });
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def _shown_at(page: str, times: dict) -> dict:
+    """The page's words as a visitor with JavaScript reads them at each moment: its own date switches (the December 16
+    one, the Boxing Day one and #addons') run in a small DOM with Date.now at that moment."""
+    import json
+    import shutil
+    import subprocess
+    from html.parser import HTMLParser
+    from tests.test_pricing_dec16 import _VOID
+
+    class _Tree(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.nodes, self.stack, self.text = [], [], []
+
+        def handle_starttag(self, tag, attrs):
+            self.nodes.append({"tag": tag, "attrs": {k: v or "" for k, v in attrs},
+                               "parent": self.stack[-1] if self.stack else -1})
+            if tag not in _VOID:
+                self.stack.append(len(self.nodes) - 1)
+
+        def handle_endtag(self, tag):
+            for k in range(len(self.stack) - 1, -1, -1):
+                if self.nodes[self.stack[k]]["tag"] == tag:
+                    del self.stack[k:]
+                    return
+
+        def handle_data(self, data):
+            at = self.stack[-1] if self.stack else -1
+            if at < 0 or self.nodes[at]["tag"] not in ("script", "style", "title"):
+                self.text.append((at, data))
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    tree = _Tree()
+    tree.feed(_no_history(page))
+    scripts = [s for s in re.findall(r"<script>(.*?)</script>", page, re.S)
+               if s.startswith(("(function(){if(Date.now()<Date.parse(", '(function(){var b=document.getElementById("pro-life-day")',
+                                '(function(){var b=document.getElementById("addons")'))]
+    # The Boxing Day switch where Pro is sold, the #addons one where the add-ons are, and the December 16 one while
+    # it is there (the December 16 cleanup may take it out).
+    def count(start: str) -> int:
+        return sum(x.startswith(start) for x in scripts)
+    assert count('(function(){var b=document.getElementById("pro-life-day")') == ('id="pro-life-day"' in page), scripts
+    assert count('(function(){var b=document.getElementById("addons")') == ("data-half-from" in page), scripts
+    assert count("(function(){if(Date.now()<Date.parse(") <= 1, scripts
+    payload = json.dumps({"nodes": tree.nodes, "scripts": scripts, "times": times})
+    r = subprocess.run([node, "-e", _FAKE_DOM], input=payload, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    shown = json.loads(r.stdout)
+    return {label: _flat("".join(t for at, t in tree.text if at < 0 or flags[at])) for label, flags in shown.items()}
+
+
+# Pacific is UTC-8 all through December and January 1.
+_MOMENTS = {"dec15 23:59": "2026-12-16T07:59:00Z", "dec16 00:00": "2026-12-16T08:00:00Z",
+            "dec25 23:59": "2026-12-26T07:59:00Z", "dec26 00:00": "2026-12-26T08:00:00Z",
+            "dec26 23:59": "2026-12-27T07:59:00Z", "dec27 00:00": "2026-12-27T08:00:00Z",
+            "jan2 00:00": "2027-01-02T08:00:00Z"}
+
+
+def test_the_pages_switch_at_each_moment_pacific(life_pages: dict) -> None:
+    """Run each page's own switches at a minute before and at each moment (Pacific): nothing of the day until December
+    16; the line from then until Christmas Day ends; the box, and no line, through December 26; Boxing Week from
+    December 26 until the sale ends with January 1; the two-year box's no-lifetime sentence everywhere it shows but on
+    the day."""
+    from datetime import datetime
+    times = {k: int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp() * 1000) for k, v in _MOMENTS.items()}
+    ahead = {"dec16 00:00", "dec25 23:59"}
+    day = {"dec26 00:00", "dec26 23:59"}
+    week = {"dec26 00:00", "dec26 23:59", "dec27 00:00"}
+    black_friday = {"dec15 23:59", "dec16 00:00", "dec25 23:59"}
+    pages = {**life_pages, **_addon_pages(life_pages)}
+    for (where, lang), page in pages.items():
+        seen = _shown_at(page, times)
+        for label, words in seen.items():
+            at = (where, lang, label)
+            dollars = re.findall(r"(?<![\d.,])\$?99(?:[.,]00)? CAD", words)
+            if where != "add-ons":
+                assert (_LIFE_AHEAD[lang] in words) == (label in ahead), at
+                assert (_LIFE_BOX[lang][2] in words) == (label in day), at
+                # The line once; on the day the box's price and its sentence.
+                assert len(dollars) == (1 if label in ahead else 2 if label in day else 0), (at, dollars)
+                # The two-year box shows from December 16, and says there's no lifetime except on the day.
+                assert (_NO_LIFE[lang] in words) == (label != "dec15 23:59" and label not in day), at
+            else:
+                assert not dollars, at
+            if where != "pro":
+                assert (_WEEK[lang] in words) == (label in week), at
+                assert (_week_row(lang, "6.45") in words) == (label in week), at
+                assert (_BLACK_FRIDAY[lang] in words) == (label in black_friday or (where == "add-ons" and label == "jan2 00:00")), at
+                assert (_week_row(lang, "6.45", "bf") in words) == (label in black_friday), at
