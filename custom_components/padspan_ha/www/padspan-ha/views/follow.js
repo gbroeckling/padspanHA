@@ -558,8 +558,9 @@ function _buildLog(el, history) {
 
 // ── Where an alert to a typed address really goes ─────────────────────────────
 // With Auto-detect a mail service that can be told the address sends it there; where none can, the alert goes out as it
-// would without one (presence_coordinator.py async_send_follow_alert). Both are said: under the address (goes_to), and
-// in the Test's answer (to_address). Here and on Manage → Events (manage.js).
+// would without one, and for an address Home Assistant doesn't know (a typo, maybe) it does both
+// (presence_coordinator.py async_send_follow_alert). It is said under the address (goes_to) and in the Test's answer.
+// Here and on Manage → Events (manage.js).
 const _notifyName = (s) => (String(s).startsWith("notify.") || String(s).includes(".") ? String(s) : `notify.${s}`);
 
 /** A line under an alert form's address. address(): the one typed while Auto-detect is chosen, else "". {node, show}:
@@ -578,20 +579,23 @@ export function goesToLine(ctx, el, address) {
     const to = await asked[a].got;
     if (!to || address() !== a) return;
     const service = to.service ? _notifyName(to.service) : "";
-    node.textContent = to.to_address ? t("Alerts go to {address}, through {service}.", { address: a, service })
+    node.textContent = to.to_address && to.also
+      ? t("Alerts go to {address}, and also through {also} as before: PadSpan can't tell whether this address is right.", { address: a, also: _notifyName(to.also) })
+      : to.to_address ? t("Alerts go to {address}, through {service}.", { address: a, service })
       : service ? t("No mail service in your Home Assistant can send to {address}. Alerts go through {service} instead, to wherever that one sends.", { address: a, service })
       : t("No mail service in your Home Assistant can send to {address}, and there is nothing else to send alerts with.", { address: a });
-    node.style.color = to.to_address ? "#94a3b8" : "#fbbf24";
+    node.style.color = to.to_address && !to.also ? "#94a3b8" : "#fbbf24";
     node.style.display = "";
   };
   show();
   return { node, show };
 }
 
-/** The Test's answer {service, to_address} for an address typed with Auto-detect, or "" when it says nothing of it. */
+/** The Test's answer {service, to_address, also} for an address typed with Auto-detect, or "" when it says nothing of it. */
 export function testWentTo(address, r) {
   if (!address || !r || typeof r.to_address !== "boolean") return "";
   const service = _notifyName(r.service);
+  if (r.to_address && r.also) return t("Test sent to {address}, and also through {also}: PadSpan can't tell whether this address is right.", { address, also: _notifyName(r.also) });
   return r.to_address ? t("Test sent to {address}, through {service}.", { address, service })
     : t("Test sent through {service}, not to {address}: no mail service in your Home Assistant can send there.", { address, service });
 }
@@ -731,7 +735,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     try {
       const r = await ctx.actions.wsCall("padspan_ha/notify_test", { email: email || undefined, service: chosenSvc || undefined, key: chosen.key || addr });
       saveStatus.textContent = (!chosenSvc && testWentTo(email, r)) || (email ? t("Test sent — check your inbox.") : t("Test sent — check your phone."));
-      saveStatus.style.color = !chosenSvc && email && r && r.to_address === false ? "#fbbf24" : "#52b788";
+      saveStatus.style.color = !chosenSvc && email && r && (r.to_address === false || r.also) ? "#fbbf24" : "#52b788";
     } catch (e) {
       // Whole: cut at 60 it lost the advice ("pick where to send again").
       saveStatus.textContent = t("Test failed: {why}", { why: ctx.helpers.errorText(e) });

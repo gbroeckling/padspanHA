@@ -71,8 +71,9 @@ class House:
             self.calls.append((domain, service, data))
         hass.services.async_call = _call
         entities = entities or {}                         # {entity id: (platform, device id)}
-        hass.states.async_all.return_value = [SimpleNamespace(entity_id=e) for e in entities]
-        hass.states.get = lambda e: None
+        states = {e: SimpleNamespace(entity_id=e, state="unknown", attributes={}) for e in entities}
+        hass.states.async_all.return_value = list(states.values())
+        hass.states.get = states.get
         devices = {d: SimpleNamespace(id=d, name=name, name_by_user=None, identifiers={("mobile_app", f"id_{d}")},
                                       config_entries={f"entry_{d}"}) for d, name, _admin in phones}
         users = {f"user_{d}": None if admin is None else SimpleNamespace(is_admin=admin) for d, _n, admin in phones}

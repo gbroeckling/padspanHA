@@ -66,6 +66,8 @@
 "No mail service in your Home Assistant can send to {address}. Alerts go through {service} instead, to wherever that one sends.": "Kein Maildienst in deinem Home Assistant kann an {address} senden. Alarme gehen stattdessen über {service}, dorthin, wohin dieser Dienst sendet.",
 "No mail service in your Home Assistant can send to {address}, and there is nothing else to send alerts with.": "Kein Maildienst in deinem Home Assistant kann an {address} senden, und es gibt nichts anderes, womit Alarme gesendet werden könnten.",
 "Test sent to {address}, through {service}.": "Test an {address} gesendet, über {service}.",
+"Alerts go to {address}, and also through {also} as before: PadSpan can't tell whether this address is right.": "Alarme gehen an {address} und wie bisher auch über {also}: PadSpan kann nicht erkennen, ob diese Adresse stimmt.",
+"Test sent to {address}, and also through {also}: PadSpan can't tell whether this address is right.": "Test an {address} gesendet und auch über {also}: PadSpan kann nicht erkennen, ob diese Adresse stimmt.",
 "Test sent through {service}, not to {address}: no mail service in your Home Assistant can send there.": "Test über {service} gesendet, nicht an {address}: Kein Maildienst in deinem Home Assistant kann dorthin senden.",
 "Email address": "E-Mail-Adresse",
 "Notify service": "Benachrichtigungsdienst",

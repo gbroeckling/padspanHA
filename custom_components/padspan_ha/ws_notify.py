@@ -142,7 +142,8 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     """Send a test notification exactly as a Follow alert is sent
     (presence_coordinator.async_send_follow_alert): to the chosen target
     only, else to the address typed, else auto-picked, as alerts are; the
-    answer says whether it went to that address (to_address). Its own send
+    answer says whether it went to that address (to_address), and what else
+    it went through (also). Its own send
     code fell back to auto-pick for any choice it did not recognise, so the
     Test passed for a renamed phone that alerts never reach, and never tried
     another integration's service (telegram_bot.send_message) that they use.
@@ -153,7 +154,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     email = str(msg.get("email") or "").strip()
     chosen = str(msg.get("service") or "").strip()
     try:
-        used, to_address = await async_send_follow_alert(
+        used, to_address, also = await async_send_follow_alert(
             hass, chosen, email, "PadSpan HA — Test Notification",
             "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.",
             context=connection.context(msg), link=follow_page(hass, str(msg.get("key") or "").strip()),
@@ -188,4 +189,4 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         return
     _LOGGER.info("PadSpan test notification sent via %s", used)
     bump(hass, "follow_test_sent")
-    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address})
+    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address, "also": also})

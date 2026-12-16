@@ -433,7 +433,7 @@ def test_the_robovacs_card_never_stays_over_the_next_page(result) -> None:
     a leak alarm had just opened."""
     over = result["cardLink"]["over"]
     assert {k: v for k, v in over.items() if v == 1} == {"same": 1, "reopened": 1, "redrawn": 1}, over
-    assert {k for k, v in over.items() if v == 0} == {"leakAlarm", "guests", "back", "disconnected", "goneFirst", "overviewToGuests"}
+    assert {k for k, v in over.items() if v == 0} == {"leakAlarm", "guests", "back", "backToOlder", "disconnected", "goneFirst", "overviewToGuests"}
 
 
 def test_the_link_opens_the_card_on_the_overviews_atlas_too(result) -> None:

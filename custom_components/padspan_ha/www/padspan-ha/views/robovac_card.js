@@ -232,13 +232,15 @@ export function openRobovacCard(api, info){
     segments: null, zoneRooms: null, areaMap: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
   const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
     esc: (e) => { if (e.key === "Escape") closeRobovacCard(); },
-    left: () => { if (!(history.state && history.state.padspanRobovac)) closeRobovacCard(); } };
+    mark: `${Date.now()}-${Math.random()}`,
+    left: () => { if (!(history.state && history.state.padspanRobovac === o.mark)) closeRobovacCard(); } };
   _open = o;
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("keydown", o.esc);
     // The card lies over the page: it goes when a link is followed, even one to this same address (the Atlas, from a leak
-    // alarm's notice). The mark stays with the browser's history entry; following a link makes a new one without it.
-    try { history.replaceState({ ...(history.state || {}), padspanRobovac: true }, ""); } catch (_) { /* any route change closes it */ }
+    // alarm's notice). The mark stays with the browser's history entry; following a link makes a new one without it, and
+    // one Back leads to may have an earlier opening's.
+    try { history.replaceState({ ...(history.state || {}), padspanRobovac: o.mark }, ""); } catch (_) { /* any route change closes it */ }
     for (const ev of LEFT) window.addEventListener(ev, o.left);
   }
 

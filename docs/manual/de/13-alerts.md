@@ -72,11 +72,12 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
      App). Eine E-Mail ist nicht nötig.
    - **E-Mail**: Gib die Adresse unter **E-Mail-Adresse** ein und lass **Benachrichtigungsdienst** auf
      **Automatisch**, oder wähle deinen Maildienst. Mit Automatisch sagt eine Zeile unter der
-     Adresse, wohin die Alarme wirklich gehen. Ein Maildienst, dem man eine Adresse nennen kann,
-     schickt sie dorthin; einer Mail-Entität kann man keine nennen, also wird sie nur genommen, wenn
-     sie nach dieser Adresse benannt ist. Kann nichts dorthin senden, geht der Alarm trotzdem raus,
-     über den ersten Maildienst, den es gibt, sonst über den ersten notify-Dienst, und die Zeile und
-     **Test senden** sagen es.
+     Adresse, wohin die Alarme wirklich gehen, und **Test senden** sagt es auch. Die Dienste SMTP und
+     Gmail von Home Assistant können an jede Adresse senden, eine SMTP-notify-Entität nur an ihre
+     eigene. Eine Adresse, die Home Assistant nicht kennt, könnte ein Tippfehler sein: Dann gehen die
+     Alarme an sie und auch dorthin, was Automatisch wählt, also über den ersten Maildienst, den es
+     gibt, sonst über den ersten notify-Dienst. Kann nichts an die Adresse senden, gehen sie nur
+     dorthin.
 4. Hak an, worüber du informiert werden willst. In Einfach: **Melde mir, wenn … sich bewegt**,
    **… nach Hause kommt**, **… geht**. In Erweitert: **Bei jedem Raumwechsel von „…“ melden**,
    **Melden, wenn „…“ nach Hause kommt**, **Melden, wenn „…“ geht**, und
@@ -182,9 +183,11 @@ PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, w
 Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Sie geht dorthin,
 wohin deine Follow-Meldungen gehen; ein- und ausschalten unter **Einstellungen → Atlas → Atlas —
 Mapped Light Control**. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
-**Automatisch** eingetippt ist, bekommt auch diese Alarme. Kann kein Maildienst dorthin senden, gehen
-sie dorthin, wohin die Zeile unter dieser Adresse sagt. Niemand bekommt denselben Hinweis deswegen
-zweimal. Der Hinweis zum Beacon des Saugroboters und der des Urlaubsmodus gehen denselben Weg.
+**Automatisch** eingetippt ist, bekommt diese Alarme zusätzlich zu dem, was Automatisch wählt, nie
+stattdessen: Wer sie bisher bekam, bekommt sie weiter. PadSpan lässt eine zweite Kopie weg, wo es
+erkennen kann, dass jemand den Hinweis schon hat. Wessen Postfach hinter einem Dienst steckt, kann es
+nicht immer erkennen, also kann ihn ab und zu jemand doppelt bekommen. Der Hinweis zum Beacon des
+Saugroboters und der des Urlaubsmodus gehen denselben Weg.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.

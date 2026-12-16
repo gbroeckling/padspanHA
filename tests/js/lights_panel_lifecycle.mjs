@@ -1244,6 +1244,10 @@ if (Cls) {
     await p.el._openRobovac("1"); await settle();
     history.state = null; said("popstate"); await settle();               // the browser's Back, to another entry
     over.back = p.cards();
+    const earlier = history.state = { padspanRobovac: "an earlier opening's" };
+    history.state = null; await p.el._openRobovac("1"); await settle();
+    history.state = earlier; said("popstate"); await settle();            // Back to one where the card was open before
+    over.backToOlder = p.cards();
     await p.el._openRobovac("1"); await settle();
     p.el.disconnectedCallback(); await settle();                          // the page taken off the screen
     over.disconnected = p.cards();

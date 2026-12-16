@@ -133,10 +133,11 @@ can't see what happens after Home Assistant has taken the message, on the way to
 is needed.</li>
 <li><b>Email</b>: type the address under <b>Email address</b>, and leave <b>Notify service</b> on
 <b>Auto-detect</b>, or pick your mail service. With Auto-detect, a line under the address says
-where alerts really go. A mail service that can be told an address sends them there; a mail
-entity can't be told one, so it is used only when it is named after that address. If nothing
-can send to it, the alert still goes out, through the first mail service there is, else the
-first notify service, and the line and <b>Send Test</b> say so.</li>
+where alerts really go, and so does <b>Send Test</b>. Home Assistant's SMTP and Gmail services can
+send to any address; an SMTP notify entity only to its own. An address Home Assistant doesn't
+know could be a typo, so alerts then go to it and also to what Auto-detect picks: the first mail
+service there is, else the first notify service. If nothing can send to the address, they go
+only to that pick.</li>
 </ul></li>
 <li>Tick what you want to hear about. In Basic: <b>Alert me when … moves</b>, <b>… arrives home</b>,
 <b>… leaves</b>. In Advanced: <b>Alert on every room change for "…"</b>, <b>Alert when "…" arrives
@@ -236,9 +237,11 @@ it reads dry, or <b>cleared</b> when someone resets it. Never twice, even across
 above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
 goes: a mail notify service first, else the first notify service Home Assistant has. With no
 notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
-typed in Follow with <b>Auto-detect</b> gets alarms too, and where no mail service can send to it they
-go where the line under that address says. Nobody gets the same notice twice for it. The robovac's
-beacon notice and Vacation Mode's notice go the same way.</li>
+typed in Follow with <b>Auto-detect</b> gets alarms as well as what Auto-detect picks, never instead of
+it, so nobody who got them before is left out. PadSpan leaves out a second copy where it can tell
+that someone has the notice already. It can't always tell whose mailbox is behind a service, so now
+and then somebody can get it twice. The robovac's beacon notice and Vacation Mode's notice go the
+same way.</li>
 <li>An alarm that latched before this notification existed, or while it was off, sends nothing when
 it clears.</li>
 </ul>

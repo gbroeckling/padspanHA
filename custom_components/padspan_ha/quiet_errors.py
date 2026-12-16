@@ -172,10 +172,14 @@ alert_link:bump
 alert_link:carry
 alert_link:follow_page
 alert_link:shut_out
+presence:address_also
 presence:address_send
 presence:address_targets
 presence:alert_link_refused
+presence:auto_up_first
 presence:notice_picked
+presence:notice_stand_in
+presence:notice_told
 presence:notice_who
 ai_usage:bump
 ai_usage:check_warning

@@ -2274,7 +2274,7 @@ function _buildNotifications(ctx, el){
         if(testEmail) payload.email = testEmail;
         const r = await ctx.actions.wsCall("padspan_ha/notify_test", payload);
         saveStatus.textContent = (!svc && testWentTo(testEmail, r)) || t("Test sent — check your notification app/inbox.");
-        saveStatus.style.color = !svc && testEmail && r && r.to_address === false ? "#fbbf24" : "#52b788";
+        saveStatus.style.color = !svc && testEmail && r && (r.to_address === false || r.also) ? "#fbbf24" : "#52b788";
       } catch(e){
         // Whole: cut at 120 it lost the advice ("pick where to send again").
         saveStatus.textContent = (e?.message || String(e));

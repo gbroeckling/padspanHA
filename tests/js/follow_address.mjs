@@ -29,7 +29,7 @@ const any = () => new Proxy(() => el("span"), { get: (_t, k) => (k === "then" ? 
 const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
 
 const ME = "jordan@example.com";
-const THERE = { service: "smtp_home", to_address: true }, ELSEWHERE = { service: "pushover", to_address: false };
+const THERE = { service: "smtp_home", to_address: true, also: "" }, ELSEWHERE = { service: "pushover", to_address: false, also: "" };
 
 async function form(which, cfg, goes, { type = null, choose = null } = {}) {
   const asked = [];
@@ -39,7 +39,7 @@ async function form(which, cfg, goes, { type = null, choose = null } = {}) {
     followAddr: "ble:x", manageTab: "events", _notifyServices: ["notify.mobile_app_pixel"],
     followAlertConfig: { "ble:x": { ...cfg }, "AA:00": { ...cfg } } };
   const wsCall = async (cmd, d) => {
-    if (cmd === "padspan_ha/notify_test") return { ok: true, service: goes.service, to_address: goes.to_address };
+    if (cmd === "padspan_ha/notify_test") return { ok: true, service: goes.service, to_address: goes.to_address, also: goes.also };
     if (cmd !== "padspan_ha/notify_services_list") return {};
     if (d && d.email) asked.push(d.email);
     return { services: ["notify.mobile_app_pixel"], ...(d && d.email ? { goes_to: goes } : {}) };
@@ -71,6 +71,7 @@ const out = {};
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which] = {
     there: await form(which, { email: ME }, THERE),
+    also: await form(which, { email: ME }, { ...THERE, also: "pushover" }),
     elsewhere: await form(which, { email: ME }, ELSEWHERE),
     nowhere: await form(which, { email: ME }, { service: "", to_address: false }),
     "no address": await form(which, {}, THERE),

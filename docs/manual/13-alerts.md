@@ -69,10 +69,11 @@ Tell you when a device moves from room to room, arrives home, or leaves.
      is needed.
    - **Email**: type the address under **Email address**, and leave **Notify service** on
      **Auto-detect**, or pick your mail service. With Auto-detect, a line under the address says
-     where alerts really go. A mail service that can be told an address sends them there; a mail
-     entity can't be told one, so it is used only when it is named after that address. If nothing
-     can send to it, the alert still goes out, through the first mail service there is, else the
-     first notify service, and the line and **Send Test** say so.
+     where alerts really go, and so does **Send Test**. Home Assistant's SMTP and Gmail services can
+     send to any address; an SMTP notify entity only to its own. An address Home Assistant doesn't
+     know could be a typo, so alerts then go to it and also to what Auto-detect picks: the first mail
+     service there is, else the first notify service. If nothing can send to the address, they go
+     only to that pick.
 4. Tick what you want to hear about. In Basic: **Alert me when … moves**, **… arrives home**,
    **… leaves**. In Advanced: **Alert on every room change for "…"**, **Alert when "…" arrives
    home**, **Alert when "…" leaves**, and **Only alert for these rooms (unchecked = all):** to watch
@@ -183,9 +184,11 @@ off**. It saves as soon as you tick or untick it.
   above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
   goes: a mail notify service first, else the first notify service Home Assistant has. With no
   notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
-  typed in Follow with **Auto-detect** gets alarms too, and where no mail service can send to it they
-  go where the line under that address says. Nobody gets the same notice twice for it. The robovac's
-  beacon notice and Vacation Mode's notice go the same way.
+  typed in Follow with **Auto-detect** gets alarms as well as what Auto-detect picks, never instead of
+  it, so nobody who got them before is left out. PadSpan leaves out a second copy where it can tell
+  that someone has the notice already. It can't always tell whose mailbox is behind a service, so now
+  and then somebody can get it twice. The robovac's beacon notice and Vacation Mode's notice go the
+  same way.
 - An alarm that latched before this notification existed, or while it was off, sends nothing when
   it clears.
 
