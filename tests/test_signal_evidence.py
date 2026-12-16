@@ -49,8 +49,8 @@ def test_no_place_no_reading():
     assert {int(e[0]) for e in se.from_clean(gap, 0, None)} <= {0, 1, 9}, "nobody knows where it was in between"
     stood = clean(track=[[0, 5, 5, 0], [100, 5.1, 5, 0]])
     assert len(se.from_clean(stood, 0, None)) == 17, "silent because it stood"
-    near = se.from_clean(clean(), 0, (0.0, 1.0))
-    assert all(e[0] >= se.DOCK_M for e in near) and len(near) < 20
+    near = se.from_clean(clean(), 0, (0.75, 1.0))
+    assert len(near) == 19 and all(e[0] > 0.75 for e in near), "not from inside its dock"
 
 
 def still(**kw):
