@@ -75,19 +75,19 @@ def _kinds(out):
 
 # ── the readings ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_beacon_points_take_proven_readings_and_leave_out_the_rest():
+def test_beacon_points_take_every_reading_but_those_after_the_tag_came_off():
     recs = [_pause(1, 1.5, 1.5), _pause(2, 2.5, 1.5), _pause(3, 3.5, 1.5, outing="bo_2"),
             {**_pause(4, 4.5, 1.5), "kind": "still", "readings": {"sampler": "buffer", "rx": {}}},
             {**_pause(5, 6.5, 1.5), "kind": "dock"},
             _outing("bo_1", proven=["bp_1"]), _outing("bo_2", proven=["bp_3"], came_off=True)]
-    recs[5]["tag"]["bp_2"] = "left_out"
+    recs[6]["tag"]["bp_3"] = "left_out"
     pts = vf.beacon_points(recs)
-    assert [p["id"] for p in pts] == ["beacon:bp_1", "beacon:bp_5"]       # 2 left out, 3's clean came off, 4 heard none
+    assert [p["id"] for p in pts] == ["beacon:bp_1", "beacon:bp_2", "beacon:bp_5"]       # 3 read after its tag came off, 4 heard none
     p = pts[0]
     assert p["label"].startswith("[robot]") and p["span_s"] == 60.0 and len(p["scanner_readings"]) == len(RX)
     r = next(x for x in p["scanner_readings"] if x["source"] == "AA:00:00:00:00:01")
     assert r["packets"] == 60 and r["mean_rssi"] == _rssi("AA:00:00:00:00:01", 1.5, 1.5)
-    assert pts[1]["span_s"] == 60.0
+    assert pts[2]["span_s"] == 60.0
 
 
 def test_a_clean_whose_frame_moved_gives_no_track():

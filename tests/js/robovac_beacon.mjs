@@ -98,37 +98,18 @@ const text = () => sheet().textContent;
   check("off", set.length === 1 && set[0].on === true && Object.keys(set[0]).join() === "type,on", set);
 }
 
-// On, docked: the last clean, the held question (Yes and No), Bypass offered, the outside switch off.
+// On, docked: the last clean, nothing asked about the tag (2026-12-15), Bypass offered, the outside switch off.
 {
-  const { hass, toasts } = await open(status(BK("beacon_docked")), {
-    answers: { robot_beacon_answer: (m) => { if (m.on === false) throw Object.assign(new Error("nothing"), { code: "nothing_held" }); return { ok: true, held: 2, on: true }; } },
-  });
+  await open(status(BK("beacon_docked")));
   const tx = text();
   check("on-docked", byKey("beacon-on").attributes["aria-checked"] === "true" && byKey("beacon-on").textContent === "On", byKey("beacon-on").attributes);
   check("on-docked", tx.includes("Last clean: 3 beacon readings, +4 min 51 s (16 % of the clean)"), tx);
-  check("on-docked", tx.includes("2 readings wait for your answer: is the tag still on the robovac?")
-    && tx.includes("Yes: they count in the scores. No: they are left out. With no answer for a week, they are left out."), tx);
+  check("on-docked", !/still on the robovac|wait for your answer/.test(tx), tx);
   check("on-docked", tx.includes("Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card.")
     && tx.includes("Sweeping only: a clean that mops makes no pauses.") && byKey("beacon-outside").attributes["aria-checked"] === "false", tx);
   check("on-docked", btn("Bypass beacon improvement program") && tx.includes("The next clean makes no beacon readings; after it the program carries on by itself."), tx);
   // The mop setting is not drawn in this beta (contracts §21.3.1, §21.13 item 9).
   check("on-docked", !/mop jobs|pause in mop|Pause during mopping/i.test(tx), tx);
-  const row = byKey("beacon-held-bo_9f8e7d6c");
-  const [yes, no] = all(row, "button");
-  await press(yes);
-  await press(no);
-  const ans = sentOf(hass, "robot_beacon_answer");
-  check("on-docked", ans.length === 2 && ans[0].outing === "bo_9f8e7d6c" && ans[0].on === true && ans[1].on === false
-    && Object.keys(ans[0]).join() === "type,outing,on", ans);
-  // Its own refusal in its own words, not the card's run words.
-  check("on-docked", toasts.some(([m, bad]) => bad && m === "Nothing from that clean waits for an answer."), toasts);
-}
-{
-  const { toasts } = await open(status(BK("beacon_docked")), {
-    answers: { robot_beacon_answer: () => { throw Object.assign(new Error("gone"), { code: "not_found" }); } },
-  });
-  await press(all(byKey("beacon-held-bo_9f8e7d6c"), "button")[0]);
-  check("on-docked", toasts.some(([m, bad]) => bad && m === "That clean is no longer in the list.") && !toasts.some(([m]) => m.includes("That run")), toasts);
 }
 
 // A reading going: its headline before Paused, the time left and the room, and Skip this reading.
@@ -490,7 +471,6 @@ const text = () => sheet().textContent;
   const de = text();
   check("german", lang === "de" && de.includes("Beacon-Verbesserungsprogramm") && de.includes("Letzte Reinigung: 3 Beacon-Messungen, +4 Min. 51 Sek. (16 % der Reinigung)")
     && btn("Beacon-Verbesserungsprogramm umgehen") && de.includes("Besuchte Prüfstellen: 7 von 8") && de.includes("Richtige Etage: 5 von 6 Stellen (44–97 %)")
-    && de.includes("2 Messungen warten auf deine Antwort: ist der Tag noch auf dem Saugroboter?") && btn("Ja") && btn("Nein")
     && de.includes("Diese Ergebnisse gelten für den Tag auf dem Saugroboter") && btn("Messungen herunterladen") && byKey("beacon-on").textContent === "An", de);
   check("german", !de.includes("Bypass beacon") && !de.includes("Last clean") && !de.includes("The robovac's tag at rest") && !de.includes("Survey spots"), de);
   await press(btn("Ergebniskarte zeigen"));

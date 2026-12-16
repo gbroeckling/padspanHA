@@ -61,13 +61,13 @@ def _reading(rid, tx, ty, gx, gy, ts, oid):
                  answer=(gx, gy, room_at(ROOMS, FLOOR, gx, gy)))
 
 
-async def _clean_written(rig, oid, spots, *, dx=2.4, t0=T0, tag="proven"):
+async def _clean_written(rig, oid, spots, *, dx=2.4, t0=T0, tag="proven", came_off=False):
     """A clean's pauses and its outing record in the store, as robot_beacon.py writes them; the robot truly in the
     Kitchen, PadSpan's guesses dx east, in the Hall."""
     recs = [_reading(f"bp_{oid}_{i}", x, y, x + dx + 0.03 * i, y, t0 + i * 60, oid) for i, (x, y) in enumerate(spots)]
     for rec in recs:
         await rig.store.async_append(rec)
-    await rig.store.async_append(outing(oid, {r["id"]: tag for r in recs}, ts=t0 + 3000))
+    await rig.store.async_append(outing(oid, {r["id"]: tag for r in recs}, ts=t0 + 3000, came_off=came_off))
     return recs
 
 
@@ -126,9 +126,9 @@ async def test_nothing_without_enough_readings(rig):
     assert RT.active(rig.hass) is None and st["live"] is False and st["tighten"] is True
 
 
-async def test_unproven_readings_are_never_used(rig):
-    await _clean_written(rig, "bo_1", SPOTS[:3], tag="held")
-    await _clean_written(rig, "bo_2", SPOTS[3:], t0=T0 + 10_000, tag="left_out")
+async def test_readings_from_after_the_tag_came_off_are_never_used(rig):
+    await _clean_written(rig, "bo_1", SPOTS[:3], tag="left_out", came_off=True)
+    await _clean_written(rig, "bo_2", SPOTS[3:], t0=T0 + 10_000, tag="left_out", came_off=True)
     await RT.async_rebuild(rig.hass, rig.vs)
     assert rig.ts.data["batches"] == [] and rig.ts.data["active"] is None
 
@@ -253,7 +253,7 @@ async def test_only_the_last_twenty_batches_are_kept(rig):
 
 # ── the program's hooks ───────────────────────────────────────────────────────
 
-async def test_a_clean_written_and_a_yes_answer_bring_the_batch_up_to_date(rig, monkeypatch):
+async def test_a_clean_written_brings_the_batch_up_to_date(rig, monkeypatch):
     calls = []
 
     async def spy(hass, vs):
@@ -268,14 +268,6 @@ async def test_a_clean_written_and_a_yes_answer_bring_the_batch_up_to_date(rig, 
     await rig.dock()
     await rig.drain()
     assert calls == [rig.vs]
-    # The held question answered Yes: those readings may count now.
-    outs = await rig.records("outing")
-    rig.store.data["held"] = {outs[-1]["id"]: {"n": 1, "since": outs[-1]["ended"]}}
-    await rig.eng.async_answer(outs[-1]["id"], True)
-    assert calls == [rig.vs, rig.vs]
-    rig.store.data["held"] = {outs[-1]["id"]: {"n": 1, "since": outs[-1]["ended"]}}
-    await rig.eng.async_answer(outs[-1]["id"], False)
-    assert len(calls) == 2
 
 
 async def test_the_hooks_never_raise_into_the_program(rig, monkeypatch):

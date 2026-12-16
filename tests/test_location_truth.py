@@ -86,12 +86,14 @@ def test_a_dock_reading_counts_only_with_the_robovac_on_its_dock_and_its_tag_on_
 
 
 def test_a_pause_counts_by_the_programs_own_gates_and_only_with_an_answer():
-    good, unproven, skipped = pause("bp_1", 2.25, 1.25, "Kitchen", ts=T0), pause("bp_2", 3.0, 1.0, "Kitchen", ts=T0), \
+    good, after_fall, skipped = pause("bp_1", 2.25, 1.25, "Kitchen", ts=T0), pause("bp_2", 3.0, 1.0, "Kitchen", ts=T0), \
         pause("bp_3", 1.0, 1.0, "Kitchen", ts=T0)
     skipped["polls"] = []                                   # PadSpan had no answer: no check, right or wrong
     nowhere = pause("bp_4", 9.0, 9.0, "", ts=T0, answer=(9.0, 9.0, "Hall"))
-    o = outing("bo_00000001", {"bp_1": "proven", "bp_2": "left_out", "bp_3": "proven", "bp_4": "proven"})
-    got = LT.robovac_checks([good, unproven, skipped, nowhere, o], day_of)
+    o = outing("bo_00000001", {"bp_1": "proven", "bp_3": "proven", "bp_4": "proven"})
+    after_fall["outing"] = "bo_00000002"
+    fell = outing("bo_00000002", {"bp_2": "left_out"}, came_off=True)
+    got = LT.robovac_checks([good, after_fall, skipped, nowhere, o, fell], day_of)
     assert [(c["source"], c["room"], c["room_ok"]) for c in got] == [("clean", "Kitchen", True), ("clean", "", None)]
     r = LT.day_rows(got)["2026-12-10"]["clean"]
     assert (r["n"], r["floor"], r["room_n"], r["room"]) == (2, 2, 1, 1)                 # no room drawn there: floor only
@@ -292,16 +294,15 @@ async def test_a_failure_waits_and_the_poll_never_hears_of_it(house, monkeypatch
     assert len(tries) == 2 and tries[1] - tries[0] >= ST.RETRY_S
 
 
-async def test_an_answer_days_later_counts_on_the_day_of_the_reading(house):
+async def test_a_clean_written_days_later_counts_on_the_day_of_the_reading(house):
     b = house.beacon
     await b.async_append(pause("bp_1", 2.25, 1.25, "Kitchen", ts=T0))
-    await b.async_append(outing("bo_00000001", {"bp_1": "held"}, ts=T0 + 500))
-    await b.async_append(dock("bd_1", ts=T0 + 600, oid="bo_00000001"))
+    await b.async_append(dock("bd_1", ts=T0 + 600))
     await _looks(house, 2)
     st = house.hass.data[DOMAIN][DATA_LOCATION_TRUTH]
     assert set(st.days["2026-12-10"]) == {"dock"} and house.disk._data == {"days": st.days}
     house.clock.t = T0 + 3 * DAY_S
-    await b.async_append(answer("bo_00000001", True, ts=house.clock.t))
+    await b.async_append(outing("bo_00000001", {"bp_1": "proven"}, ts=house.clock.t))
     await _looks(house, 2)
     assert set(st.days["2026-12-10"]) == {"dock", "clean"} and st.days["2026-12-10"]["clean"]["n"] == 1
 

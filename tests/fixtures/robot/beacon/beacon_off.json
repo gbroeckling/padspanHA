@@ -1,6 +1,6 @@
 {"on": false, "can": true, "why": null, "outside": false, "mop": false,
  "bypass": {"on": false, "next": false}, "off_why": null, "f1": null,
- "reading": null, "stuck": null, "outing": null, "last": null, "held": [],
+ "reading": null, "stuck": null, "outing": null, "last": null,
  "counts": {"pauses": 0, "survey_visited": 0, "survey_total": 0, "docks": 0, "stills": 0},
  "rev": 0, "since": null,
  "points": {"level": null, "cleans": [], "again": false}, "tag_off": null}

@@ -73,7 +73,7 @@ def test_the_line_module_imports_nothing_but_i18n_and_names_no_command():
 def test_the_block_calls_exactly_its_commands():
     src = _src("robovac_beacon.js")
     calls = set(re.findall(r'(?:call|ask)\("([a-z_]+)"', src))
-    assert calls == {"robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_answer", "robot_beacon_undo",
+    assert calls == {"robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_undo",
                      "robot_beacon_earlier", "robot_vacuum_clean"}, calls
     # robot_vacuum_clean only for the program's own closed actions (2026-12-11: It's back on, the fell-off alarm).
     acts = set(re.findall(r'call\("robot_vacuum_clean", \{ action: "([a-z_]+)" \}\)', src))

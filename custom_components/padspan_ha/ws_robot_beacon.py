@@ -8,9 +8,6 @@
     padspan_ha/robot_beacon_results  {floor_id?}             the scoreboard and the results map, kept per manifest rev
     padspan_ha/robot_beacon_export   {month?, offset, limit} the readings, a month a page at a time (never refused
                                                              for the add-on: the owner's own data)
-    padspan_ha/robot_beacon_answer   {outing, on}            "Is the tag still on the robot?" for a clean's held
-                                                             readings; No is never refused. Yes adds the clean's
-                                                             points by the slider (robot_beacon._add_points).
     padspan_ha/robot_beacon_undo     {outing}                one clean's calibration points taken out (never refused
                                                              for the add-on: taking the owner's points out)
     padspan_ha/robot_beacon_earlier  {outing?}               earlier cleans judged again by today's rules: the ones
@@ -154,31 +151,6 @@ async def ws_robot_beacon_export(hass: HomeAssistant, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({
-    "type": "padspan_ha/robot_beacon_answer",
-    **ROBOT,
-    vol.Required("outing"): id_text,
-    vol.Required("on"): bool,
-})
-@websocket_api.require_admin
-@websocket_api.async_response
-@robot_known
-async def ws_robot_beacon_answer(hass: HomeAssistant, connection, msg) -> None:
-    """"Is the tag still on the robot?" answered for a clean's held readings: Yes lets them count in the scores, No
-    leaves them out. No is never refused. Nothing goes into calibration either way."""
-    try:
-        if msg["on"]:
-            _gate(hass)
-        _ready(hass)
-        vs = await _vs(hass, msg)
-        done = await rb.beacon_for(vs).async_answer(msg["outing"], msg["on"])
-    except vr.RunRefused as exc:
-        connection.send_error(msg["id"], exc.code, str(exc))
-        return
-    hass.data.get(DOMAIN, {}).pop(RESULTS_CACHE, None)
-    connection.send_result(msg["id"], done)
-
-
-@websocket_api.websocket_command({
     "type": "padspan_ha/robot_beacon_undo",
     **ROBOT,
     vol.Required("outing"): id_text,
@@ -223,5 +195,5 @@ async def ws_robot_beacon_earlier(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {**done, "beacon": rb.status_block(hass, vs)})
 
 
-WS_COMMANDS = (ws_robot_beacon_set, ws_robot_beacon_results, ws_robot_beacon_export, ws_robot_beacon_answer,
+WS_COMMANDS = (ws_robot_beacon_set, ws_robot_beacon_results, ws_robot_beacon_export,
                ws_robot_beacon_undo, ws_robot_beacon_earlier)

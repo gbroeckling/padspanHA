@@ -198,12 +198,14 @@ def test_the_tag_check():
     o_ts = 1_796_000_500.0
     assert not S.tag_ok(rec, {}, {}), "pending: its outing is not written yet"
     assert S.tag_ok(rec, {"bo_1": outing("bo_1", {"bp_1": "proven"})}, {})
-    held = {"bo_1": outing("bo_1", {"bp_1": "held"}, ts=o_ts)}
-    assert not S.tag_ok(rec, held, {})
-    assert S.tag_ok(rec, held, {"bo_1": answer("bo_1", True, o_ts + 3600)})
-    assert not S.tag_ok(rec, held, {"bo_1": answer("bo_1", False, o_ts + 3600)})
-    assert not S.tag_ok(rec, held, {"bo_1": answer("bo_1", True, o_ts + 8 * 86400)}), "held and expired"
-    assert not S.tag_ok(rec, {"bo_1": outing("bo_1", {"bp_1": "left_out"})}, {})
+    # It counts as on, whatever a clean from before 2026-12-15 said of one it could not prove...
+    for word in ("held", "left_out", "pending", None):
+        o = {"bo_1": outing("bo_1", {"bp_1": word}, ts=o_ts)}
+        assert S.tag_ok(rec, o, {}) and S.tag_ok(rec, o, {"bo_1": answer("bo_1", True, o_ts + 8 * 86400)}), word
+        # ...but after it was shown to come off, or with the owner's No, only one known to be from before.
+        assert not S.tag_ok(rec, o, {"bo_1": answer("bo_1", False, o_ts + 3600)}), word
+        assert not S.tag_ok(rec, {"bo_1": outing("bo_1", {"bp_1": word}, came_off=True)}, {}), word
+    assert S.tag_ok(rec, {"bo_1": outing("bo_1", {"bp_1": "proven"}, came_off=True)}, {})
     still = {"kind": "still", "id": "bs_1", "outing": "bo_1"}
     assert S.tag_ok(still, {"bo_1": outing("bo_1", {"bp_1": "proven"})}, {})
     assert not S.tag_ok(still, {"bo_1": outing("bo_1", {"bp_1": "proven"}, came_off=True)}, {})
@@ -287,7 +289,12 @@ def _scripted():
         d["gates"] = S.gates(d)
         docks.append(d)
     recs = recs + [old] + probes + docks
-    outs = {"bo_00000001": outing("bo_00000001", tags)}
+    lost = {k for k, w in tags.items() if w == "left_out"}                        # its clean lost the tag before it
+    for r in recs:
+        if r["id"] in lost:
+            r["outing"] = "bo_00000002"
+    outs = {"bo_00000001": outing("bo_00000001", {k: w for k, w in tags.items() if k not in lost}),
+            "bo_00000002": outing("bo_00000002", {k: tags[k] for k in lost}, came_off=True)}
     return recs, outs
 
 
@@ -345,7 +352,7 @@ def test_p95_only_from_100_cells():
 
 def test_results_has_the_shape_both_builders_share():
     recs, outs = _scripted()
-    man = {"rev": 57, "held": {"bo_x": {"n": 2}}, "months": {"2026-11": {"bytes": 482113, "n": 61}}}
+    man = {"rev": 57, "months": {"2026-11": {"bytes": 482113, "n": 61}}}
     res = S.results(recs, outs, {}, SURVEY, FLOOR, ROOMS, DOCK, manifest=man)
     want = fixture("beacon_results.json")
     assert key_tree(res) == key_tree(want)
@@ -353,7 +360,7 @@ def test_results_has_the_shape_both_builders_share():
     assert [(c["id"], c["seq"], c["room"]) for c in res["cells"]] == [(c["id"], c["seq"], c["room"])
                                                                       for c in want["cells"]]
     assert set(r for c in res["cells"] for r in [c["result"]]) <= set(fixture("beacon_codes.json")["results_cell"])
-    assert (res["held"], res["bytes"], res["rev"], res["dock_xy"]) == (1, 482113, 57, [0.3, 5.6])
+    assert (res["bytes"], res["rev"], res["dock_xy"]) == (482113, 57, [0.3, 5.6])
     assert res["outlines"] == want["outlines"]
     assert res["dock"] == {"n": 3, "room_right": 1, "drift_db": 1.2}
 
@@ -456,10 +463,3 @@ def test_the_drift_gate_follows_the_robots_own_wobble():
     assert not S.scorable(rec, {"bo_00000001": outing("bo_00000001", {"bp_x": "proven"})}, {})   # unknown: 0.1 m
 
 
-def test_a_still_counts_by_its_own_proof_word_and_never_in_a_clean_marked_off():
-    st = {**pause("bs_1", 2.25, 1.25, "Kitchen"), "kind": "still"}
-    o = outing("bo_00000001", {"bp_1": "proven", "bs_1": "proven"})
-    assert S.tag_ok(st, {o["id"]: o}, {})
-    assert not S.tag_ok(st, {o["id"]: {**o, "tag": {"bp_1": "proven", "bs_1": "left_out"}}}, {})
-    assert not S.tag_ok(st, {o["id"]: {**o, "came_off": True}}, {})
-    assert S.tag_ok(st, {o["id"]: {**o, "tag": {"bp_1": "proven"}}}, {})    # a clean from before: any proven pause

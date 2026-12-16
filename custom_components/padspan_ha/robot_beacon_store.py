@@ -10,7 +10,7 @@
   the record's UTC `ts` month. A torn last line from a crash is skipped on read.
 - **The manifest**: a small Store (`padspan_ha.robot_beacon`) with no readings:
   the month files' sizes, the reached-floor raster, the survey cells, the
-  visits, the reference cells, the last outings, the held answers and counts,
+  visits, the reference cells, the last outings and counts,
   and per floor the cells its last seeding from a saved map added ("seeded").
   `rev` goes up on every write, so a results cache can key on it.
 - **Retention**: 50 MB and 24 months, the oldest month first, never the
@@ -74,7 +74,7 @@ def _month_ix(month: str) -> int:
 
 def empty_manifest() -> dict[str, Any]:
     return {"v": SCHEMA, "rev": 0, "months": {}, "reached": {}, "survey": {}, "visits": {}, "reference": {},
-            "outings": [], "held": {}, "counts": {"pauses": 0, "docks": 0, "stills": 0}, "seeded": {},
+            "outings": [], "counts": {"pauses": 0, "docks": 0, "stills": 0}, "seeded": {},
             # An added robot's own counts, by its id (robot_fleet.py): its card's; robot 1's are "counts" less these.
             "counts_by": {},
             # The cleans whose readings became calibration points, with each one's Undo (robot_beacon._add_points), and
@@ -176,7 +176,7 @@ class BeaconStore:
 
     async def async_save_manifest(self) -> None:
         """The engine changed the manifest (the raster, the survey, the visits,
-        the outings, the held answers): saved, and rev goes up."""
+        the outings): saved, and rev goes up."""
         async with self._lock:
             self.data["rev"] = int(self.data.get("rev") or 0) + 1
             await self._save()

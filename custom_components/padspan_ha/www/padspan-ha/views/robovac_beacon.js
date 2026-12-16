@@ -20,8 +20,7 @@
 //                            why it turned itself off; while on, which cleans,
 //                            "Also pause cleans started outside PadSpan",
 //                            sweeping only, what it still needs, Bypass; this
-//                            clean so far or the last clean; the readings
-//                            waiting for "is the tag still on the robot?"; the
+//                            clean so far or the last clean; the
 //                            scoreboard "The robot's tag at rest" and its
 //                            results map; Download the readings
 //   headline, statusLine     the reading's own line (robovac_beacon_line.js)
@@ -30,7 +29,7 @@
 // Drawn by the card only for an administrator and never on a wall (the card
 // returns before it). Its calls, through the card's kit.call:
 // robot_beacon_set, robot_beacon_results, robot_beacon_export,
-// robot_beacon_answer, robot_beacon_undo (a clean's points out), robot_beacon_earlier (earlier cleans), and
+// robot_beacon_undo (a clean's points out), robot_beacon_earlier (earlier cleans), and
 // robot_vacuum_clean for Bypass, Turn back on and It's back on.
 // The results are read when the block is first drawn, then again only when
 // the status's beacon.rev changes, at most once a minute. The mop setting is
@@ -78,7 +77,6 @@ export const BEACON_QUIET = {
 };
 /** The program's own refusals (beacon_codes.json "beacon_refused"); any other code is the card's words. */
 export const BEACON_REFUSED = {
-  nothing_held: () => t("Nothing from that clean waits for an answer."),
   not_found: () => t("That clean is no longer in the list."),
   undone: () => t("That clean's points were taken out already."),
   no_backup: () => t("Calibration could not be backed up, so nothing was added."),
@@ -258,7 +256,7 @@ export function beaconPart(kit, s, st){
     }
   }
   // Everything below is what the program recorded: also shown once it is off, while there is any (rev > 0).
-  if (!on && !(b.rev > 0) && !(b.held || []).length) return box;
+  if (!on && !(b.rev > 0)) return box;
 
   // 4. This clean so far, else the last clean.
   const o = b.outing, last = b.last, q = (o || last || {}).quiet;
@@ -304,20 +302,20 @@ export function beaconPart(kit, s, st){
   }
   if (older) box.appendChild(older);
   // 4c. Cleans from before today's rules (robot_beacon.async_earlier; 2026-12-15: a clean wrongly told its tag fell off
-  // had added nothing from 57 readings). A look lists the ones with points to give; each is added on its own press, since
-  // only the owner knows whether the tag stayed on that day.
+  // had added nothing from 57 readings; since then the tag counts as on). A look lists the ones with points to give; each
+  // is added on its own press.
   const look = async (data) => {
     try { const r = await ask("robot_beacon_earlier", data); st.beaconEarlier = (r && r.cleans) || []; return r; }
     catch (e) { st.beaconEarlier = null; throw e; }          // the list may be out of date: looked up anew
   };
   const left = st.beaconEarlier;
   if (left && left.length) {
-    line(t("Earlier cleans whose readings are good by today's rules. Add one only if the tag stayed on the robovac for all of it."), "font-size:12px;margin-top:8px");
+    line(t("Earlier cleans with more calibration points to give. Nothing is added until you press."), "font-size:12px;margin-top:8px");
     for (const c of left) {
       const row = mk("div", C.row);
       row.setAttribute("data-robovac", "beacon-earlier-" + c.outing);
       const add = button(t("Add its points"), doing(async () => {
-        if (!(await kit.ask(t("Did the tag stay on the robovac for all of this clean? Then its readings are added to calibration, after a backup. Your own points don't change, and the clean gets its own Undo."), t("Add its points")))) return null;
+        if (!(await kit.ask(t("Add this clean's readings to calibration, after a backup? Your own points don't change, and the clean gets its own Undo."), t("Add its points")))) return null;
         return look({ outing: c.outing });
       }, (r) => (r ? tn(r.added || 0, "{n} calibration point added", "{n} calibration points added") : null)));
       add.setAttribute("data-robovac", "beacon-earlier-add");
@@ -329,25 +327,10 @@ export function beaconPart(kit, s, st){
     const lk = button(t("Look for points in earlier cleans"), doing(() => look({}), (r) => (r && !(r.cleans || []).length ? t("No earlier clean has more points to give") : null)));
     lk.setAttribute("data-robovac", "beacon-earlier-look");
     box.appendChild(mk("div", C.row)).appendChild(lk);
-    line(t("PadSpan has got better at telling that the tag rode along. This judges the readings of earlier cleans again; nothing is added until you pick a clean."), C.muted);
+    line(t("PadSpan used to leave out readings it was not sure of. This goes through earlier cleans again; nothing is added until you pick a clean."), C.muted);
   }
 
-  // 5. The readings that wait for "is the tag still on the robot?": Yes lets them count in the scores, No leaves them out.
-  const held = b.held || [];
-  for (const h of held) {
-    box.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", tn(h.n || 0,
-      "{n} reading waits for your answer: is the tag still on the robovac?", "{n} readings wait for your answer: is the tag still on the robovac?")));
-    const row = mk("div", C.row);
-    row.setAttribute("data-robovac", "beacon-held-" + h.outing);
-    row.append(button(t("Yes"), doing(() => ask("robot_beacon_answer", { outing: h.outing, on: true })), true),
-      button(t("No"), doing(() => ask("robot_beacon_answer", { outing: h.outing, on: false }))));
-    box.appendChild(row);
-  }
-  if (held.length) line(pts.level && pts.level !== "off"
-    ? t("Yes: they count in the scores, and add calibration points by the slider. No: they are left out. With no answer for a week, they are left out.")
-    : t("Yes: they count in the scores. No: they are left out. With no answer for a week, they are left out."), C.muted);
-
-  // 6. The scoreboard, read first when drawn, then only when rev changes, at most once a minute. Its read goes through
+  // 5. The scoreboard, read first when drawn, then only when rev changes, at most once a minute. Its read goes through
   // kit.doing, so a refusal is said in the card's words and the card is drawn again with the answer.
   const mem = st.beaconMem || (st.beaconMem = { results: null, rev: null, at: 0, map: false, busy: false, failed: false });
   const now = Date.now();

@@ -181,9 +181,9 @@ def _robot_commands():
     return [*wsv.HANDLERS, *wra.WS_COMMANDS, *wrb.WS_COMMANDS, *wrt.WS_COMMANDS, *wrs.WS_COMMANDS, *wrr.WS_COMMANDS]
 
 
-def test_all_thirty_four_robot_commands_take_an_optional_robot():
+def test_all_thirty_three_robot_commands_take_an_optional_robot():
     cmds = _robot_commands()
-    assert len(cmds) == 34                       # robot_beacon_earlier (2026-12-15)
+    assert len(cmds) == 33                       # robot_beacon_answer gone (2026-12-15)
     for h in cmds:
         keys = {str(k): k for k in h.ws_schema}
         assert "robot" in keys, h.__name__
@@ -554,7 +554,7 @@ def test_removing_a_robot_with_the_corrections_on_takes_them_off(monkeypatch, fi
     assert RT.DATA_ACTIVE not in h.data[DOMAIN]           # robot 1's switch is off: nothing applies
 
 
-async def test_each_robot_asks_answers_and_counts_only_its_own_cleans(monkeypatch, tmp_path):
+async def test_each_robot_counts_only_its_own_cleans(monkeypatch, tmp_path):
     import copy
     from custom_components.padspan_ha import robot_beacon as rb
     from tests.robot_beacon_rig import Rig
@@ -565,7 +565,6 @@ async def test_each_robot_asks_answers_and_counts_only_its_own_cleans(monkeypatc
     vs2.robot_id = "2"
     man = rig.store.data
     now = rb._iso(rb._now())
-    man["held"] = {"bo_one": {"n": 2, "since": now}, "bo_two": {"n": 1, "since": now, "robot_id": "2"}}
     man["outings"] = [{"id": "bo_one", "ended": now, "key": "full:", "by": "padspan", "cleaning_s": 600.0, "pauses_s": 30.0,
                        "pct": 5, "quiet": None, "pauses": [], "n": 2},
                       {"id": "bo_two", "ended": now, "key": "full:", "by": "padspan", "cleaning_s": 900.0, "pauses_s": 9.0,
@@ -573,16 +572,9 @@ async def test_each_robot_asks_answers_and_counts_only_its_own_cleans(monkeypatc
     man["counts"] = {"pauses": 5, "docks": 1, "stills": 0}
     man["counts_by"] = {"2": {"pauses": 2}}
     s1, s2 = rb.beacon_for(rig.vs).status_block(), rb.beacon_for(vs2).status_block()
-    assert [x["outing"] for x in s1["held"]] == ["bo_one"] and s1["last"]["pauses"] == 2 and s1["counts"]["pauses"] == 3
-    assert [x["outing"] for x in s2["held"]] == ["bo_two"] and s2["last"]["pauses"] == 1 and s2["counts"]["pauses"] == 2
+    assert s1["last"]["pauses"] == 2 and s1["counts"]["pauses"] == 3
+    assert s2["last"]["pauses"] == 1 and s2["counts"]["pauses"] == 2
     assert s1["counts"]["docks"] == 1 and s2["counts"]["docks"] == 0
-    # Robot 2's card cannot answer for robot 1's clean.
-    with pytest.raises(vr.RunRefused) as refused:
-        await rb.beacon_for(vs2).async_answer("bo_one", False)
-    assert refused.value.code == "not_found" and "bo_one" in man["held"]
-    assert (await rb.beacon_for(vs2).async_answer("bo_two", False))["ok"] is True
-    (ans,) = await rig.records("answer")
-    assert ans["outing"] == "bo_two" and ans["robot_id"] == "2"
     # Its records are counted as its own too; robot 1's records are as they always were (no robot_id).
     await rig.store.async_append({"v": 1, "kind": "pause", "id": "bp_r2", "ts": rb._now(), "robot_id": "2"})
     await rig.store.async_append({"v": 1, "kind": "pause", "id": "bp_r1", "ts": rb._now()})
@@ -745,8 +737,7 @@ def test_a_robot_removed_takes_its_beacon_history_with_it(monkeypatch, files):
     asyncio.run(rf.first(h))
     _add(h, url="http://robot2.local")
     man = BS.empty_manifest()
-    man.update(held={"bo_1": {"n": 1, "since": "x"}, "bo_2": {"n": 2, "since": "x", "robot_id": "2"}},
-               outings=[{"id": "bo_1"}, {"id": "bo_2", "robot_id": "2"}],
+    man.update(outings=[{"id": "bo_1"}, {"id": "bo_2", "robot_id": "2"}],
                counts={"pauses": 5, "docks": 0, "stills": 1}, counts_by={"2": {"pauses": 3, "stills": 1}})
     saved: list = []
 
@@ -758,10 +749,10 @@ def test_a_robot_removed_takes_its_beacon_history_with_it(monkeypatch, files):
         return bst
     monkeypatch.setattr(BS, "store_for", _store_for)
     asyncio.run(rf.async_remove(h, "2"))
-    assert list(man["held"]) == ["bo_1"] and [x["id"] for x in man["outings"]] == ["bo_1"]
+    assert [x["id"] for x in man["outings"]] == ["bo_1"]
     assert man["counts_by"] == {} and man["counts"] == {"pauses": 2, "docks": 0, "stills": 0} and saved
     rb.forget_robot(man, "1")                              # robot 1's are never dropped this way
-    assert list(man["held"]) == ["bo_1"]
+    assert [x["id"] for x in man["outings"]] == ["bo_1"]
 
 
 def test_a_card_cannot_take_another_robots_address(monkeypatch, files):
@@ -810,12 +801,11 @@ def test_a_robot_added_over_anothers_leftovers_starts_without_its_beacon_history
     _add(h, url="http://robot2.local")
     for i in "345":                                          # every free id holds an old robot's files
         files.docs[f"padspan_ha.vacuum.{i}"] = {**vi._default_data(), "robot": {"url": f"http://old{i}.local"}}
-    man, saved = _beacon_manifest(monkeypatch, held={"bo_old": {"n": 1, "since": "x", "robot_id": "3"}},
-                                  outings=[{"id": "bo_old", "robot_id": "3"}], counts={"pauses": 4, "docks": 0, "stills": 0},
+    man, saved = _beacon_manifest(monkeypatch, outings=[{"id": "bo_old", "robot_id": "3"}], counts={"pauses": 4, "docks": 0, "stills": 0},
                                   counts_by={"3": {"pauses": 4}})
     h.data[DOMAIN][wra.DATA_ATLAS + ":3"] = {"ts": time.monotonic(), "answer": {"shown": True, "state": {"status": "cleaning"}}}
     assert _add(h, url="http://robot9.local").result["robot"]["id"] == "3"
-    assert man["held"] == {} and man["outings"] == [] and man["counts_by"] == {} and man["counts"]["pauses"] == 0
+    assert man["outings"] == [] and man["counts_by"] == {} and man["counts"]["pauses"] == 0
     assert saved and wra.DATA_ATLAS + ":3" not in h.data[DOMAIN]
 
 

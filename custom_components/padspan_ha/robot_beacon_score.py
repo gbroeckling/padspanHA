@@ -34,7 +34,6 @@ import statistics
 from typing import Any
 
 from .subzones import depth_m, room_at
-from .vacuum_run import HELD_DAYS
 
 RAW_FROM_S = 5.0             # the raw fingerprint is scored from this many seconds after the stop settled
 PUBLISHED_FROM_S = 40.0      # PadSpan's published estimate only from here (it was still closing in at 45 s)
@@ -68,7 +67,6 @@ GATES = ("fresh", "drift", "dock", "frame", "rx3", "paused", "no_error")
 NOT_PAUSED_CUTS = ("moved", "not_paused", "owner", "error", "landed_on_return", "late_pause", "restart")
 RESULTS = ("right", "wrong_room", "wrong_floor", "unscored", "none")
 
-_DAY_S = 86400.0
 
 
 # ── Numbers ───────────────────────────────────────────────────────────────────
@@ -185,30 +183,17 @@ def gates(rec: dict, still: float = DRIFT_M) -> dict[str, bool]:
 
 
 def tag_ok(rec: dict, outings: dict, answers: dict) -> bool:
-    """Was the tag on the robot? Proven by its outing's TagWatch result, or held
-    and answered Yes within HELD_DAYS; "pending", "left_out", a No, an expired
-    hold or an outing not written yet never. A still or an after-clean dock
-    reading rides on its outing: the tag stayed on (no "came_off") and one of
-    the outing's pauses is proven or answered Yes."""
+    """Was the tag on the robot? Yes, unless its clean was shown to have lost it ("came_off") or the owner said No for
+    it (cleans before 2026-12-15 were asked about): then only a reading known to be taken with it on ("proven",
+    vacuum_use.TagWatch.riding). The owner, 2026-12-15: "Why do you keep thinking you dropped the beacon": until then a
+    reading counted only once proven, and his clean of 31 kept 7. Never for a clean not written yet."""
     o = (outings or {}).get(rec.get("outing") or "")
     if not isinstance(o, dict):
         return False
-    tags = o.get("tag") or {}
     ans = (answers or {}).get(o.get("id") or rec.get("outing"))
-    yes = bool(isinstance(ans, dict) and ans.get("on") is True
-               and _num(ans.get("ts")) is not None and _num(o.get("ts")) is not None
-               and float(ans["ts"]) - float(o["ts"]) <= HELD_DAYS * _DAY_S)
-
-    def _ok(word: Any) -> bool:
-        return word == "proven" or (word == "held" and yes)
-
-    if rec.get("kind") == "pause":
-        return _ok(tags.get(rec.get("id")))
-    if o.get("came_off"):
-        return False
-    if rec.get("id") in tags:
-        return _ok(tags.get(rec.get("id")))       # a still the clean proved taken with the tag on (2026-12-14)
-    return any(_ok(w) for w in tags.values())
+    if o.get("came_off") or (isinstance(ans, dict) and ans.get("on") is False):
+        return (o.get("tag") or {}).get(rec.get("id")) == "proven"
+    return True
 
 
 def scorable(rec: dict, outings: dict, answers: dict) -> bool:
@@ -567,7 +552,7 @@ def results(records: list[dict], outings: dict, answers: dict, survey: list[dict
     """The answer of robot_beacon_results (fixture beacon_results.json): the
     scoreboard, the truncation curve, settling, the dock readings, the survey
     cells with their results, the rooms' outlines and the dock. manifest (the
-    BeaconStore's) gives "held", "bytes" and "rev"; without it they are 0."""
+    BeaconStore's) gives "bytes" and "rev"; without it they are 0."""
     out = scoreboard(records, outings, answers, survey, floor_id, rooms_flat)
     cells = _cells(records, outings, answers, survey, floor_id)
     chosen = [(rec, ans) for _c, _v, rec, ans in cells if rec is not None]
@@ -609,7 +594,6 @@ def results(records: list[dict], outings: dict, answers: dict, survey: list[dict
         "cells": rows,
         "outlines": outlines,
         "dock_xy": [float(dock_xy[0]), float(dock_xy[1])] if dock_xy else None,
-        "held": len(m.get("held") or {}),
         "records": sum(1 for r in records or () if r.get("kind") in ("pause", "dock", "still")),
         "bytes": int(sum(int((v or {}).get("bytes") or 0) for v in (m.get("months") or {}).values())),
         "rev": int(m.get("rev") or 0),

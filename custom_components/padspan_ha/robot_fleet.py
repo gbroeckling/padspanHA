@@ -18,7 +18,7 @@ costs more.
 What stays the house's rather than a robot's: the Beacon program's readings (robot_beacon_store: they describe the
 house's receivers, whichever robot carried its tag there) and the room corrections made from them (robot_tighten,
 applied while any robot's switch is on). Each robot's program has its own switch, open outing and reading; every
-record, outing and held answer an added robot makes names it ("robot_id"; none: robot 1), so its card shows its own
+record and outing an added robot makes names it ("robot_id"; none: robot 1), so its card shows its own
 last clean and counts, asks "Is the tag still on the robot?" only about its own cleans and answers only those, and
 its pause forecasts come from its own cleans. Each robot needs its own tag.
 
@@ -394,7 +394,7 @@ async def _add(hass, eid: str, url: str) -> dict:
 
 
 async def _forget_history(hass, rid: str) -> None:
-    """What PadSpan kept of a robot under this id outside its store: its Beacon history (held questions, outings,
+    """What PadSpan kept of a robot under this id outside its store: its Beacon history (outings,
     counts: robot_beacon.forget_robot, the manifest saved only where that changed something, so a house that never
     used the program gets no file; review round 3) and its kept Atlas read."""
     try:

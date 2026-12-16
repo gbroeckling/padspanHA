@@ -1,7 +1,6 @@
 {"set": ["addon_required"],
  "results": ["addon_required", "not_ready"],
  "export": ["not_ready"],
- "answer": ["addon_required", "not_found", "nothing_held", "not_ready"],
  "act": [],
  "why": ["no_link", "no_tag", "no_dock", "no_pause_resume", "not_heard"],
  "off_why": ["f1_failed", "resume_failed"],
@@ -9,6 +8,6 @@
            "no_pause", "off", "no_pause_resume", "learning"],
  "stuck": ["no_resume", "restart"],
  "results_cell": ["right", "wrong_room", "wrong_floor", "unscored", "none"],
- "beacon_refused": ["nothing_held", "not_found", "undone", "no_backup"],
+ "beacon_refused": ["not_found", "undone", "no_backup"],
  "undo": ["not_found", "undone", "not_ready"],
  "earlier": ["addon_required", "not_ready", "not_found", "no_backup"]}

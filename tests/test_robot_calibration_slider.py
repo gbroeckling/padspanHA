@@ -214,28 +214,22 @@ async def _one_clean(rig, ticks=0):
 async def test_with_the_slider_never_set_nothing_goes_into_calibration(house):
     rig, cal, backups, _told = house
     rig.vs.data["robot"]["use"] = "full"                                    # a room runs' choice: not the slider
-    out = await _one_clean(rig)
-    await rig.eng.async_answer(out["id"], True)
-    await rig.drain()
+    await _one_clean(rig)
     assert cal.points == [] and backups == []
 
 
-async def test_a_pause_answered_yes_becomes_one_new_point_and_its_clean_undoes_exactly_it(house):
+async def test_a_pause_becomes_one_new_point_and_its_clean_undoes_exactly_it(house):
     rig, cal, backups, _told = house
     rig.vs.data["robot"]["level"] = "medium"
     out = await _one_clean(rig)
     (pause,) = [p for p in await rig.records("pause") if p.get("outing") == out["id"]]
     assert pause.get("stream") != "survey"
-    if out["tag"].get(pause["id"]) == "held":
-        assert cal.points == []                                             # held: nothing until the answer
-        await rig.eng.async_answer(out["id"], True)
-        await rig.drain()
     assert len(cal.points) == 1 and backups == ["robot_beacon"]
     (p,) = cal.points
     assert p["weight"] == vu.MEDIUM_W and p["label"].startswith(f"[robot] {out['id']} ")
     assert (p["x_m"], p["y_m"]) == (pause["truth"]["x_m"], pause["truth"]["y_m"]) and p["device_height_m"] == 0.1
     assert "robot_dwell:point_added" in rig.counted
-    # Decided once: asked again (another answer, a restart), it adds nothing.
+    # Decided once: asked again, it adds nothing.
     assert await rig.eng._add_points(out["id"]) == 0 and len(cal.points) == 1
     block = rb.status_block(rig.hass, rig.vs)["points"]
     assert block["level"] == "medium" and block["cleans"][0]["outing"] == out["id"] and block["cleans"][0]["n"] == 1
@@ -254,9 +248,7 @@ async def test_no_backup_no_point(house, monkeypatch):
     async def _fail(hass, note, keys, **kw):
         return None
     monkeypatch.setattr(ws_backup, "_auto_backup", _fail)
-    out = await _one_clean(rig)
-    await rig.eng.async_answer(out["id"], True)
-    await rig.drain()
+    await _one_clean(rig)
     assert cal.points == [] and "robot_dwell:points_not_backed_up" in rig.counted
 
 
@@ -370,13 +362,12 @@ async def test_a_fell_off_the_same_clean_proves_wrong_is_undone(house, monkeypat
     assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
     o = rig.eng.o
     assert o["came_off_how"] == "live" and o["stopped"] == "tag_off"
-    serial_at_alarm = o["watch"].serial()
     rig.lying = None                                                         # it was riding after all
     assert await _until(rig, lambda: not o["came_off"])
     assert o["stopped"] is None and "robot_dwell:tag_off_wrong" in rig.counted
     assert "tag_off" not in rig.cfg                                          # the alarm standing cleared too
-    # Nothing read before the proof that was not proven when the alarm went is ever let in.
-    assert all(j <= o["gap_lo"] or j > serial_at_alarm for j in o["watch"]._stops if j not in o["watch"]._linked)
+    # It never came off, so nothing is left out for the minutes the alarm stood (2026-12-15).
+    assert set(rb._tag_words([*o["pauses"], *o["stills"]], o["watch"], o["came_off"]).values()) <= {"proven"}
 
 
 async def test_a_fell_off_proven_wrong_too_late_stands(house, monkeypatch):
@@ -517,7 +508,7 @@ async def test_an_earlier_clean_that_must_not_count_is_not_listed(house, why):
     elif why == "off":
         rig.vs.data["robot"]["level"] = "off"
     elif why == "today":                                                     # told by today's rules already
-        await store.async_append({**old, "versions": {"padspan": "0.38.352"}})
+        await store.async_append({**old, "judged": rb.JUDGE_V})
     assert (await rig.eng.async_earlier())["cleans"] == [] and cal.points == []
 
 
@@ -653,16 +644,23 @@ def test_a_clean_told_anew_is_still_one_clean_for_the_findings():
 
 
 def test_no_reading_from_after_a_tag_did_fall_off_counts_when_judged_again():
-    """The recorded clean with the tag lying where it fell after the first third: its later stills all read the same."""
+    """The recorded clean with the tag lying where it fell after the first third: its later stills all read the same, and
+    back at the dock it is not there (the dock check, against its night reading)."""
     import json
     from pathlib import Path
     clean = json.loads((Path(__file__).parent / "fixtures" / "robot" / "recorded_clean.json").read_text(encoding="utf-8"))
     recs = sorted((r for r in clean["records"] if r["kind"] in ("pause", "still")), key=lambda r: r["ts"])
     tag, came = rb.judge(recs)
-    assert came is False and sum(1 for w in tag.values() if w == "proven") > len(recs) // 2
+    assert came is False and set(tag.values()) == {"proven"}                   # 2026-12-15: the tag counts as on
     heard = max(recs, key=lambda r: len(r["readings"]["rx"]))["readings"]
     third = len(recs) // 3
-    tag, _came = rb.judge(recs[:third] + [{**r, "readings": heard} for r in recs[third:]])
+    at = {"kind": "dock", "truth": {"x_m": 0.0, "y_m": 0.0}}
+    rows = {f"r{i}": [[t, 2, -50.0, -51, -49] for t in range(60)] for i in range(4)}
+    night = {**at, "id": "bd_n", "ts": recs[0]["ts"] - 9e3, "readings": {"rx": rows}}
+    after = {**at, "id": "bd_a", "ts": recs[-1]["ts"] + 600,
+             "readings": {"rx": {k: [[t, 2, -80.0, -81, -79] for t in range(60)] for k in rows}}}
+    tag, came = rb.judge(recs[:third] + [{**r, "readings": heard} for r in recs[third:]] + [after], [night])
+    assert came is True and "proven" in {tag[r["id"]] for r in recs[:third]}
     assert [r["id"] for r in recs[third:] if tag[r["id"]] == "proven"] == []
 
 

@@ -367,15 +367,35 @@ async def test_a_tag_not_heard_stops_the_outing_and_is_counted_once(rig):
     assert _pauses(rig) == 0                                           # stopped for this outing
 
 
-async def test_an_error_stops_the_outing(rig):
+async def test_an_error_stops_the_readings_only_while_it_lasts(rig):
+    """2026-12-15: the owner's clean had no more readings after its brush caught, however it went on."""
     await _clean(rig, 10)
     rig.robot.status, rig.robot.error = "error", "Wheel stuck"
-    await rig.tick()
-    rig.robot.status = "cleaning"
+    for _ in range(40):
+        await rig.tick(move=False)
+    await rig.drain()
+    assert _pauses(rig) == 0 and rig.eng.o["stopped"] == "error" and rig.counted.count("robot_dwell:skip_error") == 1
+    # What it had is written already, once, and the clean is still the same one.
+    (o,) = await rig.records("outing")
+    assert o["id"] == rig.eng.o["id"] and o["ended_by"] == "error"
+    rig.robot.status, rig.robot.error = "cleaning", None
     for _ in range(80):
         await rig.tick()
     await rig.drain()
-    assert _pauses(rig) == 0 and rig.eng.o["stopped"] == "error" and rig.counted.count("robot_dwell:skip_error") == 1
+    assert _pauses(rig) > 0 and rig.eng.o["id"] == o["id"] and rig.counted.count("robot_dwell:error_went_on") == 1
+    out = await _home(rig)
+    assert out["id"] == o["id"] and out["ended_by"] == "docked" and out["quiet"] != "error"
+
+
+async def test_an_error_gone_by_itself_saves_nothing_early(rig):
+    await _clean(rig, 10)
+    rig.robot.status, rig.robot.error = "error", "Drop"
+    await rig.tick(move=False)
+    rig.robot.status, rig.robot.error = "cleaning", None
+    for _ in range(5):
+        await rig.tick()
+        await rig.drain()
+    assert await rig.records("outing") == [] and rig.eng.o["stopped"] is None
 
 
 async def test_a_mapping_run_is_never_an_outing(rig):
@@ -941,7 +961,9 @@ async def test_an_error_while_paused_sends_nothing(rig):
     rig.robot.on_pause = lambda: rig.at(30, err)
     await _reading(rig)
     (rec,) = await rig.records("pause")
-    assert rec["robot"]["cut"] == "error" and rig.sent("resume") == [] and rig.eng.o["stopped"] == "error"
+    assert rec["robot"]["cut"] == "error" and rig.sent("resume") == []
+    await rig.tick(move=False)
+    assert rig.eng.o["stopped"] == "error"                                    # no other reading while the error lasts
     assert "robot_dwell:skip_error" in rig.counted and rig.cfg["open"] is None
 
 
@@ -1012,7 +1034,7 @@ def _restarted(monkeypatch, tmp_path, *, sent: float, on: bool = True, outing: b
     if outing:
         b["outing_open"] = {"id": "bo_0a0b0c0d", "started": "2026-11-30T00:00:00+00:00", "by": "padspan",
                             "how": "zones", "preset": "p_0d1e2f", "pauses": ["bp_11111111", "bp_0a0b0c0d"],
-                            "pauses_s": 95.0, "cleaning_s": 900.0, "floor_id": "main"}
+                            "pauses_s": 95.0, "cleaning_s": 900.0, "floor_id": "main", "frame": "ok"}
     rig = Rig(monkeypatch, tmp_path, beacon=b)
     rig.robot.status, rig.robot.x, rig.robot.y = "paused", 2.25, 1.25
     return rig
@@ -1026,10 +1048,10 @@ async def test_a_restart_within_3_minutes_resumes_the_robot_once(monkeypatch, tm
     assert "robot_dwell:resume_after_restart" in rig.counted and rig.cfg["open"] is None
     (p,) = await rig.records("pause")
     assert p["id"] == "bp_0a0b0c0d" and p["robot"]["cut"] == "restart" and not all(p["gates"].values())
-    # The outing open at the restart: written, its pauses held for the owner's answer.
+    # The outing open at the restart: written with its map check, its readings counting, nobody asked anything.
     (o,) = await rig.records("outing")
-    assert o["ended_by"] == "restart" and o["tag"] == {"bp_11111111": "held"}
-    assert rig.store.data["held"]["bo_0a0b0c0d"]["n"] == 1 and rig.counted.count("robot_dwell:held_for_owner") == 1
+    assert o["ended_by"] == "restart" and o["frame"] == "ok" and o["came_off"] is False and "held" not in rig.store.data
+    assert S.tag_ok({"kind": "pause", "id": "bp_11111111", "outing": o["id"]}, {o["id"]: o}, {}) is True
     assert rig.cfg["outing_open"] is None
     # The rest of that clean is still PadSpan's, never an outside one.
     await rig.tick()
@@ -1208,15 +1230,16 @@ async def test_the_tag_come_off_stops_the_outing(rig):
     assert rig.counted.count("robot_dwell:tag_off") == 1
 
 
-async def test_the_outings_tags_are_proven_held_and_left_out(rig):
+@pytest.mark.parametrize("came_off, said", [(False, ["proven"] * 3), (True, ["proven", "left_out", "left_out"])])
+async def test_the_tag_counts_as_on_unless_it_was_shown_to_come_off(rig, came_off, said):
+    """The owner, 2026-12-15: "Why do you keep thinking you dropped the beacon": a reading nothing confirms counts; only a
+    clean whose tag did come off leaves some out, and then not those known to be from before."""
     await _clean(rig, 5)
     o = rig.eng.o
-    o["pauses"] = ["bp_1", "bp_2", "bp_3"]
-    o["watch"] = SimpleNamespace(rest=lambda: ([{"rec": "bp_1"}], [{"rec": "bp_2"}], [{"rec": "bp_3"}], 0),
-                                 probe=lambda s: ([], [], False), riding=lambda: [], on_until=lambda: 0, serial=lambda: 0)
+    o["pauses"], o["stills"], o["came_off"] = ["bp_1", "bp_2"], ["bs_3"], came_off
+    o["watch"] = SimpleNamespace(probe=lambda s: ([], [], False), riding=lambda: [{"rec": "bp_1"}], serial=lambda: 0)
     out = await _home(rig)
-    assert out["tag"] == {"bp_1": "proven", "bp_2": "held", "bp_3": "left_out"}
-    assert rig.store.data["held"][out["id"]]["n"] == 1 and rig.counted.count("robot_dwell:held_for_owner") == 1
+    assert [out["tag"][k] for k in ("bp_1", "bp_2", "bs_3")] == said and "held" not in rig.store.data
 
 
 # ── the dock readings ───────────────────────────────────────────────────────
@@ -1425,14 +1448,6 @@ async def test_a_mid_clean_return_to_the_dock_keeps_the_outing(rig):
     assert rig.eng.o is not None
 
 
-async def test_holds_older_than_a_week_are_dropped_at_start(rig):
-    rig.store.data["held"] = {"bo_old": {"n": 2, "since": "2026-11-01T00:00:00+00:00"},
-                              "bo_new": {"n": 1, "since": datetime.fromtimestamp(T0 - 3600, TZ).isoformat()}}
-    rig.eng.start()
-    await rig.drain()
-    assert set(rig.store.data["held"]) == {"bo_new"}
-
-
 # ── final review: B2 in Home Assistant's real stop order, out-of-date lines, lost answers ──────────────────────────
 
 async def test_home_assistant_stopping_in_its_real_order_resumes_a_reading(rig, monkeypatch):
@@ -1600,11 +1615,13 @@ def test_cleans_with_no_point_never_push_out_the_ones_with_points():
     assert sum(1 for v in kept.values() if not v["n"]) == rb.ZERO_KEPT
 
 
-def test_a_still_becomes_a_point_only_by_its_own_proof():
-    """Review, 2026-12-14: a still not proven itself passed on any other proven reading of its clean (tag_ok's fallback
-    for cleans from before), so stills after an unnoticed fall could go in."""
-    still = {"kind": "still", "id": "bs_1", "outing": "bo_1", "truth": {"x_m": 1.0, "y_m": 1.0}}
-    o = {"id": "bo_1", "frame": "ok", "tag": {"bp_1": "proven"}}
-    assert rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, {}, []) == "tag"
-    o2 = {**o, "tag": {"bp_1": "proven", "bs_1": "left_out"}}
-    assert rb.BeaconEngine._point_why(still, "heavy", o2, {"bo_1": o2}, {}, []) == "tag"
+def test_a_reading_is_left_out_for_the_tag_only_where_it_was_shown_to_come_off():
+    still = {"kind": "still", "id": "bs_1", "outing": "bo_1", "truth": {"x_m": 1.0, "y_m": 1.0}, "gates": {g: True for g in S.GATES}}
+    still["truth"].update(drift_m=0.0, spread_m=0.0)
+
+    def why(tag, answers=None, **o):
+        o = {"id": "bo_1", "frame": "ok", "tag": tag, **o}
+        return rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, answers or {}, [])
+    assert why({"bp_1": "proven"}) is None and why({"bs_1": "left_out"}) is None and why({"bs_1": "held"}) is None
+    assert why({"bs_1": "left_out"}, came_off=True) == "fell_off" and why({"bs_1": "proven"}, came_off=True) is None
+    assert why({"bs_1": "held"}, {"bo_1": {"on": False, "ts": 1.0}}) == "tag"            # the owner's own No, from before

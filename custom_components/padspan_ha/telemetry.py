@@ -1950,7 +1950,7 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # landed_on_return a Pause that met a return; skip_pressed Skip, cut_by_owner a reading someone else's command ended,
 # bypass_on Bypass; f1_passed / f1_failed the first-run check, auto_off the program turning itself off; skip_outside,
 # skip_mop, skip_battery, skip_frame, skip_not_heard, skip_budget, skip_error why a clean made no pause (each at most
-# once a clean); held_for_owner a reading waiting for "Is the tag still on the robot?"; tag_off the tag come off;
+# once a clean); tag_off the tag come off;
 # dock_reading a nightly dock reading; natural_still a still recorded; pct_* and secs_* each clean's added share and
 # seconds, one literal branch each. 2026-12-11, the calibration slider and the fell-off alarm: point_added a reading
 # that became a calibration point, points_not_backed_up a clean's points not added for a failed backup, points_undone
@@ -1964,7 +1964,7 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "pause_made", "pause_resumed", "pause_failed", "resume_failed", "resume_after_restart", "restart_asked",
     "landed_on_return", "skip_pressed", "cut_by_owner", "bypass_on", "f1_passed", "f1_failed", "auto_off",
     "skip_outside", "skip_mop", "skip_battery", "skip_frame", "skip_not_heard", "skip_budget", "skip_error",
-    "held_for_owner", "tag_off", "dock_reading", "natural_still",
+    "tag_off", "dock_reading", "natural_still",
     # A mapping run PadSpan started (Map this floor, 2026-11-30): its outing opened, and a resume it did not carry on.
     "mapping_outing", "mapping_resume_failed",
     # A floor's reached floor seeded from the robot's saved map (2026-12-01), once a map.
@@ -1977,6 +1977,8 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     # with a level picked that adds nothing is the fault to look for), one of each a clean; clean_no_level: nobody has
     # picked a level, so its readings can add nothing.
     "clean_stops_0", "clean_stops_1_3", "clean_stops_4_8", "clean_stops_9_up",
+    # Saved before its end (2026-12-15): a clean whose points went in at an error, and one that cleaned on after it.
+    "error_saved", "error_went_on",
     "clean_points_0", "clean_points_1_5", "clean_points_6_20", "clean_points_21_up", "clean_no_level",
     # Earlier cleans judged again (2026-12-15): looked at with some left to give, or none; and one added, by its points.
     "earlier_looked", "earlier_none",

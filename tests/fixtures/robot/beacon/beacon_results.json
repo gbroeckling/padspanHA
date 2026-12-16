@@ -28,4 +28,4 @@
               {"room": "Hall", "points_m": [[4, 0], [8, 0], [8, 3], [4, 3]]},
               {"room": "Office", "points_m": [[0, 3], [5, 3], [5, 6], [0, 6]]}],
  "dock_xy": [0.3, 5.6],
- "held": 1, "records": 31, "bytes": 482113, "rev": 57}
+ "records": 31, "bytes": 482113, "rev": 57}

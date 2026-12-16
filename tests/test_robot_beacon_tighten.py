@@ -119,7 +119,7 @@ def _world(recs, tags=None):
         o = outs.setdefault(r["outing"], {})
         if r["kind"] == "pause":
             o[r["id"]] = (tags or {}).get(r["id"], "proven")
-    return {oid: outing(oid, t, ts=T0 + 9e5) for oid, t in outs.items()}
+    return {oid: outing(oid, t, ts=T0 + 9e5, came_off=oid == "bo_off") for oid, t in outs.items()}
 
 
 # The Bedroom Bath case in this house: the robot in the Kitchen, PadSpan steadily 2.4 m east, in the Hall.
@@ -187,12 +187,12 @@ def test_spots_that_disagree_on_one_offset_get_nothing():
     assert e["status"] == "disagree" and e["spread_m"] > T.AGREE_M and e["dx"] is None
 
 
-def test_wrong_floor_knn_unproven_and_still_readings_are_never_used():
+def test_wrong_floor_knn_fallen_off_and_still_readings_are_never_used():
     good = _steady()
     wrong_floor = [_r(f"bw_{i}", x, y, x, y, ts=T0 + 50 + i, oid="bo_1", gfloor="upper")
                    for i, (x, y) in enumerate(SPOTS)]
     knn = [_r(f"bk_{i}", x, y, x + 5, y, ts=T0 + 60 + i, oid="bo_2", src="knn") for i, (x, y) in enumerate(SPOTS)]
-    left_out = [_r(f"bl_{i}", x, y, x + 1, y + 1, ts=T0 + 70 + i, oid="bo_1") for i, (x, y) in enumerate(SPOTS)]
+    left_out = [_r(f"bl_{i}", x, y, x + 1, y + 1, ts=T0 + 70 + i, oid="bo_off") for i, (x, y) in enumerate(SPOTS)]
     still = _r("bs_1", 2.25, 1.25, 6.0, 1.25, ts=T0 + 90, oid="bo_1")
     still["kind"] = "still"
     recs = good + wrong_floor + knn + left_out + [still]

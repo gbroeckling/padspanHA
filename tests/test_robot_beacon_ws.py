@@ -62,7 +62,7 @@ async def _status(rig: Rig) -> dict:
 
 def test_every_command_is_admin_only_and_registered():
     cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', SRC)
-    assert cmds == ["robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_answer",
+    assert cmds == ["robot_beacon_set", "robot_beacon_results", "robot_beacon_export",
                     "robot_beacon_undo", "robot_beacon_earlier"]
     for chunk in SRC.split("@websocket_api.websocket_command(")[1:]:
         head = chunk[:chunk.index("async def")]
@@ -81,35 +81,30 @@ def test_the_gate_comes_first_except_in_the_safe_direction():
         assert b.index("_gate(hass)") < min(b.index(w) for w in ("_ready(", "_vs(", "store_for("))
     b = body("ws_robot_beacon_set")
     assert "if any(changes.values()):\n            _gate(hass)" in b and b.index("_gate(") < b.index("async_set(")
-    b = body("ws_robot_beacon_answer")
-    assert 'if msg["on"]:\n            _gate(hass)' in b and b.index("_gate(") < b.index("async_answer(")
     assert "_gate(" not in body("ws_robot_beacon_export")
 
 
 async def test_without_the_addon_only_the_safe_direction_goes_through(rig):
     rig.licensed = False
     for handler, msg in ((wrb.ws_robot_beacon_set, {"on": True}), (wrb.ws_robot_beacon_set, {"outside": True}),
-                         (wrb.ws_robot_beacon_results, {}), (wrb.ws_robot_beacon_answer, {"outing": "bo_1", "on": True})):
+                         (wrb.ws_robot_beacon_results, {})):
         conn = await _ws(handler, rig.hass, **msg)
         assert conn.error[0] == "addon_required", handler.__name__
     conn = await _ws(wrb.ws_robot_beacon_set, rig.hass, on=False, outside=False, mop=False)
     assert conn.error is None and conn.result["on"] is False
     conn = await _ws(wrb.ws_robot_beacon_export, rig.hass)
     assert conn.error is None and conn.result["eof"] is True
-    conn = await _ws(wrb.ws_robot_beacon_answer, rig.hass, outing="bo_00000001", on=False)
-    assert conn.error[0] == "not_found"                                # refused for the answer, never for the add-on
 
 
 async def test_not_ready_until_padspan_has_loaded(rig):
     rig.hass.data[DOMAIN].pop(DATA_FABRIC)
-    for handler, msg in ((wrb.ws_robot_beacon_results, {}), (wrb.ws_robot_beacon_export, {}),
-                         (wrb.ws_robot_beacon_answer, {"outing": "bo_1", "on": False})):
+    for handler, msg in ((wrb.ws_robot_beacon_results, {}), (wrb.ws_robot_beacon_export, {})):
         conn = await _ws(handler, rig.hass, **msg)
         assert conn.error[0] == "not_ready", handler.__name__
 
 
 def test_every_refusal_is_a_closed_code_and_no_other():
-    allowed = set(CODES["set"]) | set(CODES["results"]) | set(CODES["export"]) | set(CODES["answer"]) | set(CODES["undo"]) | set(
+    allowed = set(CODES["set"]) | set(CODES["results"]) | set(CODES["export"]) | set(CODES["undo"]) | set(
         CODES["earlier"])
     for name in ("ws_robot_beacon.py", "robot_beacon.py"):
         src = (CC / name).read_text(encoding="utf-8")
@@ -123,13 +118,13 @@ def test_every_refusal_is_a_closed_code_and_no_other():
 def test_the_schemas_bounds():
     def schema(handler):
         return vol.Schema(handler.ws_schema)
-    s = schema(wrb.ws_robot_beacon_answer)
-    s({"type": "padspan_ha/robot_beacon_answer", "outing": "b" * 200, "on": True})
+    s = schema(wrb.ws_robot_beacon_undo)
+    s({"type": "padspan_ha/robot_beacon_undo", "outing": "b" * 200})
     for bad in ("b" * 201, "bo\x00x", 5):
         with pytest.raises(vol.Invalid):
-            s({"type": "padspan_ha/robot_beacon_answer", "outing": bad, "on": True})
+            s({"type": "padspan_ha/robot_beacon_undo", "outing": bad})
     with pytest.raises(vol.Invalid):
-        s({"type": "padspan_ha/robot_beacon_answer", "outing": "bo_1"})
+        s({"type": "padspan_ha/robot_beacon_undo"})
     e = schema(wrb.ws_robot_beacon_export)
     assert e({"type": "padspan_ha/robot_beacon_export"}) == {"type": "padspan_ha/robot_beacon_export", "offset": 0,
                                                             "limit": 500}
@@ -290,33 +285,6 @@ async def test_export_pages_a_month_at_a_time_with_the_manifest_first(rig):
     assert [json.loads(x)["id"] for x in c["lines"]] == ["bs_dec00001"] and c["manifest"] is None
     empty = (await _ws(wrb.ws_robot_beacon_export, rig.hass, month="2025-01")).result
     assert empty["lines"] == [] and empty["eof"] is True
-
-
-# ── robot_beacon_answer ─────────────────────────────────────────────────────
-
-async def test_the_held_answer_writes_an_answer_record_and_no_calibration(monkeypatch, tmp_path):
-    rig = _restarted(monkeypatch, tmp_path, sent=T0 - 100)
-    rig.eng.start()
-    await rig.drain()
-    assert rig.store.data["held"]["bo_0a0b0c0d"]["n"] == 1
-    conn = await _ws(wrb.ws_robot_beacon_answer, rig.hass, outing="bo_0a0b0c0d", on=True)
-    assert conn.result == {"ok": True, "held": 1, "on": True} and "bo_0a0b0c0d" not in rig.store.data["held"]
-    (ans,) = await rig.records("answer")
-    assert ans["outing"] == "bo_0a0b0c0d" and ans["on"] is True and ans["id"].startswith("ba_")
-    conn = await _ws(wrb.ws_robot_beacon_answer, rig.hass, outing="bo_0a0b0c0d", on=False)
-    assert conn.error[0] == "nothing_held"
-    conn = await _ws(wrb.ws_robot_beacon_answer, rig.hass, outing="bo_ffffffff", on=False)
-    assert conn.error[0] == "not_found"
-    assert rig.vs.data["pending"] == []
-
-
-async def test_a_hold_older_than_a_week_is_nothing_held(monkeypatch, tmp_path):
-    rig = _restarted(monkeypatch, tmp_path, sent=T0 - 100)
-    rig.eng.start()
-    await rig.drain()
-    rig.t += 8 * 86400
-    conn = await _ws(wrb.ws_robot_beacon_answer, rig.hass, outing="bo_0a0b0c0d", on=True)
-    assert conn.error[0] == "nothing_held"
 
 
 # ── Skip, Bypass and Turn back on (robot_vacuum_clean's closed actions) ─────
