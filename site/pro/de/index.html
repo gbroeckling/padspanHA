@@ -34,6 +34,14 @@
   "offers": [
     {
       "@type": "Offer",
+      "name": "PadSpan Pro, ein Jahr",
+      "price": "49.00",
+      "priceCurrency": "CAD",
+      "validFrom": "2026-12-16",
+      "url": "https://padspan.traks.ca/pro/de/"
+    },
+    {
+      "@type": "Offer",
       "name": "PadSpan Pro, zwei Jahre",
       "price": "85.00",
       "priceCurrency": "CAD",
@@ -65,6 +73,7 @@ li{margin:6px 0}
 .btn{display:inline-block;padding:11px 22px;border-radius:12px;font-weight:800;font-size:15px;font-family:inherit}
 .btn.primary{background:var(--acc);color:#04160c}
 .btn.ghost{border:1px solid var(--line);color:var(--fg)}
+.prices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:0 16px}
 .btn:hover{text-decoration:none;filter:brightness(1.08)}
 .how{color:var(--mut);font-size:15px}
 figure{margin:24px 0}
@@ -106,11 +115,19 @@ footer p{margin:4px 0}
   <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang.</p>
   <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site&amp;lang=de" rel="nofollow" style="line-height:normal;text-align:center">PadSpan Pro auf Lebenszeit mit PayPal kaufen</a>
 </div>
+<div class="prices">
+<div id="pro-year" style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
+  <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · ein Jahr</div>
+  <div style="font-size:30px;font-weight:900;margin:4px 0">49 <small style="font-size:14px;font-weight:600">CAD pro Jahr (etwa 32 € / 34 US$)</small></div>
+  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Einmalige Zahlung per PayPal in CAD (PayPal rechnet zu seinem Kurs in deine Währung um) · Schlüssel 1 Jahr gültig · kommt nach der Zahlung automatisch per E-Mail</p>
+  <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-annual&amp;from=site&amp;lang=de" rel="nofollow" style="line-height:normal;text-align:center">PadSpan Pro mit PayPal kaufen</a>
+</div>
 <div id="pro-pass" style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
   <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · zwei Jahre</div>
   <div style="font-size:30px;font-weight:900;margin:4px 0">85 <small style="font-size:14px;font-weight:600">CAD (etwa 55 € / 59 US$) für zwei Jahre</small></div>
   <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Zwei Jahre PadSpan Pro, einmal bezahlt. <span data-life-hide>Das Lebenszeit-Angebot endete am 15. Dezember.</span> Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu.</p>
   <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-2year&amp;from=site&amp;lang=de" rel="nofollow" style="line-height:normal;text-align:center">Zwei Jahre PadSpan Pro mit PayPal kaufen</a>
+</div>
 </div>
 <p id="pro-life-ahead" data-ahead-from="2026-12-16T08:00:00Z" style="color:var(--acc2);font-weight:700">PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD (etwa 64 € / 69 US$), einmalig.</p>
 <p>Ich habe PadSpan für mein eigenes Haus gebaut, mit drei Etagen, rund 465 m² und einem 4K-Bildschirm an der Wand. Diese Seite geht Funktion für Funktion durch, was Pro zur kostenlosen Version hinzufügt.</p>
@@ -235,7 +252,7 @@ footer p{margin:4px 0}
   <li><b>Dieselbe Installation.</b> Der Schlüssel kommt per E-Mail, sobald du bezahlst. Trag ihn unter <b>Einstellungen → Funktionen → PadSpan-Lizenz</b> ein, und die Pro-Teile schalten sich ein, ohne dass du etwas neu installierst.</li>
   <li><b>Läuft auch ohne Internet.</b> PadSpan prüft den Schlüssel einmal am Tag. Erreicht es den Lizenzserver nicht, lässt es diese Prüfung aus und läuft weiter.</li>
 </ul>
-<p>Die Preise für ein Jahr und für länger stehen auf der <a href="https://padspan.traks.ca/de/#pro">Startseite</a>.</p>
+<p>Die Preise für ein Jahr und für zwei stehen <a href="#pro-year">oben auf dieser Seite</a>.</p>
 
 <h2 id="ends">Wenn ein Testzeitraum oder Schlüssel endet</h2>
 <p>Ein Schlüssel läuft noch 14 Tage über sein Enddatum hinaus. Danach behalten platzierte Lichter ihre Plätze und erscheinen als einfache Markierungen, Forensik hört auf aufzuzeichnen (was aufgezeichnet ist, bleibt durchsuchbar), und Einrichten, die Extras des Wanddisplays, Finden, Stoßzeiten und der Rest von Pro schalten sich aus.</p>

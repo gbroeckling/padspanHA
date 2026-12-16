@@ -305,15 +305,17 @@ def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(p
 
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_pros_search_offer_is_a_price_of_the_list_for_its_days(lang: str) -> None:
-    """/pro/'s structured data quotes one price with its first day (a Pacific day, as the site says dates): the list's
-    price for two years of Pro from that day's start, at every later date the list has, and not a second before it."""
+    """/pro/'s structured data quotes each price with its first day (a Pacific day, as the site says dates): the list's
+    price for a year and for two years of Pro from that day's start, at every later date the list has, and another one
+    (the year) or none (the two years) a second before it."""
     page = (_SITE / "pro" / ("de" if lang == "de" else "") / "index.html").read_text(encoding="utf-8")
     [data] = [json.loads(b) for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)]
-    [offer] = data["offers"]
-    first = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=timezone(timedelta(hours=-8))).timestamp()
     ends = [_ts(w[k]) for item in _CAT.values() for w in item["windows"] for k in ("from", "until") if w[k]]
-    assert _price("padspan-pro-2year", first - 1) is None and "priceValidUntil" not in offer
-    assert {_price("padspan-pro-2year", t) for t in [first, *(t for t in ends if t > first)]} == {float(offer["price"])}
+    for item, offer in zip(("padspan-pro-annual", "padspan-pro-2year"), data["offers"], strict=True):
+        first = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=timezone(timedelta(hours=-8))).timestamp()
+        assert _price(item, first - 1) != float(offer["price"]) and "priceValidUntil" not in offer, item
+        assert {_price(item, t) for t in [first, *(t for t in ends if t > first)]} == {float(offer["price"])}, item
+    assert _price("padspan-pro-2year", first - 1) is None
 
 
 # --------------------------------------------------------------------- nothing pays PayPal from the page

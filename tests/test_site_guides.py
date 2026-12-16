@@ -79,7 +79,7 @@ def test_each_sales_page_is_there_in_english_and_german(folder: str) -> None:
 
 def _without_pinned_prices(page: pathlib.Path) -> str:
     """The page with what may quote a price because tests/test_site_seo.py pins it left out: on /pro/ (EN, DE) the
-    two-year box, the description, and the scripts (its structured data among them), and the Boxing Day
+    one-year and two-year boxes, the description, and the scripts (its structured data among them), and the Boxing Day
     box and the line telling it ahead (tests/test_site_claims.py pins those); on /add-ons/
     (EN, DE) each add-on's price in its heading and its sale line (data-addon-price). Nothing anywhere else."""
     from tests.test_pricing_dec16 import _without
@@ -87,7 +87,7 @@ def _without_pinned_prices(page: pathlib.Path) -> str:
     html = page.read_text(encoding="utf-8")
     section = page.parent.relative_to(_SITE).parts[0]
     if section == "pro":
-        html = _without(html, 'id="pro-pass')
+        html = _without(_without(html, 'id="pro-year'), 'id="pro-pass')
         html = _without(_without(html, "data-life-from"), "data-ahead-from")
         html = re.sub(r'<meta name="description" content="[^"]*">', "", html)
     elif section == "add-ons":

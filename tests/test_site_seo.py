@@ -317,19 +317,35 @@ def test_the_home_page_says_padspan_ha_is_free_software_and_the_german_page_says
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_pros_structured_data_is_two_years_at_the_panels_price(lang: str) -> None:
-    """$85 from December 16 (PRO_PASS_FROM), with no last day: the price the page's two-year box shows."""
+def test_pro_sells_the_year_in_the_home_pages_words(homes: dict, lang: str) -> None:
+    """The owner, 2026-12-16: the $49 year on the Pro page too, before the two years: the home page's price, its line
+    under it and its button."""
+    home, pro = homes[lang], _read(_PRO[lang])
+    box = _element(pro, '<div id="pro-year"')
+    assert "display:none" not in box and pro.index(box) < pro.index('<div id="pro-pass"')
+    [link] = re.findall(r'<a class="btn primary"[^>]*>[^<]*</a>', box)
+    assert "item=padspan-pro-annual&amp;" in link and link in home
+    price = re.search(r'margin:4px 0">(.*?)</div>', box).group(1)
+    note = re.search(r'margin:0 0 12px">(.*?)</p>', box).group(1)
+    assert price in home and note in home
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_pros_structured_data_is_the_year_and_the_two_years(lang: str) -> None:
+    """$49 and $85 from December 16 (PRO_PASS_FROM), with no last day: the prices the page's two boxes show."""
     pro = _read(_PRO[lang])
     url = re.search(r'<link rel="canonical" href="([^"]+)">', pro).group(1)
     price = _dollars("PRO_PASS_PRICE")
-    name = {"en": "PadSpan Pro, two years", "de": "PadSpan Pro, zwei Jahre"}[lang]
+    one, two = {"en": ("PadSpan Pro, one year", "PadSpan Pro, two years"),
+                "de": ("PadSpan Pro, ein Jahr", "PadSpan Pro, zwei Jahre")}[lang]
+    year = re.search(r">\$?(\d+) <small", _element(pro, '<div id="pro-year"')).group(1)
     [data] = _jsonld(pro)
     assert data["@type"] == "Product" and data["name"] == "PadSpan Pro" and data["url"] == url
     assert data["image"] == _meta(pro, "property", "og:image")
     assert data["offers"] == [
-        {"@type": "Offer", "name": name, "price": f"{float(price):.2f}", "priceCurrency": "CAD",
-         "validFrom": _first_day("PRO_PASS_FROM").isoformat(), "url": url}]
-    assert [o["price"] for o in data["offers"]] == ["85.00"]
+        {"@type": "Offer", "name": n, "price": f"{float(p):.2f}", "priceCurrency": "CAD",
+         "validFrom": _first_day("PRO_PASS_FROM").isoformat(), "url": url} for n, p in ((one, year), (two, price))]
+    assert [o["price"] for o in data["offers"]] == ["49.00", "85.00"]
     box = _element(pro, '<div id="pro-pass"')
     assert re.search(rf">\$?{price} <small", box)
 
