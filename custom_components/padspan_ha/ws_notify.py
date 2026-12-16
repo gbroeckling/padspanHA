@@ -125,6 +125,7 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         "type": "padspan_ha/notify_test",
         vol.Optional("email"): str,
         vol.Optional("service"): str,
+        vol.Optional("key"): str,          # the device whose alerts are tested: the link to it goes along
     }
 )
 @websocket_api.async_response
@@ -136,6 +137,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     Test passed for a renamed phone that alerts never reach, and never tried
     another integration's service (telegram_bot.send_message) that they use.
     """
+    from .alert_link import follow_page  # noqa: PLC0415
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_notify  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
@@ -144,7 +146,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         used = await async_send_follow_notify(
             hass, chosen, email, "PadSpan HA — Test Notification",
             "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.",
-            context=connection.context(msg),
+            context=connection.context(msg), link=follow_page(hass, str(msg.get("key") or "").strip()),
         )
     except FollowNotifyNotSent as err:
         # The opt-in report (#151): a Test that failed, as alerts to it would.

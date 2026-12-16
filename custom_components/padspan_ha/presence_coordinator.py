@@ -756,7 +756,7 @@ def follow_target_allowed(target: str) -> bool:
 
 async def async_send_follow_notify(
     hass: HomeAssistant, preferred: str, email: str, title: str, message: str,
-    context: Any = None, *, blocking: bool = False,
+    context: Any = None, *, blocking: bool = False, link: str = "",
 ) -> str:
     """Send one Follow alert: the one dispatch the alerts
     (PresenceCoordinator._send_follow_notify) and Follow's Test button
@@ -769,12 +769,30 @@ async def async_send_follow_notify(
     `blocking`: wait for each call's answer, so one that fails raises here
     and Home Assistant does not write the failed call, message and all, to
     its log (Tell a person, tell.py); alerts are sent as they always were.
+    `link`: the page the alert is about, a path in Home Assistant, carried as
+    the target can (alert_link.carry). Not with `blocking`: see _send.
     Returns what it was sent through; raises FollowNotifyNotSent."""
     services = hass.services.async_services().get("notify", {})
     has_send_message = "send_message" in services
     entity_ids = [s.entity_id for s in hass.states.async_all("notify")]
     alert_data: dict[str, Any] = {"title": title, "message": message}
     wait: dict[str, Any] = {"blocking": True} if blocking else {}
+    from .alert_link import _bump, carry, is_mail  # noqa: PLC0415
+
+    async def _send(svc: str, target: str, payload: dict[str, Any]) -> None:
+        linked = await carry(hass, svc, target, payload, link)
+        if linked:
+            try:
+                await hass.services.async_call("notify", *linked, context=context, **wait)
+                _bump(hass, "alert_link_sent")
+                return
+            except Exception:  # noqa: BLE001
+                # Not blocking, so a call raises only before it runs: nothing
+                # went out, and it goes now as it did before there were links.
+                _quiet_error("presence:alert_link_refused")
+                _bump(hass, "alert_link_refused")
+        await hass.services.async_call("notify", svc, payload, context=context, **wait)
+
     if preferred and not follow_target_allowed(preferred):
         raise FollowNotifyNotSent("not_allowed", f"{preferred} is not a notification target")
     if preferred:
@@ -791,17 +809,13 @@ async def async_send_follow_notify(
                 # Message, title and the entity only: send_message refuses any
                 # other key ("extra keys not allowed @ data['target']"), so an
                 # email filled in as well failed every alert to the entity.
-                payload = {**alert_data, "entity_id": preferred}
-                await hass.services.async_call("notify", "send_message", payload, context=context, **wait)
+                await _send("send_message", preferred, {**alert_data, "entity_id": preferred})
                 return preferred
             except Exception as err:  # noqa: BLE001 — reported below
                 last_err = err
         if slug and slug != "send_message" and slug in services:
             try:
-                await hass.services.async_call(
-                    "notify", slug, {**alert_data, "target": email} if email else alert_data,
-                    context=context, **wait,
-                )
+                await _send(slug, slug, {**alert_data, "target": email} if email else alert_data)
                 return slug
             except Exception:  # noqa: BLE001
                 _quiet_error("presence:follow_notify_service")
@@ -835,11 +849,11 @@ async def async_send_follow_notify(
             auto_targets.append((svc, svc, alert_data))
     if not auto_targets:
         raise FollowNotifyNotSent("no_notify", "no notify services available in HA")
-    auto_targets.sort(key=lambda t: (0 if "mail" in t[1].lower() or "smtp" in t[1].lower() else 1))
+    auto_targets.sort(key=lambda t: 0 if is_mail(t[1]) else 1)
     last_auto_err: Exception | None = None
     for svc_name, label, payload in auto_targets:
         try:
-            await hass.services.async_call("notify", svc_name, payload, context=context, **wait)
+            await _send(svc_name, label, payload)
             return label
         except Exception as err:  # noqa: BLE001 — the next one is tried
             last_auto_err = err
@@ -920,9 +934,14 @@ def yesterday_stamp_on(hass: Any, data: dict[str, Any], now_ts: float | None = N
     return yesterday_window(hass, now_ts)[0] if _past_time(hass, data, now_ts) else None
 
 
-def yesterday_link(hass: Any, start: float, end: float) -> str:
+def yesterday_page(start: float, end: float) -> str:
     """Traceback on that day (panel.js ?view=traceback&from=&to=, epoch seconds)."""
-    path = f"/padspan-ha?view=traceback&from={int(start)}&to={int(end)}"
+    return f"/padspan-ha?view=traceback&from={int(start)}&to={int(end)}"
+
+
+def yesterday_link(hass: Any, start: float, end: float) -> str:
+    """yesterday_page's full address, for the message's text."""
+    path = yesterday_page(start, end)
     try:
         from homeassistant.helpers.network import get_url  # noqa: PLC0415
         return get_url(hass, prefer_external=True).rstrip("/") + path
@@ -1107,12 +1126,15 @@ async def async_send_yesterday_home(hass: HomeAssistant, day: str, rooms: list[s
     def clock(ts: float) -> str:
         return datetime.fromtimestamp(ts, tz).strftime("%H:%M")
     label = datetime.fromtimestamp(start, tz).strftime("%a %d %b")
-    title, message, said = yesterday_message(label, summary, room_list, lights, lines, start, end, clock,
-                                             yesterday_link(hass, start, end), covered, energy_line)
     target = str(data.get("yesterday_home_target") or "").strip()
+    page = yesterday_page(start, end)
+    # Home Assistant's own notification is read in Home Assistant, and takes Markdown.
+    link = yesterday_link(hass, start, end) if target else f"[Open in PadSpan]({page})"
+    title, message, said = yesterday_message(label, summary, room_list, lights, lines, start, end, clock,
+                                             link, covered, energy_line)
     try:
         if target:
-            await async_send_follow_notify(hass, target, "", title, message)
+            await async_send_follow_notify(hass, target, "", title, message, link=page)
         else:
             from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
             async_create(hass, message, title=title, notification_id="padspan_ha_yesterday_home")
@@ -5679,7 +5701,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         email = (cfg.get("email") or "").strip()
         preferred = cfg.get("notify_service") or ""
         try:
-            await async_send_follow_notify(self.hass, preferred, email, title, message)
+            from .alert_link import follow_page  # noqa: PLC0415
+            await async_send_follow_notify(self.hass, preferred, email, title, message, link=follow_page(self.hass, key))
             sent = True
         except FollowNotifyNotSent as err:
             _LOGGER.warning("Follow alert not sent via %s: %s", preferred or "auto-detect", err)

@@ -173,6 +173,7 @@ Wähle am Tag **Lend to a guest**:
 - **Tell me when they arrive**, **Tell me when they leave**.
 - **Staying here (a house-sitter)**: zählt für den Urlaubsmodus als jemand zu Hause.
 - **Send notices to**: ein Handy oder ein anderes notify-Ziel, oder **A Home Assistant notification**.
+  Es beginnt mit dem Ziel des letzten Aufenthalts, solange es noch in der Liste steht.
 - **Quiet hours**: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
   kommen trotzdem.
 

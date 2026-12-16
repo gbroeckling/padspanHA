@@ -25,7 +25,7 @@ On the tag, press **Lend to a guest**:
 - **Rooms they shouldn't go into:** you are told when they have been in one for half a minute (passing a doorway does not count).
 - **Tell me when they arrive / leave.**
 - **Staying here (a house-sitter):** counts as someone home for Vacation Mode's **Pause while someone is home**.
-- **Send notices to:** a phone or another notify target, or a Home Assistant notification.
+- **Send notices to:** a phone or another notify target, or a Home Assistant notification. It starts with the one the last stay used, as long as it is still in the list.
 - **Quiet hours:** no arrive or leave notices then. Off-limits notices still come.
 
 Tell your guest the tag is tracked while they have it.

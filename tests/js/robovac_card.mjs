@@ -996,14 +996,16 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
     get href() { return this.origin + this.pathname + this.search + this.hash; } };
   const goUrl = (p) => { const u = new URL(p, loc.origin); loc.pathname = u.pathname; loc.search = u.search; loc.hash = u.hash; };
   globalThis.location = loc;
-  globalThis.history = { state: null, pushState: (_s, _t, p) => { pushed.push(p); goUrl(p); }, replaceState: (_s, _t, p) => { replaced.push(p); goUrl(p); } };
+  globalThis.history = { state: null, pushState(s, _t, p) { this.state = s; pushed.push(p); goUrl(p); },
+    replaceState(s, _t, p) { this.state = s; if (p) { replaced.push(p); goUrl(p); } } };
   const PANEL = readFileSync(join(WWW, "panel.js"), "utf-8").replace(/\r\n/g, "\n");
   const lift = (head) => { const i = PANEL.indexOf(`  ${head}{`); return i < 0 ? "" : PANEL.slice(i + head.length + 3, PANEL.indexOf("\n  }\n", i)); };
-  const panel = { state: { view: "overview", mapsTab: "lights" }, _urlLinksSeen: loc.search,
+  const panel = { state: { view: "overview", mapsTab: "lights" },
     _openCountedView(id) { this.state.view = id; opened.push(id); }, _openUrlTargets() {}, _tracebackWindow() { return false; } };
   panel._robotRefitLink = new Function("q", lift("_robotRefitLink(q)"));
   panel._robotBuildLink = new Function("q", lift("_robotBuildLink(q)"));
-  panel._urlLinks = new Function(lift("_urlLinks()"));
+  panel._linkRead = new Function(lift("_linkRead()"));
+  panel._urlLinks = new Function("_VIEW_PATHS", lift("_urlLinks()")).bind(panel, {});
   globalThis.dispatchEvent = (e) => { if (e && e.type === "location-changed") panel._urlLinks(); return true; };
   for (const round of [1, 2]) {
     panel.state.view = "overview";
@@ -1014,8 +1016,8 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
     // The second tap is a new link too: robot= left the address once read.
     check("refit", pushed[round - 1] === "/padspan-ha?view=maps&tab=rooms&robot=refit" && !sheet()
       && panel.state.view === "maps" && panel.state.mapsTab === "rooms" && v.open === true && v.refit === true && opened.length === round
-      && loc.search === "?view=maps&tab=rooms" && panel._urlLinksSeen === loc.search && replaced[round - 1] === "/padspan-ha?view=maps&tab=rooms",
-      { round, pushed: [...pushed], replaced: [...replaced], opened: [...opened], search: loc.search, seen: panel._urlLinksSeen, state: { ...panel.state } });
+      && loc.search === "?view=maps&tab=rooms" && panel._linkRead() && replaced[round - 1] === "/padspan-ha?view=maps&tab=rooms",
+      { round, pushed: [...pushed], replaced: [...replaced], opened: [...opened], search: loc.search, state: { ...panel.state } });
   }
   delete globalThis.dispatchEvent; delete globalThis.location;
   // From the Mapping tab: the host opens the block with the re-fit asked for, no page load.

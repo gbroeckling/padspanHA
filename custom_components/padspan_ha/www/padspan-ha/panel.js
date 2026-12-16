@@ -1170,35 +1170,13 @@ class PadSpanHaApp extends HTMLElement {
         this.state.view = reqView;
         this._urlPinnedView = reqView;   // exempt from complexity-fallback
       }
-      // ?tab=lights lands on a Mapping sub-tab; ?light=<entity_id> arrives
-      // with that light selected — the Lights sidebar's pencil deep-links
-      // here so "edit this light" is one tap from the map you are using.
-      const reqTab = q.get("tab");
-      if (reqView === "maps" && reqTab && /^[a-z]+$/.test(reqTab)) this.state.mapsTab = reqTab;
-      // ?view=maps&guide=scan: the phone's walk-through of a room scan (views/rough_plan.js), for the person holding the phone.
-      if (reqView === "maps" && q.get("guide") === "scan") this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true };
+      this._linkParts(q);
       // ?view=maps&tab=rooms&robot=refit: the robot's card saw its map moved (robovac_works.js refitLine); the robot
       // vacuum block opens and reads the robot's map again for its floor (vacuum_import.js, robovac_link.js refitPart).
       this._robotRefitLink(q);
       // ?view=maps&tab=furnish&robot=build (or =floors): the robot's card's Build furniture from its map, or its Floors
       // from the robot (robovac_own.js floorsPart).
       if (this._robotBuildLink(q)) this.state.mapsTab = "furnish";
-      // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
-      if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;
-      // ?view=settings&tab=atlas&part=atlas_weather (Live Aboard's ⋯ list):
-      // that Settings tab, scrolled to the card marked data-focus-part.
-      if (reqView === "settings" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._settingsTab = reqTab;
-      const reqPart = q.get("part");
-      if (reqView === "settings" && reqPart && /^[a-z0-9_]+$/.test(reqPart)) this.state._settingsPart = reqPart;
-      // ?view=maps&tab=edit&receiver=<source>: Edit → Radios with that receiver chosen, on the plan it is placed on
-      // (the robot's Find mistakes card, views/robovac_findings.js; maps.js _openRadios).
-      const reqRx = (q.get("receiver") || "").trim();
-      if (reqView === "maps" && reqRx && reqRx.length <= 200) this.state.maps._openRadios = { source: reqRx };
-      const reqLight = q.get("light");
-      if (reqLight && /^(light|fan|binary_sensor|sensor)\.[a-z0-9_]+$/.test(reqLight)) {
-        this.state.maps._selLight = { eid: reqLight, mapId: null };
-        this.state.maps._focusRow = reqLight;
-      }
       // ?follow=<tag> (its key, address or name) opens Follow on it, and
       // ?room=<area id or name> that room's card once the house has loaded
       // (_openUrlTargets): a notification's link lands on the person or room.
@@ -1212,7 +1190,7 @@ class PadSpanHaApp extends HTMLElement {
       // ?view=traceback&from=<s>&to=<s> (epoch seconds): Traceback over that window, every object
       // (Yesterday at home's link, presence_coordinator.yesterday_link).
       if (reqView === "traceback") this._tracebackWindow(q);
-      this._urlLinksSeen = window.location.search;   // _urlLinks: this load's link is handled here
+      this._linkRead();   // _urlLinks: this load's link is handled here
       this.state.kioskMode = q.get("kiosk") === "1";
     } catch(e) { /* ignore */ }
 
@@ -5694,18 +5672,21 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** A link followed while PadSpan is already open (a notification's tap):
-   *  Home Assistant only changes the route, so ?follow=, ?room= and
-   *  ?robot=refit are read again here, once per new link. */
+   *  Home Assistant only changes the route, so ?follow=, ?room=, ?view= and
+   *  ?robot=refit are read again here, once per link followed. */
   _urlLinks(){
+    // Home Assistant tells of a route before it draws it: another page's link is not this panel's.
+    if(!/^\/padspan-ha(\/|$)/.test(window.location.pathname)) return;
     let q;
     try { q = new URLSearchParams(window.location.search); } catch(e) { return; }
-    if(window.location.search === this._urlLinksSeen) return;
-    this._urlLinksSeen = window.location.search;
+    if(this._linkRead()) return;
+    let opened = false;
     const f = (q.get("follow") || "").trim(), r = (q.get("room") || "").trim();
     if(f && f.length <= 100){
       this.state._followRequest = f;
       this._urlPinnedView = "follow";
       this._openCountedView("follow");
+      opened = true;
     }
     if(r && r.length <= 100){
       this._urlRoom = r;
@@ -5714,12 +5695,14 @@ class PadSpanHaApp extends HTMLElement {
     if(q.get("view") === "traceback" && this._tracebackWindow(q)){
       this._urlPinnedView = "traceback";
       this._openCountedView("traceback");
+      opened = true;
     }
     // The robot's card on the Atlas shown in this panel asks to build its furniture or its floors: Mapping → Furnish, as a page load with the link does.
     if(this._robotBuildLink(q)){
       this.state.mapsTab = "furnish";
       this._urlPinnedView = "maps";
       this._openCountedView("maps");
+      opened = true;
     }
     // The robot's card on the Atlas shown in this panel (Overview, or Mapping's Atlas builder) asks for a re-fit: that
     // Mapping tab, its robot vacuum block reading the robot's map again, as a page load with the link does.
@@ -5728,6 +5711,53 @@ class PadSpanHaApp extends HTMLElement {
       if(tab && /^[a-z]+$/.test(tab)) this.state.mapsTab = tab;
       this._urlPinnedView = "maps";
       this._openCountedView("maps");
+      opened = true;
+    }
+    // Any other ?view= (a guest notice's): that screen, as a page load with the link opens it. One this house doesn't
+    // have (_keepsLinkedView) leaves the screen that is open where it is.
+    const v = q.get("view"), was = this._urlPinnedView;
+    if(!opened && Object.prototype.hasOwnProperty.call(_VIEW_PATHS, v)){
+      this._urlPinnedView = v;
+      if(this._keepsLinkedView(v)){ this._linkParts(q); this._openCountedView(v); }
+      else this._urlPinnedView = was;
+    }
+  }
+
+  /** Whether the link in the address has been read already, and marks it read. The mark is kept with the browser's
+   *  history entry: following the same link again is a new entry without it, while a route change that follows no link
+   *  leaves it where it is. */
+  _linkRead(){
+    const s = window.history.state;
+    if(s && s.padspanLinkRead) return true;
+    try { window.history.replaceState({ ...(s || {}), padspanLinkRead: true }, ""); } catch(e) { /* read again at the next route change */ }
+    return false;
+  }
+
+  /** Where in its screen a ?view= link lands: a tab, a card, a receiver, a light. */
+  _linkParts(q){
+    const reqView = q.get("view");
+    // ?tab=lights lands on a Mapping sub-tab; ?light=<entity_id> arrives
+    // with that light selected — the Lights sidebar's pencil deep-links
+    // here so "edit this light" is one tap from the map you are using.
+    const reqTab = q.get("tab");
+    if (reqView === "maps" && reqTab && /^[a-z]+$/.test(reqTab)) this.state.mapsTab = reqTab;
+    // ?view=maps&guide=scan: the phone's walk-through of a room scan (views/rough_plan.js), for the person holding the phone.
+    if (reqView === "maps" && q.get("guide") === "scan") this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true };
+    // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
+    if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;
+    // ?view=settings&tab=atlas&part=atlas_weather (Live Aboard's ⋯ list):
+    // that Settings tab, scrolled to the card marked data-focus-part.
+    if (reqView === "settings" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._settingsTab = reqTab;
+    const reqPart = q.get("part");
+    if (reqView === "settings" && reqPart && /^[a-z0-9_]+$/.test(reqPart)) this.state._settingsPart = reqPart;
+    // ?view=maps&tab=edit&receiver=<source>: Edit → Radios with that receiver chosen, on the plan it is placed on
+    // (the robot's Find mistakes card, views/robovac_findings.js; maps.js _openRadios).
+    const reqRx = (q.get("receiver") || "").trim();
+    if (reqView === "maps" && reqRx && reqRx.length <= 200) this.state.maps._openRadios = { source: reqRx };
+    const reqLight = q.get("light");
+    if (reqLight && /^(light|fan|binary_sensor|sensor)\.[a-z0-9_]+$/.test(reqLight)) {
+      this.state.maps._selLight = { eid: reqLight, mapId: null };
+      this.state.maps._focusRow = reqLight;
     }
   }
 
@@ -5743,7 +5773,6 @@ class PadSpanHaApp extends HTMLElement {
       const u = new URL(window.location.href);
       u.searchParams.delete("robot");
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
-      this._urlLinksSeen = window.location.search;
     } catch(e) { /* the address keeps it; the build is done once all the same (its stamp) */ }
     return true;
   }
@@ -5758,7 +5787,6 @@ class PadSpanHaApp extends HTMLElement {
       const u = new URL(window.location.href);
       u.searchParams.delete("robot");
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
-      this._urlLinksSeen = window.location.search;
     } catch(e) { /* the address keeps it; the block opened once */ }
     return true;
   }

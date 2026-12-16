@@ -411,3 +411,31 @@ def test_the_trial_card_under_the_free_map_is_offered_once_per_home(result) -> N
     trial; a home that had its trial (the backend's trial_had) is not, an add-on key's home after its trial too (review of
     the licence fixes, 2026-12-05: the panel left trial_had out of the settings it hands the card)."""
     assert result["trial"] == {"none": True, "noneHad": False, "addon": True, "addonHad": False}, result["trial"]
+
+
+def test_the_beacon_alarms_link_opens_that_robovacs_card(result) -> None:
+    """?card=robovac&robot=<id>: at a page load and while the Atlas is open, once per link. A route change that is no
+    link, or a link to PadSpan's other page, opens nothing."""
+    c = result["cardLink"]
+    page = "http://ha.local/padspan-lights"
+    assert c["load"] == {"cards": 1, "robot": "2", "address": page} and c["plain"] == 0
+    assert c["open"] == {"cards": 1, "robot": "3", "address": page}
+    assert c["unrelated"] == 0, "a route change that follows no link"
+    assert c["again"] == {"cards": 1, "robot": "3"}, "the same link tapped again"
+    assert c["otherPage"] == {"cards": 0, "address": "http://ha.local/padspan-ha?view=overview&card=robovac&robot=3"}
+    assert c["away"] == 0 and c["back"] == {"cards": 1, "robot": "4"}, "followed while the page was off the screen"
+    assert c["noRobot"] == {"cards": 0, "address": page}
+    assert c["listenersLeft"] == 0
+
+
+def test_the_link_opens_the_card_on_the_overviews_atlas_too(result) -> None:
+    c = result["cardLink"]
+    assert c["overview"] == {"cards": 1, "address": "http://ha.local/padspan-ha?view=overview"}
+    assert c["overviewOther"] == {"cards": 0, "address": "http://ha.local/padspan-lights?card=robovac&robot=1"}
+
+
+def test_the_emergency_buttons_link_opens_once_and_while_the_page_is_open(result) -> None:
+    c = result["cardLink"]
+    page = "http://ha.local/padspan-lights"
+    assert c["emergency"] == {"first": 1, "after": 1, "address": page, "robovac": 0}
+    assert c["emergencyNoButton"] == {"first": 0, "after": 0, "address": page, "robovac": 0}

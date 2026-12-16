@@ -166,6 +166,11 @@ trial_end:stops_at
 screens:send
 presence:heldout_job_rooms
 adaptive_store:summary
+alert_link:address
+alert_link:bump
+alert_link:carry
+alert_link:shut_out
+presence:alert_link_refused
 ai_usage:bump
 ai_usage:check_warning
 ai_usage:load

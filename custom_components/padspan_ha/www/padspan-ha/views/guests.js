@@ -260,7 +260,14 @@ function _lendModal(ctx, el, tag, existing) {
 
   const target = el("select", { class: "select", style: "width:100%" });
   target.appendChild(el("option", { value: "" }, t("A Home Assistant notification")));
-  const fill = (list) => { for (const svc of list || []) target.appendChild(el("option", { value: svc }, svc)); target.value = o.notify_target || ""; };
+  // A new stay starts with where the last one sent its notices (the newest by its start, running or ended), while that
+  // is still in the list.
+  const last = ((ctx.state._guests.data || {}).sessions || []).reduce((a, s) => (a && (a.start || 0) >= (s.start || 0) ? a : s), null);
+  const lastTarget = (last && last.opts && last.opts.notify_target) || "";
+  const fill = (list) => {
+    for (const svc of list || []) target.appendChild(el("option", { value: svc }, svc));
+    target.value = existing ? o.notify_target || "" : (list || []).includes(lastTarget) ? lastTarget : "";
+  };
   if (Array.isArray(ctx.state._notifyServices) && ctx.state._notifyServices.length) fill(ctx.state._notifyServices);
   else ctx.actions.wsCall("padspan_ha/notify_services_list", {}).then(r => { ctx.state._notifyServices = (r && r.services) || []; fill(ctx.state._notifyServices); }).catch(() => {});
   body.appendChild(el("div", {}, [lbl(t("Send notices to")), target]));

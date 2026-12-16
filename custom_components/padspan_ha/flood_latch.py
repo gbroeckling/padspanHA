@@ -266,12 +266,14 @@ async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, 
     """Send one notice to every Follow alert target; True if one went."""
     try:
         title, message = notice(hass, entity_id, what, ts, rec)
+        from .alert_link import atlas_page  # noqa: PLC0415
         from .alert_store import follow_alert_targets  # noqa: PLC0415
         from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
+        link = atlas_page(hass)
         sent = False
         for preferred, email in follow_alert_targets(hass) or [("", "")]:
             try:
-                await async_send_follow_notify(hass, preferred, email, title, message)
+                await async_send_follow_notify(hass, preferred, email, title, message, link=link)
                 sent = True
             except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
                 _LOGGER.warning("Emergency alarm notice not sent via %s: %s",

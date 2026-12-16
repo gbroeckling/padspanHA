@@ -2263,7 +2263,7 @@ function _buildNotifications(ctx, el){
       try {
         // The target alerts use (cfg).
         const svc = cfg.notify_service || "";
-        const payload = { service: svc || undefined };
+        const payload = { service: svc || undefined, key: obj.key || addr };
         if(testEmail) payload.email = testEmail;
         await ctx.actions.wsCall("padspan_ha/notify_test", payload);
         saveStatus.textContent = t("Test sent — check your notification app/inbox."); saveStatus.style.color = "#52b788";

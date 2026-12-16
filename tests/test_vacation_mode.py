@@ -994,7 +994,7 @@ async def test_the_turned_off_notice_goes_to_ha_and_every_alert_target_once(monk
     pn.async_create = lambda _h, msg, title=None, notification_id=None: made.append((title, msg))
     monkeypatch.setitem(sys.modules, "homeassistant.components.persistent_notification", pn)
 
-    async def _send(_h, preferred, email, title, message, context=None):
+    async def _send(_h, preferred, email, title, message, context=None, link=""):
         sent.append((preferred, email))
         return preferred
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)

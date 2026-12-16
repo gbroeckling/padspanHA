@@ -89,6 +89,36 @@ wie du es ein- oder ausschaltest.</p>
 <p>PadSpan sendet an dein Handy oder deine E-Mail über die eigenen <b>notify</b>-Dienste von Home
 Assistant. Für ein Handy ist das die Home Assistant Companion App. Für E-Mail eine Mail-Integration
 wie SMTP. Richte sie zuerst in Home Assistant ein, unter <b>Einstellungen → Geräte &amp; Dienste</b>.</p>
+<h2 id="was-sich-beim-antippen-öffnet">Was sich beim Antippen öffnet</h2>
+<p>Tipp auf deinem Handy eine Benachrichtigung von PadSpan an, und die App von Home Assistant öffnet die
+Seite, um die es geht:</p>
+<div style="overflow-x:auto">
+<table>
+  <tr><th>Die Benachrichtigung</th><th>Öffnet</th></tr>
+  <tr><td>Ein Gerät ist in einen anderen Raum gegangen, nach Hause gekommen oder gegangen</td><td><b>Folgen</b> mit diesem Gerät</td></tr>
+  <tr><td>Ein Wasser-, Rauch-, Gas- oder CO-Alarm, und wenn er endet</td><td>Den <b>Atlas</b>, mit dem Alarm und seinem <b>Zurücksetzen</b></td></tr>
+  <tr><td>Der Beacon des Saugroboters ist abgefallen</td><td>Die Karte dieses Saugroboters auf dem Atlas, mit <b>Er ist wieder drauf</b></td></tr>
+  <tr><td>Der Urlaubsmodus ist zu Ende oder wurde ausgeschaltet</td><td>Den <b>Atlas</b></td></tr>
+  <tr><td>Ein Hinweis zu einem Gast</td><td><b>Gäste</b></td></tr>
+  <tr><td>Gestern zu Hause</td><td><b>Traceback</b> an diesem Tag</td></tr>
+</table>
+</div>
+<p>Das geht auch, während PadSpan schon offen ist. Ist die eigene Seite des Atlas ausgeschaltet, öffnen
+die Atlas-Hinweise die <b>Übersicht</b>. <b>Test senden</b> in Folgen trägt denselben Link, so kannst du das
+Antippen ausprobieren.</p>
+<ul>
+<li><b>E-Mail</b>: Die Adresse steht in der letzten Zeile der Nachricht, wenn Home Assistant eine Adresse
+hat, die von außerhalb deines Zuhauses funktioniert (<b>Einstellungen → System → Netzwerk</b>, oder
+Home Assistant Cloud). Ohne eine solche Adresse hat die Nachricht keinen Link.</li>
+<li><b>Eine Benachrichtigung in Home Assistant</b>: ein Link am Ende des Textes, <b>Open in PadSpan</b>.</li>
+<li><b>Alles andere</b> (Telegram, eine notify-Gruppe und so weiter) bekommt die Nachricht wie bisher,
+ohne Link.</li>
+<li>Steht <b>Wer PadSpan sieht</b> auf nur Administratoren (<a href="/manual/users-and-security/de/">Kapitel 21</a>), bekommt
+ein Handy, auf dem jemand ohne Administratorrechte angemeldet ist, die Nachricht ohne den Link, denn
+die Seite ließe sich dort nicht öffnen.</li>
+<li>Eine Nachricht mit <b>Nachricht an eine Person</b> hat keinen Link.</li>
+</ul>
+<p>Nimmt ein Handy den Link nicht an, wird die Nachricht sofort noch einmal ohne ihn geschickt.</p>
 <h2 id="bewegungsalarme-folgen">Bewegungsalarme (Folgen)</h2>
 <p>Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht.</p>
 <ol>
@@ -293,7 +323,9 @@ Hinweise:</p>
 <ul>
 <li><b>Tell me when they arrive</b> und <b>Tell me when they leave</b> sind am Anfang angehakt.</li>
 <li><b>Send notices to</b>: ein Handy oder ein anderes notify-Ziel, oder
-<b>A Home Assistant notification</b> (die Voreinstellung).</li>
+<b>A Home Assistant notification</b>. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
+Aufenthalts, solange es noch in der Liste steht; der erste beginnt mit
+<b>A Home Assistant notification</b>.</li>
 <li><b>Quiet hours</b>: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
 kommen trotzdem.</li>
 </ul>
@@ -322,7 +354,8 @@ nutzen), oder <b>Eine Benachrichtigung in Home Assistant</b> (die Voreinstellung
 </div>
 <p>Die Zahlen sind die von Traceback für diesen Tag, von Mitternacht bis Mitternacht. Die Nachricht
 endet mit einem Link, der Traceback an diesem Tag öffnet, mit allen Geräten, zum Abspielen:
-„Traceback for the day: https://…/padspan-ha?view=traceback&amp;from=…&amp;to=…“.</p>
+„Traceback for the day: https://…/padspan-ha?view=traceback&amp;from=…&amp;to=…“ (in einer Benachrichtigung
+in Home Assistant <b>Open in PadSpan</b>).</p>
 <p>Ein Tag ohne etwas für die angehakten Zeilen bekommt <b>Nothing to report.</b> und den Link, nie eine
 leere Nachricht. Eine Nachricht am Tag: Der Tag wird als erzählt markiert, bevor die Nachricht
 geht, also schickt ein Neustart sie nie zweimal, und eine, die nicht ankam (etwa weil ein Handy

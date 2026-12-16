@@ -594,6 +594,10 @@ EVENTS: frozenset[str] = frozenset({
     "leak_skipped_rain_entity", "leak_skipped_weather_platform",
     "leak_not_sensor_set", "leak_not_sensor_undo", "leak_count_anyway_set", "leak_count_anyway_undo",
     "alarm_still_wet_kept",
+    # An alert that went with the page it is about (a phone's tap, a mail's last
+    # line; alert_link.py), and one whose link was refused, sent again without
+    # it. Never which alert, page or target.
+    "alert_link_sent", "alert_link_refused",
     # 0.38.171: Vacation Mode switched on (a new trip, or one resumed within
     # 3 weeks on the trip's own routine), and off from the panel or by a
     # factory reset; whether the turned-off notice reached an alert target

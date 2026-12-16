@@ -89,6 +89,33 @@ to turn it on or off.</p>
 <p>PadSpan sends to your phone or email through Home Assistant's own <b>notify</b> services. For a
 phone, that is the Home Assistant Companion app. For email, a mail integration such as SMTP. Set
 them up in Home Assistant first, under <b>Settings → Devices &amp; services</b>.</p>
+<h2 id="what-a-tap-opens">What a tap opens</h2>
+<p>Tap a PadSpan notification on your phone and the Home Assistant app opens the page it is about:</p>
+<div style="overflow-x:auto">
+<table>
+  <tr><th>The notification</th><th>Opens</th></tr>
+  <tr><td>A device moved, arrived or left</td><td><b>Follow</b> on that device</td></tr>
+  <tr><td>A leak, smoke, gas or CO alarm, and when it clears</td><td>The <b>Atlas</b>, where the alarm and its <b>Reset</b> are</td></tr>
+  <tr><td>The robovac's beacon fell off</td><td>That robovac's card on the Atlas, where <b>It's back on</b> is</td></tr>
+  <tr><td>Vacation Mode ended or was turned off</td><td>The <b>Atlas</b></td></tr>
+  <tr><td>A guest notice</td><td><b>Guests</b></td></tr>
+  <tr><td>Yesterday at home</td><td><b>Traceback</b> on that day</td></tr>
+</table>
+</div>
+<p>It works while PadSpan is already open, too. With the Atlas's own page switched off, the Atlas ones
+open the <b>Overview</b>. <b>Send Test</b> in Follow carries the same link, so you can try the tap.</p>
+<ul>
+<li><b>Email</b>: the address is on the last line of the message, if Home Assistant has an address that
+works from outside your home (<b>Settings → System → Network</b>, or Home Assistant Cloud). Without
+one the message has no link.</li>
+<li><b>A Home Assistant notification</b>: a link at the end of its text, <b>Open in PadSpan</b>.</li>
+<li><b>Anything else</b> (Telegram, a notify group and so on) gets the message as before, with no link.</li>
+<li>With <b>Who sees PadSpan</b> set to administrators only (<a href="/manual/users-and-security/">chapter 21</a>), a phone
+signed in as someone who isn't an administrator gets the message without the link, because the page
+wouldn't open for them.</li>
+<li>A message sent with <b>Tell a person</b> has no link.</li>
+</ul>
+<p>If a phone won't take the link, the message is sent again at once without it.</p>
 <h2 id="movement-alerts-follow">Movement alerts (Follow)</h2>
 <p>Tell you when a device moves from room to room, arrives home, or leaves.</p>
 <ol>
@@ -288,8 +315,9 @@ own automations.</p>
 </div>
 <ul>
 <li><b>Tell me when they arrive</b> and <b>Tell me when they leave</b> start ticked.</li>
-<li><b>Send notices to</b>: a phone or other notify target, or <b>A Home Assistant notification</b> (the
-default).</li>
+<li><b>Send notices to</b>: a phone or other notify target, or <b>A Home Assistant notification</b>. A new
+stay starts with the one the last stay used, as long as it is still in the list; the first one
+starts with <b>A Home Assistant notification</b>.</li>
 <li><b>Quiet hours</b>: no arrive or leave notices then. Off-limits notices still come.</li>
 </ul>
 <p>Every one of these also fires the <code>padspan_ha_guest</code> event. The <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/GUEST_TAGS_GUIDE.md">Guest tags guide</a>
@@ -316,7 +344,8 @@ first message comes tomorrow.</li>
 </div>
 <p>The figures are Traceback's for that day, midnight to midnight. The message ends with a link that
 opens Traceback on that day, every device, so you can play it back:
-"Traceback for the day: https://…/padspan-ha?view=traceback&amp;from=…&amp;to=…".</p>
+"Traceback for the day: https://…/padspan-ha?view=traceback&amp;from=…&amp;to=…" (in a Home Assistant
+notification, <b>Open in PadSpan</b>).</p>
 <p>A day with nothing for the lines you ticked gets <b>Nothing to report.</b> and the link, never an
 empty message. One message a day: the day is marked as told before the message goes, so a restart
 never sends it twice, and one that failed (a phone renamed, say) isn't sent again either. The log

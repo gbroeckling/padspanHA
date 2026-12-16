@@ -412,7 +412,7 @@ def notices(monkeypatch):
     out: list = []
     out_targets = [("notify.mobile_app_phone", ""), ("", "me@example.com")]
 
-    async def _send(hass, preferred, email, title, message, context=None):
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
         out.append((preferred, email, title, message))
         return preferred or "notify.auto"
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
@@ -459,7 +459,7 @@ async def test_with_no_follow_target_it_auto_picks_once(notices) -> None:
 
 
 async def test_nothing_in_home_assistant_sends_nothing_and_the_latch_still_holds(notices, monkeypatch, caplog) -> None:
-    async def _send(hass, preferred, email, title, message, context=None):
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
         raise PC.FollowNotifyNotSent("no_notify", "no notify services available in HA")
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
     notices.targets.clear()

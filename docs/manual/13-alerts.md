@@ -24,6 +24,34 @@ PadSpan sends to your phone or email through Home Assistant's own **notify** ser
 phone, that is the Home Assistant Companion app. For email, a mail integration such as SMTP. Set
 them up in Home Assistant first, under **Settings → Devices & services**.
 
+## What a tap opens
+
+Tap a PadSpan notification on your phone and the Home Assistant app opens the page it is about:
+
+| The notification | Opens |
+|---|---|
+| A device moved, arrived or left | **Follow** on that device |
+| A leak, smoke, gas or CO alarm, and when it clears | The **Atlas**, where the alarm and its **Reset** are |
+| The robovac's beacon fell off | That robovac's card on the Atlas, where **It's back on** is |
+| Vacation Mode ended or was turned off | The **Atlas** |
+| A guest notice | **Guests** |
+| Yesterday at home | **Traceback** on that day |
+
+It works while PadSpan is already open, too. With the Atlas's own page switched off, the Atlas ones
+open the **Overview**. **Send Test** in Follow carries the same link, so you can try the tap.
+
+- **Email**: the address is on the last line of the message, if Home Assistant has an address that
+  works from outside your home (**Settings → System → Network**, or Home Assistant Cloud). Without
+  one the message has no link.
+- **A Home Assistant notification**: a link at the end of its text, **Open in PadSpan**.
+- **Anything else** (Telegram, a notify group and so on) gets the message as before, with no link.
+- With **Who sees PadSpan** set to administrators only ([chapter 21](21-users-and-security.md)), a phone
+  signed in as someone who isn't an administrator gets the message without the link, because the page
+  wouldn't open for them.
+- A message sent with **Tell a person** has no link.
+
+If a phone won't take the link, the message is sent again at once without it.
+
 ## Movement alerts (Follow)
 
 Tell you when a device moves from room to room, arrives home, or leaves.
@@ -242,8 +270,9 @@ When you lend a guest tag (**Guests → Lend to a guest**; guest tags are on in
 | **PadSpan: Sam's stay ended** | At the stay's planned end, or after a week without the tag being heard. |
 
 - **Tell me when they arrive** and **Tell me when they leave** start ticked.
-- **Send notices to**: a phone or other notify target, or **A Home Assistant notification** (the
-  default).
+- **Send notices to**: a phone or other notify target, or **A Home Assistant notification**. A new
+  stay starts with the one the last stay used, as long as it is still in the list; the first one
+  starts with **A Home Assistant notification**.
 - **Quiet hours**: no arrive or leave notices then. Off-limits notices still come.
 
 Every one of these also fires the `padspan_ha_guest` event. The [Guest tags guide](../GUEST_TAGS_GUIDE.md)
@@ -270,7 +299,8 @@ One short message each morning about the day before. Off until you turn it on in
 
 The figures are Traceback's for that day, midnight to midnight. The message ends with a link that
 opens Traceback on that day, every device, so you can play it back:
-"Traceback for the day: https://…/padspan-ha?view=traceback&from=…&to=…".
+"Traceback for the day: https://…/padspan-ha?view=traceback&from=…&to=…" (in a Home Assistant
+notification, **Open in PadSpan**).
 
 A day with nothing for the lines you ticked gets **Nothing to report.** and the link, never an
 empty message. One message a day: the day is marked as told before the message goes, so a restart

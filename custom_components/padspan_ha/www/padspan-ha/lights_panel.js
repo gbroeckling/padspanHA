@@ -1124,12 +1124,15 @@ class PadSpanLightsApp extends HTMLElement {
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
       // With two robots or more, the robot the card chose (the one cleaning, else the last used); none known: the
       // full card picks (robovac_card.js pick).
-      openCard: (robot)=>import(`./views/robovac_card.js${STAMP}`)
-        .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) },
-          robot ? { lines: [], robot } : { lines: [], pick: true }))
-        .catch(err=>console.warn("PadSpan: robovac_card failed to load", err)),
+      openCard: (robot)=>this._openRobovac(robot),
     });
     return this._rcard;
+  }
+  _openRobovac(robot){
+    return import(`./views/robovac_card.js${STAMP}`)
+      .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) },
+        robot ? { lines: [], robot } : { lines: [], pick: true }))
+      .catch(err=>console.warn("PadSpan: robovac_card failed to load", err));
   }
   // Tell a person (views/tell.js, tell.py) for the people on this page's maps, while the house has it on (_tellOn): a
   // person's card gains "Tell…" (open) and says what waits for them (card). Off: null, so no button is drawn, nothing is
@@ -1240,10 +1243,23 @@ class PadSpanLightsApp extends HTMLElement {
   // the button (an alarm or emergency lights) and is no wall.
   // The button may be drawn a moment after the house loads: a few tries over about 2 s, then nothing, quietly. Used or
   // given up, the parameter leaves the address, so a reload never opens the card again.
+  // ?card=robovac&robot=<id> (the notice that its beacon fell off, robot_beacon.py): that robovac's card.
+  // Read when the page has loaded (_cardLinked), and after that on each route change: a link followed while this page is
+  // open changes nothing else. Once read the parameter is gone, so no other route change opens the card again.
   _cardLink(tries = 0){
-    if(!tries){ if(this._cardLinked) return; this._cardLinked = true; }
-    let want = "";
-    try { want = new URLSearchParams(location.search).get("card") || ""; } catch(_) {}
+    this._cardLinked = true;
+    let want = "", robot = "";
+    try {
+      // Home Assistant tells of a route before it draws it: a link to PadSpan's other page is for that page to read.
+      const mine = location.pathname.startsWith(this._embedded ? "/padspan-ha" : "/padspan-lights");
+      const q = new URLSearchParams(mine ? location.search : "");
+      want = q.get("card") || ""; robot = q.get("robot") || "";
+    } catch(_) {}
+    if(want === "robovac"){
+      this._dropCardParam();
+      if(this._robotCardHouse()) this._openRobovac(/^[1-5]$/.test(robot) ? robot : "");
+      return;
+    }
     if(want !== "emergency") return;
     const btn = !this.hasAttribute("data-wall") && !this._kiosk() && this.shadowRoot && this.shadowRoot.querySelector(".lv-emerg-ring, .lv-emerg-btn");
     if(!btn && tries < 8 && !this.hasAttribute("data-wall") && !this._kiosk()){ setTimeout(()=>this._cardLink(tries + 1), 250); return; }
@@ -1254,6 +1270,7 @@ class PadSpanLightsApp extends HTMLElement {
     try {
       const u = new URL(location.href);
       u.searchParams.delete("card");
+      u.searchParams.delete("robot");
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
     } catch(_) { /* the address stays; the card opened once on this page */ }
   }
@@ -2070,6 +2087,10 @@ class PadSpanLightsApp extends HTMLElement {
       window.addEventListener("error", this._uiErrorHandler);
       window.addEventListener("unhandledrejection", this._uiErrorHandler);
     }
+    if(!this._haLocationHandler){
+      this._haLocationHandler = ()=>{ if(this._cardLinked) this._cardLink(); };
+      window.addEventListener("location-changed", this._haLocationHandler);
+    }
     // The opt-in report's look at this screen (client_perf.js): frame rate and
     // heap once a minute ("atlas", or "sim" while the 3D house draws), the
     // device class once per page load — only while the report is on.
@@ -2139,6 +2160,7 @@ class PadSpanLightsApp extends HTMLElement {
       this._pollTimer = setInterval(()=>this._poll(), 5000);
       this._poll();
     }
+    if(this._cardLinked) this._cardLink();   // a link followed while this page was off the screen
   }
 
   // Wall mode: ?kiosk=1 on the sidebar Atlas (not the Atlas shown as the
@@ -2193,6 +2215,10 @@ class PadSpanLightsApp extends HTMLElement {
       window.removeEventListener("error", this._uiErrorHandler);
       window.removeEventListener("unhandledrejection", this._uiErrorHandler);
       this._uiErrorHandler = null;
+    }
+    if(this._haLocationHandler){
+      window.removeEventListener("location-changed", this._haLocationHandler);
+      this._haLocationHandler = null;
     }
     if(this._reconnectsStop) this._reconnectsStop();
     this._reconnectsStop = null; this._reconnectsConn = null;

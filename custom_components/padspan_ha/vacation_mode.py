@@ -811,14 +811,16 @@ async def async_notify_turned_off(hass: HomeAssistant, who: dict, now_ts: float)
     turned it off mid-trip (2026-10-25). True if the notice left for at least
     one alert target."""
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
+    from .alert_link import atlas_page, in_notification  # noqa: PLC0415
 
     local = dt_util.as_local(dt_util.utc_from_timestamp(now_ts))
     when = f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
     title = "PadSpan: Vacation Mode ended" if who.get("how") == "end_date" else "PadSpan: Vacation Mode turned off"
     message = off_message(who, when)
+    link = atlas_page(hass)
     try:
         from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
-        async_create(hass, message, title=title, notification_id="padspan_ha_vacation_off")
+        async_create(hass, in_notification(message, link), title=title, notification_id="padspan_ha_vacation_off")
     except Exception as err:  # noqa: BLE001
         _quiet_error("vacation_mode:off_notification")
         _LOGGER.debug("Vacation mode: no notification: %s", err)
@@ -834,7 +836,7 @@ async def async_notify_turned_off(hass: HomeAssistant, who: dict, now_ts: float)
         from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
         for preferred, email in targets:
             try:
-                await async_send_follow_notify(hass, preferred, email, title, message)
+                await async_send_follow_notify(hass, preferred, email, title, message, link=link)
                 sent = True
             except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
                 _LOGGER.warning("Vacation mode: turned-off notice not sent via %s: %s", preferred or email, err)

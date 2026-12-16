@@ -40,7 +40,7 @@ export function render(ctx) {
   if (ctx.state._followRequest && allObjects.length) {
     const want = String(ctx.state._followRequest), w = want.toUpperCase();
     ctx.state._followRequest = null;
-    const hit = allObjects.find(o => [o.key, o.canonical_id, o.address, o.entity_id].some(v => v && String(v).toUpperCase() === w))
+    const hit = allObjects.find(o => [o.key, o.canonical_id, o.address, o.entity_id, o.padspan_id].some(v => v && String(v).toUpperCase() === w))
       || allObjects.find(o => [o.user_label, o.label, o.name].some(v => v && String(v).toUpperCase() === w));
     if (hit) ctx.state.followAddr = hit.key || hit.address || hit.entity_id || "";
     else if (ctx.toast) ctx.toast(t("No tag called \"{tag}\" to follow.", { tag: want }), true);
@@ -686,7 +686,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     saveStatus.textContent = t("Sending test…"); saveStatus.style.color = "";
     testBtn.disabled = true;
     try {
-      await ctx.actions.wsCall("padspan_ha/notify_test", { email: email || undefined, service: chosenSvc || undefined });
+      await ctx.actions.wsCall("padspan_ha/notify_test", { email: email || undefined, service: chosenSvc || undefined, key: chosen.key || addr });
       saveStatus.textContent = email ? t("Test sent — check your inbox.") : t("Test sent — check your phone."); saveStatus.style.color = "#52b788";
     } catch (e) {
       // Whole: cut at 60 it lost the advice ("pick where to send again").

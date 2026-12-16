@@ -109,7 +109,7 @@ def notices(monkeypatch):
     """Every notice sent, as (title, message); the 2-day timer recorded, never run."""
     out: list = []
 
-    async def _send(hass, preferred, email, title, message, context=None):
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
         out.append((title, message))
         return "notify.phone"
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)

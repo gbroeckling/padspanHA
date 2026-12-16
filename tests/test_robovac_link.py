@@ -92,7 +92,7 @@ def test_the_card_offers_the_refit_only_for_a_moved_map_and_never_on_a_wall():
     # panel.js reads ?robot=refit at a page load and on Home Assistant's location-changed while it is open (the Atlas
     # as Overview, Mapping's Atlas builder), one helper for both; the card harness runs that handler (case "refit").
     panel = (_WWW / "panel.js").read_text(encoding="utf-8").replace("\r\n", "\n")
-    deep = panel[panel.index("// ── URL deep-link"):panel.index("this._urlLinksSeen = window.location.search;   // _urlLinks")]
+    deep = panel[panel.index("// ── URL deep-link"):panel.index("this._linkRead();   // _urlLinks")]
     assert deep.count("this._robotRefitLink(q);") == 1 and panel.count("this._robotRefitLink(q)") == 2
     links = panel[panel.index("  _urlLinks(){"):panel.index("  _robotRefitLink(q){")]
     assert "if(this._robotRefitLink(q)){" in links and 'this._openCountedView("maps");' in links
