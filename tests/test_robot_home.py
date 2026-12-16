@@ -294,6 +294,13 @@ async def test_a_robot_someone_has_is_left_to_them(monkeypatch, tmp_path):
     assert len(h.sent) == 1
 
 
+async def test_one_driven_by_its_remote_is_in_someones_hands(monkeypatch, tmp_path):
+    """The maker's app remote sends no Home Assistant command: its status says so (review, 2026-12-15)."""
+    h = House(monkeypatch, tmp_path, {60: "error", 75: "manual_control", 82: "error"})
+    await h.play()
+    assert h.sent == []
+
+
 @pytest.mark.parametrize("acts", [{60: "docked", 200: "error"}, {60: "idle", 120: "error"}, {60: "docked", 200: "error", 236: "idle"}])
 @pytest.mark.parametrize("active", [True, None])
 async def test_after_the_clean_nothing_is_answered(monkeypatch, tmp_path, acts, active):

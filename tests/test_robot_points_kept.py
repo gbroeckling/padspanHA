@@ -515,3 +515,25 @@ async def test_a_crash_after_any_reading_of_a_real_clean_costs_none_of_the_other
         assert cut == whole, (k, whole ^ cut)
         last = cut
     assert len(last) >= 15
+
+
+async def test_the_points_of_a_real_clean_are_in_before_it_ends(house, monkeypatch):  # noqa: F811
+    """The recorded clean again, looked at before its end: its robovac's position wobbles, and while it cleaned that had
+    been left out of account, so 2 of its points were in and the rest waited for the dock (review, 2026-12-15)."""
+    rig, cal, _b, _told = house
+    rig.hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: _CLEAN.get("rooms") or {})
+    monkeypatch.setattr(rb.BeaconEngine, "_frame_track_ok", lambda self, o, lk: True)
+    rig.vs.data["robot"]["level"] = "heavy"
+    rig.eng.start()
+    for r in _CLEAN["earlier_pauses"]:                                       # how much this robovac wobbles
+        await rig.store.async_append({**copy.deepcopy(r), "ts": R.T0 - 1e5 + float(r.get("ts") or 0)})
+    rig.mark()
+    rig.begin()
+    await rig.tick()
+    await rig.drain()
+    await _feed(rig, sorted((r for r in _CLEAN["records"] if r["kind"] in ("pause", "still")), key=lambda r: r["ts"]))
+    await rig.eng._save_so_far(rig.eng.o)
+    during = len(cal.points)
+    await rig.eng._finish_outing(rig.eng._close_outing("docked"), "docked")
+    await rig.drain()
+    assert during >= 15 and len(cal.points) - during <= 1

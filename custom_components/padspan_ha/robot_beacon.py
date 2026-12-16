@@ -1306,9 +1306,9 @@ class BeaconEngine:
             return 0
         hass = self.hass
         store = await BS.store_for(hass)
-        data, outings, answers = S.split(await store.async_records(("pause", "still", "outing", "answer")))
-        if told is not None:
-            outings[outing_id] = told
+        recs = await store.async_records(("pause", "still", "outing", "answer"))
+        # told with the records, not after them: split gives each clean its robovac's own wobble (still_m).
+        data, outings, answers = S.split([*recs, told] if told is not None else recs)
         o = outings.get(outing_id)
         if not isinstance(o, dict) or not self._ours(o):
             return 0

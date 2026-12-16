@@ -211,6 +211,8 @@ class HomeWatch:
         s, docked = j.get("status"), j.get("status") == "docked" or j.get("on_power") is True
         c = self.clean
         fresh, self.known = not self.known, True          # the first look since a restart
+        if s == "manual_control":
+            self.hands = now                              # driven by its maker's app remote
         if c is None:
             self._settle(s, docked)
             if not (self.all_on and s == "cleaning" and j.get("kind") != "mapping"):
