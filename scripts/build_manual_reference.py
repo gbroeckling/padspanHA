@@ -828,6 +828,7 @@ def _command_schema(fn) -> ast.Dict | None:
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
     "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
+    "padspan_ha/vacuum_robot_home_set": "The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). A clean PadSpan started always goes home on one.",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
     "padspan_ha/area_add": "Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.",
     "padspan_ha/bright_import_status": "Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.",

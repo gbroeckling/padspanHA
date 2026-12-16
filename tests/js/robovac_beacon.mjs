@@ -464,6 +464,23 @@ const text = () => sheet().textContent;
   check("tag_off", a && a.tagOff === true && a.headline === "Beacon fell off on last run" && a.first[0].act.action === "beacon_tag_back", a);
 }
 
+// It stopped on an error in a clean, and what PadSpan did (robot_home.py, 2026-12-15); its switch for other cleans.
+{
+  const at = "2026-12-15T17:56:38", x = { at, room: "Kitchen", error: "Brush", what: "no_move" };
+  const said = L.troubleWords(x);
+  check("trouble", /^Stopped with an error in Kitchen at .*5:56.* \(Brush\)\. PadSpan sent it home, but it isn't moving\. It needs a hand where it stands\.$/.test(said), said);
+  check("trouble", L.troubleWords({ ...x, room: "", error: "" }).startsWith("Stopped with an error at ") && !L.troubleWords({ ...x, error: "" }).includes("("), said);
+  check("trouble", L.troubleWords(null) === "" && L.troubleWords({ ...x, what: "other" }) === "", said);
+  const s0 = status(BK("beacon_docked"));
+  const { hass } = await open({ ...s0, robot: { ...s0.robot, trouble: x, home_on_error_all: false } });
+  check("trouble", byKey("trouble") && byKey("trouble").textContent === said, byKey("trouble") && byKey("trouble").textContent);
+  const sw = byKey("home-on-error");
+  check("trouble", sw && sw.attributes["aria-checked"] === "false", sw && sw.attributes);
+  await press(sw);
+  const got = sentOf(hass, "vacuum_robot_home_set");
+  check("trouble", got.length === 1 && got[0].on === true, got);
+}
+
 // In German: the robot2 group's words (the robot group's until 2026-12-13), loaded with the rest as the panel does.
 {
   const lang = await I.useLanguage({ language: "de" }, ["aboard2", "robot", "robot2"]);

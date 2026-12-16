@@ -235,7 +235,7 @@ class Rig:
     """The house, the robot, the program and the clock."""
 
     def __init__(self, monkeypatch, tmp_path, *, on: bool = True, beacon: dict | None = None,
-                 seed_reached: bool = True) -> None:
+                 seed_reached: bool = True, home_watch: bool = False) -> None:
         self.t, self.m = T0, 50_000.0
         self.events: list[tuple[float, Any]] = []
         self.tasks: list[asyncio.Task] = []
@@ -318,6 +318,9 @@ class Rig:
             "padspan": "0.38.307", "settings": "9c1e0b2a", "cal_n": 0, "cal": "", "offsets": "e3b0c442",
             "poll_s": 10.0, "integration": None, "adv_ms": None, "mount": None})
         self.eng = rb.beacon_for(vs)
+        if not home_watch:                                # robot_home.py's own watch: a clean long, a test of its own
+            from custom_components.padspan_ha.robot_home import HomeWatch
+            monkeypatch.setattr(HomeWatch, "started", lambda self: None)
 
     # ── Home Assistant's pieces ──────────────────────────────────────────────
 

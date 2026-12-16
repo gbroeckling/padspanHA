@@ -99,6 +99,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         medium or heavy (ROBOT_LEVEL_EVENTS); never a room, a point or a weight
     the robot card's New cleans start as: each time it is set, vacuum, mop,
         both or last (ROBOT_START_MODE_EVENTS); never a room or a name
+    the robot sent home on an error in a clean: an error seen, the command
+        sent once or twice, whether it got home, stopped again or never moved,
+        and the switch for cleans started outside PadSpan (ROBOT_HOME_EVENTS);
+        never the error's words, a room or a name
     the Cleanup card: each change the owner made, a point kept, counted
         less, moved or deleted, a receiver placed right, moved or its older
         readings set aside, and each Undo (ROBOT_CLEANUP_EVENTS); never a
@@ -167,7 +171,7 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         from, cut short by a person, skipped or bypassed; a pause or resume
         that did not take, a robot resumed or asked about after a restart; the
         first-run check and the program turning itself off; why a clean made
-        no pause; readings held for the owner's answer; the tag come off; dock
+        no pause; a clean saved at an error; the tag come off; dock
         readings and natural stills; the floor reached seeded from the
         robot's saved map; each clean's added time in buckets
         (ROBOT_DWELL_EVENTS); counts only, never a room, a place, a heading,
@@ -1744,6 +1748,13 @@ ROBOT_LEVEL_EVENTS: frozenset[str] = frozenset(f"robot_level:{w}" for w in ROBOT
 # time it is set (ws_vacuum.ws_vacuum_robot_start_mode_set). Counts only, never a room or a robot's name.
 ROBOT_START_MODE_WORDS: tuple[str, ...] = ("vacuum", "mop", "both", "last")
 ROBOT_START_MODE_EVENTS: frozenset[str] = frozenset(f"robot_start_mode:{w}" for w in ROBOT_START_MODE_WORDS)
+# Home on an error (robot_home.py, 2026-12-15): error_seen an error in a clean that lasted; sent the go-home command
+# after it, sent_again the second one; got_home it docked after it, stopped_again it stopped once more on the way,
+# no_move it never moved; cannot a robot PadSpan can't send home, failed a command refused; all_on / all_off the switch
+# for cleans started outside PadSpan. Counts only, never the error's words, a room or a robot's name.
+ROBOT_HOME_WORDS: tuple[str, ...] = ("error_seen", "sent", "sent_again", "got_home", "stopped_again", "no_move",
+                                     "cannot", "failed", "all_on", "all_off")
+ROBOT_HOME_EVENTS: frozenset[str] = frozenset(f"robot_home:{w}" for w in ROBOT_HOME_WORDS)
 # The Cleanup card (cleanup.py, 2026-12-11): each of the owner's changes, one literal each: a suspected bad point kept,
 # counted less, moved or deleted; a receiver said to be placed right, moved where it fits, or its older readings set
 # aside; a change undone. Counts only, never a point, a place, a receiver, a room or a weight.
@@ -2513,6 +2524,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_DWELL_EVENTS
             or name in ROBOT_LEVEL_EVENTS
             or name in ROBOT_START_MODE_EVENTS
+            or name in ROBOT_HOME_EVENTS
             or name in ROBOT_CLEANUP_EVENTS
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS

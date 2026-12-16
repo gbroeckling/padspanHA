@@ -23,7 +23,7 @@
 //                            clean so far or the last clean; the
 //                            scoreboard "The robot's tag at rest" and its
 //                            results map; Download the readings
-//   headline, statusLine     the reading's own line (robovac_beacon_line.js)
+//   headline, statusLine, troubleWords     the line module's own (robovac_beacon_line.js)
 //   BEACON_WHY, BEACON_OFF, BEACON_QUIET, BEACON_REFUSED   the codes in words
 //
 // Drawn by the card only for an administrator and never on a wall (the card
@@ -44,6 +44,20 @@ const L = await import(`./robovac_beacon_line.js${new URL(import.meta.url).searc
 const TG = await import(`./robovac_tighten.js${new URL(import.meta.url).search}`).catch(() => null);
 export const headline = (b) => L.headline(b);
 export const statusLine = (kit, b, o) => L.statusLine(kit, b, o);
+export const troubleWords = (x) => L.troubleWords(x);
+
+/** "Home on an error" (robot_home.py; the owner, 2026-12-15) and its switch for cleans started outside PadSpan. */
+export function homePart(kit, s){
+  const on = !!(s.robot && s.robot.home_on_error_all), box = kit.mk("div", "margin-top:10px"), row = kit.mk("div", kit.C.row);
+  box.appendChild(kit.mk("div", kit.C.muted, t("If the robovac stops with an error in a clean PadSpan started, PadSpan sends it home.")));
+  const b = kit.button(t("Also for cleans started outside PadSpan"), kit.doing(() => kit.call("vacuum_robot_home_set", { on: !on })), on);
+  b.setAttribute("role", "switch");
+  b.setAttribute("aria-checked", on ? "true" : "false");
+  b.setAttribute("data-robovac", "home-on-error");
+  row.append(b, kit.mk("span", "font-size:12px;font-weight:600", on ? t("On") : t("Off")));
+  box.appendChild(row);
+  return box;
+}
 
 /** What the program still needs before it pauses (beacon.why; beacon_codes.json "why"). */
 export const BEACON_WHY = {

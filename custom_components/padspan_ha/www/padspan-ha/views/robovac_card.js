@@ -463,6 +463,9 @@ export function openRobovacCard(api, info){
       const bat = typeof rs.battery === "number" ? " · " + t("battery {n} %", { n: rs.battery }) + (rs.charging ? " " + t("(charging)") : "") : "";
       sheet.appendChild(mk("div", "font-size:14px;font-weight:700;margin-top:8px", said + bat));
       if (B && s.beacon && !s.derived) { const bl = B.statusLine(kit, s.beacon, { wall }); if (bl) sheet.appendChild(bl); }
+      // It stopped on an error in a clean, and what PadSpan did about it (robot_home.py; the owner, 2026-12-15).
+      const trouble = B ? B.troubleWords(s.robot && s.robot.trouble) : "";
+      if (trouble) { const n = mk("div", C.warn, trouble); n.setAttribute("data-robovac", "trouble"); n.setAttribute("role", "status"); sheet.appendChild(n); }
       const nothing = !wall && B && !s.derived ? B.pointsAlert(s.beacon) : "";
       if (nothing) { const n = mk("div", C.warn, nothing); n.setAttribute("data-robovac", "points-alert"); sheet.appendChild(n); }
       // A wall has no Room location below: a run going is said here.
@@ -531,6 +534,8 @@ export function openRobovacCard(api, info){
     const url = s.robot && s.robot.url;
     // The house's robots: add another, remove this one (robovac_fleet.js; an administrator's, never on a wall).
     if (FL) sheet.appendChild(FL.fleetPart(kit, s, robot, reopen, st));
+    // Home on an error (robot_home.py): always for a clean PadSpan started, its switch for the others.
+    if (B && (drv || url)) sheet.appendChild(B.homePart(kit, s));
     // The robot's address (and its login, when Valetudo asks for one): its boxes.
     const addressBoxes = () => {
       const u = input("url", url, "http://192.168.1.50"), user = input("user", "", t("Valetudo user (only if its login is on)"));

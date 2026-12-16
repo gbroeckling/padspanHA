@@ -1117,6 +1117,9 @@ class VacuumStore:
         # The Beacon improvement program: its listeners while on, and once per run its restart recovery (robot_beacon.py).
         from .robot_beacon import beacon_for  # noqa: PLC0415 — it imports this module
         beacon_for(self).start()
+        # A clean that stops on an error is sent home (robot_home.py), with or without a map linked.
+        from .robot_home import home_for  # noqa: PLC0415 — it imports this module
+        home_for(self).start()
         if not self.link_on():
             return
         from homeassistant.helpers.event import async_track_time_interval  # noqa: PLC0415
@@ -1139,6 +1142,9 @@ class VacuumStore:
         bk = getattr(self, "_beacon", None)
         if bk is not None:
             bk.cancel()              # a reading going in this run is resumed (never a saved one: that is start()'s)
+        hw = getattr(self, "_home", None)
+        if hw is not None:
+            hw.cancel()
         self.live = None
         self._last_spot = None
 

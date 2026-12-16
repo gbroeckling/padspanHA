@@ -443,6 +443,7 @@ robot_beacon:unseed
 robot_beacon:versions
 robot_beacon:add_points
 robot_beacon:clean_owners
+robot_beacon:save_at_error
 robot_beacon:tag_off_notice
 robot_beacon_store:prune
 robot_beacon_store:read
@@ -467,6 +468,9 @@ robot_floors:read
 robot_furnish:read
 robot_ha:registry
 robot_ha:segments
+robot_home:note
+robot_home:send
+robot_home:watch
 robot_lineup:after_mapping
 robot_lineup:read
 robot_progress:read

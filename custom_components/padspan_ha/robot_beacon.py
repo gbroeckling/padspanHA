@@ -763,21 +763,21 @@ class BeaconEngine:
             r["psm"].append([t, est["smoothed"]])
 
     def _on_call(self, event: Any) -> None:
+        if self.foreign(event):
+            self._foreign()
+
+    def foreign(self, event: Any) -> bool:
         """A Home Assistant service call on the robot whose context is not the program's: someone else's command."""
         d = getattr(event, "data", None) or {}
         drv = self._drv()
         ent = getattr(drv, "entity_id", "")
         plat = str((getattr(drv, "prof", None) or {}).get("platform") or "")
         if not ent or d.get("domain") not in ("vacuum", plat):
-            return
+            return False
         sd = d.get("service_data") or {}
         ids = sd.get("entity_id")
         ids = [ids] if isinstance(ids, str) else list(ids or [])
-        if ent not in ids:
-            return
-        if getattr(getattr(event, "context", None), "id", None) in self._own:
-            return
-        self._foreign()
+        return ent in ids and getattr(getattr(event, "context", None), "id", None) not in self._own
 
     def note_sent(self, action: str, how: str | None = None, preset_id: str | None = None) -> None:
         """One of PadSpan's own controls was sent. A start marks the clean as PadSpan's (§21.5); anything else, or a
@@ -2986,6 +2986,8 @@ def forget_robot(man: dict, rid: str) -> bool:
 
 
 def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | None = None) -> None:
+    from .robot_home import note_sent as _home_note  # noqa: PLC0415 — it imports this module's neighbours
+    _home_note(hass, vs, action)
     try:
         vs = _vs(hass, vs)
         if vs is not None:

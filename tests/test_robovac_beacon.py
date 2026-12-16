@@ -28,7 +28,7 @@ _NODE = shutil.which("node")
 
 _CASES = ["off", "on-docked", "reading", "stuck", "restart", "auto-off", "bypassed", "bypass", "no-pause", "outside-switch",
           "scoreboard", "scoreboard-empty", "results-map", "rev-reread", "download", "wall", "not-admin", "atlas-line",
-          "words", "german", "tag_off", "points", "alert", "earlier"]
+          "words", "german", "tag_off", "trouble", "points", "alert", "earlier"]
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +74,7 @@ def test_the_block_calls_exactly_its_commands():
     src = _src("robovac_beacon.js")
     calls = set(re.findall(r'(?:call|ask)\("([a-z_]+)"', src))
     assert calls == {"robot_beacon_set", "robot_beacon_results", "robot_beacon_export", "robot_beacon_undo",
-                     "robot_beacon_earlier", "robot_vacuum_clean"}, calls
+                     "robot_beacon_earlier", "robot_vacuum_clean", "vacuum_robot_home_set"}, calls
     # robot_vacuum_clean only for the program's own closed actions (2026-12-11: It's back on, the fell-off alarm).
     acts = set(re.findall(r'call\("robot_vacuum_clean", \{ action: "([a-z_]+)" \}\)', src))
     assert acts == {"beacon_bypass", "beacon_unbypass", "beacon_tag_back"} and src.count('call("robot_vacuum_clean"') == 3, acts
@@ -89,9 +89,9 @@ def test_the_block_calls_exactly_its_commands():
     assert "mop:" not in src.replace("mop: () =>", "") and '"robot_beacon_set", { mop' not in src
 
 
-def test_the_card_has_exactly_the_four_hooks():
+def test_the_card_has_exactly_its_hooks():
     card = _src("robovac_card.js")
-    assert card.count("import(`./robovac_beacon") == 1 and card.count("B.") == 4
+    assert card.count("import(`./robovac_beacon") == 1 and card.count("B.") == 6
     assert "const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);" in card
     assert "      const bh = B && !s.derived ? B.headline(s.beacon) : null;\n" \
            "      const said = bh || (rs.status ? (STATUS[rs.status] ? STATUS[rs.status]() : rs.status) : t(\"Status unknown\"));" in card

@@ -322,5 +322,15 @@
 "{n} heard by too few receivers": {"one": "1 von zu wenigen Empfängern gehört", "other": "{n} von zu wenigen Empfängern gehört"},
 "{n} failed other checks": {"one": "1 hat eine andere Prüfung nicht bestanden", "other": "{n} haben andere Prüfungen nicht bestanden"},
 "the robovac's pauses": "die Pausen des Saugroboters",
-"One check alone, and a very strong one.": "Nur eine Prüfung, aber eine sehr deutliche."
+"One check alone, and a very strong one.": "Nur eine Prüfung, aber eine sehr deutliche.",
+"Stopped with an error in {room} at {time}": "Mit einem Fehler stehen geblieben: {room}, {time}",
+"Stopped with an error at {time}": "Mit einem Fehler stehen geblieben: {time}",
+"PadSpan is sending it home.": "PadSpan schickt ihn zur Station.",
+"PadSpan sent it home, and it is back on its dock.": "PadSpan hat ihn zur Station geschickt, und dort steht er wieder.",
+"PadSpan sent it home, but it stopped again on the way. It needs a hand where it stands.": "PadSpan hat ihn zur Station geschickt, aber er ist unterwegs wieder stehen geblieben. Er braucht Hilfe, dort wo er steht.",
+"PadSpan sent it home, but it isn't moving. It needs a hand where it stands.": "PadSpan hat ihn zur Station geschickt, aber er bewegt sich nicht. Er braucht Hilfe, dort wo er steht.",
+"PadSpan can't send this robovac home. It needs a hand where it stands.": "PadSpan kann diesen Saugroboter nicht zur Station schicken. Er braucht Hilfe, dort wo er steht.",
+"PadSpan could not reach it to send it home. It needs a hand where it stands.": "PadSpan konnte ihn nicht erreichen, um ihn zur Station zu schicken. Er braucht Hilfe, dort wo er steht.",
+"If the robovac stops with an error in a clean PadSpan started, PadSpan sends it home.": "Bleibt der Saugroboter bei einer von PadSpan gestarteten Reinigung mit einem Fehler stehen, schickt PadSpan ihn zur Station.",
+"Also for cleans started outside PadSpan": "Auch bei Reinigungen, die außerhalb von PadSpan gestartet wurden"
 }

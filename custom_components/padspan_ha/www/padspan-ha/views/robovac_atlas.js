@@ -481,6 +481,9 @@ export function createRobotCard(o = {}){
     }
     box.appendChild(line);
     if (bk && bk.line) box.appendChild(mk("div", C.run, bk.line));
+    // It stopped on an error in a clean, and what PadSpan did about it (robot_home.py).
+    const tr = BEACON && BEACON.troubleWords ? BEACON.troubleWords(answer.trouble) : "";
+    if (tr) { const n = mk("div", C.run, tr); n.setAttribute("data-robot-atlas", "trouble"); n.setAttribute("role", "status"); box.appendChild(n); }
     // Rooms sent through Home Assistant a minute ago and the robot still not cleaning (ws_robot_atlas.py unstarted,
     // brief 2026-12-05 item 8): Home Assistant took the request, but its integration may have dropped rooms.
     if (answer.unstarted === true) {
