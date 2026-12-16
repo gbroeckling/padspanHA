@@ -34,12 +34,14 @@ from collections.abc import Iterable, Sequence
 CELL_M = 0.5
 REACH_M = 4.0                # evidence this near a cell speaks for it
 ELL_M = 1.4                  # how fast what a receiver hears stops being alike, beyond the distance law
+WALL = 0.75                  # how alike two places in different rooms are, beside two as near in one: a wall lies between
 SPREAD_DB = 5.0              # how far a place lies from the law, typically
 SQUARE_DB2 = 4.0             # what two looks at one half-metre square differ by, beyond a reading's own noise
 LOCAL = 24                   # the nearest squares a cell is worked out from
 LAW = (-59.0, -25.0, -9.0)   # dBm at 1 m, dB per tenfold distance, dB a floor: where the evidence says nothing else
 LAW_SD = (7.0, 6.0, 3.0)
 NEAR_M = 0.5
+KNOWN_SD = 4.0               # evidence as good as a drive's counts in full for `know`, an old point's a quarter
 RX_SQUARES = 3               # a receiver heard at fewer squares than this is left to the others
 
 READ_DB = 3.0                # the noise of one reading (a few seconds of packets), in Path
@@ -95,8 +97,12 @@ class SignalMap:
         self.var: dict[str, list[float]] = {}
         sq = _squares(evidence)
         self.squares = len(sq)
-        near = _near(cells, sq)
-        self.know = [sum(k for k, _i in nb) for nb in near]
+        at = {(math.floor(x / CELL_M), math.floor(y / CELL_M), f): room for x, y, f, room in cells}
+        in_room = [at.get((math.floor(e[0] / CELL_M), math.floor(e[1] / CELL_M), e[2]), "") for e in sq]
+        near = _near(cells, sq, in_room)
+        # Known is what was measured in the room itself: a reading beyond the wall says little of this side of it.
+        self.know = [sum(k * min(1.0, (KNOWN_SD / sq[i][5]) ** 2) for k, i in nb if in_room[i] == cells[c][3])
+                     for c, nb in enumerate(near)]
         for rx, (px, py, pf, pz) in receivers.items():
             heard = [i for i, e in enumerate(sq) if rx in e[4]]
             if len(heard) < RX_SQUARES:
@@ -114,7 +120,7 @@ class SignalMap:
             for c, (x, y, f, _room) in enumerate(cells):
                 base = sum(a * b for a, b in zip(th, feat(x, y, f, height_m), strict=True))
                 nb = [(k, i) for k, i in near[c] if i in res][:LOCAL]
-                add, v = _solve(nb, sq, res, noise) if nb else (0.0, SPREAD_DB ** 2)
+                add, v = _solve(nb, sq, in_room, res, noise) if nb else (0.0, SPREAD_DB ** 2)
                 mu[c], var[c] = base + add, v
             self.mu[rx], self.var[rx] = mu, var
 
@@ -136,20 +142,20 @@ def _squares(evidence: Iterable[Evidence]) -> list[tuple]:
              {rx: (s / n, n) for rx, (s, n) in e[4].items() if n * 2 >= e[2] or n >= 3}, e[5]) for k, e in sorted(g.items())]
 
 
-def _near(cells: list[Cell], sq: list[tuple]) -> list[list[tuple[float, int]]]:
+def _near(cells: list[Cell], sq: list[tuple], in_room: list[str]) -> list[list[tuple[float, int]]]:
     """Per cell the squares within REACH_M on its floor, the nearest first: [(how alike, square)]."""
     grid: dict[tuple, list[int]] = {}
     for i, e in enumerate(sq):
         grid.setdefault((int(e[0] // REACH_M), int(e[1] // REACH_M), e[2]), []).append(i)
     out = []
-    for x, y, f, _room in cells:
+    for x, y, f, room in cells:
         gx, gy, nb = int(x // REACH_M), int(y // REACH_M), []
         for a in (-1, 0, 1):
             for b in (-1, 0, 1):
                 for i in grid.get((gx + a, gy + b, f), ()):
                     d2 = (sq[i][0] - x) ** 2 + (sq[i][1] - y) ** 2
                     if d2 < REACH_M ** 2:
-                        nb.append((math.exp(-d2 / (2 * ELL_M ** 2)), i))
+                        nb.append((math.exp(-d2 / (2 * ELL_M ** 2)) * (1.0 if in_room[i] == room else WALL), i))
         nb.sort(key=lambda t: (-t[0], t[1]))
         out.append(nb)
     return out
@@ -178,7 +184,8 @@ def _law(rows: list[tuple[tuple[float, float, float], float, float]]) -> list[fl
     return x
 
 
-def _solve(nb: list[tuple[float, int]], sq: list[tuple], res: dict[int, float], noise: dict[int, float]) -> tuple[float, float]:
+def _solve(nb: list[tuple[float, int]], sq: list[tuple], in_room: list[str], res: dict[int, float],
+           noise: dict[int, float]) -> tuple[float, float]:
     """What the squares near a cell say beyond the law, and how unsure that is (a Gaussian process, by Cholesky)."""
     s2, n, low, z, u = SPREAD_DB ** 2, len(nb), [], [], []
     for a in range(n):
@@ -187,6 +194,8 @@ def _solve(nb: list[tuple[float, int]], sq: list[tuple], res: dict[int, float], 
         for b in range(a):
             ib = nb[b][1]
             v = s2 * math.exp(-((xa - sq[ib][0]) ** 2 + (ya - sq[ib][1]) ** 2) / (2 * ELL_M ** 2))
+            if in_room[ia] != in_room[ib]:
+                v *= WALL
             lb = low[b]
             for q in range(b):
                 v -= row[q] * lb[q]
@@ -210,7 +219,8 @@ class Path:
 
     def step(self, t: float, q: dict[str, float], weight: float = 1.0) -> dict | None:
         """One reading at time t (seconds): where it is now, or None with fewer than two receivers of the map. weight:
-        less than 1 for readings closer together than 10 s. {"x", "y", "floor", "room", "room_p", "floor_p", "know"}."""
+        less than 1 for readings closer together than 10 s. {"x", "y", "floor", "room", "room_p", "floor_p", "know": the
+        evidence behind it in the room it names}."""
         m = self.m
         got = [(float(v), m.mu[r], m.var[r]) for r, v in q.items() if r in m.mu]
         if len(got) < 2:
@@ -273,13 +283,13 @@ class Path:
         for v, cell in zip(self.p, self.m.cells, strict=True):
             floors[cell[2]] = floors.get(cell[2], 0.0) + v
         fl = max(floors, key=lambda f: floors[f])
-        tot, x, y, know, rooms = floors[fl], 0.0, 0.0, 0.0, {}
+        tot, x, y, know, rooms = floors[fl], 0.0, 0.0, {}, {}
         for c, (v, (a, b, f, room)) in enumerate(zip(self.p, self.m.cells, strict=True)):
             if f == fl and v > 1e-9:
                 x += v * a
                 y += v * b
-                know += v * self.m.know[c]
+                know[room] = know.get(room, 0.0) + v * self.m.know[c]
                 rooms[room] = rooms.get(room, 0.0) + v
         room = max(rooms, key=lambda r: rooms[r])
         return {"x": x / tot, "y": y / tot, "floor": fl, "room": room, "room_p": rooms[room] / tot, "floor_p": tot,
-                "know": know / tot}
+                "know": know[room] / rooms[room]}

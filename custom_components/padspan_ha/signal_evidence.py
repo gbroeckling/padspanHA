@@ -7,7 +7,7 @@
 - A robot's clean (robot_signal.py's file): its tag's packets every two seconds and the robot's own track. Every
   WINDOW_S of it is a reading, taken where the robot was in the middle of it: the drive itself, not only its stops.
 - The Beacon improvement program's stands (robot_beacon_store's "pause" and "still" records), from before cleans were kept
-  whole.
+  whole; and its readings at the dock, where the robot is most of the day and its base changes what is heard.
 - The owner's calibration points. A reading that is one number repeated (stale: the last one remembered, not heard, as
   points from before 2026-07-16 often hold) is left out, and an old point is believed less than a fresh one; none is ever
   changed or removed. Where nothing newer speaks for a place, it still does."""
@@ -19,6 +19,7 @@ import math
 from collections.abc import Callable, Iterable
 
 from .calibration_store import is_beacon_auto_point, is_robot_point
+from .robot_beacon_score import dock_ok
 from .signal_map import Evidence
 
 WINDOW_S = 6.0
@@ -76,9 +77,11 @@ def from_stands(records: Iterable[dict], outings: dict, floors: dict[str, int], 
     for r in records:
         tr, oid = r.get("truth") or {}, str(r.get("outing") or "")
         o = outings.get(oid) or {}
-        if r.get("kind") not in ("pause", "still") or oid in whole or o.get("frame") != "ok" or o.get("came_off") \
-                or tr.get("floor_id") not in floors or not all(isinstance(tr.get(k), (int, float)) for k in ("x_m", "y_m")) \
-                or float(tr.get("dock_m") or 9.0) < DOCK_M:
+        dock = r.get("kind") == "dock" and dock_ok(r) and not r.get("tag_off")
+        if not dock and (r.get("kind") not in ("pause", "still") or oid in whole or o.get("frame") != "ok" or o.get("came_off")
+                         or float(tr.get("dock_m") or 9.0) < DOCK_M):
+            continue
+        if tr.get("floor_id") not in floors or not all(isinstance(tr.get(k), (int, float)) for k in ("x_m", "y_m")):
             continue
         q = {}
         for src, rows in ((r.get("readings") or {}).get("rx") or {}).items():
@@ -86,7 +89,7 @@ def from_stands(records: Iterable[dict], outings: dict, floors: dict[str, int], 
             if n >= 2:
                 q[str(src)] = sum(int(b[1]) * float(b[2]) for b in rows if len(b) >= 3) / n
         if len(q) >= MIN_RX:
-            out.append((float(tr["x_m"]), float(tr["y_m"]), floors[tr["floor_id"]], TAG_HEIGHT_M, q, STAND_SD, oid))
+            out.append((float(tr["x_m"]), float(tr["y_m"]), floors[tr["floor_id"]], TAG_HEIGHT_M, q, STAND_SD, "dock" if dock else oid))
     return out
 
 
