@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.355",
+  "title": "The robovac comes home on an error, and its beacon counts as on",
+  "date": "2026-12-15",
+  "body_markdown": "### New\n- **A robovac that stops with an error goes home.** When it stops in a clean PadSpan started and the error lasts half a minute, PadSpan sends it to its dock, and once more if it only stands paused after that. Its card and the Atlas say where it stopped and whether it got home or needs a hand. For cleans started in the robovac's own app there is a switch on its card, off until you turn it on.\n\n### Changed\n- **The beacon on the robovac counts as on.** Every reading of a clean is used, and PadSpan no longer asks \"is the tag still on the robovac?\". Only a clean in which the tag was found to have come off leaves readings out, and then only those from after the last good one. **Look for points in earlier cleans** on the robovac's card goes through older cleans again: many left out good readings. Nothing is added until you press, and each clean has its own Undo.\n\n### Fixed\n- **A clean cut short keeps its calibration points.** They were only worked out once the robovac was back on its dock, so one stuck somewhere, or a restart in the middle, gave none. Now they go in as it cleans, after each stop and every few minutes, and its stops go on when it cleans again after an error.\n- **A stop for a reading is no longer thrown away while the robovac is still coming to rest.** PadSpan took the last half metre for someone moving it."
+ },
+ {
   "version": "0.38.354",
   "title": "A one-day Pro offer; Calibration points from the robovac's earlier cleans; Prices in euros and US dollars too",
   "date": "2026-12-15",
@@ -76,11 +82,5 @@
   "title": "PadSpan for administrators only",
   "date": "2026-12-12",
   "body_markdown": "### New\n- **PadSpan for administrators only.** In a home where other people sign in to Home Assistant too, an administrator can now keep PadSpan HA and the Atlas to administrators: nobody else finds them in the sidebar or can open them. It is off until you turn it on, under Settings → Tracking → Privacy, updates and feedback → **Who sees PadSpan**, and it takes effect at once, without a restart. The room sensors PadSpan makes are ordinary Home Assistant entities, so everyone signed in can still see those. A wall screen signed in as someone who isn't an administrator loses the Atlas too. With Help improve PadSpan on, the report says whether it is on. Thanks @benjestoserver-wq (#114)."
- },
- {
-  "version": "0.38.341",
-  "title": "Vacuum first, then mop",
-  "date": "2026-12-12",
-  "body_markdown": "### Fixed\n- **Vacuum, then mop, at the top of both robot cards.** Robots that can vacuum a room first and mop it after (Dreame, MOVA, Ecovacs, Valetudo with a mop) have a mode for it, but PadSpan took it for the one that does both in a single pass and never offered it. It has its own button now: **Vacuum**, **Mop**, **Vacuum, then mop** and **Both at once**. Some robots offer it only while they are not cleaning, so pick it before the clean starts."
  }
 ]
