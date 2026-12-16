@@ -306,7 +306,7 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     the house's language: PROGRESS_KEYS and AREA_KEYS."""
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
                            "fast_mapping": None, "images": [], "map_images": [], "roborock_b01": False,
-                           "progress": None, "area": None, "status": None, "cleaning_mode": None, "mode_selects": [],
+                           "progress": None, "area": None, "status": None, "phase": None, "cleaning_mode": None, "mode_selects": [],
                            "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
@@ -325,6 +325,10 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
         # which Home Assistant's activity calls cleaning; robot_zones).
         if dom == "sensor" and on and out["status"] is None and e.get("translation_key") == "status":
             out["status"] = eid
+        # What it does this moment as a sensor (Tasshack's "state": sweeping, returning, washing, mopping): the only
+        # place a clean that vacuums first and mops after says which half it is in (phase_of).
+        if dom == "sensor" and on and out["phase"] is None and e.get("translation_key") == "state" and uid.endswith("_state"):
+            out["phase"] = eid
         # Its own cleaning-mode select (Tasshack's: unique id "<id>_cleaning_mode"; never a room's own,
         # "<id>_room_<n>_cleaning_mode"): what "New cleans start as" sets (HaVacuumDriver.set_start_mode).
         if dom == "select" and on and out["cleaning_mode"] is None and "_room_" not in uid and (
@@ -921,6 +925,11 @@ class HaVacuumDriver(vr.RobotDriver):
 
         cm = str(a.get("cleaning_mode") or "").lower()
         mode = "both" if "and" in cm else "mop" if "mop" in cm else "vacuum" if "sweep" in cm else None
+        then_mop = mode_kind(cm) == "then" and bool(self.prof["companions"].get("phase"))
+        if then_mop:
+            # Vacuumed first, mopped after: the first half is a vacuum clean like any other (2026-12-16: it was a mop job
+            # from its first minute, and the owner's Kitchen got no stop in its 12 minutes of vacuuming).
+            mode = phase_of(getattr(self.hass.states.get(self.prof["companions"]["phase"]), "state", None))
         t = num(a.get("cleaning_time"))
         out = {"status": status, "task": task,
                "kind": "mapping" if task == "fast_mapping" else "clean" if status == "cleaning" else "other",
@@ -932,7 +941,18 @@ class HaVacuumDriver(vr.RobotDriver):
         pct = job_pct(a.get("cleaning_progress"))
         if pct is not None:
             out["progress"] = pct
+        if then_mop:
+            out["then_mop"] = True
         return out
+
+
+def phase_of(word: Any) -> str | None:
+    """Which half a clean that vacuums first and mops after is in, by the robot's own state word: "vacuum", "mop" (the
+    pads being washed or filled for it too) or None where the word says neither (paused, returning, charging)."""
+    w = str(word or "").lower()
+    if "mop" in w or w in ("washing", "clean_add_water", "adding_water"):
+        return "mop"
+    return "vacuum" if w == "sweeping" else None
 
 
 def job_pct(v: Any) -> float | None:

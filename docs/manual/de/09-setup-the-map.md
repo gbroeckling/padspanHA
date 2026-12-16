@@ -524,6 +524,9 @@ ein; nichts wird für dich gewählt, und du kannst ihn jederzeit ändern:
 - **Stark**: ein neuer Punkt mit vollem Gewicht überall, wo der Saugroboter im Umkreis von 0,5 m keinen
   hat, dazu die Stellen von Mittel.
 
+„Das Gewicht deiner Punkte“ ist das deines schwersten eigenen Punkts auf derselben Etage. Wiederholte
+Beacon-Tune-Runden lassen einen eigenen Punkt bis zu 5-mal zählen, und ein Punkt auf Stark zählt genauso viel.
+
 Auf Mittel und Stark teilt eine Stelle, die der Saugroboter erneut besucht, ihr Gewicht zwischen den
 Besuchen; auf Leicht und Aus fügt sie nichts hinzu. Ein neuer Punkt ändert nie einen vorhandenen.
 Derselbe Regler entscheidet, was die Messungen des Beacon-Verbesserungsprogramms hinzufügen (unten).
@@ -986,8 +989,8 @@ Die Karte zeigt unter **Beacon-Verbesserungsprogramm**:
   Etage und der richtige Raum, jeweils als so viele von so vielen Stellen mit dem Bereich, in dem der
   wahre Anteil am wahrscheinlichsten liegt, der typische Fehler und die Entfernung, innerhalb der 3
   von 4 liegen, eine Zeile pro Raum (mit seinem Bereich) und die Räume mit noch zu wenigen Stellen.
-  Prüfstellen sind eine feste Auswahl, etwa eine pro 5 m² jedes Raums, an der nie etwas abgestimmt
-  wird, damit das Ergebnis ehrlich bleibt. Wo die Karte auch den richtigen Raum beim Saugen bewertet,
+  Prüfstellen sind eine feste Auswahl, etwa eine pro 5 m² jedes Raums. Jede wird danach bewertet, was
+  PadSpan sagte, während der Saugroboter dort stand, bevor diese Messung etwas hinzufügt. Wo die Karte auch den richtigen Raum beim Saugen bewertet,
   steht dieses Ergebnis daneben;
 - **Ergebniskarte zeigen:** die Prüfstellen auf der Etage, grün für den richtigen Raum, gelb für den
   falschen Raum auf der richtigen Etage, rot für die falsche Etage und grau für noch nicht besucht;
@@ -1021,10 +1024,10 @@ mit Radio Reset geleert hast, bleiben weg.
 
 **Was es zur Kalibrierung hinzufügt:** Steht der Regler **Kalibrierung vom Saugroboter** auf Leicht, Mittel
 oder Stark, fügen die Messungen des Saugroboters nach den Regeln des Reglers Punkte
-hinzu, nach einer Sicherung, nie an einer Prüfstelle. Auf Stark fügen auch die Momente Punkte hinzu,
-in denen der Saugroboter während einer Reinigung von selbst stillstand. Bei
-allen dreien hat eine Reinigung so viele Halte, wie ihre 30 % erlauben, und jeder vierte Halt geht an
-eine Prüfstelle. Eine Stelle, an der er schon bei einer früheren Reinigung stand, nimmt höchstens drei
+hinzu, nach einer Sicherung. Auf Stark fügen auch die Momente Punkte hinzu,
+in denen der Saugroboter während einer Reinigung von selbst stillstand. Kein Stück Boden wird
+zurückgehalten: Eine Messung an einer Prüfstelle wird erst bewertet und zählt dann wie jede andere. Bei
+allen dreien hat eine Reinigung so viele Halte, wie ihre 30 % erlauben. Eine Stelle, an der er schon bei einer früheren Reinigung stand, nimmt höchstens drei
 Besuche auf. Wie still
 der Saugroboter beim Messen stehen muss, richtet sich nach seinem eigenen gemessenen Wackeln. Die Karte
 listet für jede Reinigung die Messungen auf, wie viele davon Punkte wurden und warum die anderen nicht,

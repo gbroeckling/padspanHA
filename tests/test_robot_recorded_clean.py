@@ -36,7 +36,7 @@ def _play(level: str, records: list[dict], points: list[dict] | None = None) -> 
     _data, outings, answers = S.split([*_CLEAN["earlier_pauses"], *mine, outing])
     cal, me, why = list(points or []), {"id": outing["id"], "undone": False, "beacon": True}, collections.Counter()
     for r in mine:
-        w = RB.BeaconEngine._point_why(r, level, outings[outing["id"]], outings, answers, [])
+        w = RB.BeaconEngine._point_why(r, level, outings[outing["id"]], outings, answers)
         if w is None:
             stop = RB.pause_stop(r, top=math.inf) if r["kind"] == "still" else RB.pause_stop(r)
             w = "rx3" if stop is None else "added" if vu.decide_stop(level, stop, cal, {}, [me], me, None) is not None else "covered"
@@ -55,8 +55,8 @@ def test_the_recorded_clean_adds_points_on_heavy():
 
 @pytest.mark.parametrize("level", ["light", "medium"])
 def test_its_one_pause_that_can_count_is_not_lost_on_the_other_settings(level):
-    """Light and Medium take pauses only, and two of this clean's three were the survey's: what is left must not be lost
-    to a limit that no robovac meets."""
+    """Light and Medium take pauses only, and this clean made three: none of them may be lost to a limit that no robovac
+    meets."""
     added, why = _play(level, _CLEAN["records"])
     assert added + why["covered"] >= 1, (added, dict(why))
 

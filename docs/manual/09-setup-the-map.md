@@ -459,6 +459,9 @@ picked for you, and you can change it any time:
   where PadSpan placed the robovac more than 1 m off.
 - **Heavy**: a new point at full weight wherever the robovac has none within 0.5 m, and Medium's spots.
 
+"Your points' weight" is that of your heaviest own point on the same floor. Repeated Beacon Tune rounds make
+an own point count up to 5 times, and a Heavy point counts as much.
+
 On Medium and Heavy a spot the robovac visits again shares its weight between the visits; on Light and
 Off it adds nothing. A new point never changes one already there. The same slider decides what the
 Beacon improvement program's readings add (below).
@@ -823,8 +826,9 @@ far, and a clean too short for that makes none.
   which can stop at a spot or two. A clean started in the robovac's own app, or by its
   schedules, runs as it is, unless **Also pause cleans started outside PadSpan** is on (it is off
   until you turn it on). Never during a room location run.
-- **Sweeping only:** a clean that mops, or sweeps and mops, makes no stops, and neither does a clean
-  with the mop fitted on a robovac that mops whenever it has one.
+- **Sweeping only:** a clean that mops, or sweeps and mops at once, makes no stops, and neither does a
+  clean with the mop fitted on a robovac that mops whenever it has one. On a **Vacuum, then mop** clean the
+  vacuuming half makes its stops, where the robovac says which half it is in (the Dreame integration does).
 - **Bypass beacon improvement program,** on the robovac's card and on the Atlas's robovac card, for
   anyone at the screen: the next clean (or the one going) makes no stops, and after it the program
   carries on by itself. **Turn back on** undoes it before then.
@@ -863,8 +867,9 @@ The card shows, under **Beacon improvement program**:
 - **The robovac's tag at rest:** how many of the survey spots were visited, then the right floor and
   the right room, each as so many of so many spots with the range the true share most likely lies
   in, the typical error and the distance 3 in 4 lie within, one line per room (with its range), and
-  the rooms with too few spots yet. Survey spots are a fixed set, about one per 5 m² of each room,
-  that nothing is ever tuned on, so the score stays honest. Where the card also scores the right
+  the rooms with too few spots yet. Survey spots are a fixed set, about one per 5 m² of each room.
+  Each is scored by what PadSpan said while the robovac stood there, before that reading adds
+  anything. Where the card also scores the right
   room while the robovac cleans, that score is shown beside it;
 - **Show the results map:** the survey spots on the floor, green for the right room, amber for the
   wrong room on the right floor, red for the wrong floor and grey for not visited yet; the bigger
@@ -893,11 +898,10 @@ its own **Undo**. Readings of a receiver you set aside on the Cleanup card or cl
 out.
 
 **What it adds to calibration:** with **Calibration from the robovac** set to Light, Medium or Heavy on
-the slider, the robovac's readings add points by the slider's rules, after a backup, never at a
-survey spot. On Heavy, the moments the robovac stood still on its own during a clean add points too.
-On all three, a clean has as many stops as its 30 % allows, and one stop in four goes to a
-survey spot. A spot where it stood on
-an earlier clean takes three visits at most. How still the robovac must stand
+the slider, the robovac's readings add points by the slider's rules, after a backup. On Heavy, the
+moments the robovac stood still on its own during a clean add points too. No floor is held back: a
+reading at a survey spot is scored first and then counts like any other. On all three, a clean has as
+many stops as its 30 % allows. A spot where it stood on an earlier clean takes three visits at most. How still the robovac must stand
 while it is read follows its own measured wobble. The card lists each clean's readings, how many
 became points and why the others did not, with **Undo**.
 The points go in as the robovac cleans, after each stop and every few minutes, so a clean cut short by an

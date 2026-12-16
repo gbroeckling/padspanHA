@@ -157,11 +157,19 @@ def _drift_ok(rec: dict, limit: float) -> bool:
     return drift is not None and drift <= limit and (spread is None or spread <= limit)
 
 
+def _dock_gate(rec: dict) -> bool:
+    """Away from the dock: a pause DOCK_CLEAR_M (none is made nearer), a still only not at it (DOCK_NEAR_M). The robot
+    stood where it stood, whatever is 1 m away: until 2026-12-16 a still nearer than 1.5 m was thrown away, and by the
+    owner's dock that was the end of the Kitchen, three of a clean's six readings."""
+    d = _num((rec.get("truth") or {}).get("dock_m"))
+    return rec.get("kind") == "dock" or (d is not None and d >= (DOCK_NEAR_M if rec.get("kind") == "still" else DOCK_CLEAR_M))
+
+
 def gates(rec: dict, still: float = DRIFT_M) -> dict[str, bool]:
     """DWELL_PLAN §2.6's quality gates, each named, worked out from the record
     itself (the engine writes them into its "gates" when it writes the record):
     fresh (two or more fresh positions while it was read), drift (it moved at
-    most `still`: DRIFT_M, or the robot's own wobble, still_m), dock (1.5 m or more from the dock), frame (the outing's frame
+    most `still`: DRIFT_M, or the robot's own wobble, still_m), dock (away from the dock, _dock_gate), frame (the outing's frame
     check passed), rx3 (3 or more receivers with 8 or more packets from 5 s),
     paused (the status stayed paused), no_error. A dock reading is at the dock
     by design: its fresh, drift and dock gates hold."""
@@ -169,12 +177,11 @@ def gates(rec: dict, still: float = DRIFT_M) -> dict[str, bool]:
     tr = rec.get("truth") or {}
     rb = rec.get("robot") or {}
     dock = kind == "dock"
-    dock_m = _num(tr.get("dock_m"))
     cut = rb.get("cut")
     return {
         "fresh": dock or int(tr.get("positions") or 0) >= 2,
         "drift": _drift_ok(rec, still),
-        "dock": dock or (dock_m is not None and dock_m >= DOCK_CLEAR_M),
+        "dock": _dock_gate(rec),
         "frame": tr.get("frame") == "ok",
         "rx3": _rx_ok(rec),
         "paused": kind != "pause" or (rb.get("settled") is not None and cut not in NOT_PAUSED_CUTS),
@@ -213,6 +220,8 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
     o = (outings or {}).get(rec.get("outing") or "")
     if isinstance(o, dict) and o.get("frame") != "ok":
         return "frame"
+    if rec.get("kind") == "still":
+        g = {**g, "dock": _dock_gate(rec)}           # one kept from before 2026-12-16 carries the old answer
     if isinstance(o, dict) and _num(o.get("still_m")) is not None:
         g = {**g, "drift": _drift_ok(rec, float(o["still_m"]))}      # the robot's own wobble (split)
     bad = next((k for k in GATES if not g.get(k)), None)

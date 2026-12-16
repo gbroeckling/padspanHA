@@ -1992,6 +1992,9 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "error_saved", "error_went_on",
     "clean_points_0", "clean_points_1_5", "clean_points_6_20", "clean_points_21_up", "clean_no_level",
     # Earlier cleans judged again (2026-12-15): looked at with some left to give, or none; and one added, by its points.
+    # Every reading counts (2026-12-16): one near a test spot that became a point (held back until then), and a clean's
+    # first half, vacuumed before it mops, that got a stop.
+    "point_test_spot", "pause_then_mop",
     "earlier_looked", "earlier_none",
     "earlier_points_0", "earlier_points_1_5", "earlier_points_6_20", "earlier_points_21_up")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)

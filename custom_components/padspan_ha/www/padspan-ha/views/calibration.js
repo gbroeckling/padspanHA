@@ -1754,7 +1754,9 @@ function _heldoutLine(el, ho) {
   const part = (name, m) => {
     if (!m || m.rooms_right_pc == null) return null;
     const med = m.median_error_m != null ? t(", median {m} m", { m: m.median_error_m }) : "";
-    return t("{method}: {pct}% rooms right", { method: name, pct: m.rooms_right_pc }) + med;
+    const lost = (m.spots || 0) - (m.placed ?? m.spots ?? 0);      // counted as misses by "did better here"
+    return t("{method}: {pct}% rooms right", { method: name, pct: m.rooms_right_pc }) + med
+      + (lost > 0 ? t(", {n} of {m} spots not placed at all", { n: lost, m: m.spots }) : "");
   };
   const parts = [part(t("fingerprints"), ho.knn), part(t("spatial"), ho.spatial)].filter(Boolean);
   if (!parts.length) return null;

@@ -1623,7 +1623,7 @@ def test_a_reading_is_left_out_for_the_tag_only_where_it_was_shown_to_come_off()
 
     def why(tag, answers=None, **o):
         o = {"id": "bo_1", "frame": "ok", "tag": tag, **o}
-        return rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, answers or {}, [])
+        return rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, answers or {})
     assert why({"bp_1": "proven"}) is None and why({"bs_1": "left_out"}) is None and why({"bs_1": "held"}) is None
     assert why({"bs_1": "left_out"}, came_off=True) == "fell_off" and why({"bs_1": "proven"}, came_off=True) is None
     assert why({"bs_1": "held"}, {"bo_1": {"on": False, "ts": 1.0}}) == "tag"            # the owner's own No, from before

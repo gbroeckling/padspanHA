@@ -16,11 +16,15 @@ no I/O and no clock read.
   grown from each clean's truth track (`raster_add`). Only a cell the robot has
   been all round can be paused in (`eligible`): that is the wall proxy, so no
   wall, furniture or no-go area is within 0.4 m.
-- **Survey cells** (`extend_survey`): the honest held-out set, about one per
-  5 m² of reached floor in each room and at least two, picked farthest-point
-  and only ever appended to. They never tune anything, not even the pick.
+- **Survey cells** (`extend_survey`): the spots the card's scores are read at,
+  about one per 5 m² of reached floor in each room and at least two, picked
+  farthest-point and only ever appended to. They never steer the pick.
 - **Probe cells and revisits** (`value`, `pick`): where a reading teaches most,
-  never within 1 m of a survey cell.
+  never within 1 m of a survey cell while nothing becomes a point. On Light,
+  Medium or Heavy every reading counts, a survey cell's too, and none of them
+  waits its turn (`adds_points`, 2026-12-16: with 1 m around each of them held
+  back, half the owner's Kitchen could give no point, and five of a clean's six
+  readings were thrown away).
 - **The budget** (`budget_ok`): a pause only while the pause time so far plus
   105 s fits in 30 % of the cleaning time so far (the owner's rule), so the
   program can never pass 30 %.
@@ -61,7 +65,6 @@ REFERENCE_DAYS = 14          # the stairwell reference cell, revisited this ofte
 # How many pauses a clean gets is the 30 % budget's alone, on every setting (the owner, 2026-12-14: "I say 30 percent?
 # ... way more than 3x90 seconds"). A fixed 3 for a room clean and 8 for a whole-house one stood on top of it until then
 # and always won: a 101-min clean has room for 0.30 x 6060 s / 105 s = 17 pauses.
-SURVEY_EVERY_POINTS = 4      # Light, Medium, Heavy: one pause in this many is the survey's (its readings never become points)
 SURVEY_EVERY = 2             # Off, or never picked: nothing becomes a point, so every other pause goes to the scores
 M2_PER_MIN = 1.5             # the forecast when a preset has no history
 LATE_SHARE = 0.70            # no pause yet with this share of the forecast gone: the next eligible cell will do
@@ -425,6 +428,11 @@ def forecast_s(history: list[float], area_m2: float | None) -> float | None:
 
 # ── The pick ──────────────────────────────────────────────────────────────────
 
+def adds_points(level: str | None) -> bool:
+    """The slider adds points: then every reading is one to keep, and nothing is held back for the scores."""
+    return level in ("light", "medium", "heavy")
+
+
 def _stream_of(cell: dict, st: dict, heading: float | None, survey_ids: set, survey: list[dict],
                check_heading: bool = True) -> str | None:
     """The stream a reading in this cell would be, or None when it is spent.
@@ -460,7 +468,7 @@ def pick(here: dict | None, st: dict) -> dict:
     the engine:
 
         {"scope": "house" | "rooms",
-         "level": the slider's level (vacuum_use.level_picked): Heavy has no cap and a survey turn 1 in 4,
+         "level": the slider's level (vacuum_use.level_picked): one that adds points holds no spot back (adds_points),
          "now": epoch s, "cleaning_s": float, "forecast_s": float | None,
          "pauses": [{"x_m", "y_m", "stream", "new": bool}]   this outing's, in order
          "recent": [[x, y], ...]          pauses of the last RECENT_OUTINGS outings,
@@ -485,6 +493,9 @@ def pick(here: dict | None, st: dict) -> dict:
         return {"stream": None, "why": "apart"}
     survey = list(st.get("survey") or ())
     survey_ids = {c["id"] for c in survey}
+    adds = adds_points(st.get("level"))
+    if adds:
+        survey = []                  # no floor kept clear around the survey's cells
     heading = here.get("a")
     stream = _stream_of(here, st, float(heading) if heading is not None else None, survey_ids, survey)
     if stream is None:
@@ -514,9 +525,8 @@ def pick(here: dict | None, st: dict) -> dict:
     if late:
         return out
     slot = len(pauses) + 1
-    every = SURVEY_EVERY_POINTS if st.get("level") in ("light", "medium", "heavy") else SURVEY_EVERY
-    wanted = ("survey", "reference") if slot % every == 1 else ("probe", "revisit")
-    if stream not in wanted and any(s in wanted for cid, s in avail.items() if cid != here["id"]):
+    wanted = ("survey", "reference") if slot % SURVEY_EVERY == 1 else ("probe", "revisit")
+    if not adds and stream not in wanted and any(s in wanted for cid, s in avail.items() if cid != here["id"]):
         return {"stream": None, "why": "wait_survey" if slot == 1 else "wait_turn"}
     if slot == 1:
         return out

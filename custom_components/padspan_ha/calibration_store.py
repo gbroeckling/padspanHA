@@ -77,6 +77,27 @@ def is_robot_point(label: Any) -> bool:
     return str(label or "").startswith(ROBOT_LABEL)
 
 
+def own_tops(points: list[dict[str, Any]]) -> dict[str, float]:
+    """Per floor, the weight of the owner's heaviest own point there, 1 or more: what a robovac point's weight is a
+    share of (match_weight)."""
+    out: dict[str, float] = {}
+    for p in points:
+        if is_owner_point(p.get("label")):
+            fl = str(p.get("floor_id") or "")
+            out[fl] = max(out.get(fl, 1.0), float(p.get("weight") or 1.0))
+    return out
+
+
+def match_weight(p: dict[str, Any], tops: dict[str, float]) -> float:
+    """What a point weighs in the fingerprint match. The slider's levels are shares of the owner's own points' weight
+    (vacuum_use.LEVEL_W: Heavy all of it, Medium half, Light a quarter), and an own point weighs up to 5 (the beacon
+    tune's rounds), not 1: until 2026-12-16 Heavy was the lightest point on the owner's floor (the owner: "set on heavy,
+    so those runs have more weight"). Only the match reads it: the stored weight, and the radio fits by it, stay."""
+    w = float(p.get("weight") or 1.0)
+    return min(10.0, w * tops.get(str(p.get("floor_id") or ""), 1.0)) if is_robot_point(p.get("label")) else w
+
+
+
 def is_beacon_auto_point(label: Any) -> bool:
     """A pinned beacon's own automatic point: the only kind its caps and prunes may remove."""
     return str(label or "").startswith(AUTO_LABEL)
@@ -1216,7 +1237,12 @@ class CalibrationStore:
         other point a vote of its own (radio_model.merged). The one way to it: the live match and anything that tries
         a change in memory (the Cleanup card's before and after) match against the same view."""
         from .radio_model import merged  # noqa: PLC0415
-        return merged(points, copies_only=True)
+        out = merged(points, copies_only=True)
+        tops = own_tops(out)
+        for p in out:                       # merged's own copies: nothing stored is touched
+            if is_robot_point(p.get("label")):
+                p["match_weight"] = match_weight(p, tops)
+        return out
 
     @staticmethod
     def match_distance(query_rssi: dict[str, float], fp: dict[str, float]) -> tuple[float, int] | None:
@@ -1298,7 +1324,7 @@ class CalibrationStore:
             # All points share one coordinate space; group by floor_id.
             floor_weights: dict[str, float] = {}
             for dist_sq, _n_shared, pt in top_k:
-                pw = float(pt.get("weight") or 1.0)
+                pw = float(pt.get("match_weight") or pt.get("weight") or 1.0)
                 w = pw / (math.sqrt(dist_sq) + 1e-3)
                 fl = pt.get("floor_id", "")
                 if fl:
@@ -1310,7 +1336,7 @@ class CalibrationStore:
             for dist_sq, _n_shared, pt in top_k:
                 if best_floor and pt.get("floor_id", "") != best_floor:
                     continue
-                pw = float(pt.get("weight") or 1.0)
+                pw = float(pt.get("match_weight") or pt.get("weight") or 1.0)
                 w = pw / (math.sqrt(dist_sq) + 1e-3)
                 wx_m += w * float(pt["x_m"])
                 wy_m += w * float(pt["y_m"])
@@ -1346,7 +1372,7 @@ class CalibrationStore:
             _rm = str(pt.get("room") or "")
             if not _rm:
                 continue
-            pw = float(pt.get("weight") or 1.0)
+            pw = float(pt.get("match_weight") or pt.get("weight") or 1.0)
             # 1 dB noise floor on the vote weight — RSSI noise makes chance
             # near-exact matches common, and with the position epsilon (1e-3)
             # a single dist≈0 point would outvote k-1 agreeing neighbours,
@@ -1578,7 +1604,8 @@ class CalibrationStore:
         # most of the work (P² dicts and sets for P points).
         fps = [self._readings_to_map(p, _loo_excluded) for p in pts]
         keysets = [set(fp.keys()) for fp in fps]
-        rows = [(p["x_m"], p["y_m"], p.get("room"), p.get("weight")) for p in pts]
+        tops = own_tops(pts)
+        rows = [(p["x_m"], p["y_m"], p.get("room"), match_weight(p, tops)) for p in pts]
         return _loo_cache_key(pts, fps), rows, fps, keysets
     def _rf_oob_accuracy(self, map_id: str | None = None) -> dict[str, Any] | None:
         """Out-of-bag validation accuracy for the trained Random Forest.

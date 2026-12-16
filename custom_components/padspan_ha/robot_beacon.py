@@ -15,7 +15,7 @@ pauses, and a resume it did not carry on ends that run's pauses only: never F1, 
 are about cleans. The robot is never sent anywhere. At most 30 %
 is added to a clean (robot_beacon_plan.budget_ok), never in a mop job, never during a room location run, never in a
 clean started outside PadSpan unless the owner allows it. Its readings write calibration only by the slider on the
-robot's card (the owner, 2026-12-11; vacuum_use.place_weight, _add_points): a proven pause that is no survey cell's
+robot's card (the owner, 2026-12-11; vacuum_use.place_weight, _add_points): a pause that counts
 becomes a NEW point at the level's weight, where the level says one is needed (on Heavy and Medium a spot visited
 again shares its weight between the visits, as the room runs' do); a clean's points come out by its Undo. Off, or never set on the slider: it measures only (R10).
 
@@ -89,8 +89,8 @@ MOVED_MAX_M = 1.0                    # ...up to this (2026-12-14: the owner's P1
 MOVED_RECHECK_S = 5.0                # moved while paused: the robot read again this much later, resumed only if still paused
 LIVE_UNDO_S = 60.0                   # a live "fell off" proven wrong this soon: before anyone could have put a tag back
 ZERO_KEPT = 5                        # the manifest's "added": cleans that added no point, kept apart from ADDED_KEPT
-JUDGE_V = 2                          # the rules that tell whether the tag rode a clean (TagWatch, the dock check). Up by one
-#                                      when they change: earlier cleans can then be judged again (async_earlier)
+JUDGE_V = 3                          # the rules that tell which readings count (TagWatch, the dock check; 3: one at a test
+#                                      spot too). Up by one when they change: earlier cleans can be judged again (async_earlier)
 EARLIER_BACKUP_S = 3600.0            # earlier cleans added one after another share the backup from before the first
 ERROR_SAVE_S = 30.0                  # an error this long: the clean so far is saved (its dock may never come)
 SAVE_EVERY_S = 180.0                 # ...as it is after each pause, and this often for the stills since
@@ -342,7 +342,7 @@ LIVE_KEPT = 400                      # ...and this many with points in calibrati
 ROWS_LIVE = 40                       # the card's rows: the newest cleans, and up to this many with points in calibration
 # Why a reading of a clean did or did not become a point, for the robot's card (2026-12-14: a clean of 57 readings that
 # added none showed nothing at all): added, covered (a point already lies close: vacuum_use.decide_stop), survey (a
-# test spot, kept for scoring), fell_off (the clean was marked fell off), tag (not proven on the robot), level (a still
+# test spot, held back until 2026-12-16: only a clean judged before then still says it), fell_off (the clean was marked fell off), tag (not proven on the robot), level (a still
 # on Light or Medium), waiting (the backup before it failed: tried again), drift, rx3, and checks (any other gate).
 POINT_WHY = ("added", "covered", "survey", "fell_off", "tag", "level", "waiting", "drift", "rx3", "checks")
 
@@ -1291,16 +1291,15 @@ class BeaconEngine:
             return 0
 
     async def _add_points(self, outing_id: str, told: dict | None = None, backed: bool = False) -> int:
-        """Each pause of this clean that counts (S.scorable: every gate, the tag not come off), never a
-        survey cell's (the scoreboard's held-out set stays honest), into calibration as a NEW point by the slider
+        """Each pause of this clean that counts (S.scorable: every gate, the tag not come off), one at a survey cell
+        too (the scoreboard reads what PadSpan said there while it was read, before its point), into calibration as a NEW point by the slider
         (vacuum_use.decide_stop, PadSpan's own error there from S.published): only by a level set on the robot's
         card itself (vacuum_use.level_picked), never one from before it. Each pause is decided once (the manifest's
         "added"); nothing already in calibration is changed but the shares at a spot visited again on Heavy or Medium
         (vacuum_use.decide_stop, async_add_stop). Calibration is backed up before the first point of a
         clean (backed: made already). told: the clean as it stands, with no record saying so yet: one going
         (_save_so_far), or an earlier one by today's rules (async_earlier). On Heavy a natural still the clean proved taken with the tag on goes in the same way (2026-12-14: the
-        owner's clean of 101 minutes stood still 54 times and added nothing), never one within P.PROBE_CLEAR_M of a
-        survey cell. How many went in."""
+        owner's clean of 101 minutes stood still 54 times and added nothing). How many went in."""
         level = vu.level_picked(self.vs)
         if level in (None, "off"):
             return 0
@@ -1328,8 +1327,7 @@ class BeaconEngine:
         if was.get("undone"):
             return 0                                     # its points were taken out: never back by an answer
         seen, pts = set(was.get("recs") or []), set(was.get("pts") or [])
-        survey = (man.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
-        why, todo = self._todo(mine, level, o, outings, answers, survey, seen, pts)
+        why, todo = self._todo(mine, level, o, outings, answers, seen, pts)
         added = 0
         try:
             if todo:
@@ -1346,7 +1344,7 @@ class BeaconEngine:
                 await store.async_save_manifest()
         return added
 
-    def _todo(self, mine: list, level: str, o: dict, outings: dict, answers: dict, survey: list, seen: set,
+    def _todo(self, mine: list, level: str, o: dict, outings: dict, answers: dict, seen: set,
               pts: set) -> tuple[dict[str, str], list]:
         """A clean's readings: (why each one cannot become a point now, the ones that can, each with its stop)."""
         why: dict[str, str] = {}
@@ -1357,7 +1355,7 @@ class BeaconEngine:
             if rid in seen:
                 why[rid] = "added" if rid in pts else "covered"
                 continue
-            w = self._point_why(r, level, o, outings, answers, survey)
+            w = self._point_why(r, level, o, outings, answers)
             stop = None
             if w is None:
                 stop = pause_stop(r, top=math.inf) if r.get("kind") == "still" else pause_stop(r)
@@ -1429,8 +1427,7 @@ class BeaconEngine:
                 if came:
                     continue
                 told = {**o, "tag": tag, "came_off": False, "judged": JUDGE_V}
-            survey = (store.data.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
-            _why, todo = self._todo(mine, level, told, {**outings, oid: told}, answers, survey,
+            _why, todo = self._todo(mine, level, told, {**outings, oid: told}, answers,
                                     set(was.get("recs") or []), set(was.get("pts") or []))
             n = self._would_add(todo, level, cal, str(oid))
             if n:
@@ -1516,15 +1513,10 @@ class BeaconEngine:
         return any(isinstance(x, dict) and self._ours(x) and x.get("judged") != JUDGE_V for x in man.get("outings") or [])
 
     @staticmethod
-    def _point_why(r: dict, level: str, o: dict, outings: dict, answers: dict, survey: list) -> str | None:
+    def _point_why(r: dict, level: str, o: dict, outings: dict, answers: dict) -> str | None:
         """Why this reading cannot become a point now (POINT_WHY), or None: it can, by the slider."""
         if (o.get("came_off") or o.get("tag")) and not S.tag_ok(r, {str(r.get("outing")): o}, {}):
             return "fell_off"
-        tr = r.get("truth") or {}
-        if r.get("stream") == "survey" or (r.get("kind") == "still" and isinstance(tr.get("x_m"), (int, float)) and any(
-                math.hypot(float(tr["x_m"]) - float(c["x_m"]), float(tr["y_m"]) - float(c["y_m"])) < P.PROBE_CLEAR_M
-                for c in survey)):
-            return "survey"                              # the survey's held-out spots stay untouched
         if r.get("kind") == "still" and level != "heavy":
             return "level"
         bad = S.why_not(r, outings, answers)
@@ -1545,6 +1537,7 @@ class BeaconEngine:
         hass = self.hass
         rooms, added = self._rooms_flat(), 0
         me, runs = self._owners(outing_id)
+        tests = [c for cells in ((await BS.store_for(hass)).data.get("survey") or {}).values() for c in cells or ()]
         for r, stop in todo:
             w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r))
             if w is not None:
@@ -1561,6 +1554,8 @@ class BeaconEngine:
                 added += 1
                 pts.add(str(r.get("id")))
                 vi.count_event(hass, "robot_dwell:point_added")
+                if any(math.hypot(stop["x_m"] - float(c["x_m"]), stop["y_m"] - float(c["y_m"])) < P.PROBE_CLEAR_M for c in tests):
+                    vi.count_event(hass, "robot_dwell:point_test_spot")
             seen.add(str(r.get("id")))
             why[str(r.get("id"))] = "added" if w is not None else "covered"
         return added
@@ -1788,7 +1783,8 @@ class BeaconEngine:
         if o.get("how") == MAPPING and cfg.get("mapping_failed") is True:           # 6b: its F1 failed
             self._quiet(o, "resume_failed")
             return
-        mode = job.get("mode")
+        # A robot that vacuums first and mops after says neither while it stands or drives home: what it last did.
+        mode = job.get("mode") or o.get("mode")
         if o.get("how") != MAPPING and not (mode == "vacuum" or (cfg.get("mop") is True and mode in ("mop", "both"))):   # 7
             self._quiet(o, "mop")
             if self._skip_once(o, "mop"):
@@ -2079,6 +2075,8 @@ class BeaconEngine:
         if r["settled"]:
             r["made"] = True
             vi.count_event(hass, "robot_dwell:pause_made")
+            if (r["job0"] or {}).get("then_mop"):
+                vi.count_event(hass, "robot_dwell:pause_then_mop")
         if r["cut"] == "skip":
             vi.count_event(hass, "robot_dwell:skip_pressed")
         # Hands off: someone else's command, an unasked change or the robot's own error has the robot now.

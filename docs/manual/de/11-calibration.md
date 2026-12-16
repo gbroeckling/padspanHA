@@ -194,8 +194,9 @@ bringt dich zu dem Reiter, der die Arbeit macht.
 Beides kommt aus einem strengen Test an Stellen, die es nicht gesehen hat: PadSpan versteckt eine
 Stelle und jeden Punkt im Umkreis von 1,5 m und prüft dann, wohin es jemanden gesetzt hätte, der
 dort steht. Die Zeile darunter gibt den Test für beide Arten an, wie PadSpan jemanden verorten kann
-(aus deinen Kalibrierpunkten und aus den Plätzen der Empfänger), und sagt, welche besser war. Bevor
-dieser Test gelaufen ist, siehst du stattdessen **geschätzte Abweichung**, die besser aussieht als
+(aus deinen Kalibrierpunkten und aus den Plätzen der Empfänger), und sagt, welche besser war. Eine
+Stelle, die eine der beiden gar nicht platzieren kann, zählt für sie als daneben, und die Zeile sagt, wie viele
+es waren. Bevor dieser Test gelaufen ist, siehst du stattdessen **geschätzte Abweichung**, die besser aussieht als
 die Wirklichkeit. Mit weniger als 4 Punkten gibt es noch nichts zu berechnen.
 
 **Was du als Nächstes am besten tust** ist ein Vorschlag, der erste, der zutrifft:

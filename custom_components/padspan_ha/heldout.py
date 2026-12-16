@@ -21,8 +21,13 @@ points. Both methods are scored on the same spots:
            from the held-in points only. The floor is taken as known.
 
 A spot either method could not place counts against its rooms-right share;
-the median error is over the spots it did place. Nothing here writes
-anything: calibration points and models are read, never changed.
+the median error shown is over the spots it did place, and the one the two
+methods are compared by (better_method) counts every spot: one not placed is a
+miss. Until 2026-12-16 it compared the first: the spatial solve left out 31 of
+the owner's 96 spots and won on the 65 it could place (5.1 m against 6.5 m;
+over all 96, 10.9 m against 6.5 m), so "Pick the better method" went back to
+it. Nothing here writes anything: calibration points and models are read,
+never changed.
 
 What a spot counts for (2026-11-23, after a house read 4 % rooms right where
 32 of 49 room spots could not be right):
@@ -122,12 +127,15 @@ class _HeldIn:
 
 def _summary(errors: list[float], right: int, labelled: int, tested: int) -> dict[str, Any]:
     errors = sorted(errors)
+    mid = tested // 2
     return {
         "spots": tested,
         "placed": len(errors),
         "room_spots": labelled,
         "rooms_right_pc": int(round(100.0 * right / labelled)) if labelled else None,
         "median_error_m": round(errors[len(errors) // 2], 2) if errors else None,
+        # Over every spot tested, one not placed the furthest off of all; None: half or more were not placed.
+        "median_all_m": round(errors[mid], 2) if mid < len(errors) else None,
     }
 
 
@@ -473,9 +481,8 @@ def evaluate(points: list[dict[str, Any]], *,
     "label" (its stored room): the gate scores candidate outlines, so their
     own drawing can't be the truth they are judged by."""
     from .calibration_store import KNN_K, CalibrationStore  # noqa: PLC0415
-    # A pinned beacon's copies of one spot as one, as the live match has them (CalibrationStore.match_points).
-    from .radio_model import merged  # noqa: PLC0415
-    pts = merged([p for p in points if p.get("x_m") is not None and p.get("y_m") is not None], copies_only=True)
+    # The points as the live match has them (CalibrationStore.match_points): a pinned beacon's copies of one spot as one.
+    pts = CalibrationStore.match_view([p for p in points if p.get("x_m") is not None and p.get("y_m") is not None])
     if len(pts) < KNN_K + 1:
         return None
     # One test spot per beacon: its [auto] points are copies of one spot, and
@@ -625,7 +632,9 @@ def better_method(res: dict[str, Any] | None) -> str | None:
         return "knn"
     if sr - kr >= BETTER_ROOM_PP:
         return "spatial"
-    km, sm = k.get("median_error_m"), s.get("median_error_m")
+    km, sm = (m.get("median_all_m", m.get("median_error_m")) for m in (k, s))
+    if (km is None) != (sm is None):        # only one of them placed most of the spots
+        return "spatial" if km is None else "knn"
     if km is not None and sm is not None:
         if sm - km >= BETTER_MEDIAN_M:
             return "knn"

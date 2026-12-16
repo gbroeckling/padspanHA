@@ -342,13 +342,18 @@ def test_the_30_percent_is_reached_on_a_101_minute_clean():
 
 
 @pytest.mark.parametrize("level", ["light", "medium", "heavy"])
-@pytest.mark.parametrize("made, wanted", [(0, "survey"), (1, "probe"), (2, "probe"), (3, "probe"), (4, "survey")])
-def test_a_setting_that_adds_points_gives_the_survey_one_pause_in_four(made, wanted, level):
+@pytest.mark.parametrize("made", [0, 1, 2, 3, 4])
+def test_a_setting_that_adds_points_holds_no_spot_back_for_the_scores(made, level):
+    """The owner, 2026-12-16: "why is there only 1 point". Every stop becomes a point there, so none waits a turn, and
+    the floor within 1 m of a survey cell can be stopped in like any other."""
     far = [{"x_m": 100.0 + 10 * i, "y_m": 0.0, "stream": "probe", "new": True} for i in range(made)]
-    st = _st(level=level, survey=[S1], area=[S1, PR], pauses=far, values={S1["id"]: 1.0, PR["id"]: 1.0})
-    other = PR if wanted == "survey" else S1
-    assert P.pick(other, st)["stream"] is None, "the other stream waits its turn"
-    assert P.pick(S1 if wanted == "survey" else PR, st)["stream"] == wanted
+    beside = _cell(1.75, 1.25)                                # 0.5 m from S1
+    st = _st(level=level, survey=[S1], area=[S1, PR, beside], pauses=far,
+             values={S1["id"]: 1.0, PR["id"]: 1.0, beside["id"]: 1.0})
+    assert P.pick(S1, st)["stream"] == "survey" and P.pick(PR, st)["stream"] == "probe"
+    assert P.pick(beside, st)["stream"] == "probe"
+    off = {**st, "level": "off"}
+    assert P.pick(beside, off)["why"] == "spent", "Off adds no points: the scores keep their floor"
 
 
 def test_slot_one_is_a_survey_cell():
