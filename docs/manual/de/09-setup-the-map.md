@@ -795,9 +795,11 @@ Ecovacs oder Valetudo über MQTT).
 Reinigung mit einem Fehler stehen und hält der Fehler eine halbe Minute an, schickt PadSpan ihn mit seinem
 eigenen Befehl zur Station. Steht er danach nur angehalten da, schickt PadSpan ihn noch einmal los, nie ein
 drittes Mal. Seine Karte und die kleine Karte auf dem Atlas sagen, wo und wann er stehen blieb und was
-daraus wurde, bis er wieder reinigt: dass er unterwegs ist, dass er wieder in der Station steht oder dass
-er sich nicht bewegt und dort Hilfe braucht. Einen Saugroboter, den gerade jemand angehalten hat oder dem
-gerade jemand etwas anderes befohlen hat, lässt PadSpan in Ruhe. Reinigungen aus der eigenen App des
+daraus wurde: dass er unterwegs ist, dass er wieder in der Station steht oder dass er sich nicht bewegt und
+dort Hilfe braucht. Das verschwindet, sobald er in der Station steht oder wieder reinigt; dass PadSpan ihn
+zur Station geschickt hat, bleibt bis zur nächsten Reinigung stehen, denn diese wurde nicht fertig. Einen
+Saugroboter, den gerade jemand angehalten hat oder dem gerade jemand etwas anderes befohlen hat, lässt PadSpan
+in Ruhe, und nach einem Neustart von Home Assistant sagt PadSpan nur, dass er steht. Reinigungen aus der eigenen App des
 Saugroboters oder nach seinem Zeitplan lässt PadSpan ebenfalls in Ruhe, außer ein Administrator schaltet auf
 seiner Karte unter **Einrichtung und Ergebnisse** den Schalter **Auch bei Reinigungen, die außerhalb von
 PadSpan gestartet wurden** ein. Den Raum nennt die Meldung, sobald die Karte des Saugroboters verknüpft ist.

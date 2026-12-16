@@ -470,6 +470,7 @@ robot_furnish:read
 robot_ha:registry
 robot_ha:segments
 robot_home:note
+robot_home:seen
 robot_home:send
 robot_home:watch
 robot_lineup:after_mapping

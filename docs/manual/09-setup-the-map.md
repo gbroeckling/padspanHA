@@ -693,9 +693,11 @@ Dreame and Ecovacs integrations, or Valetudo over MQTT).
 **If it stops with an error:** when the robovac stops with an error in a clean PadSpan started and the
 error lasts half a minute, PadSpan sends it home with its own go-home command. If it then only stands
 paused, PadSpan sends it once more, never a third time. Its card and the small card on the Atlas say
-where and when it stopped and what came of it, until it cleans again: that it is on its way, that it
-is back on its dock, or that it isn't moving and needs a hand where it stands. A robovac someone has just
-paused, or has just told to do something else, is left to them. Cleans started in the robovac's own app or
+where and when it stopped and what came of it: that it is on its way, that it is back on its dock, or
+that it isn't moving and needs a hand where it stands. That goes once the robovac is on its dock or cleans
+again; that PadSpan sent it home stays until the next clean, since this one wasn't finished. A robovac someone
+has just paused, or has just told to do something else, is left to them, and after a restart of Home
+Assistant PadSpan only says that it stands. Cleans started in the robovac's own app or
 by its schedules are left alone, unless an administrator turns on **Also for cleans started outside
 PadSpan** on its card, under **Setup and results**. The message names a room once the robovac's map is linked.
 

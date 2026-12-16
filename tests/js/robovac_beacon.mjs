@@ -466,10 +466,12 @@ const text = () => sheet().textContent;
 
 // It stopped on an error in a clean, and what PadSpan did (robot_home.py, 2026-12-15); its switch for other cleans.
 {
-  const at = "2026-12-15T17:56:38", x = { at, room: "Kitchen", error: "Brush", what: "no_move" };
+  const at = "2026-11-03T17:56:38", x = { at, room: "Kitchen", error: "Brush", what: "no_move" };
   const said = L.troubleWords(x);
-  check("trouble", /^Stopped with an error in Kitchen at .*5:56.* \(Brush\)\. PadSpan sent it home, but it isn't moving\. It needs a hand where it stands\.$/.test(said), said);
+  check("trouble", /^Stopped with an error in Kitchen at .*Nov 3.*5:56.* \(Brush\)\. PadSpan sent it home, but it isn't moving\. It needs a hand where it stands\.$/.test(said), said);
   check("trouble", L.troubleWords({ ...x, room: "", error: "" }).startsWith("Stopped with an error at ") && !L.troubleWords({ ...x, error: "" }).includes("("), said);
+  const now = L.troubleWords({ ...x, at: new Date().toISOString() });
+  check("trouble", !/at [A-Z][a-z]{2} \d/.test(now), now);
   check("trouble", L.troubleWords(null) === "" && L.troubleWords({ ...x, what: "other" }) === "", said);
   const s0 = status(BK("beacon_docked"));
   const { hass } = await open({ ...s0, robot: { ...s0.robot, trouble: x, home_on_error_all: false } });

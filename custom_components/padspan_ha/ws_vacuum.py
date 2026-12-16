@@ -1132,7 +1132,7 @@ async def ws_vacuum_robot_start_mode_set(hass: HomeAssistant, connection, msg) -
 async def ws_vacuum_robot_home_set(hass: HomeAssistant, connection, msg) -> None:
     """Home on an error (robot_home.py; the owner, 2026-12-15) also for cleans started outside PadSpan: off until
     turned on, per robot. A clean PadSpan started always goes home on one."""
-    if _refused(hass, connection, msg):
+    if msg["on"] and _refused(hass, connection, msg):       # turning it off is never refused
         return
     from .robot_home import home_for  # noqa: PLC0415
     vs = await _store(hass, msg)
@@ -1142,6 +1142,7 @@ async def ws_vacuum_robot_home_set(hass: HomeAssistant, connection, msg) -> None
         home_for(vs).start()
         vi.count_event(hass, "robot_home:all_on")
     else:
+        home_for(vs).switch_off()
         vi.count_event(hass, "robot_home:all_off")
     connection.send_result(msg["id"], await _robot_status(hass, vs, False))
 

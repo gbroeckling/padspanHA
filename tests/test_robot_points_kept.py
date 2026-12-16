@@ -441,6 +441,22 @@ async def test_an_error_just_after_a_resume_is_an_error_never_a_failed_resume(ho
     assert rig.eng.o["stopped"] is None and len(rig.sent("pause")) > n and rig.cfg.get("f1") in (f1, "passed")
 
 
+async def test_a_refused_resume_is_never_tried_on_a_robot_sent_home_meanwhile(monkeypatch, tmp_path):
+    rig = R.Rig(monkeypatch, tmp_path)
+    rig.begin()
+    rig.mark()
+
+    def refuse():
+        rig.robot.resume_effect = "raise"
+        rig.at(100, lambda: setattr(rig.robot, "status", "error"))          # an error while it stands there...
+        rig.at(112, lambda: setattr(rig.robot, "status", "returning"))      # ...and it is sent home
+        rig.at(112, lambda: setattr(rig.robot, "resume_effect", "resume"))
+    rig.robot.on_pause = refuse
+    await rig.until_reading()
+    await rig.drain()
+    assert len(rig.sent("resume")) == 1 and rig.eng.stuck is None
+
+
 # ── a real clean, cut off after every reading in turn ───────────────────────
 
 _CLEAN = json.loads((Path(__file__).parent / "fixtures" / "robot" / "recorded_clean.json").read_text(encoding="utf-8"))

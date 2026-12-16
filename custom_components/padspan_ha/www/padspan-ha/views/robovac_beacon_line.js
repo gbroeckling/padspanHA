@@ -137,15 +137,18 @@ export const TROUBLE = {
   going: () => t("PadSpan is sending it home."),
   home: () => t("PadSpan sent it home, and it is back on its dock."),
   again: () => t("PadSpan sent it home, but it stopped again on the way. It needs a hand where it stands."),
+  stands: () => t("Home Assistant restarted meanwhile, so PadSpan has sent it nothing. It needs a hand where it stands."),
   no_move: () => t("PadSpan sent it home, but it isn't moving. It needs a hand where it stands."),
   cannot: () => t("PadSpan can't send this robovac home. It needs a hand where it stands."),
   failed: () => t("PadSpan could not reach it to send it home. It needs a hand where it stands."),
 };
 
-/** "Stopped with an error in Kitchen at 5:56 pm (Brush). PadSpan is sending it home.", or "" with nothing to say. */
+/** "Stopped with an error in Kitchen at 5:56 pm (Brush). PadSpan is sending it home.", the date too when it isn't
+ *  today's, or "" with nothing to say. */
 export function troubleWords(x){
   if (!x || !TROUBLE[x.what]) return "";
-  const d = new Date(x.at), time = isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const d = new Date(x.at), today = d.toDateString() === new Date().toDateString();
+  const time = isNaN(d) ? "" : d.toLocaleString([], { hour: "numeric", minute: "2-digit", ...(today ? {} : { month: "short", day: "numeric" }) });
   const at = x.room ? t("Stopped with an error in {room} at {time}", { room: x.room, time }) : t("Stopped with an error at {time}", { time });
   return `${at}${x.error ? ` (${x.error})` : ""}. ${TROUBLE[x.what]()}`;
 }

@@ -250,7 +250,8 @@ async def _read(hass: HomeAssistant, rid: str | None = None) -> dict:
     if prog:
         resp["progress"] = prog
     # It stopped on an error in a clean, and what PadSpan did (robot_home.py): until it cleans again.
-    if isinstance(trouble := (vs.data.get("robot") or {}).get("trouble"), dict):
+    from .robot_home import seen as _trouble  # noqa: PLC0415
+    if trouble := _trouble(vs, status):
         resp["trouble"] = dict(trouble)
     # A room clean sent through Home Assistant a minute ago that hasn't shown as cleaning (robot_progress.unstarted).
     from .robot_progress import unstarted as _unstarted  # noqa: PLC0415

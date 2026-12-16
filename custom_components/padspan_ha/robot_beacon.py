@@ -2203,6 +2203,11 @@ class BeaconEngine:
                 if _now() - t_first >= RECOVER_WAIT_S or (r["end"] and r["end"][0] == "unload"):
                     return False
                 await _sleep(RECOVER_RETRY_S)
+                # Read before it is tried again: one no longer paused (sent home meanwhile, docked, stopped on an error)
+                # would be set off anew by a Start.
+                job = await self._job_read(r, drv, fresh=True)
+                if job is not None and job.get("status") != "paused":
+                    break
         r["resumed_ev"].set()
         for attempt in (0, 1):
             t = _now()
@@ -2211,6 +2216,9 @@ class BeaconEngine:
                 if (job or {}).get("status") == "error":
                     r["errored"] = True              # it went on and stopped on an error: no second Start
                     self.stuck = None
+                    if self.o is not None and self.o.get("open_since"):
+                        self.o["pauses_s"] += max(0.0, _now() - self.o["open_since"])
+                        self.o["open_since"] = None
                     return False
                 if job is not None and self._shown(r, job):
                     self.stuck = None
@@ -2223,7 +2231,7 @@ class BeaconEngine:
                     self._prev_clean_t = None
                     return True
                 await _sleep(1.0)
-            if attempt == 0:
+            if attempt == 0 and (job or {}).get("status") in (None, "paused"):
                 r["retried"] = True
                 try:
                     await drv.resume_job(context=ctx)
