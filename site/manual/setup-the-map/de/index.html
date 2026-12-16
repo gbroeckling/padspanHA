@@ -785,6 +785,16 @@ er ist. Reinigungen, die in der eigenen App des Saugroboters gestartet werden, �
 Jeder Saugroboter hat seine eigene Wahl, ändern kann sie ein Administrator, und sie steht da, wo Home
 Assistant seinen Modus für Saugen oder Wischen stellen kann (wie bei den Integrationen von Dreame und
 Ecovacs oder Valetudo über MQTT).</p>
+<p><b>Wenn er mit einem Fehler stehen bleibt:</b> Bleibt der Saugroboter bei einer von PadSpan gestarteten
+Reinigung mit einem Fehler stehen und hält der Fehler eine halbe Minute an, schickt PadSpan ihn mit seinem
+eigenen Befehl zur Station. Steht er danach nur angehalten da, schickt PadSpan ihn noch einmal los, nie ein
+drittes Mal. Seine Karte und die kleine Karte auf dem Atlas sagen, wo und wann er stehen blieb und was
+daraus wurde, bis er wieder reinigt: dass er unterwegs ist, dass er wieder in der Station steht oder dass
+er sich nicht bewegt und dort Hilfe braucht. Einen Saugroboter, den gerade jemand angehalten hat oder dem
+gerade jemand etwas anderes befohlen hat, lässt PadSpan in Ruhe. Reinigungen aus der eigenen App des
+Saugroboters oder nach seinem Zeitplan lässt PadSpan ebenfalls in Ruhe, außer ein Administrator schaltet auf
+seiner Karte unter <b>Einrichtung und Ergebnisse</b> den Schalter <b>Auch bei Reinigungen, die außerhalb von
+PadSpan gestartet wurden</b> ein. Den Raum nennt die Meldung, sobald die Karte des Saugroboters verknüpft ist.</p>
 <p>Während der Saugroboter saugt oder eine Reinigung angehalten hält, sagt die Statuszeile der Karte, wie
 weit die Reinigung ist („Saugt Küche · 42 %“), ein kleines Abzeichen neben dem Symbol des Saugroboters
 auf der flachen Karte sagt dasselbe, sein Name in 3D lautet „Saugroboter · 42 %“, und ein Tipp auf
@@ -946,17 +956,15 @@ keine neue. Wenn nicht, schaltet es das Programm in diesem Haus aus und sagt auf
 ebenso nach zwei Halten in Folge, nach denen der Saugroboter nicht weitergemacht hat. Wieder einschalten
 versucht es noch einmal. Hat der Saugroboter stattdessen eine neue Reinigung begonnen, reinigt er
 weiter.</li>
-<li>Ein Problem, das der Saugroboter meldet, beendet die Halte dieser Reinigung.</li>
+<li>Ein Problem, das der Saugroboter meldet, setzt die Halte dieser Reinigung aus. Hält es eine halbe Minute
+an, wird schon verwendet, was die Reinigung bis dahin gemessen hat, wie an ihrem Ende; reinigt der
+Saugroboter wieder, gehen ihre Halte weiter.</li>
 </ul>
 <p>Die Karte zeigt unter <b>Beacon-Verbesserungsprogramm</b>:</p>
 <ul>
 <li><b>Diese Reinigung bisher</b> (oder <b>Letzte Reinigung</b>): wie viele Messungen, die Zeit, die sie
 dazugebracht haben, und ihren Anteil an der Reinigung, und warum eine Reinigung keine gemacht hat,
 wenn sie keine gemacht hat;</li>
-<li>die Messungen, die auf deine Antwort warten, „ist der Tag noch auf dem Saugroboter?“, mit <b>Ja</b> und
-<b>Nein</b>. PadSpan prüft selbst, ob der Tag auf dem Saugroboter mitfuhr; was es nicht beweisen kann,
-wartet hier. Ja lässt sie in den Ergebnissen zählen, Nein lässt sie weg, und ohne Antwort binnen
-einer Woche bleiben sie weg;</li>
 <li><b>Der Tag des Saugroboters im Stillstand:</b> wie viele der Prüfstellen besucht wurden, dann die richtige
 Etage und der richtige Raum, jeweils als so viele von so vielen Stellen mit dem Bereich, in dem der
 wahre Anteil am wahrscheinlichsten liegt, der typische Fehler und die Entfernung, innerhalb der 3
@@ -974,28 +982,26 @@ nicht für ein Handy, das jemand trägt.</p>
 Saugroboter weit weg davon reinigt, gemessen an Empfängern, die nah genug sind, um eine Änderung zu zeigen,
 oder liegen sie in der Station weit unter der nächtlichen Messung dort, zeigt die Karte des Saugroboters
 <b>Beacon bei der letzten Reinigung abgefallen</b>, die Saugrobotertaste auf dem Atlas blinkt, und die Handys,
-an die deine Benachrichtigungen gehen, erfahren es einmal. Die Messungen dieser Reinigung bleiben weg,
-und es gibt keine Halte mehr, bis der Tag zurück ist: Drück <b>Er ist wieder drauf</b>, oder PadSpan sieht
+an die deine Benachrichtigungen gehen, erfahren es einmal. Die Messungen dieser Reinigung nach der letzten,
+die sicher gut war, bleiben weg, und es gibt keine Halte mehr, bis der Tag zurück ist: Drück <b>Er ist wieder drauf</b>, oder PadSpan sieht
 bei der nächsten Reinigung selbst, dass er wieder mitfährt. Ein Tag steigt nie von selbst wieder auf:
 Folgen die Messwerte derselben Reinigung dem Saugroboter wieder deutlich und hat niemand <b>Er ist wieder
 drauf</b> gedrückt, war der Alarm falsch, er erlischt, und die Messungen der Reinigung zählen, und ihre
 Halte gehen weiter.</p>
-<p><b>In früheren Reinigungen nach Punkten suchen</b> steht auf der Karte, solange sie Reinigungen von vor
-0.38.352 enthalten kann. Damals konnte PadSpan fälschlich entscheiden, der Tag sei abgefallen, und nutzte
-dann keine Messung dieser Reinigung. Die Taste beurteilt die Messungen dieser Reinigungen nach den heutigen
-Regeln neu und zeigt zu jeder, wie viele Kalibrierpunkte sie zu geben hat. Hinzugefügt wird erst etwas, wenn
-du bei einer Reinigung <b>Punkte hinzufügen</b> drückst, denn nur du weißt, ob der Tag an dem Tag oben blieb.
-Die Kalibrierung wird vorher gesichert, deine eigenen Punkte ändern sich nicht, und jede Reinigung bekommt
+<p>Solange PadSpan das nicht feststellt, geht es davon aus, dass der Tag auf dem Saugroboter ist: Jede Messung
+der Reinigung zählt, und du wirst nichts gefragt. Stellst du fest, dass der Tag doch abgefallen war, drück bei
+dieser Reinigung <b>Rückgängig</b>.</p>
+<p><b>In früheren Reinigungen nach Punkten suchen</b> steht auf der Karte, solange frühere Reinigungen noch Punkte
+liefern können. Ältere Versionen ließen Messungen weg, bei denen sie unsicher waren, und manchmal eine ganze
+Reinigung. PadSpan geht diese Reinigungen noch einmal durch und zeigt zu jeder, wie viele Kalibrierpunkte sie
+zu geben hat. Hinzugefügt wird erst etwas, wenn du bei einer Reinigung <b>Punkte hinzufügen</b> drückst. Die
+Kalibrierung wird vorher gesichert, deine eigenen Punkte ändern sich nicht, und jede Reinigung bekommt
 ihr eigenes <b>Rückgängig</b>. Messungen eines Empfängers, den du auf der Aufräumen-Karte beiseitegelegt oder
 mit Radio Reset geleert hast, bleiben weg.</p>
-<p>PadSpan beweist aus den Messwerten selbst, dass der Tag auf dem Saugroboter mitfuhr: Eine Messung ist
-bewiesen, wenn zwei spätere, deutlich verschieden voneinander, beide von ihr abweichen, und jede frühere
-Messung dieser Reinigung ist mit ihr bewiesen, denn ein abgefallener Tag kann später nicht wieder drauf
-sein.</p>
 <p><b>Was es zur Kalibrierung hinzufügt:</b> Steht der Regler <b>Kalibrierung vom Saugroboter</b> auf Leicht, Mittel
-oder Stark, fügen Messungen, die nachweislich auf dem Saugroboter waren, nach den Regeln des Reglers Punkte
+oder Stark, fügen die Messungen des Saugroboters nach den Regeln des Reglers Punkte
 hinzu, nach einer Sicherung, nie an einer Prüfstelle. Auf Stark fügen auch die Momente Punkte hinzu,
-in denen der Saugroboter während einer Reinigung von selbst stillstand, sobald sie bewiesen sind. Bei
+in denen der Saugroboter während einer Reinigung von selbst stillstand. Bei
 allen dreien hat eine Reinigung so viele Halte, wie ihre 30 % erlauben, und jeder vierte Halt geht an
 eine Prüfstelle. Eine Stelle, an der er schon bei einer früheren Reinigung stand, nimmt höchstens drei
 Besuche auf. Wie still

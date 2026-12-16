@@ -683,6 +683,14 @@ is not started and the card says why. <b>Last used</b> leaves the robovac's mode
 doesn't change cleans started in the robovac's own app. Each robovac has its own choice, an
 administrator's to change, shown where Home Assistant can set its vacuum-or-mop mode (as with the
 Dreame and Ecovacs integrations, or Valetudo over MQTT).</p>
+<p><b>If it stops with an error:</b> when the robovac stops with an error in a clean PadSpan started and the
+error lasts half a minute, PadSpan sends it home with its own go-home command. If it then only stands
+paused, PadSpan sends it once more, never a third time. Its card and the small card on the Atlas say
+where and when it stopped and what came of it, until it cleans again: that it is on its way, that it
+is back on its dock, or that it isn't moving and needs a hand where it stands. A robovac someone has just
+paused, or has just told to do something else, is left to them. Cleans started in the robovac's own app or
+by its schedules are left alone, unless an administrator turns on <b>Also for cleans started outside
+PadSpan</b> on its card, under <b>Setup and results</b>. The message names a room once the robovac's map is linked.</p>
 <p>While the robovac cleans, or holds a clean paused, the card's status line says how far the clean has
 got ("Cleaning Kitchen · 42 %"), a small badge beside the robovac's icon on the flat map says the
 same, its name in 3D reads "Robovac · 42 %", and a tap on the icon says "42 % of this clean
@@ -827,15 +835,13 @@ robovac is still paused: once it has docked, gone idle or carried on, the line g
 one. If not, it turns the program off on that house and says why on the card; it does the same
 after two stops in a row the robovac did not carry on from. Turning it on again tries once more. If the robovac
 started a new clean instead, it is left cleaning.</li>
-<li>A problem the robovac reports ends that clean's stops.</li>
+<li>A problem the robovac reports pauses that clean's stops. If it lasts half a minute, what the clean has
+read so far is used already, as at its end; once the robovac cleans again, its stops go on.</li>
 </ul>
 <p>The card shows, under <b>Beacon improvement program</b>:</p>
 <ul>
 <li><b>This clean so far</b> (or <b>Last clean</b>): how many readings, the time they added and its share of
 the clean, and why a clean made none, when it made none;</li>
-<li>the readings that wait for your answer, "is the tag still on the robovac?", with <b>Yes</b> and <b>No</b>.
-PadSpan checks itself that the tag rode on the robovac; what it can't prove waits here. Yes lets
-them count in the scores, No leaves them out, and with no answer for a week they are left out;</li>
 <li><b>The robovac's tag at rest:</b> how many of the survey spots were visited, then the right floor and
 the right room, each as so many of so many spots with the range the true share most likely lies
 in, the typical error and the distance 3 in 4 lie within, one line per room (with its range), and
@@ -852,24 +858,22 @@ for a phone someone carries.</p>
 cleans well away from that spot, measured on receivers close enough to have shown a change, or read
 at the dock far below the dock's own nightly reading, the robovac's card shows <b>Beacon fell off on last
 run</b>, the robovac button on the Atlas flashes, and the phones your alerts go to are told once. That
-clean's readings are left out, and no more stops are made until the tag is back: press <b>It's back
+clean's readings from after the last one known to be good are left out, and no more stops are made until the tag is back: press <b>It's back
 on</b>, or PadSpan sees for itself on the next clean that it is riding again. A tag never climbs back on
 by itself: when the same clean's readings clearly follow the robovac again and nobody pressed <b>It's
 back on</b>, the alarm was wrong, it clears, and the clean's readings count and its stops go on.</p>
-<p>PadSpan proves the tag rode on the robovac from the readings themselves: a reading is proven when two
-later ones, clearly apart from each other, both differ from it, and every earlier reading of that clean
-is proven with it, since a tag that fell off can't be back on later.</p>
-<p><b>Look for points in earlier cleans</b> shows on the card while it may hold cleans from before 0.38.352.
-PadSpan could then wrongly decide the tag had fallen off and use none of a clean's readings. It judges the
-readings of those cleans again by today's rules and lists each clean with how many calibration points it
-has to give. Nothing is added until you press <b>Add its points</b> on a clean, and only you know whether the
-tag stayed on that day. Calibration is backed up first, your own points don't change, and each clean gets
+<p>Unless it finds that, PadSpan takes it that the tag is on the robovac: every reading of the clean counts, and
+you are asked nothing. If you find that the tag had come off after all, press <b>Undo</b> on that clean.</p>
+<p><b>Look for points in earlier cleans</b> shows on the card while earlier cleans may still have points to give.
+Older versions left out readings they were not sure of, and sometimes a whole clean. PadSpan goes through those
+cleans again and lists each with how many calibration points it has to give. Nothing is added until you press
+<b>Add its points</b> on a clean. Calibration is backed up first, your own points don't change, and each clean gets
 its own <b>Undo</b>. Readings of a receiver you set aside on the Cleanup card or cleared with Radio Reset stay
 out.</p>
 <p><b>What it adds to calibration:</b> with <b>Calibration from the robovac</b> set to Light, Medium or Heavy on
-the slider, readings proven on the robovac add points by the slider's rules, after a backup, never at a
-survey spot. On Heavy, the moments the robovac stood still on its own during a clean add points too once
-proven. On all three, a clean has as many stops as its 30 % allows, and one stop in four goes to a
+the slider, the robovac's readings add points by the slider's rules, after a backup, never at a
+survey spot. On Heavy, the moments the robovac stood still on its own during a clean add points too.
+On all three, a clean has as many stops as its 30 % allows, and one stop in four goes to a
 survey spot. A spot where it stood on
 an earlier clean takes three visits at most. How still the robovac must stand
 while it is read follows its own measured wobble. The card lists each clean's readings, how many
