@@ -599,10 +599,6 @@
    "de": "Oder Pro kostenlos bekommen"
   },
   {
-   "en": "<b>Test it.</b> Testers get two years of PadSpan Pro free, for as long as the anonymous usage report stays on. Sign up in Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan. You see exactly what's sent before anything goes.",
-   "de": "<b>Teste es.</b> Tester bekommen zwei Jahre PadSpan Pro kostenlos, solange der anonyme Nutzungsbericht eingeschaltet bleibt. Anmelden unter Einstellungen → Ortung → Datenschutz, Updates und Feedback → Hilf, PadSpan besser zu machen. Du siehst genau, was gesendet wird, bevor irgendetwas rausgeht."
-  },
-  {
    "en": "<b>Test it.</b> Testers get a year of PadSpan Pro free, for as long as the anonymous usage report stays on. Sign up in Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan. You see exactly what's sent before anything goes.",
    "de": "<b>Teste es.</b> Tester bekommen ein Jahr PadSpan Pro kostenlos, solange der anonyme Nutzungsbericht eingeschaltet bleibt. Anmelden unter Einstellungen → Ortung → Datenschutz, Updates und Feedback → Hilf, PadSpan besser zu machen. Du siehst genau, was gesendet wird, bevor irgendetwas rausgeht."
   },
@@ -627,28 +623,12 @@
    "de": "Pro"
   },
   {
-   "en": "$45 <small style=\"font-size:14px;font-weight:600\">CAD / year (about €29 / US$31)</small>",
-   "de": "45 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr (etwa 29 € / 31 US$)</small>"
-  },
-  {
    "en": "$49 <small style=\"font-size:14px;font-weight:600\">CAD / year (about €32 / US$34)</small>",
    "de": "49 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr (etwa 32 € / 34 US$)</small>"
   },
   {
    "en": "One-time PayPal payment · key valid 1 year · emailed automatically on payment",
    "de": "Einmalige Zahlung per PayPal in CAD (PayPal rechnet zu seinem Kurs in deine Währung um) · Schlüssel 1 Jahr gültig · kommt nach der Zahlung automatisch per E-Mail"
-  },
-  {
-   "en": "PadSpan Pro for life · until December 15",
-   "de": "PadSpan Pro auf Lebenszeit · bis 15. Dezember"
-  },
-  {
-   "en": "<span id=\"pl-price\">$168</span> <small style=\"font-size:14px;font-weight:600\">CAD (about €108 / US$117), once</small>",
-   "de": "<span id=\"pl-price\">168</span> <small style=\"font-size:14px;font-weight:600\">CAD (etwa 108 € / 117 US$), einmalig</small>"
-  },
-  {
-   "en": "PadSpan Pro for life. No renewals, ever. <span id=\"pl-later\">This lifetime offer ends December 15. After that Pro is $85 for two years, or $49 a year. Every new PadSpan feature is included while it runs.</span> Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
-   "de": "PadSpan Pro auf Lebenszeit. Nie wieder verlängern. <span id=\"pl-later\">Dieses Lebenszeit-Angebot endet am 15. Dezember. Danach kostet Pro 85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder 49 CAD (etwa 32 € / 34 US$) im Jahr. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft.</span> Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
    "en": "PadSpan Pro for life · Boxing Day only",
@@ -697,10 +677,6 @@
   {
    "en": "Full edition · Pro key",
    "de": "Volle Edition · Pro-Schlüssel"
-  },
-  {
-   "en": "$45 <small style=\"font-size:13px;font-weight:600\">CAD / yr (about €29 / US$31)</small>",
-   "de": "45 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr (etwa 29 € / 31 US$)</small>"
   },
   {
    "en": "$49 <small style=\"font-size:13px;font-weight:600\">CAD / yr (about €32 / US$34)</small>",
@@ -1245,10 +1221,6 @@
   {
    "en": "PadSpan Bright is the Atlas without the presence tracking, with every light, fan, sensor, lock, door and window on the same floor plan as the rooms. It's free to run, placement included, and fixture shapes, WLED and Automorph take a key. <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright on GitHub</a>.",
    "de": "PadSpan Bright ist der Atlas ohne die Anwesenheitserkennung, mit jedem Licht, Ventilator, Sensor, Schloss, jeder Tür und jedem Fenster auf demselben Grundriss wie die Räume. Es kostet nichts, auch das Platzieren, und für Leuchtenformen, WLED und Automorph brauchst du einen Schlüssel. <a href=\"https://github.com/gbroeckling/padspanBright\">PadSpan Bright auf GitHub</a>."
-  },
-  {
-   "en": "Placing each light is free. Shapes, WLED and Automorph come with <a href=\"#pro\">PadSpan Pro</a> at $45 a year. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
-   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit <a href=\"#pro\">PadSpan Pro</a> für 45 CAD im Jahr (etwa 29 € / 31 US$). Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   }
  ],
  "attrs": {

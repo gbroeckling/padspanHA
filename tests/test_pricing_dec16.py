@@ -11,9 +11,10 @@ itself, so each must switch at the same moment:
   * the panel: views/editions.js PRO_PASS_FROM (tests/js/pro_pitch.mjs runs
     the words on both sides of it);
   * the update check's tester line: update_check._PASS_FROM_TS;
-  * the site: one script swaps the data-until-pass blocks for the
-    data-from-pass ones (each buy button is the licence server's Buy link,
-    which charges the day's price by its own clock: tests/test_catalogue.py);
+  * the site: one script switched it then; the December 16 tidy wrote the new
+    prices into the page for every reader, JavaScript or not (each buy button is
+    the licence server's Buy link, which charges the day's price by its own
+    clock: tests/test_catalogue.py);
   * the licence server (traks.ca/license, not in this repo):
     PSPAN_LIFETIME_ENDS '2026-12-16 08:00:00' decides lifetime by PayPal's
     payment_date, the SKU padspan-pro-2year issues two years, and
@@ -109,29 +110,12 @@ def _without(html: str, attr: str) -> str:
     return "".join(out) + html[at:]
 
 
-def test_the_site_switches_on_the_same_moment(site: str) -> None:
-    scripts = re.findall(r"<script>\(function\(\)\{if\(Date\.now\(\)<Date\.parse\(\"([^\"]+)\"\)\)return;(.*?)</script>", site, re.S)
-    assert len(scripts) == 1, "one switch script, not several"
-    moment, body = scripts[0]
-    assert moment == _pass_from()
-    assert 'querySelectorAll("[data-until-pass]")' in body and "e.remove()" in body
-    assert 'querySelectorAll("[data-from-pass]")' in body and 'e.style.display=""' in body
-    assert "amount" not in body and "49" not in body, "the switch sets no price: the year's Buy link is charged by the server"
-    # The switch runs after every block it touches.
-    at = site.index('<script>(function(){if(Date.now()<Date.parse("' + moment)
-    assert at > max(m.start() for m in re.finditer(r"\sdata-(?:until|from)-pass\b", site))
-
-
-def test_before_the_switch_the_page_reads_as_today(site: str) -> None:
-    """Every block for after December 15 starts hidden, and every block that
-    goes then is a real, visible part of today's page."""
-    page = re.sub(r"<script\b.*?</script>|<!--.*?-->", "", site, flags=re.S)
-    later = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-from-pass\b[^<>]*>", page)
-    assert len(later) >= 5, later
-    for tag in later:
-        assert re.search(r'\bdata-from-pass style="display:none[;"]', tag), tag[:160]
-    gone = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-until-pass\b[^<>]*>", page)
-    assert len(gone) >= 5 and not any("display:none" in g for g in gone), gone
+def test_the_site_reads_as_it_is_now_for_every_reader(site: str) -> None:
+    """The December 16 tidy: no block that went with December 15, none hidden until it, and no script that swaps them."""
+    assert "data-until-pass" not in site and "data-from-pass" not in site and 'id="pro-lifetime"' not in site
+    assert "if(Date.now()<Date.parse(" not in site
+    box = site[site.index('<div id="pro-pass"'):]
+    assert "display:none" not in box[:box.index(">")]
 
 
 def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -> None:

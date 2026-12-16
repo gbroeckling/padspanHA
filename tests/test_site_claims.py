@@ -162,10 +162,8 @@ def _seen(page: str) -> str:
 
 
 def _periods(html: str) -> dict:
-    """What a visitor sees from December 1 to 15, and from December 16: the December 16 switch's own e.remove()
-    (tests/test_pricing_dec16.py's _without), and the blocks it has not shown yet left out too."""
-    from tests.test_pricing_dec16 import _without
-    return {"december": _without(html, "data-from-pass"), "after": _without(html, "data-until-pass")}
+    """What a visitor sees, by period: one since the December 16 tidy (the page switched itself until then)."""
+    return {"after": html}
 
 
 def test_the_free_basics_need_no_script() -> None:
@@ -213,15 +211,15 @@ _FREE_BASICS = ("It dims at night and shifts against burn-in",
                 "30% off ($4.51 CAD) if you already own Advanced map creation")
 
 
-def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> None:
+def test_the_free_basics_read_right(html: str) -> None:
     """From December 1 the page says the free basics and sells the two new add-ons, and none of the words from
     before; Bright Pro is not sold in either."""
     pages = _periods(html)
     seen = {when: _seen(page) for when, page in pages.items()}
     for words in _PAID_BASICS:
-        assert words not in seen["december"] and words not in seen["after"], words
+        assert words not in seen["after"], words
     for words in _FREE_BASICS:
-        assert words in seen["december"] and words in seen["after"], words
+        assert words in seen["after"], words
     # Bright Pro and the $12 upgrade are off sale (the owner, 2026-12-05): a Pro key does what Bright Pro did, before
     # December 16 and after.
     for when, page in pages.items():
@@ -229,13 +227,11 @@ def test_the_free_basics_read_right_until_december_15_and_after(html: str) -> No
         assert "A PadSpan Pro key works there too, for fixture shapes and the other lighting features." in seen[when], when
         sales = _seen(page[page.index('id="lights"'):page.index('id="donate"')])
         assert "Bright Pro" not in sales and "$12" not in sales and "$35" not in sales, when
-    # The lights' price line: placement free, the rest at Pro's price, then at Pro's new one.
-    assert "Placing each light is free. Shapes, WLED and Automorph come with PadSpan Pro at $45 a year" in seen["december"]
+    # The lights' price line: placement free, the rest at Pro's price.
     assert "Placing each light is free. Shapes, WLED and Automorph come with a PadSpan Pro key, $49 a year" in seen["after"]
     # The two new add-ons, sold.
     for name in ("maps", "vacuum"):
-        for when in ("december", "after"):
-            assert f'action=buy&amp;item=padspan-addon-{name}&amp;from=site"' in pages[when], (name, when)
+        assert f'action=buy&amp;item=padspan-addon-{name}&amp;from=site"' in pages["after"], name
 
 
 # What stays Pro after December 1: all the #pro box sells, after its one sentence on the free basics.
@@ -250,7 +246,7 @@ _PRO_FREE_LINE = "Placing each light, the plain wall screen and the 3D house are
 
 
 def test_the_pro_box_says_the_free_basics_once_then_sells_only_what_stays_pro(html: str) -> None:
-    """The #pro heading, its lede and its Only with Pro list read the same from December 1 and from December 16: the
+    """The #pro heading, its lede and its Only with Pro list: the
     lede opens with what is free, once, and everything else is what stays Pro, with no other "free" (the trial and
     the free ways into Pro are in the boxes after it)."""
     for when, page in _periods(html).items():
@@ -290,21 +286,15 @@ def test_the_cross_discount_is_said_in_both_boxes_and_the_box_charges_the_public
     assert got == {"maps": "6.05", "vacuum": "4.51"}
 
 
-def test_the_lifetime_price_is_the_panels_december_price_for_every_reader(html: str) -> None:
-    """editions.js PRO_LIFETIME_FULL_PRICE, from PRO_LIFETIME_LAUNCH_UNTIL (now past) until PRO_PASS_FROM: the box's
-    words and price, with no script and no trace of the launch price; its Buy link is the licence server's for
-    Pro for life (tests/test_catalogue.py holds the price to the server's list)."""
-    ed = _ED.read_text(encoding="utf-8")
-    until = re.search(r'PRO_LIFETIME_LAUNCH_UNTIL = "([^"]+)"', ed).group(1)
-    launch = re.search(r'PRO_LIFETIME_LAUNCH_PRICE = "\$(\d+) CAD"', ed).group(1)
-    full = re.search(r'PRO_LIFETIME_FULL_PRICE = "\$(\d+) CAD"', ed).group(1)
-    assert (until, launch, full) == ("2026-12-01T08:00:00Z", "89", "168")
-    box = html[html.index('<div id="pro-lifetime"'):]
-    box = box[:box.index("</a>")]
-    assert "data-launch-until" not in html and 'getElementById("pro-lifetime")' not in html
-    assert '<div id="pl-kick"' in box and ">PadSpan Pro for life · until December 15</div>" in box
-    assert f'<span id="pl-price">${full}</span>' in box and 'action=buy&amp;item=padspan-pro-lifetime&amp;from=site"' in box
-    assert f"${launch}" not in box and f"{launch}.00" not in box and "November 30" not in box
+def test_the_december_lifetime_box_is_gone(html: str) -> None:
+    """Pro for life ended with December 15 (editions.js PRO_PASS_FROM), and the December 16 tidy took its box, its $168
+    and the year's old $45 out of the page and its German. What sells it on Boxing Day is its own box."""
+    catalog = (_ROOT / "site" / "i18n" / "de.json").read_text(encoding="utf-8")
+    page = _no_history(html)
+    for text in (page, catalog):
+        assert "pl-price" not in text and "pl-kick" not in text and "pl-later" not in text
+        assert not re.search(r"\$168|\b168 CAD|\$45\b|(?<![\d.,])45 CAD|until December 15|bis (?:zum )?15\. Dezember", text)
+    assert page.count("padspan-pro-lifetime") == 1
 
 
 def test_the_black_friday_bar_is_gone() -> None:
@@ -799,30 +789,17 @@ def _life_day_box(page: str) -> str:
     return _element(page, '<div id="pro-life-day"')
 
 
-def _without_until_pass(page: str) -> str:
-    """The page with every data-until-pass block cut out (the $168 lifetime box, the old prices), scripts
-    and all else kept: what the December 16 cleanup leaves. The Boxing Day pages must hold with and without them."""
-    while True:
-        m = re.search(r"<[a-zA-Z][a-zA-Z0-9]*\b[^<>]*\sdata-until-pass\b[^<>]*>", page)
-        if not m:
-            return page
-        page = page[:m.start()] + page[m.start():].replace(_element(page[m.start():], m.group(0)), "", 1)
-
-
-@pytest.fixture(scope="module", params=["as-is", "without-until-pass"])
-def life_pages(html: str, request) -> dict:
+@pytest.fixture(scope="module")
+def life_pages(html: str) -> dict:
     """Every page that sells Pro: the home page, the German one built from it the way deploy_site.py builds it, and
-    /pro/ in both languages; as they are, and as the December 16 cleanup leaves them (no data-until-pass blocks)."""
+    /pro/ in both languages."""
     from importlib.util import module_from_spec, spec_from_file_location
     spec = spec_from_file_location("build_site_de", _ROOT / "scripts" / "build_site_de.py")
     b = module_from_spec(spec)
     spec.loader.exec_module(b)
     pro = {lang: (_ROOT / "site" / "pro" / sub / "index.html").read_text(encoding="utf-8") for lang, sub in (("en", ""), ("de", "de"))}
     pages = {("home", "en"): html, ("home", "de"): b.build(html)[0], ("pro", "en"): pro["en"], ("pro", "de"): pro["de"]}
-    if request.param == "without-until-pass":
-        pages = {k: _without_until_pass(v) for k, v in pages.items()}
-        assert all('id="pro-lifetime"' not in v and "data-until-pass" not in re.sub(r"<script\b.*?</script>|<!--.*?-->", "", v, flags=re.S)
-                   for v in pages.values())
+    assert all('id="pro-lifetime"' not in v for v in pages.values())
     return pages
 
 
@@ -861,10 +838,8 @@ def test_the_boxing_day_box_is_one_day_at_99_on_every_page_that_sells_pro(life_p
         assert re.findall(r'<a class="btn primary" href="([^"]+)" rel="nofollow"', box) == [
             "https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site" + ("&amp;lang=de" if lang == "de" else "")]
         assert "<form" not in box and "<input" not in box, (where, lang)
-        # It sits before the two-year box (and after the December box while that is there).
+        # It sits before the two-year box.
         assert page.index('id="pro-life-day"') < page.index('id="pro-pass"')
-        if 'id="pro-lifetime"' in page:
-            assert page.index('id="pro-lifetime"') < page.index('id="pro-life-day"')
         # No structured data for the day.
         for ld in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S):
             assert "99" not in ld and "2026-12-26" not in ld, (where, lang)
@@ -951,7 +926,7 @@ def test_without_javascript_no_page_shows_the_day_or_boxing_week(life_pages: dic
         assert static.count(_LIFE_AHEAD[lang]) == (1 if where != "add-ons" else 0), (where, lang)
         assert not re.search(r"(?<![\d.,])\$?99(?:[.,]00)? CAD", rest), (where, lang)
         assert "Boxing" not in rest and "Zwischen den Jahren" not in rest and "Zwischen-den-Jahren" not in rest
-        assert "padspan-pro-lifetime" not in _without(_without(page, 'style="display:none'), "data-until-pass")
+        assert "padspan-pro-lifetime" not in _without(page, 'style="display:none')
 
 
 # A small DOM, enough for the site's switch scripts: getElementById, querySelectorAll with one [attr] or [attr="v"]
@@ -984,8 +959,8 @@ console.log(JSON.stringify(out));
 
 
 def _shown_at(page: str, times: dict) -> dict:
-    """The page's words as a visitor with JavaScript reads them at each moment: its own date switches (the December 16
-    one, the Boxing Day one and #addons') run in a small DOM with Date.now at that moment."""
+    """The page's words as a visitor with JavaScript reads them at each moment: its own date switches (the Boxing
+    Day one and #addons') run in a small DOM with Date.now at that moment."""
     import json
     import shutil
     import subprocess
@@ -1020,15 +995,13 @@ def _shown_at(page: str, times: dict) -> dict:
     tree = _Tree()
     tree.feed(_no_history(page))
     scripts = [s for s in re.findall(r"<script>(.*?)</script>", page, re.S)
-               if s.startswith(("(function(){if(Date.now()<Date.parse(", '(function(){var b=document.getElementById("pro-life-day")',
+               if s.startswith(('(function(){var b=document.getElementById("pro-life-day")',
                                 '(function(){var b=document.getElementById("addons")'))]
-    # The Boxing Day switch where Pro is sold, the #addons one where the add-ons are, and the December 16 one while
-    # it is there (the December 16 cleanup may take it out).
+    # The Boxing Day switch where Pro is sold, and the #addons one where the add-ons are.
     def count(start: str) -> int:
         return sum(x.startswith(start) for x in scripts)
     assert count('(function(){var b=document.getElementById("pro-life-day")') == ('id="pro-life-day"' in page), scripts
     assert count('(function(){var b=document.getElementById("addons")') == ("data-half-from" in page), scripts
-    assert count("(function(){if(Date.now()<Date.parse(") <= 1, scripts
     payload = json.dumps({"nodes": tree.nodes, "scripts": scripts, "times": times})
     r = subprocess.run([node, "-e", _FAKE_DOM], input=payload, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
@@ -1065,8 +1038,8 @@ def test_the_pages_switch_at_each_moment_pacific(life_pages: dict) -> None:
                 assert (_LIFE_BOX[lang][2] in words) == (label in day), at
                 # The line once; on the day the box's price and its sentence.
                 assert len(dollars) == (1 if label in ahead else 2 if label in day else 0), (at, dollars)
-                # The two-year box shows from December 16, and says there's no lifetime except on the day.
-                assert (_NO_LIFE[lang] in words) == (label != "dec15 23:59" and label not in day), at
+                # The two-year box says there's no lifetime except on the day.
+                assert (_NO_LIFE[lang] in words) == (label not in day), at
             else:
                 assert not dollars, at
             if where != "pro":

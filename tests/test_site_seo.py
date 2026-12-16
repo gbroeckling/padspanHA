@@ -1,23 +1,21 @@
 """What the site tells search engines for Black Friday 2026 (the owner's picks, 2026-11-26).
 
-* /pro/ sells Pro for life itself: the home page's own lifetime box, at $168 for every reader since the Dec 1
-  tidy (no script), and the two-year box that takes its place from December 16, copied, never retyped, and held to
-  the home page here (the German page to the German home page that scripts/build_site_de.py makes). Its
-  description quotes the lifetime price and its last day.
+* /pro/ sells two years of Pro: the home page's own two-year box, for every reader since the Dec 16 tidy (no
+  script), copied, never retyped, and held to the home page here (the German page to the German home page that
+  scripts/build_site_de.py makes). Its description quotes no price.
 * /add-ons/ says the sale and its last day in its title (60 characters at most, " | PadSpan HA" included),
   description and og: lines, as a Black Friday price with the price after it, never a "normally" (the owner,
   2026-11-27), and never names Advanced map creation or Robot vacuum before they go on sale. Each add-on's heading
   shows its price, and half of it in the sale, switched the way the home page's #addons box switches its prices
   (the owner, 2026-11-26).
-* Structured data only on the home page (PadSpan HA, free) and /pro/ (Pro for life's price). /add-ons/
+* Structured data only on the home page (PadSpan HA, free) and /pro/ (the two years' price). /add-ons/
   marks up no price: its prices switch in the browser.
 * Every date and price said here comes from the panel's one source, views/editions.js. Its moments are midnight
   Pacific (PST, UTC-8), the day boundary the site's dates are said in: a price valid "until November 30" ends at
   PRO_LIFETIME_LAUNCH_UNTIL, 2026-12-01T08:00:00Z.
 
-The owner's rule when quoting the offer: the lifetime price with its last day, and that lifetime keys already sold
-stay lifetime. Until November 30 that was both prices, $89 until then and $168 until December 15; from the Dec 1
-tidy (2026-12-01) only $168 until December 15, since a price that has ended is never quoted.
+The owner's rule: a price that has ended is never quoted. Pro for life ended with December 15 (but for Boxing Day,
+tests/test_site_claims.py), so its box, its $168 and its structured data left with the Dec 16 tidy (2026-12-16).
 """
 from __future__ import annotations
 
@@ -96,12 +94,6 @@ def _element(page: str, start: str) -> str:
     raise AssertionError(f"{start} never ends")
 
 
-_LAUNCH_SCRIPT = re.compile(r'<script>\(function\(\)\{var e=document\.getElementById\("pro-lifetime"\);')
-
-
-_PASS_SWITCH = re.compile(r'<script>\(function\(\)\{if\(Date\.now\(\)<Date\.parse\("([^"]+)"\)\)return;.*?</script>', re.S)
-
-
 @pytest.fixture(scope="module")
 def homes() -> dict[str, str]:
     """The home page, and the German one built from it the way scripts/deploy_site.py builds it."""
@@ -112,72 +104,29 @@ def homes() -> dict[str, str]:
     return {"en": en, "de": b.build(en)[0]}
 
 
-# --------------------------------------------------------------------- /pro/ sells Pro for life
-
-# The owner's rule: lifetime keys already sold stay lifetime (the changelog's words). The one sentence the home
-# page's box doesn't have; it follows the box's #pl-later words.
-_STAY = {"en": "Lifetime keys already sold stay lifetime. ",
-         "de": "Bereits verkaufte Lebenszeit-Lizenzen bleiben lebenslang gültig. "}
-
+# --------------------------------------------------------------------- /pro/ sells two years of Pro
 
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_pro_sells_pro_for_life_exactly_as_the_home_page_does(homes: dict, lang: str) -> None:
+def test_pro_sells_two_years_exactly_as_the_home_page_does(homes: dict, lang: str) -> None:
+    """The same box, shown to every reader: no block that went with December 15 (PRO_PASS_FROM), and no script for it."""
     home, pro = homes[lang], _read(_PRO[lang])
-    box = _element(pro, '<div id="pro-lifetime"')
-    later = _element(box, '<span id="pl-later"')
-    assert box.count(_STAY[lang]) == 1 and box.index(_STAY[lang]) > box.index(later), "said inside the #pl-later words"
-    assert _flat(box.replace(_STAY[lang], "")) == _flat(_element(home, '<div id="pro-lifetime"'))
-    # The Dec 1 tidy: the box reads $168 without a script, on both pages, and nothing switches it any more.
-    assert not _LAUNCH_SCRIPT.search(pro) and not _LAUNCH_SCRIPT.search(home)
-    assert "data-launch-until" not in pro and "data-launch-until" not in home
-    assert _flat(_element(pro, '<div id="pro-pass"')) == _flat(_element(home, '<div id="pro-pass"'))
-    # The December 16 switch: the home page's own, at the panel's moment, after every block it touches.
-    switch = [m.group(0) for m in _PASS_SWITCH.finditer(pro)]
-    assert len(switch) == 1 and _flat(switch[0]) == _flat(_PASS_SWITCH.search(home).group(0))
-    assert _PASS_SWITCH.search(pro).group(1) == _const("PRO_PASS_FROM")
-    assert pro.index(switch[0]) > max(m.start() for m in re.finditer(r"\sdata-(?:until|from)-pass\b", pro))
+    box = _element(pro, '<div id="pro-pass"')
+    assert _flat(box) == _flat(_element(home, '<div id="pro-pass"'))
+    assert "display:none" not in box and "padspan-pro-2year" in box
+    for page in (pro, home):
+        assert 'id="pro-lifetime"' not in page and "data-until-pass" not in page and "data-from-pass" not in page
+        assert "if(Date.now()<Date.parse(" not in page
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_pro_shows_the_lifetime_box_until_december_15_and_the_two_years_after(lang: str) -> None:
-    """Without JavaScript the page shows the lifetime box, at $168, until the Dec 16 tidy, as the home page does; the
-    switch takes the lifetime box away and shows two years."""
-    from tests.test_pricing_dec16 import _without
+def test_pro_quotes_no_ended_price(lang: str) -> None:
+    """The launch price and December's are over; the description (160 characters at most) quotes none at all."""
     pro = _read(_PRO[lang])
-    page = re.sub(r"<script\b.*?</script>|<!--.*?-->", "", pro, flags=re.S)
-    gone = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-until-pass\b[^<>]*>", page)
-    later = re.findall(r"<[a-zA-Z][a-zA-Z0-9]*\s[^<>]*\bdata-from-pass\b[^<>]*>", page)
-    assert len(gone) == 1 and 'id="pro-lifetime"' in gone[0] and "display:none" not in gone[0]
-    assert len(later) == 1 and 'id="pro-pass"' in later[0] and 'data-from-pass style="display:none;' in later[0]
-    # The Boxing Day box shows on its one day only (tests/test_site_claims.py).
-    before, after = _without(pro, "data-from-pass"), _without(_without(pro, "data-until-pass"), "data-life-from")
-    assert "padspan-pro-lifetime" in before and "padspan-pro-2year" not in before
-    assert "padspan-pro-lifetime" not in after and "padspan-pro-2year" in after
-
-
-def test_pro_quotes_the_offer_by_the_owners_rule() -> None:
-    """The lifetime price with its last day, and that lifetime keys already sold stay lifetime, in the box and in
-    the description (160 characters at most), each price and day the panel's. The launch price ended on November 30,
-    so no page quotes it any more."""
-    import html as htmllib
-    launch, full = _dollars("PRO_LIFETIME_LAUNCH_PRICE"), _dollars("PRO_LIFETIME_FULL_PRICE")
-    nov30, dec15 = _last_day("PRO_LIFETIME_LAUNCH_UNTIL"), _last_day("PRO_PASS_FROM")
-    assert (launch, full, nov30, dec15) == ("89", "168", date(2026, 11, 30), date(2026, 12, 15))
-    en, de = (_read(_PRO[lang]) for lang in ("en", "de"))
-    box_en = _flat(htmllib.unescape(re.sub(r"<[^>]+>", "", _element(en, '<div id="pro-lifetime"'))))
-    box_de = _flat(htmllib.unescape(re.sub(r"<[^>]+>", "", _element(de, '<div id="pro-lifetime"'))))
-    # The price with about what it is in euros and US dollars after it (tests/test_site_price_about.py).
-    assert box_en.startswith(f"PadSpan Pro for life · until {_en(dec15)} ${full} CAD (about €108 / US$117), once ")
-    assert _STAY["en"].strip() in box_en and f"${launch}" not in box_en
-    assert box_de.startswith(f"PadSpan Pro auf Lebenszeit · bis {_de(dec15)} {full} CAD (etwa 108 € / 117 US$), einmalig ")
-    assert _STAY["de"].strip() in box_de and f"{launch} CAD" not in box_de
-    desc_en, desc_de = _meta(en, "name", "description"), _meta(de, "name", "description")
-    assert len(desc_en) <= 160 and len(desc_de) <= 160
-    assert desc_en == (f"PadSpan Pro for life: ${full} CAD. This lifetime offer ends {_en(dec15, True)}. "
-                       "Lifetime keys already sold stay lifetime.")
-    assert desc_de == f"PadSpan Pro auf Lebenszeit: {full} CAD bis {_de(dec15, True)}. " + _STAY["de"].strip()
-    for page in (en, de):
-        assert f'"{launch}.00"' not in page, "an ended price in the page"
+    for name in ("PRO_LIFETIME_LAUNCH_PRICE", "PRO_LIFETIME_FULL_PRICE"):
+        price = _dollars(name)
+        assert not re.search(rf'\${price}\b|\b{price} CAD|"{price}\.00"', pro), price
+    desc = _meta(pro, "name", "description")
+    assert 80 <= len(desc) <= 160 and not re.search(r"\d\s?CAD|\$\s?\d", desc), desc
 
 
 # --------------------------------------------------------------------- /add-ons/ says the sale
@@ -368,35 +317,29 @@ def test_the_home_page_says_padspan_ha_is_free_software_and_the_german_page_says
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_pros_structured_data_is_pro_for_life_at_the_panels_prices_and_days(lang: str) -> None:
-    """$168 from December 1 (PRO_LIFETIME_LAUNCH_UNTIL) until the end of December 15 (PRO_PASS_FROM): the price the
-    page's lifetime box shows. The $89 launch offer ended on November 30 and left with the Dec 1 tidy, so search
-    engines never see an expired offer."""
+def test_pros_structured_data_is_two_years_at_the_panels_price(lang: str) -> None:
+    """$85 from December 16 (PRO_PASS_FROM), with no last day: the price the page's two-year box shows."""
     pro = _read(_PRO[lang])
     url = re.search(r'<link rel="canonical" href="([^"]+)">', pro).group(1)
-    full = f'{float(_dollars("PRO_LIFETIME_FULL_PRICE")):.2f}'
-    name = {"en": "PadSpan Pro for life", "de": "PadSpan Pro auf Lebenszeit"}[lang]
+    price = _dollars("PRO_PASS_PRICE")
+    name = {"en": "PadSpan Pro, two years", "de": "PadSpan Pro, zwei Jahre"}[lang]
     [data] = _jsonld(pro)
     assert data["@type"] == "Product" and data["name"] == "PadSpan Pro" and data["url"] == url
     assert data["image"] == _meta(pro, "property", "og:image")
     assert data["offers"] == [
-        {"@type": "Offer", "name": name, "price": full, "priceCurrency": "CAD",
-         "validFrom": _first_day("PRO_LIFETIME_LAUNCH_UNTIL").isoformat(),
-         "priceValidUntil": _last_day("PRO_PASS_FROM").isoformat(), "url": url}]
-    assert [o["price"] for o in data["offers"]] == ["168.00"]
-    assert re.search(rf'<span id="pl-price">\$?{int(float(full))}</span>', pro)
-    # The Dec 16 tidy is written down beside it.
-    head = _flat(pro[:pro.index("</head>")])
-    assert "The Dec 16 tidy" in head and _const("PRO_PASS_FROM") in head
-
+        {"@type": "Offer", "name": name, "price": f"{float(price):.2f}", "priceCurrency": "CAD",
+         "validFrom": _first_day("PRO_PASS_FROM").isoformat(), "url": url}]
+    assert [o["price"] for o in data["offers"]] == ["85.00"]
+    box = _element(pro, '<div id="pro-pass"')
+    assert re.search(rf">\$?{price} <small", box)
 
 
 _PRICE_KEYS = {"offers", "price", "lowPrice", "highPrice", "priceCurrency", "priceSpecification"}
 
 
 def test_only_the_pages_that_show_a_price_mark_one_up() -> None:
-    """Structured data must say what the page shows. The home page shows PadSpan HA is free and /pro/ shows Pro for
-    life's prices. No other page marks a price up: /add-ons/ shows its prices but switches them in the browser,
+    """Structured data must say what the page shows. The home page shows PadSpan HA is free and /pro/ shows the
+    two years' price. No other page marks a price up: /add-ons/ shows its prices but switches them in the browser,
     and no other page shows one (tests/test_site_guides.py)."""
     may = {_HOME, *_PRO.values()}
     for page in sorted(_SITE.rglob("*.html")):

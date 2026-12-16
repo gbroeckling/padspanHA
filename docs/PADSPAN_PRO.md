@@ -246,15 +246,12 @@ Buy a key at [padspan.traks.ca/#pro](https://padspan.traks.ca/#pro). Each is one
 the key is emailed to you automatically when it goes through, and nothing renews by itself. Prices
 are in Canadian dollars.
 
-- **PadSpan Pro for a year:** $45 CAD, until December 15, 2026.
-- **PadSpan Pro for life:** $89 CAD once at the launch price until November 30, 2026, then $168 CAD
-  until December 15, 2026. Pay with the email of a key you already have and that key becomes
-  lifetime.
-- **From December 16, 2026:** after December 15 there's no lifetime. PadSpan gets new releases every
-  week, and a one-off price doesn't keep that going, so Pro becomes $85 CAD for two years, or $49 CAD
-  a year. Every new PadSpan feature is included while it runs. Two years is one payment, and paying
-  with the email of a key you already have adds the two years to it. Lifetime keys already sold stay
-  lifetime.
+- **PadSpan Pro for a year:** $49 CAD.
+- **PadSpan Pro for two years:** $85 CAD, one payment. Paying with the email of a key you already have
+  adds the two years to it.
+
+Every new PadSpan feature is included while it runs. The lifetime offer ended December 15, 2026.
+Lifetime keys already sold stay lifetime.
 
 Add-on prices are in [their own sections](#just-want-one-thing-the-add-ons).
 
@@ -325,7 +322,7 @@ An add-on key covers up to three homes, with no usage-report rule.
 ## Get Pro free by testing it
 
 **Become a tester** (on the licence card, or under **Settings → Tracking → Help improve PadSpan**)
-gives you two years of PadSpan Pro free (one year if you join from December 16, 2026). The
+gives you a year of PadSpan Pro free. The
 anonymous usage report stays on for that time:
 it can't be turned off while the key runs (the key needs it on when you enter it). You're
 asked for an email and can add what you'd like to test. Before anything is sent you can see exactly

@@ -670,8 +670,10 @@ def test_the_panels_side() -> None:
                                            "in a few minutes.", "isErr": True}]
     L = out["links"]
     ref = "r=0123456789abcdef0123"
-    assert L["hrefs"][:2] == [f"https://traks.ca/license/?action=buy&item=padspan-pro-annual&{ref}&from=app",
-                              f"https://traks.ca/license/?action=buy&item=padspan-pro-lifetime&{ref}&from=app"]
+    # A year, then what is sold beside it that day: Pro for life until December 15 and on Boxing Day, else two years
+    # (which one at each moment: test_every_buy_link_is_one_the_licence_server_sells_then, with the clock set).
+    assert L["hrefs"][0] == f"https://traks.ca/license/?action=buy&item=padspan-pro-annual&{ref}&from=app"
+    assert L["hrefs"][1] in {f"https://traks.ca/license/?action=buy&item=padspan-pro-{item}&{ref}&from=app" for item in ("lifetime", "2year")}
     assert all(h.startswith("https://traks.ca/license/?action=buy&item=padspan-") and ref in h for h in L["hrefs"]), L["hrefs"]
     assert L["buyUrl"] == L["pitch"] == f"https://padspan.traks.ca/?{ref}#pro" and L["buyUrlNoKey"] == "https://padspan.traks.ca/#pro"
     assert L["buyLink"] == f"https://traks.ca/license/?action=buy&item=padspan-pro-2year&{ref}&lang=de&from=app"

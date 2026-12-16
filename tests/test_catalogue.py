@@ -226,7 +226,7 @@ def test_a_dump_of_every_window_is_cut_to_what_the_public_list_shows_then() -> N
 def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str) -> None:
     """Its address and nothing but action, item and from (and lang on a German page), each once; an item in the list
     (anything else is the server's "we don't sell this here" page); one link per item on a page, so a price has one
-    place (Pro for life has its one day's box besides); written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
+    place (Pro for life's is its one day's box); written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
     visits the server would count as clicks from the site."""
     page, german = pages[where], where in _GERMAN
     links = _links(page)
@@ -240,8 +240,8 @@ def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str)
         assert link["item"] in _CAT, f"{where}: {link['item']} is not in the licence server's list"
         assert "nofollow" in link["rel"], link["href"]
     items = [link["item"] for link in links]
-    twice = _links(_without(page, 'id="pro-life-day'))
-    assert len(twice) == len({link["item"] for link in twice}) == len(items) - 1 and items.count("padspan-pro-lifetime") == 2, items
+    assert len(items) == len(set(items)) and "padspan-pro-lifetime" in items, items
+    assert "padspan-pro-lifetime" not in [link["item"] for link in _links(_without(page, 'id="pro-life-day'))], items
     assert len(_load("build_site_de").buy_links(page)) == len(links) == page.count(_SERVER + "?action=buy&amp;"), where
     if where in _HOME:
         assert {name for name, it in _CAT.items() if it["windows"]} <= set(items), "the list sells an item the page has no button for"
@@ -271,14 +271,15 @@ def test_a_buy_link_keeps_the_buttons_look(pages: dict) -> None:
 
 
 def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(pages: dict) -> None:
-    """At each date of the list and of the pages, a second before it and at it: every Buy link a page shows is for an
+    """At each date of the list and of the pages from December 16 on (the pages' own words since the December 16 tidy), a
+    second before it and at it: every Buy link a page shows is for an
     item on sale then (never the server's "isn't on sale now" page), the first price in its box is what the server
     charges for that click, and the home page, English and German, shows a Buy link for every item the list sells
     then (an item put on sale in the list alone, or on the page alone, fails here). An add-on with a price for who
     holds its pair says that price in its box. And every amount a page shows then, the release history aside, is the
     price of a window that has not ended: a price that is over is never quoted."""
-    moments = _moments(pages)
-    assert {_ts("2026-12-16T07:59:59Z"), _ts("2026-12-16T08:00:00Z"), _ts("2026-12-26T08:00:00Z"),
+    moments = [t for t in _moments(pages) if t >= _ts("2026-12-16T08:00:00Z")]
+    assert {_ts("2026-12-16T08:00:00Z"), _ts("2026-12-26T07:59:59Z"), _ts("2026-12-26T08:00:00Z"),
             _ts("2026-12-27T08:00:00Z"), _ts("2027-01-02T08:00:00Z")} <= set(moments)
     for t in moments:
         listed = {item: float(_price(item, t)) for item in _CAT if _price(item, t) is not None}
@@ -304,16 +305,15 @@ def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(p
 
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_pros_search_offer_is_a_price_of_the_list_for_its_days(lang: str) -> None:
-    """/pro/'s structured data quotes one price with its first and last day (Pacific days, as the site says dates):
-    the list's price for Pro for life from that day's start to that day's end."""
+    """/pro/'s structured data quotes one price with its first day (a Pacific day, as the site says dates): the list's
+    price for two years of Pro from that day's start, at every later date the list has, and not a second before it."""
     page = (_SITE / "pro" / ("de" if lang == "de" else "") / "index.html").read_text(encoding="utf-8")
     [data] = [json.loads(b) for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)]
-    pacific = timezone(timedelta(hours=-8))
-    for offer in data["offers"]:
-        first = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=pacific).timestamp()
-        end = (datetime.fromisoformat(offer["priceValidUntil"]) + timedelta(days=1)).replace(tzinfo=pacific).timestamp()
-        assert _price("padspan-pro-lifetime", first) == _price("padspan-pro-lifetime", end - 1) == float(offer["price"]), offer
-        assert _price("padspan-pro-lifetime", end) != float(offer["price"]), "the offer's last day is the price's last"
+    [offer] = data["offers"]
+    first = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=timezone(timedelta(hours=-8))).timestamp()
+    ends = [_ts(w[k]) for item in _CAT.values() for w in item["windows"] for k in ("from", "until") if w[k]]
+    assert _price("padspan-pro-2year", first - 1) is None and "priceValidUntil" not in offer
+    assert {_price("padspan-pro-2year", t) for t in [first, *(t for t in ends if t > first)]} == {float(offer["price"])}
 
 
 # --------------------------------------------------------------------- nothing pays PayPal from the page

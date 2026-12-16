@@ -301,7 +301,7 @@ def test_the_report_says_invites_can_come_back_with_it():
     if "the complete list:" not in readme:
         pytest.skip("this README only summarises the report (the Bright derivation's)")
     assert "**Invites.**" in readme and "never the email" in readme
-    assert "Testers get PadSpan Pro free for two years" in readme
+    assert "Testers get PadSpan Pro free for a year, sent by email" in readme
     assert "invites houses that report" in (_CC / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
     assert "The developer may invite an install that reports" in (_VIEWS / "settings.js").read_text(encoding="utf-8")
 

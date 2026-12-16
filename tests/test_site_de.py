@@ -86,13 +86,13 @@ def test_both_pages_name_each_other(b, pages) -> None:
 def test_it_sells_exactly_what_the_english_page_sells(b, pages) -> None:
     """The English page's Buy links, each with lang=de and nothing else changed, so the licence server's pages are
     German and PayPal returns the buyer to /de/; no PayPal form on either page. Only the link's text is German.
-    Pro for life is $168 in the page itself since the Dec 1 tidy, with no switch."""
+    Pro for life's Buy link is the Boxing Day box's since the December 16 tidy."""
     en, de, _ = pages
     assert len(b.buy_links(en)) >= 4 and all("lang=" not in link for link in b.buy_links(en))
     assert b.buy_links(de) == [link + "&amp;lang=de" for link in b.buy_links(en)]
     assert b.buy_links(en)[0] == "https://traks.ca/license/?action=buy&amp;item=padspan-pro-annual&amp;from=site"
     assert b.paypal_forms(en) == [] and b.paypal_forms(de) == []
-    assert '<span id="pl-price">168</span>' in de and "data-launch-until" not in de
+    assert 'id="pro-lifetime"' not in de and "data-launch-until" not in de
     for text in ("PadSpan Pro mit PayPal kaufen", "PadSpan Pro auf Lebenszeit mit PayPal kaufen",
                  "Zwei Jahre PadSpan Pro mit PayPal kaufen", "Kaufen"):
         assert re.search(r'<a class="btn (?:primary|ghost)" href="https://traks\.ca/license/\?action=buy&amp;[^"]*" [^>]*>'
