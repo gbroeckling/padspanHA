@@ -290,8 +290,8 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/motion_reconnects` | – | – | `motion_reconnects.py` | Subscription: {entity_id: {"at", "last_changed"}} now, then on every change. |
 | `padspan_ha/movement_history_get` | `device` (optional), `limit` (optional) | – | `websocket.py` | Return recent movement history entries. |
 | `padspan_ha/my_apple_devices` | – | – | `ws_companion.py` | The signed-in user's own iPhones and iPads, from the Companion app registrations they made (each mobile_app entry holds the user_id that re… |
-| `padspan_ha/notify_services_list` | – | – | `ws_notify.py` | Discover all available HA notification services/entities. |
-| `padspan_ha/notify_test` | `email` (optional), `service` (optional), `key` (optional) | – | `ws_notify.py` | Send a test notification exactly as a Follow alert is sent (presence_coordinator.async_send_follow_notify): to the chosen target only, auto… |
+| `padspan_ha/notify_services_list` | `email` (optional) | – | `ws_notify.py` | Discover all available HA notification services/entities. |
+| `padspan_ha/notify_test` | `email` (optional), `service` (optional), `key` (optional) | – | `ws_notify.py` | Send a test notification exactly as a Follow alert is sent (presence_coordinator.async_send_follow_alert): to the chosen target only, else… |
 | `padspan_ha/object_evict` | `key` | always | `ws_calibration.py` | Evict a single object from the coordinator's smoothed state cache. |
 | `padspan_ha/object_label_delete` | `address` | with Enhanced security | `ws_objects.py` | Remove the user label for a BLE MAC address. |
 | `padspan_ha/object_label_list` | – | – | `ws_objects.py` | Return all stored object labels from ObjectStore + DeviceRegistry. |

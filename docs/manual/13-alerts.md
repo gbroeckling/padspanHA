@@ -68,7 +68,11 @@ Tell you when a device moves from room to room, arrives home, or leaves.
    - **Your phone**: pick it under **Notify service** (the Companion app's notify target). No email
      is needed.
    - **Email**: type the address under **Email address**, and leave **Notify service** on
-     **Auto-detect**, or pick your mail service.
+     **Auto-detect**, or pick your mail service. With Auto-detect, a line under the address says
+     where alerts really go. A mail service that can be told an address sends them there; a mail
+     entity can't be told one, so it is used only when it is named after that address. If nothing
+     can send to it, the alert still goes out, through the first mail service there is, else the
+     first notify service, and the line and **Send Test** say so.
 4. Tick what you want to hear about. In Basic: **Alert me when … moves**, **… arrives home**,
    **… leaves**. In Advanced: **Alert on every room change for "…"**, **Alert when "…" arrives
    home**, **Alert when "…" leaves**, and **Only alert for these rooms (unchecked = all):** to watch
@@ -178,7 +182,9 @@ off**. It saves as soon as you tick or untick it.
 - **Where it goes**: to every phone and email address your Follow alerts are set to send to (see
   above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
   goes: a mail notify service first, else the first notify service Home Assistant has. With no
-  notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so.
+  notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
+  typed in Follow with **Auto-detect** isn't used for alarms, which then go where Auto-detect takes
+  them: to have them at that address too, pick your mail service by name beside it.
 - An alarm that latched before this notification existed, or while it was off, sends nothing when
   it clears.
 

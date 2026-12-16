@@ -77,7 +77,7 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
     ("presence_coordinator.py", "async_send_follow_notify", "services.async_call"):
         (OWN, "follow_target_allowed(preferred)",
          "follow alerts: sends a notification through the notify service the user chose"),
-    ("presence_coordinator.py", "async_send_follow_notify._send", "services.async_call"):
+    ("presence_coordinator.py", "_async_notify", "services.async_call"):
         (OWN, "await carry(hass, svc, target, payload, link)",
          "the same alert, with the page it is about where its target can carry one (alert_link.carry: the target "
          "itself, or the chosen phone's own notify service)"),

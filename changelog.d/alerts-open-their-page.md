@@ -8,5 +8,6 @@
 - **A link to a PadSpan screen works while PadSpan is open.** A link such as `/padspan-ha?view=guests` did nothing when PadSpan was already on the screen; now it opens that screen, every time you use it.
 
 ### Fixed
+- **An email address typed for a Follow alert is where the alert goes.** With Notify service left on Auto-detect, PadSpan sent the alert to the first mail service Home Assistant had and never looked at the address. Now a line under the address says where alerts really go, and so does Send Test. If no mail service can send to that address, the alert still goes out the way it did before, and you are told. Alerts with no address typed go where they always went, and so do leak, smoke, gas, CO, robovac and Vacation Mode notices.
 - **Changing a running guest stay keeps where its notices go.** If that phone wasn't in the list just then, or the list hadn't loaded yet, saving the stay switched its notices to a Home Assistant notification.
 - **The robovac's card closes when you go to another page.** Opened from the Atlas, it stayed on top of the page you went to from a notification.

@@ -132,7 +132,11 @@ can't see what happens after Home Assistant has taken the message, on the way to
 <li><b>Your phone</b>: pick it under <b>Notify service</b> (the Companion app's notify target). No email
 is needed.</li>
 <li><b>Email</b>: type the address under <b>Email address</b>, and leave <b>Notify service</b> on
-<b>Auto-detect</b>, or pick your mail service.</li>
+<b>Auto-detect</b>, or pick your mail service. With Auto-detect, a line under the address says
+where alerts really go. A mail service that can be told an address sends them there; a mail
+entity can't be told one, so it is used only when it is named after that address. If nothing
+can send to it, the alert still goes out, through the first mail service there is, else the
+first notify service, and the line and <b>Send Test</b> say so.</li>
 </ul></li>
 <li>Tick what you want to hear about. In Basic: <b>Alert me when … moves</b>, <b>… arrives home</b>,
 <b>… leaves</b>. In Advanced: <b>Alert on every room change for "…"</b>, <b>Alert when "…" arrives
@@ -231,7 +235,9 @@ it reads dry, or <b>cleared</b> when someone resets it. Never twice, even across
 <li><b>Where it goes</b>: to every phone and email address your Follow alerts are set to send to (see
 above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
 goes: a mail notify service first, else the first notify service Home Assistant has. With no
-notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so.</li>
+notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
+typed in Follow with <b>Auto-detect</b> isn't used for alarms, which then go where Auto-detect takes
+them: to have them at that address too, pick your mail service by name beside it.</li>
 <li>An alarm that latched before this notification existed, or while it was off, sends nothing when
 it clears.</li>
 </ul>

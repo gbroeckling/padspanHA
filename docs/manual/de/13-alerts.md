@@ -71,7 +71,12 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
    - **Dein Handy**: Wähle es unter **Benachrichtigungsdienst** (das notify-Ziel der Companion
      App). Eine E-Mail ist nicht nötig.
    - **E-Mail**: Gib die Adresse unter **E-Mail-Adresse** ein und lass **Benachrichtigungsdienst** auf
-     **Automatisch**, oder wähle deinen Maildienst.
+     **Automatisch**, oder wähle deinen Maildienst. Mit Automatisch sagt eine Zeile unter der
+     Adresse, wohin die Alarme wirklich gehen. Ein Maildienst, dem man eine Adresse nennen kann,
+     schickt sie dorthin; einer Mail-Entität kann man keine nennen, also wird sie nur genommen, wenn
+     sie nach dieser Adresse benannt ist. Kann nichts dorthin senden, geht der Alarm trotzdem raus,
+     über den ersten Maildienst, den es gibt, sonst über den ersten notify-Dienst, und die Zeile und
+     **Test senden** sagen es.
 4. Hak an, worüber du informiert werden willst. In Einfach: **Melde mir, wenn … sich bewegt**,
    **… nach Hause kommt**, **… geht**. In Erweitert: **Bei jedem Raumwechsel von „…“ melden**,
    **Melden, wenn „…“ nach Hause kommt**, **Melden, wenn „…“ geht**, und
@@ -176,7 +181,10 @@ PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, w
 (zurückgesetzt, oder nach 2 Tagen). Ist der Sensor nach 2 Tagen noch nass, kommt einmal **PadSpan:
 Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Sie geht dorthin,
 wohin deine Follow-Meldungen gehen; ein- und ausschalten unter **Einstellungen → Atlas → Atlas —
-Mapped Light Control**. Die Benachrichtigung ist auf Englisch.
+Mapped Light Control**. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
+**Automatisch** eingetippt ist, gilt nicht für diese Alarme: Sie gehen dann dorthin, wohin
+Automatisch sie schickt. Sollen sie auch an diese Adresse gehen, wähle daneben deinen Maildienst beim
+Namen.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.

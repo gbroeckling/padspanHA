@@ -136,7 +136,12 @@ Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.</p>
 <li><b>Dein Handy</b>: Wähle es unter <b>Benachrichtigungsdienst</b> (das notify-Ziel der Companion
 App). Eine E-Mail ist nicht nötig.</li>
 <li><b>E-Mail</b>: Gib die Adresse unter <b>E-Mail-Adresse</b> ein und lass <b>Benachrichtigungsdienst</b> auf
-<b>Automatisch</b>, oder wähle deinen Maildienst.</li>
+<b>Automatisch</b>, oder wähle deinen Maildienst. Mit Automatisch sagt eine Zeile unter der
+Adresse, wohin die Alarme wirklich gehen. Ein Maildienst, dem man eine Adresse nennen kann,
+schickt sie dorthin; einer Mail-Entität kann man keine nennen, also wird sie nur genommen, wenn
+sie nach dieser Adresse benannt ist. Kann nichts dorthin senden, geht der Alarm trotzdem raus,
+über den ersten Maildienst, den es gibt, sonst über den ersten notify-Dienst, und die Zeile und
+<b>Test senden</b> sagen es.</li>
 </ul></li>
 <li>Hak an, worüber du informiert werden willst. In Einfach: <b>Melde mir, wenn … sich bewegt</b>,
 <b>… nach Hause kommt</b>, <b>… geht</b>. In Erweitert: <b>Bei jedem Raumwechsel von „…“ melden</b>,
@@ -231,7 +236,10 @@ Einstellungen (meldet er dann Nässe, kommt sein Alarm sofort).</p>
 (zurückgesetzt, oder nach 2 Tagen). Ist der Sensor nach 2 Tagen noch nass, kommt einmal <b>PadSpan:
 Leak alarm still on</b>, und <b>PadSpan: Leak alarm ended</b>, sobald er trocken meldet. Sie geht dorthin,
 wohin deine Follow-Meldungen gehen; ein- und ausschalten unter <b>Einstellungen → Atlas → Atlas —
-Mapped Light Control</b>. Die Benachrichtigung ist auf Englisch.</p>
+Mapped Light Control</b>. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
+<b>Automatisch</b> eingetippt ist, gilt nicht für diese Alarme: Sie gehen dann dorthin, wohin
+Automatisch sie schickt. Sollen sie auch an diese Adresse gehen, wähle daneben deinen Maildienst beim
+Namen.</p>
 <p>Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.</p>
 <h2 id="deine-alarmanlage-am-notfallknopf">Deine Alarmanlage am Notfallknopf</h2>

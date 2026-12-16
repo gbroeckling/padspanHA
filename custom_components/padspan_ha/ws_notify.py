@@ -10,6 +10,8 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+from typing import Any
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
@@ -19,7 +21,10 @@ from .quiet_errors import note as _quiet_error
 _LOGGER = logging.getLogger(__name__)
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/notify_services_list"})
+@websocket_api.websocket_command({
+    "type": "padspan_ha/notify_services_list",
+    vol.Optional("email"): str,          # an address typed for a Follow alert: goes_to says where it really goes
+})
 @websocket_api.async_response
 async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
     """Discover all available HA notification services/entities.
@@ -114,10 +119,14 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         "notify_services_list result: %s (has_send_message=%s)",
         result, has_send_message,
     )
-    connection.send_result(msg["id"], {
-        "services": result,
-        "has_send_message": has_send_message,
-    })
+    out: dict[str, Any] = {"services": result, "has_send_message": has_send_message}
+    if msg.get("email"):
+        from .presence_coordinator import address_route  # noqa: PLC0415
+        try:
+            out["goes_to"] = address_route(hass, msg["email"])
+        except Exception:  # noqa: BLE001 — the form says nothing then
+            _quiet_error("ws_notify:goes_to")
+    connection.send_result(msg["id"], out)
 
 
 @websocket_api.websocket_command(
@@ -131,19 +140,20 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     """Send a test notification exactly as a Follow alert is sent
-    (presence_coordinator.async_send_follow_notify): to the chosen target
-    only, auto-picked only when none is chosen, as alerts are. Its own send
+    (presence_coordinator.async_send_follow_alert): to the chosen target
+    only, else to the address typed, else auto-picked, as alerts are; the
+    answer says whether it went to that address (to_address). Its own send
     code fell back to auto-pick for any choice it did not recognise, so the
     Test passed for a renamed phone that alerts never reach, and never tried
     another integration's service (telegram_bot.send_message) that they use.
     """
     from .alert_link import follow_page  # noqa: PLC0415
-    from .presence_coordinator import FollowNotifyNotSent, async_send_follow_notify  # noqa: PLC0415
+    from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
     chosen = str(msg.get("service") or "").strip()
     try:
-        used = await async_send_follow_notify(
+        used, to_address = await async_send_follow_alert(
             hass, chosen, email, "PadSpan HA — Test Notification",
             "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.",
             context=connection.context(msg), link=follow_page(hass, str(msg.get("key") or "").strip()),
@@ -178,4 +188,4 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         return
     _LOGGER.info("PadSpan test notification sent via %s", used)
     bump(hass, "follow_test_sent")
-    connection.send_result(msg["id"], {"ok": True, "service": used})
+    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address})

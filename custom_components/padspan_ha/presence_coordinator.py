@@ -95,6 +95,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -754,14 +755,126 @@ def follow_target_allowed(target: str) -> bool:
     return dom == "notify" or (svc == "send_message" and dom != "script")
 
 
+async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
+    """One call to a notify service, with `link` where its target can carry
+    one (alert_link.carry). target: the service's name, or the entity's id."""
+    from .alert_link import _bump, carry  # noqa: PLC0415
+    linked = await carry(hass, svc, target, payload, link)
+    if linked:
+        try:
+            await hass.services.async_call("notify", *linked, **call)
+            _bump(hass, "alert_link_sent")
+            return
+        except Exception:  # noqa: BLE001
+            # Not blocking, so a call raises only before it runs: nothing
+            # went out, and it goes now as it did before there were links.
+            _quiet_error("presence:alert_link_refused")
+            _bump(hass, "alert_link_refused")
+    await hass.services.async_call("notify", svc, payload, **call)
+
+
+def _auto_targets(hass: HomeAssistant) -> list[tuple[str, str, dict[str, Any]]]:
+    """What an alert with no target chosen tries, in order, mail/smtp first:
+    (notify service, its name or the entity's id, the data that names it)."""
+    from .alert_link import is_mail  # noqa: PLC0415
+    services = hass.services.async_services().get("notify", {})
+    out: list[tuple[str, str, dict[str, Any]]] = []
+    if "send_message" in services:
+        out += [("send_message", s.entity_id, {"entity_id": s.entity_id}) for s in hass.states.async_all("notify")]
+    out += [(svc, svc, {}) for svc in services if svc != "send_message"]
+    out.sort(key=lambda t: 0 if is_mail(t[1]) else 1)
+    return out
+
+
+# ── An address typed for a Follow alert, with no target chosen ──────────────
+# Auto-detect took the first mail target there is and never looked at the
+# address. A legacy mail service is told it ("target", as a chosen one is). A
+# notify entity can't be told one: it is used only when its own name says it is
+# the mailbox at that address.
+
+_ADDRESS_RE = re.compile(r"[^\s@<>()\[\],;:\"']+@[^\s@<>()\[\],;:\"']+")
+
+
+def _is_mailbox_of(hass: HomeAssistant, entity_id: str, address: str, names: set[str]) -> bool:
+    """Whether a notify entity is, as far as can be told, the mailbox at this
+    address: the first of its names that has an address in it has this one and
+    no other, or, with none, its id is made of it (`names`)."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from .alert_link import is_mail  # noqa: PLC0415
+    entry = er.async_get(hass).async_get(entity_id)
+    if not is_mail(f"{entity_id} {getattr(entry, 'platform', '')}"):
+        return False
+    shown = (getattr(hass.states.get(entity_id), "attributes", None) or {}).get("friendly_name")
+    for text in (getattr(entry, "name", None), getattr(entry, "original_name", None), shown):
+        told = {a.lower().rstrip(".") for a in _ADDRESS_RE.findall(text)} if isinstance(text, str) else set()
+        if told:
+            return told == {address}
+    return entity_id.split(".", 1)[1] in names
+
+
+def address_targets(hass: HomeAssistant, address: str) -> list[tuple[str, str, dict[str, Any]]]:
+    """The ones of _auto_targets that can send to this address, its own
+    mailbox first; none when nothing here can, as far as can be told."""
+    address = address.strip()
+    if not _ADDRESS_RE.fullmatch(address):
+        return []
+    from .alert_link import is_mail  # noqa: PLC0415
+    low = address.lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", low).strip("_")
+    names = {slug, *(f"{w}_{slug}" for w in ("mail", "email", "smtp", "gmail", "google_mail"))}
+    own, able = [], []
+    for svc, label, data in _auto_targets(hass):
+        if data:
+            if _is_mailbox_of(hass, label, low, names):
+                own.append((svc, label, data))
+        elif svc in names:                            # Gmail's service is named after its account
+            own.append((svc, label, {"target": address}))
+        # Mailgun's service takes a target and mails its own fixed one all the same.
+        elif is_mail(svc) and "mailgun" not in svc and not svc.startswith("mobile_app_"):
+            able.append((svc, label, {"target": address}))
+    return own + able
+
+
+def address_route(hass: HomeAssistant, address: str) -> dict[str, Any]:
+    """Where a Follow alert with this address and no target chosen goes, for
+    the alert's form: {service: "" when nothing can send, to_address}."""
+    reach = address_targets(hass, address)
+    first = next(iter(reach or _auto_targets(hass)), None)
+    return {"service": first[1] if first else "", "to_address": bool(reach)}
+
+
+async def async_send_follow_alert(
+    hass: HomeAssistant, preferred: str, email: str, title: str, message: str,
+    context: Any = None, *, link: str = "",
+) -> tuple[str, bool]:
+    """A Follow alert, and Follow's Test: (what it was sent through, whether
+    it went to the address typed for it with no target chosen). Where nothing
+    here can send to that address it goes as it always did
+    (async_send_follow_notify), never lost; the form says so (address_route).
+    The notices that only borrow Follow's targets (an alarm, Vacation Mode)
+    call async_send_follow_notify themselves and are picked for as ever."""
+    if email and not preferred:
+        try:
+            reach = address_targets(hass, email)
+        except Exception:  # noqa: BLE001
+            _quiet_error("presence:address_targets")
+            reach = []
+        for svc, label, data in reach:
+            try:
+                await _async_notify(hass, svc, label, {"title": title, "message": message, **data}, link, context=context)
+                return label, True
+            except Exception:  # noqa: BLE001 — the next one, else as it always went
+                _quiet_error("presence:address_send")
+    return await async_send_follow_notify(hass, preferred, email, title, message, context, link=link), False
+
+
 async def async_send_follow_notify(
     hass: HomeAssistant, preferred: str, email: str, title: str, message: str,
     context: Any = None, *, blocking: bool = False, link: str = "",
 ) -> str:
-    """Send one Follow alert: the one dispatch the alerts
-    (PresenceCoordinator._send_follow_notify) and Follow's Test button
-    (ws_notify_test) share, so a Test that passes is an alert that arrives.
-    A chosen target is tried as a notify entity (send_message), a legacy
+    """Send one alert: the one dispatch Follow's alerts and its Test button
+    (both through async_send_follow_alert) share with every other notice, so a
+    Test that passes is an alert that arrives. A chosen target is tried as a notify entity (send_message), a legacy
     notify service, then another integration's send service — and only it.
     With none chosen, the notify targets are auto-picked, mail/smtp first.
     `context` is the person's who asked (the Test button), so Home Assistant
@@ -770,29 +883,13 @@ async def async_send_follow_notify(
     and Home Assistant does not write the failed call, message and all, to
     its log (Tell a person, tell.py); alerts are sent as they always were.
     `link`: the page the alert is about, a path in Home Assistant, carried as
-    the target can (alert_link.carry). Not with `blocking`: see _send.
+    the target can (alert_link.carry). Not with `blocking`: see _async_notify.
     Returns what it was sent through; raises FollowNotifyNotSent."""
     services = hass.services.async_services().get("notify", {})
     has_send_message = "send_message" in services
     entity_ids = [s.entity_id for s in hass.states.async_all("notify")]
     alert_data: dict[str, Any] = {"title": title, "message": message}
     wait: dict[str, Any] = {"blocking": True} if blocking else {}
-    from .alert_link import _bump, carry, is_mail  # noqa: PLC0415
-
-    async def _send(svc: str, target: str, payload: dict[str, Any]) -> None:
-        linked = await carry(hass, svc, target, payload, link)
-        if linked:
-            try:
-                await hass.services.async_call("notify", *linked, context=context, **wait)
-                _bump(hass, "alert_link_sent")
-                return
-            except Exception:  # noqa: BLE001
-                # Not blocking, so a call raises only before it runs: nothing
-                # went out, and it goes now as it did before there were links.
-                _quiet_error("presence:alert_link_refused")
-                _bump(hass, "alert_link_refused")
-        await hass.services.async_call("notify", svc, payload, context=context, **wait)
-
     if preferred and not follow_target_allowed(preferred):
         raise FollowNotifyNotSent("not_allowed", f"{preferred} is not a notification target")
     if preferred:
@@ -809,13 +906,14 @@ async def async_send_follow_notify(
                 # Message, title and the entity only: send_message refuses any
                 # other key ("extra keys not allowed @ data['target']"), so an
                 # email filled in as well failed every alert to the entity.
-                await _send("send_message", preferred, {**alert_data, "entity_id": preferred})
+                await _async_notify(hass, "send_message", preferred, {**alert_data, "entity_id": preferred}, link, context=context, **wait)
                 return preferred
             except Exception as err:  # noqa: BLE001 — reported below
                 last_err = err
         if slug and slug != "send_message" and slug in services:
             try:
-                await _send(slug, slug, {**alert_data, "target": email} if email else alert_data)
+                await _async_notify(hass, slug, slug, {**alert_data, "target": email} if email else alert_data, link,
+                                    context=context, **wait)
                 return slug
             except Exception:  # noqa: BLE001
                 _quiet_error("presence:follow_notify_service")
@@ -840,20 +938,13 @@ async def async_send_follow_notify(
         if last_err is not None:
             raise FollowNotifyNotSent("send_failed", f"{preferred}: {last_err}")
         raise FollowNotifyNotSent("not_found", f"{preferred} is not in Home Assistant")
-    auto_targets: list[tuple[str, str, dict[str, Any]]] = []
-    for eid in entity_ids:
-        if has_send_message:
-            auto_targets.append(("send_message", eid, {**alert_data, "entity_id": eid}))
-    for svc in services:
-        if svc != "send_message":
-            auto_targets.append((svc, svc, alert_data))
+    auto_targets = _auto_targets(hass)
     if not auto_targets:
         raise FollowNotifyNotSent("no_notify", "no notify services available in HA")
-    auto_targets.sort(key=lambda t: 0 if is_mail(t[1]) else 1)
     last_auto_err: Exception | None = None
-    for svc_name, label, payload in auto_targets:
+    for svc_name, label, data in auto_targets:
         try:
-            await _send(svc_name, label, payload)
+            await _async_notify(hass, svc_name, label, {**alert_data, **data}, link, context=context, **wait)
             return label
         except Exception as err:  # noqa: BLE001 — the next one is tried
             last_auto_err = err
@@ -5682,8 +5773,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         (on_arrive/on_depart) both call, so the three alert types can never
         disagree about how a notification actually gets sent, or drift
         apart as one is fixed and the other forgotten. It sends through
-        async_send_follow_notify, as Follow's Test button does: the
-        configured target only, else auto-detection (preferring mail/smtp). Returns
+        async_send_follow_alert, as Follow's Test button does: the
+        configured target only, else to the address typed, else
+        auto-detection (preferring mail/smtp). Returns
         whether it sent. cooldown_suffix keys the 60s per-device throttle
         by ALERT TYPE, not just device — a room-change alert and an arrival
         alert commonly fire in the same poll for a newly-arrived device,
@@ -5702,7 +5794,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         preferred = cfg.get("notify_service") or ""
         try:
             from .alert_link import follow_page  # noqa: PLC0415
-            await async_send_follow_notify(self.hass, preferred, email, title, message, link=follow_page(self.hass, key))
+            await async_send_follow_alert(self.hass, preferred, email, title, message, link=follow_page(self.hass, key))
             sent = True
         except FollowNotifyNotSent as err:
             _LOGGER.warning("Follow alert not sent via %s: %s", preferred or "auto-detect", err)

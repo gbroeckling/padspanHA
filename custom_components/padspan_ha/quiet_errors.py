@@ -172,6 +172,8 @@ alert_link:bump
 alert_link:carry
 alert_link:follow_page
 alert_link:shut_out
+presence:address_send
+presence:address_targets
 presence:alert_link_refused
 ai_usage:bump
 ai_usage:check_warning
@@ -886,6 +888,7 @@ ws_maps:update_beacons_removed
 ws_maps:update_calibration
 ws_maps:import_area_names
 ws_maps:update_old_map
+ws_notify:goes_to
 ws_notify:services_list
 ws_objects:label_delete_cross
 ws_objects:label_delete_registry
