@@ -124,10 +124,19 @@ for (const v of ["nonsense", "constructor", "", "toString"]) {
     live: { snapshot: { objects: { list: [keys, phone] }, ble: { radios: [], advertisements: [] } } },
     _followRequest: "ps_1", _notifyServices: ["notify.mobile_app_pixel"],
     followAlertConfig: { "irk:secret": { notify_service: "notify.mobile_app_pixel" } } };
-  const root = FOLLOW.render({ state, toast: (m) => toasts.push(m), hass: { states: {}, user: { is_admin: true } },
+  const draw = () => FOLLOW.render({ state, toast: (m) => toasts.push(m), hass: { states: {}, user: { is_admin: true } },
     helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button") }),
     actions: orAny({ wsCall: async (type, d) => { sent.push([type, d]); return {}; } }) });
+  let root = draw();
   check("follow-by-id", state.followAddr === "irk:secret" && toasts.length === 0, { addr: state.followAddr, toasts });
+  // A link from before, by the device's key, its address or its name.
+  for (const old of ["ble:x", "BLE:X", "x", "Keys"]) {
+    state.followAddr = "irk:secret"; state._followRequest = old;
+    draw();
+    check("follow-old-link", state.followAddr === "ble:x" && toasts.length === 0, { old, addr: state.followAddr, toasts });
+  }
+  state.followAddr = "irk:secret";
+  root = draw();
   root._all().find(n => n.localName === "button" && n.textContent === "Send Test")?.click();
   await new Promise(r => globalThis._realSetTimeout(r, 20));
   const test = sent.find(s => s[0] === "padspan_ha/notify_test");

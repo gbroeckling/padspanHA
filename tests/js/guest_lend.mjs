@@ -30,18 +30,21 @@ const stay = (id, start, target, ended = null) => ({ id, pid: `ps_${id}`, name: 
 
 /** The page with these stays; press a button, read the dialog's target, save it. services: what the list offers now
  *  (loaded: the page had it already; else it comes after the dialog has opened). */
-async function lend({ sessions = [], services = [PIXEL, OTHER], loaded = true, press = "Lend to a guest", pick, name = "Sam" }) {
+async function lend({ sessions = [], services = [PIXEL, OTHER], loaded = true, never = false, press = "Lend to a guest", pick, name = "Sam" }) {
   const data = { enabled: true, tags: [{ pid: "ps_free", label: "Spare", session: null }], sessions, candidates: [] };
   const before = JSON.stringify(data), sent = [];
   let body = null;
   const state = { view: "guests", model: { areas: [] }, _guests: { data, ts: Date.now() }, ...(loaded ? { _notifyServices: services } : {}) };
   const root = G.render({ state, hass: { user: { is_admin: true } }, toast() {}, helpers: { el, errorText: String },
-    actions: { renderRooms() {}, openModal: (_t, b) => { body = b; }, closeModal() {}, wsCall: async () => ({ services }),
+    actions: { renderRooms() {}, openModal: (_t, b) => { body = b; }, closeModal() {}, wsCall: () => (never ? new Promise(() => {}) : Promise.resolve({ services })),
       callWS: async (m) => { sent.push(m); return m.type === "padspan_ha/guests_get" ? JSON.parse(before) : {}; } } });
   const button = (n, words) => n._all().find(b => b.localName === "button" && b.textContent === words);
   button(root, press).click();
   await wait();
   const select = body._all().find(n => n.localName === "select");
+  // A browser's <select>: a value that is none of its options leaves it on nothing, and reads "".
+  const is = (v) => (select.children.some(c => c.getAttribute("value") === v) ? v : "");
+  select.value = is(select.value);
   const opened = { target: select.value, offered: select.children.map(o => o.getAttribute("value")) };
   const untouched = JSON.stringify(data) === before && sent.length === 0;
   if (pick !== undefined) select.value = pick;
@@ -65,5 +68,12 @@ const out = {
   picked: await lend({ sessions: [running], pick: OTHER }),
   // A stay that is running keeps its own, whatever a newer one uses.
   change: await lend({ sessions: [stay("a", 100, OTHER), stay("b", 300, PIXEL, 400)], press: "Change" }),
+  // Its phone not in the list just now, or the list not here yet (or never): saving keeps it, and another can be picked.
+  changeGone: await lend({ sessions: [stay("a", 100, OTHER)], services: [PIXEL], press: "Change" }),
+  changeGoneLater: await lend({ sessions: [stay("a", 100, OTHER)], services: [PIXEL], loaded: false, press: "Change" }),
+  changeNoList: await lend({ sessions: [stay("a", 100, OTHER)], loaded: false, never: true, press: "Change" }),
+  changePicked: await lend({ sessions: [stay("a", 100, OTHER)], services: [PIXEL], press: "Change", pick: PIXEL }),
+  changeToHa: await lend({ sessions: [stay("a", 100, OTHER)], press: "Change", pick: "" }),
+  changeHa: await lend({ sessions: [stay("a", 100, "")], press: "Change" }),
 };
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

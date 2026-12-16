@@ -167,8 +167,10 @@ screens:send
 presence:heldout_job_rooms
 adaptive_store:summary
 alert_link:address
+alert_link:atlas_page
 alert_link:bump
 alert_link:carry
+alert_link:follow_page
 alert_link:shut_out
 presence:alert_link_refused
 ai_usage:bump

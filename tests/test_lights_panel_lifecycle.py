@@ -428,6 +428,14 @@ def test_the_beacon_alarms_link_opens_that_robovacs_card(result) -> None:
     assert c["listenersLeft"] == 0
 
 
+def test_the_robovacs_card_never_stays_over_the_next_page(result) -> None:
+    """It lies over the page (document.body). A notice tapped while it is open left it over Guests, or over the very Atlas
+    a leak alarm had just opened."""
+    over = result["cardLink"]["over"]
+    assert {k: v for k, v in over.items() if v == 1} == {"same": 1, "reopened": 1, "redrawn": 1}, over
+    assert {k for k, v in over.items() if v == 0} == {"leakAlarm", "guests", "back", "disconnected", "goneFirst", "overviewToGuests"}
+
+
 def test_the_link_opens_the_card_on_the_overviews_atlas_too(result) -> None:
     c = result["cardLink"]
     assert c["overview"] == {"cards": 1, "address": "http://ha.local/padspan-ha?view=overview"}

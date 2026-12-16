@@ -13,8 +13,8 @@ Assistant: follow_page, atlas_page, GUESTS_PAGE) and asks carry() what to send f
   mail       the full address on a last line of its own, where Home Assistant has an address reached from outside.
   the rest   nothing: the alert goes as it always did.
 
-Home Assistant's own notifications take Markdown (in_notification). A link never decides whether an alert goes: what
-can't be worked out here leaves the link out.
+Home Assistant's own notifications take Markdown (in_notification). A link never decides whether an alert goes, or to
+whom: what fails here, or leaves any doubt about whose phone it is, leaves the link out ("" is no link).
 """
 from __future__ import annotations
 
@@ -32,24 +32,33 @@ def _settings(hass: Any) -> dict[str, Any]:
 
 
 def atlas_page(hass: Any, **query: str) -> str:
-    """The Atlas, or the Overview while the Atlas's own page is switched off (as panel.py registers it)."""
-    if _settings(hass).get("lights_panel_enabled"):
-        return "/padspan-lights" + (f"?{urlencode(query)}" if query else "")
-    return f"/padspan-ha?{urlencode({'view': 'overview', **query})}"
+    """The Atlas, or the Overview while the Atlas's own page is switched off (as panel.py registers it). "" on an error."""
+    try:
+        if _settings(hass).get("lights_panel_enabled"):
+            return "/padspan-lights" + (f"?{urlencode(query)}" if query else "")
+        return f"/padspan-ha?{urlencode({'view': 'overview', **query})}"
+    except Exception:  # noqa: BLE001 — the alert goes without its link
+        _quiet_error("alert_link:atlas_page")
+        return ""
 
 
 def follow_page(hass: Any, key: str) -> str:
-    """Follow on one device (panel.js ?follow=). A phone followed by its Bluetooth key has that key, a secret, as its
-    object key: it never goes into a mail or a push, so the link names the phone's PadSpan ID instead."""
-    if key.lower().startswith("irk:"):
+    """Follow on one device (panel.js ?follow=), named by its PadSpan ID. Its key is its Bluetooth address, and a link
+    goes out through a push service or a mail server: the key only for a device with no ID, and never an IRK phone's,
+    whose key is its secret Bluetooth key. "" on an error."""
+    try:
         reg = (hass.data.get(DOMAIN) or {}).get(DATA_DEVICE_REGISTRY)
-        key = (reg.resolve(key) if reg is not None else None) or ""
-    return f"/padspan-ha?follow={quote(key, safe='')}" if key else "/padspan-ha?view=follow"
+        name = reg.resolve(key) if key and reg is not None else None
+        name = name or ("" if key.lower().startswith("irk:") else key)
+        return f"/padspan-ha?follow={quote(name, safe='')}" if name else "/padspan-ha?view=follow"
+    except Exception:  # noqa: BLE001 — the alert goes without its link
+        _quiet_error("alert_link:follow_page")
+        return ""
 
 
 def in_notification(message: str, link: str) -> str:
     """The text of one of Home Assistant's own notifications, with its link (Markdown)."""
-    return f"{message}\n\n[Open in PadSpan]({link})"
+    return f"{message}\n\n[Open in PadSpan]({link})" if link else message
 
 
 def is_mail(name: str) -> bool:
@@ -58,21 +67,23 @@ def is_mail(name: str) -> bool:
 
 
 def _phones(hass: Any, svc: str) -> list[Any]:
-    """The Companion App's phones whose notify service this is."""
+    """The Companion App's phones whose notify service this is, as Home Assistant names it: after the name the app has
+    for the phone, never the name it was given in Home Assistant. A phone handed on keeps its old name in the app, so
+    the given name can be another phone's service."""
     from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
-    from .ws_companion import mobile_app_notify_service  # noqa: PLC0415
+    from homeassistant.util import slugify  # noqa: PLC0415
     return [d for d in dr.async_get(hass).devices.values()
-            if any(i[0] == "mobile_app" for i in d.identifiers) and mobile_app_notify_service(hass, d) == svc]
+            if any(i[0] == "mobile_app" for i in d.identifiers) and slugify(f"mobile_app_{d.name}") == svc]
 
 
 def _phone_service(hass: Any, entity_id: str) -> str | None:
-    """The notify service of the phone behind a notify entity. None when it is no phone, or when two phones go by one
-    name: the service may be the other one's."""
+    """The notify service of the phone behind a notify entity, only when it is that phone's beyond doubt: named after the
+    app's own name for it, and no other phone goes by that name. None otherwise, or when it is no phone."""
     from .tell import _phone_device  # noqa: PLC0415
     from .ws_companion import mobile_app_notify_service  # noqa: PLC0415
     device = _phone_device(hass, entity_id)
     svc = mobile_app_notify_service(hass, device) if device is not None else None
-    return svc if svc and len(_phones(hass, svc)) == 1 else None
+    return svc if svc and [d.id for d in _phones(hass, svc)] == [device.id] else None
 
 
 async def _shut_out(hass: Any, svc: str) -> bool:

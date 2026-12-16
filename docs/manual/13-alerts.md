@@ -37,8 +37,9 @@ Tap a PadSpan notification on your phone and the Home Assistant app opens the pa
 | A guest notice | **Guests** |
 | Yesterday at home | **Traceback** on that day |
 
-It works while PadSpan is already open, too. With the Atlas's own page switched off, the Atlas ones
-open the **Overview**. **Send Test** in Follow carries the same link, so you can try the tap.
+It works while PadSpan is already open, too. **Send Test** in Follow carries the same link, so you can
+try the tap. With the Atlas's own page switched off, the Atlas ones open the **Overview** instead, and
+no robovac card opens there (unless your Overview is the Atlas: **Show the Atlas as Overview**).
 
 - **Email**: the address is on the last line of the message, if Home Assistant has an address that
   works from outside your home (**Settings → System → Network**, or Home Assistant Cloud). Without
@@ -47,10 +48,15 @@ open the **Overview**. **Send Test** in Follow carries the same link, so you can
 - **Anything else** (Telegram, a notify group and so on) gets the message as before, with no link.
 - With **Who sees PadSpan** set to administrators only ([chapter 21](21-users-and-security.md)), a phone
   signed in as someone who isn't an administrator gets the message without the link, because the page
-  wouldn't open for them.
+  wouldn't open for them. An email still carries the address, because PadSpan can't tell who reads it;
+  the page opens only for an administrator.
+- **A phone picked as a notify entity** gets the link only when PadSpan is sure which phone it is. Two
+  phones with the same name in the app, or a phone handed on and renamed in Home Assistant, can leave a
+  doubt: then the message goes to the phone you picked, without the link.
 - A message sent with **Tell a person** has no link.
 
-If a phone won't take the link, the message is sent again at once without it.
+If Home Assistant refuses a message with its link, PadSpan sends it again at once without the link. It
+can't see what happens after Home Assistant has taken the message, on the way to the phone.
 
 ## Movement alerts (Follow)
 
@@ -271,8 +277,8 @@ When you lend a guest tag (**Guests → Lend to a guest**; guest tags are on in
 
 - **Tell me when they arrive** and **Tell me when they leave** start ticked.
 - **Send notices to**: a phone or other notify target, or **A Home Assistant notification**. A new
-  stay starts with the one the last stay used, as long as it is still in the list; the first one
-  starts with **A Home Assistant notification**.
+  stay starts with the one the last stay used, as long as it is still in the list. With no stay before
+  it, or finished stays not kept at all, it starts with **A Home Assistant notification**.
 - **Quiet hours**: no arrive or leave notices then. Off-limits notices still come.
 
 Every one of these also fires the `padspan_ha_guest` event. The [Guest tags guide](../GUEST_TAGS_GUIDE.md)

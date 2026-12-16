@@ -103,9 +103,10 @@ Seite, um die es geht:</p>
   <tr><td>Gestern zu Hause</td><td><b>Traceback</b> an diesem Tag</td></tr>
 </table>
 </div>
-<p>Das geht auch, während PadSpan schon offen ist. Ist die eigene Seite des Atlas ausgeschaltet, öffnen
-die Atlas-Hinweise die <b>Übersicht</b>. <b>Test senden</b> in Folgen trägt denselben Link, so kannst du das
-Antippen ausprobieren.</p>
+<p>Das geht auch, während PadSpan schon offen ist. <b>Test senden</b> in Folgen trägt denselben Link, so
+kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschaltet, öffnen die
+Atlas-Hinweise stattdessen die <b>Übersicht</b>, und dort öffnet sich keine Karte des Saugroboters (außer
+deine Übersicht ist der Atlas: <b>Den Atlas als Übersicht zeigen</b>).</p>
 <ul>
 <li><b>E-Mail</b>: Die Adresse steht in der letzten Zeile der Nachricht, wenn Home Assistant eine Adresse
 hat, die von außerhalb deines Zuhauses funktioniert (<b>Einstellungen → System → Netzwerk</b>, oder
@@ -115,10 +116,16 @@ Home Assistant Cloud). Ohne eine solche Adresse hat die Nachricht keinen Link.</
 ohne Link.</li>
 <li>Steht <b>Wer PadSpan sieht</b> auf nur Administratoren (<a href="/manual/users-and-security/de/">Kapitel 21</a>), bekommt
 ein Handy, auf dem jemand ohne Administratorrechte angemeldet ist, die Nachricht ohne den Link, denn
-die Seite ließe sich dort nicht öffnen.</li>
+die Seite ließe sich dort nicht öffnen. Eine E-Mail trägt die Adresse trotzdem, denn PadSpan weiß
+nicht, wer sie liest; die Seite öffnet sich nur für einen Administrator.</li>
+<li><b>Ein Handy, das als notify-Entität gewählt ist</b>, bekommt den Link nur, wenn PadSpan sicher ist,
+welches Handy es ist. Zwei Handys mit demselben Namen in der App, oder ein weitergegebenes Handy, das
+in Home Assistant umbenannt wurde, können einen Zweifel lassen: Dann geht die Nachricht ohne den Link
+an das Handy, das du gewählt hast.</li>
 <li>Eine Nachricht mit <b>Nachricht an eine Person</b> hat keinen Link.</li>
 </ul>
-<p>Nimmt ein Handy den Link nicht an, wird die Nachricht sofort noch einmal ohne ihn geschickt.</p>
+<p>Lehnt Home Assistant eine Nachricht mit ihrem Link ab, schickt PadSpan sie sofort noch einmal ohne den
+Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.</p>
 <h2 id="bewegungsalarme-folgen">Bewegungsalarme (Folgen)</h2>
 <p>Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht.</p>
 <ol>
@@ -324,8 +331,8 @@ Hinweise:</p>
 <li><b>Tell me when they arrive</b> und <b>Tell me when they leave</b> sind am Anfang angehakt.</li>
 <li><b>Send notices to</b>: ein Handy oder ein anderes notify-Ziel, oder
 <b>A Home Assistant notification</b>. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
-Aufenthalts, solange es noch in der Liste steht; der erste beginnt mit
-<b>A Home Assistant notification</b>.</li>
+Aufenthalts, solange es noch in der Liste steht. Gab es keinen davor, oder werden beendete
+Aufenthalte gar nicht aufbewahrt, beginnt er mit <b>A Home Assistant notification</b>.</li>
 <li><b>Quiet hours</b>: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
 kommen trotzdem.</li>
 </ul>

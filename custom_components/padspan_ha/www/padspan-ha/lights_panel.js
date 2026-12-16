@@ -1130,7 +1130,7 @@ class PadSpanLightsApp extends HTMLElement {
   }
   _openRobovac(robot){
     return import(`./views/robovac_card.js${STAMP}`)
-      .then(m=>m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) },
+      .then(m=>this.isConnected === false ? null : m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) },
         robot ? { lines: [], robot } : { lines: [], pick: true }))
       .catch(err=>console.warn("PadSpan: robovac_card failed to load", err));
   }
@@ -2227,6 +2227,11 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel
     if(this._rcard) this._rcard.stop();            // the robot's card reads nothing for a page that has gone
     if(this._vcard) this._vcard.stop();            // nor the visitors list (it starts again when the page comes back)
+    // The robovac's full card, over the page, goes with it. Not as the panel's Overview, which is moved between redraws:
+    // there it goes when the route changes (robovac_card.js).
+    if(!this._embedded && document.querySelector(".ps-robovac-card")){
+      import(`./views/robovac_card.js${STAMP}`).then(m=>m.closeRobovacCard()).catch(()=>{});
+    }
     clearTimeout(this._emergArmTimer);
   }
 }

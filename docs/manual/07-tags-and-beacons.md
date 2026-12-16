@@ -158,7 +158,8 @@ On the tag, choose **Lend to a guest**:
 - **Tell me when they arrive**, **Tell me when they leave**.
 - **Staying here (a house-sitter)**: counts as someone home for Vacation Mode.
 - **Send notices to**: a phone or another notify target, or **A Home Assistant notification**. It
-  starts with the one the last stay used, as long as it is still in the list.
+  starts with the one the last stay used, as long as it is still in the list and finished stays are
+  kept (see above).
 - **Quiet hours**: no arrive or leave notices then. Off-limits notices still come.
 
 Tell your guest the tag is tracked, and lend it only if they agree. A beacon doesn't warn anyone the

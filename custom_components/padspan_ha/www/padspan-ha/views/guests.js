@@ -264,9 +264,13 @@ function _lendModal(ctx, el, tag, existing) {
   // is still in the list.
   const last = ((ctx.state._guests.data || {}).sessions || []).reduce((a, s) => (a && (a.start || 0) >= (s.start || 0) ? a : s), null);
   const lastTarget = (last && last.opts && last.opts.notify_target) || "";
+  // A running stay's own is there from the start, in the list or not, and stays chosen unless the person picks another.
+  const own = (existing && o.notify_target) || "";
+  if (own) target.appendChild(el("option", { value: own }, own));
+  target.value = own;
   const fill = (list) => {
-    for (const svc of list || []) target.appendChild(el("option", { value: svc }, svc));
-    target.value = existing ? o.notify_target || "" : (list || []).includes(lastTarget) ? lastTarget : "";
+    for (const svc of list || []) if (svc !== own) target.appendChild(el("option", { value: svc }, svc));
+    if (!existing && (list || []).includes(lastTarget)) target.value = lastTarget;
   };
   if (Array.isArray(ctx.state._notifyServices) && ctx.state._notifyServices.length) fill(ctx.state._notifyServices);
   else ctx.actions.wsCall("padspan_ha/notify_services_list", {}).then(r => { ctx.state._notifyServices = (r && r.services) || []; fill(ctx.state._notifyServices); }).catch(() => {});

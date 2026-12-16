@@ -10,7 +10,9 @@ while PadSpan is open, is tests/js/alert_links.mjs (PadSpan) and tests/js/lights
 """
 from __future__ import annotations
 
+import itertools
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -39,7 +41,8 @@ _NODE = shutil.which("node")
 
 ADDR = "AA:BB:CC:DD:EE:FF"
 KEY = f"ble:{ADDR}"
-FOLLOW = "/padspan-ha?follow=ble%3AAA%3ABB%3ACC%3ADD%3AEE%3AFF"
+PID = "ps_0a1b2c3d4e5f"
+FOLLOW = f"/padspan-ha?follow={PID}"
 GUESTS = "/padspan-ha?view=guests"
 OUTSIDE = "https://ha.example.org"
 
@@ -76,7 +79,9 @@ class House:
         hass.config_entries.async_get_entry = lambda e: SimpleNamespace(
             domain="mobile_app", data={"user_id": e.replace("entry_", "user_")})
         hass.auth.async_get_user = AsyncMock(side_effect=lambda u: users[u])
+        from homeassistant import util
         from homeassistant.helpers import device_registry as dr, entity_registry as er
+        monkeypatch.setattr(util, "slugify", lambda s: re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_"), raising=False)
         entries = {e: SimpleNamespace(entity_id=e, platform=p, device_id=d) for e, (p, d) in entities.items()}
         monkeypatch.setattr(er, "async_get", lambda _h: SimpleNamespace(async_get=entries.get), raising=False)
         monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devices, async_get=devices.get), raising=False)
@@ -141,6 +146,39 @@ async def test_a_phone_whose_own_service_is_not_certain_keeps_its_entity(monkeyp
     await h.send("notify.pixel")
     assert h.calls == [("notify", "send_message", {"title": "PadSpan", "message": "Sam arrived", "entity_id": "notify.pixel"})]
     assert h.counted == []
+
+
+async def test_a_phone_handed_on_never_gets_another_persons_alert(monkeypatch):
+    """Home Assistant names a phone's service after the name the app has for it. Phones handed on in a family keep that
+    old name in the app and get a new one in Home Assistant, which is then another phone's service."""
+    from homeassistant.helpers import device_registry as dr
+    own = {"a": "mobile_app_alex_phone", "b": "mobile_app_jordan_phone", "c": "mobile_app_sam_phone"}
+    given = {"a": ("Alex phone", "Jordan phone"), "b": ("Jordan phone", "Sam phone"), "c": ("Sam phone", None)}
+    devices = {d: SimpleNamespace(id=d, name=name, name_by_user=by, identifiers={("mobile_app", f"id_{d}")},
+                                  config_entries={f"entry_{d}"}) for d, (name, by) in given.items()}
+    linked = 0
+    for services in itertools.permutations(own.values()):
+        h = House(monkeypatch, services=services, entities={f"notify.{d}": ("mobile_app", d) for d in devices})
+        monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devices, async_get=devices.get))
+        for d in devices:
+            h.calls.clear()
+            await h.send(f"notify.{d}")
+            (call,) = h.calls
+            assert call[1] in (own[d], "send_message"), (services, d)
+            assert call[1] != "send_message" or (call[2]["entity_id"] == f"notify.{d}" and "data" not in call[2])
+            linked += call[1] == own[d]
+    assert linked, "the one whose name never changed is still linked"
+
+
+async def test_another_phone_of_the_same_name_in_the_app_is_a_doubt_too(monkeypatch):
+    """Renamed in Home Assistant or not: the service is one of the two's, and there is no telling whose."""
+    from homeassistant.helpers import device_registry as dr
+    devices = {d: SimpleNamespace(id=d, name="Pixel", name_by_user=by, identifiers={("mobile_app", f"id_{d}")}, config_entries=set())
+               for d, by in (("pixel", None), ("other", "Kitchen tablet"))}
+    h = House(monkeypatch, services=("mobile_app_kitchen_tablet", "mobile_app_pixel"), entities=PIXEL_ENTITY)
+    monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devices, async_get=devices.get))
+    await h.send("notify.pixel")
+    assert [c[1] for c in h.calls] == ["send_message"]
 
 
 @pytest.mark.parametrize("target,service", [("notify.mobile_app_pixel", "mobile_app_pixel"), ("notify.pixel", "send_message")])
@@ -231,6 +269,15 @@ async def test_administrators_only_leaves_the_link_out_for_someone_who_is_none(m
 
 # ── where each alert goes ───────────────────────────────────────────────────
 
+class Ids:
+    """The device registry: a device's PadSpan ID by its key."""
+    def __init__(self, **ids):
+        self.ids = ids
+
+    def resolve(self, key):
+        return self.ids.get(key)
+
+
 async def _follow(monkeypatch, key=KEY, reg=None):
     """One device arriving, leaving and moving, its alerts sent to a phone."""
     h = House(monkeypatch)
@@ -248,23 +295,46 @@ async def _follow(monkeypatch, key=KEY, reg=None):
 
 
 async def test_arrived_left_and_moved_open_follow_on_that_device(monkeypatch):
-    h = await _follow(monkeypatch)
+    """By its PadSpan ID: its key is its Bluetooth address, and the link goes out of the house."""
+    h = await _follow(monkeypatch, reg=Ids(**{KEY: PID}))
     assert [c[2]["title"] for c in h.calls] == ["PadSpan: Keys arrived", "PadSpan: Keys left", "PadSpan: Keys moved"]
-    assert h.links() == [tap(FOLLOW)] * 3
+    assert h.links() == [tap(FOLLOW)] * 3 and ADDR not in json.dumps(h.calls)
+    # No ID for it: its key then, as ?follow= has always taken it.
+    for reg in (None, Ids()):
+        h = await _follow(monkeypatch, reg=reg)
+        assert h.links() == [tap("/padspan-ha?follow=ble%3AAA%3ABB%3ACC%3ADD%3AEE%3AFF")] * 3
 
 
 async def test_a_phones_bluetooth_key_never_leaves_in_a_link(monkeypatch):
     """An IRK phone's object key IS its secret Bluetooth key: with it anyone can follow the phone."""
     secret = "irk:00112233445566778899aabbccddeeff"
-    reg = SimpleNamespace(resolve=lambda k: "ps_0a1b2c3d4e5f" if k == secret else None)
-    h = await _follow(monkeypatch, key=secret, reg=reg)
-    assert h.links() == [tap("/padspan-ha?follow=ps_0a1b2c3d4e5f")] * 3
-    assert "00112233" not in json.dumps(h.calls)
-    assert AL.follow_page(h.hass, "irk:unknown") == "/padspan-ha?view=follow"
+    h = await _follow(monkeypatch, key=secret, reg=Ids(**{secret: PID}))
+    assert h.links() == [tap(FOLLOW)] * 3
+    h = await _follow(monkeypatch, key=secret, reg=Ids())
+    assert h.links() == [tap("/padspan-ha?view=follow")] * 3 and "00112233" not in json.dumps(h.calls)
+
+
+async def test_a_page_that_cannot_be_built_never_costs_an_alert(monkeypatch):
+    """The page is worked out before the sender's own guard: an error there lost the alarm, unsent."""
+    monkeypatch.setattr(WO, "_entity_area_name", lambda _h, _e: "Kitchen")
+    h = await _follow(monkeypatch, reg=SimpleNamespace(resolve=MagicMock(side_effect=RuntimeError("not loaded"))))
+    assert len(h.calls) == 3 and h.links() == [None] * 3
+    h = House(monkeypatch)
+    h.alerts_to(("notify.mobile_app_pixel", ""))
+    monkeypatch.setattr(AL, "_settings", MagicMock(side_effect=RuntimeError("no settings")))
+    sends = {"leak": lambda: FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"}),
+             "beacon": lambda: RB.BeaconEngine._tell_tag_off(SimpleNamespace(hass=h.hass, _rid=lambda: "1"), "Hall"),
+             "vacation": lambda: VM.async_notify_turned_off(h.hass, {"how": "reset"}, 1_791_938_025.0)}
+    for name, send in sends.items():
+        h.calls.clear()
+        await send()
+        assert len(h.calls) == 1 and h.links() == [None], name
+    assert len(h.notes) == 1 and "[Open in PadSpan]" not in h.notes[0][1]
 
 
 async def test_the_test_button_carries_the_link_an_alert_would(monkeypatch):
     h = House(monkeypatch)
+    h.hass.data[DOMAIN][DATA_DEVICE_REGISTRY] = Ids(**{KEY: PID})
     conn = MagicMock()
     await ws_notify.ws_notify_test(h.hass, conn, {"id": 1, "service": "notify.mobile_app_pixel", "key": KEY})
     assert h.links() == [tap(FOLLOW)] and h.counted == ["alert_link_sent", "follow_test_sent"]
@@ -356,6 +426,6 @@ def run():
 
 @pytest.mark.parametrize("case", [
     "load-guests", "open-guests", "open-guests-again", "open-after-load", "unrelated-route", "other-page", "unknown-view",
-    "not-there", "tab", "follow", "follow-by-id", "test-sends-key"])
+    "not-there", "tab", "follow", "follow-by-id", "follow-old-link", "test-sends-key"])
 def test_the_panel_follows_the_link(run, case):
     assert run.get(case) is True, json.dumps(run.get(case), indent=2)

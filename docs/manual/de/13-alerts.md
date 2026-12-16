@@ -37,9 +37,10 @@ Seite, um die es geht:
 | Ein Hinweis zu einem Gast | **Gäste** |
 | Gestern zu Hause | **Traceback** an diesem Tag |
 
-Das geht auch, während PadSpan schon offen ist. Ist die eigene Seite des Atlas ausgeschaltet, öffnen
-die Atlas-Hinweise die **Übersicht**. **Test senden** in Folgen trägt denselben Link, so kannst du das
-Antippen ausprobieren.
+Das geht auch, während PadSpan schon offen ist. **Test senden** in Folgen trägt denselben Link, so
+kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschaltet, öffnen die
+Atlas-Hinweise stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
+deine Übersicht ist der Atlas: **Den Atlas als Übersicht zeigen**).
 
 - **E-Mail**: Die Adresse steht in der letzten Zeile der Nachricht, wenn Home Assistant eine Adresse
   hat, die von außerhalb deines Zuhauses funktioniert (**Einstellungen → System → Netzwerk**, oder
@@ -49,10 +50,16 @@ Antippen ausprobieren.
   ohne Link.
 - Steht **Wer PadSpan sieht** auf nur Administratoren ([Kapitel 21](21-users-and-security.md)), bekommt
   ein Handy, auf dem jemand ohne Administratorrechte angemeldet ist, die Nachricht ohne den Link, denn
-  die Seite ließe sich dort nicht öffnen.
+  die Seite ließe sich dort nicht öffnen. Eine E-Mail trägt die Adresse trotzdem, denn PadSpan weiß
+  nicht, wer sie liest; die Seite öffnet sich nur für einen Administrator.
+- **Ein Handy, das als notify-Entität gewählt ist**, bekommt den Link nur, wenn PadSpan sicher ist,
+  welches Handy es ist. Zwei Handys mit demselben Namen in der App, oder ein weitergegebenes Handy, das
+  in Home Assistant umbenannt wurde, können einen Zweifel lassen: Dann geht die Nachricht ohne den Link
+  an das Handy, das du gewählt hast.
 - Eine Nachricht mit **Nachricht an eine Person** hat keinen Link.
 
-Nimmt ein Handy den Link nicht an, wird die Nachricht sofort noch einmal ohne ihn geschickt.
+Lehnt Home Assistant eine Nachricht mit ihrem Link ab, schickt PadSpan sie sofort noch einmal ohne den
+Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.
 
 ## Bewegungsalarme (Folgen)
 
@@ -278,8 +285,8 @@ Hinweise:
 - **Tell me when they arrive** und **Tell me when they leave** sind am Anfang angehakt.
 - **Send notices to**: ein Handy oder ein anderes notify-Ziel, oder
   **A Home Assistant notification**. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
-  Aufenthalts, solange es noch in der Liste steht; der erste beginnt mit
-  **A Home Assistant notification**.
+  Aufenthalts, solange es noch in der Liste steht. Gab es keinen davor, oder werden beendete
+  Aufenthalte gar nicht aufbewahrt, beginnt er mit **A Home Assistant notification**.
 - **Quiet hours**: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
   kommen trotzdem.
 

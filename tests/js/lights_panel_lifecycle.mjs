@@ -1193,20 +1193,21 @@ if (Cls) {
 // Home Assistant only changes the route and says so (location-changed). Opened once per link, on this page's own links.
 const cardLink = {};
 if (Cls) {
-  const listeners = new Set();
+  const listeners = { "location-changed": new Set(), popstate: new Set() };
   const realAdd = globalThis.addEventListener, realRemove = globalThis.removeEventListener;
-  globalThis.addEventListener = (t, fn) => { if (t === "location-changed") listeners.add(fn); };
-  globalThis.removeEventListener = (t, fn) => { if (t === "location-changed") listeners.delete(fn); };
+  globalThis.addEventListener = (t, fn) => { if (listeners[t]) listeners[t].add(fn); };
+  globalThis.removeEventListener = (t, fn) => { if (listeners[t]) listeners[t].delete(fn); };
   const loc = { href: "http://ha.local/", get pathname() { return new URL(this.href).pathname; }, get search() { return new URL(this.href).search; } };
   globalThis.location = loc;
-  globalThis.history = { state: null, replaceState(s, _t, url) { this.state = s; loc.href = new URL(url, loc.href).href; } };
+  globalThis.history = { state: null, replaceState(s, _t, url) { this.state = s; if (url) loc.href = new URL(url, loc.href).href; } };
   // The card is a module of its own: its import lands a moment after the page's own work.
   const settle = async () => { for (let i = 0; i < 4; i++) { await flush(); await new Promise(r => globalThis._realSetTimeout(r, 15)); } };
-  const said = () => { for (const fn of [...listeners]) fn(); };
-  const tap = async (url) => { loc.href = "http://ha.local" + url; said(); await settle(); };
+  const said = (ev = "location-changed") => { for (const fn of [...listeners[ev]]) fn(); };
+  // A link followed: a new entry in the browser's history, with no state of ours, then Home Assistant says so.
+  const tap = async (url) => { loc.href = "http://ha.local" + url; history.state = null; said(); await settle(); };
   const settings = { ...BASE, atlas_layout_v2: true, pro_has_key: true, vacuum_import_enabled: true };
   const open = async (url, { more = {}, embedded = false } = {}) => {
-    loc.href = "http://ha.local" + url;
+    loc.href = "http://ha.local" + url; history.state = null;
     document.body.children.length = 0;
     const hass = makeHass({ settings: { ...settings, ...more } });
     const real = hass.callWS, asked = [];
@@ -1225,8 +1226,37 @@ if (Cls) {
   try {
     let p = await open("/padspan-lights?card=robovac&robot=2");
     cardLink.load = { cards: p.cards(), robot: p.asked[0], address: loc.href };
-    p.done();
-    cardLink.listenersLeft = listeners.size;
+    p.done(); await settle();
+    cardLink.listenersLeft = listeners["location-changed"].size + listeners.popstate.size;
+
+    // The card over the page. Whatever opened it, it goes with the page it was opened on.
+    const over = cardLink.over = {};
+    const opened = async (url, o) => { const q = await open(url, o); await q.el._openRobovac("1"); await settle(); return q; };
+    p = await opened("/padspan-lights");
+    said(); said("popstate"); await settle();                             // the route reported again; a dialog closed over it
+    over.same = p.cards();
+    await tap("/padspan-lights");                                         // a leak alarm's notice: this page, the same address
+    over.leakAlarm = p.cards();
+    await p.el._openRobovac("1"); await settle();
+    over.reopened = p.cards();
+    await tap("/padspan-ha?view=guests");
+    over.guests = p.cards();
+    await p.el._openRobovac("1"); await settle();
+    history.state = null; said("popstate"); await settle();               // the browser's Back, to another entry
+    over.back = p.cards();
+    await p.el._openRobovac("1"); await settle();
+    p.el.disconnectedCallback(); await settle();                          // the page taken off the screen
+    over.disconnected = p.cards();
+    p.el.isConnected = false;                                             // gone before the card had loaded
+    await p.el._openRobovac("1"); await settle();
+    over.goneFirst = p.cards();
+    p.done(); await settle();
+    p = await opened("/padspan-ha?view=overview", { embedded: true });
+    p.el.disconnectedCallback(); p.el.connectedCallback(); await settle(); // the Overview drawn again around it
+    over.redrawn = p.cards();
+    await tap("/padspan-ha?view=guests");
+    over.overviewToGuests = p.cards();
+    p.done(); await settle();
 
     p = await open("/padspan-lights");
     cardLink.plain = p.cards();

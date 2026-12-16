@@ -61,6 +61,15 @@ def test_the_stays_there_already_are_untouched(run):
     assert run["change"]["saves"] == [{"type": "padspan_ha/guest_session_update", "session": "a", "target": OTHER}]
 
 
+@pytest.mark.parametrize("case,target", [("changeGone", OTHER), ("changeGoneLater", OTHER), ("changeNoList", OTHER),
+                                         ("changePicked", PIXEL), ("changeToHa", ""), ("changeHa", "")])
+def test_changing_a_running_stay_keeps_its_target_unless_another_is_picked(run, case, target):
+    """Its phone missing from the list, or the list not there yet, saved the stay as a Home Assistant notification."""
+    got = run[case]
+    assert got["saves"] == [{"type": "padspan_ha/guest_session_update", "session": "a", "target": target}]
+    assert len(got["offered"]) == len(set(got["offered"])), "its own target is listed once"
+
+
 async def test_the_panel_gets_every_stays_target_running_and_ended(monkeypatch):
     """What the dialog reads: guests_get sends each kept stay with its own options."""
     h = _hass()
