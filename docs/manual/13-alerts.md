@@ -183,8 +183,9 @@ off**. It saves as soon as you tick or untick it.
   above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
   goes: a mail notify service first, else the first notify service Home Assistant has. With no
   notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
-  typed in Follow with **Auto-detect** isn't used for alarms, which then go where Auto-detect takes
-  them: to have them at that address too, pick your mail service by name beside it.
+  typed in Follow with **Auto-detect** gets alarms too, and where no mail service can send to it they
+  go where the line under that address says. Nobody gets the same notice twice for it. The robovac's
+  beacon notice and Vacation Mode's notice go the same way.
 - An alarm that latched before this notification existed, or while it was off, sends nothing when
   it clears.
 

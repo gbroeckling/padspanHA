@@ -175,6 +175,8 @@ alert_link:shut_out
 presence:address_send
 presence:address_targets
 presence:alert_link_refused
+presence:notice_picked
+presence:notice_who
 ai_usage:bump
 ai_usage:check_warning
 ai_usage:load

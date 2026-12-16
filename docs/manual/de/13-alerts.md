@@ -182,9 +182,9 @@ PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, w
 Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Sie geht dorthin,
 wohin deine Follow-Meldungen gehen; ein- und ausschalten unter **Einstellungen → Atlas → Atlas —
 Mapped Light Control**. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
-**Automatisch** eingetippt ist, gilt nicht für diese Alarme: Sie gehen dann dorthin, wohin
-Automatisch sie schickt. Sollen sie auch an diese Adresse gehen, wähle daneben deinen Maildienst beim
-Namen.
+**Automatisch** eingetippt ist, bekommt auch diese Alarme. Kann kein Maildienst dorthin senden, gehen
+sie dorthin, wohin die Zeile unter dieser Adresse sagt. Niemand bekommt denselben Hinweis deswegen
+zweimal. Der Hinweis zum Beacon des Saugroboters und der des Urlaubsmodus gehen denselben Weg.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.

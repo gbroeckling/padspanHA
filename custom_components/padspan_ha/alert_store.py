@@ -72,7 +72,7 @@ def follow_alert_targets(hass: HomeAssistant, limit: int = 5) -> list[tuple[str,
     (notify target, email) pair, in order, at most `limit`. A Follow alert with
     neither set auto-picks when it sends, so it adds none. What the notices
     that are not about one device (Vacation Mode turned off, an emergency
-    alarm) send to, through presence_coordinator.async_send_follow_notify."""
+    alarm) send to, through presence_coordinator.async_send_follow_notice."""
     from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
     store = (hass.data.get(DOMAIN) or {}).get(DATA_ALERTS)
     targets: list[tuple[str, str]] = []

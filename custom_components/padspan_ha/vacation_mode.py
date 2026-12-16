@@ -831,16 +831,8 @@ async def async_notify_turned_off(hass: HomeAssistant, who: dict, now_ts: float)
     except Exception as err:  # noqa: BLE001
         _quiet_error("vacation_mode:off_alert")
         _LOGGER.debug("Vacation mode: could not read alert targets: %s", err)
-    sent = False
-    if targets:
-        from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
-        for preferred, email in targets:
-            try:
-                await async_send_follow_notify(hass, preferred, email, title, message, link=link)
-                sent = True
-            except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
-                _LOGGER.warning("Vacation mode: turned-off notice not sent via %s: %s", preferred or email, err)
-    return sent
+    from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
+    return await async_send_follow_notice(hass, targets, title, message, "Vacation mode: turned-off notice", link)
 
 
 # A resumed trip is learned again with a new source only while the recorder

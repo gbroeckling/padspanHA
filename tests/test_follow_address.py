@@ -5,8 +5,8 @@
 
 Auto-detect took the first mail target Home Assistant has and never looked at the address: with two mailboxes the alert
 went to whichever came first. A mail service that can be told the address now sends it there. Where none can, the alert
-goes out as it always did, and the form and the Test's answer say so. With no address typed nothing changes, and neither
-does anything that only borrows Follow's targets: an alarm, the robovac's beacon, Vacation Mode.
+goes out as it always did, and the form and the Test's answer say so. The notices that go to Follow's saved targets (an
+alarm, the robovac's beacon, Vacation Mode) go the same way, and to nobody twice. With no address typed nothing changes.
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ import pytest
 
 from custom_components.padspan_ha import flood_latch as FL
 from custom_components.padspan_ha import presence_coordinator as PC
+from custom_components.padspan_ha import robot_beacon as RB
+from custom_components.padspan_ha import vacation_mode as VM
 from custom_components.padspan_ha import ws_notify
 from custom_components.padspan_ha import ws_occupancy as WO
 from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
@@ -146,15 +148,124 @@ async def test_nothing_to_send_with(monkeypatch):
     assert await _goes_to(h, ME) == {"service": "", "to_address": False}
 
 
-@pytest.mark.parametrize("case", CASES)
-async def test_an_alarm_sent_to_the_same_saved_alert_is_picked_for_as_ever(monkeypatch, case):
-    """An alarm goes to Follow's saved targets, and one of those can be an address with no service chosen."""
+# ── the notices that go to Follow's saved targets: an alarm, the robovac's beacon, Vacation Mode ────────────────────────
+
+def _leak(device_class):
+    return lambda h: FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": device_class})
+
+
+NOTICES = {
+    "leak": _leak("moisture"), "smoke": _leak("smoke"), "gas": _leak("gas"), "carbon monoxide": _leak("carbon_monoxide"),
+    "beacon": lambda h: RB.BeaconEngine._tell_tag_off(SimpleNamespace(hass=h.hass, _rid=lambda: "1"), "Hall"),
+    "vacation": lambda h: VM.async_notify_turned_off(h.hass, {"how": "reset"}, 1_791_938_025.0),
+}
+
+
+@pytest.fixture(autouse=True)
+def _kitchen(monkeypatch):
     monkeypatch.setattr(WO, "_entity_area_name", lambda _h, _e: "Kitchen")
-    *_rest, (svc, where) = CASES[case]
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("kind", NOTICES)
+async def test_a_notice_goes_to_the_address_typed_as_a_follow_alert_does(monkeypatch, kind, case):
+    _h, (svc, where), _there, _was = CASES[case]
     h = _house(monkeypatch, case)
     h.alerts_to(("", ME))
-    assert await FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"})
-    assert _sent(h) == [(svc, where)]
+    await NOTICES[kind](h)
+    assert _sent(h) == [(svc, where)] and h.calls[0][2]["message"]
+
+
+@pytest.mark.parametrize("kind", NOTICES)
+async def test_a_notice_with_no_address_typed_goes_as_it_always_did(monkeypatch, kind):
+    """The same targets in the same order, and nothing looked up for an address there isn't."""
+    asked = MagicMock(return_value=[])
+    monkeypatch.setattr(PC, "address_targets", asked)
+    monkeypatch.setattr(PC, "_who", asked)
+    h = House(monkeypatch, services=("smtp_home", "mobile_app_pixel", "pushover"), entities={"notify.ntfy_hall": ("ntfy", None)})
+    h.alerts_to(("notify.pushover", ""), ("notify.mobile_app_pixel", ""), ("notify.ntfy_hall", ""), ("notify.smtp_home", ""))
+    await NOTICES[kind](h)
+    assert _sent(h) == [("pushover", {}), ("mobile_app_pixel", {}), ("send_message", {"entity_id": "notify.ntfy_hall"}), ("smtp_home", {})]
+    h.calls.clear()
+    h.alerts_to()                                             # nothing saved in Follow: Auto-detect's pick, but for Vacation Mode
+    await NOTICES[kind](h)
+    assert _sent(h) == ([] if kind == "vacation" else [("smtp_home", {})]) and not asked.called
+
+
+ALEX = "alex@example.com"
+TO_ME, TO_ALEX = ("smtp_home", {"target": ME}), ("smtp_home", {"target": ALEX})
+PHONE = {"entities": {"notify.pixel": ("mobile_app", "pixel")}, "phones": [("pixel", "Pixel", True)]}
+# what is saved in Follow -> who is told, each once
+SEVERAL = {
+    "a phone and two addresses": (("smtp_home", "mobile_app_pixel"), {}, [("", ME), ("notify.mobile_app_pixel", ""), ("", ALEX)],
+                                  [("mobile_app_pixel", {}), TO_ME, TO_ALEX]),
+    "the same address, chosen and not": (("smtp_home",), {}, [("", ME), ("notify.smtp_home", ME)], [TO_ME]),
+    "the same address in capitals": (("smtp_home",), {}, [("", ME), ("", ME.upper())], [TO_ME]),
+    "its mailbox chosen by name": (("smtp_home",), {"entities": {"notify.jordan_example_com": ("smtp", None)}},
+                                   [("", ME), ("notify.jordan_example_com", "")],
+                                   [("send_message", {"entity_id": "notify.jordan_example_com"})]),
+    "two addresses nothing can send to": (("pushover",), {}, [("", ME), ("", ALEX)], [("pushover", {})]),
+    "one nothing can send to, and what it falls back on": (("pushover",), {}, [("", ME), ("notify.pushover", "")], [("pushover", {})]),
+    "the same phone, as a service and as an entity": (("mobile_app_pixel",), PHONE, [("", ME), ("notify.mobile_app_pixel", "")],
+                                                      [("mobile_app_pixel", {})]),
+    "a mail service's own mailbox is not the address": (("smtp_home",), {}, [("", ME), ("notify.smtp_home", "")],
+                                                        [("smtp_home", {}), TO_ME]),
+    "another address beside a chosen service": (("smtp_home",), {}, [("", ME), ("notify.smtp_home", ALEX)], [TO_ALEX, TO_ME]),
+    "the chosen one is gone": (("smtp_home",), {}, [("notify.smtp_old", ME), ("", ME)], [TO_ME]),
+}
+
+
+@pytest.mark.parametrize("case", SEVERAL)
+@pytest.mark.parametrize("kind", NOTICES)
+async def test_several_saved_targets_are_each_told_once(monkeypatch, kind, case):
+    services, more, saved, want = SEVERAL[case]
+    h = House(monkeypatch, services=services, **more)
+    h.alerts_to(*saved)
+    await NOTICES[kind](h)
+    assert _sent(h) == want
+
+
+@pytest.mark.parametrize("kind", NOTICES)
+async def test_a_refused_send_goes_out_at_once_as_it_did_before(monkeypatch, kind):
+    h = House(monkeypatch, services=("smtp_home", "pushover"), refuses=lambda _s, d: "target" in d)
+    h.alerts_to(("", ME))
+    await NOTICES[kind](h)
+    assert _sent(h) == [("smtp_home", {})]
+    # Refused whole: the next there is. And where that one has had it already, nobody gets it twice.
+    h = House(monkeypatch, services=("smtp_home", "pushover"), refuses=lambda s, _d: s == "smtp_home")
+    h.alerts_to(("", ME))
+    await NOTICES[kind](h)
+    assert _sent(h) == [("pushover", {})]
+    h = House(monkeypatch, services=("smtp_home", "pushover"), refuses=lambda _s, d: "target" in d)
+    h.alerts_to(("", ME), ("notify.smtp_home", ""))
+    await NOTICES[kind](h)
+    assert _sent(h) == [("smtp_home", {})]
+    # The chosen service refused it: the address is still told, by the other one.
+    h = House(monkeypatch, services=("smtp_a", "smtp_b"), refuses=lambda s, _d: s == "smtp_a")
+    h.alerts_to(("notify.smtp_a", ME), ("", ME))
+    await NOTICES[kind](h)
+    assert _sent(h) == [("smtp_b", {"target": ME})]
+
+
+async def test_nothing_to_send_with_is_logged_and_the_latch_is_told(monkeypatch, caplog):
+    h = House(monkeypatch, services=())
+    h.alerts_to(("", ME), ("notify.mobile_app_old", ""))
+    assert await NOTICES["leak"](h) is False and h.calls == []
+    for who in ("notify.mobile_app_old", ME):
+        assert f"Emergency alarm notice not sent via {who}" in caplog.text
+
+
+@pytest.mark.parametrize("broken", ["address_targets", "_is_mailbox_of", "phone"])
+async def test_an_error_on_the_way_never_costs_an_alarm(monkeypatch, broken):
+    from custom_components.padspan_ha import alert_link as AL
+    h = House(monkeypatch, services=("pushover",), entities={"notify.smtp_home": ("smtp", None)})
+    h.alerts_to(("", ME), ("notify.pushover", ""))
+    if broken == "phone":
+        monkeypatch.setattr(AL, "_phone_service", MagicMock(side_effect=RuntimeError("registry")))
+    else:
+        monkeypatch.setattr(PC, broken, MagicMock(side_effect=RuntimeError("registry")))
+    assert await NOTICES["leak"](h)
+    assert _sent(h) == [("pushover", {}), ("send_message", {"entity_id": "notify.smtp_home"})]
 
 
 # ── never lost, never twice ─────────────────────────────────────────────────

@@ -843,29 +843,88 @@ def address_route(hass: HomeAssistant, address: str) -> dict[str, Any]:
     return {"service": first[1] if first else "", "to_address": bool(reach)}
 
 
+def _who(hass: HomeAssistant, label: str) -> str:
+    """Whose a notify target is, so a notice to several is sent to nobody
+    twice: a phone is one, picked as its entity or as its own service."""
+    try:
+        from .alert_link import _phone_service  # noqa: PLC0415
+        return (label.startswith("notify.") and _phone_service(hass, label)) or label
+    except Exception:  # noqa: BLE001
+        _quiet_error("presence:notice_who")
+        return label
+
+
+def _has_it(hass: HomeAssistant, reach: list[tuple[str, str, dict[str, Any]]], email: str, told: set[str]) -> bool:
+    """Whether the mailbox at this address has had the notice (told)."""
+    return bool(told) and (email.strip().lower() in told
+                           or any("entity_id" in data and _who(hass, label) in told for _svc, label, data in reach))
+
+
 async def async_send_follow_alert(
     hass: HomeAssistant, preferred: str, email: str, title: str, message: str,
-    context: Any = None, *, link: str = "",
+    context: Any = None, *, link: str = "", told: set[str] | None = None,
 ) -> tuple[str, bool]:
     """A Follow alert, and Follow's Test: (what it was sent through, whether
     it went to the address typed for it with no target chosen). Where nothing
     here can send to that address it goes as it always did
     (async_send_follow_notify), never lost; the form says so (address_route).
-    The notices that only borrow Follow's targets (an alarm, Vacation Mode)
-    call async_send_follow_notify themselves and are picked for as ever."""
-    if email and not preferred:
+    `told`: who has had this same notice, for one sent to several saved
+    targets (async_send_follow_notice); one with an address and no target
+    chosen isn't sent to them again. Added to."""
+    reach: list[tuple[str, str, dict[str, Any]]] = []
+    if email and (told is not None or not preferred):
         try:
             reach = address_targets(hass, email)
         except Exception:  # noqa: BLE001
             _quiet_error("presence:address_targets")
-            reach = []
+    if email and not preferred:
+        if told and _has_it(hass, reach, email, told):
+            return email, True
         for svc, label, data in reach:
             try:
                 await _async_notify(hass, svc, label, {"title": title, "message": message, **data}, link, context=context)
-                return label, True
             except Exception:  # noqa: BLE001 — the next one, else as it always went
                 _quiet_error("presence:address_send")
-    return await async_send_follow_notify(hass, preferred, email, title, message, context, link=link), False
+                continue
+            if told is not None:
+                told |= {email.strip().lower(), *([_who(hass, label)] if "entity_id" in data else [])}
+            return label, True
+        if told:
+            try:
+                picked = _auto_targets(hass)[0][1]
+            except Exception:  # noqa: BLE001 — nothing to pick: said by the send below
+                _quiet_error("presence:notice_picked")
+                picked = ""
+            if _who(hass, picked) in told:
+                return picked, False
+    label = await async_send_follow_notify(hass, preferred, email, title, message, context, link=link)
+    if told is not None:
+        # A chosen mail service with an address beside it was told the address.
+        addressed = preferred and any(lbl == label and "target" in data for _svc, lbl, data in reach)
+        told.add(email.strip().lower() if addressed else _who(hass, label))
+    return label, False
+
+
+async def async_send_follow_notice(
+    hass: HomeAssistant, targets: list[tuple[str, str]], title: str, message: str, what: str, link: str = "",
+) -> bool:
+    """A notice that isn't about one device (an alarm, the robovac's beacon,
+    Vacation Mode) to Follow's saved targets, each as a Follow alert to it
+    goes; True if one went. `what`: what it is, for the log. One with an
+    address and no target chosen goes after the others, at the same moment, and
+    only to someone none of them has told: before, it was whoever Auto-detect
+    found. With no such target nothing is asked or reordered."""
+    def typed(target: tuple[str, str]) -> bool:
+        return bool(target[1] and not target[0])
+    told: set[str] | None = set() if any(map(typed, targets)) else None
+    sent = False
+    for preferred, email in sorted(targets, key=typed):
+        try:
+            await async_send_follow_alert(hass, preferred, email, title, message, link=link, told=told)
+            sent = True
+        except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
+            _LOGGER.warning("%s not sent via %s: %s", what, preferred or email or "auto-detect", err)
+    return sent
 
 
 async def async_send_follow_notify(
@@ -874,8 +933,9 @@ async def async_send_follow_notify(
 ) -> str:
     """Send one alert: the one dispatch Follow's alerts and its Test button
     (both through async_send_follow_alert) share with every other notice, so a
-    Test that passes is an alert that arrives. A chosen target is tried as a notify entity (send_message), a legacy
-    notify service, then another integration's send service — and only it.
+    Test that passes is an alert that arrives. A chosen target is tried as a
+    notify entity (send_message), a legacy notify service, then another
+    integration's send service — and only it.
     With none chosen, the notify targets are auto-picked, mail/smtp first.
     `context` is the person's who asked (the Test button), so Home Assistant
     checks the call against them; alerts have none, as automations do.
