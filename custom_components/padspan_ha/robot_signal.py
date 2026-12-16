@@ -18,6 +18,7 @@ leaves Home Assistant (the opt-in report counts files, robot_dwell:signal_kept).
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 import math
@@ -48,12 +49,24 @@ class SignalLog(StopSampler):
         self.t0 = float(t0)
         self.bins: dict[int, dict[str, list[float]]] = {}
         self.saved_at = float(t0)
+        self.closed = False
+        self.lock = asyncio.Lock()              # one save at a time: the last one never under an earlier one
+
+    def stop(self) -> None:
+        super().stop()
+        self.closed = True
+
+    def poll(self) -> None:
+        if not self.closed:
+            super().poll()
 
     def _add(self, src: str, rssi: Any, t: float | None = None) -> None:
-        if not src or src == "_unknown" or isinstance(rssi, bool) or not isinstance(rssi, (int, float)) \
+        """t: when it was heard (monotonic), where the older once-a-poll reading found it later."""
+        if self.closed or not src or src == "_unknown" or isinstance(rssi, bool) or not isinstance(rssi, (int, float)) \
                 or not math.isfinite(rssi) or not -127 <= rssi < 0:
             return
-        b = int((self.clock() - self.t0) // BIN_S)
+        late = max(0.0, time.monotonic() - t) if isinstance(t, (int, float)) and not isinstance(t, bool) else 0.0
+        b = int((self.clock() - late - self.t0) // BIN_S)
         if b < 0 or (b not in self.bins and len(self.bins) >= MAX_BINS):
             return
         c = self.bins.setdefault(b, {}).setdefault(str(src), [0, 0.0])
@@ -108,6 +121,11 @@ def save_sync(base: Path, rec: dict) -> int:
     for old in files[KEEP:]:
         old.unlink(missing_ok=True)
     return int(path.stat().st_size)
+
+
+def save_clean(base: Path, log: SignalLog, o: dict) -> int:
+    """record() and save_sync() in one go, off the event loop (rows() copies what it reads)."""
+    return save_sync(base, record(log, o))
 
 
 def list_sync(base: Path) -> list[dict]:

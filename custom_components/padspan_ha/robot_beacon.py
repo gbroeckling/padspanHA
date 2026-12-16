@@ -644,6 +644,8 @@ class BeaconEngine:
             self._unregister()
             self._drop_still()
             self._live_drop()                                    # the live check's sampler stops with it
+            if self.o is not None:                               # its file keeps what was heard up to here
+                self._stop_sampler({"sampler": self.o.get("signal")})
             unsub, self._stop_unsub = self._stop_unsub, None     # a reload makes a new engine, with its own
             if callable(unsub):
                 unsub()
@@ -1140,7 +1142,8 @@ class BeaconEngine:
             return
         try:
             store = await BS.store_for(self.hass)
-            await self.hass.async_add_executor_job(RSIG.save_sync, store.dir, RSIG.record(log, o))
+            async with log.lock:
+                await self.hass.async_add_executor_job(RSIG.save_clean, store.dir, log, o)
             if last:
                 vi.count_event(self.hass, "robot_dwell:signal_kept")
         except Exception:  # noqa: BLE001
@@ -1170,8 +1173,11 @@ class BeaconEngine:
 
     async def _finish_outing(self, o: dict, ended_by: str) -> None:
         await self._save_signal(o, last=True)
+        frame = o["frame"]
         try:
             await self._write_outing(o, ended_by)
+            if o["frame"] != frame:                     # the map checked at the clean's end: its file says so too
+                await self._save_signal(o)
         except Exception:  # noqa: BLE001 — an outing not written is lost data, never a robot left anywhere
             _quiet_error("robot_beacon:outing")
 

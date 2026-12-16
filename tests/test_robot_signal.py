@@ -48,6 +48,16 @@ def test_nothing_that_is_no_signal_gets_in_and_a_packet_never_raises():
     assert isinstance(log, StopSampler), "heard the way the program's own readings are"
 
 
+def test_a_packet_found_late_is_kept_at_the_time_it_was_heard(monkeypatch):
+    """The older once-a-poll reading finds a packet up to a poll after it was heard; the robot has driven on since."""
+    log, now = _log()
+    monkeypatch.setattr(RSIG.time, "monotonic", lambda: 500.0)
+    now[0] = 1010.0
+    log._add("A", -70, 491.0)
+    log._add("A", -70, 380.0)                    # heard two minutes before the clean: not this clean's
+    assert sorted(log.bins) == [0]
+
+
 def test_a_clean_is_never_more_than_its_cap(monkeypatch):
     monkeypatch.setattr(RSIG, "MAX_BINS", 3)
     log, now = _log()
@@ -122,13 +132,32 @@ async def test_an_error_keeps_what_was_heard_and_a_file_that_cannot_be_written_c
 
     def broken(*_a):
         raise OSError("disk full")
-    monkeypatch.setattr(RSIG, "save_sync", broken)
+    monkeypatch.setattr(RSIG, "save_clean", broken)
     await _drive(rig, 35)
     rig.robot.status, rig.robot.active = "docked", False
     await still(rig, 8)
     outs = [r for r in await rig.store.async_records(("outing",)) if r["id"] == oid]
     assert outs and len(cal.points) >= had and RSIG.list_sync(rig.store.dir) == []
     assert "signal" not in outs[-1], "its record is as before"
+
+
+async def test_listening_ends_with_the_clean_and_when_the_link_is_let_go(house):  # noqa: F811
+    for how in ("docked", "cancel"):
+        rig, _cal, *_ = house
+        await start(rig)
+        await go(rig, 2)
+        log, off = rig.eng.o["signal"], []
+        log._unsub = lambda: off.append(1)
+        if how == "docked":
+            rig.robot.status, rig.robot.active = "docked", False
+            await still(rig, 8)
+            rig.robot.active = True
+        else:
+            rig.eng.cancel()
+        assert off == [1] and log.closed, how
+        n = len(log.bins)
+        _ = [log._add("A", -70), log.poll()]
+        assert len(log.bins) == n, "nothing after it"
 
 
 async def test_a_clean_without_a_sampler_is_a_clean_as_before(house, monkeypatch):  # noqa: F811

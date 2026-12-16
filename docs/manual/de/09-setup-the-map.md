@@ -1035,8 +1035,9 @@ vorzeitig beendet; **Rückgängig** geht auch während der Reinigung.
 Was es aufzeichnet, und wo: die Messwerte an jedem Halt; jede Nacht um 03:00 eine Messung von 2
 Minuten an der Station, nur nachdem der Saugroboter dort 30 Minuten geladen hat, ohne ihn zu bewegen;
 eine Minute an der Station nach einer Reinigung; die Spur des Saugroboters und die Momente, in denen er
-während einer Reinigung von selbst stillstand; und alles, was die Empfänger während einer ganzen Reinigung
-von seinem Tag gehört haben, für die letzten 40 Reinigungen (in eigenen Dateien, je etwa 150 kB). Alles
+während einer Reinigung von selbst stillstand. Daneben, für die letzten 40 Reinigungen, wie stark jeder
+Empfänger den Tag während der ganzen Reinigung gehört hat, alle zwei Sekunden: kleine eigene Dateien (je
+etwa 150 kB), die weder zur Grenze noch zum Herunterladen unten gehören. Alles
 bleibt nur in diesem Home Assistant (bis zu 50
 MB; die ältesten Monate gehen zuerst, nach höchstens 24 Monaten), und **Messungen herunterladen**
 speichert es als eine Datei. Nichts wird irgendwohin geschickt, und nichts kommt in die Kalibrierung,
