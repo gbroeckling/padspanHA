@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-325 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+326 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -357,6 +357,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/robot_beacon_export` | `robot` (optional), `month` (optional), `offset` (optional), `limit` (optional) | always | `ws_robot_beacon.py` | The readings, a month at a time, within capture_store's page cap. |
 | `padspan_ha/robot_beacon_results` | `robot` (optional), `floor_id` (optional) | always | `ws_robot_beacon.py` | The scoreboard "The robovac's tag at rest" and the results map (robot_beacon_score.results). |
 | `padspan_ha/robot_beacon_set` | `robot` (optional), `on` (optional), `outside` (optional), `mop` (optional) | always | `ws_robot_beacon.py` | The program's switches. |
+| `padspan_ha/robot_beacon_signal` | `robot` (optional), `outing` (optional), `seconds` (optional) | always | `ws_robot_beacon.py` | Every signal of a clean with where the robovac was (robot_signal.py): one clean's file by its outing, else the last seconds of the one goin… |
 | `padspan_ha/robot_beacon_undo` | `robot` (optional), `outing` | always | `ws_robot_beacon.py` | One clean's calibration points taken out: exactly those labelled as its own (robot_beacon.async_undo_points). |
 | `padspan_ha/robot_fleet` | `choices` (optional) | – | `ws_robot_fleet.py` | The house's robovacs, robovac 1 first; choices (an administrator's): Home Assistant's vacuums to add. |
 | `padspan_ha/robot_fleet_add` | `entity_id` (optional), `url` (optional) | always | `ws_robot_fleet.py` | Add a robovac: one of Home Assistant's vacuums, or a Valetudo address. |

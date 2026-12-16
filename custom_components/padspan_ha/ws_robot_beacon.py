@@ -12,6 +12,8 @@
                                                              for the add-on: taking the owner's points out)
     padspan_ha/robot_beacon_earlier  {outing?}               earlier cleans judged again by today's rules: the ones
                                                              with points to give, or that one's points added
+    padspan_ha/robot_beacon_signal   {outing?, seconds?}     every signal of a clean with where the robot was: one kept,
+                                                             or the last seconds of the one going on
 
 Every refusal is a closed code (tests/fixtures/robot/beacon/beacon_codes.json). Skip and Bypass are not here: they are
 closed actions of robot_vacuum_clean, open to anyone at an Atlas screen.
@@ -195,5 +197,36 @@ async def ws_robot_beacon_earlier(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {**done, "beacon": rb.status_block(hass, vs)})
 
 
+@websocket_api.websocket_command({
+    "type": "padspan_ha/robot_beacon_signal",
+    **ROBOT,
+    vol.Optional("outing"): id_text,
+    vol.Optional("seconds", default=60): vol.All(vol.Coerce(float), vol.Range(min=2, max=900)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+@robot_known
+async def ws_robot_beacon_signal(hass: HomeAssistant, connection, msg) -> None:
+    """Every signal of a clean with where the robot was (robot_signal.py): one clean's file by its outing, else the last
+    seconds of the one going on ("live", None without one) and the cleans kept. Local only, read only."""
+    from . import robot_signal as RSIG  # noqa: PLC0415
+    try:
+        _ready(hass)
+    except vr.RunRefused as exc:
+        connection.send_error(msg["id"], exc.code, str(exc))
+        return
+    store = await BS.store_for(hass)
+    if msg.get("outing"):
+        rec = await hass.async_add_executor_job(RSIG.read_sync, store.dir, msg["outing"])
+        if rec is None:
+            connection.send_error(msg["id"], "not_found", "No signal is kept for that clean")
+            return
+        connection.send_result(msg["id"], rec)
+        return
+    vs = await _vs(hass, msg)
+    connection.send_result(msg["id"], {"live": rb.beacon_for(vs).signal_tail(msg["seconds"]),
+                                       "cleans": await hass.async_add_executor_job(RSIG.list_sync, store.dir)})
+
+
 WS_COMMANDS = (ws_robot_beacon_set, ws_robot_beacon_results, ws_robot_beacon_export,
-               ws_robot_beacon_undo, ws_robot_beacon_earlier)
+               ws_robot_beacon_undo, ws_robot_beacon_earlier, ws_robot_beacon_signal)

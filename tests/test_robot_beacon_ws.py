@@ -63,7 +63,7 @@ async def _status(rig: Rig) -> dict:
 def test_every_command_is_admin_only_and_registered():
     cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', SRC)
     assert cmds == ["robot_beacon_set", "robot_beacon_results", "robot_beacon_export",
-                    "robot_beacon_undo", "robot_beacon_earlier"]
+                    "robot_beacon_undo", "robot_beacon_earlier", "robot_beacon_signal"]
     for chunk in SRC.split("@websocket_api.websocket_command(")[1:]:
         head = chunk[:chunk.index("async def")]
         assert "@websocket_api.require_admin" in head and "@websocket_api.async_response" in head
