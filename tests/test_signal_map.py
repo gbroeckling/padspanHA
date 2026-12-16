@@ -1,0 +1,206 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""The signal map and the path (signal_map.py), on a made-up house whose truth is known: two floors, walls and furniture
+that bend every receiver's signal by up to 10 dB away from any distance law, readings with 4 dB of noise. A device is moved
+through it and the answer is measured against where it really was."""
+
+from __future__ import annotations
+
+import math
+import random
+import statistics
+
+import pytest
+
+from custom_components.padspan_ha import signal_map as sm
+
+ROOMS = [("Living", 0, [(0, 0), (8, 0), (8, 5), (0, 5)]), ("Kitchen", 0, [(8, 0), (12, 0), (12, 5), (8, 5)]),
+         ("Hall", 0, [(0, 5), (12, 5), (12, 7), (0, 7)]),
+         ("Bedroom", 1, [(0, 0), (6, 0), (6, 7), (0, 7)]), ("Office", 1, [(6, 0), (12, 0), (12, 7), (6, 7)])]
+FLOOR_Z = [0.0, 2.8]
+RX = {"a": (0.3, 0.3, 0, 2.2), "b": (7.7, 4.7, 0, 1.0), "c": (11.7, 0.4, 0, 2.2), "d": (4.0, 6.8, 0, 0.5), "e": (11.5, 6.7, 0, 2.0),
+      "f": (0.4, 6.6, 1, 2.2), "g": (6.1, 0.4, 1, 1.0), "h": (11.6, 6.6, 1, 2.2)}
+CELLS = sm.cells_of(ROOMS)
+
+
+def _field(rng):
+    """What each receiver hears beyond the law, place by place: the walls and the furniture, the same every day."""
+    bumps = {r: [(rng.uniform(0, 12), rng.uniform(0, 7), rng.randrange(2), rng.gauss(0, 7), rng.uniform(1.2, 2.5)) for _ in range(26)]
+             for r in RX}
+
+    def heard(r, x, y, f, h=0.5):
+        px, py, pf, pz = RX[r]
+        d = max(0.5, math.sqrt((x - px) ** 2 + (y - py) ** 2 + (FLOOR_Z[f] + h - FLOOR_Z[pf] - pz) ** 2))
+        bent = sum(a * math.exp(-((x - u) ** 2 + (y - v) ** 2) / (2 * w * w)) for u, v, g, a, w in bumps[r] if g == f)
+        return -60.0 - 24.0 * math.log10(d) - 10.0 * abs(f - pf) + max(-10.0, min(10.0, bent))
+    return heard
+
+
+def _reading(heard, rng, x, y, f, noise=4.0, weaker=0.0, h=0.5):
+    q = {r: heard(r, x, y, f, h) - weaker + rng.gauss(0, noise) for r in RX}
+    return {r: v for r, v in q.items() if v > -97}
+
+
+def _drive(floor=0, lane=1.0):
+    """Back and forth over a floor, a reading every 2.5 m or so of lane (10 s at a robot's pace)."""
+    out, x, k = [], 0.5, 0
+    while x < 12:
+        ys = [0.6 + 0.6 * j for j in range(10)]
+        out += [(x, y, floor) for y in (ys if k % 2 == 0 else ys[::-1])]
+        x, k = x + lane, k + 1
+    return out
+
+
+def _walk(rng, n=120, floor=0):
+    """Somebody moving: 0.2 m/s towards one place after another."""
+    x, y, out = 2.0, 2.0, []
+    tx, ty = 10.0, 6.0
+    for _ in range(n):
+        d = math.hypot(tx - x, ty - y)
+        if d < 2.0:
+            tx, ty = rng.uniform(0.5, 11.5), rng.uniform(0.5, 6.5)
+            d = math.hypot(tx - x, ty - y)
+        x, y = x + 2.0 * (tx - x) / max(d, 2.0), y + 2.0 * (ty - y) / max(d, 2.0)
+        out.append((x, y, floor))
+    return out
+
+
+def _room(x, y, f):
+    return next((n for n, g, p in ROOMS if g == f and p[0][0] <= x < p[2][0] and p[0][1] <= y < p[2][1]), "")
+
+
+def _follow(m, walk, heard, rng, **kw):
+    """(typical error in metres, share of readings in the right room, share on the right floor, the path)"""
+    p, e, ok, fl = sm.Path(m), [], 0, 0
+    for k, (x, y, f) in enumerate(walk):
+        w = p.step(1000.0 + 10 * k, _reading(heard, rng, x, y, f, **kw))
+        if k < 3:
+            continue                                    # it starts knowing nothing
+        fl += w["floor"] == f
+        ok += w["room"] == _room(x, y, f)
+        e.append(math.hypot(w["x"] - x, w["y"] - y) if w["floor"] == f else 99.0)
+    return statistics.median(e), ok / len(e), fl / len(e), p
+
+
+@pytest.fixture(scope="module")
+def house():
+    rng = random.Random(7)
+    heard = _field(rng)
+    drive = [(x, y, f, 0.5, _reading(heard, rng, x, y, f), 4.0, "clean1") for x, y, f in _drive(0)]
+    return heard, drive, sm.SignalMap(CELLS, RX, drive, FLOOR_Z, 0.5)
+
+
+def test_a_moving_device_is_followed_within_a_metre_or_so_where_a_robot_has_driven(house):
+    heard, _drive_, m = house
+    err, room, floor, _p = _follow(m, _walk(random.Random(3)), heard, random.Random(4))
+    assert err < 1.25 and room > 0.78 and floor > 0.97, (err, room, floor)
+
+
+def test_it_is_the_evidence_and_the_path_that_do_it(house):
+    """Each half alone is worse: the law without evidence; and every reading a fresh guess, which a device that stands
+    or strolls jumps about by (it is typically as near, but far off far more often)."""
+    heard, _drive_, m = house
+    walk = _walk(random.Random(3))
+    assert _follow(_Law(), walk, heard, random.Random(4))[0] > 1.5 * _follow(m, walk, heard, random.Random(4))[0]
+    rng, p, path, alone = random.Random(4), sm.Path(m), [], []
+    for k, (x, y, f) in enumerate([c for c in _drive(0, 2.0) for _ in range(3)]):       # 0.6 m every 30 s
+        q = _reading(heard, rng, x, y, f, noise=6.0)
+        for out, w in ((path, p.step(10.0 * k, q)), (alone, sm.Path(m).step(0.0, q))):
+            out.append(math.hypot(w["x"] - x, w["y"] - y) if w["floor"] == f else 99.0)
+    far = [sorted(e)[int(0.8 * len(e))] for e in (path, alone)]
+    assert far[0] < 0.8 * far[1] and statistics.median(path) < statistics.median(alone), far
+
+
+class _Law(sm.SignalMap):
+    """Free space and nothing else."""
+
+    def __init__(self):
+        self.cells, self.know, self.squares = CELLS, [0.0] * len(CELLS), 0
+        self.mu = {r: [sm.LAW[0] + sm.LAW[1] * math.log10(max(0.5, math.sqrt((x - px) ** 2 + (y - py) ** 2
+                       + (FLOOR_Z[f] + 0.5 - FLOOR_Z[pf] - pz) ** 2))) + sm.LAW[2] * abs(f - pf) for x, y, f, _n in CELLS]
+                   for r, (px, py, pf, pz) in RX.items()}
+        self.var = {r: [sm.SPREAD_DB ** 2] * len(CELLS) for r in RX}
+
+
+def test_one_good_minute_in_each_room_is_worth_a_lot_without_a_robot(house):
+    heard, _drive_, _m = house
+    rng = random.Random(9)
+    spots = [(4, 2.5, 0), (10, 2.5, 0), (3, 6, 0), (9, 6, 0), (3, 3.5, 1), (9, 3.5, 1)]
+    ev = [(x, y, f, 0.5, _reading(heard, rng, x, y, f), 4.0, f"spot{i}") for i, (x, y, f) in enumerate(spots) for _ in range(6)]
+    m = sm.SignalMap(CELLS, RX, ev, FLOOR_Z, 0.5)
+    walk = _walk(random.Random(3))
+    err, _room_, floor, _p = _follow(m, walk, heard, random.Random(4))
+    assert m.squares == 6, "a minute in one spot is one look at it"
+    assert err < _follow(_Law(), walk, heard, random.Random(4))[0] and floor > 0.95, (err, floor)
+
+
+def test_upstairs_stays_upstairs_though_only_downstairs_was_driven(house):
+    heard, _drive_, m = house
+    walk = _walk(random.Random(5), 60, 1)
+    _err, _r, floor, _p = _follow(m, walk, heard, random.Random(6))
+    assert floor > 0.9, floor
+    w = _p.where()
+    assert w["know"] < 0.05, "and it says that nothing is known there, for the caller to leave it to the older methods"
+
+
+def test_where_nothing_was_measured_the_law_stands_with_its_doubt(house):
+    _h, drive, m = house
+    up = [c for c, cell in enumerate(CELLS) if cell[2] == 1]
+    assert all(m.know[c] == 0 and m.var["a"][c] == sm.SPREAD_DB ** 2 for c in up)
+    down = [c for c, cell in enumerate(CELLS) if cell[2] == 0]
+    assert statistics.fmean(m.know[c] for c in down) > 1 and max(m.var["a"][c] for c in down) < 0.8 * sm.SPREAD_DB ** 2
+    assert sm.SignalMap(CELLS, RX, [], FLOOR_Z).mu == {} and sm.Path(sm.SignalMap(CELLS, RX, [], FLOOR_Z)).step(0, {"a": -60, "b": -70}) is None
+
+
+def test_old_doubtful_points_give_way_to_fresh_ones_and_stay_where_there_are_none(house):
+    """The owner's old points (one stale number a receiver) beside a drive: the same answer as without them. No purge needed."""
+    heard, drive, m = house
+    rng = random.Random(11)
+    old = [(x, y, 0, 1.0, {r: -75.0 + rng.gauss(0, 9) for r in ("a", "b", "c")}, 12.0, f"own{i}")
+           for i, (x, y) in enumerate((rng.uniform(0.5, 11.5), rng.uniform(0.5, 6.5)) for _ in range(40))]
+    walk = _walk(random.Random(3))
+    with_old = _follow(sm.SignalMap(CELLS, RX, drive + old, FLOOR_Z, 0.5), walk, heard, random.Random(4))[0]
+    assert with_old < _follow(m, walk, heard, random.Random(4))[0] + 0.25, with_old
+
+
+def test_a_phone_heard_weaker_than_the_robots_beacon_is_followed_too_and_its_strength_learned(house):
+    heard, _drive_, m = house
+    err, _room_, floor, p = _follow(m, _walk(random.Random(3)), heard, random.Random(4), weaker=9.0)
+    assert err < 1.5 and floor > 0.9 and -13 < p.strength < -4, (err, floor, p.strength)
+
+
+def test_a_device_not_heard_for_a_while_can_be_anywhere_again(house):
+    heard, _drive_, m = house
+    rng, p = random.Random(1), sm.Path(m)
+    for k in range(6):
+        p.step(10.0 * k, _reading(heard, rng, 1.0, 1.0, 0))
+    w = p.step(50.0 + sm.LOST_S + 10, _reading(heard, rng, 11.0, 1.0, 0, noise=0.5))
+    assert w["x"] > 8, w
+    p = sm.Path(m)
+    for k in range(6):
+        p.step(10.0 * k, _reading(heard, rng, 1.0, 1.0, 0))
+    assert p.step(60.0, {"a": -50.0}) is None and p.p is not None, "one receiver says too little; what is known stays"
+
+
+def test_a_path_gone_wrong_finds_itself_again(house):
+    heard, _drive_, m = house
+    rng, p = random.Random(2), sm.Path(m)
+    for k in range(8):
+        p.step(10.0 * k, _reading(heard, rng, 1.0, 1.0, 0))
+    for k in range(8, 8 + 2 * sm.LOOK_AGAIN):           # carried to the far corner in a pocket nobody heard
+        w = p.step(10.0 * k, _reading(heard, rng, 11.0, 4.0, 0, noise=2.0))
+    assert math.hypot(w["x"] - 11, w["y"] - 4) < 2.5, w
+
+
+def test_cells_fill_the_rooms_and_the_smallest_room_has_one():
+    assert {c[3] for c in CELLS} == {r[0] for r in ROOMS}
+    assert abs(sum(c[3] == "Living" for c in CELLS) * sm.CELL_M ** 2 - 40) < 2
+    assert sm.cells_of([("Closet", 0, [(0.05, 0.05), (0.2, 0.05), (0.2, 0.2), (0.05, 0.2)]), ("Line", 0, [(0, 0), (1, 1)])]) \
+        == [(0.125, 0.125, 0, "Closet")]
+
+
+def test_the_same_evidence_gives_the_same_map_whatever_its_order(house):
+    _h, drive, m = house
+    again = sm.SignalMap(CELLS, RX, drive[::-1], FLOOR_Z, 0.5)
+    assert all(abs(a - b) < 1e-6 for r in m.mu for a, b in zip(m.mu[r], again.mu[r], strict=True))
