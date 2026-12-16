@@ -1486,6 +1486,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._adaptive_last_vec.clear()
         self._adaptive_settled.clear()
         self._adaptive_look.clear()
+        self.signal.fresh()
         _LOGGER.info("Smoothing state cleared — fresh positioning from raw radio")
 
     # ── main update ──────────────────────────────────────────────────────────
@@ -2066,7 +2067,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
 
         # positioning_signal_map: each own device's step over the signal map, worked out before the loop reads it.
-        await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned) if self.signal.on() else {})
+        # With the databases suspended it is silent like every other method that learned from them.
+        if self.suspended:
+            self.signal.now = {}
+        else:
+            await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned) if self.signal.on() else {})
 
         def _object_loop() -> None:
             """CPU-heavy per-object smoothing pipeline (Kalman + k-NN + votes).
@@ -3864,10 +3869,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._smooth_xy.pop(key, None)
 
         # ── The signal map knows this place (positioning_signal_map) ─────
-        # Its room is the candidate; the votes, the hold and everything after them stay as they are.
+        # Its room is the candidate; the votes, the hold and everything after them stay as they are. Outside, or in a room
+        # that is none here any more, its answer does not stand, and its place is not shown either.
         _by_map = self._map_says(key)
-        if _by_map and _by_map["nearest_room"] in set(self._room_centroids) | set(source_to_area.values()):
-            candidate = _by_map["nearest_room"]
+        if _by_map:
+            if not _outside and _by_map["nearest_room"] in set(self._room_centroids) | set(source_to_area.values()):
+                candidate = _by_map["nearest_room"]
+            else:
+                self.signal.now.pop(key, None)
 
         # ── Motion sensors + usual moves (positioning_sensor_fusion) ─────
         # A tie-breaker among rooms the radios already put within a few dB of

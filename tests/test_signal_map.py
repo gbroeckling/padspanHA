@@ -121,6 +121,7 @@ class _Law(sm.SignalMap):
                        + (FLOOR_Z[f] + 0.5 - FLOOR_Z[pf] - pz) ** 2))) + sm.LAW[2] * abs(f - pf) for x, y, f, _n in CELLS]
                    for r, (px, py, pf, pz) in RX.items()}
         self.var = {r: [sm.SPREAD_DB ** 2] * len(CELLS) for r in RX}
+        self.noise, self.ix, self.coarse = {}, {sm._ix(c): n for n, c in enumerate(CELLS)}, range(len(CELLS))
 
 
 def test_one_good_minute_in_each_room_is_worth_a_lot_without_a_robot(house):
@@ -188,9 +189,58 @@ def test_a_path_gone_wrong_finds_itself_again(house):
     rng, p = random.Random(2), sm.Path(m)
     for k in range(8):
         p.step(10.0 * k, _reading(heard, rng, 1.0, 1.0, 0))
-    for k in range(8, 8 + 2 * sm.LOOK_AGAIN):           # carried to the far corner in a pocket nobody heard
+    for k in range(8, 12):                              # carried to the far corner in a pocket nobody heard
         w = p.step(10.0 * k, _reading(heard, rng, 11.0, 4.0, 0, noise=2.0))
     assert math.hypot(w["x"] - 11, w["y"] - 4) < 2.5, w
+
+
+def test_a_path_goes_on_over_a_newer_map_of_the_same_house(house):
+    heard, drive, m = house
+    rng, p = random.Random(2), sm.Path(m)
+    for k in range(6):
+        p.step(10.0 * k, _reading(heard, rng, 3.0, 2.5, 0, weaker=8.0))
+    was, newer = (p.where(), p.strength), sm.SignalMap(CELLS, RX, drive[::2], FLOOR_Z, 0.5)
+    assert p.onto(newer) and p.m is newer and (p.where()["x"], p.strength) == (was[0]["x"], was[1])
+    assert not p.onto(sm.SignalMap(CELLS[:-1], RX, drive, FLOOR_Z, 0.5)) and p.m is newer, "another house: it starts afresh"
+
+
+def test_the_reading_alone_says_how_sure_it_is_of_the_floor_whatever_the_path_believes(house):
+    """Reviewed 2026-12-16: on floors nobody measured a path talked itself onto the measured one, reading by reading."""
+    heard, _drive_, m = house
+    rng, p = random.Random(3), sm.Path(m)
+    for k in range(10):
+        w = p.step(10.0 * k, _reading(heard, rng, 3.0, 2.5, 0))
+    assert w["floor"] == 0 and w["alone"] > 0.8
+    up = _reading(heard, rng, 3.0, 3.0, 1, noise=1.0)
+    w = p.step(101.0, up)
+    q = sm.Path(m).step(0.0, up)
+    other = w["alone"] if w["floor"] == q["floor"] else 1 - w["alone"]
+    assert q["floor"] == 1 and abs(other - q["alone"]) < 0.1, (w, q)
+
+
+def test_a_receiver_that_swings_from_day_to_day_counts_for_less(house):
+    """Its noise is what two cleans' readings of one place differ by."""
+    heard, _drive_, _m = house
+    rng, ev = random.Random(8), []
+    for n in range(3):
+        day = rng.choice((-9.0, 9.0)) if n else 0.0
+        ev += [(x, y, f, 0.5, {r: v + (day if r == "a" else 0.0) for r, v in _reading(heard, rng, x, y, f).items()}, 4.0, f"clean{n}")
+               for x, y, f in _drive(0)]
+    m = sm.SignalMap(CELLS, RX, ev, FLOOR_Z, 0.5)
+    assert sm.READ_MIN <= m.noise["b"] < m.noise["a"] <= sm.READ_MAX, m.noise
+    assert sm.SignalMap(CELLS, RX, ev[:3], FLOOR_Z, 0.5).noise == {}, "too little to say"
+
+
+def test_readings_closer_together_weigh_less_each(house):
+    heard, _drive_, m = house
+    q = _reading(heard, random.Random(1), 3.0, 2.5, 0)
+    full, half = sm.Path(m), sm.Path(m)
+    full.step(0.0, q)
+    half.step(0.0, q, 0.5)
+    half.step(0.5, q, 0.5)
+    once = sm.Path(m)
+    once.step(0.0, q, 0.5)
+    assert max(once.p) < max(half.p) and abs(max(half.p) - max(full.p)) < 0.35 * max(full.p)
 
 
 def test_what_was_measured_next_door_is_no_knowledge_of_this_room(house):
@@ -209,7 +259,7 @@ def test_cells_fill_the_rooms_and_the_smallest_room_has_one():
     assert {c[3] for c in CELLS} == {r[0] for r in ROOMS}
     assert abs(sum(c[3] == "Living" for c in CELLS) * sm.CELL_M ** 2 - 40) < 2
     assert sm.cells_of([("Closet", 0, [(0.05, 0.05), (0.2, 0.05), (0.2, 0.2), (0.05, 0.2)]), ("Line", 0, [(0, 0), (1, 1)])]) \
-        == [(0.125, 0.125, 0, "Closet")]
+        == [(0.25, 0.25, 0, "Closet")], "on the house's own grid, so a path can go in and out of it"
 
 
 def test_the_same_evidence_gives_the_same_map_whatever_its_order(house):

@@ -47,7 +47,7 @@ async def home(tmp_path):
     async def _exec(fn, *a):
         return fn(*a)
     h.async_add_executor_job = _exec
-    h.async_create_task = h.tasks.append
+    h.async_create_background_task = lambda coro, _name: h.tasks.append(coro)
     model = SimpleNamespace(
         room_geometry_m=lambda: {n: {"type": "poly", "floor_id": IDS[f], "points_m": [list(q) for q in p]} for n, f, p in ROOMS},
         scanner_positions_m=lambda: {r: {"x_m": x, "y_m": y, "floor_id": IDS[f], "z_m": z} for r, (x, y, f, z) in RX.items()},
@@ -56,7 +56,7 @@ async def home(tmp_path):
     h.excluded = set()
     st = BS.BeaconStore(h)
     st.store = MockStore()
-    vs = SimpleNamespace(data={"link": {"floor_id": "main", "dock": {"x_m": 0.2, "y_m": 0.2}}})
+    vs = SimpleNamespace(data={"link": {"floor_id": "main", "dock": {"x_m": 0.2, "y_m": 0.2}}}, _beacon=SimpleNamespace(o=None))
     settings = SimpleNamespace(data={sl.SETTING: True})
     h.data = {DOMAIN: {DATA_SETTINGS: settings, DATA_MODEL: model, DATA_CALIBRATION: cal, BS.DATA_STORE: st, vi.DATA_VACUUM: vs}}
     RSIG.save_sync(st.dir, _clean_file(heard, rng))
@@ -101,10 +101,22 @@ async def test_it_leaves_the_floor_nobody_measured_to_the_other_methods(home, mo
 
 
 def test_when_it_speaks():
-    w = {"know": 3.0, "floor_p": 0.9, "room_p": 0.7}
+    w = {"know": 3.0, "floor_p": 0.9, "alone": 0.9, "room_p": 0.7}
     assert sl.speaks(w) and not sl.speaks(None)
-    for k, v in (("know", 1.0), ("floor_p", 0.6), ("room_p", 0.4)):
+    for k, v in (("know", 1.0), ("floor_p", 0.6), ("alone", 0.6), ("room_p", 0.4)):
         assert not sl.speaks({**w, k: v}), k
+    assert sl.speaks({**w, "know": 0.6, "room_p": 0.9}) and not sl.speaks({**w, "know": 0.4, "room_p": 1.0}), "little known: surer"
+
+
+async def test_one_good_minute_in_each_room_is_enough_to_speak_in_a_house_without_a_robot(home, monkeypatch):
+    (home.store.dir / "signal" / "bo_1.json.gz").unlink()
+    home.cal.data["points"] = [
+        {"id": n, "label": "Phone", "x_m": x, "y_m": y, "floor_id": "main", "collected_at": "2026-12-16T10:00:00+00:00",
+         "scanner_readings": [{"source": r, "mean_rssi": v, "rssi_samples": [v, v - 1, v + 1]}
+                              for r, v in _reading(home.heard, home.rng, x, y, 0, noise=1.0).items()]}
+        for n, x, y in (("l", 4.0, 2.5), ("k", 10.0, 2.5), ("h", 3.0, 6.0), ("o", 9.0, 6.0))]
+    got = await _walk(home, monkeypatch, [(10.0, 2.0, 0)] * 8)
+    assert got and got["nearest_room"] == "Kitchen" and got["floor_id"] == "main"
 
 
 async def test_the_map_is_made_again_only_when_something_changed(home, monkeypatch):
@@ -114,20 +126,105 @@ async def test_the_map_is_made_again_only_when_something_changed(home, monkeypat
     t = [0.0]
     monkeypatch.setattr(sl.time, "monotonic", lambda: t[0])
 
-    async def look():
-        t[0] += sl.LOOK_S + 1
-        home.loc.look()
+    async def look(after=sl.REMAKE_S + 1):
+        t[0] += after
+        await home.loc.async_poll({})
         await _settle(home)
+        await home.loc.async_poll({})                   # the poll that takes it
         return len(made)
     assert await look() == 1 and await look() == 1
     home.loc.look()
     assert not home.hass.tasks, "not before LOOK_S is over"
-    home.cal._rf_changes += 1
+    pin = {"id": "p", "label": "[auto] TV", "device_id": "tv", "x_m": 2.0, "y_m": 2.0, "floor_id": "main",
+           "scanner_readings": [{"source": r, "mean_rssi": -60.0, "rssi_samples": [-60, -61]} for r in ("a", "b")]}
+    home.cal.data["points"], home.cal._rf_changes = [pin], 1
     assert await look() == 2
+    home.cal.data["points"], home.cal._rf_changes = [pin, {**pin, "id": "q"}], 2
+    assert await look() == 2, "a pinned beacon's next copy of its one spot is no news"
     RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_2"))
     assert await look() == 3 and len(home.loc._files) == 2
     home.hass.excluded = {"a"}
+    assert await look(sl.LOOK_S + 1) == 3, "at most every REMAKE_S"
     assert await look() == 4 and "a" not in home.loc.map.mu, "a receiver switched off is out of the map"
+
+
+async def test_no_new_map_while_a_robot_cleans_and_the_clean_is_no_judge_of_itself(home, monkeypatch):
+    from custom_components.padspan_ha.robot_beacon import beacon_for
+    t = [0.0]
+    monkeypatch.setattr(sl.time, "monotonic", lambda: t[0])
+    bk = beacon_for(home.hass.data[DOMAIN][vi.DATA_VACUUM])
+
+    async def look():
+        t[0] += sl.REMAKE_S + 1
+        await home.loc.async_poll({})
+        await _settle(home)
+        await home.loc.async_poll({})
+        return set(home.loc._files)
+    RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_2"))
+    bk.o = {"id": "bo_2"}
+    assert await look() == {"bo_1"}, "the first map after a restart, without the clean going on"
+    was = home.loc.map
+    RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_3"))
+    assert await look() == {"bo_1"} and home.loc.map is was
+    bk.o = None
+    assert await look() == {"bo_1", "bo_2", "bo_3"} and home.loc.map is not was
+
+
+async def test_a_new_map_waits_for_the_next_poll_and_the_paths_go_on_over_it(home, monkeypatch):
+    await _walk(home, monkeypatch, [(3.0, 2.5, 0)] * 6)
+    path, old = home.loc._paths[KEY][0], home.loc.map
+    new = home.loc._build(*_inputs(home))
+    home.loc._made = [new]
+    assert home.loc.map is old
+    await home.loc.async_poll({})
+    assert home.loc.map is new[0] and home.loc._paths[KEY][0] is path and path.m is new[0]
+    home.loc._made = [(new[0], ["cellar", *new[1]])]
+    await home.loc.async_poll({})
+    assert not home.loc._paths, "other floors: every path starts afresh"
+    home.loc._made = [None]
+    await home.loc.async_poll({})
+    assert home.loc.map is None and not home.loc.now, "nothing left to make one from: the old one is over"
+
+
+def _inputs(home):
+    d = home.hass.data[DOMAIN][DATA_MODEL]
+    return (d.room_geometry_m(), d.scanner_positions_m(), d.floor_base_elevations_m(), d.floor_stack_index(), {}, home.store.dir,
+            RSIG.list_sync(home.store.dir), [], [], frozenset(), 2e9)
+
+
+async def test_a_step_under_way_when_it_is_stopped_leaves_nothing_behind(home, monkeypatch):
+    """And a second poll does not step the same paths at the same time."""
+    await _walk(home, monkeypatch, [(3.0, 2.5, 0)] * 6)
+    q, seen = {KEY: ({"AA"}, _reading(home.heard, home.rng, 3.0, 2.5, 0))}, []
+
+    async def slow(fn, *a):
+        got = fn(*a)
+        await home.loc.async_poll(q)
+        seen.append(dict(home.loc.now))
+        home.loc.stop()
+        return got
+    home.hass.async_add_executor_job = slow
+    await home.loc.async_poll(q)
+    assert seen == [{}] and not home.loc.now and not home.loc._paths and not home.loc._ears
+    await home.loc.async_poll(q)
+    assert not home.loc._ears and not home.hass.tasks, "stopped is stopped"
+
+
+async def test_one_device_whose_step_fails_does_not_silence_the_others(home, monkeypatch):
+    await _walk(home, monkeypatch, [(3.0, 2.5, 0)] * 6)
+    q = _reading(home.heard, home.rng, 3.0, 2.5, 0)
+    home.loc._paths["bad"] = (SimpleNamespace(p=None, t=0.0, step=lambda *a: 1 / 0), 0.0)
+    await home.loc.async_poll({"bad": ({"BB"}, q), KEY: ({"AA"}, q)})
+    assert set(home.loc.now) == {KEY} and "bad" not in home.loc._paths
+
+
+async def test_turned_off_it_forgets_everything_and_starts_again_when_turned_on(home, monkeypatch):
+    await _walk(home, monkeypatch, [(3.0, 2.5, 0)] * 6)
+    home.settings.data[sl.SETTING] = False
+    await home.loc.async_poll({})
+    assert home.loc.map is None and not home.loc._ears and not home.loc._paths and not home.loc._files
+    home.settings.data[sl.SETTING] = True
+    assert (await _walk(home, monkeypatch, [(3.0, 2.5, 0)] * 8))["nearest_room"] == "Living"
 
 
 async def test_a_map_that_cannot_be_made_leaves_everything_to_the_others(home, monkeypatch):
@@ -148,12 +245,19 @@ async def test_every_packet_of_the_last_seconds_not_one(home, monkeypatch):
         t[0] = at
         ears._on_adv(SimpleNamespace(source=src, rssi=v))
     t[0] = 100.0
-    assert home.loc._reading({"AA", "BB"}, 100.0) == {"k": -70.0, "m": -90.0}, "the one of 10 s ago is over"
-    assert home.loc._reading({"CC"}, 100.0) == {}
+    assert home.loc._reading({"AA", "BB"}, 100.5, {}) == {"k": -70.0, "m": -90.0}, "the one of 10 s ago is over"
+    one = {"k": -50.0, "m": -50.0, "node": -66.0}
+    assert home.loc._reading({"AA", "BB"}, 100.5, one) == {"k": -70.0, "m": -90.0, "node": -66.0}, "a node gives no packets"
+    assert home.loc._reading({"CC"}, 100.5, one) == one, "no packets at all: the poll's own reading"
+    assert home.loc._reading({"AA"}, 200.0, one) == one
     off = []
     a._unsub = lambda: off.append(1)
-    home.loc._listen({"BB"}, 100.0 + sl.KEEP_S + 1)
+    home.loc._listen({"BB"}, 100.0 + sl.EARS_S + 1)
     assert off == [1] and set(home.loc._ears) == {"BB"}
+    for k in range(6):                                   # phones that change their address
+        t[0] += 60
+        home.loc._listen({f"{k}:{n}" for n in range(sl.EARS_MAX // 4)}, t[0])
+        assert len(home.loc._ears) <= sl.EARS_MAX and f"{k}:0" in home.loc._ears, "the longest unseen makes room"
     home.loc.stop()
     assert not home.loc._ears and not home.loc._paths
 
@@ -172,6 +276,38 @@ def test_where_the_map_speaks_its_room_goes_to_the_votes_and_its_place_is_shown(
     says = {"x_m": 2.0, "y_m": 2.0, "floor_id": "main", "nearest_room": "Kitchen", "confidence": 0.9}
     assert room({KEY: says}) == "Kitchen" and c._placed(KEY, says) == {"placed_by": "map"}
     assert room({KEY: {**says, "nearest_room": "Gone"}}) == "Office", "a room that is no room here"
+
+
+def test_outside_the_map_is_silent_and_its_place_not_shown(monkeypatch):
+    c = make_coord({})
+    q = {"o1": -55.0, "o2": -60.0, "h1": -75.0}
+    says = {"x_m": 2.0, "y_m": 2.0, "floor_id": "main", "nearest_room": "Kitchen", "confidence": 0.9}
+    monkeypatch.setattr("custom_components.padspan_ha.presence_coordinator.outside_by_coverage", lambda *a: True)
+    c._coverage_floor = -80.0
+    for k in range(3):
+        c.signal.now = {KEY: says}
+        got = type(c)._smooth_room(c, KEY, "AA", {"AA": q}, {"k1": "Kitchen", "o1": "Office", "o2": "Office", "h1": "Hall"}, 1, 1,
+                                   {}, {"Kitchen", "Hall", "Office"}, 10.0 * k)
+    assert got != "Kitchen" and c._map_says(KEY) is None
+
+
+def test_with_the_databases_suspended_the_map_is_silent_too():
+    from tests.test_poll_level import ble_object, make_coordinator, run_poll, snapshot
+    c = make_coordinator({sl.SETTING: True})
+    asked = []
+
+    async def poll(devices):
+        asked.append(devices)
+    c.signal.async_poll = poll
+    snap = snapshot([ble_object("tag", "AA:BB:CC:DD:EE:FF")])
+    run_poll(c, snap)
+    assert len(asked) == 1
+    c.signal._paths["tag"] = (None, 0.0)
+    c.suspend_databases(5)
+    assert not c.signal._paths, "a fresh start is one for its paths too"
+    c.signal.now = {"tag": {"nearest_room": "Kitchen"}}
+    run_poll(c, snap)
+    assert len(asked) == 1 and not c.signal.now
 
 
 def test_whose_steps_it_takes():

@@ -18,10 +18,11 @@ known:
   weighing every place by how well the map explains it. A device's own strength (a phone is heard weaker than a beacon) is
   a number worked out with the place, learned as it goes.
 
-Measured on one house's 15 recorded robot cleans (2,409 moving readings, each judged by a map that never saw its clean, all
-three floors open): typical error 2.6 m as shown then, 0.97 m here; the right room 60 %, 89 %. A map from one good minute in
-each room, with no robot: 1.6 m and 79 %. Varying the constants below by a third moves those numbers by about 0.03 m, and
-carrying a device's speed forward added nothing: what is left is in the readings (one packet a receiver every 10 s).
+Measured on one house's 12 recorded robot cleans (2,409 moving readings, each judged by a map that never saw its clean, all
+three floors open): typical error 2.6 m as shown then, 0.89 m here; the right room 50 %, 89 %. A clean of 81 minutes with
+every packet, its last 50 minutes judged by constants fixed before them: 2.24 m, 0.67 m. A map from one good minute in each
+room, with no robot: 1.8 m and 82 %. Varying the constants below by a third moves those numbers by about 0.03 m, and
+carrying a device's speed forward added nothing.
 
 Plain Python on purpose: PadSpan needs no numpy. A map of 2,400 cells and 17 receivers is seconds of work, done in the
 executor after a clean or a new calibration point; a step of a path is a few hundredths of a second."""
@@ -37,6 +38,7 @@ ELL_M = 1.4                  # how fast what a receiver hears stops being alike,
 WALL = 0.75                  # how alike two places in different rooms are, beside two as near in one: a wall lies between
 SPREAD_DB = 5.0              # how far a place lies from the law, typically
 SQUARE_DB2 = 4.0             # what two looks at one half-metre square differ by, beyond a reading's own noise
+NEAR_MAX = 200               # squares kept per cell, the nearest first
 LOCAL = 24                   # the nearest squares a cell is worked out from
 LAW = (-59.0, -25.0, -9.0)   # dBm at 1 m, dB per tenfold distance, dB a floor: where the evidence says nothing else
 LAW_SD = (7.0, 6.0, 3.0)
@@ -44,14 +46,17 @@ NEAR_M = 0.5
 KNOWN_SD = 4.0               # evidence as good as a drive's counts in full for `know`, an old point's a quarter
 RX_SQUARES = 3               # a receiver heard at fewer squares than this is left to the others
 
-READ_DB = 3.0                # the noise of one reading (a few seconds of packets), in Path
+READ_DB = 3.0                # the noise of one reading (a few seconds of packets), in Path, for a receiver nothing is known of
+READ_MIN, READ_MAX = 2.0, 6.0
+PAIR_M = 0.75                # two cleans' squares this near in one room: what a receiver differs by there is its own noise
+PAIRS = 30                   # from so many of them on
 TAILS = 4.0                  # Student t: one receiver far off never decides
-TEMPER = 0.9                 # readings of neighbouring seconds repeat each other
-MOVE_M = 1.1                 # how far a device goes in 10 s, as a standard deviation
+TEMPER = 1.0                 # readings of neighbouring seconds repeat each other
+MOVE_M = 0.9                 # how far a device goes in 10 s, as a standard deviation
+ANYWHERE = 0.01              # of what is believed, spread over the whole house at every step: a path gone wrong finds back
 LOST_S = 900.0               # no reading this long: it can be anywhere again
 STRENGTH_SD = 6.0            # how much stronger or weaker than the map's own senders a device may be
 TINY = 1e-5
-LOOK_AGAIN = 6               # every so many readings the whole house is weighed again, not only where it can have gone
 
 Evidence = tuple[float, float, int, float, dict, float, str]      # x, y, floor, height above it, {rx: dBm}, sd, who took it
 Cell = tuple[float, float, int, str]                              # x, y, floor, room
@@ -60,6 +65,7 @@ Cell = tuple[float, float, int, str]                              # x, y, floor,
 def cells_of(rooms: Iterable[tuple[str, int, Sequence[Sequence[float]]]]) -> list[Cell]:
     """The half-metre cells inside each room (name, floor, its outline in metres)."""
     out: list[Cell] = []
+    small: dict[tuple[int, int, int], str] = {}
     for name, floor, poly in rooms:
         if len(poly) < 3:
             continue
@@ -70,9 +76,14 @@ def cells_of(rooms: Iterable[tuple[str, int, Sequence[Sequence[float]]]]) -> lis
                 x, y = (i + 0.5) * CELL_M, (j + 0.5) * CELL_M
                 if _inside(x, y, xs, ys):
                     out.append((x, y, floor, name))
-        if len(out) == n0:                      # a room smaller than a cell still has its middle
-            out.append((sum(xs) / len(xs), sum(ys) / len(ys), floor, name))
-    return out
+        if len(out) == n0:                      # a room smaller than a cell has the cell its middle is in
+            small[(math.floor(sum(xs) / len(xs) / CELL_M), math.floor(sum(ys) / len(ys) / CELL_M), floor)] = name
+    out = [c for c in out if _ix(c) not in small]
+    return out + [((i + 0.5) * CELL_M, (j + 0.5) * CELL_M, f, name) for (i, j, f), name in sorted(small.items())]
+
+
+def _ix(c: Cell) -> tuple[int, int, int]:
+    return math.floor(c[0] / CELL_M), math.floor(c[1] / CELL_M), c[2]
 
 
 def _inside(x: float, y: float, xs: list[float], ys: list[float]) -> bool:
@@ -96,16 +107,20 @@ class SignalMap:
         floors share one (a garden and the ground floor: no slab between them)."""
         storeys = list(range(len(floor_z))) if storeys is None else storeys
         self.cells = cells
+        self.ix = {_ix(c): n for n, c in enumerate(cells)}
+        # One cell in four, a metre apart: enough to see where in the house a reading could be from at all.
+        self.coarse = [n for n, c in enumerate(cells) if _ix(c)[0] % 2 == 0 and _ix(c)[1] % 2 == 0 or len(cells) < 400]
         self.mu: dict[str, list[float]] = {}
+        self.noise: dict[str, float] = {}       # how steady each receiver is from one day to another, dB
         self.var: dict[str, list[float]] = {}
         sq = _squares(evidence)
         self.squares = len(sq)
-        at = {(math.floor(x / CELL_M), math.floor(y / CELL_M), f): room for x, y, f, room in cells}
-        in_room = [at.get((math.floor(e[0] / CELL_M), math.floor(e[1] / CELL_M), e[2]), "") for e in sq]
+        in_room = [cells[n][3] if (n := self.ix.get(_ix((e[0], e[1], e[2], "")))) is not None else "" for e in sq]
         near = _near(cells, sq, in_room)
         # Known is what was measured in the room itself: a reading beyond the wall says little of this side of it.
         self.know = [sum(k * min(1.0, (KNOWN_SD / sq[i][5]) ** 2) for k, i in nb if in_room[i] == cells[c][3])
                      for c, nb in enumerate(near)]
+        pairs = _pairs(sq, in_room)
         for rx, (px, py, pf, pz) in receivers.items():
             heard = [i for i, e in enumerate(sq) if rx in e[4]]
             if len(heard) < RX_SQUARES:
@@ -126,11 +141,14 @@ class SignalMap:
                 add, v = _solve(nb, sq, in_room, res, noise) if nb else (0.0, SPREAD_DB ** 2)
                 mu[c], var[c] = base + add, v
             self.mu[rx], self.var[rx] = mu, var
+            d = [sq[i][4][rx][0] - sq[j][4][rx][0] for i, j in pairs if rx in sq[i][4] and rx in sq[j][4]]
+            if len(d) >= PAIRS:
+                self.noise[rx] = min(READ_MAX, max(READ_MIN, math.sqrt(sum(x * x for x in d) / len(d) / 2)))
 
 
 def _squares(evidence: Iterable[Evidence]) -> list[tuple]:
     """The evidence, one entry a half-metre square and source: a minute in one spot is one look at it, not thirty.
-    [(x, y, floor, height, {rx: (mean, readings)}, sd of one reading)]"""
+    [(x, y, floor, height, {rx: (mean, readings)}, sd of one reading, who)]"""
     g: dict[tuple, list] = {}
     for x, y, f, h, q, sd, who in evidence:
         e = g.setdefault((round(x / CELL_M), round(y / CELL_M), f, who), [0.0, 0.0, 0, h, {}, sd])
@@ -142,7 +160,22 @@ def _squares(evidence: Iterable[Evidence]) -> list[tuple]:
             a[0] += v
             a[1] += 1
     return [(e[0] / e[2], e[1] / e[2], k[2], e[3],
-             {rx: (s / n, n) for rx, (s, n) in e[4].items() if n * 2 >= e[2] or n >= 3}, e[5]) for k, e in sorted(g.items())]
+             {rx: (s / n, n) for rx, (s, n) in e[4].items() if n * 2 >= e[2] or n >= 3}, e[5], k[3]) for k, e in sorted(g.items())]
+
+
+def _pairs(sq: list[tuple], in_room: list[str]) -> list[tuple[int, int]]:
+    """Squares of two different sources within PAIR_M of each other in one room."""
+    grid: dict[tuple, list[int]] = {}
+    for i, e in enumerate(sq):
+        grid.setdefault((int(e[0] // PAIR_M), int(e[1] // PAIR_M), e[2]), []).append(i)
+    out = []
+    for i, e in enumerate(sq):
+        gx, gy = int(e[0] // PAIR_M), int(e[1] // PAIR_M)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                out += [(i, j) for j in grid.get((gx + a, gy + b, e[2]), ()) if j > i and sq[j][6] != e[6]
+                        and in_room[i] == in_room[j] and math.hypot(e[0] - sq[j][0], e[1] - sq[j][1]) <= PAIR_M]
+    return out
 
 
 def _near(cells: list[Cell], sq: list[tuple], in_room: list[str]) -> list[list[tuple[float, int]]]:
@@ -160,7 +193,7 @@ def _near(cells: list[Cell], sq: list[tuple], in_room: list[str]) -> list[list[t
                     if d2 < REACH_M ** 2:
                         nb.append((math.exp(-d2 / (2 * ELL_M ** 2)) * (1.0 if in_room[i] == room else WALL), i))
         nb.sort(key=lambda t: (-t[0], t[1]))
-        out.append(nb)
+        out.append(nb[:NEAR_MAX])
     return out
 
 
@@ -217,67 +250,77 @@ class Path:
         self.m = m
         self.p: list[float] | None = None
         self.t = 0.0
+        # How much stronger or weaker than the map's own senders it is. Its doubt never narrows: a phone goes into a
+        # pocket (12 dB) and out of it.
         self.strength, self.strength_sd, self.seen = float(strength_db), float(strength_sd), 0
-        self._nb: dict[tuple[int, int], list[tuple[int, float]]] = {}
+
+    def onto(self, m: SignalMap) -> bool:
+        """The same path over a newer map, where its cells are the same ones; False: start afresh."""
+        if m.cells != self.m.cells:
+            return False
+        self.m = m
+        return True
 
     def step(self, t: float, q: dict[str, float], weight: float = 1.0) -> dict | None:
         """One reading at time t (seconds): where it is now, or None with fewer than two receivers of the map. weight:
         less than 1 for readings closer together than 10 s. {"x", "y", "floor", "room", "room_p", "floor_p", "know": the
-        evidence behind it in the room it names}."""
+        evidence behind it in the room it names, "alone": what this reading by itself gives that floor}.
+
+        floor_p alone must not be trusted: the map's own error is the same at every reading, and taken as new evidence
+        each time it talks itself into a floor. "alone" cannot be talked into anything."""
         m = self.m
-        got = [(float(v), m.mu[r], m.var[r]) for r, v in q.items() if r in m.mu]
+        got = [(float(v), m.mu[r], m.var[r], m.noise.get(r, READ_DB) ** 2) for r, v in q.items() if r in m.mu]
         if len(got) < 2:
             return None
-        n2, io, n = READ_DB ** 2, 1.0 / self.strength_sd ** 2, len(m.cells)
+        n, io = len(m.cells), 1.0 / self.strength_sd ** 2
         carried = None
         if self.p is not None and 0 <= t - self.t <= LOST_S:
-            step = MOVE_M * math.sqrt(max(0.5, min(60.0, t - self.t)) / 10.0)
-            carried = [1e-7] * n
-            for c, v in enumerate(self.p):
-                if v >= TINY:
-                    for j, w in self._around(c, step):
-                        carried[j] += v * w
-        # Only where it can have gone by now; every LOOK_AGAIN readings everywhere, so a path gone wrong is found out.
-        here = range(n) if carried is None or self.seen % LOOK_AGAIN == 0 else [c for c, v in enumerate(carried) if v > 1e-6]
-        like, offs = [0.0] * n, [self.strength] * n
-        top = -math.inf
+            carried = self._carried(MOVE_M * math.sqrt(max(0.5, min(60.0, t - self.t)) / 10.0))
+        here = range(n) if carried is None else sorted({c for c, v in enumerate(carried) if v > 1e-5} | set(m.coarse))
+        like, offs, top = {}, {}, -math.inf
         for c in here:
             sw, sz = io, self.strength * io
-            for v, mu, va in got:
+            for v, mu, va, n2 in got:
                 w = 1.0 / (va[c] + n2)
                 sw += w
                 sz += w * (v - mu[c])
             o = sz / sw
             s = -0.5 * (o - self.strength) ** 2 * io
-            for v, mu, va in got:
+            for v, mu, va, n2 in got:
                 vv = va[c] + n2
                 s -= 0.5 * (TAILS + 1) * math.log1p((v - mu[c] - o) ** 2 / vv / TAILS) + 0.5 * math.log(vv)
             like[c], offs[c] = s, o
             top = max(top, s)
-        k, p = TEMPER * weight, [0.0] * n
+        k, p, anywhere = TEMPER * weight, [0.0] * n, ANYWHERE / n
         for c in here:
-            p[c] = math.exp(max(-60.0, k * (like[c] - top))) * (1.0 if carried is None else carried[c])
+            p[c] = math.exp(max(-60.0, k * (like[c] - top))) * (1.0 if carried is None else carried[c] * (1 - ANYWHERE) + anywhere)
         s = sum(p)
         self.p, self.t, self.seen = [v / s for v in p], t, self.seen + 1
-        o = sum(a * b for a, b in zip(self.p, offs, strict=True))
+        o = sum(self.p[c] * offs[c] for c in here)
         self.strength += max(0.02, 1.0 / (self.seen + 3)) * (o - self.strength)
-        self.strength_sd = max(2.5, self.strength_sd * 0.97)
-        return self.where()
+        w = self.where()
+        floors: dict[int, float] = {}
+        for c in m.coarse:
+            f = m.cells[c][2]
+            floors[f] = floors.get(f, 0.0) + math.exp(max(-60.0, TEMPER * (like[c] - top)))
+        w["alone"] = floors.get(w["floor"], 0.0) / (sum(floors.values()) or 1.0)
+        return w
 
-    def _around(self, c: int, step: float) -> list[tuple[int, float]]:
-        """The cells a device can reach from here in one step, and how likely each is."""
-        q = max(1, round(step * 4))
-        nb = self._nb.get((c, q))
-        if nb is None:
-            x, y, f, _room = self.m.cells[c]
-            s2, raw = (q / 4.0) ** 2, []
-            for j, (a, b, g, _r) in enumerate(self.m.cells):
-                d2 = (a - x) ** 2 + (b - y) ** 2
-                if g == f and d2 <= 9 * s2:
-                    raw.append((j, math.exp(-d2 / (2 * s2))))
-            tot = sum(w for _j, w in raw)
-            nb = self._nb[(c, q)] = [(j, w / tot) for j, w in raw]
-        return nb
+    def _carried(self, step: float) -> list[float]:
+        """What was believed, moved on by how far a device goes in this time, on its own floor."""
+        m, out, r = self.m, [0.0] * len(self.m.cells), int(3 * step / CELL_M) + 1
+        ring = [(i, j, math.exp(-(i * i + j * j) * CELL_M ** 2 / (2 * step * step))) for i in range(-r, r + 1) for j in range(-r, r + 1)]
+        ring = [a for a in ring if a[2] > 0.011]
+        ix = m.ix
+        for c, v in enumerate(self.p or ()):
+            if v < TINY:
+                continue
+            i, j, f = _ix(m.cells[c])
+            to = [(k, w) for a, b, w in ring if (k := ix.get((i + a, j + b, f))) is not None]
+            tot = v / sum(w for _k, w in to)
+            for k, w in to:
+                out[k] += w * tot
+        return out
 
     def where(self) -> dict | None:
         if self.p is None:

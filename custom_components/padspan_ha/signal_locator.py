@@ -6,15 +6,16 @@
 
 - **The map** (signal_map.SignalMap) is made from everything kept (signal_evidence): the robots' cleans, the program's
   stands and dock readings, the owner's points. Made again in the executor when any of it, a room or a receiver's place
-  changed: looked at every LOOK_S, never in the middle of a poll.
+  changed: looked at every LOOK_S, made at most every REMAKE_S and never while a robot cleans (a clean is judged by what
+  was known before it). A poll takes a new map at its start, so one poll never sees two.
 - **Every packet.** For the house's own devices each receiver's packets of the last WINDOW_S are averaged. Until
   2026-12-16 a poll used one packet a receiver and let the others go: a robot standing still was placed 1.6 m off by one
-  packet a receiver, 0.8 m by all those of 15 s. Where Home Assistant cannot give every packet (before 2026.10), the
-  poll's own reading is used.
+  packet a receiver, 0.8 m by all those of 15 s. Where Home Assistant cannot give every packet (before 2026.10, or a
+  receiver that is none of its Bluetooth adapters, as an ESPresense node), the poll's own reading is used.
 - **The path** (signal_map.Path), one a device, a step a poll, worked out in the executor before the poll's own loop.
 
-It speaks only where the map knows (speaks): enough evidence in the very room it names, the floor and the room clear.
-Everywhere else PadSpan's other methods answer exactly as they did."""
+It speaks only where the map knows (speaks): enough evidence in the very room it names, the floor and the room clear, the
+floor by this poll's reading alone too. Everywhere else PadSpan's other methods answer exactly as they did."""
 
 from __future__ import annotations
 
@@ -37,19 +38,30 @@ _LOGGER = logging.getLogger(__name__)
 
 SETTING = "positioning_signal_map"
 LOOK_S = 120.0
-WINDOW_S = 8.0               # a poll is 5 to 10 s: what was heard since about the last one
+REMAKE_S = 600.0
+WINDOW_S = 10.0
 KEEP_S = 1800.0              # a device not heard this long starts afresh
+EARS_S = 300.0               # an address not seen this long is listened to no more: phones change theirs every 15 minutes
 DEVICES_MAX = 40
-PACKETS_MAX = 160            # per receiver: 8 s of a 100 ms beacon and room to spare
-KNOW_MIN = 2.0               # two good half-metre squares of evidence near by, in the room itself
+EARS_MAX = 2 * DEVICES_MAX
+PACKETS_MAX = 160            # per receiver: 10 s of a 100 ms beacon and room to spare
+KNOW_MIN = 0.5               # a good half-metre square of evidence 1.6 m off, in the room itself
+KNOW_WELL = 2.0              # two right there
 FLOOR_MIN = 0.8
-ROOM_MIN = 0.5
+ROOM_MIN, ROOM_LITTLE = 0.5, 0.8      # how sure of the room: where much was measured, and where little was
 HEIGHT_M = 0.6               # between a robot's beacon and a pocket
 
 
 def speaks(w: dict | None) -> bool:
-    """Whether the map's answer stands: it was measured there, and it is sure of the floor and the room."""
-    return bool(w) and w["know"] >= KNOW_MIN and w["floor_p"] >= FLOOR_MIN and w["room_p"] >= ROOM_MIN
+    """Whether the map's answer stands: it was measured there, and it is sure of the floor and the room. Of the floor by
+    this reading alone as well: along its path it can talk itself onto the one floor that was measured.
+
+    Measured 2026-12-16 on one house's recorded cleans, as if it had no robot but n good minutes of calibration a room
+    (today's methods where the map is silent; today alone: 2.6 m, the right room 50 %): one minute 2.2 m and 72 %, three
+    1.7 m and 78 %. Asking KNOW_WELL everywhere, the map would have been silent in such a house."""
+    if not w or w["know"] < KNOW_MIN or min(w["floor_p"], w["alone"]) < FLOOR_MIN:
+        return False
+    return w["room_p"] >= (ROOM_MIN if w["know"] >= KNOW_WELL else ROOM_LITTLE)
 
 
 class Ears(StopSampler):
@@ -72,62 +84,87 @@ class SignalLocator:
         self.map: SignalMap | None = None
         self.floors: list[str] = []
         self.now: dict[str, dict] = {}                   # {device key: the answer of this poll, where it speaks}
+        self._made: list[tuple[SignalMap, list[str]] | None] = []   # made beside the polls, for the next one to take
         self._paths: dict[str, tuple[Path, float]] = {}
         self._ears: dict[str, tuple[Ears, float]] = {}
+        self._gives: set[str] = set()                    # the receivers that give every packet
         self._key: tuple | None = None
-        self._looked = -math.inf
-        self._building = False
+        self._looked = self._remade = -math.inf
+        self._building = self._stepping = self._over = False
         self._files: dict[str, tuple[int, list]] = {}    # a clean's evidence, by its file's time
+        self._points: tuple | None = None                # (what the store counts, the points' hash)
 
     def on(self) -> bool:
         st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         return ((st.data if st else {}) or {}).get(SETTING) is True
 
     def stop(self) -> None:
+        """PadSpan is being taken down: nothing listens any more, and nothing under way starts it again."""
+        self._over = True
+        self._forget()
+
+    def fresh(self) -> None:
+        """Every device's path from the start; the map stays."""
+        self._paths, self.now = {}, {}
+
+    def _forget(self) -> None:
         for ears, _t in self._ears.values():
             ears.stop()
-        self._ears, self._paths, self.now = {}, {}, {}
+        self._ears, self._paths, self.now, self._made, self._files, self._gives = {}, {}, {}, [], {}, set()
+        self.map, self._key, self._points = None, None, None
+        self._looked = self._remade = -math.inf
 
     # ── the map ──────────────────────────────────────────────────────────────
 
     def look(self) -> None:
         """Every LOOK_S: is there anything new to learn from? Then the map is made again beside the polls."""
-        if self._building or time.monotonic() - self._looked < LOOK_S:
+        t = time.monotonic()
+        if self._building or self._over or t - self._looked < LOOK_S or t - self._remade < REMAKE_S:
             return
-        self._looked, self._building = time.monotonic(), True
-        self.hass.async_create_task(self._async_refresh())
+        self._looked, self._building = t, True
+        self.hass.async_create_background_task(self._async_refresh(), "padspan_ha signal map")
 
     async def _async_refresh(self) -> None:
         try:
             from . import robot_beacon_store as BS  # noqa: PLC0415
             from . import robot_fleet  # noqa: PLC0415
+            from .fabric_refresh import points_hash  # noqa: PLC0415
+            from .robot_beacon import beacon_for  # noqa: PLC0415
             dom = self.hass.data.get(DOMAIN, {})
             model, cal = dom.get(DATA_MODEL), dom.get(DATA_CALIBRATION)
             if model is None:
                 return
             geo, pos = dict(model.room_geometry_m() or {}), dict(model.scanner_positions_m() or {})
-            docks = {}
+            docks, cleaning = {}, set()
             for vs in robot_fleet.loaded(self.hass):
+                if (o := beacon_for(vs).o) is not None:
+                    cleaning.add(str(o.get("id") or ""))
                 lk = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else {}
                 d = lk.get("dock")
                 if isinstance(d, dict) and isinstance(d.get("x_m"), (int, float)) and isinstance(d.get("y_m"), (int, float)):
                     docks[str(lk.get("floor_id") or "")] = (float(d["x_m"]), float(d["y_m"]))
+            if cleaning and self.map is not None:
+                return
             store = await BS.store_for(self.hass)
-            files = await self.hass.async_add_executor_job(RSIG.list_sync, store.dir)
-            points = list(cal.true_points() if hasattr(cal, "true_points") else (cal.data.get("points") or [])) if cal is not None else []
-            key = (tuple((f["outing"], f["at"]) for f in files), int(store.data.get("rev") or 0), len(points),
-                   getattr(cal, "_rf_changes", 0), repr(sorted(geo.items(), key=lambda g: str(g[0]))), repr(sorted(pos.items())),
+            files = [f for f in await self.hass.async_add_executor_job(RSIG.list_sync, store.dir) if f["outing"] not in cleaning]
+            points = list(cal.data.get("points") or []) if cal is not None else []
+            seen = (getattr(cal, "_rf_changes", 0), len(points))
+            if self._points is None or self._points[0] != seen:      # a pinned beacon's newest copy of its spot is no news
+                self._points = (seen, await self.hass.async_add_executor_job(points_hash, points))
+            key = (tuple((f["outing"], f["at"]) for f in files), int(store.data.get("rev") or 0), self._points[1],
+                   repr(sorted(geo.items(), key=lambda g: str(g[0]))), repr(sorted(pos.items())),
                    repr(sorted(docks.items())), tuple(sorted(cal.excluded_sources())) if cal is not None else ())
             if key == self._key:
                 return
+            self._remade = time.monotonic()
             records = await store.async_records(("pause", "still", "dock", "outing"))
             built = await self.hass.async_add_executor_job(
                 self._build, geo, pos, model.floor_base_elevations_m(), model.floor_stack_index(), docks, store.dir, files,
                 records, points, frozenset(key[-1]), time.time())
+            if self._over or not self.on():
+                return
             self._key = key
-            if built is not None:
-                self.map, self.floors = built
-                self._paths.clear()                      # a path is over one map's cells
+            self._made = [built]
         except Exception:  # noqa: BLE001 — without a map the other methods answer, as before
             _quiet_error("signal_locator:refresh")
         finally:
@@ -169,70 +206,106 @@ class SignalLocator:
 
     # ── a poll ───────────────────────────────────────────────────────────────
 
+    def _take(self) -> None:
+        """The newest map made, from this poll on; a device's path goes on over it where the house's cells are the same.
+        None: there is nothing left to make one from, and what the old one says is no longer so."""
+        if not self._made:
+            return
+        built, floors = self._made.pop(), self.floors
+        self._made = []
+        self.map, self.floors = built or (None, [])
+        if self.map is None or self.floors != floors:
+            self._paths = {}
+        else:
+            self._paths = {k: v for k, v in self._paths.items() if v[0].onto(self.map)}
+
     async def async_poll(self, devices: dict[str, tuple[set[str], dict[str, float]]]) -> None:
         """Before the poll's own loop: each own device's step. devices: {key: (its addresses now, this poll's reading)}.
         Leaves the answers that stand in `now`. Never raises."""
         self.now = {}
-        if not self.on():
-            if self._ears or self._paths:
-                self.stop()
+        if self._over or self._stepping:                 # a poll that overtook one still at it: that one's answers go
             return
+        if not self.on():
+            if self._ears or self._paths or self.map is not None or self._made:
+                self._forget()
+            return
+        self._stepping = True
         try:
+            self._take()
             self.look()
             t = time.monotonic()
             self._listen({a for adrs, _q in devices.values() for a in adrs}, t)
-            m = self.map
+            m, floors = self.map, self.floors
             if m is None or not devices:
                 return
             jobs = []
             for key, (adrs, one) in list(devices.items())[:DEVICES_MAX]:
-                q = self._reading(adrs, t) or one
+                q = self._reading(adrs, t, one)
                 if len(q) >= 2:
                     path = self._paths.get(key)
                     jobs.append((key, path[0] if path else Path(m), q))
             got = await self.hass.async_add_executor_job(self._run, jobs, t)
+            if self._over or self.map is not m:
+                return
             for key, path, w in got:
+                if path is None:
+                    self._paths.pop(key, None)
+                    continue
                 self._paths[key] = (path, t)
                 if speaks(w):
-                    self.now[key] = {"x_m": round(w["x"], 3), "y_m": round(w["y"], 3), "floor_id": self.floors[w["floor"]],
+                    self.now[key] = {"x_m": round(w["x"], 3), "y_m": round(w["y"], 3), "floor_id": floors[w["floor"]],
                                      "nearest_room": w["room"], "confidence": round(w["room_p"] * w["floor_p"], 3)}
             self._paths = {k: v for k, v in self._paths.items() if t - v[1] <= KEEP_S}
         except Exception:  # noqa: BLE001
             _quiet_error("signal_locator:poll")
             self.now = {}
+        finally:
+            self._stepping = False
 
     @staticmethod
     def _run(jobs: list, t: float) -> list:
-        return [(key, path, path.step(t, q)) for key, path, q in jobs]
+        """Executor: one step a device. A device whose step fails starts afresh; the others have theirs."""
+        out = []
+        for key, path, q in jobs:
+            try:
+                # Two polls 5 s apart share half their packets: together they say what one of 10 s says.
+                since = t - path.t if path.p is not None else WINDOW_S
+                out.append((key, path, path.step(t, q, min(1.0, max(0.1, since / WINDOW_S)))))
+            except Exception:  # noqa: BLE001
+                _quiet_error("signal_locator:step")
+                out.append((key, None, None))
+        return out
 
     def _listen(self, addresses: set[str], t: float) -> None:
-        for a in sorted(addresses):
-            got = self._ears.get(a)
-            if got is None:
-                if len(self._ears) >= 2 * DEVICES_MAX:
-                    continue
-                ears = Ears(self.hass, a)
-                ears.start()
-                got = (ears, t)
-            self._ears[a] = (got[0], t)
-            got[0].poll()
-        for a, (ears, seen) in list(self._ears.items()):
-            if t - seen > KEEP_S:
+        """Every packet of these addresses from now on; the ones not seen for EARS_S let go, and the longest unseen where
+        there are too many."""
+        for a in addresses & set(self._ears):
+            self._ears[a] = (self._ears[a][0], t)
+        new = sorted(addresses - set(self._ears))
+        for a, (ears, seen) in sorted(self._ears.items(), key=lambda e: e[1][1]):
+            if t - seen > EARS_S or (seen < t and len(self._ears) + len(new) > EARS_MAX):
                 ears.stop()
                 del self._ears[a]
+        for a in new[:max(0, EARS_MAX - len(self._ears))]:
+            ears = Ears(self.hass, a)
+            ears.start()
+            self._ears[a] = (ears, t)
 
-    def _reading(self, addresses: set[str], t: float) -> dict[str, float]:
-        """Each receiver's mean over the last WINDOW_S, all the device's addresses together; {} with too little."""
+    def _reading(self, addresses: set[str], t: float, one: dict[str, float]) -> dict[str, float]:
+        """Each receiver's mean over the last WINDOW_S, all the device's addresses together, with `one`, the poll's own
+        reading, for the receivers that give no packets; `one` alone where too few were heard."""
         acc: dict[str, list[float]] = {}
         for a in addresses:
             for src, dq in (self._ears[a][0].heard if a in self._ears else {}).items():
+                self._gives.add(src)
                 for at, v in reversed(dq):
                     if t - at > WINDOW_S:
                         break
                     s = acc.setdefault(src, [0, 0.0])
                     s[0] += 1
                     s[1] += v
-        return {s: tot / n for s, (n, tot) in acc.items()} if len(acc) >= 2 else {}
+        got = {**{s: v for s, v in one.items() if s not in self._gives}, **{s: tot / n for s, (n, tot) in acc.items()}}
+        return got if len(got) >= 2 else one
 
 
 def outline(g: dict) -> list[tuple[float, float]]:

@@ -452,6 +452,7 @@ robot_beacon_store:read
 robot_signal:start
 signal_locator:poll
 signal_locator:refresh
+signal_locator:step
 robot_beacon_store:write
 robot_dreame:floor
 robot_dreame:frame
