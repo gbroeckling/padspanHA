@@ -769,17 +769,19 @@ async def async_add_stop(cal, runs: list[dict], run: dict, stop: dict, weight: f
     return joined
 
 
-async def async_take_out(cal, runs: list[dict], run: dict) -> int:
+async def async_take_out(cal, runs: list[dict], run: dict, only: set[str] | None = None) -> int:
     """Undo one run: exactly the points labelled as its own, "[robot] <run id> " (its listed ids among them;
     one the owner has relabelled is the owner's now), whatever ids its record lists: a calibration-only
     restore brings points back under ids no record lists, and every point names its one owner. The other
-    visits at those spots then weigh again without it. How many points were taken out."""
+    visits at those spots then weigh again without it. only: these points of its alone, the run staying one. How many
+    points were taken out."""
     prefix = f"{ROBOT_LABEL} {run.get('id')} "
     points = cal.list_points()
-    taken = {str(p.get("id")) for p in points if str(p.get("label") or "").startswith(prefix)}
+    taken = {str(p.get("id")) for p in points if str(p.get("label") or "").startswith(prefix)
+             and (only is None or str(p.get("id")) in only)}
     spots = {p.get("robot_spot") for p in points if str(p.get("id")) in taken and p.get("robot_spot")}
     removed = await cal.async_delete_points(taken) if taken else 0
-    await _reweigh(cal, runs, spots, skip=run)       # the stops keep their ids: a restore can bring them back
+    await _reweigh(cal, runs, spots, skip=run if only is None else None)       # the stops keep their ids: a restore can bring them back
     return removed
 
 

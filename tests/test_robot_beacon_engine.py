@@ -375,16 +375,15 @@ async def test_an_error_stops_the_readings_only_while_it_lasts(rig):
         await rig.tick(move=False)
     await rig.drain()
     assert _pauses(rig) == 0 and rig.eng.o["stopped"] == "error" and rig.counted.count("robot_dwell:skip_error") == 1
-    # What it had is written already, once, and the clean is still the same one.
-    (o,) = await rig.records("outing")
-    assert o["id"] == rig.eng.o["id"] and o["ended_by"] == "error"
+    oid = rig.eng.o["id"]
+    assert await rig.records("outing") == []                                  # its record is written once, at its end
     rig.robot.status, rig.robot.error = "cleaning", None
     for _ in range(80):
         await rig.tick()
     await rig.drain()
-    assert _pauses(rig) > 0 and rig.eng.o["id"] == o["id"] and rig.counted.count("robot_dwell:error_went_on") == 1
+    assert _pauses(rig) > 0 and rig.eng.o["id"] == oid and rig.counted.count("robot_dwell:error_went_on") == 1
     out = await _home(rig)
-    assert out["id"] == o["id"] and out["ended_by"] == "docked" and out["quiet"] != "error"
+    assert out["id"] == oid and out["ended_by"] == "docked" and out["quiet"] != "error"
 
 
 async def test_an_error_gone_by_itself_saves_nothing_early(rig):
@@ -1237,7 +1236,7 @@ async def test_the_tag_counts_as_on_unless_it_was_shown_to_come_off(rig, came_of
     await _clean(rig, 5)
     o = rig.eng.o
     o["pauses"], o["stills"], o["came_off"] = ["bp_1", "bp_2"], ["bs_3"], came_off
-    o["watch"] = SimpleNamespace(probe=lambda s: ([], [], False), riding=lambda: [{"rec": "bp_1"}], serial=lambda: 0)
+    o["known"] = ["bp_1"] if came_off else None                               # fixed when it was shown (_known)
     out = await _home(rig)
     assert [out["tag"][k] for k in ("bp_1", "bp_2", "bs_3")] == said and "held" not in rig.store.data
 
@@ -1354,11 +1353,14 @@ async def test_nothing_writes_calibration(rig):
         for word in ("async_add_point", "async_delete_points", "async_set_weights", "take_pending", '["pending"]',
                      'get("pending")'):
             assert word not in src, (p.name, word)
-        for word, home in (("vu.async_add_stop(", "async def _points_in("), ("vu.async_take_out(", "async def _undo_points("),
+        for word, home in (("vu.async_add_stop(", "async def _points_in("), ("vu.async_add_stop(", "async def _points_in("),
                            ("self._points_in(", "async def _add_points(")):
             sites = [m.start() for m in re.finditer(re.escape(word), src)]
             assert all(src.rfind("async def ", 0, i) == src.index(home) for i in sites), (p.name, word)
             assert p.name == "robot_beacon.py" or not sites
+        # Out again: by the owner's Undo, or what went in as a clean went and turned out not good (2026-12-15).
+        outs = [src.rfind("async def ", 0, m.start()) for m in re.finditer(re.escape("vu.async_take_out("), src)]
+        assert {src[i:i + 28] for i in outs} <= {"async def _undo_points(self,", "async def _take_back(self, ou"[:28]}
 
 
 def test_one_path_per_job_every_command_through_the_driver():

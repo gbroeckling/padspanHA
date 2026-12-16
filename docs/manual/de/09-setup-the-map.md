@@ -972,9 +972,8 @@ Der Saugroboter bleibt nie angehalten:
   ebenso nach zwei Halten in Folge, nach denen der Saugroboter nicht weitergemacht hat. Wieder einschalten
   versucht es noch einmal. Hat der Saugroboter stattdessen eine neue Reinigung begonnen, reinigt er
   weiter.
-- Ein Problem, das der Saugroboter meldet, setzt die Halte dieser Reinigung aus. Hält es eine halbe Minute
-  an, wird schon verwendet, was die Reinigung bis dahin gemessen hat, wie an ihrem Ende; reinigt der
-  Saugroboter wieder, gehen ihre Halte weiter.
+- Ein Problem, das der Saugroboter meldet, setzt die Halte dieser Reinigung aus; reinigt er wieder, gehen
+  sie weiter.
 
 Die Karte zeigt unter **Beacon-Verbesserungsprogramm**:
 
@@ -1027,7 +1026,9 @@ eine Prüfstelle. Eine Stelle, an der er schon bei einer früheren Reinigung sta
 Besuche auf. Wie still
 der Saugroboter beim Messen stehen muss, richtet sich nach seinem eigenen gemessenen Wackeln. Die Karte
 listet für jede Reinigung die Messungen auf, wie viele davon Punkte wurden und warum die anderen nicht,
-mit **Rückgängig**.
+mit **Rückgängig**. Die Punkte kommen schon während der Reinigung hinzu, nach jedem Halt und alle paar
+Minuten. So behält sie auch eine Reinigung, die ein Fehler, ein Neustart oder eine nie erreichte Station
+vorzeitig beendet; **Rückgängig** geht auch während der Reinigung.
 
 Was es aufzeichnet, und wo: die Messwerte an jedem Halt; jede Nacht um 03:00 eine Messung von 2
 Minuten an der Station, nur nachdem der Saugroboter dort 30 Minuten geladen hat, ohne ihn zu bewegen;

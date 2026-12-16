@@ -7,5 +7,5 @@
 - **The beacon on the robovac counts as on.** Every reading of a clean is used, and PadSpan no longer asks "is the tag still on the robovac?". Only a clean in which the tag was found to have come off leaves readings out, and then only those from after the last good one. **Look for points in earlier cleans** on the robovac's card goes through older cleans again: many left out good readings. Nothing is added until you press, and each clean has its own Undo.
 
 ### Fixed
-- **A clean cut short keeps its calibration points.** They were only worked out once the robovac was back on its dock, so a robovac stuck somewhere gave none. Now they go in once an error has lasted half a minute, and its stops go on when it cleans again.
+- **A clean cut short keeps its calibration points.** They were only worked out once the robovac was back on its dock, so one stuck somewhere, or a restart in the middle, gave none. Now they go in as it cleans, after each stop and every few minutes, and its stops go on when it cleans again after an error.
 - **A stop for a reading is no longer thrown away while the robovac is still coming to rest.** PadSpan took the last half metre for someone moving it.

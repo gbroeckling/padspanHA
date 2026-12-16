@@ -171,7 +171,7 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         from, cut short by a person, skipped or bypassed; a pause or resume
         that did not take, a robot resumed or asked about after a restart; the
         first-run check and the program turning itself off; why a clean made
-        no pause; a clean saved at an error; the tag come off; dock
+        no pause; a clean stopped by an error that had points; the tag come off; dock
         readings and natural stills; the floor reached seeded from the
         robot's saved map; each clean's added time in buckets
         (ROBOT_DWELL_EVENTS); counts only, never a room, a place, a heading,
@@ -1988,7 +1988,7 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     # with a level picked that adds nothing is the fault to look for), one of each a clean; clean_no_level: nobody has
     # picked a level, so its readings can add nothing.
     "clean_stops_0", "clean_stops_1_3", "clean_stops_4_8", "clean_stops_9_up",
-    # Saved before its end (2026-12-15): a clean whose points went in at an error, and one that cleaned on after it.
+    # Cut short (2026-12-15): a clean that stopped on an error with points in already, and one that cleaned on after it.
     "error_saved", "error_went_on",
     "clean_points_0", "clean_points_1_5", "clean_points_6_20", "clean_points_21_up", "clean_no_level",
     # Earlier cleans judged again (2026-12-15): looked at with some left to give, or none; and one added, by its points.

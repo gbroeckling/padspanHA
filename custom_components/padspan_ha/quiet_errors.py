@@ -443,7 +443,8 @@ robot_beacon:unseed
 robot_beacon:versions
 robot_beacon:add_points
 robot_beacon:clean_owners
-robot_beacon:save_at_error
+robot_beacon:save_so_far
+robot_beacon:take_back
 robot_beacon:tag_off_notice
 robot_beacon_store:prune
 robot_beacon_store:read

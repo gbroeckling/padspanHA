@@ -852,8 +852,7 @@ The robovac is never left paused:
   one. If not, it turns the program off on that house and says why on the card; it does the same
   after two stops in a row the robovac did not carry on from. Turning it on again tries once more. If the robovac
   started a new clean instead, it is left cleaning.
-- A problem the robovac reports pauses that clean's stops. If it lasts half a minute, what the clean has
-  read so far is used already, as at its end; once the robovac cleans again, its stops go on.
+- A problem the robovac reports pauses that clean's stops; once the robovac cleans again, they go on.
 
 The card shows, under **Beacon improvement program**:
 
@@ -899,6 +898,8 @@ survey spot. A spot where it stood on
 an earlier clean takes three visits at most. How still the robovac must stand
 while it is read follows its own measured wobble. The card lists each clean's readings, how many
 became points and why the others did not, with **Undo**.
+The points go in as the robovac cleans, after each stop and every few minutes, so a clean cut short by an
+error, a restart or a dock it never reached keeps them; **Undo** works during the clean too.
 
 What it records, and where: the readings at each stop; a 2-minute reading at the dock at 03:00 each
 night, only after the robovac has charged there for 30 minutes, without moving it; a minute at the

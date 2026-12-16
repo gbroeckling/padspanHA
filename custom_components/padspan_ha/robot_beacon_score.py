@@ -191,9 +191,11 @@ def tag_ok(rec: dict, outings: dict, answers: dict) -> bool:
     if not isinstance(o, dict):
         return False
     ans = (answers or {}).get(o.get("id") or rec.get("outing"))
+    word = (o.get("tag") or {}).get(rec.get("id"))
     if o.get("came_off") or (isinstance(ans, dict) and ans.get("on") is False):
-        return (o.get("tag") or {}).get(rec.get("id")) == "proven"
-    return True
+        return word == "proven"
+    # "left_out" meant "not proven" until rules 2 (robot_beacon.JUDGE_V); since then there is evidence against it.
+    return word != "left_out" or int(_num(o.get("judged")) or 0) < 2
 
 
 def scorable(rec: dict, outings: dict, answers: dict) -> bool:

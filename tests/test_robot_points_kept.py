@@ -1,0 +1,501 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""A clean's calibration points, however it goes (2026-12-15, the owner: "no excuse for always losing any calibration
+points gained", and "Why do you keep thinking you dropped the beacon"): they go in as it cleans, and an error, a restart,
+a program switched off or a dock never reached loses at most the reading going. And where there IS evidence that the tag
+came off, nothing read from it lying on the floor stays in, whatever happens after. The nine cases of the review of the
+first version are here, each failing on it."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import tests.robot_beacon_rig as R
+from custom_components.padspan_ha import robot_beacon as rb
+from custom_components.padspan_ha import robot_beacon_score as S
+from custom_components.padspan_ha import vacuum_use as vu
+from custom_components.padspan_ha import ws_backup
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DOMAIN
+from tests.conftest import MockStore
+from tests.robot_beacon_rig import DOCK, FLOOR, RX, rssi_at
+from tests.test_robot_calibration_slider import _until, house  # noqa: F401
+
+LIE = (7.0, 0.8)
+
+
+async def go(rig, n):
+    for _ in range(n):
+        await rig.tick()
+        await rig.drain()
+
+
+async def still(rig, n=3):
+    for _ in range(n):
+        await rig.tick(move=False)
+        await rig.drain()
+
+
+async def error(rig, secs):
+    rig.robot.status, rig.robot.error = "error", "Brush"
+    for _ in range(max(1, secs // 10)):
+        await rig.tick(move=False)
+        await rig.drain()
+    rig.robot.status, rig.robot.error = "cleaning", None
+
+
+async def start(rig, level="heavy"):
+    """A clean going, its first pause made."""
+    rig.vs.data["robot"]["level"] = level
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+
+
+async def first_pause(rig, more=3):
+    await rig.until_reading()
+    await rig.drain()
+    await go(rig, more)
+
+
+async def home(rig) -> dict:
+    await rig.dock()
+    await rig.drain()
+    return (await rig.records("outing"))[-1]
+
+
+def lying(cal) -> list:
+    """Points whose readings are not those of the place they stand for: read from a tag lying somewhere else."""
+    out = []
+    for p in cal.points:
+        got = {r["source"]: r["median"] for r in p["scanner_readings"]}
+        if max(abs(got[s] - rssi_at(p["x_m"], p["y_m"], s)) for s in got) > 4:
+            out.append((p["x_m"], p["y_m"]))
+    return out
+
+
+def twice(cal) -> int:
+    at = [(p["x_m"], p["y_m"]) for p in cal.points]
+    return len(at) - len(set(at))
+
+
+async def restart(rig, *, disk=False):
+    """Home Assistant killed and started again: a new engine over what was saved (disk: the beacon store read anew)."""
+    for t in rig.tasks:
+        t.cancel()
+    await asyncio.gather(*rig.tasks, return_exceptions=True)
+    rig.tasks.clear()
+    if disk:
+        st = rb.BS.BeaconStore(rig.hass)
+        st.store = rig.store.store
+        await st.async_load()
+        rig.hass.data[DOMAIN][rb.BS.DATA_STORE] = rig.store = st
+    rig.vs._beacon = None
+    rig.pc.listeners.clear()
+    rig.tracked.clear()
+    rig.eng = rb.beacon_for(rig.vs)
+    rig.eng.start()
+    await rig.drain()
+
+
+async def night(rig):
+    rx = {s: [[t, 2, round(rssi_at(*DOCK, s) + 0.3 * ((t % 3) - 1), 1)] for t in range(5, 100)] for s in RX}
+    await rig.store.async_append({"v": 1, "kind": "dock", "id": "bd_night", "ts": rig.t - 3600.0, "when": "night", "outing": None,
+                                  "truth": {"x_m": DOCK[0], "y_m": DOCK[1], "floor_id": FLOOR},
+                                  "readings": {"t0": 0, "sampler": "every", "rx": rx}})
+
+
+# ── as it goes ──────────────────────────────────────────────────────────────
+
+async def test_points_go_in_as_it_cleans_with_one_backup_and_the_end_adds_only_what_is_left(house):  # noqa: F811
+    rig, cal, backups, _told = house
+    await start(rig)
+    await first_pause(rig)
+    assert len(cal.points) == 1 and backups == ["robot_beacon"] and await rig.records("outing") == []
+    assert rig.cfg["outing_open"]["frame"] == "ok" and rig.cfg["outing_open"]["came_off"] is False
+    await still(rig)
+    await go(rig, int(rb.SAVE_EVERY_S // 10) + 2)
+    assert len(cal.points) > 1                                              # the still, a few minutes on
+    n = len(cal.points)
+    out = await home(rig)
+    assert len(cal.points) >= n and twice(cal) == 0 and backups == ["robot_beacon"]
+    entry = rig.store.data["added"][out["id"]]
+    assert entry["n"] == len(cal.points) and entry["ended"] == out["ended"]
+    assert len([o for o in await rig.records("outing") if o["id"] == out["id"]]) == 1, "one record of the clean, at its end"
+    assert (await rig.eng.async_undo_points(out["id"]))["removed"] == entry["n"] and cal.points == []
+
+
+async def test_an_undo_while_it_cleans_takes_them_out_and_they_stay_out(house):  # noqa: F811
+    rig, cal, _b, _told = house
+    await start(rig)
+    await first_pause(rig)
+    oid = rig.eng.o["id"]
+    assert (await rig.eng.async_undo_points(oid))["removed"] == 1 and cal.points == []
+    await first_pause(rig)
+    await home(rig)
+    assert cal.points == []
+
+
+@pytest.mark.parametrize("how", ["dock", "off", "undo"])
+async def test_the_end_or_an_undo_during_a_slow_save_adds_nothing_twice(house, monkeypatch, how):  # noqa: F811
+    rig, cal, _b, _told = house
+
+    async def slow(*a, **k):
+        for _ in range(200):
+            await asyncio.sleep(0)
+        return "bk"
+    monkeypatch.setattr(ws_backup, "_auto_backup", slow)
+    await start(rig)
+    await rig.until_reading()
+    oid = rig.eng.o["id"]
+    while rig.eng.r is not None:
+        await asyncio.sleep(0)
+    for _ in range(30):
+        await asyncio.sleep(0)
+    if how == "off":
+        await rig.eng.async_set({"on": False})
+    elif how == "undo":
+        try:
+            await rig.eng.async_undo_points(oid)
+        except rb.vr.RunRefused:
+            pass
+    await rig.dock()
+    await rig.drain()
+    assert twice(cal) == 0 and len(cal.points) == (0 if rig.store.data["added"][oid].get("undone") else 1)
+
+
+# ── restarts ────────────────────────────────────────────────────────────────
+
+async def test_a_restart_keeps_the_points_and_adds_the_rest_once(house):  # noqa: F811
+    rig, cal, _b, _told = house
+    await start(rig)
+    await first_pause(rig, 2)
+    await still(rig)
+    await go(rig, 2)
+    oid, n = rig.eng.o["id"], len(cal.points)
+    await restart(rig, disk=True)
+    assert len(cal.points) == n + 1 and twice(cal) == 0                     # the still not saved yet among them
+    out = [o for o in await rig.records("outing") if o["id"] == oid][-1]
+    assert out["ended_by"] == "restart" and out["frame"] == "ok" and out["came_off"] is False
+    assert (await rig.eng.async_earlier())["cleans"] == []
+    assert (await rig.eng.async_undo_points(oid))["removed"] == n + 1 and cal.points == []
+
+
+@pytest.mark.parametrize("comes", [True, False])
+async def test_calibration_still_loading_after_a_restart_is_waited_for_and_never_forgotten(house, comes):  # noqa: F811
+    rig, cal, _b, _told = house
+    rig.store.data.setdefault("judged", {})["1"] = rb.JUDGE_V                # an earlier look had found nothing
+    await start(rig)
+    dom = rig.hass.data[DOMAIN]
+    dom.pop(DATA_CALIBRATION)
+    await first_pause(rig)
+    assert rb.status_block(rig.hass, rig.vs)["points"]["again"] is True
+    if comes:
+        rig.at(60.0, lambda: dom.__setitem__(DATA_CALIBRATION, cal))
+    await restart(rig)
+    if comes:
+        assert len(cal.points) == 1
+        return
+    assert cal.points == []
+    dom[DATA_CALIBRATION] = cal
+    assert rb.status_block(rig.hass, rig.vs)["points"]["again"] is True, "the card offers it"
+    (c,) = (await rig.eng.async_earlier())["cleans"]
+    assert c["n"] == 1 and (await rig.eng.async_earlier(c["outing"]))["added"] == 1 == len(cal.points)
+    assert rb.status_block(rig.hass, rig.vs)["points"]["again"] is False
+
+
+@pytest.mark.parametrize("paused", [True, False])
+async def test_a_robot_left_paused_goes_on_before_the_points_are_added_and_its_clean_is_left_alone(house, monkeypatch, paused):  # noqa: F811
+    rig, cal, _b, _told = house
+    await start(rig)
+    await first_pause(rig)
+    old, resumed = rig.eng.o["id"], []
+    if paused:                                                               # Home Assistant went down in the middle of one
+        rig.cfg["open"] = {"rec": "bp_0a0b0c0d", "outing": old, "sent": rig.t - 50, "until": rig.t + 55.0, "x_m": rig.robot.x,
+                           "y_m": rig.robot.y, "floor_id": "main", "room": "Kitchen", "job": {}, "asked": False}
+        rig.robot.status = "paused"
+    sent = len(rig.sent("resume"))
+
+    async def slow(*a, **k):
+        for _ in range(80):
+            await asyncio.sleep(0)
+        await rig.tick()                                                     # it cleans on while the backup is made
+        for _ in range(80):
+            await asyncio.sleep(0)
+        resumed.append(len(rig.sent("resume")) - sent)
+        return "bk"
+    monkeypatch.setattr(ws_backup, "_auto_backup", slow)
+    cal.points.clear()
+    rig.store.data["added"].clear()                                          # its points still to go in
+    await restart(rig)
+    await go(rig, 2)
+    assert resumed == [1 if paused else 0] and len(cal.points) == 1
+    assert rig.eng.o["id"] != old and (rig.cfg["outing_open"] or {}).get("id") == rig.eng.o["id"]
+
+
+# ── with evidence that the tag came off ─────────────────────────────────────
+
+@pytest.mark.parametrize("second", [False, True])
+async def test_points_saved_before_the_dock_shows_it_gone_come_out_and_no_second_error_hides_them(house, monkeypatch, second):  # noqa: F811
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 1e9)                            # the check through the drive says nothing
+    await night(rig)
+    await start(rig)
+    await first_pause(rig, 4)
+    rig.lying = LIE
+    await still(rig)
+    await go(rig, 2)
+    await error(rig, 50)
+    assert lying(cal) != []                                                  # nothing had shown it yet
+    await go(rig, 2)
+    if second:
+        await error(rig, 10)
+        await go(rig, 1)
+    out = await home(rig)
+    assert out["came_off"] is True and lying(cal) == []
+
+
+@pytest.mark.parametrize("level", ["heavy", "medium"])
+async def test_a_tag_put_back_proves_nothing_of_what_was_read_while_it_lay(house, monkeypatch, level):  # noqa: F811
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    await start(rig, level)
+    await first_pause(rig)
+    rig.lying = LIE
+    if level == "heavy":
+        await still(rig)
+        await go(rig, 1)
+    else:
+        await rig.until_reading()
+        await rig.drain()
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    await go(rig, 6)
+    rig.lying = None
+    await rig.eng.async_act("beacon_tag_back")
+    for _ in range(4):
+        await go(rig, 5)
+        await still(rig)
+    await home(rig)
+    assert lying(cal) == []
+
+
+@pytest.mark.parametrize("end", ["dock", "restart"])
+async def test_a_clean_begun_under_the_alarm_gives_nothing_until_the_tag_is_back(house, monkeypatch, end):  # noqa: F811
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    rig.cfg["tag_off"] = {"since": "2026-12-11T10:00:00+00:00", "how": "live", "outing": "bo_old", "room": "", "told": "bo_old"}
+    await start(rig)
+    rig.lying = LIE
+    await go(rig, 5)
+    await still(rig)
+    await go(rig, 4)
+    if end == "restart":
+        rig.cfg["outing_open"]["frame"] = "ok"
+        await restart(rig)
+    else:
+        one, real = next(iter(RX)), R.rssi_at
+        monkeypatch.setattr(R, "rssi_at", lambda x, y, s: real(x, y, s) - (3.0 if s == one else 0.0))
+        await home(rig)
+    assert cal.points == []
+    data, outs, ans = S.split(await rig.records())
+    assert [r["id"] for r in data if r.get("outing") and S.tag_ok(r, outs, ans)] == []
+
+
+async def test_its_readings_count_from_the_moment_the_owner_says_it_is_back(house, monkeypatch):  # noqa: F811
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 1e9)
+    rig.cfg["tag_off"] = {"since": "2026-12-11T10:00:00+00:00", "how": "live", "outing": "bo_old", "room": "", "told": "bo_old"}
+    await start(rig)
+    rig.lying = LIE
+    await go(rig, 5)
+    await still(rig)
+    await go(rig, 2)
+    rig.lying = None
+    await rig.eng.async_act("beacon_tag_back")
+    await first_pause(rig)
+    out = await home(rig)
+    assert len(cal.points) >= 1 and lying(cal) == [] and out["came_off"] is False and "left_out" in out["tag"].values()
+
+
+@pytest.mark.parametrize("back", [True, False])
+async def test_a_restart_never_forgets_that_the_tag_came_off(house, monkeypatch, back):  # noqa: F811
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    await start(rig)
+    await first_pause(rig)
+    rig.lying = LIE
+    await still(rig)
+    await go(rig, 2)
+    if not back:
+        await error(rig, 50)
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    oid = rig.eng.o["id"]
+    if back:
+        rig.lying = None
+        await rig.eng.async_act("beacon_tag_back")
+        await rig.drain()
+    await restart(rig)
+    out = [o for o in await rig.records("outing") if o["id"] == oid][-1]
+    assert out["came_off"] is True and lying(cal) == []
+
+
+async def test_good_points_are_never_touched_when_the_others_come_out(house, monkeypatch):  # noqa: F811
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    await start(rig)
+    await first_pause(rig)
+    for _ in range(3):
+        await go(rig, 5)
+        await still(rig)
+    await go(rig, 4)
+    await error(rig, 50)
+    known = {str(p["id"]) for p in cal.points}
+    rig.lying = LIE
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    good = set(rig.eng.o["known"])
+
+    async def fail(*a, **k):
+        return None
+    monkeypatch.setattr(ws_backup, "_auto_backup", fail)                     # taking out needs none, and adds nothing
+    out = await home(rig)
+    entry = rig.store.data["added"][out["id"]]
+    assert known and set(entry["pts"]) <= good and len(cal.points) == entry["n"] == len(entry["pts"]) > 0
+    assert {str(p["id"]) for p in cal.points} <= known
+
+
+async def test_an_earlier_clean_whose_live_alarm_said_off_is_not_offered_unless_the_owner_said_on(house, monkeypatch):  # noqa: F811
+    rig, _cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    await start(rig, "off")
+    await first_pause(rig)
+    rig.robot.battery = 30                                                   # no more pauses: only the drive can tell
+    rig.lying = LIE
+    await still(rig)
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    one, real = next(iter(RX)), R.rssi_at
+    monkeypatch.setattr(R, "rssi_at", lambda x, y, s: real(x, y, s) - (3.0 if s == one else 0.0))
+    out = await home(rig)
+    await rig.store.async_append({**out, "judged": 1})                       # as 0.38.354 wrote it
+    rig.store.data["outings"][-1]["judged"] = 1
+    rig.store.data.setdefault("added", {}).clear()
+    rig.vs.data["robot"]["level"] = "heavy"
+    assert (await rig.eng.async_earlier())["cleans"] == []
+    await rig.store.async_append({"v": 1, "kind": "answer", "id": "ba_1", "ts": rig.t, "outing": out["id"], "on": True})
+    assert len((await rig.eng.async_earlier())["cleans"]) == 1
+
+
+# ── errors and the way on ───────────────────────────────────────────────────
+
+async def test_start_on_the_card_after_an_error_goes_on_with_the_clean(house):  # noqa: F811
+    rig, _cal, _b, _told = house
+    await start(rig)
+    await go(rig, 10)
+    rig.robot.status, rig.robot.error = "error", "Brush"
+    for _ in range(5):
+        await rig.tick(move=False)
+        await rig.drain()
+    # Home Assistant tells of the call first, the robot cleans before it returns, and then the card's start is noted.
+    data = {"domain": "vacuum", "service": "start", "service_data": {"entity_id": R.ENTITY}}
+    await rig.hass.bus.fire("call_service", data, SimpleNamespace(id="ctx_someone"))
+    rig.robot.status, rig.robot.error = "cleaning", None
+    await rig.tick()
+    await rig.drain()
+    rb.note_sent(rig.hass, rig.vs, "start", how="card")
+    await go(rig, 60)
+    assert rig.eng.o["stopped"] is None and rig.sent("pause")
+
+
+@pytest.mark.parametrize("after", [2.0, 10.0])
+@pytest.mark.parametrize("f1", [None, "passed"])
+async def test_an_error_just_after_a_resume_is_an_error_never_a_failed_resume(house, after, f1):  # noqa: F811
+    rig, _cal, _b, _told = house
+    rig.cfg["f1"] = f1
+    await start(rig)
+    await rig.until_reading()
+    real = rig.drv.resume_job
+
+    async def resume(*, context=None):
+        if after < 5:                                                        # it never showed Cleaning at all
+            rig.drv.robot.calls.append(("resume", context))
+            rig.robot.status, rig.robot.error = "error", "Brush"
+            return
+        await real(context=context)
+        rig.at(after, lambda: setattr(rig.robot, "status", "error"))
+    rig.drv.resume_job = resume
+    await rig.drain()
+    for _ in range(6):
+        await rig.tick(move=False)
+        await rig.drain()
+    n = len(rig.sent("pause"))
+    assert "robot_dwell:resume_failed" not in rig.counted and rig.cfg.get("on") is True and rig.eng.stuck is None
+    rig.drv.resume_job = real
+    rig.robot.status, rig.robot.error = "cleaning", None
+    await go(rig, 80)
+    assert rig.eng.o["stopped"] is None and len(rig.sent("pause")) > n and rig.cfg.get("f1") in (f1, "passed")
+
+
+# ── a real clean, cut off after every reading in turn ───────────────────────
+
+_CLEAN = json.loads((Path(__file__).parent / "fixtures" / "robot" / "recorded_clean.json").read_text(encoding="utf-8"))
+
+
+async def _feed(rig, recs):
+    """The recorded clean's readings as the engine takes them in: each written, watched, and saved as it goes."""
+    o = rig.eng.o
+    o["frame"] = "ok"                                                         # its map checked (_gates), and kept for a restart
+    rig.eng._keep_open(o)
+    for i, r in enumerate(recs):
+        r = {**copy.deepcopy(r), "outing": o["id"], "ts": r["ts"] + R.T0}        # the fixture's clock starts at 0
+        await rig.store.async_append(r)
+        o["pauses" if r["kind"] == "pause" else "stills"].append(r["id"])
+        stop = rb._as_watched(r)
+        if stop is not None:
+            stop["rec"] = r["id"]
+            rig.eng._watch(o, (o["watch"].add if r["kind"] == "pause" else o["watch"].probe)(stop))
+        if r["kind"] == "pause" or i % 8 == 7:                               # ...and every few minutes for the stills
+            await rig.eng._save_so_far(o)
+
+
+async def test_a_crash_after_any_reading_of_a_real_clean_costs_none_of_the_others(house, monkeypatch, tmp_path):  # noqa: F811
+    """The recorded clean (tests/fixtures/robot/recorded_clean.json) cut off after each of its readings in turn: after
+    the restart it has the points it would have had ending there."""
+    rig, cal, _b, _told = house
+    rig.hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: _CLEAN.get("rooms") or {})
+    monkeypatch.setattr(rb.BeaconEngine, "_frame_track_ok", lambda self, o, lk: True)
+    recs = sorted((r for r in _CLEAN["records"] if r["kind"] in ("pause", "still")), key=lambda r: r["ts"])
+    rig.vs.data["robot"]["level"] = "heavy"
+    rig.eng.start()
+
+    async def played(k, crash):
+        cal.points.clear()
+        rig.hass.config.path = lambda *p: str(tmp_path.joinpath(f"{k}_{crash}", *p))          # a house of its own
+        rig.hass.data[DOMAIN][rb.BS.DATA_STORE] = rig.store = rb.BS.BeaconStore(rig.hass)
+        rig.store.store = MockStore()
+        for r in _CLEAN["earlier_pauses"]:                                   # how much this robovac wobbles
+            await rig.store.async_append({**copy.deepcopy(r), "ts": R.T0 - 1e5 + float(r.get("ts") or 0)})
+        rig.eng.o = None
+        rig.cfg.pop("outing_open", None)
+        rig.mark()
+        rig.begin()
+        await rig.tick()
+        await rig.drain()
+        await _feed(rig, recs[:k])
+        if crash:
+            await restart(rig, disk=True)
+        else:
+            await rig.eng._finish_outing(rig.eng._close_outing("docked"), "docked")
+            await rig.drain()
+        return {(p["x_m"], p["y_m"]) for p in cal.points}
+    last = set()
+    for k in range(1, len(recs) + 1):
+        whole, cut = await played(k, False), await played(k, True)
+        assert cut == whole, (k, whole ^ cut)
+        last = cut
+    assert len(last) >= 15

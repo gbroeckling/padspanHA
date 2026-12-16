@@ -367,7 +367,7 @@ async def test_a_fell_off_the_same_clean_proves_wrong_is_undone(house, monkeypat
     assert o["stopped"] is None and "robot_dwell:tag_off_wrong" in rig.counted
     assert "tag_off" not in rig.cfg                                          # the alarm standing cleared too
     # It never came off, so nothing is left out for the minutes the alarm stood (2026-12-15).
-    assert set(rb._tag_words([*o["pauses"], *o["stills"]], o["watch"], o["came_off"]).values()) <= {"proven"}
+    assert set(rig.eng._words(o).values()) <= {"proven"}
 
 
 async def test_a_fell_off_proven_wrong_too_late_stands(house, monkeypatch):
