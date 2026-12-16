@@ -43,6 +43,7 @@
 "Enable RSSI Vector Capture in Settings → Features": "Activez RSSI Vector Capture dans Paramètres → Fonctions",
 "A capture session is already running": "Une session de capture est déjà en cours",
 "Positioning has not completed its first poll yet — wait a few seconds after a restart and try again": "Le positionnement n’a pas encore terminé sa première interrogation — attendez quelques secondes après un redémarrage et réessayez",
+"No signal is kept for that clean": "Aucun signal n'est conservé pour ce nettoyage",
 "No such capture session": "Cette session de capture n’existe pas",
 "Stop the session before replaying it": "Arrêtez la session avant de la rejouer",
 "This session recorded no frames": "Cette session n’a enregistré aucune trame",
