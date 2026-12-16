@@ -123,8 +123,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         switched-off reminder and the automatic points' card shown and their
         buttons pressed; how much of the calibration was taken with other
         receivers (LOCATION_EVENTS); how many of the house's own devices its
-        points placed, its receivers placed, and whose floor the two disagree
-        on (health.placed_by); never a room, a receiver, a point or a device
+        points placed, its receivers placed, its signal map placed, and whose
+        floor the first two disagree on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
         robot, dock, rooms or calibration as its integration's own objects,
         and that a map camera gave the robot's spot, once a day each
@@ -2194,6 +2194,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     # Still things stay where they are (still_watch.py) and the floor by the house's own test (floor_choice.py),
     # 2026-12-14, both off by default: on only.
     "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
+    # Devices followed on the house's signal map (signal_locator.py, 2026-12-16, off by default): on only.
+    "positioning_signal_map": "signal_map",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -3179,6 +3181,8 @@ def _positioning_now(coord) -> dict[str, int]:
             out["positioned"] += 1
         if v.get("outside"):
             out["outside"] += 1
+        if v.get("placed_by") == "map":                # named only where the setting is on
+            out["map"] = out.get("map", 0) + 1
         if v.get("placed_by") in ("points", "receivers"):
             out[v["placed_by"]] += 1
             out["floor_split"] += v.get("floor_split") is True

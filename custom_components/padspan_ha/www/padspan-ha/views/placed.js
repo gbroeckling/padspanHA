@@ -9,7 +9,7 @@
 // calibration points (it is how well they match); a spot worked out from the receivers alone says that, with no number;
 // and where the two put the device on different floors, that comes first.
 //
-//   o.placed_by    "points" | "receivers"  (presence_coordinator._placed): what placed it
+//   o.placed_by    "points" | "receivers" | "map"  (presence_coordinator._placed): what placed it
 //   o.floor_split  true: the calibration points say another floor than the receivers do
 //
 // Imports nothing but its words.
@@ -26,6 +26,7 @@ export function placedLine(o) {
   if (!o || typeof o.x_m !== "number" || typeof o.y_m !== "number") return { text: "", colour: NONE };
   if (o.floor_split === true) return { text: t("Floor unsure: your calibration points say another floor"), colour: FAIR };
   if (o.placed_by === "points") return { text: t("Matches your calibration points: {pct}%", { pct: pctOf(o) }), colour: colourOf(pctOf(o)) };
+  if (o.placed_by === "map") return { text: t("Followed on your home's signal map"), colour: GOOD };
   return { text: o.placed_by === "receivers" ? t("Placed from what the receivers hear") : "", colour: PLAIN };
 }
 
@@ -34,5 +35,5 @@ export function placedWord(o) {
   if (!o || typeof o.x_m !== "number" || typeof o.y_m !== "number") return { text: t("Room only"), colour: NONE, poor: true };
   if (o.floor_split === true) return { text: t("Floor unsure"), colour: FAIR, poor: true };
   if (o.placed_by === "points") return { text: `${pctOf(o)}%`, colour: colourOf(pctOf(o)), poor: pctOf(o) < 30 };
-  return { text: t("By signal"), colour: PLAIN, poor: false };
+  return { text: o.placed_by === "map" ? t("By the map") : t("By signal"), colour: PLAIN, poor: false };
 }

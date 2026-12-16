@@ -450,6 +450,8 @@ robot_beacon:tag_off_notice
 robot_beacon_store:prune
 robot_beacon_store:read
 robot_signal:start
+signal_locator:poll
+signal_locator:refresh
 robot_beacon_store:write
 robot_dreame:floor
 robot_dreame:frame

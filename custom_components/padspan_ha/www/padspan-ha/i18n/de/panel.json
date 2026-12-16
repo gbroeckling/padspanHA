@@ -1,6 +1,8 @@
 {
 "Floor unsure: your calibration points say another floor": "Etage unsicher: deine Kalibrierpunkte sagen eine andere Etage",
 "Matches your calibration points: {pct}%": "Passt zu deinen Kalibrierpunkten: {pct} %",
+"Followed on your home's signal map": "Auf der Signalkarte deines Zuhauses verfolgt",
+"By the map": "Nach der Karte",
 "Placed from what the receivers hear": "Platziert nach dem, was die Empfänger hören",
 "Room only": "Nur Raum",
 "Floor unsure": "Etage unsicher",

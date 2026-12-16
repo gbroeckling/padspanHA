@@ -1224,6 +1224,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._heldout_seq = 0
         self._heldout_again = False
         self._preferred_method = "spatial"
+        # positioning_signal_map: the house's signal map and its devices' paths (signal_locator.py).
+        from .signal_locator import SignalLocator  # noqa: PLC0415
+        self.signal = SignalLocator(hass)
         # {scanner: area} from the last poll, for the held-out test.
         self._last_source_to_area: dict[str, str] = {}
         # {addr: {source: metres}} — ESPresense node-calibrated distances from
@@ -1537,6 +1540,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def shutdown_compute_executor(self) -> None:
         """Tear down the compute executor (config-entry unload)."""
+        self.signal.stop()
         if self._compute_executor is not None:
             self._compute_executor.shutdown(wait=False)
             self._compute_executor = None
@@ -2061,6 +2065,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _pp["room"] and (_pp["room"] in _fabric_rooms or _pp["room"] in self._room_centroids)
         }
 
+        # positioning_signal_map: each own device's step over the signal map, worked out before the loop reads it.
+        await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned) if self.signal.on() else {})
+
         def _object_loop() -> None:
             """CPU-heavy per-object smoothing pipeline (Kalman + k-NN + votes).
 
@@ -2190,7 +2197,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         # Propagate sub-room position — prefer spatial (real-time geometry)
                         # over k-NN (historical calibration that may be stale), unless
                         # Pick the better method found k-NN better in this house.
-                        if self._prefer_knn_now():
+                        if self._map_says(key):
+                            _pos = self._map_says(key)
+                        elif self._prefer_knn_now():
                             _pos = self._knn_position.get(key) or self._spatial_position.get(key)
                         else:
                             _pos = self._spatial_position.get(key) or self._knn_position.get(key)
@@ -2247,7 +2256,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         obj["rssi_margin_confidence"] = self._rssi_margin_confidence.get(key, 0.0)
                         # Propagate sub-room position — prefer spatial over k-NN
                         # (or k-NN, when Pick the better method chose it)
-                        if self._prefer_knn_now():
+                        if self._map_says(key):
+                            _pos_ib = self._map_says(key)
+                        elif self._prefer_knn_now():
                             _pos_ib = self._knn_position.get(key) or self._spatial_position.get(key)
                         else:
                             _pos_ib = self._spatial_position.get(key) or self._knn_position.get(key)
@@ -3852,6 +3863,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._knn_position.pop(key, None)
             self._smooth_xy.pop(key, None)
 
+        # ── The signal map knows this place (positioning_signal_map) ─────
+        # Its room is the candidate; the votes, the hold and everything after them stay as they are.
+        _by_map = self._map_says(key)
+        if _by_map and _by_map["nearest_room"] in set(self._room_centroids) | set(source_to_area.values()):
+            candidate = _by_map["nearest_room"]
+
         # ── Motion sensors + usual moves (positioning_sensor_fusion) ─────
         # A tie-breaker among rooms the radios already put within a few dB of
         # the candidate; never a room no scanner hears.
@@ -4674,6 +4691,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         The points say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too:
         on a floor nobody has calibrated, every match is on another one. Where this house's own test lets the points
         have their say in the floor (_floor_house), they have had it: only a close call is still in doubt."""
+        if pos is self._map_says(key):
+            return {"placed_by": "map"}
         knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
         out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
         a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
@@ -4682,6 +4701,30 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
             if cal is not None and b in cal.point_floors() and not sure:
                 out["floor_split"] = True
+        return out
+
+    def _map_says(self, key: str) -> dict[str, Any] | None:
+        """This poll's answer of the signal map for a device, where it has one that stands (signal_locator.speaks)."""
+        signal = getattr(self, "signal", None)
+        return signal.now.get(key) if signal is not None else None
+
+    def _signal_devices(self, objects: list[dict], addr_src_rssi: dict[str, dict[str, float]],
+                        pinned: dict) -> dict[str, tuple[set[str], dict[str, float]]]:
+        """The house's own devices heard in this poll, for the signal map: {key: (its addresses, this poll's reading)}."""
+        out: dict[str, tuple[set[str], dict[str, float]]] = {}
+        for obj in objects:
+            key = str(obj.get("key") or "")
+            if not key or key in pinned or obj.get("kind") not in ("ble", "private_ble", "ibeacon") \
+                    or not obj_is_identified(self._known_objs.get(key) or obj):
+                continue
+            adrs = {str(a).upper() for a in (obj.get("all_addresses") or ()) if a} if obj.get("kind") == "ibeacon" \
+                else {str(obj.get("current_address") or obj.get("address") or "").upper()} - {""}
+            one: dict[str, float] = {}
+            for a in adrs:
+                for src, rssi in (addr_src_rssi.get(a) or {}).items():
+                    one[src] = max(rssi, one.get(src, -200.0))
+            if adrs and (one or key in self.signal.now):
+                out[key] = (adrs, one)
         return out
 
     def _prefer_knn_now(self) -> bool:

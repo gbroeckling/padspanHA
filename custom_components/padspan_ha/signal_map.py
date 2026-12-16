@@ -89,9 +89,12 @@ class SignalMap:
     near it (1: a square right there)."""
 
     def __init__(self, cells: list[Cell], receivers: dict[str, tuple[float, float, int, float]],
-                 evidence: Iterable[Evidence], floor_z: Sequence[float], height_m: float = 1.0) -> None:
+                 evidence: Iterable[Evidence], floor_z: Sequence[float], height_m: float = 1.0,
+                 storeys: Sequence[int] | None = None) -> None:
         """receivers: {source: (x, y, floor, height above that floor)}; floor_z: each floor's height; height_m: how
-        high above the floor the things to be found are carried."""
+        high above the floor the things to be found are carried; storeys: each floor's place in the building, where two
+        floors share one (a garden and the ground floor: no slab between them)."""
+        storeys = list(range(len(floor_z))) if storeys is None else storeys
         self.cells = cells
         self.mu: dict[str, list[float]] = {}
         self.var: dict[str, list[float]] = {}
@@ -111,7 +114,7 @@ class SignalMap:
 
             def feat(x: float, y: float, f: int, h: float, _p=(px, py, pf, zr)) -> tuple[float, float, float]:
                 d = math.sqrt((x - _p[0]) ** 2 + (y - _p[1]) ** 2 + (floor_z[f] + h - _p[3]) ** 2)
-                return 1.0, math.log10(max(NEAR_M, d)), float(abs(f - _p[2]))
+                return 1.0, math.log10(max(NEAR_M, d)), float(abs(storeys[f] - storeys[_p[2]]))
             ft = {i: feat(*sq[i][:4]) for i in heard}
             noise = {i: sq[i][5] ** 2 / min(sq[i][4][rx][1], 4) for i in heard}
             th = _law([(ft[i], sq[i][4][rx][0], noise[i]) for i in heard])
