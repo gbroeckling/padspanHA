@@ -260,7 +260,7 @@ def _counting(monkeypatch):
 async def test_alerts_and_tagged_arrivals_are_counted(monkeypatch):
     seen = _counting(monkeypatch)
     await _arrive("notify.mobile_app_phone")
-    assert sorted(seen) == ["alert_link_sent", "follow_alert_sent", "tagged_arrived"]
+    assert sorted(seen) == ["follow_alert_sent", "tagged_arrived"]
 
 
 @pytest.mark.asyncio
@@ -279,7 +279,7 @@ async def test_the_test_button_is_counted_sent_or_failed(monkeypatch):
     phone that is gone (which alerts never reach either)."""
     seen = _counting(monkeypatch)
     await _test_button("notify.mobile_app_phone")
-    assert seen == ["alert_link_sent", "follow_test_sent"]
+    assert seen == ["follow_test_sent"]
     seen.clear()
     _calls, conn = await _test_button("notify.mobile_app_old_phone")
     assert seen == ["follow_test_failed"] and conn.send_error.call_args.args[1] == "not_found"

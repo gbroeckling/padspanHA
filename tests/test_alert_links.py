@@ -10,6 +10,7 @@ while PadSpan is open, is tests/js/alert_links.mjs (PadSpan) and tests/js/lights
 """
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import re
@@ -47,12 +48,34 @@ GUESTS = "/padspan-ha?view=guests"
 OUTSIDE = "https://ha.example.org"
 
 
+class Integration:
+    """A notify integration's own object, as Home Assistant keeps them (hass.data["notify_services"]) and hands a service's
+    calls to: the object is what says whose a service is, not the service's name."""
+
+    def __init__(self, **has):
+        self.__dict__.update(has)
+
+    async def _async_notify_message_service(self, call):
+        """Never called here: House takes the calls."""
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
 class House:
     """Home Assistant as an alert meets it: the notify services and entities, the phones behind them, who signed in on
-    each, and every call that arrived. `refuses`: what a call is refused for before it runs (as a schema does)."""
+    each, and every call that arrived.
+
+    services  names (the Companion App's for mobile_app_*, SMTP's and Google Mail's for those names, else some other's), or
+              {name: (integration, what it has: its recipients, or a group's members)}; the first to take a name has it
+    phones    (id, the app's name for it, whether an administrator is signed in on it: None is not known)
+    entities  {id: (integration, phone id)}; down: the ones that are unavailable
+    refuses   what a call is refused for before it runs (as a schema does)
+    fails     what fails once it runs: only a call that is waited for says so"""
 
     def __init__(self, monkeypatch, *, services=("mobile_app_pixel",), entities=None, phones=(), settings=None,
-                 outside=OUTSIDE, refuses=None):
+                 outside=OUTSIDE, refuses=None, fails=None, down=()):
         self.calls: list[tuple[str, str, dict]] = []
         self.refused: list[tuple[str, str, dict]] = []
         self.notes: list[tuple[str, str]] = []           # Home Assistant's own notifications: (title, message)
@@ -60,32 +83,53 @@ class House:
         self.counted: list[str] = []
         self.settings = {"lights_panel_enabled": True, **(settings or {})}
         hass = self.hass = MagicMock()
-        hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data=self.settings)}}
-        hass.services.async_services.return_value = {"notify": dict.fromkeys(("send_message", *services), True)}
+        if not isinstance(services, dict):
+            services = {n: ("mobile_app" if n.startswith("mobile_app_") else "smtp" if "smtp" in n else "google_mail" if "gmail" in n
+                            else "other", None) for n in services}
+        hooks = {f"mobile_app_{_slug(name)}": f"wh_{d}" for d, name, _admin in phones}       # two phones of one name: the last
+        app = Integration(_service_name="notify", registered_targets={
+            n: hooks.get(n, f"wh_{n}") for n, (platform, _has) in services.items() if platform == "mobile_app"})
+        loaded: dict = {"mobile_app": [app]}
+        self.registry: dict = {"send_message": SimpleNamespace(job=SimpleNamespace(target=lambda call: None))}
+        for name, (platform, has) in services.items():
+            owner = app
+            if platform != "mobile_app":
+                owner = Integration(_service_name=name, registered_targets={}, **(
+                    {"entities": [m if isinstance(m, dict) else {"action": m} for m in has]} if platform == "group"
+                    else {} if has is None else {"recipients": list(has)}))
+                loaded.setdefault(platform, []).append(owner)
+            self.registry[name] = SimpleNamespace(job=SimpleNamespace(target=owner._async_notify_message_service))
+        self.loaded = loaded
+        hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data=self.settings)}, "notify_services": loaded}
+        hass.services.async_services.side_effect = lambda: {"notify": dict(self.registry)}
         hass.services.has_service = lambda d, s: (d, s) == ("telegram_bot", "send_message")
 
-        async def _call(domain, service, data, context=None, **_wait):
+        async def _call(domain, service, data, context=None, blocking=False):
             if refuses and refuses(service, data):
                 self.refused.append((domain, service, data))
                 raise ValueError("extra keys not allowed")
+            if fails and fails(service, data):
+                self.refused.append((domain, service, data))
+                if blocking:
+                    raise ValueError("not connected")
+                return                                   # Home Assistant's log has it, nobody else
             self.calls.append((domain, service, data))
         hass.services.async_call = _call
-        entities = entities or {}                         # {entity id: (platform, device id)}
-        states = {e: SimpleNamespace(entity_id=e, state="unknown", attributes={}) for e in entities}
+        # As Home Assistant starts a task: at once, up to its first wait.
+        hass.async_create_task = lambda coro, name=None: asyncio.Task(coro, loop=asyncio.get_running_loop(), eager_start=True)
+        entities = entities or {}
+        states = {e: SimpleNamespace(entity_id=e, state="unavailable" if e in down else "unknown", attributes={}) for e in entities}
         hass.states.async_all.return_value = list(states.values())
         hass.states.get = states.get
-        devices = {d: SimpleNamespace(id=d, name=name, name_by_user=None, identifiers={("mobile_app", f"id_{d}")},
-                                      config_entries={f"entry_{d}"}) for d, name, _admin in phones}
+        logins = {f"entry_{d}": SimpleNamespace(entry_id=f"entry_{d}", domain="mobile_app", data={"webhook_id": f"wh_{d}", "user_id": f"user_{d}"})
+                  for d, _name, _admin in phones}
+        hass.config_entries.async_get_entry = logins.get
+        hass.config_entries.async_entries = lambda domain: list(logins.values()) if domain == "mobile_app" else []
         users = {f"user_{d}": None if admin is None else SimpleNamespace(is_admin=admin) for d, _n, admin in phones}
-        hass.config_entries.async_get_entry = lambda e: SimpleNamespace(
-            domain="mobile_app", data={"user_id": e.replace("entry_", "user_")})
-        hass.auth.async_get_user = AsyncMock(side_effect=lambda u: users[u])
-        from homeassistant import util
-        from homeassistant.helpers import device_registry as dr, entity_registry as er
-        monkeypatch.setattr(util, "slugify", lambda s: re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_"), raising=False)
-        entries = {e: SimpleNamespace(entity_id=e, platform=p, device_id=d) for e, (p, d) in entities.items()}
-        monkeypatch.setattr(er, "async_get", lambda _h: SimpleNamespace(async_get=entries.get), raising=False)
-        monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devices, async_get=devices.get), raising=False)
+        hass.auth.async_get_user = AsyncMock(side_effect=users.get)
+        from homeassistant.helpers import entity_registry as er
+        self.entries = {e: SimpleNamespace(entity_id=e, platform=p, config_entry_id=f"entry_{d}", unique_id=f"id_{d}") for e, (p, d) in entities.items()}
+        monkeypatch.setattr(er, "async_get", lambda _h: SimpleNamespace(async_get=self.entries.get), raising=False)
         net = types.ModuleType("homeassistant.helpers.network")
 
         def _url(_h, **kw):
@@ -130,56 +174,83 @@ async def test_a_phone_chosen_as_a_service_gets_the_page_as_its_tap(monkeypatch)
     assert h.counted == ["alert_link_sent"]
 
 
+PLAIN = {"title": "PadSpan", "message": "Sam arrived"}
+AS_ENTITY = ("notify", "send_message", {**PLAIN, "entity_id": "notify.pixel"})
+
+
 async def test_a_phone_chosen_as_an_entity_is_sent_to_through_its_own_service(monkeypatch):
     """notify.send_message refuses `data`, so the phone's own service carries the tap; the alert still says it went to
     the entity that was chosen."""
     h = House(monkeypatch, entities=PIXEL_ENTITY, phones=[PIXEL])
     assert await h.send("notify.pixel") == "notify.pixel"
-    assert h.calls == [("notify", "mobile_app_pixel", {"title": "PadSpan", "message": "Sam arrived", "data": tap(GUESTS)})]
+    assert h.calls == [("notify", "mobile_app_pixel", {**PLAIN, "data": tap(GUESTS)})]
 
 
-@pytest.mark.parametrize("phones,services", [
-    ([PIXEL], ()),                                                   # its service is not there
-    ([PIXEL, ("other", "Pixel", True)], ("mobile_app_pixel",)),      # two phones of one name: whose service is it?
-])
-async def test_a_phone_whose_own_service_is_not_certain_keeps_its_entity(monkeypatch, phones, services):
-    h = House(monkeypatch, services=services, entities=PIXEL_ENTITY, phones=phones)
+async def test_a_phone_whose_own_service_is_missing_or_fails_gets_it_through_its_entity(monkeypatch):
+    """As ever, and once. Only a call that is waited for says that it failed, so this one is."""
+    h = House(monkeypatch, services=(), entities=PIXEL_ENTITY, phones=[PIXEL])
     await h.send("notify.pixel")
-    assert h.calls == [("notify", "send_message", {"title": "PadSpan", "message": "Sam arrived", "entity_id": "notify.pixel"})]
-    assert h.counted == []
+    assert h.calls == [AS_ENTITY] and h.counted == []
+    for how in ("fails", "refuses"):
+        h = House(monkeypatch, entities=PIXEL_ENTITY, phones=[PIXEL], **{how: lambda s, _d: s == "mobile_app_pixel"})
+        await h.send("notify.pixel")
+        assert h.calls == [AS_ENTITY] and len(h.refused) == 1 and h.counted == ["alert_link_refused"], how
 
 
-async def test_a_phone_handed_on_never_gets_another_persons_alert(monkeypatch):
-    """Home Assistant names a phone's service after the name the app has for it. Phones handed on in a family keep that
-    old name in the app and get a new one in Home Assistant, which is then another phone's service."""
-    from homeassistant.helpers import device_registry as dr
-    own = {"a": "mobile_app_alex_phone", "b": "mobile_app_jordan_phone", "c": "mobile_app_sam_phone"}
-    given = {"a": ("Alex phone", "Jordan phone"), "b": ("Jordan phone", "Sam phone"), "c": ("Sam phone", None)}
-    devices = {d: SimpleNamespace(id=d, name=name, name_by_user=by, identifiers={("mobile_app", f"id_{d}")},
-                                  config_entries={f"entry_{d}"}) for d, (name, by) in given.items()}
-    linked = 0
-    for services in itertools.permutations(own.values()):
-        h = House(monkeypatch, services=services, entities={f"notify.{d}": ("mobile_app", d) for d in devices})
-        monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devices, async_get=devices.get))
-        for d in devices:
+async def test_a_phone_whose_service_is_slow_keeps_nobody_waiting(monkeypatch):
+    h = House(monkeypatch, entities=PIXEL_ENTITY, phones=[PIXEL], services=("mobile_app_pixel", "pushover"))
+    gate, real = asyncio.Event(), h.hass.services.async_call
+
+    async def _slow(domain, service, data, **kw):
+        if service == "mobile_app_pixel":
+            await gate.wait()
+        await real(domain, service, data, **kw)
+    h.hass.services.async_call = _slow
+    h.alerts_to(("notify.pixel", ""), ("notify.pushover", ""))
+    await asyncio.wait_for(FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"}), 1)
+    assert [c[1] for c in h.calls] == ["pushover"]
+    gate.set()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert [c[1] for c in h.calls] == ["pushover", "mobile_app_pixel"]
+
+
+async def test_an_unavailable_phone_entity_is_sent_to_as_it_was(monkeypatch):
+    """Home Assistant skips it. Its own service may still take the alert, and then somebody has it who had not before."""
+    h = House(monkeypatch, entities=PIXEL_ENTITY, phones=[PIXEL], down=("notify.pixel",))
+    await h.send("notify.pixel")
+    assert h.calls == [AS_ENTITY]
+
+
+async def test_the_phone_is_told_by_its_registration_never_by_its_name(monkeypatch):
+    """Two phones the app calls Pixel have one service between them, and it is the second one's; a phone handed on keeps
+    its old name in the app."""
+    both = {"notify.pixel": ("mobile_app", "a"), "notify.pixel_2": ("mobile_app", "b")}
+    for entity, call in (("notify.pixel", AS_ENTITY), ("notify.pixel_2", ("notify", "mobile_app_pixel", {**PLAIN, "data": tap(GUESTS)}))):
+        h = House(monkeypatch, entities=both, phones=[("a", "Pixel", True), ("b", "Pixel", True)])
+        await h.send(entity)
+        assert h.calls == [call]
+    names = {"a": "Alex phone", "b": "Jordan phone", "c": "Sam phone"}
+    for order in itertools.permutations(names.values()):
+        h = House(monkeypatch, services=tuple(f"mobile_app_{_slug(n)}" for n in order), phones=[(d, n, True) for d, n in names.items()],
+                  entities={"notify.jordan_phone": ("mobile_app", "a"), "notify.sam_phone": ("mobile_app", "b")})
+        for entity, service in (("notify.jordan_phone", "mobile_app_alex_phone"), ("notify.sam_phone", "mobile_app_jordan_phone")):
             h.calls.clear()
-            await h.send(f"notify.{d}")
-            (call,) = h.calls
-            assert call[1] in (own[d], "send_message"), (services, d)
-            assert call[1] != "send_message" or (call[2]["entity_id"] == f"notify.{d}" and "data" not in call[2])
-            linked += call[1] == own[d]
-    assert linked, "the one whose name never changed is still linked"
+            await h.send(entity)
+            assert [c[1] for c in h.calls] == [service]
 
 
-async def test_another_phone_of_the_same_name_in_the_app_is_a_doubt_too(monkeypatch):
-    """Renamed in Home Assistant or not: the service is one of the two's, and there is no telling whose."""
-    from homeassistant.helpers import device_registry as dr
-    devices = {d: SimpleNamespace(id=d, name="Pixel", name_by_user=by, identifiers={("mobile_app", f"id_{d}")}, config_entries=set())
-               for d, by in (("pixel", None), ("other", "Kitchen tablet"))}
-    h = House(monkeypatch, services=("mobile_app_kitchen_tablet", "mobile_app_pixel"), entities=PIXEL_ENTITY)
-    monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devices, async_get=devices.get))
-    await h.send("notify.pixel")
-    assert [c[1] for c in h.calls] == ["send_message"]
+SIGNAL = ("signal_messenger", None)
+
+
+@pytest.mark.parametrize("chosen", ["notify.mobile_app_everyone", "mobile_app_outer", ""])
+async def test_a_group_called_like_a_phone_gets_exactly_what_it_got(monkeypatch, chosen):
+    """A group passes `data` on to its members, Signal refuses the whole message for a key it doesn't know, and Home
+    Assistant says nothing of it: the alarm counted as sent and was lost."""
+    h = House(monkeypatch, services={"mobile_app_everyone": ("group", ["mobile_app_pixel", "signal"]), "mobile_app_pixel": ("mobile_app", None),
+                                     "mobile_app_outer": ("group", ["mobile_app_everyone"]), "signal": SIGNAL})
+    await h.send(chosen)
+    assert h.calls == [("notify", chosen.removeprefix("notify.") or "mobile_app_everyone", PLAIN)] and h.counted == []
 
 
 @pytest.mark.parametrize("target,service", [("notify.mobile_app_pixel", "mobile_app_pixel"), ("notify.pixel", "send_message")])
@@ -207,13 +278,14 @@ async def test_a_target_that_is_really_down_still_fails(monkeypatch):
     assert e.value.code == "send_failed" and h.calls == [] and "alert_link_sent" not in h.counted
 
 
-@pytest.mark.parametrize("target,email,entities,extra", [
-    ("notify.gmail_home", "me@example.com", {}, {"target": "me@example.com"}),
-    ("notify.smtp_home", "", {"notify.smtp_home": ("smtp", None)}, {"entity_id": "notify.smtp_home"}),
-    ("notify.letters", "", {"notify.letters": ("smtp", None)}, {"entity_id": "notify.letters"}),     # mail by its integration
+@pytest.mark.parametrize("target,email,made,extra", [
+    ("notify.letters", "me@example.com", dict(services={"letters": ("google_mail", None)}), {"target": "me@example.com"}),
+    ("notify.letters", "", dict(services={"letters": ("smtp", ["me@example.com"])}), {}),
+    ("notify.letters", "", dict(entities={"notify.letters": ("smtp", None)}), {"entity_id": "notify.letters"}),
 ])
-async def test_a_mail_gets_the_full_address_once_on_its_last_line(monkeypatch, target, email, entities, extra):
-    h = House(monkeypatch, services=("gmail_home",), entities=entities)
+async def test_a_mail_gets_the_full_address_once_on_its_last_line(monkeypatch, target, email, made, extra):
+    """Mail by its integration, whatever it is called."""
+    h = House(monkeypatch, **made)
     await h.send(target, email)
     (call,) = h.calls
     assert call[2] == {"title": "PadSpan", "message": f"Sam arrived\n{OUTSIDE}{GUESTS}", **extra}
@@ -223,26 +295,44 @@ async def test_a_mail_gets_the_full_address_once_on_its_last_line(monkeypatch, t
 async def test_a_mail_with_no_address_from_outside_has_no_link(monkeypatch):
     h = House(monkeypatch, services=("smtp_home",), outside=None)
     await h.send("notify.smtp_home")
-    assert h.calls == [("notify", "smtp_home", {"title": "PadSpan", "message": "Sam arrived"})] and h.counted == []
+    assert h.calls == [("notify", "smtp_home", PLAIN)] and h.counted == []
 
 
-@pytest.mark.parametrize("target,entities,call", [
+@pytest.mark.parametrize("target,made,call", [
     ("telegram_bot.send_message", {}, ("telegram_bot", "send_message", {})),
-    ("notify.pushover", {}, ("notify", "pushover", {})),
-    ("notify.family", {}, ("notify", "family", {})),
-    ("notify.ntfy_hall", {"notify.ntfy_hall": ("ntfy", "pixel")}, ("notify", "send_message", {"entity_id": "notify.ntfy_hall"})),
-    ("notify.gone", {"notify.gone": ("mobile_app", None)}, ("notify", "send_message", {"entity_id": "notify.gone"})),
+    ("notify.pushover", dict(services=("pushover",)), ("notify", "pushover", {})),
+    # Mail in the name is no mail: the house's address from outside went to a Telegram chat and to a group for it.
+    ("notify.mail_to_telegram", dict(services={"mail_to_telegram": ("telegram", None)}), ("notify", "mail_to_telegram", {})),
+    ("notify.gmail_and_smtp", dict(services={"gmail_and_smtp": ("group", ["smtp_home"]), "smtp_home": ("smtp", None)}), ("notify", "gmail_and_smtp", {})),
+    ("notify.family_mail", dict(entities={"notify.family_mail": ("group", None)}), ("notify", "send_message", {"entity_id": "notify.family_mail"})),
+    ("notify.ntfy_hall", dict(entities={"notify.ntfy_hall": ("ntfy", "pixel")}, phones=[PIXEL]), ("notify", "send_message", {"entity_id": "notify.ntfy_hall"})),
+    ("notify.gone", dict(entities={"notify.gone": ("mobile_app", "gone")}), ("notify", "send_message", {"entity_id": "notify.gone"})),
 ])
-async def test_nothing_changes_for_the_other_targets(monkeypatch, target, entities, call):
-    h = House(monkeypatch, services=("pushover", "family", "mobile_app_pixel"), entities=entities, phones=[PIXEL])
+async def test_nothing_changes_for_the_other_targets(monkeypatch, target, made, call):
+    h = House(monkeypatch, **made)
     await h.send(target)
-    assert h.calls == [(call[0], call[1], {"title": "PadSpan", "message": "Sam arrived", **call[2]})] and h.counted == []
+    assert h.calls == [(call[0], call[1], {**PLAIN, **call[2]})] and h.counted == [] and h.asked == []
+
+
+async def test_a_name_two_integrations_claim_is_whose_it_is(monkeypatch):
+    """SMTP with no name and the Companion App both claim notify.notify: whoever came first has it."""
+    from custom_components.padspan_ha.alert_link import notify_owners, phone_services
+    h = House(monkeypatch, services={"notify": ("smtp", ["me@example.com"]), "mobile_app_pixel": ("mobile_app", None)})
+    assert set(notify_owners(h.hass, "smtp")) == {"notify"} and set(phone_services(h.hass)) == {"mobile_app_pixel"}
+    (app,) = h.loaded["mobile_app"]
+    h.registry["notify"] = h.registry["mobile_app_pixel"]                              # the Companion App's was first
+    assert notify_owners(h.hass, "smtp") == {} and notify_owners(h.hass, "mobile_app")["notify"] is app
+    assert "notify" not in phone_services(h.hass), "that one sends to every phone"
+    h.registry["notify"] = True                                                        # nothing to tell it by
+    assert "notify" not in notify_owners(h.hass, "smtp", "mobile_app")
 
 
 async def test_who_is_picked_with_no_target_is_as_it_was(monkeypatch):
-    """Mail first, else the first there is: the link changes what is sent, never to whom."""
+    """Mail first, by the name, else the first there is: the link changes what is sent, never to whom."""
     h = House(monkeypatch, services=("pushover", "mobile_app_pixel", "smtp_home"))
     assert await h.send("") == "smtp_home" and [c[1] for c in h.calls] == ["smtp_home"]
+    h = House(monkeypatch, services={"pushover": ("other", None), "mail_to_telegram": ("telegram", None)})
+    assert await h.send("") == "mail_to_telegram"
     h = House(monkeypatch, services=("mobile_app_pixel", "pushover"))
     assert await h.send("") == "mobile_app_pixel" and h.links() == [tap(GUESTS)]
 
@@ -427,6 +517,6 @@ def run():
 
 @pytest.mark.parametrize("case", [
     "load-guests", "open-guests", "open-guests-again", "open-after-load", "unrelated-route", "other-page", "unknown-view",
-    "not-there", "tab", "follow", "follow-by-id", "follow-old-link", "test-sends-key"])
+    "not-there", "tab", "follow", "follow-by-id", "follow-old-link", "test-sends-key", "from-traceback"])
 def test_the_panel_follows_the_link(run, case):
     assert run.get(case) is True, json.dumps(run.get(case), indent=2)

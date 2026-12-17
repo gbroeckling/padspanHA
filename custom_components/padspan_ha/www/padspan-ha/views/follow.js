@@ -581,6 +581,7 @@ export function goesToLine(ctx, el, address) {
     const service = to.service ? _notifyName(to.service) : "";
     node.textContent = to.to_address && to.also
       ? t("Alerts go to {address}, and also through {also} as before: PadSpan can't tell whether this address is right.", { address: a, also: _notifyName(to.also) })
+      : to.nobody ? t("No mail service in your Home Assistant can send to {address}. Alerts go through {service}, which is unavailable now, so nobody gets them.", { address: a, service })
       : to.to_address ? t("Alerts go to {address}, through {service}.", { address: a, service })
       : service ? t("No mail service in your Home Assistant can send to {address}. Alerts go through {service} instead, to wherever that one sends.", { address: a, service })
       : t("No mail service in your Home Assistant can send to {address}, and there is nothing else to send alerts with.", { address: a });
@@ -591,11 +592,12 @@ export function goesToLine(ctx, el, address) {
   return { node, show };
 }
 
-/** The Test's answer {service, to_address, also} for an address typed with Auto-detect, or "" when it says nothing of it. */
+/** The Test's answer {service, to_address, also, nobody} for an address typed with Auto-detect, or "" when it says nothing of it. */
 export function testWentTo(address, r) {
   if (!address || !r || typeof r.to_address !== "boolean") return "";
   const service = _notifyName(r.service);
   if (r.to_address && r.also) return t("Test sent to {address}, and also through {also}: PadSpan can't tell whether this address is right.", { address, also: _notifyName(r.also) });
+  if (r.nobody) return t("Nobody got the test. No mail service in your Home Assistant can send to {address}, and {service} is unavailable now.", { address, service });
   return r.to_address ? t("Test sent to {address}, through {service}.", { address, service })
     : t("Test sent through {service}, not to {address}: no mail service in your Home Assistant can send there.", { address, service });
 }

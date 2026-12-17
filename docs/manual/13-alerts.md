@@ -41,18 +41,19 @@ It works while PadSpan is already open, too. **Send Test** in Follow carries the
 try the tap. With the Atlas's own page switched off, the Atlas ones open the **Overview** instead, and
 no robovac card opens there (unless your Overview is the Atlas: **Show the Atlas as Overview**).
 
-- **Email**: the address is on the last line of the message, if Home Assistant has an address that
-  works from outside your home (**Settings → System → Network**, or Home Assistant Cloud). Without
-  one the message has no link.
+- **Email** (Home Assistant's SMTP or Gmail): the address is on the last line of the message, if Home
+  Assistant has an address that works from outside your home (**Settings → System → Network**, or Home
+  Assistant Cloud). Without one the message has no link.
 - **A Home Assistant notification**: a link at the end of its text, **Open in PadSpan**.
-- **Anything else** (Telegram, a notify group and so on) gets the message as before, with no link.
+- **Anything else** (Telegram, a notify group and so on) gets the message as before, with no link,
+  whatever it is called.
 - With **Who sees PadSpan** set to administrators only ([chapter 21](21-users-and-security.md)), a phone
   signed in as someone who isn't an administrator gets the message without the link, because the page
   wouldn't open for them. An email still carries the address, because PadSpan can't tell who reads it;
   the page opens only for an administrator.
-- **A phone picked as a notify entity** gets the link only when PadSpan is sure which phone it is. Two
-  phones with the same name in the app, or a phone handed on and renamed in Home Assistant, can leave a
-  doubt: then the message goes to the phone you picked, without the link.
+- **A phone picked as a notify entity** gets the link through the Companion app's own notify service for
+  that phone. If there is none for it (two phones with the same name in the app share one, and only one
+  of them has it), or that service fails, the message goes to the phone you picked without the link.
 - A message sent with **Tell a person** has no link.
 
 If Home Assistant refuses a message with its link, PadSpan sends it again at once without the link. It
@@ -71,9 +72,10 @@ Tell you when a device moves from room to room, arrives home, or leaves.
      **Auto-detect**, or pick your mail service. With Auto-detect, a line under the address says
      where alerts really go, and so does **Send Test**. Home Assistant's SMTP and Gmail services can
      send to any address; an SMTP notify entity only to its own. An address Home Assistant doesn't
-     know could be a typo, so alerts then go to it and also to what Auto-detect picks: the first mail
-     service there is, else the first notify service. If nothing can send to the address, they go
-     only to that pick.
+     know could be a typo, so alerts then go to it and also to what Auto-detect picks: the first
+     notify target with "mail" or "smtp" in its name, else the first there is. If nothing can send to
+     the address, they go only to that pick. If the pick is unavailable at that moment, nobody gets
+     the alert: PadSpan never sends it to a target nobody picked.
 4. Tick what you want to hear about. In Basic: **Alert me when … moves**, **… arrives home**,
    **… leaves**. In Advanced: **Alert on every room change for "…"**, **Alert when "…" arrives
    home**, **Alert when "…" leaves**, and **Only alert for these rooms (unchecked = all):** to watch

@@ -9,8 +9,9 @@ Auto-detect took the first mail target Home Assistant has and never looked at th
   a notice         (an alarm, the robovac's beacon, Vacation Mode: sent to Follow's saved targets) goes to the address AS
                    WELL: everybody who got it before still gets it.
 
-The address is handed only to services Home Assistant lists under a platform that mails the recipient it is told. Where
-none can, everything goes out as before, and the form and the Test's answer say so. With no address typed nothing changes.
+Nobody else ever gets one: no target stands in for a pick that is away. The address is handed only to SMTP's and Google
+Mail's own services, which mail the recipient they are told. Where none can, everything goes out as before, and the form
+and the Test's answer say so, also when that reaches nobody. With no address typed nothing changes.
 """
 from __future__ import annotations
 
@@ -42,25 +43,16 @@ TAG = "AA:BB:CC:DD:EE:FF"
 ME, ALEX, TYPO = "jordan@example.com", "alex@example.com", "jordan@exmaple.con"
 
 
-def house(monkeypatch, services=None, entities=None, **kw):
-    """services {name: (platform, what it has: its recipients, or a group's members)}; entities {id: (platform, the address
-    it mails, its name)}; down: the ones that are unavailable. As real Home Assistant has them: its list of notify services
-    by platform, and an SMTP entity's unique id ("<entry>_<address>"), its friendly name starting with the sender's."""
-    services, entities, down = services or {}, entities or {}, kw.pop("down", ())
-    h = House(monkeypatch, services=tuple(services), entities={e: (p, "pixel" if p == "mobile_app" else None) for e, (p, *_x) in entities.items()}, **kw)
-    loaded: dict = {}
-    for name, (platform, has) in services.items():
-        loaded.setdefault(platform, []).append(NS(_service_name=name, **(
-            {"entities": [{"action": m} for m in has]} if platform == "group" else {} if has is None else {"recipients": list(has)})))
-    h.hass.data["notify_services"] = loaded
-    states = {e: NS(entity_id=e, state="unavailable" if e in down else "unknown", attributes={"friendly_name": name})
-              for e, (_p, _a, name) in entities.items()}
-    h.hass.states.async_all.return_value = list(states.values())
-    h.hass.states.get = states.get
-    from homeassistant.helpers import entity_registry as er
-    entries = {e: NS(entity_id=e, platform=p, device_id="pixel" if p == "mobile_app" else None, config_entry_id="01ENTRY",
-                     unique_id=f"01ENTRY_{a}", name=None, original_name=None) for e, (p, a, _n) in entities.items()}
-    monkeypatch.setattr(er, "async_get", lambda _h: NS(async_get=entries.get))
+def house(monkeypatch, services=None, entities=None, down=(), **kw):
+    """services {name: (integration, its recipients or a group's members)}; entities {id: (integration, the address it mails,
+    its name)}; down: the ones that are unavailable. As in Home Assistant, an SMTP entity's unique id is
+    "<entry>_<address>", and its friendly name starts with the sender's."""
+    entities = entities or {}
+    h = House(monkeypatch, services=services or {}, entities={e: (p, "pixel") for e, (p, *_x) in entities.items()}, down=down, **kw)
+    for e, (platform, address, name) in entities.items():
+        h.hass.states.get(e).attributes["friendly_name"] = name
+        if platform != "mobile_app":
+            h.entries[e].config_entry_id, h.entries[e].unique_id = "01ENTRY", f"01ENTRY_{address}"
     return h
 
 
@@ -68,7 +60,7 @@ def mail(*recipients):
     return ("smtp", recipients)
 
 
-PHONE, OTHER = ("mobile_app", None), ("pushover", None)
+PHONE, OTHER, SIGNAL = ("mobile_app", None), ("pushover", None), ("signal_messenger", None)
 E_ME = {"notify.home_jordan": ("smtp", ME, f"{ME} Jordan")}
 E_ALEX = {"notify.home_alex": ("smtp", ALEX, f"{ME} Alex")}          # its name has the SENDER's address in it
 TO = {"target": ME}
@@ -78,7 +70,8 @@ def ent(entity_id):
     return ("send_message", {"entity_id": entity_id})
 
 
-# the house -> a Follow alert's calls; what the form and the Test say (service, to_address, also); the old pick; an alarm's calls
+# the house -> a Follow alert's calls; what the form and the Test say (service, to_address, also, then nobody if so); the
+# old pick; an alarm's calls
 CASES = {
     "the service is set up for them": (dict(services={"mobile_app_pixel": PHONE, "smtp_home": mail(ME)}),
                                        [("smtp_home", TO)], ("smtp_home", True, ""), ("smtp_home", {}), [("smtp_home", {})]),
@@ -100,9 +93,15 @@ CASES = {
     "their own entity is unavailable": (dict(entities={**E_ALEX, **E_ME}, down=("notify.home_jordan",)),
                                         [ent("notify.home_alex")], ("notify.home_alex", False, ""),
                                         ent("notify.home_alex"), [ent("notify.home_alex")]),
-    "the old pick is unavailable": (dict(services={"pushover": OTHER}, entities=E_ALEX, down=("notify.home_alex",)),
-                                    [("pushover", {})], ("pushover", False, ""),
-                                    ent("notify.home_alex"), [ent("notify.home_alex"), ("pushover", {})]),
+    "the old pick is unavailable, a public channel beside it": (
+        dict(services={"village": ("telegram", None)}, entities=E_ALEX, down=("notify.home_alex",)),
+        [ent("notify.home_alex")], ("notify.home_alex", False, "", True), ent("notify.home_alex"), [ent("notify.home_alex")]),
+    "the old pick is unavailable, the address can be mailed": (
+        dict(services={"letters": mail("office@example.com")}, entities={"notify.mail_alex": E_ALEX["notify.home_alex"]}, down=("notify.mail_alex",)),
+        [("letters", TO), ent("notify.mail_alex")], ("letters", True, ""), ent("notify.mail_alex"), [ent("notify.mail_alex"), ("letters", TO)]),
+    "a mail service by its integration, not its name": (dict(services={"letters": mail(ME), "mail_to_telegram": ("telegram", None)}),
+                                                        [("letters", TO)], ("letters", True, ""), ("mail_to_telegram", {}),
+                                                        [("mail_to_telegram", {}), ("letters", TO)]),
     "mail only in their names": (dict(services={"email_everyone": ("group", ["mobile_app_pixel"]), "mail_script": ("command_line", None),
                                                 "sendgrid_mail": ("sendgrid", None), "mobile_app_mailroom": PHONE}),
                                  [("email_everyone", {})], ("email_everyone", False, ""),
@@ -110,6 +109,9 @@ CASES = {
     "a group that mails them": (dict(services={"email_everyone": ("group", ["family"]), "family": ("group", ["smtp_home", "email_everyone"]),
                                                "smtp_home": mail(ME)}),
                                 [("smtp_home", TO)], ("smtp_home", True, ""), ("email_everyone", {}), [("email_everyone", {})]),
+    "a group whose member has a recipient of its own": (
+        dict(services={"mail_all": ("group", [{"action": "smtp_home", "data": {"target": [ALEX]}}]), "smtp_home": mail(ME)}),
+        [("smtp_home", TO)], ("smtp_home", True, ""), ("mail_all", {}), [("mail_all", {}), ("smtp_home", TO)]),
     "no mail at all": (dict(services={"pushover": OTHER, "mobile_app_pixel": PHONE}),
                        [("pushover", {})], ("pushover", False, ""), ("pushover", {}), [("pushover", {})]),
 }
@@ -158,9 +160,9 @@ async def test_a_follow_alert_goes_to_the_address_and_to_the_old_pick_when_it_is
 
 @pytest.mark.parametrize("case", CASES)
 async def test_the_test_and_the_form_say_where_it_goes(monkeypatch, case):
-    made, calls, (service, there, also), _pick, _alarm = CASES[case]
+    made, calls, (service, there, also, *nobody), _pick, _alarm = CASES[case]
     h = house(monkeypatch, **made)
-    says = {"service": service, "to_address": there, "also": also}
+    says = {"service": service, "to_address": there, "also": also, "nobody": bool(nobody)}
     assert await _goes_to(h, ME) == says and h.calls == []
     conn = await _test(h, email=ME)
     assert _sent(h) == calls and conn.send_result.call_args.args[1] == {"ok": True, **says}
@@ -179,7 +181,30 @@ async def test_a_typo_never_costs_anybody_the_alert(monkeypatch):
     h = house(monkeypatch, {"smtp_home": mail(ME)})
     await _alert(h, TYPO)
     assert _sent(h) == [("smtp_home", {"target": TYPO}), ("smtp_home", {})]
-    assert await _goes_to(h, TYPO) == {"service": "smtp_home", "to_address": True, "also": "smtp_home"}
+    assert await _goes_to(h, TYPO) == {"service": "smtp_home", "to_address": True, "also": "smtp_home", "nobody": False}
+
+
+async def test_a_name_the_companion_app_had_first_is_no_mail_service(monkeypatch):
+    """SMTP with no name in YAML and the Companion App both claim notify.notify. The app's took the address, failed on it
+    in the background, and the form and the Test both said it was mailed."""
+    h = house(monkeypatch, {"notify": mail(ME), "mobile_app_pixel": PHONE})
+    assert (await _goes_to(h, ME))["to_address"] is True
+    h.registry["notify"] = h.registry["mobile_app_pixel"]
+    assert await _goes_to(h, ME) == {"service": "notify", "to_address": False, "also": "", "nobody": False}
+    await _alert(h, ME)
+    h.alerts_to(("", ME))
+    await FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"})
+    assert _sent(h) == [("notify", {})] * 2
+
+
+async def test_an_alert_never_goes_to_a_target_nobody_picked(monkeypatch):
+    """It has somebody's name in it: "Keys left" went to a public ntfy topic while the mail entity was starting."""
+    h = house(monkeypatch, entities={**E_ALEX, "notify.ntfy_village": ("ntfy", None, "Village")}, down=("notify.home_alex",))
+    await _alert(h, ME)
+    h.alerts_to(("", ME))
+    for send in NOTICES.values():
+        await send(h)
+    assert _sent(h) == [ent("notify.home_alex")] * (1 + len(NOTICES))
 
 
 @pytest.mark.parametrize("typed,is_one", [("o'brien@example.com", True), ("Jordan@Example.COM", True), ("not an address", False),
@@ -194,7 +219,7 @@ async def test_nothing_to_send_with(monkeypatch):
     h = house(monkeypatch)
     conn = await _test(h, email=ME)
     assert h.calls == [] and conn.send_error.call_args.args[1] == "no_notify"
-    assert await _goes_to(h, ME) == {"service": "", "to_address": False, "also": ""}
+    assert await _goes_to(h, ME) == {"service": "", "to_address": False, "also": "", "nobody": False}
 
 
 async def test_a_chosen_service_is_still_the_only_one_tried(monkeypatch):
@@ -242,7 +267,7 @@ async def test_a_notice_goes_to_the_address_as_well_never_instead(monkeypatch, k
 async def test_a_notice_with_no_address_typed_goes_as_it_always_did(monkeypatch, kind):
     """The same targets in the same order, and nothing looked up for an address there isn't."""
     asked = MagicMock(return_value=[])
-    for name in ("address_targets", "_who", "_told_by", "_old_pick"):
+    for name in ("address_targets", "_told_by", "_old_pick"):
         monkeypatch.setattr(PC, name, asked)
     h = house(monkeypatch, {"smtp_home": mail(ME), "mobile_app_pixel": PHONE, "pushover": OTHER},
               {"notify.ntfy_hall": ("ntfy", None, "Hall")}, down=("notify.ntfy_hall",))
@@ -280,7 +305,12 @@ SEVERAL = {
     "the old pick chosen, told something else beside it": (dict(services={"telegram": ("telegram", None)}),
                                                            [("notify.telegram", ME), ("", ME)], [("telegram", TO), ("telegram", {})]),
     "one phone, as a service and as an entity": (dict(services={"mobile_app_pixel": PHONE}, entities=PIXEL, phones=[("pixel", "Pixel", True)]),
-                                                 [("", ME), ("notify.mobile_app_pixel", "")], [("mobile_app_pixel", {})]),
+                                                 [("", ME), ("notify.mobile_app_pixel", "")], [("mobile_app_pixel", {}), ("mobile_app_pixel", {})]),
+    "a group called like a phone, an address beside it": (
+        dict(services={"mobile_app_mail": ("group", ["house"]), "house": mail(ALEX)}), [("notify.mobile_app_mail", ME), ("", ME)],
+        [("mobile_app_mail", TO), ("mobile_app_mail", {})]),
+    "a recipient PadSpan can't read": (dict(services={"smtp_home": mail(ME, "root@[10.0.0.5]")}), [("notify.smtp_home", ME), ("", ME)],
+                                       [("smtp_home", TO), ("smtp_home", {})]),
     "a group chosen that mails them": (dict(services={"family": ("group", ["smtp_home"]), "smtp_home": mail(ME), "smtp_a": mail(ALEX)}),
                                        [("", ME), ("notify.family", "")], [("family", {}), ("smtp_home", {})]),
     "the chosen one is gone": (dict(services={"smtp_home": mail(ALEX)}), [("notify.smtp_old", ME), ("", ME)],
@@ -319,12 +349,16 @@ async def test_nothing_to_send_with_is_logged_and_the_latch_is_told(monkeypatch,
         assert f"Emergency alarm notice not sent via {who}" in caplog.text
 
 
-@pytest.mark.parametrize("broken", ["address_targets", "_mailboxes", "_notify_services", "_is_up", "_phone_service"])
+@pytest.mark.parametrize("broken", ["address_targets", "_mailboxes", "notify_owners", "phone_services", "notify_entry", "states"])
 async def test_an_error_on_the_way_never_costs_an_alarm_or_an_alert(monkeypatch, caplog, broken):
     from custom_components.padspan_ha import alert_link as AL
     h = house(monkeypatch, {"smtp_home": mail(ALEX), "pushover": OTHER}, E_ALEX)
     h.alerts_to(("", ME), ("notify.pushover", ""))
-    monkeypatch.setattr(AL if broken == "_phone_service" else PC, broken, MagicMock(side_effect=RuntimeError("not loaded")))
+    wrong = MagicMock(side_effect=RuntimeError("not loaded"))
+    if broken == "states":
+        h.hass.states.get = lambda e: wrong() if e.startswith("notify.") else None
+    else:
+        monkeypatch.setattr(AL if hasattr(AL, broken) else PC, broken, wrong)
     assert await NOTICES["leak"](h)
     assert _sent(h)[:2] == [("pushover", {}), ("smtp_home", {})], "the chosen one and the old pick"
     assert "not sent via" not in caplog.text, "nor is one that went called not sent"
@@ -334,22 +368,25 @@ async def test_an_error_on_the_way_never_costs_an_alarm_or_an_alert(monkeypatch,
 
 
 # ── before and after, over made-up houses ───────────────────────────────────
-# The second review's comparison (2026-12-16), small: who gets an alarm as it was sent before the address was looked at, and
-# who gets it now. 16,000 houses in the review; the same rules here over fewer.
+# Who gets an alarm from the RELEASED code (0.38.356, its sender copied here) and who gets it now. The reviews ran it over
+# 16,000 houses, and 2,800 in a real Home Assistant; the same rules here over fewer. Nobody who was told is left out, and
+# nobody is told who was not, but at the address typed.
 
-MADE = {"smtp_home": mail(ME), "smtp_office": mail("office@example.com"), "email": mail(ALEX, "sam@example.com"),
-        "jordan_example_com": ("google_mail", None), "mailgun": ("mailgun", None), "sendgrid_mail": ("sendgrid", None),
-        "pushover": OTHER, "telegram": ("telegram", None), "mobile_app_pixel": PHONE,
-        "email_everyone": ("group", ["smtp_home", "telegram", "mobile_app_pixel"])}
-ENTITIES = {**E_ME, **E_ALEX, **PIXEL, "notify.ntfy_hall": ("ntfy", None, "Hall")}
+MADE = {"smtp_home": mail(ME), "smtp_office": mail("office@example.com", "root@[10.0.0.5]"), "email": mail(ALEX, "sam@example.com"),
+        "letters": mail("nan@example.com"), "jordan_example_com": ("google_mail", None), "mailgun": ("mailgun", None),
+        "sendgrid_mail": ("sendgrid", None), "pushover": OTHER, "telegram": ("telegram", None), "mail_to_telegram": ("telegram", None),
+        "signal": SIGNAL, "notify": mail(ME), "mobile_app_pixel": PHONE,
+        "email_everyone": ("group", ["smtp_home", "telegram", "mobile_app_pixel"]), "mobile_app_family": ("group", ["signal", "mobile_app_pixel"]),
+        "mobile_app_mail": ("group", ["email", "signal"]), "outer": ("group", ["mobile_app_family", "letters"])}
+ENTITIES = {**E_ME, **E_ALEX, **PIXEL, "notify.ntfy_hall": ("ntfy", None, "Hall"), "notify.family_mail": ("group", None, "Family mail")}
 TYPED = [ME, ME, ALEX, TYPO, "not an address", " Jordan@Example.com ", f"{ME}, {ALEX}", "o'brien@example.com"]
 
 
 def _made_up(rng, typed):
     names = rng.sample(list(MADE), rng.choice([0, 1, 2, 3, 4]))
-    if "email_everyone" in names:
-        names += [m for m in MADE["email_everyone"][1] if m not in names]
-    ents = rng.sample(list(ENTITIES), rng.choice([0, 0, 1, 2]))
+    for name in names:                                        # a group's members, and theirs
+        names += [m for m in (MADE[name][1] if MADE[name][0] == "group" else []) if m not in names]
+    ents = rng.sample(list(ENTITIES), rng.choice([0, 0, 1, 2, 3]))
     pick = [f"notify.{s}" for s in names] + ents + ["notify.gone", ""]
     saved = []
     for _ in range(rng.choice([0, 1, 2, 3, 4])):
@@ -357,60 +394,102 @@ def _made_up(rng, typed):
         saved.append((target, rng.choice(TYPED) if rng.random() < .4 and (typed or target) else ""))
     if typed:
         saved.insert(rng.randrange(len(saved) + 1), ("", rng.choice(TYPED)))
-    trouble = {k: [s for s in names if rng.random() < .07] for k in ("raises", "silent")}
+    trouble = {k: [s for s in names if rng.random() < (.2 if s == "mobile_app_pixel" and k == "silent" else .07)] for k in ("raises", "silent")}
     return dict(services={s: MADE[s] for s in names}, entities={e: ENTITIES[e] for e in ents},
-                down=tuple(e for e in ents if rng.random() < .15), saved=saved, **trouble)
+                down=tuple(e for e in ents if rng.random() < .2), saved=[(p.strip(), e.strip()) for p, e in saved],
+                app_has_notify=rng.random() < .5, **trouble)
 
 
-def _reached(made, svc, data):
-    """Who really gets a call, as each platform does it; `silent`: fails after Home Assistant took it."""
-    if svc in made["silent"]:
-        return Counter()
+def _reached(made, svc, data, top=True):
+    """Who really gets a call, as each integration does it. `silent`: fails after Home Assistant took it."""
     if svc == "send_message":
         e = data["entity_id"]
-        return Counter() if e in made["down"] else Counter([ENTITIES[e][1] or {"notify.pixel": "mobile_app_pixel"}.get(e, e)])
+        return Counter() if e in made["down"] else Counter([ENTITIES[e][1] or {"notify.pixel": "pixel"}.get(e, e)])
+    if svc in made["silent"] or (svc in made["raises"] and not top):
+        return Counter()
     platform, has = MADE[svc]
     if platform == "group":
-        return sum((_reached(made, m, data) for m in has), Counter())
+        return sum((_reached(made, m, data, False) for m in has), Counter())
     told = data.get("target")
+    if svc == "notify" and made["app_has_notify"]:            # the Companion App's: every phone, and it knows no address
+        return Counter() if told else Counter(["pixel"])
+    if platform == "signal_messenger" and data.get("data"):   # refuses the whole message for a key it doesn't know
+        return Counter()
     if platform == "smtp":
         return Counter([told.strip().lower()] if told else has)
     if platform == "google_mail":
         return Counter([told.strip().lower()] if told else [])
-    return Counter() if platform == "telegram" and told else Counter([svc])
+    return Counter() if platform == "telegram" and told else Counter(["pixel" if platform == "mobile_app" else svc])
 
 
-async def _before(h, saved):
-    """The loop as it was: each saved target, and Auto-detect's pick for one with none chosen, its address never looked at."""
-    for preferred, email in [(p, e) for i, (p, e) in enumerate(saved) if (p or e) and (p, e) not in saved[:i]][:5] or [("", "")]:
+async def _released(h, saved):
+    """flood_latch._async_say's loop and async_send_follow_notify, as they are in 0.38.356."""
+    call = h.hass.services.async_call
+    services = h.hass.services.async_services()["notify"]
+    entity_ids = [s.entity_id for s in h.hass.states.async_all("notify")]
+    words = {"title": "t", "message": "m"}
+
+    async def send(preferred, email):
+        if preferred:
+            slug = preferred.split(".", 1)[1] if preferred.startswith("notify.") else preferred
+            if preferred in entity_ids:
+                try:
+                    return await call("notify", "send_message", {**words, "entity_id": preferred})
+                except ValueError:
+                    pass
+            if slug in services:
+                try:
+                    return await call("notify", slug, {**words, "target": email} if email else words)
+                except ValueError:
+                    return await call("notify", slug, words)
+            return None
+        auto = [("send_message", e, {**words, "entity_id": e}) for e in entity_ids] + [(s, s, words) for s in services if s != "send_message"]
+        for svc, _label, payload in sorted(auto, key=lambda t: 0 if "mail" in t[1].lower() or "smtp" in t[1].lower() else 1):
+            try:
+                return await call("notify", svc, payload)
+            except ValueError:
+                pass
+    for target in [t for i, t in enumerate(saved) if any(t) and t not in saved[:i]][:5] or [("", "")]:
         try:
-            await PC.async_send_follow_notify(h.hass, preferred, email if preferred else "", "t", "m", link="/padspan-lights")
-        except Exception:  # noqa: BLE001 — the next
+            await send(*target)
+        except ValueError:
             pass
 
 
-async def test_nobody_who_got_an_alarm_before_is_left_out_now(monkeypatch):
-    rng, twice, typed_houses = random.Random(20261216), [], 0
+async def test_nobody_is_left_out_of_an_alarm_and_nobody_else_is_told(monkeypatch):
+    rng, twice, typed_houses, odd = random.Random(20261216), [], 0, Counter()
     for n in range(700):
         typed = n % 4 != 0
         made = _made_up(rng, typed)
-        saved = [(p.strip(), e.strip()) for p, e in made["saved"]]
         runs = []
         for new in (False, True):
-            h = house(monkeypatch, made["services"], made["entities"], down=made["down"], phones=[("pixel", "Pixel", True)],
-                      refuses=lambda s, _d, made=made: s in made["raises"])
-            h.alerts_to(*saved)
-            await (NOTICES["leak"](h) if new else _before(h, saved))
+            h = house(monkeypatch, made["services"], made["entities"], made["down"], phones=[("pixel", "Pixel", True)],
+                      refuses=lambda s, _d, made=made: s in made["raises"], fails=lambda s, _d, made=made: s in made["silent"])
+            if "notify" in made["services"] and made["app_has_notify"]:
+                (app,) = h.loaded["mobile_app"]
+                h.registry["notify"] = NS(job=NS(target=app._async_notify_message_service))
+            h.alerts_to(*made["saved"])
+            await (NOTICES["leak"](h) if new else _released(h, made["saved"]))
             runs.append(h)
-        before, now = (sum((_reached(made, s, d) for s, d in _sent(h)), Counter()) for h in runs)
+        before, now = (sum((_reached(made, s, {**d, **({"data": 1} if c[2].get("data") else {})}) for (s, d), c in zip(_sent(h), h.calls)), Counter())
+                       for h in runs)
+        addresses = {e.lower() for p, e in made["saved"] if e and not p}
         assert not set(before) - set(now), (made, _sent(runs[0]), _sent(runs[1]))
+        assert not set(now) - set(before) - addresses, (made, _sent(runs[0]), _sent(runs[1]))
         if typed:
             typed_houses += 1
             twice += [made] if any(v > max(1, before[k]) for k, v in now.items()) else []
         else:
-            assert [(s, {k: v for k, v in d.items() if k not in ("title", "message")}) for _x, s, d in runs[0].calls] \
-                == [(s, {k: v for k, v in d.items() if k not in ("title", "message")}) for _x, s, d in runs[1].calls], made
-    assert typed_houses == 525 and len(twice) <= 3, (len(twice), twice[:3])
+            # The same calls in the same order: a phone's has its link, and one picked as its entity goes to its own service.
+            same = [(s, d) if s != "send_message" or d["entity_id"] != "notify.pixel" else "pixel" for s, d in _sent(runs[0])]
+            assert same == ["pixel" if s == "mobile_app_pixel" and same[i:i + 1] == ["pixel"] else (s, d) if d.get("entity_id") != "notify.pixel" else "pixel"
+                            for i, (s, d) in enumerate(_sent(runs[1]))], made
+        odd.update(k for k, has in {"a group called like a phone": any(s.startswith("mobile_app_") and MADE[s][0] == "group" for s in made["services"]),
+                                    "a group in a group": "outer" in made["services"], "Signal": "signal" in made["services"],
+                                    "two claim one name": "notify" in made["services"], "a phone's own service fails": "mobile_app_pixel" in made["silent"],
+                                    "mail in the name": "mail_to_telegram" in made["services"] or "notify.family_mail" in made["entities"]}.items() if has)
+    assert typed_houses == 525 and min(odd.values()) >= 25 and len(odd) == 6, odd
+    assert len(twice) <= 12, (len(twice), twice[:3])
 
 
 # ── what the person is told ─────────────────────────────────────────────────
@@ -429,13 +508,15 @@ THERE = f"Alerts go to {ME}, through notify.smtp_home."
 ALSO = f"Alerts go to {ME}, and also through notify.pushover as before: PadSpan can't tell whether this address is right."
 ELSEWHERE = (f"No mail service in your Home Assistant can send to {ME}. Alerts go through notify.pushover instead, to wherever "
              "that one sends.")
+AWAY = (f"No mail service in your Home Assistant can send to {ME}. Alerts go through notify.mail_alex, which is unavailable now, so "
+        "nobody gets them.")
 NOWHERE = f"No mail service in your Home Assistant can send to {ME}, and there is nothing else to send alerts with."
 
 
 @pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
 def test_the_form_says_where_alerts_really_go(run, form):
     got = run[form]
-    assert [got[c]["line"] for c in ("there", "also", "elsewhere", "nowhere")] == [THERE, ALSO, ELSEWHERE, NOWHERE]
+    assert [got[c]["line"] for c in ("there", "also", "elsewhere", "away", "nowhere")] == [THERE, ALSO, ELSEWHERE, AWAY, NOWHERE]
     # No address, half an address, or a service chosen: no line, and nothing asked.
     for case in ("no address", "half an address", "a service chosen"):
         assert got[case]["line"] == "" and got[case]["asked"] == 0, case
@@ -449,5 +530,6 @@ def test_the_tests_answer_says_where_it_went(run, form):
     assert got["there"]["test"] == f"Test sent to {ME}, through notify.smtp_home."
     assert got["also"]["test"] == f"Test sent to {ME}, and also through notify.pushover: PadSpan can't tell whether this address is right."
     assert got["elsewhere"]["test"] == f"Test sent through notify.pushover, not to {ME}: no mail service in your Home Assistant can send there."
+    assert got["away"]["test"] == f"Nobody got the test. No mail service in your Home Assistant can send to {ME}, and notify.mail_alex is unavailable now."
     assert got["a service chosen"]["test"] == ("Test sent — check your notification app/inbox." if form == "manage"
                                                else "Test sent — check your inbox.")

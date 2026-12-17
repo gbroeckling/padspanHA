@@ -36,10 +36,19 @@ globalThis.history = { get state() { return cur().state; },
 
 const make = (settings = {}) => {
   const p = { opened: [], state: { view: "overview", mapsTab: "lights", maps: {}, settings: { guest_tags_enabled: true, ...settings }, model: null },
-    _settingsLoaded: true, _addon: () => false, _openUrlTargets() {},
-    _openCountedView(id) { this.state.view = id; this.opened.push(id); } };
-  for (const head of ["_linkRead()", "_linkParts(q)", "_robotBuildLink(q)", "_robotRefitLink(q)", "_tracebackWindow(q)"]) {
-    p[head.slice(0, head.indexOf("("))] = new Function("q", method(head));
+    _settingsLoaded: true, _addon: () => false, _openUrlTargets() {}, _leaveKeySteps() {}, drawer: 0, _closeDrawer() { this.drawer += 1; },
+    _telemetryEvent(w) { if (w.startsWith("tab:")) this.opened.push(w.slice(4)); }, _renderNav() {},
+    // As _renderCurrentView: Traceback keeps the screen while it is active, and takes a link's window when it is drawn.
+    _scheduleRender() {
+      const tb = this.state._traceback;
+      if (tb && tb.active && this.state.view === "traceback") return;
+      this.shown = this.state.view;
+      if (this.shown === "traceback") { this.state._traceback = { ...tb, active: true, day: (this.state._tracebackPreset || tb || {}).start_ms ?? (tb || {}).day }; this.state._tracebackPreset = null; }
+    } };
+  p._openCountedView = new Function("VIEWS", "_loadView", "id", method("_openCountedView(id)")).bind(p, VIEW_PATHS, null);
+  for (const head of ["_linkRead()", "_linkParts(q)", "_robotBuildLink(q)", "_robotRefitLink(q)", "_tracebackWindow(q)",
+                      "_leaveView(id)", "_openLinkedView(id)"]) {
+    p[head.slice(0, head.indexOf("("))] = new Function(head.slice(head.indexOf("(") + 1, -1), method(head));
   }
   p._keepsLinkedView = new Function("EDITIONS", "view", method("_keepsLinkedView(view)")).bind(p, null);
   p._urlLinks = new Function("_VIEW_PATHS", method("_urlLinks()")).bind(p, VIEW_PATHS);
@@ -92,7 +101,29 @@ for (const v of ["nonsense", "constructor", "", "toString"]) {
   tap(p, "/padspan-ha?view=maps&tab=edit&receiver=AA%3ABB");
   check("tab", p.state.view === "maps" && p.state.mapsTab === "edit" && p.state.maps._openRadios?.source === "AA:BB", p.state);
   tap(p, "/padspan-ha?view=traceback&from=100&to=200");
-  check("tab", p.opened.join() === "maps,traceback" && p.state._tracebackPreset?.start_ms === 100000, p.opened);
+  check("tab", p.opened.join() === "maps,traceback" && p.state._traceback.day === 100000, p.opened);
+}
+{ // From Traceback, which keeps the screen while it is active (review 3): the link's screen is drawn, and Traceback after it.
+  const p = make();
+  const menu = (id) => { p._leaveView(id); p.state.view = id; p._scheduleRender(); };
+  menu("traceback");
+  tap(p, "/padspan-ha?view=guests");
+  check("from-traceback", p.shown === "guests" && p.state._traceback.active === false, { shown: p.shown, tb: p.state._traceback });
+  menu("traceback");
+  check("from-traceback", p.shown === "traceback", p.shown);
+  // Yesterday at home's link while Traceback is open: its day, and the next day's.
+  for (const day of [1, 2]) {
+    tap(p, `/padspan-ha?view=traceback&from=${day}00&to=${day}50`);
+    check("from-traceback", p.shown === "traceback" && p.state._traceback.day === day * 100000, { day, tb: p.state._traceback });
+  }
+  // Follow's from a running playback; a confirm open in Calibration; the guided Setup's step; the phone's menu drawer.
+  Object.assign(p.state._traceback, { playing: true, _animTimer: 5 });
+  tap(p, "/padspan-ha?follow=ps_1");
+  check("from-traceback", p.shown === "follow" && p.state._traceback.playing === false && p.state._traceback._animTimer === null, p.state._traceback);
+  Object.assign(p.state, { view: "calibration", _calibTune: { _confirming: true }, _calibBeacon: { _confirming: true }, _setupReturn: "rooms", _focus: {} });
+  p.drawer = 0;
+  tap(p, "/padspan-ha?view=guests");
+  check("from-traceback", !p.state._calibTune._confirming && !p.state._calibBeacon._confirming && !p.state._setupReturn && !p.state._focus && p.drawer > 0, p.state);
 }
 { // A Follow alert, twice for the same device.
   const p = make();

@@ -4228,33 +4228,12 @@ class PadSpanHaApp extends HTMLElement {
       }
     };
     const _switchView = (id) => {
-      // Clear traceback active flag when leaving traceback tab
-      if (this.state._traceback && this.state.view === "traceback" && id !== "traceback") {
-        this.state._traceback.active = false;
-        if (this.state._traceback._animTimer) {
-          clearInterval(this.state._traceback._animTimer);
-          this.state._traceback._animTimer = null;
-          this.state._traceback.playing = false;
-        }
-      }
-      // Leaving Calibration ends any confirm it had open (Delete radio, an
-      // overlapping-map popup): the render guard reads these flags panel-wide,
-      // so a pending one kept every other view from rendering.
-      if (this.state.view === "calibration" && id !== "calibration") {
-        if (this.state._calibTune) this.state._calibTune._confirming = false;
-        if (this.state._calibBeacon) this.state._calibBeacon._confirming = false;
-        if (this.state._calib) this.state._calib._resultsCounted = false;   // the next visit to Results counts
-      }
-      // A link's focused part in Basic (views/focus.js): the menu's Settings
-      // is Appearance again, its Mapping Library.
-      this.state._focus = null;
-      this._leaveKeySteps();            // and the key reader's steps an iPhone row's Setup opened
+      this._leaveView(id);
       this.state.view = id;
       this.state._setupReturn = null;   // a menu pick leaves the guided Setup's step
       this._logEvent("view_change", id);
       // Opt-in usage report: count the tab open.
       this._telemetryEvent("tab:" + id);
-      if (this._closeDrawer) this._closeDrawer();
       this._renderNav();
       // On-demand: if the view module isn't loaded yet, fetch it then render
       if (!VIEWS[id] && _VIEW_PATHS[id]) {
@@ -4502,9 +4481,35 @@ class PadSpanHaApp extends HTMLElement {
     this.state._pbleAddNote = null;
   }
 
+  /** What the screen that is open holds on to, let go before another one opens (id), however it is opened: the menu, a
+   *  link inside a screen, a notification's link. */
+  _leaveView(id){
+    // Traceback keeps the screen while it is active (_renderCurrentView).
+    if (this.state._traceback && this.state.view === "traceback" && id !== "traceback") {
+      this.state._traceback.active = false;
+      if (this.state._traceback._animTimer) {
+        clearInterval(this.state._traceback._animTimer);
+        this.state._traceback._animTimer = null;
+        this.state._traceback.playing = false;
+      }
+    }
+    // Leaving Calibration ends any confirm it had open (Delete radio, an
+    // overlapping-map popup): the render guard reads these flags panel-wide,
+    // so a pending one kept every other view from rendering.
+    if (this.state.view === "calibration" && id !== "calibration") {
+      if (this.state._calibTune) this.state._calibTune._confirming = false;
+      if (this.state._calibBeacon) this.state._calibBeacon._confirming = false;
+      if (this.state._calib) this.state._calib._resultsCounted = false;   // the next visit to Results counts
+    }
+    // A link's focused part in Basic (views/focus.js): the menu's Settings
+    // is Appearance again, its Mapping Library.
+    this.state._focus = null;
+    this._leaveKeySteps();            // and the key reader's steps an iPhone row's Setup opened
+    if (this._closeDrawer) this._closeDrawer();
+  }
+
   _openCountedView(id){
-    this.state._focus = null;   // views/focus.js
-    this._leaveKeySteps();
+    this._leaveView(id);
     this.state.view = id;
     this._telemetryEvent("tab:" + id);
     this._renderNav();
@@ -5684,8 +5689,7 @@ class PadSpanHaApp extends HTMLElement {
     const f = (q.get("follow") || "").trim(), r = (q.get("room") || "").trim();
     if(f && f.length <= 100){
       this.state._followRequest = f;
-      this._urlPinnedView = "follow";
-      this._openCountedView("follow");
+      this._openLinkedView("follow");
       opened = true;
     }
     if(r && r.length <= 100){
@@ -5693,15 +5697,13 @@ class PadSpanHaApp extends HTMLElement {
       if(this.state.model) this._openUrlTargets();
     }
     if(q.get("view") === "traceback" && this._tracebackWindow(q)){
-      this._urlPinnedView = "traceback";
-      this._openCountedView("traceback");
+      this._openLinkedView("traceback");
       opened = true;
     }
     // The robot's card on the Atlas shown in this panel asks to build its furniture or its floors: Mapping → Furnish, as a page load with the link does.
     if(this._robotBuildLink(q)){
       this.state.mapsTab = "furnish";
-      this._urlPinnedView = "maps";
-      this._openCountedView("maps");
+      this._openLinkedView("maps");
       opened = true;
     }
     // The robot's card on the Atlas shown in this panel (Overview, or Mapping's Atlas builder) asks for a re-fit: that
@@ -5709,8 +5711,7 @@ class PadSpanHaApp extends HTMLElement {
     if(this._robotRefitLink(q)){
       const tab = q.get("tab");
       if(tab && /^[a-z]+$/.test(tab)) this.state.mapsTab = tab;
-      this._urlPinnedView = "maps";
-      this._openCountedView("maps");
+      this._openLinkedView("maps");
       opened = true;
     }
     // Any other ?view= (a guest notice's): that screen, as a page load with the link opens it. One this house doesn't
@@ -5718,9 +5719,19 @@ class PadSpanHaApp extends HTMLElement {
     const v = q.get("view"), was = this._urlPinnedView;
     if(!opened && Object.prototype.hasOwnProperty.call(_VIEW_PATHS, v)){
       this._urlPinnedView = v;
-      if(this._keepsLinkedView(v)){ this._linkParts(q); this._openCountedView(v); }
+      if(this._keepsLinkedView(v)){ this._linkParts(q); this._openLinkedView(v); }
       else this._urlPinnedView = was;
     }
+  }
+
+  /** The screen a link names. It leaves the one that is open even when that is the same one: Traceback takes the link's
+   *  day (Yesterday at home) only when it is drawn again, and it isn't while it is active. As a menu pick, it leaves the
+   *  guided Setup's step. */
+  _openLinkedView(id){
+    this._urlPinnedView = id;
+    this._leaveView("");
+    this.state._setupReturn = null;
+    this._openCountedView(id);
   }
 
   /** Whether the link in the address has been read already, and marks it read. The mark is kept with the browser's

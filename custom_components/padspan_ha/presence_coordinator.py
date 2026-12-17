@@ -760,6 +760,12 @@ async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dic
     one (alert_link.carry). target: the service's name, or the entity's id."""
     from .alert_link import _bump, carry  # noqa: PLC0415
     linked = await carry(hass, svc, target, payload, link)
+    if linked and linked[0] != svc:
+        # A phone picked as its entity, sent to through its own service. That
+        # one is waited for, beside everything else, and the entity used as
+        # ever if it fails.
+        hass.async_create_task(_async_phone_or_entity(hass, linked, svc, payload, call), "padspan_ha alert to a phone")
+        return
     if linked:
         try:
             await hass.services.async_call("notify", *linked, **call)
@@ -773,10 +779,26 @@ async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dic
     await hass.services.async_call("notify", svc, payload, **call)
 
 
-def _auto_targets(hass: HomeAssistant, up_first: bool = False) -> list[tuple[str, str, dict[str, Any]]]:
+async def _async_phone_or_entity(
+    hass: HomeAssistant, linked: tuple[str, dict[str, Any]], svc: str, payload: dict[str, Any], call: dict[str, Any],
+) -> None:
+    from .alert_link import _bump  # noqa: PLC0415
+    try:
+        await hass.services.async_call("notify", *linked, **{**call, "blocking": True})
+        _bump(hass, "alert_link_sent")
+        return
+    except Exception:  # noqa: BLE001 — the Companion App raises only for a phone it did not send to
+        _quiet_error("presence:alert_link_phone")
+        _bump(hass, "alert_link_refused")
+    try:
+        await hass.services.async_call("notify", svc, payload, **call)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Alert not sent via %s: %s", payload.get("entity_id"), err)
+
+
+def _auto_targets(hass: HomeAssistant) -> list[tuple[str, str, dict[str, Any]]]:
     """What an alert with no target chosen tries, in order, mail/smtp first:
-    (notify service, its name or the entity's id, the data that names it).
-    up_first: the entities that can take nothing now come last."""
+    (notify service, its name or the entity's id, the data that names it)."""
     from .alert_link import is_mail  # noqa: PLC0415
     services = hass.services.async_services().get("notify", {})
     out: list[tuple[str, str, dict[str, Any]]] = []
@@ -784,22 +806,20 @@ def _auto_targets(hass: HomeAssistant, up_first: bool = False) -> list[tuple[str
         out += [("send_message", s.entity_id, {"entity_id": s.entity_id}) for s in hass.states.async_all("notify")]
     out += [(svc, svc, {}) for svc in services if svc != "send_message"]
     out.sort(key=lambda t: 0 if is_mail(t[1]) else 1)
-    if up_first:
-        try:
-            out = sorted(out, key=lambda t: not _is_up(hass, t[1]))
-        except Exception:  # noqa: BLE001 — in the order it always was
-            _quiet_error("presence:auto_up_first")
     return out
 
 
 # ── An address typed for a Follow alert, with no target chosen ──────────────
 # Auto-detect took the first mail target there is and never looked at the
-# address. It is handed only to services of the platforms known to mail the
-# recipient they are told (Home Assistant's own list of notify services, never
-# a name with "mail" in it: a group, a script and SendGrid take one and mail
-# whom they like). A notify entity can't be told one, so it is used only when
-# it is the mailbox at that address. An address nobody here knows may be a typo:
-# the alert goes to it, and to the old pick as well.
+# address. It is handed only to SMTP's and Google Mail's own services, which
+# mail the recipient they are told (alert_link.notify_owners, never a name with
+# "mail" in it: a group, a script and SendGrid take one and mail whom they
+# like). A notify entity can't be told one, so it is used only when it is the
+# mailbox at that address. An address nobody here knows may be a typo: the alert
+# goes to it, and to the old pick as well.
+# Nobody else ever gets one: an alert has people's names in it, and what stands
+# in for a pick that is away may be a public channel. If the old pick is away,
+# nobody gets it, as ever, and the form and the Test say so.
 
 _ADDRESS_RE = re.compile(r"[^\s@<>()\[\],;:\"]+@[^\s@<>()\[\],;:\"']+")
 
@@ -810,30 +830,17 @@ def _typed_address(email: str) -> str:
     return address if len(address) <= 254 and _ADDRESS_RE.fullmatch(address) else ""
 
 
-def _notify_services(hass: HomeAssistant, *platforms: str) -> dict[str, Any]:
-    """Home Assistant's notify services of these platforms, by name."""
-    loaded = hass.data.get("notify_services") or {}
-    return {getattr(s, "_service_name", ""): s for p in platforms for s in loaded.get(p) or []}
-
-
-def _is_up(hass: HomeAssistant, label: str) -> bool:
-    """Whether a notify target can take anything: Home Assistant skips an
-    entity that is unavailable or gone without a word. ("unknown" is up: a
-    notify entity's state is when it was last used.)"""
-    if not label.startswith("notify."):
-        return True
-    state = hass.states.get(label)
-    return state is not None and state.state != "unavailable"
-
-
 def _members(hass: HomeAssistant, label: str) -> set[str]:
-    """A notify service, and every service in it when it is a group."""
-    groups, out, todo = _notify_services(hass, "group"), set(), [label]
+    """A notify service, and every service in it when it is a group; not a
+    member with data of its own, which can be another recipient."""
+    from .alert_link import notify_owners  # noqa: PLC0415
+    groups, out, todo = notify_owners(hass, "group"), set(), [label]
     while todo:
         svc = todo.pop()
         if svc not in out:
             out.add(svc)
-            todo += [str(m.get("action") or m.get("service") or "") for m in getattr(groups.get(svc), "entities", None) or ()]
+            todo += [str(m.get("action") or m.get("service") or "") for m in getattr(groups.get(svc), "entities", None) or ()
+                     if not m.get("data")]
     return out
 
 
@@ -842,33 +849,34 @@ def _mailboxes(hass: HomeAssistant, label: str) -> set[str]:
     Home Assistant says: an SMTP entity's is in its unique id ("<entry>_<address>";
     its name has the sender's), an SMTP service has its list, and a group has its
     services'. Empty: not known."""
-    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from .alert_link import notify_entry, is_up, notify_owners  # noqa: PLC0415
     if label.startswith("notify."):
-        entry = er.async_get(hass).async_get(label)
-        if getattr(entry, "platform", None) != "smtp" or not _is_up(hass, label):
+        entry = notify_entry(hass, label)
+        if getattr(entry, "platform", None) != "smtp" or not is_up(hass, label):
             return set()
         uid, own = str(entry.unique_id), f"{getattr(entry, 'config_entry_id', None)}_"
         found = {uid[len(own):] if uid.startswith(own) else uid.partition("_")[2]}
     else:
-        smtp = _notify_services(hass, "smtp")
+        smtp = notify_owners(hass, "smtp")
         found = {a for svc in _members(hass, label) for a in getattr(smtp.get(svc), "recipients", None) or ()}
-    return {a for a in (_typed_address(str(x)) for x in found) if a}
+    return {str(a).strip().lower() for a in found} - {""}
 
 
 def address_targets(hass: HomeAssistant, email: str) -> tuple[list[tuple[str, str, dict[str, Any]]], bool]:
     """(the ones of _auto_targets that can send to this address, its own
     mailbox first; whether Home Assistant knows the address: one of them is
     set up for it). None when nothing here can send to it."""
+    from .alert_link import notify_owners  # noqa: PLC0415
     address = _typed_address(email)
     if not address:
         return [], False
-    told = _notify_services(hass, "smtp", "google_mail")
+    told, gmail = notify_owners(hass, "smtp", "google_mail"), notify_owners(hass, "google_mail")
     slug = re.sub(r"[^a-z0-9]+", "_", address).strip("_")        # a Gmail service is named after its account
     own, able = [], []
     for svc, label, data in _auto_targets(hass):
         mine = address in _mailboxes(hass, label)
         if not data and label in told:
-            mine = mine or (svc == slug and svc in _notify_services(hass, "google_mail"))
+            mine = mine or (svc == slug and svc in gmail)
             (own if mine else able).append((svc, label, {"target": email.strip()}))
         elif data and mine:
             own.append((svc, label, data))
@@ -901,10 +909,14 @@ async def _async_to_address(
 def address_route(hass: HomeAssistant, email: str) -> dict[str, Any]:
     """Where a Follow alert with this address and no target chosen goes, for
     the alert's form: {service: "" when nothing can send, to_address, also: the
-    old pick, when it gets it too}."""
+    old pick, when it gets it too, nobody: the old pick is all there is and it
+    is unavailable}."""
+    from .alert_link import is_up  # noqa: PLC0415
     reach, known = address_targets(hass, email)
-    pick = next((t[1] for t in _auto_targets(hass, up_first=True)), "")
-    return {"service": reach[0][1] if reach else pick, "to_address": bool(reach), "also": pick if reach and not known else ""}
+    pick = next((t[1] for t in _auto_targets(hass)), "")
+    up = bool(pick) and is_up(hass, pick)
+    return {"service": reach[0][1] if reach else pick, "to_address": bool(reach), "also": pick if reach and not known and up else "",
+            "nobody": bool(pick) and not reach and not up}
 
 
 async def async_send_follow_alert(
@@ -917,45 +929,35 @@ async def async_send_follow_alert(
     leaves the alert to the old pick (async_send_follow_notify), and one Home
     Assistant doesn't know gets the old pick too (a typo). The form says which
     (address_route)."""
+    from .alert_link import is_up  # noqa: PLC0415
     reach, known = _address_targets(hass, email) if email and not preferred else ([], False)
     there = await _async_to_address(hass, reach, title, message, link, context)
     if there and known:
         return there, True, ""
     try:
-        picked = await async_send_follow_notify(hass, preferred, email, title, message, context, link=link,
-                                                up_first=bool(email))
+        picked = await async_send_follow_notify(hass, preferred, email, title, message, context, link=link)
     except Exception:
         if not there:
             raise
         _quiet_error("presence:address_also")
         picked = ""
-    return (there, True, picked) if there else (picked, False, "")
-
-
-def _who(hass: HomeAssistant, label: str) -> str:
-    """Whose a notify target is: a phone is one, picked as its entity or as
-    its own service."""
-    try:
-        from .alert_link import _phone_service  # noqa: PLC0415
-        return (label.startswith("notify.") and _phone_service(hass, label)) or label
-    except Exception:  # noqa: BLE001
-        _quiet_error("presence:notice_who")
-        return label
+    return (there, True, picked if is_up(hass, picked) else "") if there else (picked, False, "")
 
 
 def _told_by(hass: HomeAssistant, label: str, email: str) -> set[str]:
     """Who has a notice for certain once this target has taken it: the target
     itself, and the addresses it mails. email: the one it was told, if any."""
+    from .alert_link import is_up, notify_owners, phone_services  # noqa: PLC0415
     try:
-        if not _is_up(hass, label):
+        if not is_up(hass, label):
             return set()
         boxes = _mailboxes(hass, label)
-        if email and not label.startswith(("notify.", "mobile_app_")):
+        if email and not label.startswith("notify.") and label not in phone_services(hass):
             # Told an address: that one has it, and the service's own list only when that is all it is.
-            mailed = _members(hass, label) & set(_notify_services(hass, "smtp", "google_mail"))
+            mailed = _members(hass, label) & set(notify_owners(hass, "smtp", "google_mail"))
             address = _typed_address(email) if mailed else ""
             return {address, *([label] if label in mailed and boxes == {address} else [])} - {""}
-        return {_who(hass, label), *boxes}
+        return {label, *boxes}
     except Exception:  # noqa: BLE001 — nobody is taken as told
         _quiet_error("presence:notice_told")
         return set()
@@ -968,9 +970,10 @@ async def async_send_follow_notice(
     Vacation Mode) to Follow's saved targets; True if one went. `what`: what it
     is, for the log. Everybody who got it when the address was never looked at
     still gets it: a target with an address and none chosen goes to the old
-    pick, and to the address AS WELL. After the others, at the same moment; the
-    pick only when it hasn't had this very notice, the address only when it
-    isn't known to have it. With no such target nothing is asked or reordered."""
+    pick, and to the address AS WELL, and to nobody else. After the others, at
+    the same moment; the pick only when it hasn't had this very notice, the
+    address only when it isn't known to have it. With no such target nothing is
+    asked or reordered."""
     def typed(target: tuple[str, str]) -> bool:
         return bool(target[1] and not target[0])
     some = any(map(typed, targets))
@@ -980,7 +983,7 @@ async def async_send_follow_notice(
     for preferred, email in sorted(targets, key=typed):
         try:
             pick = _old_pick(hass) if typed((preferred, email)) else ""
-            if not pick or not ({pick, _who(hass, pick)} & (told | plain)):
+            if not pick or pick not in told | plain:
                 label = await async_send_follow_notify(hass, preferred, email, title, message, link=link)
                 sent = True
                 if some:
@@ -993,10 +996,6 @@ async def async_send_follow_notice(
             if label:
                 sent = True
                 told |= {_typed_address(email), *(_told_by(hass, label, "") if label.startswith("notify.") else ())}
-    if some and not told:
-        # The old pick is an entity that can take nothing now, say: the next that can.
-        label = await _async_to_address(hass, _stand_ins(hass, plain), title, message, link)
-        sent = sent or bool(label)
     return sent
 
 
@@ -1009,19 +1008,9 @@ def _old_pick(hass: HomeAssistant) -> str:
         return ""
 
 
-def _stand_ins(hass: HomeAssistant, had: set[str]) -> list[tuple[str, str, dict[str, Any]]]:
-    """What can take a notice now, but for the ones that have had it."""
-    try:
-        people = {_who(hass, label) for label in had}
-        return [t for t in _auto_targets(hass) if _is_up(hass, t[1]) and _who(hass, t[1]) not in people]
-    except Exception:  # noqa: BLE001
-        _quiet_error("presence:notice_stand_in")
-        return []
-
-
 async def async_send_follow_notify(
     hass: HomeAssistant, preferred: str, email: str, title: str, message: str,
-    context: Any = None, *, blocking: bool = False, link: str = "", up_first: bool = False,
+    context: Any = None, *, blocking: bool = False, link: str = "",
 ) -> str:
     """Send one alert: the one dispatch Follow's alerts and its Test button
     (both through async_send_follow_alert) share with every other notice, so a
@@ -1036,7 +1025,6 @@ async def async_send_follow_notify(
     its log (Tell a person, tell.py); alerts are sent as they always were.
     `link`: the page the alert is about, a path in Home Assistant, carried as
     the target can (alert_link.carry). Not with `blocking`: see _async_notify.
-    `up_first`: an auto-pick that can take nothing now comes last.
     Returns what it was sent through; raises FollowNotifyNotSent."""
     services = hass.services.async_services().get("notify", {})
     has_send_message = "send_message" in services
@@ -1091,7 +1079,7 @@ async def async_send_follow_notify(
         if last_err is not None:
             raise FollowNotifyNotSent("send_failed", f"{preferred}: {last_err}")
         raise FollowNotifyNotSent("not_found", f"{preferred} is not in Home Assistant")
-    auto_targets = _auto_targets(hass, up_first)
+    auto_targets = _auto_targets(hass)
     if not auto_targets:
         raise FollowNotifyNotSent("no_notify", "no notify services available in HA")
     last_auto_err: Exception | None = None

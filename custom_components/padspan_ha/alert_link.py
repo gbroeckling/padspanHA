@@ -7,14 +7,18 @@
 Every alert goes through presence_coordinator.async_send_follow_notify, which takes the page as `link` (a path in Home
 Assistant: follow_page, atlas_page, GUESTS_PAGE) and asks carry() what to send for it:
 
-  a phone    its tap ("clickAction" on Android, "url" on an iPhone). Only the Companion App's own service
-             (notify.mobile_app_<name>) takes them: notify.send_message refuses any key but the message and title, so a
-             phone chosen as a notify entity is sent to through its own service.
+  a phone    its tap ("clickAction" on Android, "url" on an iPhone). Only the service the Companion App registered for
+             the phone takes them: notify.send_message refuses any key but the message and title, so a phone chosen as a
+             notify entity is sent to through that service, and through its entity as ever when that fails.
   mail       the full address on a last line of its own, where Home Assistant has an address reached from outside.
-  the rest   nothing: the alert goes as it always did.
+  the rest   nothing: the alert goes exactly as it always did.
+
+What a target is, is asked of Home Assistant (notify_owners), never read from its name: a notify group can be called
+mobile_app_everyone and pass a phone's tap on to a Signal that refuses the whole message for it, and a Telegram chat can
+be called mail_to_telegram and is no place for the house's address.
 
 Home Assistant's own notifications take Markdown (in_notification). A link never decides whether an alert goes, or to
-whom: what fails here, or leaves any doubt about whose phone it is, leaves the link out ("" is no link).
+whom: what fails here, or leaves any doubt about what a target is, leaves the link out ("" is no link).
 """
 from __future__ import annotations
 
@@ -62,28 +66,59 @@ def in_notification(message: str, link: str) -> str:
 
 
 def is_mail(name: str) -> bool:
-    """Whether a notify target is mail, by its name."""
+    """Whether a notify target is called mail: Auto-detect's order, which has always gone by the name."""
     return "mail" in name.lower() or "smtp" in name.lower()
 
 
-def _phones(hass: Any, svc: str) -> list[Any]:
-    """The Companion App's phones whose notify service this is, as Home Assistant names it: after the name the app has
-    for the phone, never the name it was given in Home Assistant. A phone handed on keeps its old name in the app, so
-    the given name can be another phone's service."""
-    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
-    from homeassistant.util import slugify  # noqa: PLC0415
-    return [d for d in dr.async_get(hass).devices.values()
-            if any(i[0] == "mobile_app" for i in d.identifiers) and slugify(f"mobile_app_{d.name}") == svc]
+def notify_owners(hass: Any, *platforms: str) -> dict[str, Any]:
+    """{notify service: the object behind it} for the services that one of these integrations really handles. Home
+    Assistant keeps each notify integration's objects, but a service's name belongs to whoever took it first
+    (notify.notify: SMTP's without a name, or the Companion App's), so the handler behind the name is looked at. What
+    can't be told isn't here."""
+    loaded = hass.data.get("notify_services") or {}
+    objects = [o for p in platforms for o in loaded.get(p) or []]
+    out = {}
+    for name, service in (hass.services.async_services().get("notify") or {}).items():
+        owner = getattr(getattr(getattr(service, "job", None), "target", None), "__self__", None)
+        if owner is not None and any(owner is o for o in objects):
+            out[name] = owner
+    return out
+
+
+def phone_services(hass: Any) -> dict[str, str]:
+    """{notify service: webhook id of the phone} for the services the Companion App registered, one for each phone."""
+    return {name: owner.registered_targets[name] for name, owner in notify_owners(hass, "mobile_app").items()
+            if name in (getattr(owner, "registered_targets", None) or {})}
+
+
+def is_up(hass: Any, label: str) -> bool:
+    """Whether a notify target can take anything: Home Assistant skips an entity that is unavailable or gone without a
+    word. ("unknown" is up: a notify entity's state is when it was last used.)"""
+    if not label.startswith("notify."):
+        return True
+    try:
+        state = hass.states.get(label)
+        return state is not None and state.state != "unavailable"
+    except Exception:  # noqa: BLE001
+        _quiet_error("alert_link:is_up")
+        return False
+
+
+def notify_entry(hass: Any, entity_id: str) -> Any:
+    """A notify entity's registry entry, for what it is (.platform), or None."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    return er.async_get(hass).async_get(entity_id)
 
 
 def _phone_service(hass: Any, entity_id: str) -> str | None:
-    """The notify service of the phone behind a notify entity, only when it is that phone's beyond doubt: named after the
-    app's own name for it, and no other phone goes by that name. None otherwise, or when it is no phone."""
-    from .tell import _phone_device  # noqa: PLC0415
-    from .ws_companion import mobile_app_notify_service  # noqa: PLC0415
-    device = _phone_device(hass, entity_id)
-    svc = mobile_app_notify_service(hass, device) if device is not None else None
-    return svc if svc and [d.id for d in _phones(hass, svc)] == [device.id] else None
+    """The Companion App's service for the phone behind a notify entity that can take something now; None when it is no
+    phone or there is none."""
+    entry = notify_entry(hass, entity_id)
+    if getattr(entry, "platform", None) != "mobile_app" or not is_up(hass, entity_id):
+        return None
+    phone = hass.config_entries.async_get_entry(entry.config_entry_id)
+    webhook = phone.data.get("webhook_id") if phone is not None else None
+    return next((svc for svc, hook in phone_services(hass).items() if webhook and hook == webhook), None)
 
 
 async def _shut_out(hass: Any, svc: str) -> bool:
@@ -92,9 +127,10 @@ async def _shut_out(hass: Any, svc: str) -> bool:
     if _settings(hass).get("panels_admin_only") is not True:
         return False
     try:
-        entries = [hass.config_entries.async_get_entry(e) for d in _phones(hass, svc) for e in d.config_entries]
-        users = [await hass.auth.async_get_user(e.data["user_id"]) for e in entries if e and e.domain == "mobile_app"]
-        return bool(users) and all(u is not None and u.is_admin is False for u in users)
+        webhook = phone_services(hass).get(svc)
+        phone = next((e for e in hass.config_entries.async_entries("mobile_app") if e.data.get("webhook_id") == webhook), None)
+        user = await hass.auth.async_get_user(phone.data["user_id"]) if phone is not None else None
+        return user is not None and user.is_admin is False
     except Exception:  # noqa: BLE001
         _quiet_error("alert_link:shut_out")
         return False
@@ -108,11 +144,6 @@ def _from_outside(hass: Any, link: str) -> str | None:
     except Exception:  # noqa: BLE001 — no such address set up
         _quiet_error("alert_link:address")
         return None
-
-
-def _platform(hass: Any, entity_id: str) -> str:
-    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-    return str(getattr(er.async_get(hass).async_get(entity_id), "platform", ""))
 
 
 def _bump(hass: Any, word: str) -> None:
@@ -131,14 +162,15 @@ async def carry(hass: Any, svc: str, target: str, payload: dict[str, Any], link:
         return None
     try:
         entity = target.startswith("notify.")
-        phone = _phone_service(hass, target) if entity else target if target.startswith("mobile_app_") else None
+        phone = _phone_service(hass, target) if entity else target if target in phone_services(hass) else None
         if phone:
             if await _shut_out(hass, phone):
                 return None
             data = {k: v for k, v in payload.items() if k != "entity_id"}
             return phone, {**data, "data": {"clickAction": link, "url": link}}
-        # Yesterday at home's text has its address already.
-        if (is_mail(target) or (entity and is_mail(_platform(hass, target)))) and link not in payload["message"]:
+        mail = getattr(notify_entry(hass, target), "platform", None) == "smtp" if entity \
+            else target in notify_owners(hass, "smtp", "google_mail")
+        if mail and link not in payload["message"]:          # Yesterday at home's text has its address already
             address = _from_outside(hass, link)
             if address:
                 return svc, {**payload, "message": f"{payload['message']}\n{address}"}

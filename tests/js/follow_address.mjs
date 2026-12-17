@@ -39,7 +39,7 @@ async function form(which, cfg, goes, { type = null, choose = null } = {}) {
     followAddr: "ble:x", manageTab: "events", _notifyServices: ["notify.mobile_app_pixel"],
     followAlertConfig: { "ble:x": { ...cfg }, "AA:00": { ...cfg } } };
   const wsCall = async (cmd, d) => {
-    if (cmd === "padspan_ha/notify_test") return { ok: true, service: goes.service, to_address: goes.to_address, also: goes.also };
+    if (cmd === "padspan_ha/notify_test") return { ok: true, service: goes.service, to_address: goes.to_address, also: goes.also, nobody: !!goes.nobody };
     if (cmd !== "padspan_ha/notify_services_list") return {};
     if (d && d.email) asked.push(d.email);
     return { services: ["notify.mobile_app_pixel"], ...(d && d.email ? { goes_to: goes } : {}) };
@@ -63,7 +63,7 @@ async function form(which, cfg, goes, { type = null, choose = null } = {}) {
   const shown = line.style.display === "none" ? "" : line.textContent;
   all.find(n => n.localName === "button" && (n.textContent === "Send Test" || n.textContent === "Test Notification")).click();
   await wait();
-  const test = root._all().map(n => (n.localName === "span" ? n.textContent : "")).find(x => x.startsWith("Test sent") || x.startsWith("Enter a")) || "";
+  const test = root._all().map(n => (n.localName === "span" ? n.textContent : "")).find(x => x.startsWith("Test sent") || x.startsWith("Nobody got") || x.startsWith("Enter a")) || "";
   return { line: shown, asked: asked.length, test };
 }
 
@@ -73,6 +73,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     there: await form(which, { email: ME }, THERE),
     also: await form(which, { email: ME }, { ...THERE, also: "pushover" }),
     elsewhere: await form(which, { email: ME }, ELSEWHERE),
+    away: await form(which, { email: ME }, { service: "notify.mail_alex", to_address: false, also: "", nobody: true }),
     nowhere: await form(which, { email: ME }, { service: "", to_address: false }),
     "no address": await form(which, {}, THERE),
     "half an address": await form(which, { email: "jordan@" }, THERE),

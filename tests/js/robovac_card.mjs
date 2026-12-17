@@ -1001,7 +1001,7 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const PANEL = readFileSync(join(WWW, "panel.js"), "utf-8").replace(/\r\n/g, "\n");
   const lift = (head) => { const i = PANEL.indexOf(`  ${head}{`); return i < 0 ? "" : PANEL.slice(i + head.length + 3, PANEL.indexOf("\n  }\n", i)); };
   const panel = { state: { view: "overview", mapsTab: "lights" },
-    _openCountedView(id) { this.state.view = id; opened.push(id); }, _openUrlTargets() {}, _tracebackWindow() { return false; } };
+    _openLinkedView(id) { this.state.view = id; opened.push(id); }, _openUrlTargets() {}, _tracebackWindow() { return false; } };
   panel._robotRefitLink = new Function("q", lift("_robotRefitLink(q)"));
   panel._robotBuildLink = new Function("q", lift("_robotBuildLink(q)"));
   panel._linkRead = new Function(lift("_linkRead()"));

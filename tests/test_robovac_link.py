@@ -95,7 +95,7 @@ def test_the_card_offers_the_refit_only_for_a_moved_map_and_never_on_a_wall():
     deep = panel[panel.index("// ── URL deep-link"):panel.index("this._linkRead();   // _urlLinks")]
     assert deep.count("this._robotRefitLink(q);") == 1 and panel.count("this._robotRefitLink(q)") == 2
     links = panel[panel.index("  _urlLinks(){"):panel.index("  _robotRefitLink(q){")]
-    assert "if(this._robotRefitLink(q)){" in links and 'this._openCountedView("maps");' in links
+    assert "if(this._robotRefitLink(q)){" in links and 'this._openLinkedView("maps");' in links
     assert 'if(this.isConnected){ this._wakeUp("ha-location"); this._urlLinks(); }' in panel
     assert "this.state._vacuumImport = { open: true, refit: true };" in panel[panel.index("  _robotRefitLink(q){"):]
 

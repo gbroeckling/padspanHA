@@ -77,6 +77,10 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
     ("presence_coordinator.py", "async_send_follow_notify", "services.async_call"):
         (OWN, "follow_target_allowed(preferred)",
          "follow alerts: sends a notification through the notify service the user chose"),
+    ("presence_coordinator.py", "_async_phone_or_entity", "services.async_call"):
+        (OWN, 'await hass.services.async_call("notify", svc, payload, **call)',
+         "the same alert to a phone picked as its notify entity: through the Companion App's own service for that phone, "
+         "which can carry the page, else through the entity that was picked"),
     ("presence_coordinator.py", "_async_notify", "services.async_call"):
         (OWN, "await carry(hass, svc, target, payload, link)",
          "the same alert, with the page it is about where its target can carry one (alert_link.carry: the target "

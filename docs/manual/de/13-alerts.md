@@ -42,20 +42,21 @@ kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschalte
 Atlas-Hinweise stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
 deine Übersicht ist der Atlas: **Den Atlas als Übersicht zeigen**).
 
-- **E-Mail**: Die Adresse steht in der letzten Zeile der Nachricht, wenn Home Assistant eine Adresse
-  hat, die von außerhalb deines Zuhauses funktioniert (**Einstellungen → System → Netzwerk**, oder
-  Home Assistant Cloud). Ohne eine solche Adresse hat die Nachricht keinen Link.
+- **E-Mail** (SMTP oder Gmail von Home Assistant): Die Adresse steht in der letzten Zeile der
+  Nachricht, wenn Home Assistant eine Adresse hat, die von außerhalb deines Zuhauses funktioniert
+  (**Einstellungen → System → Netzwerk**, oder Home Assistant Cloud). Ohne eine solche Adresse hat die
+  Nachricht keinen Link.
 - **Eine Benachrichtigung in Home Assistant**: ein Link am Ende des Textes, **Open in PadSpan**.
 - **Alles andere** (Telegram, eine notify-Gruppe und so weiter) bekommt die Nachricht wie bisher,
-  ohne Link.
+  ohne Link, egal, wie es heißt.
 - Steht **Wer PadSpan sieht** auf nur Administratoren ([Kapitel 21](21-users-and-security.md)), bekommt
   ein Handy, auf dem jemand ohne Administratorrechte angemeldet ist, die Nachricht ohne den Link, denn
   die Seite ließe sich dort nicht öffnen. Eine E-Mail trägt die Adresse trotzdem, denn PadSpan weiß
   nicht, wer sie liest; die Seite öffnet sich nur für einen Administrator.
-- **Ein Handy, das als notify-Entität gewählt ist**, bekommt den Link nur, wenn PadSpan sicher ist,
-  welches Handy es ist. Zwei Handys mit demselben Namen in der App, oder ein weitergegebenes Handy, das
-  in Home Assistant umbenannt wurde, können einen Zweifel lassen: Dann geht die Nachricht ohne den Link
-  an das Handy, das du gewählt hast.
+- **Ein Handy, das als notify-Entität gewählt ist**, bekommt den Link über den eigenen notify-Dienst
+  der Companion App für dieses Handy. Hat es keinen (zwei Handys mit demselben Namen in der App teilen
+  sich einen, und nur eines davon hat ihn), oder scheitert dieser Dienst, geht die Nachricht ohne den
+  Link an das Handy, das du gewählt hast.
 - Eine Nachricht mit **Nachricht an eine Person** hat keinen Link.
 
 Lehnt Home Assistant eine Nachricht mit ihrem Link ab, schickt PadSpan sie sofort noch einmal ohne den
@@ -75,9 +76,10 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
      Adresse, wohin die Alarme wirklich gehen, und **Test senden** sagt es auch. Die Dienste SMTP und
      Gmail von Home Assistant können an jede Adresse senden, eine SMTP-notify-Entität nur an ihre
      eigene. Eine Adresse, die Home Assistant nicht kennt, könnte ein Tippfehler sein: Dann gehen die
-     Alarme an sie und auch dorthin, was Automatisch wählt, also über den ersten Maildienst, den es
-     gibt, sonst über den ersten notify-Dienst. Kann nichts an die Adresse senden, gehen sie nur
-     dorthin.
+     Alarme an sie und auch an das, was Automatisch wählt: das erste notify-Ziel mit „mail“ oder
+     „smtp“ im Namen, sonst das erste, das es gibt. Kann nichts an die Adresse senden, gehen sie nur
+     an dieses Ziel. Ist es in dem Moment nicht verfügbar, bekommt niemand den Alarm: PadSpan schickt
+     ihn nie an ein Ziel, das niemand gewählt hat.
 4. Hak an, worüber du informiert werden willst. In Einfach: **Melde mir, wenn … sich bewegt**,
    **… nach Hause kommt**, **… geht**. In Erweitert: **Bei jedem Raumwechsel von „…“ melden**,
    **Melden, wenn „…“ nach Hause kommt**, **Melden, wenn „…“ geht**, und

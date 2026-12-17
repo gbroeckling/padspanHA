@@ -142,13 +142,14 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     """Send a test notification exactly as a Follow alert is sent
     (presence_coordinator.async_send_follow_alert): to the chosen target
     only, else to the address typed, else auto-picked, as alerts are; the
-    answer says whether it went to that address (to_address), and what else
-    it went through (also). Its own send
+    answer says whether it went to that address (to_address), what else it
+    went through (also), and whether what it went through is unavailable, so
+    that nobody has it (nobody). Its own send
     code fell back to auto-pick for any choice it did not recognise, so the
     Test passed for a renamed phone that alerts never reach, and never tried
     another integration's service (telegram_bot.send_message) that they use.
     """
-    from .alert_link import follow_page  # noqa: PLC0415
+    from .alert_link import follow_page, is_up  # noqa: PLC0415
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
@@ -189,4 +190,4 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         return
     _LOGGER.info("PadSpan test notification sent via %s", used)
     bump(hass, "follow_test_sent")
-    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address, "also": also})
+    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address, "also": also, "nobody": not to_address and not is_up(hass, used)})
